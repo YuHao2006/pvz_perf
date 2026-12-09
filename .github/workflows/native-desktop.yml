@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 4d77d6492508e732d475480b8669e0985496a5f0
       - uses: actions/checkout@v4
         with:
           repository: YuHao2006/PvzDevTools
@@ -74,7 +76,11 @@ jobs:
         run: |
           set -euxo pipefail
           export VCPKG_ROOT="$PWD/out/vcpkg"
-          cmake -S out/devtools/saveConverter/src -B out/converter -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          converter_target=()
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            converter_target=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0)
+          fi
+          cmake -S out/devtools/saveConverter/src -B out/converter -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF "${converter_target[@]}"
           cmake --build out/converter --target pvz_dat64_converter
           if [[ "$RUNNER_OS" == Linux ]]; then
             curl -fLsS --retry 3 https://www.un4seen.com/files/bass24-linux.zip -o /tmp/bass.zip
@@ -123,6 +129,7 @@ jobs:
             done
           else
             lipo out/game/Release/pvz_perf -verify_arch arm64
+            lipo out/converter/pvz_dat64_converter -verify_arch arm64
             version=$(sed -n 's/.*mProductVersion = "\([0-9.]*\)";.*/\1/p' pvzPerf/LawnApp.cpp)
             sh tools/package-macos-game.sh out/game/Release out/packages "$version" without-pak
           fi
@@ -132,7 +139,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: native-${{ runner.os }}-${{ runner.arch }}
+          name: native-macOS-ARM64
           path: |
             ${{ runner.temp }}/desktop.tar.gz
             ${{ runner.temp }}/desktop-vulkan10.tar.gz

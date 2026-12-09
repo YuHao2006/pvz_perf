@@ -7,10 +7,12 @@ permissions:
   contents: read
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: a141edc8d33fda55f1e9f9561b76c0ad848f1e8f
       - uses: actions/checkout@v4
         with:
           repository: microsoft/vcpkg

@@ -13,7 +13,6 @@
 #include "LawnMower.h"
 #include "GridItem.h"
 #include <algorithm>
-#include <cstddef>
 #include <span>
 #include <vector>
 
@@ -114,69 +113,27 @@ class Board : public Widget, public ButtonListener
     {
         std::vector<Draw> mSource;
         std::vector<Draw> mSorted;
-        struct Change
-        {
-            Draw mPrevious;
-            std::size_t mIndex;
-            bool mHadPrevious;
-        };
-        std::vector<Change> mChanges;
 
         void Collect(std::size_t& theCount, bool& theChanged, Draw aDraw)
         {
             if (theCount == mSource.size())
             {
                 mSource.push_back(aDraw);
-                mChanges.push_back({{}, theCount, false});
                 theChanged = true;
             }
             else if (mSource[theCount] != aDraw)
             {
-                mChanges.push_back({mSource[theCount], theCount, true});
                 mSource[theCount] = aDraw;
                 theChanged = true;
             }
             ++theCount;
         }
 
-        void MaintainOrder(std::size_t theCount)
+        void Rebuild(std::size_t theCount)
         {
-            if (theCount == 0)
-            {
-                mSource.clear();
-                mSorted.clear();
-                mChanges.clear();
-                return;
-            }
-
-            const auto remove = [&](const Draw& aDraw)
-            {
-                const auto aPosition = std::lower_bound(mSorted.begin(), mSorted.end(), aDraw);
-                if (aPosition != mSorted.end() && *aPosition == aDraw)
-                    mSorted.erase(aPosition);
-            };
-            const auto insert = [&](const Draw& aDraw)
-            {
-                if (mSorted.empty() || !(aDraw < mSorted.back()))
-                {
-                    mSorted.push_back(aDraw);
-                    return;
-                }
-                const auto aPosition = std::lower_bound(mSorted.begin(), mSorted.end(), aDraw);
-                mSorted.insert(aPosition, aDraw);
-            };
-
-            // Remove the old keys before inserting replacements, including repeated keys.
-            for (const auto& aChange : mChanges)
-                if (aChange.mHadPrevious)
-                    remove(aChange.mPrevious);
-            for (std::size_t i = theCount; i < mSource.size(); ++i)
-                remove(mSource[i]);
-
             mSource.resize(theCount);
-            for (const auto& aChange : mChanges)
-                insert(mSource[aChange.mIndex]);
-            mChanges.clear();
+            mSorted.assign(mSource.begin(), mSource.end());
+            std::sort(mSorted.begin(), mSorted.end());
         }
     };
     static_assert(LAWNMOWER_POOL_CAPACITY <= 65536 && COIN_POOL_CAPACITY <= 65536 && GRID_ITEM_POOL_CAPACITY <= UINT16_MAX);

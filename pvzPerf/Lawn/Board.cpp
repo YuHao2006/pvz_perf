@@ -8711,12 +8711,12 @@ void Board::DrawGameObjects(Graphics* g)
 			auto& aDraws = theDraws[aSource];
 			if (!(theUsed & (1u << aSource)))
 			{
-				aDraws.MaintainOrder(0);
+				aDraws.Rebuild(0);
 				continue;
 			}
 			const auto& aState = theStates[aSource];
 			if (aState.mChanged || aState.mCount != aDraws.mSorted.size())
-				aDraws.MaintainOrder(aState.mCount);
+				aDraws.Rebuild(aState.mCount);
 		}
 		theSources = theUsed;
 	};

@@ -256,12 +256,15 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     {
         coordinateProbe->mX = 123.456789f;
         coordinateProbe->mY = -0.000123456789f;
-        coordinateProbe->mRootOriginX = 123.456789012345;
-        coordinateProbe->mRootScale = 1.3372819f;
+        if (coordinateProbe->IsBowlingNut())
+        {
+            coordinateProbe->mBowling.mRootOriginX = 123.456789012345;
+            coordinateProbe->mBowling.mRootScale = 1.3372819f;
+        }
         const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
         coordinateProbe->mNextLaunchTimeNs = now + 217'123'456;
         coordinateProbe->mLaunchWindowStartNs = now - 4'567'888;
-        coordinateProbe->mMagnetStartTimeNs = now - 400'123'457;
+        if (Plant::MagnetItemCount(coordinateProbe->mSeedType)) coordinateProbe->mMagnet.startTimeNs = now - 400'123'457;
         coordinateProbe->mWakeUpEndTimeNs = now + 12'345'679;
     }
     // Keep a real pool object with nonzero velocity-segment state so the
@@ -498,12 +501,15 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         }
         Plant* plant = nullptr;
         while (board.mPlants.IterateNext(plant))
-            append(plant->mX, plant->mY, plant->mRootOriginX,
-                plant->mRootBindingGeneration, plant->mRootScale, plant->mBowlingRowArrivalTimeNs,
+        {
+            const auto bowling = plant->IsBowlingNut() ? plant->mBowling : Plant::BowlingState{};
+            append(plant->mX, plant->mY, bowling.mRootOriginX,
+                bowling.mRootBindingGeneration, bowling.mRootScale, bowling.arrivalTimeNs,
                 plant->mNextLaunchTimeNs,
                 plant->mLaunchWindowStartNs,
-                ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs),plant->mMagnetStartTimeNs),
+                ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs),Plant::MagnetItemCount(plant->mSeedType) ? plant->mMagnet.startTimeNs : 0),
                 plant->mWakeUpEndTimeNs==0?0:std::max<std::int64_t>(0,ReanimClock::Subtract(plant->mWakeUpEndTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs))));
+        }
         Projectile* shot = nullptr;
         while (board.mProjectiles.IterateNext(shot))
         {
@@ -523,7 +529,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
                 // Unbound origins have no local age. Flat-tire X uses the same
                 // field as an explicitly persisted absolute speed-ramp anchor.
                 const auto temporalState = !motion->bound ? 0 :
-                    zombie->mFlatTires && motion == &zombie->mVelocityX ? motion->startTimeNs :
+                    zombie->HasFlatTires() && motion == &zombie->mVelocityX ? motion->startTimeNs :
                     ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs), motion->startTimeNs);
                 append(motion->origin, temporalState, motion->rate, motion->bound);
             }
@@ -567,7 +573,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     std::ifstream saved(roundtrip, std::ios::binary);
     const std::vector<std::uint8_t> savedBytes{
         std::istreambuf_iterator<char>(saved), std::istreambuf_iterator<char>()};
-    Require(LevelSaveFormat::IsCurrentDat64Header(savedBytes), "Production writer did not emit v4");
+    Require(LevelSaveFormat::IsCurrentDat64Header(savedBytes), "Production writer did not emit the current format");
     saved.close();
     const auto continueParticles = [&] {
         TodParticleSystem* system = nullptr;
@@ -742,13 +748,8 @@ int main(int argc, char** argv)
         catch (const SaveGameUpgradeRequired& error)
         {
             const std::string message = error.what();
-            Require(message.find("needs a format upgrade") != std::string::npos,
-                "Older save did not receive an upgrade explanation");
-            Require(message.find("bundled save converter") != std::string::npos &&
-                message.find("has not changed the original file") != std::string::npos,
-                "Upgrade message omitted converter guidance or preservation");
-            Require(message.find("damaged") == std::string::npos,
-                "An older supported format was described as damaged");
+            Require(message.find("Incompatible level save") != std::string::npos,
+                "Older save did not receive the incompatible format result");
             std::cout << "PASS production old-save rejection before Board access:\n" << message << '\n';
             return 0;
         }

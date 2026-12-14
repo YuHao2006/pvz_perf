@@ -24,7 +24,7 @@ constexpr std::size_t Size(Kind kind)
     switch (kind)
     {
     case Kind::Zombie: return 105;
-    case Kind::Plant: return 156;
+    case Kind::Plant: return 96; // 56 bytes of clocks/motion and five velocity pairs.
     case Kind::Projectile: return 8;
     case Kind::Coin: return 0;
     case Kind::LawnMower: return 0;

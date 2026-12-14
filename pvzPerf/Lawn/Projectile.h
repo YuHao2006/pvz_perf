@@ -46,6 +46,7 @@ public:
     float                   mAccZ;                  //+0x48
     float                   mShadowY;               //+0x4C
     bool                    mDead;                  //+0x50
+    std::uint16_t           mFirstTorchSlot = 0; // transient, in alignment padding
     ProjectileMotion        mMotionType;            //+0x58
     ProjectileType          mProjectileType;        //+0x5C
     std::int64_t            mCreationTimeNs;
@@ -135,8 +136,12 @@ public:
     void                    ConvertToPea(int theGridX);
     bool                    IsSplashDamage(Zombie* theZombie/* = nullptr*/);
     void                    PlayImpactSound(Zombie* theZombie);
-    bool                    IsZombieHitBySplash(Zombie* theZombie);
-    bool                    PeaAboutToHitTorchwood();
+    bool                    PeaAboutToHitTorchwood(const Rect& rect) const;
+    void                    TouchTorchwood(int col, const Rect& attack);
+    // Contacts run only during this shot's normal update.
+    void                    CheckTorchwoods(const class PlantCollisionPass& pass);
+    void                    CheckPortals();
+    void                    CheckPortal(const class GridItem& entrance, const class GridItem& exit);
 
 };
 

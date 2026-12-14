@@ -1,4 +1,5 @@
 #include "Plant.h"
+#include <bit>
 #include "Board.h"
 #include "Zombie.h"
 #include "Motion.h"
@@ -115,6 +116,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     ReanimationType mBodyReanimType;
     Zombie* mParentZombie;
     int mFromWave;
+    int mAvatarIndex;
     };
     using ZombieInitCaseFn = void (*)(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Zombie&, ZombieInitLocals&);
 
@@ -156,7 +158,6 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     z.mHelmMaxHealth = z.mHelmHealth;
     z.mBodyMaxHealth = z.mBodyHealth;
     z.mShieldMaxHealth = z.mShieldHealth;
-    z.mFlyingMaxHealth = z.mFlyingHealth;
     z.mDead = false;
 
 
@@ -243,7 +244,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     Reanimation* aBodyReanim = z.mApp->ReanimationGet(z.mBodyReanimID);
     Reanimation* aFlagReanim = z.mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FLAG, animationNowNs);
     aFlagReanim->PlayReanim(ReanimTrackId::Zombie_flag, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
-    z.mSpecialHeadReanimID = z.mApp->ReanimationGetID(aFlagReanim);
+    z.mHead.special = z.mApp->ReanimationGetID(aFlagReanim);
     ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Zombie_flaghand);
     AttachReanim(aTrackInstance->mAttachmentID, aFlagReanim, 0.0f, 0.0f);
     aBodyReanim->mFrameBasePose = 0;
@@ -595,7 +596,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     aBodyReanim->AssignRenderGroupToRange(ReanimTrackRanges::Zombie_bungi_leftarm_hand2, RENDER_GROUP_ARMS);
     aBodyReanim->SetTruncateDisappearingFramesAll( false);
 
-    z.mBungeeDrawPhase = BungeeDrawPhase::Grave;
+    z.mBungee.mBungeeDrawPhase = BungeeDrawPhase::Grave;
     z.mZombieRect = Rect(-20, 22, 110, 94);
     z.mZombieAttackRect = Rect(0, 0, 0, 0);
     z.mVariant = false;
@@ -662,7 +663,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     {
     z.PlayZombieReanim(ownerNowNs, ReanimTrackId::anim_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
     z.mSummonCounter = 500;
-    z.mBossHeadCounter = 5000;
+    z.mBoss->mBossHeadCounter = 5000;
     z.mZombiePhase = ZombiePhase::PHASE_BOSS_ENTER;
     }
     else
@@ -689,7 +690,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     aBodyReanim->SetVariantOption(ReanimTrackId::anim_head1, ReanimOptions::Zombie::anim_head1::BLANK);
     Reanimation* aHeadReanim = z.mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_PEASHOOTER, animationNowNs);
     aHeadReanim->PlayReanim(ReanimTrackId::anim_head_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
-    z.mSpecialHeadReanimID = z.mApp->ReanimationGetID(aHeadReanim);
+    z.mHead.special = z.mApp->ReanimationGetID(aHeadReanim);
     AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f);
     aBodyReanim->mFrameBasePose = 0;
     TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 65.0f, -5.0f, 0.2f, -1.0f, 1.0f);
@@ -710,7 +711,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Zombie_body);
     Reanimation* aHeadReanim = z.mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, animationNowNs);
     aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
-    z.mSpecialHeadReanimID = z.mApp->ReanimationGetID(aHeadReanim);
+    z.mHead.special = z.mApp->ReanimationGetID(aHeadReanim);
     AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f);
     aBodyReanim->mFrameBasePose = 0;
     TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 50.0f, 0.0f, 0.2f, -0.8f, 0.8f);
@@ -732,7 +733,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Zombie_body);
     Reanimation* aHeadReanim = z.mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_JALAPENO, animationNowNs);
     aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
-    z.mSpecialHeadReanimID = z.mApp->ReanimationGetID(aHeadReanim);
+    z.mHead.special = z.mApp->ReanimationGetID(aHeadReanim);
     AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f);
     aBodyReanim->mFrameBasePose = 0;
     TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 55.0f, -5.0f, 0.2f, -1.0f, 1.0f);
@@ -760,7 +761,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     aBodyReanim->SetVariantOption(ReanimTrackId::anim_head1, ReanimOptions::Zombie::anim_head1::BLANK);
     Reanimation* aHeadReanim = z.mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_GATLINGPEA, animationNowNs);
     aHeadReanim->PlayReanim(ReanimTrackId::anim_head_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
-    z.mSpecialHeadReanimID = z.mApp->ReanimationGetID(aHeadReanim);
+    z.mHead.special = z.mApp->ReanimationGetID(aHeadReanim);
     AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f);
     aBodyReanim->mFrameBasePose = 0;
     TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 65.0f, -5.0f, 0.2f, -1.0f, 1.0f);
@@ -786,7 +787,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     aBodyReanim->SetVariantOption(ReanimTrackId::anim_head1, ReanimOptions::Zombie::anim_head1::BLANK);
     Reanimation* aHeadReanim = z.mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SQUASH, animationNowNs);
     aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
-    z.mSpecialHeadReanimID = z.mApp->ReanimationGetID(aHeadReanim);
+    z.mHead.special = z.mApp->ReanimationGetID(aHeadReanim);
     AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f);
     aBodyReanim->mFrameBasePose = 0;
     TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 55.0f, -15.0f, 0.2f, -0.75f, 0.75f);
@@ -807,7 +808,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Zombie_body);
     Reanimation* aHeadReanim = z.mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_TALLNUT, animationNowNs);
     aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
-    z.mSpecialHeadReanimID = z.mApp->ReanimationGetID(aHeadReanim);
+    z.mHead.special = z.mApp->ReanimationGetID(aHeadReanim);
     AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f);
     aBodyReanim->mFrameBasePose = 0;
     TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 37.0f, 0.0f, 0.2f, -0.8f, 0.8f);
@@ -828,7 +829,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     Reanimation* aBodyReanim = z.mApp->ReanimationGet(z.mBodyReanimID);
     Reanimation* aFlagReanim = z.mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FLAG, animationNowNs);
     aFlagReanim->PlayReanim(ReanimTrackId::Zombie_flag, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
-    z.mSpecialHeadReanimID = z.mApp->ReanimationGetID(aFlagReanim);
+    z.mHead.special = z.mApp->ReanimationGetID(aFlagReanim);
     ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Zombie_flaghand);
     AttachReanim(aTrackInstance->mAttachmentID, aFlagReanim, 0.0f, 0.0f);
     aBodyReanim->mFrameBasePose = 0;
@@ -853,7 +854,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     aHeadReanim->PlayReanim(ReanimTrackId::anim_head1, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
     aHeadReanim->AssignRenderGroupToTrack(ReanimTrackId::anim_hair, RENDER_GROUP_HIDDEN);
 
-    z.mZombatarHeadReanimID = z.mApp->ReanimationGetID(aHeadReanim);
+    z.mHead.avatar = z.mApp->ReanimationGetID(aHeadReanim);
     AttachEffect* aAttachEffect = AttachReanim(aHeadTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f);
     aBodyReanim->mFrameBasePose = 0; // @Patoke: should &z be aBodyReanim? &z could be a bug in the original code
 
@@ -864,9 +865,9 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     z.mPhaseCounter = 150;
     z.mVariant = false;
 
-    if (z.mHasZombatar)
+    if (lc.mAvatarIndex >= 0)
     {
-    z.ApplyZombatarHead(z.mApp, &z.mApp->mPlayerInfo->mZombatars[z.mZombatarIndex]);
+    z.ApplyZombatarHead(z.mApp, &z.mApp->mPlayerInfo->mZombatars[lc.mAvatarIndex]);
     }
     ZombieInitializeTail(ownerNowNs, visualNowNs, animationNowNs, z, lc);
     },  // 33 ZOMBIE_ZOMBATAR
@@ -881,17 +882,16 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
 
     TOD_ASSERT(theType >= 0 && theType <= ZombieType::NUM_ZOMBIE_TYPES);
 
-    mHasZombatar = false;
+    int avatarIndex = -1;
     // GOTY 1073 rewrites a flag zombie to the dedicated Zombatar type before
     // the rest of initialization, then selects one saved avatar at random.
     if (theType == ZombieType::ZOMBIE_FLAG && mApp->mPlayerInfo &&
         mApp->mPlayerInfo->mNumZombatars > 0)
     {
         theType = ZombieType::ZOMBIE_ZOMBATAR;
-        mHasZombatar = true;
-        mZombatarIndex = Rand(mApp->mPlayerInfo->mNumZombatars);
-        if (mZombatarIndex >= mApp->mPlayerInfo->mNumZombatars)
-            mZombatarIndex = mApp->mPlayerInfo->mNumZombatars - 1;
+        avatarIndex = Rand(mApp->mPlayerInfo->mNumZombatars);
+        if (avatarIndex >= mApp->mPlayerInfo->mNumZombatars)
+            avatarIndex = mApp->mPlayerInfo->mNumZombatars - 1;
     }
 
     mRow = theRow;
@@ -905,8 +905,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     mWidth = 120;
     mHeight = 120;
     mFrame = 0;
-    mPrevFrame = 0;
-    mZombieType = theType;
+    ResetTypeState(theType);
     mVariant = theVariant;
     mIsEating = false;
     const auto aStatusNowNs = ownerNowNs;
@@ -917,6 +916,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     mIceTrapEndTimeNs = 0;
     mButteredEndTimeNs = 0;
     mMindControlled = false;
+    mGrabbedByKelp = false;
     mBlowingAway = false;
     mHasHead = true;
     mHasArm = true;
@@ -932,19 +932,15 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     mSpriteFramePeriodNs = 12 * 10'000'000LL;
     mAnimFrames = 12;
     mBirthTimeNs = aStatusNowNs;
-    mTargetCol = -1;
     mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
     mPhaseCounter = 0;
-    mHitUmbrella = false;
-    mBungeeDrawPhase = BungeeDrawPhase::Grave;
     mDroppedLoot = false;
     mRelatedZombieID = ZombieID::ZOMBIEID_NULL;
     mZombieRect = Rect(36, 0, 42, 115);
     mZombieAttackRect = Rect(50, 0, 20, 115);
     mPlayingSong = false;
     mFadeEndTimeNs = -1;
-    mFlatTires = false;
     mScaleZombie = 1.0f;
     mUseLadderCol = -1;
     mShieldHealth = 0;
@@ -955,23 +951,9 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     mOriginalAnimRate = 0.0f;
     mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
     mSummonCounter = 0;
-    mBossStompCounter = -1;
-    mBossBungeeCounter = -1;
-    mBossHeadCounter = -1;
     mBodyReanimID = ReanimationID::REANIMATIONID_NULL; mRootBindingGeneration = 0;
-    mTargetPlantID = PlantID::PLANTID_NULL;
-    mBossMode = 0;
-    mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
-    mSpecialHeadReanimID = ReanimationID::REANIMATIONID_NULL;
-    mTargetRow = -1;
-    mFireballRow = -1;
-    mIsFireBall = false;
     mMoweredReanimID = ReanimationID::REANIMATIONID_NULL;
     mLastPortalX = -1;
-    for (int i = 0; i < MAX_ZOMBIE_FOLLOWERS; i++)
-    {
-        mFollowerZombieID[i] = ZombieID::ZOMBIEID_NULL;
-    }
     if (mBoard && mBoard->IsFlagWave(mFromWave))
     {
         { mX += (40.0f); mRootBindingGeneration = 0; }
@@ -989,7 +971,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     // 各槽位结尾直呼 ZombieInitializeTail；case 内 return 原样即跳过尾部；
     // 越界哨兵走 else 直调（原 default 无操作后尾部照跑）。
     ZombieInitLocals aInitLocals{ZombieEffectPlacement::Lawn,
-        aZombieDef.mReanimationType, theParentZombie, theFromWave};
+        aZombieDef.mReanimationType, theParentZombie, theFromWave, avatarIndex};
     const unsigned aTypeIndex = static_cast<unsigned>(theType);
     if (aTypeIndex < static_cast<unsigned>(ZombieType::NUM_ZOMBIE_TYPES))
     {
@@ -1267,18 +1249,18 @@ void Zombie::PickBungeeZombieTarget(std::int64_t ownerNowNs, std::int64_t visual
     }
 
     TodWeightedGridArray* aGrid = TodPickFromWeightedGridArray(aPicks, aPickCount);
-    mTargetCol = aGrid->mX;
+    mBungee.mTargetCol = aGrid->mX;
     SetRow(aGrid->mY);
-    { mX = (mBoard->GridToPixelX(mTargetCol, mRow)); mRootBindingGeneration = 0; }
+    { mX = (mBoard->GridToPixelX(mBungee.mTargetCol, mRow)); mRootBindingGeneration = 0; }
     mY = (GetPosYBasedOnRow(mRow));
 }
 
 //0x524970
 void Zombie::BungeeDropZombie(std::int64_t ownerNowNs, Zombie* theDroppedZombie, int theGridX, int theGridY)
 {
-    mTargetCol = theGridX;
+    mBungee.mTargetCol = theGridX;
     SetRow(theGridY);
-    { mX = (mBoard->GridToPixelX(mTargetCol, mRow)); mRootBindingGeneration = 0; }
+    { mX = (mBoard->GridToPixelX(mBungee.mTargetCol, mRow)); mRootBindingGeneration = 0; }
     mY = (GetPosYBasedOnRow(mRow));
     PlayZombieReanim(ownerNowNs, ReanimTrackId::anim_raise, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 36.0f);
     mRelatedZombieID = mBoard->ZombieGetID(theDroppedZombie);
@@ -1365,16 +1347,16 @@ void Zombie::BungeeStealTarget(std::int64_t ownerNowNs)
 {
     PlayZombieReanim(ownerNowNs, ReanimTrackId::anim_grab, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 24.0f);
 
-    Plant* aPlant = mBoard->GetTopPlantAt(mTargetCol, mRow, PlantPriority::TOPPLANT_BUNGEE_ORDER);
+    Plant* aPlant = mBoard->GetTopPlantAt(mBungee.mTargetCol, mRow, PlantPriority::TOPPLANT_BUNGEE_ORDER);
     if (aPlant && !aPlant->NotOnGround())
     {
         TOD_ASSERT(aPlant->mSeedType != SeedType::SEED_GRAVEBUSTER);
 
         if (aPlant->mSeedType != SeedType::SEED_COBCANNON && aPlant->mSeedType != SeedType::SEED_GRAVEBUSTER)
         {
-            mTargetPlantID = (PlantID)mBoard->mPlants.DataArrayGetID(aPlant);
+            mBungee.mTargetPlantID = (PlantID)mBoard->mPlants.DataArrayGetID(aPlant);
             aPlant->mOnBungeeState = PlantOnBungeeState::GETTING_GRABBED_BY_BUNGEE;
-            mBungeeDrawPhase = BungeeDrawPhase::CarryingPlant;
+            mBungee.mBungeeDrawPhase = BungeeDrawPhase::CarryingPlant;
         }
     }
 }
@@ -1384,7 +1366,7 @@ void Zombie::BungeeLiftTarget(std::int64_t ownerNowNs)
 {
     PlayZombieReanim(ownerNowNs, ReanimTrackId::anim_raise, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 36.0f);
 
-    Plant* aPlant = mBoard->mPlants.DataArrayTryToGet((unsigned int)mTargetPlantID);
+    Plant* aPlant = mBoard->mPlants.DataArrayTryToGet((unsigned int)mBungee.mTargetPlantID);
     if (aPlant == nullptr)
         return;
 
@@ -1392,14 +1374,15 @@ void Zombie::BungeeLiftTarget(std::int64_t ownerNowNs)
     Zombie* aZombie = nullptr;
     while (mBoard->IterateZombies(aZombie))
     {
-        if (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE && aZombie != this && aZombie->mTargetPlantID == mTargetPlantID)
+        if (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE && aZombie != this && aZombie->mBungee.mTargetPlantID == mBungee.mTargetPlantID)
         {
-            aZombie->mTargetPlantID = PlantID::PLANTID_NULL;  // 修复类似于 IZ 蹦极刷阳光的 Bug
+            aZombie->mBungee.mTargetPlantID = PlantID::PLANTID_NULL;  // 修复类似于 IZ 蹦极刷阳光的 Bug
         }
     }
 #endif
 
     aPlant->mOnBungeeState = PlantOnBungeeState::RISING_WITH_BUNGEE;
+    mBoard->InvalidateLightCoverage(aPlant->mSeedType);
     mApp->PlayFoley(FoleyType::FOLEY_FLOOP);
 
     Reanimation* aPlantReanim = mApp->ReanimationTryToGet(aPlant->mBodyReanimID);
@@ -1409,9 +1392,9 @@ void Zombie::BungeeLiftTarget(std::int64_t ownerNowNs)
         aPlantReanim->ApplyRate(0.1f);
     }
 
-    if (aPlant->mSeedType == SeedType::SEED_CATTAIL && mBoard->GetTopPlantAt(mTargetCol, mRow, PlantPriority::TOPPLANT_ONLY_PUMPKIN))
+    if (aPlant->mSeedType == SeedType::SEED_CATTAIL && mBoard->GetTopPlantAt(mBungee.mTargetCol, mRow, PlantPriority::TOPPLANT_ONLY_PUMPKIN))
     {
-        mBoard->NewPlant(mTargetCol, mRow, SeedType::SEED_LILYPAD, SeedType::SEED_NONE);
+        mBoard->NewPlant(mBungee.mTargetCol, mRow, SeedType::SEED_LILYPAD, SeedType::SEED_NONE);
     }
 
     if (mApp->IsIZombieLevel())
@@ -1432,7 +1415,7 @@ void Zombie::BungeeLanding(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
     if (mAltitude > 40.0f)
         return;
 
-    Plant* aPlant = mBoard->FindUmbrellaPlant(mTargetCol, mRow);
+    Plant* aPlant = mBoard->FindUmbrellaPlant(mBungee.mTargetCol, mRow);
     if (aPlant)
     {
         mApp->PlaySample(SOUND_BOING);
@@ -1441,8 +1424,8 @@ void Zombie::BungeeLanding(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         aPlant->DoSpecial(ownerNowNs, visualNowNs, animationNowNs);
 
         mZombiePhase = ZombiePhase::PHASE_BUNGEE_RISING;
-        mHitUmbrella = true;
-        mBungeeDrawPhase = BungeeDrawPhase::Repelled;
+        mBungee.mHitUmbrella = true;
+        mBungee.mBungeeDrawPhase = BungeeDrawPhase::Repelled;
 
         return;
     }
@@ -1711,36 +1694,37 @@ void Zombie::ZombieCatapultFire(Plant* thePlant)
     aProjectile->mAccZ = 0.115f;
 }
 
+// Occupancy stores the leftmost column in the highest bits. Only visit
+// anchors, since a cob cannon also appears in the chain one column to its right.
+template<class Accept>
+static bool AnyGroundPlant(Board& board, int row, int firstCol, Accept accept)
+{
+    auto cells = board.OccupiedPlantCells(row, firstCol);
+    while (cells)
+    {
+        const int cell = static_cast<int>(std::bit_width(cells)) - 1;
+        cells ^= std::uint64_t{1} << cell;
+        const int col = MAX_GRID_SIZE_X - 1 - cell / PLANT_CELL_COUNT;
+        for (auto* plant = board.FirstCellAnchor(row, col, cell % PLANT_CELL_COUNT);
+             plant; plant = board.NextCellAnchor(plant))
+        {
+            if (plant->mPlantCol == col && !plant->NotOnGround() && accept(plant))
+                return true;
+        }
+    }
+    return false;
+}
+
 //0x525890
 Plant* Zombie::FindCatapultTarget()
 {
-    // 格桶链枚举（2026-10-03 第二批）：原为全池扫 mRow==mRow 行过滤 +
-    // (mX)>=(aPlant->mX)+100 像素窗 + !NotOnGround + !IsSpiky——行过滤改本行
-    // 9 格×4 层链全成员，其余条件逐字保留（含影子株=原池可见集）。
-    // 结果序无关：aTarget 恒为 GetTopPlantAt(最小合格列)（纯查询），
-    // 玉米炮双格双链命中由 mPlantCol 比较天然去重。
-    Plant* aTarget = nullptr;
-
-    for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
-    {
-        for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-        {
-            Plant* aPlant = mBoard->GetCellPlant(mRow, aCol, aLayer);
-            while (aPlant != nullptr)
-            {
-                if ((mX) >= (aPlant->mX) + 100 && !aPlant->NotOnGround() && !aPlant->IsSpiky())
-                {
-                    if (aTarget == nullptr || aPlant->mPlantCol < aTarget->mPlantCol)
-                    {
-                        aTarget = mBoard->GetTopPlantAt(aPlant->mPlantCol, aPlant->mRow, PlantPriority::TOPPLANT_CATAPULT_ORDER);
-                    }
-                }
-                aPlant = mBoard->NextCellPlant(aPlant);
-            }
-        }
-    }
-
-    return aTarget;
+    Plant* target = nullptr;
+    AnyGroundPlant(*mBoard, mRow, 0, [&](Plant* plant) {
+        if (mX >= plant->mX + 100 && !plant->IsSpiky())
+            target = mBoard->GetTopPlantAt(plant->mPlantCol, mRow, TOPPLANT_CATAPULT_ORDER);
+        return target != nullptr;
+    });
+    return target;
 }
 
 //0x5259D0
@@ -1983,16 +1967,7 @@ void Zombie::UpdateZombiePolevaulter(std::int64_t ownerNowNs)
 //0x526190
 bool Zombie::IsTanglekelpTarget()
 {
-    Plant* aPlant = nullptr;
-    while (mBoard->IteratePlants(aPlant))
-    {
-        if (aPlant->mSeedType == SeedType::SEED_TANGLEKELP && aPlant->mTargetZombieID == mBoard->ZombieGetID(this))
-        {
-            return true;
-        }
-    }
-
-    return false;
+    return mGrabbedByKelp;
 }
 
 //0x5261E0
@@ -2620,14 +2595,14 @@ void Zombie::UpdateZombiePeaHead()
 
     if (mPhaseCounter == 35)
     {
-        Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
 
         aHeadReanim->PlayReanim(ReanimTrackId::anim_shooting, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 35.0f);
     }
     // Preparation and firing can both be due in the same owner interval.
     if (mPhaseCounter == 0)
     {
-        Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
 
         aHeadReanim->PlayReanim(ReanimTrackId::anim_head_idle, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 15.0f);
         mApp->PlayFoley(FoleyType::FOLEY_THROW);
@@ -2666,7 +2641,7 @@ void Zombie::UpdateZombiePeaHead()
 void Zombie::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow)  // 此函数专用于在定义了 DO_FIX_BUGS 时修复火爆辣椒僵尸的 Bug
 {
     Zombie* aZombie = nullptr;
-    while (mBoard->IterateZombies(aZombie))
+    while (mBoard->IterateZombiesInRow(theRow, aZombie, ZombieSide::Normal))
     {
         if ((((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0) || aZombie->mRow == theRow) && aZombie->EffectedByDamage(127))
         {
@@ -2685,7 +2660,7 @@ void Zombie::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
     }
 
     Zombie* aBossZombie = mBoard->GetBossZombie();
-    if (aBossZombie && aBossZombie->mFireballRow == theRow)
+    if (aBossZombie && aBossZombie->mBoss->mFireballRow == theRow)
     {
         aBossZombie->BossDestroyIceballInRow(ownerNowNs);
     }
@@ -2708,62 +2683,30 @@ void Zombie::UpdateZombieJalapenoHead(std::int64_t ownerNowNs, std::int64_t visu
 
 #ifdef DO_FIX_BUGS
         if (mMindControlled)
-        {
             BurnRow(ownerNowNs, visualNowNs, animationNowNs, mRow);
-        }
         else
-        {
-            // 格桶链枚举（2026-10-03 第二批）：原为全池扫 mRow==mRow
-            // &&!NotOnGround 逐株 mPlantsEaten+++Die——行过滤改本行
-            // 9 格×4 层链全成员（含影子株=原池可见集），NotOnGround 过滤
-            // 逐字保留；Die 不摘链（ProcessDeleteQueue 摘），防御性前取；
-            // 玉米炮双格双链两次命中，第二次由先死株的 NotOnGround 过滤
-            // 兜住（=原单次命中）。
-            for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
-            {
-                for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-                {
-                    Plant* aPlant = mBoard->GetCellPlant(mRow, aCol, aLayer);
-                    while (aPlant != nullptr)
-                    {
-                        Plant* aNext = mBoard->NextCellPlant(aPlant);  // 先取：Die 不摘链但防御性前取
-                        //Rect aPlantRect = aPlant->GetPlantRect();
-                        if (!aPlant->NotOnGround())
-                        {
-                            mBoard->mPlantsEaten++;
-                            aPlant->Die(ownerNowNs, visualNowNs, animationNowNs);
-                        }
-                        aPlant = aNext;
-                    }
-                }
-            }
-        }
-#else
-        // 格桶链枚举（2026-10-03 第二批）：原为全池扫 mRow==mRow
-        // &&!NotOnGround 逐株 mPlantsEaten+++Die——行过滤改本行
-        // 9 格×4 层链全成员（含影子株=原池可见集），NotOnGround 过滤
-        // 逐字保留；Die 不摘链（ProcessDeleteQueue 摘），防御性前取；
-        // 玉米炮双格双链两次命中，第二次由先死株的 NotOnGround 过滤
-        // 兜住（=原单次命中）。
-        for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
-        {
-            for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-            {
-                Plant* aPlant = mBoard->GetCellPlant(mRow, aCol, aLayer);
-                while (aPlant != nullptr)
-                {
-                    Plant* aNext = mBoard->NextCellPlant(aPlant);  // 先取：Die 不摘链但防御性前取
-                    //Rect aPlantRect = aPlant->GetPlantRect();
-                    if (!aPlant->NotOnGround())
-                    {
-                        mBoard->mPlantsEaten++;
-                        aPlant->Die(ownerNowNs, visualNowNs, animationNowNs);
-                    }
-                    aPlant = aNext;
-                }
-            }
-        }
 #endif
+        {
+            // The high group is the leftmost column. Preserve ascending layer order.
+            auto cells = mBoard->OccupiedPlantCells(mRow, 0);
+            while (cells)
+            {
+                const int group = (std::bit_width(cells) - 1) / PLANT_CELL_COUNT;
+                const int col = MAX_GRID_SIZE_X - 1 - group;
+                const int shift = group * PLANT_CELL_COUNT;
+                const int layer = std::countr_zero(cells >> shift);
+                cells &= ~(std::uint64_t{1} << (shift + layer));
+                PlantCellTargets targets(*mBoard, mRow, col, layer);
+                while (auto* plant = targets.Next(*mBoard))
+                {
+                    if (!plant->NotOnGround())
+                    {
+                        ++mBoard->mPlantsEaten;
+                        plant->Die(ownerNowNs, visualNowNs, animationNowNs);
+                    }
+                }
+            }
+        }
 
         DieNoLoot(ownerNowNs, visualNowNs, animationNowNs);
     }
@@ -2777,7 +2720,7 @@ void Zombie::UpdateZombieGatlingHead()
 
     if (mPhaseCounter == 100)
     {
-        Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
 
         aHeadReanim->PlayReanim(ReanimTrackId::anim_shooting, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 38.0f);
     }
@@ -2818,7 +2761,7 @@ void Zombie::UpdateZombieGatlingHead()
     }
     if (mPhaseCounter == 0)
     {
-        Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
 
         aHeadReanim->PlayReanim(ReanimTrackId::anim_head_idle, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 15.0f);
         mPhaseCounter = 150;
@@ -2834,7 +2777,7 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
         PlayZombieReanim(ownerNowNs, ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 20, 12.0f);
         mHasHead = false;
 
-        Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
 
         aHeadReanim->PlayReanim(ReanimTrackId::anim_jumpup, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 24.0f);
         aHeadReanim->SetBoardDrawPlacement(DrawPlacement().Shifted(1));
@@ -2872,13 +2815,13 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
         int aPosX = TodAnimateCurveNs(500'000'000, 200'000'000, mPhaseCounter.mNanoseconds, 0, static_cast<int>(aDestX - mX), Curves::EaseInOut);
         int aPosY = TodAnimateCurveNs(500'000'000, 200'000'000, mPhaseCounter.mNanoseconds, 0, -20, Curves::EaseInOut);
 
-        Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
         aHeadReanim->mOverlayMatrix.m02 = (mX) + aPosX + 6.0f;
         aHeadReanim->mOverlayMatrix.m12 = (mY) + aPosY - 21.0f;
 
         if (mPhaseCounter == 0)
         {
-            aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+            aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
 
             aHeadReanim->PlayReanim(ReanimTrackId::anim_jumpdown, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 60.0f);
             mZombiePhase = ZombiePhase::PHASE_SQUASH_FALLING;
@@ -2905,7 +2848,7 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
         }
 #endif
 
-        Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
         aHeadReanim->mOverlayMatrix.m02 = (mX) + 6.0f + aDestX - (mX);
         aHeadReanim->mOverlayMatrix.m12 = (mY) - 21.0f + aPosY;
 
@@ -2918,11 +2861,11 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
 
                 Zombie* aZombie = nullptr;
                 // 行段路径（2026-10-04 全量转换）：Boss‖mRow 候选集，apply-all 与序无关
-                while (mBoard->IterateZombiesInRow(mRow, aZombie))
+                while (mBoard->IterateZombiesInRow(mRow, aZombie, ZombieSide::Normal))
                 {
                     if ((aZombie->mRow == mRow || ((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0)) && aZombie->EffectedByDamage(13U))
                     {
-                        Rect aZombieRect = aZombie->GetZombieRect();
+                        Rect aZombieRect = aZombie->GetHorizontalZombieRect();
                         if (GetRectOverlap(aAttackRect, aZombieRect) > (aZombie->mZombieType == ZombieType::ZOMBIE_FOOTBALL ? -20 : 0))
                         {
                             aZombie->TakeDamage(ownerNowNs, visualNowNs, animationNowNs, 1800, 18U);
@@ -2953,9 +2896,9 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
 
     if (mZombiePhase == ZombiePhase::PHASE_SQUASH_DONE_FALLING && mPhaseCounter == 0)
     {
-        Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
         aHeadReanim->ReanimationDie();
-        mSpecialHeadReanimID = ReanimationID::REANIMATIONID_NULL;
+        mHead.special = ReanimationID::REANIMATIONID_NULL;
 
         TakeDamage(ownerNowNs, visualNowNs, animationNowNs, 1800, 9U);
     }
@@ -3214,7 +3157,8 @@ ZombieID Zombie::SummonBackupDancer(std::int64_t ownerNowNs, int theRow, int the
     aZombie->mRelatedZombieID = mBoard->ZombieGetID(this);
 
     aZombie->SetAnimRate(ownerNowNs, 0.0f);
-    aZombie->mMindControlled = mMindControlled;
+    if (mMindControlled)
+        mBoard->RegisterCharmedZombie(aZombie);
 
     int aParticleX = (int)(aZombie->mX) + 60;
     int aParticleY = (int)(aZombie->mY) + 110;
@@ -3828,7 +3772,7 @@ void Zombie::DropFlag(std::int64_t ownerNowNs)
             mZombieType != ZombieType::ZOMBIE_ZOMBATAR) || !mHasObject)
         return;
 
-    mApp->RemoveReanimation(mSpecialHeadReanimID);
+    mApp->RemoveReanimation(SpecialHeadID());
     ReanimShowRange(ReanimTrackRanges::anim_innerarm, RENDER_GROUP_NORMAL);
     ReanimShowTrack(ReanimTrackId::Zombie_flaghand, RENDER_GROUP_HIDDEN);
     ReanimShowTrack(ReanimTrackId::Zombie_innerarm_screendoor, RENDER_GROUP_HIDDEN);
@@ -3945,8 +3889,8 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
 
     if (Zombie::IsZombotany(mZombieType))
     {
-        mApp->ReanimationGet(mSpecialHeadReanimID)->ReanimationDie();
-        mSpecialHeadReanimID = ReanimationID::REANIMATIONID_NULL;
+        mApp->ReanimationGet(SpecialHeadID())->ReanimationDie();
+        mHead.special = ReanimationID::REANIMATIONID_NULL;
         return;
     }
 
@@ -4294,7 +4238,7 @@ void Zombie::SetupReanimForLostArm(std::int64_t ownerNowNs, unsigned int theDama
             }
             else if (mZombieType == ZombieType::ZOMBIE_FLAG)
             {
-                Reanimation* aHeadReanim = mApp->ReanimationTryToGet(mSpecialHeadReanimID);
+                Reanimation* aHeadReanim = mApp->ReanimationTryToGet(SpecialHeadID());
                 if (aHeadReanim)
                 {
                     aHeadReanim->SetVariantOption(ReanimTrackId::Zombie_flag, ReanimOptions::Zombie_flagpole::Zombie_flag::ZOMBIE_FLAG3);
@@ -4382,6 +4326,14 @@ void Zombie::UpdateDamageStates(std::int64_t ownerNowNs, std::int64_t visualNowN
 //0x52A580
 float Zombie::ZombieTargetLeadX(std::int64_t ownerNowNs, float theTime)
 {
+    const Rect hit = GetHorizontalZombieRect();
+    return ZombieTargetLeadX(ownerNowNs, theTime, hit.mX + hit.mWidth / 2);
+}
+
+float Zombie::ZombieTargetLeadX(std::int64_t ownerNowNs, float theTime, int centerX)
+{
+    if (theTime == 0.0f)
+        return static_cast<float>(centerX);
     const auto aStatusNowNs = ownerNowNs;
 
     float aSpeed = mVelX;
@@ -4398,10 +4350,8 @@ float Zombie::ZombieTargetLeadX(std::int64_t ownerNowNs, float theTime)
         aSpeed = 0.0f;
     }
 
-    Rect aZombieRect = GetZombieRect();
-    float aCurrentPosX = aZombieRect.mX + aZombieRect.mWidth / 2;
     float aDisplacementX = aSpeed * theTime;
-    return aCurrentPosX - aDisplacementX;
+    return centerX - aDisplacementX;
 }
 
 //0x52A610
@@ -4477,7 +4427,7 @@ bool Zombie::ZombieNotWalking(std::int64_t ownerNowNs)
 //0x52A7B0
 void Zombie::UpdateZamboni(std::int64_t ownerNowNs)
 {
-    if (mFlatTires)
+    if (HasFlatTires())
     {
         // Loaded flat tires may have no anchor. Store the current speed once;
         // The same segment timestamp anchors the flat-tire speed ramp.
@@ -4751,45 +4701,12 @@ Plant* Zombie::IsStandingOnSpikeweed()
     if (mZombieType == ZombieType::ZOMBIE_ZAMBONI || mZombieType == ZombieType::ZOMBIE_CATAPULT)
         return nullptr;
 
-    Rect aZombieRect = GetZombieRect();
-
-    // 格桶链枚举（2026-10-03 第二批）：原为全池扫 mRow==mRow 行过滤找
-    // 首个命中——改本行 9 格×4 层链全成员（含影子株=原池可见集），
-    // IsSpiky/!NotOnGround/高台/矩形相交条件逐字保留；池扫=槽位升序
-    // 首命中 → 最小槽位号决胜（地刺不可双格注册，无玉米炮去重问题）。
-    Plant* aBest = nullptr;
-    unsigned int aBestSlot = 0xFFFFFFFFu;
-    for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
-    {
-        for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-        {
-            Plant* aPlant = mBoard->GetCellPlant(mRow, aCol, aLayer);
-            while (aPlant != nullptr)
-            {
-                if (aPlant->IsSpiky() && !aPlant->NotOnGround() && (!mOnHighGround || aPlant->IsOnHighGround()))
-                {
-                    Rect aPlantAttackRect = aPlant->GetPlantAttackRect(PlantWeapon::WEAPON_PRIMARY);
-                    if (GetRectOverlap(aPlantAttackRect, aZombieRect) > 0)
-                    {
-                        const unsigned int aSlot = mBoard->PlantSlotOf(aPlant);
-                        if (aSlot < aBestSlot)
-                        {
-                            aBestSlot = aSlot;
-                            aBest = aPlant;
-                        }
-                    }
-                }
-                aPlant = mBoard->NextCellPlant(aPlant);
-            }
-        }
-    }
-
-    return aBest;
+    return mBoard->FindSpikeweed(*this);
 }
 
 void Zombie::CheckForZombieStep(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    if ((mZombieType == ZombieType::ZOMBIE_ZAMBONI || mZombieType == ZombieType::ZOMBIE_CATAPULT) && !mFlatTires)
+    if ((mZombieType == ZombieType::ZOMBIE_ZAMBONI || mZombieType == ZombieType::ZOMBIE_CATAPULT) && !HasFlatTires())
     {
         CheckSquish(ownerNowNs, visualNowNs, animationNowNs, ZombieAttackType::ATTACKTYPE_DRIVE_OVER);
     }
@@ -4860,7 +4777,7 @@ BoardDrawPlacement Zombie::DrawPlacement() const
 
     if (mZombieType == ZOMBIE_BUNGEE)
     {
-        switch (mBungeeDrawPhase)
+        switch (mBungee.mBungeeDrawPhase)
         {
         case BungeeDrawPhase::StreetPreview: return {Placement::Stage::Ground, 0, 0};
         case BungeeDrawPhase::Grave: return Placement::LawnRow(mRow, LawnApproachPosition::kBungee);
@@ -4905,17 +4822,17 @@ void Zombie::RestoreLegacyPlacementOrder(int theOrder)
     if (mZombieType == ZOMBIE_BUNGEE)
     {
         if (theOrder == RENDER_LAYER_GROUND)
-            mBungeeDrawPhase = BungeeDrawPhase::StreetPreview;
+            mBungee.mBungeeDrawPhase = BungeeDrawPhase::StreetPreview;
         else if (theOrder == RENDER_LAYER_TOP + 1)
-            mBungeeDrawPhase = BungeeDrawPhase::Repelled;
+            mBungee.mBungeeDrawPhase = BungeeDrawPhase::Repelled;
         else if (aRowOrder == RENDER_LAYER_GRAVE_STONE + 7)
-            mBungeeDrawPhase = BungeeDrawPhase::Grave;
+            mBungee.mBungeeDrawPhase = BungeeDrawPhase::Grave;
         else if (aRowOrder == RENDER_LAYER_PROJECTILE)
-            mBungeeDrawPhase = BungeeDrawPhase::CarryingPlant;
+            mBungee.mBungeeDrawPhase = BungeeDrawPhase::CarryingPlant;
         else if (aRowOrder == RENDER_LAYER_ZOMBIE + 4)
-            mBungeeDrawPhase = BungeeDrawPhase::Drop;
+            mBungee.mBungeeDrawPhase = BungeeDrawPhase::Drop;
         else
-            mBungeeDrawPhase = mHitUmbrella ? BungeeDrawPhase::Repelled : BungeeDrawPhase::Drop;
+            mBungee.mBungeeDrawPhase = mBungee.mHitUmbrella ? BungeeDrawPhase::Repelled : BungeeDrawPhase::Drop;
         return;
     }
     if (mZombieType == ZOMBIE_BOSS && aRowOrder == RENDER_LAYER_TOP + 4)
@@ -5299,8 +5216,8 @@ void Zombie::UpdatePlaying(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         // ICE4 的预期。此处保留的是按更新区间形成的窗口，不固定为某个时长；
         // 纳秒相位精度与移动插值不变，也不为它增加成员或存档记录。
         UpdateActions(ownerNowNs, visualNowNs, animationNowNs);
-        for (const auto id : {mBodyReanimID, mSpecialHeadReanimID, mZombatarHeadReanimID,
-            mMoweredReanimID, mBossFireBallReanimID})
+        for (const auto id : {mBodyReanimID, SpecialHeadID(), AvatarID(),
+            mMoweredReanimID, BossBallID()})
             if (auto* animation = mApp->ReanimationTryToGet(id))
                 animation->PrepareTimeAt(animation->mIsAttachment ? animationNowNs : visualNowNs);
         UpdateZombiePosition(ownerNowNs, visualNowNs, animationNowNs);
@@ -5582,6 +5499,12 @@ void Zombie::AnimateChewEffect(std::int64_t ownerNowNs)
     Plant* aPlant = FindPlantTarget(ZombieAttackType::ATTACKTYPE_CHEW);
     if (aPlant)
     {
+        // The chew effect can land on the opponent even when the plant took the bite.
+        if (auto* opponent = FindZombieTarget())
+        {
+            opponent->mShotFlashEndTimeNs = ownerNowNs + 250'000'000;
+            return;
+        }
         if (aPlant->mSeedType == SeedType::SEED_WALLNUT || aPlant->mSeedType == SeedType::SEED_TALLNUT)
         {
             auto aPlacement = BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile);
@@ -5621,7 +5544,6 @@ void Zombie::Animate(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
 {
     const auto aStatusNowNs = ownerNowNs;
 
-    mPrevFrame = mFrame;
     if (mZombiePhase == ZombiePhase::PHASE_JACK_IN_THE_BOX_POPPING ||
         mZombiePhase == ZombiePhase::PHASE_NEWSPAPER_MADDENING ||
         mZombiePhase == ZombiePhase::PHASE_DIGGER_RISING ||
@@ -6064,7 +5986,7 @@ void Zombie::DrawBungeeReanim(std::int64_t ownerNowNs, Graphics* g)
     }
     else
     {
-        Plant* aPlant = mBoard->mPlants.DataArrayTryToGet((unsigned int)mTargetPlantID);
+        Plant* aPlant = mBoard->mPlants.DataArrayTryToGet((unsigned int)mBungee.mTargetPlantID);
         if (aPlant)
         {
             Graphics aPlantGraphics(*g);
@@ -6384,7 +6306,7 @@ void Zombie::DrawBungeeCord(Graphics* g, int theOffsetX)
             aClipAmount = TodAnimateCurveFloat(0.0, 0.2, (static_cast<double>(aBossReanim->SamplePlayback().phaseNs) / aBossReanim->mPeriodNs), 55.0f, 0.0f, Curves::Linear);
         }
 
-        if (mTargetCol > aBoss->mTargetCol)
+        if (mBungee.mTargetCol > aBoss->mBoss->mTargetCol)
         {
             g->SetClipRect(Rect(-g->mTransX, aClipAmount - g->mTransY, BOARD_WIDTH, BOARD_HEIGHT));
             aSetClip = true;
@@ -7076,43 +6998,7 @@ bool Zombie::CanTargetPlant(Plant* thePlant, ZombieAttackType theAttackType)
 //0x52E780
 Plant* Zombie::FindPlantTarget(ZombieAttackType theAttackType)
 {
-    // 行扫改格桶（2026-10-03）：本行 9 格×4 层 ≤36 槽 vs 池扫 0..高水位
-    // （mMaxUsedCount，典型几十；2026-10-03 修正：原版本就只扫到高水位，非 1024 全扫）。
-    // 原全池按槽位序首命中；桶按列序遍历——多目标并列时以**槽位号**最小
-    // 者决胜（2026-10-03 二次修正：初版误用完整 ID 最小=世代键字典序≈
-    // 最早创建序，非槽位序；取 ID 低 16 位=槽位号才是原语义）。玉米炮
-    // 双格注册由同一植物两槽命中、同槽位号天然去重。NotOnGround 原版
-    // 此处不过滤，保持不过滤。
-    Rect aAttackRect = GetZombieAttackRect();
-
-    Plant* aBest = nullptr;
-    unsigned int aBestSlot = 0xFFFFFFFFu;
-    for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
-    {
-        for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-        {
-            // 链成员遍历（2026-10-03 二次修正：叠种时原池扫可见该层全部
-            // 成员，桶头单点会漏影子株——沿链走全成员，最小槽位决胜不变；
-            // 玉米炮双格双链命中由同一植物同槽位天然去重）
-            Plant* aPlant = mBoard->GetCellPlant(mRow, aCol, aLayer);
-            while (aPlant != nullptr)
-            {
-                Rect aPlantRect = aPlant->GetPlantRect();
-                if (GetRectOverlap(aAttackRect, aPlantRect) >= 20 && CanTargetPlant(aPlant, theAttackType))
-                {
-                    const unsigned int aSlot = mBoard->PlantSlotOf(aPlant);
-                    if (aSlot < aBestSlot)
-                    {
-                        aBestSlot = aSlot;
-                        aBest = aPlant;
-                    }
-                }
-                aPlant = mBoard->NextCellPlant(aPlant);
-            }
-        }
-    }
-
-    return aBest;
+    return mBoard->FindAttackPlant(*this, theAttackType, false);
 }
 
 //0x52E840
@@ -7121,56 +7007,70 @@ Zombie* Zombie::FindZombieTarget()
     if (mZombiePhase == ZombiePhase::PHASE_DIGGER_TUNNELING)
         return nullptr;
 
-    Rect aAttackRect = GetZombieAttackRect();
+    if (!mMindControlled && !mBoard->HasCharmedTarget(mRow))
+        return nullptr;
 
-    Zombie* aZombie = nullptr;
-    // 行段路径（2026-10-04 用户裁决简化）：归并迭代（行段∪全部 Boss）+
-    // 体内裸 row== 检查按真实行过滤 Boss——与 1073 池扫逐字同构（被控
-    // 近战可啃真实行上的 Boss）；first-match 语义由槽位归并序逐字保持
-    while (mBoard->IterateZombiesInRow(mRow, aZombie))
+    return FindBiteTargetInRow();
+}
+
+// Keep attack geometry and candidate traversal off the empty-opponent path.
+Zombie* Zombie::FindBiteTargetInRow()
+{
+    const Rect attack = GetHorizontalAttackRect();
+    const auto canBite = [&](Zombie& target)
     {
-        if (mMindControlled != aZombie->mMindControlled &&
-            !aZombie->IsFlying() &&
-            aZombie->mZombiePhase != ZombiePhase::PHASE_DIGGER_TUNNELING &&
-            aZombie->mZombiePhase != ZombiePhase::PHASE_BUNGEE_DIVING &&
-            aZombie->mZombiePhase != ZombiePhase::PHASE_BUNGEE_DIVING_SCREAMING &&
-            aZombie->mZombiePhase != ZombiePhase::PHASE_BUNGEE_RISING &&
-            aZombie->mZombieHeight != ZombieHeight::HEIGHT_GETTING_BUNGEE_DROPPED &&
-            !aZombie->IsDeadOrDying() &&
-            aZombie->mRow == mRow)
+        if (mMindControlled == target.mMindControlled || target.mRow != mRow ||
+            target.IsFlying() || target.IsDeadOrDying() ||
+            target.mZombiePhase == PHASE_DIGGER_TUNNELING ||
+            target.mZombiePhase == PHASE_BUNGEE_DIVING ||
+            target.mZombiePhase == PHASE_BUNGEE_DIVING_SCREAMING ||
+            target.mZombiePhase == PHASE_BUNGEE_RISING ||
+            target.mZombieHeight == HEIGHT_GETTING_BUNGEE_DROPPED)
+            return false;
+
+        const int overlap = GetRectOverlap(attack, target.GetHorizontalZombieRect());
+        return overlap >= 20 || (overlap >= 0 && target.mIsEating);
+    };
+
+    // Both paths retain the first eligible slot, including bosses in slot order.
+    std::span<const uint16_t> slots;
+    if (mBoard->TryGetTargetRow(mRow, slots, !mMindControlled))
+    {
+        for (const auto slot : slots)
         {
-            Rect aZombieRect = aZombie->GetZombieRect();
-            int aOverlap = GetRectOverlap(aAttackRect, aZombieRect);
-            if (aOverlap >= 20 || (aOverlap >= 0 && aZombie->mIsEating))
-            {
-                return aZombie;
-            }
+            auto& target = mBoard->mZombies.mBlock[slot].mItem;
+            if (canBite(target))
+                return &target;
         }
     }
-
+    else
+    {
+        Zombie* target = nullptr;
+        const auto side = mMindControlled ? ZombieSide::Normal : ZombieSide::Charmed;
+        while (mBoard->IterateZombiesInRow(mRow, target, side))
+        {
+            if (canBite(*target))
+                return target;
+        }
+    }
     return nullptr;
 }
 
 //0x52E920
 void Zombie::SquishAllInSquare(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theX, int theY, ZombieAttackType theAttackType)
 {
-    // 2026-10-03 格桶链枚举（用户方案）：原全池行格扫 → 该格 4 层链全成员
-    // （含影子株——原池扫本就可见全部成员；已压扁/被拎株的免疫由 Squish()
-    // 头部 NotOnGround 守卫处理，与原调用面逐字一致；玉米炮双格双链命中
-    // 同一株，Squish 幂等由该守卫保证）。O(链) 替 O(高水位)。
+    // Include the right half of a cannon when crushing a single square.
     for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
     {
-        Plant* aPlant = mBoard->GetCellPlant(theY, theX, aLayer);
-        while (aPlant != nullptr)
+        PlantCellTargets targets(*mBoard, theY, theX, aLayer);
+        while (auto* aPlant = targets.Next(*mBoard))
         {
-            Plant* aNext = mBoard->NextCellPlant(aPlant);  // 先取：Squish 不摘链但防御性前取
             if (!(theAttackType == ZombieAttackType::ATTACKTYPE_DRIVE_OVER && aPlant->IsSpiky()) &&
                 aPlant->mSeedType != SeedType::SEED_SPIKEROCK)
             {
                 mBoard->mPlantsEaten++;
                 aPlant->Squish(ownerNowNs, visualNowNs, animationNowNs);
             }
-            aPlant = aNext;
         }
     }
 }
@@ -7241,38 +7141,7 @@ void Zombie::CatapultDeath(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
 //0x52EDB0
 void Zombie::CheckSquish(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, ZombieAttackType theAttackType)
 {
-    Rect aAttackRect = GetZombieAttackRect();
-
-    // 格桶链枚举（2026-10-03 第二批）：原为全池扫 mRow==mRow + 攻击矩形
-    // 相交>=20 + CanTargetPlant + !IsSpiky 首命中即以该株 mPlantCol 调
-    // SquishAllInSquare 并 break——行过滤改本行 9 格×4 层链全成员（含
-    // 影子株=原池可见集），其余条件逐字保留；原站点不过滤 NotOnGround
-    // （守卫在 CanTargetPlant 内），链枚举同样不过滤；池扫=槽位升序首
-    // 命中 → 最小槽位号决胜（玉米炮双格双链命中同槽位号天然去重）。
-    Plant* aBest = nullptr;
-    unsigned int aBestSlot = 0xFFFFFFFFu;
-    for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
-    {
-        for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-        {
-            Plant* aPlant = mBoard->GetCellPlant(mRow, aCol, aLayer);
-            while (aPlant != nullptr)
-            {
-                Rect aPlantRect = aPlant->GetPlantRect();
-                if (GetRectOverlap(aAttackRect, aPlantRect) >= 20 && CanTargetPlant(aPlant, theAttackType) && !aPlant->IsSpiky())
-                {
-                    const unsigned int aSlot = mBoard->PlantSlotOf(aPlant);
-                    if (aSlot < aBestSlot)
-                    {
-                        aBestSlot = aSlot;
-                        aBest = aPlant;
-                    }
-                }
-                aPlant = mBoard->NextCellPlant(aPlant);
-            }
-        }
-    }
-
+    Plant* aBest = mBoard->FindAttackPlant(*this, theAttackType, true);
     if (aBest != nullptr)
     {
         SquishAllInSquare(ownerNowNs, visualNowNs, animationNowNs, aBest->mPlantCol, aBest->mRow, theAttackType);
@@ -7424,7 +7293,7 @@ void Zombie::ConvertToNormalZombie(std::int64_t ownerNowNs)
 
 
 
-    mZombieType = ZombieType::ZOMBIE_NORMAL;
+    ResetTypeState(ZombieType::ZOMBIE_NORMAL);
     mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     mZombieAttackRect = Rect(50, 0, 20, 115);
 
@@ -7596,20 +7465,19 @@ void Zombie::CheckIfPreyCaught(std::int64_t ownerNowNs, std::int64_t visualNowNs
     }
 
     Zombie* aZombie = FindZombieTarget();
+    // A charmed zombie only chews a plant while fighting another zombie.
+    if (!mMindControlled || aZombie)
+    {
+        if (auto* plant = FindPlantTarget(ZombieAttackType::ATTACKTYPE_CHEW))
+        {
+            EatPlant(ownerNowNs, visualNowNs, animationNowNs, plant);
+            return;
+        }
+    }
     if (aZombie)
     {
         EatZombie(ownerNowNs, visualNowNs, animationNowNs, aZombie);
         return;
-    }
-
-    if (!mMindControlled)
-    {
-        Plant* aPlant = FindPlantTarget(ZombieAttackType::ATTACKTYPE_CHEW);
-        if (aPlant)
-        {
-            EatPlant(ownerNowNs, visualNowNs, animationNowNs, aPlant);
-            return;
-        }
     }
 
     if (mApp->IsIZombieLevel() && mBoard->mChallenge->IZombieEatBrain(this))
@@ -7723,7 +7591,7 @@ void Zombie::CheckForHighGround()
 void Zombie::StartMindControlled()
 {
     mApp->PlaySample(SOUND_MINDCONTROLLED);
-    mMindControlled = true;
+    mBoard->RegisterCharmedZombie(this);
     if (mZombieType == ZombieType::ZOMBIE_ZAMBONI)
         mVelocityX = {};
     mLastPortalX = -1;
@@ -8180,7 +8048,7 @@ void Zombie::BungeeDropPlant(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
 {
     if (mZombiePhase == ZombiePhase::PHASE_BUNGEE_GRABBING)
     {
-        Plant* aPlant = mBoard->mPlants.DataArrayTryToGet(mTargetPlantID);
+        Plant* aPlant = mBoard->mPlants.DataArrayTryToGet(mBungee.mTargetPlantID);
         if (aPlant)
         {
             if (aPlant->mOnBungeeState == PlantOnBungeeState::GETTING_GRABBED_BY_BUNGEE)
@@ -8192,7 +8060,7 @@ void Zombie::BungeeDropPlant(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
                 aPlant->Die(ownerNowNs, visualNowNs, animationNowNs);
             }
 
-            mTargetPlantID = PlantID::PLANTID_NULL;
+            mBungee.mTargetPlantID = PlantID::PLANTID_NULL;
         }
     }
 }
@@ -8204,7 +8072,7 @@ void Zombie::BungeeDie(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
 
     if (mBoard)  // 原版没有这个判断，因为 mBoard 为空时 DataArrayTryToGet() 不会实际用到 mBoard，此处为了确保安全就加上了这个判断
     {
-        Plant* aPlant = mBoard->mPlants.DataArrayTryToGet((unsigned int)mTargetPlantID);
+        Plant* aPlant = mBoard->mPlants.DataArrayTryToGet((unsigned int)mBungee.mTargetPlantID);
         if (aPlant)
         {
             mBoard->mPlantsEaten++;
@@ -8226,7 +8094,7 @@ void Zombie::DieNoLoot(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
     AttachmentDie(mAttachmentID);
     mApp->RemoveReanimation(mBodyReanimID);
     mApp->RemoveReanimation(mMoweredReanimID);
-    mApp->RemoveReanimation(mSpecialHeadReanimID);
+    mApp->RemoveReanimation(SpecialHeadID());
 
     mDead = true;
     TrySpawnLevelAward();
@@ -8606,7 +8474,7 @@ int Zombie::TakeHelmDamage(std::int64_t ownerNowNs, int theDamage, unsigned int 
         // B 形态 -> 常量二维表 kHelmDamageImages（原 12 支链合并）：行序 =
         // HelmType 枚举序 0..9（count_last=HELMTYPE_TALLNUT 锚定，无 NUM 哨兵），
         // 列序 = 损伤档 1..2；mTrack=None = 无 case 槽（与有效轨道的默认选项0分开）。
-        // WALLNUT/TALLNUT 四支目标为 mSpecialHeadReanimID
+        // WALLNUT/TALLNUT 四支目标为 SpecialHeadID()
         // 头部 reanim（mUseHeadReanim 位）；TRAFFIC_CONE 两支原条件带
         // `&& aBodyReanim` 判空（mGuardNullBody 位，空时跳过 = 原落空）；
         // 其余支原 TOD_ASSERT 仅 debug 生效，统一保留一处。
@@ -8645,7 +8513,7 @@ int Zombie::TakeHelmDamage(std::int64_t ownerNowNs, int theDamage, unsigned int 
         {
             if (kHelmDamageImages[aHelmIndex][aDamageSlot].mUseHeadReanim)
             {
-                Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+                Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
                 aHeadReanim->SetVariantOption(kHelmDamageImages[aHelmIndex][aDamageSlot].mTrack,
                     kHelmDamageImages[aHelmIndex][aDamageSlot].mOption);
             }
@@ -8955,6 +8823,7 @@ Zombie::~Zombie()
 {
     AttachmentDie(mAttachmentID);
     StopZombieSound();
+    ClearTypeState();
 }
 
 //0x531990
@@ -9079,7 +8948,7 @@ bool Zombie::EffectedByDamage(unsigned int theDamageRangeFlags)
         return TestBit(theDamageRangeFlags, (int)DamageRangeFlags::DAMAGES_OFF_GROUND);
     }
 
-    if (mZombieType != ZombieType::ZOMBIE_BOBSLED && GetZombieRect().mX > WIDE_BOARD_WIDTH)
+    if (mZombieType != ZombieType::ZOMBIE_BOBSLED && GetHorizontalZombieRect().mX > WIDE_BOARD_WIDTH)
     {
         return false;  // 除雪橇僵尸小队外，场外的僵尸不会受到攻击
     }
@@ -9115,7 +8984,7 @@ void Zombie::SetRow(int theRow)
     mRow = theRow;
     mSceneDrawSlot = ZombieSceneDrawSlot::None;
     if (mZombieType == ZOMBIE_BUNGEE)
-        mBungeeDrawPhase = BungeeDrawPhase::Drop;
+        mBungee.mBungeeDrawPhase = BungeeDrawPhase::Drop;
     mEffectPlacement = ZombieEffectPlacement::Lawn;
     if (mBoard != nullptr)
     {
@@ -9237,8 +9106,7 @@ bool Zombie::ZombieTypeCanGoOnHighGround(ZombieType theZombieType)
     return theZombieType != ZombieType::ZOMBIE_ZAMBONI && theZombieType != ZombieType::ZOMBIE_BOBSLED;
 }
 
-//0x5320B0
-Rect Zombie::GetZombieRect()
+Rect Zombie::GetHorizontalZombieRect()
 {
     Rect aZombieRect = mZombieRect;
     if (IsWalkingBackwards())
@@ -9246,9 +9114,17 @@ Rect Zombie::GetZombieRect()
         aZombieRect.mX = mWidth - aZombieRect.mX - aZombieRect.mWidth;
     }
 
+    aZombieRect.mX += static_cast<int>(mX);
+    return aZombieRect;
+}
+
+//0x5320B0
+Rect Zombie::GetZombieRect()
+{
+    Rect aZombieRect = GetHorizontalZombieRect();
     ZombieDrawPosition aDrawPos;
     GetDrawPos(aDrawPos);
-    aZombieRect.Offset((mX), (mY) + aDrawPos.mBodyY);
+    aZombieRect.mY += static_cast<int>(mY + aDrawPos.mBodyY);
     if (aDrawPos.mClipHeight > CLIP_HEIGHT_LIMIT)
     {
         aZombieRect.mHeight -= aDrawPos.mClipHeight;
@@ -9261,7 +9137,7 @@ Rect Zombie::GetZombieRect()
 }
 
 //0x532140
-Rect Zombie::GetZombieAttackRect()
+Rect Zombie::GetHorizontalAttackRect()
 {
     Rect aAttackRect = mZombieAttackRect;
     if (mZombiePhase == ZombiePhase::PHASE_POLEVAULTER_IN_VAULT || mZombiePhase == ZombiePhase::PHASE_DOLPHIN_IN_JUMP)
@@ -9274,9 +9150,16 @@ Rect Zombie::GetZombieAttackRect()
         aAttackRect.mX = mWidth - aAttackRect.mX - aAttackRect.mWidth;
     }
 
+    aAttackRect.mX += static_cast<int>(mX);
+    return aAttackRect;
+}
+
+Rect Zombie::GetZombieAttackRect()
+{
+    Rect aAttackRect = GetHorizontalAttackRect();
     ZombieDrawPosition aDrawPos;
     GetDrawPos(aDrawPos);
-    aAttackRect.Offset((mX), (mY) + aDrawPos.mBodyY);
+    aAttackRect.mY += static_cast<int>(mY + aDrawPos.mBodyY);
     if (aDrawPos.mClipHeight > CLIP_HEIGHT_LIMIT)
     {
         aAttackRect.mHeight -= aDrawPos.mClipHeight;
@@ -9380,32 +9263,7 @@ bool Zombie::IsTangleKelpTarget()
     if (mZombieHeight == ZombieHeight::HEIGHT_DRAGGED_UNDER)
         return true;
 
-    Plant* aPlant = nullptr;
-    while (mBoard->IteratePlants(aPlant))
-    {
-        if (aPlant->mSeedType == SeedType::SEED_TANGLEKELP && aPlant->mTargetZombieID == mBoard->ZombieGetID(this))
-        {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-bool Zombie::IsSquashTarget(Plant* theExcept)
-{
-    ZombieID anId = mBoard->ZombieGetID(this);
-
-    Plant* aPlant = nullptr;
-    while (mBoard->IteratePlants(aPlant))
-    {
-        if (aPlant != theExcept && aPlant->mSeedType == SeedType::SEED_SQUASH && aPlant->mTargetZombieID == anId)
-        {
-            return true;
-        }
-    }
-
-    return false;
+    return mGrabbedByKelp;
 }
 
 bool Zombie::IsFireResistant()
@@ -9449,7 +9307,7 @@ void Zombie::RemoveButter(std::int64_t ownerNowNs)
 
     if (Zombie::IsZombotany(mZombieType))
     {
-        Reanimation* aHeadReanim = mApp->ReanimationTryToGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationTryToGet(SpecialHeadID());
         if (aHeadReanim)
         {
             if (mZombieType == ZombieType::ZOMBIE_PEA_HEAD && aHeadReanim->IsAnimPlaying(ReanimTrackId::anim_shooting))
@@ -9507,7 +9365,7 @@ void Zombie::ApplyButter(std::int64_t ownerNowNs)
     }
     else if (Zombie::IsZombotany(mZombieType))
     {
-        Reanimation* aHeadReanim = mApp->ReanimationTryToGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationTryToGet(SpecialHeadID());
         if (aHeadReanim)
         {
 
@@ -9689,8 +9547,8 @@ void Zombie::ApplyBurn(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
 
     if (mZombieType == ZombieType::ZOMBIE_SQUASH_HEAD && !mHasHead)
     {
-        mApp->RemoveReanimation(mSpecialHeadReanimID);
-        mSpecialHeadReanimID = ReanimationID::REANIMATIONID_NULL;
+        mApp->RemoveReanimation(SpecialHeadID());
+        mHead.special = ReanimationID::REANIMATIONID_NULL;
     }
 
     if (mIceTrapEndTimeNs > aStatusNowNs)
@@ -9726,7 +9584,7 @@ void Zombie::ApplyBurn(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
     else if (mZombieType == ZOMBIE_BUNGEE || mZombieType == ZOMBIE_YETI || Zombie::IsZombotany(mZombieType) || IsBobsledTeamWithSled() || IsFlying() || !mHasHead)
     {
         SetAnimRate(ownerNowNs, 0.0f);
-        Reanimation* aHeadReanim = mApp->ReanimationTryToGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationTryToGet(SpecialHeadID());
         if (aHeadReanim)
         {
 
@@ -9995,8 +9853,8 @@ void Zombie::PlayDeathAnim(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
     }
     if (mZombieType == ZombieType::ZOMBIE_SQUASH_HEAD && !mHasHead)
     {
-        mApp->RemoveReanimation(mSpecialHeadReanimID);
-        mSpecialHeadReanimID = ReanimationID::REANIMATIONID_NULL;
+        mApp->RemoveReanimation(SpecialHeadID());
+        mHead.special = ReanimationID::REANIMATIONID_NULL;
     }
 
     mVelX = 0.0f;
@@ -10058,7 +9916,7 @@ void Zombie::PlayDeathAnim(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
             theRate = 18.0f;
 
             z.BossDie(ownerNowNs, visualNowNs, animationNowNs);
-            Reanimation* aHeadReanim = z.mApp->ReanimationGet(z.mSpecialHeadReanimID);
+            Reanimation* aHeadReanim = z.mApp->ReanimationGet(z.SpecialHeadID());
 
             aHeadReanim->PlayReanim(ReanimTrackId::anim_death, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, theRate);
         },  // 25 ZOMBIE_BOSS
@@ -10286,7 +10144,7 @@ void Zombie::UpdateDeath(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
             }
         }
 
-        Reanimation* aHeadReanim = mApp->ReanimationTryToGet(mSpecialHeadReanimID);
+        Reanimation* aHeadReanim = mApp->ReanimationTryToGet(SpecialHeadID());
         if (aBodyReanim->ShouldTriggerTimedEvent(0.93f))
         {
             mBoard->mShakeCounter = 12;
@@ -10384,7 +10242,7 @@ bool Zombie::HasShadow()
 
     if (mZombieType == ZombieType::ZOMBIE_BUNGEE)
     {
-        if (!IsOnBoard() || mHitUmbrella)
+        if (!IsOnBoard() || mBungee.mHitUmbrella)
         {
             return false;
         }
@@ -10754,7 +10612,7 @@ void Zombie::DrawBossFireBall(Graphics* g)
 {
     MakeParentGraphicsFrame(g);
 
-    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBossFireBallReanimID);
+    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBoss->mBossFireBallReanimID);
     if (aFireBallReanim)
     {
         aFireBallReanim->DrawRenderGroup(g, RENDER_GROUP_NORMAL);
@@ -10774,12 +10632,12 @@ void Zombie::DrawBossBackArm(std::int64_t ownerNowNs, Graphics* g, const ZombieD
     float aImageOffsetY = 0.0f;
     if (mZombiePhase == PHASE_BOSS_DROP_RV)
     {
-        aImageOffsetY = (mTargetRow - 1) * 85.0f - mTargetCol * 20.0f;
-        aImageOffsetX = mTargetCol * 80.0f;
+        aImageOffsetY = (mBoss->mTargetRow - 1) * 85.0f - mBoss->mTargetCol * 20.0f;
+        aImageOffsetX = mBoss->mTargetCol * 80.0f;
     }
     else if (mZombiePhase == PHASE_BOSS_BUNGEES_ENTER || mZombiePhase == PHASE_BOSS_BUNGEES_DROP || mZombiePhase == PHASE_BOSS_BUNGEES_LEAVE)
     {
-        aImageOffsetX = mTargetCol * 80.0f - 23.0f;
+        aImageOffsetX = mBoss->mTargetCol * 80.0f - 23.0f;
     }
 
     Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
@@ -10800,11 +10658,11 @@ void Zombie::BossRVAttack(std::int64_t ownerNowNs)
     RemoveColdEffects(ownerNowNs);
     mZombiePhase = ZombiePhase::PHASE_BOSS_DROP_RV;
 #ifdef DO_FIX_BUGS
-    mTargetRow = RandRangeInt(0, mBoard->StageHas6Rows() ? 4 : 3);  // 泳池僵王兼容
+    mBoss->mTargetRow = RandRangeInt(0, mBoard->StageHas6Rows() ? 4 : 3);  // 泳池僵王兼容
 #else
-    mTargetRow = RandRangeInt(0, 3);
+    mBoss->mTargetRow = RandRangeInt(0, 3);
 #endif
-    mTargetCol = RandRangeInt(0, 2);
+    mBoss->mTargetCol = RandRangeInt(0, 2);
 
     PlayZombieReanim(ownerNowNs, ReanimTrackId::anim_RV_1, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 16.0f);
     mApp->PlayFoley(FoleyType::FOLEY_HYDRAULIC_SHORT);
@@ -10813,14 +10671,8 @@ void Zombie::BossRVAttack(std::int64_t ownerNowNs)
 //0x534B90
 void Zombie::BossRVLanding(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    Plant* aPlant = nullptr;
-    while (mBoard->IteratePlants(aPlant))
-    {
-        if (aPlant->mRow >= mTargetRow && aPlant->mRow <= mTargetRow + 1 && aPlant->mPlantCol >= mTargetCol && aPlant->mPlantCol <= mTargetCol + 2)
-        {
-            aPlant->Squish(ownerNowNs, visualNowNs, animationNowNs);
-        }
-    }
+    mBoard->SquishPlantArea(mBoss->mTargetRow, mBoss->mTargetCol, mBoss->mTargetCol + 2,
+        ownerNowNs, visualNowNs, animationNowNs);
 
     mBoard->mShakeCounter = 12;
     mBoard->mShakeAmountX = 1;
@@ -10828,14 +10680,14 @@ void Zombie::BossRVLanding(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
     mApp->PlaySample(SOUND_RVTHROW);
 
     mSummonCounter = 500;
-    mBossHeadCounter = 5000;
-    if (mBossMode >= 1)
+    mBoss->mBossHeadCounter = 5000;
+    if (mBoss->mBossMode >= 1)
     {
-        mBossStompCounter = 4000;
+        mBoss->mBossStompCounter = 4000;
     }
-    if (mBossMode >= 2)
+    if (mBoss->mBossMode >= 2)
     {
-        mBossBungeeCounter = 6500;
+        mBoss->mBossBungeeCounter = 6500;
     }
 }
 
@@ -10868,27 +10720,27 @@ void Zombie::BossSpawnAttack(std::int64_t ownerNowNs)
 {
     RemoveColdEffects(ownerNowNs);
     mZombiePhase = ZombiePhase::PHASE_BOSS_SPAWNING;
-    if (mBossMode == 0)
+    if (mBoss->mBossMode == 0)
     {
         mSummonCounter = RandRangeInt(450, 550);
     }
-    else if (mBossMode == 1)
+    else if (mBoss->mBossMode == 1)
     {
         mSummonCounter = RandRangeInt(350, 450);
     }
-    else if (mBossMode == 2)
+    else if (mBoss->mBossMode == 2)
     {
         mSummonCounter = RandRangeInt(150, 250);
     }
 
-    mTargetRow = mBoard->PickRowForNewZombie(ZombieType::ZOMBIE_NORMAL);
+    mBoss->mTargetRow = mBoard->PickRowForNewZombie(ZombieType::ZOMBIE_NORMAL);
 
     // B 形态 -> 常量表 kBossSpawnTracks[5]（见函数前 namespace）：整型直下标；
     // default（DO_FIX_BUGS 回退/断言）保留表外。
     ReanimTrackId aTrackName{};  // 显式零初始化（clang -Wsometimes-uninitialized：else 分支 TOD_ASSERT(false) 后不可达但编译器仍告警）
-    if (static_cast<unsigned>(mTargetRow) < 5)
+    if (static_cast<unsigned>(mBoss->mTargetRow) < 5)
     {
-        aTrackName = kBossSpawnTracks[mTargetRow];
+        aTrackName = kBossSpawnTracks[mBoss->mTargetRow];
     }
     else
     {
@@ -10923,7 +10775,7 @@ void Zombie::BossSpawnContact(std::int64_t ownerNowNs)
     else
     {
         int aZombieTypeCount = LENGTH(gBossZombieList);
-        if (mTargetRow == 0)
+        if (mBoss->mTargetRow == 0)
         {
             TOD_ASSERT(gBossZombieList[aZombieTypeCount - 1] == ZombieType::ZOMBIE_GARGANTUAR);
             aZombieTypeCount--;
@@ -10932,7 +10784,7 @@ void Zombie::BossSpawnContact(std::int64_t ownerNowNs)
         aZombieType = TodPickFromArray(gBossZombieList, aZombieTypeCount);
     }
 
-    Zombie* aZombie = mBoard->AddZombieInRow(aZombieType, mTargetRow, 0);
+    Zombie* aZombie = mBoard->AddZombieInRow(aZombieType, mBoss->mTargetRow, 0);
     { aZombie->mX = (600.0f); aZombie->mRootBindingGeneration = 0; }
 }
 
@@ -10941,7 +10793,7 @@ void Zombie::BossStompAttack(std::int64_t ownerNowNs)
 {
     RemoveColdEffects(ownerNowNs);
     mZombiePhase = ZombiePhase::PHASE_BOSS_STOMPING;
-    mBossStompCounter = RandRangeInt(5500, 6500);
+    mBoss->mBossStompCounter = RandRangeInt(5500, 6500);
 
     int aRowsCount = 0;
     int aRowArray[4];
@@ -10957,9 +10809,9 @@ void Zombie::BossStompAttack(std::int64_t ownerNowNs)
     if (aRowsCount == 0)
         return;
 
-    mTargetRow = TodPickFromArray(aRowArray, aRowsCount);
+    mBoss->mTargetRow = TodPickFromArray(aRowArray, aRowsCount);
 
-    // 踩踏行->轨道直下标表（段表化战役 2026-10-07）：mTargetRow 源自
+    // 踩踏行->轨道直下标表（段表化战役 2026-10-07）：mBoss->mTargetRow 源自
     // TodPickFromArray 于 BossCanStompRow 行号集（i=0..3），值域封闭。
     // 原 default: TOD_ASSERT 纯防御；release 下原为未初始化 aTrackName
     // 传入（UB），表化后越界守卫安全跳过踩踏动画——foley 播放位置在
@@ -10972,9 +10824,9 @@ void Zombie::BossStompAttack(std::int64_t ownerNowNs)
     };
     static_assert(sizeof(kBossStompTracks) / sizeof(kBossStompTracks[0]) == 4,
         "踩踏轨道槽位须与目标行值域同步");
-    if ((unsigned)mTargetRow < 4)
+    if ((unsigned)mBoss->mTargetRow < 4)
     {
-        PlayZombieReanim(ownerNowNs, kBossStompTracks[mTargetRow], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
+        PlayZombieReanim(ownerNowNs, kBossStompTracks[mBoss->mTargetRow], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
     }
     mApp->PlayFoley(FoleyType::FOLEY_HYDRAULIC_SHORT);
 }
@@ -10982,44 +10834,16 @@ void Zombie::BossStompAttack(std::int64_t ownerNowNs)
 //0x534F60
 bool Zombie::BossCanStompRow(int theRow)
 {
-    // 格桶链枚举（2026-10-03 第二批）：原为全池扫两行带过滤
-    // （mRow∈[theRow,theRow+1] && mPlantCol>=5 && !NotOnGround）任意
-    // 命中即真——行过滤改 theRow..theRow+1 各 9 格×4 层链全成员（含
-    // 影子株=原池可见集），!NotOnGround 与 mPlantCol>=5 逐字保留。
-    // mPlantCol>=5 必须逐株复检：玉米炮锚列 4 经右列链进入行枚举，
-    // 原池扫按裸 mPlantCol 不认它。布尔结果，次序无关。
-    for (int aRow = theRow; aRow <= theRow + 1; aRow++)
-    {
-        for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
-        {
-            for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-            {
-                Plant* aPlant = mBoard->GetCellPlant(aRow, aCol, aLayer);
-                while (aPlant != nullptr)
-                {
-                    if (!aPlant->NotOnGround() && aPlant->mPlantCol >= 5)
-                    {
-                        return true;
-                    }
-                    aPlant = mBoard->NextCellPlant(aPlant);
-                }
-            }
-        }
-    }
-    return false;
+    const auto canStomp = [](Plant*) { return true; };
+    return AnyGroundPlant(*mBoard, theRow, 5, canStomp) ||
+           AnyGroundPlant(*mBoard, theRow + 1, 5, canStomp);
 }
 
 //0x534FF0
 void Zombie::BossStompContact(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    Plant* aPlant = nullptr;
-    while (mBoard->IteratePlants(aPlant))
-    {
-        if (aPlant->mRow >= mTargetRow && aPlant->mRow <= mTargetRow + 1 && aPlant->mPlantCol >= 5)
-        {
-            aPlant->Squish(ownerNowNs, visualNowNs, animationNowNs);
-        }
-    }
+    mBoard->SquishPlantArea(mBoss->mTargetRow, 5, INT_MAX,
+        ownerNowNs, visualNowNs, animationNowNs);
 
     mBoard->mShakeCounter = 12;
     mBoard->mShakeAmountX = 1;
@@ -11032,8 +10856,8 @@ void Zombie::BossBungeeAttack(std::int64_t ownerNowNs)
 {
     RemoveColdEffects(ownerNowNs);
     mZombiePhase = ZombiePhase::PHASE_BOSS_BUNGEES_ENTER;
-    mBossBungeeCounter = RandRangeInt(4000, 5000);
-    mTargetCol = RandRangeInt(0, 2);
+    mBoss->mBossBungeeCounter = RandRangeInt(4000, 5000);
+    mBoss->mTargetCol = RandRangeInt(0, 2);
 
     PlayZombieReanim(ownerNowNs, ReanimTrackId::anim_bungee_1_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
     mApp->PlayFoley(FoleyType::FOLEY_HYDRAULIC_SHORT);
@@ -11048,9 +10872,9 @@ void Zombie::BossBungeeSpawn(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
     for (int i = 0; i < NUM_BOSS_BUNGEES; i++)
     {
         Zombie* aZombie = mBoard->AddZombieInRow(ZombieType::ZOMBIE_BUNGEE, 0, 0);
-        aZombie->PickBungeeZombieTarget(ownerNowNs, visualNowNs, animationNowNs, mTargetCol + i);
+        aZombie->PickBungeeZombieTarget(ownerNowNs, visualNowNs, animationNowNs, mBoss->mTargetCol + i);
         aZombie->mAltitude = (aZombie->mY) - 30.0f;
-        mFollowerZombieID[i] = mBoard->ZombieGetID(aZombie);
+        mBoss->mFollowerZombieID[i] = mBoard->ZombieGetID(aZombie);
     }
 }
 
@@ -11063,7 +10887,7 @@ void Zombie::BossBungeeLeave(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
 
     for (int i = 0; i < NUM_BOSS_BUNGEES; i++)
     {
-        Zombie* aZombie = mBoard->ZombieTryToGet(mFollowerZombieID[i]);
+        Zombie* aZombie = mBoard->ZombieTryToGet(mBoss->mFollowerZombieID[i]);
         if (aZombie && aZombie->mButteredEndTimeNs > aStatusNowNs)
         {
             aZombie->DieWithLoot(ownerNowNs, visualNowNs, animationNowNs);
@@ -11079,7 +10903,7 @@ bool Zombie::BossAreBungeesDone()
     int aBungeesRemaining = 0;
     for (int i = 0; i < NUM_BOSS_BUNGEES; i++)
     {
-        Zombie* aZombie = mBoard->ZombieTryToGet(mFollowerZombieID[i]);
+        Zombie* aZombie = mBoard->ZombieTryToGet(mBoss->mFollowerZombieID[i]);
         if (aZombie)
         {
             if (aZombie->mZombiePhase == ZombiePhase::PHASE_BUNGEE_RISING)
@@ -11097,7 +10921,7 @@ bool Zombie::BossAreBungeesDone()
 void Zombie::BossHeadAttack(std::int64_t ownerNowNs)
 {
     mZombiePhase = ZombiePhase::PHASE_BOSS_HEAD_ENTER;
-    mBossHeadCounter = RandRangeInt(4000, 5000);
+    mBoss->mBossHeadCounter = RandRangeInt(4000, 5000);
 
     PlayZombieReanim(ownerNowNs, ReanimTrackId::anim_head_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
     mApp->PlayFoley(FoleyType::FOLEY_HYDRAULIC_SHORT);
@@ -11106,27 +10930,27 @@ void Zombie::BossHeadAttack(std::int64_t ownerNowNs)
 //0x535440
 void Zombie::BossHeadSpit(std::int64_t ownerNowNs)
 {
-    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBossFireBallReanimID);
+    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBoss->mBossFireBallReanimID);
     if (aFireBallReanim)
     {
         aFireBallReanim->ReanimationDie();
-        mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
+        mBoss->mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
     }
 
     mZombiePhase = ZombiePhase::PHASE_BOSS_HEAD_SPIT;
 #ifdef DO_FIX_BUGS
-    mFireballRow = RandRangeInt(0, mBoard->StageHas6Rows() ? 5 : 4);  // 泳池僵王兼容
+    mBoss->mFireballRow = RandRangeInt(0, mBoard->StageHas6Rows() ? 5 : 4);  // 泳池僵王兼容
 #else
-    mFireballRow = RandRangeInt(0, 4);
+    mBoss->mFireballRow = RandRangeInt(0, 4);
 #endif
-    mIsFireBall = RandRangeInt(0, 1) == 0;
+    mBoss->mIsFireBall = RandRangeInt(0, 1) == 0;
 
     // B 形态 -> 常量表 kBossHeadTracks[5]（见函数前 namespace）：整型直下标；
     // default（DO_FIX_BUGS 回退/断言）保留表外。
     ReanimTrackId aTrackName{};  // 显式零初始化（clang -Wsometimes-uninitialized：else 分支 TOD_ASSERT(false) 后不可达但编译器仍告警）
-    if (static_cast<unsigned>(mFireballRow) < 5)
+    if (static_cast<unsigned>(mBoss->mFireballRow) < 5)
     {
-        aTrackName = kBossHeadTracks[mFireballRow];
+        aTrackName = kBossHeadTracks[mBoss->mFireballRow];
     }
     else
     {
@@ -11139,7 +10963,7 @@ void Zombie::BossHeadSpit(std::int64_t ownerNowNs)
     PlayZombieReanim(ownerNowNs, aTrackName, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
 
     Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
-    if (mIsFireBall)
+    if (mBoss->mIsFireBall)
     {
         aBodyReanim->SetVariantOption(ReanimTrackId::Boss_eyeglow_red, 0);
         aBodyReanim->SetVariantOption(ReanimTrackId::Boss_mouthglow_red, 0);
@@ -11150,25 +10974,25 @@ void Zombie::BossHeadSpit(std::int64_t ownerNowNs)
         aBodyReanim->SetVariantOption(ReanimTrackId::Boss_mouthglow_red, ReanimOptions::Zombie_boss::Boss_mouthglow_red::ZOMBIE_BOSS_MOUTHGLOW_BLUE);
     }
 
-    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(mSpecialHeadReanimID);
+    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(SpecialHeadID());
     aHeadReanim->PlayReanim(ReanimTrackId::anim_drive, ReanimLoopType::REANIM_LOOP, 20, 36.0f);
 }
 
 //0x535630
 void Zombie::BossDestroyIceballInRow(std::int64_t ownerNowNs)
 {
-    //if (theRow != mFireballRow)  // 此判断在原版中被移动至调用处进行，故参数的 theRow 亦被删去
+    //if (theRow != mBoss->mFireballRow)  // 此判断在原版中被移动至调用处进行，故参数的 theRow 亦被删去
     //    return;
 
-    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBossFireBallReanimID);
-    if (aFireBallReanim && !mIsFireBall)
+    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBoss->mBossFireBallReanimID);
+    if (aFireBallReanim && !mBoss->mIsFireBall)
     {
         float aPosX = aFireBallReanim->mOverlayMatrix.m02 + 80.0f;
         float aPosY = aFireBallReanim->mOverlayMatrix.m12 + 80.0f;
         mApp->AddTodParticle(aPosX, aPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_ICEBALL_DEATH, ownerNowNs);
 
         aFireBallReanim->ReanimationDie();
-        mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
+        mBoss->mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
         mBoard->RemoveParticleByType(ParticleEffect::PARTICLE_ICEBALL_TRAIL);
     }
 }
@@ -11176,8 +11000,8 @@ void Zombie::BossDestroyIceballInRow(std::int64_t ownerNowNs)
 //0x5356D0
 void Zombie::BossDestroyFireball(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBossFireBallReanimID);
-    if (aFireBallReanim && mIsFireBall)
+    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBoss->mBossFireBallReanimID);
+    if (aFireBallReanim && mBoss->mIsFireBall)
     {
         float aPosX = aFireBallReanim->mOverlayMatrix.m02 + 80.0f;
         float aPosY = aFireBallReanim->mOverlayMatrix.m12 + 40.0f;
@@ -11193,7 +11017,7 @@ void Zombie::BossDestroyFireball(std::int64_t ownerNowNs, std::int64_t visualNow
         }
 
         aFireBallReanim->ReanimationDie();
-        mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
+        mBoss->mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
         mBoard->RemoveParticleByType(ParticleEffect::PARTICLE_FIREBALL_TRAIL);
     }
 }
@@ -11201,7 +11025,7 @@ void Zombie::BossDestroyFireball(std::int64_t ownerNowNs, std::int64_t visualNow
 //0x535870
 void Zombie::BossHeadSpitEffect(std::int64_t ownerNowNs)
 {
-    if (mIsFireBall)
+    if (mBoss->mIsFireBall)
     {
         Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
         int aTrackIndex = aBodyReanim->FindTrackIndex(ReanimTrackId::Boss_jaw);
@@ -11229,11 +11053,11 @@ void Zombie::BossHeadSpitEffect(std::int64_t ownerNowNs)
 //0x535A70
 void Zombie::BossHeadSpitContact(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    TOD_ASSERT(!mApp->ReanimationTryToGet(mBossFireBallReanimID));
+    TOD_ASSERT(!mApp->ReanimationTryToGet(mBoss->mBossFireBallReanimID));
 
-    float aPosY = mBoard->GetPosYBasedOnRow(550.0f, mFireballRow) - 90.0f;
+    float aPosY = mBoard->GetPosYBasedOnRow(550.0f, mBoss->mFireballRow) - 90.0f;
     Reanimation* aFireBallReanim;
-    if (mIsFireBall)
+    if (mBoss->mIsFireBall)
     {
         aFireBallReanim = mApp->AddReanimation(455.0f, aPosY, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_BOSS_FIREBALL, animationNowNs);
 
@@ -11251,21 +11075,21 @@ void Zombie::BossHeadSpitContact(std::int64_t ownerNowNs, std::int64_t visualNow
         aFireBallReanim->AssignRenderGroupToTrack(ReanimTrackId::ice_highlight, RENDER_GROUP_BOSS_FIREBALL_ADDITIVE);
     }
 
-    mBossFireBallReanimID = mApp->ReanimationGetID(aFireBallReanim);
+    mBoss->mBossFireBallReanimID = mApp->ReanimationGetID(aFireBallReanim);
     mRootBindingGeneration = 0;
-    mApp->ReanimationTryToGet(mSpecialHeadReanimID)->PlayReanim(ReanimTrackId::anim_laugh, ReanimLoopType::REANIM_LOOP, 20, 18.0f);
+    mApp->ReanimationTryToGet(SpecialHeadID())->PlayReanim(ReanimTrackId::anim_laugh, ReanimLoopType::REANIM_LOOP, 20, 18.0f);
     mApp->PlayFoley(FoleyType::FOLEY_HYDRAULIC_SHORT);
 }
 
 //0x535C60
 void Zombie::UpdateBossFireball(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    Reanimation* aFireballReanim = mApp->ReanimationTryToGet(mBossFireBallReanimID);
+    Reanimation* aFireballReanim = mApp->ReanimationTryToGet(mBoss->mBossFireBallReanimID);
     if (aFireballReanim == nullptr)
         return;
 
     // 每个僵王同时至多存在一个冰球或火球：BossHeadSpit 先销毁旧球，
-    // BossHeadSpitContact 断言没有旧球后创建新球，两者共用 mBossFireBallReanimID。
+    // BossHeadSpitContact 断言没有旧球后创建新球，两者共用 mBoss->mBossFireBallReanimID。
     // 僵王自身不行走，故复用其根运动绑定来记录这唯一一颗球的位移。
     // 球不随僵王本体冻结；UpdatePlaying 的冻结清理必须保留此绑定，
     // 否则每拍都会重新锚定当前位置，抵消球本应产生的位移。
@@ -11279,28 +11103,28 @@ void Zombie::UpdateBossFireball(std::int64_t ownerNowNs, std::int64_t visualNowN
     float aPosX = CheckedPosition(mRootOriginX +
         aFireballReanim->RootMotion(ReanimTrackId::_ground, -1.0f));
     aFireballReanim->mOverlayMatrix.m02 = aPosX;
-    float aPosY = mBoard->GetPosYBasedOnRow(aPosX + 75.0f, mFireballRow) - 90.0f;
+    float aPosY = mBoard->GetPosYBasedOnRow(aPosX + 75.0f, mBoss->mFireballRow) - 90.0f;
     aFireballReanim->mOverlayMatrix.m12 = aPosY;
 
     if (aPosX < -180.0f)
     {
         aFireballReanim->ReanimationDie();
-        mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
+        mBoss->mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
     }
 
-    SquishAllInSquare(ownerNowNs, visualNowNs, animationNowNs, mBoard->PixelToGridX(aPosX + 75, aPosY), mFireballRow, ZombieAttackType::ATTACKTYPE_DRIVE_OVER);
+    SquishAllInSquare(ownerNowNs, visualNowNs, animationNowNs, mBoard->PixelToGridX(aPosX + 75, aPosY), mBoss->mFireballRow, ZombieAttackType::ATTACKTYPE_DRIVE_OVER);
 
     LawnMower* aLawnMower = nullptr;
     while (mBoard->IterateLawnMowers(aLawnMower))
     {
-        if (aLawnMower->mMowerState != LawnMowerState::MOWER_SQUISHED && aLawnMower->mRow == mFireballRow &&
+        if (aLawnMower->mMowerState != LawnMowerState::MOWER_SQUISHED && aLawnMower->mRow == mBoss->mFireballRow &&
             aLawnMower->mPosX > aPosX && aLawnMower->mPosX < aPosX + 50.0f)
         {
             aLawnMower->SquishMower();
         }
     }
 
-    if (mIsFireBall)
+    if (mBoss->mIsFireBall)
     {
         if (aFireballReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aFireballReanim->mLoopCount > 0)
         {
@@ -11311,8 +11135,8 @@ void Zombie::UpdateBossFireball(std::int64_t ownerNowNs, std::int64_t visualNowN
         if (aFireballReanim->mLoopType == ReanimLoopType::REANIM_LOOP && Sexy::UpdateChance(10))
         {
             float aBallPosX = aPosX + 100.0f + RandRangeFloat(0.0f, 20.0f);
-            float aBallPosY = mBoard->GetPosYBasedOnRow(aBallPosX - 40.0f, mFireballRow) + 90.0f + RandRangeFloat(-50.0f, 0.0f);
-            auto aPlacement = BoardDrawPlacement::LawnRow(mFireballRow, LawnApproachPosition::kBossTrail);
+            float aBallPosY = mBoard->GetPosYBasedOnRow(aBallPosX - 40.0f, mBoss->mFireballRow) + 90.0f + RandRangeFloat(-50.0f, 0.0f);
+            auto aPlacement = BoardDrawPlacement::LawnRow(mBoss->mFireballRow, LawnApproachPosition::kBossTrail);
             mApp->AddTodParticle(aBallPosX, aBallPosY, aPlacement, ParticleEffect::PARTICLE_FIREBALL_TRAIL, ownerNowNs);
         }
     }
@@ -11327,8 +11151,8 @@ void Zombie::UpdateBossFireball(std::int64_t ownerNowNs, std::int64_t visualNowN
         if (aFireballReanim->mLoopType == ReanimLoopType::REANIM_LOOP && Sexy::UpdateChance(10))
         {
             float aBallPosX = aPosX + 100.0f + RandRangeFloat(0.0f, 20.0f);
-            float aBallPosY = mBoard->GetPosYBasedOnRow(aBallPosX - 40.0f, mFireballRow) + 90.0f + RandRangeFloat(-50.0f, 0.0f);
-            auto aPlacement = BoardDrawPlacement::LawnRow(mFireballRow, LawnApproachPosition::kBossTrail);
+            float aBallPosY = mBoard->GetPosYBasedOnRow(aBallPosX - 40.0f, mBoss->mFireballRow) + 90.0f + RandRangeFloat(-50.0f, 0.0f);
+            auto aPlacement = BoardDrawPlacement::LawnRow(mBoss->mFireballRow, LawnApproachPosition::kBossTrail);
             mApp->AddTodParticle(aBallPosX, aBallPosY, aPlacement, ParticleEffect::PARTICLE_ICEBALL_TRAIL, ownerNowNs);
         }
     }
@@ -11367,7 +11191,7 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
         return;
     }
 
-    Reanimation* aHeadReanim = mApp->ReanimationGet(mSpecialHeadReanimID);
+    Reanimation* aHeadReanim = mApp->ReanimationGet(SpecialHeadID());
     UpdateBossFireball(ownerNowNs, visualNowNs, animationNowNs);
     if (mIceTrapEndTimeNs <= aStatusNowNs)
     {
@@ -11375,17 +11199,17 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
         {
             mSummonCounter--;
         }
-        if (mBossBungeeCounter > 0)
+        if (mBoss->mBossBungeeCounter > 0)
         {
-            mBossBungeeCounter--;
+            mBoss->mBossBungeeCounter--;
         }
-        if (mBossStompCounter > 0)
+        if (mBoss->mBossStompCounter > 0)
         {
-            mBossStompCounter--;
+            mBoss->mBossStompCounter--;
         }
-        if (mBossHeadCounter > 0)
+        if (mBoss->mBossHeadCounter > 0)
         {
-            mBossHeadCounter--;
+            mBoss->mBossHeadCounter--;
         }
 
         if (mChilledEndTimeNs > aStatusNowNs)
@@ -11430,10 +11254,10 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
                 return;
 
             int aDamageIndex = z.GetBodyDamageIndex();
-            if (aDamageIndex != z.mBossMode)
+            if (aDamageIndex != z.mBoss->mBossMode)
             {
-                z.mBossMode = aDamageIndex;
-                if (z.mBossMode == 1)  // 进入一级损伤后，立即释放一次蹦极僵尸
+                z.mBoss->mBossMode = aDamageIndex;
+                if (z.mBoss->mBossMode == 1)  // 进入一级损伤后，立即释放一次蹦极僵尸
                 {
                     z.BossBungeeAttack(ownerNowNs);
                 }
@@ -11442,15 +11266,15 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
                     z.BossRVAttack(ownerNowNs);
                 }
             }
-            else if (z.mBossStompCounter == 0)
+            else if (z.mBoss->mBossStompCounter == 0)
             {
                 z.BossStompAttack(ownerNowNs);
             }
-            else if (z.mBossBungeeCounter == 0)
+            else if (z.mBoss->mBossBungeeCounter == 0)
             {
                 if (Rand(z.mApp->IsAdventureMode() ? 4 : 2) == 0)  // 1/2 概率砸车（冒险模式为 1/4 概率），否则释放蹦极僵尸
                 {
-                    z.mBossBungeeCounter = RandRangeInt(4000, 5000);
+                    z.mBoss->mBossBungeeCounter = RandRangeInt(4000, 5000);
                     z.BossRVAttack(ownerNowNs);
                 }
                 else
@@ -11458,7 +11282,7 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
                     z.BossBungeeAttack(ownerNowNs);
                 }
             }
-            else if (z.mBossHeadCounter == 0)
+            else if (z.mBoss->mBossHeadCounter == 0)
             {
                 z.BossHeadAttack(ownerNowNs);
             }
@@ -11488,7 +11312,7 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
         [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Zombie& z, Reanimation* aBodyReanim)
         {
             float aTrigger = 0.5f;
-            if (z.mTargetRow >= 2)
+            if (z.mBoss->mTargetRow >= 2)
             {
                 aTrigger = 0.55f;
             }
@@ -11599,7 +11423,7 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
 
             if (aBodyReanim->mLoopCount > 0)
             {
-                Reanimation* aHeadReanim = z.mApp->ReanimationTryToGet(z.mSpecialHeadReanimID);
+                Reanimation* aHeadReanim = z.mApp->ReanimationTryToGet(z.SpecialHeadID());
 
                 aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 20, 18.0f);
                 z.mZombiePhase = ZombiePhase::PHASE_BOSS_HEAD_IDLE_AFTER_SPIT;
@@ -11649,11 +11473,11 @@ void Zombie::BossDie(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
     if (!IsOnBoard())
         return;
 
-    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBossFireBallReanimID);
+    Reanimation* aFireBallReanim = mApp->ReanimationTryToGet(mBoss->mBossFireBallReanimID);
     if (aFireBallReanim)
     {
         aFireBallReanim->ReanimationDie();
-        mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
+        mBoss->mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
 
         BossDestroyIceballInRow(ownerNowNs);
         BossDestroyFireball(ownerNowNs, visualNowNs, animationNowNs);
@@ -11685,7 +11509,7 @@ void Zombie::BossSetupReanim(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
 
     Reanimation* aHeadReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_BOSS_DRIVER, animationNowNs);
     aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 18.0f);
-    mSpecialHeadReanimID = mApp->ReanimationGetID(aHeadReanim);
+    mBoss->driver = mApp->ReanimationGetID(aHeadReanim);
 
     ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Boss_head2);
     AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 28.0f, -84.0f);
@@ -11947,7 +11771,7 @@ void Zombie::SetupWaterTrack(ReanimTrackId theTrackId)
 // GOTY @Patoke: 0x530C90
 void Zombie::ResetZombatarHead(LawnApp* theApp)
 {
-	Reanimation* aHeadReanim = theApp->ReanimationTryToGet(mZombatarHeadReanimID);
+	Reanimation* aHeadReanim = theApp->ReanimationTryToGet(AvatarID());
 	ResetZombatarReanimation(aHeadReanim);
 }
 
@@ -11957,6 +11781,6 @@ void Zombie::ApplyZombatarHead(LawnApp* theApp, Zombatar* theZombatar)
 	if (!theZombatar)
 		return;
 
-	Reanimation* aHeadReanim = theApp->ReanimationTryToGet(mZombatarHeadReanimID);
+	Reanimation* aHeadReanim = theApp->ReanimationTryToGet(AvatarID());
 	ApplyZombatarReanimation(aHeadReanim, *theZombatar);
 }

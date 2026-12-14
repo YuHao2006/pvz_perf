@@ -1,6 +1,7 @@
 #pragma once
 #include "misc/TimeCounter.h"
 
+#include <span>
 #include <string>
 #include "GameObject.h"
 #include "GameConstants.h"
@@ -143,68 +144,147 @@ class Plant : public GameObject
     bool DrawsAfter(const Plant& theOther) const;
 
 public:
-    double                 mRootOriginX = 0;
-    std::uint32_t           mRootBindingGeneration = 0;
-    float                  mRootScale = 0;
-    std::int64_t            mBowlingRowArrivalTimeNs = 0;
-    SeedType                mSeedType;                      //+0x24
+    struct BowlingState
+    {
+        double mRootOriginX;
+        std::uint32_t mRootBindingGeneration;
+        float mRootScale;
+        std::int64_t arrivalTimeNs;
+    };
+    static_assert(sizeof(BowlingState) == 24);
+    struct MagnetState { MagnetItem* items; std::int64_t startTimeNs; };
+    struct SquashState { int targetX; int startRow; ZombieID target; };
+    struct CannonState { int targetX; int targetY; };
+    struct PeaHeads { ReanimationID ids[3]; };
+
+    SeedType                mSeedType = SEED_NONE;          //+0x24
     int                     mPlantCol;                      //+0x28
-    Sexy::TimeCounter                     mAnimCounter;                   //+0x2C
-    int                     mFrame;                         //+0x30
-    long long                     mFramePeriodNs;                   //+0x34
-    int                     mNumFrames;                     //+0x38
     PlantState              mState;                         //+0x3C
     int                     mPlantHealth;                   //+0x40
-    int                     mPlantMaxHealth;                //+0x44
-    int                     mSubclass;                      //+0x48
-    std::int64_t                     mDisappearEndTimeNs;            //+0x4C
-    long long                     mSpecialEndTimeNs;            //+0x50
-    Sexy::TimeCounter                     mStateCountdown;                //+0x54
-    // ZenGarden production duration; mutually exclusive bowling counts impacts
-    // in legacy units in this same historical auxiliary slot.
-    Sexy::TimeCounter                     mZenProductionCountdown;       //+0x58
-    std::int64_t            mNextLaunchTimeNs = 0;
-    std::int64_t            mLaunchWindowStartNs = 0;
-    // All items in one magnet suction start together. Integer elapsed time is
-    // shared across the batch and pauses when this plant's abilities stop.
-    std::int64_t            mMagnetStartTimeNs = 0;
-    bool                    mLaunchClockActive = false;
-    long long                     mLaunchPeriodNs;                    //+0x5C
-    Rect                    mPlantRect;                     //+0x60
-    Rect                    mPlantAttackRect;               //+0x70
-    int                     mTargetX;                       //+0x80
-    int                     mTargetY;                       //+0x84
-    int                     mStartRow;                      //+0x88
-    ParticleSystemID        mParticleID;                    //+0x8C
-    std::int64_t                          mShootingEndTimeNs;             // 0 = inactive; expired stays active until animation cleanup
-    ReanimationID           mBodyReanimID;                  //+0x94
-    ReanimationID           mHeadReanimID;                  //+0x98
-    ReanimationID           mHeadReanimID2;                 //+0x9C
-    ReanimationID           mHeadReanimID3;                 //+0xA0
-    ReanimationID           mBlinkReanimID;                 //+0xA4
-    ReanimationID           mLightReanimID;                 //+0xA8
-    ReanimationID           mSleepingReanimID;              //+0xAC
-    long long                     mNextBlinkTimeNs;                //+0xB0
-    std::int64_t                     mRecentlyEatenEndTimeNs;        //+0xB4
-    std::int64_t                     mEatenFlashEndTimeNs;           //+0xB8
-    std::int64_t                     mBeghouledFlashEndTimeNs;       //+0xBC
-    float                   mShakeOffsetX;                  //+0xC0
-    float                   mShakeOffsetY;                  //+0xC4
-    MagnetItem              mMagnetItems[MAX_MAGNET_ITEMS]; //+0xC8
-    ZombieID                mTargetZombieID;                //+0x12C
-    std::int64_t                     mWakeUpEndTimeNs;                 //+0x130
-    PlantOnBungeeState      mOnBungeeState;                 //+0x134
-    SeedType                mImitaterType;                  //+0x138
-    int                     mPottedPlantIndex;              //+0x13C
-    bool                    mAnimPing;                      //+0x140
+
     bool                    mDead;                          //+0x141
     bool                    mSquished;                      //+0x142
     bool                    mIsAsleep;                      //+0x143
     bool                    mIsOnBoard;                     //+0x144
     bool                    mHighlighted;                   //+0x145
+    bool                    mLaunchClockActive = false;
 
-public:
+    // mSeedType selects one alternative. Only magnet plants own heap storage.
+    union
+    {
+        BowlingState mBowling{};
+        MagnetState mMagnet;
+        SquashState mSquash;
+        CannonState mCannon;
+        ZombieID mKelpTarget;
+        PeaHeads mHeads;
+        ReanimationID mPotatoLight;
+    };
+
+    Sexy::TimeCounter                     mStateCountdown;                //+0x54
+    std::int64_t                     mDisappearEndTimeNs;            //+0x4C
+    long long                     mSpecialEndTimeNs;            //+0x50
+    std::int64_t                          mShootingEndTimeNs;             // 0 = inactive; expired stays active until animation cleanup
+    std::int64_t            mNextLaunchTimeNs = 0;
+    std::int64_t            mLaunchWindowStartNs = 0;
+    long long                     mLaunchPeriodNs;                    //+0x5C
+
+    ReanimationID           mBodyReanimID;                  //+0x94
+    ReanimationID           mBlinkReanimID;                 //+0xA4
+    ReanimationID           mSleepingReanimID;              //+0xAC
+    ParticleSystemID        mParticleID;                    //+0x8C
+
+    long long                     mNextBlinkTimeNs;                //+0xB0
+    std::int64_t                     mRecentlyEatenEndTimeNs;        //+0xB4
+    std::int64_t                     mEatenFlashEndTimeNs;           //+0xB8
+    std::int64_t                     mBeghouledFlashEndTimeNs;       //+0xBC
+    std::int64_t                     mWakeUpEndTimeNs;                 //+0x130
+    // Garden production timer or bowling impact count in legacy units.
+    Sexy::TimeCounter                     mZenProductionCountdown;       //+0x58
+
+    float                   mShakeOffsetX;                  //+0xC0
+    float                   mShakeOffsetY;                  //+0xC4
+    int                     mPlantMaxHealth;                //+0x44
+    PlantOnBungeeState      mOnBungeeState;                 //+0x134
+    SeedType                mImitaterType;                  //+0x138
+    int                     mPottedPlantIndex;              //+0x13C
+
+    static constexpr bool HasPeaHeads(SeedType type) noexcept
+    {
+        return type == SEED_PEASHOOTER || type == SEED_SNOWPEA || type == SEED_REPEATER ||
+            type == SEED_LEFTPEATER || type == SEED_GATLINGPEA || type == SEED_THREEPEATER ||
+            type == SEED_SPLITPEA;
+    }
+
+    ReanimationID HeadID(unsigned index) const noexcept
+    {
+        return HasPeaHeads(mSeedType) ? mHeads.ids[index] : ReanimationID::REANIMATIONID_NULL;
+    }
+
+    ReanimationID LightID() const noexcept
+    {
+        return mSeedType == SEED_POTATOMINE ? mPotatoLight : ReanimationID::REANIMATIONID_NULL;
+    }
+
+    static constexpr std::size_t MagnetItemCount(SeedType type) noexcept
+    {
+        if (type == SEED_GOLD_MAGNET)
+            return MAX_MAGNET_ITEMS;
+        if (type == SEED_MAGNETSHROOM)
+            return 1;
+        return 0;
+    }
+
+    bool IsBowlingNut() const noexcept
+    {
+        return mSeedType == SEED_WALLNUT || mSeedType == SEED_GIANT_WALLNUT ||
+            mSeedType == SEED_EXPLODE_O_NUT;
+    }
+
+    void ClearTypeState() noexcept
+    {
+        if (MagnetItemCount(mSeedType))
+            delete[] mMagnet.items;
+        mSeedType = SEED_NONE;
+        mBowling = {};
+    }
+
+    void ResetTypeState(SeedType type)
+    {
+        ClearTypeState();
+        if (const auto count = MagnetItemCount(type))
+            mMagnet = {new MagnetItem[count]{}, 0};
+        else if (type == SEED_SQUASH)
+            mSquash = {-1, 0, ZombieID::ZOMBIEID_NULL};
+        else if (type == SEED_COBCANNON)
+            mCannon = {-1, -1};
+        else if (type == SEED_TANGLEKELP)
+            mKelpTarget = ZombieID::ZOMBIEID_NULL;
+        else if (HasPeaHeads(type))
+            mHeads = {};
+        else if (type == SEED_POTATOMINE)
+            mPotatoLight = ReanimationID::REANIMATIONID_NULL;
+        mSeedType = type;
+    }
+
+    std::span<MagnetItem> MagnetItems() noexcept
+    {
+        if (const auto count = MagnetItemCount(mSeedType))
+            return {mMagnet.items, count};
+        return {};
+    }
+
+    std::span<const MagnetItem> MagnetItems() const noexcept
+    {
+        if (const auto count = MagnetItemCount(mSeedType))
+            return {mMagnet.items, count};
+        return {};
+    }
+
     Plant();
+    ~Plant() { ClearTypeState(); }
+    Plant(const Plant&) = delete;
+    Plant& operator=(const Plant&) = delete;
 
     void                    PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType);
     void                    Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t theLevelDeltaNs);
@@ -213,6 +293,12 @@ public:
     void                    MouseDown(int x, int y, int theClickCount);
     void                    DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    Fire(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Zombie* theTargetZombie, int theRow, PlantWeapon thePlantWeapon = PlantWeapon::WEAPON_PRIMARY);
+private:
+    template<bool FirstMatch>
+    Zombie* QueryTargetZombie(int row, PlantWeapon weapon);
+
+public:
+    [[nodiscard]] bool HasTargetZombie(int row, PlantWeapon weapon = PlantWeapon::WEAPON_PRIMARY);
     [[nodiscard]] Zombie*                 FindTargetZombie(int theRow, PlantWeapon thePlantWeapon = PlantWeapon::WEAPON_PRIMARY);
     void                    Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateProductionPlant(std::int64_t ownerNowNs);
@@ -287,8 +373,8 @@ public:
     void                    RefreshDrawPlacement();
     const BoardDrawPlacement& DrawPlacement() const { return mDrawPlacement; }
     void                    SetGardenDrawPosition(int thePosition);
-    int                     LegacyPlacementOrder() const;
-    void                    RestoreLegacyPlacementOrder(int theOrder);
+    int                     LegacyPlacementOrder() const { return mDrawPlacement.LegacyOrder(); }
+    void                    RestoreLegacyPlacementOrder(int theOrder) { mDrawPlacement = BoardDrawPlacement::Decode(theOrder); }
     void                    AnimateNuts(std::int64_t ownerNowNs);
     void                    SetSleeping(std::int64_t ownerNowNs, std::int64_t animationNowNs, bool theIsAsleep);
     void                    UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::int64_t intervalStartNs = INT64_MIN);

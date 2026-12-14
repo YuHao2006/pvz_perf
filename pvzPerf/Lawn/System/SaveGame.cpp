@@ -1104,19 +1104,7 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
 	const std::span aFile(aFileData, static_cast<size_t>(aFileSize));
 	if (LevelSaveFormat::IsSupportedDat64Header(aFile) && !LevelSaveFormat::IsCurrentDat64Header(aFile))
 	{
-		const auto aMinor = ReadU32(aFileData + 40);
-		TodTraceAndLog("DAT64_UPGRADE_REQUIRED file=%s version=%u.%u current=%u.%u",
-			theFilePath.c_str(), aVersion, aMinor, LevelSaveFormat::DAT64_VERSION,
-			LevelSaveFormat::DAT64_MINOR_VERSION);
-		throw SaveGameUpgradeRequired(StrFormat(
-			"Saved game needs a format upgrade:\n%s\n\n"
-			"This file uses DAT64 v%u.%u (schema 0x%08X);\n"
-			"this build reads DAT64 v%u.%u (schema 0x%08X).\n"
-			"Use the standalone save converter to create a current-format copy.\n"
-			"This load attempt has not changed the original file.\n"
-			"A new game will not be started over this save.",
-			theFilePath.c_str(), aVersion, aMinor, aSchemaID, LevelSaveFormat::DAT64_VERSION,
-			LevelSaveFormat::DAT64_MINOR_VERSION, LevelSaveFormat::DAT64_SCHEMA_ID));
+		throw SaveGameUpgradeRequired("Incompatible level save: " + theFilePath);
 	}
 	if (!LevelSaveFormat::IsCurrentDat64Header(aFile) ||
 		aPayloadSize > static_cast<std::uint64_t>(INT_MAX))
@@ -1166,8 +1154,8 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
     // loading into the Continue/chooser UI. Never replay the first-new intro.
     theBoard->mPoolIntroVisual = false;
 	theBoard->RebuildPlantCellBucket();  // 格桶为派生索引不进存档，装载验收后重建
-	theBoard->RebuildZombieRowBucket();  // 行段桶同款：整池镜像装载不走初始化尾
-    theBoard->RebuildProjectileDrawOrder();
+	if (!theBoard->RebuildZombieRowBucket())
+		return false;
     theBoard->RebuildCoinDrawOrder();
     theBoard->mApp->mEffectSystem->mParticleHolder->RebuildBoardDrawSlots();
     theBoard->mApp->mEffectSystem->mReanimationHolder->RebuildBoardDrawSlots();

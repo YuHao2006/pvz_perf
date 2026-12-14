@@ -102,7 +102,7 @@ bool ValidFile(const fs::path& file, const std::string& target, const Stage* sta
         throw std::runtime_error("Cannot read save during recovery: " + file.string());
     if (stage && stage->checked && Sexy::UpdateCRC(0,bytes.data(),bytes.size())!=stage->fields[4])
         return false;
-    // A historical Board can still be upgraded through the usual loading path.
+    // Leave recognized historical saves to the managed game-load path.
     if (!stage && target.starts_with("game") && LevelSaveFormat::IsSupportedDat64Header(bytes) &&
         !LevelSaveFormat::IsCurrentDat64Header(bytes)) return true;
     return Valid(target,bytes);

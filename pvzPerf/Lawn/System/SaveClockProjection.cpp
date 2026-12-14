@@ -23,16 +23,17 @@ template<class T, class F> void Fields(const T& v, F&& f)
 {
 #define CLOCK(field,kind) f(offsetof(T, field),Kind::kind)
     if constexpr(std::is_same_v<T,Plant>) {
-        CLOCK(mLaunchPeriodNs,Raw); CLOCK(mFramePeriodNs,Raw);
+        CLOCK(mLaunchPeriodNs,Raw);
         CLOCK(mSpecialEndTimeNs,Raw); CLOCK(mNextBlinkTimeNs,Raw);
         CLOCK(mDisappearEndTimeNs,Disappear); CLOCK(mRecentlyEatenEndTimeNs,End);
         CLOCK(mEatenFlashEndTimeNs,End); CLOCK(mBeghouledFlashEndTimeNs,End); CLOCK(mWakeUpEndTimeNs,End);
-        CLOCK(mMagnetStartTimeNs,Start); CLOCK(mShootingEndTimeNs,ShootingEnd);
+        if (Plant::MagnetItemCount(v.mSeedType)) CLOCK(mMagnet.startTimeNs,Start);
+        CLOCK(mShootingEndTimeNs,ShootingEnd);
     } else if constexpr(std::is_same_v<T,Zombie>) {
         CLOCK(mSpriteFramePeriodNs,Raw); CLOCK(mShotFlashEndTimeNs,SignedEnd); CLOCK(mShieldFlashEndTimeNs,End); CLOCK(mShieldRecoilEndTimeNs,End);
         CLOCK(mBirthTimeNs,Start); CLOCK(mFadeEndTimeNs,Fade); CLOCK(mChilledEndTimeNs,End);
         CLOCK(mButteredEndTimeNs,End); CLOCK(mIceTrapEndTimeNs,End); CLOCK(mYuckyFaceStartTimeNs,Start);
-        f(offsetof(T,mVelocityX)+offsetof(TimedLinearMotion,startTimeNs),v.mFlatTires?Kind::Raw:Kind::Start);
+        f(offsetof(T,mVelocityX)+offsetof(TimedLinearMotion,startTimeNs),v.HasFlatTires()?Kind::Raw:Kind::Start);
         f(offsetof(T,mVelocityY)+offsetof(TimedLinearMotion,startTimeNs),Kind::Start);
         f(offsetof(T,mAltitudeMotion)+offsetof(TimedLinearMotion,startTimeNs),Kind::Start);
     } else if constexpr(std::is_same_v<T,Coin>) {

@@ -14,11 +14,22 @@
 #include "GridItem.h"
 #include <algorithm>
 #include <span>
+#include <bit>
 #include <vector>
 
 using namespace Sexy;
 
+enum class ZombieSide { Normal, Charmed, Both };
+
+constexpr ZombieSide DamageSide(unsigned flags)
+{
+    return flags & (1u << DAMAGES_ONLY_MINDCONTROLLED) ? ZombieSide::Charmed : ZombieSide::Normal;
+}
+
 constexpr int MAX_GRID_SIZE_X = 9;
+// Grid items include the portal column just beyond the lawn.
+constexpr int GRID_ITEM_COLUMNS = MAX_GRID_SIZE_X + 1;
+static_assert(GRID_ITEM_COLUMNS <= 16);
 inline constexpr int kLadderDrawOffset = 800;
 
 // 植物池容量（2026-10-03 用户指令 constexpr 化，原 1024）：合法盘面上限
@@ -85,7 +96,7 @@ struct ZombiePicker
 enum PlantCellLayerIdx : int
 {
 	PLANT_CELL_UNDER = 0,   // 花盆/荷叶（禅园荷叶除外→普通层）
-	PLANT_CELL_NORMAL = 1,  // 普通植物（含玉米炮双格注册）
+	PLANT_CELL_NORMAL = 1,  // 普通植物（玉米炮只登记左格）
 	PLANT_CELL_PUMPKIN = 2, // 南瓜壳
 	PLANT_CELL_FLYING = 3,  // 飞行（咖啡豆）
 	PLANT_CELL_COUNT = 4
@@ -214,25 +225,22 @@ class Board : public Widget, public ButtonListener
     std::vector<std::uint16_t> mPendingUmbrellaOverflow;
     std::vector<std::uint16_t> mRaisedArmorOverflow;
     // Cell heads and links store pool slots directly. Empty and end are -1.
-    std::array<std::array<std::int16_t, MAX_GRID_SIZE_X>, MAX_GRID_SIZE_Y> mGridItemCellHeads{};
+    std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> mGridItemCellHeads{};
     std::array<std::int16_t, GRID_ITEM_POOL_CAPACITY> mGridItemCellNext{};
-    std::array<std::array<bool, MAX_GRID_SIZE_X>, MAX_GRID_SIZE_Y> mCellHasLadder{};
-    // Keep whole-board traversal in pool-slot order, including off-lawn items.
-    static_assert(GRID_ITEM_POOL_CAPACITY <= 32768);
-    std::array<std::uint16_t, GRID_ITEM_POOL_CAPACITY> mOccupiedGridItemSlots{};
-    std::array<std::int16_t, GRID_ITEM_POOL_CAPACITY> mGridItemSlotPositions{};
-    unsigned mOccupiedGridItemCount = 0;
+    std::array<std::uint16_t, MAX_GRID_SIZE_Y> mGridItemColumns{};
+    // Only the first mGridItems.mSize slots are live, in ascending order including off-lawn items.
+    static_assert(GRID_ITEM_POOL_CAPACITY <= UINT8_MAX);
+    std::array<std::uint8_t, GRID_ITEM_POOL_CAPACITY> mOccupiedGridItemSlots{};
     void ResetGridItemIndexes();
     void AddOccupiedGridItemSlot(unsigned theSlot);
     GridItem* FindGridItemInCell(GridItemType theType, int theGridX, int theGridY);
     void SetGridItemCell(const GridItem& theItem, bool thePresent);
-    void RefreshGridLadderFlag(int theGridX, int theGridY);
-    friend class GridItem;
     std::vector<std::uint16_t> mDelayedDrawOverflow;
     std::vector<std::uint16_t> mOffLawnCarrierOverflow;
 
-    void SetProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint16_t theSlot, bool theVisible);
-    void SetProjectileShadowSlot(int theRow, std::uint16_t theSlot, bool theVisible);
+    void CollectProjectileDraws();
+    void AppendProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint16_t theSlot);
+    void AppendProjectileShadowSlot(int theRow, std::uint16_t theSlot);
 
 public:
 	inline static bool sShownMoreSunTutorial = false;
@@ -469,41 +477,49 @@ public:
 	// 成员（见上方注释），桶体在 Board.cpp 函数域 static（条目3/4 缓存
 	// 先例）；单 Board 存活期约定下安全。派生索引不进存档，装载/重开后
 	// RebuildPlantCellBucket() 重建。
+	static constexpr bool PlantFitsColumns(int col, SeedType seed)
+	{
+		return static_cast<unsigned>(col) < MAX_GRID_SIZE_X - (seed == SEED_COBCANNON ? 1 : 0);
+	}
+
 	Plant*							GetCellPlant(int theRow, int theCol, int theLayer);
+	std::uint64_t					OccupiedPlantCells(int row, int firstCol) const;
 	Plant*							PlantAtSlot(unsigned int theSlot);
 	unsigned int					PlantSlotOf(const Plant* thePlant);
-	Plant*							NextCellPlant(const Plant* thePlant);
-	void							InsertCellChain(int theRow, int theCol, int theLayer, unsigned int theSlot);
-	void							RemoveCellChain(int theRow, int theCol, int theLayer, unsigned int theSlot);
+	Plant* FirstCellAnchor(int row, int col, int layer);
+	Plant* NextCellAnchor(const Plant* plant);
+    GridItem* NearestLadder(int col, int row);
+    void SquishPlantArea(int row, int firstCol, int lastCol, std::int64_t now, std::int64_t visual, std::int64_t animation);
 	void							RegisterPlantCellBucket(Plant* thePlant);
 	void							UnregisterPlantCellBucket(Plant* thePlant, int theRow, int theOldCol);
 	void							MovePlantCellBucket(Plant* thePlant, int theOldRow, int theOldCol);
 	void							RebuildPlantCellBucket();
-	void							AddPlantSleepDraw(const Plant& thePlant, const Reanimation& theAnimation);
-	void							RemovePlantSleepDraw(const Plant& thePlant);
-	// 僵尸行段桶（2026-10-04 用户方案，行段形态）：按行聚拢的槽位号升序
-	// 紧凑数组 + Boss 侧数组（原查询 Boss 行偏差归零=跨行候选）+ 槽→行内
-	// 下标反向指针。迭代序 = 原全池扫（升序槽）按行过滤后的序，读侧免决胜
-	// 重排；插入/删除/换行 O(行内) memmove（≤2KB，事件级频率）。桶体在
-	// Board.cpp 函数域 static（sizeof(Board) 硬锁同植物桶）；派生索引不进
-	// 存档，装载/重开后 RebuildZombieRowBucket() 重建。
+	// 普通行和僵王各用固定容量的升序槽号数组。只读遍历可借用行视图。
+	// 插入、删除和换行同步维护反向下标。装载或重开时从对象池重建。
 	Zombie*							ZombieAtSlot(unsigned int theSlot);
 	unsigned int					ZombieSlotOf(const Zombie* theZombie);
-	bool							IterateZombiesInRow(int theRow, Zombie*& theZombie);
+	bool							IterateZombiesInRow(int theRow, Zombie*& theZombie, ZombieSide side = ZombieSide::Both);
+	Plant* FindSpikeweed(Zombie& zombie);
+	Plant* FindProjectilePlant(int row, const Rect& attack, bool pea);
+	Plant* FindAttackPlant(Zombie& attacker, ZombieAttackType attackType, bool squish);
+	bool PeaOverlapsTorchwood(int row, int lastColumn, const Rect& projectile);
+	void RegisterCharmedZombie(Zombie* zombie);
+	bool HasCharmedTarget(int row) const;
+	bool TryGetTargetRow(int row, std::span<const uint16_t>& slots, bool targetCharmed) const;
 	// 纯行段（不含侧 Boss；供主动排除 Boss 的裸 row== 查询——用户裁决
 	// 割草机/钉耙/土豆灯偏离 1073，见 Board.cpp 注）
-	bool							IterateZombiesInRowOnly(int theRow, Zombie*& theZombie);
+	bool							IterateZombiesInRowOnly(int theRow, Zombie*& theZombie, ZombieSide side = ZombieSide::Both);
+	// Direct plant and rake queries exclude charmed zombies and bosses.
+	std::span<const uint16_t>        NormalZombieSlotsInRow(int row) const;
 	// 多行区间（行主序 rLo..rHi 各行段 + 尾吐全部侧 Boss；行过滤交循环体
 	// 原样保留的检查——统一候选超集纪律，见 Board.cpp 注）
-	bool							IterateZombiesInRowRange(int theRowLo, int theRowHi, Zombie*& theZombie);
-	void							RegisterZombieRowBucket(Zombie* theZombie);
+	bool							IterateZombiesInRowRange(int theRowLo, int theRowHi, Zombie*& theZombie, ZombieSide side = ZombieSide::Both);
+	int                             ZombieRowRangeSize(int first, int last, ZombieSide side = ZombieSide::Both) const;
+	bool							RegisterZombieRowBucket(Zombie* theZombie);
 	void							RemoveZombieRowBucket(Zombie* theZombie);
 	void							MoveZombieRowBucket(Zombie* theZombie, int theOldRow);
-	void							RebuildZombieRowBucket();
+	bool							RebuildZombieRowBucket();
 	void							RefreshZombieSpecialDraw(const Zombie& theZombie);
-	void							RefreshPlantNonCellDraw(const Plant& thePlant);
-    void                            RebuildProjectileDrawOrder();
-    void                            RefreshProjectileDrawOrder(Projectile& theProjectile, ProjectileDrawPlacement theOldPlacement, int theOldRow);
 	/*inline*/ int					CountSunFlowers();
 	int								GetSeedPacketPositionX(int theIndex);
 	void							AddGraveStones(int theGridX, int theCount, MTRand& theLevelRNG);
@@ -565,6 +581,7 @@ public:
 	void							RefreshHudLayout();
 	void							DrawFog(Graphics* g);
 	void							UpdateFog();
+	bool							HasPlanternNearPot(int col, int row);
 	/*inline*/ int					LeftFogColumn();
 	static /*inline*/ bool			IsZombieTypePoolOnly(ZombieType theZombieType);
 	void							DropLootPiece(int thePosX, int thePosY, int theDropFactor);
@@ -643,7 +660,7 @@ public:
 	void							InitLawnMowers();
 	/*inline*/ bool					IsPlantInCursor();
 	void							HighlightPlantsForMouse(int theMouseX, int theMouseY);
-	void							ClearFogAroundPlant(Plant* thePlant, int theSize);
+	void							InvalidateLightCoverage(SeedType seed);
 	/*inline*/ void					RemoveParticleByType(ParticleEffect theEffectType);
 	/*inline*/ GridItem*			GetScaryPotAt(int theGridX, int theGridY);
 	void							PuzzleSaveStreak();
@@ -661,7 +678,12 @@ public:
 	/*inline*/ void					ResetFPSStats();
 	int								CountEmptyPotsOrLilies(SeedType theSeedType);
 	GridItem*						GetGridItemAt(GridItemType theGridItemType, int theGridX, int theGridY);
-	GridItem*                       AddGridItem(GridItemType theType, int theGridX, int theGridY);
+    unsigned OccupiedGridItemColumns(int row) const
+    {
+        return static_cast<unsigned>(row) < MAX_GRID_SIZE_Y ? mGridItemColumns[row] : 0;
+    }
+    GridItem* OpenPortalAt(int col, int row, int afterSlot = -1);
+    GridItem*                       AddGridItem(GridItemType theType, int theGridX, int theGridY);
 	void                            MoveGridItem(GridItem& theItem, int theGridX, int theGridY);
 	void                            FreeGridItem(GridItem* theItem);
 	void                            ClearGridItems();
@@ -703,3 +725,78 @@ int									GetRectOverlap(const Rect& rect1, const Rect& rect2);
 bool								GetCircleRectOverlap(int theCircleX, int theCircleY, int theRadius, const Rect& theRect);
 
 
+
+// Plant positions and torch activation are sampled during the plant pass.
+class PlantCollisionPass
+{
+    inline static PlantCollisionPass* active = nullptr;
+    PlantCollisionPass* previous = active;
+    Board& board;
+    // Activation is temporal. The plant cell bucket supplies the spatial lookup.
+    std::uint64_t torchActivated[(PLANT_POOL_CAPACITY + 63) / 64]{};
+    std::uint16_t nextPlantSlot = 0;
+    unsigned displacedRows = 0;
+    bool plantsReady = false;
+
+public:
+    explicit PlantCollisionPass(Board& owner) : board(owner)
+    {
+        active = this;
+    }
+
+    void TrackPlant(const Plant& plant)
+    {
+        // A rolling nut is indexed by its centre. Its 80px body fits within
+        // the anchor and the two neighbouring cells even at a column crossing.
+        const int tolerance = plant.mWidth <= 80 ? 40 : 10;
+        if (static_cast<unsigned>(plant.mRow) < MAX_GRID_SIZE_Y &&
+            static_cast<unsigned>(plant.mPlantCol) < MAX_GRID_SIZE_X &&
+            (std::abs(plant.mX - (LAWN_XMIN + 80.0f * plant.mPlantCol)) > tolerance || plant.mWidth > 120))
+            displacedRows |= 1u << plant.mRow;
+    }
+
+    void ActivateTorchwood(Plant& plant);
+    std::uint16_t FirstTorchSlot() const { return nextPlantSlot; }
+    Plant* NextTorchwood(int row, const Rect& box, unsigned first, int lastCol) const;
+    void FinishPlants() { plantsReady = true; }
+
+    ~PlantCollisionPass() { active = previous; }
+    PlantCollisionPass(const PlantCollisionPass&) = delete;
+    PlantCollisionPass& operator=(const PlantCollisionPass&) = delete;
+
+    static constexpr int Column(int x)
+    {
+        return std::clamp((x + 80 - LAWN_XMIN) / 80, 0, MAX_GRID_SIZE_X + 1);
+    }
+
+    static std::uint64_t PlantCells(Board& owner, int row, const Rect& attack);
+
+    static PlantCollisionPass* ForBoard(Board& owner)
+    {
+        return active && &active->board == &owner ? active : nullptr;
+    }
+};
+
+// Destructive cell operations visit covered plants in descending slot order.
+class PlantCellTargets
+{
+    std::uint64_t slots[(PLANT_POOL_CAPACITY + 63) / 64]{};
+    int word = -1;
+
+public:
+    PlantCellTargets(Board& board, int row, int col, int layer);
+    Plant* Next(Board& board);
+};
+
+// Multi-row damage must run in pool order, including bosses exactly once.
+class ZombieAreaTargets
+{
+    ZombieSide side;
+    std::uint64_t slots[(ZOMBIE_POOL_CAPACITY + 63) / 64]{};
+    unsigned word = 0;
+
+public:
+    ZombieAreaTargets(int row, int range, ZombieSide side = ZombieSide::Both);
+    ZombieAreaTargets(Board& board, ZombieSide side);
+    Zombie* Next(Board& board);
+};

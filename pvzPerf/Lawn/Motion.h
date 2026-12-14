@@ -21,15 +21,16 @@ template<class Actor>
 inline void AdvanceRoot(Actor& actor, const Reanimation& animation,
     float signedScale, std::int64_t offsetNs)
 {
+    auto& motion = actor.mBowling;
     const auto root = animation.RootMotion(ReanimTrackId::_ground, signedScale, offsetNs);
-    if (!actor.mRootBindingGeneration ||
-        actor.mRootBindingGeneration != animation.mPlaybackGeneration ||
-        actor.mRootScale != signedScale)
+    if (!motion.mRootBindingGeneration ||
+        motion.mRootBindingGeneration != animation.mPlaybackGeneration ||
+        motion.mRootScale != signedScale)
     {
-        actor.mRootOriginX = actor.mX - (offsetNs == 0 ? root :
+        motion.mRootOriginX = actor.mX - (offsetNs == 0 ? root :
             animation.RootMotion(ReanimTrackId::_ground, signedScale));
-        actor.mRootBindingGeneration = animation.mPlaybackGeneration;
-        actor.mRootScale = signedScale;
+        motion.mRootBindingGeneration = animation.mPlaybackGeneration;
+        motion.mRootScale = signedScale;
     }
-    actor.mX = CheckedPosition(actor.mRootOriginX + root);
+    actor.mX = CheckedPosition(motion.mRootOriginX + root);
 }

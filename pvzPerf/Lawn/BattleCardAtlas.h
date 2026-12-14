@@ -1,6 +1,7 @@
 #pragma once
 #include "ConstEnums.h"
 #include <memory>
+#include <cstdint>
 #include <vector>
 #include <array>
 namespace Sexy { class Image; class Graphics; }
@@ -16,7 +17,7 @@ class BattleCardAtlas {
     bool landscape_,conveyor_;
     int width_,height_;
     bool pricesDirty_=false;
-    std::array<int,static_cast<int>(SEED_ZOMBIE_IMP)+1> conveyorSlots_;
+    std::array<std::int8_t, SEED_ZOMBIE_IMP + 1> conveyorSlots_;
     void Paint(int slot);
     void Rebuild();
 public:

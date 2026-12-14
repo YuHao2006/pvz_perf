@@ -32,16 +32,15 @@ void VisitTimeCounterOffsets(Fn&& visit)
         visit(offsetof(Type, mShieldFlashEndTimeNs), false); visit(offsetof(Type, mShieldRecoilEndTimeNs), false); visit(offsetof(Type, mBirthTimeNs), false);
         TIMER(mPhaseCounter); visit(offsetof(Type, mFadeEndTimeNs), false); visit(offsetof(Type, mChilledEndTimeNs), false); visit(offsetof(Type, mButteredEndTimeNs), false);
         visit(offsetof(Type, mIceTrapEndTimeNs), false); visit(offsetof(Type, mYuckyFaceStartTimeNs), false); TIMER(mSummonCounter);
-        TIMER(mBossBungeeCounter); TIMER(mBossStompCounter); TIMER(mBossHeadCounter);
         visit(offsetof(Type, mSpriteFramePeriodNs), false);
     }
     else if constexpr (std::is_same_v<Type, Plant>)
     {
-        TIMER(mAnimCounter); visit(offsetof(Type, mDisappearEndTimeNs), false); visit(offsetof(Type, mSpecialEndTimeNs), false);
+        visit(offsetof(Type, mDisappearEndTimeNs), false); visit(offsetof(Type, mSpecialEndTimeNs), false);
         TIMER(mStateCountdown); TIMER(mZenProductionCountdown); visit(offsetof(Type, mShootingEndTimeNs), false);
         visit(offsetof(Type, mNextBlinkTimeNs), false); visit(offsetof(Type, mRecentlyEatenEndTimeNs), false); visit(offsetof(Type, mEatenFlashEndTimeNs), false);
         visit(offsetof(Type, mBeghouledFlashEndTimeNs), false); visit(offsetof(Type, mWakeUpEndTimeNs), false);
-        visit(offsetof(Type, mFramePeriodNs), false); visit(offsetof(Type, mLaunchPeriodNs), false);
+        visit(offsetof(Type, mLaunchPeriodNs), false);
     }
     else if constexpr (std::is_same_v<Type, Projectile>)
     {

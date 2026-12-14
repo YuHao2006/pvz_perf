@@ -223,7 +223,7 @@ void CutScene::PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY
 
 	if (theZombieType == ZombieType::ZOMBIE_BUNGEE)
 	{
-		aZombie->mBungeeDrawPhase = BungeeDrawPhase::StreetPreview;
+		aZombie->mBungee.mBungeeDrawPhase = BungeeDrawPhase::StreetPreview;
 		aZombie->mSceneDrawSlot = ZombieSceneDrawSlot::None;
 		aZombie->mRow = 0;
 		{ aZombie->mX = (theGridX * 50.0f + 950.0f); aZombie->mRootBindingGeneration = 0; }
@@ -2014,7 +2014,6 @@ void CutScene::ClearUpsellBoard()
 	mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
 	mBoard->ClearCoins();
 	mBoard->mProjectiles.DataArrayFreeAll();
-    mBoard->RebuildProjectileDrawOrder();
 	mBoard->ClearGridItems();
 	mBoard->mLawnMowers.DataArrayFreeAll();
 

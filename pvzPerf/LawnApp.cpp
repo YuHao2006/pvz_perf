@@ -534,10 +534,11 @@ bool LawnApp::TryLoadGame()
 		}
 		catch (const SaveGameUpgradeRequired&)
 		{
-			// An older recognized format is not a damaged save. Detach the
-			// new board before reporting it so shutdown cannot save over it.
+			// Only discard a recognized incompatible level snapshot at its managed path.
 			KillBoard();
-			throw;
+			if (!EraseFile(aSaveName) && FileExists(aSaveName))
+				throw SaveGameLoadRejected("Cannot remove obsolete level save: " + aSaveName);
+			return false;
 		}
 		if (aLoaded)
 		{

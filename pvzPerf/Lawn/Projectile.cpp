@@ -1,10 +1,11 @@
 #include "Board.h"
+#include "Challenge.h"
+#include "GridItem.h"
 #include "Plant.h"
 #include "Zombie.h"
 #include "ZombieFlags.h"
 #include "Cutscene.h"
 #include "Projectile.h"
-#include "PlantFlags.h"
 #include "LawnApp.h"
 #include "Resources.h"
 #include "GameConstants.h"
@@ -87,7 +88,9 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 	mVelZ = 0.0f;
 	mAccZ = 0.0f;
 	mShadowY = mBoard->GridToPixelY(aGridX, theRow) + 67.0f;
-	mHitTorchwoodGridX = -1;
+    const auto* pass = PlantCollisionPass::ForBoard(*mBoard);
+    mFirstTorchSlot = pass ? pass->FirstTorchSlot() : 0;
+    mHitTorchwoodGridX = -1;
 	mMotionType = ProjectileMotion::MOTION_STRAIGHT;
 	mRow = theRow;
 	mCobTargetX = 0.0f;
@@ -180,42 +183,108 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 //0x46CAA0
 Plant* Projectile::FindCollisionTargetPlant()
 {
-	Rect aProjectileRect = GetProjectileRect();
+	return mBoard->FindProjectilePlant(mRow, GetProjectileRect(), mProjectileType == PROJECTILE_ZOMBIE_PEA);
+}
 
-	Plant* aPlant = nullptr;
-	while (mBoard->IteratePlants(aPlant))
-	{
-		if (aPlant->mRow != mRow)
-			continue;
+void Projectile::CheckTorchwoods(const PlantCollisionPass& pass)
+{
+    unsigned first = mFirstTorchSlot;
+    mFirstTorchSlot = 0;
+    if (first >= pass.FirstTorchSlot())
+        return;
+    const auto box = GetProjectileRect();
+    while (auto* plant = pass.NextTorchwood(mRow, box, first, mHitTorchwoodGridX))
+    {
+        TouchTorchwood(plant->mPlantCol, plant->GetPlantAttackRect());
+        if (mProjectileType == PROJECTILE_FIREBALL)
+            return;
+        first = mBoard->PlantSlotOf(plant) + 1;
+    }
+}
 
-		if (mProjectileType == ProjectileType::PROJECTILE_ZOMBIE_PEA)
-		{
-			// 矮个名单 → PlantFlags::Short 位（2026-10-04 收编进类型标志字表
-			// kPlantFlags 单一真相；原链裸 mSeedType 判定——模仿者不在名单
-			// =同语义；改版加低矮植物 = PlantFlags.h 表行加位）。
-			if ((PlantFlagsOf(aPlant->mSeedType) & PlantFlags::Short) != 0)
-				continue;
-		}
+void Projectile::CheckPortal(const GridItem& entrance, const GridItem& exit)
+{
+    if (mRow != entrance.mGridY || mLastPortalX == entrance.mGridX)
+        return;
+    const auto rect = GetProjectileRect();
+    const int center = rect.mX + rect.mWidth / 2;
+    if (std::abs(center - (entrance.mGridX * 80 + 55)) > 40)
+        return;
+    const int dy = (exit.mGridY - mRow) * 100;
+    mX += exit.mGridX * 80 - center + 60;
+    mPosX = mX;
+    mRow = exit.mGridY;
+    mY += dy;
+    mPosY = mY;
+    mShadowY += dy;
+    mLastPortalX = exit.mGridX;
+    SetFlightDrawRow(mRow);
+}
 
-		Rect aPlantRect = aPlant->GetPlantRect();
-		if (GetRectOverlap(aProjectileRect, aPlantRect) > 8)
-		{
-			if (mProjectileType == ProjectileType::PROJECTILE_ZOMBIE_PEA)
-			{
-				return mBoard->GetTopPlantAt(aPlant->mPlantCol, aPlant->mRow, PlantPriority::TOPPLANT_EATING_ORDER);
-			}
-			else
-			{
-				return mBoard->GetTopPlantAt(aPlant->mPlantCol, aPlant->mRow, PlantPriority::TOPPLANT_CATAPULT_ORDER);
-			}
-		}
-	}
+void Projectile::CheckPortals()
+{
+    // A portal accepts centers within 40 px of 80*col + 55, including both
+    // cells at the exact midpoint. Ties follow the original grid-item slot order.
+    const unsigned occupied = mBoard->OccupiedGridItemColumns(mRow);
+    if (!occupied)
+        return;
+    const Rect box = GetProjectileRect();
+    const int offset = box.mX + box.mWidth / 2 - 15;
+    if (static_cast<unsigned>(offset) > GRID_ITEM_COLUMNS * 80)
+        return;
+    const int col = offset / 80;
+    unsigned cells = 1u << col;
+    if (col && offset % 80 == 0)
+        cells |= 1u << (col - 1);
+    cells &= occupied;
+    int previous = -1;
+    while (cells)
+    {
+        GridItem* entrance = nullptr;
+        int next = GRID_ITEM_POOL_CAPACITY;
+        for (auto bits = cells; bits; bits &= bits - 1)
+        {
+            const int x = std::countr_zero(bits);
+            if (x == mLastPortalX)
+                continue;
+            if (auto* item = mBoard->OpenPortalAt(x, mRow, previous))
+            {
+                const int slot = mBoard->mGridItems.DataArrayIndexOf(item);
+                if (slot < next)
+                {
+                    entrance = item;
+                    next = slot;
+                }
+            }
+        }
+        if (!entrance)
+            return;
+        if (auto* exit = mBoard->mChallenge->GetOtherPortal(entrance))
+        {
+            // Arrival is at 80*exitCol + 60, inside only the just-used column.
+            CheckPortal(*entrance, *exit);
+            return;
+        }
+        previous = next;
+    }
+}
 
-	return nullptr;
+void Projectile::TouchTorchwood(int col, const Rect& attack)
+{
+	if (mDead || mHitTorchwoodGridX == col ||
+		(mProjectileType != PROJECTILE_PEA && mProjectileType != PROJECTILE_SNOWPEA))
+		return;
+	const Rect shot = GetProjectileRect();
+	if (shot.mX + shot.mWidth < attack.mX + 10 || shot.mX > attack.mX + attack.mWidth - 10)
+		return;
+	if (mProjectileType == PROJECTILE_PEA)
+		ConvertToFireball(col);
+	else
+		ConvertToPea(col);
 }
 
 //0x46CC30
-bool Projectile::PeaAboutToHitTorchwood()
+bool Projectile::PeaAboutToHitTorchwood(const Rect& rect) const
 {
 	if (mMotionType != ProjectileMotion::MOTION_STRAIGHT)
 		return false;
@@ -223,78 +292,55 @@ bool Projectile::PeaAboutToHitTorchwood()
 	if (mProjectileType != ProjectileType::PROJECTILE_PEA && mProjectileType != ProjectileType::PROJECTILE_SNOWPEA)
 		return false;
 
-	// 格桶链枚举（2026-10-03 第二批）：原为全池扫同行找火炬
-	// （mSeedType==TORCHWOOD && mRow==mRow && !NotOnGround &&
-	// mHitTorchwoodGridX!=mPlantCol + 矩形相交>10）——行过滤改本行
-	// 9 格×4 层链全成员（含影子株=原池可见集），其余条件逐字保留：
-	// 类型判定裸 mSeedType（模仿者火炬不认=原语义，4 层都查、判类型）。
-	// 布尔结果，次序无关；火炬无玉米炮式双格注册，无去重问题。
-	for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
-	{
-		for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-		{
-            Plant* aPlant = mBoard->GetCellPlant(mRow, aCol, aLayer);
-            while (aPlant != nullptr)
-            {
-                if (aPlant->mSeedType == SeedType::SEED_TORCHWOOD && !aPlant->NotOnGround() && mHitTorchwoodGridX != aPlant->mPlantCol)
-                {
-                    Rect aPlantAttackRect = aPlant->GetPlantAttackRect(PlantWeapon::WEAPON_PRIMARY);
-                    Rect aProjectileRect = GetProjectileRect();
-                    aProjectileRect.mX += 40;
-
-                    if (GetRectOverlap(aPlantAttackRect, aProjectileRect) > 10)
-                    {
-                        return true;
-                    }
-                }
-                aPlant = mBoard->NextCellPlant(aPlant);
-            }
-		}
-	}
-
-	return false;
+	return mBoard->PeaOverlapsTorchwood(mRow, mHitTorchwoodGridX, rect);
 }
 
 //0x46CD40
 Zombie* Projectile::FindCollisionTarget()
 {
-	if (PeaAboutToHitTorchwood())  // ������桱��ԭ������δ����������ڲ���о�������
+	const Rect aProjectileRect = GetProjectileRect();
+	if (PeaAboutToHitTorchwood(aProjectileRect))
 		return nullptr;
 
-	Rect aProjectileRect = GetProjectileRect();
 	Zombie* aBestZombie = nullptr;
 	int aMinX = 0;
 
-	Zombie* aZombie = nullptr;
-	// 行段路径（2026-10-04 用户方案）：行段∪Boss 按槽位归并 = 原
-	// (Boss||row==mRow) 过滤集的升序全序，评估序与全池扫逐字一致，
-	// 主体链零改动
-	while (mBoard->IterateZombiesInRow(mRow, aZombie))
+	const int right = aProjectileRect.mX + aProjectileRect.mWidth;
+	const bool ignoreDigger = mProjectileType == PROJECTILE_STAR && ProjectileAge(*this) < 25 && mVelX >= 0.0f;
+	const auto consider = [&](Zombie& zombie)
 	{
-		if (aZombie->EffectedByDamage((unsigned int)mDamageRangeFlags))
+		if (aBestZombie && zombie.mX >= aMinX)
+			return;
+		if (ignoreDigger && zombie.mZombieType == ZOMBIE_DIGGER)
+			return;
+		if (zombie.mZombiePhase == PHASE_SNORKEL_WALKING_IN_POOL && mPosZ <= 45.0f)
+			return;
+		const Rect hit = zombie.GetHorizontalZombieRect();
+		if (hit.mX <= right && hit.mX + hit.mWidth >= aProjectileRect.mX &&
+			zombie.EffectedByDamage(mDamageRangeFlags))
 		{
-			if (aZombie->mZombiePhase == ZombiePhase::PHASE_SNORKEL_WALKING_IN_POOL && mPosZ <= 45.0f)
-			{
-				continue;
-			}
+			aBestZombie = &zombie;
+			aMinX = static_cast<int>(zombie.mX);
+		}
+	};
 
-			if (mProjectileType == ProjectileType::PROJECTILE_STAR && ProjectileAge(*this) < 25 && mVelX >= 0.0f && aZombie->mZombieType == ZombieType::ZOMBIE_DIGGER)
-			{
-				continue;
-			}
-
-			Rect aZombieRect = aZombie->GetZombieRect();
-			if (GetRectOverlap(aProjectileRect, aZombieRect) >= 0)
-			{
-				if (aBestZombie == nullptr || (aZombie->mX) < aMinX)
-				{
-					aBestZombie = aZombie;
-					aMinX = (aZombie->mX);
-				}
-			}
+	std::span<const uint16_t> slots;
+	if (mBoard->TryGetTargetRow(mRow, slots, TestBit(mDamageRangeFlags, (int)DamageRangeFlags::DAMAGES_ONLY_MINDCONTROLLED)))
+	{
+		for (const auto slot : slots)
+		{
+			auto& zombie = mBoard->mZombies.mBlock[slot].mItem;
+			if (zombie.MayOverlapX(aProjectileRect.mX, right))
+				consider(zombie);
 		}
 	}
-
+	else
+	{
+		Zombie* zombie = nullptr;
+		while (mBoard->IterateZombiesInRow(mRow, zombie, DamageSide(mDamageRangeFlags)))
+			if (zombie->MayOverlapX(aProjectileRect.mX, right))
+				consider(*zombie);
+	}
 	return aBestZombie;
 }
 
@@ -465,88 +511,56 @@ unsigned int Projectile::GetDamageFlags(Zombie* theZombie)
 	return aDamageFlags;
 }
 
-//0x46D2B0
-bool Projectile::IsZombieHitBySplash(Zombie* theZombie)
-{
-	Rect aProjectileRect = GetProjectileRect();
-	if (mProjectileType == ProjectileType::PROJECTILE_FIREBALL)
-	{
-		aProjectileRect.mWidth = 100;
-	}
-
-	int aRowDeviation = theZombie->mRow - mRow;
-	Rect aZombieRect = theZombie->GetZombieRect();
-	if (theZombie->IsFireResistant() && mProjectileType == ProjectileType::PROJECTILE_FIREBALL)
-	{
-		return false;
-	}
-
-	if (((ZombieFlagsOf(theZombie->mZombieType) & ZombieFlags::Boss) != 0))
-	{
-		aRowDeviation = 0;
-	}
-	if (mProjectileType == ProjectileType::PROJECTILE_FIREBALL)
-	{
-		if (aRowDeviation != 0)
-		{
-			return false;
-		}
-	}
-	else if (aRowDeviation > 1 || aRowDeviation < -1)
-	{
-		return false;
-	}
-
-	return theZombie->EffectedByDamage((unsigned int)mDamageRangeFlags) && GetRectOverlap(aProjectileRect, aZombieRect) >= 0;
-}
-
 //0x46D390
 void Projectile::DoSplashDamage(Zombie* theZombie)
 {
-	const ProjectileDefinition& aProjectileDef = GetProjectileDef();
+	const bool fire = mProjectileType == PROJECTILE_FIREBALL;
+	const auto side = DamageSide(mDamageRangeFlags);
+	const int reach = fire ? 0 : 1;
+	const int firstRow = mRow - reach;
+	const int lastRow = mRow + reach;
+	Rect splash = GetProjectileRect();
+	if (fire)
+		splash.mWidth = 100;
 
-	int aZombiesGetSplashed = 0;
-	Zombie* aZombie = nullptr;
-	// 行段区间路径（2026-10-04 全量转换）：±1 行+Boss 归零候选集（超集，
-	// IsZombieHitBySplash 内部行门照旧收窄）；计数与 apply-all 均与序无关
-	while (mBoard->IterateZombiesInRowRange(mRow - 1, mRow + 1, aZombie))
+	// The row iterator includes every boss. Earlier damage can change a later
+	// target's eligibility, so only reuse the projectile's geometry.
+	const auto hit = [&](Zombie* target)
 	{
-		if (aZombie != theZombie && IsZombieHitBySplash(aZombie))
+		return (!fire || !target->IsFireResistant()) &&
+			GetRectOverlap(splash, target->GetHorizontalZombieRect()) >= 0 &&
+			target->EffectedByDamage(mDamageRangeFlags);
+	};
+
+	const int directDamage = GetProjectileDef().mDamage;
+	const int limit = fire ? directDamage : directDamage * 7;
+	int splashDamage = directDamage / 3;
+	// The count pass is unnecessary if even every candidate hitting stays under the cap.
+	if (splashDamage * static_cast<int>(mBoard->mZombies.mSize) > limit &&
+		splashDamage * mBoard->ZombieRowRangeSize(firstRow, lastRow, side) > limit)
+	{
+		int count = 0;
+		Zombie* target = nullptr;
+		while (mBoard->IterateZombiesInRowRange(firstRow, lastRow, target, side))
 		{
-			aZombiesGetSplashed++;
+			if (target != theZombie && hit(target))
+				++count;
 		}
+		const int total = count * splashDamage;
+		if (total > limit)
+			splashDamage = std::max(1, directDamage * limit / (total * 3));
 	}
 
-	int aOriginalDamage = aProjectileDef.mDamage;
-	int aSplashDamage = aProjectileDef.mDamage / 3;
-	int aMaxSplashDamageAmount = aOriginalDamage * 7;
-	if (mProjectileType == ProjectileType::PROJECTILE_FIREBALL)
+	Zombie* target = nullptr;
+	while (mBoard->IterateZombiesInRowRange(firstRow, lastRow, target, side))
 	{
-		aMaxSplashDamageAmount = aOriginalDamage;
-	}
-	int aSplashDamageAmount = aSplashDamage * aZombiesGetSplashed;
-	if (aSplashDamageAmount > aMaxSplashDamageAmount)
-	{
-		//aSplashDamage *= aMaxSplashDamageAmount / aSplashDamage;
-		aSplashDamage = aOriginalDamage * aMaxSplashDamageAmount / (aSplashDamageAmount * 3);
-		aSplashDamage = std::max(aSplashDamage, 1);
-	}
-
-	aZombie = nullptr;
-	while (mBoard->IterateZombiesInRowRange(mRow - 1, mRow + 1, aZombie))
-	{
-		if (IsZombieHitBySplash(aZombie))
-		{
-			unsigned int aDamageFlags = GetDamageFlags(aZombie);
-			if (aZombie == theZombie)
-			{
-				aZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), aOriginalDamage, aDamageFlags);
-			}
-			else
-			{
-				aZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), aSplashDamage, aDamageFlags);
-			}
-		}
+		if (!hit(target))
+			continue;
+		const int damage = target == theZombie ? directDamage : splashDamage;
+		const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+		const auto visual = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+		target->TakeDamage(now, visual, mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? now : visual,
+			damage, GetDamageFlags(target));
 	}
 }
 
@@ -763,7 +777,7 @@ constexpr ProjMotionFn kProjMotionCases[(int)ProjectileMotion::MOTION_HOMING + 1
         if (aZombie && aZombie->EffectedByDamage((unsigned int)p.mDamageRangeFlags))
         {
             Rect aZombieRect = aZombie->GetZombieRect();
-            SexyVector2 aTargetCenter(aZombie->ZombieTargetLeadX(static_cast<std::int64_t>(p.mBoard->mLevelTimeNs), 0.0f), aZombieRect.mY + aZombieRect.mHeight / 2);
+            SexyVector2 aTargetCenter(aZombieRect.mX + aZombieRect.mWidth / 2, aZombieRect.mY + aZombieRect.mHeight / 2);
             SexyVector2 aProjectileCenter(p.mPosX + p.mWidth / 2, p.mPosY + p.mHeight / 2);
             const SexyVector2 toTarget = (aTargetCenter - aProjectileCenter).Normalize();
             SexyVector2 motion(p.mVelX, p.mVelY);
@@ -1076,10 +1090,16 @@ void Projectile::SetFlightDrawRow(int theRow)
 //0x46E460
 void Projectile::Update()
 {
+    if (mProjectileType == PROJECTILE_PEA || mProjectileType == PROJECTILE_SNOWPEA)
+    {
+        if (auto* pass = PlantCollisionPass::ForBoard(*mBoard); pass && pass->FirstTorchSlot() != 0)
+            CheckTorchwoods(*pass);
+        else
+            mFirstTorchSlot = 0;
+    }
+
 	if (mApp->mGameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->ShouldRunUpsellBoard())
 		return;
-    const auto anOldPlacement = mDrawPlacement;
-    const int anOldRow = mRow;
 
 	// 直飞弹种（出生即入弹道渲染层，无 20cs 延迟）：按 ProjectileType 槽位直查。
 	// 行序 = 枚举序 0..13；原 10 连比较 OR 链退役。
@@ -1110,10 +1130,14 @@ void Projectile::Update()
 	mRotation += Sexy::UpdateDelta(mRotationSpeed);
 
 	UpdateMotion();
-    if (mDrawPlacement != anOldPlacement || mRow != anOldRow)
-        mBoard->RefreshProjectileDrawOrder(*this, anOldPlacement, anOldRow);
 	AttachmentUpdateAndMoveAt(mAttachmentID, mPosX, mPosY + mPosZ,
 		static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs);
+
+    if (mApp->mGameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT && mMotionType == MOTION_STRAIGHT &&
+        !mDead && !mBoard->mPaused && mApp->mGameScene == SCENE_PLAYING)
+    {
+        CheckPortals();
+    }
 }
 
 //0x46E540

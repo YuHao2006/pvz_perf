@@ -48,8 +48,6 @@ GridItem::GridItem()
 void GridItem::GridItemDie()
 {
     mDead = true;
-    if (mBoard && mGridItemType == GRIDITEM_LADDER)
-        mBoard->RefreshGridLadderFlag(mGridX, mGridY);
     
     Reanimation* aGridItemReanim = mApp->ReanimationTryToGet(mGridItemReanimID);
     if (aGridItemReanim)
@@ -569,15 +567,8 @@ void GridItem::UpdatePortal()
 //0x44E520
 void GridItem::UpdateScaryPot()
 {
-    bool revealed=mApp->mTodCheatKeys && mApp->mWidgetManager->mKeyDown[(int)KeyCode::KEYCODE_SHIFT];
-    if (!revealed)
-    {
-        Plant* plant=nullptr;
-        while(mBoard->IteratePlants(plant))
-            if(plant->mSeedType==SeedType::SEED_PLANTERN && !plant->NotOnGround() &&
-                std::max(abs(plant->mPlantCol-mGridX),abs(plant->mRow-mGridY))<=1)
-            { revealed=true;break; }
-    }
+    const bool revealed = (mApp->mTodCheatKeys && mApp->mWidgetManager->mKeyDown[(int)KeyCode::KEYCODE_SHIFT]) ||
+        mBoard->HasPlanternNearPot(mGridX, mGridY);
     if(revealed!=mTransparencyIncreasing)
     {
         const auto previousNow=static_cast<std::int64_t>(mBoard->mLevelTimeNs)-
@@ -637,22 +628,15 @@ Zombie* GridItem::RakeFindZombie()
 {
     Rect aRakeRect(mPosX, mPosY, 63, 80);
 
-    Zombie* aZombie = nullptr;
-    // 行段纯行路径（2026-10-04 用户裁决：主动偏离 1073，删 Boss 检测——
-    // 钉耙不能击杀/伤害僵王；纯行段迭代不吐 Boss。1073 中右列+同行钉耙
-    // 理论可被僵王巨型碰撞盒触发，此偏离有意为之）
-    while (mBoard->IterateZombiesInRowOnly(mGridY, aZombie))
+    // The rake ignores bosses and selects the earliest eligible pool slot.
+    for (const auto slot : mBoard->NormalZombieSlotsInRow(mGridY))
     {
-        if (!aZombie->IsDeadOrDying() && !aZombie->IsBobsledTeamWithSled() && aZombie->mRow - mGridY == 0 && aZombie->EffectedByDamage(1U))
-        {
-            Rect aZombieRect = aZombie->GetZombieRect();
-            if (GetRectOverlap(aRakeRect, aZombieRect) >= 0)
-            {
-                return aZombie;
-            }
-        }
+        auto& zombie = mBoard->mZombies.mBlock[slot].mItem;
+        if (zombie.MayOverlapX(aRakeRect.mX, aRakeRect.mX + aRakeRect.mWidth) &&
+            !zombie.IsDeadOrDying() && !zombie.IsBobsledTeamWithSled() &&
+            GetRectOverlap(aRakeRect, zombie.GetHorizontalZombieRect()) >= 0 && zombie.EffectedByDamage(1U))
+            return &zombie;
     }
-
     return nullptr;
 }
 

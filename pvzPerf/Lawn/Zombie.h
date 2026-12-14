@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "misc/TimeCounter.h"
 #include "GameObject.h"
 #include "Motion.h"
@@ -112,107 +113,171 @@ public:
     };
 
 public:
-	ZombieType			            mZombieType;                                //+0x24
+    struct BossState
+    {
+        Sexy::TimeCounter mBossBungeeCounter = -1;
+        Sexy::TimeCounter mBossStompCounter = -1;
+        Sexy::TimeCounter mBossHeadCounter = -1;
+        ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{};
+        int mTargetRow = -1;
+        int mTargetCol = -1;
+        int mBossMode = 0;
+        ReanimationID driver = ReanimationID::REANIMATIONID_NULL;
+        ReanimationID mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
+        int mFireballRow = -1;
+        bool mIsFireBall = false;
+    };
+    struct BungeeState
+    {
+        int mTargetCol;
+        PlantID mTargetPlantID;
+        bool mHitUmbrella;
+        BungeeDrawPhase mBungeeDrawPhase;
+    };
+	ZombieType			            mZombieType = ZOMBIE_NORMAL;                                //+0x24
 	ZombiePhase			            mZombiePhase;                               //+0x28
-	float				            mVelX;                                      //+0x34
-    Sexy::TimeCounter                             mAnimCounter;                               //+0x38
-    Sexy::TimeCounter                             mGroanCounter;                              //+0x3C
-    long long                             mSpriteFramePeriodNs;                         //+0x40
-    int                             mAnimFrames;                                //+0x44
-    int                             mFrame;                                     //+0x48
-    int                             mPrevFrame;                                 //+0x4C
-    bool                            mVariant;                                   //+0x50
-    bool                            mIsEating;                                  //+0x51
-    std::int64_t                             mShotFlashEndTimeNs;                        //+0x54
-    std::int64_t                             mShieldFlashEndTimeNs;                  //+0x58
-    std::int64_t                             mShieldRecoilEndTimeNs;                       //+0x5C
-    std::int64_t                             mBirthTimeNs;                                 //+0x60
-    ZombieHeight                    mZombieHeight;                              //+0x64
-    Sexy::TimeCounter                             mPhaseCounter;                              //+0x68
-    int                             mFromWave;                                  //+0x6C
-    bool                            mDroppedLoot;                               //+0x70
-    std::int64_t                             mFadeEndTimeNs;                                //+0x74
-    bool                            mFlatTires;                                 //+0x78
-    int                             mUseLadderCol;                              //+0x7C
-    int                             mTargetCol;                                 //+0x80
-    float                           mAltitude;                                  //+0x84
-    BungeeDrawPhase                 mBungeeDrawPhase = BungeeDrawPhase::Grave;
-    ZombieSceneDrawSlot             mSceneDrawSlot = ZombieSceneDrawSlot::None;
-    ZombieEffectPlacement           mEffectPlacement = ZombieEffectPlacement::Lawn;
-    bool                            mHitUmbrella;                               //+0x88
     Rect                            mZombieRect;                                //+0x8C
     Rect                            mZombieAttackRect;                          //+0x9C
-    std::int64_t                             mChilledEndTimeNs;                            //+0xAC
-    std::int64_t                             mButteredEndTimeNs;                           //+0xB0
-    std::int64_t                             mIceTrapEndTimeNs;                            //+0xB4
+
+    bool                            mDead;                                      //+0xEC
+    bool                            mGrabbedByKelp = false; // Derived from the live kelp, omitted from saves.
     bool                            mMindControlled;                            //+0xB8
-    bool                            mBlowingAway;                               //+0xB9
+    bool                            mIsEating;                                  //+0x51
     bool                            mHasHead;                                   //+0xBA
     bool                            mHasArm;                                    //+0xBB
     bool                            mHasObject;                                 //+0xBC
     bool                            mInPool;                                    //+0xBD
     bool                            mOnHighGround;                              //+0xBE
+    bool                            mBlowingAway;                               //+0xB9
     bool                            mYuckyFace;                                 //+0xBF
-    std::int64_t                             mYuckyFaceStartTimeNs;                          //+0xC0
-    HelmType                        mHelmType;                                  //+0xC4
+    bool                            mVariant;                                   //+0x50
+    bool                            mDroppedLoot;                               //+0x70
+    bool                            mPlayingSong;                               //+0x104
+    ZombieSceneDrawSlot             mSceneDrawSlot = ZombieSceneDrawSlot::None;
+    ZombieEffectPlacement           mEffectPlacement = ZombieEffectPlacement::Lawn;
+
+    ZombieHeight                    mZombieHeight;                              //+0x64
+    int                             mFromWave;                                  //+0x6C
+	float				            mVelX;                                      //+0x34
+    float                           mAltitude;                                  //+0x84
+    float                           mScaleZombie;                               //+0x11C
+    float                           mVelZ;                                      //+0x120
+    float                           mPendingAdditionalSpeedX = 0; // consumed within the current Update
+    float                           mOriginalAnimRate;                          //+0x124
+
     int                             mBodyHealth;                                //+0xC8
     int                             mBodyMaxHealth;                             //+0xCC
+    HelmType                        mHelmType;                                  //+0xC4
     int                             mHelmHealth;                                //+0xD0
     int                             mHelmMaxHealth;                             //+0xD4
     ShieldType                      mShieldType;                                //+0xD8
     int                             mShieldHealth;                              //+0xDC
     int                             mShieldMaxHealth;                           //+0xE0
     int                             mFlyingHealth;                              //+0xE4
-    int                             mFlyingMaxHealth;                           //+0xE8
-    bool                            mDead;                                      //+0xEC
-    ZombieID                        mRelatedZombieID;                           //+0xF0
-    ZombieID                        mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS];    //+0xF4
-    bool                            mPlayingSong;                               //+0x104
-    int                             mParticleOffsetX;                           //+0x108
-    int                             mParticleOffsetY;                           //+0x10C
-    AttachmentID                    mAttachmentID;                              //+0x110
-    Sexy::TimeCounter                             mSummonCounter;                             //+0x114; Catapult uses encoded whole units as ammo, not elapsed time.
-    ReanimationID                   mBodyReanimID;                              //+0x118
-    float                           mScaleZombie;                               //+0x11C
-    float                           mVelZ;                                      //+0x120
-    float                           mOriginalAnimRate;                          //+0x124
-    PlantID                         mTargetPlantID;                             //+0x128
-    int                             mBossMode;                                  //+0x12C
-    int                             mTargetRow;                                 //+0x130
-    Sexy::TimeCounter                             mBossBungeeCounter;                         //+0x134
-    Sexy::TimeCounter                             mBossStompCounter;                          //+0x138
-    Sexy::TimeCounter                             mBossHeadCounter;                           //+0x13C
-    // 每个僵王同时至多持有一个冰球或火球，两者共用此 ID，并非各有一个。
-    // BossHeadSpit 先销毁旧球，BossHeadSpitContact 再断言槽位为空后创建新球。
-    ReanimationID                   mBossFireBallReanimID;                      //+0x140
-    ReanimationID                   mSpecialHeadReanimID;                       //+0x144
-    ReanimationID                   mZombatarHeadReanimID;                      //+GOTY @Patoke: 0x148
-    int                             mFireballRow;                               //+0x148
-    bool                            mIsFireBall;                                //+0x14C
-    ReanimationID                   mMoweredReanimID;                           //+0x150
+    int                             mUseLadderCol;                              //+0x7C
     int                             mLastPortalX;                               //+0x154
-    bool                            mHasZombatar;                               //+GOTY @Patoke: 0x15C
-    int                             mZombatarIndex;                             //+GOTY @Patoke: 0x160
-    // 普通僵尸用于自身根运动；僵王不行走，复用于上述唯一冰球/火球的根运动。
-    // 僵王本体被冻结时球仍独立滚动，因此冻结清理不能重置僵王的这组绑定。
+    ZombieID                        mRelatedZombieID;                           //+0xF0
+
+    ReanimationID                   mBodyReanimID;                              //+0x118
+    ReanimationID                   mMoweredReanimID;                           //+0x150
+    AttachmentID                    mAttachmentID;                              //+0x110
+    int                             mAnimFrames;                                //+0x44
+    int                             mFrame;                                     //+0x48
+
+    union
+    {
+        ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{};
+        BungeeState mBungee;
+        BossState* mBoss;
+        struct { ReanimationID special, avatar; } mHead;
+        bool mFlatTires;
+    };
+
+    Sexy::TimeCounter                             mPhaseCounter;                              //+0x68
+    Sexy::TimeCounter                             mAnimCounter;                               //+0x38
+    Sexy::TimeCounter                             mGroanCounter;                              //+0x3C
+    // Catapults store ammunition in whole units.
+    Sexy::TimeCounter                             mSummonCounter;                             //+0x114; Catapult uses encoded whole units as ammo, not elapsed time.
+    long long                             mSpriteFramePeriodNs;                         //+0x40
+    std::int64_t                             mBirthTimeNs;                                 //+0x60
+    std::int64_t                             mFadeEndTimeNs;                                //+0x74
+
+    std::int64_t                             mChilledEndTimeNs;                            //+0xAC
+    std::int64_t                             mButteredEndTimeNs;                           //+0xB0
+    std::int64_t                             mIceTrapEndTimeNs;                            //+0xB4
+    std::int64_t                             mYuckyFaceStartTimeNs;                          //+0xC0
+    std::int64_t                             mShotFlashEndTimeNs;                        //+0x54
+    std::int64_t                             mShieldFlashEndTimeNs;                  //+0x58
+    std::int64_t                             mShieldRecoilEndTimeNs;                       //+0x5C
+
+    // Bosses use these root bindings for their active ice/fire ball.
     double                          mRootOriginX = 0;
     std::uint32_t                   mRootBindingGeneration = 0;
     float                           mRootScale = 0;
-    // Flat-tire Zamboni reuses rate as its initial positive speed and startTimeNs
-    // as the absolute level timestamp of that speed; origin is unused there.
-    // Other types retain a signed linear rate and an absolute segment origin.
+    // For flat tires, rate and startTimeNs hold initial speed and its timestamp.
     TimedLinearMotion               mVelocityX;
     TimedLinearMotion               mVelocityY;
-    // Shared by mutually exclusive linear altitude and thrown-imp segments.
-    // For an imp, rate is its initial vertical velocity; startTimeNs remains ns.
+    // Thrown imps reuse rate and startTimeNs for the vertical launch.
     TimedLinearMotion               mAltitudeMotion;
-    float                           mPendingAdditionalSpeedX = 0; // consumed within the current Update
+
+    static bool HasExtraHead(ZombieType type) noexcept
+    {
+        return type == ZOMBIE_FLAG || type == ZOMBIE_ZOMBATAR ||
+            (type >= ZOMBIE_PEA_HEAD && type <= ZOMBIE_TALLNUT_HEAD);
+    }
+
+    bool HasFlatTires() const noexcept
+    {
+        return (mZombieType == ZOMBIE_ZAMBONI || mZombieType == ZOMBIE_CATAPULT) && mFlatTires;
+    }
+
+    ReanimationID SpecialHeadID() const noexcept
+    {
+        if (mZombieType == ZOMBIE_BOSS)
+            return mBoss->driver;
+        return HasExtraHead(mZombieType) ? mHead.special : ReanimationID::REANIMATIONID_NULL;
+    }
+
+    ReanimationID AvatarID() const noexcept
+    {
+        return mZombieType == ZOMBIE_ZOMBATAR ? mHead.avatar : ReanimationID::REANIMATIONID_NULL;
+    }
+
+    void ClearTypeState() noexcept
+    {
+        if (mZombieType == ZOMBIE_BOSS)
+            delete mBoss;
+        mZombieType = ZOMBIE_NORMAL;
+        for (int i = 0; i < MAX_ZOMBIE_FOLLOWERS; ++i)
+            mFollowerZombieID[i] = ZombieID::ZOMBIEID_NULL;
+    }
+
+    void ResetTypeState(ZombieType type)
+    {
+        ClearTypeState();
+        if (type == ZOMBIE_BOSS)
+            mBoss = new BossState{};
+        else if (type == ZOMBIE_BUNGEE)
+            mBungee = {-1, PlantID::PLANTID_NULL, false, BungeeDrawPhase::Grave};
+        else if (HasExtraHead(type))
+            mHead = {};
+        else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT)
+            mFlatTires = false;
+        mZombieType = type;
+    }
+
+    ReanimationID BossBallID() const noexcept
+    {
+        return mZombieType == ZOMBIE_BOSS ? mBoss->mBossFireBallReanimID : ReanimationID::REANIMATIONID_NULL;
+    }
 
 public:
     double RootPosition(const Reanimation& animation, float signedScale);
     // Pool value-initialization must clear reused state before animation setup.
     Zombie() = default;
     ~Zombie();
+    Zombie(const Zombie&) = delete;
+    Zombie& operator=(const Zombie&) = delete;
 
     void                            ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow, ZombieType theType, bool theVariant, Zombie* theParentZombie, int theFromWave);
     void                            Animate(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
@@ -253,7 +318,20 @@ public:
     void                            UpdateZombieJackInTheBox(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            UpdateZombiePosition(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     Rect                            GetZombieRect();
+    // Conservative inclusive X bounds for both facings. The exact box still
+    // decides hits when the two possible positions straddle the attack.
+    bool MayOverlapX(int left, int right) const
+    {
+        const int x = static_cast<int>(mX);
+        const int forward = mZombieRect.mX;
+        const int reverse = mWidth - forward - mZombieRect.mWidth;
+        return x + std::min(forward, reverse) <= right &&
+            x + std::max(forward, reverse) + mZombieRect.mWidth >= left;
+    }
+
+    Rect                            GetHorizontalZombieRect();
     Rect                            GetZombieAttackRect();
+    Rect                            GetHorizontalAttackRect();
     void                            UpdateZombieWalking(std::int64_t ownerNowNs);
     void                            UpdateZombieBobsled(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            BobsledCrash(std::int64_t ownerNowNs);
@@ -337,6 +415,7 @@ public:
     /*inline*/ void                 PlayZombieAppearSound();
     void                            StartMindControlled();
     bool                            IsFlying();
+    bool CanBeBlownAway() const { return mZombiePhase == ZombiePhase::PHASE_BALLOON_FLYING; }
     void                            DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags);
     bool                            CanTargetPlant(Plant* thePlant, ZombieAttackType theAttackType);
     void                            UpdateZombieCatapult(std::int64_t ownerNowNs);
@@ -349,6 +428,7 @@ public:
     void                            UpdateBurn(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     bool                            ZombieNotWalking(std::int64_t ownerNowNs);
     [[nodiscard]] Zombie*                         FindZombieTarget();
+    [[nodiscard]] Zombie*                         FindBiteTargetInRow();
     /*inline*/ void                 PlayZombieReanim(std::int64_t ownerNowNs, ReanimTrackId theTrackId, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate);
     void                            UpdateZombieBackupDancer(std::int64_t ownerNowNs);
     ZombiePhase                     GetDancerPhase(std::int64_t ownerNowNs);
@@ -366,6 +446,7 @@ public:
     bool                            IsImmobilizied(std::int64_t ownerNowNs);
     void                            ApplyButter(std::int64_t ownerNowNs);
     float                           ZombieTargetLeadX(std::int64_t ownerNowNs, float theTime);
+    float                           ZombieTargetLeadX(std::int64_t ownerNowNs, float theTime, int centerX);
     void                            UpdateZombieImp(std::int64_t ownerNowNs);
     void                            SquishAllInSquare(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theX, int theY, ZombieAttackType theAttackType);
     void                            RemoveIceTrap(std::int64_t ownerNowNs);
@@ -463,7 +544,6 @@ public:
     void                            BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow);
     void                            SetupReanimForLostHead();
     void                            SetupReanimForLostArm(std::int64_t ownerNowNs, unsigned int theDamageFlags);
-    bool                            IsSquashTarget(Plant* theExcept);
     static /*inline*/ bool			IsZombotany(ZombieType theZombieType);
     void                            ResetZombatarHead(LawnApp* theApp);
     void                            ApplyZombatarHead(LawnApp* theApp, Zombatar* theZombatar);

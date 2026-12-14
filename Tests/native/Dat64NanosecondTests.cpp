@@ -32,6 +32,7 @@ void CheckEditableHeader()
     for (const auto [version, minor, schema] :
          {std::array{DAT64_V1_VERSION, 0U, DAT64_V1_SCHEMA_ID},
           std::array{DAT64_V2_VERSION, 0U, DAT64_V2_SCHEMA_ID},
+          std::array{5U, 1U, 0x10747U},
           std::array{DAT64_VERSION, DAT64_MINOR_VERSION, DAT64_SCHEMA_ID}})
     {
         const bool current = version == DAT64_VERSION && minor == DAT64_MINOR_VERSION &&

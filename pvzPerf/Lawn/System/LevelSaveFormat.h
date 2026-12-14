@@ -23,8 +23,8 @@ inline constexpr std::array<std::uint8_t, 8> DAT64_MAGIC = {
 };
 inline constexpr std::uint32_t DAT64_V1_VERSION = 1;
 inline constexpr std::uint32_t DAT64_V2_VERSION = 2;
-inline constexpr std::uint32_t DAT64_VERSION = 5;
-inline constexpr std::uint32_t DAT64_MINOR_VERSION = 1;
+inline constexpr std::uint32_t DAT64_VERSION = 6;
+inline constexpr std::uint32_t DAT64_MINOR_VERSION = 0;
 inline constexpr std::uint32_t DAT64_HEADER_SIZE = 48;
 inline constexpr std::uint32_t DAT64_AUTHORITY_BUILD = 1073;
 inline constexpr std::uint32_t DAT64_FLAG_LITTLE_ENDIAN = 1U << 0;
@@ -33,7 +33,7 @@ inline constexpr std::uint32_t DAT64_V1_FLAGS = DAT64_FLAG_LITTLE_ENDIAN;
 inline constexpr std::uint32_t DAT64_FLAGS = DAT64_FLAG_LITTLE_ENDIAN | DAT64_FLAG_NANOSECONDS;
 inline constexpr std::uint32_t DAT64_V1_SCHEMA_ID = 0x00010731U;
 inline constexpr std::uint32_t DAT64_V2_SCHEMA_ID = 0x00010732U;
-inline constexpr std::uint32_t DAT64_SCHEMA_ID = 0x00010747U;
+inline constexpr std::uint32_t DAT64_SCHEMA_ID = 0x00010748U;
 inline constexpr std::uint64_t DAT64_END_MARKER = 0xB4A9ABBEBBA5A9AFULL;
 
 // Older HD saves omitted these slots when the two stem textures were merged.
@@ -53,7 +53,7 @@ constexpr int MissingHdStemTrack(std::uint32_t type, std::size_t savedTrackCount
 //   18 u64 payload size
 //   20 u32 ignored former payload CRC32 (v2/v4 write zero; v1 exports retain CRC)
 //   24 u32 schema id
-//   28 u32 minor version (zero in v1/v2/v4; one in current v5.1)
+//   28 u32 minor version (zero in v1/v2/v4; one in v5.1, zero in v6)
 //   2C u32 reserved (must be zero)
 // RECORD_LAYOUTS and offsets below describe the fixed v1 canonical ABI.
 // Dat64TimeSchema expands time fields for v2/v4; v4 appends current exact
@@ -80,13 +80,14 @@ constexpr bool IsSupportedDat64Header(const std::span<const std::uint8_t>& file)
     const bool v2 = version == DAT64_V2_VERSION && read(40, 4) == 0 &&
         read(36, 4) == DAT64_V2_SCHEMA_ID;
     const bool v4 = version == 4 && read(40, 4) == 0 && read(36, 4) == 0x00010745U;
-    return (current || v1 || v2 || v4) && read(12, 4) == DAT64_HEADER_SIZE &&
+    const bool v5 = version == 5 && read(40, 4) == 1 && read(36, 4) == 0x00010747U;
+    return (current || v1 || v2 || v4 || v5) && read(12, 4) == DAT64_HEADER_SIZE &&
         read(16, 4) == DAT64_AUTHORITY_BUILD &&
         read(20, 4) == (v1 ? DAT64_V1_FLAGS : DAT64_FLAGS) &&
         read(24, 8) == file.size() - DAT64_HEADER_SIZE && read(44, 4) == 0;
 }
 
-// The runtime accepts only the current v5 format. Historical formats
+// The runtime accepts only the current v6 format. Historical formats
 // are inputs to the standalone converter, never alternate game load paths.
 constexpr bool IsCurrentDat64Header(const std::span<const std::uint8_t>& file)
 {

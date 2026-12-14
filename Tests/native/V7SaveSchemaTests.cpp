@@ -153,7 +153,7 @@ void ActorMigration()
     Set(plant, 16, static_cast<std::uint32_t>(-23), 4);
     Set(plant, 20, 2'147'483, 4);
     state = V7SaveSchema::FromHistorical(Kind::Plant, plant, plant);
-    Require(state.size() == 156 &&
+    Require(state.size() == 96 &&
             std::bit_cast<float>(std::uint32_t(Get(state, 0, 4))) == -23.0f &&
             std::bit_cast<float>(std::uint32_t(Get(state, 4, 4))) == 2'147'483.0f,
             "Plant integer coordinate was not converted to normal float units");
@@ -255,8 +255,8 @@ void ExactStateValidation()
         Set(bad, offset, value, width);
         Reject([&] { V7SaveSchema::Validate(kind, bad); }, message);
     };
-    static_assert(LevelSaveFormat::DAT64_VERSION == 5 && LevelSaveFormat::DAT64_MINOR_VERSION == 1);
-    static_assert(LevelSaveFormat::DAT64_SCHEMA_ID == 0x10747);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 0);
+    static_assert(LevelSaveFormat::DAT64_SCHEMA_ID == 0x10748);
     Bytes animation(72);
     Set(animation, 0, 1, 4);
     Set(animation, 4, static_cast<std::uint64_t>(-987'654'321LL));
@@ -285,7 +285,7 @@ void ExactStateValidation()
     Reject([&] { V7SaveSchema::Validate(Kind::Reanimation, Bytes(68)); },
         "Retired v3.6 animation tail was accepted as current");
 
-    Bytes system(4), plant(156), zombie(105), emitter(44), particle(20), grid(240);
+    Bytes system(4), plant(96), zombie(105), emitter(44), particle(20), grid(240);
     Set(system, 0, 0xfedcba98U, 4); V7SaveSchema::Validate(Kind::ParticleSystem, system);
     Reject([&] { V7SaveSchema::Validate(Kind::ParticleSystem, Bytes(12)); },
         "Old particle system pending-step state accepted as current");
@@ -295,7 +295,7 @@ void ExactStateValidation()
     V7SaveSchema::Validate(Kind::Plant, plant);
     Require(V7SaveSchema::Read(plant, 32, 8) == 91'451'691'347LL &&
         V7SaveSchema::Read(plant, 40, 8) == 91'230'000'003LL &&
-        plant.size() == 156,
+        plant.size() == 96,
         "Plant deadline, event cursor or compact tail changed");
     Reject([&] { V7SaveSchema::Validate(Kind::Plant, Bytes(32)); },
         "Old relative-clock Plant tail was accepted as current");

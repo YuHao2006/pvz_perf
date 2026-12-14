@@ -577,7 +577,8 @@ void SeedChooserScreen::UpdateViewLawn()
 		mViewLawnReturnTimeNs = 0; // Hint consumed; awaiting the return click.
 	}
 	const int hiddenY = mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y;
-	const int chooserY = mBoard->mLandscapeHud ? 0 : SEED_CHOOSER_OFFSET_Y - DesktopUIAtlas::Images[size_t(DesktopUIAtlas::Sprite::SEEDCHOOSER_BACKGROUND)].mHeight;
+	// Match CutScene::StartSeedChooser. The background height is independent of the widget origin.
+	constexpr int chooserY = 0;
 	if (mViewLawnReturnTimeNs <= 0)
 	{
 		Move(mApp->mScreenBounds.mX, TodAnimateCurveNs(0, 400'000'000,

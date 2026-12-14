@@ -10,6 +10,13 @@
 namespace SaveRecordMapping
 {
 using LegacyByte = unsigned char;
+inline constexpr size_t PlantMagnetItemWireOffset = 212;
+inline constexpr size_t PlantMagnetItemWireStride = 20;
+inline constexpr size_t PlantMagnetVelocityTailOffset = 56;
+inline constexpr size_t PlantMagnetVelocityWireSize = 8;
+static_assert(offsetof(MagnetItem, mVelocityX) == PlantMagnetItemWireStride);
+static_assert(offsetof(MagnetItem, mVelocityY) == PlantMagnetItemWireStride + sizeof(float));
+static_assert(sizeof(MagnetItem) == PlantMagnetItemWireStride + PlantMagnetVelocityWireSize);
 template<class T> LegacyByte* ObjectBytes(T& value)
 {
     return reinterpret_cast<LegacyByte*>(&value);
@@ -41,6 +48,8 @@ template<class T> ReanimationHolder* SaveReanimationOwner(const T& value, Reanim
 
 template<class T> void ClearNativeObject(T& value)
 {
+    if constexpr (std::is_same_v<T, Plant> || std::is_same_v<T, Zombie>)
+        value.ClearTypeState();
     std::memset(ObjectBytes(value), 0, sizeof(T));
 }
 
@@ -152,6 +161,11 @@ template<class T> size_t NativeTimeOffset(const Dat64TimeSchema::Field& field)
         if (field.mOffset == 22036 - 528) return offsetof(Board, mLevelTimeNs);
     if constexpr (std::is_same_v<T, LawnMower>)
         if (field.mOffset == 32) return SIZE_MAX; // Retired, never-used sprite-frame duration.
+    if constexpr (std::is_same_v<T, Plant>)
+        if (field.mOffset == 56 || field.mOffset == 64) return SIZE_MAX; // Retired sprite clocks.
+    if constexpr (std::is_same_v<T, Zombie>)
+        if (field.mOffset == 320 || field.mOffset == 324 || field.mOffset == 328)
+            return SIZE_MAX; // Owned by the boss only.
     size_t result = SIZE_MAX;
     VisitSaveMembers<T>([&](size_t native, size_t wire, size_t oldSize, size_t newSize) {
         if (field.mOffset >= wire && field.mOffset + 4 <= wire + oldSize)
@@ -170,22 +184,16 @@ template<class T, class Fn> void VisitV7Members(Fn&& visit)
     {
         visit(offsetof(T, mX), 0, 4);
         visit(offsetof(T, mY), 4, 4);
-        visit(offsetof(T, mRootOriginX), 8, 8);
-        visit(offsetof(T, mRootBindingGeneration), 16, 4);
-        visit(offsetof(T, mRootScale), 20, 4);
+        if constexpr (std::is_same_v<T, Zombie>)
+        {
+            visit(offsetof(T, mRootOriginX), 8, 8);
+            visit(offsetof(T, mRootBindingGeneration), 16, 4);
+            visit(offsetof(T, mRootScale), 20, 4);
+        }
         if constexpr (std::is_same_v<T, Plant>)
         {
-            visit(offsetof(T, mBowlingRowArrivalTimeNs), 24, 8);
             visit(offsetof(T, mNextLaunchTimeNs), 32, 8);
             visit(offsetof(T, mLaunchWindowStartNs), 40, 8);
-            visit(offsetof(T, mMagnetStartTimeNs), 48, 8);
-            for (size_t i = 0; i < MAX_MAGNET_ITEMS; ++i)
-            {
-                const size_t native = offsetof(T, mMagnetItems) + i * sizeof(MagnetItem);
-                const size_t wire = 56 + i * 20;
-                visit(native + offsetof(MagnetItem, mVelocityX), wire, 4);
-                visit(native + offsetof(MagnetItem, mVelocityY), wire + 4, 4);
-            }
         }
         else
         {
@@ -349,6 +357,69 @@ template<class T> void WriteHistoricalProjection(const T& value, std::span<Legac
         }
     }
 }
+// Keep the DAT64 v6 coordinates stable. Only the active alternative is projected.
+template<class T, class Fn> void VisitActorState(T& actor, Fn visit)
+{
+    if constexpr (std::is_same_v<std::remove_const_t<T>, Plant>)
+    {
+        if (Plant::HasPeaHeads(actor.mSeedType))
+            visit(164, actor.mHeads.ids);
+        else if (actor.mSeedType == SEED_POTATOMINE)
+            visit(180, actor.mPotatoLight);
+        else if (actor.mSeedType == SEED_SQUASH)
+        {
+            visit(140, actor.mSquash.targetX);
+            visit(148, actor.mSquash.startRow);
+            visit(312, actor.mSquash.target);
+        }
+        else if (actor.mSeedType == SEED_COBCANNON)
+        {
+            visit(140, actor.mCannon.targetX);
+            visit(144, actor.mCannon.targetY);
+        }
+        else if (actor.mSeedType == SEED_TANGLEKELP)
+            visit(312, actor.mKelpTarget);
+    }
+    else if constexpr (std::is_same_v<std::remove_const_t<T>, Zombie>)
+    {
+        if (actor.mZombieType == ZOMBIE_BOSS)
+        {
+            auto& boss = *actor.mBoss;
+            visit(140, boss.mTargetCol);
+            visit(256, boss.mFollowerZombieID);
+            visit(312, boss.mBossMode);
+            visit(316, boss.mTargetRow);
+            visit(332, boss.mBossFireBallReanimID);
+            visit(336, boss.driver);
+            visit(344, boss.mFireballRow);
+            visit(348, boss.mIsFireBall);
+        }
+        else if (actor.mZombieType == ZOMBIE_BUNGEE)
+        {
+            visit(140, actor.mBungee.mTargetCol);
+            visit(148, actor.mBungee.mHitUmbrella);
+            visit(308, actor.mBungee.mTargetPlantID);
+        }
+        else if (Zombie::HasExtraHead(actor.mZombieType))
+        {
+            visit(336, actor.mHead.special);
+            if (actor.mZombieType == ZOMBIE_ZOMBATAR)
+                visit(340, actor.mHead.avatar);
+        }
+        else if (actor.mZombieType == ZOMBIE_ZAMBONI || actor.mZombieType == ZOMBIE_CATAPULT)
+            visit(132, actor.mFlatTires);
+        else if (actor.mZombieType == ZOMBIE_DANCER || actor.mZombieType == ZOMBIE_BOBSLED)
+            visit(256, actor.mFollowerZombieID);
+    }
+}
+
+inline Sexy::TimeCounter& BossClock(Zombie::BossState& boss, size_t wire)
+{
+    if (wire == 320) return boss.mBossBungeeCounter;
+    if (wire == 324) return boss.mBossStompCounter;
+    return boss.mBossHeadCounter;
+}
+
 template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::int64_t sampleNowNs = 0)
 {
     std::vector<LegacyByte> bytes(SaveV1Size<T>(), 0);
@@ -361,6 +432,9 @@ template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::i
             if (first < last) std::memcpy(bytes.data() + first,
                 ObjectBytes(value) + native + first - wire, last - first);
         });
+    });
+    VisitActorState(value, [&](size_t wire, const auto& member) {
+        std::memcpy(bytes.data() + wire, &member, sizeof(member));
     });
     const auto ReadNs = [&](const Dat64TimeSchema::Field& field) {
         if constexpr (std::is_same_v<T, Projectile>)
@@ -404,6 +478,9 @@ template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::i
                 }
             std::uint64_t result;
             const auto native = NativeTimeOffset<T>(field);
+            if constexpr (std::is_same_v<T, Zombie>)
+                if (native == SIZE_MAX && value.mZombieType == ZOMBIE_BOSS)
+                    return static_cast<std::uint64_t>(BossClock(*value.mBoss, field.mOffset).mNanoseconds);
             if (native == SIZE_MAX) return std::uint64_t(0);
             std::memcpy(&result, ObjectBytes(value) + native, 8);
             if constexpr (SaveClockProjection::Supported<T>)
@@ -411,6 +488,12 @@ template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::i
             return result;
         }
     };
+    if constexpr (std::is_same_v<T, Plant>)
+    {
+        const auto items = value.MagnetItems();
+        for (size_t i = 0; i < items.size(); ++i)
+            std::memcpy(bytes.data() + PlantMagnetItemWireOffset + i * PlantMagnetItemWireStride, &items[i], PlantMagnetItemWireStride);
+    }
     WriteHistoricalProjection(value, bytes, sampleNowNs);
     auto expanded = Dat64TimeSchema::Expand(bytes, fields,
         [&](const auto& field, std::uint32_t) { return ReadNs(field); });
@@ -429,6 +512,18 @@ template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::i
                 }
             std::memcpy(expanded.data() + offset + wire, ObjectBytes(value) + native, width);
         });
+        if constexpr (std::is_same_v<T, Plant>)
+        {
+            // Never project the owning pointer into the bowling time field.
+            if (value.IsBowlingNut())
+                std::memcpy(expanded.data() + offset + 8, &value.mBowling, sizeof(value.mBowling));
+            if (Plant::MagnetItemCount(value.mSeedType))
+                V7SaveSchema::Write(expanded, offset + 48, SaveClockProjection::Encode(value,
+                    offsetof(Plant, mMagnet.startTimeNs), value.mMagnet.startTimeNs), 8);
+            const auto items = value.MagnetItems();
+            for (size_t i = 0; i < items.size(); ++i)
+                std::memcpy(expanded.data() + offset + PlantMagnetVelocityTailOffset + i * PlantMagnetVelocityWireSize, &items[i].mVelocityX, PlantMagnetVelocityWireSize);
+        }
         if constexpr (std::is_same_v<T, TodParticle>)
         {
             const auto now = sampleNowNs;
@@ -462,8 +557,12 @@ template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, Reanim
     }
     const auto fields = SaveTimeFields<T>();
     std::vector<std::pair<size_t, std::uint64_t>> times;
+    std::array<std::int64_t, std::is_same_v<T, Zombie> ? 3 : 0> bossTimes{};
     const auto bytes = Dat64TimeSchema::Collapse(std::span(source, SaveV2Size<T>()), fields,
         [&](const auto& field, std::uint64_t ns) {
+            if constexpr (std::is_same_v<T, Zombie>)
+                if (field.mOffset >= 320 && field.mOffset <= 328)
+                    bossTimes[(field.mOffset - 320) / 4] = static_cast<std::int64_t>(ns);
             if constexpr (!std::is_same_v<T, Projectile>)
                 if (const auto native=NativeTimeOffset<T>(field); native!=SIZE_MAX)
                     times.emplace_back(native,ns);
@@ -478,10 +577,30 @@ template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, Reanim
         VisitSaveSegments<T>([&](size_t start, size_t, size_t length) {
             const size_t first = std::max(wire, start);
             const size_t last = std::min(wire + oldSize, start + length);
+            if constexpr (std::is_same_v<T, Plant> || std::is_same_v<T, Zombie>)
+            {
+                if (first < last && wire == 48)
+                {
+                    std::conditional_t<std::is_same_v<T, Plant>, SeedType, ZombieType> type;
+                    std::memcpy(&type, bytes.data() + wire, sizeof(type));
+                    value.ResetTypeState(type);
+                    return;
+                }
+            }
             if (first < last) std::memcpy(ObjectBytes(value) + native + first - wire,
                 bytes.data() + first, last - first);
         });
     });
+    VisitActorState(value, [&](size_t wire, auto& member) {
+        std::memcpy(&member, bytes.data() + wire, sizeof(member));
+    });
+    if constexpr (std::is_same_v<T, Zombie>)
+        if (value.mZombieType == ZOMBIE_BOSS)
+            for (size_t i = 0; i < bossTimes.size(); ++i)
+            {
+                auto& clock = BossClock(*value.mBoss, 320 + i * 4);
+                clock.mPreviousNanoseconds = clock.mNanoseconds = bossTimes[i];
+            }
     if constexpr (std::is_same_v<T, Reanimation> || std::is_same_v<T, TodParticleSystem>)
     {
         constexpr size_t placementOffset = std::is_same_v<T, Reanimation> ? 124 : 60;
@@ -556,6 +675,21 @@ template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, Reanim
                 }
             std::memcpy(ObjectBytes(value) + native, source + SaveV2Size<T>() + wire, width);
         });
+    if constexpr (std::is_same_v<T, Plant>)
+    {
+        const std::span tail(source + SaveV2Size<T>(), V7SaveSchema::Size(SaveRecordKind<T>::value));
+        if (Plant::MagnetItemCount(value.mSeedType))
+            value.mMagnet.startTimeNs = SaveClockProjection::Decode(value, offsetof(Plant, mMagnet.startTimeNs),
+                static_cast<std::int64_t>(V7SaveSchema::Read(tail, 48, 8)));
+        else if (value.IsBowlingNut())
+            std::memcpy(&value.mBowling, tail.data() + 8, sizeof(value.mBowling));
+        const auto items = value.MagnetItems();
+        for (size_t i = 0; i < items.size(); ++i)
+        {
+            std::memcpy(static_cast<void*>(&items[i]), bytes.data() + PlantMagnetItemWireOffset + i * PlantMagnetItemWireStride, PlantMagnetItemWireStride);
+            std::memcpy(&items[i].mVelocityX, source + SaveV2Size<T>() + PlantMagnetVelocityTailOffset + i * PlantMagnetVelocityWireSize, PlantMagnetVelocityWireSize);
+        }
+    }
     if constexpr (std::is_same_v<T, Reanimation>)
     {
         if (reanimationOwner)

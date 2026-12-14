@@ -1,3 +1,4 @@
+#include <optional>
 #include "BattleCardAtlas.h"
 #include <bit>
 #include "Sexy.TodLib/generated/EntityStrings.h"  // 动态键实体表（阶段 3）
@@ -170,7 +171,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     aHeadReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
     aHeadReanim->ApplyRate(lc.mBodyReanim->mAnimRate);
     aHeadReanim->SetFramesForLayer(ReanimTrackId::anim_head_idle);
-    p.mHeadReanimID = p.mApp->ReanimationGetID(aHeadReanim);
+    p.mHeads.ids[0] = p.mApp->ReanimationGetID(aHeadReanim);
 
     if (lc.mBodyReanim->TrackExists(ReanimTrackId::anim_stem))
     aHeadReanim->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_stem);
@@ -202,7 +203,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     {
     if (p.IsInPlay())
     {
-    { p.mX += (Sexy::Rand(10) - 5); p.mRootBindingGeneration = 0; }
+    { p.mX += (Sexy::Rand(10) - 5); }
     p.mY += (Sexy::Rand(6) - 3);
     }
     };
@@ -259,7 +260,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
 
     if (p.IsInPlay())
     {
-    { p.mX += (Sexy::Rand(10) - 5); p.mRootBindingGeneration = 0; }
+    { p.mX += (Sexy::Rand(10) - 5); }
     p.mY += (Sexy::Rand(10) - 5);
     }
     else if (p.mIsAsleep)
@@ -314,21 +315,21 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     aHeadReanim1->ApplyRate(lc.mBodyReanim->mAnimRate);
     aHeadReanim1->SetFramesForLayer(ReanimTrackId::anim_head_idle1);
     aHeadReanim1->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_head1);
-    p.mHeadReanimID = p.mApp->ReanimationGetID(aHeadReanim1);
+    p.mHeads.ids[0] = p.mApp->ReanimationGetID(aHeadReanim1);
 
     Reanimation* aHeadReanim2 = p.mApp->AddReanimation(0.0f, 0.0f, p.DrawPlacement().Shifted(2), lc.mReanimationType, animationNowNs);
     aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
     aHeadReanim2->ApplyRate(lc.mBodyReanim->mAnimRate);
     aHeadReanim2->SetFramesForLayer(ReanimTrackId::anim_head_idle2);
     aHeadReanim2->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_head2);
-    p.mHeadReanimID2 = p.mApp->ReanimationGetID(aHeadReanim2);
+    p.mHeads.ids[1] = p.mApp->ReanimationGetID(aHeadReanim2);
 
     Reanimation* aHeadReanim3 = p.mApp->AddReanimation(0.0f, 0.0f, p.DrawPlacement().Shifted(2), lc.mReanimationType, animationNowNs);
     aHeadReanim3->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
     aHeadReanim3->ApplyRate(lc.mBodyReanim->mAnimRate);
     aHeadReanim3->SetFramesForLayer(ReanimTrackId::anim_head_idle3);
     aHeadReanim3->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_head3);
-    p.mHeadReanimID3 = p.mApp->ReanimationGetID(aHeadReanim3);
+    p.mHeads.ids[2] = p.mApp->ReanimationGetID(aHeadReanim3);
     },  // 18 SEED_THREEPEATER
     // 原 case SEED_TANGLEKELP
     [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
@@ -398,14 +399,14 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     aHeadReanim1->ApplyRate(lc.mBodyReanim->mAnimRate);
     aHeadReanim1->SetFramesForLayer(ReanimTrackId::anim_head_idle);
     aHeadReanim1->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_idle);
-    p.mHeadReanimID = p.mApp->ReanimationGetID(aHeadReanim1);
+    p.mHeads.ids[0] = p.mApp->ReanimationGetID(aHeadReanim1);
 
     Reanimation* aHeadReanim2 = p.mApp->AddReanimation(0.0f, 0.0f, p.DrawPlacement().Shifted(2), lc.mReanimationType, animationNowNs);
     aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
     aHeadReanim2->ApplyRate(lc.mBodyReanim->mAnimRate);
     aHeadReanim2->SetFramesForLayer(ReanimTrackId::anim_splitpea_idle);
     aHeadReanim2->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_idle);
-    p.mHeadReanimID2 = p.mApp->ReanimationGetID(aHeadReanim2);
+    p.mHeads.ids[1] = p.mApp->ReanimationGetID(aHeadReanim2);
     },  // 28 SEED_SPLITPEA
     PlantInitDefault,  // 29 SEED_STARFRUIT（原 default）
     // 原 case SEED_PUMPKINSHELL
@@ -522,37 +523,25 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     mRow = theGridY;
     if (mBoard)
     {
-        { mX = (mBoard->GridToPixelX(theGridX, theGridY)); mRootBindingGeneration = 0; }
+        { mX = (mBoard->GridToPixelX(theGridX, theGridY)); }
         mY = (mBoard->GridToPixelY(theGridX, theGridY));
     }
-    mAnimCounter = 0;
-    mAnimPing = true;
-    mFrame = 0;
     mShootingEndTimeNs = 0;
     mShakeOffsetX = 0.0f;
     mShakeOffsetY = 0.0f;
-    mFramePeriodNs = RandRangeInt(12, 18) * 10'000'000LL;
-    mTargetX = -1;
-    mTargetY = -1;
-    mStartRow = mRow;
-    mNumFrames = 5;
+    (void)RandRangeInt(12, 18); // Preserve the retired sprite clock RNG draw.
     mState = PlantState::STATE_NOTREADY;
-    mBowlingRowArrivalTimeNs = 0;
     mDead = false;
     mSquished = false;
-    mSeedType = theSeedType;
+    ResetTypeState(theSeedType);
     mImitaterType = theImitaterType;
     mPlantHealth = 300;
     mSpecialEndTimeNs = 0;
     mDisappearEndTimeNs = 0;
     mStateCountdown = 0;
     mParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
-    mBodyReanimID = ReanimationID::REANIMATIONID_NULL; mRootBindingGeneration = 0;
-    mHeadReanimID = ReanimationID::REANIMATIONID_NULL;
-    mHeadReanimID2 = ReanimationID::REANIMATIONID_NULL;
-    mHeadReanimID3 = ReanimationID::REANIMATIONID_NULL;
+    mBodyReanimID = ReanimationID::REANIMATIONID_NULL;
     mBlinkReanimID = ReanimationID::REANIMATIONID_NULL;
-    mLightReanimID = ReanimationID::REANIMATIONID_NULL;
     mSleepingReanimID = ReanimationID::REANIMATIONID_NULL;
     mNextBlinkTimeNs = 0;
     mRecentlyEatenEndTimeNs = 0;
@@ -560,15 +549,16 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     mBeghouledFlashEndTimeNs = 0;
     mWidth = 80;
     mHeight = 80;
-    memset(mMagnetItems, 0, sizeof(mMagnetItems));
-    mMagnetStartTimeNs = ownerNowNs;
+    if (MagnetItemCount(mSeedType))
+        mMagnet.startTimeNs = ownerNowNs;
+    else if (mSeedType == SEED_SQUASH)
+        mSquash.startRow = mRow;
     const PlantDefinition& aPlantDef = GetPlantDefinition(theSeedType);
     mIsAsleep = false;
     mWakeUpEndTimeNs = 0;
     mOnBungeeState = PlantOnBungeeState::NOT_ON_BUNGEE;
     mPottedPlantIndex = -1;
     mLaunchPeriodNs = aPlantDef.mLaunchPeriodNs;
-    mSubclass = aPlantDef.mSubClass;
     RefreshDrawPlacement();
 
     Reanimation* aBodyReanim = nullptr;
@@ -582,7 +572,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
         if (aBodyReanim->TrackExists(ReanimTrackId::anim_idle))
             aBodyReanim->SetFramesForLayer(ReanimTrackId::anim_idle);
 
-        if (mApp->IsWallnutBowlingLevel() && aBodyReanim->TrackExists(ReanimTrackId::_ground))
+        if (IsBowlingNut() && mApp->IsWallnutBowlingLevel() && aBodyReanim->TrackExists(ReanimTrackId::_ground))
         {
             aBodyReanim->SetFramesForLayer(ReanimTrackId::_ground);
             if (mSeedType == SeedType::SEED_WALLNUT || mSeedType == SeedType::SEED_EXPLODE_O_NUT)
@@ -592,8 +582,8 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
         }
 
         aBodyReanim->SetAttachment(true);
-        mBodyReanimID = mApp->ReanimationGetID(aBodyReanim); mRootBindingGeneration = 0;
-        if (mApp->IsWallnutBowlingLevel() && aBodyReanim->TrackExists(ReanimTrackId::_ground))
+        mBodyReanimID = mApp->ReanimationGetID(aBodyReanim);
+        if (IsBowlingNut() && mApp->IsWallnutBowlingLevel() && aBodyReanim->TrackExists(ReanimTrackId::_ground))
             AdvanceRoot(*this, *aBodyReanim,
                 mSeedType == SeedType::SEED_GIANT_WALLNUT ? -2.0f : -1.0f, 0);
         mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (400 + Sexy::Rand(400)) * 10'000'000LL);
@@ -679,16 +669,6 @@ void Plant::SetGardenDrawPosition(int thePosition)
     mDrawPlacement = BoardDrawPlacement::LawnRow(0, BoardDrawPlacement::kPlant + thePosition);
 }
 
-int Plant::LegacyPlacementOrder() const
-{
-    return mDrawPlacement.LegacyOrder();
-}
-
-void Plant::RestoreLegacyPlacementOrder(int theOrder)
-{
-    mDrawPlacement = BoardDrawPlacement::Decode(theOrder);
-}
-
 bool Plant::DrawsAfter(const Plant& theOther) const
 {
     return theOther.mDrawPlacement < mDrawPlacement;
@@ -719,13 +699,9 @@ void Plant::SetSleeping(std::int64_t ownerNowNs, std::int64_t animationNowNs, bo
         aSleepReanim->ApplyRate(RandRangeFloat(6.0f, 8.0f));
         aSleepReanim->SeekRatio(RandRangeFloat(0.0f, 0.9f));
         mSleepingReanimID = mApp->ReanimationGetID(aSleepReanim);
-        if (mIsOnBoard)
-            mBoard->AddPlantSleepDraw(*this, *aSleepReanim);
     }
     else
     {
-        if (mIsOnBoard && mSleepingReanimID != REANIMATIONID_NULL)
-            mBoard->RemovePlantSleepDraw(*this);
         mApp->RemoveReanimation(mSleepingReanimID);
         mSleepingReanimID = ReanimationID::REANIMATIONID_NULL;
     }
@@ -882,21 +858,14 @@ void Plant::DoRowAreaDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     int aDamageRangeFlags = GetDamageRangeFlags(PlantWeapon::WEAPON_PRIMARY);
     Rect aAttackRect = GetPlantAttackRect(PlantWeapon::WEAPON_PRIMARY);
 
-    Zombie* aZombie = nullptr;
-    while (mBoard->IterateZombies(aZombie))
+    ZombieAreaTargets targets(mRow, mSeedType == SEED_GLOOMSHROOM ? 1 : 0, ZombieSide::Normal);
+    while (Zombie* aZombie = targets.Next(*mBoard))
     {
-        int aDiffY = (((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0)) ? 0 : (aZombie->mRow - mRow);
-        if (mSeedType == SeedType::SEED_GLOOMSHROOM)
-        {
-            if (aDiffY < -1 || aDiffY > 1)
-                continue;
-        }
-        else if (aDiffY)
+        if (!aZombie->MayOverlapX(aAttackRect.mX, aAttackRect.mX + aAttackRect.mWidth))
             continue;
-
         if (aZombie->mOnHighGround == IsOnHighGround() && aZombie->EffectedByDamage(aDamageRangeFlags))
         {
-            Rect aZombieRect = aZombie->GetZombieRect();
+            Rect aZombieRect = aZombie->GetHorizontalZombieRect();
             if (GetRectOverlap(aAttackRect, aZombieRect) > 0)
             {
                 int aDamage = theDamage;
@@ -936,22 +905,27 @@ TodParticleSystem* Plant::AddAttachedParticle(std::int64_t ownerNowNs, int thePo
     return aNewParticle;
 }
 
+static bool UsesLobbedAim(SeedType seed)
+{
+    return seed == SEED_CABBAGEPULT || seed == SEED_KERNELPULT ||
+        seed == SEED_MELONPULT || seed == SEED_WINTERMELON;
+}
+
 //0x45EF10
 bool Plant::FindTargetAndFire(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow, PlantWeapon thePlantWeapon)
 {
-    Zombie* aZombie = FindTargetZombie(theRow, thePlantWeapon);
-    if (aZombie == nullptr)
+    if (!HasTargetZombie(theRow, thePlantWeapon))
         return false;
 
     EndBlink();
     Reanimation* aBodyReanim = mApp->ReanimationTryToGet(mBodyReanimID);
 
-    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(mHeadReanimID);
+    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(HeadID(0));
 
 
     if (mSeedType == SeedType::SEED_SPLITPEA && thePlantWeapon == PlantWeapon::WEAPON_SECONDARY)
     {
-        Reanimation* aHeadReanim2 = mApp->ReanimationGet(mHeadReanimID2);
+        Reanimation* aHeadReanim2 = mApp->ReanimationGet(HeadID(1));
 
         aHeadReanim2->StartBlend(20);
         aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
@@ -1066,7 +1040,11 @@ bool Plant::FindTargetAndFire(std::int64_t ownerNowNs, std::int64_t visualNowNs,
         mShootingEndTimeNs = ReanimClock::Add(ownerNowNs, kShootingCounter[mSeedType] * PlantLaunchClock::Tick);
     }
     else
-        Fire(ownerNowNs, visualNowNs, animationNowNs, aZombie, theRow, thePlantWeapon);
+    {
+        // An immediate shot has no later animation event to resolve its aim.
+        auto* target = UsesLobbedAim(mSeedType) ? FindTargetZombie(theRow, thePlantWeapon) : nullptr;
+        Fire(ownerNowNs, visualNowNs, animationNowNs, target, theRow, thePlantWeapon);
+    }
 
     return true;
 }
@@ -1077,15 +1055,15 @@ void Plant::LaunchThreepeater(std::int64_t ownerNowNs)
     int rowAbove = mRow - 1;
     int rowBelow = mRow + 1;
 
-    if ((FindTargetZombie(mRow, PlantWeapon::WEAPON_PRIMARY)) ||
-        (mBoard->RowCanHaveZombies(rowAbove) && FindTargetZombie(rowAbove, PlantWeapon::WEAPON_PRIMARY)) ||
-        (mBoard->RowCanHaveZombies(rowBelow) && FindTargetZombie(rowBelow, PlantWeapon::WEAPON_PRIMARY)))
+    if (HasTargetZombie(mRow) ||
+        (mBoard->RowCanHaveZombies(rowAbove) && HasTargetZombie(rowAbove)) ||
+        (mBoard->RowCanHaveZombies(rowBelow) && HasTargetZombie(rowBelow)))
     {
-        Reanimation* aHeadReanim1 = mApp->ReanimationGet(mHeadReanimID);
+        Reanimation* aHeadReanim1 = mApp->ReanimationGet(HeadID(0));
 
-        Reanimation* aHeadReanim2 = mApp->ReanimationGet(mHeadReanimID2);
+        Reanimation* aHeadReanim2 = mApp->ReanimationGet(HeadID(1));
 
-        Reanimation* aHeadReanim3 = mApp->ReanimationGet(mHeadReanimID3);
+        Reanimation* aHeadReanim3 = mApp->ReanimationGet(HeadID(2));
 
 
         if (mBoard->RowCanHaveZombies(rowBelow))
@@ -1123,10 +1101,25 @@ bool Plant::FindStarFruitTarget(std::int64_t ownerNowNs)
     int aCenterStarX = (mX) + 40;
     int aCenterStarY = (mY) + 40;
 
-    Zombie* aZombie = nullptr;
-    while (mBoard->IterateZombies(aZombie))
+    // The rear ray is a pure existence test. Try its row before predicting
+    // cross-row trajectories; bosses and non-cell actors stay in the fallback.
+    for (auto slot : mBoard->NormalZombieSlotsInRow(mRow))
     {
-        Rect aZombieRect = aZombie->GetZombieRect();
+        auto* target = mBoard->ZombieAtSlot(slot);
+        if (target->mDead)
+            continue;
+        const auto hit = target->GetHorizontalZombieRect();
+        if (hit.mX + hit.mWidth < aCenterStarX && target->EffectedByDamage(aDamageRangeFlags))
+            return true;
+    }
+
+    Zombie* aZombie = nullptr;
+    ZombieAreaTargets targets(*mBoard, ZombieSide::Normal);
+    while ((aZombie = targets.Next(*mBoard)))
+    {
+        if (aZombie->mRow == mRow && static_cast<unsigned>(mRow) < MAX_GRID_SIZE_Y &&
+            !(ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss))
+            continue;
         if (aZombie->EffectedByDamage(aDamageRangeFlags))
         {
             if (((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0) && mPlantCol >= 5)
@@ -1134,21 +1127,31 @@ bool Plant::FindStarFruitTarget(std::int64_t ownerNowNs)
 
             if (aZombie->mRow == mRow)
             {
+                const Rect aZombieRect = aZombie->GetHorizontalZombieRect();
                 if (aZombieRect.mX + aZombieRect.mWidth < aCenterStarX)
                     return true;
             }
             else
             {
+                Rect aZombieRect = aZombie->GetZombieRect();
+                // The digger's extra width changes the trajectory test but not its lead origin.
+                const int centerX = aZombieRect.mX + aZombieRect.mWidth / 2;
                 if (aZombie->mZombieType == ZombieType::ZOMBIE_DIGGER)
                     aZombieRect.mWidth += 10;
 
                 float aProjectileTime = Distance2D(aCenterStarX, aCenterStarY, aZombieRect.mX + aZombieRect.mWidth / 2, aZombieRect.mY + aZombieRect.mHeight / 2) / 3.33f;
-                int aZombieHitX = aZombie->ZombieTargetLeadX(ownerNowNs, aProjectileTime) - aZombieRect.mWidth / 2;
+                int aZombieHitX = aZombie->ZombieTargetLeadX(ownerNowNs, aProjectileTime, centerX) - aZombieRect.mWidth / 2;
                 if ((aZombieHitX + aZombieRect.mWidth > aCenterStarX) && (aZombieHitX < aCenterStarX))
                     return true;
 
                 int aCenterZombieX = aZombieHitX + aZombieRect.mWidth / 2;
                 int aCenterZombieY = aZombieRect.mY + aZombieRect.mHeight / 2;
+                // Both diagonal cones point right and are strictly inside +/-45 degrees.
+                const int dx = aCenterZombieX - aCenterStarX;
+                const int dy = abs(aCenterZombieY - aCenterStarY);
+                // A 1:3 slope lies below even the shallowest 20 degree ray.
+                if (dx < dy || dx > 3LL * dy)
+                    continue;
                 float angle = RAD_TO_DEG(atan2(aCenterZombieY - aCenterStarY, aCenterZombieX - aCenterStarX));
                 if (abs(aZombie->mRow - mRow) < 2)
                 {
@@ -1227,7 +1230,7 @@ void Plant::UpdateShooter(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
         struct AnimationState {Reanimation* animation;std::uint32_t generation;};
         std::array<AnimationState,4> animations{};
         int count=0;
-        for (const auto id : {mBodyReanimID,mHeadReanimID,mHeadReanimID2,mHeadReanimID3})
+        for (const auto id : {mBodyReanimID,HeadID(0),HeadID(1),HeadID(2)})
             if (auto* animation=mApp->ReanimationTryToGet(id))
                 animations[count++]={animation,animation->mPlaybackGeneration};
         start(eventNs);
@@ -1335,7 +1338,7 @@ void Plant::UpdateShooter(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
 
                 // 1073 00463200: the second back shot must not reuse the front
                 // head's previous shooting state. Keep the 25-tick front trigger.
-                Reanimation* aHeadReanim = p->mApp->ReanimationGet(p->mHeadReanimID);
+                Reanimation* aHeadReanim = p->mApp->ReanimationGet(p->HeadID(0));
 
                 Reanimation* aBodyReanim = p->mApp->ReanimationGet(p->mBodyReanimID);
 
@@ -1729,7 +1732,7 @@ void Plant::UpdatePotato(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
             setLightFrameCount(*aLightReanim, 10);
             aLightReanim->ShowOnlyTrack(ReanimTrackId::anim_glow);
             aLightReanim->SetTruncateDisappearingFrames(ReanimTrackId::anim_glow, false);
-            mLightReanimID = mApp->ReanimationGetID(aLightReanim);
+            mPotatoLight = mApp->ReanimationGetID(aLightReanim);
             aLightReanim->AttachToAnotherReanimation(aBodyReanim, ReanimTrackId::anim_light);
 
             mState = PlantState::STATE_POTATO_ARMED;
@@ -1738,13 +1741,13 @@ void Plant::UpdatePotato(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
     }
     else if (mState == PlantState::STATE_POTATO_ARMED)
     {
-        if (FindTargetZombie(mRow, PlantWeapon::WEAPON_PRIMARY))
+        if (HasTargetZombie(mRow))
         {
             DoSpecial(ownerNowNs, visualNowNs, animationNowNs);
         }
         else
         {
-            Reanimation* aLightReanim = mApp->ReanimationTryToGet(mLightReanimID);
+            Reanimation* aLightReanim = mApp->ReanimationTryToGet(LightID());
 
             if (aLightReanim)
             {
@@ -1788,14 +1791,15 @@ void Plant::UpdateTanglekelp(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
                 aGrabReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
             }
 
-            mTargetZombieID = mBoard->ZombieGetID(aZombie);
+            mKelpTarget = mBoard->ZombieGetID(aZombie);
+            aZombie->mGrabbedByKelp = true;
         }
     }
     else
     {
         if (mStateCountdown == 50)
         {
-            Zombie* aZombie = mBoard->ZombieTryToGet(mTargetZombieID);
+            Zombie* aZombie = mBoard->ZombieTryToGet(mKelpTarget);
             if (aZombie)
             {
                 aZombie->DragUnder(ownerNowNs);
@@ -1819,7 +1823,7 @@ void Plant::UpdateTanglekelp(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
         {
             Die(ownerNowNs, visualNowNs, animationNowNs);
 
-            Zombie* aZombie = mBoard->ZombieTryToGet(mTargetZombieID);
+            Zombie* aZombie = mBoard->ZombieTryToGet(mKelpTarget);
             if (aZombie)
             {
                 aZombie->DieWithLoot(ownerNowNs, visualNowNs, animationNowNs);
@@ -1881,7 +1885,7 @@ void Plant::UpdateSpikeweed(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
             PlayIdleAnim(ownerNowNs, RandRangeFloat(12.0f, 15.0f));
         }
     }
-    else if (FindTargetZombie(mRow, PlantWeapon::WEAPON_PRIMARY))
+    else if (HasTargetZombie(mRow))
     {
         SpikeweedAttack(ownerNowNs);
     }
@@ -1898,7 +1902,7 @@ void Plant::UpdateScaredyShroom(std::int64_t ownerNowNs)
     Zombie* aZombie = nullptr;
     // 行段区间路径（2026-10-04 全量转换）：±1 行+Boss 行偏差归零；布尔
     // 判定（break 即真）与评估序无关
-    while (mBoard->IterateZombiesInRowRange(mRow - 1, mRow + 1, aZombie))
+    while (mBoard->IterateZombiesInRowRange(mRow - 1, mRow + 1, aZombie, ZombieSide::Normal))
     {
         Rect aZombieRect = aZombie->GetZombieRect();
         int aDiffY = (((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0)) ? 0 : (aZombie->mRow - mRow);
@@ -2024,28 +2028,8 @@ void Plant::UpdateScaredyShroom(std::int64_t ownerNowNs)
 //0x460610
 void Plant::UpdateTorchwood()
 {
-    Rect aAttackRect = GetPlantAttackRect(PlantWeapon::WEAPON_PRIMARY);
-
-    Projectile* aProjectile = nullptr;
-    while (mBoard->IterateProjectiles(aProjectile))
-    {
-        if ((aProjectile->mRow == mRow) &&
-            (aProjectile->mProjectileType == ProjectileType::PROJECTILE_PEA || aProjectile->mProjectileType == ProjectileType::PROJECTILE_SNOWPEA))
-        {
-            Rect aProjectileRect = aProjectile->GetProjectileRect();
-            if (GetRectOverlap(aAttackRect, aProjectileRect) >= 10)
-            {
-                if (aProjectile->mProjectileType == ProjectileType::PROJECTILE_PEA)
-                {
-                    aProjectile->ConvertToFireball(mPlantCol);
-                }
-                else if (aProjectile->mProjectileType == ProjectileType::PROJECTILE_SNOWPEA)
-                {
-                    aProjectile->ConvertToPea(mPlantCol);
-                }
-            }
-        }
-    }
+    if (auto* pass = PlantCollisionPass::ForBoard(*mBoard))
+        pass->ActivateTorchwood(*this);
 }
 
 //0x4606F0
@@ -2056,11 +2040,11 @@ void Plant::DoSquashDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
 
     Zombie* aZombie = nullptr;
     // 行段路径（2026-10-04 全量转换）：Boss‖mRow 候选集，apply-all 与序无关
-    while (mBoard->IterateZombiesInRow(mRow, aZombie))
+    while (mBoard->IterateZombiesInRow(mRow, aZombie, ZombieSide::Normal))
     {
         if ((aZombie->mRow == mRow || ((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0)) && aZombie->EffectedByDamage(aDamageRangeFlags))
         {
-            Rect aZombieRect = aZombie->GetZombieRect();
+            Rect aZombieRect = aZombie->GetHorizontalZombieRect();
             if (GetRectOverlap(aAttackRect, aZombieRect) > (aZombie->mZombieType == ZombieType::ZOMBIE_FOOTBALL ? -20 : 0))
             {
                 aZombie->TakeDamage(ownerNowNs, visualNowNs, animationNowNs, 1800, 18U);
@@ -2081,12 +2065,12 @@ Zombie* Plant::FindSquashTarget()
     Zombie* aZombie = nullptr;
     // 行段路径（2026-10-04 全量转换）：Boss‖mRow 候选集=原过滤集，段内
     // 槽位升序=池扫序（含 Boss 归并），黑名单链与决胜逻辑零改动
-    while (mBoard->IterateZombiesInRow(mRow, aZombie))
+    while (mBoard->IterateZombiesInRow(mRow, aZombie, ZombieSide::Normal))
     {
         if ((aZombie->mRow == mRow || ((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0)) &&
             aZombie->mHasHead && !aZombie->IsTangleKelpTarget() && aZombie->EffectedByDamage(aDamageRangeFlags))
         {
-            Rect aZombieRect = aZombie->GetZombieRect();
+            Rect aZombieRect = aZombie->GetHorizontalZombieRect();
 
             if ((
                     aZombie->mZombiePhase == ZombiePhase::PHASE_POLEVAULTER_PRE_VAULT && aZombieRect.mX < (mX) + 20
@@ -2113,7 +2097,7 @@ Zombie* Plant::FindSquashTarget()
 
                     if (aZombie->IsWalkingBackwards() || aZombieRect.mX + aZombieRect.mWidth >= aPlantX)
                     {
-                        if (mBoard->ZombieGetID(aZombie) == mTargetZombieID)
+                        if (mBoard->ZombieGetID(aZombie) == mSquash.target)
                             return aZombie;  // 是锁定的目标僵尸，则直接返回该僵尸
 
                         if (aClosestZombie == nullptr || aRange < aClosestRange)
@@ -2143,11 +2127,11 @@ void Plant::UpdateSquash(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
         Zombie* aZombie = FindSquashTarget();
         if (aZombie)
         {
-            mTargetZombieID = mBoard->ZombieGetID(aZombie);
-            mTargetX = aZombie->ZombieTargetLeadX(ownerNowNs, 0.0f) - mWidth / 2;
+            mSquash.target = mBoard->ZombieGetID(aZombie);
+            mSquash.targetX = aZombie->ZombieTargetLeadX(ownerNowNs, 0.0f) - mWidth / 2;
             mState = PlantState::STATE_SQUASH_LOOK;
             mStateCountdown = 80;
-            PlayBodyReanim(ownerNowNs, mTargetX < (mX) ? ReanimTrackId::anim_lookleft : ReanimTrackId::anim_lookright, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 24.0f);
+            PlayBodyReanim(ownerNowNs, mSquash.targetX < (mX) ? ReanimTrackId::anim_lookleft : ReanimTrackId::anim_lookright, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 24.0f);
             mApp->PlayFoley(FoleyType::FOLEY_SQUASH_HMM);
         }
     }
@@ -2167,7 +2151,7 @@ void Plant::UpdateSquash(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
             Zombie* aZombie = FindSquashTarget();
             if (aZombie)
             {
-                mTargetX = aZombie->ZombieTargetLeadX(ownerNowNs, 30.0f) - mWidth / 2;
+                mSquash.targetX = aZombie->ZombieTargetLeadX(ownerNowNs, 30.0f) - mWidth / 2;
             }
 
             mState = PlantState::STATE_SQUASH_RISING;
@@ -2177,13 +2161,13 @@ void Plant::UpdateSquash(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
     }
     else
     {
-        int aTargetCol = mBoard->PixelToGridXKeepOnBoard(mTargetX, (mY));
+        int aTargetCol = mBoard->PixelToGridXKeepOnBoard(mSquash.targetX, (mY));
         int aDestY = mBoard->GridToPixelY(aTargetCol, mRow) + 8;
 
         if (mState == PlantState::STATE_SQUASH_RISING)
         {
-            { mX = (TodAnimateCurveNs(500'000'000, 200'000'000, mStateCountdown.mNanoseconds, mBoard->GridToPixelX(mPlantCol, mStartRow), static_cast<int>(mTargetX), Curves::EaseInOut)); mRootBindingGeneration = 0; }
-            mY = (TodAnimateCurveNs(500'000'000, 200'000'000, mStateCountdown.mNanoseconds, mBoard->GridToPixelY(mPlantCol, mStartRow), aDestY - 120, Curves::EaseInOut));
+            { mX = (TodAnimateCurveNs(500'000'000, 200'000'000, mStateCountdown.mNanoseconds, mBoard->GridToPixelX(mPlantCol, mSquash.startRow), static_cast<int>(mSquash.targetX), Curves::EaseInOut)); }
+            mY = (TodAnimateCurveNs(500'000'000, 200'000'000, mStateCountdown.mNanoseconds, mBoard->GridToPixelY(mPlantCol, mSquash.startRow), aDestY - 120, Curves::EaseInOut));
 
             if (mStateCountdown == 0)
             {
@@ -2414,7 +2398,7 @@ void Plant::UpdateCactus(std::int64_t ownerNowNs)
     using CactusStateFn = void (*)(std::int64_t, Plant&, Reanimation*);
     static constexpr CactusStateFn kCactusRiseOnTarget = [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim)
     {
-        if (p.FindTargetZombie(p.mRow, PlantWeapon::WEAPON_PRIMARY))
+        if (p.HasTargetZombie(p.mRow))
         {
             p.mState = PlantState::STATE_CACTUS_RISING;
             p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_rise, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, aBodyReanim->mDefinition->mFPS);
@@ -2441,7 +2425,7 @@ void Plant::UpdateCactus(std::int64_t ownerNowNs)
         // 原 else-if STATE_CACTUS_HIGH
         [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim)
         {
-            if (p.FindTargetZombie(p.mRow, PlantWeapon::WEAPON_PRIMARY) == nullptr)
+            if (!p.HasTargetZombie(p.mRow))
             {
                 p.mState = PlantState::STATE_CACTUS_LOWERING;
                 p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_lower, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, aBodyReanim->mDefinition->mFPS);
@@ -2497,7 +2481,7 @@ void Plant::UpdateChomper(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
         // 原 if STATE_READY
         [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, Reanimation* aBodyReanim)
         {
-            if (p.FindTargetZombie(p.mRow, PlantWeapon::WEAPON_PRIMARY))
+            if (p.HasTargetZombie(p.mRow))
             {
                 p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_bite, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 24.0f);
                 p.mState = PlantState::STATE_CHOMPER_BITING;
@@ -2637,18 +2621,14 @@ MagnetItem* Plant::GetFreeMagnetItem()
 {
     if (mSeedType == SeedType::SEED_GOLD_MAGNET)
     {
-        for (int i = 0; i < MAX_MAGNET_ITEMS; i++)
-        {
-            if (mMagnetItems[i].mItemType == MagnetItemType::MAGNET_ITEM_NONE)
-            {
-                return &mMagnetItems[i];
-            }
-        }
+        for (auto& item : MagnetItems())
+            if (item.mItemType == MAGNET_ITEM_NONE)
+                return &item;
 
         return nullptr;
     }
 
-    return &mMagnetItems[0];
+    return &MagnetItems()[0];
 }
 
 //0x460610
@@ -2758,7 +2738,7 @@ void Plant::MagnetShroomAttactItem(std::int64_t ownerNowNs, Zombie* theZombie)
         aMagnetItem->mDestOffsetY = RandRangeFloat(-10.0f, 10.0f) + 15.0f;
     }
     MagnetMotion::Bind(*aMagnetItem, mX + aMagnetItem->mDestOffsetX, mY + aMagnetItem->mDestOffsetY);
-    mMagnetStartTimeNs = ownerNowNs;
+    mMagnet.startTimeNs = ownerNowNs;
 }
 
 //0x461CD0
@@ -2767,9 +2747,9 @@ bool Plant::DrawMagnetItemsOnTop()
 {
     if (mSeedType == SeedType::SEED_GOLD_MAGNET)
     {
-        for (int i = 0; i < MAX_MAGNET_ITEMS; i++)
+        for (const auto& item : MagnetItems())
         {
-            if (mMagnetItems[i].mItemType != MagnetItemType::MAGNET_ITEM_NONE)
+            if (item.mItemType != MAGNET_ITEM_NONE)
             {
                 return true;
             }
@@ -2780,9 +2760,9 @@ bool Plant::DrawMagnetItemsOnTop()
 
     if (mSeedType == SeedType::SEED_MAGNETSHROOM)
     {
-        for (int i = 0; i < MAX_MAGNET_ITEMS; i++)
+        for (auto& item : MagnetItems())
         {
-            MagnetItem* aMagnetItem = &mMagnetItems[i];
+            auto* aMagnetItem = &item;
             if (aMagnetItem->mItemType != MagnetItemType::MAGNET_ITEM_NONE)
             {
                 SexyVector2 aVectorToPlant((mX) + aMagnetItem->mDestOffsetX - aMagnetItem->mPosX, (mY) + aMagnetItem->mDestOffsetY - aMagnetItem->mPosY);
@@ -2802,10 +2782,10 @@ bool Plant::DrawMagnetItemsOnTop()
 //0x461D90
 void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
 {
-    const auto magnetAgeNs = ownerNowNs - mMagnetStartTimeNs;
-    for (int i = 0; i < MAX_MAGNET_ITEMS; i++)
+    const auto magnetAgeNs = ownerNowNs - mMagnet.startTimeNs;
+    for (auto& item : MagnetItems())
     {
-        MagnetItem* aMagnetItem = &mMagnetItems[i];
+        auto* aMagnetItem = &item;
         if (aMagnetItem->mItemType != MagnetItemType::MAGNET_ITEM_NONE)
         {
             MagnetMotion::Advance(*aMagnetItem, mX + aMagnetItem->mDestOffsetX,
@@ -2828,7 +2808,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
                 aBodyReanim->ApplyRate(0.0f);
             }
 
-            mMagnetItems[0].mItemType = MagnetItemType::MAGNET_ITEM_NONE;
+            MagnetItems()[0].mItemType = MagnetItemType::MAGNET_ITEM_NONE;
         }
     }
     else if (mState == PlantState::STATE_MAGNETSHROOM_SUCKING)
@@ -2856,7 +2836,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
         // 行段区间路径（2026-10-04 全量转换；用户裁决简化后统一尾吐 Boss）：
         // 体内无 Boss 豁免——真实 diffY 门按真实行滤掉 Boss（原版同构，
         // Boss 亦过不了道具链）；行主序≠池扫全序，选择点加槽位决胜
-        while (mBoard->IterateZombiesInRowRange(mRow - 2, mRow + 2, aZombie))
+        while (mBoard->IterateZombiesInRowRange(mRow - 2, mRow + 2, aZombie, ZombieSide::Normal))
         {
             int aDiffY = aZombie->mRow - mRow;
             Rect aZombieRect = aZombie->GetZombieRect();
@@ -2915,29 +2895,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
 
         ////////////////////
 
-        float aClosestLadderDist = 0.0f;
-        GridItem* aClosestLadder = nullptr;
-
-        GridItem* aGridItem = nullptr;
-        while (mBoard->IterateGridItems(aGridItem))
-        {
-            if (aGridItem->mGridItemType == GridItemType::GRIDITEM_LADDER)
-            {
-                int aDiffX = abs(aGridItem->mGridX - mPlantCol);
-                int aDiffY = abs(aGridItem->mGridY - mRow);
-                int aSquareDistance = std::max(aDiffX, aDiffY);
-                if (aSquareDistance <= 2)
-                {
-                    float aDistance = aSquareDistance + aDiffY * 0.05f;
-                    if (aClosestLadder == nullptr || aDistance < aClosestLadderDist)
-                    {
-                        aClosestLadder = aGridItem;
-                        aClosestLadderDist = aDistance;
-                    }
-                }
-            }
-        }
-
+        auto* aClosestLadder = mBoard->NearestLadder(mPlantCol, mRow);
         if (aClosestLadder)
         {
             mState = PlantState::STATE_MAGNETSHROOM_SUCKING;
@@ -2956,7 +2914,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
             aMagnetItem->mDestOffsetY = RandRangeFloat(-10.0f, 10.0f);
             aMagnetItem->mItemType = MagnetItemType::MAGNET_ITEM_LADDER_PLACED;
             MagnetMotion::Bind(*aMagnetItem, mX + aMagnetItem->mDestOffsetX, mY + aMagnetItem->mDestOffsetY);
-            mMagnetStartTimeNs = ownerNowNs;
+            mMagnet.startTimeNs = ownerNowNs;
         }
     }
 }
@@ -3017,7 +2975,7 @@ void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNo
         }
 
         MagnetMotion::Bind(*aMagnetItem, mX + aMagnetItem->mDestOffsetX, mY + aMagnetItem->mDestOffsetY);
-        mMagnetStartTimeNs = ownerNowNs;
+        mMagnet.startTimeNs = ownerNowNs;
         aCoin->Die();
     }
 }
@@ -3028,7 +2986,7 @@ bool Plant::IsAGoldMagnetAboutToSuck(std::int64_t ownerNowNs)
     Plant* aPlant = nullptr;
     while (mBoard->IteratePlants(aPlant))
     {
-        if (!aPlant->NotOnGround() && aPlant->mSeedType == SeedType::SEED_GOLD_MAGNET && aPlant->mState == PlantState::STATE_MAGNETSHROOM_SUCKING)
+        if (aPlant->mSeedType == SEED_GOLD_MAGNET && aPlant->mState == STATE_MAGNETSHROOM_SUCKING && !aPlant->NotOnGround())
         {
             Reanimation* aBodyReanim = mApp->ReanimationGet(aPlant->mBodyReanimID);
 
@@ -3045,14 +3003,14 @@ bool Plant::IsAGoldMagnetAboutToSuck(std::int64_t ownerNowNs)
 //0x462680
 void Plant::UpdateGoldMagnetShroom(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    const auto magnetAgeNs = ownerNowNs - mMagnetStartTimeNs;
+    const auto magnetAgeNs = ownerNowNs - mMagnet.startTimeNs;
     Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 
 
     bool aIsSuckingCoin = false;
-    for (int i = 0; i < MAX_MAGNET_ITEMS; i++)
+    for (auto& item : MagnetItems())
     {
-        MagnetItem* aMagnetItem = &mMagnetItems[i];
+        auto* aMagnetItem = &item;
         if (aMagnetItem->mItemType != MagnetItemType::MAGNET_ITEM_NONE)
         {
             if (MagnetMotion::Advance(*aMagnetItem, mX + aMagnetItem->mDestOffsetX,
@@ -3116,13 +3074,11 @@ void Plant::RemoveEffects()
 {
     mApp->RemoveParticle(mParticleID);
     mApp->RemoveReanimation(mBodyReanimID);
-    mApp->RemoveReanimation(mHeadReanimID);
-    mApp->RemoveReanimation(mHeadReanimID2);
-    mApp->RemoveReanimation(mHeadReanimID3);
-    mApp->RemoveReanimation(mLightReanimID);
+    mApp->RemoveReanimation(HeadID(0));
+    mApp->RemoveReanimation(HeadID(1));
+    mApp->RemoveReanimation(HeadID(2));
+    mApp->RemoveReanimation(LightID());
     mApp->RemoveReanimation(mBlinkReanimID);
-    if (mIsOnBoard && mSleepingReanimID != REANIMATIONID_NULL)
-        mBoard->RemovePlantSleepDraw(*this);
     mApp->RemoveReanimation(mSleepingReanimID);
 }
 
@@ -3152,7 +3108,7 @@ void Plant::Squish(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64
 
     mDrawPlacement = BoardDrawPlacement::LawnRow(mRow, LawnApproachPosition::kSquishedPlant);
     mSquished = true;
-    mBoard->RefreshPlantNonCellDraw(*this);
+    mBoard->InvalidateLightCoverage(mSeedType);
     mDisappearEndTimeNs = ownerNowNs + 5'000'000'000;
     mApp->PlayFoley(FoleyType::FOLEY_SQUISH);
     RemoveEffects();
@@ -3189,6 +3145,16 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
     const auto aSampleRoot = [&](std::int64_t eventTime) {
         if (aHasRoot)
             AdvanceRoot(*this, *aBodyReanim, aRootScale, ReanimClock::Subtract(eventTime, aNow));
+        // Sample the anchor at every event, including intermediate row arrivals.
+        // Keep the last valid cell while the nut rolls past the lawn edge.
+        const int col = std::clamp((static_cast<int>(mX) + mWidth / 2 - LAWN_XMIN) / 80,
+            0, MAX_GRID_SIZE_X - 1);
+        if (col != mPlantCol)
+        {
+            const int oldCol = mPlantCol;
+            mPlantCol = col;
+            mBoard->MovePlantCellBucket(this, mRow, oldCol);
+        }
         if (mX > 800)
             Die(ownerNowNs, visualNowNs, animationNowNs);
     };
@@ -3328,9 +3294,6 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
             }
         }
 
-        // 格桶同步（2026-10-04 B 树实机抓获保龄球卡死）：弹跳换行直写 mRow
-        // 曾不过桶——滚动坚果桶位置永留发射格，Die 按错误坐标摘链→桶链腐坏
-        // 可成环→链走死循环。mPlantCol 全程不变，仅行迁移
         if (aNewState == PlantState::STATE_BOWLING_UP)
         {
             const int anOldRow = mRow;
@@ -3338,7 +3301,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
             mState = PlantState::STATE_BOWLING_UP;
             RefreshDrawPlacement();
             mBoard->MovePlantCellBucket(this, anOldRow, mPlantCol);
-            mBowlingRowArrivalTimeNs = ReanimClock::Add(eventTime,
+            mBowling.arrivalTimeNs = ReanimClock::Add(eventTime,
                 aTravelTime(double(mBoard->GridToPixelY(0, mRow)) - mY));
         }
         else if (aNewState == PlantState::STATE_BOWLING_DOWN)
@@ -3348,32 +3311,32 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
             const int anOldRow = mRow;
             mRow++;
             mBoard->MovePlantCellBucket(this, anOldRow, mPlantCol);
-            mBowlingRowArrivalTimeNs = ReanimClock::Add(eventTime,
+            mBowling.arrivalTimeNs = ReanimClock::Add(eventTime,
                 aTravelTime(double(mBoard->GridToPixelY(0, mRow)) - mY));
         }
     };
     const bool aMoving = mState == PlantState::STATE_BOWLING_UP || mState == PlantState::STATE_BOWLING_DOWN;
-    if (aMoving && mBowlingRowArrivalTimeNs == 0)
+    if (aMoving && mBowling.arrivalTimeNs == 0)
     {
         const auto aStart = ReanimClock::Subtract(aNow, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
-        mBowlingRowArrivalTimeNs = ReanimClock::Add(aStart,
+        mBowling.arrivalTimeNs = ReanimClock::Add(aStart,
             aTravelTime(double(mBoard->GridToPixelY(0, mRow)) - mY));
     }
     bool aProcessedNow = false;
     while (!mDead && (mState == PlantState::STATE_BOWLING_UP || mState == PlantState::STATE_BOWLING_DOWN) &&
-        mBowlingRowArrivalTimeNs <= aNow)
+        mBowling.arrivalTimeNs <= aNow)
     {
-        const auto aArrival = mBowlingRowArrivalTimeNs;
+        const auto aArrival = mBowling.arrivalTimeNs;
         aProcessRow(aArrival, true);
         aProcessedNow = aArrival == aNow;
-        if (!mDead && mBowlingRowArrivalTimeNs <= aArrival)
+        if (!mDead && mBowling.arrivalTimeNs <= aArrival)
             throw std::overflow_error("bowling row arrival did not advance");
     }
     if (mDead)
         return;
     if (mState == PlantState::STATE_BOWLING_UP || mState == PlantState::STATE_BOWLING_DOWN)
     {
-        const double aRemaining = ReanimClock::Subtract(mBowlingRowArrivalTimeNs, aNow) / 5'000'000.0;
+        const double aRemaining = ReanimClock::Subtract(mBowling.arrivalTimeNs, aNow) / 5'000'000.0;
         mY = CheckedPosition(double(mBoard->GridToPixelY(0, mRow)) +
             (mState == PlantState::STATE_BOWLING_UP ? aRemaining : -aRemaining));
     }
@@ -3443,13 +3406,14 @@ void Plant::UpdateAbilities(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     // remaining subintervals in deadline order below; no per-object timestamp.
     // No pending attack: leave the cursor at the existing launch-window start.
     // The scheduler will still consume a newly started attack in this interval.
+    const bool shooter = GetPlantDefinition(mSeedType).mSubClass == PlantSubClass::SUBCLASS_SHOOTER;
     std::int64_t aShootingUntilNs=INT64_MIN;
     if (mShootingEndTimeNs!=0)
     {
-        const auto aShootingBeginNs=mSubclass==PlantSubClass::SUBCLASS_SHOOTER
+        const auto aShootingBeginNs=shooter
             ? std::min(ownerNowNs,mLaunchWindowStartNs)
             : ownerNowNs-static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
-        aShootingUntilNs=mSubclass==PlantSubClass::SUBCLASS_SHOOTER
+        aShootingUntilNs=shooter
             ? std::clamp(NextShooterTrigger(*this,mLaunchWindowStartNs),aShootingBeginNs,ownerNowNs)
             : ownerNowNs;
         UpdateShooting(aShootingUntilNs,visualNowNs,animationNowNs,aShootingBeginNs);
@@ -3458,7 +3422,7 @@ void Plant::UpdateAbilities(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     if (mStateCountdown > 0)
         mStateCountdown--;
 
-    if (mApp->IsWallnutBowlingLevel())
+    if (mApp->IsWallnutBowlingLevel() && IsBowlingNut())
     {
         UpdateBowling(ownerNowNs, visualNowNs, animationNowNs);
         return;
@@ -3540,7 +3504,7 @@ void Plant::UpdateAbilities(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     {
         aUpdate(ownerNowNs, visualNowNs, animationNowNs, this);
     }
-    if (mSubclass == PlantSubClass::SUBCLASS_SHOOTER)
+    if (shooter)
     {
         UpdateShooter(ownerNowNs,visualNowNs,animationNowNs,aShootingUntilNs);
     }
@@ -3839,8 +3803,8 @@ void Plant::Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64
     else if (!mIsOnBoard || mApp->mGameScene == GameScenes::SCENE_PLAYING)
         doUpdate = true;
 
-    for (const auto id : {mBodyReanimID, mHeadReanimID, mHeadReanimID2, mHeadReanimID3,
-        mBlinkReanimID, mLightReanimID, mSleepingReanimID})
+    for (const auto id : {mBodyReanimID, HeadID(0), HeadID(1), HeadID(2),
+        mBlinkReanimID, LightID(), mSleepingReanimID})
         if (auto* animation = mApp->ReanimationTryToGet(id))
         {
             animation->PrepareTimeAt(animationNowNs);
@@ -3954,13 +3918,13 @@ Reanimation* Plant::AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animat
         {
             aSel.mTrackToPlay = ReanimTrackId::anim_blink;
             aSel.mTrackToAttach = ReanimTrackId::anim_face;
-            aSel.mAnimToAttach = p.mApp->ReanimationTryToGet(p.mHeadReanimID);
+            aSel.mAnimToAttach = p.mApp->ReanimationTryToGet(p.HeadID(0));
         }
         else
         {
             aSel.mTrackToPlay = ReanimTrackId::anim_blink2;
             aSel.mTrackToAttach = ReanimTrackId::anim_face2;
-            aSel.mAnimToAttach = p.mApp->ReanimationTryToGet(p.mHeadReanimID2);
+            aSel.mAnimToAttach = p.mApp->ReanimationTryToGet(p.HeadID(1));
         }
     };
     static constexpr BlinkCaseFn kBlinkTwinSunflower = [](std::int64_t ownerNowNs, Plant& p, Reanimation* theReanimBody, BlinkSelection& aSel)
@@ -4351,11 +4315,11 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         {
             int rowAbove = mRow - 1;
             int rowBelow = mRow + 1;
-            Reanimation* aHeadReanim2 = mApp->ReanimationGet(mHeadReanimID2);
+            Reanimation* aHeadReanim2 = mApp->ReanimationGet(HeadID(1));
 
-            Reanimation* aHeadReanim3 = mApp->ReanimationGet(mHeadReanimID3);
+            Reanimation* aHeadReanim3 = mApp->ReanimationGet(HeadID(2));
 
-            Reanimation* aHeadReanim1 = mApp->ReanimationGet(mHeadReanimID);
+            Reanimation* aHeadReanim1 = mApp->ReanimationGet(HeadID(0));
 
 
             if (aHeadReanim1->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD)
@@ -4373,9 +4337,9 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         }
         else if (mSeedType == SeedType::SEED_SPLITPEA)
         {
-            Reanimation* aHeadBackReanim = mApp->ReanimationTryToGet(mHeadReanimID2);
+            Reanimation* aHeadBackReanim = mApp->ReanimationTryToGet(HeadID(1));
 
-            Reanimation* aHeadFrontReanim = mApp->ReanimationTryToGet(mHeadReanimID);
+            Reanimation* aHeadFrontReanim = mApp->ReanimationTryToGet(HeadID(0));
 
             if (aHeadFrontReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD)
             {
@@ -4390,7 +4354,7 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         {
             Fire(ownerNowNs, visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_SECONDARY);
         }
-        else if (mSeedType == SeedType::SEED_CABBAGEPULT || mSeedType == SeedType::SEED_KERNELPULT || mSeedType == SeedType::SEED_MELONPULT || mSeedType == SeedType::SEED_WINTERMELON)
+        else if (UsesLobbedAim(mSeedType))
         {
             PlantWeapon aPlantWeapon = PlantWeapon::WEAPON_PRIMARY;
             if (mState == PlantState::STATE_KERNELPULT_BUTTER)
@@ -4421,13 +4385,13 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
 
     Reanimation* aBodyReanim = mApp->ReanimationTryToGet(mBodyReanimID);
 
-    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(mHeadReanimID);
+    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(HeadID(0));
 
     if (mSeedType == SeedType::SEED_THREEPEATER)
     {
-        Reanimation* aHeadReanim2 = mApp->ReanimationGet(mHeadReanimID2);
+        Reanimation* aHeadReanim2 = mApp->ReanimationGet(HeadID(1));
 
-        Reanimation* aHeadReanim3 = mApp->ReanimationGet(mHeadReanimID3);
+        Reanimation* aHeadReanim3 = mApp->ReanimationGet(HeadID(2));
 
 
         if (aHeadReanim2->mLoopCount > 0)
@@ -4462,7 +4426,7 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
     }
     else if (mSeedType == SeedType::SEED_SPLITPEA)
     {
-        Reanimation* aHeadReanim2 = mApp->ReanimationGet(mHeadReanimID2);
+        Reanimation* aHeadReanim2 = mApp->ReanimationGet(HeadID(1));
 
 
         if (aHeadReanim->mLoopCount > 0)
@@ -4552,7 +4516,6 @@ void Plant::Animate(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::u
     {
         if (mNextBlinkTimeNs != 0)
             mNextBlinkTimeNs = ReanimClock::Add(mNextBlinkTimeNs, static_cast<long long>(deltaNs));
-        mFrame = 0;
         return;
     }
 
@@ -4571,28 +4534,6 @@ void Plant::Animate(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::u
 
     UpdateBlink(ownerNowNs, animationNowNs, deltaNs);
 
-    if (mAnimPing)
-    {
-        if (mAnimCounter.mNanoseconds < mFramePeriodNs * mNumFrames - 10'000'000LL)
-        {
-            mAnimCounter++;
-        }
-        else
-        {
-            mAnimPing = false;
-            mAnimCounter.AddNanoseconds(-mFramePeriodNs);
-        }
-    }
-    else if (mAnimCounter > 0)
-    {
-        mAnimCounter--;
-    }
-    else
-    {
-        mAnimPing = true;
-        mAnimCounter.AddNanoseconds(mFramePeriodNs);
-    }
-    mFrame = static_cast<int>(mAnimCounter.mNanoseconds / mFramePeriodNs);
 }
 
 //0x464EF0
@@ -4852,8 +4793,9 @@ std::uint8_t Plant::MagnetItemMask() const
 {
     static_assert(MAX_MAGNET_ITEMS <= 8);
     std::uint8_t aItems = 0;
-    for (int i = 0; i < MAX_MAGNET_ITEMS; ++i)
-        if (mMagnetItems[i].mItemType != MAGNET_ITEM_NONE)
+    const auto items = MagnetItems();
+    for (std::size_t i = 0; i < items.size(); ++i)
+        if (items[i].mItemType != MAGNET_ITEM_NONE)
             aItems |= static_cast<std::uint8_t>(1u << i);
     return aItems;
 }
@@ -4865,8 +4807,10 @@ void Plant::DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g)
 
 void Plant::DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g, std::uint8_t theItems)
 {
+    if (!theItems) return;
+    const auto items = MagnetItems();
     const TextureSource aTexture{MagnetAtlas::Texture, 0};
-    const auto ageNs = ownerNowNs - mMagnetStartTimeNs;
+    const auto ageNs = ownerNowNs - mMagnet.startTimeNs;
     const float sizeFactor = MagnetMotion::SizeAt(ageNs);
     if (sizeFactor <= 0.0f) return;
     float aOffsetX = 0.0f;
@@ -4874,7 +4818,7 @@ void Plant::DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g, std::uint8_t t
 
     for (; theItems; theItems &= static_cast<std::uint8_t>(theItems - 1))
     {
-        const auto& aMagnetItem = mMagnetItems[std::countr_zero(theItems)];
+        const auto& aMagnetItem = items[std::countr_zero(theItems)];
         const int aType = static_cast<int>(aMagnetItem.mItemType);
         TOD_ASSERT(aType > 0 && aType < static_cast<int>(std::size(kMagnetSprites)));
         const auto aSprite = static_cast<unsigned>(kMagnetSprites[aType]);
@@ -5232,7 +5176,8 @@ void Plant::MouseDown(int x, int y, int theClickCount)
 void Plant::IceZombies(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
 	Zombie* aZombie = nullptr;
-    while (mBoard->IterateZombies(aZombie))
+    ZombieAreaTargets targets(*mBoard, ZombieSide::Normal);
+    while ((aZombie = targets.Next(*mBoard)))
     {
         aZombie->HitIceTrap(ownerNowNs, visualNowNs, animationNowNs);
     }
@@ -5259,7 +5204,7 @@ void Plant::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int6
 
     Zombie* aZombie = nullptr;
     // 行段路径（2026-10-04 全量转换）：Boss‖theRow 候选集，apply-all 与序无关
-    while (mBoard->IterateZombiesInRow(theRow, aZombie))
+    while (mBoard->IterateZombiesInRow(theRow, aZombie, ZombieSide::Normal))
     {
         if ((((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0) || aZombie->mRow == theRow) && aZombie->EffectedByDamage(aDamageRangeFlags))
         {
@@ -5278,7 +5223,7 @@ void Plant::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int6
     }
 
     Zombie* aBossZombie = mBoard->GetBossZombie();
-    if (aBossZombie && aBossZombie->mFireballRow == theRow)
+    if (aBossZombie && aBossZombie->mBoss->mFireballRow == theRow)
     {
         // 注：原版中将 Zombie::BossDestroyIceballInRow(int) 函数改为了 Zombie::BossDestroyIceball()，冰球是否位于目标行的判断则移动至此处进行
         aBossZombie->BossDestroyIceballInRow(ownerNowNs);
@@ -5288,19 +5233,12 @@ void Plant::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int6
 //0x4665B0
 void Plant::BlowAwayFliers()
 {
-    Zombie* aZombie = nullptr;
-    while (mBoard->IterateZombies(aZombie))
+    Zombie* zombie = nullptr;
+    ZombieAreaTargets targets(*mBoard, ZombieSide::Both);
+    while ((zombie = targets.Next(*mBoard)))
     {
-        if (!aZombie->IsDeadOrDying())
-        {
-            // GOTY 1.2.0.1073 only blows away balloons that are still flying.
-            // PHASE_BALLOON_POPPING is considered flying by IsFlying() for
-            // collision purposes, but the falling zombie must be allowed to land.
-            if (aZombie->mZombiePhase == ZombiePhase::PHASE_BALLOON_FLYING)
-            {
-                aZombie->mBlowingAway = true;
-            }
-        }
+        if (zombie->CanBeBlownAway() && !zombie->IsDeadOrDying())
+            zombie->mBlowingAway = true;
     }
 
     mApp->PlaySample(SOUND_BLOVER);
@@ -5315,16 +5253,13 @@ void Plant::KillAllPlantsNearDoom(std::int64_t ownerNowNs, std::int64_t visualNo
     // （SquishAllInSquare 同款；含影子株=原池可见集，毁灭菇自身在链
     // =原池扫同帧已入池同样自灭）。原不过滤 NotOnGround，链枚举也不过
     // 滤（Die 无腾空守卫，垂死未 free 株原池扫本就可见，再 Die 幂等）。
-    // 玉米炮锚列-1 右列链成员按桶语义命中（铁律3 已验证）。Die 不摘链
-    // （ProcessDeleteQueue 摘），防御性前取。
+    // Include cannons covering this square from the left.
     for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
     {
-        Plant* aPlant = mBoard->GetCellPlant(mRow, mPlantCol, aLayer);
-        while (aPlant != nullptr)
+        PlantCellTargets targets(*mBoard, mRow, mPlantCol, aLayer);
+        while (auto* aPlant = targets.Next(*mBoard))
         {
-            Plant* aNext = mBoard->NextCellPlant(aPlant);  // 先取：Die 不摘链但防御性前取
             aPlant->Die(ownerNowNs, visualNowNs, animationNowNs);
-            aPlant = aNext;
         }
     }
 }
@@ -5533,6 +5468,8 @@ void Plant::ImitaterMorph(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
 {
     Die(ownerNowNs, visualNowNs, animationNowNs);
     Plant* aPlant = mBoard->AddPlant(mPlantCol, mRow, mImitaterType, SeedType::SEED_IMITATER);
+    if (!aPlant)
+        return;
 
     FilterEffect aFilter = FilterEffect::FILTER_EFFECT_WASHED_OUT;
     if (mImitaterType == SeedType::SEED_HYPNOSHROOM || mImitaterType == SeedType::SEED_SQUASH || mImitaterType == SeedType::SEED_POTATOMINE ||
@@ -5545,17 +5482,17 @@ void Plant::ImitaterMorph(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
     {
         aBodyReanim->mFilterEffect = aFilter;
     }
-    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(aPlant->mHeadReanimID);
+    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(aPlant->HeadID(0));
 
     if (aHeadReanim)
     {
         aHeadReanim->mFilterEffect = aFilter;
-    }Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(aPlant->mHeadReanimID2);
+    }Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(aPlant->HeadID(1));
 
     if (aHeadReanim2)
     {
         aHeadReanim2->mFilterEffect = aFilter;
-    }Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(aPlant->mHeadReanimID3);
+    }Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(aPlant->HeadID(2));
 
     if (aHeadReanim3)
     {
@@ -5598,8 +5535,8 @@ void Plant::CobCannonFire(std::int64_t ownerNowNs, int theTargetX, int theTarget
     mShootingEndTimeNs = ReanimClock::Add(ownerNowNs, 206 * PlantLaunchClock::Tick);
     PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_shooting, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
 
-    mTargetX = theTargetX - 47.0f;
-    mTargetY = theTargetY;
+    mCannon.targetX = theTargetX - 47.0f;
+    mCannon.targetY = theTargetY;
 
     Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 
@@ -5855,14 +5792,13 @@ void Plant::Fire(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t
         aProjectile->mMotionType = aFireRow.mMotion;
     }
 
-    if (mSeedType == SeedType::SEED_CABBAGEPULT || mSeedType == SeedType::SEED_KERNELPULT ||
-        mSeedType == SeedType::SEED_MELONPULT || mSeedType == SeedType::SEED_WINTERMELON)
+    if (UsesLobbedAim(mSeedType))
     {
         float aRangeX, aRangeY;
         if (theTargetZombie)
         {
             Rect aZombieRect = theTargetZombie->GetZombieRect();
-            aRangeX = theTargetZombie->ZombieTargetLeadX(ownerNowNs, 50.0f) - aOriginX - 30.0f;
+            aRangeX = theTargetZombie->ZombieTargetLeadX(ownerNowNs, 50.0f, aZombieRect.mX + aZombieRect.mWidth / 2) - aOriginX - 30.0f;
             aRangeY = aZombieRect.mY - aOriginY;
 
             if (theTargetZombie->mZombiePhase == ZombiePhase::PHASE_DOLPHIN_RIDING)
@@ -5927,13 +5863,26 @@ void Plant::Fire(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t
         aProjectile->mVelY = 0.0f;
         aProjectile->mAccZ = 0.0f;
         aProjectile->mVelZ = -8.0f;
-        aProjectile->mCobTargetX = mTargetX - 40;
-        aProjectile->mCobTargetRow = mBoard->PixelToGridYKeepOnBoard(mTargetX, mTargetY);
+        aProjectile->mCobTargetX = mCannon.targetX - 40;
+        aProjectile->mCobTargetRow = mBoard->PixelToGridYKeepOnBoard(mCannon.targetX, mCannon.targetY);
     }
 }
 
 //0x4675C0
-Zombie* Plant::FindTargetZombie(int theRow, PlantWeapon thePlantWeapon)
+// Animation starts and trigger checks only need existence. Actual aimed shots
+// and bites still rank candidates at the instant they consume the target.
+bool Plant::HasTargetZombie(int row, PlantWeapon weapon)
+{
+    return QueryTargetZombie<true>(row, weapon) != nullptr;
+}
+
+Zombie* Plant::FindTargetZombie(int row, PlantWeapon weapon)
+{
+    return QueryTargetZombie<false>(row, weapon);
+}
+
+template<bool FirstMatch>
+Zombie* Plant::QueryTargetZombie(int theRow, PlantWeapon thePlantWeapon)
 {
     int aDamageRangeFlags = GetDamageRangeFlags(thePlantWeapon);
     Rect aAttackRect = GetPlantAttackRect(thePlantWeapon);
@@ -5950,52 +5899,100 @@ Zombie* Plant::FindTargetZombie(int theRow, PlantWeapon thePlantWeapon)
         }
     }
 
-    // 行段路径（2026-10-04 用户方案；同日全量转换扩忧郁支）：精确行射手
-    // 走 IterateZombiesInRow（候选集与评估序都与原全池扫逐字一致）；忧郁
-    // 蘑菇 ±1 行+Boss 行偏差归零走区间迭代（行主序≠池扫全序——选择点
-    // 加槽位决胜后等价）；香蒲/传送门保持全池
+    // Cattail ranks airborne and ground targets together in pool order.
     const bool aGloomScan = mSeedType == SeedType::SEED_GLOOMSHROOM;
     const bool aRowSegmentScan = mSeedType != SeedType::SEED_CATTAIL && !aGloomScan && !needPortalCheck;
 
-    Zombie* aZombie = nullptr;
-    while (aRowSegmentScan ? mBoard->IterateZombiesInRow(theRow, aZombie)
-        : aGloomScan ? mBoard->IterateZombiesInRowRange(theRow - 1, theRow + 1, aZombie)
-        : mBoard->IterateZombies(aZombie))
+    const bool excludeKelpTargets = mSeedType == SEED_POTATOMINE || mSeedType == SEED_CHOMPER ||
+        mSeedType == SEED_TANGLEKELP;
+
+    // Equal left edges keep the earlier slot. Mines and chompers can change the
+    // attack rectangle for later candidates, so keep their special phases below.
+    std::span<const uint16_t> slots;
+    const bool directRow = (aRowSegmentScan || (FirstMatch && aGloomScan)) &&
+        mBoard->TryGetTargetRow(theRow, slots, false);
+    if (directRow && !excludeKelpTargets && mSeedType != SEED_EXPLODE_O_NUT)
     {
-        int aRowDeviation = aZombie->mRow - theRow;
-        if (((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0))
+        // Both facings must lose before we can skip the exact facing query.
+        // A tie keeps the earlier slot. Touching the attack edge still counts.
+        int rightLimit = aAttackRect.mX + aAttackRect.mWidth;
+        const auto scan = [&](std::span<const uint16_t> rowSlots) -> Zombie*
         {
-            aRowDeviation = 0;
-        }
-
-        if (!aZombie->mHasHead || aZombie->IsTangleKelpTarget())
-        {
-            if (mSeedType == SeedType::SEED_POTATOMINE || mSeedType == SeedType::SEED_CHOMPER || mSeedType == SeedType::SEED_TANGLEKELP)
+            for (const auto slot : rowSlots)
             {
-                continue;
-            }
-        }
-
-        if (mSeedType != SeedType::SEED_CATTAIL)
-        {
-            if (mSeedType == SeedType::SEED_GLOOMSHROOM)
-            {
-                if (aRowDeviation < -1 || aRowDeviation > 1)
-                {
+                auto& target = mBoard->mZombies.mBlock[slot].mItem;
+                if (!target.MayOverlapX(aAttackRect.mX, rightLimit))
                     continue;
+                const Rect hitbox = target.GetHorizontalZombieRect();
+                if (hitbox.mX > rightLimit)
+                    continue;
+                if (GetRectOverlap(aAttackRect, hitbox) >= 0 && target.EffectedByDamage(aDamageRangeFlags))
+                {
+                    if constexpr (FirstMatch)
+                        return &target;
+                    rightLimit = hitbox.mX - 1;
+                    aBestZombie = &target;
                 }
             }
-            else if (needPortalCheck)
+            return aBestZombie;
+        };
+        // A read-only existence query needs no iterator resume or cross-row ranking.
+        if constexpr (FirstMatch)
+        {
+            if (aGloomScan)
             {
-                if (!mBoard->mChallenge->CanTargetZombieWithPortals(this, aZombie))
-                {
-                    continue;
-                }
+                if (auto* target = scan(mBoard->NormalZombieSlotsInRow(theRow - 1)))
+                    return target;
+                if (auto* target = scan(slots))
+                    return target;
+                return scan(mBoard->NormalZombieSlotsInRow(theRow + 1));
             }
-            else if (aRowDeviation)
-            {
+        }
+        return scan(slots);
+    }
+
+    // Special phases still need ascending slots. A direct row has no bosses
+    // and the eligibility checks below cannot add or remove zombies.
+    Zombie* aZombie = nullptr;
+    std::optional<ZombieAreaTargets> globalTargets;
+    if (!aRowSegmentScan && !aGloomScan)
+        globalTargets.emplace(*mBoard, ZombieSide::Normal);
+    std::size_t next = 0;
+    for (;;)
+    {
+        if (directRow)
+        {
+            if (next == slots.size())
+                break;
+            aZombie = &mBoard->mZombies.mBlock[slots[next++]].mItem;
+        }
+        else if (!(aRowSegmentScan ? mBoard->IterateZombiesInRow(theRow, aZombie, ZombieSide::Normal)
+            : aGloomScan ? mBoard->IterateZombiesInRowRange(theRow - 1, theRow + 1, aZombie, ZombieSide::Normal)
+            : (aZombie = globalTargets->Next(*mBoard)) != nullptr))
+        {
+            break;
+        }
+        // Vaulters narrow the shared rectangle even on a miss. Preserve the
+        // original overlap test if repeated narrowing made its width negative.
+        if (mSeedType == SEED_POTATOMINE && aZombie->mZombieType != ZOMBIE_POLEVAULTER && aAttackRect.mWidth >= 0)
+        {
+            const int reach = aZombie->mIsEating ? 30 : 0;
+            if (!aZombie->MayOverlapX(aAttackRect.mX - reach, aAttackRect.mX + aAttackRect.mWidth + reach))
                 continue;
-            }
+        }
+        if (excludeKelpTargets && (!aZombie->mHasHead || aZombie->IsTangleKelpTarget()))
+            continue;
+        if (needPortalCheck && !mBoard->mChallenge->CanTargetZombieWithPortals(this, aZombie))
+            continue;
+
+        if (mSeedType == SEED_CATTAIL && aBestZombie)
+        {
+            // Slot order breaks ties. A candidate must beat the integer distance
+            // after the flying bonus, even if its vertical distance were zero.
+            const int radius = (aZombie->IsFlying() ? 10000 : 0) - aHighestWeight;
+            const int center = static_cast<int>(mX + 40.0f);
+            if (radius <= 0 || !aZombie->MayOverlapX(center - radius, center + radius))
+                continue;
         }
 
         if (aZombie->EffectedByDamage(aDamageRangeFlags))
@@ -6010,7 +6007,7 @@ Zombie* Plant::FindTargetZombie(int theRow, PlantWeapon thePlantWeapon)
                     aAttackRect.mWidth -= 20;
                 }
 
-                if (aZombie->mZombiePhase == ZombiePhase::PHASE_POGO_BOUNCING || (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE && aZombie->mTargetCol == mPlantCol))
+                if (aZombie->mZombiePhase == ZombiePhase::PHASE_POGO_BOUNCING || (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE && aZombie->mBungee.mTargetCol == mPlantCol))
                 {
                     continue;
                 }
@@ -6035,7 +6032,7 @@ Zombie* Plant::FindTargetZombie(int theRow, PlantWeapon thePlantWeapon)
                     aAttackRect.mWidth -= 40;  // 原版经典土豆地雷 Bug 及“四撑杆引雷”的原理
                 }
 
-                if (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE && aZombie->mTargetCol != mPlantCol)
+                if (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE && aZombie->mBungee.mTargetCol != mPlantCol)
                 {
                     continue;
                 }
@@ -6052,13 +6049,14 @@ Zombie* Plant::FindTargetZombie(int theRow, PlantWeapon thePlantWeapon)
                 continue;
             }
 
-            Rect aZombieRect = aZombie->GetZombieRect();
+            const Rect aZombieRect = !FirstMatch && mSeedType == SEED_CATTAIL ? aZombie->GetZombieRect() : aZombie->GetHorizontalZombieRect();
             if (!needPortalCheck && GetRectOverlap(aAttackRect, aZombieRect) < -aExtraRange)
             {
                 continue;
             }
 
-            ////////////////////
+            if constexpr (FirstMatch)
+                return aZombie;
 
             int aWeight = -aZombieRect.mX;
             if (mSeedType == SeedType::SEED_CATTAIL)
@@ -6091,20 +6089,16 @@ int Plant::DistanceToClosestZombie()
     Rect aAttackRect = GetPlantAttackRect(PlantWeapon::WEAPON_PRIMARY);
     int aClosestDistance = 1000;
 
-    Zombie* aZombie = nullptr;
-    // 行段纯行路径（2026-10-04 用户裁决：主动偏离 1073，删 Boss 检测——
-    // 土豆雷灯光检测僵王意义不明；纯行段迭代不吐 Boss）
-    while (mBoard->IterateZombiesInRowOnly(mRow, aZombie))
+    // The indicator ignores bosses. A read-only pass can use slots directly.
+    for (const auto slot : mBoard->NormalZombieSlotsInRow(mRow))
     {
-        if (aZombie->EffectedByDamage(aDamageRangeFlags))
-        {
-            Rect aZombieRect = aZombie->GetZombieRect();
-            int aDistance = -GetRectOverlap(aAttackRect, aZombieRect);
-            if (aDistance < aClosestDistance)
-            {
-                aClosestDistance = std::max(aDistance, 0);
-            }
-        }
+        auto& target = mBoard->mZombies.mBlock[slot].mItem;
+        if (!target.EffectedByDamage(aDamageRangeFlags))
+            continue;
+        const int distance = -GetRectOverlap(aAttackRect, target.GetHorizontalZombieRect());
+        if (distance <= 0)
+            return 0;
+        aClosestDistance = std::min(aClosestDistance, distance);
     }
 
     return aClosestDistance;
@@ -6124,16 +6118,20 @@ void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t 
         mBoard->ClearCursor();
     }
 
-    if (mIsOnBoard && mSeedType == SeedType::SEED_TANGLEKELP)
+    if (mSeedType == SeedType::SEED_TANGLEKELP && mBoard)
     {
-        Zombie* aZombie = mBoard->ZombieTryToGet(mTargetZombieID);
+        Zombie* aZombie = mBoard->ZombieTryToGet(mKelpTarget);
         if (aZombie)
         {
-            aZombie->DieWithLoot(ownerNowNs, visualNowNs, animationNowNs);
+            if (mIsOnBoard)
+                aZombie->DieWithLoot(ownerNowNs, visualNowNs, animationNowNs);
+            aZombie->mGrabbedByKelp = false;
         }
     }
 
     mDead = true;
+    if (mIsOnBoard)
+        mBoard->InvalidateLightCoverage(mSeedType);
     RemoveEffects();
 
     if (!Plant::IsFlying(mSeedType) && mIsOnBoard)

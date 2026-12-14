@@ -26,7 +26,11 @@ BattleCardAtlas::BattleCardAtlas(Board& board):board_(&board),landscape_(board.m
         entries_.push_back({p.mPacketType,p.mImitaterType,0,false});
     }
     if(entries_.empty())return;
-    for(int i=0;i<static_cast<int>(entries_.size());++i)if(static_cast<unsigned>(entries_[i].seed)<conveyorSlots_.size())conveyorSlots_[entries_[i].seed]=i;
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        const auto seed = static_cast<unsigned>(entries_[i].seed);
+        if (seed < conveyorSlots_.size() && i <= INT8_MAX)
+            conveyorSlots_[seed] = static_cast<std::int8_t>(i);
+    }
     for(int i=0;i<static_cast<int>(entries_.size());++i) {
         auto& e=entries_[i];
         if(e.seed==SEED_NONE)continue;

@@ -1,0 +1,125 @@
+# Perf 类型状态核对
+
+按 Plant 初始化的 53 个种子槽和 Zombie 初始化的 34 个类型槽列出联合体成员。表内的“无”表示该类型使用公共状态即可。形态切换时以当前实际类型为准。僵尸图鉴缓存别名、卡片按钮和枚举哨兵不占独立玩法槽。
+
+## Windows x64 布局
+
+| 对象 | 本体 | 每槽 | 池容量 | 本轮固定空间节省 |
+|---|---:|---:|---:|---:|
+| Plant | 256 B | 264 B | 256 | 34 KiB |
+| Zombie | 448 B | 456 B | 1024 | 144 KiB |
+
+仅重排字段使 Plant 每槽从 288 B 降到 264 B，Zombie 从 488 B 降到 456 B，共回收 38 KiB。两种池槽均包含 4 B 槽 ID 和 4 B 尾部对齐。
+
+Plant 的联合体从偏移 72 到 95，占 24 B，最大成员是保龄球状态。磁铁指针和吸附起点合计 16 B。临时内联单件的布局实测会将联合体扩至 40 B，每槽变为 280 B，满池多占 4 KiB。Zombie 的联合体从偏移 200 到 215，占 16 B，最大成员是四个跟随者 ID。
+
+每只僵王另用 96 B。磁力菇和吸金磁分别另用 28 B 和 140 B，动态分配器开销另计。固定空间节省按改前每槽 400 B、600 B 计算。
+
+退役了植物旧矩形、序列帧计时与帧号、僵尸旧粒子偏移、上一帧号及飞行最大生命值。自定义头像的随机选择只保留在初始化栈上。
+
+## 植物
+
+共同使用的字段包括对象定位、生命、动作和计时、动画主体与眨眼、睡眠状态、关卡交互及花园状态。发射周期可动态调整。射手分类从植物定义读取。保留初始化时原序列帧随机数调用，以维持后续随机序列。
+
+| ID | 类型 | 枚举 | 专属状态 |
+|---:|---|---|---|
+| 0 | 豌豆射手 | SEED_PEASHOOTER | 豌豆头动画 1 个 |
+| 1 | 向日葵 | SEED_SUNFLOWER | 无 |
+| 2 | 樱桃炸弹 | SEED_CHERRYBOMB | 无 |
+| 3 | 坚果 | SEED_WALLNUT | 保龄球根运动、换行到达时间 |
+| 4 | 土豆雷 | SEED_POTATOMINE | 引信灯动画 |
+| 5 | 寒冰射手 | SEED_SNOWPEA | 豌豆头动画 1 个 |
+| 6 | 大嘴花 | SEED_CHOMPER | 无 |
+| 7 | 双发射手 | SEED_REPEATER | 豌豆头动画 1 个 |
+| 8 | 小喷菇 | SEED_PUFFSHROOM | 无 |
+| 9 | 阳光菇 | SEED_SUNSHROOM | 无 |
+| 10 | 大喷菇 | SEED_FUMESHROOM | 无 |
+| 11 | 墓碑吞噬者 | SEED_GRAVEBUSTER | 无 |
+| 12 | 魅惑菇 | SEED_HYPNOSHROOM | 无 |
+| 13 | 胆小菇 | SEED_SCAREDYSHROOM | 无 |
+| 14 | 寒冰菇 | SEED_ICESHROOM | 无 |
+| 15 | 毁灭菇 | SEED_DOOMSHROOM | 无 |
+| 16 | 睡莲 | SEED_LILYPAD | 无 |
+| 17 | 倭瓜 | SEED_SQUASH | 目标 ID、目标 X、起始行 |
+| 18 | 三线射手 | SEED_THREEPEATER | 豌豆头动画 3 个 |
+| 19 | 缠绕水草 | SEED_TANGLEKELP | 被抓目标 ID |
+| 20 | 火爆辣椒 | SEED_JALAPENO | 无 |
+| 21 | 地刺 | SEED_SPIKEWEED | 无 |
+| 22 | 火炬树桩 | SEED_TORCHWOOD | 无 |
+| 23 | 高坚果 | SEED_TALLNUT | 无 |
+| 24 | 海蘑菇 | SEED_SEASHROOM | 无 |
+| 25 | 路灯花 | SEED_PLANTERN | 无 |
+| 26 | 仙人掌 | SEED_CACTUS | 无 |
+| 27 | 三叶草 | SEED_BLOVER | 无 |
+| 28 | 裂荚射手 | SEED_SPLITPEA | 豌豆头动画 2 个 |
+| 29 | 杨桃 | SEED_STARFRUIT | 无 |
+| 30 | 南瓜 | SEED_PUMPKINSHELL | 无 |
+| 31 | 磁力菇 | SEED_MAGNETSHROOM | 磁吸起点时间和 1 个外置物件 |
+| 32 | 卷心菜投手 | SEED_CABBAGEPULT | 无 |
+| 33 | 花盆 | SEED_FLOWERPOT | 无 |
+| 34 | 玉米投手 | SEED_KERNELPULT | 无 |
+| 35 | 咖啡豆 | SEED_INSTANT_COFFEE | 无 |
+| 36 | 大蒜 | SEED_GARLIC | 无 |
+| 37 | 叶子保护伞 | SEED_UMBRELLA | 无 |
+| 38 | 金盏花 | SEED_MARIGOLD | 无 |
+| 39 | 西瓜投手 | SEED_MELONPULT | 无 |
+| 40 | 机枪射手 | SEED_GATLINGPEA | 豌豆头动画 1 个 |
+| 41 | 双子向日葵 | SEED_TWINSUNFLOWER | 无 |
+| 42 | 忧郁菇 | SEED_GLOOMSHROOM | 无 |
+| 43 | 香蒲 | SEED_CATTAIL | 无 |
+| 44 | 冰西瓜 | SEED_WINTERMELON | 无 |
+| 45 | 吸金磁 | SEED_GOLD_MAGNET | 磁吸起点时间和 5 个外置物件 |
+| 46 | 地刺王 | SEED_SPIKEROCK | 无 |
+| 47 | 玉米炮 | SEED_COBCANNON | 落点 X、Y |
+| 48 | 模仿者 | SEED_IMITATER | 变身后按新类型重建 |
+| 49 | 爆炸坚果 | SEED_EXPLODE_O_NUT | 保龄球根运动、换行到达时间 |
+| 50 | 巨型坚果 | SEED_GIANT_WALLNUT | 保龄球根运动、换行到达时间 |
+| 51 | 幼苗 | SEED_SPROUT | 无 |
+| 52 | 反向双发射手 | SEED_LEFTPEATER | 豌豆头动画 1 个 |
+
+## 僵尸
+
+攻击与受击框、受伤和控制状态、位移、时钟、主体动画和对象关联跨类型使用。召唤计时也用于舞王、投篮车、僵王和水族馆，能和跟随者等状态同时生效。头盔与盾牌最大耐久参与损伤分级。缠绕标记从活海草的有效目标 ID 恢复。
+
+| ID | 类型 | 枚举 | 专属状态 |
+|---:|---|---|---|
+| 0 | 普通 | ZOMBIE_NORMAL | 无 |
+| 1 | 旗帜 | ZOMBIE_FLAG | 旗帜动画 |
+| 2 | 路障 | ZOMBIE_TRAFFIC_CONE | 无 |
+| 3 | 撑杆 | ZOMBIE_POLEVAULTER | 无 |
+| 4 | 铁桶 | ZOMBIE_PAIL | 无 |
+| 5 | 读报 | ZOMBIE_NEWSPAPER | 无 |
+| 6 | 铁栅门 | ZOMBIE_DOOR | 无 |
+| 7 | 橄榄球 | ZOMBIE_FOOTBALL | 无 |
+| 8 | 舞王 | ZOMBIE_DANCER | 伴舞 ID 数组 |
+| 9 | 伴舞 | ZOMBIE_BACKUP_DANCER | 无 |
+| 10 | 鸭子救生圈 | ZOMBIE_DUCKY_TUBE | 无 |
+| 11 | 潜水 | ZOMBIE_SNORKEL | 无 |
+| 12 | 冰车 | ZOMBIE_ZAMBONI | 爆胎状态 |
+| 13 | 雪橇小队 | ZOMBIE_BOBSLED | 队员 ID 数组 |
+| 14 | 海豚骑士 | ZOMBIE_DOLPHIN_RIDER | 无 |
+| 15 | 玩偶匣 | ZOMBIE_JACK_IN_THE_BOX | 无 |
+| 16 | 气球 | ZOMBIE_BALLOON | 无 |
+| 17 | 矿工 | ZOMBIE_DIGGER | 无 |
+| 18 | 跳跳 | ZOMBIE_POGO | 无 |
+| 19 | 雪人 | ZOMBIE_YETI | 无 |
+| 20 | 蹦极 | ZOMBIE_BUNGEE | 目标列、目标植物、伞叶命中和绘制阶段 |
+| 21 | 扶梯 | ZOMBIE_LADDER | 无 |
+| 22 | 投篮车 | ZOMBIE_CATAPULT | 爆胎状态 |
+| 23 | 巨人 | ZOMBIE_GARGANTUAR | 无 |
+| 24 | 小鬼 | ZOMBIE_IMP | 无 |
+| 25 | 僵王 | ZOMBIE_BOSS | 独立僵王对象，含驾驶员、攻击计时、蹦极队列、目标行列、冰火球 |
+| 26 | 豌豆头 | ZOMBIE_PEA_HEAD | 植物头动画 |
+| 27 | 坚果头 | ZOMBIE_WALLNUT_HEAD | 植物头动画 |
+| 28 | 辣椒头 | ZOMBIE_JALAPENO_HEAD | 植物头动画 |
+| 29 | 机枪头 | ZOMBIE_GATLING_HEAD | 植物头动画 |
+| 30 | 倭瓜头 | ZOMBIE_SQUASH_HEAD | 植物头动画 |
+| 31 | 高坚果头 | ZOMBIE_TALLNUT_HEAD | 植物头动画 |
+| 32 | 红眼巨人 | ZOMBIE_REDEYE_GARGANTUAR | 无 |
+| 33 | 自定义头像旗帜 | ZOMBIE_ZOMBATAR | 旗帜和自定义头像动画 |
+
+## 格索引与存档
+
+保龄球在每次根运动采样后以坚果中心更新列号。跨行时从当前列迁移，草坪外坐标限制在首末列。撑杆查询先按攻击范围筛选占用格，再按实际矩形和原槽号确定目标。保龄球绘制继续使用独立的行内位置顺序。
+
+DAT64 v6 沿用已定义的文件位置。读写按类型选择活动成员，保留的旧字段位置写零。僵王计时逐项保存纳秒值，读档恢复前值与当前值。动态分配的指针和格桶链接只在运行时存在。

@@ -289,7 +289,7 @@ void AlmanacDialog::SetupPlant()
 	mPlant->mBoard = nullptr;
 	mPlant->mIsOnBoard = false;
 	mPlant->PlantInitialize(visualNowNs, visualNowNs, visualNowNs, 0, 0, mSelectedSeed, SEED_NONE);
-	{ mPlant->mX = (aPosX); mPlant->mRootBindingGeneration = 0; }
+	{ mPlant->mX = (aPosX); if (mPlant->IsBowlingNut()) mPlant->mBowling.mRootBindingGeneration = 0; }
 	mPlant->mY = (aPosY);
 }
 
@@ -320,7 +320,7 @@ void AlmanacDialog::SetPage(AlmanacPage thePage)
 		mPlant->mBoard = nullptr;
 		mPlant->mIsOnBoard = false;
 		mPlant->PlantInitialize(visualNowNs, visualNowNs, visualNowNs, 0, 0, SeedType::SEED_SUNFLOWER, SeedType::SEED_NONE);
-		{ mPlant->mX = (ALMANAC_INDEXPLANT_POSITION_X); mPlant->mRootBindingGeneration = 0; }
+		{ mPlant->mX = (ALMANAC_INDEXPLANT_POSITION_X); if (mPlant->IsBowlingNut()) mPlant->mBowling.mRootBindingGeneration = 0; }
 		mPlant->mY = (ALMANAC_INDEXPLANT_POSITION_Y);
 
 		mZombie = new Zombie();

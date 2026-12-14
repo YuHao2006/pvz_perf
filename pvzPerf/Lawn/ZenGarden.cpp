@@ -204,6 +204,8 @@ void ZenGarden::PlantSetLaunchCounter(Plant* thePlant)
 Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
 {
     PottedPlant* aPottedPlant = PottedPlantFromIndex(thePottedPlantIndex);
+    if (!Board::PlantFitsColumns(aPottedPlant->mX, aPottedPlant->mSeedType))
+        return nullptr;
     SeedType aSeedType = aPottedPlant->mSeedType;
     if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_SPROUT)
     {
@@ -591,6 +593,8 @@ void ZenGarden::PlantFertilized(Plant* thePlant)
 			mBoard->mPlants.DataArrayGetID(thePlant));
         RemovePottedPlant(thePlant);
 		Plant* aNewPlant = PlacePottedPlant(aPottedPlantIndex);
+		if (!aNewPlant)
+			return;
 		if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE &&
 			mBoard->mCursorObject->mGlovePlantID == anOldPlantID)
 		{
@@ -1240,7 +1244,7 @@ void ZenGarden::MovePlant(Plant* thePlant, int theGridX, int theGridY)
     if (aTopPlantAtGrid)
     {
         const int anOldRow = aTopPlantAtGrid->mRow, anOldCol = aTopPlantAtGrid->mPlantCol;
-        { aTopPlantAtGrid->mX = (aPosX); aTopPlantAtGrid->mRootBindingGeneration = 0; }
+        { aTopPlantAtGrid->mX = (aPosX); if (aTopPlantAtGrid->IsBowlingNut()) aTopPlantAtGrid->mBowling.mRootBindingGeneration = 0; }
         aTopPlantAtGrid->mY = (aPosY);
         aTopPlantAtGrid->mPlantCol = theGridX;
         aTopPlantAtGrid->mRow = theGridY;
@@ -1250,7 +1254,7 @@ void ZenGarden::MovePlant(Plant* thePlant, int theGridX, int theGridY)
     float aDeltaX = aPosX - (thePlant->mX);
     float aDeltaY = aPosY - (thePlant->mY);
     const int anOldRow = thePlant->mRow, anOldCol = thePlant->mPlantCol;
-    { thePlant->mX = (aPosX); thePlant->mRootBindingGeneration = 0; }
+    { thePlant->mX = (aPosX); if (thePlant->IsBowlingNut()) thePlant->mBowling.mRootBindingGeneration = 0; }
     thePlant->mY = (aPosY);
     thePlant->mPlantCol = theGridX;
     thePlant->mRow = theGridY;
@@ -2358,9 +2362,9 @@ void ZenGarden::SetPlantAnimSpeed(Plant* thePlant)
     }
 
     aBodyReanim->ApplyRate(aTargetRate);
-    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(thePlant->mHeadReanimID);
-    Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(thePlant->mHeadReanimID2);
-    Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(thePlant->mHeadReanimID3);
+    Reanimation* aHeadReanim = mApp->ReanimationTryToGet(thePlant->HeadID(0));
+    Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(thePlant->HeadID(1));
+    Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(thePlant->HeadID(2));
     if (aHeadReanim)
     {
         aHeadReanim->ApplyRate(aBodyReanim->mAnimRate);

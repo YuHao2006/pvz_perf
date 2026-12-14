@@ -10,7 +10,6 @@
 #include "LawnMower.h"
 #include "Challenge.h"
 #include "SeedPacket.h"
-#include "Projectile.h"
 #include "LawnApp.h"
 #include "graphics/DDInterface.h"
 #include "Resources.h"
@@ -672,10 +671,10 @@ void Challenge::BeghouledTwistMouseDown(int x, int y)
 		Plant* aPlant4 = mBoard->GetTopPlantAt(aGridX + 1, aGridY + 1, TOPPLANT_ANY);
 		if (!BeghouledTwistMoveCausesMatch(aGridX, aGridY, &aBoardState))
 		{
-			{ aPlant1->mX = (mBoard->GridToPixelX(aPlant1->mPlantCol, aPlant1->mRow) + 20); aPlant1->mRootBindingGeneration = 0; }
+			{ aPlant1->mX = (mBoard->GridToPixelX(aPlant1->mPlantCol, aPlant1->mRow) + 20); if (aPlant1->IsBowlingNut()) aPlant1->mBowling.mRootBindingGeneration = 0; }
 			aPlant2->mY = (mBoard->GridToPixelY(aPlant2->mPlantCol, aPlant2->mRow) + 20);
 			aPlant3->mY = (mBoard->GridToPixelY(aPlant3->mPlantCol, aPlant3->mRow) - 20);
-			{ aPlant4->mX = (mBoard->GridToPixelX(aPlant4->mPlantCol, aPlant4->mRow) - 20); aPlant4->mRootBindingGeneration = 0; }
+			{ aPlant4->mX = (mBoard->GridToPixelX(aPlant4->mPlantCol, aPlant4->mRow) - 20); if (aPlant4->IsBowlingNut()) aPlant4->mBowling.mRootBindingGeneration = 0; }
 			mApp->PlayFoley(FOLEY_FLOOP);
 		}
 		else
@@ -767,8 +766,8 @@ void Challenge::BeghouledDragUpdate(int x, int y)
 		{
 			if (aPlantFrom)
 			{
-				if (aGridXTo > aGridXFrom)			{ aPlantFrom->mX += (30); aPlantFrom->mRootBindingGeneration = 0; }
-				else if (aGridXTo < aGridXFrom)		{ aPlantFrom->mX -= (30); aPlantFrom->mRootBindingGeneration = 0; }
+				if (aGridXTo > aGridXFrom)			{ aPlantFrom->mX += (30); if (aPlantFrom->IsBowlingNut()) aPlantFrom->mBowling.mRootBindingGeneration = 0; }
+				else if (aGridXTo < aGridXFrom)		{ aPlantFrom->mX -= (30); if (aPlantFrom->IsBowlingNut()) aPlantFrom->mBowling.mRootBindingGeneration = 0; }
 				else if (aGridYTo > aGridYFrom)		aPlantFrom->mY += (30);
 				else if (aGridYTo < aGridYFrom)		aPlantFrom->mY -= (30);
 
@@ -1283,7 +1282,8 @@ void Challenge::MouseDownWhackAZombie(int theX, int theY)
 	Zombie* aZombie = nullptr;
 	Zombie* aTopZombie = nullptr;
 	BoardDrawPlacement aTopPlacement{};
-	while (mBoard->IterateZombies(aZombie))
+	ZombieAreaTargets targets(*mBoard, ZombieSide::Both);
+	while ((aZombie = targets.Next(*mBoard)))
 	{
 		if (!aZombie->IsDeadOrDying())
 		{
@@ -1544,13 +1544,13 @@ int Challenge::UpdateBeghouledPlant(Plant* thePlant)
 	if (aDiffX > 0)
 	{
 		aDeltaX = std::min(aDelta, aDiffX);
-		{ thePlant->mX += (aDeltaX); thePlant->mRootBindingGeneration = 0; }
+		{ thePlant->mX += (aDeltaX); if (thePlant->IsBowlingNut()) thePlant->mBowling.mRootBindingGeneration = 0; }
 		aMoving = true;
 	}
 	else if (aDiffX < 0)
 	{
 		aDeltaX = -std::min(aDelta, -aDiffX);
-		{ thePlant->mX += (aDeltaX); thePlant->mRootBindingGeneration = 0; }
+		{ thePlant->mX += (aDeltaX); if (thePlant->IsBowlingNut()) thePlant->mBowling.mRootBindingGeneration = 0; }
 		aMoving = true;
 	}
 	if (aDiffY > 0)
@@ -1568,8 +1568,11 @@ int Challenge::UpdateBeghouledPlant(Plant* thePlant)
 
 	if (thePlant->mState == STATE_MAGNETSHROOM_CHARGING || thePlant->mState == STATE_MAGNETSHROOM_SUCKING)
 	{
-		thePlant->mMagnetItems[0].mPosX += aDeltaX;
-		thePlant->mMagnetItems[0].mPosY += aDeltaY;
+		if (auto items = thePlant->MagnetItems(); !items.empty())
+		{
+			items.front().mPosX += aDeltaX;
+			items.front().mPosY += aDeltaY;
+		}
 	}
 
 	return aMoving;
@@ -2013,7 +2016,8 @@ void Challenge::UpdateConveyorBelt()
 	// 表外特例（保留原链）：速度倍率判别式混排——IsShovelLevel 谓词与 PORTAL_COMBAT 模式
 	// 在同一支内 || 复合，且 IsFinalBossLevel 为模式+关卡复合谓词，不并入下方出卡数据表。
 	float aConveyorSpeedMultiplier = 1;
-	if (mApp->IsFinalBossLevel())
+	const bool finalBoss = mApp->IsFinalBossLevel();
+	if (finalBoss)
 	{
 		aConveyorSpeedMultiplier = 0.875f;
 	}
@@ -2065,16 +2069,25 @@ void Challenge::UpdateConveyorBelt()
 		}
 	}
 
+	// Restored belts can contain cards beyond the first empty slot.
+	std::array<std::uint8_t, SEED_ZOMBIE_IMP + 1> copies{};
+	const auto& bank = *mBoard->mSeedBank;
+	for (int i = 0; i < bank.mNumPackets; ++i)
+	{
+		const auto seed = static_cast<unsigned>(bank.mSeedPackets[i].mPacketType);
+		if (seed < copies.size())
+			++copies[seed];
+	}
+	const int emptyPots = finalBoss ? mBoard->CountEmptyPotsOrLilies(SEED_FLOWERPOT) : 0;
 	for (int i = 0; i < aSeedPickCount; i++)
 	{
 		TodWeightedArray& aSeedPick = aSeedPickArray[i];
 		SeedType aSeedType = (SeedType)aSeedPick.mItem;
-		int aCountInBank = mBoard->mSeedBank->CountOfTypeOnConveyorBelt(aSeedType);
-		int aTotalCount = mBoard->CountPlantByType(aSeedType) + aCountInBank;
+		const int aCountInBank = copies[aSeedType];
 
 		if (aSeedType == SEED_GRAVEBUSTER)
 		{
-			if (mBoard->GetGraveStonesCount() <= aTotalCount)
+			if (mBoard->GetGraveStonesCount() <= mBoard->CountPlantByType(aSeedType) + aCountInBank)
 			{
 				aSeedPick.mWeight = 0;
 				continue;
@@ -2082,23 +2095,22 @@ void Challenge::UpdateConveyorBelt()
 		}
 		else if (aSeedType == SEED_LILYPAD)
 		{
-			aSeedPick.mWeight = TodAnimateCurve(0, 18, aTotalCount, aSeedPick.mWeight, 1, Curves::Linear);
+			aSeedPick.mWeight = TodAnimateCurve(0, 18, mBoard->CountPlantByType(aSeedType) + aCountInBank, aSeedPick.mWeight, 1, Curves::Linear);
 		}
 		else if (aSeedType == SEED_FLOWERPOT)
 		{
-			aSeedPick.mWeight = TodAnimateCurve(0, mApp->mGameMode == GAMEMODE_MINIGAME_COLUMN ? 45 : 35, aTotalCount, aSeedPick.mWeight, 1, Curves::Linear);
+			aSeedPick.mWeight = TodAnimateCurve(0, mApp->mGameMode == GAMEMODE_MINIGAME_COLUMN ? 45 : 35, mBoard->CountPlantByType(aSeedType) + aCountInBank, aSeedPick.mWeight, 1, Curves::Linear);
 		}
 
-		if (mApp->IsFinalBossLevel())
+		if (finalBoss)
 		{
 			if (aSeedType == SEED_MELONPULT || aSeedType == SEED_KERNELPULT || aSeedType == SEED_CABBAGEPULT)
 			{
-				int aEmptyPots = mBoard->CountEmptyPotsOrLilies(SEED_FLOWERPOT);
-				if (aEmptyPots <= 2)
+				if (emptyPots <= 2)
 				{
 					aSeedPick.mWeight /= 5;
 				}
-				else if (aEmptyPots <= 5)
+				else if (emptyPots <= 5)
 				{
 					aSeedPick.mWeight /= 3;
 				}
@@ -2529,7 +2541,8 @@ void Challenge::SpawnLevelAward(int theGridX, int theGridY)
 	else if (!mApp->IsIZombieLevel())
 	{
 		Zombie* aZombie = nullptr;
-		while (mBoard->IterateZombies(aZombie))
+		ZombieAreaTargets targets(*mBoard, ZombieSide::Both);
+		while ((aZombie = targets.Next(*mBoard)))
 		{
 			if (!aZombie->IsDeadOrDying())
 			{
@@ -2997,15 +3010,13 @@ void Challenge::WhackAZombiePlaceGraves(int theGraveCount)
 		// 格桶链枚举（2026-10-03 第二批）：原为全池扫 mPlantCol==aPick->mX
 		// && mRow==aPick->mY 同格全层全株 Die（墓碑压植物）——改该格
 		// 4 层链全成员（KillAllPlantsNearDoom 同款；含影子株=原池可见集；
-		// 原不过滤 NotOnGround，链枚举也不过滤；Die 不摘链，防御性前取）。
+		// 原不过滤 NotOnGround，链枚举也不过滤；先收集格内槽号再执行 Die）。
 		for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
 		{
-			Plant* aPlant = mBoard->GetCellPlant(aPick->mY, aPick->mX, aLayer);
-			while (aPlant != nullptr)
+			PlantCellTargets targets(*mBoard, aPick->mY, aPick->mX, aLayer);
+			while (auto* aPlant = targets.Next(*mBoard))
 			{
-				Plant* aNext = mBoard->NextCellPlant(aPlant);  // 先取：Die 不摘链但防御性前取
 				aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-				aPlant = aNext;
 			}
 		}
 
@@ -3178,15 +3189,13 @@ void Challenge::GraveDangerSpawnGraveAt(int theGridX, int theGridY)
 	// 格桶链枚举（2026-10-03 第二批）：原为全池扫 mPlantCol==theGridX
 	// && mRow==theGridY 同格全层全株 Die（墓碑让位）——改该格 4 层链
 	// 全成员（KillAllPlantsNearDoom 同款；含影子株=原池可见集；原不过滤
-	// NotOnGround，链枚举也不过滤；Die 不摘链，防御性前取）。
+	// NotOnGround，链枚举也不过滤；先收集格内槽号再执行 Die）。
 	for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
 	{
-		Plant* aPlant = mBoard->GetCellPlant(theGridY, theGridX, aLayer);
-		while (aPlant != nullptr)
+		PlantCellTargets targets(*mBoard, theGridY, theGridX, aLayer);
+		while (auto* aPlant = targets.Next(*mBoard))
 		{
-			Plant* aNext = mBoard->NextCellPlant(aPlant);  // 先取：Die 不摘链但防御性前取
 			aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-			aPlant = aNext;
 		}
 	}
 
@@ -3416,12 +3425,13 @@ void Challenge::UpdatePortal(GridItem* thePortal)
 	if (anOtherPortal == nullptr)
 		return;
 
-	Zombie* aZombie = nullptr;
-	while (mBoard->IterateZombies(aZombie))
+	// Moving a zombie changes the live row. Snapshot its slot before SetRow.
+	ZombieAreaTargets candidates(thePortal->mGridY, 0);
+	while (Zombie* aZombie = candidates.Next(*mBoard))
 	{
 		if (aZombie->mRow == thePortal->mGridY && aZombie->mLastPortalX != thePortal->mGridX)
 		{
-			Rect aZombieRect = aZombie->GetZombieRect();
+			Rect aZombieRect = aZombie->GetHorizontalZombieRect();
 			int aZombieX = aZombieRect.mX + aZombieRect.mWidth / 2;
 			int aPortalX = thePortal->mGridX * 80 + 25;
 			if (abs(aZombieX - aPortalX) <= 45)
@@ -3439,34 +3449,6 @@ void Challenge::UpdatePortal(GridItem* thePortal)
 				aZombie->mVelocityY.bound = false;
 
 				aZombie->mLastPortalX = anOtherPortal->mGridX;
-			}
-		}
-	}
-
-	Projectile* aProjectile = nullptr;
-	while(mBoard->IterateProjectiles(aProjectile))
-	{
-		if (aProjectile->mMotionType == MOTION_STRAIGHT && aProjectile->mRow == thePortal->mGridY && aProjectile->mLastPortalX != thePortal->mGridX)
-		{
-			Rect aProjectileRect = aProjectile->GetProjectileRect();
-			int aProjectileX = aProjectileRect.mX + aProjectileRect.mWidth / 2;
-			int aPortalX = thePortal->mGridX * 80 + 55;
-			if (abs(aProjectileX - aPortalX) <= 40)
-			{
-                const auto anOldPlacement = aProjectile->mDrawPlacement;
-                const int anOldRow = aProjectile->mRow;
-				int aDeltaY = (anOtherPortal->mGridY - thePortal->mGridY) * 100;
-				aProjectile->mX += anOtherPortal->mGridX * 80 - aProjectileX + 60;
-				aProjectile->mPosX = aProjectile->mX;
-
-				aProjectile->mRow = anOtherPortal->mGridY;
-				aProjectile->mY += aDeltaY;
-				aProjectile->mPosY = aProjectile->mY;
-				aProjectile->mShadowY += aDeltaY;
-
-				aProjectile->mLastPortalX = anOtherPortal->mGridX;
-				aProjectile->SetFlightDrawRow(aProjectile->mRow);
-                mBoard->RefreshProjectileDrawOrder(*aProjectile, anOldPlacement, anOldRow);
 			}
 		}
 	}
@@ -3507,15 +3489,7 @@ GridItem* Challenge::GetOtherPortal(GridItem* thePortal)
 //0x427410
 GridItem* Challenge::GetPortalAt(int theGridX, int theGridY)
 {
-	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
-	{
-		if (aGridItem->mGridX == theGridX && aGridItem->mGridY == theGridY && aGridItem->IsOpenPortal())
-		{
-			return aGridItem;
-		}
-	}
-	return nullptr;
+    return mBoard->OpenPortalAt(theGridX, theGridY);
 }
 
 //0x427470
@@ -3616,21 +3590,16 @@ float Challenge::PortalCombatRowSpawnWeight(int theGridY)
 //0x427870
 GridItem* Challenge::GetPortalToLeft(int theGridX, int theGridY)
 {
-	GridItem* aGridItemRecord = nullptr;
-
-	GridItem* aGridItem = 0;
-	while (mBoard->IterateGridItems(aGridItem))
-	{
-		if (aGridItem->IsOpenPortal() && aGridItem->mGridX < theGridX && aGridItem->mGridY == theGridY)
-		{
-			if (aGridItemRecord == nullptr || aGridItemRecord->mGridX < aGridItem->mGridX)
-			{
-				aGridItemRecord = aGridItem;
-			}
-		}
-	}
-
-	return aGridItemRecord;
+    unsigned cells = mBoard->OccupiedGridItemColumns(theGridY);
+    cells &= (1u << std::clamp(theGridX, 0, GRID_ITEM_COLUMNS)) - 1;
+    while (cells)
+    {
+        const int col = std::bit_width(cells) - 1;
+        if (auto* portal = GetPortalAt(col, theGridY))
+            return portal;
+        cells &= ~(1u << col);
+    }
+    return nullptr;
 }
 
 //0x4278E0
@@ -3663,49 +3632,18 @@ int Challenge::GetPortalDistanceToMower(int theGridY)
 //0x427970
 GridItem* Challenge::GetPortalToRight(int theGridX, int theGridY)
 {
-	GridItem* aGridItemRecord = nullptr;
-
-	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
-	{
-		if (aGridItem->IsOpenPortal() && aGridItem->mGridX > theGridX && aGridItem->mGridY == theGridY)
-		{
-			if (!aGridItemRecord || aGridItemRecord->mGridX > aGridItem->mGridX)
-			{
-				aGridItemRecord = aGridItem;
-			}
-		}
-	}
-
-	return aGridItemRecord;
+    unsigned cells = mBoard->OccupiedGridItemColumns(theGridY);
+    cells &= ~0u << (std::clamp(theGridX, -1, GRID_ITEM_COLUMNS) + 1);
+    for (; cells; cells &= cells - 1)
+        if (auto* portal = GetPortalAt(std::countr_zero(cells), theGridY))
+            return portal;
+    return nullptr;
 }
 
 // BONUS
 GridItem* Challenge::GetPortalLeftRight(int theGridX, int theGridY, int theToLeft)
 {
-	GridItem* aGridItemRecord = nullptr;
-
-	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
-	{
-		int aPortalX = aGridItem->mGridX;
-		if (aPortalX == theGridX)
-		{
-			continue;  // 排除传送门与 theGridX 在同一列的情况
-		}
-
-		int aIsDir = (aPortalX > theGridX) ^ theToLeft;
-		if (aGridItem->IsOpenPortal() && aIsDir && aGridItem->mGridY == theGridY)
-		{
-			int aIsCls = (aGridItemRecord->mGridX > aPortalX) ^ theToLeft;
-			if (!aGridItemRecord || aIsCls)
-			{
-				aGridItemRecord = aGridItem;
-			}
-		}
-	}
-
-	return aGridItemRecord;
+    return theToLeft ? GetPortalToLeft(theGridX, theGridY) : GetPortalToRight(theGridX, theGridY);
 }
 // BONUS_END
 
@@ -4652,11 +4590,11 @@ void Challenge::IZombiePlaceZombie(ZombieType theZombieType, int theGridX, int t
 	Zombie* aZombie = mBoard->AddZombieInRow(theZombieType, theGridY, 0);
 	if (theZombieType == ZOMBIE_BUNGEE)
 	{
-		aZombie->mTargetCol = theGridX;
+		aZombie->mBungee.mTargetCol = theGridX;
 		aZombie->SetRow(theGridY);
 		{ aZombie->mX = (mBoard->GridToPixelX(theGridX, theGridY)); aZombie->mRootBindingGeneration = 0; }
 		aZombie->mY = (aZombie->GetPosYBasedOnRow(theGridY));
-		aZombie->mBungeeDrawPhase = BungeeDrawPhase::Grave;
+		aZombie->mBungee.mBungeeDrawPhase = BungeeDrawPhase::Grave;
 	}
 	else
 	{
@@ -4714,9 +4652,9 @@ void Challenge::IZombieSetupPlant(Plant* thePlant)
 {
 	const auto animationNowNs = (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	Reanimation* aBodyReanim = mApp->ReanimationTryToGet(thePlant->mBodyReanimID);
-	Reanimation* aHeadReanim = mApp->ReanimationTryToGet(thePlant->mHeadReanimID);
-	Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(thePlant->mHeadReanimID2);
-	Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(thePlant->mHeadReanimID3);
+	Reanimation* aHeadReanim = mApp->ReanimationTryToGet(thePlant->HeadID(0));
+	Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(thePlant->HeadID(1));
+	Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(thePlant->HeadID(2));
 	if (aBodyReanim) { aBodyReanim->PrepareTimeAt(animationNowNs); aBodyReanim->ApplyRate(0.0f); }
 	if (aHeadReanim) { aHeadReanim->PrepareTimeAt(animationNowNs); aHeadReanim->ApplyRate(0.0f); }
 	if (aHeadReanim2) { aHeadReanim2->PrepareTimeAt(animationNowNs); aHeadReanim2->ApplyRate(0.0f); }
@@ -5172,9 +5110,9 @@ int Challenge::IsZombieSeedType(SeedType theSeedType)
 void Challenge::IZombieSetPlantFilterEffect(Plant* thePlant, FilterEffect theFilterEffect)
 {
 	Reanimation* aBodyReanim = mApp->ReanimationTryToGet(thePlant->mBodyReanimID);
-	Reanimation* aHeadReanim = mApp->ReanimationTryToGet(thePlant->mHeadReanimID);
-	Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(thePlant->mHeadReanimID2);
-	Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(thePlant->mHeadReanimID3);
+	Reanimation* aHeadReanim = mApp->ReanimationTryToGet(thePlant->HeadID(0));
+	Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(thePlant->HeadID(1));
+	Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(thePlant->HeadID(2));
 	if (aBodyReanim)	aBodyReanim->mFilterEffect = theFilterEffect;
 	if (aHeadReanim)	aHeadReanim->mFilterEffect = theFilterEffect;
 	if (aHeadReanim2)	aHeadReanim2->mFilterEffect = theFilterEffect;
@@ -5225,7 +5163,7 @@ GridItem* Challenge::IZombieGetBrainTarget(Zombie* theZombie)
 	if (theZombie->mZombieType == ZOMBIE_BUNGEE || theZombie->IsWalkingBackwards())
 		return nullptr;
 
-	Rect aZombieRect = theZombie->GetZombieAttackRect();
+	Rect aZombieRect = theZombie->GetHorizontalAttackRect();
 	if (theZombie->mZombiePhase == PHASE_POLEVAULTER_PRE_VAULT)
 	{
 		aZombieRect = Rect(50 + (theZombie->mX), 0, 20, 115);

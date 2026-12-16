@@ -354,7 +354,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mPuzzleLocked = false;
 	mSurvivalLocked = false;
 	mUnlockSelectorCheat = false;
-	mTrophyParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+	mTrophyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mShowStartButton = false;
 
 	Reanimation* aSelectorReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
@@ -597,8 +597,8 @@ void GameSelector::SyncButtons()
 // GOTY @Patoke: 0x44D230
 void GameSelector::AddTrophySparkle()
 {
-	TOD_ASSERT(mTrophyParticleID == PARTICLESYSTEMID_NULL);
-	TodParticleSystem* aTrophyParticle = mApp->AddTodParticle(85.0f, 380.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_TROPHY_SPARKLE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	TOD_ASSERT(mTrophyParticleID == PARTICLECLUSTERID_NULL);
+	TodParticleCluster* aTrophyParticle = mApp->AddTodParticle(85.0f, 380.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_TROPHY_SPARKLE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	mTrophyParticleID = mApp->ParticleGetID(aTrophyParticle);
 }
 
@@ -621,11 +621,11 @@ void GameSelector::SyncProfile(bool theShowLoading)
 		mLoading = false;
 	}
 
-	TodParticleSystem* aTrophyParticle = mApp->ParticleTryToGet(mTrophyParticleID);
+	TodParticleCluster* aTrophyParticle = mApp->ParticleTryToGet(mTrophyParticleID);
 	if (aTrophyParticle)
 	{
-		aTrophyParticle->ParticleSystemDie();
-		mTrophyParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+		aTrophyParticle->ParticleClusterDie();
+		mTrophyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	}
 
 	mLevel = 1;
@@ -902,7 +902,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 		else
 			TodDrawImageRectF(g, Sexy::IMAGE_SUNFLOWER_TROPHY, aTransformLeft.mTransX + 12.f, aTransformLeft.mTransY + 345.f, Rect(0, 0, 157, 269));
 		
-		TodParticleSystem* aTrophyParticle = mApp->ParticleTryToGet(mTrophyParticleID);
+		TodParticleCluster* aTrophyParticle = mApp->ParticleTryToGet(mTrophyParticleID);
 		if (aTrophyParticle)
 			aTrophyParticle->Draw(g, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	}
@@ -980,7 +980,7 @@ void GameSelector::Update()
 
 	mApp->mZenGarden->UpdatePlantNeeds();
 
-	TodParticleSystem* aParticle = mApp->ParticleTryToGet(mTrophyParticleID);
+	TodParticleCluster* aParticle = mApp->ParticleTryToGet(mTrophyParticleID);
 	if (aParticle)
 		aParticle->Update(Sexy::gUpdateIntervalNs, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs,
             mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));

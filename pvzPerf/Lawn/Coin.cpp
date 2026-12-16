@@ -72,6 +72,7 @@ Coin::Coin()
 
 Coin::~Coin()
 {
+	ResetTypeState(COIN_NONE);
 	AttachmentDie(mAttachmentID);
 }
 
@@ -79,109 +80,9 @@ Coin::~Coin()
 //0x42FF60
 void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion theCoinMotion)
 {
-    // Coin::CoinInitialize 分发表：表内匿名 lambda = 原 case 体逐句迁移（生成器
-    // + 逆变换 token 对拍 0 差异）；default 具名并被缺槽/越界复用。
-    using CoinInitCaseFn = void (*)(Coin&);
-
-    // 原 default（无 case 的 0 型与表外哨兵共用）
-    static constexpr auto CoinInitDefault = [](Coin& c)
-    {
-    TOD_ASSERT(false);
-    };
-
-    // 匿名 lambda 函数指针表，行序 = CoinMotion 枚举值序（0..6）。
-    static constexpr CoinInitCaseFn kCoinInitCases[(int)CoinMotion::COIN_MOTION_FROM_BOSS + 1] = {
-    // 原 case COIN_MOTION_FROM_SKY
-    [](Coin& c)
-    {
-    c.mVelY = 0.67f;
-    c.mVelX = 0.0f;
-    c.mGroundY = Rand(250) + 300;
-    },  // 0 COIN_MOTION_FROM_SKY
-    // 原 case COIN_MOTION_FROM_SKY_SLOW
-    [](Coin& c)
-    {
-    c.mVelY = 0.33f;
-    c.mVelX = 0.0f;
-    c.mGroundY = Rand(250) + 300;
-    },  // 1 COIN_MOTION_FROM_SKY_SLOW
-    // 原 case COIN_MOTION_FROM_PLANT
-    [](Coin& c)
-    {
-    c.mVelY = -1.7f - RandRangeFloat(0.0f, 1.7f);
-    c.mVelX = -0.4f + RandRangeFloat(0.0f, 0.8f);
-    c.mGroundY = c.mPosY + 15 + Rand(20);
-    c.mScale = 0.4f;
-    },  // 2 COIN_MOTION_FROM_PLANT
-    // 原 case COIN_MOTION_COIN
-    [](Coin& c)
-    {
-    c.mVelY = -3.0f - RandRangeFloat(0.0f, 2.0f);
-    c.mVelX = -0.5f + RandRangeFloat(0.0f, 1.0f);
-    c.mGroundY = c.mPosY + 45 + Rand(20);
-    if (c.mGroundY > 521)
-    {
-    c.mGroundY = 521;
-    }
-    if (c.mGroundY < 80)
-    {
-    c.mGroundY = 80;
-    }
-    if (c.mType == CoinType::COIN_AWARD_SILVER_SUNFLOWER || c.mType == CoinType::COIN_AWARD_GOLD_SUNFLOWER)
-    {
-    c.mPosY -= 100.0f;
-    c.mGroundY = c.mPosY + 45.0f;
-    if (c.mGroundY > 400)
-    {
-    c.mGroundY = 400;
-    }
-    }
-    if (c.mType == CoinType::COIN_FINAL_SEED_PACKET || 
-    c.mType == CoinType::COIN_USABLE_SEED_PACKET || 
-    c.mType == CoinType::COIN_TROPHY || 
-    c.mType == CoinType::COIN_SHOVEL || 
-    c.mType == CoinType::COIN_CARKEYS || 
-    c.mType == CoinType::COIN_ALMANAC || 
-    c.mType == CoinType::COIN_VASE || 
-    c.mType == CoinType::COIN_WATERING_CAN || 
-    c.mType == CoinType::COIN_TACO || 
-    c.mType == CoinType::COIN_NOTE)
-    {
-    c.mGroundY -= 30;
-    }
-    },  // 3 COIN_MOTION_COIN
-    // 原 case COIN_MOTION_LAWNMOWER_COIN
-    [](Coin& c)
-    {
-    c.mVelY = 0.0f;
-    c.mVelX = 0.0f;
-    c.mGroundY = 600;
-    c.Collect();
-    },  // 4 COIN_MOTION_LAWNMOWER_COIN
-    // 原 case COIN_MOTION_FROM_PRESENT
-    [](Coin& c)
-    {
-    c.mVelY = 0.0f;
-    c.mVelX = 0.0f;
-    c.mGroundY = 600;
-    c.mDrawPhase = CoinDrawPhase::RewardSpread;
-    },  // 5 COIN_MOTION_FROM_PRESENT
-    // 原 case COIN_MOTION_FROM_BOSS
-    [](Coin& c)
-    {
-    c.mVelY = -5.0f;
-    c.mVelX = -3.0f;
-    c.mPosX = 750.0f;
-    c.mPosY = c.mType == CoinType::COIN_AWARD_SILVER_SUNFLOWER ? 130.0f : 245.0f;
-    c.mGroundY = c.mPosY + 40;
-    },  // 6 COIN_MOTION_FROM_BOSS
-    };
-    static_assert(sizeof(kCoinInitCases) / sizeof(kCoinInitCases[0]) ==
-    (int)CoinMotion::COIN_MOTION_FROM_BOSS + 1, "kCoinInitCases 槽位数须与 CoinMotion 枚举同步");
-
 	mPosX = theX;
 	mPosY = theY;
-	mType = theCoinType;
+	ResetTypeState(theCoinType);
 	mCollectionDistance = 0.0f;
 	mDead = false;
 	mWidth = 60;
@@ -194,12 +95,12 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
 	mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
 	mDrawPhase = CoinDrawPhase::Bank;
     mScale = 1.0f;
-	mUsableSeedType = SeedType::SEED_NONE;
-	mNeedsBouncyArrow = false;
+	mNeedsBouncyArrow = CoinGetsBouncyArrow();
 	mHasBouncyArrow = false;
 	mHitGround = false;
-	mTimesDropped = 0;
-	mPottedPlantSpec.InitializePottedPlant(SeedType::SEED_NONE);
+    // Preserve the two legacy draws without constructing a discarded PottedPlant.
+    RandRangeInt(PottedPlant::FACING_RIGHT, PottedPlant::FACING_LEFT);
+    RandRangeInt(3, 5);
 
     if (IsSun())
     {
@@ -210,7 +111,7 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         aSunReanim->mOverlayMatrix.m12 = mPosY + aPosY;
         aSunReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aSunReanim->ApplyRate(6.0f);
-        AttachReanim(mAttachmentID, aSunReanim, aPosX, aPosY);
+        AttachReanim(mAttachmentID, aSunReanim, aPosX, aPosY, 1);
     }
     else if (mType == CoinType::COIN_SILVER)
     {
@@ -225,7 +126,7 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aCoinReanim->SeekRatio(RandRangeFloat(0.0f, 0.99f));
         aCoinReanim->ApplyRate(aCoinReanim->mAnimRate * RandRangeFloat(0.6f, 1.0f));
-        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY);
+        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY, mNeedsBouncyArrow ? 2 : 1);
     }
     else if (mType == CoinType::COIN_GOLD)
     {
@@ -240,7 +141,7 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aCoinReanim->SeekRatio(RandRangeFloat(0.0f, 0.99f));
         aCoinReanim->ApplyRate(aCoinReanim->mAnimRate * RandRangeFloat(0.6f, 1.0f));
-        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY);
+        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY, mNeedsBouncyArrow ? 2 : 1);
     }
     else if (mType == CoinType::COIN_DIAMOND)
     {
@@ -255,7 +156,7 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aCoinReanim->SeekRatio(RandRangeFloat(0.0f, 0.99f));
         aCoinReanim->ApplyRate(RandRangeFloat(50.0f, 80.0f));
-        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY);
+        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY, 1);
     }
 
     if (mApp->IsStormyNightLevel())
@@ -312,14 +213,14 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
     }
 
     // 表外特例：礼物内容挑选（原 COIN_PRESENT_PLANT/COIN_AWARD_PRESENT 分支体）
-    if (mType == CoinType::COIN_PRESENT_PLANT || mType == CoinType::COIN_AWARD_PRESENT)
+    if (HasGift(mType))
     {
         TOD_ASSERT(mBoard);
 
         if (mApp->IsSurvivalEndless(mApp->mGameMode) || mApp->IsEndlessIZombie(mApp->mGameMode) || mApp->IsEndlessScaryPotter(mApp->mGameMode))
         {
             SeedType aSeedType = mApp->mZenGarden->PickRandomSeedType();
-            mPottedPlantSpec.InitializePottedPlant(aSeedType);
+            mGift->InitializePottedPlant(aSeedType);
         }
         else
         {
@@ -328,30 +229,94 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
             if ((unsigned)aBackground < (unsigned)(sizeof(kPresentSeeds) / sizeof(kPresentSeeds[0])) &&
                 kPresentSeeds[aBackground].mSeedList != nullptr)
             {
-                mPottedPlantSpec.InitializePottedPlant(
+                mGift->InitializePottedPlant(
                     TodPickFromList(kPresentSeeds[aBackground].mSeedList, kPresentSeeds[aBackground].mCount));
             }
             else
             {
                 SeedType aSeedType = mApp->mZenGarden->PickRandomSeedType();
-                mPottedPlantSpec.InitializePottedPlant(aSeedType);
+                mGift->InitializePottedPlant(aSeedType);
             }
         }
     }
 
-    // C 形态 -> 匿名 lambda 表：行序 = CoinMotion 枚举序（0..6，无 NUM
-    // 哨兵=末值 FROM_BOSS 锚定）；default（TOD_ASSERT）具名并被缺槽/越界复用。
-    const unsigned aMotionIndex = static_cast<unsigned>(mCoinMotion);
-    if (aMotionIndex <= static_cast<unsigned>(CoinMotion::COIN_MOTION_FROM_BOSS))
+    switch (mCoinMotion)
     {
-        kCoinInitCases[aMotionIndex](*this);
+    case CoinMotion::COIN_MOTION_FROM_SKY: {
+        mVelY = 0.67f;
+        mVelX = 0.0f;
+        mGroundY = Rand(250) + 300;
+        break;
     }
-    else
-    {
-        CoinInitDefault(*this);
+    case CoinMotion::COIN_MOTION_FROM_SKY_SLOW: {
+        mVelY = 0.33f;
+        mVelX = 0.0f;
+        mGroundY = Rand(250) + 300;
+        break;
     }
-
-
+    case CoinMotion::COIN_MOTION_FROM_PLANT: {
+        mVelY = -1.7f - RandRangeFloat(0.0f, 1.7f);
+        mVelX = -0.4f + RandRangeFloat(0.0f, 0.8f);
+        mGroundY = mPosY + 15 + Rand(20);
+        mScale = 0.4f;
+        break;
+    }
+    case CoinMotion::COIN_MOTION_COIN: {
+        mVelY = -3.0f - RandRangeFloat(0.0f, 2.0f);
+        mVelX = -0.5f + RandRangeFloat(0.0f, 1.0f);
+        mGroundY = mPosY + 45 + Rand(20);
+        if (mGroundY > 521)
+        {
+            mGroundY = 521;
+        }
+        if (mGroundY < 80)
+        {
+            mGroundY = 80;
+        }
+        if (mType == CoinType::COIN_AWARD_SILVER_SUNFLOWER || mType == CoinType::COIN_AWARD_GOLD_SUNFLOWER)
+        {
+            mPosY -= 100.0f;
+            mGroundY = mPosY + 45.0f;
+            if (mGroundY > 400)
+            {
+                mGroundY = 400;
+            }
+        }
+        if (mType == CoinType::COIN_FINAL_SEED_PACKET || mType == CoinType::COIN_USABLE_SEED_PACKET || mType == CoinType::COIN_TROPHY ||
+            mType == CoinType::COIN_SHOVEL || mType == CoinType::COIN_CARKEYS || mType == CoinType::COIN_ALMANAC ||
+            mType == CoinType::COIN_VASE || mType == CoinType::COIN_WATERING_CAN || mType == CoinType::COIN_TACO ||
+            mType == CoinType::COIN_NOTE)
+        {
+            mGroundY -= 30;
+        }
+        break;
+    }
+    case CoinMotion::COIN_MOTION_LAWNMOWER_COIN: {
+        mVelY = 0.0f;
+        mVelX = 0.0f;
+        mGroundY = 600;
+        Collect();
+        break;
+    }
+    case CoinMotion::COIN_MOTION_FROM_PRESENT: {
+        mVelY = 0.0f;
+        mVelX = 0.0f;
+        mGroundY = 600;
+        mDrawPhase = CoinDrawPhase::RewardSpread;
+        break;
+    }
+    case CoinMotion::COIN_MOTION_FROM_BOSS: {
+        mVelY = -5.0f;
+        mVelX = -3.0f;
+        mPosX = 750.0f;
+        mPosY = mType == CoinType::COIN_AWARD_SILVER_SUNFLOWER ? 130.0f : 245.0f;
+        mGroundY = mPosY + 40;
+        break;
+    }
+    default:
+        TOD_ASSERT(false);
+        break;
+    }
     float aScale;
     if (mType == CoinType::COIN_SMALLSUN)
     {
@@ -366,11 +331,6 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         aScale = 1.0f;
     }
     mScale *= aScale;
-
-    if (CoinGetsBouncyArrow())
-    {
-        mNeedsBouncyArrow = true;
-    }
 
     if (mCoinMotion != CoinMotion::COIN_MOTION_FROM_PRESENT)
     {
@@ -556,8 +516,8 @@ void Coin::UpdateFall()
                 aEffect = ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW;
             }
 
-            TodParticleSystem* aParticle = mApp->AddTodParticle(mPosX + aParticleOffsetX, mPosY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-            AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY);
+            TodParticleCluster* aParticle = mApp->AddTodParticle(mPosX + aParticleOffsetX, mPosY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
             mHasBouncyArrow = true;
         }
 
@@ -681,9 +641,9 @@ void Coin::UpdateCollected()
         mScale = TodAnimateCurveNs(0, 4'000'000'000LL, ReanimClock::Subtract(nowNs,mDisappearStartTimeNs),
             1.01f, 2.0f, Curves::EaseInOut);
         mPosX = TodAnimateCurveNs(0, 3'500'000'000LL, ReanimClock::Subtract(nowNs,mDisappearStartTimeNs),
-            mCollectX, static_cast<float>(aDestX), Curves::EaseOut);
+            mOrigin.x, static_cast<float>(aDestX), Curves::EaseOut);
         mPosY = TodAnimateCurveNs(0, 3'500'000'000LL, ReanimClock::Subtract(nowNs,mDisappearStartTimeNs),
-            mCollectY, static_cast<float>(aDestY), Curves::EaseOut);
+            mOrigin.y, static_cast<float>(aDestY), Curves::EaseOut);
         return;
     }
 
@@ -847,13 +807,13 @@ void Coin::Draw(Graphics* g)
             mApp->mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_OFF;
         if (aOrdinaryMoney)
         {
-            const float aFlightX = 39.0f - mCollectX;
-            const float aFlightY = 558.0f - mCollectY;
+            const float aFlightX = 39.0f - mOrigin.x;
+            const float aFlightY = 558.0f - mOrigin.y;
             const float aFlightLengthSquared = aFlightX * aFlightX + aFlightY * aFlightY;
             // Project the simulated flight onto its original vector; shift only rendering.
             const float aProgress = aFlightLengthSquared > 0.0f ?
-                ClampFloat(((mPosX - mCollectX) * aFlightX +
-                    (mPosY - mCollectY) * aFlightY) / aFlightLengthSquared, 0.0f, 1.0f) : 1.0f;
+                ClampFloat(((mPosX - mOrigin.x) * aFlightX +
+                    (mPosY - mOrigin.y) * aFlightY) / aFlightLengthSquared, 0.0f, 1.0f) : 1.0f;
             g->TranslateF(mApp->mScreenBounds.mX * aProgress, 0.0f);
         }
     }
@@ -930,9 +890,9 @@ void Coin::Draw(Graphics* g)
         return;
     }
 
-    if ((mType == CoinType::COIN_PRESENT_PLANT || mType == CoinType::COIN_AWARD_PRESENT) && mIsBeingCollected)
+    if (HasGift(mType) && mIsBeingCollected)
     {
-        mApp->mZenGarden->DrawPottedPlantIcon(static_cast<std::int64_t>(mBoard->mLevelTimeNs), g, mPosX + 10.0f, mPosY - 20.0f, &mPottedPlantSpec);
+        mApp->mZenGarden->DrawPottedPlantIcon(static_cast<std::int64_t>(mBoard->mLevelTimeNs), g, mPosX + 10.0f, mPosY - 20.0f, mGift);
         return;
     }
 
@@ -949,7 +909,7 @@ void Coin::Draw(Graphics* g)
         }
 
         g->mColorizeImages = true;
-        DrawSeedPacket(g, (int)mPosX, (int)mPosY, mUsableSeedType, SeedType::SEED_NONE, 0.0f, aGrayness, false, false);
+        DrawSeedPacket(g, (int)mPosX, (int)mPosY, mCard.seed, SeedType::SEED_NONE, 0.0f, aGrayness, false, false);
         g->mColorizeImages = false;
         if (mIsBeingCollected)
             mBoard->DrawFieldCardSelection(g, *this);
@@ -1097,8 +1057,8 @@ void Coin::Collect()
     if (mDead)
         return;
 
-    mCollectX = mPosX;
-    mCollectY = mPosY;
+    if (!HasGift(mType) && mType != COIN_USABLE_SEED_PACKET)
+        mOrigin = {mPosX, mPosY};
     mIsBeingCollected = true;
 
     bool aIsEndlessAward = false;
@@ -1107,7 +1067,7 @@ void Coin::Collect()
         aIsEndlessAward = true;
     }
 
-    if (mType == CoinType::COIN_PRESENT_PLANT || mType == CoinType::COIN_AWARD_PRESENT)
+    if (HasGift(mType))
     {
         TOD_ASSERT(mBoard);
 
@@ -1120,7 +1080,7 @@ void Coin::Collect()
             mBoard->mPottedPlantsCollected++;
             mBoard->DisplayAdvice(gStr.ADVICE_FOUND_PLANT, MessageStyle::MESSAGE_STYLE_HINT_FAST, AdviceType::ADVICE_NONE);
             mApp->AddTodParticle(mPosX + 30.0f, mPosY + 30.0f, CoinPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-            mApp->mZenGarden->AddPottedPlant(&mPottedPlantSpec);
+            mApp->mZenGarden->AddPottedPlant(mGift);
         }
 
         mDisappearStartTimeNs = INT64_MAX;
@@ -1288,8 +1248,8 @@ void Coin::Collect()
         {
             float aParticleOffsetX = mWidth / 2;
             float aParticleOffsetY = mHeight / 2;
-            TodParticleSystem* aParticle = mApp->AddTodParticle(mPosX + aParticleOffsetX, mPosY + aParticleOffsetY, CoinPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-            AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY);
+            TodParticleCluster* aParticle = mApp->AddTodParticle(mPosX + aParticleOffsetX, mPosY + aParticleOffsetY, CoinPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
         }
 
         mDisappearStartTimeNs = INT64_MAX;
@@ -1300,7 +1260,7 @@ void Coin::Collect()
     {
         TOD_ASSERT(mBoard);
 
-        mBoard->mCursorObject->mType = mUsableSeedType;
+        mBoard->mCursorObject->mType = mCard.seed;
         mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_USABLE_COIN;
         mBoard->mCursorObject->mCoinID = (CoinID)mBoard->mCoins.DataArrayGetID(this);
 
@@ -1418,13 +1378,13 @@ void Coin::DroppedUsableSeed()
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     mIsBeingCollected = false;
 
-    if (mTimesDropped == 0)
+    if (mCard.timesDropped == 0)
     {
         if(mDisappearStartTimeNs!=INT64_MAX)
             mDisappearStartTimeNs=std::max(mDisappearStartTimeNs,ReanimClock::Subtract(nowNs,12'000'000'000));
     }
 
-    mTimesDropped++;
+    mCard.timesDropped++;
 }
 
 //0x432C00

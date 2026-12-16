@@ -106,7 +106,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     {
         Board board(&app);initialize(board);
         board.mIceTimer[0]=1;board.mIceMinX[0]=200;
-        board.mIceParticleID[0]=ParticleSystemID::PARTICLESYSTEMID_NULL;
+        board.mIceParticleID[0]=ParticleClusterID::PARTICLECLUSTERID_NULL;
         Sexy::ApplySimulationStep(33'333'333);board.UpdateIce();
         require(board.mIceTimer[0].mNanoseconds==0&&board.mIceMinX[0]==BOARD_ICE_START,
             "An ice interval without a live particle failed to expire safely");

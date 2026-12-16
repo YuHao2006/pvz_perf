@@ -82,12 +82,12 @@ static bool UncachedRender(TodParticle* theParticle, ParticleRenderParams* thePa
 		FloatTrackIsSet(aDef->mEmitterOffsetY) || FloatTrackIsSet(aDef->mEmitterBoxX) ||
 		FloatTrackIsSet(aDef->mEmitterBoxY);
 
-	const auto& aHolder = *aEmitter->mParticleSystem->mParticleHolder;
+	const auto& aHolder = *aEmitter->mParticleCluster->mParticleHolder;
 	const auto& aData = *aHolder.mData;
 	const float aSystemTime = (aEmitter->mSystemDurationNs > 0 ? static_cast<float>(double(ParticleLifeAgeAt(SampleTimeNs,aEmitter->mBirthTimeNs,aEmitter->mSystemDurationNs))/double(aEmitter->mSystemDurationNs)) : 0.0f);
 	const float aParticleTime = (theParticle->mParticleDurationNs > 0 ? static_cast<float>(double(ParticleLifeAgeAt(SampleTimeNs,theParticle->mBirthTimeNs,theParticle->mParticleDurationNs))/double(theParticle->mParticleDurationNs)) : 0.0f);
 	const auto systemEvaluate = [aEmitter, aSystemTime](const FloatParameterTrack& track,
-		ParticleSystemTracks index) {
+		ParticleClusterTracks index) {
 		return FloatTrackEvaluate(track, aSystemTime, aEmitter->mTrackInterp[int(index)]);
 	};
 	const auto particleEvaluate = [theParticle, aParticleTime](const FloatParameterTrack& track,
@@ -97,18 +97,18 @@ static bool UncachedRender(TodParticle* theParticle, ParticleRenderParams* thePa
 
 	// 实际颜色 = 粒子颜色 * 系统颜色 * 覆写颜色 * 亮度
 	const float aBrightness = particleEvaluate(aDef->mParticleBrightness, ParticleTracks::TRACK_PARTICLE_BRIGHTNESS) *
-		systemEvaluate(aDef->mSystemBrightness, ParticleSystemTracks::TRACK_SYSTEM_BRIGHTNESS);
+		systemEvaluate(aDef->mSystemBrightness, ParticleClusterTracks::TRACK_SYSTEM_BRIGHTNESS);
 	theParams->mRed = particleEvaluate(aDef->mParticleRed, ParticleTracks::TRACK_PARTICLE_RED) *
-		systemEvaluate(aDef->mSystemRed, ParticleSystemTracks::TRACK_SYSTEM_RED) *
+		systemEvaluate(aDef->mSystemRed, ParticleClusterTracks::TRACK_SYSTEM_RED) *
 		aEmitter->mColorOverride.mRed * aBrightness;
 	theParams->mGreen = particleEvaluate(aDef->mParticleGreen, ParticleTracks::TRACK_PARTICLE_GREEN) *
-		systemEvaluate(aDef->mSystemGreen, ParticleSystemTracks::TRACK_SYSTEM_GREEN) *
+		systemEvaluate(aDef->mSystemGreen, ParticleClusterTracks::TRACK_SYSTEM_GREEN) *
 		aEmitter->mColorOverride.mGreen * aBrightness;
 	theParams->mBlue = particleEvaluate(aDef->mParticleBlue, ParticleTracks::TRACK_PARTICLE_BLUE) *
-		systemEvaluate(aDef->mSystemBlue, ParticleSystemTracks::TRACK_SYSTEM_BLUE) *
+		systemEvaluate(aDef->mSystemBlue, ParticleClusterTracks::TRACK_SYSTEM_BLUE) *
 		aEmitter->mColorOverride.mBlue * aBrightness;
 	theParams->mAlpha = particleEvaluate(aDef->mParticleAlpha, ParticleTracks::TRACK_PARTICLE_ALPHA) *
-		systemEvaluate(aDef->mSystemAlpha, ParticleSystemTracks::TRACK_SYSTEM_ALPHA) *
+		systemEvaluate(aDef->mSystemAlpha, ParticleClusterTracks::TRACK_SYSTEM_ALPHA) *
 		aEmitter->mColorOverride.mAlpha * aBrightness;
 	theParams->mPosX = theParticle->mPosition.x;
 	theParams->mPosY = theParticle->mPosition.y;
@@ -118,7 +118,7 @@ static bool UncachedRender(TodParticle* theParticle, ParticleRenderParams* thePa
 	theParams->mSpinPosition = theParticle->mSpinPosition;
 
 	// 交叉混合：把源粒子的渲染参数按比例混入（源→本粒子方向）
-	TodParticle* aCrossFadeParticle = aEmitter->mParticleSystem->mParticleHolder->mParticles.DataArrayTryToGet(
+	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(
 		(unsigned int)theParticle->mCrossFadeParticleID);
 	if (theDepth < 32 && aCrossFadeParticle != nullptr &&
 		aCrossFadeParticle->mCrossFadeDurationNs > 0)
@@ -176,20 +176,21 @@ int main() {
         if(!SetProcessAffinityMask(GetCurrentProcess(),0x4000))throw std::runtime_error("LP14 affinity failed");
         LawnApp app; gLawnApp=&app; app.mReadFromRegistry=false;
         TodParticleData data;data.Initialize();TodParticleHolder holder(&data);
-        auto* system=holder.mParticleSystems.DataArrayAlloc();system->mParticleHolder=&holder;
-        TodParticleDefinition definition{};system->mParticleDef=&definition;
+        auto* system=holder.mParticleClusters.Allocate(1);system->mParticleHolder=&holder;
+
         TodEmitterDefinition emitterDefinition{};
         FloatParameterTrackNode nodes[]{{0,1,1,1,1},{1,.25f,.25f,1,1}};
         const FloatParameterTrack animated{nodes,2};
         constexpr unsigned Count=512, Rounds=5, Repeats=256;
         std::array<TodParticle*,Count> particles;
-        auto* emitter=holder.mEmitters.DataArrayAlloc();
-        emitter->mParticleSystem=system;emitter->mEmitterDef=&emitterDefinition;
+        const unsigned emitterId=holder.mEmitters.DataArrayAllocContiguous(1);
+        auto* emitter=holder.mEmitters.DataArrayGet(emitterId);
+        emitter->mParticleCluster=system;emitter->mEmitterDef=&emitterDefinition;
         emitter->mSystemDurationNs=1'000'000'000;emitter->mBirthTimeNs=0;
         emitter->mScaleOverride=1;emitter->mColorOverride=Color::White;
         RefreshParticleLifeFraction(*emitter,SampleTimeNs);
         for(unsigned i=0;i<Count;++i) {
-            auto* p=holder.mParticles.DataArrayAlloc();particles[i]=p;p->mParticleEmitter=emitter;
+            auto* p=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));particles[i]=p;p->mParticleEmitter=emitter;
             p->mParticleDurationNs=900'000'000+i*10'003;p->mBirthTimeNs=-static_cast<long long>(i*3'017);
             p->mPosition={float(i%29),float(i%17)};p->mSpinPosition=float(i%11)*.01f;
             RefreshParticleLifeFraction(*p,SampleTimeNs);
@@ -220,9 +221,9 @@ int main() {
                     double(end.QuadPart-begin.QuadPart)*1e9/frequency.QuadPart/queries,sum);
             }
         }
-        holder.mEmitters.DataArrayFree(emitter);
-        for(auto* p:particles)holder.mParticles.DataArrayFree(p);
-        holder.mParticleSystems.DataArrayFree(system);
+        holder.mEmitters.DataArrayFreeContiguous(emitterId);
+        for(auto* p:particles)holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(p));
+        holder.mParticleClusters.Free(system);
         return 0;
     }catch(const std::exception& error){std::fprintf(stderr,"FAIL: %s\n",error.what());return 1;}
 }

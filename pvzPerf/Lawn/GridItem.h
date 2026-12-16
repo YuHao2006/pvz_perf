@@ -23,43 +23,74 @@ public:
 class GridItem
 {
 public:
-	LawnApp*				mApp;											//+0x0
-	Board*					mBoard;											//+0x4
-	GridItemType			mGridItemType;									//+0x8
-	GridItemState			mGridItemState;									//+0xC
-	int						mGridX;											//+0x10
-	int						mGridY;											//+0x14
-	union {
-        std::int64_t mStateStartTimeNs; // Grave appearance / aquarium-brain age.
-        std::int64_t mStateEndTimeNs;   // Other timed grid-item states.
-        int mBrainHealth;             // I-Zombie brain: event count, never a clock.
-    };								//+0x18
-	bool					mDead;											//+0x20
-	float					mPosX;											//+0x24
-	float					mPosY;											//+0x28
-	float					mGoalX;											//+0x2C
-	float					mGoalY;											//+0x30
-	ReanimationID			mGridItemReanimID;								//+0x34
-	ParticleSystemID		mGridItemParticleID;							//+0x38
-	ZombieType				mZombieType;									//+0x3C
-	SeedType				mSeedType;										//+0x40
-	ScaryPotType			mScaryPotType;									//+0x44
-	bool					mHighlighted;									//+0x48
-	std::int64_t mTransparencyTimeNs; // Reveal start when increasing, fade end otherwise.
-    bool mTransparencyIncreasing;							//+0x4C
-	int						mSunCount;										//+0x50
-	MotionTrailFrame		mMotionTrailFrames[NUM_MOTION_TRAIL_FRAMES];	//+0x54
-	int						mMotionTrailCount;								//+0xE4
-	double				mRootWorldX = 0;
-	double				mRootSample = 0;
-	ReanimationID			mRootReanimID = ReanimationID::REANIMATIONID_NULL;
-	std::uint32_t			mRootGeneration = 0;
-	std::int32_t			mRootDirection = 0;
-	float				mRootLastOutputX = 0;
-	std::int64_t			mRootPeriodNs = 0;
-	bool					mRootChocolate = false;
+    struct PotContents
+    {
+        ZombieType zombie;
+        SeedType seed;
+        ScaryPotType type;
+        int sunCount;
+    };
+    struct SnailTrail
+    {
+        MotionTrailFrame frames[NUM_MOTION_TRAIL_FRAMES];
+        int count;
+    };
 
-public:
+    LawnApp* mApp;
+    Board* mBoard;
+    union
+    {
+        PotContents mPot;
+        SnailTrail* mTrail;
+    };
+    union
+    {
+        std::int64_t mStateStartTimeNs; // Grave appearance / aquarium-brain age.
+        std::int64_t mStateEndTimeNs;
+        int mBrainHealth;
+    };
+    std::int64_t mTransparencyTimeNs;
+    double mRootWorldX = 0;
+    double mRootSample = 0;
+    std::int64_t mRootPeriodNs = 0;
+    GridItemType mGridItemType = GRIDITEM_NONE;
+    GridItemState mGridItemState;
+    int mGridX;
+    int mGridY;
+    float mPosX;
+    float mPosY;
+    float mGoalX;
+    float mGoalY;
+    ReanimationID mGridItemReanimID;
+    ParticleClusterID mGridItemParticleID;
+    ReanimationID mRootReanimID = ReanimationID::REANIMATIONID_NULL;
+    std::uint32_t mRootGeneration = 0;
+    std::int32_t mRootDirection = 0;
+    float mRootLastOutputX = 0;
+    bool mRootChocolate = false;
+    bool mDead;
+    bool mHighlighted;
+    bool mTransparencyIncreasing;
+
+    GridItem(const GridItem&) = delete;
+    GridItem& operator=(const GridItem&) = delete;
+    ~GridItem()
+    {
+        if (mGridItemType == GRIDITEM_STINKY)
+            delete mTrail;
+    }
+    void ResetTypeState(GridItemType type)
+    {
+        auto* trail = type == GRIDITEM_STINKY ? new SnailTrail{} : nullptr;
+        if (mGridItemType == GRIDITEM_STINKY)
+            delete mTrail;
+        mGridItemType = type;
+        if (trail)
+            mTrail = trail;
+        else
+            mPot = {ZOMBIE_INVALID, SEED_NONE, SCARYPOT_NONE, 0};
+    }
+
 	GridItem();
 
 	void					DrawLadder(Sexy::Graphics* g);

@@ -50,11 +50,24 @@ def original():
     return path
 
 
-def convert(converter, output, target="dat64-v5"):
+def convert(converter, output, target="dat64-v6.1"):
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:
         generated = Path(directory) / "game1_58.dat64"
+        if target == "dat64-v6.1":
+            # DFU predates the sparse pool format. Use the verified, unplayed
+            # fixture shared with the Android distribution.
+            asset = Path(__file__).resolve().parents[1] / "android/app/src/main/assets/bundled-saves/game1_58.dat64"
+            data = asset.read_bytes()
+            if (len(data) < 60 or data[:8] != b"PVZDAT64"
+                    or struct.unpack_from("<II", data, 8) != (6, 48)
+                    or struct.unpack_from("<Q", data, 24)[0] != len(data) - 48
+                    or struct.unpack_from("<II", data, 36) != (0x10749, 1)):
+                raise ValueError("Bundled endless checkpoint is not DAT64 v6.1")
+            generated.write_bytes(data)
+            generated.replace(output)
+            return
         subprocess.run([str(converter), "--target", target, str(original()), str(generated)], check=True)
         data = generated.read_bytes()
         if target == "dat64-v5" and (data[:8] != b"PVZDAT64" or

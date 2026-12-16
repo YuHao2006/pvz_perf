@@ -94,16 +94,17 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
     for (int d = 0; d < gParticleDefCount; ++d)
     {
         auto& definition = gParticleDefArray[d];
-        TodParticleSystem system;
-        struct Unbind { TodParticleSystem& system; ~Unbind() { system.mParticleHolder=nullptr; } } unbind{system};
-        system.mParticleDef = &definition; system.mParticleHolder = &holder;
+        TodParticleCluster system;
+        struct Unbind { TodParticleCluster& system; ~Unbind() { system.mParticleHolder=nullptr; } } unbind{system};
+        system.mEffectType = static_cast<ParticleEffect>(d); system.mParticleHolder = &holder;
         for (int e = 0; e < definition.mEmitterDefCount; ++e)
         {
             auto& emitterDefinition = definition.mEmitterDefs[e];
             if (!emitterDefinition.mImageRectCount ||
                 TestBit(emitterDefinition.mParticleFlags,PARTICLE_SOFTWARE_ONLY)) continue;
-            auto& emitter = *holder.mEmitters.DataArrayAlloc();
-            emitter.mParticleSystem = &system; emitter.mEmitterDef = &emitterDefinition;
+            const unsigned emitterId = holder.mEmitters.DataArrayAllocContiguous(1);
+            auto& emitter = *holder.mEmitters.DataArrayGet(emitterId);
+            emitter.mParticleCluster = &system; emitter.mEmitterDef = &emitterDefinition;
             emitter.mSystemDurationNs = 1'000'000'000;
             RefreshParticleLifeFraction(emitter, 0);
             emitter.mBirthTimeNs = 0 - (370'000'003);
@@ -112,7 +113,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
             emitter.mFrameOverride = -1;
             for (std::size_t i = 0; i < std::size(emitter.mTrackInterp); ++i)
                 emitter.mTrackInterp[i] = float((i*7+3)%31)/31;
-            auto& particle = *holder.mParticles.DataArrayAlloc();
+            auto& particle = *holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
             particle.mParticleEmitter = &emitter;
             particle.mPosition = {128.25f,127.75f}; particle.mSpinPosition = .37f;
             particle.mParticleDurationNs = 1'000'000'000;
@@ -131,8 +132,8 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 if (cases%13 == 0) compare(particle,name+" clipped",true);
                 if (cases%47 == 0) compare(particle,name+" overlay",true,true);
             }
-            holder.mParticles.DataArrayFree(&particle);
-            holder.mEmitters.DataArrayFree(&emitter);
+            holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(&particle));
+            holder.mEmitters.DataArrayFreeContiguous(emitterId);
         }
     }
     bool testedChain=false, testedFallback=false;
@@ -151,23 +152,25 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     TestBit(from.mParticleFlags,PARTICLE_SOFTWARE_ONLY)) continue;
                 const bool fallback=to.mImageRectCount==0;
                 if((fallback&&testedFallback)||(!fallback&&testedChain))continue;
-                TodParticleSystem system;
-                struct Unbind { TodParticleSystem& system; ~Unbind() { system.mParticleHolder=nullptr; } } unbind{system};
-                system.mParticleDef=&definition;system.mParticleHolder=&holder;
-                TodParticleEmitter* emitters[]{holder.mEmitters.DataArrayAlloc(),
-                    holder.mEmitters.DataArrayAlloc(),holder.mEmitters.DataArrayAlloc()};
+                TodParticleCluster system;
+                struct Unbind { TodParticleCluster& system; ~Unbind() { system.mParticleHolder=nullptr; } } unbind{system};
+                system.mEffectType = static_cast<ParticleEffect>(d);system.mParticleHolder=&holder;
+                const unsigned run = holder.mEmitters.DataArrayAllocContiguous(4);
+                TodParticleEmitter* emitters[3];
+                for (unsigned i = 0; i < 3; ++i)
+                    emitters[i] = &holder.mEmitters.mBlock[(run & DATA_ARRAY_INDEX_MASK) + i].mItem;
                 for(int i=0;i<3;++i)
                 {
                     auto& emitter=*emitters[i];
-                    emitter.mEmitterDef=i==0?&to:&from;emitter.mParticleSystem=&system;
+                    emitter.mEmitterDef=i==0?&to:&from;emitter.mParticleCluster=&system;
                     emitter.mSystemDurationNs=1'000'000'000;emitter.mBirthTimeNs = 0 - (370'000'003);
                     RefreshParticleLifeFraction(emitter, 0);
                     emitter.mColorOverride=Color::White;emitter.mScaleOverride=1;emitter.mFrameOverride=-1;
-                    std::fill_n(emitter.mTrackInterp,ParticleSystemTracks::NUM_SYSTEM_TRACKS,.37f);
+                    std::fill_n(emitter.mTrackInterp,ParticleClusterTracks::NUM_SYSTEM_TRACKS,.37f);
                 }
-                auto& rootParticle=*holder.mParticles.DataArrayAlloc();
-                auto* middle=holder.mParticles.DataArrayAlloc();
-                auto* older=holder.mParticles.DataArrayAlloc();
+                auto& rootParticle=*holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
+                auto* middle=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
+                auto* older=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
                 TodParticle* particles[]{&rootParticle,middle,older};
                 for(int i=0;i<3;++i)
                 {
@@ -184,9 +187,10 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 rootParticle.mCrossFadeParticleID=static_cast<ParticleID>(holder.mParticles.DataArrayGetID(middle));
                 middle->mCrossFadeParticleID=static_cast<ParticleID>(holder.mParticles.DataArrayGetID(older));
                 compare(rootParticle,"chain "+std::to_string(d)+(fallback?" source-frame fallback":""),true);
-                holder.mParticles.DataArrayFree(&rootParticle);
-                holder.mParticles.DataArrayFree(middle);holder.mParticles.DataArrayFree(older);
-                for(auto* emitter:emitters)holder.mEmitters.DataArrayFree(emitter);
+                holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(&rootParticle));
+                holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(middle));
+                holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(older));
+                holder.mEmitters.DataArrayFreeContiguous(run);
                 if(fallback)testedFallback=true;else testedChain=true;
             }
     }

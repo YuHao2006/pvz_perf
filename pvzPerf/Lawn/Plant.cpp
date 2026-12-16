@@ -539,7 +539,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     mSpecialEndTimeNs = 0;
     mDisappearEndTimeNs = 0;
     mStateCountdown = 0;
-    mParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+    mParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     mBodyReanimID = ReanimationID::REANIMATIONID_NULL;
     mBlinkReanimID = ReanimationID::REANIMATIONID_NULL;
     mSleepingReanimID = ReanimationID::REANIMATIONID_NULL;
@@ -892,13 +892,13 @@ void Plant::DoRowAreaDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
 }
 
 //0x45EEA0
-TodParticleSystem* Plant::AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement, ParticleEffect theEffect)
+TodParticleCluster* Plant::AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement, ParticleEffect theEffect)
 {
-    TodParticleSystem* aParticle = mApp->ParticleTryToGet(mParticleID);
+    TodParticleCluster* aParticle = mApp->ParticleTryToGet(mParticleID);
     if (aParticle)
-        aParticle->ParticleSystemDie();
+        aParticle->ParticleClusterDie();
 
-    TodParticleSystem* aNewParticle = mApp->AddTodParticle(thePosX, thePosY, thePlacement, theEffect, ownerNowNs);
+    TodParticleCluster* aNewParticle = mApp->AddTodParticle(thePosX, thePosY, thePlacement, theEffect, ownerNowNs);
     if (aNewParticle)
         mParticleID = mApp->ParticleGetID(aNewParticle);
 
@@ -5183,7 +5183,7 @@ void Plant::IceZombies(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
     }
 
     mBoard->mIceTrapCounter = 300;
-    TodParticleSystem* aPoolSparklyParticle = mApp->ParticleTryToGet(mBoard->mPoolSparklyParticleID);
+    TodParticleCluster* aPoolSparklyParticle = mApp->ParticleTryToGet(mBoard->mPoolSparklyParticleID);
     if (aPoolSparklyParticle)
     {
         // GOTY 1073 0x469EFF: freeze pool sparkles while the ice timer runs.
@@ -5863,8 +5863,8 @@ void Plant::Fire(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t
         aProjectile->mVelY = 0.0f;
         aProjectile->mAccZ = 0.0f;
         aProjectile->mVelZ = -8.0f;
-        aProjectile->mCobTargetX = mCannon.targetX - 40;
-        aProjectile->mCobTargetRow = mBoard->PixelToGridYKeepOnBoard(mCannon.targetX, mCannon.targetY);
+        aProjectile->mCob.x = mCannon.targetX - 40;
+        aProjectile->mCob.row = mBoard->PixelToGridYKeepOnBoard(mCannon.targetX, mCannon.targetY);
     }
 }
 

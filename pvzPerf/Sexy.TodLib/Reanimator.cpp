@@ -609,9 +609,9 @@ void ReanimationHolder::BindAnimationTime(Reanimation& animation, ReanimTimeDoma
             static_cast<unsigned int>(animation.mTrackInstances[i].mAttachmentID)))
             for (int j=0;j<attachment->mNumEffects;++j)
             {
-                if (attachment->mEffectArray[j].mEffectType == EffectType::EFFECT_REANIM)
+                if (attachment->EffectAt(j).mEffectType == EffectType::EFFECT_REANIM)
                 {
-                    if (auto* child=mReanimations.DataArrayTryToGet(attachment->mEffectArray[j].mEffectID))
+                    if (auto* child=mReanimations.DataArrayTryToGet(attachment->EffectAt(j).mEffectID))
                         BindAnimationTime(*child,domain,nowNs);
                 }
             }
@@ -924,7 +924,7 @@ void Reanimation::RebuildTrackActivityMasks()
 }
 
 //0x471E50
-static void BlendTransform(ReanimatorTransform* theResult, const ReanimatorTransform& theTransform1, const ReanimatorTransform& theTransform2, float theBlendFactor)
+static void BlendTransform(ReanimatorTransform* theResult, const ReanimatorTransform& theTransform1, const ReanimatorBlendTransform& theTransform2, float theBlendFactor)
 {
 	theResult->mTransX = FloatLerp(theTransform1.mTransX, theTransform2.mTransX, theBlendFactor);
 	theResult->mTransY = FloatLerp(theTransform1.mTransY, theTransform2.mTransY, theBlendFactor);
@@ -1372,7 +1372,7 @@ ReanimTrackId Reanimation::GetTrackId(int theTrackIndex) const
 }
 
 //0x472F80
-void Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId)
+void Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity)
 {
 	if (theAttachReanim->mDefinition->mTracks.count <= 0)
 		return;
@@ -1380,7 +1380,8 @@ void Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, Reani
 	if (theAttachReanim->mFrameBasePose == -1)
 		theAttachReanim->mFrameBasePose = theAttachReanim->mFrameStart;  // 将当前动作的起始帧作为变换基准帧
 	const int aTrackIndex = theAttachReanim->FindTrackIndex(theTrackId);
-	AttachReanim(theAttachReanim->mTrackInstances[aTrackIndex].mAttachmentID, this, 0.0f, 0.0f);
+	if (!AttachReanim(theAttachReanim->mTrackInstances[aTrackIndex].mAttachmentID, this, 0.0f, 0.0f, capacity))
+		return;
 	mReanimationHolder->AdoptAnimationTime(*this,*theAttachReanim,(theAttachReanim->mStartTimeNs + theAttachReanim->mFrameAgeNs));
 	ReanimSetActiveBit(*theAttachReanim, aTrackIndex);  // P4：挂附件置位
 }
@@ -1409,14 +1410,19 @@ void Reanimation::GetTrackBasePoseMatrix(int theTrackIndex, SexyTransform2D& the
 }
 
 //0x473070
-AttachEffect* Reanimation::AttachParticleToTrack(ReanimTrackId theTrackId, TodParticleSystem* theParticleSystem, float thePosX, float thePosY)
+AttachEffect* Reanimation::AttachParticleToTrack(ReanimTrackId theTrackId, TodParticleCluster* theParticleCluster, float thePosX, float thePosY)
 {
 	int aTrackIndex = FindTrackIndex(theTrackId);
 	ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[aTrackIndex];
 	SexyTransform2D aBasePoseMatrix;
 	GetTrackBasePoseMatrix(aTrackIndex, aBasePoseMatrix);  // 取得轨道基础形态的变换矩阵
 	SexyVector2 aPosition = aBasePoseMatrix * SexyVector2(thePosX, thePosY);  // 以基础形态的矩阵变换位置向量
-	AttachEffect* aEffect = AttachParticle(aTrackInstance->mAttachmentID, theParticleSystem, aPosition.x, aPosition.y);
+	if (!theParticleCluster) return nullptr;
+	// Boss_head carries up to three smoke emitters. Seaweed and tire smoke
+	// each have their own track.
+	const unsigned capacity = theTrackId == ReanimTrackId::Boss_head ? 4 : 1;
+	AttachEffect* aEffect = AttachParticle(aTrackInstance->mAttachmentID, theParticleCluster, aPosition.x, aPosition.y, capacity);
+	if (!aEffect) return nullptr;
 	ReanimSetActiveBit(*this, aTrackIndex);  // P4：挂附件置位（空挂失败由自愈收敛）
 	return aEffect;
 }
@@ -1518,14 +1524,13 @@ void Reanimation::StartBlend(int theBlendTime)
 		if (FloatRoundToInt(aTransform.mFrame) >= 0)  // 若当前轨道当前不处于空白帧
 		{
 			ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[aTrackIndex];
-			aTrackInstance->mBlendTransform = aTransform;  // 记录当前变换为混合的初始（源）变换
+			aTrackInstance->mBlendTransform = {
+				aTransform.mTransX, aTransform.mTransY, aTransform.mSkewX, aTransform.mSkewY,
+				aTransform.mScaleX, aTransform.mScaleY, aTransform.mFrame, aTransform.mAlpha};
 			aTrackInstance->mBlendDurationNs = std::max(0, theBlendTime) * 10'000'000LL;
 			aTrackInstance->mBlendEndTimeNs = theBlendTime > 0
                 ? ReanimClock::Add((mStartTimeNs + mFrameAgeNs), aTrackInstance->mBlendDurationNs) : 0;
 			ReanimSetActiveBit(*this, aTrackIndex);  // P4：混合置位；归零后由 Update 自愈清位
-			aTrackInstance->mBlendTransform.mFont = nullptr;
-			aTrackInstance->mBlendTransform.mText = nullptr;
-			aTrackInstance->mBlendTransform.mImageSlot = 0;
 		}
 	}
 }
@@ -2007,7 +2012,8 @@ void Reanimation::UpdateAttacherTrack(int theTrackIndex)
 		mReanimationHolder->AdoptAnimationTime(*aAttachReanim,*this,(mStartTimeNs + mFrameAgeNs));
 		aAttachReanim->ChangeLoopType(aLoopType);
 		aAttachReanim->ApplyRate(aAnimRate);
-		AttachReanim(aTrackInstance->mAttachmentID, aAttachReanim, 0.0f, 0.0f);
+		if (!AttachReanim(aTrackInstance->mAttachmentID, aAttachReanim, 0.0f, 0.0f, 1))
+			return;
 		ReanimSetActiveBit(*this, theTrackIndex);  // P4：attacher 挂附件置位
 		mFrameBasePose = NO_BASE_POSE;  // 设定附属动画后，自身不再存在基准帧
 	}

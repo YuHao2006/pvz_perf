@@ -1627,8 +1627,8 @@ enum ZombieType
 //typedef unsigned int ParticleEmitterID;
 //const ParticleEmitterID PARTICLEEMITTERID_NULL = 0;
 //
-//typedef unsigned int ParticleSystemID;
-//const ParticleSystemID PARTICLESYSTEMID_NULL = 0;
+//typedef unsigned int ParticleClusterID;
+//const ParticleClusterID PARTICLECLUSTERID_NULL = 0;
 //
 //typedef unsigned int PlantID;
 //const PlantID PLANTID_NULL = 0;
@@ -1643,7 +1643,7 @@ enum AttachmentID      : int { ATTACHMENTID_NULL };
 enum CoinID            : unsigned int { COINID_NULL };
 enum ParticleID        : unsigned int { PARTICLEID_NULL };
 enum ParticleEmitterID : unsigned int { PARTICLEEMITTERID_NULL };
-enum ParticleSystemID  : unsigned int { PARTICLESYSTEMID_NULL };
+enum ParticleClusterID  : unsigned int { PARTICLECLUSTERID_NULL };
 enum PlantID           : unsigned int { PLANTID_NULL };
 enum ReanimationID     : unsigned int { REANIMATIONID_NULL };
 enum ZombieID          : unsigned int { ZOMBIEID_NULL };

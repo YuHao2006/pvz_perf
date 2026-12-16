@@ -11,9 +11,10 @@ namespace Sexy
 using namespace Sexy;
 
 #define MAX_EFFECTS_PER_ATTACHMENT 16
+inline constexpr unsigned ATTACH_EFFECT_CAPACITY = 2048;
 
 class Reanimation;
-class TodParticleSystem;
+class TodParticleCluster;
 
 class AttachEffect
 {
@@ -23,19 +24,12 @@ public:
     SexyTransform2D         mOffset;
     bool                    mDontDrawIfParentHidden;
     bool                    mDontPropogateColor;
-};
 
-class Attachment
-{
-public:
-    AttachEffect            mEffectArray[MAX_EFFECTS_PER_ATTACHMENT];
-    int                     mNumEffects;
-    bool                    mDead;
+    // Only the head stores the live count. Zero marks a run for reclamation.
+    std::uint8_t            mNumEffects = 0;
 
-public:
-    Attachment();
-    ~Attachment();
-
+    AttachEffect&           EffectAt(int index);
+    const AttachEffect&     EffectAt(int index) const;
     void                    UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs);
     void                    RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs);
     void                    SetPosition(const SexyVector2& thePosition);
@@ -50,8 +44,21 @@ public:
     void                    PropogateColor(const Color& theColor, bool theEnableAdditiveColor, const Color& theAdditiveColor, bool theEnableOverlayColor, const Color& theOverlayColor);
 };
 
-AttachEffect*               AttachReanim(AttachmentID& theAttachmentID, Reanimation* theReanimation, float theOffsetX, float theOffsetY);
-AttachEffect*               AttachParticle(AttachmentID& theAttachmentID, TodParticleSystem* theParticleSystem, float theOffsetX, float theOffsetY);
+using AttachmentPool = DataArray<AttachEffect, ATTACH_EFFECT_CAPACITY, MAX_EFFECTS_PER_ATTACHMENT>;
+static_assert(sizeof(AttachmentPool::DataArrayItem) == 52);
+
+inline AttachEffect& AttachEffect::EffectAt(int index)
+{
+    return AttachmentPool::DataArrayRunItem(*this, index);
+}
+
+inline const AttachEffect& AttachEffect::EffectAt(int index) const
+{
+    return AttachmentPool::DataArrayRunItem(*this, index);
+}
+
+AttachEffect*               AttachReanim(AttachmentID& theAttachmentID, Reanimation* theReanimation, float theOffsetX, float theOffsetY, unsigned capacity = 2);
+AttachEffect*               AttachParticle(AttachmentID& theAttachmentID, TodParticleCluster* theParticleCluster, float theOffsetX, float theOffsetY, unsigned capacity = 2);
 /*inline*/ void             AttachmentPropogateColor(AttachmentID& theAttachmentID, const Color& theColor, bool theEnableAdditiveColor, const Color& theAdditiveColor, bool theEnableOverlayColor, const Color& theOverlayColor);
 /*inline*/ void             AttachmentOverrideColor(AttachmentID& theAttachmentID, const Color& theColor);
 /*inline*/ void             AttachmentOverrideScale(AttachmentID& theAttachmentID, float theScale);
@@ -68,19 +75,13 @@ void                        AttachmentUpdateAndSetMatrixAt(AttachmentID& theAtta
 /*inline*/ void             AttachmentCrossFade(AttachmentID& theAttachmentID, ParticleEmitterNameRange theRange, std::int64_t nowNs);
 AttachEffect*               FindFirstAttachment(AttachmentID& theAttachmentID);
 Reanimation*                FindReanimAttachment(AttachmentID& theAttachmentID);
-AttachEffect*               CreateEffectAttachment(AttachmentID& theAttachmentID, EffectType theEffectType, unsigned int theDataID, float theOffsetX, float theOffsetY);
+AttachEffect*               CreateEffectAttachment(AttachmentID& theAttachmentID, EffectType theEffectType, unsigned int theDataID, float theOffsetX, float theOffsetY, unsigned capacity = MAX_EFFECTS_PER_ATTACHMENT);
 /*inline*/ bool             IsFullOfAttachments(AttachmentID& theAttachmentID);
 
 class AttachmentHolder
 {
 public:
-    DataArray<Attachment>   mAttachments;
-
-public:
-    AttachmentHolder();
-    ~AttachmentHolder();
-
-    void                    InitializeHolder();
-    void                    DisposeHolder();
-    Attachment*             AllocAttachment();
+    AttachmentPool mAttachments;
+    void InitializeHolder();
+    void FreeAll();
 };

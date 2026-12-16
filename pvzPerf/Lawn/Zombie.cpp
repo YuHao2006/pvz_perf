@@ -1546,7 +1546,7 @@ void Zombie::PogoBreak(std::int64_t ownerNowNs, unsigned int theDamageFlags)
 
         float aPosX, aPosY;
         GetTrackPosition(ReanimTrackId::Zombie_pogo_stick, aPosX, aPosY);
-        TodParticleSystem* aParticle = mApp->AddTodParticle(aPosX, aPosY + 30.0f, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_POGO, ownerNowNs);
+        TodParticleCluster* aParticle = mApp->AddTodParticle(aPosX, aPosY + 30.0f, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_POGO, ownerNowNs);
         OverrideParticleScale(aParticle);
     }
 
@@ -3732,7 +3732,7 @@ void Zombie::UpdateZombieFalling(std::int64_t ownerNowNs, float theAdditionalRat
 
 //0x5297F0
 // GOTY @Patoke: 0x522CE0
-void Zombie::OverrideParticleScale(TodParticleSystem* aParticle)
+void Zombie::OverrideParticleScale(TodParticleCluster* aParticle)
 {
     if (aParticle)
     {
@@ -3742,7 +3742,7 @@ void Zombie::OverrideParticleScale(TodParticleSystem* aParticle)
 
 //0x529810
 // GOTY @Patoke: 0x539F60
-void Zombie::OverrideParticleColor(std::int64_t ownerNowNs, TodParticleSystem* aParticle)
+void Zombie::OverrideParticleColor(std::int64_t ownerNowNs, TodParticleCluster* aParticle)
 {
     const auto aStatusNowNs = ownerNowNs;
 
@@ -3780,7 +3780,7 @@ void Zombie::DropFlag(std::int64_t ownerNowNs)
 
     float aFlagPosX, aFlagPosY;
     GetTrackPosition(ReanimTrackId::Zombie_flaghand, aFlagPosX, aFlagPosY);
-    TodParticleSystem* aParticle = mApp->AddTodParticle(aFlagPosX + 6.0f, aFlagPosY - 45.0f, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_FLAG, ownerNowNs);
+    TodParticleCluster* aParticle = mApp->AddTodParticle(aFlagPosX + 6.0f, aFlagPosY - 45.0f, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_FLAG, ownerNowNs);
     OverrideParticleColor(ownerNowNs, aParticle);
     OverrideParticleScale(aParticle);
 }
@@ -3943,7 +3943,7 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
     }
 
     const std::uint32_t aVariant = GetZombieHeadParticleVariant(aEffect, mZombieType);
-    TodParticleSystem* aParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement, aEffect, ownerNowNs, aVariant);
+    TodParticleCluster* aParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement, aEffect, ownerNowNs, aVariant);
     OverrideParticleColor(ownerNowNs, aParticle);
     OverrideParticleScale(aParticle);
     if (aParticle)
@@ -3977,7 +3977,7 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
         {
             aMustacheVariant = ParticleVariants::ZombieMustache::ZombieMustache3;
         }
-        TodParticleSystem* aMustacheParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement,
+        TodParticleCluster* aMustacheParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement,
             ParticleEffect::PARTICLE_ZOMBIE_MUSTACHE, ownerNowNs, static_cast<std::uint32_t>(aMustacheVariant));
         OverrideParticleColor(ownerNowNs, aMustacheParticle);
         OverrideParticleScale(aMustacheParticle);
@@ -3994,7 +3994,7 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
 
         if (aFrame != -1)
         {
-            TodParticleSystem* aSunglassParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement, ParticleEffect::PARTICLE_ZOMBIE_SUNGLASS, ownerNowNs);
+            TodParticleCluster* aSunglassParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement, ParticleEffect::PARTICLE_ZOMBIE_SUNGLASS, ownerNowNs);
             OverrideParticleColor(ownerNowNs, aSunglassParticle);
             OverrideParticleScale(aSunglassParticle);
             if (aSunglassParticle)
@@ -4005,7 +4005,7 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
     }
     if (mBoard->mPinataMode && mZombiePhase != ZombiePhase::PHASE_ZOMBIE_MOWERED)
     {
-        TodParticleSystem* aPinataParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement, ParticleEffect::PARTICLE_ZOMBIE_PINATA, ownerNowNs);
+        TodParticleCluster* aPinataParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement, ParticleEffect::PARTICLE_ZOMBIE_PINATA, ownerNowNs);
         (void)aPinataParticle; // Unused
         OverrideParticleScale(aParticle); // Weird, TODO: test the Pinata Mode
     }
@@ -4261,7 +4261,7 @@ void Zombie::SetupReanimForLostArm(std::int64_t ownerNowNs, unsigned int theDama
         }
 
         const std::uint32_t aVariant = GetZombieArmParticleVariant(aEffect, mZombieType);
-        TodParticleSystem* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), aEffect, ownerNowNs, aVariant);
+        TodParticleCluster* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), aEffect, ownerNowNs, aVariant);
         OverrideParticleColor(ownerNowNs, aParticle);
         OverrideParticleScale(aParticle);
     }
@@ -7098,7 +7098,7 @@ void Zombie::ZamboniDeath(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
         else
         {
             Reanimation* aBodyReanim = mApp->ReanimationTryToGet(mBodyReanimID);
-            TodParticleSystem* aParticle = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZAMBONI_SMOKE, ownerNowNs);
+            TodParticleCluster* aParticle = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZAMBONI_SMOKE, ownerNowNs);
             if (aParticle)
             {
                 aBodyReanim->AttachParticleToTrack(ReanimTrackId::Zombie_zamboni_1, aParticle, 35.0f, 85.0f);
@@ -8229,7 +8229,7 @@ void Zombie::DropShield(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
         {
             float aPosX, aPosY;
             GetTrackPosition(ReanimTrackId::anim_screendoor, aPosX, aPosY);
-            TodParticleSystem* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_DOOR, ownerNowNs);
+            TodParticleCluster* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_DOOR, ownerNowNs);
             OverrideParticleScale(aParticle);
         }
     }
@@ -8251,7 +8251,7 @@ void Zombie::DropShield(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
         {
             float aPosX, aPosY;
             GetTrackPosition(ReanimTrackId::Zombie_paper_paper, aPosX, aPosY);
-            TodParticleSystem* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_NEWSPAPER, ownerNowNs);
+            TodParticleCluster* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_NEWSPAPER, ownerNowNs);
             OverrideParticleScale(aParticle);
         }
 
@@ -8268,7 +8268,7 @@ void Zombie::DropShield(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
         {
             float aPosX = (mX) + 31.0f;
             float aPosY = (mY) + 80.0f;
-            TodParticleSystem* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_LADDER, ownerNowNs);
+            TodParticleCluster* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_LADDER, ownerNowNs);
             OverrideParticleScale(aParticle);
         }
     }
@@ -8436,7 +8436,7 @@ void Zombie::DropHelm(std::int64_t ownerNowNs, unsigned int theDamageFlags)
 
     if (!TestBit(theDamageFlags, (int)DamageFlags::DAMAGE_DOESNT_LEAVE_BODY) && aEffect != ParticleEffect::PARTICLE_NONE)
     {
-        TodParticleSystem* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), aEffect, ownerNowNs);
+        TodParticleCluster* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), aEffect, ownerNowNs);
         OverrideParticleScale(aParticle);
     }
 
@@ -9020,7 +9020,7 @@ void Zombie::RiseFromGrave(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         ReanimIgnoreClipRect(ReanimTrackId::None /* Zombie_innerarm3 不在映射表：原版回退轨道 0 */, false);
 
         Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
-        TodParticleSystem* aParticle = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZOMBIE_SEAWEED, ownerNowNs);
+        TodParticleCluster* aParticle = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZOMBIE_SEAWEED, ownerNowNs);
         OverrideParticleScale(aParticle);
 
         if (mZombieType == ZombieType::ZOMBIE_TRAFFIC_CONE && aParticle)
@@ -9036,14 +9036,14 @@ void Zombie::RiseFromGrave(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
             aBodyReanim->AttachParticleToTrack(ReanimTrackId::anim_head1, aParticle, 30.0f, 20.0f);
         }
 
-        TodParticleSystem* aParticle2 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZOMBIE_SEAWEED, ownerNowNs);
+        TodParticleCluster* aParticle2 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZOMBIE_SEAWEED, ownerNowNs);
         if (aParticle2)
         {
             OverrideParticleScale(aParticle2);
             aBodyReanim->AttachParticleToTrack(ReanimTrackId::Zombie_outerarm_upper, aParticle2, 5.0f, 5.0f);
         }
 
-        TodParticleSystem* aParticle3 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZOMBIE_SEAWEED, ownerNowNs);
+        TodParticleCluster* aParticle3 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZOMBIE_SEAWEED, ownerNowNs);
         if (aParticle3)
         {
             OverrideParticleScale(aParticle3);
@@ -9169,7 +9169,7 @@ Rect Zombie::GetZombieAttackRect()
 }
 
 //0x5321F0
-TodParticleSystem* Zombie::AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, ParticleEffect theEffect)
+TodParticleCluster* Zombie::AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, ParticleEffect theEffect)
 {
     if (mDead)
         return nullptr;
@@ -9177,10 +9177,13 @@ TodParticleSystem* Zombie::AddAttachedParticle(std::int64_t ownerNowNs, int theP
     if (IsFullOfAttachments(mAttachmentID))
         return nullptr;
 
-    TodParticleSystem* aParticle = mApp->AddTodParticle((mX) + thePosX, (mY) + thePosY, BoardDrawPlacement::BeforeBackdrop(), theEffect, ownerNowNs);
+    TodParticleCluster* aParticle = mApp->AddTodParticle((mX) + thePosX, (mY) + thePosY, BoardDrawPlacement::BeforeBackdrop(), theEffect, ownerNowNs);
     if (aParticle)
     {
-        AttachParticle(mAttachmentID, aParticle, thePosX, thePosY);
+        // The underground trail ends before the digger accepts ground impacts.
+        const unsigned capacity = theEffect == PARTICLE_DIGGER_TUNNEL ? 1 : MAX_EFFECTS_PER_ATTACHMENT;
+        if (!AttachParticle(mAttachmentID, aParticle, thePosX, thePosY, capacity))
+            return nullptr;
     }
 
     return aParticle;
@@ -9195,7 +9198,8 @@ Reanimation* Zombie::AddAttachedReanim(std::int64_t ownerNowNs, std::int64_t vis
     Reanimation* aReanim = mApp->AddReanimation((mX) + thePosX, (mY) + thePosY, BoardDrawPlacement::BeforeBackdrop(), theReanimType, ownerNowNs);
     if (aReanim)
     {
-        AttachReanim(mAttachmentID, aReanim, thePosX, thePosY);
+        if (!AttachReanim(mAttachmentID, aReanim, thePosX, thePosY, MAX_EFFECTS_PER_ATTACHMENT))
+            return nullptr;
     }
 
     return aReanim;
@@ -11647,8 +11651,8 @@ void Zombie::ApplyBossSmokeParticles(std::int64_t ownerNowNs, bool theEnable)
 
     if (theEnable)
     {
-        TodParticleSystem* aParticle1 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZAMBONI_SMOKE, ownerNowNs);
-        TodParticleSystem* aParticle2 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZAMBONI_SMOKE, ownerNowNs);
+        TodParticleCluster* aParticle1 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZAMBONI_SMOKE, ownerNowNs);
+        TodParticleCluster* aParticle2 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZAMBONI_SMOKE, ownerNowNs);
         if (aParticle1)
         {
             AttachEffect* aAttachEffect = aBodyReanim->AttachParticleToTrack(ReanimTrackId::Boss_head, aParticle1, 120.0f, 30.0f);
@@ -11664,7 +11668,7 @@ void Zombie::ApplyBossSmokeParticles(std::int64_t ownerNowNs, bool theEnable)
 
         if (mBodyHealth < mBodyMaxHealth / BOSS_FLASH_HEALTH_FRACTION)
         {
-            TodParticleSystem* aParticle3 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZAMBONI_SMOKE, ownerNowNs);
+            TodParticleCluster* aParticle3 = mApp->AddTodParticle(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_ZAMBONI_SMOKE, ownerNowNs);
             if (aParticle3)
             {
                 AttachEffect* aAttachEffect = aBodyReanim->AttachParticleToTrack(ReanimTrackId::Boss_head, aParticle3, 193.0f, 27.0f);

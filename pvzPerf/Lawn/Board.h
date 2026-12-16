@@ -64,7 +64,7 @@ class CutScene;
 class Challenge;
 class Reanimation;
 class DataSync;
-class TodParticleSystem;
+class TodParticleCluster;
 namespace Sexy
 {
 	class Graphics;
@@ -250,12 +250,12 @@ public:
     bool mLandscapeHud = false;
     std::array<std::int64_t, SEEDBANK_MAX> mHudFlashStartNs{};
 	LawnApp*						mApp;													//+0x8C
-	DataArray<Zombie>				mZombies;												//+0x90
-	DataArray<Plant>				mPlants;												//+0xAC
-	DataArray<Projectile>			mProjectiles;											//+0xC8
-	DataArray<Coin>					mCoins;													//+0xE4
-	DataArray<LawnMower>			mLawnMowers;											//+0x100
-	DataArray<GridItem>				mGridItems;												//+0x11C
+	DataArray<Zombie, ZOMBIE_POOL_CAPACITY>				mZombies;												//+0x90
+	DataArray<Plant, PLANT_POOL_CAPACITY>				mPlants;												//+0xAC
+	DataArray<Projectile, PROJECTILE_POOL_CAPACITY>			mProjectiles;											//+0xC8
+	DataArray<Coin, COIN_POOL_CAPACITY>					mCoins;													//+0xE4
+	DataArray<LawnMower, LAWNMOWER_POOL_CAPACITY>			mLawnMowers;											//+0x100
+	DataArray<GridItem, GRID_ITEM_POOL_CAPACITY>				mGridItems;												//+0x11C
 	CursorObject*					mCursorObject;											//+0x138
 	CursorPreview*					mCursorPreview;											//+0x13C
 	MessageWidget*					mAdvice;												//+0x140
@@ -282,7 +282,7 @@ public:
 	int								mBonusLawnMowersRemaining;								//+0x608
 	int								mIceMinX[MAX_GRID_SIZE_Y];								//+0x60C
 	Sexy::TimeCounter								mIceTimer[MAX_GRID_SIZE_Y];								//+0x624
-	ParticleSystemID				mIceParticleID[MAX_GRID_SIZE_Y];						//+0x63C
+	ParticleClusterID				mIceParticleID[MAX_GRID_SIZE_Y];						//+0x63C
 	TodSmoothArray					mRowPickingArray[MAX_GRID_SIZE_Y];						//+0x654
 	ZombieType						mZombiesInWave[MAX_ZOMBIE_WAVES][MAX_ZOMBIES_IN_WAVE];	//+0x6B4
 	bool							mZombieAllowed[100];									//+0x54D4
@@ -306,7 +306,7 @@ public:
 	int								mCurrentWave;											//+0x557C
 	int								mTotalSpawnedWaves;										//+0x5580
 	TutorialState					mTutorialState;											//+0x5584
-	ParticleSystemID				mTutorialParticleID;									//+0x5588
+	ParticleClusterID				mTutorialParticleID;									//+0x5588
 	Sexy::TimeCounter								mTutorialTimer;											//+0x558C
 	int								mLastBungeeWave;										//+0x5590
 	int								mZombieHealthToNextWave;								//+0x5594
@@ -329,7 +329,7 @@ public:
 	Sexy::TimeCounter								mFlagRaiseCounter;										//+0x5614
 	Sexy::TimeCounter								mIceTrapCounter;										//+0x5618
 	int								mBoardRandSeed;											//+0x561C
-	ParticleSystemID				mPoolSparklyParticleID;									//+0x5620
+	ParticleClusterID				mPoolSparklyParticleID;									//+0x5620
 	ReanimationID					mFwooshID[MAX_GRID_SIZE_Y][12];							//+0x5624
 	Sexy::TimeCounter								mFwooshCountDown;										//+0x5744
 	Sexy::TimeCounter								mTimeStopCounter;										//+0x5748
@@ -554,7 +554,7 @@ public:
 	bool							IterateProjectiles(Projectile*& theProjectile);
 	bool							IterateCoins(Coin*& theCoin);
 	bool							IterateLawnMowers(LawnMower*& theLawnMower);
-	bool							IterateParticles(TodParticleSystem*& theParticle);
+	bool							IterateParticles(TodParticleCluster*& theParticle);
 	bool							IterateReanimations(Reanimation*& theReanimation);
 	bool							IterateGridItems(GridItem*& theGridItem);
 	/*inline*/ Zombie*				AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave);
@@ -734,8 +734,8 @@ class PlantCollisionPass
     Board& board;
     // Activation is temporal. The plant cell bucket supplies the spatial lookup.
     std::uint64_t torchActivated[(PLANT_POOL_CAPACITY + 63) / 64]{};
-    std::uint16_t nextPlantSlot = 0;
     unsigned displacedRows = 0;
+    std::uint16_t nextPlantSlot = 0;
     bool plantsReady = false;
 
 public:
@@ -791,8 +791,8 @@ public:
 // Multi-row damage must run in pool order, including bosses exactly once.
 class ZombieAreaTargets
 {
-    ZombieSide side;
     std::uint64_t slots[(ZOMBIE_POOL_CAPACITY + 63) / 64]{};
+    ZombieSide side;
     unsigned word = 0;
 
 public:

@@ -147,12 +147,12 @@ static_assert(std::is_same_v<decltype(ReanimatorTransform::mImageSlot), std::uin
 static_assert(sizeof(decltype(ReanimatorTransform::mImageSlot)) == sizeof(std::uint32_t));
 static_assert(!HasTrackImageOverride<ReanimatorTrackInstance>);
 static_assert(!HasImageOverrideApi<Reanimation>);
-static_assert(!HasImageOverrideApi<TodParticleSystem>);
+static_assert(!HasImageOverrideApi<TodParticleCluster>);
 static_assert(!HasImageOverrideApi<TodParticleEmitter>);
 static_assert(std::is_same_v<decltype(Reanimation::mVariant), std::uint32_t>);
 static_assert(std::is_same_v<decltype(ReanimatorDefinition::mImageRects), const Sexy::TextureRegion*>);
 static_assert(std::is_same_v<decltype(TodEmitterDefinition::mImageRectOffset), std::uint32_t>);
-static_assert(std::is_same_v<decltype(TodParticleSystem::mVariant), std::uint32_t>);
+static_assert(std::is_same_v<decltype(TodParticleCluster::mVariant), std::uint32_t>);
 static_assert(std::is_same_v<decltype(TodParticleDefinition::mImageRects), const Sexy::TextureRegion*>);
 
 // These are API/ownership boundaries, not a mirrored GPU field layout.

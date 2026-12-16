@@ -665,8 +665,8 @@ void RealConsumers(int reanimationIndex, int particleIndex)
     data.Initialize();
     struct PoolCleanup { TodParticleData& data; ~PoolCleanup() { data.Dispose(); } } cleanup{data};
     TodParticleHolder holder(&data);
-    auto* system = holder.AllocParticleSystem(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ParticleEffect>(particleIndex), 0, 0);
-    Require(system && system->mParticleDef == &Definitions::Particles[particleIndex] &&
+    auto* system = holder.AllocParticleCluster(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ParticleEffect>(particleIndex), 0, 0);
+    Require(system && system->Definition() == &Definitions::Particles[particleIndex] &&
         system->EmitterRosterCount() > 0 && system->EmitterRosterEmitterAt(0)->mEmitterDef ==
         Definitions::Particles[particleIndex].mEmitterDefs,
         "Real particle system did not borrow the static emitter backing");

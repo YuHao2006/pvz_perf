@@ -75,7 +75,7 @@ void PoolSparklyBirthPositions(TodParticleHolder& holder)
 {
     auto& definition = GeneratedDefinitions::Particles[int(ParticleEffect::PARTICLE_POOL_SPARKLY)];
     Require(definition.mEmitterDefCount == 2, "PoolSparkly must have its two original emitters");
-    auto* system = holder.AllocParticleSystemFromDef(450.f, 295.f, BoardDrawPlacement::BeforeBackdrop(),
+    auto* system = holder.AllocParticleClusterFromDef(450.f, 295.f, BoardDrawPlacement::BeforeBackdrop(),
         &definition, ParticleEffect::PARTICLE_POOL_SPARKLY, 0);
     Require(system && system->EmitterRosterCount() == 2, "PoolSparkly system allocation failed");
     system->mRandomState = 0x504f4f4cu;
@@ -137,7 +137,7 @@ void PoolSparklyBirthPositions(TodParticleHolder& holder)
     }
 }
 
-void PowieCloudBirthParameters(TodParticleSystem& system)
+void PowieCloudBirthParameters(TodParticleCluster& system)
 {
     system.mRandomState = 0x504f5749u;
     for (int index = 0; index < 2; ++index)
@@ -211,7 +211,7 @@ void ParticleRenderParamsChecks()
     data.Initialize();
     TodParticleHolder holder(&data);
     auto& definition = GeneratedDefinitions::Particles[int(ParticleEffect::PARTICLE_POWIE)];
-    auto* system = holder.AllocParticleSystemFromDef(320.f, 240.f, BoardDrawPlacement::BeforeBackdrop(),
+    auto* system = holder.AllocParticleClusterFromDef(320.f, 240.f, BoardDrawPlacement::BeforeBackdrop(),
         &definition, ParticleEffect::PARTICLE_POWIE, 0);
     Require(system != nullptr, "Powie particle system allocation failed");
     TodParticleEmitter* word = nullptr;
@@ -242,16 +242,17 @@ void ParticleRenderParamsChecks()
         {
             auto& emitterDefinition = effect.mEmitterDefs[i];
             if (ParticleDrawReference::RenderData(emitterDefinition).mRenderTrackMask != 0) continue;
-            auto& emitter = *holder.mEmitters.DataArrayAlloc();
+            const unsigned emitterId = holder.mEmitters.DataArrayAllocContiguous(1);
+            auto& emitter = *holder.mEmitters.DataArrayGet(emitterId);
             emitter.mEmitterDef = &emitterDefinition;
-            emitter.mParticleSystem = system;
+            emitter.mParticleCluster = system;
             emitter.mColorOverride = Color::White;
             emitter.mScaleOverride = 1.f;
             emitter.mSystemDurationNs = std::int64_t(100) * 10'000'000;
             RefreshParticleLifeFraction(emitter, 0);
             emitter.mBirthTimeNs = 0 - (std::int64_t(37) * 10'000'000);
             RefreshParticleLifeFraction(emitter, 0);
-            auto& particle = *holder.mParticles.DataArrayAlloc();
+            auto& particle = *holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
             particle.mParticleEmitter = &emitter;
             particle.mParticleDurationNs = std::int64_t(100) * 10'000'000;
             RefreshParticleLifeFraction(particle, 0);
@@ -260,8 +261,8 @@ void ParticleRenderParamsChecks()
             particle.mPosition = SexyVector2(123.25f, 234.75f);
             particle.mSpinPosition = 0.37f;
             CompareDefaultRender(emitter, particle);
-            holder.mParticles.DataArrayFree(&particle);
-            holder.mEmitters.DataArrayFree(&emitter);
+            holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(&particle));
+            holder.mEmitters.DataArrayFreeContiguous(emitterId);
             ++checked;
         }
     Require(checked != 0, "No default-render emitter coverage");

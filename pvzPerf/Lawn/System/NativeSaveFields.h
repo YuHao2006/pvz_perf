@@ -1,7 +1,7 @@
 #pragma once
 // Wire coordinates are frozen v1 positions before time-field expansion, except
 // the compacted v3.2 track record, Reanimation.mVariant at 12, and the v3.2
-// ParticleSystem.mVariant at 4.
+// ParticleCluster.mVariant at 4.
 // offsetof(Type, member) follows the live ABI; never regenerate wire positions
 // from the current (nanosecond) classes. Historical layouts remain in LevelSaveFormat.
 #include <cstddef>
@@ -236,11 +236,7 @@ visit(offsetof(Type, mRotation), 116, 4, sizeof(Type::mRotation));
 visit(offsetof(Type, mRotationSpeed), 120, 4, sizeof(Type::mRotationSpeed));
 visit(offsetof(Type, mOnHighGround), 124, 1, sizeof(Type::mOnHighGround));
 visit(offsetof(Type, mDamageRangeFlags), 128, 4, sizeof(Type::mDamageRangeFlags));
-visit(offsetof(Type, mHitTorchwoodGridX), 132, 4, sizeof(Type::mHitTorchwoodGridX));
 visit(offsetof(Type, mAttachmentID), 136, 4, sizeof(Type::mAttachmentID));
-visit(offsetof(Type, mCobTargetX), 140, 4, sizeof(Type::mCobTargetX));
-visit(offsetof(Type, mCobTargetRow), 144, 4, sizeof(Type::mCobTargetRow));
-visit(offsetof(Type, mTargetZombieID), 148, 4, sizeof(Type::mTargetZombieID));
 visit(offsetof(Type, mLastPortalX), 152, 4, sizeof(Type::mLastPortalX));
 }
 if constexpr (std::is_same_v<Type, Coin>) {
@@ -251,24 +247,16 @@ visit(offsetof(Type, mVelY), 60, 4, sizeof(Type::mVelY));
 visit(offsetof(Type, mScale), 64, 4, sizeof(Type::mScale));
 visit(offsetof(Type, mDead), 68, 1, sizeof(Type::mDead));
 visit(offsetof(Type, mFadeEndTimeNs), 72, 4, sizeof(Type::mFadeEndTimeNs));
-visit(offsetof(Type, mCollectX), 76, 4, sizeof(Type::mCollectX));
-visit(offsetof(Type, mCollectY), 80, 4, sizeof(Type::mCollectY));
 visit(offsetof(Type, mGroundY), 84, 4, sizeof(Type::mGroundY));
 visit(offsetof(Type, mBirthTimeNs), 88, 4, sizeof(Type::mBirthTimeNs));
 visit(offsetof(Type, mIsBeingCollected), 92, 1, sizeof(Type::mIsBeingCollected));
 visit(offsetof(Type, mDisappearStartTimeNs), 96, 4, sizeof(Type::mDisappearStartTimeNs));
-visit(offsetof(Type, mType), 100, 4, sizeof(Type::mType));
 visit(offsetof(Type, mCoinMotion), 104, 4, sizeof(Type::mCoinMotion));
 visit(offsetof(Type, mAttachmentID), 108, 4, sizeof(Type::mAttachmentID));
 visit(offsetof(Type, mCollectionDistance), 112, 4, sizeof(Type::mCollectionDistance));
-visit(offsetof(Type, mUsableSeedType), 116, 4, sizeof(Type::mUsableSeedType));
-visit(offsetof(Type, mPottedPlantSpec), 120, 88, sizeof(Type::mPottedPlantSpec));
 visit(offsetof(Type, mNeedsBouncyArrow), 208, 1, sizeof(Type::mNeedsBouncyArrow));
 visit(offsetof(Type, mHasBouncyArrow), 209, 1, sizeof(Type::mHasBouncyArrow));
 visit(offsetof(Type, mHitGround), 210, 1, sizeof(Type::mHitGround));
-visit(offsetof(Type, mTimesDropped), 212, 4, sizeof(Type::mTimesDropped));
-visit(offsetof(Type, mType), 100, 4, sizeof(Type::mType));
-visit(offsetof(Type, mType), 100, 4, sizeof(Type::mType));
 }
 if constexpr (std::is_same_v<Type, LawnMower>) {
 visit(offsetof(Type, mApp), 0, 8, sizeof(Type::mApp));
@@ -292,7 +280,6 @@ visit(offsetof(Type, mLastPortalX), 72, 4, sizeof(Type::mLastPortalX));
 if constexpr (std::is_same_v<Type, GridItem>) {
 visit(offsetof(Type, mApp), 0, 8, sizeof(Type::mApp));
 visit(offsetof(Type, mBoard), 8, 8, sizeof(Type::mBoard));
-visit(offsetof(Type, mGridItemType), 16, 4, sizeof(Type::mGridItemType));
 visit(offsetof(Type, mGridItemState), 20, 4, sizeof(Type::mGridItemState));
 visit(offsetof(Type, mGridX), 24, 4, sizeof(Type::mGridX));
 visit(offsetof(Type, mGridY), 28, 4, sizeof(Type::mGridY));
@@ -305,19 +292,13 @@ visit(offsetof(Type, mGoalX), 52, 4, sizeof(Type::mGoalX));
 visit(offsetof(Type, mGoalY), 56, 4, sizeof(Type::mGoalY));
 visit(offsetof(Type, mGridItemReanimID), 60, 4, sizeof(Type::mGridItemReanimID));
 visit(offsetof(Type, mGridItemParticleID), 64, 4, sizeof(Type::mGridItemParticleID));
-visit(offsetof(Type, mZombieType), 68, 4, sizeof(Type::mZombieType));
-visit(offsetof(Type, mSeedType), 72, 4, sizeof(Type::mSeedType));
-visit(offsetof(Type, mScaryPotType), 76, 4, sizeof(Type::mScaryPotType));
 visit(offsetof(Type, mHighlighted), 80, 1, sizeof(Type::mHighlighted));
 visit(offsetof(Type, mTransparencyTimeNs), 84, 4, sizeof(Type::mTransparencyTimeNs));
-visit(offsetof(Type, mSunCount), 88, 4, sizeof(Type::mSunCount));
-visit(offsetof(Type, mMotionTrailFrames), 92, 144, sizeof(Type::mMotionTrailFrames));
-visit(offsetof(Type, mMotionTrailCount), 236, 4, sizeof(Type::mMotionTrailCount));
 }
-if constexpr (std::is_same_v<Type, TodParticleSystem>) {
+if constexpr (std::is_same_v<Type, TodParticleCluster>) {
 visit(offsetof(Type, mEffectType), 0, 4, sizeof(Type::mEffectType));
 visit(offsetof(Type, mVariant), 4, 4, sizeof(Type::mVariant));
-visit(offsetof(Type, mParticleDef), 8, 8, sizeof(Type::mParticleDef));
+// The old definition pointer at offset 8 is not serialized.
 visit(offsetof(Type, mParticleHolder), 16, 8, sizeof(Type::mParticleHolder));
 // [24,56) remains reserved and zero after the retired emitter-list storage.
 visit(offsetof(Type, mDead), 56, 1, sizeof(Type::mDead));
@@ -326,7 +307,7 @@ visit(offsetof(Type, mDontUpdate), 64, 1, sizeof(Type::mDontUpdate));
 }
 if constexpr (std::is_same_v<Type, TodParticleEmitter>) {
 visit(offsetof(Type, mEmitterDef), 0, 8, sizeof(Type::mEmitterDef));
-visit(offsetof(Type, mParticleSystem), 8, 8, sizeof(Type::mParticleSystem));
+visit(offsetof(Type, mParticleCluster), 8, 8, sizeof(Type::mParticleCluster));
 // [16,48) remains reserved and zero after the retired particle-list storage.
 visit(offsetof(Type, mSystemCenter), 52, 8, sizeof(Type::mSystemCenter));
 visit(offsetof(Type, mParticlesSpawned), 60, 4, sizeof(Type::mParticlesSpawned));
@@ -380,11 +361,6 @@ visit(offsetof(Type, mEnableExtraOverlayDraw), 164, 1, sizeof(Type::mEnableExtra
 visit(offsetof(Type, mFilterEffect), 172, 4, sizeof(Type::mFilterEffect));
 visit(offsetof(Type, mActiveMask), 176, 32, sizeof(Type::mActiveMask));
 visit(offsetof(Type, mGroupOccMask), 208, 4, sizeof(Type::mGroupOccMask));
-}
-if constexpr (std::is_same_v<Type, Attachment>) {
-visit(offsetof(Type, mEffectArray), 0, 768, sizeof(Type::mEffectArray));
-visit(offsetof(Type, mNumEffects), 768, 4, sizeof(Type::mNumEffects));
-visit(offsetof(Type, mDead), 772, 1, sizeof(Type::mDead));
 }
 if constexpr (std::is_same_v<Type, CursorObject>) {
 visit(offsetof(Type, mSeedBankIndex), 48, 4, sizeof(Type::mSeedBankIndex));

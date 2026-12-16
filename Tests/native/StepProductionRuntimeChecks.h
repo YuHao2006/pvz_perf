@@ -131,8 +131,8 @@ inline void CheckStepProductionEvents(LawnApp& app)
         Sexy::ApplySimulationStep(delta);board.mLevelTimeNs=delta;
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=delta;animation->PrepareTimeAt(delta);
         const auto explosions=[&] {
-            int count=0;TodParticleSystem* system=nullptr;
-            while(app.mEffectSystem->mParticleHolder->mParticleSystems.IterateNext(system))
+            int count=0;TodParticleCluster* system=nullptr;
+            while(app.mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(system))
                 count+=!system->mDead&&system->mEffectType==PARTICLE_BOSS_EXPLOSION;
             return count;
         };

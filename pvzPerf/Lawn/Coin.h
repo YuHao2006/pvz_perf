@@ -39,35 +39,52 @@ constexpr int CoinLegacyDrawOrder(CoinDrawPhase phase)
 class Coin : public GameObject
 {
 public:
-    float                   mPosX;                  //+0x24
-    float                   mPosY;                  //+0x28
-    float                   mVelX;                  //+0x2C
-    float                   mVelY;                  //+0x30
-    float                   mScale;                 //+0x34
-    bool                    mDead;                  //+0x38
-    std::int64_t            mFadeEndTimeNs;             //+0x3C
-    // Collection start position, retained for award curves and widescreen drawing.
-    float                   mCollectX;              //+0x40
-    float                   mCollectY;              //+0x44
-    int                     mGroundY;               //+0x48
-    std::int64_t            mBirthTimeNs;               //+0x4C
-    bool                    mIsBeingCollected;      //+0x50
-    // Ground disappearance time; awards and special collected items reuse it as a timer.
-    std::int64_t            mDisappearStartTimeNs; // INT64_MAX means this phase has not started.      //+0x54
-    CoinType                mType;                  //+0x58
-    CoinMotion              mCoinMotion;            //+0x5C
-    AttachmentID            mAttachmentID;          //+0x60
-    // Distance before this update's pickup movement, used for scoring, scale and fade.
-    float                   mCollectionDistance;    //+0x64
-    SeedType                mUsableSeedType;        //+0x68
-    PottedPlant             mPottedPlantSpec;       //+0x70
-    bool                    mNeedsBouncyArrow;      //+0xC8
-    bool                    mHasBouncyArrow;        //+0xC9
-    bool                    mHitGround;             //+0xCA
+    std::int64_t            mFadeEndTimeNs;
+    std::int64_t            mBirthTimeNs;
+    std::int64_t            mDisappearStartTimeNs;
+    // The pickup flight, a playable card and a garden gift are mutually exclusive.
+    struct CollectionOrigin { float x, y; };
+    struct DroppedCard { SeedType seed; int timesDropped; };
+    union
+    {
+        CollectionOrigin    mOrigin = {};
+        DroppedCard         mCard;
+        PottedPlant*        mGift;
+    };
+    float                   mPosX;
+    float                   mPosY;
+    float                   mVelX;
+    float                   mVelY;
+    float                   mScale;
+    int                     mGroundY;
+    CoinType                mType = COIN_NONE;
+    CoinMotion              mCoinMotion;
+    AttachmentID            mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
+    float                   mCollectionDistance;
     CoinDrawPhase           mDrawPhase = CoinDrawPhase::Bank;
-    int                     mTimesDropped;          //+0xCC
+    bool                    mDead;
+    bool                    mIsBeingCollected;
+    bool                    mNeedsBouncyArrow;
+    bool                    mHasBouncyArrow;
+    bool                    mHitGround;
 
-public:
+    Coin(const Coin&) = delete;
+    Coin& operator=(const Coin&) = delete;
+    static bool HasGift(CoinType type) { return type == COIN_PRESENT_PLANT || type == COIN_AWARD_PRESENT; }
+    void ResetTypeState(CoinType type)
+    {
+        PottedPlant* gift = HasGift(type) ? new PottedPlant{} : nullptr;
+        if (HasGift(mType))
+            delete mGift;
+        mType = type;
+        if (gift)
+            mGift = gift;
+        else if (type == COIN_USABLE_SEED_PACKET)
+            mCard = {SEED_NONE, 0};
+        else
+            mOrigin = {};
+    }
+
     Coin();
     ~Coin();
 

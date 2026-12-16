@@ -540,7 +540,7 @@ void CheckEpochClockProjection()
 
 void CheckMusicFloatSave()
 {
-    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 0);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 1);
     // Desktop recognizes historical v4 as an upgrade case, never as a corrupt
     // or current-format record. Android DFU is outside this header contract.
     {
@@ -595,13 +595,17 @@ void CheckBlendRegionSave()
     Require(exact.mBlendEndTimeNs==source.mBlendEndTimeNs && exact.mBlendDurationNs==source.mBlendDurationNs,
         "v5 raw blend time overwrote its adjacent field");
     source.mBlendEndTimeNs=source.mBlendDurationNs=0;
-    source.mBlendTransform.mImageSlot = 123;
-    Require(WriteSaveRecord(source) == withoutRegion,
-        "Definition image slot leaked into DAT64 blend state");
+    static_assert(sizeof(ReanimatorTrackInstance) == 88);
+    source.mBlendTransform = {1, 2, 3, 4, 5, 6, 7, 8};
+    source.mShakeOverride = 9;
+    const auto record = WriteSaveRecord(source);
     auto restored = source;
     ReadSaveRecord(restored, withoutRegion.data());
-    Require(restored.mBlendTransform.mImageSlot == 0,
-        "Loading DAT64 retained a derived definition image slot");
+    Require(restored.mBlendTransform.mAlpha == 0 && restored.mShakeOverride == 0,
+        "Loading DAT64 retained previous blend values");
+    ReadSaveRecord(restored, record.data());
+    Require(std::memcmp(&restored.mBlendTransform, &source.mBlendTransform, sizeof(source.mBlendTransform)) == 0 &&
+        restored.mShakeOverride == 9, "Blend channels overlapped the shake override");
 }
 
 void CheckCatapultCycle()
@@ -666,9 +670,8 @@ int main()
         CheckRecord<Challenge>();
         CheckRecord<Music>();
         CheckRecord<CursorPreview>();
-        CheckRecord<TodParticleSystem>();
+        CheckRecord<TodParticleCluster>();
         CheckRecord<Reanimation>();
-        CheckRecord<Attachment>();
         CheckRuntime();
         CheckDancerClockConversion();
         CheckObjectCoordinateSave<Plant>();
@@ -685,7 +688,7 @@ int main()
         CheckLiveSave<TodParticle>();
         CheckLiveSave<TodParticleEmitter>();
         Configure(100);
-        std::cout << "PASS: 20 native save types, frozen wire timer inventory with Projectile projections; float music attributes; catapult cycle/recovery; six FPS settings, "
+        std::cout << "PASS: 19 native save types, frozen wire timer inventory with Projectile projections; float music attributes; catapult cycle/recovery; six FPS settings, "
             "nanosecond advancement, countdown expiry, periodic events, sentinels, legacy unsigned wrap "
             "and monotonic battle time beyond 2^32 ticks\n";
         return 0;

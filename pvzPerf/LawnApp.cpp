@@ -2555,14 +2555,14 @@ Reanimation* LawnApp::AddReanimation(float theX, float theY, BoardDrawPlacement 
 }
 
 //0x453C80
-TodParticleSystem* LawnApp::AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant)
+TodParticleCluster* LawnApp::AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant)
 {
-	return mEffectSystem->mParticleHolder->AllocParticleSystem(theX, theY, thePlacement, theEffect, nowNs, theVariant);
+	return mEffectSystem->mParticleHolder->AllocParticleCluster(theX, theY, thePlacement, theEffect, nowNs, theVariant);
 }
 
-ParticleSystemID LawnApp::ParticleGetID(TodParticleSystem* theParticle)
+ParticleClusterID LawnApp::ParticleGetID(TodParticleCluster* theParticle)
 {
-	return (ParticleSystemID)mEffectSystem->mParticleHolder->mParticleSystems.DataArrayGetID(theParticle);
+	return (ParticleClusterID)mEffectSystem->mParticleHolder->mParticleClusters.ID(theParticle);
 }
 
 ReanimationID LawnApp::ReanimationGetID(Reanimation* theReanimation)
@@ -2570,14 +2570,14 @@ ReanimationID LawnApp::ReanimationGetID(Reanimation* theReanimation)
 	return (ReanimationID)mEffectSystem->mReanimationHolder->mReanimations.DataArrayGetID(theReanimation);
 }
 
-TodParticleSystem* LawnApp::ParticleGet(ParticleSystemID theParticleID)
+TodParticleCluster* LawnApp::ParticleGet(ParticleClusterID theParticleID)
 {
-	return mEffectSystem->mParticleHolder->mParticleSystems.DataArrayGet((unsigned int)theParticleID);
+	return mEffectSystem->mParticleHolder->mParticleClusters.Find((unsigned int)theParticleID);
 }
 
-TodParticleSystem* LawnApp::ParticleTryToGet(ParticleSystemID theParticleID)
+TodParticleCluster* LawnApp::ParticleTryToGet(ParticleClusterID theParticleID)
 {
-	return mEffectSystem->mParticleHolder->mParticleSystems.DataArrayTryToGet((unsigned int)theParticleID);
+	return mEffectSystem->mParticleHolder->mParticleClusters.Find((unsigned int)theParticleID);
 }
 
 // GOTY @Patoke: 0x464B0F
@@ -2602,12 +2602,12 @@ void LawnApp::RemoveReanimation(ReanimationID theReanimationID)
 	}
 }
 
-void LawnApp::RemoveParticle(ParticleSystemID theParticleID)
+void LawnApp::RemoveParticle(ParticleClusterID theParticleID)
 {
-	TodParticleSystem* aParticle = ParticleTryToGet(theParticleID);
+	TodParticleCluster* aParticle = ParticleTryToGet(theParticleID);
 	if (aParticle)
 	{
-		aParticle->ParticleSystemDie();
+		aParticle->ParticleClusterDie();
 	}
 }
 
@@ -2894,8 +2894,11 @@ void LawnApp::CrazyDaveTalkMessage(const SexyString& theMessage, const DaveDialo
 
 			ReanimatorTrackInstance* aHandTrackInstance = aCrazyDaveReanim->GetTrackInstanceByName(ReanimTrackId::Dave_handinghand);
 			AttachEffect* aAttachEffect = AttachReanim(aHandTrackInstance->mAttachmentID, aWallnutReanim, 100.0f, 393.0f);
-			aAttachEffect->mOffset.m00 = 1.2f;
-			aAttachEffect->mOffset.m11 = 1.2f;
+			if (aAttachEffect)
+			{
+				aAttachEffect->mOffset.m00 = 1.2f;
+				aAttachEffect->mOffset.m11 = 1.2f;
+			}
 
 			aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
 
@@ -2916,8 +2919,11 @@ void LawnApp::CrazyDaveTalkMessage(const SexyString& theMessage, const DaveDialo
 
 			ReanimatorTrackInstance* aHandTrackInstance = aCrazyDaveReanim->GetTrackInstanceByName(ReanimTrackId::Dave_handinghand);
 			AttachEffect* aAttachEffect = AttachReanim(aHandTrackInstance->mAttachmentID, aHammerReanim, 62.0f, 445.0f);
-			aAttachEffect->mOffset.m00 = 1.5f;
-			aAttachEffect->mOffset.m11 = 1.5f;
+			if (aAttachEffect)
+			{
+				aAttachEffect->mOffset.m00 = 1.5f;
+				aAttachEffect->mOffset.m11 = 1.5f;
+			}
 
 			aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
 

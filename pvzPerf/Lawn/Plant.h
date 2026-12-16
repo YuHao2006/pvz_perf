@@ -136,7 +136,7 @@ public:
 class Coin;
 class Zombie;
 class Reanimation;
-class TodParticleSystem;
+class TodParticleCluster;
 
 class Plant : public GameObject
 {
@@ -192,7 +192,7 @@ public:
     ReanimationID           mBodyReanimID;                  //+0x94
     ReanimationID           mBlinkReanimID;                 //+0xA4
     ReanimationID           mSleepingReanimID;              //+0xAC
-    ParticleSystemID        mParticleID;                    //+0x8C
+    ParticleClusterID        mParticleID;                    //+0x8C
 
     long long                     mNextBlinkTimeNs;                //+0xB0
     std::int64_t                     mRecentlyEatenEndTimeNs;        //+0xB4
@@ -349,7 +349,7 @@ public:
     void                    IceZombies(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    BlowAwayFliers();
     void                    UpdateGraveBuster(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
-    TodParticleSystem*      AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement, ParticleEffect theEffect);
+    TodParticleCluster*      AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement, ParticleEffect theEffect);
     void                    GetPeaHeadOffset(std::int64_t ownerNowNs, int& theOffsetX, int& theOffsetY);
     /*inline*/ bool         MakesSun();
     static void             DrawSeedType(Graphics* g, SeedType theSeedType, SeedType theImitaterType, DrawVariation theDrawVariation, float thePosX, float thePosY);

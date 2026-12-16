@@ -38,7 +38,7 @@ ARRAY_LAYOUTS = (
     ArrayLayout("Coin", 208, 216),
     ArrayLayout("LawnMower", 68, 72),
     ArrayLayout("GridItem", 232, 236),
-    ArrayLayout("ParticleSystem", 40, 44),
+    ArrayLayout("ParticleCluster", 40, 44),
     ArrayLayout("ParticleEmitter", 172, 176),
     ArrayLayout("Particle", 156, 160),
     ArrayLayout("Reanimation", 156, 160),
@@ -255,8 +255,8 @@ def inspect(path: Path) -> dict[str, Any]:
         array_blocks[layout.name] = block
 
     particle_supplement_offset = reader.pos
-    particle_system_ids = arrays[6]["live_ids"]
-    for _ in particle_system_ids:
+    particle_cluster_ids = arrays[6]["live_ids"]
+    for _ in particle_cluster_ids:
         particle_definition = reader.i32()
         if particle_definition < -1 or particle_definition >= 4096:
             raise FormatError(f"invalid particle definition {particle_definition}")

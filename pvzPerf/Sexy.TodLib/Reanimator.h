@@ -18,7 +18,7 @@ using namespace Sexy;
 struct BoardDrawPlacement;
 class Reanimation;
 class AttachEffect;
-class TodParticleSystem;
+class TodParticleCluster;
 class ReanimatorTransform;
 class ReanimatorSourceTransform;
 class ReanimatorDefinition;
@@ -148,7 +148,7 @@ class ReanimationHolder
 {
 public:
     static constexpr unsigned Capacity = 1024;
-    DataArray<Reanimation>          mReanimations;
+    DataArray<Reanimation, Capacity>          mReanimations;
     std::int64_t                    mVisualTimeNs = 0;
     std::int64_t                    mBattleTimeNs = 0;
     std::array<ReanimTimeDomain, Capacity> mTimeDomains{};
@@ -215,12 +215,26 @@ public:
     const char*                     mText = nullptr;
 };
 
+// Blending samples only numeric channels. Resource bindings come from the current frame.
+struct ReanimatorBlendTransform
+{
+    float                           mTransX = DEFAULT_FIELD_PLACEHOLDER;
+    float                           mTransY = DEFAULT_FIELD_PLACEHOLDER;
+    float                           mSkewX = DEFAULT_FIELD_PLACEHOLDER;
+    float                           mSkewY = DEFAULT_FIELD_PLACEHOLDER;
+    float                           mScaleX = DEFAULT_FIELD_PLACEHOLDER;
+    float                           mScaleY = DEFAULT_FIELD_PLACEHOLDER;
+    float                           mFrame = DEFAULT_FIELD_PLACEHOLDER;
+    float                           mAlpha = DEFAULT_FIELD_PLACEHOLDER;
+};
+static_assert(sizeof(ReanimatorBlendTransform) == 32);
+
 class ReanimatorTrackInstance
 {
 public:
     long long                      mBlendEndTimeNs;                  //+0x0
     long long                      mBlendDurationNs;                     //+0x4
-    ReanimatorTransform             mBlendTransform;                //+0x8
+    ReanimatorBlendTransform        mBlendTransform;                //+0x8
     float                           mShakeOverride;                 //+0x34
     float                           mShakeX;                        //+0x38
     float                           mShakeY;                        //+0x3C
@@ -274,38 +288,31 @@ public:
     ReanimationType                 mReanimationType;
     std::uint32_t                   mVariant;
     std::int64_t                    mStartTimeNs;
-    int                             mCurrentFrame;
     std::int64_t                    mFramePeriodNs;
     double                          mRootFrameScale;
     std::int64_t                    mPeriodNs;
     std::int64_t                    mCycleCrossings; // Only the last processed interval, never a lifetime count.
-    float                           mAnimRate;
-    std::uint32_t                   mPlaybackGeneration;
-    ReanimatorDefinition*           mDefinition;
-    ReanimLoopType                  mLoopType;
-    bool                            mDead;
-    int                             mFrameStart;
-    int                             mFrameCount;
-    int                             mFrameBasePose;
-    SexyTransform2D                 mOverlayMatrix;
-    Color                           mColorOverride;
-    ReanimatorTrackInstance*        mTrackInstances;
-    int                             mLoopCount;
-    ReanimationHolder*              mReanimationHolder;
-    bool                            mIsAttachment;
-    ReanimationDrawPhase            mBoardDrawPhase;
-    std::uint8_t                    mBoardDrawRowOrScreenPass;
-    int                             mDrawPosition;
-    Color                           mExtraAdditiveColor;
-    bool                            mEnableExtraAdditiveDraw;
-    Color                           mExtraOverlayColor;
-    bool                            mEnableExtraOverlayDraw;
     std::int64_t                    mLastFrameNs;
     double                          mRootDisplacement; // Completed _ground displacement, including mRootFrameScale.
     std::int64_t                    mFrameAgeNs; // Cached nanosecond remainder inside mCurrentFrame, not an update timestamp.
-    bool                            mHasLastFrame;
-    unsigned char                   mPendingTiming; // bit 0: prepared pose; bit 1: pending child interval
+    ReanimatorDefinition*           mDefinition;
+    ReanimatorTrackInstance*        mTrackInstances;
+    ReanimationHolder*              mReanimationHolder;
+    int                             mCurrentFrame;
+    float                           mAnimRate;
+    std::uint32_t                   mPlaybackGeneration;
+    ReanimLoopType                  mLoopType;
+    int                             mFrameStart;
+    int                             mFrameCount;
+    int                             mFrameBasePose;
+    int                             mLoopCount;
+    SexyTransform2D                 mOverlayMatrix;
+    Color                           mColorOverride;
+    Color                           mExtraAdditiveColor;
+    Color                           mExtraOverlayColor;
+    int                             mDrawPosition;
     FilterEffect                    mFilterEffect;
+    uint32_t                        mGroupOccMask;
     // ── P4 派生活动/分组掩码（2026-10-02，bench_reanim_trackwalk 裁决：
     // 掩码跳过 11~22% vs 布局拆段 94~97%，故 112B 轨道结构体原样不拆）──
     // mActiveMask 位=轨道下标（4 字=256 位，实测最大 def 171 轨；超 256
@@ -317,7 +324,15 @@ public:
     // 重建。mGroupOccMask 位=分组号（0..17），只置位不清——空分组多跑
     // 一遍无害，漏位才会丢绘制。均不入盘（派生态）。
     uint64_t                        mActiveMask[kReanimActiveMaskWords];
-    uint32_t                        mGroupOccMask;
+    ReanimationDrawPhase            mBoardDrawPhase;
+    std::uint8_t                    mBoardDrawRowOrScreenPass;
+    bool                            mDead;
+    bool                            mIsAttachment;
+    bool                            mEnableExtraAdditiveDraw;
+    bool                            mEnableExtraOverlayDraw;
+    bool                            mHasLastFrame;
+    unsigned char                   mPendingTiming; // bit 0: prepared pose; bit 1: pending child interval
+
 public:
     Reanimation();
     ~Reanimation();
@@ -357,7 +372,7 @@ public:
     void                            GetTransformAtTime(int theTrackIndex, ReanimatorTransform* theTransform, const ReanimatorFrameTime* theFrameTime);
     void                            GetFrameTime(ReanimatorFrameTime* theFrameTime);
     int                             FindTrackIndex(ReanimTrackId theTrackId);
-    void                            AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId);
+    void                            AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity = 2);
     void                            GetAttachmentOverlayMatrix(int theTrackIndex, SexyTransform2D& theOverlayMatrix);
     /*inline*/ void                 SetFramesForLayer(ReanimTrackId theTrackId);
     // index 直达版：theTrackIndex 由 FindTrackIndex 预解，id 版
@@ -378,7 +393,7 @@ public:
     void                            AssignRenderGroupToRange(const ReanimTrackIdRange& theRange, int theRenderGroup);
     void                            PropogateColorToAttachments();
     bool                            ShouldTriggerTimedEvent(float theEventTime);
-    AttachEffect*                   AttachParticleToTrack(ReanimTrackId theTrackId, TodParticleSystem* theParticleSystem, float thePosX, float thePosY);
+    AttachEffect*                   AttachParticleToTrack(ReanimTrackId theTrackId, TodParticleCluster* theParticleCluster, float thePosX, float thePosY);
     void                            GetTrackBasePoseMatrix(int theTrackIndex, SexyTransform2D& theBasePosMatrix);
     bool                            IsTrackShowing(ReanimTrackId theTrackId);
     void                            SetTruncateDisappearingFrames(ReanimTrackId theTrackId, bool theTruncateDisappearingFrames);

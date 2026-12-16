@@ -24,6 +24,7 @@
 #include "Dat64TimeSchema.h"
 #include <span>
 
+#include <bitset>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
@@ -100,80 +101,68 @@ void SaveGameContext::SyncInt(int& theInt)
 
 namespace
 {
-template <typename T>
-void SyncDat64Object(SaveGameContext& theContext, T& theObject)
+// DAT64 records are byte-aligned and length-prefixed. The returned view is
+// valid until the next buffer write. Readers only borrow the validated bytes.
+std::span<LegacyByte> SyncRecordBlock(SaveGameContext& context, size_t size)
 {
-	std::vector<LegacyByte> aDat64Bytes(Dat64Layout<T>::Size(), 0);
-	if (!theContext.mReading)
+	auto& buffer = context.mBuffer;
+	constexpr size_t maxBytes = INT_MAX / 8;
+	if (context.mFailed || size > maxBytes || buffer.mData.size() > maxBytes)
 	{
-		Dat64Layout<T>::Write(aDat64Bytes.data(), theObject);
+		context.mFailed = true;
+		return {};
 	}
-
-	theContext.SyncBytes(
-		aDat64Bytes.data(),
-		static_cast<int>(aDat64Bytes.size()));
-	if (theContext.mReading && !theContext.mFailed)
+	if (context.mReading)
 	{
-		Dat64Layout<T>::Read(theObject, aDat64Bytes.data());
+		int length = 0;
+		context.SyncInt(length);
+		if (context.mFailed || length != static_cast<int>(size) || context.ByteLeftToRead() < length)
+		{
+			context.mFailed = true;
+			return {};
+		}
+		const size_t start = buffer.mReadBitPos / 8;
+		buffer.mReadBitPos += length * 8;
+		return std::span(buffer.mData).subspan(start, size);
 	}
+	if (buffer.mData.size() + 4 + size > maxBytes)
+	{
+		context.mFailed = true;
+		return {};
+	}
+	buffer.WriteLong(static_cast<int>(size));
+	const size_t start = buffer.mData.size();
+	buffer.mData.resize(start + size);
+	buffer.mDataBitSize = buffer.mWriteBitPos = static_cast<int>(buffer.mData.size() * 8);
+	return std::span(buffer.mData).subspan(start, size);
 }
 
-// Validate the ID/free-list graph before publishing any loaded pool state.
-// A free ID is the next slot index, ending at used-count; active IDs embed
-// their slot index in the low 16 bits. No object or pointer is read here.
-bool ValidateDataArraySlots(const LegacyByte* theBlock, size_t theStride,
-    size_t theIDOffset, unsigned int theUsed, unsigned int theSize,
-    unsigned int theFreeHead)
+template <typename T>
+void SyncDat64Object(SaveGameContext& context, T& object)
 {
-    const auto ReadID = [&](unsigned int theIndex)
-    {
-        unsigned int anID = 0;
-        std::memcpy(&anID, theBlock + theIndex * theStride + theIDOffset, sizeof(anID));
-        return anID;
-    };
-    unsigned int anActiveCount = 0;
-    for (unsigned int i = 0; i < theUsed; ++i)
-    {
-        const unsigned int anID = ReadID(i);
-        if (anID & DATA_ARRAY_KEY_MASK)
-        {
-            if ((anID & DATA_ARRAY_INDEX_MASK) != i)
-                return false;
-            ++anActiveCount;
-        }
-        else if (anID > theUsed)
-            return false;
-    }
-    if (anActiveCount != theSize)
-        return false;
-
-    unsigned int aNext = theFreeHead;
-    for (unsigned int i = 0; i < theUsed - theSize; ++i)
-    {
-        if (aNext >= theUsed)
-            return false;
-        aNext = ReadID(aNext);
-        if (aNext & DATA_ARRAY_KEY_MASK)
-            return false;
-    }
-    // An early end, cycle or unreachable free slot cannot satisfy both the
-    // exact number of free links above and this terminal sentinel.
-    return aNext == theUsed;
+	auto bytes = SyncRecordBlock(context, Dat64Layout<T>::Size());
+	if (context.mFailed)
+		return;
+	if (context.mReading)
+		Dat64Layout<T>::Read(object, bytes.data());
+	else
+		Dat64Layout<T>::Write(bytes.data(), object);
 }
 
 std::vector<std::int64_t> ParticleSampleTimes(Board& board)
 {
     auto& effects = *board.mApp->mEffectSystem;
-    auto& systems = effects.mParticleHolder->mParticleSystems;
+    auto& systems = effects.mParticleHolder->mParticleClusters;
     const auto battle = static_cast<std::int64_t>(board.mLevelTimeNs);
     const auto visual = effects.mReanimationHolder->mVisualTimeNs;
-    std::vector<std::int64_t> samples(systems.mMaxSize, battle);
+    std::vector<std::int64_t> samples(systems.mMaxUsedCount, battle);
+    if (!systems.mSize) return samples;
     const auto assign = [&](AttachmentID id, std::int64_t now) {
         if (auto* attachment = effects.mAttachmentHolder->mAttachments.DataArrayTryToGet(static_cast<unsigned int>(id)))
             for (int i = 0; i < attachment->mNumEffects; ++i)
-                if (attachment->mEffectArray[i].mEffectType == EFFECT_PARTICLE)
-                    if (auto* particle = systems.DataArrayTryToGet(attachment->mEffectArray[i].mEffectID))
-                        samples[systems.DataArrayIndexOf(particle)] = now;
+                if (attachment->EffectAt(i).mEffectType == EFFECT_PARTICLE)
+                    if (auto* particle = systems.Find(attachment->EffectAt(i).mEffectID))
+                        samples[particle->mSlot] = now;
     };
     Reanimation* animation = nullptr;
     while (effects.mReanimationHolder->mReanimations.IterateNext(animation))
@@ -186,285 +175,458 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
             zombie->mFromWave == Zombie::ZOMBIE_WAVE_UI ? visual : battle);
     if (board.mCutScene)
         for (auto id : board.mCutScene->mVisualParticleIDs)
-            if (auto* particle = systems.DataArrayTryToGet(static_cast<unsigned int>(id)))
-                samples[systems.DataArrayIndexOf(particle)] = visual;
+            if (auto* particle = systems.Find(static_cast<unsigned int>(id)))
+                samples[particle->mSlot] = visual;
     if (board.mPoolIntroVisual && board.mApp->mGameScene == SCENE_LEVEL_INTRO &&
         !board.mCutScene->IsSurvivalRepick())
-        if (auto* particle = systems.DataArrayTryToGet(static_cast<unsigned int>(board.mPoolSparklyParticleID)))
-            samples[systems.DataArrayIndexOf(particle)] = visual;
+        if (auto* particle = systems.Find(static_cast<unsigned int>(board.mPoolSparklyParticleID)))
+            samples[particle->mSlot] = visual;
     return samples;
 }
 
-template <typename T>
-void SyncDat64DataArray(
-	SaveGameContext& theContext,
-	DataArray<T>& theDataArray, std::span<const std::int64_t> particleTimes = {})
+// DAT64 6.1 pool: next generation, high water mark, live count, byte length,
+// uint16 free indices in stack order, then (packed ID, payload) in slot order.
+// AttachEffect payloads contain only their live effect prefix.
+constexpr size_t EffectBytes = 4 + 1 + 9 * sizeof(float);
+constexpr size_t AttachmentBytes(unsigned count) { return 1 + count * EffectBytes; }
+
+// Bits 5-6 encode fixed capacity. Bit 7 retains the empty/dead wire flag.
+constexpr unsigned AttachmentCapacity(unsigned tag)
 {
-	if (theContext.mFailed)
-		return;
-	unsigned int aFreeListHead = theDataArray.LegacyFreeHead();
-	unsigned int aMaxUsedCount = theDataArray.mMaxUsedCount;
-	unsigned int aSize = theDataArray.mSize;
-	theContext.SyncUint(aFreeListHead);
-	theContext.SyncUint(aMaxUsedCount);
-	theContext.SyncUint(aSize);
+	constexpr unsigned capacities[] = {1, 2, 4, MAX_EFFECTS_PER_ATTACHMENT};
+	return capacities[(tag >> 5) & 3];
+}
 
-	const size_t aDat64ItemSize = Dat64Layout<T>::SlotSize();  // 文件步长（非原生步长）
-	if (theContext.mFailed || aMaxUsedCount > theDataArray.mMaxSize ||
-		aSize > aMaxUsedCount || aFreeListHead > aMaxUsedCount ||
-		aMaxUsedCount > static_cast<size_t>(INT_MAX) / aDat64ItemSize)
+void WriteAttachment(LegacyByte* out, const AttachEffect& attachment, unsigned capacity)
+{
+	const unsigned code = capacity == MAX_EFFECTS_PER_ATTACHMENT ? 3 : std::countr_zero(capacity);
+	*out++ = static_cast<LegacyByte>((code << 5) | (attachment.mNumEffects ? attachment.mNumEffects : 0x80));
+	for (int i = 0; i < attachment.mNumEffects; ++i)
 	{
-		theContext.mFailed = true;
-		return;
-	}
-
-	const size_t aDat64BlockSize =
-		static_cast<size_t>(aMaxUsedCount) * aDat64ItemSize;
-	std::vector<LegacyByte> aDat64Block(aDat64BlockSize, 0);
-	LegacyByte anEmptyBlockByte = 0;
-	if (!theContext.mReading)
-	{
-		for (unsigned int i = 0; i < theDataArray.mMaxUsedCount; ++i)
-		{
-			auto& aNativeItem = theDataArray.mBlock[i];
-			LegacyByte* aDat64Item = aDat64Block.data() + i * aDat64ItemSize;
-			if (aNativeItem.mGeneration != 0)
-			{
-				if constexpr (std::is_same_v<T, TodParticle> || std::is_same_v<T, TodParticleEmitter>)
-                {
-                    const auto* system = [&] {
-                        if constexpr (std::is_same_v<T, TodParticle>) return aNativeItem.mItem.mParticleEmitter->mParticleSystem;
-                        else return aNativeItem.mItem.mParticleSystem;
-                    }();
-                    Dat64Layout<T>::Write(aDat64Item, aNativeItem.mItem,
-                        particleTimes[system->mParticleHolder->mParticleSystems.DataArrayIndexOf(system)]);
-                }
-                else Dat64Layout<T>::Write(aDat64Item, aNativeItem.mItem);
-				const unsigned int anID = aNativeItem.PackedID();
-				std::memcpy(aDat64Item + Dat64Layout<T>::Size(), &anID, sizeof(anID));
-			}
-		}
-		unsigned int aNextFree = aMaxUsedCount;
-		for (unsigned int aSlot : theDataArray.FreeSlots())
-		{
-			LegacyByte* aDat64Item = aDat64Block.data() + aSlot * aDat64ItemSize;
-			std::memcpy(aDat64Item + Dat64Layout<T>::Size(), &aNextFree, sizeof(aNextFree));
-			aNextFree = aSlot;
-		}
-	}
-
-	theContext.SyncBytes(
-		aDat64Block.empty() ? &anEmptyBlockByte : aDat64Block.data(),
-		static_cast<int>(aDat64Block.size()));
-	if (!theContext.mReading || theContext.mFailed)
-	{
-		return;
-	}
-
-	if (!ValidateDataArraySlots(aDat64Block.data(), aDat64ItemSize,
-		Dat64Layout<T>::Size(), aMaxUsedCount, aSize, aFreeListHead))
-	{
-		theContext.mFailed = true;
-		return;
-	}
-	theDataArray.DataArrayFreeAll();
-	theDataArray.mMaxUsedCount = aMaxUsedCount;
-	theDataArray.mSize = aSize;
-	try
-	{
-		for (unsigned int i = 0; i < aMaxUsedCount; ++i)
-		{
-			const LegacyByte* aDat64Item =
-				aDat64Block.data() + i * aDat64ItemSize;
-			unsigned int anID = 0U;
-			std::memcpy(
-				&anID,
-				aDat64Item + Dat64Layout<T>::Size(),
-				sizeof(anID));
-			T* aNativeItem = theDataArray.DataArrayPrepareItemForLoad(i, anID);
-			if (aNativeItem != nullptr)
-			{
-				if constexpr (std::is_same_v<T, Reanimation>)
-					Dat64Layout<T>::Read(*aNativeItem, aDat64Item,
-						gEffectSystem ? gEffectSystem->mReanimationHolder.get() : nullptr);
-				else
-					Dat64Layout<T>::Read(*aNativeItem, aDat64Item);
-			}
-		}
-		theDataArray.DataArrayRestoreFreeStack(aFreeListHead);
-	}
-	catch (...)
-	{
-		theDataArray.DataArrayRepairAfterFailedLoad();
-		throw;
+		const auto& effect = attachment.EffectAt(i);
+		std::memcpy(out, &effect.mEffectID, 4);
+		out[4] = static_cast<LegacyByte>(effect.mEffectType |
+			(effect.mDontDrawIfParentHidden ? 0x40 : 0) | (effect.mDontPropogateColor ? 0x80 : 0));
+		std::memcpy(out + 5, effect.mOffset.m, sizeof(effect.mOffset.m));
+		out += EffectBytes;
 	}
 }
 
-void SyncDat64BoardState(
-	SaveGameContext& theContext,
-	Board& theBoard)
+void ReadAttachment(AttachEffect& attachment, const LegacyByte* in)
 {
-	std::vector<LegacyByte> aDat64Bytes(Dat64Layout<Board>::Size(), 0);
-	if (!theContext.mReading)
+	const auto count = static_cast<std::uint8_t>(*in++ & 0x1f);
+	for (int i = 0; i < count; ++i)
 	{
-		Dat64Layout<Board>::Write(aDat64Bytes.data(), theBoard);
+		auto& effect = attachment.EffectAt(i);
+		std::memcpy(&effect.mEffectID, in, 4);
+		effect.mEffectType = static_cast<EffectType>(in[4] & 0x3f);
+		effect.mDontDrawIfParentHidden = (in[4] & 0x40) != 0;
+		effect.mDontPropogateColor = (in[4] & 0x80) != 0;
+		std::memcpy(effect.mOffset.m, in + 5, sizeof(effect.mOffset.m));
+		in += EffectBytes;
 	}
-
-	theContext.SyncBytes(
-		aDat64Bytes.data(),
-		static_cast<int>(aDat64Bytes.size()));
-	if (theContext.mReading && !theContext.mFailed)
-	{
-		Dat64Layout<Board>::Read(theBoard, aDat64Bytes.data());
-	}
+	attachment.mNumEffects = count;
 }
 
-void SyncDat64TrackInstances(
-	SaveGameContext& theContext,
-	ReanimatorTrackInstance* theTrackInstances,
-	ReanimationType theType,
-	const ReanimatorTrackArray& theTracks)
+template<class T>
+bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsigned live)
 {
-	const int aTrackCount = theTracks.count;
-	const size_t aTrackSize = Dat64Layout<ReanimatorTrackInstance>::Size();
-	if (aTrackCount < 0 || static_cast<size_t>(aTrackCount) > INT_MAX / aTrackSize)
-	{
-		theContext.mFailed = true;
-		return;
-	}
+	const size_t freeBytes = (used - live) * sizeof(std::uint16_t);
+	if (bytes.size() < freeBytes)
+		return false;
+	if constexpr (!std::is_same_v<T, AttachEffect>)
+		if (bytes.size() != freeBytes + live * (4 + Dat64Layout<T>::Size()))
+			return false;
 
-	size_t aDat64Size = static_cast<size_t>(aTrackCount) * aTrackSize;
-	int aMissingTrack = -1;
-	if (theContext.mReading && aTrackCount > 0 && theContext.ByteLeftToRead() >= 4)
+	// Every index must occur exactly once, either free or live.
+	std::vector<bool> seen(used);
+	for (size_t at = 0; at < freeBytes; at += 2)
 	{
-		const int aStemTrack = LevelSaveFormat::MissingHdStemTrack(theType, aTrackCount - 1);
-		if (aStemTrack >= 0 && theTracks.tracks[aStemTrack].mTrackId == ReanimTrackId::stalk_top)
-		{
-			// SyncBytes still validates and consumes the length and the complete block.
-			const int aReadPos = theContext.mBuffer.mReadBitPos;
-			const auto aStoredSize = theContext.mBuffer.ReadLong();
-			theContext.mBuffer.mReadBitPos = aReadPos;
-			if (aStoredSize == static_cast<long>(aDat64Size - aTrackSize))
-			{
-				aMissingTrack = aStemTrack;
-				aDat64Size -= aTrackSize;
-			}
-		}
+		std::uint16_t index;
+		std::memcpy(&index, bytes.data() + at, 2);
+		if (index >= used || seen[index])
+			return false;
+		seen[index] = true;
 	}
-	std::vector<LegacyByte> aDat64Bytes(aDat64Size, 0);
-	if (!theContext.mReading)
+	bytes = bytes.subspan(freeBytes);
+	unsigned next = 0;
+	for (unsigned remaining = live; remaining;)
 	{
-		for (int i = 0; i < aTrackCount; ++i)
+		if (bytes.size() < 4)
+			return false;
+		unsigned id;
+		std::memcpy(&id, bytes.data(), 4);
+		const unsigned index = id & DATA_ARRAY_INDEX_MASK;
+		if (!(id & DATA_ARRAY_KEY_MASK) || index < next || index >= used || seen[index])
+			return false;
+		next = index + 1;
+		bytes = bytes.subspan(4);
+		if constexpr (std::is_same_v<T, AttachEffect>)
 		{
-			Dat64Layout<ReanimatorTrackInstance>::Write(
-				aDat64Bytes.data() + i * aTrackSize,
-				theTrackInstances[i]);
-		}
-	}
-
-	theContext.SyncBytes(
-		aDat64Bytes.data(),
-		static_cast<int>(aDat64Bytes.size()));
-	if (!theContext.mReading || theContext.mFailed)
-	{
-		return;
-	}
-
-	const auto* aSavedTrack = aDat64Bytes.data();
-	for (int i = 0; i < aTrackCount; ++i)
-	{
-		if (i == aMissingTrack)
-		{
-			std::construct_at(theTrackInstances + i);
-			continue;
-		}
-		Dat64Layout<ReanimatorTrackInstance>::Read(theTrackInstances[i], aSavedTrack);
-		aSavedTrack += aTrackSize;
-	}
-}
-}
-
-//0x4814C0
-void SaveGameContext::SyncReanimationDef(ReanimatorDefinition*& theDefinition)
-{
-	if (mReading)
-	{
-		int aReanimType;
-		SyncInt(aReanimType);
-		// SyncInt returns zero on failure. Do not publish definition zero
-		// without tracks: a partially loaded Reanimation must remain destructible.
-		if (mFailed)
-			return;
-		if (aReanimType == (int)ReanimationType::REANIM_NONE)
-		{
-			theDefinition = nullptr;
-		}
-		else if (aReanimType >= 0 && aReanimType < (int)ReanimationType::NUM_REANIMS)
-		{
-			ReanimatorEnsureDefinitionLoaded((ReanimationType)aReanimType, true);
-			theDefinition = &gReanimatorDefArray[aReanimType];
+			if (bytes.empty())
+				return false;
+			const unsigned count = bytes[0] & 0x1f;
+			const unsigned capacity = AttachmentCapacity(bytes[0]);
+			if (count > capacity || capacity > remaining || capacity > used - index ||
+				((bytes[0] & 0x80) != 0) != (count == 0) || bytes.size() < AttachmentBytes(count))
+				return false;
+			for (unsigned j = 1; j < capacity; ++j)
+				if (seen[index + j]) return false;
+			next = index + capacity;
+			remaining -= capacity;
+			for (unsigned j = 0; j < count; ++j)
+				if ((bytes[5 + j * EffectBytes] & 0x3f) > EFFECT_OTHER)
+					return false;
+			bytes = bytes.subspan(AttachmentBytes(count));
 		}
 		else
 		{
-			mFailed = true;
+			--remaining;
+			bytes = bytes.subspan(Dat64Layout<T>::Size());
+		}
+	}
+	return bytes.empty();
+}
+
+template<class T, unsigned Capacity, unsigned MaxRun>
+void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool, unsigned live, std::span<const std::int64_t> particleTimes)
+{
+	const size_t freeBytes = (pool.mMaxUsedCount - live) * sizeof(std::uint16_t);
+	size_t length = freeBytes;
+	if constexpr (std::is_same_v<T, AttachEffect>)
+	{
+		AttachEffect* item = nullptr;
+		while (pool.IterateNext(item))
+		{
+			if (item->mNumEffects > pool.DataArrayRun(pool.DataArrayGetID(item)).size())
+			{
+				context.mFailed = true;
+				return;
+			}
+			length += 4 + AttachmentBytes(item->mNumEffects);
+		}
+	}
+	else
+		length += live * (4 + Dat64Layout<T>::Size());
+
+	auto bytes = SyncRecordBlock(context, length);
+	if (context.mFailed)
+		return;
+	auto* out = bytes.data() + freeBytes;
+	if constexpr (MaxRun > 1)
+	{
+		// Buddy blocks have no stack order. Emit holes in ascending order.
+		auto* hole = bytes.data();
+		for (unsigned i = 0; i < pool.mMaxUsedCount;)
+		{
+			if (pool.mBlock[i].mGeneration)
+			{
+				if constexpr (std::is_same_v<T, TodParticle>)
+					++i;
+				else
+					i += static_cast<unsigned>(pool.DataArrayRun(pool.mBlock[i].PackedID(i)).size());
+				continue;
+			}
+			const auto index = static_cast<std::uint16_t>(i++);
+			std::memcpy(hole, &index, sizeof(index));
+			hole += sizeof(index);
+		}
+	}
+	else if (freeBytes)
+		std::memcpy(bytes.data(), pool.FreeSlots().data(), freeBytes);
+	for (unsigned index = 0; index < pool.mMaxUsedCount; ++index)
+	{
+		const auto& slot = pool.mBlock[index];
+		if (!slot.mGeneration)
+			continue;
+		const auto id = slot.PackedID(index);
+		std::memcpy(out, &id, 4);
+		out += 4;
+		const auto& item = slot.mItem;
+		if constexpr (std::is_same_v<T, AttachEffect>)
+		{
+			WriteAttachment(out, item, static_cast<unsigned>(pool.DataArrayRun(id).size()));
+			out += AttachmentBytes(item.mNumEffects);
+		}
+		else
+		{
+			std::int64_t sample = 0;
+			if constexpr (std::is_same_v<T, TodParticle> || std::is_same_v<T, TodParticleEmitter>)
+			{
+				const auto* system = [&] {
+					if constexpr (std::is_same_v<T, TodParticle>) return item.mParticleEmitter->mParticleCluster;
+					else return item.mParticleCluster;
+				}();
+				sample = particleTimes[system->mSlot];
+			}
+			Dat64Layout<T>::Write(out, item, sample);
+			out += Dat64Layout<T>::Size();
+		}
+	}
+	TOD_ASSERT(out == bytes.data() + length);
+}
+
+template<class T, unsigned Capacity, unsigned MaxRun>
+void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool,
+	std::span<const std::int64_t> particleTimes = {})
+{
+	if (context.mFailed)
+		return;
+	unsigned nextKey = pool.mNextKey;
+	unsigned used = pool.mMaxUsedCount;
+	unsigned live = pool.mSize;
+	if constexpr (std::is_same_v<T, TodParticle>)
+	{
+		// Only published IDs have disk records. Reserved tails are holes on disk.
+		if (!context.mReading)
+		{
+			live = 0;
+			for (unsigned i = 0; i < used; ++i)
+				live += pool.mBlock[i].mGeneration != 0;
+		}
+	}
+	context.SyncUint(nextKey);
+	context.SyncUint(used);
+	context.SyncUint(live);
+	if (!context.mReading)
+	{
+		WritePool(context, pool, live, particleTimes);
+		return;
+	}
+
+	// The entire pool stream has been validated before SyncBoard mutates anything.
+	int length = 0;
+	context.SyncInt(length);
+	if (context.mFailed || length < 0 || length > context.ByteLeftToRead())
+	{
+		context.mFailed = true;
+		return;
+	}
+	const auto* in = context.mBuffer.GetDataPtr() + context.mBuffer.mReadBitPos / 8;
+	context.mBuffer.mReadBitPos += length * 8;
+	pool.DataArrayFreeAll();
+	pool.mMaxUsedCount = used;
+	pool.mNextKey = nextKey;
+	const size_t freeBytes = (used - live) * sizeof(std::uint16_t);
+	if constexpr (std::is_same_v<T, TodParticle>)
+	{
+		in += freeBytes;
+		for (unsigned i = 0; i < live; ++i)
+		{
+			unsigned id;
+			std::memcpy(&id, in, 4);
+			in += 4;
+			auto* particle = pool.DataArrayRestoreContiguous(id, 1);
+			if (!particle)
+			{
+				context.mFailed = true;
+				return;
+			}
+			Dat64Layout<T>::Read(*particle, in);
+			in += Dat64Layout<T>::Size();
+		}
+	}
+	else if constexpr (MaxRun > 1)
+	{
+		// Preflight proved the run heads, capacities and hole list partition [0, used).
+		in += freeBytes;
+		while (pool.mSize < live)
+		{
+			unsigned id;
+			std::memcpy(&id, in, 4);
+			in += 4;
+			auto* head = pool.DataArrayRestoreContiguous(id, AttachmentCapacity(*in));
+			if (!head)
+			{
+				context.mFailed = true;
+				return;
+			}
+			ReadAttachment(*head, in);
+			in += AttachmentBytes(head->mNumEffects);
 		}
 	}
 	else
 	{
-		int aReanimType = (int)ReanimationType::REANIM_NONE;
-		for (int i = 0; i < (int)ReanimationType::NUM_REANIMS; i++)
+		pool.mFreeCount = used - live;
+		if (freeBytes)
+			std::memcpy(pool.mFreeSlots.data() + 1, in, freeBytes);
+		in += freeBytes;
+		try
 		{
-			ReanimatorDefinition* aDef = &gReanimatorDefArray[i];
-			if (theDefinition == aDef)
+			for (unsigned i = 0; i < live; ++i)
 			{
-				aReanimType = i;
-				break;
+				unsigned id;
+				std::memcpy(&id, in, 4);
+				in += 4;
+				T* item = pool.DataArrayPrepareItemForLoad(id & DATA_ARRAY_INDEX_MASK, id);
+				++pool.mSize;
+				if constexpr (std::is_same_v<T, Reanimation>)
+					Dat64Layout<T>::Read(*item, in, gEffectSystem ? gEffectSystem->mReanimationHolder.get() : nullptr);
+				else
+					Dat64Layout<T>::Read(*item, in);
+				in += Dat64Layout<T>::Size();
 			}
 		}
-		SyncInt(aReanimType);
+		catch (...)
+		{
+			pool.DataArrayRepairAfterFailedLoad();
+			throw;
+		}
 	}
+}
+
+// One mask byte per track. The six groups follow in mask order. A default
+// track needs no payload, including its default blend pose and white color.
+enum TrackField : unsigned
+{
+	Blend = 1, Shake = 2, Attached = 4, Group = 8, Tint = 16, Options = 32
+};
+
+unsigned TrackMask(const ReanimatorTrackInstance& track)
+{
+	constexpr ReanimatorBlendTransform defaultPose{};
+	unsigned mask = 0;
+	if (track.mBlendEndTimeNs || track.mBlendDurationNs ||
+		std::memcmp(&track.mBlendTransform, &defaultPose, sizeof(defaultPose)))
+		mask |= Blend;
+	if (std::bit_cast<unsigned>(track.mShakeOverride) || std::bit_cast<unsigned>(track.mShakeX) ||
+		std::bit_cast<unsigned>(track.mShakeY))
+		mask |= Shake;
+	if (track.mAttachmentID != ATTACHMENTID_NULL) mask |= Attached;
+	if (track.mRenderGroup != RENDER_GROUP_NORMAL) mask |= Group;
+	if (track.mTrackColor != Color::White) mask |= Tint;
+	if (track.mIgnoreClipRect || !track.mTruncateDisappearingFrames ||
+		track.mIgnoreColorOverride || track.mIgnoreExtraAdditiveColor)
+		mask |= Options;
+	return mask;
+}
+
+size_t TrackBytes(unsigned mask)
+{
+	return ((mask & Blend) ? 48 : 0) + ((mask & Shake) ? 12 : 0) +
+		((mask & Attached) ? 4 : 0) + ((mask & Group) ? 4 : 0) +
+		((mask & Tint) ? 16 : 0) + ((mask & Options) ? 1 : 0);
+}
+
+template<bool Reading>
+bool SyncTrackFields(ReanimatorTrackInstance& track, unsigned mask, LegacyByte*& cursor)
+{
+	static_assert(sizeof(ReanimatorBlendTransform) == 32 && sizeof(Color) == 16);
+	static_assert(sizeof(AttachmentID) == 4 && sizeof(int) == 4);
+	auto field = [&](auto& value)
+	{
+		if constexpr (Reading)
+			std::memcpy(&value, cursor, sizeof(value));
+		else
+			std::memcpy(cursor, &value, sizeof(value));
+		cursor += sizeof(value);
+	};
+	if (mask & Blend)
+	{
+		field(track.mBlendEndTimeNs);
+		field(track.mBlendDurationNs);
+		field(track.mBlendTransform);
+		if constexpr (Reading)
+			if (track.mBlendDurationNs < 0 || (track.mBlendEndTimeNs && !track.mBlendDurationNs))
+				return false;
+	}
+	if (mask & Shake)
+	{
+		field(track.mShakeOverride);
+		field(track.mShakeX);
+		field(track.mShakeY);
+	}
+	if (mask & Attached) field(track.mAttachmentID);
+	if (mask & Group) field(track.mRenderGroup);
+	if (mask & Tint) field(track.mTrackColor);
+	if (mask & Options)
+	{
+		if constexpr (Reading)
+		{
+			const unsigned flags = *cursor++;
+			if (flags > 15) return false;
+			track.mIgnoreClipRect = (flags & 1) != 0;
+			track.mTruncateDisappearingFrames = (flags & 2) != 0;
+			track.mIgnoreColorOverride = (flags & 4) != 0;
+			track.mIgnoreExtraAdditiveColor = (flags & 8) != 0;
+		}
+		else
+			*cursor++ = static_cast<LegacyByte>(unsigned(track.mIgnoreClipRect) |
+				(track.mTruncateDisappearingFrames << 1) | (track.mIgnoreColorOverride << 2) |
+				(track.mIgnoreExtraAdditiveColor << 3));
+	}
+	return true;
+}
+
+void SyncDat64TrackInstances(SaveGameContext& context, ReanimatorTrackInstance* tracks, int count)
+{
+	auto masks = SyncRecordBlock(context, count);
+	if (context.mFailed) return;
+	const auto offset = masks.data() - context.mBuffer.mData.data();
+	size_t length = 0;
+	for (int i = 0; i < count; ++i)
+	{
+		if (!context.mReading)
+			masks[i] = static_cast<LegacyByte>(TrackMask(tracks[i]));
+		if (masks[i] > 63)
+		{
+			context.mFailed = true;
+			return;
+		}
+		length += TrackBytes(masks[i]);
+	}
+	auto payload = SyncRecordBlock(context, length);
+	if (context.mFailed) return;
+	// Appending the payload can relocate the output buffer.
+	const auto* tags = context.mBuffer.mData.data() + offset;
+	auto* cursor = payload.data();
+	for (int i = 0; i < count; ++i)
+	{
+		if (context.mReading)
+		{
+			std::construct_at(tracks + i);
+			if (tags[i] && !SyncTrackFields<true>(tracks[i], tags[i], cursor))
+			{
+				context.mFailed = true;
+				return;
+			}
+		}
+		else if (tags[i])
+			SyncTrackFields<false>(tracks[i], tags[i], cursor);
+	}
+}
 }
 
 //0x481710
 // 【存档层 TodList 三件套已删（2026-10-02）】SwapDataIDLists/SyncDataIDList/
-// ValidateOwnedDataIDs 自 P3 名册化起零调用（名册块内联于 SyncParticleSystem/
+// ValidateOwnedDataIDs 自 P3 名册化起零调用（名册块内联于 SyncParticleCluster/
 // SyncParticleEmitter，磁盘格式 count+N×4B 逐字节不变）——随 TodList 模板
 // 退役一并删除，防回退参考不再保留。
 
 //0x4817C0
-static void SyncParticleEmitter(TodParticleSystem* theParticleSystem, TodParticleEmitter* theParticleEmitter, SaveGameContext& theContext)
+static void SyncParticleEmitter(TodParticleCluster* theParticleCluster, TodParticleEmitter* theParticleEmitter, SaveGameContext& theContext)
 {
 	if (theContext.mFailed)
 		return;
-	if (!theParticleSystem || !theParticleEmitter ||
-		!theParticleSystem->mParticleDef || !theParticleSystem->mParticleHolder)
+	if (!theParticleCluster || !theParticleEmitter ||
+		!theParticleCluster->Definition() || !theParticleCluster->mParticleHolder)
 	{
 		theContext.mFailed = true;
 		return;
 	}
-	int aEmitterDefIndex = 0;
-	if (theContext.mReading)
+	const auto& definition = *theParticleCluster->Definition();
+	int aEmitterDefIndex = theParticleEmitter->mDefinitionIndex;
+	theContext.SyncInt(aEmitterDefIndex);
+	if (theContext.mFailed || aEmitterDefIndex < 0 || aEmitterDefIndex >= definition.mEmitterDefCount ||
+		(!theContext.mReading && theParticleEmitter->mEmitterDef != &definition.mEmitterDefs[aEmitterDefIndex]))
 	{
-		theContext.SyncInt(aEmitterDefIndex);
-		if (theContext.mFailed || aEmitterDefIndex < 0 ||
-			aEmitterDefIndex >= theParticleSystem->mParticleDef->mEmitterDefCount)
-		{
-			theContext.mFailed = true;
-			return;
-		}
-	}
-	else
-	{
-		aEmitterDefIndex = ((intptr_t)theParticleEmitter->mEmitterDef - (intptr_t)theParticleSystem->mParticleDef->mEmitterDefs) / sizeof(TodEmitterDefinition);
-		theContext.SyncInt(aEmitterDefIndex);
+		theContext.mFailed = true;
+		return;
 	}
 
-	auto& aHolder = *theParticleSystem->mParticleHolder;
-	// 粒子名册（2026-10-04 P3 第二步连续化）：磁盘格式不变——count(int)+
-	// N×4B ID 序列逐字节同旧 SyncDataIDList（头→尾序=新→旧）；读写走侧表
-	//（尾存=旧→新，边界处倒序折算）；装载先攒局部数组，全部成功后一次
-	// 性清册+入册（失败时池自持已建粒子，原册不动——与旧临时链表语义同）
-	constexpr int kMaxParticleRoster = 1024;
+	auto& aHolder = *theParticleCluster->mParticleHolder;
+	// DAT64 stores individual IDs, newest first, independent of runtime batches.
+	constexpr int kMaxParticleRoster = MAX_PARTICLES_PER_EMITTER;
 	ParticleID aRosterScratch[kMaxParticleRoster];
 	int aRosterCount = 0;
 	if (theContext.mReading)
@@ -480,8 +642,7 @@ static void SyncParticleEmitter(TodParticleSystem* theParticleSystem, TodParticl
 		}
 		// 归属校验对齐原 ValidateOwnedDataIDs 语义：非空且不同才拒
 		//（裸恢复粒子 mParticleEmitter 为空，由本循环回填）+同池去重
-		static bool aSeenParticles[1024];
-		std::memset(aSeenParticles, 0, sizeof(aSeenParticles));
+		std::bitset<PARTICLE_POOL_CAPACITY> aSeenParticles;
 		for (int i = 0; i < aCountOnDisk; ++i)
 		{
 			unsigned int aDataID = 0;
@@ -490,7 +651,7 @@ static void SyncParticleEmitter(TodParticleSystem* theParticleSystem, TodParticl
 				return;
 			TodParticle* aParticle = aHolder.mParticles.DataArrayTryToGet(aDataID);
 			const unsigned int anIndex = aDataID & 0xFFFF;
-			if (aParticle == nullptr || anIndex >= 1024 || aSeenParticles[anIndex] ||
+			if (aParticle == nullptr || anIndex >= PARTICLE_POOL_CAPACITY || aSeenParticles[anIndex] ||
 				(aParticle->mParticleEmitter != nullptr && aParticle->mParticleEmitter != theParticleEmitter))
 			{
 				theContext.mFailed = true;
@@ -504,13 +665,13 @@ static void SyncParticleEmitter(TodParticleSystem* theParticleSystem, TodParticl
 	}
 	else
 	{
-		// 写路径：count 恰一次；头→尾序=新→旧=侧表倒序读
+		theParticleEmitter->CollectParticleIDs(aRosterScratch);
 		const int aCount = theParticleEmitter->ParticleRosterCount();
 		int aCountOnDisk = aCount;
 		theContext.SyncInt(aCountOnDisk);
 		for (int i = 0; i < aCount; ++i)
 		{
-			unsigned int aDataID = static_cast<unsigned int>(theParticleEmitter->ParticleRosterIDAt(aCount - 1 - i));
+			unsigned int aDataID = static_cast<unsigned int>(aRosterScratch[aCount - 1 - i]);
 			theContext.SyncBytes(&aDataID, sizeof(aDataID));
 			if (theContext.mFailed)
 				return;
@@ -518,27 +679,88 @@ static void SyncParticleEmitter(TodParticleSystem* theParticleSystem, TodParticl
 	}
 	if (theContext.mReading)
 	{
-		theParticleEmitter->mParticleSystem = theParticleSystem;
-		theParticleEmitter->mEmitterDef = &theParticleSystem->mParticleDef->mEmitterDefs[aEmitterDefIndex];
-		// 入册：盘上头→尾（新→旧）→侧表尾存（旧→新）= 倒序填
-		theParticleEmitter->ParticleRosterClear();
-		for (int i = aRosterCount - 1; i >= 0; --i)
-		{
-			TodParticle* aParticle = aHolder.mParticles.DataArrayTryToGet((unsigned int)aRosterScratch[i]);
-            // Restore ownership before rebuilding this pool-indexed cache.
-			theParticleEmitter->ParticleRosterAdd(aParticle);
-		}
+		theParticleEmitter->mParticleCluster = theParticleCluster;
+		theParticleEmitter->mDefinitionIndex = static_cast<std::uint16_t>(aEmitterDefIndex);
+		theParticleEmitter->mEmitterDef = &definition.mEmitterDefs[aEmitterDefIndex];
+		theParticleEmitter->RestoreBatches({aRosterScratch, static_cast<size_t>(aRosterCount)});
 	}
 }
 
+// DAT64 records individual emitter IDs before the owning systems' ordered
+// lists. Stage those records only during I/O, never serialize reserved tails.
+// The legacy cluster record is a wire projection only. Runtime ownership
+// belongs to the first emitter, including for clusters pending deletion.
+using SavedClusters = DataArray<TodParticleCluster, PARTICLE_CLUSTER_CAPACITY>;
+
+static void SyncClusterRecords(SaveGameContext& context, ParticleClusterIndex& index, SavedClusters& saved)
+{
+    if (context.mFailed)
+        return;
+    saved.DataArrayInitialize(context.mReading ? PARTICLE_CLUSTER_CAPACITY : std::max(1U, index.mMaxUsedCount),
+        DataArrayKind::ParticleClusters);
+    if (!context.mReading)
+    {
+        saved.mMaxUsedCount = index.mMaxUsedCount;
+        saved.mNextKey = index.NextKey();
+        saved.mSize = index.mSize;
+        saved.mFreeCount = index.mMaxUsedCount - index.mSize;
+        index.CopyFreeSlots({saved.mFreeSlots.data() + 1, saved.mFreeCount});
+        TodParticleCluster* group = nullptr;
+        while (index.IterateNext(group))
+            *saved.DataArrayPrepareItemForLoad(group->mSlot, index.ID(group)) = *group;
+    }
+    SyncDat64DataArray(context, saved);
+    if (context.mReading && !context.mFailed)
+        index.RestoreOrder(saved.mMaxUsedCount, saved.mNextKey, saved.FreeSlots());
+}
+
+using SavedEmitters = DataArray<TodParticleEmitter, PARTICLE_EMITTER_CAPACITY>;
+
+static void SyncEmitterPool(SaveGameContext& context, TodParticleHolder& holder,
+    SavedEmitters& saved, std::span<const std::int64_t> times)
+{
+    if (context.mFailed)
+        return;
+    auto& pool = holder.mEmitters;
+    saved.DataArrayInitialize(context.mReading ? pool.mMaxSize : std::max(1U, pool.mMaxUsedCount),
+        DataArrayKind::ParticleEmitters);
+    if (!context.mReading)
+    {
+        saved.mNextKey = pool.mNextKey;
+        saved.mMaxUsedCount = pool.mMaxUsedCount;
+        TodParticleCluster* system = nullptr;
+        while (holder.mParticleClusters.IterateNext(system))
+        {
+            for (int i = 0; i < system->EmitterRosterCount(); ++i)
+            {
+                const auto id = system->EmitterRosterIDAt(i);
+                const unsigned slot = id & DATA_ARRAY_INDEX_MASK;
+                auto* record = saved.DataArrayPrepareItemForLoad(slot, id);
+                *record = *system->EmitterRosterEmitterAt(i);
+                if (record->mCrossFadeEmitterID)
+                    record->mCrossFadeEmitterID = system->EmitterRosterIDAt(int(record->mCrossFadeEmitterID) - 1);
+            }
+        }
+        saved.DataArrayRebuildFreeStack();
+    }
+    SyncDat64DataArray(context, saved, times);
+    if (context.mReading && !context.mFailed)
+    {
+        pool.DataArrayFreeAll();
+        pool.mNextKey = saved.mNextKey;
+        pool.mMaxUsedCount = saved.mMaxUsedCount;
+    }
+}
+
 //0x481880
-void SyncParticleSystem(Board* theBoard, TodParticleSystem* theParticleSystem, SaveGameContext& theContext)
+static void SyncParticleCluster(Board* theBoard, TodParticleCluster* theParticleCluster,
+    SaveGameContext& theContext, SavedEmitters& saved, unsigned clusterID)
 {
 	if (theContext.mFailed)
 		return;
 	// Current v3.2 stores the original base effect and its internal appearance
 	// index in the fixed pool record, with no supplemental identity.
-	const int aEffectType = static_cast<int>(theParticleSystem->mEffectType);
+	const int aEffectType = static_cast<int>(theParticleCluster->mEffectType);
 	if (!gParticleDefArray || aEffectType < 0 ||
 		aEffectType >= static_cast<int>(ParticleEffect::NUM_PARTICLES) ||
 		aEffectType >= gParticleDefCount)
@@ -547,31 +769,26 @@ void SyncParticleSystem(Board* theBoard, TodParticleSystem* theParticleSystem, S
 		return;
 	}
 	TodParticleDefinition* aDefinition = &gParticleDefArray[aEffectType];
-	if (theParticleSystem->mVariant >= aDefinition->mVariantCount)
+	if (theParticleCluster->mVariant >= aDefinition->mVariantCount)
 	{
 		theContext.mFailed = true;
 		return;
 	}
-	if (!theContext.mReading && theParticleSystem->mParticleDef != aDefinition)
+	if (!theContext.mReading && theParticleCluster->Definition() != aDefinition)
 	{
 		theContext.mFailed = true;
 		return;
 	}
 	auto* aHolder = theContext.mReading ?
-		theBoard->mApp->mEffectSystem->mParticleHolder.get() : theParticleSystem->mParticleHolder;
-	// 发射器名册（2026-10-04 P3 连续化）：磁盘格式不变——count(int)+N×4B ID
-	// 序列逐字节同旧 SyncDataIDList；读写走侧表（裸槽位），世代 ID 仅在
-	// 磁盘边界重建（DataArrayGetID/TryToGet）。装载先攒局部数组，全部发射器
-	// 同步成功后一次性清册+入册（失败时池自持已建发射器，原册不动——与旧
-	// 临时链表 Swap 语义一致）
-	constexpr int kMaxRosterEntries = 1024;
-	ParticleEmitterID aRosterScratch[kMaxRosterEntries];
+		theBoard->mApp->mEffectSystem->mParticleHolder.get() : theParticleCluster->mParticleHolder;
+	// Stage the ordered wire IDs before allocating the leader's block.
+	ParticleEmitterID aRosterScratch[MAX_EMITTERS_PER_CLUSTER];
 	int aRosterCount = 0;
 	if (theContext.mReading)
 	{
 		int aCountOnDisk = 0;
 		theContext.SyncInt(aCountOnDisk);
-		if (theContext.mFailed || aCountOnDisk < 0 || aCountOnDisk > kMaxRosterEntries ||
+		if (theContext.mFailed || aCountOnDisk < 0 || aCountOnDisk > MAX_EMITTERS_PER_CLUSTER ||
 			static_cast<unsigned long>(theContext.ByteLeftToRead()) <
 				static_cast<unsigned long>(aCountOnDisk) * 8UL)
 		{
@@ -579,21 +796,20 @@ void SyncParticleSystem(Board* theBoard, TodParticleSystem* theParticleSystem, S
 			return;
 		}
 		// 归属校验对齐原 ValidateOwnedDataIDs 语义（2026-10-04 双写事故后
-		// 二次修正）：裸恢复的发射器 mParticleSystem 尚为空（该字段不进
+		// 二次修正）：裸恢复的发射器 mParticleCluster 尚为空（该字段不进
 		// 拷贝段，由下方 SyncParticleEmitter 读块回填）——**非空且不同**
 		// 才拒，空指针放行；另加同池去重（原 aSeen 位图同款）
-		static bool aSeenSlots[1024];
-		std::memset(aSeenSlots, 0, sizeof(aSeenSlots));
+		std::bitset<PARTICLE_EMITTER_CAPACITY> aSeenSlots;
 		for (int i = 0; i < aCountOnDisk; ++i)
 		{
 			unsigned int aDataID = 0;
 			theContext.SyncBytes(&aDataID, sizeof(aDataID));
 			if (theContext.mFailed)
 				return;
-			TodParticleEmitter* aEmitter = aHolder->mEmitters.DataArrayTryToGet(aDataID);
+			TodParticleEmitter* aEmitter = saved.DataArrayTryToGet(aDataID);
 			const unsigned int anIndex = aDataID & 0xFFFF;
-			if (aEmitter == nullptr || anIndex >= 1024 || aSeenSlots[anIndex] ||
-				(aEmitter->mParticleSystem != nullptr && aEmitter->mParticleSystem != theParticleSystem))
+			if (aEmitter == nullptr || anIndex >= PARTICLE_EMITTER_CAPACITY || aSeenSlots[anIndex] ||
+				(aEmitter->mParticleCluster != nullptr && aEmitter->mParticleCluster != theParticleCluster))
 			{
 				theContext.mFailed = true;
 				return;
@@ -603,41 +819,71 @@ void SyncParticleSystem(Board* theBoard, TodParticleSystem* theParticleSystem, S
 		}
 		aRosterCount = aCountOnDisk;
 		// The saved pool belongs to this Board. UI particle pools are not saved.
-		theParticleSystem->mParticleDef = aDefinition;
-		theParticleSystem->mParticleHolder = aHolder;
+		theParticleCluster->mParticleHolder = aHolder;
 	}
 	else
 	{
 		// 写路径：count 恰一次（2026-10-04 双写事故修正——曾在此前置一次
 		// 无条件 SyncInt，磁盘多 4B 致回读把重复 count 当首 ID 校验失败）
-		int aCountOnDisk = theParticleSystem->EmitterRosterCount();
+		int aCountOnDisk = theParticleCluster->EmitterRosterCount();
 		theContext.SyncInt(aCountOnDisk);
 		for (int i = 0; i < aCountOnDisk; ++i)
 		{
-			unsigned int aDataID = static_cast<unsigned int>(theParticleSystem->EmitterRosterIDAt(i));
+			unsigned int aDataID = static_cast<unsigned int>(theParticleCluster->EmitterRosterIDAt(i));
 			theContext.SyncBytes(&aDataID, sizeof(aDataID));
 			if (theContext.mFailed)
 				return;
 		}
 		// 写路径发射器本体走活名册逐个同步（与旧链表遍历同构）
 		for (int i = 0; i < aCountOnDisk; ++i)
-			SyncParticleEmitter(theParticleSystem, theParticleSystem->EmitterRosterEmitterAt(i), theContext);
+			SyncParticleEmitter(theParticleCluster, theParticleCluster->EmitterRosterEmitterAt(i), theContext);
 		return;
 	}
-	// 读路径：先按盘上 ID 序同步全部发射器本体，成功后入册
-	for (int i = 0; i < aRosterCount; ++i)
-	{
-		TodParticleEmitter* aEmitter = aHolder->mEmitters.DataArrayTryToGet((unsigned int)aRosterScratch[i]);
-		SyncParticleEmitter(theParticleSystem, aEmitter, theContext);
-		if (theContext.mFailed)
-			return;
-	}
-	theParticleSystem->EmitterRosterClear();
-	for (int i = 0; i < aRosterCount; ++i)
-	{
-		TodParticleEmitter* aEmitter = aHolder->mEmitters.DataArrayTryToGet((unsigned int)aRosterScratch[i]);
-		theParticleSystem->EmitterRosterAdd(aEmitter);
-	}
+    // Wire IDs describe the old order. Repack scattered legacy records into
+    // one aligned block and reserve any fade targets not yet on disk.
+    auto& pool = aHolder->mEmitters;
+    const unsigned capacity = aRosterCount ? std::max(TodParticleCluster::EmitterCapacity(*aDefinition, theParticleCluster->mEffectType),
+        std::bit_ceil(static_cast<unsigned>(aRosterCount))) : 1U;
+    unsigned id = aRosterCount ? static_cast<unsigned>(aRosterScratch[0]) : 0;
+    if (!id || ((id & DATA_ARRAY_INDEX_MASK) % capacity) || !pool.DataArrayRestoreContiguous(id, capacity))
+    {
+        id = pool.DataArrayAllocContiguous(capacity);
+        if (!id)
+        {
+            theContext.mFailed = true;
+            return;
+        }
+    }
+    auto slots = pool.DataArrayRun(id);
+    auto& leader = aHolder->mParticleClusters.Bind(clusterID, id);
+    // Copy the slot-zero payload before binding its embedded header.
+    if (aRosterCount)
+        slots.front().mItem = *saved.DataArrayGet(aRosterScratch[0]);
+    leader = *theParticleCluster;
+    leader.mSlot = static_cast<std::uint16_t>(clusterID & DATA_ARRAY_INDEX_MASK);
+    theParticleCluster = &leader;
+    for (int i = 0; i < aRosterCount; ++i)
+    {
+        auto* record = saved.DataArrayGet(aRosterScratch[i]);
+        auto& emitter = slots[i].mItem;
+        if (i != 0)
+            emitter = *record;
+        record->mParticleCluster = theParticleCluster;
+        ++theParticleCluster->mEmitterCount;
+        if (emitter.mCrossFadeEmitterID)
+        {
+            const auto* target = std::find(aRosterScratch, aRosterScratch + aRosterCount, emitter.mCrossFadeEmitterID);
+            if (target == aRosterScratch + aRosterCount)
+            {
+                theContext.mFailed = true;
+                return;
+            }
+            emitter.mCrossFadeEmitterID = static_cast<ParticleEmitterID>(target - aRosterScratch + 1);
+        }
+        SyncParticleEmitter(theParticleCluster, &emitter, theContext);
+        if (theContext.mFailed)
+            return;
+    }
 }
 
 //0x4818F0
@@ -650,16 +896,20 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 	if (theContext.mReading && theReanimation->mTrackInstances != nullptr)
 		throw std::logic_error("SyncReanimation: destination already owns tracks");
 
-	ReanimatorDefinition* aDefinition = theReanimation->mDefinition;
-	theContext.SyncReanimationDef(aDefinition);
-	if (theContext.mFailed || aDefinition == nullptr)
+	// The pool record already identifies the definition. Keep the duplicate
+	// wire tag for compatibility and verify it before indexing the table.
+	int type = static_cast<int>(theReanimation->mReanimationType);
+	theContext.SyncInt(type);
+	if (theContext.mFailed || type < 0 || type >= NUM_REANIMS ||
+		type != static_cast<int>(theReanimation->mReanimationType))
 	{
 		theContext.mFailed = true;
 		return;
 	}
-	if (theReanimation->mReanimationType < 0 ||
-		theReanimation->mReanimationType >= ReanimationType::NUM_REANIMS ||
-		aDefinition != &gReanimatorDefArray[theReanimation->mReanimationType] ||
+	if (theContext.mReading)
+		ReanimatorEnsureDefinitionLoaded(theReanimation->mReanimationType, true);
+	auto* aDefinition = &gReanimatorDefArray[type];
+	if ((!theContext.mReading && theReanimation->mDefinition != aDefinition) ||
 		theReanimation->mVariant >= aDefinition->mVariantCount)
 	{
 		theContext.mFailed = true;
@@ -695,27 +945,9 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 				anAllocator->Calloc(aNativeSize)));
 			aTracks = aPendingTracks.get();
 		}
-		SyncDat64TrackInstances(theContext, aTracks, theReanimation->mReanimationType,
-			aDefinition->mTracks);
+		SyncDat64TrackInstances(theContext, aTracks, aTrackCount);
 		if (theContext.mFailed)
 			return;
-
-		for (int aTrackIndex = 0; aTrackIndex < aTrackCount; aTrackIndex++)
-		{
-			ReanimatorTrackInstance& aTrackInstance = aTracks[aTrackIndex];
-			if (theContext.mReading)
-			{
-				aTrackInstance.mBlendTransform.mText = nullptr;
-				TOD_ASSERT(aTrackInstance.mBlendTransform.mFont == nullptr);
-				TOD_ASSERT(aTrackInstance.mBlendTransform.mImageSlot == 0);
-			}
-			else
-			{
-				TOD_ASSERT(aTrackInstance.mBlendTransform.mText == nullptr);
-				TOD_ASSERT(aTrackInstance.mBlendTransform.mFont == nullptr);
-				TOD_ASSERT(aTrackInstance.mBlendTransform.mImageSlot == 0);
-			}
-		}
 	}
 	if (theContext.mReading)
 	{
@@ -728,11 +960,29 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 	}
 }
 
+namespace
+{
+bool ValidateDat64PoolHeaders(const LegacyByte*, size_t, const Board&, DataArrayKind&);
+}
+
 //0x4819D0
 void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 {
 	if (theContext.mFailed)
 		return;
+	if (theContext.mReading)
+	{
+		DataArrayKind failedPool = DataArrayKind::Unknown;
+		const auto& buffer = theContext.mBuffer;
+		const size_t start = buffer.mReadBitPos / 8;
+		if (start >= buffer.mData.size() ||
+			!ValidateDat64PoolHeaders(buffer.mData.data() + start, buffer.mData.size() - start, *theBoard, failedPool))
+		{
+			TodTraceAndLog("DAT64_POOL_REJECT pool=%llu reason=structure", static_cast<unsigned long long>(failedPool));
+			theContext.mFailed = true;
+			return;
+		}
+	}
 	// Pointer-free records deliberately clear process-local owners. Rebind
 	// them before ANY read exit, including a later bad field or exception,
 	// so normal Board/Zombie cleanup never sees a half-restored null owner.
@@ -744,19 +994,16 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         ~RuntimeBindings() { if (board) FixBoardAfterLoad(board, clocksRestored); }
 	} aRuntimeBindings{theContext.mReading ? theBoard : nullptr, clocksRestored};
 
-	// 附件池在流序中最后替换，而 ~Attachment 会把 EFFECT_REANIM 引用级联成
-	// ReanimationDie。活板流出时旧 reanim 先死并经轨道 AttachmentDie 预先静默
-	// 旧附件；失败加载留下的壳态属主（mDefinition 为空）死得安静，带引用的旧
-	// 附件活到替换那一刻，级联命中刚恢复的新 reanim——mDead 置位后尾部子流
-	// 不再恢复，回滚存档就此漂移。读取前先清空附件池：级联只落在即将整体
-	// 替换的旧池上，与 1073 池替换无析构级联的语义一致。
+	// Retire old child IDs before their animation and particle pools are restored.
 	if (theContext.mReading)
 	{
-		theBoard->mApp->mEffectSystem->mAttachmentHolder->mAttachments.DataArrayFreeAll();
+		theBoard->mApp->mEffectSystem->mAttachmentHolder->FreeAll();
 	}
 
+	SavedClusters savedClusters;
+	SavedEmitters savedEmitters;
 	{
-		SyncDat64BoardState(theContext, *theBoard);
+		SyncDat64Object(theContext, *theBoard);
 		if (theContext.mFailed || theBoard->mLevelTimeNs > std::uint64_t(INT64_MAX))
 		{
 			theContext.mFailed = true;
@@ -769,9 +1016,12 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 		SyncDat64DataArray(theContext, theBoard->mCoins);
 		SyncDat64DataArray(theContext, theBoard->mLawnMowers);
 		SyncDat64DataArray(theContext, theBoard->mGridItems);
-		SyncDat64DataArray(theContext, theBoard->mApp->mEffectSystem->mParticleHolder->mParticleSystems);
-		SyncDat64DataArray(theContext, theBoard->mApp->mEffectSystem->mParticleHolder->mEmitters, particleTimes);
-		SyncDat64DataArray(theContext, theBoard->mApp->mEffectSystem->mParticleHolder->mParticles, particleTimes);
+		SyncClusterRecords(theContext, theBoard->mApp->mEffectSystem->mParticleHolder->mParticleClusters, savedClusters);
+		SyncEmitterPool(theContext, *theBoard->mApp->mEffectSystem->mParticleHolder, savedEmitters, particleTimes);
+		auto& holder = *theBoard->mApp->mEffectSystem->mParticleHolder;
+		if (theContext.mReading && !theContext.mFailed)
+			holder.mData->mLiveParticles = 0;
+		SyncDat64DataArray(theContext, holder.mParticles, particleTimes);
 		SyncDat64DataArray(theContext, theBoard->mApp->mEffectSystem->mReanimationHolder->mReanimations);
 		SyncDat64DataArray(theContext, theBoard->mApp->mEffectSystem->mAttachmentHolder->mAttachments);
 	}
@@ -781,14 +1031,25 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 	}
 
 	{
-		TodParticleSystem* aParticle = nullptr;
-		while (theBoard->mApp->mEffectSystem->mParticleHolder->mParticleSystems.IterateNext(aParticle))
+		TodParticleCluster* aParticle = nullptr;
+		unsigned activeEmitters = 0;
+		auto& index = theBoard->mApp->mEffectSystem->mParticleHolder->mParticleClusters;
+		while (savedClusters.IterateNext(aParticle))
 		{
-			SyncParticleSystem(theBoard, aParticle, theContext);
+			const unsigned id = savedClusters.DataArrayGetID(aParticle);
+			auto* group = theContext.mReading ? aParticle : index.Find(id);
+			SyncParticleCluster(theBoard, group, theContext, savedEmitters, id);
 			if (theContext.mFailed)
 			{
 				return;
 			}
+			if (theContext.mReading)
+				activeEmitters += index.Find(id)->EmitterRosterCount();
+		}
+		if (theContext.mReading && savedEmitters.mSize != activeEmitters)
+		{
+			theContext.mFailed = true;
+			return;
 		}
 	}
 	{
@@ -824,10 +1085,10 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
     {
         const auto samples = ParticleSampleTimes(*theBoard);
         auto& holder = *theBoard->mApp->mEffectSystem->mParticleHolder;
-        TodParticleSystem* system = nullptr;
-        while (holder.mParticleSystems.IterateNext(system))
+        TodParticleCluster* system = nullptr;
+        while (holder.mParticleClusters.IterateNext(system))
         {
-            const auto now = samples[holder.mParticleSystems.DataArrayIndexOf(system)];
+            const auto now = samples[system->mSlot];
             for (int i = 0; i < system->EmitterRosterCount(); ++i)
             {
                 auto* emitter = system->EmitterRosterEmitterAt(i);
@@ -835,9 +1096,11 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
                 if (emitter->mCrossFadeEndTimeNs != 0)
                     emitter->mCrossFadeEndTimeNs = ReanimClock::Add(now, emitter->mCrossFadeEndTimeNs);
                 RefreshParticleLifeFraction(*emitter, now);
+                std::array<ParticleID, MAX_PARTICLES_PER_EMITTER> ids;
+                emitter->CollectParticleIDs(ids.data());
                 for (int j = 0; j < emitter->ParticleRosterCount(); ++j)
                 {
-                    auto* particle = emitter->ParticleRosterParticleAt(j);
+                    auto* particle = holder.mParticles.DataArrayGet(ids[j]);
                     particle->mBirthTimeNs = ReanimClock::Add(now, particle->mBirthTimeNs);
                     particle->mAnimationBirthTimeNs = ReanimClock::Add(now, particle->mAnimationBirthTimeNs);
                     RefreshParticleLifeFraction(*particle, now);
@@ -940,9 +1203,9 @@ namespace
 {
 template <typename T>
 bool ValidateNextDat64Pool(const LegacyByte* thePayload, size_t thePayloadSize,
-    size_t& theOffset, const DataArray<T>& thePool, DataArrayKind& theFailedPool)
+    size_t& theOffset, unsigned maxSize, DataArrayKind kind, DataArrayKind& theFailedPool)
 {
-    theFailedPool = thePool.Kind();
+    theFailedPool = kind;
     if (theOffset > thePayloadSize || thePayloadSize - theOffset < 16)
         return false;
     const auto ReadWord = [&](size_t theRelativeOffset)
@@ -951,21 +1214,15 @@ bool ValidateNextDat64Pool(const LegacyByte* thePayload, size_t thePayloadSize,
         std::memcpy(&aValue, thePayload + theOffset + theRelativeOffset, sizeof(aValue));
         return aValue;
     };
-    const unsigned int aFreeHead = ReadWord(0);
-    const unsigned int aUsed = ReadWord(4);
-    const unsigned int aSize = ReadWord(8);
-    const unsigned int aBytes = ReadWord(12);
-    const size_t aStride = Dat64Layout<T>::SlotSize();  // 文件槽步长（与原生解耦）
-    if (aUsed > thePool.mMaxSize || aSize > aUsed || aFreeHead > aUsed ||
-        aUsed > static_cast<size_t>(INT_MAX) / aStride)
+    const unsigned nextKey = ReadWord(0);
+    const unsigned used = ReadWord(4);
+    const unsigned live = ReadWord(8);
+    const size_t bytes = ReadWord(12);
+    if (!nextKey || nextKey > UINT16_MAX || used > maxSize || live > used ||
+        bytes > thePayloadSize - theOffset - 16 ||
+        !ValidatePoolRecords<T>({thePayload + theOffset + 16, bytes}, used, live))
         return false;
-    const size_t aExpectedBytes = aUsed * aStride;
-    if (aBytes != aExpectedBytes || aExpectedBytes > thePayloadSize - theOffset - 16)
-        return false;
-    if (!ValidateDataArraySlots(thePayload + theOffset + 16, aStride,
-        Dat64Layout<T>::Size(), aUsed, aSize, aFreeHead))
-        return false;
-    theOffset += 16 + aExpectedBytes;
+    theOffset += 16 + bytes;
     return true;
 }
 
@@ -984,15 +1241,16 @@ bool ValidateDat64PoolHeaders(const LegacyByte* thePayload, size_t thePayloadSiz
     std::memcpy(&aBoardSize, thePayload, sizeof(aBoardSize));
     if (aBoardSize != boardSize)
         return false;
-    const auto Check = [&](const auto& thePool)
+    const auto Check = [&]<class T, unsigned Capacity, unsigned MaxRun>(const DataArray<T, Capacity, MaxRun>& pool)
     {
-        return ValidateNextDat64Pool(thePayload, thePayloadSize, anOffset, thePool, theFailedPool);
+        return ValidateNextDat64Pool<T>(thePayload, thePayloadSize, anOffset, pool.mMaxSize, pool.Kind(), theFailedPool);
     };
     const auto& effects = *theBoard.mApp->mEffectSystem;
     return Check(theBoard.mZombies) && Check(theBoard.mPlants) &&
         Check(theBoard.mProjectiles) && Check(theBoard.mCoins) &&
         Check(theBoard.mLawnMowers) && Check(theBoard.mGridItems) &&
-        Check(effects.mParticleHolder->mParticleSystems) &&
+        ValidateNextDat64Pool<TodParticleCluster>(thePayload, thePayloadSize, anOffset,
+            PARTICLE_CLUSTER_CAPACITY, DataArrayKind::ParticleClusters, theFailedPool) &&
         Check(effects.mParticleHolder->mEmitters) &&
         Check(effects.mParticleHolder->mParticles) &&
         Check(effects.mReanimationHolder->mReanimations) &&
@@ -1025,14 +1283,7 @@ static bool BuildDat64SaveBuffer(Board* theBoard, Buffer& theOutBuffer)
 	SaveGameContext aContext;
 	aContext.mFailed = false;
 	aContext.mReading = false;
-	SyncBoard(aContext, theBoard);
-	if (aContext.mFailed)
-	{
-		return false;
-	}
-
-	const int aPayloadSize = aContext.mBuffer.GetDataLen();
-
+	auto& file = aContext.mBuffer;
 	const auto WriteU32 = [](Buffer& theBuffer, std::uint32_t theValue)
 	{
 		LegacyByte aBytes[4] = {
@@ -1043,26 +1294,27 @@ static bool BuildDat64SaveBuffer(Board* theBoard, Buffer& theOutBuffer)
 		};
 		theBuffer.WriteBytes(aBytes, sizeof(aBytes));
 	};
-	const auto WriteU64 = [&WriteU32](Buffer& theBuffer, std::uint64_t theValue)
-	{
-		WriteU32(theBuffer, static_cast<std::uint32_t>(theValue));
-		WriteU32(theBuffer, static_cast<std::uint32_t>(theValue >> 32));
-	};
-
-	theOutBuffer.WriteBytes(
+	file.WriteBytes(
 		LevelSaveFormat::DAT64_MAGIC.data(),
 		static_cast<int>(LevelSaveFormat::DAT64_MAGIC.size()));
-	WriteU32(theOutBuffer, Dat64TimeSchema::VERSION);
-	WriteU32(theOutBuffer, LevelSaveFormat::DAT64_HEADER_SIZE);
-	WriteU32(theOutBuffer, LevelSaveFormat::DAT64_AUTHORITY_BUILD);
-	WriteU32(theOutBuffer, Dat64TimeSchema::FLAGS);
-	WriteU64(theOutBuffer, static_cast<std::uint64_t>(aPayloadSize));
-	WriteU32(theOutBuffer, 0); // Former payload CRC32; reserved and ignored.
-	WriteU32(theOutBuffer, Dat64TimeSchema::SCHEMA_ID);
-	WriteU32(theOutBuffer, LevelSaveFormat::DAT64_MINOR_VERSION);
-	WriteU32(theOutBuffer, 0);
-	TOD_ASSERT(theOutBuffer.GetDataLen() == LevelSaveFormat::DAT64_HEADER_SIZE);
-	theOutBuffer.WriteBytes(aContext.mBuffer.GetDataPtr(), aPayloadSize);
+	WriteU32(file, Dat64TimeSchema::VERSION);
+	WriteU32(file, LevelSaveFormat::DAT64_HEADER_SIZE);
+	WriteU32(file, LevelSaveFormat::DAT64_AUTHORITY_BUILD);
+	WriteU32(file, Dat64TimeSchema::FLAGS);
+	WriteU32(file, 0); // Payload size, patched after SyncBoard.
+	WriteU32(file, 0);
+	WriteU32(file, 0); // Former payload CRC32; reserved and ignored.
+	WriteU32(file, Dat64TimeSchema::SCHEMA_ID);
+	WriteU32(file, LevelSaveFormat::DAT64_MINOR_VERSION);
+	WriteU32(file, 0);
+	TOD_ASSERT(file.GetDataLen() == LevelSaveFormat::DAT64_HEADER_SIZE);
+	SyncBoard(aContext, theBoard);
+	if (aContext.mFailed)
+		return false;
+	const auto payloadSize = file.mData.size() - LevelSaveFormat::DAT64_HEADER_SIZE;
+	V7SaveSchema::Write(file.mData, 24, payloadSize, 8);
+	theOutBuffer.SetData(std::move(file.mData));
+	theOutBuffer.mWriteBitPos = theOutBuffer.mDataBitSize;
 	return true;
 }
 
@@ -1107,7 +1359,7 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
 		throw SaveGameUpgradeRequired("Incompatible level save: " + theFilePath);
 	}
 	if (!LevelSaveFormat::IsCurrentDat64Header(aFile) ||
-		aPayloadSize > static_cast<std::uint64_t>(INT_MAX))
+		aFileSize > INT_MAX / 8)
 	{
 		TodTraceAndLog(
 			"DAT64_HEADER_REJECT file=%s version=%u header=%u authority=%u flags=%08X schema=%08X payload=%llu",
@@ -1121,24 +1373,11 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
 		return false;
 	}
 
-	const LegacyByte* aPayload = aFileData + aHeaderSize;
-	// Offset 0x20 was a payload CRC32. The current format ignores it,
-	// so editing valid fields never requires recalculating a checksum.
-
-	DataArrayKind aFailedPool = DataArrayKind::Unknown;
-	if (!ValidateDat64PoolHeaders(aPayload, static_cast<size_t>(aPayloadSize), *theBoard, aFailedPool))
-	{
-		TodTraceAndLog("DAT64_POOL_REJECT file=%s pool=%llu reason=structure", theFilePath.c_str(),
-			static_cast<unsigned long long>(aFailedPool));
-		return false;
-	}
-
 	SaveGameContext aContext;
 	aContext.mFailed = false;
 	aContext.mReading = true;
-	aContext.mBuffer.SetData(
-		const_cast<LegacyByte*>(aPayload),
-		static_cast<int>(aPayloadSize));
+	aContext.mBuffer.SetData(std::move(aFileBuffer.mData));
+	aContext.mBuffer.mReadBitPos = static_cast<int>(aHeaderSize * 8);
 
 	SyncBoard(aContext, theBoard);
 	if (aContext.mFailed || aContext.ByteLeftToRead() != 0)

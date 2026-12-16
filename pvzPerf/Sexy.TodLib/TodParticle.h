@@ -23,9 +23,13 @@ namespace Sexy
 //using namespace std;
 using namespace Sexy;
 
-inline constexpr unsigned int PARTICLE_POOL_CAPACITY = 1024U;
+inline constexpr unsigned int PARTICLE_CLUSTER_CAPACITY = 1024U;
+inline constexpr unsigned PARTICLE_EMITTER_CAPACITY = 1024;
+inline constexpr unsigned PARTICLE_POOL_CAPACITY = 4096;
+inline constexpr unsigned MAX_PARTICLES_PER_EMITTER = 256;
+inline constexpr int MAX_EMITTERS_PER_CLUSTER = 64;
 
-#define MAX_PARTICLES_SIZE 900
+inline constexpr int MAX_PARTICLE_SPAWNS_PER_UPDATE = 900;
 #define MAX_PARTICLE_FIELDS 4
 
 // ######################################################################################################################################################
@@ -37,7 +41,7 @@ enum ParticleFlags
     PARTICLE_RANDOM_LAUNCH_SPIN,        // 随机发射旋转，指定粒子在发射时使用 [0, 2π] 内随机的初始旋转角度
     PARTICLE_ALIGN_LAUNCH_SPIN,         // 对齐发射角度，指定粒子在发射时的初始旋转角度与发射方向一致（优先级低于随机发射旋转）
     PARTICLE_ALIGN_TO_PIXELS,           // 对齐至像素，指定粒子渲染时的坐标四舍五入地对齐至整数像素值
-    PARTICLE_SYSTEM_LOOPS,              // 系统循环，指定发射器在生命周期结束后立即回到周期起始的时刻
+    PARTICLE_CLUSTER_LOOPS,              // 系统循环，指定发射器在生命周期结束后立即回到周期起始的时刻
     PARTICLE_PARTICLE_LOOPS,            // 粒子循环，指定粒子在生命周期结束后立即回到周期起始的时刻
     PARTICLE_PARTICLES_DONT_FOLLOW,     // 粒子不跟随，指定当粒子发射器的位置移动时，已发射的粒子不随之移动
     PARTICLE_RANDOM_START_TIME,         // 随机初始时刻，指定粒子初始时的存在时间为 0 至最大持续时间之间的随机值
@@ -243,7 +247,7 @@ extern ParticleParams gLawnParticleArray[(int)ParticleEffect::NUM_PARTICLES];  /
 // ############################################################ 以下正式开始粒子系统相关声明 ############################################################
 // ######################################################################################################################################################
 
-enum ParticleSystemTracks
+enum ParticleClusterTracks
 {
 	TRACK_SPAWN_RATE,
 	TRACK_SPAWN_MIN_ACTIVE,
@@ -279,10 +283,10 @@ enum ParticleTracks
 	NUM_PARTICLE_TRACKS
 };
 
-class TodParticleSystem;
+class TodParticleCluster;
 class TodParticleEmitter;
 class TodParticle;
-struct TodParticleRosterStorage;
+
 class TodTriangleGroup;
 
 // CPU 绘制路径的求值结果（v2.0 同款）：颜色/缩放/拉伸/旋转/位置一次性算好，
@@ -309,22 +313,75 @@ public:
 	float							mPosY;
 };
 
+using ParticleEmitterPool = DataArray<TodParticleEmitter, PARTICLE_EMITTER_CAPACITY, MAX_EMITTERS_PER_CLUSTER>;
+
+// Stable public IDs and draw order are independent of buddy placement.
+// An occupied entry names an emitter block. A vacant one links the LIFO free list.
+class ParticleClusterIndex
+{
+    struct Entry
+    {
+        std::uint16_t headOrNext : 12;
+        std::uint16_t drawGroup : 4;
+        std::uint16_t generation;
+    };
+    std::array<Entry, PARTICLE_CLUSTER_CAPACITY> mEntries{};
+    std::array<std::uint64_t, (PARTICLE_CLUSTER_CAPACITY + 63) / 64> mActive{};
+    ParticleEmitterPool& mPool;
+    friend class TodParticleHolder;
+    static constexpr std::uint16_t NoFreeSlot = 0xfff;
+    static_assert(PARTICLE_CLUSTER_CAPACITY <= NoFreeSlot && PARTICLE_EMITTER_CAPACITY <= NoFreeSlot + 1);
+    static_assert(MAX_GRID_SIZE_Y + 2 <= 15);
+    std::uint16_t mFreeHead = NoFreeSlot;
+    unsigned mNextKey = 1001;
+
+public:
+    explicit ParticleClusterIndex(ParticleEmitterPool& pool) : mPool(pool) {}
+    unsigned mSize = 0;
+    unsigned mMaxUsedCount = 0;
+    unsigned NextKey() const { return mNextKey; }
+    unsigned Head(unsigned slot) const { return mEntries[slot].headOrNext; }
+    TodParticleCluster& At(unsigned slot) const;
+    unsigned ID(const TodParticleCluster* cluster) const;
+    TodParticleCluster* Find(unsigned id) const;
+    bool IterateNext(TodParticleCluster*& cluster) const;
+    TodParticleCluster* Allocate(unsigned capacity);
+    void Free(TodParticleCluster* cluster);
+    void Reset();
+    void Clear();
+    // Each visit may retire its own group. Other groups stay live until the delete queue.
+    template<class Visitor>
+    void ForEach(Visitor&& visit) const
+    {
+        for (unsigned word = 0; word * 64 < mMaxUsedCount; ++word)
+            for (auto mask = mActive[word]; mask; mask &= mask - 1)
+                visit(At(word * 64 + std::countr_zero(mask)));
+    }
+    void RestoreOrder(unsigned used, unsigned nextKey, std::span<const unsigned short> freeSlots);
+    void CopyFreeSlots(std::span<unsigned short> freeSlots) const;
+    TodParticleCluster& Bind(unsigned id, unsigned block);
+};
+
+using ParticlePool = DataArray<TodParticle, PARTICLE_POOL_CAPACITY, MAX_PARTICLES_PER_EMITTER>;
+inline constexpr std::uint16_t NO_PARTICLE_SLOT = UINT16_MAX;
+
 class TodParticleData
 {
 public:
-	DataArray<TodParticleSystem>	mParticleSystems;
-	DataArray<TodParticleEmitter>	mEmitters;
-	DataArray<TodParticle>			mParticles;
-	std::array<double, 1024> mParticleLifeFractions{};
-	std::array<double, 1024> mEmitterLifeFractions{};
+	ParticleEmitterPool mEmitters;
+	ParticleClusterIndex mParticleClusters{mEmitters};
+	ParticlePool			mParticles;
+	unsigned mLiveParticles = 0;
+	unsigned mPeakParticles = 0;
+	unsigned mPeakParticleSlots = 0;
+	std::array<double, PARTICLE_POOL_CAPACITY> mParticleLifeFractions{};
+	std::array<double, PARTICLE_EMITTER_CAPACITY> mEmitterLifeFractions{};
 	std::unique_ptr<Sexy::Image> mAwardLightBuffer;
 
 private:
-	friend struct TodParticleRosterStorage;
+	friend class TodParticleEmitter;
 	friend class TodParticleHolder;
 	std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y + 2> mBoardDrawSlots;
-	std::array<std::uint8_t, PARTICLE_POOL_CAPACITY> mBoardDrawGroupBySlot{};
-	std::unique_ptr<TodParticleRosterStorage> mRosterStorage;
 
 public:
 	TodParticleData();
@@ -340,24 +397,26 @@ public:
 class TodParticleHolder
 {
 public:
-	DataArray<TodParticleSystem>&	mParticleSystems;
-	DataArray<TodParticleEmitter>&	mEmitters;
-	DataArray<TodParticle>&			mParticles;
+	ParticleClusterIndex& mParticleClusters;
+	ParticleEmitterPool&	mEmitters;
+	ParticlePool&			mParticles;
 
 public:
 	TodParticleData* const			mData;
+    // Non-catalog definitions are supported by the standalone runtime fixtures and mods.
+    std::vector<std::pair<std::uint16_t, TodParticleDefinition*>> mCustomDefinitions;
 
 public:
 	explicit TodParticleHolder(TodParticleData* theData);
 	TodParticleHolder(const TodParticleHolder&) = delete;
 	TodParticleHolder& operator=(const TodParticleHolder&) = delete;
 
-    TodParticleSystem*				AllocParticleSystemFromDef(float theX, float theY, BoardDrawPlacement thePlacement, TodParticleDefinition* theDefinition, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant = 0);
-    TodParticleSystem*				AllocParticleSystem(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant = 0);
+    TodParticleCluster*				AllocParticleClusterFromDef(float theX, float theY, BoardDrawPlacement thePlacement, TodParticleDefinition* theDefinition, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant = 0);
+    TodParticleCluster*				AllocParticleCluster(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant = 0);
     /*inline*/ bool					IsOverLoaded();
     std::span<const std::uint16_t>   BoardDrawSlots() const;
     std::span<const std::uint16_t>   NutCrumbDrawSlots(unsigned theRow) const;
-    void                            RefreshBoardDrawSlot(const TodParticleSystem& theSystem);
+    void                            RefreshBoardDrawSlot(const TodParticleCluster& theSystem);
     void                            RebuildBoardDrawSlots();
 };
 
@@ -377,7 +436,12 @@ public:
 	float mSpinPosition = 0;
 	float mSpinVelocity = 0;
 	ParticleID mCrossFadeParticleID = ParticleID::PARTICLEID_NULL;
+	// Runtime-only membership. Only the first particle stores the links and count.
+	std::uint16_t mBatchOffset = 0;
+	std::uint16_t mBatchSize = 1;
 	std::int64_t mCrossFadeDurationNs = 0;
+	std::uint16_t mPrevBatch = NO_PARTICLE_SLOT;
+	std::uint16_t mNextBatch = NO_PARTICLE_SLOT;
 	float mParticleInterp[ParticleTracks::NUM_PARTICLE_TRACKS]{};
 	float mParticleFieldInterp[MAX_PARTICLE_FIELDS][2]{};
 };
@@ -392,47 +456,116 @@ void RefreshParticleLifeFraction(TodParticleEmitter& emitter, std::int64_t nowNs
 // Shared by drawing and explicit legacy save projection. Units are 10^-12 cycles.
 std::int64_t TodParticleAnimationPhase(const TodParticle& particle, const FloatParameterTrack& track, std::int64_t nowNs);
 
+// Group state lives inside the first emitter. It has no independent pool or lifetime.
+enum class ParticleDrawPhase : std::uint8_t
+{
+    Boundary, Ground, LawnApproach,
+    NutCrumbs, PostFlight,
+    ScreenForeground, ProjectileImpact, BossSpitBurst,
+    PlantForeground, ZombieForeground
+};
+
+class TodParticleCluster
+{
+public:
+	ParticleEffect					mEffectType = ParticleEffect::PARTICLE_NONE;
+    std::uint32_t                   mVariant = 0;
+    TodParticleHolder*				mParticleHolder = nullptr;
+    bool							mDead = false;
+    bool							mIsAttachment = false;
+    ParticleDrawPhase               mBoardDrawPhase : 5 = ParticleDrawPhase::Boundary;
+    bool                            mDrawAsCutsceneParticle : 1 = false;
+    std::uint8_t                    mBoardDrawRowOrScreenPass = 0;
+    bool                            mDontUpdate = false;
+    std::uint8_t                    mEmitterCount = 0;
+    std::uint16_t                   mSlot = 0;
+    int                             mDrawPosition = 0;
+    std::uint32_t                   mRandomState = 0;
+
+public:
+    void                            SetBoardDrawOrder(int theLegacyOrder);
+    void                            SetBoardDrawPlacement(BoardDrawPlacement thePlacement);
+    int                             LegacyPlacementOrder() const;
+    void                            SetAttachment(bool theAttached);
+    void                            SetCutsceneAttachment();
+
+    // One fixed block per group, including slots for later fade targets.
+    TodParticleDefinition*          Definition() const;
+    static unsigned                 EmitterCapacity(const TodParticleDefinition& definition, ParticleEffect type);
+    std::span<ParticleEmitterPool::DataArrayItem> EmitterBlock() const;
+    int                             EmitterRosterCount() const { return mEmitterCount; }
+    TodParticleEmitter*				EmitterRosterEmitterAt(int theIndex) const;
+    ParticleEmitterID				EmitterRosterIDAt(int theIndex) const;
+    TodParticleEmitter*             AppendEmitter();
+
+    void							TodParticleInitializeFromDef(float theX, float theY, BoardDrawPlacement thePlacement, TodParticleDefinition* theDefinition, ParticleEffect theEffectType, std::int64_t nowNs, std::uint32_t theVariant = 0);
+    void							ParticleClusterDie();
+    void							Update(std::uint64_t theDeltaNs, std::int64_t nowNs, std::int64_t previousNowNs);
+    void                            RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs);
+    void							Draw(Graphics* g, std::int64_t nowNs);
+    void							SystemMove(float theX, float theY);
+    void							OverrideColor(ParticleEmitterName theName, const Color& theColor);
+    void							OverrideColor(ParticleEmitterNameRange theRange, const Color& theColor);
+    void							OverrideExtraAdditiveDraw(ParticleEmitterName theName, bool theEnableExtraAdditiveDraw);
+    void							OverrideExtraAdditiveDraw(ParticleEmitterNameRange theRange, bool theEnableExtraAdditiveDraw);
+    void							OverrideFrame(ParticleEmitterName theName, int theFrame);
+    void							OverrideFrame(ParticleEmitterNameRange theRange, int theFrame);
+    void							OverrideScale(ParticleEmitterName theName, float theScale);
+    void							OverrideScale(ParticleEmitterNameRange theRange, float theScale);
+    void							CrossFade(ParticleEmitterName theName, std::int64_t nowNs);
+    void							CrossFade(ParticleEmitterNameRange theRange, std::int64_t nowNs);
+};
+
 class TodParticleEmitter
 {
 public:
+    TodParticleCluster mGroup;
 	TodEmitterDefinition*			mEmitterDef;
-	TodParticleSystem*				mParticleSystem;
+	TodParticleCluster*				mParticleCluster;
 	std::int64_t					mSpawnRemainder; // 10^12 units per particle
-	Sexy::SexyVector2				mSystemCenter;
-	int								mParticlesSpawned;
 	std::int64_t                     mBirthTimeNs;
 	std::int64_t					mSystemDurationNs;
 	double							mSystemPositionOriginX; // Offset from external input, excluding authored system-position curves.
 	double							mSystemPositionOriginY;
-	std::uint32_t					mSystemPositionBound; // Historical saves bind from their saved center before advancing.
-	bool							mDead;
-	Sexy::Color						mColorOverride;
-	bool							mExtraAdditiveDrawOverride;
-	float							mScaleOverride;
-	ParticleEmitterID				mCrossFadeEmitterID;
 	std::int64_t					mCrossFadeEndTimeNs; // Zero means no fade; otherwise an absolute deadline.
+	Sexy::SexyVector2				mSystemCenter;
+	int								mParticlesSpawned;
+	std::uint16_t                   mDefinitionIndex;
+    std::uint16_t                   mSystemPositionBound; // Historical saves bind from their saved center before advancing.
+	Sexy::Color						mColorOverride;
+	float							mScaleOverride;
+	ParticleEmitterID				mCrossFadeEmitterID; // One-based system-local ordinal at runtime, full ID on disk.
 	int								mFrameOverride;
-	float							mTrackInterp[ParticleSystemTracks::NUM_SYSTEM_TRACKS];
+	float							mTrackInterp[ParticleClusterTracks::NUM_SYSTEM_TRACKS];
 	float							mSystemFieldInterp[MAX_PARTICLE_FIELDS][2];
+	bool							mDead;
+	bool							mExtraAdditiveDrawOverride;
+	std::uint16_t                   mParticleCount = 0;
+	std::uint16_t                   mFirstBatch = NO_PARTICLE_SLOT;
+	std::uint16_t                   mLastBatch = NO_PARTICLE_SLOT;
+	// Next pre-existing batch to visit this tick. New appends never advance it.
+	std::uint16_t                   mUpdateBatch = NO_PARTICLE_SLOT;
 
 public:
-	// ── 粒子名册（紧凑侧表口，2026-10-04 P3 第二步）──存裸池槽位号
-	//（uint16，名册与粒子生死锁步）；**尾存倒序遍历**：index 0=最旧、
-	// count-1=最新，倒序 i=count-1→0 = 原链表 AddHead 头→尾序逐字保持
-	//（AddHead 的 O(1) 由尾插达成，零 memmove）；倒序迭代中删 i 号条目
-	// 只 memmove 已遍历过的新侧段；容量 256/发射器，溢界拒生（对齐池满
-	// "宁可丢不崩"——SpawnParticle 回滚等价池满路径）
-	int								ParticleRosterCount() const;
-	TodParticle*					ParticleRosterParticleAt(int theIndex) const;
+	// Oldest first. Reverse traversal retains AddHead order.
+	int                             ParticleRosterCount() const { return mParticleCount; }
+	TodParticle*                    ParticleRosterParticleAt(int theIndex) const;
 	ParticleID						ParticleRosterIDAt(int theIndex) const;
-	bool							ParticleRosterAdd(TodParticle* theParticle);
-	int								ParticleRosterFind(TodParticle* theParticle) const;
-	void							ParticleRosterRemoveAt(int theIndex);
-	void							ParticleRosterClear();
+	void RestoreBatches(std::span<const ParticleID> newestFirst);
+	void CollectParticleIDs(ParticleID* output) const;
 
-	void							TodEmitterInitialize(float theX, float theY, TodParticleSystem* theSystem, TodEmitterDefinition* theEmitterDef, std::int64_t nowNs);
+private:
+	friend class TodParticleCluster;
+	void UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousNowNs);
+	void AppendBatch(unsigned first, unsigned count);
+	void InitializeParticle(TodParticle* particle, int index, int count, std::int64_t nowNs);
+	TodParticle* SpawnBatch(unsigned count, int index, int total, std::int64_t nowNs);
+	void SplitBatch(TodParticle* particle);
+	void ReleaseBatch(unsigned first);
+
+public:
+	void							TodEmitterInitialize(float theX, float theY, TodParticleCluster* theSystem, TodEmitterDefinition* theEmitterDef, std::int64_t nowNs, int definitionIndex = -1);
 	void							Update(std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousNowNs);
-	void							Update(std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousNowNs, std::span<const ParticleID> theParticles);
 	float							RandomFloat(float theMaximum);
 	int								RandomInt(int theMaximum);
 	void							Draw(Graphics* g, std::int64_t nowNs, float targetScale = 1.0f);
@@ -451,76 +584,32 @@ public:
 	// OnDuration uses the compiled target definition index.
 	bool							CrossFadeParticleOnDuration(TodParticle* theParticle, std::int64_t nowNs);
 	// 按发射器 def 直取交叉淡入（分配实例 + 入表 + CrossFadeParticle）。
-	bool							CrossFadeParticleToDef(TodParticle* theParticle, TodEmitterDefinition* theToEmitterDef, std::int64_t nowNs);
+	bool							CrossFadeParticleToDef(TodParticle* theParticle, TodEmitterDefinition* theToEmitterDef, std::int64_t nowNs, int definitionIndex = -1);
 	void							DeleteAll();
 	void							UpdateParticleField(TodParticle* theParticle, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs);
 	void							SampleSystemPosition(double theTimeValue);
 	void							DeleteParticle(TodParticle* theParticle);
-	// 下标化删除：更新循环/DeleteNonCrossFading 已知名册下标直入，省掉
-	// Find 的 uint16 槽位线性探测与一次寻址（Find 本是流式比对、量级很小；
-	// 交叉源级联删除下标未知，仍走 DeleteParticle）。
-	void							DeleteParticleAt(int theRosterIndex, TodParticle* theParticle);
 	void							DeleteNonCrossFading();
 };
 
-enum class ParticleDrawPhase : std::uint8_t
+inline TodParticleCluster& ParticleClusterIndex::At(unsigned slot) const
 {
-    Boundary, Ground, LawnApproach,
-    NutCrumbs, PostFlight,
-    ScreenForeground, ProjectileImpact, BossSpitBurst,
-    PlantForeground, ZombieForeground
-};
+    return mPool.mBlock[Head(slot)].mItem.mGroup;
+}
 
-class TodParticleSystem
+inline unsigned ParticleClusterIndex::ID(const TodParticleCluster* cluster) const
 {
-public:
-	ParticleEffect					mEffectType;
-    std::uint32_t                   mVariant = 0;
-    TodParticleDefinition*			mParticleDef;
-    TodParticleHolder*				mParticleHolder;
-    bool							mDead;
-    bool							mIsAttachment;
-    bool                            mDrawAsCutsceneParticle = false;
-    ParticleDrawPhase               mBoardDrawPhase = ParticleDrawPhase::Boundary;
-    std::uint8_t                    mBoardDrawRowOrScreenPass = 0;
-    int                             mDrawPosition;
-    bool							mDontUpdate;
-    std::uint32_t                   mRandomState;
+    if (!cluster)
+        return 0;
+    const unsigned slot = cluster->mSlot;
+    return (unsigned(mEntries[slot].generation) << DATA_ARRAY_KEY_SHIFT) | slot;
+}
 
-public:
-    TodParticleSystem();
-    void                            SetBoardDrawOrder(int theLegacyOrder);
-    void                            SetBoardDrawPlacement(BoardDrawPlacement thePlacement);
-    int                             LegacyPlacementOrder() const;
-    void                            SetAttachment(bool theAttached);
-    void                            SetCutsceneAttachment();
-    ~TodParticleSystem();
-
-    // ── 发射器名册（紧凑侧表口，2026-10-04 P3）──存裸池槽位号（uint16，
-    // 名册与发射器生死锁步：入册先于返回、清册先于池 free——无需世代键，
-    // 世代句柄照旧伺服交叉混合跨帧引用）；AddTail 序=原链表序逐字保持；
-    // 容量 64（定义数+交叉混合瞬态），溢界拒生（对齐池满"宁可丢不崩"）
-    int								EmitterRosterCount() const;
-    TodParticleEmitter*				EmitterRosterEmitterAt(int theIndex) const;
-    ParticleEmitterID				EmitterRosterIDAt(int theIndex) const;
-    bool							EmitterRosterAdd(TodParticleEmitter* theEmitter);
-    void							EmitterRosterClear();
-
-    void							TodParticleInitializeFromDef(float theX, float theY, BoardDrawPlacement thePlacement, TodParticleDefinition* theDefinition, ParticleEffect theEffectType, std::int64_t nowNs, std::uint32_t theVariant = 0);
-    void							ParticleSystemDie();
-    void							Update(std::uint64_t theDeltaNs, std::int64_t nowNs, std::int64_t previousNowNs);
-    void                            RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs);
-    void							Draw(Graphics* g, std::int64_t nowNs);
-    void							SystemMove(float theX, float theY);
-    void							OverrideColor(ParticleEmitterName theName, const Color& theColor);
-    void							OverrideColor(ParticleEmitterNameRange theRange, const Color& theColor);
-    void							OverrideExtraAdditiveDraw(ParticleEmitterName theName, bool theEnableExtraAdditiveDraw);
-    void							OverrideExtraAdditiveDraw(ParticleEmitterNameRange theRange, bool theEnableExtraAdditiveDraw);
-    void							OverrideFrame(ParticleEmitterName theName, int theFrame);
-    void							OverrideFrame(ParticleEmitterNameRange theRange, int theFrame);
-    void							OverrideScale(ParticleEmitterName theName, float theScale);
-    void							OverrideScale(ParticleEmitterNameRange theRange, float theScale);
-    void							CrossFade(ParticleEmitterName theName, std::int64_t nowNs);
-    void							CrossFade(ParticleEmitterNameRange theRange, std::int64_t nowNs);
-};
-
+inline TodParticleCluster* ParticleClusterIndex::Find(unsigned id) const
+{
+    const unsigned slot = id & DATA_ARRAY_INDEX_MASK;
+    if (!(id & DATA_ARRAY_KEY_MASK) || slot >= mMaxUsedCount ||
+        mEntries[slot].generation != (id >> DATA_ARRAY_KEY_SHIFT))
+        return nullptr;
+    return &At(slot);
+}

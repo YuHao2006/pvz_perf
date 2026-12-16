@@ -29,7 +29,7 @@ constexpr std::size_t Size(Kind kind)
     case Kind::Coin: return 0;
     case Kind::LawnMower: return 0;
     case Kind::Reanimation: return 72;
-    case Kind::ParticleSystem: return 4;
+    case Kind::ParticleCluster: return 4;
     case Kind::ParticleEmitter: return 44;
     case Kind::Particle: return 20;
     case Kind::GridItem: return 240;
@@ -217,7 +217,7 @@ inline std::vector<Byte> FromHistorical(Kind kind, std::span<const Byte> canonic
         Put(8, Rounded(double(Float(canonical, 24)) * Frame));
         Put(16, 0x9E3779B9U, 4);
     }
-    else if (kind == Kind::ParticleSystem)
+    else if (kind == Kind::ParticleCluster)
     {
         Put(0, 0x6D2B79F5U, 4);
     }

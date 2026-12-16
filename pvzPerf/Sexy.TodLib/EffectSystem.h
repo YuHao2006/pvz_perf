@@ -135,7 +135,7 @@ extern void TodDrawTriangle_0565_TEX1_TALPHA1_MOD1_GLOB1_BLEND1_ADDITIVE(SWHelpe
 class Reanimation;
 class TodParticleData;
 class TodParticleHolder;
-class TodParticleSystem;
+class TodParticleCluster;
 class ReanimationHolder;
 class AttachmentHolder;
 class EffectSystem

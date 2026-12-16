@@ -2,6 +2,7 @@
 #include "LevelSaveFormat.h"
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -53,7 +54,7 @@ inline constexpr Field BOARD_FIELDS[] = {
     BoardField(0x5790, true, "mIntervalDrawTime", 1'000'000),
     BoardField(0x579c, false, "mPreloadTime", 1'000'000)
 };
-inline Fields BoardFields() { return BOARD_FIELDS; }
+inline constexpr Fields BoardFields() { return BOARD_FIELDS; }
 
 constexpr Field RecordField(LevelSaveFormat::RecordKind kind, std::uint32_t legacyOffset,
     const char* name)
@@ -148,8 +149,8 @@ inline constexpr auto SEED_BANK_FIELDS = [] {
     fields[30] = {1020, false, "mConveyorBeltCounter"};
     return fields;
 }();
-inline Fields SeedBankFields() { return SEED_BANK_FIELDS; }
-inline Fields GetFields(LevelSaveFormat::RecordKind kind)
+inline constexpr Fields SeedBankFields() { return SEED_BANK_FIELDS; }
+inline constexpr Fields GetFields(LevelSaveFormat::RecordKind kind)
 {
     using enum LevelSaveFormat::RecordKind;
     switch (kind)
@@ -172,7 +173,7 @@ inline Fields GetFields(LevelSaveFormat::RecordKind kind)
     }
 }
 
-inline std::size_t V2Size(std::size_t theV1Size, Fields theFields)
+inline constexpr std::size_t V2Size(std::size_t theV1Size, Fields theFields)
 {
     return theV1Size + 4 * theFields.size();
 }
@@ -220,40 +221,66 @@ inline std::uint32_t QuantizeNanoseconds(const Field& f, std::uint64_t v, bool r
                     : static_cast<std::uint32_t>(ticks);
 }
 template<class Callback>
+void ExpandInto(std::span<const std::uint8_t> input, Fields fields, Callback callback,
+    std::span<std::uint8_t> output)
+{
+    if (output.size() != V2Size(input.size(), fields))
+        throw std::runtime_error("invalid expanded time record size");
+    std::size_t src = 0, dst = 0;
+    for (const Field& field : fields)
+    {
+        if (field.mOffset < src || field.mOffset > input.size() || input.size() - field.mOffset < 4)
+            throw std::runtime_error("invalid time schema offset");
+        const auto length = field.mOffset - src;
+        std::memcpy(output.data() + dst, input.data() + src, length);
+        dst += length;
+        const std::uint64_t ns = callback(field, static_cast<std::uint32_t>(Read(input, field.mOffset, 4)));
+        for (unsigned i = 0; i < 8; ++i)
+            output[dst++] = static_cast<std::uint8_t>(ns >> (i * 8));
+        src = field.mOffset + 4;
+    }
+    if (src < input.size())
+        std::memcpy(output.data() + dst, input.data() + src, input.size() - src);
+}
+
+template<class Callback>
 std::vector<std::uint8_t> Expand(std::span<const std::uint8_t> b, Fields fields, Callback callback)
 {
-    std::vector<std::uint8_t> out;
-    out.reserve(V2Size(b.size(), fields));
-    std::size_t p = 0;
-    for (const Field& f : fields)
-    {
-        if (f.mOffset < p || f.mOffset > b.size() || b.size() - f.mOffset < 4)
-            throw std::runtime_error("invalid time schema offset");
-        out.insert(out.end(), b.begin() + p, b.begin() + f.mOffset);
-        Append(out, callback(f, static_cast<std::uint32_t>(Read(b, f.mOffset, 4))), 8);
-        p = f.mOffset + 4;
-    }
-    out.insert(out.end(), b.begin() + p, b.end());
+    std::vector<std::uint8_t> out(V2Size(b.size(), fields));
+    ExpandInto(b, fields, callback, out);
     return out;
 }
+
+template<class Callback>
+void CollapseInto(std::span<const std::uint8_t> input, Fields fields, Callback callback,
+    std::span<std::uint8_t> output)
+{
+    if (input.size() != V2Size(output.size(), fields))
+        throw std::runtime_error("invalid collapsed time record size");
+    std::size_t src = 0, dst = 0;
+    for (const Field& field : fields)
+    {
+        if (field.mOffset < dst || field.mOffset > output.size() || output.size() - field.mOffset < 4)
+            throw std::runtime_error("invalid v2 time schema offset");
+        const auto length = field.mOffset - dst;
+        std::memcpy(output.data() + dst, input.data() + src, length);
+        src += length;
+        dst += length;
+        const std::uint32_t ticks = callback(field, Read(input, src, 8));
+        for (unsigned i = 0; i < 4; ++i)
+            output[dst++] = static_cast<std::uint8_t>(ticks >> (i * 8));
+        src += 8;
+    }
+    if (src < input.size())
+        std::memcpy(output.data() + dst, input.data() + src, input.size() - src);
+}
+
 template<class Callback>
 std::vector<std::uint8_t> Collapse(std::span<const std::uint8_t> b, Fields fields, Callback callback)
 {
     if (b.size() < 4 * fields.size()) throw std::runtime_error("short v2 time record");
-    std::vector<std::uint8_t> out;
-    out.reserve(b.size() - 4 * fields.size());
-    std::size_t p = 0;
-    for (std::size_t i = 0; i < fields.size(); ++i)
-    {
-        const Field& f = fields[i];
-        const std::size_t at = f.mOffset + i * 4;
-        if (at < p || at > b.size() || b.size() - at < 8)
-            throw std::runtime_error("invalid v2 time schema offset");
-        out.insert(out.end(), b.begin() + p, b.begin() + at);
-        Append(out, callback(f, Read(b, at, 8)), 4);
-        p = at + 8;
-    }
-    out.insert(out.end(), b.begin() + p, b.end());
+    std::vector<std::uint8_t> out(b.size() - 4 * fields.size());
+    CollapseInto(b, fields, callback, out);
     return out;
 }
 }

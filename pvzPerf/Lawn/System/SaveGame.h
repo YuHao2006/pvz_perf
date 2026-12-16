@@ -6,7 +6,7 @@
 
 class Board;
 class Reanimation;
-class TodParticleSystem;
+class TodParticleCluster;
 class TodParticleEmitter;
 class ReanimatorDefinition;
 class TodParticleDefinition;
@@ -47,12 +47,11 @@ public:
     void            SyncBytes(void* theDest, int theReadSize);
     void            SyncInt(int& theInt);
     inline void     SyncUint(unsigned int& theInt) { SyncInt((signed int&)theInt); }
-    void            SyncReanimationDef(ReanimatorDefinition*& theDefinition);
 };
 
 // The active game stream contains eleven pools; Trail is not a runtime pool.
 
-void                SyncParticleSystem(Board* theBoard, TodParticleSystem* theParticleSystem, SaveGameContext& theContext);
+
 void                SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameContext& theContext);
 void                SyncBoard(SaveGameContext& theContext, Board* theBoard);
 void				FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations = true);

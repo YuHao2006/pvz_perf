@@ -98,7 +98,7 @@ public:
 class Plant;
 class Zombatar;
 class Reanimation;
-class TodParticleSystem;
+class TodParticleCluster;
 class Zombie : public GameObject
 {
     // This inherited slot is used by other actor types and is not zombie state.
@@ -338,8 +338,8 @@ public:
     Plant*                          IsStandingOnSpikeweed();
     void                            CheckForZombieStep(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            CountExpectedMowers() { ; }
-    /*inline*/ void                 OverrideParticleColor(std::int64_t ownerNowNs, TodParticleSystem* aParticle);
-    /*inline*/ void                 OverrideParticleScale(TodParticleSystem* aParticle);
+    /*inline*/ void                 OverrideParticleColor(std::int64_t ownerNowNs, TodParticleCluster* aParticle);
+    /*inline*/ void                 OverrideParticleScale(TodParticleCluster* aParticle);
     void                            PoolSplash(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, bool theInToPoolSound);
     void                            UpdateZombieFlyer(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, bool theAltitudeAlreadyAdvanced = false);
     void                            UpdateZombiePogo(std::int64_t ownerNowNs);
@@ -347,7 +347,7 @@ public:
     void                            LandFlyer(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, unsigned int theDamageFlags);
     void                            UpdateZombieDigger(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     bool                            IsWalkingBackwards();
-    TodParticleSystem*              AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, ParticleEffect theEffect);
+    TodParticleCluster*              AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, ParticleEffect theEffect);
     void                            PogoBreak(std::int64_t ownerNowNs, unsigned int theDamageFlags);
     void                            UpdateZombieFalling(std::int64_t ownerNowNs, float theAdditionalRate = 0);
     void                            UpdateZombieDancer(std::int64_t ownerNowNs);

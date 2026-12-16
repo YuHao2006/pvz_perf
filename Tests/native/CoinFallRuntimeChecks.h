@@ -47,7 +47,7 @@ inline void Initialize(Coin& coin, LawnApp& app, Board& board, CoinMotion motion
     coin.mType = CoinType::COIN_SUN;
     coin.mCoinMotion = motion;
     coin.mPosX = 310.125f; coin.mPosY = 100.25f;
-    coin.mCollectX = coin.mCollectY = 0;
+    coin.mOrigin.x = coin.mOrigin.y = 0;
     coin.mVelX = .125f; coin.mVelY = -2.375f;
     coin.mWidth = coin.mHeight = 60;
     coin.mGroundY = 10000;
@@ -58,9 +58,8 @@ inline void Initialize(Coin& coin, LawnApp& app, Board& board, CoinMotion motion
     coin.mIsBeingCollected = coin.mDead = false;
     coin.mDisappearStartTimeNs=INT64_MAX;coin.mBirthTimeNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;coin.mFadeEndTimeNs=0;
     coin.mCollectionDistance = 0;
-    coin.mUsableSeedType = SeedType::SEED_NONE;
-    coin.mPottedPlantSpec.InitializePottedPlant(SeedType::SEED_NONE);
-    coin.mTimesDropped = 0;
+    PottedPlant discarded;
+    discarded.InitializePottedPlant(SeedType::SEED_NONE);
 }
 inline auto State(const Coin& coin)
 {

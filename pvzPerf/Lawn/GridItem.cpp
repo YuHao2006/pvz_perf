@@ -27,21 +27,16 @@ GridItem::GridItem()
     mBoard = mApp->mBoard;
     mGoalX = 0.0f;
     mGoalY = 0.0f;
-    mGridItemType = GridItemType::GRIDITEM_NONE;
+    mPot = {ZOMBIE_INVALID, SEED_NONE, SCARYPOT_NONE, 0};
     mGridX = 0;
     mGridY = 0;
     mStateEndTimeNs = 0;
     mDead = false;
     mGridItemReanimID = ReanimationID::REANIMATIONID_NULL;
-    mGridItemParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
-    mZombieType = ZombieType::ZOMBIE_INVALID;
-    mSeedType = SeedType::SEED_NONE;
-    mScaryPotType = ScaryPotType::SCARYPOT_NONE;
+    mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     mHighlighted = false;
     mTransparencyTimeNs = 0;
     mTransparencyIncreasing = false;
-    mSunCount = 0;
-    mMotionTrailCount = 0;
 }
 
 //0x44D000
@@ -56,10 +51,10 @@ void GridItem::GridItemDie()
         mGridItemReanimID = ReanimationID::REANIMATIONID_NULL;
     }
 
-    TodParticleSystem* aGridItemParticle = mApp->ParticleTryToGet(mGridItemParticleID);
+    TodParticleCluster* aGridItemParticle = mApp->ParticleTryToGet(mGridItemParticleID);
     if (aGridItemParticle)
     {
-        aGridItemParticle->ParticleSystemDie();
+        aGridItemParticle->ParticleClusterDie();
     }
 }
 
@@ -100,7 +95,7 @@ void GridItem::DrawGridItem(Graphics* g)
         aGridItemReanim->Draw(g);
     }
 
-    TodParticleSystem* aGridItemParticle = mApp->ParticleTryToGet(mGridItemParticleID);
+    TodParticleCluster* aGridItemParticle = mApp->ParticleTryToGet(mGridItemParticleID);
     if (aGridItemParticle)
     {
         aGridItemParticle->Draw(g, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
@@ -199,12 +194,12 @@ void GridItem::DrawStinky(Graphics* g)
     const float aOriginalTransX = g->mTransX;
     const float aOriginalTransY = g->mTransY;
 
-    TOD_ASSERT(mMotionTrailCount <= NUM_MOTION_TRAIL_FRAMES);
-    for (int i = mMotionTrailCount - 1; i >= 0; i--)
+    TOD_ASSERT(mTrail->count <= NUM_MOTION_TRAIL_FRAMES);
+    for (int i = mTrail->count - 1; i >= 0; i--)
     {
         if (i % 2)
         {
-            MotionTrailFrame& aFrame = mMotionTrailFrames[i];
+            MotionTrailFrame& aFrame = mTrail->frames[i];
             float aDiffX = aFrame.mPosX - mPosX;
             float aDiffY = aFrame.mPosY - mPosY;
 
@@ -343,37 +338,37 @@ void GridItem::DrawScaryPot(Graphics* g)
         g->DrawImage(IMAGE_SCARY_POT, aXPos, aYPos, Rect(aImageCol * 80, 0, 80, 101));
 
         Graphics aInsideGraphics(*g);
-        if (mScaryPotType == ScaryPotType::SCARYPOT_SEED)
+        if (mPot.type == ScaryPotType::SCARYPOT_SEED)
         {
             aInsideGraphics.mScaleX = 0.7f;
             aInsideGraphics.mScaleY = 0.7f;
-            DrawSeedPacket(&aInsideGraphics, aXPos + 23.0f, aYPos + 33.0f, mSeedType, SeedType::SEED_NONE, 0.0f, 255, false, false);
+            DrawSeedPacket(&aInsideGraphics, aXPos + 23.0f, aYPos + 33.0f, mPot.seed, SeedType::SEED_NONE, 0.0f, 255, false, false);
         }
-        else if (mScaryPotType == ScaryPotType::SCARYPOT_ZOMBIE)
+        else if (mPot.type == ScaryPotType::SCARYPOT_ZOMBIE)
         {
             aInsideGraphics.mScaleX = 0.4f;
             aInsideGraphics.mScaleY = 0.4f;
             float aOffsetX = 6.0f;
             float aOffsetY = 19.0f;
-            if (mZombieType == ZombieType::ZOMBIE_FOOTBALL)
+            if (mPot.zombie == ZombieType::ZOMBIE_FOOTBALL)
             {
                 aInsideGraphics.mScaleX = 0.4f;
                 aInsideGraphics.mScaleY = 0.4f;
                 aOffsetX = 1.0f;
                 aOffsetY = 16.0f;
             }
-            if (mZombieType == ZombieType::ZOMBIE_GARGANTUAR)
+            if (mPot.zombie == ZombieType::ZOMBIE_GARGANTUAR)
             {
                 aInsideGraphics.mScaleX = 0.3f;
                 aInsideGraphics.mScaleY = 0.3f;
                 aOffsetX += 9.0f;
                 aOffsetY += 7.0f;
             }
-            mApp->mReanimatorCache->DrawCachedZombie(&aInsideGraphics, aXPos + aOffsetX, aYPos + aOffsetY, mZombieType);
+            mApp->mReanimatorCache->DrawCachedZombie(&aInsideGraphics, aXPos + aOffsetX, aYPos + aOffsetY, mPot.zombie);
         }
-        else if (mScaryPotType == ScaryPotType::SCARYPOT_SUN)
+        else if (mPot.type == ScaryPotType::SCARYPOT_SUN)
         {
-            int aSuns = mSunCount;
+            int aSuns = mPot.sunCount;
 
             Reanimation aReanim;
             aReanim.ReanimationInitializeType(0.0f, 0.0f, ReanimationType::REANIM_SUN, 0);
@@ -497,11 +492,11 @@ void GridItem::OpenPortal()
         aPortalReanim->mOverlayMatrix.m12 = aYPos;
     }
 
-    TodParticleSystem* aPortalParticle = mApp->ParticleTryToGet(mGridItemParticleID);
+    TodParticleCluster* aPortalParticle = mApp->ParticleTryToGet(mGridItemParticleID);
     if (aPortalParticle)
     {
-        aPortalParticle->ParticleSystemDie();
-        mGridItemParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+        aPortalParticle->ParticleClusterDie();
+        mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     }
 
     aPortalReanim->PlayReanim(ReanimTrackId::anim_appear, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
@@ -518,11 +513,11 @@ void GridItem::ClosePortal()
         aPortalReanim->PlayReanim(ReanimTrackId::anim_dissapear, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
     }
 
-    TodParticleSystem* aPortalParticle = mApp->ParticleTryToGet(mGridItemParticleID);
+    TodParticleCluster* aPortalParticle = mApp->ParticleTryToGet(mGridItemParticleID);
     if (aPortalParticle)
     {
-        aPortalParticle->ParticleSystemDie();
-        mGridItemParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+        aPortalParticle->ParticleClusterDie();
+        mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     }
 
     mGridItemState = GridItemState::GRIDITEM_STATE_PORTAL_CLOSED;
@@ -559,7 +554,7 @@ void GridItem::UpdatePortal()
             aYPos += 15.0f;
         }
 
-        TodParticleSystem* aParticle = mApp->AddTodParticle(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aEffect, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+        TodParticleCluster* aParticle = mApp->AddTodParticle(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aEffect, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
         mGridItemParticleID = mApp->ParticleGetID(aParticle);
     }
 }

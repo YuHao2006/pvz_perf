@@ -172,23 +172,23 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     }
     Require(!board.mPoolIntroVisual, "Loaded board restarted the first-entry Visual water clock");
     Require(app.mGameScene == GameScenes::SCENE_PLAYING, "Save load did not publish the playing scene");
-    auto& systems = app.mEffectSystem->mParticleHolder->mParticleSystems;
-    TodParticleSystem* particle = nullptr;
+    auto& systems = app.mEffectSystem->mParticleHolder->mParticleClusters;
+    TodParticleCluster* particle = nullptr;
     unsigned variants = 0;
     std::vector<std::pair<int, std::uint32_t>> particleAppearances;
     while (systems.IterateNext(particle))
     {
-        Require(particle->mParticleDef == &gParticleDefArray[particle->mEffectType],
+        Require(particle->Definition() == &gParticleDefArray[particle->mEffectType],
             "Loaded particle identity does not bind its definition");
-        Require(particle->mVariant < particle->mParticleDef->mVariantCount,
+        Require(particle->mVariant < particle->Definition()->mVariantCount,
             "Loaded particle appearance index exceeds its root");
         particleAppearances.emplace_back(static_cast<int>(particle->mEffectType), particle->mVariant);
         for (int i = 0; i < particle->EmitterRosterCount(); ++i)
         {
             auto* emitter = particle->EmitterRosterEmitterAt(i);
-            Require(emitter->mParticleSystem == particle &&
-                emitter->mEmitterDef >= particle->mParticleDef->mEmitterDefs &&
-                emitter->mEmitterDef < particle->mParticleDef->mEmitterDefs + particle->mParticleDef->mEmitterDefCount,
+            Require(emitter->mParticleCluster == particle &&
+                emitter->mEmitterDef >= particle->Definition()->mEmitterDefs &&
+                emitter->mEmitterDef < particle->Definition()->mEmitterDefs + particle->Definition()->mEmitterDefCount,
                 "Loaded emitter definition/owner is inconsistent");
         }
         ++variants;
@@ -366,7 +366,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         if (!definition.mEmitterDefCount || definition.mEmitterDefs[0].mParticleFields.count ||
             definition.mEmitterDefs[0].mParticleSpinSpeed.mCountNodes>1)
             continue;
-        auto* system=app.mEffectSystem->mParticleHolder->AllocParticleSystemFromDef(
+        auto* system=app.mEffectSystem->mParticleHolder->AllocParticleClusterFromDef(
             100,200,BoardDrawPlacement::BeforeBackdrop(),&definition,static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs));
         Require(system && system->EmitterRosterCount(),"Cannot allocate linear particle save probe");
         auto* emitter=system->EmitterRosterEmitterAt(0);
@@ -397,7 +397,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             constant &= fields.Fields[i].mFieldType==FIELD_ACCELERATION &&
                 fields.Fields[i].mX.mCountNodes<=1 && fields.Fields[i].mY.mCountNodes<=1;
         if (!constant) continue;
-        auto* system=app.mEffectSystem->mParticleHolder->AllocParticleSystemFromDef(
+        auto* system=app.mEffectSystem->mParticleHolder->AllocParticleClusterFromDef(
             100,200,BoardDrawPlacement::BeforeBackdrop(),&definition,static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs));
         Require(system && system->EmitterRosterCount(),"Cannot allocate acceleration save probe");
         auto* emitter=system->EmitterRosterEmitterAt(0);
@@ -428,7 +428,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             }
     }
     Require(positionType>=0,"No production system-position definition for save probe");
-    auto* positionSystem=app.mEffectSystem->mParticleHolder->AllocParticleSystemFromDef(
+    auto* positionSystem=app.mEffectSystem->mParticleHolder->AllocParticleClusterFromDef(
         100,200,BoardDrawPlacement::BeforeBackdrop(),&gParticleDefArray[positionType],static_cast<ParticleEffect>(positionType), static_cast<std::int64_t>(board.mLevelTimeNs));
     Require(positionSystem!=nullptr,"Cannot allocate system-position save probe");
     bool positionBound=false;
@@ -456,7 +456,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     // component supplies time to particles. No processed timestamp lives in a system.
     std::vector<std::int64_t> particleTimes;
     const auto resetParticleTimes = [&] {
-        particleTimes.assign(systems.mMaxSize, static_cast<std::int64_t>(board.mLevelTimeNs));
+        particleTimes.assign(PARTICLE_CLUSTER_CAPACITY, static_cast<std::int64_t>(board.mLevelTimeNs));
         Reanimation* animation = nullptr;
         while (holder->mReanimations.IterateNext(animation))
             if (animation->mDefinition && animation->mTrackInstances)
@@ -464,9 +464,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
                     if (auto* attached = app.mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
                         static_cast<unsigned int>(animation->mTrackInstances[track].mAttachmentID)))
                         for (int i = 0; i < attached->mNumEffects; ++i)
-                            if (attached->mEffectArray[i].mEffectType == EFFECT_PARTICLE)
-                                if (auto* system = systems.DataArrayTryToGet(attached->mEffectArray[i].mEffectID))
-                                    particleTimes[systems.DataArrayIndexOf(system)] = animation->mStartTimeNs + animation->mFrameAgeNs;
+                            if (attached->EffectAt(i).mEffectType == EFFECT_PARTICLE)
+                                if (auto* system = systems.Find(attached->EffectAt(i).mEffectID))
+                                    particleTimes[system->mSlot] = animation->mStartTimeNs + animation->mFrameAgeNs;
     };
     resetParticleTimes();
     const auto exactSnapshot = [&] {
@@ -534,23 +534,23 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
                 append(motion->origin, temporalState, motion->rate, motion->bound);
             }
         }
-        TodParticleSystem* system = nullptr;
+        TodParticleCluster* system = nullptr;
         while (systems.IterateNext(system))
         {
             append(system->mRandomState);
             for (int e = 0; e < system->EmitterRosterCount(); ++e)
             {
                 auto* emitter = system->EmitterRosterEmitterAt(e);
-                append(ParticleLifeAgeAt(particleTimes[systems.DataArrayIndexOf(system)], emitter->mBirthTimeNs, emitter->mSystemDurationNs),
-                    emitter->mCrossFadeEndTimeNs == 0 ? 0 : std::max<std::int64_t>(0,ReanimClock::Subtract(emitter->mCrossFadeEndTimeNs,particleTimes[systems.DataArrayIndexOf(system)])),
+                append(ParticleLifeAgeAt(particleTimes[system->mSlot], emitter->mBirthTimeNs, emitter->mSystemDurationNs),
+                    emitter->mCrossFadeEndTimeNs == 0 ? 0 : std::max<std::int64_t>(0,ReanimClock::Subtract(emitter->mCrossFadeEndTimeNs,particleTimes[system->mSlot])),
                     emitter->mSpawnRemainder,
                     emitter->mSystemPositionOriginX, emitter->mSystemPositionOriginY,
                     emitter->mSystemPositionBound);
                 for (int p = 0; p < emitter->ParticleRosterCount(); ++p)
                 {
                     auto* item = emitter->ParticleRosterParticleAt(p);
-                    append(ParticleLifeAgeAt(particleTimes[systems.DataArrayIndexOf(system)], item->mBirthTimeNs, item->mParticleDurationNs),
-                        ReanimClock::Subtract(particleTimes[systems.DataArrayIndexOf(system)], item->mAnimationBirthTimeNs), item->mAnimationSampleIntegral, item->mRandomSeed,
+                    append(ParticleLifeAgeAt(particleTimes[system->mSlot], item->mBirthTimeNs, item->mParticleDurationNs),
+                        ReanimClock::Subtract(particleTimes[system->mSlot], item->mAnimationBirthTimeNs), item->mAnimationSampleIntegral, item->mRandomSeed,
                         item->mPosition.x, item->mPosition.y,
                         item->mVelocity.x, item->mVelocity.y,
                         item->mSpinPosition, item->mSpinVelocity);
@@ -576,10 +576,10 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Require(LevelSaveFormat::IsCurrentDat64Header(savedBytes), "Production writer did not emit the current format");
     saved.close();
     const auto continueParticles = [&] {
-        TodParticleSystem* system = nullptr;
+        TodParticleCluster* system = nullptr;
         while (systems.IterateNext(system))
         {
-            auto& now = particleTimes[systems.DataArrayIndexOf(system)];
+            auto& now = particleTimes[system->mSlot];
             const auto previous = now;
             now += 17'123'457;
             system->Update(17'123'457, now, previous);
@@ -675,7 +675,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Require(appearanceSnapshot() == beforeSave, "Reanimation appearance changed through native save/reload");
     std::vector<std::pair<int, std::uint32_t>> particlesAfterReload;
     particle = nullptr;
-    while (app.mEffectSystem->mParticleHolder->mParticleSystems.IterateNext(particle))
+    while (app.mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(particle))
         particlesAfterReload.emplace_back(static_cast<int>(particle->mEffectType), particle->mVariant);
     Require(particlesAfterReload == particleAppearances,
         "Particle base/appearance changed through native save/reload");
@@ -709,7 +709,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Sexy::gUpdateIntervalNs = savedInterval;
     Sexy::gUpdateTicks = savedTicks;
     std::cout << "PASS complete production current-save load and write/reload with resident resources: level="
-        << board.mLevel << " particleSystems=" << variants << " zombies=" << board.mZombies.mSize
+        << board.mLevel << " particleClusters=" << variants << " zombies=" << board.mZombies.mSize
         << " plants=" << board.mPlants.mSize << " reanimations=" << beforeSave.size()
         << " nondefaultAppearances=" << nondefault << " nondefaultParticleAppearances="
         << std::count_if(particleAppearances.begin(), particleAppearances.end(),

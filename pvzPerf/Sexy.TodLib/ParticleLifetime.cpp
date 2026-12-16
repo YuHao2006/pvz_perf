@@ -17,13 +17,13 @@ double NormalizedLife(std::int64_t nowNs, std::int64_t birthNs, std::int64_t dur
 
 void RefreshParticleLifeFraction(TodParticle& particle, std::int64_t nowNs)
 {
-    auto& holder = *particle.mParticleEmitter->mParticleSystem->mParticleHolder;
+    auto& holder = *particle.mParticleEmitter->mParticleCluster->mParticleHolder;
     holder.mData->mParticleLifeFractions[holder.mParticles.DataArrayIndexOf(&particle)] = NormalizedLife(nowNs, particle.mBirthTimeNs, particle.mParticleDurationNs);
 }
 
 void RefreshParticleLifeFraction(TodParticleEmitter& emitter, std::int64_t nowNs)
 {
-    auto& holder = *emitter.mParticleSystem->mParticleHolder;
+    auto& holder = *emitter.mParticleCluster->mParticleHolder;
     holder.mData->mEmitterLifeFractions[holder.mEmitters.DataArrayIndexOf(&emitter)] = NormalizedLife(nowNs, emitter.mBirthTimeNs, emitter.mSystemDurationNs);
 }
 

@@ -202,10 +202,10 @@ void ParticleMigration()
             "Particle migration changed animation phase or deterministic seed");
     V7SaveSchema::Validate(Kind::Particle, state);
     Bytes system(72);
-    state = V7SaveSchema::FromHistorical(Kind::ParticleSystem, system, system);
+    state = V7SaveSchema::FromHistorical(Kind::ParticleCluster, system, system);
     Require(state.size() == 4 && Get(state, 0, 4) == 0x6D2B79F5U,
             "Historical system RNG initialization differs");
-    V7SaveSchema::Validate(Kind::ParticleSystem, state);
+    V7SaveSchema::Validate(Kind::ParticleCluster, state);
 }
 
 void ProjectileMigration()
@@ -255,8 +255,8 @@ void ExactStateValidation()
         Set(bad, offset, value, width);
         Reject([&] { V7SaveSchema::Validate(kind, bad); }, message);
     };
-    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 0);
-    static_assert(LevelSaveFormat::DAT64_SCHEMA_ID == 0x10748);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 1);
+    static_assert(LevelSaveFormat::DAT64_SCHEMA_ID == 0x10749);
     Bytes animation(72);
     Set(animation, 0, 1, 4);
     Set(animation, 4, static_cast<std::uint64_t>(-987'654'321LL));
@@ -286,8 +286,8 @@ void ExactStateValidation()
         "Retired v3.6 animation tail was accepted as current");
 
     Bytes system(4), plant(96), zombie(105), emitter(44), particle(20), grid(240);
-    Set(system, 0, 0xfedcba98U, 4); V7SaveSchema::Validate(Kind::ParticleSystem, system);
-    Reject([&] { V7SaveSchema::Validate(Kind::ParticleSystem, Bytes(12)); },
+    Set(system, 0, 0xfedcba98U, 4); V7SaveSchema::Validate(Kind::ParticleCluster, system);
+    Reject([&] { V7SaveSchema::Validate(Kind::ParticleCluster, Bytes(12)); },
         "Old particle system pending-step state accepted as current");
     Set(plant, 24, 91'234'567'891LL); V7SaveSchema::Validate(Kind::Plant, plant);
     Set(plant, 32, 91'451'691'347LL);

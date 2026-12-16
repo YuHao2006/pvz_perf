@@ -37,30 +37,33 @@ struct ProjectileDrawPlacement
 class Projectile : public GameObject
 {
 public:
-    float                   mPosX;                  //+0x30
-    float                   mPosY;                  //+0x34
-    float                   mPosZ;                  //+0x38
-    float                   mVelX;                  //+0x3C
-    float                   mVelY;                  //+0x40
-    float                   mVelZ;                  //+0x44
-    float                   mAccZ;                  //+0x48
-    float                   mShadowY;               //+0x4C
-    bool                    mDead;                  //+0x50
-    std::uint16_t           mFirstTorchSlot = 0; // transient, in alignment padding
-    ProjectileMotion        mMotionType;            //+0x58
-    ProjectileType          mProjectileType;        //+0x5C
     std::int64_t            mCreationTimeNs;
-    float                   mRotation;              //+0x68
-    float                   mRotationSpeed;         //+0x6C
-    bool                    mOnHighGround;          //+0x70
-    int                     mDamageRangeFlags;      //+0x74
-    int                     mHitTorchwoodGridX;     //+0x78
-    AttachmentID            mAttachmentID;          //+0x7C
-    float                   mCobTargetX;            //+0x80
-    int                     mCobTargetRow;          //+0x84
-    ZombieID                mTargetZombieID;        //+0x88
-    int                     mLastPortalX;           //+0x8C
+    float                   mPosX;
+    float                   mPosY;
+    float                   mPosZ;
+    float                   mVelX;
+    float                   mVelY;
+    float                   mVelZ;
+    float                   mAccZ;
+    float                   mShadowY;
+    float                   mRotation;
+    float                   mRotationSpeed;
+    ProjectileMotion        mMotionType;
+    ProjectileType          mProjectileType;
+    int                     mDamageRangeFlags;
+    AttachmentID            mAttachmentID;
+    struct CobTarget { float x; int row; };
+    union
+    {
+        CobTarget           mCob;
+        ZombieID            mTargetZombieID;
+        int                 mHitTorchwoodGridX = -1;
+    };
+    int                     mLastPortalX;
     ProjectileDrawPlacement mDrawPlacement;
+    std::uint16_t           mFirstTorchSlot = 0;
+    bool                    mDead;
+    bool                    mOnHighGround;
 
     Projectile();
     ~Projectile();

@@ -12,7 +12,7 @@ class ChallengeScreen;
 class CutScene
 {
 public:
-    std::vector<ParticleSystemID> mVisualParticleIDs; // Cutscene-owned effects; never part of the level save.
+    std::vector<ParticleClusterID> mVisualParticleIDs; // Cutscene-owned effects; never part of the level save.
     LawnApp*                    mApp;                             //+0x0
     Board*                      mBoard;                           //+0x4
     Sexy::TimeCounter                         mCutsceneTime;                    //+0x8
@@ -41,7 +41,7 @@ public:
     void                        StartLevelIntro();
     void                        CancelIntro();
     void                        Update();
-    TodParticleSystem*           AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect);
+    TodParticleCluster*           AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect);
     void                        UpdateVisualParticles(std::int64_t nowNs, std::uint64_t clockDeltaNs, bool simulate);
     void                        AnimateBoard();
     void                        UpdateSeedChooserCamera();

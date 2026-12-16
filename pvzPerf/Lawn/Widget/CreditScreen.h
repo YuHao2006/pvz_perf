@@ -66,7 +66,7 @@ public:
 	CreditsPhase			mCreditsPhase;				//+0x94
 	Sexy::TimeCounter						mCreditsPhaseCounter;		//+0x98
 	ReanimationID			mCreditsReanimID;			//+0x9C
-	ParticleSystemID		mFogParticleID;				//+0xA0
+	ParticleClusterID		mFogParticleID;				//+0xA0
 	Sexy::TimeCounter						mBlinkCountdown;			//+0xA4
 	LawnStoneButton*		mMainMenuButton;			//+0xA8
 	NewLawnButton*			mReplayButton;				//+0xAC
@@ -97,7 +97,7 @@ public:
 	// Movie/debug counters can advance or reset while this roll is frozen.
 	std::uint64_t           mCreditsScrollPhaseNs = 0;
 	int                     mCreditsContentHeight;
-    ParticleSystemID        mPoolSparklyParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+    ParticleClusterID        mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     void                    StopPoolSparkles();
     void                    UpdatePoolSparkles(Reanimation& movie, std::uint64_t deltaNs, std::int64_t nowNs);
     void                    DrawPoolSparkles(Graphics* g);

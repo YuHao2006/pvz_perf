@@ -995,8 +995,8 @@ inline void Projectiles(LawnApp& app, Board& board)
             shot->mVelY = 0;
             shot->mVelZ = -8;
             shot->mAccZ = 0;
-            shot->mCobTargetX = 600;
-            shot->mCobTargetRow = 3;
+            shot->mCob.x = 600;
+            shot->mCob.row = 3;
         }
         const auto duration = type == ProjectileType::PROJECTILE_COBBIG ? 950'000'000LL : 130'123'457LL;
         Schedule(frequency, duration, [&](std::int64_t delta) {
@@ -1416,8 +1416,8 @@ inline void PickupMotion(LawnApp& app, Board& board)
         coin->mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
         coin->mDead = false;
         coin->mIsBeingCollected = true;
-        coin->mCollectX = coin->mPosX = type == CoinType::COIN_SUN ? 415.0f : 439.0f;
-        coin->mCollectY = coin->mPosY = type == CoinType::COIN_SUN ? 0.0f : 558.0f;
+        coin->mOrigin.x = coin->mPosX = type == CoinType::COIN_SUN ? 415.0f : 439.0f;
+        coin->mOrigin.y = coin->mPosY = type == CoinType::COIN_SUN ? 0.0f : 558.0f;
         coin->mDisappearStartTimeNs=INT64_MAX;
         return coin;
     };

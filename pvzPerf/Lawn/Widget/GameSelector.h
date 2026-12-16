@@ -71,7 +71,7 @@ public:
     bool                        mPuzzleLocked;              //+0xC9
     bool                        mSurvivalLocked;            //+0xCA
     bool                        mShowStartButton;           //+0xCB
-    ParticleSystemID            mTrophyParticleID;          //+0xCC
+    ParticleClusterID            mTrophyParticleID;          //+0xCC
     ReanimationID               mSelectorReanimID;          //+0xD0
     ReanimationID               mCloudReanimID[6];          //+0xD4
     Sexy::TimeCounter                         mCloudCounter[6];           //+0xEC

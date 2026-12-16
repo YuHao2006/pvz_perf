@@ -14,7 +14,7 @@ import zipfile
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default="current")
-    parser.add_argument("--format", choices=("dat64-v4", "dat64-v5"), default="dat64-v5")
+    parser.add_argument("--format", choices=("dat64-v4", "dat64-v5", "dat64-v6.1"), default="dat64-v6.1")
     parser.add_argument("--converter", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--perfect-output", type=Path, help="Optional completed-profile-only ZIP")
@@ -38,9 +38,14 @@ def main():
         checkpoint = directory / "game1_58.dat64"
         convert(converter, checkpoint, args.format)
         checkpoint_bytes = checkpoint.read_bytes()
+        version, schema, minor = {
+            "dat64-v4": (4, 0x10745, 0),
+            "dat64-v5": (5, 0x10747, 1),
+            "dat64-v6.1": (6, 0x10749, 1),
+        }[args.format]
         if (checkpoint_bytes[:8] != b"PVZDAT64"
-                or struct.unpack_from("<I", checkpoint_bytes, 8)[0] != (5 if args.format == "dat64-v5" else 4)
-                or struct.unpack_from("<II", checkpoint_bytes, 36) != ((0x10747 if args.format == "dat64-v5" else 0x10745), (1 if args.format == "dat64-v5" else 0))):
+                or struct.unpack_from("<I", checkpoint_bytes, 8)[0] != version
+                or struct.unpack_from("<II", checkpoint_bytes, 36) != (schema, minor)):
             raise ValueError("Modern checkpoint has the wrong target format")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(args.output, "x", zipfile.ZIP_DEFLATED) as archive:
@@ -57,10 +62,10 @@ def main():
                 "Completed profile: two adventure completions, all challenge trophies,\n"
                 "all five normal survivals at five flags and five hard survivals at ten flags,\n"
                 "20 achievements, ten seed slots, permanent store upgrades and coins.\n"
-                "Wisdom tree: 1000. Zen garden and custom Zombatars are empty.\n"
+                "Wisdom tree: 1000. Zen garden is empty.\n"
                 "No personal user profile is included; this profile is generated for testing.\n\n"
                 f"data/game1_58.dat64 is the Tests endless benchmark converted to {args.format}.\n"
-                "The converter verifies that all saved semantics are preserved.\n"
+                "The checkpoint uses the original endless formation.\n"
                 "Do not advance it and reuse the progressed checkpoint as a new baseline.\n"
                 "Re-extract the benchmark before each comparison.\n"
                 "retail/ contains equivalent profile/checkpoint files for original 1073.\n"

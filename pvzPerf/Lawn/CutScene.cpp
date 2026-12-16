@@ -156,7 +156,7 @@ CutScene::~CutScene()
 {
 	if (mApp && mApp->mEffectSystem)
 		for (const auto id : mVisualParticleIDs)
-			if (auto* particle=mApp->ParticleTryToGet(id)) particle->ParticleSystemDie();
+			if (auto* particle=mApp->ParticleTryToGet(id)) particle->ParticleClusterDie();
 	if (mUpsellChallengeScreen)
 	{
 		delete mUpsellChallengeScreen;
@@ -1537,7 +1537,7 @@ bool CutScene::IsShowingCrazyDave()
 	return mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO && (mCrazyDaveTime > 0 && mCutsceneTime < TimePanRightEnd + mCrazyDaveTime);
 }
 
-TodParticleSystem* CutScene::AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect)
+TodParticleCluster* CutScene::AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect)
 {
     auto* particle=mApp->AddTodParticle(x,y,thePlacement,effect,
         mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
@@ -2017,10 +2017,10 @@ void CutScene::ClearUpsellBoard()
 	mBoard->ClearGridItems();
 	mBoard->mLawnMowers.DataArrayFreeAll();
 
-	TodParticleSystem* aParticle = nullptr;
+	TodParticleCluster* aParticle = nullptr;
 	while (mBoard->IterateParticles(aParticle))
 	{
-		aParticle->ParticleSystemDie();
+		aParticle->ParticleClusterDie();
 	}
 	Reanimation* aReanim = nullptr;
 	while (mBoard->IterateReanimations(aReanim))
@@ -2029,7 +2029,7 @@ void CutScene::ClearUpsellBoard()
 		if (aReanim->mReanimationType != ReanimationType::REANIM_CRAZY_DAVE)
 			aReanim->ReanimationDie();
 	}
-	mBoard->mPoolSparklyParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+	mBoard->mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 
 	if (mUpsellChallengeScreen)
 	{

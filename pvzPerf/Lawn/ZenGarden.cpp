@@ -821,18 +821,18 @@ void ZenGarden::AddHappyEffect(Plant* thePlant)
 void ZenGarden::RemoveHappyEffect(Plant* thePlant)
 {
     Plant* aFlowerPot = mBoard->GetTopPlantAt(thePlant->mPlantCol, thePlant->mRow, PlantPriority::TOPPLANT_ONLY_UNDER_PLANT);
-    TodParticleSystem* aParticleSystem;
+    TodParticleCluster* aParticleCluster;
     if (aFlowerPot)
     {
-        aParticleSystem = mApp->ParticleTryToGet(aFlowerPot->mParticleID);
+        aParticleCluster = mApp->ParticleTryToGet(aFlowerPot->mParticleID);
     }
     else
     {
-        aParticleSystem = mApp->ParticleTryToGet(thePlant->mParticleID);
+        aParticleCluster = mApp->ParticleTryToGet(thePlant->mParticleID);
     }
-    if (aParticleSystem)
+    if (aParticleCluster)
     {
-        aParticleSystem->ParticleSystemDie();
+        aParticleCluster->ParticleClusterDie();
     }
 }
 
@@ -1261,7 +1261,7 @@ void ZenGarden::MovePlant(Plant* thePlant, int theGridX, int theGridY)
     thePlant->SetGardenDrawPosition(aPosY + 1);
     mBoard->MovePlantCellBucket(thePlant, anOldRow, anOldCol);
 
-    TodParticleSystem* aParticle = mApp->ParticleTryToGet(thePlant->mParticleID);
+    TodParticleCluster* aParticle = mApp->ParticleTryToGet(thePlant->mParticleID);
     if (aParticle && aParticle->EmitterRosterCount() > 0)
     {
         TodParticleEmitter* aEmitter = aParticle->EmitterRosterEmitterAt(0);
@@ -1522,14 +1522,14 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
         Reanimation* aStinyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
         theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_TURNING_LEFT;
         aStinyReanim->PlayReanim(ReanimTrackId::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
-        theStinky->mMotionTrailCount = 0;
+        theStinky->mTrail->count = 0;
     }
     else if (theStinky->mGoalX > theStinky->mPosX && theStinky->mGridItemState == GridItemState::GRIDITEM_STINKY_WALKING_LEFT)
     {
         Reanimation* aStinyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
         theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_TURNING_RIGHT;
         aStinyReanim->PlayReanim(ReanimTrackId::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
-        theStinky->mMotionTrailCount = 0;
+        theStinky->mTrail->count = 0;
     }
 }
 
@@ -1564,7 +1564,7 @@ void ZenGarden::StinkyFinishFallingAsleep(GridItem* theStinky, int theBlendTime)
     Reanimation* aSleepingReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
     aSleepingReanim->ApplyRate(3.0f * kGardenGridAnimationRateScale);
     aSleepingReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    AttachReanim(aStinkyReanim->GetTrackInstanceByName(ReanimTrackId::shell)->mAttachmentID, aSleepingReanim, 34.0f, 39.0f);
+    AttachReanim(aStinkyReanim->GetTrackInstanceByName(ReanimTrackId::shell)->mAttachmentID, aSleepingReanim, 34.0f, 39.0f, 1);
 
     theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_SLEEPING;
     if (!gLawnApp->mPlayerInfo->mHasWokenStinky)
@@ -1579,31 +1579,31 @@ void ZenGarden::UpdateStinkyMotionTrail(GridItem* theStinky, bool theStinkyHighO
     Reanimation* aStinkyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
     if (!theStinkyHighOnChocolate)
     {
-        theStinky->mMotionTrailCount = 0;
+        theStinky->mTrail->count = 0;
         return;
     }
     if (theStinky->mGridItemState != GridItemState::GRIDITEM_STINKY_WALKING_RIGHT && theStinky->mGridItemState != GridItemState::GRIDITEM_STINKY_WALKING_LEFT)
     {
-        theStinky->mMotionTrailCount = 0;
+        theStinky->mTrail->count = 0;
         return;
     }
 
-    if (theStinky->mMotionTrailCount == NUM_MOTION_TRAIL_FRAMES)
+    if (theStinky->mTrail->count == NUM_MOTION_TRAIL_FRAMES)
     {
-        theStinky->mMotionTrailCount--;
+        theStinky->mTrail->count--;
     }
-    if (theStinky->mMotionTrailCount > 0)
+    if (theStinky->mTrail->count > 0)
     {
-        memmove(theStinky->mMotionTrailFrames + 1, theStinky->mMotionTrailFrames, theStinky->mMotionTrailCount * sizeof(MotionTrailFrame));
+        memmove(theStinky->mTrail->frames + 1, theStinky->mTrail->frames, theStinky->mTrail->count * sizeof(MotionTrailFrame));
     }
 
-    theStinky->mMotionTrailFrames[0].mPosX = theStinky->mPosX;
-    theStinky->mMotionTrailFrames[0].mPosY = theStinky->mPosY;
+    theStinky->mTrail->frames[0].mPosX = theStinky->mPosX;
+    theStinky->mTrail->frames[0].mPosY = theStinky->mPosY;
     // Only the persisted trail representation needs the old source-frame scale.
-    theStinky->mMotionTrailFrames[0].mAnimClock = ReanimClock::SignedMulDiv(
+    theStinky->mTrail->frames[0].mAnimClock = ReanimClock::SignedMulDiv(
         aStinkyReanim->SamplePlayback().phaseNs,
         std::int64_t(aStinkyReanim->mFrameCount) * ReanimClock::Frame, aStinkyReanim->mPeriodNs);
-    theStinky->mMotionTrailCount++;
+    theStinky->mTrail->count++;
 }
 
 //0x520470
@@ -1729,7 +1729,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
                 Reanimation* aReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
                 theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_TURNING_LEFT;
                 aReanim->PlayReanim(ReanimTrackId::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
-                theStinky->mMotionTrailCount = 0;
+                theStinky->mTrail->count = 0;
                 theStinky->mGoalX = theStinky->mPosX;
                 theStinky->mGoalY = theStinky->mPosY;
                 if(theStinky->mStateEndTimeNs==oldDeadline && oldDeadline!=0)

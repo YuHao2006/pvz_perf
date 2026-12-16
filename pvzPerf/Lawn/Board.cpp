@@ -129,7 +129,7 @@ Board::Board(LawnApp* theApp)
 	mNextSurvivalStageCounter = 0;
 	mScoreNextMowerCounter = 0;
 	mProgressMeterWidth = 0;
-	mPoolSparklyParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+	mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mFogBlownCountDown = 0;
 	mFwooshCountDown = 0;
 	mTimeStopCounter = 0;
@@ -193,7 +193,7 @@ Board::Board(LawnApp* theApp)
 	mLevelTimeNs = 0;
 	mTutorialState = TutorialState::TUTORIAL_OFF;
 	mTutorialTimer = -1;
-	mTutorialParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+	mTutorialParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mChallenge = new Challenge();
 	mClip = false;
 	mDebugTextMode = DebugTextMode::DEBUG_TEXT_NONE;
@@ -485,7 +485,15 @@ GridItem* Board::AddGridItem(GridItemType theType, int theGridX, int theGridY)
 	if (aGridItem)
 	{
 		aGridItem->mBoard = this;
-		aGridItem->mGridItemType = theType;
+		try
+		{
+			aGridItem->ResetTypeState(theType);
+		}
+		catch (...)
+		{
+			mGridItems.DataArrayFree(aGridItem);
+			throw;
+		}
 		aGridItem->mGridX = theGridX;
 		aGridItem->mGridY = theGridY;
 		AddOccupiedGridItemSlot(mGridItems.DataArrayIndexOf(aGridItem));
@@ -1638,7 +1646,7 @@ void Board::InitZombieWaves()
 //0x40ACB0
 void Board::FreezeEffectsForCutscene(bool theFreeze)
 {
-	TodParticleSystem* aParticle = nullptr;
+	TodParticleCluster* aParticle = nullptr;
 	while (IterateParticles(aParticle))
 	{
 		if (aParticle->mEffectType == ParticleEffect::PARTICLE_GRAVE_BUSTER)
@@ -1944,7 +1952,7 @@ void Board::InitLevel()
 		mWaveRowGotLawnMowered[aRow] = -100;
 		mIceMinX[aRow] = BOARD_ICE_START;
 		mIceTimer[aRow] = 0;
-		mIceParticleID[aRow] = ParticleSystemID::PARTICLESYSTEMID_NULL;
+		mIceParticleID[aRow] = ParticleClusterID::PARTICLECLUSTERID_NULL;
 		mRowPickingArray[aRow].mItem = aRow;
 	}
 	// 初始化阳光掉落
@@ -2532,7 +2540,15 @@ void Board::RebuildCoinDrawOrder()
 Coin* Board::AddCoin(int theX, int theY, CoinType theCoinType, CoinMotion theCoinMotion)
 {
 	Coin* aCoin = mCoins.DataArrayAlloc();
-	aCoin->CoinInitialize(theX, theY, theCoinType, theCoinMotion);
+	try
+	{
+		aCoin->CoinInitialize(theX, theY, theCoinType, theCoinMotion);
+	}
+	catch (...)
+	{
+		mCoins.DataArrayFree(aCoin);
+		throw;
+	}
 	SetCoinDrawSlot(*aCoin, true);
 	if (mApp->IsFirstTimeAdventureMode() && mLevel == 1)
 	{
@@ -4183,8 +4199,8 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 		if (auto* attachment = mApp->mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
 			static_cast<unsigned int>(zombie.mAttachmentID)))
 			for (int i = 0; i < attachment->mNumEffects; ++i)
-				if (attachment->mEffectArray[i].mEffectType == EffectType::EFFECT_REANIM)
-					if (auto* animation = holder.mReanimations.DataArrayTryToGet(attachment->mEffectArray[i].mEffectID))
+				if (attachment->EffectAt(i).mEffectType == EffectType::EFFECT_REANIM)
+					if (auto* animation = holder.mReanimations.DataArrayTryToGet(attachment->EffectAt(i).mEffectID))
 						holder.BindAnimationTime(*animation, preview ? ReanimTimeDomain::Visual : ReanimTimeDomain::Battle, ownerNowNs);
 	};
 	Zombie* aZombie = mZombies.DataArrayAlloc();
@@ -5657,7 +5673,7 @@ Plant* Board::ToolHitTest(int theX, int theY)
 void Board::TutorialArrowShow(int theX, int theY)
 {
 	TutorialArrowRemove();
-	TodParticleSystem* aParticle = mApp->AddTodParticle(theX, theY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_SEED_PACKET_PICK, static_cast<std::int64_t>(mLevelTimeNs));
+	TodParticleCluster* aParticle = mApp->AddTodParticle(theX, theY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_SEED_PACKET_PICK, static_cast<std::int64_t>(mLevelTimeNs));
 	mTutorialParticleID = mApp->ParticleGetID(aParticle);
 }
 
@@ -5665,7 +5681,7 @@ void Board::TutorialArrowShow(int theX, int theY)
 void Board::TutorialArrowRemove()
 {
 	mApp->RemoveParticle(mTutorialParticleID);
-	mTutorialParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+	mTutorialParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 }
 
 //0x411060
@@ -6885,8 +6901,8 @@ void Board::UpdateGameObjects(std::uint64_t theLevelDeltaNs)
 		if (auto* attachment=mApp->mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
 			static_cast<unsigned int>(aZombie->mAttachmentID)))
 			for (int i=0;i<attachment->mNumEffects;++i)
-				if (attachment->mEffectArray[i].mEffectType==EffectType::EFFECT_REANIM)
-					if (auto* animation=holder.mReanimations.DataArrayTryToGet(attachment->mEffectArray[i].mEffectID))
+				if (attachment->EffectAt(i).mEffectType==EffectType::EFFECT_REANIM)
+					if (auto* animation=holder.mReanimations.DataArrayTryToGet(attachment->EffectAt(i).mEffectID))
 						holder.BindAnimationTime(*animation,onBoard ? ReanimTimeDomain::Battle : ReanimTimeDomain::Visual,
 							onBoard ? ownerNowNs : visualNowNs);
 		aZombie->Update(onBoard ? ownerNowNs : visualNowNs, visualNowNs,
@@ -7444,15 +7460,15 @@ void Board::UpdateIce()
 		if (mIceTimer[aRow])
 		{
 			mIceTimer[aRow]--;
-			TodParticleSystem* aParticleIce = mApp->ParticleTryToGet(mIceParticleID[aRow]);
+			TodParticleCluster* aParticleIce = mApp->ParticleTryToGet(mIceParticleID[aRow]);
 			if (mIceTimer[aRow] == 0)
 			{
 				mIceMinX[aRow] = BOARD_ICE_START;
 				if (aParticleIce)
 				{
-					aParticleIce->ParticleSystemDie();
+					aParticleIce->ParticleClusterDie();
 				}
-				mIceParticleID[aRow] = ParticleSystemID::PARTICLESYSTEMID_NULL;
+				mIceParticleID[aRow] = ParticleClusterID::PARTICLECLUSTERID_NULL;
 				continue;
 			}
 			else
@@ -7806,7 +7822,7 @@ void Board::UpdateGame(std::uint64_t theDeltaNs)
 		mIceTrapCounter--;
 		if (mIceTrapCounter == 0)
 		{
-			TodParticleSystem* aPoolSparklyParticle = mApp->ParticleTryToGet(mPoolSparklyParticleID);
+			TodParticleCluster* aPoolSparklyParticle = mApp->ParticleTryToGet(mPoolSparklyParticleID);
 			if (aPoolSparklyParticle)
 			{
 				aPoolSparklyParticle->mDontUpdate = false;
@@ -7870,11 +7886,11 @@ void Board::Update()
     const auto waterNowNs = mPoolIntroVisual && mApp->mGameScene == SCENE_LEVEL_INTRO &&
         !mCutScene->IsSurvivalRepick() ? aVisualNowNs : static_cast<std::int64_t>(mLevelTimeNs);
 	const bool aSpawnedPoolSparkle = mBackground == BACKGROUND_3_POOL &&
-		mPoolSparklyParticleID == PARTICLESYSTEMID_NULL;
+		mPoolSparklyParticleID == PARTICLECLUSTERID_NULL;
 	if (aSpawnedPoolSparkle)
 	{
 		const auto aPlacement = BoardDrawPlacement::GroundRow(kPoolSparkleRow, 0);
-		TodParticleSystem* aPoolParticle = mApp->AddTodParticle(450, 295, aPlacement, ParticleEffect::PARTICLE_POOL_SPARKLY, waterNowNs);
+		TodParticleCluster* aPoolParticle = mApp->AddTodParticle(450, 295, aPlacement, ParticleEffect::PARTICLE_POOL_SPARKLY, waterNowNs);
 		mPoolSparklyParticleID = mApp->ParticleGetID(aPoolParticle);
 	}
 
@@ -8237,7 +8253,7 @@ static void DrawBoardZombieShadow(Zombie& theZombie, Graphics* g)
 	}
 }
 
-static void DrawBoardSeedBankParticle(Board& theBoard, TodParticleSystem& theParticle, Graphics* g, std::int64_t theNow)
+static void DrawBoardSeedBankParticle(Board& theBoard, TodParticleCluster& theParticle, Graphics* g, std::int64_t theNow)
 {
 	Graphics aBankGraphics(*g);
 	aBankGraphics.Translate(theBoard.mApp->mScreenBounds.mX, 0);
@@ -8254,7 +8270,7 @@ static void DrawBoardCoin(Coin& theCoin, Graphics* g)
 	}
 }
 
-static void DrawBoardParticle(Board& theBoard, TodParticleSystem& theParticle, Graphics* g)
+static void DrawBoardParticle(Board& theBoard, TodParticleCluster& theParticle, Graphics* g)
 {
 	const auto aEffect = theParticle.mEffectType;
 	const bool aUseVisualClock = theParticle.mIsAttachment ||
@@ -8329,7 +8345,7 @@ void Board::DrawGameObjects(Graphics* g)
 	constexpr int kBossMouthPosition = 2;
 	constexpr int kBossBurstPosition = 7;
 	const auto& aParticleHolder = *mApp->mEffectSystem->mParticleHolder;
-	const auto& aParticlePool = aParticleHolder.mParticleSystems;
+	const auto& aParticlePool = aParticleHolder.mParticleClusters;
 	const auto& aAnimationHolder = *mApp->mEffectSystem->mReanimationHolder;
 	const auto& aAnimationPool = aAnimationHolder.mReanimations;
 	BoardDrawSlotStack<16> aPendingUmbrellas;
@@ -8338,7 +8354,7 @@ void Board::DrawGameObjects(Graphics* g)
 	BoardDrawSlotStack<4> aOffLawnCarriers;
 	std::optional<std::uint16_t> anUmbrellaStart;
 	std::optional<std::uint16_t> aBungeeStart;
-	static_assert(PLANT_POOL_CAPACITY + ZOMBIE_POOL_CAPACITY + PARTICLE_POOL_CAPACITY <= UINT16_MAX);
+	static_assert(PLANT_POOL_CAPACITY + ZOMBIE_POOL_CAPACITY + PARTICLE_CLUSTER_CAPACITY <= UINT16_MAX);
 	// Bowling and plants outside the grid have no drawable cell entry.
 	std::optional<std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y>> aLooseUmbrellas;
 	static_assert(GRID_ITEM_POOL_CAPACITY <= 65536);
@@ -8687,7 +8703,7 @@ void Board::DrawGameObjects(Graphics* g)
 	{
 		for (const auto aSlot : aParticleHolder.BoardDrawSlots())
 		{
-			auto* aParticle = &aParticlePool.mBlock[aSlot].mItem;
+			auto* aParticle = &aParticlePool.At(aSlot);
 			const auto aRow = aParticle->mBoardDrawRowOrScreenPass;
 			const auto aPhase = aParticle->mBoardDrawPhase;
 			switch (aPhase)
@@ -8795,7 +8811,7 @@ void Board::DrawGameObjects(Graphics* g)
 			case GRIDITEM_SQUIRREL:
 				// A squirrel has no sprite. Only an attached animation or particle can draw.
 				if (aRow < MAX_GRID_SIZE_Y && (aGridItem->mGridItemReanimID != REANIMATIONID_NULL ||
-					aGridItem->mGridItemParticleID != PARTICLESYSTEMID_NULL))
+					aGridItem->mGridItemParticleID != PARTICLECLUSTERID_NULL))
 					collectApproach(ForegroundSource::GridItem, {aRow, LawnApproachPosition::kSquirrel}, aSlot);
 				break;
 			case GRIDITEM_STINKY:
@@ -8929,7 +8945,7 @@ void Board::DrawGameObjects(Graphics* g)
 			anUmbrellaStart.reset();
 		}
 		for (const auto aSlot : aSlots)
-			DrawBoardParticle(*this, aParticlePool.mBlock[aSlot].mItem, g);
+			DrawBoardParticle(*this, aParticlePool.At(aSlot), g);
 		aDelayedDraws.size = 0;
 	};
 	const auto drawGridItem = [&](GridItem& theGridItem) { theGridItem.DrawGridItem(g); };
@@ -8966,7 +8982,7 @@ void Board::DrawGameObjects(Graphics* g)
 			case Source::StinkyHint: return &mGridItems.mBlock[theSlot].mItem;
 			case Source::Particle:
 			case Source::ImpactParticle:
-			case Source::BossSpitBurst: return &aParticlePool.mBlock[theSlot].mItem;
+			case Source::BossSpitBurst: return &aParticlePool.At(theSlot);
 			case Source::Zombie:
 			case Source::FormingBossBall:
 			case Source::RollingBossBall:
@@ -9106,7 +9122,7 @@ void Board::DrawGameObjects(Graphics* g)
 			case Source::ImpactParticle:
 			case Source::BossSpitBurst:
 				for (const auto aSlot : aSlots)
-					DrawBoardParticle(*this, aParticlePool.mBlock[aSlot].mItem, g);
+					DrawBoardParticle(*this, aParticlePool.At(aSlot), g);
 				break;
 			case Source::Animation:
 			case Source::ImpactAnimation:
@@ -10157,10 +10173,13 @@ constexpr DebugTextCaseFn kDebugTextCases[(int)DebugTextMode::DEBUG_TEXT_COLLISI
     [](Board& aBoard, SexyString& aText)
     {
     		aText += StrFormat(("MEMORY DEBUG\n"));
-    		aText += StrFormat(("attachments %d\n"), aBoard.mApp->mEffectSystem->mAttachmentHolder->mAttachments.mSize);
+			aText += StrFormat(("attachment slots %d\n"), aBoard.mApp->mEffectSystem->mAttachmentHolder->mAttachments.mSize);
     		aText += StrFormat(("emitters %d\n"), aBoard.mApp->mEffectSystem->mParticleHolder->mEmitters.mSize);
-    		aText += StrFormat(("particles %d\n"), aBoard.mApp->mEffectSystem->mParticleHolder->mParticles.mSize);
-    		aText += StrFormat(("particle systems %d\n"), aBoard.mApp->mEffectSystem->mParticleHolder->mParticleSystems.mSize);
+			const auto& holder = *aBoard.mApp->mEffectSystem->mParticleHolder;
+			aText += StrFormat("particles %u peak %u\n", holder.mData->mLiveParticles, holder.mData->mPeakParticles);
+			aText += StrFormat("particle slots %u/%u peak %u\n", holder.mParticles.mSize, holder.mParticles.mMaxSize,
+			    holder.mData->mPeakParticleSlots);
+			aText += StrFormat(("particle clusters %d\n"), aBoard.mApp->mEffectSystem->mParticleHolder->mParticleClusters.mSize);
     		aText += StrFormat(("reanimation %d\n"), aBoard.mApp->mEffectSystem->mReanimationHolder->mReanimations.mSize);
     		aText += StrFormat(("zombies %d\n"), aBoard.mZombies.mSize);
     		aText += StrFormat(("plants %d\n"), aBoard.mPlants.mSize);
@@ -12386,9 +12405,9 @@ bool Board::IterateGridItems(GridItem*& theGridItem)
 }
 
 //0x41CB30
-bool Board::IterateParticles(TodParticleSystem*& theParticle)
+bool Board::IterateParticles(TodParticleCluster*& theParticle)
 {
-	while (mApp->mEffectSystem->mParticleHolder->mParticleSystems.IterateNext(theParticle))
+	while (mApp->mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(theParticle))
 	{
 		if (!theParticle->mDead)
 		{
@@ -12396,7 +12415,7 @@ bool Board::IterateParticles(TodParticleSystem*& theParticle)
 		}
 	}
 
-	theParticle = (TodParticleSystem*)-1;
+	theParticle = (TodParticleCluster*)-1;
 	return false;
 }
 
@@ -12897,12 +12916,12 @@ int Board::GetNumWavesPerSurvivalStage()
 //0x41DA50
 void Board::RemoveParticleByType(ParticleEffect theEffectType)
 {
-	TodParticleSystem* aParticle = nullptr;
+	TodParticleCluster* aParticle = nullptr;
 	while (IterateParticles(aParticle))
 	{
 		if (aParticle->mEffectType == theEffectType)
 		{
-			aParticle->ParticleSystemDie();
+			aParticle->ParticleClusterDie();
 		}
 	}
 }

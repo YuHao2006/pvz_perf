@@ -2171,7 +2171,7 @@ void Challenge::UpdateRainingSeeds()
 	if (Rand(100) < TodAnimateCurve(0, 18, mBoard->CountPlantByType(SEED_LILYPAD), 30, 1, Curves::Linear))
 		aSeedType = SEED_LILYPAD;
 
-	aCoin->mUsableSeedType = aSeedType;
+	aCoin->mCard.seed = aSeedType;
 }
 
 //0x423670
@@ -2286,7 +2286,7 @@ void Challenge::UpdateSlotMachine()
 				else
 				{
 					mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_2_OF_A_KIND, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
-					mBoard->AddCoin(360, 85, COIN_USABLE_SEED_PACKET, COIN_MOTION_COIN)->mUsableSeedType = aSeedType;
+					mBoard->AddCoin(360, 85, COIN_USABLE_SEED_PACKET, COIN_MOTION_COIN)->mCard.seed = aSeedType;
 				}
 			}
 		}
@@ -2315,7 +2315,7 @@ void Challenge::UpdateSlotMachine()
 				// @Patoke: fix silly bug XD
 				for (int i = 0; i < 3; i++)
 				{
-					mBoard->AddCoin(320 + i * 20, 85, COIN_USABLE_SEED_PACKET, COIN_MOTION_COIN)->mUsableSeedType = aPacket1;
+					mBoard->AddCoin(320 + i * 20, 85, COIN_USABLE_SEED_PACKET, COIN_MOTION_COIN)->mCard.seed = aPacket1;
 				}
 			}
 		}
@@ -4024,10 +4024,10 @@ void Challenge::ScaryPotterPlacePot(ScaryPotType theScaryPotType, ZombieType the
 		GridItem* aScaryPot = mBoard->AddGridItem(GRIDITEM_SCARY_POT, aGrid->mX, aGrid->mY);
 		aScaryPot->mGridItemState = GRIDITEM_STATE_SCARY_POT_QUESTION;
 		aGrid->mWeight = 0;
-		aScaryPot->mZombieType = theZombieType; aScaryPot->mSeedType = theSeedType; aScaryPot->mScaryPotType = aPotType;
+		aScaryPot->mPot.zombie = theZombieType; aScaryPot->mPot.seed = theSeedType; aScaryPot->mPot.type = aPotType;
 		if (aPotType == SCARYPOT_SUN)
 		{
-			aScaryPot->mSunCount = Rand(3) + 1;
+			aScaryPot->mPot.sunCount = Rand(3) + 1;
 		}
 		--theCount;
 	}
@@ -4045,8 +4045,8 @@ void Challenge::ScaryPotterChangePotType(GridItemState thePotType, int theCount)
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT)
 		{
-			if ((thePotType == GRIDITEM_STATE_SCARY_POT_LEAF && aGridItem->mScaryPotType == SCARYPOT_SEED) ||
-				(thePotType == GRIDITEM_STATE_SCARY_POT_ZOMBIE && aGridItem->mZombieType == ZOMBIE_GARGANTUAR))
+			if ((thePotType == GRIDITEM_STATE_SCARY_POT_LEAF && aGridItem->mPot.type == SCARYPOT_SEED) ||
+				(thePotType == GRIDITEM_STATE_SCARY_POT_ZOMBIE && aGridItem->mPot.zombie == ZOMBIE_GARGANTUAR))
 			{
 				aPotArray[aPotCount].mItem = (intptr_t)aGridItem;
 				aPotArray[aPotCount].mWeight = 1;
@@ -4424,21 +4424,21 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
 {
 	int aXPos = mBoard->GridToPixelX(theScaryPot->mGridX, theScaryPot->mGridY);
 	int aYPos = mBoard->GridToPixelY(theScaryPot->mGridX, theScaryPot->mGridY);
-	switch (theScaryPot->mScaryPotType)
+	switch (theScaryPot->mPot.type)
 	{
 	case SCARYPOT_SEED:
-		mBoard->AddCoin(aXPos + 20, aYPos, COIN_USABLE_SEED_PACKET, COIN_MOTION_FROM_PLANT)->mUsableSeedType = theScaryPot->mSeedType;
+		mBoard->AddCoin(aXPos + 20, aYPos, COIN_USABLE_SEED_PACKET, COIN_MOTION_FROM_PLANT)->mCard.seed = theScaryPot->mPot.seed;
 		break;
 	case SCARYPOT_ZOMBIE:
 		{
-			auto* zombie = mBoard->AddZombieInRow(theScaryPot->mZombieType, theScaryPot->mGridY, 0);
+			auto* zombie = mBoard->AddZombieInRow(theScaryPot->mPot.zombie, theScaryPot->mGridY, 0);
 			zombie->mX = aXPos;
 			zombie->mRootBindingGeneration = 0;
 		}
 		break;
 	case SCARYPOT_SUN:
 	{
-		int aSunCount = theScaryPot->mSunCount;
+		int aSunCount = theScaryPot->mPot.sunCount;
 		for (int i = 0; i < aSunCount; i++)
 		{
 			mBoard->AddCoin(aXPos + 15 * i, aYPos, COIN_SUN, COIN_MOTION_FROM_PLANT);
@@ -5059,7 +5059,7 @@ void Challenge::IZombieUpdate()
 			anActive = true;
 		}
 	}
-	TodParticleSystem* aParticle = nullptr;
+	TodParticleCluster* aParticle = nullptr;
 	while (mBoard->IterateParticles(aParticle))
 	{
 		if (aParticle->mEffectType == PARTICLE_POTATO_MINE)

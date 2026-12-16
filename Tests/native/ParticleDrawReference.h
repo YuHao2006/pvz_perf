@@ -193,17 +193,17 @@ inline bool GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theP
 
 	const auto aSystemTime = SystemTime(*aEmitter, nowNs);
 	const auto aParticleTime = ParticleTime(theParticle, nowNs);
-	const auto evaluateSystem = [&](const FloatParameterTrack& track, ParticleSystemTracks slot) {
+	const auto evaluateSystem = [&](const FloatParameterTrack& track, ParticleClusterTracks slot) {
 		return FloatTrackEvaluate(track, aSystemTime, aEmitter->mTrackInterp[static_cast<int>(slot)]);
 	};
 	const auto evaluateParticle = [&](const FloatParameterTrack& track, ParticleTracks slot) {
 		return FloatTrackEvaluate(track, aParticleTime, theParticle->mParticleInterp[static_cast<int>(slot)]);
 	};
-	float aSystemRed = evaluateSystem(render.mSystemRed, ParticleSystemTracks::TRACK_SYSTEM_RED);
-	float aSystemGreen = evaluateSystem(render.mSystemGreen, ParticleSystemTracks::TRACK_SYSTEM_GREEN);
-	float aSystemBlue = evaluateSystem(render.mSystemBlue, ParticleSystemTracks::TRACK_SYSTEM_BLUE);
-	float aSystemAlpha = evaluateSystem(render.mSystemAlpha, ParticleSystemTracks::TRACK_SYSTEM_ALPHA);
-	float aSystemBrightness = evaluateSystem(render.mSystemBrightness, ParticleSystemTracks::TRACK_SYSTEM_BRIGHTNESS);
+	float aSystemRed = evaluateSystem(render.mSystemRed, ParticleClusterTracks::TRACK_SYSTEM_RED);
+	float aSystemGreen = evaluateSystem(render.mSystemGreen, ParticleClusterTracks::TRACK_SYSTEM_GREEN);
+	float aSystemBlue = evaluateSystem(render.mSystemBlue, ParticleClusterTracks::TRACK_SYSTEM_BLUE);
+	float aSystemAlpha = evaluateSystem(render.mSystemAlpha, ParticleClusterTracks::TRACK_SYSTEM_ALPHA);
+	float aSystemBrightness = evaluateSystem(render.mSystemBrightness, ParticleClusterTracks::TRACK_SYSTEM_BRIGHTNESS);
 	float aParticleRed = evaluateParticle(render.mParticleRed, ParticleTracks::TRACK_PARTICLE_RED);
 	float aParticleGreen = evaluateParticle(render.mParticleGreen, ParticleTracks::TRACK_PARTICLE_GREEN);
 	float aParticleBlue = evaluateParticle(render.mParticleBlue, ParticleTracks::TRACK_PARTICLE_BLUE);
@@ -222,7 +222,7 @@ inline bool GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theP
 	theParams->mParticleScale = aParticleScale * aEmitter->mScaleOverride;
 	theParams->mSpinPosition = theParticle->mSpinPosition;
 
-	TodParticle* aCrossFadeParticle = aEmitter->mParticleSystem->mParticleHolder->mParticles.DataArrayTryToGet((unsigned int)theParticle->mCrossFadeParticleID);
+	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet((unsigned int)theParticle->mCrossFadeParticleID);
 	if (aCrossFadeParticle != nullptr)  // 当存在交叉混合的粒子时，将二者的渲染参数进行混合（从 aCrossFadeParticle 至 theParticle 的交叉混合）
 	{
 		ParticleRenderParams aCrossFadeParams;
@@ -265,8 +265,8 @@ inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	const auto& render = RenderData(*aEmitterDef);
 	if (!aEmitterDef->mImageRectCount)
 		return;
-	const auto& system = *aEmitter->mParticleSystem;
-	const auto& definition = *system.mParticleDef;
+	const auto& system = *aEmitter->mParticleCluster;
+	const auto& definition = *system.Definition();
 	const auto variant = system.mVariant;
 	int aFrame = aEmitter->mFrameOverride;
 	if (aFrame == -1)  // 如果未定义覆写帧

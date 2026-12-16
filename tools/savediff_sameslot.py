@@ -28,7 +28,7 @@ def walk(path):
     blen = struct.unpack_from('<I', d, 48)[0]
     pos = 52 + blen
     pools = [('Zombie',368,376),('Plant',344,352),('Projectile',160,168),('Coin',216,224),
-             ('LawnMower',80,88),('GridItem',240,248),('ParticleSystem',72,80),
+             ('LawnMower',80,88),('GridItem',240,248),('ParticleCluster',72,80),
              ('ParticleEmitter',208,216),('Particle',160,168),('Reanimation',176,184),
              ('Attachment',776,780)]
     info = {}
@@ -44,7 +44,7 @@ def walk(path):
         info[name] = slots
         pos = base + ln
     # 粒子补充
-    n_ps = sum(1 for _,pid,_ in info['ParticleSystem'] if pid & 0xFFFF0000)
+    n_ps = sum(1 for _,pid,_ in info['ParticleCluster'] if pid & 0xFFFF0000)
     for _ in range(n_ps):
         pos += 4
         cnt = struct.unpack_from('<i', d, pos)[0]; pos += 4 + cnt*8

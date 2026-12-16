@@ -314,7 +314,7 @@ CreditScreen::CreditScreen(LawnApp* theApp)
 	mApp = theApp;
 	mClip = false;
 	mCreditsReanimID = ReanimationID::REANIMATIONID_NULL;
-	mFogParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+	mFogParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mUpdateCount = 0;
 	mDrawCount = 0;
     mLastDrawCount = 0;
@@ -1057,8 +1057,8 @@ void CreditScreen::Draw(Graphics* destination)
         DrawIrisBorder(g,aCreditsReanim);
     aCreditsReanim->DrawRenderGroup(g, 3);
 
-    TodParticleSystem* aParticle = nullptr;
-    while (mApp->mEffectSystem->mParticleHolder->mParticleSystems.IterateNext(aParticle))
+    TodParticleCluster* aParticle = nullptr;
+    while (mApp->mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(aParticle))
     {
         if (!aParticle->mIsAttachment && !aParticle->mDead)
         {
@@ -1331,8 +1331,8 @@ namespace
 void CreditScreen::StopPoolSparkles()
 {
     if (auto* sparkle = mApp->ParticleTryToGet(mPoolSparklyParticleID))
-        sparkle->ParticleSystemDie();
-    mPoolSparklyParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+        sparkle->ParticleClusterDie();
+    mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 }
 
 void CreditScreen::UpdatePoolSparkles(Reanimation& movie, std::uint64_t deltaNs, std::int64_t nowNs)
@@ -1509,12 +1509,12 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         }
         if ((aCreditsReanim->TimedEventCount(336, aFrameCount) != 0))
         {
-            TodParticleSystem* aParticle = nullptr;
-            while (mApp->mEffectSystem->mParticleHolder->mParticleSystems.IterateNext(aParticle))
+            TodParticleCluster* aParticle = nullptr;
+            while (mApp->mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(aParticle))
             {
                 if (aParticle->mEffectType == ParticleEffect::PARTICLE_MELONSPLASH)
                 {
-                    aParticle->ParticleSystemDie();
+                    aParticle->ParticleClusterDie();
                 }
             }
         }
@@ -1530,16 +1530,16 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         float aFogPosX = aTransformBackground2.mTransX + 856.0f;
         if ((aCreditsReanim->TimedEventCount(188, aFrameCount) != 0))
         {
-            TodParticleSystem* aFogParticle = mApp->AddTodParticle(aFogPosX, 230.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_CREDITS_FOG, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+            TodParticleCluster* aFogParticle = mApp->AddTodParticle(aFogPosX, 230.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_CREDITS_FOG, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
             mFogParticleID = mApp->ParticleGetID(aFogParticle);
         }
-        TodParticleSystem* aFogParticle = mApp->ParticleTryToGet(mFogParticleID);
+        TodParticleCluster* aFogParticle = mApp->ParticleTryToGet(mFogParticleID);
         if (aFogParticle)
         {
             if ((aCreditsReanim->TimedEventCount(248, aFrameCount) != 0))
             {
-                aFogParticle->ParticleSystemDie();
-                mFogParticleID = ParticleSystemID::PARTICLESYSTEMID_NULL;
+                aFogParticle->ParticleClusterDie();
+                mFogParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
             }
             else
             {

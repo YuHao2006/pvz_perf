@@ -90,15 +90,15 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 	mShadowY = mBoard->GridToPixelY(aGridX, theRow) + 67.0f;
     const auto* pass = PlantCollisionPass::ForBoard(*mBoard);
     mFirstTorchSlot = pass ? pass->FirstTorchSlot() : 0;
-    mHitTorchwoodGridX = -1;
+    if (theProjectileType == PROJECTILE_COBBIG)
+        mCob = {};
+    else
+        mHitTorchwoodGridX = -1;
 	mMotionType = ProjectileMotion::MOTION_STRAIGHT;
 	mRow = theRow;
-	mCobTargetX = 0.0f;
 	mDamageRangeFlags = 0;
 	mDead = false;
 	mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-	mCobTargetRow = 0;
-	mTargetZombieID = ZombieID::ZOMBIEID_NULL;
 	mOnHighGround = mBoard->mGridSquareType[aGridX][theRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND;
 	// GOTY 1.2.0.1073 only raises the projectile shadow on the left roof slope.
 	if (mBoard->StageHasRoof() && theX < 480)
@@ -164,8 +164,8 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		}
 		if (aRow.mTrail != ParticleEffect::PARTICLE_NONE)
 		{
-			TodParticleSystem* aParticle = mApp->AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-			AttachParticle(mAttachmentID, aParticle, aRow.mTrailOffX, aRow.mTrailOffY);
+			TodParticleCluster* aParticle = mApp->AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			AttachParticle(mAttachmentID, aParticle, aRow.mTrailOffX, aRow.mTrailOffY, 1);
 		}
 	}
 
@@ -271,8 +271,8 @@ void Projectile::CheckPortals()
 
 void Projectile::TouchTorchwood(int col, const Rect& attack)
 {
-	if (mDead || mHitTorchwoodGridX == col ||
-		(mProjectileType != PROJECTILE_PEA && mProjectileType != PROJECTILE_SNOWPEA))
+	if (mDead || (mProjectileType != PROJECTILE_PEA && mProjectileType != PROJECTILE_SNOWPEA) ||
+		mHitTorchwoodGridX == col)
 		return;
 	const Rect shot = GetProjectileRect();
 	if (shot.mX + shot.mWidth < attack.mX + 10 || shot.mX > attack.mX + attack.mWidth - 10)
@@ -571,10 +571,10 @@ void Projectile::UpdateLobMotion()
 	if (mProjectileType == ProjectileType::PROJECTILE_COBBIG && mVelZ < 0.0f && mPosZ < -700.0f)
 	{
 		mVelZ = 8.0f;
-		mRow = mCobTargetRow;
-		mPosX = mCobTargetX;
-		const int column = mBoard->PixelToGridXKeepOnBoard(mCobTargetX, 0);
-		mPosY = mBoard->GridToPixelY(column, mCobTargetRow);
+		mRow = mCob.row;
+		mPosX = mCob.x;
+		const int column = mBoard->PixelToGridXKeepOnBoard(mCob.x, 0);
+		mPosY = mBoard->GridToPixelY(column, mCob.row);
 		mShadowY = mPosY + 67.0f;
 		mRotation = -PI / 2;
 	}
@@ -981,7 +981,7 @@ void Projectile::DoImpact(Zombie* theZombie)
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_COBBIG)
 	{
-		auto aPlacement = BoardDrawPlacement::GroundRow(mCobTargetRow, GroundDrawPosition::kIce);
+		auto aPlacement = BoardDrawPlacement::GroundRow(mCob.row, GroundDrawPosition::kIce);
 		mApp->AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, aPlacement, ParticleEffect::PARTICLE_BLASTMARK, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		mApp->AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_POPCORNSPLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		mApp->PlaySample(SOUND_DOOMSHROOM);
@@ -1326,7 +1326,7 @@ void Projectile::ConvertToFireball(int theGridX)
 	aFirePeaReanim->mOverlayMatrix.m12 = mPosY + aOffsetY;
 	aFirePeaReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
 	aFirePeaReanim->ApplyRate(RandRangeFloat(50.0f, 80.0f));
-	AttachReanim(mAttachmentID, aFirePeaReanim, aOffsetX, aOffsetY);
+	AttachReanim(mAttachmentID, aFirePeaReanim, aOffsetX, aOffsetY, 1);
 }
 
 //0x46EE00

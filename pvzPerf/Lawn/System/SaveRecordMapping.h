@@ -50,6 +50,10 @@ template<class T> void ClearNativeObject(T& value)
 {
     if constexpr (std::is_same_v<T, Plant> || std::is_same_v<T, Zombie>)
         value.ClearTypeState();
+    else if constexpr (std::is_same_v<T, Coin>)
+        value.ResetTypeState(COIN_NONE);
+    else if constexpr (std::is_same_v<T, GridItem>)
+        value.ResetTypeState(GRIDITEM_NONE);
     std::memset(ObjectBytes(value), 0, sizeof(T));
 }
 
@@ -65,11 +69,10 @@ SAVE_KIND(Projectile, Projectile)
 SAVE_KIND(Coin, Coin)
 SAVE_KIND(LawnMower, LawnMower)
 SAVE_KIND(GridItem, GridItem)
-SAVE_KIND(TodParticleSystem, ParticleSystem)
+SAVE_KIND(TodParticleCluster, ParticleCluster)
 SAVE_KIND(TodParticleEmitter, ParticleEmitter)
 SAVE_KIND(TodParticle, Particle)
 SAVE_KIND(Reanimation, Reanimation)
-SAVE_KIND(Attachment, Attachment)
 SAVE_KIND(CursorObject, CursorObject)
 SAVE_KIND(CursorPreview, CursorPreview)
 SAVE_KIND(MessageWidget, MessageWidget)
@@ -79,7 +82,7 @@ SAVE_KIND(Music, Music)
 SAVE_KIND(ReanimatorTrackInstance, ReanimatorTrackInstance)
 #undef SAVE_KIND
 
-template<class T> Dat64TimeSchema::Fields SaveTimeFields()
+template<class T> constexpr Dat64TimeSchema::Fields SaveTimeFields()
 {
     if constexpr (std::is_same_v<T, Board>) return Dat64TimeSchema::BoardFields();
     else if constexpr (std::is_same_v<T, SeedBank>) return Dat64TimeSchema::SeedBankFields();
@@ -139,18 +142,18 @@ template<class T, class Fn> void VisitSaveSegments(Fn&& visit)
         }
         if constexpr (std::is_same_v<T, Reanimation>)
             visit(size_t(12), size_t(12), size_t(4));
-        if constexpr (std::is_same_v<T, TodParticleSystem>)
+        if constexpr (std::is_same_v<T, TodParticleCluster>)
             visit(size_t(4), size_t(4), size_t(4));
     }
 }
-template<class T> size_t SaveV1Size()
+template<class T> constexpr size_t SaveV1Size()
 {
     if constexpr (std::is_same_v<T, Board>) return 22120;
     else if constexpr (std::is_same_v<T, SeedBank>) return 1024;
     else if constexpr (std::is_same_v<T, ReanimatorTrackInstance>) return 104;
     else return LevelSaveFormat::GetRecordLayout(SaveRecordKind<T>::value).mDat64Size;
 }
-template<class T> size_t SaveV2Size()
+template<class T> constexpr size_t SaveV2Size()
 {
     return Dat64TimeSchema::V2Size(SaveV1Size<T>(), SaveTimeFields<T>());
 }
@@ -226,7 +229,7 @@ template<class T, class Fn> void VisitV7Members(Fn&& visit)
         visit(offsetof(T, mPlaybackGeneration), 60, 4);
         visit(offsetof(T, mFrameAgeNs), 64, 8);
     }
-    else if constexpr (std::is_same_v<T, TodParticleSystem>)
+    else if constexpr (std::is_same_v<T, TodParticleCluster>)
     {
         visit(offsetof(T, mRandomState), 0, 4);
     }
@@ -236,7 +239,7 @@ template<class T, class Fn> void VisitV7Members(Fn&& visit)
         // Frozen wire bytes 8..23 are reserved zeros: SystemMove applies input directly.
         visit(offsetof(T, mSystemPositionOriginX), 24, 8);
         visit(offsetof(T, mSystemPositionOriginY), 32, 8);
-        visit(offsetof(T, mSystemPositionBound), 40, 4);
+        visit(offsetof(T, mSystemPositionBound), 40, sizeof(T::mSystemPositionBound));
     }
     else if constexpr (std::is_same_v<T, TodParticle>)
     {
@@ -246,13 +249,6 @@ template<class T, class Fn> void VisitV7Members(Fn&& visit)
     }
     else if constexpr (std::is_same_v<T, GridItem>)
     {
-        for (size_t i = 0; i < NUM_MOTION_TRAIL_FRAMES; ++i)
-        {
-            const size_t native = offsetof(T, mMotionTrailFrames) + i * sizeof(MotionTrailFrame);
-            visit(native + offsetof(MotionTrailFrame, mPosX), i * 16, 4);
-            visit(native + offsetof(MotionTrailFrame, mPosY), i * 16 + 4, 4);
-            visit(native + offsetof(MotionTrailFrame, mAnimClock), i * 16 + 8, 8);
-        }
         visit(offsetof(T, mRootWorldX), 192, 8);
         visit(offsetof(T, mRootSample), 200, 8);
         visit(offsetof(T, mRootReanimID), 208, 4);
@@ -298,7 +294,7 @@ template<class T> void WriteHistoricalProjection(const T& value, std::span<Legac
         else
             V7SaveSchema::Write(bytes, 40, RENDER_LAYER_TOP, 4);
     }
-    if constexpr (std::is_same_v<T, TodParticleSystem>)
+    if constexpr (std::is_same_v<T, TodParticleCluster>)
         V7SaveSchema::Write(bytes, 60, static_cast<std::uint32_t>(value.LegacyPlacementOrder()), 4);
     if constexpr (std::is_same_v<T, Reanimation>)
     {
@@ -345,22 +341,86 @@ template<class T> void WriteHistoricalProjection(const T& value, std::span<Legac
     }
     else if constexpr (std::is_same_v<T, GridItem>)
     {
+        if (value.mGridItemType != GRIDITEM_STINKY)
+            return;
         const Reanimation* animation = value.mApp
             ? value.mApp->ReanimationTryToGet(value.mGridItemReanimID) : nullptr;
         const double period = double(animation ? animation->mFrameCount : 1) * V7SaveSchema::SourceFrame;
         for (size_t i = 0; i < NUM_MOTION_TRAIL_FRAMES; ++i)
         {
-            const auto& trail = value.mMotionTrailFrames[i];
+            const auto& trail = value.mTrail->frames[i];
             PutFloat(bytes, 92 + i * 12, trail.mPosX);
             PutFloat(bytes, 96 + i * 12, trail.mPosY);
             PutFloat(bytes, 100 + i * 12, period > 0 ? float(trail.mAnimClock / period) : 0.0f);
         }
     }
 }
-// Keep the DAT64 v6 coordinates stable. Only the active alternative is projected.
+// Serialize the active payload, never the native union or an owning pointer.
 template<class T, class Fn> void VisitActorState(T& actor, Fn visit)
 {
-    if constexpr (std::is_same_v<std::remove_const_t<T>, Plant>)
+    using Type = std::remove_const_t<T>;
+    if constexpr (std::is_same_v<Type, Coin>)
+    {
+        auto type = actor.mType;
+        visit(100, type);
+        if constexpr (!std::is_const_v<T>)
+            actor.ResetTypeState(type);
+        if (Coin::HasGift(type))
+            visit(120, *actor.mGift);
+        else if (type == COIN_USABLE_SEED_PACKET)
+        {
+            visit(116, actor.mCard.seed);
+            visit(212, actor.mCard.timesDropped);
+        }
+        else
+        {
+            visit(76, actor.mOrigin.x);
+            visit(80, actor.mOrigin.y);
+        }
+    }
+    else if constexpr (std::is_same_v<Type, Projectile>)
+    {
+        if (actor.mProjectileType == PROJECTILE_COBBIG)
+        {
+            if constexpr (!std::is_const_v<T>)
+                actor.mCob = {};
+            visit(140, actor.mCob.x);
+            visit(144, actor.mCob.row);
+        }
+        else if (actor.mMotionType == MOTION_HOMING)
+        {
+            if constexpr (!std::is_const_v<T>)
+                actor.mTargetZombieID = ZombieID::ZOMBIEID_NULL;
+            visit(148, actor.mTargetZombieID);
+        }
+        else
+        {
+            if constexpr (!std::is_const_v<T>)
+                actor.mHitTorchwoodGridX = -1;
+            visit(132, actor.mHitTorchwoodGridX);
+        }
+    }
+    else if constexpr (std::is_same_v<Type, GridItem>)
+    {
+        auto type = actor.mGridItemType;
+        visit(16, type);
+        if constexpr (!std::is_const_v<T>)
+            actor.ResetTypeState(type);
+        if (type == GRIDITEM_STINKY)
+        {
+            visit(236, actor.mTrail->count);
+            if (static_cast<unsigned>(actor.mTrail->count) > NUM_MOTION_TRAIL_FRAMES)
+                throw std::runtime_error("invalid snail trail length");
+        }
+        else if (type == GRIDITEM_SCARY_POT)
+        {
+            visit(68, actor.mPot.zombie);
+            visit(72, actor.mPot.seed);
+            visit(76, actor.mPot.type);
+            visit(88, actor.mPot.sunCount);
+        }
+    }
+    else if constexpr (std::is_same_v<std::remove_const_t<T>, Plant>)
     {
         if (Plant::HasPeaHeads(actor.mSeedType))
             visit(164, actor.mHeads.ids);
@@ -420,9 +480,27 @@ inline Sexy::TimeCounter& BossClock(Zombie::BossState& boss, size_t wire)
     return boss.mBossHeadCounter;
 }
 
-template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::int64_t sampleNowNs = 0)
+template<class T> constexpr size_t RecordSize()
 {
-    std::vector<LegacyByte> bytes(SaveV1Size<T>(), 0);
+    if constexpr (std::is_same_v<T, Board> || std::is_same_v<T, SeedBank>)
+        return SaveV2Size<T>();
+    else
+        return SaveV2Size<T>() + V7SaveSchema::Size(SaveRecordKind<T>::value);
+}
+
+// Board is a single 22 KiB record. Pool and track scratch stays local and
+// bounded, avoiding per-object heap allocation on both save and load.
+template<class T> auto RecordScratch()
+{
+    if constexpr (std::is_same_v<T, Board>)
+        return std::vector<LegacyByte>(SaveV1Size<T>());
+    else
+        return std::array<LegacyByte, SaveV1Size<T>()>{};
+}
+
+template<class T> void WriteSaveRecordTo(std::span<LegacyByte> expanded, const T& value, std::int64_t sampleNowNs)
+{
+    auto bytes = RecordScratch<T>();
     const auto fields = SaveTimeFields<T>();
     VisitSaveMembers<T>([&](size_t native, size_t wire, size_t oldSize, size_t newSize) {
         if (oldSize != newSize) return;
@@ -495,12 +573,12 @@ template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::i
             std::memcpy(bytes.data() + PlantMagnetItemWireOffset + i * PlantMagnetItemWireStride, &items[i], PlantMagnetItemWireStride);
     }
     WriteHistoricalProjection(value, bytes, sampleNowNs);
-    auto expanded = Dat64TimeSchema::Expand(bytes, fields,
-        [&](const auto& field, std::uint32_t) { return ReadNs(field); });
+    Dat64TimeSchema::ExpandInto(bytes, fields,
+        [&](const auto& field, std::uint32_t) { return ReadNs(field); }, expanded.first(SaveV2Size<T>()));
     if constexpr (!std::is_same_v<T, Board> && !std::is_same_v<T, SeedBank>)
     {
-        const size_t offset = expanded.size();
-        expanded.resize(offset + V7SaveSchema::Size(SaveRecordKind<T>::value), 0);
+        constexpr size_t offset = SaveV2Size<T>();
+        std::fill(expanded.begin() + offset, expanded.end(), 0);
         VisitV7Members<T>([&](size_t native, size_t wire, size_t width) {
             if constexpr (SaveClockProjection::Supported<T>)
                 if (width == 8 && SaveClockProjection::IsRawTime(value, native))
@@ -512,6 +590,12 @@ template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::i
                 }
             std::memcpy(expanded.data() + offset + wire, ObjectBytes(value) + native, width);
         });
+        if constexpr (std::is_same_v<T, GridItem>)
+        {
+            static_assert(sizeof(MotionTrailFrame) == 16 && NUM_MOTION_TRAIL_FRAMES == 12);
+            if (value.mGridItemType == GRIDITEM_STINKY)
+                std::memcpy(expanded.data() + offset, value.mTrail->frames, sizeof(value.mTrail->frames));
+        }
         if constexpr (std::is_same_v<T, Plant>)
         {
             // Never project the owning pointer into the bowling time field.
@@ -543,8 +627,15 @@ template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::i
                 static_cast<std::uint64_t>(value.mFrameAgeNs), 8);
         }
     }
-    return expanded;
 }
+
+template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::int64_t sampleNowNs = 0)
+{
+    std::vector<LegacyByte> result(RecordSize<T>());
+    WriteSaveRecordTo(result, value, sampleNowNs);
+    return result;
+}
+
 template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, ReanimationHolder* owner = nullptr)
 {
     ReanimationHolder* reanimationOwner = nullptr;
@@ -556,18 +647,20 @@ template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, Reanim
         V7SaveSchema::Validate(kind, std::span(source + SaveV2Size<T>(), V7SaveSchema::Size(kind)));
     }
     const auto fields = SaveTimeFields<T>();
-    std::vector<std::pair<size_t, std::uint64_t>> times;
+    std::array<std::pair<size_t, std::uint64_t>, SaveTimeFields<T>().size()> times;
+    size_t timeCount = 0;
     std::array<std::int64_t, std::is_same_v<T, Zombie> ? 3 : 0> bossTimes{};
-    const auto bytes = Dat64TimeSchema::Collapse(std::span(source, SaveV2Size<T>()), fields,
+    auto bytes = RecordScratch<T>();
+    Dat64TimeSchema::CollapseInto(std::span(source, SaveV2Size<T>()), fields,
         [&](const auto& field, std::uint64_t ns) {
             if constexpr (std::is_same_v<T, Zombie>)
                 if (field.mOffset >= 320 && field.mOffset <= 328)
                     bossTimes[(field.mOffset - 320) / 4] = static_cast<std::int64_t>(ns);
             if constexpr (!std::is_same_v<T, Projectile>)
                 if (const auto native=NativeTimeOffset<T>(field); native!=SIZE_MAX)
-                    times.emplace_back(native,ns);
+                    times[timeCount++] = {native, ns};
             return std::uint32_t(0);
-        });
+        }, bytes);
     if constexpr (std::is_same_v<T, Board>)
         std::memset(ObjectBytes(value) + offsetof(Board, mPaused), 0,
             sizeof(Board) - offsetof(Board, mPaused));
@@ -601,13 +694,13 @@ template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, Reanim
                 auto& clock = BossClock(*value.mBoss, 320 + i * 4);
                 clock.mPreviousNanoseconds = clock.mNanoseconds = bossTimes[i];
             }
-    if constexpr (std::is_same_v<T, Reanimation> || std::is_same_v<T, TodParticleSystem>)
+    if constexpr (std::is_same_v<T, Reanimation> || std::is_same_v<T, TodParticleCluster>)
     {
         constexpr size_t placementOffset = std::is_same_v<T, Reanimation> ? 124 : 60;
         value.SetBoardDrawOrder(std::bit_cast<std::int32_t>(
             static_cast<std::uint32_t>(V7SaveSchema::Read(bytes, placementOffset, 4))));
     }
-    for (const auto& [offset, ns] : times)
+    for (const auto& [offset, ns] : std::span(times).first(timeCount))
     {
         auto decoded = ns;
         if constexpr (SaveClockProjection::Supported<T>)
@@ -675,6 +768,11 @@ template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, Reanim
                 }
             std::memcpy(ObjectBytes(value) + native, source + SaveV2Size<T>() + wire, width);
         });
+    if constexpr (std::is_same_v<T, GridItem>)
+    {
+        if (value.mGridItemType == GRIDITEM_STINKY)
+            std::memcpy(value.mTrail->frames, source + SaveV2Size<T>(), sizeof(value.mTrail->frames));
+    }
     if constexpr (std::is_same_v<T, Plant>)
     {
         const std::span tail(source + SaveV2Size<T>(), V7SaveSchema::Size(SaveRecordKind<T>::value));
@@ -717,12 +815,7 @@ template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, Reanim
 
 template<class T> struct Dat64Layout
 {
-    static size_t Size()
-    {
-        if constexpr (std::is_same_v<T, Board> || std::is_same_v<T, SeedBank>)
-            return SaveV2Size<T>();
-        else return SaveV2Size<T>() + V7SaveSchema::Size(SaveRecordKind<T>::value);
-    }
+    static constexpr size_t Size() { return RecordSize<T>(); }
     static size_t SlotSize()
     {
         const auto& layout = LevelSaveFormat::GetRecordLayout(SaveRecordKind<T>::value);
@@ -741,8 +834,7 @@ template<class T> struct Dat64Layout
     }
     static void Write(LegacyByte* bytes, const T& value, std::int64_t sampleNowNs = 0)
     {
-        const auto result = WriteSaveRecord(value, sampleNowNs);
-        std::memcpy(bytes, result.data(), result.size());
+        WriteSaveRecordTo(std::span(bytes, Size()), value, sampleNowNs);
     }
 };
 }

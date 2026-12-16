@@ -17,11 +17,7 @@ namespace
 // 原素材参数的 10ms 标度，仅用于单位换算，不是独立的模拟步长。
 constexpr std::int64_t ParticleSourceIntervalNs = 10'000'000;
 constexpr std::int64_t ParticleCycle = ParticleClock::Cycle;
-double LifeFraction(std::int64_t age, std::int64_t duration)
-{
-	return age < 0 ? -1.0 : static_cast<double>(age) /
-		std::max<std::int64_t>(1, duration);
-}
+using ParticleClock::LifeFraction;
 std::uint32_t NextParticleRandom(std::uint32_t& state)
 {
 	// Explicit state belongs to the effect and is saved with it. No global
@@ -796,31 +792,29 @@ bool TodParticleEmitter::UpdateParticle(TodParticle* theParticle, std::uint64_t 
 bool TodParticleEmitter::UpdateParticle(TodParticle* theParticle, std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousAgeNs)
 {
 	if (deltaNs > INT64_MAX) throw std::overflow_error("particle lifetime interval exceeds clock range");
-	RefreshParticleLifeFraction(*theParticle, nowNs);
+	const auto durationNs = theParticle->mParticleDurationNs;
 	auto ageNs = ReanimClock::Subtract(nowNs, theParticle->mBirthTimeNs);
-	if (ageNs >= theParticle->mParticleDurationNs)  // 粒子的生命周期结束时
+	if (ageNs >= durationNs && TestBit(mEmitterDef->mParticleFlags, PARTICLE_PARTICLE_LOOPS))
 	{
-		if (TestBit(mEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_PARTICLE_LOOPS))  // 判断粒子是否循环
-			{
-			ageNs %= theParticle->mParticleDurationNs;
-			theParticle->mBirthTimeNs = ReanimClock::Subtract(nowNs, ageNs);
-			RefreshParticleLifeFraction(*theParticle, nowNs);
-		}
-		else if (theParticle->mCrossFadeDurationNs > 0)  // 判断粒子是否处于交叉混合过程中
-			ageNs = theParticle->mParticleDurationNs;
-		else if (mEmitterDef->mOnDurationEmitterIndex < 0 || !CrossFadeParticleOnDuration(theParticle, nowNs))  // 尝试进行交叉混合（IDT3 下标；无链接即无淡入）
-			return false;
+		ageNs %= durationNs;
+		theParticle->mBirthTimeNs = ReanimClock::Subtract(nowNs, ageNs);
 	}
-	if (ageNs >= theParticle->mParticleDurationNs &&
-		!TestBit(mEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_PARTICLE_LOOPS))
-		ageNs = theParticle->mParticleDurationNs;
+
+	// Publish the final sample before a duration callback can start a fade.
+	const auto& holder = *mParticleCluster->mParticleHolder;
+	const double aParticleTime = LifeFraction(ageNs, durationNs);
+	holder.mData->mParticleLifeFractions[holder.mParticles.DataArrayIndexOf(theParticle)] = aParticleTime;
+	if (ageNs >= durationNs)
+	{
+		if (theParticle->mCrossFadeDurationNs <= 0 &&
+			(mEmitterDef->mOnDurationEmitterIndex < 0 || !CrossFadeParticleOnDuration(theParticle, nowNs)))
+			return false;
+		ageNs = durationNs;
+	}
 	if (theParticle->mCrossFadeParticleID != ParticleID::PARTICLEID_NULL &&
 		mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(theParticle->mCrossFadeParticleID) == nullptr)
 		return false;  // 当粒子不存在交叉混合时，可以删除粒子
 
-	const auto& aHolder = *mParticleCluster->mParticleHolder;
-	const auto& aData = *aHolder.mData;
-	const auto aParticleTime = aData.mParticleLifeFractions[aHolder.mParticles.DataArrayIndexOf(theParticle)];
 	const int aParticleFieldCount = mEmitterDef->mParticleFields.count;  // 装载后 def 只读，场数外提免逐场重载
 	// 所有力场、位移和旋转统一按当前逻辑步长逐帧累加。
 	for (int i = 0; i < aParticleFieldCount; ++i)
@@ -1527,18 +1521,31 @@ void TodParticleCluster::Draw(Graphics* g, std::int64_t nowNs)
 //0x5183A0
 void TodParticleEmitter::Draw(Graphics* g, std::int64_t nowNs, float targetScale)
 {
-	if (TestBit(mEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_SOFTWARE_ONLY))
+	if (!mParticleCount || TestBit(mEmitterDef->mParticleFlags, PARTICLE_SOFTWARE_ONLY))
 		return;
 
+	// Borrow the buffer only for this submission. A nested draw gets a separate
+	// group, and a failed submission discards its unfinished vertices.
+	auto& holder = *mParticleCluster->mParticleHolder;
+	auto group = std::move(holder.mData->mDrawGroup);
+	if (!group)
+	{
+		group = std::make_unique<TodTriangleGroup>();
+#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU)
+		group->mQuadArray.reserve(MAX_PARTICLES_PER_EMITTER);
+#else
+		group->mVertArray.reserve(2 * MAX_PARTICLES_PER_EMITTER);
+#endif
+	}
+
 	// Reverse both batches and members to preserve newest-first blending.
-	TodTriangleGroup aTriangleGroup;
-	const int aProbeCount = ParticleRosterCount();
-	aTriangleGroup.mVertArray.reserve(size_t(aProbeCount) * 2);
-	auto* slots = mParticleCluster->mParticleHolder->mParticles.mBlock;
+	auto* slots = holder.mParticles.mBlock;
 	for (auto first = mLastBatch; first != NO_PARTICLE_SLOT; first = slots[first].mItem.mPrevBatch)
 		for (unsigned i = slots[first].mItem.mBatchSize; i > 0; --i)
-			DrawParticle(g, &slots[first + i - 1].mItem, &aTriangleGroup, nowNs, targetScale);
-	aTriangleGroup.DrawGroup(g);
+			DrawParticle(g, &slots[first + i - 1].mItem, group.get(), nowNs, targetScale);
+	group->DrawGroup(g);
+	group->mTexture = {};
+	holder.mData->mDrawGroup = std::move(group);
 }
 
 
@@ -2069,6 +2076,7 @@ void TodParticleData::Dispose()
 	for (auto& slots : mBoardDrawSlots)
 		slots.clear();
 	mAwardLightBuffer.reset();
+	mDrawGroup.reset();
 	mEmitters.DataArrayDispose();
 	mParticles.DataArrayDispose();
 	mLiveParticles = 0;

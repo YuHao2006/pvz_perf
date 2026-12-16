@@ -504,7 +504,8 @@ D3d9Texture* D3d9Renderer::CreateCoverageMask(int w, int h, std::span<const unsi
     impl_->Dimensions(w, h);
     if (pitch < w || coverage.size() < size_t(pitch) * (h - 1) + w)
         throw std::invalid_argument("Incomplete D3D9 coverage mask");
-    std::vector<unsigned int> pixels(size_t(w) * h);
+    auto& pixels = impl_->coveragePixels;
+    pixels.resize(size_t(w) * h);
     for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
         pixels[size_t(y) * w + x] = 0xff000000U | (unsigned(coverage[size_t(y) * pitch + x]) << 16);
     auto* image = impl_->Allocate(w, h, D3DFMT_A8R8G8B8, true);

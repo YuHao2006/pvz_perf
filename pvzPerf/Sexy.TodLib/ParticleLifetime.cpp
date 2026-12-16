@@ -10,8 +10,7 @@ std::int64_t ParticleLifeAgeAt(std::int64_t nowNs, std::int64_t birthNs, std::in
 namespace {
 double NormalizedLife(std::int64_t nowNs, std::int64_t birthNs, std::int64_t durationNs)
 {
-    const auto age = ParticleLifeAgeAt(nowNs, birthNs, durationNs);
-    return age < 0 ? -1.0 : double(age) / std::max<std::int64_t>(1, durationNs);
+    return ParticleClock::LifeFraction(ReanimClock::Subtract(nowNs, birthNs), durationNs);
 }
 }
 

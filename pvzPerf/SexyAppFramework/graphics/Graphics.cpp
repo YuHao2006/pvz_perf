@@ -14,7 +14,7 @@
 
 using namespace Sexy;
 
-const Point* Graphics::mPFPoints;
+thread_local const Point* Graphics::mPFPoints;
 namespace {
 inline Image* RequireDrawDestination(Image* image, DrawOperation operation)
 {
@@ -22,6 +22,17 @@ inline Image* RequireDrawDestination(Image* image, DrawOperation operation)
         throw NonScreenDrawError(operation);
     return image;
 }
+
+struct PolygonBuffers
+{
+    std::vector<int> indices;
+    std::vector<Edge> edges;
+    std::vector<BYTE> coverage;
+    Span spans[MAX_TEMP_SPANS];
+};
+
+// A nested fill borrows a separate set until the outer scan has submitted.
+thread_local std::unique_ptr<PolygonBuffers> availablePolygonBuffers;
 
 class GraphicsPolygonScratch
 {
@@ -31,22 +42,18 @@ class GraphicsPolygonScratch
     const Point* mPreviousPoints;
     int mPreviousVertexCount;
 public:
-    int* mIndices = nullptr;
-    Edge* mEdges = nullptr;
+    std::unique_ptr<PolygonBuffers> buffers;
     GraphicsPolygonScratch(Graphics& g, const Point* points, int count)
         : mGraphics(g), mPreviousEdges(g.mPFActiveEdgeList),
           mPreviousEdgeCount(g.mPFNumActiveEdges), mPreviousPoints(g.mPFPoints),
           mPreviousVertexCount(g.mPFNumVertices)
     {
-        try {
-            mIndices = new int[count];
-            mEdges = new Edge[count];
-        } catch (...) {
-            delete[] mIndices;
-            delete[] mEdges;
-            throw;
-        }
-        g.mPFActiveEdgeList = mEdges;
+        buffers = std::move(availablePolygonBuffers);
+        if (!buffers)
+            buffers = std::make_unique<PolygonBuffers>();
+        buffers->indices.resize(count);
+        buffers->edges.resize(count);
+        g.mPFActiveEdgeList = buffers->edges.data();
         g.mPFNumActiveEdges = 0;
         g.mPFPoints = points;
         g.mPFNumVertices = count;
@@ -57,8 +64,7 @@ public:
         mGraphics.mPFNumActiveEdges = mPreviousEdgeCount;
         mGraphics.mPFPoints = mPreviousPoints;
         mGraphics.mPFNumVertices = mPreviousVertexCount;
-        delete[] mIndices;
-        delete[] mEdges;
+        availablePolygonBuffers = std::move(buffers);
     }
     GraphicsPolygonScratch(const GraphicsPolygonScratch&) = delete;
     GraphicsPolygonScratch& operator=(const GraphicsPolygonScratch&) = delete;
@@ -240,7 +246,6 @@ void Graphics::PolyFill(const Point *theVertexList, int theNumVertices, bool con
 	if (convex && mDestImage != nullptr && mDestImage->PolyFill3D(theVertexList,theNumVertices,&mClipRect,mColor,mDrawMode,mTransX,mTransY))
 		return;
 
-	Span aSpans[MAX_TEMP_SPANS];
 	int aSpanPos = 0;
 
     int k, y0, y1, y, i, j, xl, xr;
@@ -254,7 +259,8 @@ void Graphics::PolyFill(const Point *theVertexList, int theNumVertices, bool con
 	const int aMinY=aRasterClip.mY, aMaxY=aRasterClip.mY+aRasterClip.mHeight-1;
 
 	GraphicsPolygonScratch aScratch(*this, theVertexList, theNumVertices);
-	int* ind = aScratch.mIndices;
+	int* ind = aScratch.buffers->indices.data();
+	auto& aSpans = aScratch.buffers->spans;
 
     /* create y-sorted array of indices ind[k] into vertex list */
     for (k=0; k<mPFNumVertices; k++)
@@ -343,10 +349,8 @@ void Graphics::PolyFillAA(const Point *theVertexList, int theNumVertices, bool c
 
 	int i;
 
-	Span aSpans[MAX_TEMP_SPANS];
 	int aSpanPos = 0;
 
-	static BYTE aCoverageBuffer[256*256];
 	int aCoverWidth = 256, aCoverHeight = 256; 
 	int aCoverLeft, aCoverRight, aCoverTop, aCoverBottom;
 
@@ -373,16 +377,11 @@ void Graphics::PolyFillAA(const Point *theVertexList, int theNumVertices, bool c
 	if (aWidth <= 0 || aHeight <= 0 || aWidth > std::numeric_limits<int>::max() ||
 		aHeight > std::numeric_limits<int>::max() || aWidth * aHeight > std::numeric_limits<int>::max())
 		throw std::length_error("Graphics::PolyFillAA: coverage exceeds signed image dimensions");
-	std::unique_ptr<BYTE[]> aCoverage;
-	BYTE* coverPtr = aCoverageBuffer;
 	if (aWidth > aCoverWidth || aHeight > aCoverHeight)
 	{
 		aCoverWidth = static_cast<int>(aWidth);
 		aCoverHeight = static_cast<int>(aHeight);
-		aCoverage.reset(new BYTE[size_t(aCoverWidth) * aCoverHeight]);
-		coverPtr = aCoverage.get();
 	}
-	memset(coverPtr, 0, size_t(aCoverWidth) * aCoverHeight);
 
     int k, y0, y1, y, j, xl, xr;
 
@@ -395,7 +394,11 @@ void Graphics::PolyFillAA(const Point *theVertexList, int theNumVertices, bool c
 	const int aMinY=aRasterClip.mY, aMaxY=aRasterClip.mY+aRasterClip.mHeight-1;
 
 	GraphicsPolygonScratch aScratch(*this, theVertexList, theNumVertices);
-	int* ind = aScratch.mIndices;
+	int* ind = aScratch.buffers->indices.data();
+	auto& aSpans = aScratch.buffers->spans;
+	auto& coverage = aScratch.buffers->coverage;
+	coverage.assign(size_t(aCoverWidth) * aCoverHeight, 0);
+	BYTE* coverPtr = coverage.data();
 
     /* create y-sorted array of indices ind[k] into vertex list */
     for (k=0; k<mPFNumVertices; k++)

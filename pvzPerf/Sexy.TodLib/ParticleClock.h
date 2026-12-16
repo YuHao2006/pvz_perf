@@ -10,6 +10,13 @@ namespace ParticleClock
 {
 constexpr std::int64_t Cycle = 1'000'000'000'000LL;
 
+inline double LifeFraction(std::int64_t ageNs, std::int64_t durationNs)
+{
+    if (ageNs < 0)
+        return -1.0;
+    return static_cast<double>(std::min(ageNs, durationNs)) / std::max<std::int64_t>(1, durationNs);
+}
+
 struct RateProduct
 {
     std::uint64_t hi, lo;

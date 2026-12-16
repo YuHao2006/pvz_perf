@@ -222,6 +222,7 @@ class Board : public Widget, public ButtonListener
     std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y> mProjectileShadowSlots;
     std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y> mProjectileFlightSlots;
     // Authored launch orders and off-board shadows still use the legacy merge.
+    std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y> mLooseUmbrellas;
     std::vector<std::uint16_t> mPendingUmbrellaOverflow;
     std::vector<std::uint16_t> mRaisedArmorOverflow;
     // Cell heads and links store pool slots directly. Empty and end are -1.

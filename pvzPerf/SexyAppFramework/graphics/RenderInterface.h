@@ -11,6 +11,7 @@
 #include <array>
 #include <span>
 #include <unordered_map>
+#include <vector>
 
 
 namespace Sexy
@@ -56,7 +57,7 @@ public:
 	// directly and do not point at entries in this registry.
 	std::unordered_map<GpuTexture*,std::array<int,2>> mAtlasTextures;
 
-	typedef std::list<SexyMatrix3> TransformStack;
+	using TransformStack = std::vector<SexyMatrix3>;
 	TransformStack mTransformStack;
 
 	GpuRenderer*			mRenderer;

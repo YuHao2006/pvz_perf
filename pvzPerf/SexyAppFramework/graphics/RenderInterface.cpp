@@ -390,6 +390,14 @@ static void SubmitNativeTriangles(std::span<const GpuVertex> vertices,
 		blend,clipRect ? &nativeClip : nullptr);
 }
 
+// Each submission copies the vertices before returning. Keep one overflow
+// buffer per draw thread across primitive types and template instantiations.
+static std::vector<GpuVertex>& VertexScratch()
+{
+    static thread_local std::vector<GpuVertex> vertices;
+    return vertices;
+}
+
 template<bool Quads = false, class VertexAt>
 static void SubmitTextureTriangleBatch(size_t triangleCount,VertexAt vertexAt,
 	const TextureSource& data,DWORD color,float tx,float ty,const Rect* clip=nullptr)
@@ -402,7 +410,7 @@ static void SubmitTextureTriangleBatch(size_t triangleCount,VertexAt vertexAt,
 	auto* vertices=local;
 	if(count>std::size(local)) {
 		// SubmitTriangles copies this span into its owned mapped stream before returning.
-		static thread_local std::vector<GpuVertex> scratch;
+		auto& scratch = VertexScratch();
 		scratch.resize(count);
 		vertices=scratch.data();
 	}
@@ -477,7 +485,7 @@ static void SubmitSolidTriangles(std::span<const SolidPoint> points, const Color
     if (count > std::size(local))
     {
         // Submission copies the vertex span before returning.
-        static thread_local std::vector<GpuVertex> scratch;
+        auto& scratch = VertexScratch();
         scratch.resize(count);
         output = scratch.data();
     }
@@ -1088,7 +1096,8 @@ void RenderInterface::FillScanLinesWithCoverage(const Span* spans,int spanCount,
     // not wait or read pixels back; the renderer retains submitted references.
     try
     {
-    std::vector<GpuVertex> vertices;
+    auto& vertices = VertexScratch();
+    vertices.clear();
     vertices.reserve(size_t(spanCount)*6);
     const auto blend=drawMode==1?GpuBlend::Additive:drawMode==2?GpuBlend::Opaque:GpuBlend::Normal;
     const float r=color.mRed/255.0f,g=color.mGreen/255.0f,b=color.mBlue/255.0f,a=color.mAlpha/255.0f;

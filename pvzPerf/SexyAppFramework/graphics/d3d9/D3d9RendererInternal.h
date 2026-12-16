@@ -63,6 +63,7 @@ struct D3d9Renderer::Impl {
     // Batches borrow native textures. Destroyed versions and feedback copies
     // remain owned here until every queued draw has been issued by Flush.
     std::vector<D3d9Texture*> retiredTextures;
+    std::vector<unsigned int> coveragePixels;
     std::vector<Vertex> vertices;
     std::vector<Batch> batches;
     Impl(D3d9Context&, int, int, const std::filesystem::path&);

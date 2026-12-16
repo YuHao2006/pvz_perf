@@ -59,7 +59,7 @@ public:
 	
 	Edge*					mPFActiveEdgeList = nullptr;
 	int						mPFNumActiveEdges = 0;
-	static const Point*		mPFPoints;
+	static thread_local const Point* mPFPoints;
 	int						mPFNumVertices = 0;
 
 	std::vector<GraphicsState>	mStateStack;

@@ -8355,8 +8355,6 @@ void Board::DrawGameObjects(Graphics* g)
 	std::optional<std::uint16_t> anUmbrellaStart;
 	std::optional<std::uint16_t> aBungeeStart;
 	static_assert(PLANT_POOL_CAPACITY + ZOMBIE_POOL_CAPACITY + PARTICLE_CLUSTER_CAPACITY <= UINT16_MAX);
-	// Bowling and plants outside the grid have no drawable cell entry.
-	std::optional<std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y>> aLooseUmbrellas;
 	static_assert(GRID_ITEM_POOL_CAPACITY <= 65536);
 	struct PlantNeedDraw
 	{
@@ -8370,6 +8368,10 @@ void Board::DrawGameObjects(Graphics* g)
 	const bool aZenGarden = mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN;
 	const bool aBowlingLevel = mApp->IsWallnutBowlingLevel();
 	const bool aUsePlantCells = !aZenGarden && !aBowlingLevel;
+	// Bowling collects reflectors before the row pass, in pool order.
+	if (aBowlingLevel)
+		for (auto& row : mLooseUmbrellas)
+			row.clear();
 	struct ForegroundCollectState { std::size_t mCount; bool mChanged; };
 	std::array<std::array<ForegroundCollectState, PLANT_FOREGROUND_CACHED_SOURCES>, MAX_GRID_SIZE_Y> aForegroundState;
 	std::array<unsigned, MAX_GRID_SIZE_Y> aForegroundUsed{};
@@ -8576,11 +8578,9 @@ void Board::DrawGameObjects(Graphics* g)
 			{
 				collectApproach(ForegroundSource::Plant, {aDrawRow, LawnApproachPosition::kSquishedPlant}, aSlot);
 			}
-			else if (!aZenGarden && aDrawRow < MAX_GRID_SIZE_Y && aPlant->mState == STATE_UMBRELLA_REFLECTING)
+			else if (aBowlingLevel && !aZenGarden && aDrawRow < MAX_GRID_SIZE_Y && aPlant->mState == STATE_UMBRELLA_REFLECTING)
 			{
-				if (!aLooseUmbrellas)
-					aLooseUmbrellas.emplace();
-				(*aLooseUmbrellas)[aDrawRow].push_back(aSlot);
+				mLooseUmbrellas[aDrawRow].push_back(aSlot);
 			}
 			else if (aDrawRow < MAX_GRID_SIZE_Y && plantIsInAir(*aPlant))
 			{
@@ -9235,9 +9235,8 @@ void Board::DrawGameObjects(Graphics* g)
 		drawOrderedForeground(mApproachDraws[aRow], mApproachSources[aRow], mApproachProjectileSlots[aRow]);
 		// Open only nonempty source ranges. Reflectors found below are for the next pass.
 		queueOverlayCandidates(aRow);
-		if (aLooseUmbrellas)
-			for (const auto aSlot : (*aLooseUmbrellas)[aRow])
-				aPendingUmbrellas.Push(aSlot, mPendingUmbrellaOverflow);
+		if (aBowlingLevel)
+			aPendingUmbrellas.Append(mLooseUmbrellas[aRow], mPendingUmbrellaOverflow);
 		if (aUsePlantCells)
 		{
 			for (auto aMask = aCells.mOccupied[aRow]; aMask; aMask &= aMask - 1)

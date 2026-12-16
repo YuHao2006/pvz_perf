@@ -381,6 +381,7 @@ public:
 private:
 	friend class TodParticleEmitter;
 	friend class TodParticleHolder;
+	std::unique_ptr<TodTriangleGroup> mDrawGroup;
 	std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y + 2> mBoardDrawSlots;
 
 public:

@@ -96,13 +96,19 @@ and their exclusive atlases are omitted from the runtime package.
 Each definition's sampling rows are one dense `TextureRegion[]`, indexed as
 `variant * slots + imageSlot`. Reanimation roots and eight `ReanimData*.cpp`
 shards retain static tracks, transforms, UVs, option transitions and precomputed
-attacher action ranges. Particle roots start empty and load their tracks,
-fields, prefilled defaults and UV rows from `PTC1`; the root owns these arrays
-until release. The former eight `ParticleData*.cpp` shards are removed.
-Generated particle C++ contains only root slots, compiled paths and enum checks.
-No instance duplicates loaded root behavior. Temporary decoded atlas pixels are discarded after upload.
-The current corpus contains 398381 reanimation frames, 5328 particle curve
-nodes and 689 precomputed attacher segments.
+attacher action ranges. The final resource compilation pass runs
+`tools/compile-particle-layout.py` on the ordered particle catalog and PTC1
+streams. It generates `ParticleLayout.h` with exclusive ranges and
+`ParticleCurves.inc` with bit-identical curves interned as read-only C++ nodes.
+The loader fills shared emitter and field arrays, verifies each curve against
+the package, and binds per-root UVs and textures. The current 106 roots use
+211 emitters, 260 fields and 806 distinct stored nodes for 5,328 node occurrences.
+A standalone record loaded outside the catalog owns its allocations.
+
+DAT64 v6.2 uses the low 15 bits of a uint16 for the global definition index.
+The high bit selects a temporary local definition that cannot be saved.
+Crossfade links between live emitters remain group-local. Build all platforms
+of a release with the same generated catalog and layout.
 
 ## Compiled particle CPU records
 

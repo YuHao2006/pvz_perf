@@ -407,7 +407,7 @@ void TodParticleEmitter::RestoreInterpolation(std::span<const ParticleID> roster
 void TodParticleEmitter::TodEmitterInitialize(float theX, float theY, TodParticleCluster* theSystem, std::int64_t nowNs, int definitionIndex)
 {
 	auto* catalog = theSystem->Definition();
-	if (!catalog || definitionIndex < 0 || definitionIndex >= catalog->mEmitterDefCount || definitionIndex > UINT16_MAX)
+	if (!catalog || definitionIndex < 0 || definitionIndex >= catalog->mEmitterDefCount || definitionIndex >= ParticleLayout::Custom)
 		throw std::out_of_range("invalid emitter definition index");
 	const auto* emitterDef = &catalog->mEmitterDefs[definitionIndex];
 	mSpawnRemainder = 0;
@@ -428,7 +428,7 @@ void TodParticleEmitter::TodEmitterInitialize(float theX, float theY, TodParticl
 	mScaleOverride = 1.0f;
 	mExtraAdditiveDrawOverride = false;
 	mSystemDurationNs = 0;
-	mDefinitionIndex = static_cast<std::uint16_t>(definitionIndex);
+	mDefinitionIndex = theSystem->EmitterIndex(definitionIndex);
 
 	if (FloatTrackIsSet(emitterDef->mSystemDuration))
 		mSystemDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(emitterDef->mSystemDuration, 0.0f, RandomFloat(1.0f)));
@@ -1793,7 +1793,7 @@ void TodParticleCluster::CrossFade(ParticleEmitterName theName, std::int64_t now
 	EmitterCursor emitters(*this);
 	while (auto* aEmitter = emitters.Next())
 	{
-		if (aEmitter->mDefinitionIndex != aIndex && mEmitterCount < MAX_EMITTERS_PER_CLUSTER)
+		if (aEmitter->mDefinitionIndex != EmitterIndex(aIndex) && mEmitterCount < MAX_EMITTERS_PER_CLUSTER)
 		{
 			auto* aCrossFadeEmitter = AppendEmitter();
 			if (!aCrossFadeEmitter)

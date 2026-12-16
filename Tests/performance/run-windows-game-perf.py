@@ -55,7 +55,7 @@ def prepare(directory):
         "source_sha256": sha(retail),
         "project_conversion_source": str(retail),
         "project_conversion_source_sha256": sha(retail),
-        "project_save_format": "DAT64 v6.1",
+        "project_save_format": "DAT64 v6.2",
         "backend": "VULKAN",
         "source_profile": "generated completed PerfTest profile",
         "profile_id": PROFILE, "profile_summary_version": 14,
@@ -65,7 +65,7 @@ def prepare(directory):
         "converted_project_sha256": sha(new / f"game{PROFILE}_58.dat64"),
         "converter_sha256": sha(CONVERTER), "project_sha256": sha(PROJECT),
         "retail_sha256": sha(RETAIL),
-        "conversion_validation": "bundled v6.1 benchmark with validated header",
+        "conversion_validation": "bundled v6.2 benchmark with validated header",
     }
     (fixture / "manifest.json").write_text(json.dumps(manifest, indent=2))
     return fixture

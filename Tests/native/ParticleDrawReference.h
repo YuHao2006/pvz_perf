@@ -42,7 +42,7 @@ struct ScopedDefinition
         group.mVariant = original ? original->mVariant : 0;
         owner.mCustomDefinitions.emplace_back(group.mSlot, &local);
         emitter.mParticleCluster = &group;
-        emitter.mDefinitionIndex = 0;
+        emitter.mDefinitionIndex = group.EmitterIndex(0);
     }
 
     ~ScopedDefinition()

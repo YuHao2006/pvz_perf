@@ -104,7 +104,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 TestBit(emitterDefinition.mParticleFlags,PARTICLE_SOFTWARE_ONLY)) continue;
             const unsigned emitterId = holder.mEmitters.DataArrayAllocContiguous(1);
             auto& emitter = *holder.mEmitters.DataArrayGet(emitterId);
-            emitter.mParticleCluster = &system; emitter.mDefinitionIndex = static_cast<std::uint16_t>(e);
+            emitter.mParticleCluster = &system; emitter.mDefinitionIndex = system.EmitterIndex(e);
             emitter.mSystemDurationNs = 1'000'000'000;
             RefreshParticleLifeFraction(emitter, 0);
             emitter.mBirthTimeNs = 0 - (370'000'003);
@@ -162,7 +162,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 for(int i=0;i<3;++i)
                 {
                     auto& emitter=*emitters[i];
-                    emitter.mDefinitionIndex=static_cast<std::uint16_t>(i==0?root:source);emitter.mParticleCluster=&system;
+                    emitter.mDefinitionIndex=system.EmitterIndex(i==0?root:source);emitter.mParticleCluster=&system;
                     emitter.mSystemDurationNs=1'000'000'000;emitter.mBirthTimeNs = 0 - (370'000'003);
                     RefreshParticleLifeFraction(emitter, 0);
                     emitter.mColorOverride=Color::White;emitter.mScaleOverride=1;emitter.mFrameOverride=-1;

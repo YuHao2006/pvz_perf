@@ -3,6 +3,7 @@
 #include "ParticleClock.h"
 
 #include "generated/ParticleEmitterName.h"
+#include "generated/ParticleLayout.h"
 #include <cstddef>
 #include <array>
 #include <atomic>
@@ -107,7 +108,7 @@ static_assert(sizeof(FloatParameterTrackNode) == 24);
 class FloatParameterTrack
 {
 public:
-    FloatParameterTrackNode*    mNodes;
+    const FloatParameterTrackNode* mNodes;
     int                         mCountNodes;
 };
 
@@ -206,6 +207,20 @@ public:
 // 字典序、unnamed=0、尾部 top 哨兵）。Override* 双重载：精确 id / IDT 段
 // [lo,hi) 左闭右开（All = [unnamed, top)）。2026-10-09 用户设计，
 // 镜像 reanim 轨道名模式，运行时零字符串。
+
+namespace ParticleLayout
+{
+    // Catalog IDs occupy the low half. Unregistered definitions use local
+    // ordinals with the high bit set and cannot cross the save boundary.
+    inline constexpr std::uint16_t Custom = 0x8000;
+    static_assert(totals.emitter <= Custom);
+    inline constinit TodEmitterDefinition emitters[totals.emitter]{};
+
+    constexpr bool Contains(unsigned effect, unsigned index)
+    {
+        return effect < count && index >= offsets[effect].emitter && index < offsets[effect + 1].emitter;
+    }
+}
 
 class TodParticleDefinition
 {
@@ -517,6 +532,11 @@ public:
             ? &gParticleDefArray[mEffectType] : nullptr;
     }
     TodParticleDefinition* CustomDefinition() const noexcept;
+    std::uint16_t EmitterIndex(unsigned local) const noexcept
+    {
+        const auto base = mHasCustomDefinition ? ParticleLayout::Custom : ParticleLayout::offsets[mEffectType].emitter;
+        return static_cast<std::uint16_t>(base + local);
+    }
     static unsigned                 EmitterCapacity(const TodParticleDefinition& definition, ParticleEffect type);
     std::span<TodParticleEmitter> EmitterBlock() const;
     int                             EmitterRosterCount() const { return mEmitterCount; }
@@ -551,8 +571,9 @@ public:
 
     TodEmitterDefinition* EmitterDefinition() const noexcept
     {
-        auto* definition = mParticleCluster->Definition();
-        return &definition->mEmitterDefs[mDefinitionIndex];
+        if (mDefinitionIndex < ParticleLayout::Custom)
+            return &ParticleLayout::emitters[mDefinitionIndex];
+        return &mParticleCluster->CustomDefinition()->mEmitterDefs[mDefinitionIndex - ParticleLayout::Custom];
     }
 	TodParticleCluster*				mParticleCluster;
 	std::int64_t					mSpawnRemainder; // 10^12 units per particle

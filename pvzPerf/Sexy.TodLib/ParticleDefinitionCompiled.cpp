@@ -1,5 +1,9 @@
 #include "ParticleDefinitionCompiled.h"
 #include "TodParticle.h"
+#include "generated/GeneratedDefinitions.h"
+#include <array>
+#include <cstring>
+#include <span>
 #include "paklib/PakInterface.h"
 #include <cmath>
 #include <cstdio>
@@ -18,13 +22,29 @@ constexpr FloatParameterTrack TodEmitterDefinition::* systemTracks[] = {
     &TodEmitterDefinition::mEmitterSkewY, &TodEmitterDefinition::mEmitterPath,
     &TodEmitterDefinition::mParticleDuration, &TodEmitterDefinition::mLaunchSpeed,
     &TodEmitterDefinition::mLaunchAngle};
-constexpr unsigned RenderTrackCount = 16;
+static_assert(GeneratedDefinitions::ParticleCount == ParticleLayout::count);
+std::array<ParticleField, ParticleLayout::totals.field> catalogFields{};
+#include "generated/ParticleCurves.inc"
+
+// Detached records (e.g. the standalone validator) retain independent storage.
+unsigned CatalogIndex(const TodParticleDefinition& definition)
+{
+    const auto begin = reinterpret_cast<std::uintptr_t>(GeneratedDefinitions::Particles);
+    const auto address = reinterpret_cast<std::uintptr_t>(&definition);
+    if (address < begin || address - begin >= sizeof(GeneratedDefinitions::Particles))
+        return ParticleLayout::count;
+    return static_cast<unsigned>((address - begin) / sizeof(TodParticleDefinition));
+}
 
 struct Reader
 {
     PFILE* file;
     std::size_t remaining;
     const char* path;
+    bool catalog = false;
+    std::span<const typename decltype(curveStarts)::value_type> curves{};
+    std::span<ParticleField> forces{};
+
     void require(bool condition)
     {
         if (!condition) throw std::runtime_error(std::string("Invalid compiled particle data: ") + path);
@@ -46,11 +66,33 @@ struct Reader
     {
         const auto count = word();
         require(count <= 100000 && count <= remaining / 24);
-        result.mNodes = count ? new FloatParameterTrackNode[count]{} : nullptr;
+        if (!count)
+        {
+            result = {};
+            return;
+        }
         result.mCountNodes = int(count);
+        if (catalog)
+        {
+            require(!curves.empty());
+            const unsigned first = curves.front();
+            curves = curves.subspan(1);
+            require(first <= catalogNodes.size() && count <= catalogNodes.size() - first);
+            result.mNodes = catalogNodes.data() + first;
+            // An incompatible package must never silently substitute compiled behavior.
+            for (unsigned i = 0; i < count; ++i)
+            {
+                FloatParameterTrackNode input;
+                bytes(&input, sizeof(input));
+                require(std::memcmp(&input, &result.mNodes[i], sizeof(input)) == 0);
+            }
+            return;
+        }
+        auto* nodes = new FloatParameterTrackNode[count]{};
+        result.mNodes = nodes;
         for (unsigned i = 0; i < count; ++i)
         {
-            auto& node = result.mNodes[i];
+            auto& node = nodes[i];
             node.mTime = value<double>();
             node.mLow = value<float>(); node.mHigh = value<float>();
             node.mCurveType = int(word()); node.mDistribution = int(word());
@@ -60,24 +102,18 @@ struct Reader
                 node.mDistribution >= 0 && node.mDistribution < 14);
         }
     }
-    void discardTrack()
-    {
-        const auto count = word();
-        require(count <= 100000 && count <= remaining / 24);
-        for (unsigned i = 0; i < count; ++i)
-        {
-            const auto time = value<double>();
-            const auto low = value<float>(); const auto high = value<float>();
-            const auto curve = value<std::uint32_t>(); const auto distribution = value<std::uint32_t>();
-            require(std::isfinite(time) && std::isfinite(low) && std::isfinite(high) &&
-                curve < 14 && distribution < 14);
-        }
-    }
     void fields(EmitterFieldArray& result)
     {
         const auto count = word();
         require(count <= MAX_PARTICLE_FIELDS && count <= remaining / 12);
-        result.Fields = count ? new ParticleField[count]{} : nullptr;
+        if (catalog)
+        {
+            require(count <= forces.size());
+            result.Fields = count ? forces.data() : nullptr;
+            forces = forces.subspan(count);
+        }
+        else
+            result.Fields = count ? new ParticleField[count]{} : nullptr;
         result.count = int(count);
         for (unsigned i = 0; i < count; ++i)
         {
@@ -95,11 +131,25 @@ void TodParticleFreeCompiledDefinition(TodParticleDefinition& definition)
 {
     for (unsigned v = 0; v < definition.mVariantCount && definition.mTextures; ++v)
         DefinitionUnbindAtlas(definition.mTextures[v]);
+    const bool catalog = CatalogIndex(definition) != ParticleLayout::count;
     for (int i = 0; i < definition.mEmitterDefCount && definition.mEmitterDefs; ++i)
     {
         auto& emitter = definition.mEmitterDefs[i];
+        if (catalog)
+        {
+            emitter = TodEmitterDefinition{};
+            continue;
+        }
         for (auto member : systemTracks) delete[] (emitter.*member).mNodes;
-        for (auto member : {&TodEmitterDefinition::mParticleSpinAngle,
+        for (auto member : {&TodEmitterDefinition::mSystemRed, &TodEmitterDefinition::mSystemGreen,
+            &TodEmitterDefinition::mSystemBlue, &TodEmitterDefinition::mSystemAlpha,
+            &TodEmitterDefinition::mSystemBrightness, &TodEmitterDefinition::mParticleRed,
+            &TodEmitterDefinition::mParticleGreen, &TodEmitterDefinition::mParticleBlue,
+            &TodEmitterDefinition::mParticleAlpha, &TodEmitterDefinition::mParticleBrightness,
+            &TodEmitterDefinition::mParticleScale, &TodEmitterDefinition::mParticleStretch,
+            &TodEmitterDefinition::mClipLeft, &TodEmitterDefinition::mClipRight,
+            &TodEmitterDefinition::mClipTop, &TodEmitterDefinition::mClipBottom,
+            &TodEmitterDefinition::mParticleSpinAngle,
             &TodEmitterDefinition::mParticleSpinSpeed, &TodEmitterDefinition::mCollisionReflect,
             &TodEmitterDefinition::mCollisionSpin, &TodEmitterDefinition::mAnimationRate})
             delete[] (emitter.*member).mNodes;
@@ -115,7 +165,7 @@ void TodParticleFreeCompiledDefinition(TodParticleDefinition& definition)
     }
     delete[] definition.mTextures;
     delete[] definition.mImageRects;
-    delete[] definition.mEmitterDefs;
+    if (!catalog) delete[] definition.mEmitterDefs;
     definition = TodParticleDefinition{};
 }
 
@@ -138,7 +188,19 @@ void TodParticleLoadCompiledDefinition(TodParticleDefinition& definition, const 
         const unsigned emitters = reader.word(), variants = reader.word(), slots = reader.word();
         reader.require(emitters <= 1000 && variants > 0 && variants <= 4096 &&
             slots <= 100000 && std::uint64_t(variants) * slots <= reader.remaining / 24);
-        definition.mEmitterDefs = new TodEmitterDefinition[emitters]{};
+        const auto index = CatalogIndex(definition);
+        if (index < ParticleLayout::count)
+        {
+            const auto first = ParticleLayout::offsets[index];
+            const auto end = ParticleLayout::offsets[index + 1];
+            reader.require(emitters == end.emitter - first.emitter);
+            reader.catalog = true;
+            reader.curves = std::span(curveStarts).subspan(first.curve, end.curve - first.curve);
+            reader.forces = std::span(catalogFields).subspan(first.field, end.field - first.field);
+            definition.mEmitterDefs = ParticleLayout::emitters + first.emitter;
+        }
+        else
+            definition.mEmitterDefs = new TodEmitterDefinition[emitters]{};
         definition.mEmitterDefCount = int(emitters);
         definition.mTextures = new Sexy::GpuTexture*[variants]{};
         definition.mVariantCount = variants;
@@ -192,7 +254,7 @@ void TodParticleLoadCompiledDefinition(TodParticleDefinition& definition, const 
             reader.track(emitter.mClipRight);
             reader.track(emitter.mAnimationRate);
         }
-        reader.require(nextSlot == slots);
+        reader.require(nextSlot == slots && reader.curves.empty() && reader.forces.empty());
         for (unsigned v = 0; v < variants; ++v)
         {
             const auto width = reader.word(), height = reader.word(), pathLength = reader.word();

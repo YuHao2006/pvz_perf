@@ -187,6 +187,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         {
             auto* emitter = particle->EmitterRosterEmitterAt(i);
             Require(emitter->mParticleCluster == particle &&
+                ParticleLayout::Contains(particle->mEffectType, emitter->mDefinitionIndex) &&
+                emitter->EmitterDefinition() == &ParticleLayout::emitters[emitter->mDefinitionIndex] &&
                 emitter->EmitterDefinition() >= particle->Definition()->mEmitterDefs &&
                 emitter->EmitterDefinition() < particle->Definition()->mEmitterDefs + particle->Definition()->mEmitterDefCount,
                 "Loaded emitter definition/owner is inconsistent");

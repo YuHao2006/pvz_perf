@@ -1,5 +1,6 @@
 #include "Sexy.TodLib/TodParticle.h"
 #include "Sexy.TodLib/ParticleDefinitionCompiled.h"
+#include "Sexy.TodLib/generated/GeneratedDefinitions.h"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -7,7 +8,11 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <iterator>
 #include <vector>
+
+namespace GeneratedDefinitions { TodParticleDefinition Particles[ParticleCount]{}; }
 
 namespace {
 int bindings = 0;
@@ -40,6 +45,45 @@ int main(int argc, char** argv)
     const auto path = std::filesystem::temp_directory_path() / "pvz-particle-compiled-test.bin";
     try
     {
+        if (argc > 1 && std::string_view(argv[1]) == "--catalog")
+        {
+            fixtureMode = false;
+            Require(argc == 2 + GeneratedDefinitions::ParticleCount);
+            for (unsigned i = 0; i < ParticleLayout::count; ++i)
+            {
+                auto& definition = GeneratedDefinitions::Particles[i];
+                const auto start = ParticleLayout::offsets[i].emitter;
+                const auto end = ParticleLayout::offsets[i + 1].emitter;
+                Require(!ParticleLayout::Contains(i, end));
+                if (start) Require(!ParticleLayout::Contains(i, start - 1));
+                std::ifstream input(argv[2 + i], std::ios::binary);
+                std::vector<char> record{std::istreambuf_iterator<char>(input), {}};
+                Require(record.size() >= 24);
+                // Swapping a catalog entry or failing after binding its images must
+                // release all borrowed slots and leave the same range reusable.
+                for (bool wrongCount : {true, false})
+                {
+                    auto bad = record;
+                    if (wrongCount) bad[12] ^= 1;
+                    else bad.push_back(0);
+                    { std::ofstream file(path, std::ios::binary); file.write(bad.data(), bad.size()); }
+                    bool failed = false;
+                    try { TodParticleLoadCompiledDefinition(definition, path.string().c_str()); }
+                    catch (const std::runtime_error&) { failed = true; }
+                    Require(failed && !bindings && !definition.mEmitterDefs && !definition.mTextures);
+                    TodParticleLoadCompiledDefinition(definition, argv[2 + i]);
+                    Require(definition.mEmitterDefs == ParticleLayout::emitters + start &&
+                        definition.mEmitterDefCount == int(end - start));
+                    for (auto index = start; index < end; ++index)
+                        Require(ParticleLayout::Contains(i, index));
+                    TodParticleFreeCompiledDefinition(definition);
+                    Require(!bindings);
+                }
+            }
+            std::filesystem::remove(path);
+            std::cout << "PASS flat particle catalog, range validation, rollback and reload\n";
+            return 0;
+        }
         if (argc > 1)
         {
             fixtureMode = false;

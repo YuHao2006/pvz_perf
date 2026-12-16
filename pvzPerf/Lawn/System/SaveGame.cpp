@@ -651,6 +651,8 @@ static void WriteEmitterBlocks(SaveGameContext& context, TodParticleHolder& hold
         for (int i = 0; i < count; ++i)
         {
             const auto& emitter = *group.EmitterRosterEmitterAt(i);
+            if (!ParticleLayout::Contains(group.mEffectType, emitter.mDefinitionIndex))
+                throw std::logic_error("Emitter definition outside owner range");
             TransferPoolRecord(write.Payload(PoolRecordBytes<TodParticleEmitter>), emitter,
                 nullptr, nullptr, times[group.mSlot]);
             std::array<ParticleID, MAX_PARTICLES_PER_EMITTER> ids;
@@ -728,7 +730,7 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
             TransferPoolRecord(read.Payload(PoolRecordBytes<TodParticleEmitter>), emitter);
             std::uint16_t particles;
             read(particles);
-            if (emitter.mDefinitionIndex >= definition.mEmitterDefCount || emitter.mCrossFadeEmitterID > count ||
+            if (!ParticleLayout::Contains(header.mEffectType, emitter.mDefinitionIndex) || emitter.mCrossFadeEmitterID > count ||
                 particles > MAX_PARTICLES_PER_EMITTER || read.Remaining() < 4U * particles)
                 return false;
             std::array<ParticleID, MAX_PARTICLES_PER_EMITTER> ids;

@@ -14,7 +14,7 @@ import zipfile
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default="current")
-    parser.add_argument("--format", choices=("dat64-v4", "dat64-v5", "dat64-v6.1"), default="dat64-v6.1")
+    parser.add_argument("--format", choices=("dat64-v4", "dat64-v5", "dat64-v6.2"), default="dat64-v6.2")
     parser.add_argument("--converter", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--perfect-output", type=Path, help="Optional completed-profile-only ZIP")
@@ -41,7 +41,7 @@ def main():
         version, schema, minor = {
             "dat64-v4": (4, 0x10745, 0),
             "dat64-v5": (5, 0x10747, 1),
-            "dat64-v6.1": (6, 0x1074B, 1),
+            "dat64-v6.2": (6, 0x1074C, 2),
         }[args.format]
         if (checkpoint_bytes[:8] != b"PVZDAT64"
                 or struct.unpack_from("<I", checkpoint_bytes, 8)[0] != version

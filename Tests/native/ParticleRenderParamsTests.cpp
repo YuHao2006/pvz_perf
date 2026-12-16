@@ -241,7 +241,7 @@ void ParticleRenderParamsChecks()
             catalog.mEffectType = static_cast<ParticleEffect>(&effect - GeneratedDefinitions::Particles);
             catalog.mParticleHolder = &holder;
             emitter.mParticleCluster = &catalog;
-            emitter.mDefinitionIndex = static_cast<std::uint16_t>(i);
+            emitter.mDefinitionIndex = catalog.EmitterIndex(i);
             emitter.mColorOverride = Color::White;
             emitter.mScaleOverride = 1.f;
             emitter.mSystemDurationNs = std::int64_t(100) * 10'000'000;

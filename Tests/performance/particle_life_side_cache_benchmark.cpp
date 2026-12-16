@@ -191,6 +191,7 @@ int main() {
         definition.mEmitterDefCount=1;
         holder.mCustomDefinitions.emplace_back(system->mSlot,&definition);
         system->mHasCustomDefinition=true;
+        emitter->mDefinitionIndex=system->EmitterIndex(0);
         emitter->mSystemDurationNs=1'000'000'000;emitter->mBirthTimeNs=0;
         emitter->mScaleOverride=1;emitter->mColorOverride=Color::White;
         RefreshParticleLifeFraction(*emitter,SampleTimeNs);

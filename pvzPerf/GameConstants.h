@@ -63,6 +63,10 @@ const int           STORESCREEN_COINBANK_Y = 559;
 const int           STORESCREEN_PAGESTRING_X = 470;
 const int           STORESCREEN_PAGESTRING_Y = 500;
 
+inline constexpr int ZEN_MAX_GRIDSIZE_X = 8;
+inline constexpr int ZEN_MAX_GRIDSIZE_Y = 4;
+inline constexpr unsigned GARDEN_GIFT_CAPACITY = ZEN_MAX_GRIDSIZE_X * ZEN_MAX_GRIDSIZE_Y;
+inline constexpr int MAX_GRID_SIZE_X = 9;
 inline constexpr int MAX_GRID_SIZE_Y = 6;
 inline constexpr int kPoolSparkleRow = 2;
 

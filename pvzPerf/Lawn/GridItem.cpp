@@ -18,6 +18,20 @@
 
 using namespace Sexy;
 
+void GridItem::ResetTypeState(GridItemType type)
+{
+    mGridItemType = type;
+    if (type == GRIDITEM_STINKY)
+    {
+        if (!mApp || !mApp->mZenGarden)
+            throw std::logic_error("Missing garden for Stinky");
+        mTrail = &mApp->mZenGarden->mSnailTrail;
+        *mTrail = {};
+    }
+    else
+        mPot = {ZOMBIE_INVALID, SEED_NONE, SCARYPOT_NONE, 0};
+}
+
 //0x44CFA0
 GridItem::GridItem()
 {
@@ -199,7 +213,7 @@ void GridItem::DrawStinky(Graphics* g)
     {
         if (i % 2)
         {
-            MotionTrailFrame& aFrame = mTrail->frames[i];
+            const MotionTrailFrame& aFrame = mTrail->At(i);
             float aDiffX = aFrame.mPosX - mPosX;
             float aDiffY = aFrame.mPosY - mPosY;
 

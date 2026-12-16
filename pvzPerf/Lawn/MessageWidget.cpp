@@ -99,86 +99,26 @@ void MessageWidget::ClearLabel()
 // GOTY @Patoke: inlined 0x459715
 void MessageWidget::SetLabel(const SexyString& theNewLabel, MessageStyle theMessageStyle)
 {
-	// MessageWidget::SetLabel 时长表：表内匿名 lambda = 原 case 体逐句迁移
-	//（生成器 + 逆变换 token 对拍 0 差异）；HUGE_WAVE 双效（时长+文字淡出
-	// reanim）随体迁移；default 具名并被缺槽/越界复用。
-	// Values below are already nanoseconds. Only the stay styles reach the
-	// 100-second sentinel; finite hints must expire so later advice can appear.
-	using MessageDurationCaseFn = void (*)(MessageWidget&, int);
 
-	// 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-	// 原 case MESSAGE_STYLE_HINT_LONG, MESSAGE_STYLE_BIG_MIDDLE, MESSAGE_STYLE_ZEN_GARDEN_LONG, MESSAGE_STYLE_HINT_TALL_LONG
 	static constexpr auto MsgDurationMessageStyleHintLong = [](MessageWidget& w, int theMessageStyle)
 	{
 	w.mDisplayDurationNs = 15'000'000'000LL;
 	};
 
-	// 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-	// 原 case MESSAGE_STYLE_HINT_FAST, MESSAGE_STYLE_HINT_TALL_FAST, MESSAGE_STYLE_BIG_MIDDLE_FAST, MESSAGE_STYLE_TUTORIAL_LEVEL1, MESSAGE_STYLE_TUTORIAL_LEVEL2, MESSAGE_STYLE_TUTORIAL_LATER
 	static constexpr auto MsgDurationMessageStyleHintFast = [](MessageWidget& w, int theMessageStyle)
 	{
 	w.mDisplayDurationNs = 5'000'000'000LL;
 	};
 
-	// 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-	// 原 case MESSAGE_STYLE_HINT_STAY, MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, MESSAGE_STYLE_TUTORIAL_LATER_STAY
 	static constexpr auto MsgDurationMessageStyleHintStay = [](MessageWidget& w, int theMessageStyle)
 	{
 	w.mDisplayDurationNs = 100'000'000'000LL;
 	};
 
-	// 原 default（无 case 的 1 型与表外哨兵共用）
 	static constexpr auto MsgDurationDefault = [](MessageWidget& w, int theMessageStyle)
 	{
 	TOD_ASSERT(false);
 	};
-
-	// 匿名 lambda 函数指针表，行序 = MessageStyle 枚举值序（0..18）。
-	static constexpr MessageDurationCaseFn kMessageDurations[(int)MessageStyle::MESSAGE_STYLE_ACHIEVEMENT + 1] = {
-	MsgDurationDefault,  // 0 MESSAGE_STYLE_OFF（原 default）
-	MsgDurationMessageStyleHintFast,  // 1 MESSAGE_STYLE_TUTORIAL_LEVEL1（共体）
-	MsgDurationMessageStyleHintStay,  // 2 MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY（共体）
-	MsgDurationMessageStyleHintFast,  // 3 MESSAGE_STYLE_TUTORIAL_LEVEL2（共体）
-	MsgDurationMessageStyleHintFast,  // 4 MESSAGE_STYLE_TUTORIAL_LATER（共体）
-	MsgDurationMessageStyleHintStay,  // 5 MESSAGE_STYLE_TUTORIAL_LATER_STAY（共体）
-	MsgDurationMessageStyleHintLong,  // 6 MESSAGE_STYLE_HINT_LONG（共体）
-	MsgDurationMessageStyleHintFast,  // 7 MESSAGE_STYLE_HINT_FAST（共体）
-	MsgDurationMessageStyleHintStay,  // 8 MESSAGE_STYLE_HINT_STAY（共体）
-	MsgDurationMessageStyleHintFast,  // 9 MESSAGE_STYLE_HINT_TALL_FAST（共体）
-	// 原 case MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE
-	[](MessageWidget& w, int theMessageStyle)
-	{
-	w.mDisplayDurationNs = 5'000'000'000LL;
-	},  // 10 MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE
-	MsgDurationMessageStyleHintLong,  // 11 MESSAGE_STYLE_HINT_TALL_LONG（共体）
-	MsgDurationMessageStyleHintLong,  // 12 MESSAGE_STYLE_BIG_MIDDLE（共体）
-	MsgDurationMessageStyleHintFast,  // 13 MESSAGE_STYLE_BIG_MIDDLE_FAST（共体）
-	// 原 case MESSAGE_STYLE_HOUSE_NAME
-	[](MessageWidget& w, int theMessageStyle)
-	{
-	w.mDisplayDurationNs = 2'500'000'000LL;
-	},  // 14 MESSAGE_STYLE_HOUSE_NAME
-	// 原 case MESSAGE_STYLE_HUGE_WAVE
-	[](MessageWidget& w, int theMessageStyle)
-	{
-	w.mDisplayDurationNs = 7'500'000'000LL;
-	w.mReanimType = ReanimationType::REANIM_TEXT_FADE_ON;
-	},  // 15 MESSAGE_STYLE_HUGE_WAVE
-	// 原 case MESSAGE_STYLE_SLOT_MACHINE
-	[](MessageWidget& w, int theMessageStyle)
-	{
-	w.mDisplayDurationNs = 7'500'000'000LL;
-	},  // 16 MESSAGE_STYLE_SLOT_MACHINE
-	MsgDurationMessageStyleHintLong,  // 17 MESSAGE_STYLE_ZEN_GARDEN_LONG（共体）
-	// 原 case MESSAGE_STYLE_ACHIEVEMENT
-	[](MessageWidget& w, int theMessageStyle)
-	{
-	// @Patoke: implemented
-	w.mDisplayDurationNs = 2'500'000'000LL;
-	},  // 18 MESSAGE_STYLE_ACHIEVEMENT
-	};
-	static_assert(sizeof(kMessageDurations) / sizeof(kMessageDurations[0]) ==
-	(int)MessageStyle::MESSAGE_STYLE_ACHIEVEMENT + 1, "kMessageDurations 槽位数须与 MessageStyle 枚举同步");
 
 	SexyString aLabel = theNewLabel;
 
@@ -195,17 +135,48 @@ void MessageWidget::SetLabel(const SexyString& theNewLabel, MessageStyle theMess
 		mMessageStyle = theMessageStyle;
 		mReanimType = ReanimationType::REANIM_NONE;
 
-		// C 形态 -> 匿名 lambda 函数指针表：行序 = MessageStyle 枚举序（0..18，
-		// 无 NUM 哨兵=末值 ACHIEVEMENT 锚定）；default（TOD_ASSERT）具名并被
-		// 缺槽/越界复用。
-		const unsigned aStyleIndex = static_cast<unsigned>(theMessageStyle);
-		if (aStyleIndex <= static_cast<unsigned>(MessageStyle::MESSAGE_STYLE_ACHIEVEMENT))
+		switch (theMessageStyle)
 		{
-			kMessageDurations[aStyleIndex](*this, (int)theMessageStyle);
+		case MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1:
+		case MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL2:
+		case MessageStyle::MESSAGE_STYLE_TUTORIAL_LATER:
+		case MessageStyle::MESSAGE_STYLE_HINT_FAST:
+		case MessageStyle::MESSAGE_STYLE_HINT_TALL_FAST:
+		case MessageStyle::MESSAGE_STYLE_BIG_MIDDLE_FAST:
+		    MsgDurationMessageStyleHintFast(*this, (int)theMessageStyle);
+		    break;
+		case MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY:
+		case MessageStyle::MESSAGE_STYLE_TUTORIAL_LATER_STAY:
+		case MessageStyle::MESSAGE_STYLE_HINT_STAY:
+		    MsgDurationMessageStyleHintStay(*this, (int)theMessageStyle);
+		    break;
+		case MessageStyle::MESSAGE_STYLE_HINT_LONG:
+		case MessageStyle::MESSAGE_STYLE_HINT_TALL_LONG:
+		case MessageStyle::MESSAGE_STYLE_BIG_MIDDLE:
+		case MessageStyle::MESSAGE_STYLE_ZEN_GARDEN_LONG:
+		    MsgDurationMessageStyleHintLong(*this, (int)theMessageStyle);
+		    break;
+		case MessageStyle::MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE:
+		    this->mDisplayDurationNs = 5'000'000'000LL;
+		    break;
+		case MessageStyle::MESSAGE_STYLE_HOUSE_NAME:
+		    this->mDisplayDurationNs = 2'500'000'000LL;
+		    break;
+		case MessageStyle::MESSAGE_STYLE_HUGE_WAVE: {
+		    this->mDisplayDurationNs = 7'500'000'000LL;
+		    this->mReanimType = ReanimationType::REANIM_TEXT_FADE_ON;
+		    break;
 		}
-		else
-		{
-			MsgDurationDefault(*this, (int)theMessageStyle);
+		case MessageStyle::MESSAGE_STYLE_SLOT_MACHINE:
+		    this->mDisplayDurationNs = 7'500'000'000LL;
+		    break;
+		case MessageStyle::MESSAGE_STYLE_ACHIEVEMENT:
+		    // @Patoke: implemented
+		    this->mDisplayDurationNs = 2'500'000'000LL;
+		    break;
+		default:
+		    MsgDurationDefault(*this, (int)theMessageStyle);
+		    break;
 		}
 
 		

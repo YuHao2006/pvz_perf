@@ -88,9 +88,8 @@ _Font*					TodLoadCreditsFont();
 
 // #################################################################################################### //
 
-// Curve dispatch is validated offline; runtime reads the public constant table.
 using TodCurveEvalFn = float (*)(double theProgress, float thePositionStart, float thePositionEnd);
-extern const TodCurveEvalFn kCurveEvals[14];
+float TodEvaluateCurve(int curve, double progress, float start, float end);
 
 // P5-⑥ 快速三角（见 TodCommon.cpp 实现注释）；域 [-π,π]
 #include "SexyAppFramework/misc/FastMath.h"
@@ -111,14 +110,14 @@ double S(double theTime);
 // 命名曲线曾退化为裸插值 (b-a)*warp(t)+a，t>1 线性外推——无尽深处旗帜数使
 // PickZombieType 的 t=(flags-10)/40 超过 1，普僵权重外推成负值，加权挑选负总和
 // → TodPickArrayItemFromWeightedArray 返回 nullptr → 解引用崩溃。端点行为在
-// TodCommon.cpp 唯一定义，命名曲线与 kCurveEvals 共用。
+// TodCommon.cpp 唯一定义，命名曲线与 TodEvaluateCurve 共用。
 }  // namespace Curves
 // 曲线命名函数（t, 起点, 终点）→ 值：替代枚举的调用点形态（Curves::EaseInOut(a, b, t)
 // 直接调用；入表/传参时函数名自动退化为指针）。声明在此，定义唯一定义于 TodCommon.cpp
 // ——单一符号单一地址：2026-10-02 曾用 inline constexpr 指针变量承载 lambda 闭包，
 // 跨 TU 地址不一致致 FloatTrackIsSet 误判默认轨"已设置"→出土类零粒子（旗标兜底
 // 已撤除，判定恢复指针直比——实现若回迁头文件会立刻复发、问题直接暴露）。改版加
-// 曲线：.cpp 的 namespace Curves 写 warp 原语与命名函数 + kCurveEvals 加别名。
+// 曲线：.cpp 的 namespace Curves 写 warp 原语与命名函数 + TodEvaluateCurve 添加对应分支。
 // 复核实验（同日）：干净增量构建下 inline-lambda 地址本应跨 TU 一致（链接器去重
 // 正常）——原事故成因实为混合代际 obj（陈旧缓存 ODR）；.cpp 单一定义把该类失败
 // 从"依赖构建卫生"变为"结构上不可能"。
@@ -179,7 +178,6 @@ void					TodBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransf
 void					TodBltMatrix(Graphics* g, const TextureSource& texture, const SexyMatrix3& transform, const Rect& clip, const Color& color, int drawMode, const TextureRegion& source);
 void					TodMarkImageForSanding(Image* theImage);
 void					FixPixelsOnAlphaEdgeForBlending(Image* theImage);
-void					Tod_SWTri_AddAllDrawTriFuncs();
 
 SexyString				TodReplaceString(const SexyString& theText, UiTextPlaceholder thePlaceholder, const SexyString& theStringToSubstitute);
 SexyString				TodReplaceNumberString(const SexyString& theText, UiTextPlaceholder thePlaceholder, int theNumber);

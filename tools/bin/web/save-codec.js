@@ -1,4 +1,4 @@
-// Frozen USER64 v13 / users.dat v14 contract. Existing garden/Zombatar bytes
+// Frozen USER64 v13 / users.dat v14 contract. Existing garden and legacy profile bytes
 // are retained verbatim; editing these fields never constructs a game object.
 const magic='PVZUSR64',encoder=new TextEncoder(),decoder=new TextDecoder();
 function require(value,message){if(!value)throw Error(message)}
@@ -14,7 +14,7 @@ export function decodeSummary(bytes){
 }
 export function validateProfiles(profiles){require(Array.isArray(profiles)&&profiles.length<=1000,'用户列表无效');const ids=new Set(),names=new Set();for(const p of profiles){validId(p.id);validName(p.name);integer(p.useSeq,0,4294967294,'使用序号');require(!ids.has(p.id)&&!names.has(p.name.toLowerCase()),'用户 ID 或名称重复');ids.add(p.id);names.add(p.name.toLowerCase())}}
 export function encodeSummary(profiles){validateProfiles(profiles);const bytes=new Uint8Array(6+profiles.reduce((n,p)=>n+10+encoder.encode(p.name).length,0)),v=new DataView(bytes.buffer);v.setUint32(0,14,true);v.setUint16(4,profiles.length,true);let at=6;for(const p of profiles){const name=encoder.encode(p.name);v.setUint16(at,name.length,true);bytes.set(name,at+2);at+=2+name.length;v.setUint32(at,p.useSeq,true);v.setUint32(at+4,p.id,true);at+=8}return bytes}
-function layout(bytes){require(bytes instanceof Uint8Array&&bytes.length>=894&&decoder.decode(bytes.subarray(0,8))===magic,'用户明细不是有效的 USER64');const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);require(v.getInt32(8,true)===13,'仅支持 USER64 v13');const plants=v.getInt32(824,true);integer(plants,0,200,'花园植物数');const achievements=828+plants*88;require(achievements+45<=bytes.length,'花园数据不完整');const zombatars=v.getInt32(achievements+41,true);integer(zombatars,0,100,'大头贴数');require(bytes.length===894+plants*88+zombatars*72,'用户明细长度不正确');return {v,achievements,mini:achievements+45+zombatars*72,plants,zombatars}}
+function layout(bytes){require(bytes instanceof Uint8Array&&bytes.length>=894&&decoder.decode(bytes.subarray(0,8))===magic,'用户明细不是有效的 USER64');const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);require(v.getInt32(8,true)===13,'仅支持 USER64 v13');const plants=v.getInt32(824,true);integer(plants,0,200,'花园植物数');const achievements=828+plants*88;require(achievements+45<=bytes.length,'花园数据不完整');const zombatars=v.getInt32(achievements+41,true);integer(zombatars,0,100,'旧版扩展记录数');require(bytes.length===894+plants*88+zombatars*72,'用户明细长度不正确');return {v,achievements,mini:achievements+45+zombatars*72,plants,zombatars}}
 export function decodeProfile(bytes){const {v,achievements,plants,zombatars}=layout(bytes);return {level:v.getInt32(12,true),coins:v.getInt32(16,true)*10,finished:v.getInt32(20,true),records:Array.from({length:100},(_,i)=>v.getInt32(24+i*4,true)),purchases:Array.from({length:80},(_,i)=>v.getInt32(424+i*4,true)),unlocks:[8,9,14].map(i=>v.getInt32(744+i*4,true)!==0),achievements:Array.from({length:20},(_,i)=>v.getUint8(achievements+i*2)!==0),plants,zombatars}}
 export function newProfile(){const bytes=new Uint8Array(894);bytes.set(encoder.encode(magic));const v=new DataView(bytes.buffer);v.setInt32(8,13,true);v.setInt32(12,1,true);return bytes}
 // Same completed USER64 preset as pvz_perf's distributed perfect profile.
@@ -30,7 +30,7 @@ export function perfectProfile(){
  for(const item of [14,15])purchases[item]=1020;
  for(const item of [26,28])purchases[item]=1010;
  const bytes=patchProfile(newProfile(),{level:1,coins:999990,finished:2,records,purchases,unlocks:[true,true,true],achievements:Array(20).fill(true)}),{v,mini}=layout(bytes);
- // Already seen Stinky and upsell; suppress the first-use Zombatar notice.
+ // Already seen Stinky and upsell; initialize the legacy notice byte.
  v.setInt32(812,1,true);v.setInt32(816,1,true);v.setUint8(mini+20,1);
  return bytes;
 }

@@ -1,10 +1,11 @@
 #pragma once
 #include "Resources.h"
 #include "sound/SoundInstance.h"
+#include "sound/SoundManager.h"
 #include <cstdint>
+#include <type_traits>
 using namespace Sexy;
 
-#define MAX_FOLEY_TYPES 110
 #define MAX_FOLEY_INSTANCES 8
 
 // ######################################################################################################################################################
@@ -138,44 +139,43 @@ public:
     unsigned int        mFoleyFlags;
 };
 
-/*inline*/ void         TodFoleyInitialize(FoleyParams* theFoleyParamArray, int theFoleyParamArraySize);
+/*inline*/ void         TodFoleyInitialize(const FoleyParams* theFoleyParamArray, int theFoleyParamArraySize);
 
 
-extern FoleyParams gLawnFoleyParamArray[(int)FoleyType::NUM_FOLEY];  //0x69FAD0
+extern const FoleyParams gLawnFoleyParamArray[(int)FoleyType::NUM_FOLEY];  //0x69FAD0
 
 // ######################################################################################################################################################
 // ############################################################ 以下正式开始拟音音效相关声明 ############################################################
 // ######################################################################################################################################################
 
-class FoleyInstance
+struct FoleyInstance
 {
-public:
-    SoundInstance*      mInstance;
-    int                 mRefCount;
-    bool                mPaused;
-    std::uint32_t       mStartTime;
-    int                 mPauseOffset;
-
-public:
-    FoleyInstance();
+    SoundInstance* mInstance = nullptr;
+    int mRefCount = 0;
+    bool mPaused = false;
+    using TypeIndex = std::conditional_t<(NUM_FOLEY <= 256), std::uint8_t, unsigned>;
+    TypeIndex mType = 0;
+    std::uint8_t mTypeSlot = 0;
+    std::uint8_t mNext = 0; // Pool index + 1, zero terminates the per-type list.
+    std::uint32_t mStartTime = 0;
+    int mPauseOffset = 0;
 };
 
-class FoleyTypeData
+struct FoleyTypeData
 {
-public:
-    FoleyInstance       mFoleyInstances[MAX_FOLEY_INSTANCES];
-    int                 mLastVariationPlayed;
-
-public:
-    FoleyTypeData();
+    std::uint8_t mHead = 0; // Newest first for the 10-tick rate limit.
+    std::int8_t mLastVariationPlayed = -1;
 };
 
 class TodFoley
 {
 public:
-    FoleyTypeData	    mFoleyTypeData[MAX_FOLEY_TYPES];
+    static_assert(MAX_CHANNELS == 32);
+    FoleyInstance mInstances[MAX_CHANNELS];
+    FoleyTypeData mFoleyTypeData[NUM_FOLEY];
+    std::uint32_t mActive = 0;
 
-public:
+    void                ReleaseInstance(FoleyInstance& instance);
     void                PlayFoley(FoleyType theFoleyType);
     void                StopFoley(FoleyType theFoleyType);
     bool                IsFoleyPlaying(FoleyType theFoleyType);
@@ -187,5 +187,5 @@ public:
 };
 
 void                    SoundSystemReleaseFinishedInstances(TodFoley* theSoundSystem);
-bool                    SoundSystemHasFoleyPlayedTooRecently(TodFoley* theSoundSystem, FoleyType theFoleyType);
+SoundInstance* AcquireSoundWithFoleyCleanup(SoundManager& manager, TodFoley* system, unsigned id);
 

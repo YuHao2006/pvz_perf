@@ -1,12 +1,12 @@
 #pragma once
-#include "dsoundversion.h"
+#include "DSoundInstance.h"
+#include <array>
+#include <optional>
 #include "sound/SoundManager.h"
 #include "sound/SoundDecode.h"
 
 namespace Sexy
 {
-
-class DSoundInstance;
 
 class DSoundManager : public SoundManager
 {
@@ -21,14 +21,12 @@ protected:
 	unsigned int					mSourceDataSizes[MAX_SOURCE_SOUNDS];
 	double					mBaseVolumes[MAX_SOURCE_SOUNDS];
 	int						mBasePans[MAX_SOURCE_SOUNDS];
-	DSoundInstance*			mPlayingSounds[MAX_CHANNELS];	
+	std::array<std::optional<DSoundInstance>, MAX_CHANNELS> mPlayingSounds;
 	double					mMasterVolume;
-	DWORD					mLastReleaseTick;
 
 protected:
-	int						FindFreeChannel();
+	int						FindFreeChannel(LPDIRECTSOUNDBUFFER source);
 	int						VolumeToDB(double theVolume);
-	void					ReleaseFreeChannels();
 
 public:
 	LPDIRECTSOUND			mDirectSound;

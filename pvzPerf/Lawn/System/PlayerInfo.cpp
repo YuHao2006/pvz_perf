@@ -20,14 +20,14 @@ namespace
 constexpr size_t kGOTYFixedCoreSize = 820;
 constexpr size_t kGOTYFixedTailSize = 66;
 constexpr size_t kPottedPlantSize = 88;
-constexpr size_t kZombatarSize = 72;
+constexpr size_t kLegacyRecordSize = 72;
+constexpr int kMaxLegacyRecords = 100;
 constexpr size_t kPottedPlantCountOffset = kGOTYFixedCoreSize - sizeof(int);
 
 static_assert(sizeof(int) == 4, "GOTY save integers must remain 32-bit");
 static_assert(sizeof(PlayerInfo::mPurchases) == 80 * 4, "GOTY purchase entries must remain 32-bit");
 static_assert(sizeof(PlayerInfo::mLastStinkyChocolateTime) == 4, "GOTY snail timestamp must remain 32-bit");
 static_assert(sizeof(PottedPlant) == kPottedPlantSize, "PottedPlant no longer matches the GOTY save layout");
-static_assert(sizeof(Zombatar) == kZombatarSize, "Zombatar no longer matches the GOTY save layout");
 
 bool ReadSaveInt(std::span<const unsigned char> bytes, size_t theOffset, int& theValue)
 {
@@ -59,18 +59,18 @@ bool PlayerInfo::IsReadableDetails(std::span<const unsigned char> file)
 		return false;
 	}
 
-	const size_t aZombatarCountOffset = kGOTYFixedCoreSize +
+	const size_t recordCountOffset = kGOTYFixedCoreSize +
 		static_cast<size_t>(aNumPottedPlants) * kPottedPlantSize + 41;
-	int aNumZombatars = 0;
-	if (!ReadSaveInt(bytes, aZombatarCountOffset, aNumZombatars) ||
-		aNumZombatars < 0 || aNumZombatars > MAX_NUM_ZOMBATARS)
+	int records = 0;
+	if (!ReadSaveInt(bytes, recordCountOffset, records) ||
+		records < 0 || records > kMaxLegacyRecords)
 	{
 		return false;
 	}
 
 	const size_t anExpectedSize = kGOTYFixedCoreSize +
 		static_cast<size_t>(aNumPottedPlants) * kPottedPlantSize +
-		kGOTYFixedTailSize + static_cast<size_t>(aNumZombatars) * kZombatarSize;
+		kGOTYFixedTailSize + static_cast<size_t>(records) * kLegacyRecordSize;
 	return aDataLen == anExpectedSize;
 }
 
@@ -157,28 +157,22 @@ bool PlayerInfo::SyncDetails(DataSync& theSync)
 		theSync.SyncBool(mShownAchievements[i]);
 	}
 
-	theSync.SyncBool(mAcceptedZombatarULA);
-	theSync.SyncLong(mNumZombatars);
-	if (mNumZombatars < 0 || mNumZombatars > MAX_NUM_ZOMBATARS)
-	{
+	theSync.SyncBool(mLegacyConsent);
+	int records = static_cast<int>(mLegacyProfileData.size() / kLegacyRecordSize);
+	theSync.SyncLong(records);
+	if (records < 0 || records > kMaxLegacyRecords)
 		return false;
-	}
-	for (int i = 0; i < mNumZombatars; i++)
-	{
-		// 1073 writes item (+0x24) then color (+0x00) for each page.
-		for (int page = 0; page < ZOMBATAR_NUM_ZOMBATAR_CUSTOM_PAGES; ++page)
-		{
-			theSync.SyncLong(mZombatars[i].mItems[page]);
-			theSync.SyncLong(mZombatars[i].mColors[page]);
-		}
-	}
+	if (theSync.mReader)
+		mLegacyProfileData.resize(records * kLegacyRecordSize);
+	if (!mLegacyProfileData.empty())
+		theSync.SyncBytes(mLegacyProfileData.data(), static_cast<unsigned>(mLegacyProfileData.size()));
 
 	for (int i = 0; i < 20; i++)
 	{
 		theSync.SyncBool(mMiniGamesCompleted[i]);
 	}
 
-	theSync.SyncBool(mShownZombatarDesktopMessage);
+	theSync.SyncBool(mLegacyNotice);
 	return true;
 }
 
@@ -222,16 +216,6 @@ bool PlayerInfo::LoadDetails()
 		aLoadedPlayer.mName = mName;
 		aLoadedPlayer.mUseSeq = mUseSeq;
 		aLoadedPlayer.mId = mId;
-		// 1073's new-avatar path starts the skin swatch at palette entry 0.
-		// Preserve the rest of the native record verbatim, but repair a torn or
-		// pre-release record whose skin index is -1/out of range; otherwise the
-		// renderer intentionally uses its white fallback palette.
-		for (int i = 0; i < aLoadedPlayer.mNumZombatars; ++i)
-		{
-			int& aSkinColor = aLoadedPlayer.mZombatars[i].mColors[ZOMBATAR_CUSTOM_SKIN];
-			if (aSkinColor < 0 || aSkinColor >= 12)
-				aSkinColor = 0;
-		}
 		*this = aLoadedPlayer;
 		return true;
 	}
@@ -325,7 +309,7 @@ void PlayerInfo::Reset()
 	mNeedsMagicTacoReward = 0;
 	mHasSeenStinky = 0;
 	mHasSeenUpsell = 0;
-	mAcceptedZombatarULA = false;
+	mLegacyConsent = false;
 	mPlaceHolderPlayerStats = 0;
 
 	for (int i = 0; i < 20; i++)
@@ -334,12 +318,12 @@ void PlayerInfo::Reset()
 		mShownAchievements[i] = false;
 	}
 
-	mNumZombatars = 0;
+	mLegacyProfileData.clear();
 
 	memset(mPottedPlant, 0, sizeof(mPottedPlant));
 	mNumPottedPlants = 0;
 	memset(mMiniGamesCompleted, 0, sizeof(mMiniGamesCompleted));
-	mShownZombatarDesktopMessage = false;
+	mLegacyNotice = false;
 	mDetailsLoadRejected = false;
 }
 
@@ -381,25 +365,4 @@ void PottedPlant::InitializePottedPlant(SeedType theSeedType)
 	mLastNeedFulfilledTime = 0;
 	mLastFertilizedTime = 0;
 	mLastChocolateTime = 0;
-}
-
-void PlayerInfo::DeleteZombatarFromIndex(int* theIndex)
-{
-	if (!theIndex || *theIndex < 0 || *theIndex >= mNumZombatars)
-	{
-		TodTraceAndLog("Attempting to delete invalid Zombatar at index %d", theIndex ? *theIndex : -1);
-		return;
-	}
-
-	const int aNumToMove = mNumZombatars - *theIndex - 1;
-	if (aNumToMove > 0)
-	{
-		memmove(
-			&mZombatars[*theIndex],
-			&mZombatars[*theIndex + 1],
-			static_cast<size_t>(aNumToMove) * sizeof(Zombatar));
-	}
-
-	--mNumZombatars;
-	memset(&mZombatars[mNumZombatars], 0, sizeof(Zombatar));
 }

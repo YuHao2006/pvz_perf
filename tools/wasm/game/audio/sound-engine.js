@@ -27,26 +27,102 @@ export class SoundEngine {
  async finish(){await Promise.all(Array.from(this.sources.values(),s=>s.promise))}
  release(id){this.sources.delete(id)}
  voice(channel){
-  let v=this.channels.get(channel);if(v)return v;
-  const gain=this.context.createGain(),pan=this.context.createStereoPanner();gain.connect(pan);pan.connect(this.master);
-  v={gain,pan,source:null,offset:0,started:0,rate:1,playing:false,loop:false};this.channels.set(channel,v);return v;
+  let voice=this.channels.get(channel);
+  if(voice)return voice;
+  const gain=this.context.createGain(),pan=this.context.createStereoPanner();
+  gain.connect(pan);
+  pan.connect(this.master);
+  voice={channel,gain,pan,source:null,buffer:null,offset:0,started:0,rate:1,
+         volume:1,balance:0,playing:false,loop:false};
+  voice.ended=event=>{
+   const node=event.target;
+   node.disconnect();
+   if(voice.source!==node)return;
+   voice.source=null;
+   this.setPlaying(voice,false);
+  };
+  this.channels.set(channel,voice);
+  return voice;
+ }
+ setPlaying(voice,active){
+  if(voice.playing===active)return;
+  voice.playing=active;
+  this.onPlayingChanged?.(voice.channel,active);
  }
  position(v){const value=v.offset+(v.playing?(this.context.currentTime-v.started)*v.rate:0);return v.loop&&v.buffer?value%v.buffer.duration:value}
+ setLevels(v,volume,pan){
+  const gain=Math.max(0,volume),balance=Math.max(-1,Math.min(1,pan/10000));
+  if(v.volume!==gain){v.gain.gain.value=gain;v.volume=gain}
+  if(v.balance!==balance){v.pan.pan.value=balance;v.balance=balance}
+ }
  play(id,channel,loop,volume,pitch,pan){
-  const buffer=this.sources.get(id)?.buffer;if(!buffer)return false;
-  this.stop(channel);const v=this.voice(channel);v.buffer=buffer;v.loop=loop;v.offset=0;v.rate=2**(pitch/12);
-  v.gain.gain.value=Math.max(0,volume);v.pan.pan.value=Math.max(-1,Math.min(1,pan/10000));this.start(v);return true;
+  const buffer=this.sources.get(id)?.buffer;
+  if(!buffer)return false;
+  const v=this.voice(channel);
+  this.detach(v);
+  v.buffer=buffer;
+  v.loop=loop;
+  v.offset=0;
+  v.rate=2**(pitch/12);
+  this.setLevels(v,volume,pan);
+  this.start(v);
+  return true;
  }
  start(v){
-  const node=v.source=this.context.createBufferSource();node.buffer=v.buffer;node.loop=v.loop;node.playbackRate.value=v.rate;node.connect(v.gain);
-  node.onended=()=>{node.disconnect();if(v.source===node){v.source=null;v.playing=false}};
-  v.started=this.context.currentTime;v.playing=true;node.start(0,v.loop?v.offset%v.buffer.duration:Math.min(v.offset,v.buffer.duration));
+  const node=this.context.createBufferSource();
+  node.buffer=v.buffer;
+  node.loop=v.loop;
+  if(v.rate!==1)node.playbackRate.value=v.rate;
+  node.connect(v.gain);
+  node.onended=v.ended;
+  v.started=this.context.currentTime;
+  node.start(0,v.loop?v.offset%v.buffer.duration:Math.min(v.offset,v.buffer.duration));
+  v.source=node;
+  this.setPlaying(v,true);
  }
- stop(channel){const v=this.channels.get(channel);if(v){v.source?.stop();v.source=null;v.playing=false;v.offset=0}}
+ detach(v){
+  if(!v.source)return;
+  v.source.onended=null;
+  v.source.stop();
+  v.source.disconnect();
+  v.source=null;
+ }
+ stop(channel){
+  const v=this.channels.get(channel);
+  if(!v)return;
+  this.detach(v);
+  this.setPlaying(v,false);
+  v.offset=0;
+  v.buffer=null;
+ }
  playing(channel){return this.channels.get(channel)?.playing||false}
- pause(channel){const v=this.channels.get(channel);if(!v)return 0;v.offset=this.position(v);v.source?.stop();v.source=null;v.playing=false;return Math.round(v.offset*1000)}
- resume(channel,offset,loop){const v=this.channels.get(channel);if(v?.buffer){v.offset=offset/1000;v.loop=loop;this.start(v)}}
- parameters(channel,volume,pitch,pan){const v=this.channels.get(channel);if(!v)return;v.offset=this.position(v);v.started=this.context.currentTime;v.rate=2**(pitch/12);v.gain.gain.value=Math.max(0,volume);v.pan.pan.value=Math.max(-1,Math.min(1,pan/10000));if(v.source)v.source.playbackRate.value=v.rate}
+ pause(channel){
+  const v=this.channels.get(channel);
+  if(!v)return 0;
+  v.offset=this.position(v);
+  this.detach(v);
+  this.setPlaying(v,false);
+  return Math.round(v.offset*1000);
+ }
+ resume(channel,offset,loop){
+  const v=this.channels.get(channel);
+  if(!v?.buffer)return;
+  this.detach(v);
+  v.offset=offset/1000;
+  v.loop=loop;
+  this.start(v);
+ }
+ parameters(channel,volume,pitch,pan){
+  const v=this.channels.get(channel);
+  if(!v)return;
+  this.setLevels(v,volume,pan);
+  const rate=2**(pitch/12);
+  if(rate===v.rate)return;
+  v.offset=this.position(v);
+  v.started=this.context.currentTime;
+  v.rate=rate;
+  if(v.source)v.source.playbackRate.value=rate;
+ }
  volume(value){this.master.gain.value=Math.max(0,value)}
  close(){for(const channel of this.channels.keys())this.stop(channel);for(const v of this.channels.values()){v.gain.disconnect();v.pan.disconnect()}this.channels.clear();this.sources.clear();this.master.disconnect()}
 }

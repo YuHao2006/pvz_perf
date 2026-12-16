@@ -365,12 +365,30 @@ public:
 using ParticlePool = DataArray<TodParticle, PARTICLE_POOL_CAPACITY, MAX_PARTICLES_PER_EMITTER>;
 inline constexpr std::uint16_t NO_PARTICLE_SLOT = UINT16_MAX;
 
+// Stable random samples for one slot. Only the active fields consume random numbers.
+template<size_t Tracks>
+struct InterpolationCache
+{
+    float mTracks[Tracks];
+    float mFields[MAX_PARTICLE_FIELDS][2];
+};
+
+using ParticleInterpolation = InterpolationCache<NUM_PARTICLE_TRACKS>;
+using EmitterInterpolation = InterpolationCache<NUM_SYSTEM_TRACKS>;
+
+struct InterpolationTables
+{
+    std::array<ParticleInterpolation, PARTICLE_POOL_CAPACITY> mParticles{};
+    std::array<EmitterInterpolation, PARTICLE_EMITTER_CAPACITY> mEmitters{};
+};
+
 class TodParticleData
 {
 public:
 	ParticleEmitterPool mEmitters;
 	ParticleClusterIndex mParticleClusters{mEmitters};
 	ParticlePool			mParticles;
+    std::unique_ptr<InterpolationTables> mInterpolation;
 	unsigned mLiveParticles = 0;
 	unsigned mPeakParticles = 0;
 	unsigned mPeakParticleSlots = 0;
@@ -425,6 +443,7 @@ public:
 class TodParticle
 {
 public:
+    ParticleInterpolation& Interpolation() const;
 	TodParticleEmitter* mParticleEmitter = nullptr;
 	std::int64_t mParticleDurationNs = 0;
 	std::int64_t mBirthTimeNs = 0; // Loop-local lifetime origin; random initial age may precede creation.
@@ -443,8 +462,6 @@ public:
 	std::int64_t mCrossFadeDurationNs = 0;
 	std::uint16_t mPrevBatch = NO_PARTICLE_SLOT;
 	std::uint16_t mNextBatch = NO_PARTICLE_SLOT;
-	float mParticleInterp[ParticleTracks::NUM_PARTICLE_TRACKS]{};
-	float mParticleFieldInterp[MAX_PARTICLE_FIELDS][2]{};
 };
 
 bool TodParticleConstantAnimationRate(const FloatParameterTrack& track);
@@ -520,6 +537,8 @@ public:
 class TodParticleEmitter
 {
 public:
+    EmitterInterpolation& Interpolation() const;
+    void RestoreInterpolation(std::span<const ParticleID> roster);
     TodParticleCluster mGroup;
 	TodEmitterDefinition*			mEmitterDef;
 	TodParticleCluster*				mParticleCluster;
@@ -537,8 +556,7 @@ public:
 	float							mScaleOverride;
 	ParticleEmitterID				mCrossFadeEmitterID; // One-based system-local ordinal at runtime, full ID on disk.
 	int								mFrameOverride;
-	float							mTrackInterp[ParticleClusterTracks::NUM_SYSTEM_TRACKS];
-	float							mSystemFieldInterp[MAX_PARTICLE_FIELDS][2];
+    std::uint32_t mInterpolationSeed = 0;
 	bool							mDead;
 	bool							mExtraAdditiveDrawOverride;
 	std::uint16_t                   mParticleCount = 0;
@@ -587,7 +605,7 @@ public:
 	// 按发射器 def 直取交叉淡入（分配实例 + 入表 + CrossFadeParticle）。
 	bool							CrossFadeParticleToDef(TodParticle* theParticle, TodEmitterDefinition* theToEmitterDef, std::int64_t nowNs, int definitionIndex = -1);
 	void							DeleteAll();
-	void							UpdateParticleField(TodParticle* theParticle, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs);
+	void							UpdateParticleField(TodParticle* theParticle, const ParticleInterpolation& samples, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs);
 	void							SampleSystemPosition(double theTimeValue);
 	void							DeleteParticle(TodParticle* theParticle);
 	void							DeleteNonCrossFading();

@@ -5,7 +5,6 @@
 #include "Definition.h"
 #include "DefinitionImageRegion.h"
 #include "generated/GeneratedDefinitions.h"
-#include "Lawn/Widget/ZombatarResources.h"
 #include "graphics/DDInterface.h"
 #include "graphics/RenderInterface.h"
 #include "imagelib/ImageLib.h"
@@ -77,7 +76,6 @@ AtlasResource& LoadSharedDefinitionAtlas(const std::string& path,
 
 void DefinitionFreeAtlasImages()
 {
-    ZombatarFreeResources();
     GeneratedDefinitions::ReleaseImages();
     std::unordered_map<std::string,AtlasResource> images;
     {
@@ -182,13 +180,12 @@ float FloatTrackEvaluate(const FloatParameterTrack& theTrack, double theTimeValu
 
     // 常值轨快路：单节点 low==high 时，任何分布曲线在任何 t 下恒返 low
     //（Curves 族全部经 EvalFull(t,a,b,...)=a+(b-a)*warp(t) 或端点钳制，
-    // a==b ⇒ 代数上逐位等于 low）——省一次间接调用，热路径常打。
+    // a==b ⇒ 代数上逐位等于 low）——省一次曲线求值，热路径常打。
     if (theTrack.mCountNodes == 1 && theTrack.mNodes[0].mLow == theTrack.mNodes[0].mHigh)
         return theTrack.mNodes[0].mLow;
 
     const auto value = [theInterp](const FloatParameterTrackNode& node) {
-        return kCurveEvals[node.mDistribution](theInterp,
-            node.mLow, node.mHigh);
+        return TodEvaluateCurve(node.mDistribution, theInterp, node.mLow, node.mHigh);
     };
     if (theTimeValue < theTrack.mNodes[0].mTime)
         return value(theTrack.mNodes[0]);
@@ -203,7 +200,7 @@ float FloatTrackEvaluate(const FloatParameterTrack& theTrack, double theTimeValu
             const double span = aNodeNxt->mTime - aNodeCur->mTime;
             const double aTimeFraction = span > 0.0
                 ? (theTimeValue - aNodeCur->mTime) / span : 1.0;
-            return kCurveEvals[aNodeCur->mCurveType](aTimeFraction,
+            return TodEvaluateCurve(aNodeCur->mCurveType, aTimeFraction,
                 value(*aNodeCur), value(*aNodeNxt));
         }
         aNodeCur = aNodeNxt;

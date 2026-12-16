@@ -482,7 +482,7 @@ void SeedPacket::Draw(Graphics* g)
 		return cursor && cursor->mCursorType == CURSOR_TYPE_PLANT_FROM_BANK && cursor->mSeedBankIndex == mIndex;
 	};
 	const bool held = selected(mBoard->mCursorObject) || (mBoard->mTouchState && mBoard->mTouchState->selection &&
-		selected(mBoard->mTouchState->selection->cursor));
+		selected(&*mBoard->mTouchState->selection->cursor));
 	if (!mActive && !held)
 	{
 		if (mCooldownDurationNs == 0)
@@ -629,75 +629,6 @@ static_assert(sizeof(kSeedNeedsAdvice) / sizeof(kSeedNeedsAdvice[0]) ==
 	(int)SeedType::SEED_COBCANNON - (int)SeedType::SEED_GATLINGPEA + 1,
 	"kSeedNeedsAdvice 槽位须与升级种子枚举段同步");
 
-// SeedPacket::MouseDown 教程推进表：表内匿名 lambda = 原 case 体逐句迁移；
-// nullptr 槽 = 原链不匹配（无 default 体）。
-using TutorialAdvanceFn = void (*)(SeedPacket&);
-
-constexpr TutorialAdvanceFn kTutorialAdvanceCases[(int)TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED + 1] = {
-	nullptr,  // 0 TUTORIAL_OFF
-	[](SeedPacket& p)
-	{
-		p.mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_1_PLANT_PEASHOOTER);
-	},  // 1 TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER
-	nullptr,  // 2 TUTORIAL_LEVEL_1_PLANT_PEASHOOTER
-	nullptr,  // 3 TUTORIAL_LEVEL_1_REFRESH_PEASHOOTER
-	nullptr,  // 4 TUTORIAL_LEVEL_1_COMPLETED
-	[](SeedPacket& p)
-	{
-		if (p.mPacketType == SeedType::SEED_SUNFLOWER)
-		{
-			p.mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_PLANT_SUNFLOWER);
-		}
-		else
-		{
-			p.mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER);
-		}
-	},  // 5 TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER
-	nullptr,  // 6 TUTORIAL_LEVEL_2_PLANT_SUNFLOWER
-	nullptr,  // 7 TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER
-	nullptr,  // 8 TUTORIAL_LEVEL_2_COMPLETED
-	[](SeedPacket& p)
-	{
-		if (p.mPacketType == SeedType::SEED_SUNFLOWER)
-		{
-			p.mBoard->SetTutorialState(TutorialState::TUTORIAL_MORESUN_PLANT_SUNFLOWER);
-		}
-		else
-		{
-			p.mBoard->SetTutorialState(TutorialState::TUTORIAL_MORESUN_REFRESH_SUNFLOWER);
-		}
-	},  // 9 TUTORIAL_MORESUN_PICK_UP_SUNFLOWER
-	nullptr,  // 10 TUTORIAL_MORESUN_PLANT_SUNFLOWER
-	nullptr,  // 11 TUTORIAL_MORESUN_REFRESH_SUNFLOWER
-	nullptr,  // 12 TUTORIAL_MORESUN_COMPLETED
-	nullptr,  // 13 TUTORIAL_SLOT_MACHINE_PULL
-	nullptr,  // 14 TUTORIAL_SLOT_MACHINE_COMPLETED
-	nullptr,  // 15 TUTORIAL_SHOVEL_PICKUP
-	nullptr,  // 16 TUTORIAL_SHOVEL_DIG
-	nullptr,  // 17 TUTORIAL_SHOVEL_KEEP_DIGGING
-	nullptr,  // 18 TUTORIAL_SHOVEL_COMPLETED
-	nullptr,  // 19 TUTORIAL_ZOMBIQUARIUM_BUY_SNORKEL
-	nullptr,  // 20 TUTORIAL_ZOMBIQUARIUM_BOUGHT_SNORKEL
-	nullptr,  // 21 TUTORIAL_ZOMBIQUARIUM_CLICK_TROPHY
-	nullptr,  // 22 TUTORIAL_ZEN_GARDEN_PICKUP_WATER
-	nullptr,  // 23 TUTORIAL_ZEN_GARDEN_WATER_PLANT
-	nullptr,  // 24 TUTORIAL_ZEN_GARDEN_KEEP_WATERING
-	nullptr,  // 25 TUTORIAL_ZEN_GARDEN_VISIT_STORE
-	nullptr,  // 26 TUTORIAL_ZEN_GARDEN_FERTILIZE_PLANTS
-	nullptr,  // 27 TUTORIAL_ZEN_GARDEN_COMPLETED
-	[](SeedPacket& p)
-	{
-		p.mBoard->SetTutorialState(TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED);
-	},  // 28 TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED
-	[](SeedPacket& p)
-	{
-		p.mBoard->SetTutorialState(TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED);
-	},  // 29 TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED（共体）
-	nullptr,  // 30 TUTORIAL_WHACK_A_ZOMBIE_COMPLETED
-};
-static_assert(sizeof(kTutorialAdvanceCases) / sizeof(kTutorialAdvanceCases[0]) ==
-	(int)TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED + 1,
-	"kTutorialAdvanceCases 槽位数须与 TutorialState 枚举同步");
 }  // namespace
 
 //0x488590
@@ -798,14 +729,39 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 		mBoard->mCursorObject->mSeedBankIndex = mIndex;
 		mApp->PlaySample(SOUND_SEEDLIFT);
 
-		// C 形态 -> 匿名 lambda 表（上方 kTutorialAdvanceCases）：行序 =
-		// TutorialState 枚举序（0..30，无 NUM 哨兵=末值 WHACK_A_ZOMBIE_COMPLETED
-		// 锚定）；nullptr 槽/越界 = 原链不匹配。
-		const unsigned aTutorialIndex = static_cast<unsigned>(mBoard->mTutorialState);
-		if (aTutorialIndex <= static_cast<unsigned>(TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED) &&
-			kTutorialAdvanceCases[aTutorialIndex] != nullptr)
+		switch (mBoard->mTutorialState)
 		{
-			kTutorialAdvanceCases[aTutorialIndex](*this);
+		case TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER:
+		    this->mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_1_PLANT_PEASHOOTER);
+		    break;
+		case TutorialState::TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER: {
+		    if (this->mPacketType == SeedType::SEED_SUNFLOWER)
+		    {
+		        this->mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_PLANT_SUNFLOWER);
+		    }
+		    else
+		    {
+		        this->mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER);
+		    }
+		    break;
+		}
+		case TutorialState::TUTORIAL_MORESUN_PICK_UP_SUNFLOWER: {
+		    if (this->mPacketType == SeedType::SEED_SUNFLOWER)
+		    {
+		        this->mBoard->SetTutorialState(TutorialState::TUTORIAL_MORESUN_PLANT_SUNFLOWER);
+		    }
+		    else
+		    {
+		        this->mBoard->SetTutorialState(TutorialState::TUTORIAL_MORESUN_REFRESH_SUNFLOWER);
+		    }
+		    break;
+		}
+		case TutorialState::TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED:
+		case TutorialState::TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED:
+		    this->mBoard->SetTutorialState(TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED);
+		    break;
+		default:
+		    break;
 		}
 
 		mActive = false;

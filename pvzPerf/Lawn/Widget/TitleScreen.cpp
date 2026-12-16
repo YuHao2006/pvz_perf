@@ -171,36 +171,6 @@ void TitleScreen::Draw(Graphics* g)
 
 void TitleScreen::Update()
 {
-	// TitleScreen::Update 快捷载入动作表（C 形态 -> 匿名 lambda 函数指针表）：
-	// 行 = 键值配对，行序 = KeyCode 键值升序（原链书写序 Z,M,S,C,I,P,R 与键值
-	// 序不同；键唯一，扫描命中序与原链判定序等价）。T(0x54) 支原链带
-	// mTodCheatKeys/mPlayerInfo 复合判别式（混排），与 default 支（SetVisible）
-	// 均表外保留在 Update 内。
-	using TitleQuickLoadFn = void (*)(LawnApp*);
-
-	// S/C/P 三支共体：载入完成 -> 关卡选择器 -> 跳对应挑战页。
-	static constexpr auto TitleQuickLoadChallengePage = [](LawnApp* theApp, ChallengePage thePage)
-	{
-	theApp->LoadingCompleted();
-	theApp->KillGameSelector();
-	theApp->ShowChallengeScreen(thePage);
-	};
-
-	static constexpr struct { KeyCode mKey; TitleQuickLoadFn mAction; } kTitleQuickLoadRows[] = {
-	{ (KeyCode)0x43, [](LawnApp* theApp) { TitleQuickLoadChallengePage(theApp, ChallengePage::CHALLENGE_PAGE_CHALLENGE); } },  // [0x43 'C'] 挑战页
-	{ (KeyCode)0x49, [](LawnApp* theApp) { theApp->LoadingCompleted(); theApp->KillGameSelector(); theApp->PreNewGame(GameMode::GAMEMODE_INTRO, false); } },  // [0x49 'I'] 序章
-	{ (KeyCode)0x4D, [](LawnApp* theApp) { theApp->LoadingCompleted(); } },  // [0x4D 'M'] 载入完成
-	{ (KeyCode)0x50, [](LawnApp* theApp) { TitleQuickLoadChallengePage(theApp, ChallengePage::CHALLENGE_PAGE_PUZZLE); } },  // [0x50 'P'] 解谜页
-	{ (KeyCode)0x52, [](LawnApp* theApp) { theApp->LoadingCompleted(); theApp->KillGameSelector(); theApp->ShowCreditScreen(); } },  // [0x52 'R'] 制作名单
-	{ (KeyCode)0x53, [](LawnApp* theApp) { TitleQuickLoadChallengePage(theApp, ChallengePage::CHALLENGE_PAGE_SURVIVAL); } },  // [0x53 'S'] 生存页
-	{ KeyCode::KEYCODE_ASCIIEND, [](LawnApp* theApp) { theApp->FastLoad(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN); } },  // [0x5A 'Z' = KEYCODE_ASCIIEND] 禅花园
-	};
-	static_assert(sizeof(kTitleQuickLoadRows) / sizeof(kTitleQuickLoadRows[0]) == 7,
-	"kTitleQuickLoadRows 槽位=7 快捷键（不含表外 T 支）");
-	static_assert(kTitleQuickLoadRows[0].mKey == (KeyCode)0x43 &&
-	kTitleQuickLoadRows[6].mKey == KeyCode::KEYCODE_ASCIIEND,
-	"kTitleQuickLoadRows 行序=键值升序，首末行锚定 C/KEYCODE_ASCIIEND");
-
 	Widget::Update();
 	if (mApp->mShutdown)
 	{
@@ -348,30 +318,50 @@ void TitleScreen::Update()
 		mLoadingThreadComplete = true;
 		mStartButton->SetDisabled(false);
 
-		// C 形态 -> lambda 表 kTitleQuickLoadRows（上方）：键配对扫描，命中即执行。
-		// 表外特例：T(0x54) 支带 mTodCheatKeys/mPlayerInfo 复合守卫，守卫不满足须
-		// 回落 default 支，整支保留；default 支 = SetVisible(true)。
-		TitleQuickLoadFn aQuickLoad = nullptr;
-		for (const auto& aRow : kTitleQuickLoadRows)
+		auto* app = mApp;
+		const auto openChallenge = [app](ChallengePage page)
 		{
-			if (aRow.mKey == mQuickLoadKey)
+			app->LoadingCompleted();
+			app->KillGameSelector();
+			app->ShowChallengeScreen(page);
+		};
+		switch (static_cast<int>(mQuickLoadKey))
+		{
+		case 'C':
+			openChallenge(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
+			break;
+		case 'I':
+			app->LoadingCompleted();
+			app->KillGameSelector();
+			app->PreNewGame(GameMode::GAMEMODE_INTRO, false);
+			break;
+		case 'M':
+			app->LoadingCompleted();
+			break;
+		case 'P':
+			openChallenge(ChallengePage::CHALLENGE_PAGE_PUZZLE);
+			break;
+		case 'R':
+			app->LoadingCompleted();
+			app->KillGameSelector();
+			app->ShowCreditScreen();
+			break;
+		case 'S':
+			openChallenge(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
+			break;
+		case 'Z':
+			app->FastLoad(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN);
+			break;
+		case 'T':
+			if (app->mTodCheatKeys && app->mPlayerInfo)
 			{
-				aQuickLoad = aRow.mAction;
+				app->FastLoad(GameMode::GAMEMODE_ADVENTURE);
 				break;
 			}
-		}
-
-		if (aQuickLoad != nullptr)
-		{
-			aQuickLoad(mApp);
-		}
-		else if (mApp->mTodCheatKeys && mApp->mPlayerInfo && mQuickLoadKey == (KeyCode)0x54)
-		{
-			mApp->FastLoad(GameMode::GAMEMODE_ADVENTURE);
-		}
-		else
-		{
+			[[fallthrough]];
+		default:
 			mStartButton->SetVisible(true);
+			break;
 		}
 	}
 

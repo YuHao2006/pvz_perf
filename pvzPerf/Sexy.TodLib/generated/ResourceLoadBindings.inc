@@ -192,13 +192,12 @@ Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_BUTTON;
 Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_HIGHLIGHT;
 Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_BUTTON;
 Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_HIGHLIGHT;
+Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON;
+Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT;
+Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON;
+Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT;
 Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON;
 Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT;
-Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_BUTTON;
-Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT;
-Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_BUTTON;
-Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT;
-Sexy::SharedImageRef owner_IMAGE_REANIM_SELECTORSCREEN_WOODSIGN3_PRESS;
 Sexy::SharedImageRef owner_IMAGE_REANIM_TREE_BG;
 Sexy::SharedImageRef owner_IMAGE_REANIM_STINKY_TURN3;
 }
@@ -340,11 +339,6 @@ bool LoadStep(Sexy::ResourceManager& manager, Sexy::ResourceManager::LoadPlan& p
         case 19: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_STORE_AQUARIUMGARDENICON, owner_IMAGE_STORE_AQUARIUMGARDENICON);
         case 20: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_STORE_TREEOFWISDOMICON, owner_IMAGE_STORE_TREEOFWISDOMICON);
         case 21: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_STORE_FIRSTAIDWALLNUTICON, owner_IMAGE_STORE_FIRSTAIDWALLNUTICON);
-        default: return false;
-        }
-    case ResourceGroupId::DelayLoad_Zombatar:
-        switch (step)
-        {
         default: return false;
         }
     case ResourceGroupId::DelayLoad_ZombieFinalNote:
@@ -558,15 +552,14 @@ bool LoadStep(Sexy::ResourceManager& manager, Sexy::ResourceManager::LoadPlan& p
         case 112: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_HIGHLIGHT);
         case 113: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_BUTTON);
         case 114: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_HIGHLIGHT);
-        case 115: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON);
-        case 116: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT);
-        case 117: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_BUTTON);
-        case 118: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT);
-        case 119: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_BUTTON);
-        case 120: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT);
-        case 121: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_WOODSIGN3_PRESS, owner_IMAGE_REANIM_SELECTORSCREEN_WOODSIGN3_PRESS);
-        case 122: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_TREE_BG, owner_IMAGE_REANIM_TREE_BG);
-        case 123: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_STINKY_TURN3, owner_IMAGE_REANIM_STINKY_TURN3);
+        case 115: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON);
+        case 116: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT);
+        case 117: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON);
+        case 118: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT);
+        case 119: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON);
+        case 120: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT);
+        case 121: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_TREE_BG, owner_IMAGE_REANIM_TREE_BG);
+        case 122: return manager.LoadImage(plan.mImages[plan.mNextImage++], Sexy::IMAGE_REANIM_STINKY_TURN3, owner_IMAGE_REANIM_STINKY_TURN3);
         default: return false;
         }
     case ResourceGroupId::LoadingSounds:
@@ -836,8 +829,6 @@ void ReleaseGroup(Sexy::ResourceManager& manager, ResourceGroupId group)
         manager.ReleaseImage(Sexy::IMAGE_STORE_BACKGROUNDNIGHT, owner_IMAGE_STORE_BACKGROUNDNIGHT);
         manager.ReleaseImage(Sexy::IMAGE_STORE_BACKGROUND, owner_IMAGE_STORE_BACKGROUND);
         break;
-    case ResourceGroupId::DelayLoad_Zombatar:
-        break;
     case ResourceGroupId::DelayLoad_ZombieFinalNote:
         manager.ReleaseImage(Sexy::IMAGE_ZOMBIE_FINAL_NOTE, owner_IMAGE_ZOMBIE_FINAL_NOTE);
         break;
@@ -901,13 +892,12 @@ void ReleaseGroup(Sexy::ResourceManager& manager, ResourceGroupId group)
     case ResourceGroupId::LoadingImages:
         manager.ReleaseImage(Sexy::IMAGE_REANIM_STINKY_TURN3, owner_IMAGE_REANIM_STINKY_TURN3);
         manager.ReleaseImage(Sexy::IMAGE_REANIM_TREE_BG, owner_IMAGE_REANIM_TREE_BG);
-        manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_WOODSIGN3_PRESS, owner_IMAGE_REANIM_SELECTORSCREEN_WOODSIGN3_PRESS);
-        manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT);
-        manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_BUTTON);
-        manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT);
-        manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_BUTTON);
         manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT);
         manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON);
+        manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT);
+        manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON);
+        manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT);
+        manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON);
         manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_HIGHLIGHT);
         manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_BUTTON, owner_IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_BUTTON);
         manager.ReleaseImage(Sexy::IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_HIGHLIGHT, owner_IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_HIGHLIGHT);

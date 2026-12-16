@@ -105,10 +105,8 @@ def verify(package: Path, root: Path = ROOT) -> dict:
                         "Static definitions must not ship compiled behavior records")
             expected_roots = set().union(*(
                 set(rows) for rows in audit["numeric_definition_tables"].values())) | {pak.PROJECTILE_PATH}
-            if (root / "pvzPerf/Lawn/Widget/ZombatarResources.h").exists():
-                expected_roots.add(pak.ZOMBATAR_DEFINITION_PATH)
-            pak.require(pak.ZOMBATAR_DEFINITION_PATH not in available,
-                        "Zombatar atlas geometry must be native static data")
+            pak.require(not any("zombatar" in path.lower() for path in available),
+                        "Retired portrait editor resources in runtime package")
             pak.require(set(bindings) == expected_roots,
                         "Static program definition bindings differ from runtime catalogs")
             expected_atlases = ({image for rows in variant_bindings.values() for image in rows if image}

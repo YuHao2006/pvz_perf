@@ -2,7 +2,8 @@
 #include "misc/TimeCounter.h"
 #include "ConstEnums.h"
 #include "Lawn/System/PlayerInfo.h"
-#include "Sexy.TodLib/DataArray.h"
+#include "Lawn/Pickup.h"
+#include <optional>
 #include "widget/Dialog.h"
 //using namespace std;
 using namespace Sexy;
@@ -10,7 +11,6 @@ using namespace Sexy;
 #define MAX_PAGE_SPOTS 8
 #define MAX_PURCHASES 80
 
-class Coin;
 class LawnApp;
 class NewLawnButton;
 class LawnDialog;
@@ -50,7 +50,7 @@ public:
     bool                        mEasyBuyingCheat;               //+0x1B0
     bool                        mWaitForDialog;                 //+0x1B1
     PottedPlant                 mPottedPlantSpecs;              //+0x1B8
-    DataArray<Coin>             mCoins;                         //+0x210
+    std::optional<Pickup>         mTacoDiamond;
     bool                        mDrawnOnce;                     //+0x22C
     bool                        mGoToTreeNow;                   //+0x22D
     bool                        mPurchasedFullVersion;          //+0x22E

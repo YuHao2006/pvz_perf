@@ -111,8 +111,8 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
             RefreshParticleLifeFraction(emitter, 0);
             emitter.mColorOverride = Color::White; emitter.mScaleOverride = 1;
             emitter.mFrameOverride = -1;
-            for (std::size_t i = 0; i < std::size(emitter.mTrackInterp); ++i)
-                emitter.mTrackInterp[i] = float((i*7+3)%31)/31;
+            for (std::size_t i = 0; i < std::size(emitter.Interpolation().mTracks); ++i)
+                emitter.Interpolation().mTracks[i] = float((i*7+3)%31)/31;
             auto& particle = *holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
             particle.mParticleEmitter = &emitter;
             particle.mPosition = {128.25f,127.75f}; particle.mSpinPosition = .37f;
@@ -122,8 +122,8 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
             RefreshParticleLifeFraction(particle, 0);
             particle.mAnimationBirthTimeNs = 0 - (1'234'567'891);
             particle.mImageFrame = std::max(0,emitterDefinition.mImageFrames-1);
-            for (std::size_t i = 0; i < std::size(particle.mParticleInterp); ++i)
-                particle.mParticleInterp[i] = float((i*11+5)%37)/37;
+            for (std::size_t i = 0; i < std::size(particle.Interpolation().mTracks); ++i)
+                particle.Interpolation().mTracks[i] = float((i*11+5)%37)/37;
             for (unsigned variant = 0; variant < definition.mVariantCount; ++variant)
             {
                 system.mVariant = variant;
@@ -166,7 +166,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     emitter.mSystemDurationNs=1'000'000'000;emitter.mBirthTimeNs = 0 - (370'000'003);
                     RefreshParticleLifeFraction(emitter, 0);
                     emitter.mColorOverride=Color::White;emitter.mScaleOverride=1;emitter.mFrameOverride=-1;
-                    std::fill_n(emitter.mTrackInterp,ParticleClusterTracks::NUM_SYSTEM_TRACKS,.37f);
+                    std::fill_n(emitter.Interpolation().mTracks,ParticleClusterTracks::NUM_SYSTEM_TRACKS,.37f);
                 }
                 auto& rootParticle=*holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
                 auto* middle=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
@@ -182,7 +182,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     p.mAnimationBirthTimeNs = 0 - (1'234'567'891);
                     p.mCrossFadeParticleID=ParticleID::PARTICLEID_NULL;
                     p.mCrossFadeDurationNs=i?1'000'000'000:0;
-                    std::fill_n(p.mParticleInterp,ParticleTracks::NUM_PARTICLE_TRACKS,.41f);
+                    std::fill_n(p.Interpolation().mTracks,ParticleTracks::NUM_PARTICLE_TRACKS,.41f);
                 }
                 rootParticle.mCrossFadeParticleID=static_cast<ParticleID>(holder.mParticles.DataArrayGetID(middle));
                 middle->mCrossFadeParticleID=static_cast<ParticleID>(holder.mParticles.DataArrayGetID(older));

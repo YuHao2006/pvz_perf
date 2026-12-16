@@ -79,7 +79,8 @@ Board::Board(LawnApp* theApp)
 	mZombies.DataArrayInitialize(ZOMBIE_POOL_CAPACITY, DataArrayKind::Zombies);
 	mPlants.DataArrayInitialize(PLANT_POOL_CAPACITY, DataArrayKind::Plants);
 	mProjectiles.DataArrayInitialize(PROJECTILE_POOL_CAPACITY, DataArrayKind::Projectiles);
-	mCoins.DataArrayInitialize(COIN_POOL_CAPACITY, DataArrayKind::Coins);
+	mGiftPlants.DataArrayInitialize(GARDEN_GIFT_CAPACITY, DataArrayKind::GiftPlants);
+	mPickups.DataArrayInitialize(PICKUP_POOL_CAPACITY, DataArrayKind::Pickups);
 	RebuildPlantCellBucket();  // 函数域 static 桶跨 Board 存续，构造时必须清
 	RebuildZombieRowBucket();  // 行段桶同款：构造时清跨局残留
 	mLawnMowers.DataArrayInitialize(LAWNMOWER_POOL_CAPACITY, DataArrayKind::LawnMowers);
@@ -261,7 +262,7 @@ Board::~Board()
 	mZombies.DataArrayDispose();
 	mPlants.DataArrayDispose();
 	mProjectiles.DataArrayDispose();
-	mCoins.DataArrayDispose();
+	mPickups.DataArrayDispose();
 	mLawnMowers.DataArrayDispose();
 	mGridItems.DataArrayDispose();
 	if (mToolTip)
@@ -1190,14 +1191,20 @@ void Board::PickZombieWaves()
 //0x40A110
 int Board::GetLevelRandSeed()
 {
-	int aRndSeed = mApp->mPlayerInfo->mId + mBoardRandSeed;
+	std::uint32_t aRndSeed = static_cast<std::uint32_t>(mApp->mPlayerInfo->mId) + mBoardRandSeed;
 	if (mApp->IsAdventureMode())
 	{
 		aRndSeed += mApp->mPlayerInfo->mFinishedAdventure * 101 + mLevel;
 	}
 	else
 	{
-		aRndSeed += mChallenge->mSurvivalStage * 101 + mApp->mGameMode;
+		// 1051 (0x40A110) uses mode IDs 11..15 for endless, before the v3 reorder.
+		static_assert(kGameModeRemapV1ToV3[11] == GAMEMODE_SURVIVAL_ENDLESS_STAGE_1 &&
+			kGameModeRemapV1ToV3[15] == GAMEMODE_SURVIVAL_ENDLESS_STAGE_5);
+		const auto mode = mApp->mGameMode;
+		const int seedMode = mApp->IsSurvivalEndless(mode)
+			? 11 + (mode - GAMEMODE_SURVIVAL_ENDLESS_STAGE_1) : static_cast<int>(mode);
+		aRndSeed += static_cast<std::uint32_t>(mChallenge->mSurvivalStage) * 101U + seedMode;
 	}
 	return aRndSeed;
 }
@@ -2284,8 +2291,8 @@ void Board::UpdateLevelEndSequence()
 				break;
 			}
 			mScoreNextMowerCounter.mEndNs = Sexy::Deadline::Add(mScoreNextMowerCounter.mEndNs, 400'000'000);
-			AddCoin(aLawnMower->mPosX + 40, aLawnMower->mPosY + 40, CoinType::COIN_GOLD, CoinMotion::COIN_MOTION_LAWNMOWER_COIN);
-			SoundInstance* aSoundInstance = mApp->mSoundManager->GetSoundInstance(Sexy::SOUND_POINTS);
+			AddPickup(aLawnMower->mPosX + 40, aLawnMower->mPosY + 40, PickupType::PICKUP_GOLD, PickupMotion::PICKUP_MOTION_LAWNMOWER_COIN);
+			SoundInstance* aSoundInstance = AcquireSoundWithFoleyCleanup(*mApp->mSoundManager, mApp->mSoundSystem, Sexy::SOUND_POINTS);
 			if (aSoundInstance)
 			{
 				aSoundInstance->Play(false, true);
@@ -2298,12 +2305,12 @@ void Board::UpdateLevelEndSequence()
 	if (mBoardFadeOutCounter.Due(mEndSequenceTimeNs))
 	{
 		// LAWNMOWER_COIN begins collection immediately. Coins created by
-		// this terminal interval will have no subsequent Coin::Update before
+		// this terminal interval will have no subsequent Pickup::Update before
 		// CheckForGameEnd destroys the board, so bank pending collections now.
-		Coin* aCoin = nullptr;
-		while (IterateCoins(aCoin))
-			if (aCoin->mIsBeingCollected)
-				aCoin->ScoreCoin();
+		Pickup* aPickup = nullptr;
+		while (IteratePickups(aPickup))
+			if (aPickup->mIsBeingCollected)
+				aPickup->ScorePickup();
 		mLevelComplete = true;
 	}
 }
@@ -2318,23 +2325,23 @@ void Board::CompleteEndLevelSequenceForSaving()
 		{
 			if (aLawnMower->mMowerState != LawnMowerState::MOWER_TRIGGERED && aLawnMower->mMowerState != LawnMowerState::MOWER_SQUISHED)
 			{
-				int aCoinValue = Coin::GetCoinValue(CoinType::COIN_GOLD);
+				int aCoinValue = Pickup::GetCoinValue(PickupType::PICKUP_GOLD);
 				mApp->mPlayerInfo->AddCoins(aCoinValue);
 				mCoinsCollected += aCoinValue;
 			}
 		}
 	}
 
-	Coin* aCoin = nullptr;
-	while (IterateCoins(aCoin))
+	Pickup* aPickup = nullptr;
+	while (IteratePickups(aPickup))
 	{
-		if (aCoin->mIsBeingCollected)
+		if (aPickup->mIsBeingCollected)
 		{
-			aCoin->ScoreCoin();
+			aPickup->ScorePickup();
 		}
 		else
 		{
-			aCoin->Die();
+			aPickup->Die();
 		}
 	}
 
@@ -2429,10 +2436,10 @@ void Board::FadeOutLevel()
 			mScoreNextMowerCounter.Arm(mEndSequenceTimeNs, 200);
 		}
 
-		Coin* aCoin = nullptr;
-		while (IterateCoins(aCoin))
+		Pickup* aPickup = nullptr;
+		while (IteratePickups(aPickup))
 		{
-			aCoin->TryAutoCollectAfterLevelAward();
+			aPickup->TryAutoCollectAfterLevelAward();
 		}
 	}
 	else
@@ -2492,68 +2499,73 @@ void Board::ClearAdvice(AdviceType theHelpIndex)
 	}
 }
 
-static unsigned CoinDrawIndex(CoinDrawPhase thePhase)
+static unsigned PickupDrawIndex(PickupDrawPhase thePhase)
 {
 	const auto anIndex = static_cast<unsigned>(thePhase);
-	return anIndex < static_cast<unsigned>(CoinDrawPhase::Count) ?
-		anIndex : static_cast<unsigned>(CoinDrawPhase::Bank);
+	return anIndex < static_cast<unsigned>(PickupDrawPhase::Count) ?
+		anIndex : static_cast<unsigned>(PickupDrawPhase::Bank);
 }
 
-void Board::SetCoinDrawSlot(const Coin& theCoin, bool thePresent)
+void Board::SetPickupDrawSlot(const Pickup& thePickup, bool thePresent)
 {
-	const auto anOffset = reinterpret_cast<std::uintptr_t>(&theCoin) -
-		reinterpret_cast<std::uintptr_t>(mCoins.mBlock);
-	const auto aSlot = anOffset / sizeof(*mCoins.mBlock);
-	if (aSlot >= mCoins.mMaxUsedCount || anOffset % sizeof(*mCoins.mBlock) != 0)
-		return; // A standalone Coin can use Board state without belonging to its pool.
+	const auto anOffset = reinterpret_cast<std::uintptr_t>(&thePickup) -
+		reinterpret_cast<std::uintptr_t>(mPickups.mBlock);
+	const auto aSlot = anOffset / sizeof(*mPickups.mBlock);
+	if (aSlot >= mPickups.mMaxUsedCount || anOffset % sizeof(*mPickups.mBlock) != 0)
+		return; // A standalone Pickup can use Board state without belonging to its pool.
 
-	auto& aSlots = mCoinDrawSlots[CoinDrawIndex(theCoin.mDrawPhase)];
+	auto& aSlots = mPickupDrawSlots[PickupDrawIndex(thePickup.mDrawPhase)];
 	const auto aPosition = std::lower_bound(aSlots.begin(), aSlots.end(), aSlot);
 	const bool aFound = aPosition != aSlots.end() && *aPosition == aSlot;
-	if (thePresent && !theCoin.mDead && !aFound)
+	if (thePresent && !thePickup.mDead && !aFound)
 		aSlots.insert(aPosition, static_cast<std::uint16_t>(aSlot));
 	else if (!thePresent && aFound)
 		aSlots.erase(aPosition);
 }
 
-void Board::ClearCoins()
+void Board::ClearPickups()
 {
-	for (auto& aSlots : mCoinDrawSlots)
+	for (auto& aSlots : mPickupDrawSlots)
 		aSlots.clear();
-	mCoins.DataArrayFreeAll();
+	mPickups.DataArrayFreeAll();
 }
 
-void Board::RebuildCoinDrawOrder()
+void Board::RebuildPickupDrawOrder()
 {
-	for (auto& aSlots : mCoinDrawSlots)
+	for (auto& aSlots : mPickupDrawSlots)
 		aSlots.clear();
-	for (unsigned aSlot = 0; aSlot < mCoins.mMaxUsedCount; ++aSlot)
+	for (unsigned aSlot = 0; aSlot < mPickups.mMaxUsedCount; ++aSlot)
 	{
-		const auto& anEntry = mCoins.mBlock[aSlot];
+		const auto& anEntry = mPickups.mBlock[aSlot];
 		if (anEntry.mGeneration != 0 && !anEntry.mItem.mDead)
-			mCoinDrawSlots[CoinDrawIndex(anEntry.mItem.mDrawPhase)].push_back(static_cast<std::uint16_t>(aSlot));
+			mPickupDrawSlots[PickupDrawIndex(anEntry.mItem.mDrawPhase)].push_back(static_cast<std::uint16_t>(aSlot));
 	}
 }
 
 //0x40CB10
-Coin* Board::AddCoin(int theX, int theY, CoinType theCoinType, CoinMotion theCoinMotion)
+Pickup* Board::AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion)
 {
-	Coin* aCoin = mCoins.DataArrayAlloc();
+    if (Pickup::HasGift(thePickupType) && mGiftPlants.mSize >= GARDEN_GIFT_CAPACITY)
+        return nullptr;
+	Pickup* aPickup = mPickups.DataArrayAlloc();
+    if (!aPickup)
+        return nullptr;
+    aPickup->mBoard = this;
 	try
 	{
-		aCoin->CoinInitialize(theX, theY, theCoinType, theCoinMotion);
+		aPickup->PickupInitialize(theX, theY, thePickupType, thePickupMotion);
 	}
 	catch (...)
 	{
-		mCoins.DataArrayFree(aCoin);
+		mPickups.DataArrayFree(aPickup);
 		throw;
 	}
-	SetCoinDrawSlot(*aCoin, true);
+	SetPickupDrawSlot(*aPickup, true);
 	if (mApp->IsFirstTimeAdventureMode() && mLevel == 1)
 	{
 		DisplayAdvice(gStr.ADVICE_CLICK_ON_SUN, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_CLICK_ON_SUN);
 	}
-	return aCoin;
+	return aPickup;
 }
 
 //0x40CCE0
@@ -2561,7 +2573,7 @@ bool Board::IsPlantInCursor()
 {
 	return
 		mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_BANK ||
-		mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_USABLE_COIN ||
+		mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_PICKUP ||
 		mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE ||
 		mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_DUPLICATOR ||
 		mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW;
@@ -2590,9 +2602,9 @@ SeedType Board::GetSeedTypeInCursor()
 //0x40CD80
 void Board::RefreshSeedPacketFromCursor()
 {
-	if (mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_USABLE_COIN)
+	if (mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_PICKUP)
 	{
-		mCoins.DataArrayTryToGet(mCursorObject->mCoinID)->DroppedUsableSeed();
+		mPickups.DataArrayTryToGet(mCursorObject->mPickupID)->DroppedUsableSeed();
 	}
 	else if (mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_BANK)
 	{
@@ -2626,7 +2638,15 @@ Plant* Board::NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedTyp
 	const auto animationNowNs = domain == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mLevelTimeNs) : visualNowNs;
 	Plant* aPlant = mPlants.DataArrayAlloc();
 	aPlant->mIsOnBoard = true;
-	aPlant->PlantInitialize(static_cast<std::int64_t>(mLevelTimeNs), visualNowNs, animationNowNs, theGridX, theGridY, theSeedType, theImitaterType);
+	try
+	{
+		aPlant->PlantInitialize(static_cast<std::int64_t>(mLevelTimeNs), visualNowNs, animationNowNs, theGridX, theGridY, theSeedType, theImitaterType, &mMagnetItems);
+	}
+	catch (...)
+	{
+		mPlants.DataArrayFree(aPlant);
+		throw;
+	}
 	// Creation already supplied timestamps in this owner's clock. Deferring the
 	// binding to the next update would rebase at its end and discard that step.
 	auto& holder = *mApp->mEffectSystem->mReanimationHolder;
@@ -2921,7 +2941,7 @@ struct ZombieRowBucket
 	uint16_t mRows[2][MAX_GRID_SIZE_Y][ZOMBIE_POOL_CAPACITY];
 	uint16_t mRowCount[2][MAX_GRID_SIZE_Y];
 	uint16_t mBossCount;
-	uint16_t mBosses[16];
+	uint16_t mBosses[ZOMBOSS_CAPACITY];
 	std::vector<std::uint16_t> mSpecialDraws;
 	uint16_t mSlotIdx[ZOMBIE_POOL_CAPACITY];  // 槽→侧数组下标（Boss）/ 行段下标（其余）
 	ZombieRowBucket() { Clear(); }
@@ -3699,31 +3719,29 @@ int Board::CountPlantByType(SeedType theSeedType)
 	return aCount;
 }
 
-// 基座检查：紫卡（升级种子段 40..47）要求基础植物在场，表内 lambda 各自烘焙检查；
-// 非紫卡短路直返 true（等价原版 switch default，零查表零调用）。阳光
-// （CanTakeSunMoney）与冷却（SeedPacket::mActive）是平级前置，地面规则在
-// CanPlantAt——均不在此。常量参数调用会被编译器折叠为直呼。
-// 头文件不留实现：lambda/函数指针表须单一副本（见 TodCommon.cpp 曲线事故）。
 bool Board::Met(SeedType theSeedType)
 {
-	if (theSeedType < SeedType::SEED_GATLINGPEA || theSeedType > SeedType::SEED_COBCANNON)
+	switch (theSeedType)
 	{
-		return true;
+	case SeedType::SEED_GATLINGPEA:
+	    return this->CountPlantByType(SeedType::SEED_REPEATER) != 0;
+	case SeedType::SEED_TWINSUNFLOWER:
+	    return this->CountPlantByType(SeedType::SEED_SUNFLOWER) != 0;
+	case SeedType::SEED_GLOOMSHROOM:
+	    return this->CountPlantByType(SeedType::SEED_FUMESHROOM) != 0;
+	case SeedType::SEED_CATTAIL:
+	    return this->CountEmptyPotsOrLilies(SeedType::SEED_LILYPAD) != 0;
+	case SeedType::SEED_WINTERMELON:
+	    return this->CountPlantByType(SeedType::SEED_MELONPULT) != 0;
+	case SeedType::SEED_GOLD_MAGNET:
+	    return this->CountPlantByType(SeedType::SEED_MAGNETSHROOM) != 0;
+	case SeedType::SEED_SPIKEROCK:
+	    return this->CountPlantByType(SeedType::SEED_SPIKEWEED) != 0;
+	case SeedType::SEED_COBCANNON:
+	    return this->HasValidCobCannonSpot();
+	default:
+	    return true;
 	}
-	static constexpr bool (*kUpgradeBasisReqs[])(Board*) = {
-		/* SEED_GATLINGPEA    */ [](Board* aBoard) { return aBoard->CountPlantByType(SeedType::SEED_REPEATER) != 0; },
-		/* SEED_TWINSUNFLOWER */ [](Board* aBoard) { return aBoard->CountPlantByType(SeedType::SEED_SUNFLOWER) != 0; },
-		/* SEED_GLOOMSHROOM   */ [](Board* aBoard) { return aBoard->CountPlantByType(SeedType::SEED_FUMESHROOM) != 0; },
-		/* SEED_CATTAIL       */ [](Board* aBoard) { return aBoard->CountEmptyPotsOrLilies(SeedType::SEED_LILYPAD) != 0; },
-		/* SEED_WINTERMELON   */ [](Board* aBoard) { return aBoard->CountPlantByType(SeedType::SEED_MELONPULT) != 0; },
-		/* SEED_GOLD_MAGNET   */ [](Board* aBoard) { return aBoard->CountPlantByType(SeedType::SEED_MAGNETSHROOM) != 0; },
-		/* SEED_SPIKEROCK     */ [](Board* aBoard) { return aBoard->CountPlantByType(SeedType::SEED_SPIKEWEED) != 0; },
-		/* SEED_COBCANNON     */ [](Board* aBoard) { return aBoard->HasValidCobCannonSpot(); },
-	};
-	static_assert(sizeof(kUpgradeBasisReqs) / sizeof(kUpgradeBasisReqs[0])
-		== (int)SeedType::SEED_COBCANNON - (int)SeedType::SEED_GATLINGPEA + 1,
-		"基座检查槽位须与 SeedType 升级段同步");
-	return kUpgradeBasisReqs[(int)theSeedType - (int)SeedType::SEED_GATLINGPEA](this);
 }
 
 //0x40D430
@@ -4190,7 +4208,7 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 	const auto animationNowNs = domain == ReanimTimeDomain::Battle ? ownerNowNs : visualNowNs;
 	auto& holder = *mApp->mEffectSystem->mReanimationHolder;
 	const auto bindBirth = [&](Zombie& zombie) {
-		for (const auto id : {zombie.mBodyReanimID, zombie.SpecialHeadID(), zombie.AvatarID(),
+		for (const auto id : {zombie.mBodyReanimID, zombie.SpecialHeadID(),
 			zombie.mMoweredReanimID, zombie.BossBallID()})
 			if (auto* animation = mApp->ReanimationTryToGet(id))
 				holder.BindAnimationTime(*animation, animation->mIsAttachment ? domain : ReanimTimeDomain::Visual,
@@ -4203,7 +4221,15 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 						holder.BindAnimationTime(*animation, preview ? ReanimTimeDomain::Visual : ReanimTimeDomain::Battle, ownerNowNs);
 	};
 	Zombie* aZombie = mZombies.DataArrayAlloc();
-	aZombie->ZombieInitialize(ownerNowNs, visualNowNs, animationNowNs, theRow, theZombieType, aVariant, nullptr, theFromWave);
+	try
+	{
+		aZombie->ZombieInitialize(ownerNowNs, visualNowNs, animationNowNs, theRow, theZombieType, aVariant, nullptr, theFromWave, mZomBossStates);
+	}
+	catch (...)
+	{
+		mZombies.DataArrayFree(aZombie);
+		throw;
+	}
 	bindBirth(*aZombie);
 	// 行段桶入场（2026-10-04 用户方案）：注册在池分配漏斗（池成员资格有
 	// 保证——烟测夹具的栈上僵尸直调 ZombieInitialize 不入桶；存档整池
@@ -4554,7 +4580,7 @@ void Board::UpdateCursor()
 		(1ull << (int)GameObjectType::OBJECT_TYPE_TREE_FOOD) |
 		(1ull << (int)GameObjectType::OBJECT_TYPE_STINKY) |
 		(1ull << (int)GameObjectType::OBJECT_TYPE_TREE_OF_WISDOM) |
-		(1ull << (int)GameObjectType::OBJECT_TYPE_COIN) |
+		(1ull << (int)GameObjectType::OBJECT_TYPE_PICKUP) |
 		(1ull << (int)GameObjectType::OBJECT_TYPE_PROJECTILE);
 	static_assert((int)GameObjectType::OBJECT_TYPE_TREE_OF_WISDOM < 64, "光标位掩码须覆盖全部对象类型");
 	GameObjectType aObjectType = aHitResult.mObjectType;
@@ -5478,79 +5504,39 @@ void Board::MouseDownWithPlant(int x, int y, int theClickCount)
 		}
 	}
 
-	// C 形态 -> 匿名 lambda 函数指针表 kPlantFromCursorCases（仿 kCobCannonStateCases
-	// 范式）：行序 = CursorType 枚举数值序 CURSOR_TYPE_PLANT_FROM_BANK(1)..
-	// CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW(5)。注意原链文本顺序 GLOVE→BARROW→
-	// COIN→BANK ≠ 枚举数值序（GameSelector 教训，靠下方 static_assert 锚键值）；
-	// [4] PLANT_FROM_DUPLICATOR 与段外值同落原 else 支的 TOD_ASSERT(false)。
-	// 各支所需 x/y/aGridX/aGridY/aIsAwake/aWakeUpEndTimeNs 原为函数局部值，
-	// 经 PlantFromCursorCtx 传参（lambda 须免捕获才可转函数指针）。
-	struct PlantFromCursorCtx
+	switch (mCursorObject->mCursorType)
 	{
-		int mX;
-		int mY;
-		int mGridX;
-		int mGridY;
-		bool mIsAwake;
-		std::int64_t mWakeUpEndTimeNs;
-	};
-	using PlantFromCursorFn = void (*)(Board&, const PlantFromCursorCtx&);
-	static constexpr PlantFromCursorFn kPlantFromCursorCases[(int)CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW - (int)CursorType::CURSOR_TYPE_PLANT_FROM_BANK + 1] = {
-		/* [1] CURSOR_TYPE_PLANT_FROM_BANK */
-		[](Board& b, const PlantFromCursorCtx& c)
-		{
-			Plant* aPlant = b.AddPlant(c.mGridX, c.mGridY, b.mCursorObject->mType, b.mCursorObject->mImitaterType);
-			if (c.mIsAwake)
-			{
-				aPlant->SetSleeping(static_cast<std::int64_t>(b.mLevelTimeNs), static_cast<std::int64_t>(b.mLevelTimeNs), false);
-			}
-			else
-			{
-				aPlant->mWakeUpEndTimeNs = c.mWakeUpEndTimeNs;
-			}
+	case CursorType::CURSOR_TYPE_PLANT_FROM_BANK: {
+	    Plant* aPlant = AddPlant(aGridX, aGridY, mCursorObject->mType, mCursorObject->mImitaterType);
+	    if (aIsAwake)
+	    {
+	        aPlant->SetSleeping(static_cast<std::int64_t>(mLevelTimeNs), static_cast<std::int64_t>(mLevelTimeNs), false);
+	    }
+	    else
+	    {
+	        aPlant->mWakeUpEndTimeNs = aWakeUpEndTimeNs;
+	    }
 
-			b.mSeedBank->mSeedPackets[b.mCursorObject->mSeedBankIndex].WasPlanted();
-		},
-		/* [2] CURSOR_TYPE_PLANT_FROM_USABLE_COIN */
-		[](Board& b, const PlantFromCursorCtx& c)
-		{
-			b.AddPlant(c.mGridX, c.mGridY, b.mCursorObject->mType, b.mCursorObject->mImitaterType);
-			Coin* aCoin = b.mCoins.DataArrayTryToGet(b.mCursorObject->mCoinID);
-			b.mCursorObject->mCoinID = CoinID::COINID_NULL;
-			aCoin->Die();
-		},
-		/* [3] CURSOR_TYPE_PLANT_FROM_GLOVE */
-		[](Board& b, const PlantFromCursorCtx& c)
-		{
-			b.mApp->mZenGarden->MovePlant(b.mPlants.DataArrayTryToGet(b.mCursorObject->mGlovePlantID), c.mGridX, c.mGridY);
-		},
-		/* [4] CURSOR_TYPE_PLANT_FROM_DUPLICATOR（原链无此支，落 default 断言） */
-		[](Board&, const PlantFromCursorCtx&)
-		{
-			TOD_ASSERT(false);
-		},
-		/* [5] CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW */
-		[](Board& b, const PlantFromCursorCtx& c)
-		{
-			b.mApp->mZenGarden->MouseDownWithFullWheelBarrow(c.mX, c.mY);
-		},
-	};
-	static_assert((int)CursorType::CURSOR_TYPE_PLANT_FROM_BANK == 1 && (int)CursorType::CURSOR_TYPE_PLANT_FROM_USABLE_COIN == 2 &&
-		(int)CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE == 3 && (int)CursorType::CURSOR_TYPE_PLANT_FROM_DUPLICATOR == 4 &&
-		(int)CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW == 5,
-		"CursorType PLANT_FROM 段键值须与 kPlantFromCursorCases 行序一致");
-
-	const PlantFromCursorCtx aCursorCtx{ x, y, aGridX, aGridY, aIsAwake, aWakeUpEndTimeNs };
-	const unsigned aCursorIndex = static_cast<unsigned>(mCursorObject->mCursorType) - static_cast<unsigned>(CursorType::CURSOR_TYPE_PLANT_FROM_BANK);
-	if (aCursorIndex < sizeof(kPlantFromCursorCases) / sizeof(kPlantFromCursorCases[0]))
-	{
-		kPlantFromCursorCases[aCursorIndex](*this, aCursorCtx);
+	    mSeedBank->mSeedPackets[mCursorObject->mSeedBankIndex].WasPlanted();
+	    break;
 	}
-	else
-	{
-		TOD_ASSERT(false);
+	case CursorType::CURSOR_TYPE_PLANT_FROM_PICKUP: {
+	    AddPlant(aGridX, aGridY, mCursorObject->mType, mCursorObject->mImitaterType);
+	    Pickup* aPickup = mPickups.DataArrayTryToGet(mCursorObject->mPickupID);
+	    mCursorObject->mPickupID = PickupID::PICKUPID_NULL;
+	    aPickup->Die();
+	    break;
 	}
-
+	case CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE:
+	    mApp->mZenGarden->MovePlant(mPlants.DataArrayTryToGet(mCursorObject->mGlovePlantID), aGridX, aGridY);
+	    break;
+	case CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW:
+	    mApp->mZenGarden->MouseDownWithFullWheelBarrow(x, y);
+	    break;
+	default:
+	    TOD_ASSERT(false);
+	    break;
+	}
 	// 柱子关卡中，一列种植
 	// 已知原版 bug（2026-10-04 用户裁决不修，留改版）：紫卡升级列内他行不
 	// 生效——升级目标格 CanPlantAt 返回 NEEDS_UPGRADE 被 continue 跳过，且
@@ -5850,23 +5836,23 @@ bool Board::MouseHitTest(int x, int y, HitResult* theHitResult)
 
 	if (mCursorObject->mCursorType == CursorType::CURSOR_TYPE_NORMAL || mCursorObject->mCursorType == CursorType::CURSOR_TYPE_HAMMER)
 	{
-		Coin* aCoin = nullptr;
-		Coin* aTopCoin = nullptr;
-		while (IterateCoins(aCoin))
+		Pickup* aPickup = nullptr;
+		Pickup* aTopPickup = nullptr;
+		while (IteratePickups(aPickup))
 		{
-			HitResult aHitResultCoin;
-			if (aCoin->MouseHitTest(x, y, &aHitResultCoin))
+			HitResult aHitResultPickup;
+			if (aPickup->MouseHitTest(x, y, &aHitResultPickup))
 			{
-				aCoin = (Coin*)aHitResultCoin.mObject;
-				if (aTopCoin == nullptr || aCoin->mDrawPhase >= aTopCoin->mDrawPhase)
+				aPickup = (Pickup*)aHitResultPickup.mObject;
+				if (aTopPickup == nullptr || aPickup->mDrawPhase >= aTopPickup->mDrawPhase)
 				{
-					theHitResult->mObjectType = aHitResultCoin.mObjectType;
-					theHitResult->mObject = aCoin;
-					aTopCoin = aCoin;
+					theHitResult->mObjectType = aHitResultPickup.mObjectType;
+					theHitResult->mObject = aPickup;
+					aTopPickup = aPickup;
 				}
 			}
 		}
-		if (aTopCoin)
+		if (aTopPickup)
 		{
 			return true;
 		}
@@ -5955,156 +5941,110 @@ bool Board::MouseHitTest(int x, int y, HitResult* theHitResult)
 	return false;
 }
 
-namespace
-{
-// Board::PickUpTool 分发表：表内匿名 lambda = 原 case 体逐句迁移（生成器 +
-// 逆变换 token 对拍 0 差异）；default 具名并被缺槽/越界复用。
-using PickUpToolCaseFn = void (*)(Board&);
-
-// 原 default（无 case 的 12 型与表外哨兵共用）
-void PickUpToolDefault(Board& b)
-{
-    		TOD_ASSERT(false);
-}
-
-// 匿名 lambda 函数指针表，行序 = GameObjectType 枚举值序（0..21）。
-constexpr PickUpToolCaseFn kPickUpToolCases[(int)GameObjectType::OBJECT_TYPE_TREE_OF_WISDOM + 1] = {
-    &PickUpToolDefault,  // 0 OBJECT_TYPE_NONE（原 default）
-    &PickUpToolDefault,  // 1 OBJECT_TYPE_PLANT（原 default）
-    &PickUpToolDefault,  // 2 OBJECT_TYPE_PROJECTILE（原 default）
-    &PickUpToolDefault,  // 3 OBJECT_TYPE_COIN（原 default）
-    &PickUpToolDefault,  // 4 OBJECT_TYPE_SEEDPACKET（原 default）
-    // 原 case OBJECT_TYPE_SHOVEL
-    [](Board& b)
-    {
-    		if (b.mTutorialState == TutorialState::TUTORIAL_SHOVEL_PICKUP)
-    		{
-    			b.SetTutorialState(TutorialState::TUTORIAL_SHOVEL_DIG);
-    		}
-    		b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_SHOVEL;
-    		b.mApp->PlayFoley(FoleyType::FOLEY_SHOVEL);
-    },  // 5 OBJECT_TYPE_SHOVEL
-    // 原 case OBJECT_TYPE_WATERING_CAN
-    [](Board& b)
-    {
-    		if (b.mTutorialState == TutorialState::TUTORIAL_ZEN_GARDEN_PICKUP_WATER)
-    		{
-    			b.mTutorialState = TutorialState::TUTORIAL_ZEN_GARDEN_WATER_PLANT;
-    			b.DisplayAdvice(gStr.ADVICE_ZEN_GARDEN_WATER_PLANT, MessageStyle::MESSAGE_STYLE_ZEN_GARDEN_LONG, AdviceType::ADVICE_NONE);
-    			b.TutorialArrowRemove();
-    		}
-    		b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_WATERING_CAN;
-    		b.mApp->PlayFoley(FoleyType::FOLEY_DROP);
-    },  // 6 OBJECT_TYPE_WATERING_CAN
-    // 原 case OBJECT_TYPE_FERTILIZER
-    [](Board& b)
-    {
-    		if (b.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_FERTILIZER] > PURCHASE_COUNT_OFFSET)
-    		{
-    			b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_FERTILIZER;
-    			b.mApp->PlayFoley(FoleyType::FOLEY_DROP);
-    		}
-    		else
-    		{
-    			b.mApp->PlaySample(Sexy::SOUND_BUZZER);
-    		}
-    },  // 7 OBJECT_TYPE_FERTILIZER
-    // 原 case OBJECT_TYPE_BUG_SPRAY
-    [](Board& b)
-    {
-    		if (b.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_BUG_SPRAY] > PURCHASE_COUNT_OFFSET)
-    		{
-    			b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_BUG_SPRAY;
-    			b.mApp->PlayFoley(FoleyType::FOLEY_DROP);
-    		}
-    		else
-    		{
-    			b.mApp->PlaySample(Sexy::SOUND_BUZZER);
-    		}
-    },  // 8 OBJECT_TYPE_BUG_SPRAY
-    // 原 case OBJECT_TYPE_PHONOGRAPH
-    [](Board& b)
-    {
-    		b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PHONOGRAPH;
-    		b.mApp->PlayFoley(FoleyType::FOLEY_DROP);
-    },  // 9 OBJECT_TYPE_PHONOGRAPH
-    // 原 case OBJECT_TYPE_CHOCOLATE
-    [](Board& b)
-    {
-    		if (b.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] > PURCHASE_COUNT_OFFSET)
-    		{
-    			b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_CHOCOLATE;
-    			b.mApp->PlayFoley(FoleyType::FOLEY_DROP);
-    		}
-    		else
-    		{
-    			b.mApp->PlaySample(Sexy::SOUND_BUZZER);
-    		}
-    },  // 10 OBJECT_TYPE_CHOCOLATE
-    // 原 case OBJECT_TYPE_GLOVE
-    [](Board& b)
-    {
-    		b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_GLOVE;
-    		b.mApp->PlayFoley(FoleyType::FOLEY_DROP);
-    },  // 11 OBJECT_TYPE_GLOVE
-    // 原 case OBJECT_TYPE_MONEY_SIGN
-    [](Board& b)
-    {
-    		b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_MONEY_SIGN;
-    		b.mApp->PlayFoley(FoleyType::FOLEY_DROP);
-    },  // 12 OBJECT_TYPE_MONEY_SIGN
-    // 原 case OBJECT_TYPE_WHEELBARROW
-    [](Board& b)
-    {
-    		b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_WHEEELBARROW;
-    		b.mApp->PlayFoley(FoleyType::FOLEY_DROP);
-    },  // 13 OBJECT_TYPE_WHEELBARROW
-    // 原 case OBJECT_TYPE_TREE_FOOD
-    [](Board& b)
-    {
-    		if (b.mChallenge->TreeOfWisdomCanFeed())
-    		{
-    			if (b.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_TREE_FOOD] > PURCHASE_COUNT_OFFSET)
-    			{
-    				b.mCursorObject->mCursorType = CursorType::CURSOR_TYPE_TREE_FOOD;
-    				b.mApp->PlayFoley(FoleyType::FOLEY_DROP);
-    			}
-    			else
-    			{
-    				b.mApp->PlaySample(Sexy::SOUND_BUZZER);
-    			}
-    		}
-    },  // 14 OBJECT_TYPE_TREE_FOOD
-    &PickUpToolDefault,  // 15 OBJECT_TYPE_NEXT_GARDEN（原 default）
-    &PickUpToolDefault,  // 16 OBJECT_TYPE_MENU_BUTTON（原 default）
-    &PickUpToolDefault,  // 17 OBJECT_TYPE_STORE_BUTTON（原 default）
-    &PickUpToolDefault,  // 18 OBJECT_TYPE_SLOT_MACHINE_HANDLE（原 default）
-    &PickUpToolDefault,  // 19 OBJECT_TYPE_SCARY_POT（原 default）
-    &PickUpToolDefault,  // 20 OBJECT_TYPE_STINKY（原 default）
-    &PickUpToolDefault,  // 21 OBJECT_TYPE_TREE_OF_WISDOM（原 default）
-};
-static_assert(sizeof(kPickUpToolCases) / sizeof(kPickUpToolCases[0]) ==
-    (int)GameObjectType::OBJECT_TYPE_TREE_OF_WISDOM + 1, "kPickUpToolCases 槽位数须与 GameObjectType 枚举同步");
-}  // namespace
-
 //0x411C10
 void Board::PickUpTool(GameObjectType theObjectType)
 {
 	if (mPaused || (mApp->mGameScene != GameScenes::SCENE_PLAYING && !mCutScene->IsInShovelTutorial()))
 		return;
 
-	// C 形态 -> 匿名 lambda 函数指针表：行序 = GameObjectType 枚举序（0..21）。
-	// default（TOD_ASSERT）具名并被缺槽与越界分支复用。
-	const unsigned anObjectTypeIndex = static_cast<unsigned>(theObjectType);
-	if (anObjectTypeIndex <= static_cast<unsigned>(GameObjectType::OBJECT_TYPE_TREE_OF_WISDOM))
+	switch (theObjectType)
 	{
-		kPickUpToolCases[anObjectTypeIndex](*this);
+	case GameObjectType::OBJECT_TYPE_SHOVEL: {
+	    if (this->mTutorialState == TutorialState::TUTORIAL_SHOVEL_PICKUP)
+	    {
+	        this->SetTutorialState(TutorialState::TUTORIAL_SHOVEL_DIG);
+	    }
+	    this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_SHOVEL;
+	    this->mApp->PlayFoley(FoleyType::FOLEY_SHOVEL);
+	    break;
 	}
-	else
-	{
-		PickUpToolDefault(*this);
+	case GameObjectType::OBJECT_TYPE_WATERING_CAN: {
+	    if (this->mTutorialState == TutorialState::TUTORIAL_ZEN_GARDEN_PICKUP_WATER)
+	    {
+	        this->mTutorialState = TutorialState::TUTORIAL_ZEN_GARDEN_WATER_PLANT;
+	        this->DisplayAdvice(gStr.ADVICE_ZEN_GARDEN_WATER_PLANT, MessageStyle::MESSAGE_STYLE_ZEN_GARDEN_LONG,
+	                            AdviceType::ADVICE_NONE);
+	        this->TutorialArrowRemove();
+	    }
+	    this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_WATERING_CAN;
+	    this->mApp->PlayFoley(FoleyType::FOLEY_DROP);
+	    break;
 	}
-
+	case GameObjectType::OBJECT_TYPE_FERTILIZER: {
+	    if (this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_FERTILIZER] > PURCHASE_COUNT_OFFSET)
+	    {
+	        this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_FERTILIZER;
+	        this->mApp->PlayFoley(FoleyType::FOLEY_DROP);
+	    }
+	    else
+	    {
+	        this->mApp->PlaySample(Sexy::SOUND_BUZZER);
+	    }
+	    break;
+	}
+	case GameObjectType::OBJECT_TYPE_BUG_SPRAY: {
+	    if (this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_BUG_SPRAY] > PURCHASE_COUNT_OFFSET)
+	    {
+	        this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_BUG_SPRAY;
+	        this->mApp->PlayFoley(FoleyType::FOLEY_DROP);
+	    }
+	    else
+	    {
+	        this->mApp->PlaySample(Sexy::SOUND_BUZZER);
+	    }
+	    break;
+	}
+	case GameObjectType::OBJECT_TYPE_PHONOGRAPH: {
+	    this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PHONOGRAPH;
+	    this->mApp->PlayFoley(FoleyType::FOLEY_DROP);
+	    break;
+	}
+	case GameObjectType::OBJECT_TYPE_CHOCOLATE: {
+	    if (this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] > PURCHASE_COUNT_OFFSET)
+	    {
+	        this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_CHOCOLATE;
+	        this->mApp->PlayFoley(FoleyType::FOLEY_DROP);
+	    }
+	    else
+	    {
+	        this->mApp->PlaySample(Sexy::SOUND_BUZZER);
+	    }
+	    break;
+	}
+	case GameObjectType::OBJECT_TYPE_GLOVE: {
+	    this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_GLOVE;
+	    this->mApp->PlayFoley(FoleyType::FOLEY_DROP);
+	    break;
+	}
+	case GameObjectType::OBJECT_TYPE_MONEY_SIGN: {
+	    this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_MONEY_SIGN;
+	    this->mApp->PlayFoley(FoleyType::FOLEY_DROP);
+	    break;
+	}
+	case GameObjectType::OBJECT_TYPE_WHEELBARROW: {
+	    this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_WHEEELBARROW;
+	    this->mApp->PlayFoley(FoleyType::FOLEY_DROP);
+	    break;
+	}
+	case GameObjectType::OBJECT_TYPE_TREE_FOOD: {
+	    if (this->mChallenge->TreeOfWisdomCanFeed())
+	    {
+	        if (this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_TREE_FOOD] > PURCHASE_COUNT_OFFSET)
+	        {
+	            this->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_TREE_FOOD;
+	            this->mApp->PlayFoley(FoleyType::FOLEY_DROP);
+	        }
+	        else
+	        {
+	            this->mApp->PlaySample(Sexy::SOUND_BUZZER);
+	        }
+	    }
+	    break;
+	}
+	default:
+	    TOD_ASSERT(false);
+	    break;
+	}
 
 	mCursorObject->mType = SeedType::SEED_NONE;
 }
@@ -6178,12 +6118,12 @@ void Board::MouseDown(int x, int y, int theClickCount)
 			return;
 		}
 	}
-	else if (aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_COIN && theClickCount >= 0)
+	else if (aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_PICKUP && theClickCount >= 0)
 	{
-		Coin* aCoin = (Coin*)aHitResult.mObject;
-		if (aCoin->mBoard)
+		Pickup* aPickup = (Pickup*)aHitResult.mObject;
+		if (aPickup->mBoard)
 		{
-			aCoin->MouseDown(x, y, theClickCount);
+			aPickup->MouseDown(x, y, theClickCount);
 		}
 		UpdateCursor();
 		return;
@@ -6305,7 +6245,7 @@ void Board::ClearCursor()
 	mCursorObject->mType = SeedType::SEED_NONE;
 	mCursorObject->mCursorType = CursorType::CURSOR_TYPE_NORMAL;
 	mCursorObject->mSeedBankIndex = -1;
-	mCursorObject->mCoinID = CoinID::COINID_NULL;
+	mCursorObject->mPickupID = PickupID::PICKUPID_NULL;
 	mCursorObject->mDuplicatorPlantID = PlantID::PLANTID_NULL;
 	mCursorObject->mCobCannonPlantID = PlantID::PLANTID_NULL;
 	mCursorObject->mGlovePlantID = PlantID::PLANTID_NULL;
@@ -6348,9 +6288,6 @@ bool Board::CanInteractWithBoardButtons()
 
 namespace
 {
-// 商店按钮点击动作表（B/C 形态折衷——动作枚举表）：GameMode 直下标，None = 原链落空（不响应）。
-// 异构动作体保留在调用点 switch（不改头文件签名）；原 UPSELL 分支（else if (false)）已删，
-// 对应 GAMEMODE_UPSELL 枚举不存在，无槽可挂。
 enum class StoreButtonAction
 {
 	None,
@@ -6868,7 +6805,7 @@ void Board::UpdateGameObjects(std::uint64_t theLevelDeltaNs)
 		while (IterateZombies(winner))
 		{
 			if (winner->mFromWave != Zombie::ZOMBIE_WAVE_WINNER) continue;
-			for (const auto id : {winner->mBodyReanimID,winner->SpecialHeadID(),winner->AvatarID(),
+			for (const auto id : {winner->mBodyReanimID,winner->SpecialHeadID(),
 				winner->mMoweredReanimID,winner->BossBallID()})
 			{
 				bindAnimation(id,ReanimTimeDomain::Visual,visualNowNs);
@@ -6895,7 +6832,7 @@ void Board::UpdateGameObjects(std::uint64_t theLevelDeltaNs)
 		const bool onBoard = aZombie->IsOnBoard();
 		const auto domain = onBoard ? animationDomain : ReanimTimeDomain::Visual;
 		const auto nowNs = onBoard ? animationNowNs : visualNowNs;
-		for (const auto id : {aZombie->mBodyReanimID,aZombie->SpecialHeadID(),aZombie->AvatarID(),
+		for (const auto id : {aZombie->mBodyReanimID,aZombie->SpecialHeadID(),
 			aZombie->mMoweredReanimID,aZombie->BossBallID()}) bindAnimation(id,domain,nowNs);
 		if (auto* attachment=mApp->mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
 			static_cast<unsigned int>(aZombie->mAttachmentID)))
@@ -6912,10 +6849,10 @@ void Board::UpdateGameObjects(std::uint64_t theLevelDeltaNs)
     while (!survivalRepick && IterateProjectiles(aProjectile))
 		aProjectile->Update();
 
-	Coin* aCoin = nullptr;
-	while (IterateCoins(aCoin))
+	Pickup* aPickup = nullptr;
+	while (IteratePickups(aPickup))
 	{
-		aCoin->Update();
+		aPickup->Update();
 	}
 
 	LawnMower* aLawnMower = nullptr;
@@ -6991,9 +6928,6 @@ void Board::PuzzleSaveStreak()
 
 namespace
 {
-// 僵尸进屋结算类型表（B/C 形态折衷——类型枚举表）：GameMode 直下标。
-// [70] PUZZLE_I_ZOMBIE_ENDLESS 与 [60] SCARY_POTTER_ENDLESS → EndlessPuzzleMsg
-// （原链 Endless 判定先于 IsIZombieLevel，次序并入槽位）；其余（含冒险）→ Cutscene = 原末支 else。
 enum class ZombiesWonKind
 {
 	Cutscene,
@@ -7250,8 +7184,8 @@ void Board::UpdateSunSpawning()
 
 	mNumSunsFallen++;
 	mSunCountDown.Arm(mFieldTimeNs, std::min(SUN_COUNTDOWN_MAX, SUN_COUNTDOWN + mNumSunsFallen * 10) + Rand(SUN_COUNTDOWN_RANGE));
-	CoinType aSunType = mApp->mGameMode == GameMode::GAMEMODE_LIMBO_SUNNY_DAY ? CoinType::COIN_LARGESUN : CoinType::COIN_SUN;
-	AddCoin(RandRangeInt(100, 649), 60, aSunType, CoinMotion::COIN_MOTION_FROM_SKY);
+	PickupType aSunType = mApp->mGameMode == GameMode::GAMEMODE_LIMBO_SUNNY_DAY ? PickupType::PICKUP_LARGESUN : PickupType::PICKUP_SUN;
+	AddPickup(RandRangeInt(100, 649), 60, aSunType, PickupMotion::PICKUP_MOTION_FROM_SKY);
 }
 
 //0x413C00
@@ -7613,12 +7547,7 @@ void Board::UpdateTutorial()
 
 namespace
 {
-// Board::SetTutorialState 分发表：表内匿名 lambda = 原 case 体逐句迁移
-//（生成器 + 逆变换 token 对拍 0 差异）；default 空操作具名补缺槽。
-using TutorialStateCaseFn = void (*)(Board&);
 
-// 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-// 原 case TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER, TUTORIAL_MORESUN_PICK_UP_SUNFLOWER
 void TutorialCaseTutorialLevel2PickUpSunflower(Board& b)
 {
 		const auto card = LandscapeHud::PacketBounds(b,1);
@@ -7626,153 +7555,121 @@ void TutorialCaseTutorialLevel2PickUpSunflower(Board& b)
                                 b.mLandscapeHud ? card.mY : b.mSeedBank->mY+b.mSeedBank->mSeedPackets[1].mY);
 }
 
-// 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-// 原 case TUTORIAL_LEVEL_2_PLANT_SUNFLOWER, TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER, TUTORIAL_MORESUN_PLANT_SUNFLOWER, TUTORIAL_MORESUN_REFRESH_SUNFLOWER
 void TutorialCaseTutorialLevel2PlantSunflower(Board& b)
 {
     		b.TutorialArrowRemove();
 }
 
-// 原 default（无 case 的 14 型（空操作）共用）
-void TutorialCaseDefault(Board& b)
-{
-
-}
-
-// 匿名 lambda 函数指针表，行序 = TutorialState 枚举值序（0..30）。
-constexpr TutorialStateCaseFn kTutorialStateCases[(int)TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED + 1] = {
-    &TutorialCaseDefault,  // 0 TUTORIAL_OFF（原 default）
-    // 原 case TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER
-    [](Board& b)
-    {
-    		if (b.mPlants.mSize == 0)
-    		{
-    			float aPosX = b.mSeedBank->mX + b.mSeedBank->mSeedPackets[0].mX;
-    			float aPosY = b.mSeedBank->mY + b.mSeedBank->mSeedPackets[0].mY;
-			if (b.mLandscapeHud) {const auto card=LandscapeHud::PacketBounds(b,0);aPosX=card.mX-b.mApp->mScreenBounds.mX;aPosY=card.mY;}
-            b.TutorialArrowShow(aPosX, aPosY);
-    			b.DisplayAdvice(gStr.ADVICE_CLICK_SEED_PACKET, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
-    		}
-    		else
-    		{
-    			b.DisplayAdvice(gStr.ADVICE_ENOUGH_SUN, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
-				b.mTutorialTimer.Arm(b.mBoardUiTimeNs, 400);
-    		}
-    },  // 1 TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER
-    // 原 case TUTORIAL_LEVEL_1_PLANT_PEASHOOTER
-    [](Board& b)
-    {
-			b.mTutorialTimer.Arm(b.mBoardUiTimeNs, -1);
-    		b.TutorialArrowRemove();
-    		if (b.mPlants.mSize == 0)
-    		{
-    			b.DisplayAdvice(gStr.ADVICE_CLICK_ON_GRASS, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
-    		}
-    		else
-    		{
-    			b.ClearAdvice(AdviceType::ADVICE_NONE);
-    		}
-    },  // 2 TUTORIAL_LEVEL_1_PLANT_PEASHOOTER
-    // 原 case TUTORIAL_LEVEL_1_REFRESH_PEASHOOTER
-    [](Board& b)
-    {
-    		b.DisplayAdvice(gStr.ADVICE_PLANTED_PEASHOOTER, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
-			b.mSunCountDown.Arm(b.mFieldTimeNs, 400);
-    },  // 3 TUTORIAL_LEVEL_1_REFRESH_PEASHOOTER
-    // 原 case TUTORIAL_LEVEL_1_COMPLETED
-    [](Board& b)
-    {
-    		b.DisplayAdvice(gStr.ADVICE_ZOMBIE_ONSLAUGHT, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_NONE);
-		b.mNextZombieWaveTimeNs = static_cast<long long>(b.mLevelTimeNs) + 990'000'000LL;
-		b.mZombieWaveCountdownDurationNs = b.mNextZombieWaveTimeNs - static_cast<long long>(b.mLevelTimeNs);
-    },  // 4 TUTORIAL_LEVEL_1_COMPLETED
-    &TutorialCaseTutorialLevel2PickUpSunflower,  // 5 TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER（共体）
-    &TutorialCaseTutorialLevel2PlantSunflower,  // 6 TUTORIAL_LEVEL_2_PLANT_SUNFLOWER（共体）
-    &TutorialCaseTutorialLevel2PlantSunflower,  // 7 TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER（共体）
-    // 原 case TUTORIAL_LEVEL_2_COMPLETED
-    [](Board& b)
-    {
-    		if (b.mCurrentWave == 0)
-    		{
-			b.mNextZombieWaveTimeNs = static_cast<long long>(b.mLevelTimeNs) + 9'990'000'000LL;
-			b.mZombieWaveCountdownDurationNs = b.mNextZombieWaveTimeNs - static_cast<long long>(b.mLevelTimeNs);
-    		}
-    },  // 8 TUTORIAL_LEVEL_2_COMPLETED
-    &TutorialCaseTutorialLevel2PickUpSunflower,  // 9 TUTORIAL_MORESUN_PICK_UP_SUNFLOWER（共体）
-    &TutorialCaseTutorialLevel2PlantSunflower,  // 10 TUTORIAL_MORESUN_PLANT_SUNFLOWER（共体）
-    &TutorialCaseTutorialLevel2PlantSunflower,  // 11 TUTORIAL_MORESUN_REFRESH_SUNFLOWER（共体）
-    &TutorialCaseDefault,  // 12 TUTORIAL_MORESUN_COMPLETED（原 default）
-    // 原 case TUTORIAL_SLOT_MACHINE_PULL
-    [](Board& b)
-    {
-    		b.DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_PULL, MessageStyle::MESSAGE_STYLE_SLOT_MACHINE, AdviceType::ADVICE_SLOT_MACHINE_PULL);
-    },  // 13 TUTORIAL_SLOT_MACHINE_PULL
-    // 原 case TUTORIAL_SLOT_MACHINE_COMPLETED
-    [](Board& b)
-    {
-    		b.ClearAdvice(AdviceType::ADVICE_SLOT_MACHINE_PULL);
-		// SetTutorialState runs this entry handler even when the state did not
-		// change: every successful handle pull also reports COMPLETED. Only the
-		// first PULL -> COMPLETED transition releases the held spawn interval.
-		// Re-arming it on every roll lets frequent pulls postpone waves forever.
-		if (b.mTutorialState == TutorialState::TUTORIAL_SLOT_MACHINE_PULL)
-			b.mNextZombieWaveTimeNs = static_cast<long long>(b.mLevelTimeNs) + b.mZombieWaveCountdownDurationNs;
-    },  // 14 TUTORIAL_SLOT_MACHINE_COMPLETED
-    // 原 case TUTORIAL_SHOVEL_PICKUP
-    [](Board& b)
-    {
-    		b.DisplayAdvice(gStr.ADVICE_CLICK_SHOVEL, MessageStyle::MESSAGE_STYLE_HINT_STAY, AdviceType::ADVICE_NONE);
-    		Rect aShovelButtonRect = b.GetShovelButtonRect();
-			int aPosX = aShovelButtonRect.mX - b.mApp->mScreenBounds.mX + aShovelButtonRect.mWidth / 2 - 25;
-    		int aPosY = aShovelButtonRect.mY + aShovelButtonRect.mHeight - 65;
-    		b.TutorialArrowShow(aPosX, aPosY);
-    },  // 15 TUTORIAL_SHOVEL_PICKUP
-    // 原 case TUTORIAL_SHOVEL_DIG
-    [](Board& b)
-    {
-    		b.DisplayAdvice(gStr.ADVICE_CLICK_PLANT, MessageStyle::MESSAGE_STYLE_HINT_STAY, AdviceType::ADVICE_NONE);
-    		b.TutorialArrowRemove();
-    },  // 16 TUTORIAL_SHOVEL_DIG
-    // 原 case TUTORIAL_SHOVEL_KEEP_DIGGING
-    [](Board& b)
-    {
-    		b.DisplayAdvice(gStr.ADVICE_KEEP_DIGGING, MessageStyle::MESSAGE_STYLE_HINT_STAY, AdviceType::ADVICE_NONE);
-    },  // 17 TUTORIAL_SHOVEL_KEEP_DIGGING
-    // 原 case TUTORIAL_SHOVEL_COMPLETED
-    [](Board& b)
-    {
-    		b.ClearAdvice(AdviceType::ADVICE_NONE);
-    		b.mCutScene->mCutsceneTime = 1500;
-    		b.mCutScene->mCrazyDaveDialogStart = 2410;
-    },  // 18 TUTORIAL_SHOVEL_COMPLETED
-    &TutorialCaseDefault,  // 19 TUTORIAL_ZOMBIQUARIUM_BUY_SNORKEL（原 default）
-    &TutorialCaseDefault,  // 20 TUTORIAL_ZOMBIQUARIUM_BOUGHT_SNORKEL（原 default）
-    &TutorialCaseDefault,  // 21 TUTORIAL_ZOMBIQUARIUM_CLICK_TROPHY（原 default）
-    &TutorialCaseDefault,  // 22 TUTORIAL_ZEN_GARDEN_PICKUP_WATER（原 default）
-    &TutorialCaseDefault,  // 23 TUTORIAL_ZEN_GARDEN_WATER_PLANT（原 default）
-    &TutorialCaseDefault,  // 24 TUTORIAL_ZEN_GARDEN_KEEP_WATERING（原 default）
-    &TutorialCaseDefault,  // 25 TUTORIAL_ZEN_GARDEN_VISIT_STORE（原 default）
-    &TutorialCaseDefault,  // 26 TUTORIAL_ZEN_GARDEN_FERTILIZE_PLANTS（原 default）
-    &TutorialCaseDefault,  // 27 TUTORIAL_ZEN_GARDEN_COMPLETED（原 default）
-    &TutorialCaseDefault,  // 28 TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED（原 default）
-    &TutorialCaseDefault,  // 29 TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED（原 default）
-    &TutorialCaseDefault,  // 30 TUTORIAL_WHACK_A_ZOMBIE_COMPLETED（原 default）
-};
-static_assert(sizeof(kTutorialStateCases) / sizeof(kTutorialStateCases[0]) ==
-    (int)TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED + 1, "kTutorialStateCases 槽位数须与 TutorialState 枚举同步");
 }  // namespace
 
 //0x414CB0
 void Board::SetTutorialState(TutorialState theTutorialState)
 {
-	// C 形态 -> 匿名 lambda 函数指针表：行序 = TutorialState 枚举序（0..30）。
-	// 原 default 空操作——缺槽/越界均无操作。
-	const unsigned aStateIndex = static_cast<unsigned>(theTutorialState);
-	if (aStateIndex <= static_cast<unsigned>(TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED))
+	switch (theTutorialState)
 	{
-		kTutorialStateCases[aStateIndex](*this);
+	case TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER: {
+	    if (this->mPlants.mSize == 0)
+	    {
+	        float aPosX = this->mSeedBank->mX + this->mSeedBank->mSeedPackets[0].mX;
+	        float aPosY = this->mSeedBank->mY + this->mSeedBank->mSeedPackets[0].mY;
+	        if (this->mLandscapeHud)
+	        {
+	            const auto card = LandscapeHud::PacketBounds(*this, 0);
+	            aPosX = card.mX - this->mApp->mScreenBounds.mX;
+	            aPosY = card.mY;
+	        }
+	        this->TutorialArrowShow(aPosX, aPosY);
+	        this->DisplayAdvice(gStr.ADVICE_CLICK_SEED_PACKET, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY,
+	                            AdviceType::ADVICE_NONE);
+	    }
+	    else
+	    {
+	        this->DisplayAdvice(gStr.ADVICE_ENOUGH_SUN, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
+	        this->mTutorialTimer.Arm(this->mBoardUiTimeNs, 400);
+	    }
+	    break;
 	}
-
+	case TutorialState::TUTORIAL_LEVEL_1_PLANT_PEASHOOTER: {
+	    this->mTutorialTimer.Arm(this->mBoardUiTimeNs, -1);
+	    this->TutorialArrowRemove();
+	    if (this->mPlants.mSize == 0)
+	    {
+	        this->DisplayAdvice(gStr.ADVICE_CLICK_ON_GRASS, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
+	    }
+	    else
+	    {
+	        this->ClearAdvice(AdviceType::ADVICE_NONE);
+	    }
+	    break;
+	}
+	case TutorialState::TUTORIAL_LEVEL_1_REFRESH_PEASHOOTER: {
+	    this->DisplayAdvice(gStr.ADVICE_PLANTED_PEASHOOTER, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
+	    this->mSunCountDown.Arm(this->mFieldTimeNs, 400);
+	    break;
+	}
+	case TutorialState::TUTORIAL_LEVEL_1_COMPLETED: {
+	    this->DisplayAdvice(gStr.ADVICE_ZOMBIE_ONSLAUGHT, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_NONE);
+	    this->mNextZombieWaveTimeNs = static_cast<long long>(this->mLevelTimeNs) + 990'000'000LL;
+	    this->mZombieWaveCountdownDurationNs = this->mNextZombieWaveTimeNs - static_cast<long long>(this->mLevelTimeNs);
+	    break;
+	}
+	case TutorialState::TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER:
+	case TutorialState::TUTORIAL_MORESUN_PICK_UP_SUNFLOWER:
+	    TutorialCaseTutorialLevel2PickUpSunflower(*this);
+	    break;
+	case TutorialState::TUTORIAL_LEVEL_2_PLANT_SUNFLOWER:
+	case TutorialState::TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER:
+	case TutorialState::TUTORIAL_MORESUN_PLANT_SUNFLOWER:
+	case TutorialState::TUTORIAL_MORESUN_REFRESH_SUNFLOWER:
+	    TutorialCaseTutorialLevel2PlantSunflower(*this);
+	    break;
+	case TutorialState::TUTORIAL_LEVEL_2_COMPLETED: {
+	    if (this->mCurrentWave == 0)
+	    {
+	        this->mNextZombieWaveTimeNs = static_cast<long long>(this->mLevelTimeNs) + 9'990'000'000LL;
+	        this->mZombieWaveCountdownDurationNs = this->mNextZombieWaveTimeNs - static_cast<long long>(this->mLevelTimeNs);
+	    }
+	    break;
+	}
+	case TutorialState::TUTORIAL_SLOT_MACHINE_PULL:
+	    this->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_PULL, MessageStyle::MESSAGE_STYLE_SLOT_MACHINE,
+	                        AdviceType::ADVICE_SLOT_MACHINE_PULL);
+	    break;
+	case TutorialState::TUTORIAL_SLOT_MACHINE_COMPLETED: {
+	    this->ClearAdvice(AdviceType::ADVICE_SLOT_MACHINE_PULL);
+	    // SetTutorialState runs this entry handler even when the state did not
+	    // change: every successful handle pull also reports COMPLETED. Only the
+	    // first PULL -> COMPLETED transition releases the held spawn interval.
+	    // Re-arming it on every roll lets frequent pulls postpone waves forever.
+	    if (this->mTutorialState == TutorialState::TUTORIAL_SLOT_MACHINE_PULL)
+	        this->mNextZombieWaveTimeNs = static_cast<long long>(this->mLevelTimeNs) + this->mZombieWaveCountdownDurationNs;
+	    break;
+	}
+	case TutorialState::TUTORIAL_SHOVEL_PICKUP: {
+	    this->DisplayAdvice(gStr.ADVICE_CLICK_SHOVEL, MessageStyle::MESSAGE_STYLE_HINT_STAY, AdviceType::ADVICE_NONE);
+	    Rect aShovelButtonRect = this->GetShovelButtonRect();
+	    int aPosX = aShovelButtonRect.mX - this->mApp->mScreenBounds.mX + aShovelButtonRect.mWidth / 2 - 25;
+	    int aPosY = aShovelButtonRect.mY + aShovelButtonRect.mHeight - 65;
+	    this->TutorialArrowShow(aPosX, aPosY);
+	    break;
+	}
+	case TutorialState::TUTORIAL_SHOVEL_DIG: {
+	    this->DisplayAdvice(gStr.ADVICE_CLICK_PLANT, MessageStyle::MESSAGE_STYLE_HINT_STAY, AdviceType::ADVICE_NONE);
+	    this->TutorialArrowRemove();
+	    break;
+	}
+	case TutorialState::TUTORIAL_SHOVEL_KEEP_DIGGING:
+	    this->DisplayAdvice(gStr.ADVICE_KEEP_DIGGING, MessageStyle::MESSAGE_STYLE_HINT_STAY, AdviceType::ADVICE_NONE);
+	    break;
+	case TutorialState::TUTORIAL_SHOVEL_COMPLETED: {
+	    this->ClearAdvice(AdviceType::ADVICE_NONE);
+	    this->mCutScene->mCutsceneTime = 1500;
+	    this->mCutScene->mCrazyDaveDialogStart = 2410;
+	    break;
+	}
+	default:
+	    break;
+	}
 
 	mTutorialState = theTutorialState;
 }
@@ -8240,14 +8137,10 @@ static void DrawBoardSeedBankParticle(Board& theBoard, TodParticleCluster& thePa
 	theParticle.Draw(&aBankGraphics, theNow);
 }
 
-static void DrawBoardCoin(Coin& theCoin, Graphics* g)
+static void DrawBoardPickup(Pickup& thePickup, Graphics* g)
 {
-	const float x = g->mTransX, y = g->mTransY;
-	if (theCoin.BeginDraw(g))
-	{
-		theCoin.Draw(g);
-		theCoin.EndDraw(g, x, y);
-	}
+    if (thePickup.mVisible)
+        thePickup.Draw(g);
 }
 
 static void DrawBoardParticle(Board& theBoard, TodParticleCluster& theParticle, Graphics* g)
@@ -8977,7 +8870,7 @@ void Board::DrawGameObjects(Graphics* g)
 			case Source::Animation:
 			case Source::ImpactAnimation:
 			case Source::Sleep: return &aAnimationPool.mBlock[theSlot].mItem;
-			case Source::Coin: return &mCoins.mBlock[theSlot].mItem;
+			case Source::Pickup: return &mPickups.mBlock[theSlot].mItem;
 			case Source::ProjectileShadow:
 			case Source::Projectile: return &mProjectiles.mBlock[theSlot].mItem;
 			case Source::GroundIce:
@@ -9110,9 +9003,9 @@ void Board::DrawGameObjects(Graphics* g)
 				for (const auto aSlot : aSlots)
 					aAnimationPool.mBlock[aSlot].mItem.Draw(g);
 				break;
-			case Source::Coin:
+			case Source::Pickup:
 				for (const auto aSlot : aSlots)
-					DrawBoardCoin(mCoins.mBlock[aSlot].mItem, g);
+					DrawBoardPickup(mPickups.mBlock[aSlot].mItem, g);
 				break;
 			case Source::Zombie:
 				for (const auto aSlot : aSlots)
@@ -9276,7 +9169,7 @@ void Board::DrawGameObjects(Graphics* g)
 	if (aDelayedDraws.size)
 		drawOverlays();
 	drawBoundaryPass(BoardBoundaryPass::OffLawnAfterOverlay);
-	const auto drawScreenPass = [&](ScreenDrawPass thePass, std::initializer_list<CoinDrawPhase> theCoinPhases = {})
+	const auto drawScreenPass = [&](ScreenDrawPass thePass, std::initializer_list<PickupDrawPhase> thePickupPhases = {})
 	{
 		const auto aPass = static_cast<unsigned>(thePass);
 		auto aSources = mScreenForegroundSources[aPass];
@@ -9284,25 +9177,25 @@ void Board::DrawGameObjects(Graphics* g)
 		auto& aDraws = mScreenForegroundDraws[aPass];
 		if (aSources == 0 && aShots.empty())
 		{
-			for (const auto aPhase : theCoinPhases)
-				for (const auto aSlot : mCoinDrawSlots[static_cast<unsigned>(aPhase)])
-					DrawBoardCoin(mCoins.mBlock[aSlot].mItem, g);
+			for (const auto aPhase : thePickupPhases)
+				for (const auto aSlot : mPickupDrawSlots[static_cast<unsigned>(aPhase)])
+					DrawBoardPickup(mPickups.mBlock[aSlot].mItem, g);
 			return;
 		}
-		if (theCoinPhases.size() != 0)
+		if (thePickupPhases.size() != 0)
 		{
-			constexpr auto aCoinSource = static_cast<unsigned>(ForegroundSource::Coin);
-			auto& aCoins = aDraws[aCoinSource].mSorted;
+			constexpr auto aPickupSource = static_cast<unsigned>(ForegroundSource::Pickup);
+			auto& aCoins = aDraws[aPickupSource].mSorted;
 			aCoins.clear();
 			// The caller gives phases in draw order. Each bucket is already in slot order.
-			for (const auto aPhase : theCoinPhases)
+			for (const auto aPhase : thePickupPhases)
 			{
-				const auto aPosition = CoinPlacement(aPhase).mPosition;
-				for (const auto aSlot : mCoinDrawSlots[static_cast<unsigned>(aPhase)])
+				const auto aPosition = PickupPlacement(aPhase).mPosition;
+				for (const auto aSlot : mPickupDrawSlots[static_cast<unsigned>(aPhase)])
 					aCoins.push_back({aPosition, aSlot});
 			}
 			if (!aCoins.empty())
-				aSources |= 1u << aCoinSource;
+				aSources |= 1u << aPickupSource;
 		}
 		drawOrderedForeground(aDraws, aSources, aShots);
 	};
@@ -9311,17 +9204,17 @@ void Board::DrawGameObjects(Graphics* g)
 		mScreenForegroundSources[aLawnTop], mScreenProjectileSlots[aLawnTop], aRaisedArmor.View(mRaisedArmorOverflow));
 	if (StageHasFog())
 		DrawFog(g);
-	drawScreenPass(ScreenDrawPass::Fog, {CoinDrawPhase::FieldCard});
+	drawScreenPass(ScreenDrawPass::Fog, {PickupDrawPhase::FieldCard});
 	if (aDrawWeather)
 		mChallenge->DrawWeather(g);
 	drawScreenPass(ScreenDrawPass::Weather);
 	DrawUICoinBank(g);
-	drawScreenPass(ScreenDrawPass::CoinBank, {CoinDrawPhase::Bank});
+	drawScreenPass(ScreenDrawPass::CoinBank, {PickupDrawPhase::Bank});
 	DrawUITop(g);
 	drawScreenPass(ScreenDrawPass::UiTop);
 	if (aBottomUIOverlaysLawn)
 		DrawUIBottom(g);
-	drawScreenPass(ScreenDrawPass::AboveUi, {CoinDrawPhase::AboveUi, CoinDrawPhase::RewardSpread, CoinDrawPhase::CollectedSun});
+	drawScreenPass(ScreenDrawPass::AboveUi, {PickupDrawPhase::AboveUi, PickupDrawPhase::RewardSpread, PickupDrawPhase::CollectedSun});
 	DrawFadeOut(g);
 	drawScreenPass(ScreenDrawPass::AfterFade);
 
@@ -9753,132 +9646,6 @@ void Board::DrawZenWheelBarrowButton(Graphics* g, const Rect& aButtonRect, int t
 	}
 }
 
-namespace
-{
-// 禅境工具按钮绘制分发表（C 形态）：表内匿名 lambda = 原 if-else 分支体逐句迁移
-// （仅 this 成员改经 aBoard 引用）；行序 = GameObjectType 枚举值序（WATERING_CAN..TREE_FOOD
-// 共 9 槽，调用点按 aTool 平移下标）；NEXT_GARDEN 为异构体，保留在调用点。
-using ZenToolDrawFn = void (*)(Board&, Graphics*, const Rect&, int);
-constexpr ZenToolDrawFn kZenToolDraw[GameObjectType::OBJECT_TYPE_TREE_FOOD - GameObjectType::OBJECT_TYPE_WATERING_CAN + 1] = {
-	// 原 if aTool == OBJECT_TYPE_WATERING_CAN
-	[](Board& aBoard, Graphics* g, const Rect& aButtonRect, int aOffsetY)
-	{
-			if (aBoard.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_GOLD_WATERINGCAN])
-			{
-				g->DrawImage(Sexy::IMAGE_WATERINGCANGOLD, aButtonRect.mX - 2, aButtonRect.mY + aOffsetY - 6);
-			}
-			else
-			{
-				g->DrawImage(Sexy::IMAGE_WATERINGCAN, aButtonRect.mX - 2, aButtonRect.mY + aOffsetY - 6);
-			}
-	},  // 6 OBJECT_TYPE_WATERING_CAN
-	// 原 else if aTool == OBJECT_TYPE_FERTILIZER
-	[](Board& aBoard, Graphics* g, const Rect& aButtonRect, int aOffsetY)
-	{
-			int aCharges = aBoard.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_FERTILIZER] - PURCHASE_COUNT_OFFSET;
-			if (aCharges == 0)
-			{
-				g->mColorizeImages = true;
-				g->mColor = Color(96, 96, 96);
-			}
-			else if (aBoard.mTutorialState == TutorialState::TUTORIAL_ZEN_GARDEN_FERTILIZE_PLANTS)
-			{
-				g->mColorizeImages = true;
-				g->mColor = GetFlashingColorNs(aBoard.mLevelTimeNs, 750'000'000);
-			}
-			g->DrawImage(Sexy::IMAGE_FERTILIZER, aButtonRect.mX - 6, aButtonRect.mY + aOffsetY - 7);
-			g->mColorizeImages = false;
-
-			char aChargeBuf[16];
-			SexyString aChargeString(1, ('x'));
-			aChargeString += FormatInt(aChargeBuf, aCharges);
-			TodDrawString(g, aChargeString, aButtonRect.mX + 64, aButtonRect.mY + aOffsetY + 65, Sexy::FONT_HOUSEOFTERROR16, Color::White, DS_ALIGN_RIGHT);
-	},  // 7 OBJECT_TYPE_FERTILIZER
-	// 原 else if aTool == OBJECT_TYPE_BUG_SPRAY
-	[](Board& aBoard, Graphics* g, const Rect& aButtonRect, int aOffsetY)
-	{
-			int aCharges = aBoard.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_BUG_SPRAY] - PURCHASE_COUNT_OFFSET;
-			if (aCharges == 0)
-			{
-				g->mColorizeImages = true;
-				g->mColor = Color(128, 128, 128);
-			}
-			g->DrawImage(Sexy::IMAGE_BUG_SPRAY, aButtonRect.mX, aButtonRect.mY + aOffsetY - 1);
-			g->mColorizeImages = false;
-
-			char aChargeBuf[16];
-			SexyString aChargeString(1, ('x'));
-			aChargeString += FormatInt(aChargeBuf, aCharges);
-			TodDrawString(g, aChargeString, aButtonRect.mX + 64, aButtonRect.mY + aOffsetY + 65, Sexy::FONT_HOUSEOFTERROR16, Color::White, DS_ALIGN_RIGHT);
-	},  // 8 OBJECT_TYPE_BUG_SPRAY
-	// 原 else if aTool == OBJECT_TYPE_PHONOGRAPH
-	[](Board& aBoard, Graphics* g, const Rect& aButtonRect, int aOffsetY)
-	{
-			g->DrawImage(Sexy::IMAGE_PHONOGRAPH, aButtonRect.mX + 2, aButtonRect.mY + aOffsetY + 2);
-	},  // 9 OBJECT_TYPE_PHONOGRAPH
-	// 原 else if aTool == OBJECT_TYPE_CHOCOLATE
-	[](Board& aBoard, Graphics* g, const Rect& aButtonRect, int aOffsetY)
-	{
-			int aCharges = aBoard.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] - PURCHASE_COUNT_OFFSET;
-			if (aCharges == 0)
-			{
-				g->mColorizeImages = true;
-				g->mColor = Color(128, 128, 128);
-			}
-			g->DrawImage(Sexy::IMAGE_CHOCOLATE, aButtonRect.mX + 6, aButtonRect.mY + aOffsetY + 4);
-			g->mColorizeImages = false;
-
-			char aChargeBuf[16];
-			SexyString aChargeString(1, ('x'));
-			aChargeString += FormatInt(aChargeBuf, aCharges);
-			TodDrawString(g, aChargeString, aButtonRect.mX + 64, aButtonRect.mY + aOffsetY + 65, Sexy::FONT_HOUSEOFTERROR16, Color::White, DS_ALIGN_RIGHT);
-	},  // 10 OBJECT_TYPE_CHOCOLATE
-	// 原 else if aTool == OBJECT_TYPE_GLOVE
-	[](Board& aBoard, Graphics* g, const Rect& aButtonRect, int aOffsetY)
-	{
-			if (aBoard.mCursorObject->mCursorType != CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE &&
-				aBoard.mCursorObject->mCursorType != CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW)
-			{
-				g->DrawImage(Sexy::IMAGE_ZEN_GARDENGLOVE, aButtonRect.mX - 6, aButtonRect.mY + aOffsetY - 4);
-			}
-	},  // 11 OBJECT_TYPE_GLOVE
-	// 原 else if aTool == OBJECT_TYPE_MONEY_SIGN
-	[](Board& aBoard, Graphics* g, const Rect& aButtonRect, int aOffsetY)
-	{
-			g->DrawImage(Sexy::IMAGE_ZEN_MONEYSIGN, aButtonRect.mX - 5, aButtonRect.mY + aOffsetY - 4);
-	},  // 12 OBJECT_TYPE_MONEY_SIGN
-	// 原 else if aTool == OBJECT_TYPE_WHEELBARROW
-	[](Board& aBoard, Graphics* g, const Rect& aButtonRect, int aOffsetY)
-	{
-			aBoard.DrawZenWheelBarrowButton(g, aButtonRect, aOffsetY);
-	},  // 13 OBJECT_TYPE_WHEELBARROW
-	// 原 else if aTool == OBJECT_TYPE_TREE_FOOD
-	[](Board& aBoard, Graphics* g, const Rect& aButtonRect, int aOffsetY)
-	{
-			int aCharges = aBoard.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_TREE_FOOD] - PURCHASE_COUNT_OFFSET;
-			if (aCharges <= 0)
-			{
-				g->mColorizeImages = true;
-				g->mColor = Color(128, 128, 128);
-				aCharges = 0;
-			}
-			if (!aBoard.mChallenge->TreeOfWisdomCanFeed())
-			{
-				g->mColorizeImages = true;
-				g->mColor = Color(128, 128, 128);
-			}
-			g->DrawImage(Sexy::IMAGE_TREEFOOD, aButtonRect.mX - 6, aButtonRect.mY + aOffsetY - 7);
-			g->mColorizeImages = false;
-
-			char aChargeBuf[16];
-			SexyString aChargeString(1, ('x'));
-			aChargeString += FormatInt(aChargeBuf, aCharges);
-			TodDrawString(g, aChargeString, aButtonRect.mX + 64, aButtonRect.mY + aOffsetY + 65, Sexy::FONT_HOUSEOFTERROR16, Color::White, DS_ALIGN_RIGHT);
-	},  // 14 OBJECT_TYPE_TREE_FOOD
-};
-static_assert(sizeof(kZenToolDraw) / sizeof(kZenToolDraw[0]) == GameObjectType::OBJECT_TYPE_TREE_FOOD - GameObjectType::OBJECT_TYPE_WATERING_CAN + 1,
-	"禅境工具绘制表槽位须覆盖 WATERING_CAN..TREE_FOOD");
-}  // namespace
 
 //0x418500
 void Board::DrawZenButtons(Graphics* g)
@@ -9921,8 +9688,117 @@ void Board::DrawZenButtons(Graphics* g)
 				continue;  // 如果工具正在被手持，则跳过绘制
 			}
 
-			// C 形态 -> 函数指针表（上方 kZenToolDraw，aTool 平移下标 WATERING_CAN..TREE_FOOD）
-			kZenToolDraw[(int)aTool - GameObjectType::OBJECT_TYPE_WATERING_CAN](*this, g, aButtonRect, 0);
+			switch (aTool)
+			{
+			case GameObjectType::OBJECT_TYPE_WATERING_CAN: {
+			    if (this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_GOLD_WATERINGCAN])
+			    {
+			        g->DrawImage(Sexy::IMAGE_WATERINGCANGOLD, aButtonRect.mX - 2, aButtonRect.mY - 6);
+			    }
+			    else
+			    {
+			        g->DrawImage(Sexy::IMAGE_WATERINGCAN, aButtonRect.mX - 2, aButtonRect.mY - 6);
+			    }
+			    break;
+			}
+			case GameObjectType::OBJECT_TYPE_FERTILIZER: {
+			    int aCharges = this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_FERTILIZER] - PURCHASE_COUNT_OFFSET;
+			    if (aCharges == 0)
+			    {
+			        g->mColorizeImages = true;
+			        g->mColor = Color(96, 96, 96);
+			    }
+			    else if (this->mTutorialState == TutorialState::TUTORIAL_ZEN_GARDEN_FERTILIZE_PLANTS)
+			    {
+			        g->mColorizeImages = true;
+			        g->mColor = GetFlashingColorNs(this->mLevelTimeNs, 750'000'000);
+			    }
+			    g->DrawImage(Sexy::IMAGE_FERTILIZER, aButtonRect.mX - 6, aButtonRect.mY - 7);
+			    g->mColorizeImages = false;
+
+			    char aChargeBuf[16];
+			    SexyString aChargeString(1, ('x'));
+			    aChargeString += FormatInt(aChargeBuf, aCharges);
+			    TodDrawString(g, aChargeString, aButtonRect.mX + 64, aButtonRect.mY + 65, Sexy::FONT_HOUSEOFTERROR16, Color::White,
+			                  DS_ALIGN_RIGHT);
+			    break;
+			}
+			case GameObjectType::OBJECT_TYPE_BUG_SPRAY: {
+			    int aCharges = this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_BUG_SPRAY] - PURCHASE_COUNT_OFFSET;
+			    if (aCharges == 0)
+			    {
+			        g->mColorizeImages = true;
+			        g->mColor = Color(128, 128, 128);
+			    }
+			    g->DrawImage(Sexy::IMAGE_BUG_SPRAY, aButtonRect.mX, aButtonRect.mY - 1);
+			    g->mColorizeImages = false;
+
+			    char aChargeBuf[16];
+			    SexyString aChargeString(1, ('x'));
+			    aChargeString += FormatInt(aChargeBuf, aCharges);
+			    TodDrawString(g, aChargeString, aButtonRect.mX + 64, aButtonRect.mY + 65, Sexy::FONT_HOUSEOFTERROR16, Color::White,
+			                  DS_ALIGN_RIGHT);
+			    break;
+			}
+			case GameObjectType::OBJECT_TYPE_PHONOGRAPH:
+			    g->DrawImage(Sexy::IMAGE_PHONOGRAPH, aButtonRect.mX + 2, aButtonRect.mY + 2);
+			    break;
+			case GameObjectType::OBJECT_TYPE_CHOCOLATE: {
+			    int aCharges = this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] - PURCHASE_COUNT_OFFSET;
+			    if (aCharges == 0)
+			    {
+			        g->mColorizeImages = true;
+			        g->mColor = Color(128, 128, 128);
+			    }
+			    g->DrawImage(Sexy::IMAGE_CHOCOLATE, aButtonRect.mX + 6, aButtonRect.mY + 4);
+			    g->mColorizeImages = false;
+
+			    char aChargeBuf[16];
+			    SexyString aChargeString(1, ('x'));
+			    aChargeString += FormatInt(aChargeBuf, aCharges);
+			    TodDrawString(g, aChargeString, aButtonRect.mX + 64, aButtonRect.mY + 65, Sexy::FONT_HOUSEOFTERROR16, Color::White,
+			                  DS_ALIGN_RIGHT);
+			    break;
+			}
+			case GameObjectType::OBJECT_TYPE_GLOVE:
+			    if (this->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE &&
+			        this->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW)
+			    {
+			        g->DrawImage(Sexy::IMAGE_ZEN_GARDENGLOVE, aButtonRect.mX - 6, aButtonRect.mY - 4);
+			    }
+			    break;
+			case GameObjectType::OBJECT_TYPE_MONEY_SIGN:
+			    g->DrawImage(Sexy::IMAGE_ZEN_MONEYSIGN, aButtonRect.mX - 5, aButtonRect.mY - 4);
+			    break;
+			case GameObjectType::OBJECT_TYPE_WHEELBARROW:
+			    this->DrawZenWheelBarrowButton(g, aButtonRect, 0);
+			    break;
+			case GameObjectType::OBJECT_TYPE_TREE_FOOD: {
+			    int aCharges = this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_TREE_FOOD] - PURCHASE_COUNT_OFFSET;
+			    if (aCharges <= 0)
+			    {
+			        g->mColorizeImages = true;
+			        g->mColor = Color(128, 128, 128);
+			        aCharges = 0;
+			    }
+			    if (!this->mChallenge->TreeOfWisdomCanFeed())
+			    {
+			        g->mColorizeImages = true;
+			        g->mColor = Color(128, 128, 128);
+			    }
+			    g->DrawImage(Sexy::IMAGE_TREEFOOD, aButtonRect.mX - 6, aButtonRect.mY - 7);
+			    g->mColorizeImages = false;
+
+			    char aChargeBuf[16];
+			    SexyString aChargeString(1, ('x'));
+			    aChargeString += FormatInt(aChargeBuf, aCharges);
+			    TodDrawString(g, aChargeString, aButtonRect.mX + 64, aButtonRect.mY + 65, Sexy::FONT_HOUSEOFTERROR16, Color::White,
+			                  DS_ALIGN_RIGHT);
+			    break;
+			}
+			default:
+			    break;
+			}
 		}
 	}
 }
@@ -9957,242 +9833,185 @@ void Board::DrawShovel(Graphics* g)
 	}
 }
 
-namespace
-{
-// Board::DrawDebugText 分发表：表内匿名 lambda = 原 case 体逐句迁移（生成器
-// + 逆变换 token 对拍 0 差异）；NONE 槽空操作；default 具名并被越界复用。
-using DebugTextCaseFn = void (*)(Board&, SexyString&);
-
-// Music::mMusicBurstState -> 调试文案表（C 形态；MusicBurstState 直下标 0..3，
-// 枚举全域无哨兵；表内匿名 lambda = 原 4 支 if 链体逐句迁移）。
-using MusicStateLabelFn = void (*)(Music&, SexyString&);
-constexpr MusicStateLabelFn kMusicBurstStateLabels[(int)MusicBurstState::MUSIC_BURST_FINISHING + 1] = {
-    // 原 MUSIC_BURST_OFF 支
-    [](Music& aMusic, SexyString& aText)
-    {
-	    		aText += StrFormat(("Off"));
-    },  // 0 MUSIC_BURST_OFF
-    // 原 MUSIC_BURST_STARTING 支
-    [](Music& aMusic, SexyString& aText)
-    {
-				aText += StrFormat(("Starting %dms/%dms"), static_cast<int>(std::max<std::int64_t>(0, aMusic.mBurstEndTimeNs - aMusic.mApp->mApplicationTimeNs) / 1'000'000), 4000);
-    },  // 1 MUSIC_BURST_STARTING
-    // 原 MUSIC_BURST_ON 支
-    [](Music& aMusic, SexyString& aText)
-    {
-				aText += StrFormat(("On at least until %dms/%dms"), static_cast<int>(std::max<std::int64_t>(0, aMusic.mBurstEndTimeNs - aMusic.mApp->mApplicationTimeNs) / 1'000'000), 8000);
-    },  // 2 MUSIC_BURST_ON
-    // 原 MUSIC_BURST_FINISHING 支
-    [](Music& aMusic, SexyString& aText)
-    {
-				aText += StrFormat(("Finishing %dms/%dms"), static_cast<int>(std::max<std::int64_t>(0, aMusic.mBurstEndTimeNs - aMusic.mApp->mApplicationTimeNs) / 1'000'000), 4000);
-    },  // 3 MUSIC_BURST_FINISHING
-};
-static_assert(sizeof(kMusicBurstStateLabels) / sizeof(kMusicBurstStateLabels[0]) ==
-    (int)MusicBurstState::MUSIC_BURST_FINISHING + 1, "kMusicBurstStateLabels 槽位数须与 MusicBurstState 枚举同步");
-
-// Music::mMusicDrumsState -> 调试文案表（C 形态；MusicDrumsState 直下标 0..4，
-// 枚举全域无哨兵；表内匿名 lambda = 原 5 支 if 链体逐句迁移）。
-constexpr MusicStateLabelFn kMusicDrumsStateLabels[(int)MusicDrumsState::MUSIC_DRUMS_FADING + 1] = {
-    // 原 MUSIC_DRUMS_OFF 支
-    [](Music& aMusic, SexyString& aText)
-    {
-	    		aText += StrFormat((", Drums off"));
-    },  // 0 MUSIC_DRUMS_OFF
-    // 原 MUSIC_DRUMS_ON_QUEUED 支
-    [](Music& aMusic, SexyString& aText)
-    {
-	    		aText += StrFormat((", Drums queued on"));
-    },  // 1 MUSIC_DRUMS_ON_QUEUED
-    // 原 MUSIC_DRUMS_ON 支
-    [](Music& aMusic, SexyString& aText)
-    {
-	    		aText += StrFormat((", Drums on"));
-    },  // 2 MUSIC_DRUMS_ON
-    // 原 MUSIC_DRUMS_OFF_QUEUED 支
-    [](Music& aMusic, SexyString& aText)
-    {
-	    		aText += StrFormat((", Drums queued off"));
-    },  // 3 MUSIC_DRUMS_OFF_QUEUED
-    // 原 MUSIC_DRUMS_FADING 支
-    [](Music& aMusic, SexyString& aText)
-    {
-				aText += StrFormat((", Drums fading off %dms/%dms"), static_cast<int>(std::max<std::int64_t>(0, aMusic.mDrumsEndTimeNs - aMusic.mApp->mApplicationTimeNs) / 1'000'000), 500);
-    },  // 4 MUSIC_DRUMS_FADING
-};
-static_assert(sizeof(kMusicDrumsStateLabels) / sizeof(kMusicDrumsStateLabels[0]) ==
-    (int)MusicDrumsState::MUSIC_DRUMS_FADING + 1, "kMusicDrumsStateLabels 槽位数须与 MusicDrumsState 枚举同步");
-
-// 原 default（无 case 的 0 型与表外哨兵共用）
-void DebugTextDefault(Board& aBoard, SexyString& aText)
-{
-    		TOD_ASSERT(false);
-}
-
-// 匿名 lambda 函数指针表，行序 = DebugTextMode 枚举值序（0..4）。
-constexpr DebugTextCaseFn kDebugTextCases[(int)DebugTextMode::DEBUG_TEXT_COLLISION + 1] = {
-    // 原 case DEBUG_TEXT_NONE
-    [](Board& aBoard, SexyString& aText)
-    {
-
-    },  // 0 DEBUG_TEXT_NONE
-    // 原 case DEBUG_TEXT_ZOMBIE_SPAWN
-    [](Board& aBoard, SexyString& aText)
-    {
-		const auto remaining = aBoard.mNextZombieWaveTimeNs - static_cast<long long>(aBoard.mLevelTimeNs);
-		const auto elapsed = aBoard.mZombieWaveCountdownDurationNs - remaining;
-		const auto aTime = elapsed;
-		float aCountDownFraction = (float)aTime / (float)std::max(1LL,aBoard.mZombieWaveCountdownDurationNs);
-
-    		aText += StrFormat(("ZOMBIE SPAWNING DEBUG\n"));
-    		aText += StrFormat(("CurrentWave: %d of %d\n"), aBoard.mCurrentWave, aBoard.mNumWaves);
-		aText += StrFormat(("TimeSinceLastSpawnNs: %lld %s\n"), aTime, aTime > 4'000'000'000LL ? ("") : ("(too soon)"));
-		aText += StrFormat(("ZombieRemainingNs: %lld/%lld(%.0f%%)\n"), remaining, aBoard.mZombieWaveCountdownDurationNs, aCountDownFraction);
-
-    		if (aBoard.mZombieHealthToNextWave != -1)
-    		{
-    			int aTotalHealth = aBoard.TotalZombiesHealthInWave(aBoard.mCurrentWave - 1);
-    			int aHealthRange = std::max(aBoard.mZombieHealthWaveStart - aBoard.mZombieHealthToNextWave, 1);
-    			float aHealthFraction = (float)(aBoard.mZombieHealthToNextWave - aTotalHealth + aHealthRange) / (float)aHealthRange;
-			aText += StrFormat(("ZombieHealth: CurZombieHealth %d trigger %d(%.0f%%)\n"), aTotalHealth, aBoard.mZombieHealthToNextWave, aHealthFraction * 100);
-    		}
-    		else
-    		{
-    			aText += StrFormat(("ZombieHealth: before first wave\n"));
-    		}
-
-    		if (aBoard.mHugeWaveCountDown > 0)
-    		{
-				aText += StrFormat(("HugeWaveCountDown: %d\n"), static_cast<int>(aBoard.mHugeWaveCountDown));
-    		}
-
-    		Zombie* aBossZombie = aBoard.GetBossZombie();
-    		if (aBossZombie)
-    		{
-				aText += StrFormat(("\nSpawn: %d\n"), static_cast<int>(aBossZombie->mSummonCounter.Ticks(aBossZombie->ImmobilizedUntil(aBoard.mLevelTimeNs))));
-				aText += StrFormat(("Stomp: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossStompCounter.Ticks(aBossZombie->ImmobilizedUntil(aBoard.mLevelTimeNs))));
-				aText += StrFormat(("Bungee: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossBungeeCounter.Ticks(aBossZombie->ImmobilizedUntil(aBoard.mLevelTimeNs))));
-				aText += StrFormat(("Head: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossHeadCounter.Ticks(aBossZombie->ImmobilizedUntil(aBoard.mLevelTimeNs))));
-    			aText += StrFormat(("Health: %d of %d\n"), aBossZombie->mBodyHealth, aBossZombie->mBodyMaxHealth);
-    		}
-    },  // 1 DEBUG_TEXT_ZOMBIE_SPAWN
-    // 原 case DEBUG_TEXT_MUSIC
-    [](Board& aBoard, SexyString& aText)
-    {
-    		aText += StrFormat(("MUSIC DEBUG\n"));
-    		aText += StrFormat(("CurrentWave: %d of %d\n"), aBoard.mCurrentWave, aBoard.mNumWaves);
-
-    		if (aBoard.mApp->mMusic->mCurMusicFileMain == MusicFile::MUSIC_FILE_NONE)
-    		{
-    			aText += StrFormat(("No music"));
-    		}
-    		else
-    		{
-				aText += StrFormat(("Music Burst: "));
-
-				// C 形态 -> 函数指针表（上方 kMusicBurstStateLabels / kMusicDrumsStateLabels）：
-				// 状态直下标（枚举全域），守卫保持原链落空（越界不追加）。
-				int aBurstState = (int)aBoard.mApp->mMusic->mMusicBurstState;
-				if ((unsigned)aBurstState < (unsigned)(sizeof(kMusicBurstStateLabels) / sizeof(kMusicBurstStateLabels[0])))
-				{
-					kMusicBurstStateLabels[aBurstState](*aBoard.mApp->mMusic, aText);
-				}
-
-				int aDrumsState = (int)aBoard.mApp->mMusic->mMusicDrumsState;
-				if ((unsigned)aDrumsState < (unsigned)(sizeof(kMusicDrumsStateLabels) / sizeof(kMusicDrumsStateLabels[0])))
-				{
-					kMusicDrumsStateLabels[aDrumsState](*aBoard.mApp->mMusic, aText);
-				}
-				aText += StrFormat(("\n"));
-
-    			int aPackedOrderMain = aBoard.mApp->mMusic->GetMusicOrder(aBoard.mApp->mMusic->mCurMusicFileMain);
-    			int aCurrentOrder = LOWORD(aPackedOrderMain);
-    			aText += StrFormat(("Music order %02d row %02d\n"), LOWORD(aPackedOrderMain), HIWORD(aPackedOrderMain) / 4);
-    			if (aBoard.mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_DAY_GRASSWALK ||
-    				aBoard.mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES ||
-    				aBoard.mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_FOG_RIGORMORMIST ||
-    				aBoard.mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_ROOF_GRAZETHEROOF)
-    			{
-    				int aPackedOrderHihats = aBoard.mApp->mMusic->GetMusicOrder(aBoard.mApp->mMusic->mCurMusicFileHihats);
-    				int aPackedOrderDrums = aBoard.mApp->mMusic->GetMusicOrder(aBoard.mApp->mMusic->mCurMusicFileDrums);
-    				if (aCurrentOrder == LOWORD(aPackedOrderHihats) && aCurrentOrder == LOWORD(aPackedOrderDrums))
-    				{
-    					int aDiffHihats = HIWORD(aPackedOrderHihats) - HIWORD(aPackedOrderMain);
-    					int aDiffDrums = HIWORD(aPackedOrderDrums) - HIWORD(aPackedOrderMain);
-    					if (abs(aDiffHihats) > 1 || abs(aDiffDrums) > 1)
-    					{
-    						aText += StrFormat(("Music unsynced hihats %d drums %d\n"), aDiffHihats, aDiffDrums);
-    					}
-    				}
-
-    				HMUSIC aMusicHandle1 = aBoard.mApp->mMusic->GetBassMusicHandle(aBoard.mApp->mMusic->mCurMusicFileMain);
-    				HMUSIC aMusicHandle2 = aBoard.mApp->mMusic->GetBassMusicHandle(aBoard.mApp->mMusic->mCurMusicFileHihats);
-    				HMUSIC aMusicHandle3 = aBoard.mApp->mMusic->GetBassMusicHandle(aBoard.mApp->mMusic->mCurMusicFileDrums);
-    				float bpm1;
-    				float bpm2;
-    				float bpm3;
-    				gBass->BASS_ChannelGetAttribute(aMusicHandle1, BASS_ATTRIB_MUSIC_BPM, &bpm1);
-    				gBass->BASS_ChannelGetAttribute(aMusicHandle2, BASS_ATTRIB_MUSIC_BPM, &bpm2);
-    				gBass->BASS_ChannelGetAttribute(aMusicHandle3, BASS_ATTRIB_MUSIC_BPM, &bpm3);
-    				aText += StrFormat(("bpm1 %f bmp2 %f bpm3 %f\n"), bpm1, bpm2, bpm3);
-    			}
-    			else if (aBoard.mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_NIGHT_MOONGRAINS)
-    			{
-    				int aPackedOrderDrums = aBoard.mApp->mMusic->GetMusicOrder(aBoard.mApp->mMusic->mCurMusicFileDrums);
-    				aText += StrFormat(("Drum order %02d row %02d\n"), LOWORD(aPackedOrderDrums), HIWORD(aPackedOrderDrums) / 4);
-    				int aDiffDrums = HIWORD(aPackedOrderDrums) - HIWORD(aPackedOrderMain);
-    				if (abs(aDiffDrums) > 0 && abs(aDiffDrums) <= 128)
-    				{
-    					aText += StrFormat(("Drums unsynced %d"), aDiffDrums);
-    				}
-    			}
-    		}
-    },  // 2 DEBUG_TEXT_MUSIC
-    // 原 case DEBUG_TEXT_MEMORY
-    [](Board& aBoard, SexyString& aText)
-    {
-    		aText += StrFormat(("MEMORY DEBUG\n"));
-			aText += StrFormat(("attachment slots %d\n"), aBoard.mApp->mEffectSystem->mAttachmentHolder->mAttachments.mSize);
-    		aText += StrFormat(("emitters %d\n"), aBoard.mApp->mEffectSystem->mParticleHolder->mEmitters.mSize);
-			const auto& holder = *aBoard.mApp->mEffectSystem->mParticleHolder;
-			aText += StrFormat("particles %u peak %u\n", holder.mData->mLiveParticles, holder.mData->mPeakParticles);
-			aText += StrFormat("particle slots %u/%u peak %u\n", holder.mParticles.mSize, holder.mParticles.mMaxSize,
-			    holder.mData->mPeakParticleSlots);
-			aText += StrFormat(("particle clusters %d\n"), aBoard.mApp->mEffectSystem->mParticleHolder->mParticleClusters.mSize);
-    		aText += StrFormat(("reanimation %d\n"), aBoard.mApp->mEffectSystem->mReanimationHolder->mReanimations.mSize);
-    		aText += StrFormat(("zombies %d\n"), aBoard.mZombies.mSize);
-    		aText += StrFormat(("plants %d\n"), aBoard.mPlants.mSize);
-    		aText += StrFormat(("projectiles %d\n"), aBoard.mProjectiles.mSize);
-    		aText += StrFormat(("coins %d\n"), aBoard.mCoins.mSize);
-    		aText += StrFormat(("lawn mowers %d\n"), aBoard.mLawnMowers.mSize);
-    		aText += StrFormat(("grid items %d\n"), aBoard.mGridItems.mSize);
-    },  // 3 DEBUG_TEXT_MEMORY
-    // 原 case DEBUG_TEXT_COLLISION
-    [](Board& aBoard, SexyString& aText)
-    {
-    		aText += StrFormat(("COLLISION DEBUG\n"));
-    },  // 4 DEBUG_TEXT_COLLISION
-};
-static_assert(sizeof(kDebugTextCases) / sizeof(kDebugTextCases[0]) ==
-    (int)DebugTextMode::DEBUG_TEXT_COLLISION + 1, "kDebugTextCases 槽位数须与 DebugTextMode 枚举同步");
-}  // namespace
-
 //0x418C70
 void Board::DrawDebugText(Graphics* g)
 {
 	SexyString aText;
 
-	// C 形态 -> 匿名 lambda 函数指针表：行序 = DebugTextMode 枚举序（0..4，
-	// 全 case 覆盖，NONE 槽空操作）。aText（switch 外提局部，尾部统一
-	// 描绘）经引用传入各槽追加；default（TOD_ASSERT）具名并被越界分支复用。
-	const unsigned aDebugIndex = static_cast<unsigned>(mDebugTextMode);
-	if (aDebugIndex <= static_cast<unsigned>(DebugTextMode::DEBUG_TEXT_COLLISION))
+	switch (mDebugTextMode)
 	{
-		kDebugTextCases[aDebugIndex](*this, aText);
+	case DebugTextMode::DEBUG_TEXT_NONE:
+
+	    break;
+	case DebugTextMode::DEBUG_TEXT_ZOMBIE_SPAWN: {
+	    const auto remaining = this->mNextZombieWaveTimeNs - static_cast<long long>(this->mLevelTimeNs);
+	    const auto elapsed = this->mZombieWaveCountdownDurationNs - remaining;
+	    const auto aTime = elapsed;
+	    float aCountDownFraction = (float)aTime / (float)std::max(1LL, this->mZombieWaveCountdownDurationNs);
+
+	    aText += StrFormat(("ZOMBIE SPAWNING DEBUG\n"));
+	    aText += StrFormat(("CurrentWave: %d of %d\n"), this->mCurrentWave, this->mNumWaves);
+	    aText += StrFormat(("TimeSinceLastSpawnNs: %lld %s\n"), aTime, aTime > 4'000'000'000LL ? ("") : ("(too soon)"));
+	    aText +=
+	        StrFormat(("ZombieRemainingNs: %lld/%lld(%.0f%%)\n"), remaining, this->mZombieWaveCountdownDurationNs, aCountDownFraction);
+
+	    if (this->mZombieHealthToNextWave != -1)
+	    {
+	        int aTotalHealth = this->TotalZombiesHealthInWave(this->mCurrentWave - 1);
+	        int aHealthRange = std::max(this->mZombieHealthWaveStart - this->mZombieHealthToNextWave, 1);
+	        float aHealthFraction = (float)(this->mZombieHealthToNextWave - aTotalHealth + aHealthRange) / (float)aHealthRange;
+	        aText += StrFormat(("ZombieHealth: CurZombieHealth %d trigger %d(%.0f%%)\n"), aTotalHealth, this->mZombieHealthToNextWave,
+	                           aHealthFraction * 100);
+	    }
+	    else
+	    {
+	        aText += StrFormat(("ZombieHealth: before first wave\n"));
+	    }
+
+	    if (this->mHugeWaveCountDown > 0)
+	    {
+	        aText += StrFormat(("HugeWaveCountDown: %d\n"), static_cast<int>(this->mHugeWaveCountDown));
+	    }
+
+	    Zombie* aBossZombie = this->GetBossZombie();
+	    if (aBossZombie)
+	    {
+	        aText += StrFormat(("\nSpawn: %d\n"), static_cast<int>(aBossZombie->mSummonCounter.Ticks(aBossZombie->ImmobilizedUntil(mLevelTimeNs))));
+	        aText += StrFormat(("Stomp: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossStompCounter.Ticks(aBossZombie->ImmobilizedUntil(mLevelTimeNs))));
+	        aText += StrFormat(("Bungee: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossBungeeCounter.Ticks(aBossZombie->ImmobilizedUntil(mLevelTimeNs))));
+	        aText += StrFormat(("Head: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossHeadCounter.Ticks(aBossZombie->ImmobilizedUntil(mLevelTimeNs))));
+	        aText += StrFormat(("Health: %d of %d\n"), aBossZombie->mBodyHealth, aBossZombie->mBodyMaxHealth);
+	    }
+	    break;
 	}
-	else
-	{
-		DebugTextDefault(*this, aText);
+	case DebugTextMode::DEBUG_TEXT_MUSIC: {
+	    aText += StrFormat(("MUSIC DEBUG\n"));
+	    aText += StrFormat(("CurrentWave: %d of %d\n"), this->mCurrentWave, this->mNumWaves);
+
+	    if (this->mApp->mMusic->mCurMusicFileMain == MusicFile::MUSIC_FILE_NONE)
+	    {
+	        aText += StrFormat(("No music"));
+	    }
+	    else
+	    {
+	        aText += StrFormat(("Music Burst: "));
+
+	        const Music& music = *mApp->mMusic;
+	        switch (music.mMusicBurstState)
+	        {
+	        case MusicBurstState::MUSIC_BURST_OFF:
+	            aText += StrFormat(("Off"));
+	            break;
+	        case MusicBurstState::MUSIC_BURST_STARTING:
+	            aText += StrFormat(
+	                ("Starting %dms/%dms"),
+	                static_cast<int>(std::max<std::int64_t>(0, music.mBurstEndTimeNs - music.mApp->mApplicationTimeNs) / 1'000'000), 4000);
+	            break;
+	        case MusicBurstState::MUSIC_BURST_ON:
+	            aText += StrFormat(
+	                ("On at least until %dms/%dms"),
+	                static_cast<int>(std::max<std::int64_t>(0, music.mBurstEndTimeNs - music.mApp->mApplicationTimeNs) / 1'000'000), 8000);
+	            break;
+	        case MusicBurstState::MUSIC_BURST_FINISHING:
+	            aText += StrFormat(
+	                ("Finishing %dms/%dms"),
+	                static_cast<int>(std::max<std::int64_t>(0, music.mBurstEndTimeNs - music.mApp->mApplicationTimeNs) / 1'000'000), 4000);
+	            break;
+	        default:
+	            break;
+	        }
+	        switch (music.mMusicDrumsState)
+	        {
+	        case MusicDrumsState::MUSIC_DRUMS_OFF:
+	            aText += StrFormat((", Drums off"));
+	            break;
+	        case MusicDrumsState::MUSIC_DRUMS_ON_QUEUED:
+	            aText += StrFormat((", Drums queued on"));
+	            break;
+	        case MusicDrumsState::MUSIC_DRUMS_ON:
+	            aText += StrFormat((", Drums on"));
+	            break;
+	        case MusicDrumsState::MUSIC_DRUMS_OFF_QUEUED:
+	            aText += StrFormat((", Drums queued off"));
+	            break;
+	        case MusicDrumsState::MUSIC_DRUMS_FADING:
+	            aText += StrFormat(
+	                (", Drums fading off %dms/%dms"),
+	                static_cast<int>(std::max<std::int64_t>(0, music.mDrumsEndTimeNs - music.mApp->mApplicationTimeNs) / 1'000'000), 500);
+	            break;
+	        default:
+	            break;
+	        }
+	        aText += StrFormat(("\n"));
+
+	        int aPackedOrderMain = this->mApp->mMusic->GetMusicOrder(this->mApp->mMusic->mCurMusicFileMain);
+	        int aCurrentOrder = LOWORD(aPackedOrderMain);
+	        aText += StrFormat(("Music order %02d row %02d\n"), LOWORD(aPackedOrderMain), HIWORD(aPackedOrderMain) / 4);
+	        if (this->mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_DAY_GRASSWALK ||
+	            this->mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES ||
+	            this->mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_FOG_RIGORMORMIST ||
+	            this->mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_ROOF_GRAZETHEROOF)
+	        {
+	            int aPackedOrderHihats = this->mApp->mMusic->GetMusicOrder(this->mApp->mMusic->mCurMusicFileHihats);
+	            int aPackedOrderDrums = this->mApp->mMusic->GetMusicOrder(this->mApp->mMusic->mCurMusicFileDrums);
+	            if (aCurrentOrder == LOWORD(aPackedOrderHihats) && aCurrentOrder == LOWORD(aPackedOrderDrums))
+	            {
+	                int aDiffHihats = HIWORD(aPackedOrderHihats) - HIWORD(aPackedOrderMain);
+	                int aDiffDrums = HIWORD(aPackedOrderDrums) - HIWORD(aPackedOrderMain);
+	                if (abs(aDiffHihats) > 1 || abs(aDiffDrums) > 1)
+	                {
+	                    aText += StrFormat(("Music unsynced hihats %d drums %d\n"), aDiffHihats, aDiffDrums);
+	                }
+	            }
+
+	            HMUSIC aMusicHandle1 = this->mApp->mMusic->GetBassMusicHandle(this->mApp->mMusic->mCurMusicFileMain);
+	            HMUSIC aMusicHandle2 = this->mApp->mMusic->GetBassMusicHandle(this->mApp->mMusic->mCurMusicFileHihats);
+	            HMUSIC aMusicHandle3 = this->mApp->mMusic->GetBassMusicHandle(this->mApp->mMusic->mCurMusicFileDrums);
+	            float bpm1;
+	            float bpm2;
+	            float bpm3;
+	            gBass->BASS_ChannelGetAttribute(aMusicHandle1, BASS_ATTRIB_MUSIC_BPM, &bpm1);
+	            gBass->BASS_ChannelGetAttribute(aMusicHandle2, BASS_ATTRIB_MUSIC_BPM, &bpm2);
+	            gBass->BASS_ChannelGetAttribute(aMusicHandle3, BASS_ATTRIB_MUSIC_BPM, &bpm3);
+	            aText += StrFormat(("bpm1 %f bmp2 %f bpm3 %f\n"), bpm1, bpm2, bpm3);
+	        }
+	        else if (this->mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_NIGHT_MOONGRAINS)
+	        {
+	            int aPackedOrderDrums = this->mApp->mMusic->GetMusicOrder(this->mApp->mMusic->mCurMusicFileDrums);
+	            aText += StrFormat(("Drum order %02d row %02d\n"), LOWORD(aPackedOrderDrums), HIWORD(aPackedOrderDrums) / 4);
+	            int aDiffDrums = HIWORD(aPackedOrderDrums) - HIWORD(aPackedOrderMain);
+	            if (abs(aDiffDrums) > 0 && abs(aDiffDrums) <= 128)
+	            {
+	                aText += StrFormat(("Drums unsynced %d"), aDiffDrums);
+	            }
+	        }
+	    }
+	    break;
+	}
+	case DebugTextMode::DEBUG_TEXT_MEMORY: {
+	    aText += StrFormat(("MEMORY DEBUG\n"));
+	    aText += StrFormat(("attachment slots %d\n"), this->mApp->mEffectSystem->mAttachmentHolder->mAttachments.mSize);
+	    aText += StrFormat(("emitters %d\n"), this->mApp->mEffectSystem->mParticleHolder->mEmitters.mSize);
+	    const auto& holder = *mApp->mEffectSystem->mParticleHolder;
+	    aText += StrFormat("particles %u peak %u\n", holder.mData->mLiveParticles, holder.mData->mPeakParticles);
+	    aText += StrFormat("particle slots %u/%u peak %u\n", holder.mParticles.mSize, holder.mParticles.mMaxSize,
+	        holder.mData->mPeakParticleSlots);
+	    aText += StrFormat(("particle clusters %d\n"), this->mApp->mEffectSystem->mParticleHolder->mParticleClusters.mSize);
+	    aText += StrFormat(("reanimation %d\n"), this->mApp->mEffectSystem->mReanimationHolder->mReanimations.mSize);
+	    aText += StrFormat(("zombies %d\n"), this->mZombies.mSize);
+	    aText += StrFormat(("plants %d\n"), this->mPlants.mSize);
+	    aText += StrFormat(("projectiles %d\n"), this->mProjectiles.mSize);
+	    aText += StrFormat(("coins %d\n"), this->mPickups.mSize);
+	    aText += StrFormat(("lawn mowers %d\n"), this->mLawnMowers.mSize);
+	    aText += StrFormat(("grid items %d\n"), this->mGridItems.mSize);
+	    break;
+	}
+	case DebugTextMode::DEBUG_TEXT_COLLISION:
+	    aText += StrFormat(("COLLISION DEBUG\n"));
+	    break;
+	default:
+	    TOD_ASSERT(false);
+	    break;
 	}
 
 
@@ -11241,30 +11060,22 @@ void Board::KeyChar(SexyChar theChar)
 	}
 	else
 	{
-		// C 形态 -> 函数指针配对表（参考 CreditScreen kKeyJumpRows 先例）：原 '8'/'7'/'6'/'z'
-		// 4 支纯 char->动作支逐句迁移；键序 = 原链书写序（char 键互斥无遮蔽）。
-		// 表外保留：前置 '<'/'l'/'#'/'!'/'+' 5 支判别式含复合模式谓词（见上方原链）。
-		using CheatKeyFn = void (*)(Board&);
-		static constexpr struct { char mChar; CheatKeyFn mAction; } kCheatKeyActions[] = {
-			{ '8', [](Board& aBoard) { aBoard.mApp->mEasyPlantingCheat = !aBoard.mApp->mEasyPlantingCheat; } },  // 原 '8' 支
-			{ '7', [](Board& aBoard) { aBoard.mApp->ToggleSlowMo(); } },                                       // 原 '7' 支
-			{ '6', [](Board& aBoard) { aBoard.mApp->ToggleFastMo(); } },                                       // 原 '6' 支
-			{ 'z', [](Board& aBoard)
-				{
-					aBoard.mDebugTextMode = (DebugTextMode)((int)aBoard.mDebugTextMode + 1);
-					if (aBoard.mDebugTextMode > DebugTextMode::DEBUG_TEXT_COLLISION)
-					{
-						aBoard.mDebugTextMode = DebugTextMode::DEBUG_TEXT_NONE;
-					}
-				} },                                                                                          // 原 'z' 支
-		};
-		for (const auto& aKeyRow : kCheatKeyActions)
+		switch (theChar)
 		{
-			if (aKeyRow.mChar == theChar)
-			{
-				aKeyRow.mAction(*this);
-				break;
-			}
+		case '8':
+			mApp->mEasyPlantingCheat = !mApp->mEasyPlantingCheat;
+			break;
+		case '7':
+			mApp->ToggleSlowMo();
+			break;
+		case '6':
+			mApp->ToggleFastMo();
+			break;
+		case 'z':
+			mDebugTextMode = static_cast<DebugTextMode>(static_cast<int>(mDebugTextMode) + 1);
+			if (mDebugTextMode > DebugTextMode::DEBUG_TEXT_COLLISION)
+				mDebugTextMode = DebugTextMode::DEBUG_TEXT_NONE;
+			break;
 		}
 	}
 
@@ -11678,12 +11489,12 @@ void Board::AddSunMoney(int theAmount)
 int Board::CountSunBeingCollected()
 {
 	int aCount = 0;
-	Coin* aCoin = nullptr;
-	while (IterateCoins(aCoin))
+	Pickup* aPickup = nullptr;
+	while (IteratePickups(aPickup))
 	{
-		if (aCoin->mIsBeingCollected && aCoin->IsSun())
+		if (aPickup->mIsBeingCollected && aPickup->IsSun())
 		{
-			aCount += aCoin->GetSunValue();
+			aCount += aPickup->GetSunValue();
 		}
 	}
 	return aCount;
@@ -11693,12 +11504,12 @@ int Board::CountSunBeingCollected()
 int Board::CountCoinsBeingCollected()
 {
 	int aCount = 0;
-	Coin* aCoin = nullptr;
-	while (IterateCoins(aCoin))
+	Pickup* aPickup = nullptr;
+	while (IteratePickups(aPickup))
 	{
-		if (aCoin->mIsBeingCollected && aCoin->IsMoney())
+		if (aPickup->mIsBeingCollected && aPickup->IsMoney())
 		{
-			aCount += aCoin->GetCoinValue(aCoin->mType);
+			aCount += aPickup->GetCoinValue(aPickup->mType);
 		}
 	}
 	return aCount;
@@ -11763,12 +11574,12 @@ void Board::ProcessDeleteQueue()
 		}
 	}
 	{
-		Coin* aCoin = nullptr;
-		while (mCoins.IterateNext(aCoin))
+		Pickup* aPickup = nullptr;
+		while (mPickups.IterateNext(aPickup))
 		{
-			if (aCoin->mDead)
+			if (aPickup->mDead)
 			{
-				mCoins.DataArrayFree(aCoin);
+				mPickups.DataArrayFree(aPickup);
 			}
 		}
 	}
@@ -12328,17 +12139,17 @@ bool Board::IterateProjectiles(Projectile*& theProjectile)
 }
 
 //0x41CA10
-bool Board::IterateCoins(Coin*& theCoin)
+bool Board::IteratePickups(Pickup*& thePickup)
 {
-	while (mCoins.IterateNext(theCoin))
+	while (mPickups.IterateNext(thePickup))
 	{
-		if (!theCoin->mDead)
+		if (!thePickup->mDead)
 		{
 			return true;
 		}
 	}
 
-	theCoin = (Coin*)-1;
+	thePickup = (Pickup*)-1;
 	return false;
 }
 
@@ -12526,14 +12337,14 @@ unsigned int Board::SeedNotRecommendedForLevel(SeedType theSeedType)
 }
 
 //0x41CD70
-int Board::CountCoinByType(CoinType theCoinType)
+int Board::CountPickupByType(PickupType thePickupType)
 {
 	int aCount = 0;
 
-	Coin* aCoin = nullptr;
-	while (IterateCoins(aCoin))
+	Pickup* aPickup = nullptr;
+	while (IteratePickups(aPickup))
 	{
-		if (aCoin->mType == theCoinType)
+		if (aPickup->mType == thePickupType)
 		{
 			aCount++;
 		}
@@ -12562,12 +12373,12 @@ namespace
 {
 // 战利品档位表（B 形态）：档 i 的阈值为调用点 aLootChance[i]（升序），命中档位 → kLootCoinTier[i]。
 // 档 2（钻石档）运行期按包裹升级购买态降级为金币（表外特例，见调用点）。
-constexpr CoinType kLootCoinTier[5] = {
-	CoinType::COIN_PRESENT_PLANT,  // 0 盆栽植物
-	CoinType::COIN_CHOCOLATE,      // 1 巧克力
-	CoinType::COIN_DIAMOND,        // 2 钻石（未购包裹升级时降级 COIN_GOLD）
-	CoinType::COIN_GOLD,           // 3 金币
-	CoinType::COIN_SILVER,         // 4 银币
+constexpr PickupType kLootCoinTier[5] = {
+	PickupType::PICKUP_PRESENT_PLANT,  // 0 盆栽植物
+	PickupType::PICKUP_CHOCOLATE,      // 1 巧克力
+	PickupType::PICKUP_DIAMOND,        // 2 钻石（未购包裹升级时降级 PICKUP_GOLD）
+	PickupType::PICKUP_GOLD,           // 3 金币
+	PickupType::PICKUP_SILVER,         // 4 银币
 };
 static_assert(sizeof(kLootCoinTier) / sizeof(kLootCoinTier[0]) == 5, "战利品档位表须为 5 档");
 }  // namespace
@@ -12577,16 +12388,16 @@ void Board::DropLootPiece(int thePosX, int thePosY, int theDropFactor)
 {
 	if (mApp->IsFirstTimeAdventureMode())
 	{
-		if (mLevel == 22 && mCurrentWave > 5 && !mApp->mPlayerInfo->mHasUnlockedMinigames && CountCoinByType(CoinType::COIN_PRESENT_MINIGAMES) == 0)
+		if (mLevel == 22 && mCurrentWave > 5 && !mApp->mPlayerInfo->mHasUnlockedMinigames && CountPickupByType(PickupType::PICKUP_PRESENT_MINIGAMES) == 0)
 		{
 			mApp->PlayFoley(FoleyType::FOLEY_ART_CHALLENGE);
-			AddCoin(thePosX, thePosY, CoinType::COIN_PRESENT_MINIGAMES, CoinMotion::COIN_MOTION_COIN);
+			AddPickup(thePosX, thePosY, PickupType::PICKUP_PRESENT_MINIGAMES, PickupMotion::PICKUP_MOTION_TOSS);
 			return;
 		}
-		if (mLevel == 36 && mCurrentWave > 5 && !mApp->mPlayerInfo->mHasUnlockedPuzzleMode && CountCoinByType(CoinType::COIN_PRESENT_PUZZLE_MODE) == 0)
+		if (mLevel == 36 && mCurrentWave > 5 && !mApp->mPlayerInfo->mHasUnlockedPuzzleMode && CountPickupByType(PickupType::PICKUP_PRESENT_PUZZLE_MODE) == 0)
 		{
 			mApp->PlayFoley(FoleyType::FOLEY_ART_CHALLENGE);
-			AddCoin(thePosX, thePosY, CoinType::COIN_PRESENT_PUZZLE_MODE, CoinMotion::COIN_MOTION_COIN);
+			AddPickup(thePosX, thePosY, PickupType::PICKUP_PRESENT_PUZZLE_MODE, PickupMotion::PICKUP_MOTION_TOSS);
 			return;
 		}
 	}
@@ -12608,9 +12419,9 @@ void Board::DropLootPiece(int thePosX, int thePosY, int theDropFactor)
 		if (aDropHit >= aSunChanceMin * theDropFactor && aDropHit <= aSunChanceMax * theDropFactor)
 		{
 			mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
-			AddCoin(thePosX - 20, thePosY, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_COIN);
-			AddCoin(thePosX - 40, thePosY, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_COIN);
-			AddCoin(thePosX - 60, thePosY, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_COIN);
+			AddPickup(thePosX - 20, thePosY, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_TOSS);
+			AddPickup(thePosX - 40, thePosY, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_TOSS);
+			AddPickup(thePosX - 60, thePosY, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_TOSS);
 			return;
 		}
 	}
@@ -12649,7 +12460,7 @@ void Board::DropLootPiece(int thePosX, int thePosY, int theDropFactor)
 	int aGoldChance = aChocolateChance + 250;
 	int aSilverChance = aChocolateChance + 2500;
 
-	CoinType aCoinType;
+	PickupType aPickupType;
 	// B 形态 -> 档位表（上方 kLootCoinTier）：升序阈值顺序判定（等价原 if-else 链），
 	// 全档未命中 = 原 else return；钻石档降级特例表外修正
 	const int aLootChance[5] = { aPottedPlantChance, aChocolateChance, aDiamondChance, aGoldChance, aSilverChance };
@@ -12661,28 +12472,28 @@ void Board::DropLootPiece(int thePosX, int thePosY, int theDropFactor)
 	if (aLootTier == 5)
 		return;
 
-	aCoinType = kLootCoinTier[aLootTier];
+	aPickupType = kLootCoinTier[aLootTier];
 	if (aLootTier == 2 && mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_PACKET_UPGRADE] < 1)
 	{
-		aCoinType = CoinType::COIN_GOLD;
+		aPickupType = PickupType::PICKUP_GOLD;
 	}
 
-	if (mApp->IsWallnutBowlingLevel() && Coin::IsMoney(aCoinType))
+	if (mApp->IsWallnutBowlingLevel() && Pickup::IsMoney(aPickupType))
 		return;
 
 	if (mApp->IsFirstTimeAdventureMode() && mLevel == 11)
 	{
-		int aMoney = Coin::GetCoinValue(CoinType::COIN_GOLD) * mLawnMowers.mSize;
+		int aMoney = Pickup::GetCoinValue(PickupType::PICKUP_GOLD) * mLawnMowers.mSize;
 		int aCost = StoreScreen::GetItemCost(StoreItem::STORE_ITEM_PACKET_UPGRADE);
 		aMoney += mApp->mPlayerInfo->mCoins + CountCoinsBeingCollected();
-		if (Coin::GetCoinValue(aCoinType) + aMoney >= aCost)
+		if (Pickup::GetCoinValue(aPickupType) + aMoney >= aCost)
 		{
 			return;
 		}
 	}
 
 	mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
-	AddCoin(thePosX - 40, thePosY, aCoinType, CoinMotion::COIN_MOTION_COIN);
+	AddPickup(thePosX - 40, thePosY, aPickupType, PickupMotion::PICKUP_MOTION_TOSS);
 	mDroppedFirstCoin = true;
 }
 

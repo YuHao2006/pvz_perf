@@ -1,14 +1,13 @@
 #pragma once
 #include "widget/TouchEvent.h"
+#include "CursorObject.h"
 #include <array>
-
-class CursorObject;
-class CursorPreview;
+#include <optional>
 
 struct BoardTouchContact {
     unsigned long long id = 0;
-    CursorObject* cursor = nullptr;
-    CursorPreview* preview = nullptr;
+    std::optional<CursorObject> cursor;
+    std::optional<CursorPreview> preview;
     int x = 0;
     int y = 0;
     int startX = 0;
@@ -17,7 +16,7 @@ struct BoardTouchContact {
     bool ignoreUp = false;
     bool cannon = false; // Cannon aiming belongs to this finger, outside the shared plant/tool selection.
     bool toggleSelectionOnRelease = false;
-    bool fieldCardPress = false; // Source is already held by cursor->mCoinID; never sweep-select another card.
+    bool fieldCardPress = false; // Source is already held by cursor->mPickupID; never sweep-select another card.
     bool fieldCardDragged = false;
     bool collected = false; // Only aquarium feeding reads this; other touch commands still run.
     bool aquariumFeed = false; // Empty-space press; movement permanently cancels this tap.

@@ -94,9 +94,9 @@ inline constexpr Field PROJECTILE_FIELDS[] = {
     DAT64_TIME(Projectile, 0x2c, mAnimCounter), DAT64_TIME(Projectile, 0x54, mAnimTicksPerFrame),
     DAT64_TIME(Projectile, 0x60, mProjectileAge), DAT64_TIME(Projectile, 0x64, mClickBackoffCounter)
 };
-inline constexpr Field COIN_FIELDS[] = {
-    DAT64_TIME(Coin, 0x3c, mFadeCount), DAT64_TIME(Coin, 0x4c, mCoinAge),
-    DAT64_TIME(Coin, 0x54, mDisappearCounter)
+inline constexpr Field PICKUP_FIELDS[] = {
+    DAT64_TIME(Pickup, 0x3c, mFadeCount), DAT64_TIME(Pickup, 0x4c, mCoinAge),
+    DAT64_TIME(Pickup, 0x54, mDisappearCounter)
 };
 inline constexpr Field MOWER_FIELDS[] = {
     DAT64_TIME(LawnMower, 0x18, mAnimTicksPerFrame), DAT64_TIME(LawnMower, 0x20, mChompCounter),
@@ -158,7 +158,7 @@ inline constexpr Fields GetFields(LevelSaveFormat::RecordKind kind)
     case Zombie: return ZOMBIE_FIELDS;
     case Plant: return PLANT_FIELDS;
     case Projectile: return PROJECTILE_FIELDS;
-    case Coin: return COIN_FIELDS;
+    case Pickup: return PICKUP_FIELDS;
     case LawnMower: return MOWER_FIELDS;
     case GridItem: return GRID_FIELDS;
     case ParticleEmitter: return EMITTER_FIELDS;

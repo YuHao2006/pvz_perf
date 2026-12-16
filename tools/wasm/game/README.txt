@@ -28,7 +28,7 @@ frame complete. Its foreground-only watchdog and graphics readbacks stop before
 normal play. AudioWorklet initialization connects the graph before waiting for
 readiness, and failed initialization can be retried after reporting an error.
 
-Custom Save opens on user progress. Add/delete users or edit IDs, names and progress without running gameplay. Garden and Zombatar payloads are retained. No perfect-profile claim action is exposed.
+Custom Save opens on user progress. Add/delete users or edit IDs, names and progress without running gameplay. Garden and legacy profile data are retained. No perfect-profile claim action is exposed.
 The editor document is packaged as save-editor-document.js and loaded into
 srcdoc; no second HTML navigation or Toy password page is required.
 Settings are retained. Custom endless uses Toolkit lineup codes and supports

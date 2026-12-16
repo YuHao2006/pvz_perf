@@ -138,9 +138,7 @@ inline void CheckStepUiEvents(LawnApp& app)
                 chooser.UpdateViewLawn();
                 clocks.mVisualTimeNs=chooser.mViewLawnReturnTimeNs+1'010'000'000;
                 chooser.UpdateViewLawn();
-                const int finalY=landscape?0:SEED_CHOOSER_OFFSET_Y-
-                    DesktopUIAtlas::Images[size_t(DesktopUIAtlas::Sprite::SEEDCHOOSER_BACKGROUND)].mHeight;
-                require(chooser.mY==finalY&&chooser.mChooseState==CHOOSE_NORMAL&&
+                require(chooser.mY==0&&chooser.mChooseState==CHOOSE_NORMAL&&
                     chooser.mViewLawnReturnTimeNs==-1&&!chooser.mMenuButton->mDisabled,
                     "View Lawn returned to selection without committing its final pose and input state");
             }

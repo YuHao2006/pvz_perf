@@ -897,69 +897,53 @@ void SeedChooserScreen::ButtonDepress(int theId)
 	if (mSeedsInFlight > 0 || mChooseState == CHOOSE_VIEW_LAWN || !mMouseVisible)
 		return;
 
-    // C 形态 -> 成员函数内匿名 lambda 表（private 按钮枚举故表在函数内；
-    // 下标平移 theId - SeedChooserScreen_ViewLawn）：ViewLawn/Almanac/Menu/
-    // Store 四支；lambda 返回 false = 原支内 return（会话失效中止）。
-    // Start/Random 支（GetSeedsAvailable 前置混排）表外保留。
-    using SeedChooserBtnFn = bool (*)(SeedChooserScreen&, ChooserModalSession&);
-    static constexpr SeedChooserBtnFn kChooserButtonCases[
-        (int)SeedChooserScreen_Store - (int)SeedChooserScreen_ViewLawn + 1] = {
-        [](SeedChooserScreen& s, ChooserModalSession& aSession) -> bool
-        {
-            s.mChooseState = CHOOSE_VIEW_LAWN;
-            s.mMenuButton->mDisabled = true;
-            s.mViewLawnStartTimeNs = s.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-            s.mViewLawnReturnTimeNs = -1;
-            return true;
-        },  // 102 SeedChooserScreen_ViewLawn
-        [](SeedChooserScreen& s, ChooserModalSession& aSession) -> bool
-        {
-            s.mApp->DoAlmanacDialog()->WaitForResult(true);
-            if (!aSession.IsCurrent())
-                return false;
-            s.mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
-            return true;
-        },  // 103 SeedChooserScreen_Almanac
-        [](SeedChooserScreen& s, ChooserModalSession& aSession) -> bool
-        {
-            s.mMenuButton->mIsOver = false;
-            s.mMenuButton->mIsDown = false;
-            s.UpdateCursor();
-            s.mApp->DoNewOptions(false);
-            return true;
-        },  // 104 SeedChooserScreen_Menu
-        [](SeedChooserScreen& s, ChooserModalSession& aSession) -> bool
-        {
-            StoreScreen* aStore = s.mApp->ShowStoreScreen();
-            aStore->mBackButton->mLabel = gStr.STORE_BACK_TO_GAME;
-            aStore->WaitForResult();
-            if (!aSession.IsCurrent())
-                return false;
-            if (aStore->mGoToTreeNow)
-            {
-                s.mApp->KillBoard();
-                s.mApp->PreNewGame(GAMEMODE_TREE_OF_WISDOM, false);
-            }
-            else s.mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
-            return true;
-        },  // 105 SeedChooserScreen_Store
-    };
-    static_assert(sizeof(kChooserButtonCases) / sizeof(kChooserButtonCases[0]) ==
-        (int)SeedChooserScreen_Store - (int)SeedChooserScreen_ViewLawn + 1,
-        "kChooserButtonCases 槽位须与 102..105 按钮枚举段同步");
-
-    const int aButtonIndex = theId - (int)SeedChooserScreen_ViewLawn;
-    if ((unsigned)aButtonIndex < sizeof(kChooserButtonCases) / sizeof(kChooserButtonCases[0]))
+    switch (theId)
     {
-        if (!kChooserButtonCases[aButtonIndex](*this, aSession))
-            return;
+    case SeedChooserScreen_ViewLawn: {
+        mChooseState = CHOOSE_VIEW_LAWN;
+        mMenuButton->mDisabled = true;
+        mViewLawnStartTimeNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+        mViewLawnReturnTimeNs = -1;
+        break;
     }
-    else if (mApp->GetSeedsAvailable() >= mBoard->mSeedBank->mNumPackets)
-    {
-        if (theId == SeedChooserScreen::SeedChooserScreen_Start)
-            OnStartButton();
-        else if (theId == SeedChooserScreen::SeedChooserScreen_Random)
-            PickRandomSeeds();
+    case SeedChooserScreen_Almanac: {
+        mApp->DoAlmanacDialog()->WaitForResult(true);
+        if (!aSession.IsCurrent())
+            return;
+        mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+        break;
+    }
+    case SeedChooserScreen_Menu: {
+        mMenuButton->mIsOver = false;
+        mMenuButton->mIsDown = false;
+        UpdateCursor();
+        mApp->DoNewOptions(false);
+        break;
+    }
+    case SeedChooserScreen_Store: {
+        StoreScreen* aStore = mApp->ShowStoreScreen();
+        aStore->mBackButton->mLabel = gStr.STORE_BACK_TO_GAME;
+        aStore->WaitForResult();
+        if (!aSession.IsCurrent())
+            return;
+        if (aStore->mGoToTreeNow)
+        {
+            mApp->KillBoard();
+            mApp->PreNewGame(GAMEMODE_TREE_OF_WISDOM, false);
+        }
+        else
+            mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+        break;
+    }
+    default:
+        if (mApp->GetSeedsAvailable() >= mBoard->mSeedBank->mNumPackets)
+        {
+            if (theId == SeedChooserScreen_Start)
+                OnStartButton();
+            else if (theId == SeedChooserScreen_Random)
+                PickRandomSeeds();
+        }
+        break;
     }
 }
 

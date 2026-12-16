@@ -18,13 +18,32 @@ namespace
 constexpr std::int64_t ParticleSourceIntervalNs = 10'000'000;
 constexpr std::int64_t ParticleCycle = ParticleClock::Cycle;
 using ParticleClock::LifeFraction;
+constexpr std::uint32_t RandomMultiplier = 1664525U;
+constexpr std::uint32_t RandomIncrement = 1013904223U;
+constexpr std::uint32_t InverseMultiplier = 4276115653U;
+static_assert(std::uint32_t(std::uint64_t(RandomMultiplier) * InverseMultiplier) == 1U);
+
 std::uint32_t NextParticleRandom(std::uint32_t& state)
 {
 	// Explicit state belongs to the effect and is saved with it. No global
 	// draws occur during zero-duration or paused updates.
-	state = state * 1664525U + 1013904223U;
+	state = state * RandomMultiplier + RandomIncrement;
 	return state;
 }
+template<size_t Tracks>
+void SampleInterpolation(InterpolationCache<Tracks>& cache, int fieldCount, std::uint32_t& state)
+{
+    TOD_ASSERT(fieldCount >= 0 && fieldCount <= MAX_PARTICLE_FIELDS);
+    const auto sample = [&] { return static_cast<float>(NextParticleRandom(state) >> 8) * 0x1p-24f; };
+    for (int i = 0; i < fieldCount; ++i)
+    {
+        cache.mFields[i][0] = sample();
+        cache.mFields[i][1] = sample();
+    }
+    for (float& value : cache.mTracks)
+        value = sample();
+}
+
 float ShakeSample(std::uint32_t seed, std::int64_t age, unsigned axis)
 {
 	if (age < 0) return 0.0f;
@@ -353,6 +372,34 @@ void TodParticleCluster::TodParticleInitializeFromDef(float theX, float theY, Bo
 	}
 }
 
+ParticleInterpolation& TodParticle::Interpolation() const
+{
+    auto& holder = *mParticleEmitter->mParticleCluster->mParticleHolder;
+    return holder.mData->mInterpolation->mParticles[holder.mParticles.DataArrayIndexOf(this)];
+}
+
+EmitterInterpolation& TodParticleEmitter::Interpolation() const
+{
+    auto& holder = *mParticleCluster->mParticleHolder;
+    return holder.mData->mInterpolation->mEmitters[holder.mEmitters.DataArrayIndexOf(this)];
+}
+
+void TodParticleEmitter::RestoreInterpolation(std::span<const ParticleID> roster)
+{
+    auto state = mInterpolationSeed;
+    SampleInterpolation(Interpolation(), mEmitterDef->mSystemFields.count, state);
+    for (const auto id : roster)
+    {
+        auto* particle = mParticleCluster->mParticleHolder->mParticles.DataArrayGet(id);
+        // The saved shake seed follows fields, tracks, duration, speed and two offsets.
+        state = particle->mRandomSeed;
+        const int fields = mEmitterDef->mParticleFields.count;
+        for (int j = 0; j < 2 * fields + NUM_PARTICLE_TRACKS + 5; ++j)
+            state = (state - RandomIncrement) * InverseMultiplier;
+        SampleInterpolation(particle->Interpolation(), fields, state);
+    }
+}
+
 //0x515F70 : (*theEmitterDef, *theSystem, theY, theX, ecx = *this)
 void TodParticleEmitter::TodEmitterInitialize(float theX, float theY, TodParticleCluster* theSystem, TodEmitterDefinition* theEmitterDef, std::int64_t nowNs, int definitionIndex)
 {
@@ -384,13 +431,8 @@ void TodParticleEmitter::TodEmitterInitialize(float theX, float theY, TodParticl
 	mSystemDurationNs = std::max(ParticleSourceIntervalNs, mSystemDurationNs);
 	RefreshParticleLifeFraction(*this, nowNs);
 
-	for (int i = 0; i < mEmitterDef->mSystemFields.count; i++)
-	{
-		mSystemFieldInterp[i][0] = RandomFloat(1.0f);
-		mSystemFieldInterp[i][1] = RandomFloat(1.0f);
-	}
-	for (int j = 0; j < 10; j++)
-		mTrackInterp[j] = RandomFloat(1.0f);
+    mInterpolationSeed = theSystem->mRandomState;
+    SampleInterpolation(Interpolation(), mEmitterDef->mSystemFields.count, theSystem->mRandomState);
 
 	// Birth samples offsets and minimum-active births without advancing time.
 	SampleSystemPosition(0.0);
@@ -478,14 +520,8 @@ TodParticle* TodParticleEmitter::SpawnBatch(unsigned count, int index, int total
 
 void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex, int theSpawnCount, std::int64_t nowNs)
 {
-	TOD_ASSERT(mEmitterDef->mParticleFields.count <= MAX_PARTICLE_FIELDS);
-	for (int i = 0; i < mEmitterDef->mParticleFields.count; i++)
-	{
-		aParticle->mParticleFieldInterp[i][0] = RandomFloat(1.0f);  // 初始化每个粒子场的横向插值
-		aParticle->mParticleFieldInterp[i][1] = RandomFloat(1.0f);  // 初始化每个粒子场的纵向插值
-	}
-	for (int i = 0; i < (int)ParticleTracks::NUM_PARTICLE_TRACKS; i++)
-		aParticle->mParticleInterp[i] = RandomFloat(1.0f);  // 初始化每条通道的插值
+    aParticle->mParticleEmitter = this;
+    SampleInterpolation(aParticle->Interpolation(), mEmitterDef->mParticleFields.count, mParticleCluster->mRandomState);
 
 	float aParticleDurationInterp = RandomFloat(1.0f);
 	float aLaunchSpeedInterp = RandomFloat(1.0f);
@@ -497,7 +533,6 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 	aParticle->mParticleDurationNs = Sexy::TimeCounter::Encode(FloatTrackEvaluate(mEmitterDef->mParticleDuration, aSystemTime, aParticleDurationInterp));
 	aParticle->mParticleDurationNs = std::max(ParticleSourceIntervalNs, aParticle->mParticleDurationNs);
 	std::int64_t initialAgeNs = 0;
-	aParticle->mParticleEmitter = this;
 	aParticle->mRandomSeed = NextParticleRandom(mParticleCluster->mRandomState);
 	if (TestBit(mEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_RANDOM_START_TIME))
 		initialAgeNs = static_cast<std::int64_t>(ReanimClock::MulDiv(
@@ -512,7 +547,7 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 	if (mEmitterDef->mEmitterType == EmitterType::EMITTER_CIRCLE_PATH)
 	{
 		// 发射角度 = 根据路径定义计算的圆周上的基础角度 + 根据发射角度定义计算的额外偏移的角度
-		aLaunchAngle = FloatTrackEvaluate(mEmitterDef->mEmitterPath, aSystemTime, mTrackInterp[ParticleClusterTracks::TRACK_EMITTER_PATH]) * 2 * PI;
+		aLaunchAngle = FloatTrackEvaluate(mEmitterDef->mEmitterPath, aSystemTime, Interpolation().mTracks[ParticleClusterTracks::TRACK_EMITTER_PATH]) * 2 * PI;
 		aLaunchAngle += DEG_TO_RAD(FloatTrackEvaluate(mEmitterDef->mLaunchAngle, aSystemTime, aLaunchAngleInterp));
 	}
 	else if (mEmitterDef->mEmitterType == EmitterType::EMITTER_CIRCLE_EVEN_SPACING)
@@ -547,7 +582,7 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 	}
 	case EmitterType::EMITTER_BOX_PATH: {
 	    float aEmitterPathPosition =
-	        FloatTrackEvaluate(mEmitterDef->mEmitterPath, aSystemTime, mTrackInterp[ParticleClusterTracks::TRACK_EMITTER_PATH]);
+	        FloatTrackEvaluate(mEmitterDef->mEmitterPath, aSystemTime, Interpolation().mTracks[ParticleClusterTracks::TRACK_EMITTER_PATH]);
 	    float aMinX = FloatTrackEvaluate(mEmitterDef->mEmitterBoxX, aSystemTime, 0.0f);
 	    float aMaxX = FloatTrackEvaluate(mEmitterDef->mEmitterBoxX, aSystemTime, 1.0f);
 	    float aMinY = FloatTrackEvaluate(mEmitterDef->mEmitterBoxY, aSystemTime, 0.0f);
@@ -616,11 +651,11 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 }
 
 //0x516820
-void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs)
+void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, const ParticleInterpolation& samples, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs)
 {
 	TOD_ASSERT(theFieldIndex < MAX_PARTICLE_FIELDS);
-	float aInterpX = theParticle->mParticleFieldInterp[theFieldIndex][0];
-	float aInterpY = theParticle->mParticleFieldInterp[theFieldIndex][1];
+	float aInterpX = samples.mFields[theFieldIndex][0];
+	float aInterpY = samples.mFields[theFieldIndex][1];
 	float x = FloatTrackEvaluate(theParticleField->mX, theParticleTimeValue, aInterpX);
 	float y = FloatTrackEvaluate(theParticleField->mY, theParticleTimeValue, aInterpY);
 
@@ -680,9 +715,9 @@ void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, ParticleF
 	        theParticle->mPosition.y = this->mSystemCenter.y + y; // 将坐标重置至地面
 	        float aCollisionReflect =
 	            FloatTrackEvaluate(this->mEmitterDef->mCollisionReflect, theParticleTimeValue,
-	                               theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_COLLISION_REFLECT]);
+	                               samples.mTracks[ParticleTracks::TRACK_PARTICLE_COLLISION_REFLECT]);
 	        float aCollisionSpin = FloatTrackEvaluate(this->mEmitterDef->mCollisionSpin, theParticleTimeValue,
-	                                                  theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_COLLISION_SPIN]) /
+	                                                  samples.mTracks[ParticleTracks::TRACK_PARTICLE_COLLISION_SPIN]) /
 	                               1000.0f;
 	        theParticle->mSpinVelocity = theParticle->mVelocity.y * aCollisionSpin;
 	        theParticle->mVelocity.x *= aCollisionReflect;
@@ -737,14 +772,15 @@ void TodParticleEmitter::SampleSystemPosition(double theTimeValue)
 	//（字段沿用，存档布局不变），mSystemPositionBound 即"已取基线"标志。
 	if (mEmitterDef->mSystemFields.count == 0)
 		return;
+    const auto& samples = Interpolation();
 	double x = 0, y = 0;
 	for (int i = 0; i < mEmitterDef->mSystemFields.count; ++i)
 	{
 		TOD_ASSERT(i < MAX_PARTICLE_FIELDS);
 		const auto& field = mEmitterDef->mSystemFields.Fields[i];
 		TOD_ASSERT(field.mFieldType == ParticleFieldType::FIELD_SYSTEM_POSITION);
-		x += FloatTrackEvaluate(field.mX, theTimeValue, mSystemFieldInterp[i][0]);
-		y += FloatTrackEvaluate(field.mY, theTimeValue, mSystemFieldInterp[i][1]);
+		x += FloatTrackEvaluate(field.mX, theTimeValue, samples.mFields[i][0]);
+		y += FloatTrackEvaluate(field.mY, theTimeValue, samples.mFields[i][1]);
 	}
 	if (!mSystemPositionBound)
 	{
@@ -803,7 +839,9 @@ bool TodParticleEmitter::UpdateParticle(TodParticle* theParticle, std::uint64_t 
 	// Publish the final sample before a duration callback can start a fade.
 	const auto& holder = *mParticleCluster->mParticleHolder;
 	const double aParticleTime = LifeFraction(ageNs, durationNs);
-	holder.mData->mParticleLifeFractions[holder.mParticles.DataArrayIndexOf(theParticle)] = aParticleTime;
+	const auto slot = holder.mParticles.DataArrayIndexOf(theParticle);
+    const auto& samples = holder.mData->mInterpolation->mParticles[slot];
+    holder.mData->mParticleLifeFractions[slot] = aParticleTime;
 	if (ageNs >= durationNs)
 	{
 		if (theParticle->mCrossFadeDurationNs <= 0 &&
@@ -818,14 +856,14 @@ bool TodParticleEmitter::UpdateParticle(TodParticle* theParticle, std::uint64_t 
 	const int aParticleFieldCount = mEmitterDef->mParticleFields.count;  // 装载后 def 只读，场数外提免逐场重载
 	// 所有力场、位移和旋转统一按当前逻辑步长逐帧累加。
 	for (int i = 0; i < aParticleFieldCount; ++i)
-		UpdateParticleField(theParticle, &mEmitterDef->mParticleFields.Fields[i], aParticleTime, i, deltaNs, previousAgeNs, ageNs);
+		UpdateParticleField(theParticle, samples, &mEmitterDef->mParticleFields.Fields[i], aParticleTime, i, deltaNs, previousAgeNs, ageNs);
 	const float aSpinSpeed = FloatTrackEvaluate(mEmitterDef->mParticleSpinSpeed, aParticleTime,
-		theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_SPIN_SPEED]) * 0.01;
+		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_SPEED]) * 0.01;
 	const float aSpinAngle = FloatTrackEvaluate(mEmitterDef->mParticleSpinAngle, aParticleTime,
-		theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
+		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
 	const auto previousSpinAngle = [&] {
 		return FloatTrackEvaluateFromLastTime(mEmitterDef->mParticleSpinAngle,
-			LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
+			LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
 	};
 	theParticle->mPosition += theParticle->mVelocity * static_cast<float>(static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
 	theParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(aSpinSpeed * static_cast<double>(deltaNs) / ParticleSourceIntervalNs +
@@ -836,7 +874,7 @@ bool TodParticleEmitter::UpdateParticle(TodParticle* theParticle, std::uint64_t 
 		if (!TodParticleConstantAnimationRate(mEmitterDef->mAnimationRate))
 		{
 			const auto increment = SampleClockIncrement(FloatTrackEvaluate(mEmitterDef->mAnimationRate,
-				aParticleTime, theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_ANIMATION_RATE]),
+				aParticleTime, samples.mTracks[ParticleTracks::TRACK_PARTICLE_ANIMATION_RATE]),
 				deltaNs) % ParticleCycle;
 			theParticle->mAnimationSampleIntegral = (theParticle->mAnimationSampleIntegral + increment) % ParticleCycle;
 			if (theParticle->mAnimationSampleIntegral < 0) theParticle->mAnimationSampleIntegral += ParticleCycle;
@@ -869,8 +907,8 @@ void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowN
 	const auto& aHolder = *aSpawningEmitter->mParticleCluster->mParticleHolder;
 	const auto& aData = *aHolder.mData;
 	const double aSystemTime = aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(aSpawningEmitter)];
-	const auto systemEvaluate = [aSpawningEmitter, aSystemTime](const FloatParameterTrack& track, ParticleClusterTracks index) {
-		return FloatTrackEvaluate(track, aSystemTime, aSpawningEmitter->mTrackInterp[int(index)]);
+	const auto systemEvaluate = [&systemSamples = aSpawningEmitter->Interpolation(), aSystemTime](const FloatParameterTrack& track, ParticleClusterTracks index) {
+		return FloatTrackEvaluate(track, aSystemTime, systemSamples.mTracks[int(index)]);
 	};
 	const auto rate = systemEvaluate(
 		aSpawningEmitter->mEmitterDef->mSpawnRate, ParticleClusterTracks::TRACK_SPAWN_RATE);
@@ -1245,13 +1283,13 @@ bool TodParticleEmitter::GetRenderParamsDepth(TodParticle* theParticle, Particle
 	const auto& aData = *aHolder.mData;
 	const float aSystemTime = (aEmitter->mSystemDurationNs > 0 ? static_cast<float>(aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(aEmitter)]) : 0.0f);
 	const float aParticleTime = (theParticle->mParticleDurationNs > 0 ? static_cast<float>(aData.mParticleLifeFractions[aHolder.mParticles.DataArrayIndexOf(theParticle)]) : 0.0f);
-	const auto systemEvaluate = [aEmitter, aSystemTime](const FloatParameterTrack& track,
+	const auto systemEvaluate = [&systemSamples = aEmitter->Interpolation(), aSystemTime](const FloatParameterTrack& track,
 		ParticleClusterTracks index) {
-		return FloatTrackEvaluate(track, aSystemTime, aEmitter->mTrackInterp[int(index)]);
+		return FloatTrackEvaluate(track, aSystemTime, systemSamples.mTracks[int(index)]);
 	};
-	const auto particleEvaluate = [theParticle, aParticleTime](const FloatParameterTrack& track,
+	const auto particleEvaluate = [&samples = theParticle->Interpolation(), aParticleTime](const FloatParameterTrack& track,
 		ParticleTracks index) {
-		return FloatTrackEvaluate(track, aParticleTime, theParticle->mParticleInterp[int(index)]);
+		return FloatTrackEvaluate(track, aParticleTime, samples.mTracks[int(index)]);
 	};
 
 	// 实际颜色 = 粒子颜色 * 系统颜色 * 覆写颜色 * 亮度
@@ -1350,9 +1388,9 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 		std::size_t(aSystem.mVariant) * aDefinition.mImageRectCount + aEmitterDef->mImageRectOffset + unsigned(aFrame)];
 	if (!aRegion.mWidth || !aRegion.mHeight) return;
 
-	const auto particleEvaluate = [theParticle, aParticleTime](const FloatParameterTrack& track,
+	const auto particleEvaluate = [&samples = theParticle->Interpolation(), aParticleTime](const FloatParameterTrack& track,
 		ParticleTracks index) {
-		return FloatTrackEvaluate(track, aParticleTime, theParticle->mParticleInterp[int(index)]);
+		return FloatTrackEvaluate(track, aParticleTime, samples.mTracks[int(index)]);
 	};
 	const float aClipTop = particleEvaluate(aEmitterDef->mClipTop, ParticleTracks::TRACK_PARTICLE_CLIP_TOP);
 	const float aClipBottom = particleEvaluate(aEmitterDef->mClipBottom, ParticleTracks::TRACK_PARTICLE_CLIP_BOTTOM);
@@ -2060,6 +2098,7 @@ ParticleID TodParticleEmitter::ParticleRosterIDAt(int index) const
 //0x518900
 void TodParticleData::Initialize()
 {
+    mInterpolation = std::make_unique<InterpolationTables>();
 	mParticleLifeFractions.fill(0);
 	mEmitterLifeFractions.fill(0);
 	mEmitters.DataArrayInitialize(PARTICLE_EMITTER_CAPACITY, DataArrayKind::ParticleEmitters);
@@ -2077,6 +2116,7 @@ void TodParticleData::Dispose()
 		slots.clear();
 	mAwardLightBuffer.reset();
 	mDrawGroup.reset();
+    mInterpolation.reset();
 	mEmitters.DataArrayDispose();
 	mParticles.DataArrayDispose();
 	mLiveParticles = 0;

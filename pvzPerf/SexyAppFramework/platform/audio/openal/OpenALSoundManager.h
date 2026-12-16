@@ -15,6 +15,11 @@ class OpenALSoundInstance final : public SoundInstance {
     bool mClaimed = false, mAutoRelease = false, mHasPlayed = false, mReleased = false;
     double mBaseVolume = 1, mVolume = 1;
     int mBasePan = 0, mPan = 0;
+    // OpenAL source properties survive buffer detachment.
+    double mAppliedVolume = 1;
+    int mAppliedPan = 10001; // Force the initial position, including a centered sound.
+    float mPitch = 1, mAppliedPitch = 1;
+    void RehupPitch();
     void RehupVolume();
     void RehupPan();
 public:

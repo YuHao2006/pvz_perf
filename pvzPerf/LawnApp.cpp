@@ -36,8 +36,6 @@
 #include "Lawn/Widget/StoreScreen.h"
 #include "Lawn/Widget/CheatDialog.h"
 #include "Lawn/Widget/GameSelector.h"
-#include "Lawn/Widget/ZombatarItems.h"
-#include "Lawn/Widget/ZombatarResources.h"
 #include "Sexy.TodLib/generated/SceneAtlasData.h"
 #include "Lawn/Widget/CreditScreen.h"
 #include "Sexy.TodLib/EffectSystem.h"
@@ -180,7 +178,6 @@ LawnApp::LawnApp()
 	mFirstTimeGameSelector = true;
 	mGameMode = GameMode::GAMEMODE_ADVENTURE;
 	mEasyPlantingCheat = false;
-	Tod_SWTri_AddAllDrawTriFuncs();
 	mLoadingZombiesThreadCompleted = true;
 	mGamesPlayed = 0;
 	mMaxExecutions = 0;
@@ -365,7 +362,6 @@ void LawnApp::Shutdown()
 		TodParticleFreeDefinitions();
 		ReanimatorFreeDefinitions();
 		ProjectileFreeResources();
-		ZombatarFreeResources();
 		FreeSceneAtlases();
 		DefinitionFreeAtlasImages();
 		TodWarmDispose();
@@ -1834,7 +1830,6 @@ void LawnApp::LoadingThreadProc()
 	// The loading-screen atlases were bound earlier in Init.
 	ReanimatorLoadAllDefinitionData();
 	ProjectileLoadResources();
-	ZombatarLoadResources();
 	LoadSceneAtlases(mLandscapeUIActive);
 
 
@@ -2074,13 +2069,6 @@ void LawnApp::ButtonDepress(int theId)
 
 		case Dialogs::DIALOG_TIMESUP:
 			FinishTimesUpDialog();
-			return;
-
-        case Dialogs::DIALOG_DELETEZOMBATAR:
-            // 1073 00453630 handles deletion in this callback; there is no
-            // suspended ZombatarItems::MouseUp caller to resume.
-            ZombatarItems::FinishDeleteDialog(*this);
-            KillDialog(Dialogs::DIALOG_DELETEZOMBATAR);
 			return;
 
 		default:
@@ -3426,10 +3414,10 @@ bool LawnApp::CanDoDaisyMode()
 //0x4560C0
 void LawnApp::PlaySample(int theSoundNum)
 {
-	if (!mMuteSoundsForCutscene)
-	{
-		SexyAppBase::PlaySample(theSoundNum);
-	}
+    if (mMuteSoundsForCutscene || !mSoundManager)
+        return;
+    if (auto* sound = AcquireSoundWithFoleyCleanup(*mSoundManager, mSoundSystem, theSoundNum))
+        sound->Play(false, true);
 }
 
 //0x4560E0

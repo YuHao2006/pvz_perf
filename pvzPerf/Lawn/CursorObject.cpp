@@ -18,7 +18,7 @@ CursorObject::CursorObject()
     mX = 0;
     mY = 0;
     mCursorType = CursorType::CURSOR_TYPE_NORMAL;
-    mCoinID = CoinID::COINID_NULL;
+    mPickupID = PickupID::PICKUPID_NULL;
     mDuplicatorPlantID = PlantID::PLANTID_NULL;
     mCobCannonPlantID = PlantID::PLANTID_NULL;
     mGlovePlantID = PlantID::PLANTID_NULL;
@@ -97,12 +97,7 @@ void CursorObject::Draw(Graphics* g)
 
 void CursorObject::Draw(Graphics* g, int x, int y)
 {
-    // CursorObject::Draw 分发表：表内匿名 lambda = 原 case 体逐句迁移（生成器
-    // + 逆变换 token 对拍 0 差异）；PLANT_FROM_BANK 三标签共体具名。
-    using CursorDrawCaseFn = void (*)(CursorObject&, Graphics* g);
 
-    // 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-    // 原 case CURSOR_TYPE_PLANT_FROM_BANK, CURSOR_TYPE_PLANT_FROM_USABLE_COIN, CURSOR_TYPE_PLANT_FROM_DUPLICATOR
     static constexpr auto CursorDrawCursorTypePlantFromBank = [](CursorObject& c, Graphics* g)
     {
     float aOffsetX = -10.0f;
@@ -121,143 +116,129 @@ void CursorObject::Draw(Graphics* g, int x, int y)
     Plant::DrawSeedType(g, c.mType, c.mImitaterType, DrawVariation::VARIATION_NORMAL, aOffsetX, aOffsetY);
     };
 
-    // 匿名 lambda 函数指针表，行序 = CursorType 枚举值序（0..17）。
-    static constexpr CursorDrawCaseFn kCursorDrawCases[(int)CursorType::CURSOR_TYPE_TREE_FOOD + 1] = {
-    // 原 case CURSOR_TYPE_NORMAL
-    [](CursorObject& c, Graphics* g)
-    {
+    auto drawCursor = [this](Graphics* target) {
+        switch (mCursorType)
+        {
+        case CursorType::CURSOR_TYPE_NORMAL:
 
-    },  // 0 CURSOR_TYPE_NORMAL
-    CursorDrawCursorTypePlantFromBank,  // 1 CURSOR_TYPE_PLANT_FROM_BANK（共体）
-    CursorDrawCursorTypePlantFromBank,  // 2 CURSOR_TYPE_PLANT_FROM_USABLE_COIN（共体）
-    // 原 case CURSOR_TYPE_PLANT_FROM_GLOVE
-    [](CursorObject& c, Graphics* g)
-    {
-    Plant* aPlant = c.mBoard->mPlants.DataArrayGet((unsigned int)c.mGlovePlantID);
-    PottedPlant* aPottedPlant = &c.mApp->mPlayerInfo->mPottedPlant[aPlant->mPottedPlantIndex];
-    if (c.mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN || c.mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
-    {
-    c.mApp->mZenGarden->DrawPottedPlant(c.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, -10.0f, -10.0f, aPottedPlant, 1.0f, false);
-    }
-    else
-    {
-    c.mApp->mZenGarden->DrawPottedPlant(c.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, -22.0f, -38.0f, aPottedPlant, 1.0f, true);
-    }
-    },  // 3 CURSOR_TYPE_PLANT_FROM_GLOVE
-    CursorDrawCursorTypePlantFromBank,  // 4 CURSOR_TYPE_PLANT_FROM_DUPLICATOR（共体）
-    // 原 case CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW
-    [](CursorObject& c, Graphics* g)
-    {
-    PottedPlant* aPottedPlant = c.mApp->mZenGarden->GetPottedPlantInWheelbarrow();
-    if (c.mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN || c.mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
-    {
-    c.mApp->mZenGarden->DrawPottedPlant(c.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, -10.0f, -10.0f, aPottedPlant, 1.0f, false);
-    }
-    else
-    {
-    c.mApp->mZenGarden->DrawPottedPlant(c.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, -22.0f, -38.0f, aPottedPlant, 1.0f, true);
-    }
-    },  // 5 CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW
-    // 原 case CURSOR_TYPE_SHOVEL
-    [](CursorObject& c, Graphics* g)
-    {
-    g->DrawImage(IMAGE_SHOVEL, 10, -30);
-    },  // 6 CURSOR_TYPE_SHOVEL
-    // 原 case CURSOR_TYPE_HAMMER
-    [](CursorObject& c, Graphics* g)
-    {
-    if (auto* animation = c.mApp->ReanimationTryToGet(c.mReanimCursorID))
-        animation->Draw(g);
-    },  // 7 CURSOR_TYPE_HAMMER
-    // 原 case CURSOR_TYPE_COBCANNON_TARGET
-    [](CursorObject& c, Graphics* g)
-    {
-    HitResult aHitResult;
-    c.mBoard->MouseHitTest(c.mX + 25, c.mY + 35, &aHitResult);
-    if (aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_NONE && c.mY + 35 >= 80)
-    {
-    g->DrawImage(IMAGE_COBCANNON_TARGET, -11, 7, Rect(0, 0, IMAGE_COBCANNON_TARGET->mWidth, IMAGE_COBCANNON_TARGET->mHeight));
-    }
-    },  // 8 CURSOR_TYPE_COBCANNON_TARGET
-    // 原 case CURSOR_TYPE_WATERING_CAN
-    [](CursorObject& c, Graphics* g)
-    {
-    if (c.mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_GOLD_WATERINGCAN])
-    {
-    g->DrawImage(IMAGE_ZEN_GOLDTOOLRETICLE, -62, -37);
-    g->DrawImage(IMAGE_WATERINGCANGOLD, -3, 12);
-    }
-    else
-    {
-    g->DrawImage(IMAGE_WATERINGCAN, -3, 12);
-    }
-    },  // 9 CURSOR_TYPE_WATERING_CAN
-    // 原 case CURSOR_TYPE_FERTILIZER
-    [](CursorObject& c, Graphics* g)
-    {
-    g->DrawImage(IMAGE_FERTILIZER, -15, 0);
-    },  // 10 CURSOR_TYPE_FERTILIZER
-    // 原 case CURSOR_TYPE_BUG_SPRAY
-    [](CursorObject& c, Graphics* g)
-    {
-    g->DrawImage(IMAGE_BUG_SPRAY, -9, -1);
-    },  // 11 CURSOR_TYPE_BUG_SPRAY
-    // 原 case CURSOR_TYPE_PHONOGRAPH
-    [](CursorObject& c, Graphics* g)
-    {
-    g->DrawImage(IMAGE_PHONOGRAPH, -17, 10);
-    },  // 12 CURSOR_TYPE_PHONOGRAPH
-    // 原 case CURSOR_TYPE_CHOCOLATE
-    [](CursorObject& c, Graphics* g)
-    {
-    g->DrawImage(IMAGE_CHOCOLATE, -2, -8);
-    },  // 13 CURSOR_TYPE_CHOCOLATE
-    // 原 case CURSOR_TYPE_GLOVE
-    [](CursorObject& c, Graphics* g)
-    {
-    g->DrawImage(IMAGE_ZEN_GARDENGLOVE, -17, 15);
-    },  // 14 CURSOR_TYPE_GLOVE
-    // 原 case CURSOR_TYPE_MONEY_SIGN
-    [](CursorObject& c, Graphics* g)
-    {
-    g->DrawImage(IMAGE_ZEN_MONEYSIGN, -17, -10);
-    },  // 15 CURSOR_TYPE_MONEY_SIGN
-    // 原 case CURSOR_TYPE_WHEEELBARROW
-    [](CursorObject& c, Graphics* g)
-    {
-    PottedPlant* aPottedPlant = c.mApp->mZenGarden->GetPottedPlantInWheelbarrow();
-    if (aPottedPlant)
-    {
-    g->DrawImage(IMAGE_ZEN_WHEELBARROW, -20, -23);
-    if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_SMALL)
-    {
-    c.mApp->mZenGarden->DrawPottedPlant(c.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, 10.0f, -35.0f, aPottedPlant, 0.6f, true);
-    }
-    else if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_MEDIUM)
-    {
-    c.mApp->mZenGarden->DrawPottedPlant(c.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, 15.0f, -25.0f, aPottedPlant, 0.5f, true);
-    }
-    else
-    {
-    c.mApp->mZenGarden->DrawPottedPlant(c.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, 21.0f, -15.0f, aPottedPlant, 0.4f, true);
-    }
-    }
-    else
-    {
-    g->DrawImage(IMAGE_ZEN_WHEELBARROW, -20, -30);
-    }
-    },  // 16 CURSOR_TYPE_WHEEELBARROW
-    // 原 case CURSOR_TYPE_TREE_FOOD
-    [](CursorObject& c, Graphics* g)
-    {
-    g->DrawImage(IMAGE_TREEFOOD, -15, 0);
-    },  // 17 CURSOR_TYPE_TREE_FOOD
+            break;
+        case CursorType::CURSOR_TYPE_PLANT_FROM_BANK:
+        case CursorType::CURSOR_TYPE_PLANT_FROM_PICKUP:
+        case CursorType::CURSOR_TYPE_PLANT_FROM_DUPLICATOR:
+            CursorDrawCursorTypePlantFromBank(*this, target);
+            break;
+        case CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE: {
+            Plant* aPlant = this->mBoard->mPlants.DataArrayGet((unsigned int)this->mGlovePlantID);
+            PottedPlant* aPottedPlant = &this->mApp->mPlayerInfo->mPottedPlant[aPlant->mPottedPlantIndex];
+            if (this->mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
+                this->mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
+            {
+                this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -10.0f,
+                                                        -10.0f, aPottedPlant, 1.0f, false);
+            }
+            else
+            {
+                this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -22.0f,
+                                                        -38.0f, aPottedPlant, 1.0f, true);
+            }
+            break;
+        }
+        case CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW: {
+            PottedPlant* aPottedPlant = this->mApp->mZenGarden->GetPottedPlantInWheelbarrow();
+            if (this->mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
+                this->mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
+            {
+                this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -10.0f,
+                                                        -10.0f, aPottedPlant, 1.0f, false);
+            }
+            else
+            {
+                this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -22.0f,
+                                                        -38.0f, aPottedPlant, 1.0f, true);
+            }
+            break;
+        }
+        case CursorType::CURSOR_TYPE_SHOVEL:
+            target->DrawImage(IMAGE_SHOVEL, 10, -30);
+            break;
+        case CursorType::CURSOR_TYPE_HAMMER:
+            if (auto* animation = this->mApp->ReanimationTryToGet(this->mReanimCursorID))
+                animation->Draw(target);
+            break;
+        case CursorType::CURSOR_TYPE_COBCANNON_TARGET: {
+            HitResult aHitResult;
+            this->mBoard->MouseHitTest(this->mX + 25, this->mY + 35, &aHitResult);
+            if (aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_NONE && this->mY + 35 >= 80)
+            {
+                target->DrawImage(IMAGE_COBCANNON_TARGET, -11, 7,
+                                  Rect(0, 0, IMAGE_COBCANNON_TARGET->mWidth, IMAGE_COBCANNON_TARGET->mHeight));
+            }
+            break;
+        }
+        case CursorType::CURSOR_TYPE_WATERING_CAN: {
+            if (this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_GOLD_WATERINGCAN])
+            {
+                target->DrawImage(IMAGE_ZEN_GOLDTOOLRETICLE, -62, -37);
+                target->DrawImage(IMAGE_WATERINGCANGOLD, -3, 12);
+            }
+            else
+            {
+                target->DrawImage(IMAGE_WATERINGCAN, -3, 12);
+            }
+            break;
+        }
+        case CursorType::CURSOR_TYPE_FERTILIZER:
+            target->DrawImage(IMAGE_FERTILIZER, -15, 0);
+            break;
+        case CursorType::CURSOR_TYPE_BUG_SPRAY:
+            target->DrawImage(IMAGE_BUG_SPRAY, -9, -1);
+            break;
+        case CursorType::CURSOR_TYPE_PHONOGRAPH:
+            target->DrawImage(IMAGE_PHONOGRAPH, -17, 10);
+            break;
+        case CursorType::CURSOR_TYPE_CHOCOLATE:
+            target->DrawImage(IMAGE_CHOCOLATE, -2, -8);
+            break;
+        case CursorType::CURSOR_TYPE_GLOVE:
+            target->DrawImage(IMAGE_ZEN_GARDENGLOVE, -17, 15);
+            break;
+        case CursorType::CURSOR_TYPE_MONEY_SIGN:
+            target->DrawImage(IMAGE_ZEN_MONEYSIGN, -17, -10);
+            break;
+        case CursorType::CURSOR_TYPE_WHEEELBARROW: {
+            PottedPlant* aPottedPlant = this->mApp->mZenGarden->GetPottedPlantInWheelbarrow();
+            if (aPottedPlant)
+            {
+                target->DrawImage(IMAGE_ZEN_WHEELBARROW, -20, -23);
+                if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_SMALL)
+                {
+                    this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 10.0f,
+                                                            -35.0f, aPottedPlant, 0.6f, true);
+                }
+                else if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_MEDIUM)
+                {
+                    this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 15.0f,
+                                                            -25.0f, aPottedPlant, 0.5f, true);
+                }
+                else
+                {
+                    this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 21.0f,
+                                                            -15.0f, aPottedPlant, 0.4f, true);
+                }
+            }
+            else
+            {
+                target->DrawImage(IMAGE_ZEN_WHEELBARROW, -20, -30);
+            }
+            break;
+        }
+        case CursorType::CURSOR_TYPE_TREE_FOOD:
+            target->DrawImage(IMAGE_TREEFOOD, -15, 0);
+            break;
+        default:
+            break;
+        }
     };
-    static_assert(sizeof(kCursorDrawCases) / sizeof(kCursorDrawCases[0]) ==
-    (int)CursorType::CURSOR_TYPE_TREE_FOOD + 1, "kCursorDrawCases 槽位数须与 CursorType 枚举同步");
-
-    // C 形态 -> 匿名 lambda 函数指针表：行序 = CursorType 枚举序（0..17，
-    // 全覆盖无 default）；Graphics* 经参传入。
     const unsigned aCursorIndex = static_cast<unsigned>(mCursorType);
     if (aCursorIndex <= static_cast<unsigned>(CursorType::CURSOR_TYPE_TREE_FOOD))
     {
@@ -268,10 +249,10 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             // its presentation against this pointer, without shifting plants.
             Graphics cursor(*g);
             cursor.Translate(x - 25 - mX, y - 35 - mY);
-            kCursorDrawCases[aCursorIndex](*this, &cursor);
+            drawCursor(&cursor);
         }
         else
-            kCursorDrawCases[aCursorIndex](*this, g);
+            drawCursor(g);
     }
 
 }

@@ -28,7 +28,7 @@
 #include "Lawn/Challenge.h"
 #include "Lawn/CutScene.h"
 #include "Lawn/GridItem.h"
-#include "Lawn/Coin.h"
+#include "Lawn/Pickup.h"
 #include "Lawn/ZenGarden.h"
 #include "Lawn/Projectile.h"
 #include "Lawn/Plant.h"
@@ -49,7 +49,6 @@
 #include "Lawn/Widget/NewOptionsDialog.h"
 #include "widget/Checkbox.h"
 #include "Lawn/Widget/TitleScreen.h"
-#include "Lawn/Widget/ZombatarItems.h"
 #include "Lawn/Widget/CreditScreen.h"
 #include "Lawn/Widget/LawnDialog.h"
 #include "Lawn/Widget/AchievementsWidget.h"
@@ -1209,6 +1208,21 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
     struct CatalogCleanup {
         ~CatalogCleanup() { ReanimatorFreeDefinitions(); DefinitionFreeAtlasImages(); }
     } catalogCleanup;
+    for (const auto type : {REANIM_PEASHOOTER, REANIM_REPEATER, REANIM_SNOWPEA, REANIM_GATLINGPEA,
+                            REANIM_SPLITPEA, REANIM_SUNFLOWER, REANIM_MARIGOLD, REANIM_BLOVER})
+    {
+        ReanimatorEnsureDefinitionLoaded(type, false);
+        const auto& tracks = gReanimatorDefArray[type].mTracks;
+        const auto stemId = type == REANIM_BLOVER ? ReanimTrackId::Blover_stem1 : ReanimTrackId::stalk_bottom;
+        const auto* stem = std::find_if(tracks.tracks, tracks.tracks + tracks.count,
+            [stemId](const auto& track) { return track.mTrackId == stemId; });
+        Require(stem != tracks.tracks + tracks.count, "Merged stem track missing");
+        const auto& frames = stem->mTransforms;
+        Require(frames.count > 0 && frames.count == tracks.tracks[0].mTransforms.count &&
+            std::any_of(frames.mTransforms, frames.mTransforms + frames.count,
+                [](const auto& frame) { return frame.mFrame >= 0; }),
+            "Merged stem never becomes visible");
+    }
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_GARLIC,false);
     Reanimation first,second;
     first.ReanimationInitializeType(0,0,ReanimationType::REANIM_GARLIC, 0);
@@ -1267,6 +1281,16 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_GARGANTUAR,false);
     Reanimation giant;
     giant.ReanimationInitializeType(0,0,ReanimationType::REANIM_GARGANTUAR, 0);
+    Require(giant.AppearanceStateCount()==144 && giant.mDefinition->mVariantCount==4,
+        "Logical Gargantuar states must be independent of physical atlas rows");
+    giant.SelectVariant(143);
+    for (int track=0; track<giant.mDefinition->mTracks.count; ++track)
+        Require(giant.AppearanceRow(track)<giant.mDefinition->mVariantCount,
+            "Logical appearance selected an invalid atlas row");
+    Require(giant.VariantOption(ReanimTrackId::anim_head1)==3 &&
+        giant.VariantOption(ReanimTrackId::Zombie_gargantuar_telephonepole)==2,
+        "Last Gargantuar state lost its mixed-radix track options");
+    giant.SelectVariant(0);
     giant.SetVariantOption(ReanimTrackId::Zombie_gargantuar_telephonepole,2);
     giant.SetVariantOption(ReanimTrackId::anim_head1,1);
     giant.SetVariantOption(ReanimTrackId::Zombie_gargantua_body1,2);
@@ -1924,14 +1948,14 @@ void PottedGiftPickupRuntime(TestApp& app, Board& board)
     if (!kelp) { kelp=cache.MakeCachedPlantFrame(SEED_TANGLEKELP,VARIATION_AQUARIUM); ++cache.mImageVariations.mCount; }
     auto& render=*app.mDDInterface->mRenderInterface;
     std::unique_ptr<Image> target(render.CreateRenderImage(240,200));
-    for (const auto kind:{COIN_PRESENT_PLANT,COIN_AWARD_PRESENT})
+    for (const auto kind:{PICKUP_PRESENT_PLANT,PICKUP_AWARD_PRESENT})
         for (const auto seed:{SEED_PEASHOOTER,SEED_TANGLEKELP})
         {
-            Coin gift;
-            gift.CoinInitialize(60,80,kind,COIN_MOTION_COIN);
-            gift.mGift->mSeedType=seed;
-            gift.mGift->mPlantAge=PLANTAGE_FULL;
-            gift.mGift->mDrawVariation=VARIATION_NORMAL;
+            Pickup gift;
+            gift.PickupInitialize(60,80,kind,PICKUP_MOTION_TOSS);
+            gift.GiftPlant()->mSeedType=seed;
+            gift.GiftPlant()->mPlantAge=PLANTAGE_FULL;
+            gift.GiftPlant()->mDrawVariation=VARIATION_NORMAL;
             const int before=profile.mNumPottedPlants;
             gift.Collect();
             Require(gift.mIsBeingCollected && profile.mNumPottedPlants==before+1 && !garden.mBoard,
@@ -2436,12 +2460,10 @@ void InitialGraveAppearanceRuntime(TestApp& app, Board& board)
     Require(board.CanPlantAt(grave->mGridX,grave->mGridY,SEED_PEASHOOTER)==PlantingReason::PLANTING_NOT_ON_GRAVE &&
         board.CanPlantAt(grave->mGridX,grave->mGridY,SEED_GRAVEBUSTER)==PlantingReason::PLANTING_OK,
         "Grave appearance changed its planting obstruction");
-    const auto offset=offsetof(GridItem,mStateStartTimeNs);
-    const auto wire=SaveClockProjection::Encode(*grave,offset,grave->mStateStartTimeNs);
-    grave->mStateStartTimeNs=SaveClockProjection::Decode(*grave,offset,wire);
-    board.mLevelTimeNs=0;
-    SaveClockProjection::Bind(*grave);
+    const auto savedGrave = SaveRecordMapping::WriteSaveRecord(*grave);
+    SaveRecordMapping::ReadSaveRecord(*grave, savedGrave.data(), nullptr, &board);
     Require(capture()==mature,"Save/reload lost the grave's visible appearance age");
+    board.mLevelTimeNs=0;
     grave=board.AddAGraveStone(4,2);
     grave->mGridItemState=GRIDITEM_STATE_NORMAL;
     Require(grave->mStateStartTimeNs>=static_cast<std::int64_t>(board.mLevelTimeNs) &&
@@ -2525,16 +2547,16 @@ void MinigameBehaviorRuntime(TestApp& app)
                 clocks.mVisualTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs),step);
         }
         Require(balloon->mDead && balloon->mDroppedLoot,"Blown balloon never reached its loot exit");
-        Coin* coin=nullptr;
-        Require(board.IterateCoins(coin) && !coin->mDead,"Guaranteed first-coin fixture did not drop a coin");
+        Pickup* coin=nullptr;
+        Require(board.IteratePickups(coin) && !coin->mDead,"Guaranteed first-coin fixture did not drop a coin");
         const auto hitbox=balloon->GetZombieRect();
         const int expectedY=hitbox.mY+hitbox.mHeight/4-8;
         std::cout<<"Blover loot "<<hz<<" Hz row="<<row<<" zombie=("<<balloon->mX<<','<<balloon->mY
-            <<") coin=("<<coin->mPosX<<','<<coin->mPosY<<") ground="<<coin->mGroundY<<'\n';
-        Require(coin->mPosY==expectedY,"Blover coin lost its source row at creation");
-        Require(coin->mPosX==hitbox.mX+hitbox.mWidth/2-50,
+            <<") coin=("<<coin->mX<<','<<coin->mY<<") ground="<<coin->mGroundY<<'\n';
+        Require(coin->mY==expectedY,"Blover coin lost its source row at creation");
+        Require(coin->mX==hitbox.mX+hitbox.mWidth/2-50,
             "Blover coin did not use the source zombie's right-edge position");
-        board.ClearCoins();board.mZombies.DataArrayFreeAll();board.RebuildZombieRowBucket();
+        board.ClearPickups();board.mZombies.DataArrayFreeAll();board.RebuildZombieRowBucket();
     }
     std::cout<<"PASS actual Blover loot: every pool row, right-edge exit and per-row coin creation at 30/100/240 Hz\n";
 
@@ -2756,7 +2778,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
         }
         if(seed==SEED_GOLD_MAGNET)
         {
-            board.AddCoin(plant->mX+150,plant->mY,COIN_GOLD,COIN_MOTION_COIN);
+            board.AddPickup(plant->mX+150,plant->mY,PICKUP_GOLD,PICKUP_MOTION_TOSS);
             plant->mState=STATE_MAGNETSHROOM_SUCKING;
             plant->PlayBodyReanim(0,ReanimTrackId::anim_attract,REANIM_PLAY_ONCE_AND_HOLD,20,12);
         }
@@ -2863,7 +2885,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
             Require(target->mHelmType==HELMTYPE_NONE && plant->MagnetItems()[0].mItemType!=MAGNET_ITEM_NONE,
                 "Magnet-shroom did not remove and retain the metal helmet");break;
         case SEED_GOLD_MAGNET:
-            Require(board.mCoinsCollected==Coin::GetCoinValue(COIN_GOLD),"Gold Magnet lost or duplicated its collected gold coin");break;
+            Require(board.mCoinsCollected==Pickup::GetCoinValue(PICKUP_GOLD),"Gold Magnet lost or duplicated its collected gold coin");break;
         case SEED_EXPLODE_O_NUT:
             Require(plant->mDead && 1000000-target->mBodyHealth==1800,"Explode-o-nut collision did not apply its explosion");break;
         case SEED_GIANT_WALLNUT:
@@ -2977,16 +2999,84 @@ void CompactPoolRuntime(TestApp& app)
     Board board(&app);
     app.mBoard = &board;
 
-    Coin gift, restoredCoin;
-    gift.CoinInitialize(100, 100, COIN_GOLD, COIN_MOTION_COIN);
-    gift.ResetTypeState(COIN_PRESENT_PLANT);
-    gift.mGift->InitializePottedPlant(SEED_PEASHOOTER);
-    gift.mGift->mLastWateredTime = 123456;
+    {
+        PlayerInfo profile;
+        profile.mFinishedAdventure = 1;
+        ZenGarden garden;
+        struct RestoreGarden {
+            LawnApp& app;
+            ZenGarden* garden;
+            PlayerInfo* player;
+            ~RestoreGarden() { app.mZenGarden = garden; app.mPlayerInfo = player; }
+        } restore{app, app.mZenGarden, app.mPlayerInfo};
+        app.mZenGarden = &garden;
+        app.mPlayerInfo = &profile;
+        garden.mApp = &app;
+        garden.mBoard = nullptr;
+        profile.mNumPottedPlants = GARDEN_GIFT_CAPACITY - 2;
+        for (int i = 0; i < profile.mNumPottedPlants; ++i)
+        {
+            auto& plant = profile.mPottedPlant[i];
+            plant.mWhichZenGarden = GARDEN_MAIN;
+            plant.mX = i % ZEN_MAX_GRIDSIZE_X;
+            plant.mY = i / ZEN_MAX_GRIDSIZE_X;
+        }
+        auto* normal = board.AddPickup(100, 100, PICKUP_PRESENT_PLANT, PICKUP_MOTION_TOSS);
+        Require(normal && garden.CanDropPottedPlantLoot(), "First gift took both free spaces");
+        auto* award = board.AddPickup(120, 100, PICKUP_AWARD_PRESENT, PICKUP_MOTION_TOSS);
+        Require(award && !garden.CanDropPottedPlantLoot() && !garden.IsZenGardenFull(false),
+            "Unvisited garden failed to count both kinds of battle gift");
+        normal->Collect();
+        normal->Collect();
+        Require(profile.mNumPottedPlants == GARDEN_GIFT_CAPACITY - 1 &&
+            !garden.CanDropPottedPlantLoot(), "Gift pickup duplicated or lost a plant");
+        award->Die();
+        Require(garden.CanDropPottedPlantLoot(), "Collected or dead gift still reserved a garden space");
+        board.ClearPickups();
+        Require(!board.mGiftPlants.mSize, "Clearing the coin pool retained garden slots");
+        profile.mNumPottedPlants = 0;
+        for (unsigned i = 0; i < GARDEN_GIFT_CAPACITY; ++i)
+            Require(board.AddPickup(100, 100, PICKUP_PRESENT_PLANT, PICKUP_MOTION_TOSS) != nullptr,
+                "Gift pool filled early");
+        Require(!garden.CanDropPottedPlantLoot() &&
+            !board.AddPickup(100, 100, PICKUP_AWARD_PRESENT, PICKUP_MOTION_TOSS) &&
+            board.mPickups.mSize == GARDEN_GIFT_CAPACITY, "Gift overflow changed the coin pool");
+        board.ClearPickups();
+    }
+    std::cout << "PASS garden gift reservations, collection, death and full pool reuse\n";
+
+    {
+        Pickup trophy, restored;
+        trophy.PickupInitialize(100, 100, PICKUP_AWARD_GOLD_SUNFLOWER, PICKUP_MOTION_FROM_BOSS);
+        trophy.mX = 25.125f;
+        trophy.mY = 47.5f;
+        trophy.mVisible = false;
+        trophy.mHitGround = true;
+        const auto bytes = WriteSaveRecord(trophy);
+        ReadSaveRecord(restored, bytes.data());
+        Require(restored.mWidth == 157 && restored.mHeight == 269 &&
+            restored.mX == trophy.mX && restored.mY == trophy.mY &&
+            restored.mType == trophy.mType && restored.mPickupMotion == trophy.mPickupMotion &&
+            !restored.mVisible && restored.mHitGround && restored.mNeedsBouncyArrow &&
+            !restored.mHasBouncyArrow && !restored.mDead && !restored.mIsBeingCollected &&
+            WriteSaveRecord(restored) == bytes, "Packed pickup fields changed after reload");
+    }
+    Pickup gift, restoredCoin;
+    gift.PickupInitialize(100, 100, PICKUP_GOLD, PICKUP_MOTION_TOSS);
+    gift.ResetTypeState(PICKUP_PRESENT_PLANT);
+    gift.GiftPlant()->InitializePottedPlant(SEED_PEASHOOTER);
+    gift.GiftPlant()->mLastWateredTime = 123456;
     const auto giftBytes = WriteSaveRecord(gift);
-    ReadSaveRecord(restoredCoin, giftBytes.data());
-    Require(restoredCoin.mGift != gift.mGift && restoredCoin.mGift->mSeedType == SEED_PEASHOOTER &&
-        restoredCoin.mGift->mLastWateredTime == 123456, "Gift state was not independently restored");
-    gift.ResetTypeState(COIN_USABLE_SEED_PACKET);
+    const auto giftSlotId = board.mGiftPlants.DataArrayGetID(gift.GiftPlant());
+    Require(V7SaveSchema::Read(giftBytes,4,4)==giftSlotId, "Gift record lost its pool reference");
+    const auto pot = WriteSaveRecord(*gift.GiftPlant());
+    PottedPlant copy{};
+    ReadSaveRecord(copy, pot.data());
+    Require(copy.mSeedType == SEED_PEASHOOTER && copy.mLastWateredTime == 123456,
+        "Gift pool payload changed");
+    gift.ResetTypeState(PICKUP_USABLE_SEED_PACKET);
+    Require(!gift.GiftPlant() && !board.mGiftPlants.DataArrayTryToGet(giftSlotId),
+        "Gift to card conversion kept its old pool entry");
     gift.mCard.seed = SEED_CHERRYBOMB;
     gift.mCard.timesDropped = 2;
     ReadSaveRecord(restoredCoin, WriteSaveRecord(gift).data());
@@ -2995,12 +3085,13 @@ void CompactPoolRuntime(TestApp& app)
     GridItem snail, item;
     snail.ResetTypeState(GRIDITEM_STINKY);
     snail.mGridItemState = GRIDITEM_STINKY_WALKING_LEFT;
-    snail.mTrail->count = NUM_MOTION_TRAIL_FRAMES;
-    snail.mTrail->frames[11] = {3.5f, 9.25f, 987654321};
-    ReadSaveRecord(item, WriteSaveRecord(snail).data());
-    Require(item.mTrail != snail.mTrail && item.mTrail->count == NUM_MOTION_TRAIL_FRAMES &&
-        item.mTrail->frames[11].mAnimClock == 987654321 && item.mTrail->frames[11].mPosY == 9.25f,
-        "Snail trail lost its last frame");
+    Require(snail.mTrail == &app.mZenGarden->mSnailTrail, "Snail did not bind the garden trail");
+    for (int i = 0; i < 29; ++i)
+        snail.mTrail->Push() = {float(i), 9.25f, 987654321 + i};
+    Require(snail.mTrail->At(0).mPosX == 28 && snail.mTrail->At(11).mPosX == 17,
+        "Snail ring lost chronological order");
+    Require(!board.NeedSaveGame() || app.mGameMode != GAMEMODE_LIMBO_ZEN_GARDEN,
+        "Garden unexpectedly enabled battle saves");
     snail.ResetTypeState(GRIDITEM_SCARY_POT);
     snail.mPot.type = SCARYPOT_SUN;
     snail.mPot.sunCount = 3;
@@ -3061,23 +3152,68 @@ void CompactPoolRuntime(TestApp& app)
     // Reuse occupied slots, then discard whole pools with live external payloads.
     for (int i = 0; i < 32; ++i)
     {
-        auto* reward = board.mCoins.DataArrayAlloc();
-        reward->ResetTypeState(COIN_AWARD_PRESENT);
+        auto* reward = board.mPickups.DataArrayAlloc();
+        reward->ResetTypeState(PICKUP_AWARD_PRESENT);
         auto* pet = board.AddGridItem(GRIDITEM_STINKY, 0, 0);
-        Require(reward->mGift && pet->mTrail->count == 0, "Invalid reused payload");
+        Require(reward->GiftPlant() && pet->mTrail->count == 0, "Invalid reused payload");
         if (i % 2)
         {
-            board.ClearCoins();
+            board.ClearPickups();
             board.ClearGridItems();
         }
         else
         {
-            board.mCoins.DataArrayFree(reward);
+            board.mPickups.DataArrayFree(reward);
             board.FreeGridItem(pet);
         }
     }
     app.mBoard = nullptr;
     std::cout << "PASS compact pools: gift, snail, pot, projectile and attachment pool capacity and reuse\n";
+}
+
+void ScaredyLaunchRuntime(TestApp& app)
+{
+    const auto mode = app.mGameMode;
+    const auto scene = app.mGameScene;
+    app.mGameMode = GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS;
+    app.mGameScene = SCENE_PLAYING;
+    Board board(&app);
+    app.mBoard = &board;
+    board.mLevel = 11;
+    board.mBackground = BACKGROUND_2_NIGHT;
+    for (auto& row : board.mPlantRow)
+        row = PLANTROW_NORMAL;
+    auto* plant = board.NewPlant(5, 4, SEED_SCAREDYSHROOM, SEED_NONE);
+    auto* enemy = board.AddZombieInRow(ZOMBIE_TRAFFIC_CONE, 4, 0);
+    enemy->mX = plant->mX + 30;
+    enemy->mY = plant->mY;
+    auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
+    constexpr std::int64_t step = 10'000'000;
+    plant->mNextLaunchTimeNs = now + plant->mLaunchPeriodNs;
+    const auto advance = [&] {
+        now += step;
+        plant->Update(now, now, now, step);
+    };
+    advance();
+    Require(plant->mState == STATE_SCAREDYSHROOM_LOWERING, "Scaredy-shroom did not lower");
+    for (int i = 0; i < 450; ++i)
+    {
+        advance();
+        Require(plant->mShootingEndTimeNs == 0 && board.mProjectiles.mSize == 0,
+            "Scaredy-shroom fired while hiding from a nearby conehead");
+    }
+    Require(plant->mState == STATE_SCAREDYSHROOM_SCARED, "Scaredy-shroom did not stay hidden");
+    enemy->mX = plant->mX + 200;
+    for (int i = 0; i < 350 && !board.mProjectiles.mSize; ++i)
+    {
+        advance();
+        Require(plant->mState == STATE_READY || plant->mShootingEndTimeNs == 0,
+            "Scaredy-shroom fired before standing up");
+    }
+    Require(board.mProjectiles.mSize == 1, "Scaredy-shroom failed to resume shooting");
+    app.mBoard = nullptr;
+    app.mGameMode = mode;
+    app.mGameScene = scene;
 }
 
 void LightAndSideRuntime(TestApp& app)
@@ -3147,6 +3283,68 @@ void LightAndSideRuntime(TestApp& app)
     std::cout << "PASS overlapping lights, bungee, fog offset, fear and side queries\n";
 }
 
+void BiteContactRuntime(TestApp& app)
+{
+    const auto savedMode = app.mGameMode;
+    app.mGameMode = GAMEMODE_ADVENTURE;
+    Board board(&app);
+    app.mBoard = &board;
+    board.mLevel = 31;
+    board.mNumWaves = 20;
+    board.mBackground = BACKGROUND_1_DAY;
+    Sexy::ApplySimulationStep(5'000'000);
+    auto* eater = board.AddZombieInRow(ZOMBIE_NORMAL, 0, 0);
+    eater->mBirthTimeNs = 0;
+    constexpr long long now = 6'010'000'000;
+    auto bite = [&](Plant* plant, int expected) {
+        const int before = plant->mPlantHealth;
+        plant->mRecentlyEatenEndTimeNs = 0;
+        eater->EatPlant(now, now, now, plant);
+        Require(eater->mIsEating && before - plant->mPlantHealth == expected &&
+            plant->mRecentlyEatenEndTimeNs == (expected ? now + 500'000'000 : 0),
+            "Bite contact changed chewing, health or hit timing");
+    };
+    auto* cherry = board.NewPlant(0, 0, SEED_CHERRYBOMB);
+    bite(cherry, 0);
+    auto* ice = board.NewPlant(1, 0, SEED_ICESHROOM);
+    ice->mIsAsleep = false;
+    bite(ice, 0);
+    ice->mIsAsleep = true;
+    bite(ice, DAMAGE_PER_EAT);
+    auto* mine = board.NewPlant(2, 0, SEED_POTATOMINE);
+    mine->mState = STATE_NOTREADY;
+    bite(mine, DAMAGE_PER_EAT);
+    mine->mState = STATE_POTATO_ARMED;
+    bite(mine, 0);
+    auto* pot = board.NewPlant(3, 0, SEED_FLOWERPOT);
+    pot->mState = STATE_FLOWERPOT_INVULNERABLE;
+    bite(pot, 0);
+    auto* blover = board.NewPlant(4, 0, SEED_BLOVER);
+    eater->mChilledEndTimeNs = now + 100'000'000;
+    bite(blover, 0);
+    Require(blover->mState == STATE_DOINGSPECIAL, "Chill delayed Blover contact");
+    auto* nut = board.NewPlant(5, 0, SEED_WALLNUT);
+    bite(nut, 0);
+    eater->mChilledEndTimeNs = 0;
+    eater->mShotFlashEndTimeNs = 0;
+    bite(nut, DAMAGE_PER_EAT);
+    app.mGameMode = GAMEMODE_PUZZLE_I_ZOMBIE_1;
+    eater->mShotFlashEndTimeNs = now - 5'000'000'000LL;
+    bite(nut, DAMAGE_PER_EAT);
+    --eater->mShotFlashEndTimeNs;
+    bite(nut, 2 * DAMAGE_PER_EAT);
+    auto* flower = board.NewPlant(6, 0, SEED_SUNFLOWER);
+    flower->mPlantHealth = DAMAGE_PER_EAT;
+    const auto eaten = board.mPlantsEaten;
+    const auto coins = board.mPickups.mSize;
+    bite(flower, DAMAGE_PER_EAT);
+    Require(flower->mDead && board.mPlantsEaten == eaten + 1 && board.mPickups.mSize == coins + 1,
+        "Lethal I-Zombie bite lost its last sun or counted the kill twice");
+    app.mGameMode = savedMode;
+    app.mBoard = nullptr;
+    std::cout << "PASS bite contact, immunity, chill, nut bonus and lethal sun\n";
+}
+
 void MixedBiteRuntime(TestApp& app)
 {
     Board board(&app);
@@ -3192,14 +3390,15 @@ void IndexCapacityRuntime(TestApp& app)
 {
     Board board(&app);
     app.mBoard = &board;
-    for (int i = 0; i < 16; ++i)
+    for (unsigned i = 0; i < ZOMBOSS_CAPACITY; ++i)
     {
         auto* boss = board.mZombies.DataArrayAlloc();
-        boss->ResetTypeState(ZOMBIE_BOSS);
+        boss->ResetTypeState(ZOMBIE_BOSS, board.mZomBossStates);
+        Require(boss->mBoss == &board.mZomBossStates[i], "Boss did not use its board slot");
         Require(board.RegisterZombieRowBucket(boss), "Boss row entry lost");
     }
-    Require(!board.AddZombieInRow(ZOMBIE_BOSS, 0, 0) && board.mZombies.mSize == 16 &&
-        board.RebuildZombieRowBucket() && board.ZombieRowRangeSize(0, 0) == 16,
+    Require(!board.AddZombieInRow(ZOMBIE_BOSS, 0, 0) && board.mZombies.mSize == ZOMBOSS_CAPACITY &&
+        board.RebuildZombieRowBucket() && board.ZombieRowRangeSize(0, 0) == ZOMBOSS_CAPACITY,
         "Boss capacity guard changed the pool");
     auto* overflow = board.mZombies.DataArrayAlloc();
     overflow->ResetTypeState(ZOMBIE_BOSS);
@@ -3207,6 +3406,7 @@ void IndexCapacityRuntime(TestApp& app)
     board.mZombies.DataArrayFree(overflow);
     board.mZombies.DataArrayFreeAll();
     Require(board.RebuildZombieRowBucket(), "Boss index did not clear");
+    Require(!board.mZomBossStates[0].boardSlotInUse, "Boss state survived pool disposal");
 
     for (unsigned i = 0; i < GRID_ITEM_POOL_CAPACITY; ++i)
         Require(board.AddGridItem(GRIDITEM_LADDER, i % 9, i % 6) != nullptr, "Grid item capacity lost");
@@ -3386,8 +3586,47 @@ void CollisionIndexRuntime(TestApp& app)
     gold->mState = STATE_MAGNETSHROOM_SUCKING;
     app.ReanimationGet(gold->mBodyReanimID)->SeekRatio(0.1f);
     Require(gold->IsAGoldMagnetAboutToSuck(0), "Active gold magnet missed after rebuild");
+    auto* otherGold = board.NewPlant(0, 1, SEED_GOLD_MAGNET, SEED_NONE);
+    Require(otherGold->IsAGoldMagnetAboutToSuck(0), "Second gold magnet ignored the global gate");
+    gold->PlayBodyReanim(0, ReanimTrackId::anim_attract, REANIM_PLAY_ONCE_AND_HOLD, 20, 12);
+
+    app.ReanimationGet(gold->mBodyReanimID)->SeekRatio(0.51f);
+    Require(!otherGold->IsAGoldMagnetAboutToSuck(0), "Second gold magnet stayed blocked after half-cycle");
     gold->mState = STATE_NOTREADY;
     Require(!gold->IsAGoldMagnetAboutToSuck(0), "Inactive gold magnet blocked attraction");
+
+    // A failed reservation must leave all coins available for a later batch.
+    auto& pool = board.mMagnetItems;
+    std::array<Plant, Plant::MagnetCapacity / Plant::MagnetRunSize> holders;
+    for (auto& holder : holders)
+    {
+        holder.ResetTypeState(SEED_GOLD_MAGNET, &pool);
+        Require(holder.EnsureMagnetItems(), "Could not fill the magnet pool");
+    }
+    Plant waiting;
+    waiting.ResetTypeState(SEED_MAGNETSHROOM, &pool);
+    Require(waiting.MagnetItems().empty(), "Ordinary magnet overwrote a full run");
+    auto* coin = board.AddPickup(gold->mX + 50, gold->mY, PICKUP_GOLD, PICKUP_MOTION_TOSS);
+    const auto now = coin->mBirthTimeNs + 500'000'000;
+    gold->GoldMagnetFindTargets(0, now, 0);
+    Require(!coin->mDead && gold->MagnetItems().empty(), "Full magnet pool lost a coin");
+    holders.back().ClearTypeState();
+    gold->GoldMagnetFindTargets(0, now, 0);
+    Require(coin->mDead && gold->MagnetItems().front().mItemType == MAGNET_ITEM_GOLD_COIN,
+        "Released gold run could not collect the pending coin");
+    const auto collected = board.mCoinsCollected;
+    gold->mState = STATE_MAGNETSHROOM_CHARGING;
+    gold->mStateCountdown.Arm(0, 200);
+    gold->UpdateGoldMagnetShroom(900'000'000, now, 0);
+    gold->UpdateGoldMagnetShroom(910'000'000, now, 0);
+    Require(gold->MagnetItems().empty() && board.mCoinsCollected == collected + Pickup::GetCoinValue(PICKUP_GOLD),
+        "Gold batch failed to release or was credited twice");
+    Require(waiting.EnsureMagnetItems() && waiting.MagnetItems().size() == 1,
+        "Ordinary magnet could not retry after settlement");
+    waiting.ClearTypeState();
+    for (auto& holder : holders)
+        holder.ClearTypeState();
+    Require(pool.mSize == 0, "Gold runs remained live after settlement");
     Require(board.GetLiveGargantuarCount() == 1, "Giant count after rebuild failed");
     Require(cat->FindTargetZombie(1) == air, "Cattail lost its airborne priority");
     air->mZombiePhase = PHASE_BALLOON_POPPING;
@@ -3658,7 +3897,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
         unsigned int coinTypes;
     };
     constexpr auto projectile=[](ProjectileType type){return 1u<<type;};
-    constexpr auto coin=[](CoinType type){return 1u<<type;};
+    constexpr auto coin=[](PickupType type){return 1u<<type;};
     const std::array cases{
         Attack{SEED_PEASHOOTER,1,projectile(PROJECTILE_PEA),0,0,0},
         Attack{SEED_SNOWPEA,1,projectile(PROJECTILE_SNOWPEA),0,0,0},
@@ -3679,10 +3918,10 @@ void PlantAttackCatalogRuntime(TestApp& app)
         Attack{SEED_CATTAIL,2,projectile(PROJECTILE_SPIKE),0,0,0},
         Attack{SEED_WINTERMELON,1,projectile(PROJECTILE_WINTERMELON),0,0,0},
         Attack{SEED_LEFTPEATER,2,projectile(PROJECTILE_PEA),0,0,0},
-        Attack{SEED_SUNFLOWER,0,0,0,1,coin(COIN_SUN)},
-        Attack{SEED_TWINSUNFLOWER,0,0,0,2,coin(COIN_SUN)},
-        Attack{SEED_SUNSHROOM,0,0,0,1,coin(COIN_SMALLSUN)},
-        Attack{SEED_MARIGOLD,0,0,0,1,coin(COIN_SILVER)|coin(COIN_GOLD)},
+        Attack{SEED_SUNFLOWER,0,0,0,1,coin(PICKUP_SUN)},
+        Attack{SEED_TWINSUNFLOWER,0,0,0,2,coin(PICKUP_SUN)},
+        Attack{SEED_SUNSHROOM,0,0,0,1,coin(PICKUP_SMALLSUN)},
+        Attack{SEED_MARIGOLD,0,0,0,1,coin(PICKUP_SILVER)|coin(PICKUP_GOLD)},
     };
     std::array<unsigned char,NUM_SEED_TYPES> coverage{};
     for(const auto& test:cases) ++coverage[test.seed];
@@ -3743,10 +3982,10 @@ void PlantAttackCatalogRuntime(TestApp& app)
                 if(std::find(shots.begin(),shots.end(),id)==shots.end()) shots.push_back(id);
                 shotTypes|=projectile(bullet->mProjectileType);
             }
-            Coin* drop=nullptr;
-            while(board.IterateCoins(drop))
+            Pickup* drop=nullptr;
+            while(board.IteratePickups(drop))
             {
-                const auto id=board.mCoins.DataArrayGetID(drop);
+                const auto id=board.mPickups.DataArrayGetID(drop);
                 if(std::find(coins.begin(),coins.end(),id)==coins.end()) coins.push_back(id);
                 coinTypes|=coin(drop->mType);
             }
@@ -3797,7 +4036,9 @@ void PlantAttackCatalogRuntime(TestApp& app)
     CollisionIndexRuntime(app);
     IndexCapacityRuntime(app);
     MixedBiteRuntime(app);
+    BiteContactRuntime(app);
     LightAndSideRuntime(app);
+    ScaredyLaunchRuntime(app);
     CompactPoolRuntime(app);
     std::cout<<"PASS complete Plant primary-behavior catalog: all "<<NUM_SEED_TYPES<<" SeedType values, four schedules each\n";
 }
@@ -4059,7 +4300,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         {ZOMBIE_LADDER,Action::Ladder},{ZOMBIE_GARGANTUAR,Action::Giant},{ZOMBIE_IMP,Action::Chew},
         {ZOMBIE_PEA_HEAD,Action::Pea},{ZOMBIE_WALLNUT_HEAD,Action::Chew},{ZOMBIE_JALAPENO_HEAD,Action::Jalapeno},
         {ZOMBIE_GATLING_HEAD,Action::Gatling},{ZOMBIE_SQUASH_HEAD,Action::Squash},{ZOMBIE_TALLNUT_HEAD,Action::Chew},
-        {ZOMBIE_REDEYE_GARGANTUAR,Action::Giant},{ZOMBIE_ZOMBATAR,Action::Chew}
+        {ZOMBIE_REDEYE_GARGANTUAR,Action::Giant}
     };
     static_assert(std::size(entries)+2==NUM_ZOMBIE_TYPES);
     std::array<bool,NUM_ZOMBIE_TYPES> covered{};
@@ -4205,7 +4446,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             <<" followers="<<maxFollowers<<'\n';
         allPassed&=passed;
     }
-    if(allPassed) std::cout<<"PASS actual Zombie primary catalog: 32 types plus twenty-shot Catapult, four schedules each\n";
+    if(allPassed) std::cout<<"PASS actual Zombie primary catalog: 31 types plus twenty-shot Catapult, four schedules each\n";
     for(const int hz:{100,30,240,0})
     {
         Sexy::SRand(0xB055);Sexy::gLegacyTickPhaseNs=0;
@@ -4282,6 +4523,26 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         Require(iceballFreezeChecked,"Boss iceball freeze regression was not exercised");
     }
     std::cout<<"PASS actual Boss primary actions: entry, spawn, head ball, RV, bungee and stomp at four schedules\n";
+    if constexpr (ZOMBOSS_CAPACITY == 1)
+    {
+        Board board(&app);
+        board.mLevel = 50;
+        board.mBackground = BACKGROUND_5_ROOF;
+        board.mPlantRow[0] = PLANTROW_NORMAL;
+        auto* first = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
+        Require(first && first->mBoss == &board.mZomBossStates[0] &&
+            !board.AddZombieInRow(ZOMBIE_BOSS, 0, 0), "Single boss limit failed");
+        Zombie preview{};
+        preview.ResetTypeState(ZOMBIE_BOSS);
+        Require(preview.mBoss != first->mBoss, "Almanac preview aliased battle boss");
+        first->mBoss->mBossMode = 7;
+        first->mDead = true;
+        board.ProcessDeleteQueue();
+        auto* replacement = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
+        Require(replacement && replacement->mBoss == &board.mZomBossStates[0] &&
+            replacement->mBoss->mBossMode == 0, "Boss state was not reset on reuse");
+    }
+    else
     {
         Board board(&app);
         board.mLevel = 50;
@@ -4358,7 +4619,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             board.FindBossBungeeOwner(board.ZombieGetID(secondBungee)) == second,
             "Boss bungee rope clipping resolved the wrong owner");
     }
-    std::cout << "PASS independent Boss bodies and ice/fire balls through Board draw passes\n";
+    std::cout << "PASS configured Boss capacity and independent states\n";
     Require(allPassed,"Zombie primary behavior catalog has failed cases; inspect per-type results");
 }
 
@@ -4615,8 +4876,8 @@ void MinigameRulesRuntime(TestApp& app)
         case GAMEMODE_MINIGAME_RAINING_SEEDS:
         {
             board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (100000) * 10'000'000LL;advance(1'500'000'000);
-            bool found=false;Coin* coin=nullptr;
-            while(board.IterateCoins(coin)) if(coin->mType==COIN_USABLE_SEED_PACKET)
+            bool found=false;Pickup* coin=nullptr;
+            while(board.IteratePickups(coin)) if(coin->mType==PICKUP_USABLE_SEED_PACKET)
             {
                 found=true;
                 Require(coin->mCard.seed!=SEED_SUNFLOWER&&coin->mCard.seed!=SEED_SUNSHROOM&&
@@ -4890,11 +5151,11 @@ void PuzzleRulesRuntime(TestApp& app)
                     challenge.CanPlantAt(limit,2,SEED_ZOMBIE_BUNGEE)==PLANTING_NOT_HERE,
                     "I-Zombie normal/bungee placement sides disagree with the line");
                 board.mSunMoney=0;
-                board.AddCoin(400,200,COIN_SUN,COIN_MOTION_COIN);
-                board.AddCoin(430,200,COIN_SUN,COIN_MOTION_COIN);
+                board.AddPickup(400,200,PICKUP_SUN,PICKUP_MOTION_TOSS);
+                board.AddPickup(430,200,PICKUP_SUN,PICKUP_MOTION_TOSS);
                 challenge.IZombieUpdate();
                 Require(app.mBoardResult!=BOARDRESULT_LOST&&!app.GetDialog(DIALOG_GAME_OVER),"I-Zombie ignored uncollected sun when checking a loss");
-                Coin* coin=nullptr;while(board.IterateCoins(coin)) coin->Die();board.ProcessDeleteQueue();
+                Pickup* coin=nullptr;while(board.IteratePickups(coin)) coin->Die();board.ProcessDeleteQueue();
                 board.mSunMoney=150;
                 const auto seed=board.mSeedBank->mSeedPackets[0].mPacketType;
                 Require(seed==SEED_ZOMBIE_NORMAL||seed==SEED_ZOMBIE_IMP,"I-Zombie initial affordable card changed unexpectedly");
@@ -4981,7 +5242,7 @@ void PuzzleRulesRuntime(TestApp& app)
                 std::cout<<"Puzzle brains mode="<<mode<<" Hz="<<hz<<" complete=5 nextStage="<<challenge.mSurvivalStage<<'\n';
                 // Rebuild a legal exhausted-funds state, without an old award.
                 eater=nullptr;while(board.IterateZombies(eater)) eater->DieNoLoot(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
-                coin=nullptr;while(board.IterateCoins(coin)) coin->Die();
+                coin=nullptr;while(board.IteratePickups(coin)) coin->Die();
                 defender=nullptr;while(board.IteratePlants(defender)) defender->Die(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
                 GridItem* item=nullptr;while(board.IterateGridItems(item)) item->GridItemDie();
                 board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
@@ -5024,7 +5285,7 @@ void PuzzleRulesRuntime(TestApp& app)
                     const auto seed=pot->mPot.seed;const auto zombie=pot->mPot.zombie;
                     const int sunCount=pot->mPot.sunCount,row=pot->mGridY,col=pot->mGridX;
                     std::vector<unsigned int> oldCoins;
-                    Coin* coin=nullptr;while(board.IterateCoins(coin)) oldCoins.push_back(board.mCoins.DataArrayGetID(coin));
+                    Pickup* coin=nullptr;while(board.IteratePickups(coin)) oldCoins.push_back(board.mPickups.DataArrayGetID(coin));
                     HitResult hit;hit.mObjectType=OBJECT_TYPE_SCARY_POT;hit.mObject=pot;
                     challenge.MouseDown(board.GridToPixelX(col,row)+40,board.GridToPixelY(col,row)+40,1,&hit);
                     Require(challenge.mChallengeState==STATECHALLENGE_SCARY_POTTER_MALLETING,"Vase click did not start the real hammer animation");
@@ -5042,11 +5303,11 @@ void PuzzleRulesRuntime(TestApp& app)
                     }
                     else
                     {
-                        int produced=0;Coin* usable=nullptr;coin=nullptr;
-                        while(board.IterateCoins(coin)) if(std::find(oldCoins.begin(),oldCoins.end(),board.mCoins.DataArrayGetID(coin))==oldCoins.end())
+                        int produced=0;Pickup* usable=nullptr;coin=nullptr;
+                        while(board.IteratePickups(coin)) if(std::find(oldCoins.begin(),oldCoins.end(),board.mPickups.DataArrayGetID(coin))==oldCoins.end())
                         {
                             ++produced;
-                            Require(payload==SCARYPOT_SEED?coin->mType==COIN_USABLE_SEED_PACKET&&coin->mCard.seed==seed:coin->mType==COIN_SUN,
+                            Require(payload==SCARYPOT_SEED?coin->mType==PICKUP_USABLE_SEED_PACKET&&coin->mCard.seed==seed:coin->mType==PICKUP_SUN,
                                 "Vase released a different plant/sun payload");
                             if(payload==SCARYPOT_SEED) usable=coin;
                         }
@@ -5054,7 +5315,7 @@ void PuzzleRulesRuntime(TestApp& app)
                         if(usable&&!plantedFromCoin)
                         {
                             usable->MouseDown(0,0,1);
-                            Require(board.mCursorObject->mCursorType==CURSOR_TYPE_PLANT_FROM_USABLE_COIN&&board.mCursorObject->mType==seed,
+                            Require(board.mCursorObject->mCursorType==CURSOR_TYPE_PLANT_FROM_PICKUP&&board.mCursorObject->mType==seed,
                                 "Vase plant card could not be picked up");
                             const int sun=board.mSunMoney;
                             board.MouseDownWithPlant(board.GridToPixelX(0,0)+20,board.GridToPixelY(0,0)+20,1);
@@ -5100,8 +5361,39 @@ void PuzzleRulesRuntime(TestApp& app)
         board.InitLevel();
         board.StartLevel();
         auto* flower = board.NewPlant(7, 2, SEED_SUNFLOWER);
+        auto* pea = board.NewPlant(7, 3, SEED_PEASHOOTER);
         const auto id = board.mPlants.DataArrayGetID(flower);
-        flower->mPlantHealth = 280;
+        const auto initial = board.mPickups.mSize;
+        pea->TakeDamage(81, Plant::HitKind::IZombieBite);
+        Require(pea->mPlantHealth == 219 && board.mPickups.mSize == initial, "A pea used the sunflower handler");
+        auto* other = board.NewPlant(7, 4, SEED_SUNFLOWER);
+        auto* ball = board.AddProjectile(static_cast<int>(other->mX) + 20, static_cast<int>(other->mY),
+            BoardDrawPlacement::BeforeBackdrop(), other->mRow, PROJECTILE_BASKETBALL);
+        ball->mVelX = 0;
+        ball->mPosZ = 90;
+        other->mPlantHealth = 41;
+        ball->UpdateLobMotion();
+        Require(ball->mDead && other->mPlantHealth <= 0 && board.mPickups.mSize == initial,
+            "A lethal basketball released I-Zombie sun");
+        other->Die(0, 0, 0);
+        board.ProcessDeleteQueue();
+        flower->TakeDamage(20, Plant::HitKind::IZombieBite);
+        Require(flower->mPlantHealth == 280 && board.mPickups.mSize == initial, "Sun dropped at exact boundary");
+        // Use real pool IDs, including an empty magnet, a sparse gold run and a gift.
+        auto* magnet = board.NewPlant(8, 0, SEED_MAGNETSHROOM);
+        auto* gold = board.NewPlant(8, 1, SEED_GOLD_MAGNET);
+        auto* box = board.AddPickup(100, 100, PICKUP_PRESENT_PLANT, PICKUP_MOTION_TOSS);
+        Require(magnet && gold && box && gold->EnsureMagnetItems(), "Missing pool save fixture");
+        const auto magnetId = board.mPlants.DataArrayGetID(magnet);
+        const auto goldId = board.mPlants.DataArrayGetID(gold);
+        const auto coinId = board.mPickups.DataArrayGetID(box);
+        const auto giftId = box->mGiftID;
+        const auto runId = board.mMagnetItems.DataArrayGetID(&gold->MagnetItems().front());
+        box->GiftPlant()->mLastWateredTime = 987654321;
+        gold->MagnetItems()[4] = {31.5f, 10.f, 1.f, 2.f, MAGNET_ITEM_DIAMOND, -4.f, 1.f};
+        auto* spare = board.NewPlant(8, 4, SEED_PEASHOOTER);
+        spare->Die(0, 0, 0);
+        board.ProcessDeleteQueue();
         const auto path = (std::filesystem::current_path() / "iz-sun.dat64").string();
         AttachmentID run = ATTACHMENTID_NULL;
         Require(CreateEffectAttachment(run, EFFECT_TRAIL, 1, 2, 3, 4) != nullptr, "Reserve four effects");
@@ -5111,7 +5403,26 @@ void PuzzleRulesRuntime(TestApp& app)
         const std::vector<unsigned short> savedFree(slots.begin(), slots.end());
         Require(!savedFree.empty() && LawnSaveGame(&board, path), "Sparse I-Zombie save failed");
         board.mPlants.mNextKey = savedNext == 1 ? 2 : 1;
-        Require(LawnLoadGame(&board, path), "I-Zombie save round trip failed");
+        gold->MagnetItems()[4] = {};
+        box->GiftPlant()->mLastWateredTime = 0;
+        for (int repeat = 0; repeat < 2; ++repeat)
+        {
+            Require(LawnLoadGame(&board, path), "I-Zombie save round trip failed");
+            magnet = board.mPlants.DataArrayGet(magnetId);
+            gold = board.mPlants.DataArrayGet(goldId);
+            box = board.mPickups.DataArrayGet(coinId);
+            Require(magnet->MagnetItems().size() == 1 && gold->MagnetItems().size() == 5 &&
+                board.mMagnetItems.DataArrayTryToGet(runId) == &gold->MagnetItems().front() &&
+                gold->MagnetItems()[0].mItemType == MAGNET_ITEM_NONE &&
+                gold->MagnetItems()[4].mItemType == MAGNET_ITEM_DIAMOND &&
+                gold->MagnetItems()[4].mVelocityX == -4.f && board.mMagnetItems.mSize == 9 &&
+                board.mGiftPlants.DataArrayTryToGet(giftId) == box->GiftPlant() &&
+                box->GiftPlant()->mLastWateredTime == 987654321, "Rebound pool data or ID changed");
+        }
+        box->Die();
+        board.ProcessDeleteQueue();
+        Require(!board.mGiftPlants.mSize, "Gift pool leaked after reload");
+        std::cout << "PASS DAT64 magnet and gift pools after two reloads\n";
         auto& effects = app.mEffectSystem->mAttachmentHolder->mAttachments;
         const auto* restored = effects.DataArrayTryToGet(static_cast<unsigned>(run));
         Require(restored && restored->mNumEffects == 2 && restored->EffectAt(1).mOffset.m12 == 5 &&
@@ -5127,6 +5438,11 @@ void PuzzleRulesRuntime(TestApp& app)
         std::filesystem::remove(path);
         flower = board.mPlants.DataArrayTryToGet(id);
         Require(flower && flower->mPlantHealth == 280, "I-Zombie sunflower lost health on load");
+        flower->TakeDamage(81, Plant::HitKind::IZombieBite);
+        Require(board.mPickups.mSize == initial + 3, "Multi-stage damage lost sun");
+        flower->TakeDamage(1000, Plant::HitKind::IZombieBite);
+        board.mChallenge->IZombiePlantDropRemainingSun(flower);
+        Require(board.mPickups.mSize == initial + 8, "Overkill or removal changed the total sun");
     }
     // Construct later rounds explicitly: these check authored endless layouts
     // and the reward boundary, not a claim that the fixture solved 80 rounds.
@@ -5169,10 +5485,10 @@ void PuzzleRulesRuntime(TestApp& app)
             if(stage==0) Require(puffshrooms==0,"First endless I-Zombie round has a puffshroom");
             if(stage==1) Require(puffshrooms==1,"Second endless I-Zombie round must have one puffshroom");
         }
-        const int coinsBefore=board.mCoins.mSize;
+        const int coinsBefore=board.mPickups.mSize;
         challenge.PuzzlePhaseComplete(2,2);
-        Require(expectedAward?board.mCoins.mSize==coinsBefore+1&&board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs):
-            board.mCoins.mSize==coinsBefore&&board.mNextSurvivalStageCounter.Pending(board.mEndSequenceTimeNs),
+        Require(expectedAward?board.mPickups.mSize==coinsBefore+1&&board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs):
+            board.mPickups.mSize==coinsBefore&&board.mNextSurvivalStageCounter.Pending(board.mEndSequenceTimeNs),
             "Endless puzzle completion did not follow its reward/nonreward branch");
         std::cout<<"Puzzle endless mode="<<int(mode)<<" stage="<<stage<<" reward="<<expectedAward
             <<" giants="<<gargantuars<<" puffs="<<puffshrooms<<" sunflowers="<<sunflowers<<'\n';
@@ -5242,6 +5558,15 @@ void SurvivalRulesRuntime(TestApp& app)
                     challenge.mSurvivalStage=stage;board.mBoardRandSeed=seed;
                     std::fill(std::begin(board.mZombieAllowed),std::end(board.mZombieAllowed),false);
                     challenge.InitZombieWavesSurvival();
+                    if (mode == GAMEMODE_SURVIVAL_ENDLESS_STAGE_3 && seed == 0 && stage == 10)
+                    {
+                        // 1051 0x425690, player 42, pool endless, after 20 flags.
+                        Require(board.GetLevelRandSeed() == 1065, "Endless seed used the reordered mode ID");
+                        std::uint64_t roster = 0;
+                        for (int type = 0; type < NUM_ZOMBIE_TYPES; ++type)
+                            if (board.mZombieAllowed[type]) roster |= 1ULL << type;
+                        Require(roster == 2316405ULL, "Pool endless roster differs from 1051");
+                    }
                     const int flags=board.GetSurvivalFlagsCompleted();
                     Require(flags>=4||(!board.mZombieAllowed[ZOMBIE_GARGANTUAR]&&!board.mZombieAllowed[ZOMBIE_ZAMBONI]),
                         "Survival roster admitted giant/ice machine before four completed flags");
@@ -5462,9 +5787,8 @@ void SurvivalRulesRuntime(TestApp& app)
             {
                 std::ifstream checkpoint(GetSavedGameName(app.mGameMode,profile.mId),std::ios::binary);
                 const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(checkpoint)),{});
-                const auto fields=Dat64TimeSchema::BoardFields();
-                const auto counter=52+Dat64TimeSchema::V2Offset(0x5604-0x164,fields);
-                const auto complete=52+Dat64TimeSchema::V2Offset(22184-528,fields);
+                const auto counter=52+SaveRecordMapping::RecordOffset<Board>(0x5604-0x164);
+                const auto complete=52+SaveRecordMapping::RecordOffset<Board>(22184-528);
                 Require(Dat64TimeSchema::Read(bytes,counter,8)>0&&
                     Dat64TimeSchema::Read(bytes,complete,1)==0,
                     "Survival automatic checkpoint stored an expired unfinished transition");
@@ -5787,20 +6111,20 @@ void AdventureRulesRuntime(TestApp& app)
             board.mCurrentWave=0;
             Zombie* enemy=nullptr;while(board.IterateZombies(enemy)) enemy->DieNoLoot(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
             GridItem* item=nullptr;while(board.IterateGridItems(item)) if(item->mGridItemType==GRIDITEM_SCARY_POT) item->GridItemDie();
-            Coin* coin=nullptr;while(board.IterateCoins(coin)) coin->Die();
+            Pickup* coin=nullptr;while(board.IteratePickups(coin)) coin->Die();
             board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
             board.mCurrentWave=board.mNumWaves;board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (0) * 10'000'000LL;board.mLevelAwardSpawned=false;
             board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);board.mLevelComplete=false;
             auto* finalEnemy=board.AddZombieInRow(level==50?ZOMBIE_BOSS:ZOMBIE_NORMAL,level==50?0:2,board.mNumWaves-1);
             finalEnemy->mX=500;
             finalEnemy->DieNoLoot(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
-            CoinType expectedAward=level%10==9?COIN_NOTE:replay?COIN_AWARD_MONEY_BAG:
-                level==4?COIN_SHOVEL:level==14?COIN_ALMANAC:level==24?COIN_CARKEYS:
-                level==34?COIN_TACO:level==44?COIN_WATERING_CAN:level==50?COIN_AWARD_SILVER_SUNFLOWER:COIN_FINAL_SEED_PACKET;
+            PickupType expectedAward=level%10==9?PICKUP_NOTE:replay?PICKUP_AWARD_MONEY_BAG:
+                level==4?PICKUP_SHOVEL:level==14?PICKUP_ALMANAC:level==24?PICKUP_CARKEYS:
+                level==34?PICKUP_TACO:level==44?PICKUP_WATERING_CAN:level==50?PICKUP_AWARD_SILVER_SUNFLOWER:PICKUP_FINAL_SEED_PACKET;
             bool found=false;coin=nullptr;
-            while(board.IterateCoins(coin)) if(coin->mType==expectedAward) {
+            while(board.IteratePickups(coin)) if(coin->mType==expectedAward) {
                 found=true;
-                if(expectedAward==COIN_FINAL_SEED_PACKET)
+                if(expectedAward==PICKUP_FINAL_SEED_PACKET)
                     Require(coin->GetFinalSeedPacketType()==static_cast<SeedType>(level-level/5),
                         "Adventure progression reward contains the wrong newly unlocked plant");
             }
@@ -5815,7 +6139,7 @@ void AdventureRulesRuntime(TestApp& app)
                 for(int route=0;route<4;++route) {
                     board.mLevelAwardSpawned=true;
                     board.RemoveAllZombies();
-                    Coin* oldCoin=nullptr;while(board.IterateCoins(oldCoin)) oldCoin->Die();
+                    Pickup* oldCoin=nullptr;while(board.IteratePickups(oldCoin)) oldCoin->Die();
                     board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
                     board.mLevelAwardSpawned=false;board.mLevelComplete=false;
                     board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);
@@ -5840,11 +6164,11 @@ void AdventureRulesRuntime(TestApp& app)
                     }
                     for(unsigned long long elapsed=0;elapsed<8'000'000'000ULL;elapsed+=step) update(step);
                     int notes=0;
-                    Coin* note=nullptr;while(board.IterateCoins(note)) if(note->mType==COIN_NOTE) {
+                    Pickup* note=nullptr;while(board.IteratePickups(note)) if(note->mType==PICKUP_NOTE) {
                         ++notes;
                         Require(!note->mDead&&!note->mIsBeingCollected&&note->mFadeEndTimeNs==0&&
-                            std::isfinite(note->mPosX)&&std::isfinite(note->mPosY)&&
-                            note->mPosX>=0&&note->mPosX<800&&note->mPosY>=0&&note->mPosY<600,
+                            std::isfinite(note->mX)&&std::isfinite(note->mY)&&
+                            note->mX>=0&&note->mX<800&&note->mY>=0&&note->mY<600,
                             "1-9 note disappeared or left the lawn after a long update");
                     }
                     std::cout<<"Adventure note death route="<<route<<" stepNs="<<step
@@ -5949,11 +6273,11 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 sun->mNextLaunchTimeNs=flower->mNextLaunchTimeNs=1'000'000'000;
                 sun->mLaunchWindowStartNs=flower->mLaunchWindowStartNs=0;
                 advance(3'000'000'000);
-                int suns=0,money=0,silvers=0;Coin* coin=nullptr;
-                while(board.IterateCoins(coin)) {
-                    suns+=coin->mType==COIN_SUN;
-                    money+=coin->mType==COIN_SILVER||coin->mType==COIN_GOLD;
-                    silvers+=coin->mType==COIN_SILVER;
+                int suns=0,money=0,silvers=0;Pickup* coin=nullptr;
+                while(board.IteratePickups(coin)) {
+                    suns+=coin->mType==PICKUP_SUN;
+                    money+=coin->mType==PICKUP_SILVER||coin->mType==PICKUP_GOLD;
+                    silvers+=coin->mType==PICKUP_SILVER;
                 }
                 Require(suns==2&&money==2&&silvers>=1,"Big Time did not produce its extra sun and silver coin");
                 Require(std::abs(app.ReanimationGet(sun->mBodyReanimID)->mOverlayMatrix.m00-1.5f)<0.001f,
@@ -6053,7 +6377,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             }
             else if(mode==GAMEMODE_LIMBO_SUNNY_DAY) {
                 board.mSunCountDown.Arm(board.mFieldTimeNs, 1);advance(100'000'000);
-                Coin* sun=nullptr;bool large=false;while(board.IterateCoins(sun)) large|=sun->mType==COIN_LARGESUN;
+                Pickup* sun=nullptr;bool large=false;while(board.IteratePickups(sun)) large|=sun->mType==PICKUP_LARGESUN;
                 Require(large,"Sunny Day did not drop a large sun");
             }
             else { // Air Raid: use the actual first-wave scheduler, not a hand-created flyer.
@@ -6285,6 +6609,7 @@ void GardenRulesRuntime(TestApp& app)
                 const auto originalStart=snailAnimation->mStartTimeNs;
                 const auto originalAge=snailAnimation->mFrameAgeNs;
                 const auto originalFrame=snailAnimation->mCurrentFrame;
+                snail->mTrail->head=0;
                 snail->mTrail->count=2;
                 snail->mTrail->frames[1].mPosX=snail->mPosX-7;
                 snail->mTrail->frames[1].mPosY=snail->mPosY;
@@ -6679,59 +7004,6 @@ void StoreCarBakingRuntime(TestApp& app)
 }
 
 // Local reference PNGs are intentionally absent from the public source tree.
-void ZombatarFixedUiRuntime(TestApp& app)
-{
-    const char* referenceDirectory=std::getenv("PVZ_ZOMBATAR_REFERENCE");
-    if(!referenceDirectory) return;
-    ZombatarLoadResources();
-    struct Free {~Free(){ZombatarFreeResources();}} free;
-    PlayerInfo player;auto* previousPlayer=app.mPlayerInfo;app.mPlayerInfo=&player;
-    struct RestorePlayer {TestApp& app;PlayerInfo* previous;~RestorePlayer(){app.mPlayerInfo=previous;}} restore{app,previousPlayer};
-    ZombatarItems items(&app);
-    auto& renderer=*app.mDDInterface->mRenderInterface;
-    std::map<std::string,std::unique_ptr<Image>> sources;
-    const auto original=[&](const std::string& name)->Image* {
-        auto& image=sources[name];
-        if(!image) {
-            const auto path=std::filesystem::path(referenceDirectory)/(name+".png");
-            std::unique_ptr<ImageLib::Image> decoded(ImageLib::GetImage(path.string(),false));
-            Require(decoded && decoded->mBits,"Missing original Zombatar proof image");
-            image=std::make_unique<Image>(&app);image->SetBits(decoded->mBits,decoded->mWidth,decoded->mHeight);
-        }
-        return image.get();
-    };
-    const std::array<ZombatarButton*,9> buttons={items.mSkinButton,items.mHairButton,items.mFacialHairButton,
-        items.mTidbitsButton,items.mEyeWearButton,items.mClothesButton,items.mAccessoryButton,items.mHatsButton,items.mBackdropsButton};
-    const auto oldMouse=app.mWidgetManager->mLastMouseX,oldY=app.mWidgetManager->mLastMouseY;
-    app.mWidgetManager->mLastMouseX=app.mWidgetManager->mLastMouseY=-1000;
-    for(int state=0;state<7;++state) {
-        for(auto* b:buttons)b->mIsDown=b->mIsOver=b->mBtnNoDraw=false;
-        items.mState=ZombatarEditorState::EDITING;
-        if(state==1)buttons[1]->mIsOver=true;
-        if(state==2)buttons[1]->mIsDown=buttons[1]->mIsOver=true;
-        if(state==3){buttons[1]->mIsOver=true;buttons[4]->mIsDown=buttons[4]->mIsOver=true;}
-        if(state==4)buttons[2]->mBtnNoDraw=true;
-        if(state==5)items.mState=ZombatarEditorState::CONFIRMATION;
-        if(state==6)items.mState=ZombatarEditorState::BROWSING;
-        std::unique_ptr<Image> actual(renderer.CreateRenderImage(800,650)),expected(renderer.CreateRenderImage(800,650));
-        {GpuImageDrawScope scope(renderer,actual.get());Graphics g(actual.get());g.mColor=Color(40,70,60);g.FillRect(0,0,800,650);
-         DrawZombatarImage(&g,ZombatarImage::DISPLAY_WINDOW,5,0);g.Translate(25,25);items.Draw(&g);}
-        {GpuImageDrawScope scope(renderer,expected.get());Graphics g(expected.get());g.mColor=Color(40,70,60);g.FillRect(0,0,800,650);
-         g.DrawImage(original("zombatar_display_window"),5,0);g.Translate(25,25);g.DrawImage(original("zombatar_widget_bg"),0,0);
-         if(state<5){g.DrawImage(original("zombatar_widget_inner_bg"),127,100);for(auto* b:buttons)b->Draw(&g);
-          DrawZombatarImage(&g,ZombatarImage::SKIN_BUTTON_HIGHLIGHT,items.mSkinButton->mX,items.mSkinButton->mY);}}
-        renderer.Flush();auto a=renderer.ReadImagePixels(*actual),b=renderer.ReadImagePixels(*expected);
-        int maxError=0;
-        for(int y=125;y<460;++y)if(state!=5 || y<215 || y>=335)
-        for(int x=58;x<162;++x)for(int shift:{0,8,16,24})
-            maxError=std::max(maxError,std::abs(int((a.pixels[y*800+x]>>shift)&255)-int((b.pixels[y*800+x]>>shift)&255)));
-        Require(ImageLib::WritePNGImage("zombatar-fixed-ui-"+std::to_string(state)+".png",800,650,a.pixels),"Cannot save UI proof");
-        std::cout<<"Zombatar original-column comparison state="<<state<<" maxError="<<maxError<<'\n';
-        Require(maxError<=1,"Baked Zombatar UI changed original category column");
-    }
-    app.mWidgetManager->mLastMouseX=oldMouse;app.mWidgetManager->mLastMouseY=oldY;
-    std::cout<<"PASS Zombatar fixed UI: normal, hover, press, multi-contact, hidden, confirmation and browsing\n";
-}
 
 void StandardDialogBakingRuntime(TestApp& app)
 {
@@ -7066,7 +7338,7 @@ void ActorBirthClockRuntime(TestApp& app)
                 body=app.ReanimationTryToGet(zombie->mBodyReanimID);
                 Zombie* member=nullptr;
                 while(board.IterateZombies(member))
-                    for(const auto id:{member->mBodyReanimID,member->SpecialHeadID(),member->AvatarID(),
+                    for(const auto id:{member->mBodyReanimID,member->SpecialHeadID(),
                         member->mMoweredReanimID,member->BossBallID()}) check(id);
             }
             // Use actual manager dispatch as well as birth metadata for the
@@ -7320,8 +7592,8 @@ void LateLifecycleRuntime(TestApp& app)
                     dying|=boss->mZombiePhase==PHASE_ZOMBIE_DYING;
                     app.mEffectSystem->ProcessDeleteQueue();
                 }
-                int awards=0;Coin* award=nullptr;
-                while(board.IterateCoins(award)) if(award->IsLevelAward()) ++awards;
+                int awards=0;Pickup* award=nullptr;
+                while(board.IteratePickups(award)) if(award->IsLevelAward()) ++awards;
                 Require(stage==3&&firstAttack&&secondAttack&&dying&&board.HasLevelAwardDropped()&&
                     app.mBoardResult==BOARDRESULT_WON&&awards==1,
                     "Boss damage stages/death did not produce exactly one real level award");
@@ -8040,16 +8312,16 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
     const auto savedMode=app.mGameMode;
     const auto savedBackground=board.mBackground;
     const auto savedPacket=board.mSeedBank->mSeedPackets[0];
-    const auto point=[&](Coin* coin,unsigned long long id=801){
-        return TouchEvent{id,int(coin->mPosX)+25,int(coin->mPosY)+35};
+    const auto point=[&](Pickup* coin,unsigned long long id=801){
+        return TouchEvent{id,int(coin->mX)+25,int(coin->mY)+35};
     };
     const auto tap=[&](const TouchEvent& event){manager.TouchBegan(event);manager.TouchEnded(event);};
     const auto makeCard=[&](SeedType seed,int x,int y){
-        auto* coin=board.AddCoin(x,y,COIN_USABLE_SEED_PACKET,COIN_MOTION_COIN);
-        coin->mPosX=float(x);coin->mPosY=float(y);coin->mCard.seed=seed;
+        auto* coin=board.AddPickup(x,y,PICKUP_USABLE_SEED_PACKET,PICKUP_MOTION_TOSS);
+        coin->mX=float(x);coin->mY=float(y);coin->mCard.seed=seed;
         return coin;
     };
-    const auto coinId=[&](Coin* coin){return static_cast<CoinID>(board.mCoins.DataArrayGetID(coin));};
+    const auto coinId=[&](Pickup* coin){return static_cast<PickupID>(board.mPickups.DataArrayGetID(coin));};
     for(const auto mode:{GAMEMODE_MINIGAME_RAINING_SEEDS,GAMEMODE_SCARY_POTTER_1}) {
         app.mGameMode=mode;
         board.mBackground=mode==GAMEMODE_SCARY_POTTER_1?BACKGROUND_2_NIGHT:BACKGROUND_1_DAY;
@@ -8062,27 +8334,27 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
         const auto a=point(first),b=point(second);
         auto& selected=*board.mTouchState->selection->cursor;
         manager.TouchBegan(a);manager.TouchEnded({a.id,a.x+4,a.y});
-        Require(selected.mCoinID==firstId&&first->mIsBeingCollected&&board.mPlants.mSize==initialPlants,
+        Require(selected.mPickupID==firstId&&first->mIsBeingCollected&&board.mPlants.mSize==initialPlants,
             "Field-card tap/jitter planted at its source instead of retaining selection");
         tap(a);
         Require(selected.mCursorType==CURSOR_TYPE_NORMAL&&!first->mIsBeingCollected&&first->mCard.timesDropped==1&&
             board.mPlants.mSize==initialPlants,"Tapping the same field card did not return it exactly once");
         tap(a);tap(b);
-        Require(!first->mIsBeingCollected&&second->mIsBeingCollected&&selected.mCoinID==secondId&&
+        Require(!first->mIsBeingCollected&&second->mIsBeingCollected&&selected.mPickupID==secondId&&
             board.mPlants.mSize==initialPlants,"Tapping another field card planted the old card or lost its source");
 
         manager.TouchBegan(b);manager.TouchMoved({b.id,b.x+100,b.y+100});manager.TouchEnded(b);
-        Require(selected.mCoinID==secondId&&second->mIsBeingCollected&&board.mPlants.mSize==initialPlants,
+        Require(selected.mPickupID==secondId&&second->mIsBeingCollected&&board.mPlants.mSize==initialPlants,
             "Dragging back onto the source card canceled or planted it");
         manager.TouchBegan(b);manager.TouchEnded({b.id,b.x+7,b.y});
-        Require(selected.mCoinID==secondId&&board.mPlants.mSize==initialPlants,
+        Require(selected.mPickupID==secondId&&board.mPlants.mSize==initialPlants,
             "A release inside the source card planted it after exceeding movement tolerance");
 
         tap(a);
         const TouchEvent target{a.id,board.GridToPixelX(7,2)+40,board.GridToPixelY(7,2)+40};
         manager.TouchBegan(a);manager.TouchMoved({a.id,b.x,b.y});
         manager.TouchBegan({802,b.x,b.y});manager.TouchEnded({802,b.x,b.y});
-        Require(selected.mCoinID==firstId&&!second->mIsBeingCollected&&manager.mTouchCount==1,
+        Require(selected.mPickupID==firstId&&!second->mIsBeingCollected&&manager.mTouchCount==1,
             "Passing another card or a second finger replaced the shared field-card source");
         manager.TouchEnded(target);
         auto* plant=board.GetTopPlantAt(7,2,TOPPLANT_ONLY_NORMAL_POSITION);
@@ -8091,7 +8363,7 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
         placed.push_back(static_cast<PlantID>(board.mPlants.DataArrayGetID(plant)));
 
         manager.TouchBegan(b);manager.TouchEnded({b.id,-100,700});
-        Require(selected.mCoinID==secondId&&second->mIsBeingCollected&&board.mPlants.mSize==initialPlants+1,
+        Require(selected.mPickupID==secondId&&second->mIsBeingCollected&&board.mPlants.mSize==initialPlants+1,
             "Failed field-card drop lost selection or planted outside the lawn");
         const TouchEvent lawn{803,board.GridToPixelX(6,4)+40,board.GridToPixelY(6,4)+40};
         tap(lawn);plant=board.GetTopPlantAt(6,4,TOPPLANT_ONLY_NORMAL_POSITION);
@@ -8102,7 +8374,7 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
         auto* third=makeCard(SEED_SUNFLOWER,420,300);
         const auto c=point(third);const auto thirdId=coinId(third);
         manager.MouseDown(c.x,c.y,1);manager.MouseUp(c.x,c.y,1);
-        Require(board.mCursorObject->mCoinID==thirdId,"Mouse fixture did not hold its own field card");
+        Require(board.mCursorObject->mPickupID==thirdId,"Mouse fixture did not hold its own field card");
         const int mouseX=manager.mLastMouseX,mouseY=manager.mLastMouseY;
         tap(c);
         Require(selected.mCursorType==CURSOR_TYPE_NORMAL&&board.mCursorObject->mCursorType==CURSOR_TYPE_NORMAL&&!third->mIsBeingCollected&&
@@ -8112,7 +8384,7 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
         packet.mPacketType=SEED_PEASHOOTER;packet.mRefreshing=false;packet.mCooldownDurationNs=0;packet.mActive=true;
         const TouchEvent bank{804,int(board.mSeedBank->mX+packet.mX)+packet.mOffsetX+20,int(board.mSeedBank->mY)+30};
         tap(bank);tap(c);
-        Require(selected.mCoinID==thirdId&&packet.mActive,"Field-card pickup did not return the held bank card");
+        Require(selected.mPickupID==thirdId&&packet.mActive,"Field-card pickup did not return the held bank card");
         tap(bank);
         Require(selected.mCursorType==CURSOR_TYPE_PLANT_FROM_BANK&&!third->mIsBeingCollected,
             "Bank-card pickup did not return the held field card");
@@ -8122,7 +8394,7 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
         Require(selected.mCursorType==CURSOR_TYPE_SHOVEL&&!third->mIsBeingCollected,
             "Shovel pickup did not share selection with a field card");
         tap(c);
-        Require(selected.mCoinID==thirdId&&manager.mLastMouseX==mouseX&&manager.mLastMouseY==mouseY,
+        Require(selected.mPickupID==thirdId&&manager.mLastMouseX==mouseX&&manager.mLastMouseY==mouseY,
             "Field-card pickup did not replace the shovel or changed physical mouse position");
 
         for(const int width:{800,1400}) {
@@ -8134,8 +8406,8 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
                 if(production) board.DrawFieldCardSelection(&g,*third);
                 else for(int i=0;i<4;++i) {
                     const Rect src(i&1?62:0,i&2?108:0,42,36);
-                    const Rect dst(int(third->mPosX)+(i&1?third->mWidth-18:-3),
-                        int(third->mPosY)+(i&2?third->mHeight-15:-3),21,18);
+                    const Rect dst(int(third->mX)+(i&1?third->mWidth-18:-3),
+                        int(third->mY)+(i&2?third->mHeight-15:-3),21,18);
                     g.DrawImage(gTouchFrameReference,dst,src);
                 }
             };
@@ -8151,10 +8423,10 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
         board.ClearTouchSelection();
         auto* bottom=makeCard(SEED_SUNFLOWER,550,400);
         auto* top=makeCard(SEED_WALLNUT,550,400);
-        if (board.mCoins.DataArrayIndexOf(top) < board.mCoins.DataArrayIndexOf(bottom))
+        if (board.mPickups.DataArrayIndexOf(top) < board.mPickups.DataArrayIndexOf(bottom))
             std::swap(top,bottom);
         tap(point(top));
-        Require(selected.mCoinID==coinId(top)&&top->mIsBeingCollected&&!bottom->mIsBeingCollected,
+        Require(selected.mPickupID==coinId(top)&&top->mIsBeingCollected&&!bottom->mIsBeingCollected,
             "Overlapping field cards did not select the visible top card");
         tap(point(top));Require(selected.mCursorType==CURSOR_TYPE_NORMAL,"Top-card repeat tap did not cancel");
 
@@ -8171,7 +8443,7 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
             const TouchEvent hit{806,board.GridToPixelX(8,0)+40,board.GridToPixelY(8,0)+40};
             manager.TouchBegan(hit);
             Require(board.mChallenge->mChallengeState==STATECHALLENGE_SCARY_POTTER_MALLETING&&
-                selected.mCoinID==thirdId,"Touching a vase with a held card did not start only the vase action");
+                selected.mPickupID==thirdId,"Touching a vase with a held card did not start only the vase action");
             for(int i=0;i<240&&!pot->mDead;++i) {
                 board.mLevelTimeNs+=8'333'333;
                 app.mEffectSystem->mReanimationHolder->mBattleTimeNs=board.mLevelTimeNs;
@@ -8180,15 +8452,15 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
             }
             Require(pot->mDead&&board.mChallenge->mChallengeState==STATECHALLENGE_NORMAL,
                 "Actual vase hammer did not release its card while the touch stayed down");
-            Coin* dropped=nullptr;Coin* coin=nullptr;
-            while(board.IterateCoins(coin)) if(coin->mType==COIN_USABLE_SEED_PACKET&&coin->mCard.seed==SEED_SNOWPEA) dropped=coin;
+            Pickup* dropped=nullptr;Pickup* coin=nullptr;
+            while(board.IteratePickups(coin)) if(coin->mType==PICKUP_USABLE_SEED_PACKET&&coin->mCard.seed==SEED_SNOWPEA) dropped=coin;
             Require(dropped,"Actual vase did not produce its configured plant card");
             const auto end=point(dropped,hit.id);
             manager.TouchMoved(end);manager.TouchEnded(end);
-            Require(selected.mCoinID==thirdId&&!dropped->mIsBeingCollected&&board.mPlants.mSize==initialPlants+2&&
+            Require(selected.mPickupID==thirdId&&!dropped->mIsBeingCollected&&board.mPlants.mSize==initialPlants+2&&
                 manager.mTouchCount==0,"Vase gesture selected its new card or planted the previous selection on release");
             tap(point(dropped));
-            Require(selected.mCoinID==coinId(dropped)&&!third->mIsBeingCollected&&board.mPlants.mSize==initialPlants+2,
+            Require(selected.mPickupID==coinId(dropped)&&!third->mIsBeingCollected&&board.mPlants.mSize==initialPlants+2,
                 "A fresh gesture could not select the card released by the vase");
             spare->GridItemDie();
             Require(board.mGridItems.DataArrayTryToGet(potId)==pot,"Vase fixture lost its stable grid-item allocation");
@@ -8197,19 +8469,19 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
         board.ClearTouchSelection();
         auto* stale=makeCard(SEED_PEASHOOTER,360,400);const auto oldId=coinId(stale);
         const auto stalePoint=point(stale);manager.TouchBegan(stalePoint);
-        stale->Die();board.mCoins.DataArrayFree(stale);
+        stale->Die();board.mPickups.DataArrayFree(stale);
         auto* replacement=makeCard(SEED_PEASHOOTER,360,400);
         manager.TouchEnded({stalePoint.id,740,540});
         Require(coinId(replacement)!=oldId&&selected.mCursorType==CURSOR_TYPE_NORMAL&&
             !replacement->mIsBeingCollected&&board.mPlants.mSize==initialPlants+2,
-            "A reused Coin slot became the captured card or was planted by a stale gesture");
+            "A reused Pickup slot became the captured card or was planted by a stale gesture");
         tap(point(replacement));
         const auto save=(std::filesystem::current_path()/("touch-field-card-"+std::to_string(int(mode))+".dat64")).string();
         Require(LawnSaveGame(&board,save)&&!replacement->mIsBeingCollected&&selected.mCursorType==CURSOR_TYPE_NORMAL&&
             LawnLoadGame(&board,save),"Saving a retained field-card selection failed or serialized the transient gesture");
         for(const auto id:placed) if(auto* p=board.mPlants.DataArrayTryToGet(id))
             p->Die(board.mLevelTimeNs,app.mEffectSystem->mReanimationHolder->mVisualTimeNs,board.mLevelTimeNs);
-        Coin* coin=nullptr;while(board.IterateCoins(coin)) if(coin->mType==COIN_USABLE_SEED_PACKET) coin->Die();
+        Pickup* coin=nullptr;while(board.IteratePickups(coin)) if(coin->mType==PICKUP_USABLE_SEED_PACKET) coin->Die();
         board.ProcessDeleteQueue();
         Require(board.mPlants.mSize==initialPlants,"Field-card fixture left a planted test object");
         std::cout<<"PASS actual field cards mode="<<int(mode)<<": tap/jitter, same-card cancel, switch, source-return guard, drag through cards, shared selection, mouse ownership, frame UVs, stale generation and DAT64\n";
@@ -8224,22 +8496,22 @@ void TouchCannonPickupRuntime(TestApp& app, Board& board)
     auto& manager=*app.mWidgetManager;
     board.ClearTouchSelection();board.RefreshSeedPacketFromCursor();
     // Hit areas must remain byte-for-byte equivalent to the old mouse formula.
-    Coin sample;
+    Pickup sample;
     sample.mAttachmentID=ATTACHMENTID_NULL;sample.mApp=&app;sample.mBoard=&board;
-    sample.mPosX=300.25f;sample.mPosY=300.5f;sample.mWidth=40;sample.mHeight=40;
+    sample.mX=300.25f;sample.mY=300.5f;sample.mWidth=40;sample.mHeight=40;
     sample.mDead=false;sample.mIsBeingCollected=false;
     for(const bool whack:{false,true}) {
         app.mGameMode=whack?GAMEMODE_MINIGAME_WHACK_A_ZOMBIE:GAMEMODE_ADVENTURE;
-        for(int type=0;type<=int(COIN_PRESENT_SURVIVAL_MODE);++type) {
-            sample.mType=static_cast<CoinType>(type);
-            const bool lowered=sample.mType==COIN_PRESENT_PLANT||sample.mType==COIN_AWARD_PRESENT||
-                sample.mType==COIN_PRESENT_MINIGAMES||sample.mType==COIN_PRESENT_PUZZLE_MODE||sample.mType==COIN_PRESENT_SURVIVAL_MODE;
-            const int offset=lowered?-20:0,margin=whack||sample.mType==COIN_SUN?15:0;
+        for(int type=0;type<=int(PICKUP_PRESENT_SURVIVAL_MODE);++type) {
+            sample.mType=static_cast<PickupType>(type);
+            const bool lowered=sample.mType==PICKUP_PRESENT_PLANT||sample.mType==PICKUP_AWARD_PRESENT||
+                sample.mType==PICKUP_PRESENT_MINIGAMES||sample.mType==PICKUP_PRESENT_PUZZLE_MODE||sample.mType==PICKUP_PRESENT_SURVIVAL_MODE;
+            const int offset=lowered?-20:0,margin=whack||sample.mType==PICKUP_SUN?15:0;
             for(const int x:{285,286,300,301,340,341,355,356})
             for(const int y:{265,266,280,281,285,286,300,301,340,341,355,356,370,371,385,386}) {
                 HitResult hit;
-                const bool expected=x>=sample.mPosX-margin&&x<sample.mPosX+sample.mWidth+margin&&
-                    y>=sample.mPosY+offset-margin&&y<sample.mPosY+sample.mHeight+offset+margin+(whack?30:0);
+                const bool expected=x>=sample.mX-margin&&x<sample.mX+sample.mWidth+margin&&
+                    y>=sample.mY+offset-margin&&y<sample.mY+sample.mHeight+offset+margin+(whack?30:0);
                 Require(sample.MouseHitTest(x,y,&hit)==expected,"Shared coin hit area differs from the original mouse formula");
                 Require(sample.TouchHitTest(x,y,x,y)==(expected&&(sample.IsSun()||sample.IsMoney()||sample.IsLevelAward())),
                     "Point touch pickup changed hit area or award/card eligibility");
@@ -8247,7 +8519,7 @@ void TouchCannonPickupRuntime(TestApp& app, Board& board)
         }
     }
     app.mGameMode=GAMEMODE_ADVENTURE;
-    sample.mType=COIN_GOLD;sample.mPosX=sample.mPosY=300;
+    sample.mType=PICKUP_GOLD;sample.mX=sample.mY=300;
     Require(sample.TouchHitTest(250,320,400,320)&&sample.TouchHitTest(320,250,320,400),
         "Touch movement skipped a coin between sample endpoints");
     Require(!sample.TouchHitTest(250,310,310,250)&&!sample.TouchHitTest(340,310,340,330)&&
@@ -8264,25 +8536,25 @@ void TouchCannonPickupRuntime(TestApp& app, Board& board)
     const TouchEvent a{701,board.GridToPixelX(1,3)+40,board.GridToPixelY(1,3)+40}; // Right half of cannon one.
     const TouchEvent b{702,board.GridToPixelX(3,3)+40,board.GridToPixelY(3,3)+40};
     const TouchEvent targetA{a.id,700,200},targetB{b.id,680,450};
-    const auto placeCoin=[&](CoinType type,int centerX,int centerY){
-        auto* coin=board.AddCoin(centerX,centerY,type,COIN_MOTION_COIN);
-        coin->mPosX=float(centerX-20);coin->mPosY=float(centerY-20);coin->mWidth=coin->mHeight=40;
+    const auto placeCoin=[&](PickupType type,int centerX,int centerY){
+        auto* coin=board.AddPickup(centerX,centerY,type,PICKUP_MOTION_TOSS);
+        coin->mX=float(centerX-20);coin->mY=float(centerY-20);coin->mWidth=coin->mHeight=40;
         return coin;
     };
     const auto arm=[&]{first->mState=second->mState=STATE_COBCANNON_READY;};
     arm();
-    auto* startSun=placeCoin(COIN_SUN,a.x,a.y);
-    auto* startGold=placeCoin(COIN_GOLD,b.x,b.y);
-    auto* pathSilver=placeCoin(COIN_SILVER,(a.x+targetA.x)/2,(a.y+targetA.y)/2);
-    auto* pathSun=placeCoin(COIN_SMALLSUN,(b.x+targetB.x)/2,(b.y+targetB.y)/2);
+    auto* startSun=placeCoin(PICKUP_SUN,a.x,a.y);
+    auto* startGold=placeCoin(PICKUP_GOLD,b.x,b.y);
+    auto* pathSilver=placeCoin(PICKUP_SILVER,(a.x+targetA.x)/2,(a.y+targetA.y)/2);
+    auto* pathSun=placeCoin(PICKUP_SMALLSUN,(b.x+targetB.x)/2,(b.y+targetB.y)/2);
     manager.MouseMove(450,550);const int mouseX=manager.mLastMouseX,mouseY=manager.mLastMouseY;
     manager.TouchBegan(a);manager.TouchBegan(b);
     auto& ca=board.mTouchState->contacts[0];auto& cb=board.mTouchState->contacts[1];
-    Require(ca.cannon&&cb.cannon&&ca.cursor!=cb.cursor&&ca.cursor->mCobCannonPlantID==firstId&&
+    Require(ca.cannon && cb.cannon && ca.cursor && cb.cursor && &*ca.cursor != &*cb.cursor && ca.cursor->mCobCannonPlantID==firstId&&
         cb.cursor->mCobCannonPlantID==secondId,"Two fingers did not claim two independent cob cannons");
     Require(startSun->mIsBeingCollected&&startGold->mIsBeingCollected,
         "Coins in front of a cannon blocked selection or were not collected");
-    auto* incidentalGold=placeCoin(COIN_GOLD,640,550);
+    auto* incidentalGold=placeCoin(PICKUP_GOLD,640,550);
     manager.TouchBegan({708,600,550});manager.TouchMoved({708,700,550});manager.TouchEnded({708,700,550});
     Require(incidentalGold->mIsBeingCollected&&ca.cannon&&cb.cannon&&manager.mTouchCount==2&&
         first->mState==STATE_COBCANNON_READY&&second->mState==STATE_COBCANNON_READY,
@@ -8363,14 +8635,14 @@ void TouchCannonPickupRuntime(TestApp& app, Board& board)
     Require(ca.cursor->mCursorType==CURSOR_TYPE_NORMAL&&manager.mTouchCount==0,
         "Removing a cannon while aiming left a dangling target");
 
-    auto* pausedGold=placeCoin(COIN_GOLD,500,550);
+    auto* pausedGold=placeCoin(PICKUP_GOLD,500,550);
     board.Pause(true);manager.TouchBegan({705,420,550});manager.TouchMoved({705,600,550});manager.TouchEnded({705,600,550});
     Require(!pausedGold->mIsBeingCollected,"Touch sweep collected money while Board was paused");
     board.Pause(false);
     manager.TouchBegan({706,420,550});manager.TouchMoved({706,600,550});manager.TouchEnded({706,600,550});
     Require(pausedGold->mIsBeingCollected,"Ordinary touch movement did not collect money");
     const float collectionOrigin=pausedGold->mOrigin.x;
-    pausedGold->mPosX+=10;
+    pausedGold->mX+=10;
     manager.TouchBegan({707,420,550});manager.TouchMoved({707,600,550});manager.TouchEnded({707,600,550});
     Require(pausedGold->mOrigin.x==collectionOrigin,"Passing the same coin collected it twice");
     board.ClearTouchSelection();
@@ -8379,15 +8651,15 @@ void TouchCannonPickupRuntime(TestApp& app, Board& board)
     // Exercise the real reward handler, not just its hit rectangle. An award
     // encountered mid-drag must cancel the cannon before it can fire on up.
     board.RefreshSeedPacketFromCursor();
-    for(const auto type:{COIN_FINAL_SEED_PACKET,COIN_AWARD_MONEY_BAG,COIN_TROPHY}) {
+    for(const auto type:{PICKUP_FINAL_SEED_PACKET,PICKUP_AWARD_MONEY_BAG,PICKUP_TROPHY}) {
         arm();board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);board.mLevelComplete=false;
-        auto* award=placeCoin(type,type==COIN_FINAL_SEED_PACKET?450:(a.x+targetA.x)/2,
-            type==COIN_FINAL_SEED_PACKET?260:(a.y+targetA.y)/2);
-        if(type==COIN_FINAL_SEED_PACKET) {
+        auto* award=placeCoin(type,type==PICKUP_FINAL_SEED_PACKET?450:(a.x+targetA.x)/2,
+            type==PICKUP_FINAL_SEED_PACKET?260:(a.y+targetA.y)/2);
+        if(type==PICKUP_FINAL_SEED_PACKET) {
             manager.TouchBegan({711,450,260});manager.TouchEnded({711,450,260});
         } else {
             manager.TouchBegan(a);
-            if(type==COIN_AWARD_MONEY_BAG) manager.TouchMoved(targetA);
+            if(type==PICKUP_AWARD_MONEY_BAG) manager.TouchMoved(targetA);
             else manager.TouchEnded(targetA);
         }
         Require(award->mIsBeingCollected&&board.mBoardFadeOutCounter.mEndNs >= 0&&manager.mTouchCount==0&&
@@ -8435,19 +8707,19 @@ void TouchAquariumRuntime(TestApp& app)
     Require(brains()==0&&board.mSunMoney==initialSun,"Aquarium fed on touch-down before tap completion");
     manager.TouchEnded(empty);
     Require(brains()==1&&board.mSunMoney==initialSun-5,"Empty aquarium tap failed to feed exactly once");
-    const auto addSun=[&]{auto* sun=board.AddCoin(400,220,COIN_SUN,COIN_MOTION_FROM_SKY);
-        sun->mPosX=400;sun->mPosY=220;sun->mScale=1;return sun;};
+    const auto addSun=[&]{auto* sun=board.AddPickup(400,220,PICKUP_SUN,PICKUP_MOTION_FROM_SKY);
+        sun->mX=400;sun->mY=220;sun->mScale=1;return sun;};
     auto* sun=addSun();
     const int beforePickup=board.mSunMoney;
     tap(410,230);
     Require(sun->mIsBeingCollected&&brains()==1&&board.mSunMoney==beforePickup,
         "Picking up aquarium sun also placed a brain or charged feeding sun");
-    sun->Die();board.mCoins.DataArrayFree(sun);
+    sun->Die();board.mPickups.DataArrayFree(sun);
     sun=addSun();
     manager.TouchBegan({911,200,230});manager.TouchMoved({911,650,230});manager.TouchEnded({911,650,230});
     Require(sun->mIsBeingCollected&&brains()==1&&board.mSunMoney==beforePickup,
         "Swept aquarium sun pickup also placed a brain");
-    sun->Die();board.mCoins.DataArrayFree(sun);
+    sun->Die();board.mPickups.DataArrayFree(sun);
     manager.TouchBegan(empty);manager.TouchMoved({empty.id,300,220});manager.TouchMoved(empty);manager.TouchEnded(empty);
     Require(brains()==1,"Aquarium drag returned to its origin and became a feeding tap");
     manager.TouchBegan(empty);manager.TouchCanceled(empty);
@@ -8464,7 +8736,7 @@ void TouchAquariumRuntime(TestApp& app)
     app.mGameScene=SCENE_LEVEL_INTRO;
     Require(!challenge.MouseDown(empty.x,empty.y,1,&hit)&&brains()==1,
         "Challenge input bypassed its gameplay scene guard");
-    app.mGameScene=SCENE_PLAYING;hit.mObjectType=OBJECT_TYPE_COIN;
+    app.mGameScene=SCENE_PLAYING;hit.mObjectType=OBJECT_TYPE_PICKUP;
     Require(!challenge.MouseDown(empty.x,empty.y,1,&hit)&&brains()==1,
         "Challenge consumed a coin hit instead of passing it to Board");
     Require(challenge.MouseDown(empty.x,empty.y,-1,&hit)&&brains()==1&&board.mSunMoney==50,
@@ -8816,7 +9088,7 @@ void TouchInputRuntime(TestApp& app)
     manager.TouchBegan(seedPoint(0));manager.TouchBegan(seedPoint(1));
     Require(board.mTouchState&&board.mTouchState->contacts[0].active&&board.mTouchState->contacts[1].active&&
         board.mTouchState->selection==&board.mTouchState->contacts[0]&&
-        board.mTouchState->contacts[1].cursor==nullptr,
+        !board.mTouchState->contacts[1].cursor,
         "Board allocated a second plant/tool selection");
     Require(!board.mSeedBank->mSeedPackets[0].mActive&&board.mSeedBank->mSeedPackets[1].mActive&&
         board.mCursorObject==mouseCursor&&mouseCursor->mCursorType==CURSOR_TYPE_NORMAL,
@@ -8868,10 +9140,10 @@ void TouchInputRuntime(TestApp& app)
     Require(LawnSaveGame(&board,savePath)&&manager.mTouchCount==0&&
         board.mSeedBank->mSeedPackets[1].mActive&&board.mCursorObject==mouseCursor,
         "Save did not cancel and return the touch card before serialization");
-    auto* touchState=board.mTouchState;
+    auto* touchState=&*board.mTouchState;
     board.mSunMoney=0;
     Require(LawnLoadGame(&board,savePath)&&board.mSunMoney==9990&&board.mPlants.mSize==1&&
-        board.mTouchState==touchState&&board.mCursorObject==mouseCursor&&touchState->activeCount==0,
+        board.mTouchState && &*board.mTouchState==touchState&&board.mCursorObject==mouseCursor&&touchState->activeCount==0,
         "DAT64 roundtrip changed persistent state or serialized transient touch pointers");
     {
         const auto previousWindow=app.mHWnd;
@@ -8901,12 +9173,12 @@ void TouchInputRuntime(TestApp& app)
         app.mHWnd=previousWindow;app.mNativeWindowReady=previousReady;
     }
     board.ClearTouchSelection();
-    auto* looseCard=board.AddCoin(500,350,COIN_USABLE_SEED_PACKET,COIN_MOTION_COIN);
+    auto* looseCard=board.AddPickup(500,350,PICKUP_USABLE_SEED_PACKET,PICKUP_MOTION_TOSS);
     looseCard->mCard.seed=SEED_SUNFLOWER;
-    manager.TouchBegan({301,int(looseCard->mPosX)+10,int(looseCard->mPosY)+10});
-    Require(board.mTouchState->contacts[0].cursor->mCursorType==CURSOR_TYPE_PLANT_FROM_USABLE_COIN,
+    manager.TouchBegan({301,int(looseCard->mX)+10,int(looseCard->mY)+10});
+    Require(board.mTouchState->contacts[0].cursor->mCursorType==CURSOR_TYPE_PLANT_FROM_PICKUP,
         "Touch did not pick up the dropped card");
-    looseCard->Die();board.mCoins.DataArrayFree(looseCard);
+    looseCard->Die();board.mPickups.DataArrayFree(looseCard);
     manager.TouchEnded({301,x+80,y});
     Require(board.mPlants.mSize==1&&manager.mTouchCount==0,
         "Expired dropped card was dereferenced or planted on release");
@@ -8926,7 +9198,7 @@ void TouchInputRuntime(TestApp& app)
     manager.CancelTouches(&board);board.ClearTouchSelection();board.RefreshSeedPacketFromCursor();
     app.mGameMode=GAMEMODE_MINIGAME_WHACK_A_ZOMBIE;
     manager.TouchBegan({401,780,570});
-    auto* hammer=board.mTouchState->contacts[0].cursor;
+    auto* hammer=&*board.mTouchState->contacts[0].cursor;
     Require(hammer->mCursorType==CURSOR_TYPE_HAMMER&&hammer->mReanimCursorID!=REANIMATIONID_NULL,
         "Whack touch did not initialize its own hammer");
     manager.TouchEnded({401,780,570});
@@ -9418,13 +9690,13 @@ void LandscapeHudRuntime(TestApp& app)
                 Require(board.mX==origin&&board.mY==0,"Shake did not return to its original viewport baseline");
             }
             app.mScreenBounds.mX=savedLeft;board.Move(-46,0);
-            auto* sun=board.AddCoin(350,250,COIN_SUN,COIN_MOTION_FROM_SKY);
-            sun->mPosX=sun->mOrigin.x=350;sun->mPosY=sun->mOrigin.y=250;
+            auto* sun=board.AddPickup(350,250,PICKUP_SUN,PICKUP_MOTION_FROM_SKY);
+            sun->mX=sun->mOrigin.x=350;sun->mY=sun->mOrigin.y=250;
             sun->mIsBeingCollected=true;sun->mDisappearStartTimeNs=INT64_MAX;
             const auto destination=LandscapeHud::SunBounds(board);
             sun->UpdateCollected();
-            Require(std::abs(sun->mPosX-(350.0f+(destination.mX+8-350.0f)/21.0f))<0.001f&&
-                std::abs(sun->mPosY-(250.0f+(destination.mY-250.0f)/21.0f))<0.001f,"Collected sun moved toward a different coordinate space than its HUD");
+            Require(std::abs(sun->mX-(350.0f+(destination.mX+8-350.0f)/21.0f))<0.001f&&
+                std::abs(sun->mY-(250.0f+(destination.mY-250.0f)/21.0f))<0.001f,"Collected sun moved toward a different coordinate space than its HUD");
             auto* collecting=render.CreateRenderImage(width,600);auto* ordinary=render.CreateRenderImage(width,600);
             const auto drawSun=[&](Image* image,bool collected){
                 GpuImageDrawScope draw(render,image);Graphics g(image);g.mColor=Color::Black;g.FillRect(0,0,width,600);
@@ -9746,7 +10018,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         Board board(&app);
         board.mLevel = 4;
         board.mLevelTimeNs = 0;
-        auto* reward = board.AddCoin(360, 280, COIN_AWARD_MONEY_BAG, COIN_MOTION_FROM_SKY);
+        auto* reward = board.AddPickup(360, 280, PICKUP_AWARD_MONEY_BAG, PICKUP_MOTION_FROM_SKY);
         reward->Collect();
         Require(reward->mIsBeingCollected && board.mBoardFadeOutCounter.Pending(board.mEndSequenceTimeNs),
             "Collecting the reward did not start the board fade");
@@ -9899,7 +10171,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     if(gIntroRulesOnly) {IntroRulesRuntime(app,sounds);return;}
     if(gUiRulesOnly) {ChallengeUnlockRulesRuntime(app);SelectorTrophyTouchRuntime(app);AlmanacRulesRuntime(app);AwardRulesRuntime(app);return;}
     if(gAwardRulesOnly) {AwardRulesRuntime(app);return;}
-    if(gAlmanacClockOnly) {RetiredAlphaPngsRuntime();StoreCarBakingRuntime(app);AlmanacRulesRuntime(app,true);StandardDialogBakingRuntime(app);ZombatarFixedUiRuntime(app);return;}
+    if(gAlmanacClockOnly) {RetiredAlphaPngsRuntime();StoreCarBakingRuntime(app);AlmanacRulesRuntime(app,true);StandardDialogBakingRuntime(app);return;}
     if(gActorBirthOnly) {FrameDivisionSampleRuntime();ExplicitReanimationOwnerTime(app);ActorBirthClockRuntime(app);return;}
     if(gCreditsOnly) {CreditsMovieOwnerClockRuntime(app);return;}
     if(gLossRulesOnly) {LossRulesRuntime(app);return;}

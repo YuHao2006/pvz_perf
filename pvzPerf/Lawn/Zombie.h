@@ -1,4 +1,6 @@
 #pragma once
+#include <span>
+#include <stdexcept>
 #include <algorithm>
 #include "misc/TimeCounter.h"
 #include "GameObject.h"
@@ -96,7 +98,6 @@ public:
 
 
 class Plant;
-class Zombatar;
 class Reanimation;
 class TodParticleCluster;
 class Zombie : public GameObject
@@ -113,7 +114,7 @@ public:
     };
 
 public:
-    struct BossState
+    struct ZomBossState
     {
         Sexy::Deadline    mBossBungeeCounter{-10'000'000};
         Sexy::Deadline    mBossStompCounter{-10'000'000};
@@ -126,6 +127,7 @@ public:
         ReanimationID mBossFireBallReanimID = ReanimationID::REANIMATIONID_NULL;
         int mFireballRow = -1;
         bool mIsFireBall = false;
+        bool boardSlotInUse = false;
     };
     struct BungeeState
     {
@@ -184,12 +186,14 @@ public:
     int                             mAnimFrames;                                //+0x44
     int                             mFrame;                                     //+0x48
 
+    enum class HitKind { Normal, Helm, Shield };
+
     union
     {
         ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{};
         BungeeState mBungee;
-        BossState* mBoss;
-        struct { ReanimationID special, avatar; } mHead;
+        ZomBossState* mBoss;
+        ReanimationID mSpecialHeadID; // 1051 +0x144: flag animation or Zombotany head.
         bool mFlatTires;
     };
 
@@ -229,7 +233,7 @@ public:
 
     static bool HasExtraHead(ZombieType type) noexcept
     {
-        return type == ZOMBIE_FLAG || type == ZOMBIE_ZOMBATAR ||
+        return type == ZOMBIE_FLAG ||
             (type >= ZOMBIE_PEA_HEAD && type <= ZOMBIE_TALLNUT_HEAD);
     }
 
@@ -242,32 +246,45 @@ public:
     {
         if (mZombieType == ZOMBIE_BOSS)
             return mBoss->driver;
-        return HasExtraHead(mZombieType) ? mHead.special : ReanimationID::REANIMATIONID_NULL;
-    }
-
-    ReanimationID AvatarID() const noexcept
-    {
-        return mZombieType == ZOMBIE_ZOMBATAR ? mHead.avatar : ReanimationID::REANIMATIONID_NULL;
+        return HasExtraHead(mZombieType) ? mSpecialHeadID : ReanimationID::REANIMATIONID_NULL;
     }
 
     void ClearTypeState() noexcept
     {
         if (mZombieType == ZOMBIE_BOSS)
-            delete mBoss;
+        {
+            if (mBoss && mBoss->boardSlotInUse)
+                mBoss->boardSlotInUse = false;
+            else
+                delete mBoss; // Standalone preview or detached save record.
+        }
         mZombieType = ZOMBIE_NORMAL;
         for (int i = 0; i < MAX_ZOMBIE_FOLLOWERS; ++i)
             mFollowerZombieID[i] = ZombieID::ZOMBIEID_NULL;
     }
 
-    void ResetTypeState(ZombieType type)
+    void ResetTypeState(ZombieType type, std::span<ZomBossState> slots = {})
     {
         ClearTypeState();
         if (type == ZOMBIE_BOSS)
-            mBoss = new BossState{};
+        {
+            if (slots.empty())
+                mBoss = new ZomBossState{};
+            else
+            {
+                auto slot = std::find_if(slots.begin(), slots.end(),
+                    [](const auto& state) { return !state.boardSlotInUse; });
+                if (slot == slots.end())
+                    throw std::length_error("No free ZomBoss state");
+                *slot = ZomBossState{};
+                slot->boardSlotInUse = true;
+                mBoss = &*slot;
+            }
+        }
         else if (type == ZOMBIE_BUNGEE)
             mBungee = {-1, PlantID::PLANTID_NULL, false, BungeeDrawPhase::Grave};
         else if (HasExtraHead(type))
-            mHead = {};
+            mSpecialHeadID = REANIMATIONID_NULL;
         else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT)
             mFlatTires = false;
         mZombieType = type;
@@ -286,7 +303,7 @@ public:
     Zombie(const Zombie&) = delete;
     Zombie& operator=(const Zombie&) = delete;
 
-    void                            ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow, ZombieType theType, bool theVariant, Zombie* theParentZombie, int theFromWave);
+    void                            ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow, ZombieType theType, bool theVariant, Zombie* theParentZombie, int theFromWave, std::span<ZomBossState> slots = {});
     void                            Animate(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            CheckIfPreyCaught(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            EatZombie(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Zombie* theZombie);
@@ -296,7 +313,20 @@ public:
     /*inline*/ void                 DieWithLoot(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            Draw(std::int64_t ownerNowNs, Graphics* g);
     void                            DrawBungeeCord(Graphics* g, int theOffsetX);
-    void                            TakeDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theDamage, unsigned int theDamageFlags);
+    void TakeDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
+                    int damage, unsigned flags);
+    void TakeDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
+                    int damage, unsigned flags, HitKind kind)
+    {
+        if (damage <= 0)
+            return;
+        if (kind == HitKind::Helm)
+            TakeHelmDamage(ownerNowNs, damage, flags);
+        else if (kind == HitKind::Shield)
+            TakeShieldDamage(ownerNowNs, visualNowNs, animationNowNs, damage, flags);
+        else
+            TakeDamage(ownerNowNs, visualNowNs, animationNowNs, damage, flags);
+    }
     /*inline*/ void                 SetRow(int theRow);
     float                           GetPosYBasedOnRow(int theRow);
     void                            ApplyChill(std::int64_t ownerNowNs, bool theIsIceTrap);
@@ -552,8 +582,6 @@ public:
     void                            SetupReanimForLostHead();
     void                            SetupReanimForLostArm(std::int64_t ownerNowNs, unsigned int theDamageFlags);
     static /*inline*/ bool			IsZombotany(ZombieType theZombieType);
-    void                            ResetZombatarHead(LawnApp* theApp);
-    void                            ApplyZombatarHead(LawnApp* theApp, Zombatar* theZombatar);
 };
 
 class ZombieDefinition

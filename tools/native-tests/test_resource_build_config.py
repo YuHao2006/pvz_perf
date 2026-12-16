@@ -151,7 +151,7 @@ class ResourceBuildConfigTests(unittest.TestCase):
         self.assertEqual(config.defaults.time_limit_seconds, 60)
         self.assertFalse(config.defaults.require_optimal)
         self.assertEqual(config.defaults.solver, "exact")
-        self.assertEqual(len(config.definition_orders["reanim"]), 144)
+        self.assertEqual(len(config.definition_orders["reanim"]), 143)
         self.assertEqual(len(config.definition_orders["particle"]), 106)
 
     def test_definition_order_rejects_ambiguous_ids_and_roots(self):

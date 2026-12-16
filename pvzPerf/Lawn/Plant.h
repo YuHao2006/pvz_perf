@@ -2,6 +2,8 @@
 #include "misc/TimeCounter.h"
 
 #include <span>
+#include <ranges>
+#include "Sexy.TodLib/DataArray.h"
 #include <string>
 #include "GameObject.h"
 #include "GameConstants.h"
@@ -133,7 +135,7 @@ public:
     float                   mVelocityY = 0;
 };
 
-class Coin;
+class Pickup;
 class Zombie;
 class Reanimation;
 class TodParticleCluster;
@@ -152,7 +154,20 @@ public:
         std::int64_t arrivalTimeNs;
     };
     static_assert(sizeof(BowlingState) == 24);
-    struct MagnetState { MagnetItem* items; std::int64_t startTimeNs; };
+    // Keep one whole block available even after fragmented single-slot reuse.
+    // Idle gold magnets reserve nothing; the buddy allocator rounds five to eight.
+    static constexpr unsigned MagnetRunSize = std::bit_ceil(unsigned(MAX_MAGNET_ITEMS));
+    static constexpr unsigned MagnetCapacity = 128;
+    static_assert(MagnetCapacity >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y - 1 + MagnetRunSize);
+    using MagnetPool = DataArray<MagnetItem, MagnetCapacity, MagnetRunSize>;
+    static constexpr bool ReserveGoldBlock = true;
+    struct MagnetState
+    {
+        MagnetPool* pool;
+        std::int64_t startTimeNs;
+        std::uint32_t runID;
+    };
+    static_assert(sizeof(MagnetState) <= sizeof(BowlingState));
     struct SquashState { int targetX; int startRow; ZombieID target; };
     struct CannonState { int targetX; int targetY; };
     struct PeaHeads { ReanimationID ids[3]; };
@@ -169,7 +184,19 @@ public:
     bool                    mHighlighted;                   //+0x145
     bool                    mLaunchClockActive = false;
 
-    // mSeedType selects one alternative. Only magnet plants own heap storage.
+    // Contact precedes the attacker's chill gate. Only a damaging tick calls ReceiveBite.
+    [[nodiscard]] bool BeginBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
+    void ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
+                     int damage, bool allowNutBonus);
+    enum class HitKind { Normal, IZombieBite };
+    void TakeDamage(int damage)
+    {
+        if (damage > 0)
+            mPlantHealth -= damage;
+    }
+    void TakeDamage(int damage, HitKind kind);
+
+    // mSeedType selects one alternative. Only magnet plants own a pool run.
     union
     {
         BowlingState mBowling{};
@@ -241,19 +268,42 @@ public:
             mSeedType == SEED_EXPLODE_O_NUT;
     }
 
+    void ReleaseMagnetItems() noexcept
+    {
+        if (mMagnet.runID)
+        {
+            mMagnet.pool->DataArrayFreeContiguous(mMagnet.runID);
+            mMagnet.runID = 0;
+        }
+    }
+
     void ClearTypeState() noexcept
     {
         if (MagnetItemCount(mSeedType))
-            delete[] mMagnet.items;
+            ReleaseMagnetItems();
         mSeedType = SEED_NONE;
         mBowling = {};
     }
 
-    void ResetTypeState(SeedType type)
+    void ResetTypeState(SeedType type, MagnetPool* pool = nullptr)
     {
         ClearTypeState();
-        if (const auto count = MagnetItemCount(type))
-            mMagnet = {new MagnetItem[count]{}, 0};
+        if (MagnetItemCount(type))
+        {
+            if (!pool)
+            {
+                // Almanac previews and detached records cannot consume board slots.
+                static MagnetPool detached;
+                pool = &detached;
+            }
+            std::construct_at(&mMagnet, MagnetState{pool, 0, {}});
+            mSeedType = type;
+            // Gold magnets have no items until the attraction keyframe.
+            // If overlapping flights fill the pool, retry before taking metal.
+            if (type == SEED_MAGNETSHROOM)
+                EnsureMagnetItems();
+            return;
+        }
         else if (type == SEED_SQUASH)
             mSquash = {-1, 0, ZombieID::ZOMBIEID_NULL};
         else if (type == SEED_COBCANNON)
@@ -267,18 +317,46 @@ public:
         mSeedType = type;
     }
 
-    std::span<MagnetItem> MagnetItems() noexcept
+    bool EnsureMagnetItems()
     {
-        if (const auto count = MagnetItemCount(mSeedType))
-            return {mMagnet.items, count};
-        return {};
+        if (!MagnetItemCount(mSeedType))
+            return false;
+        auto& pool = *mMagnet.pool;
+        if (!pool.DataArrayRun(mMagnet.runID).empty())
+            return true;
+        if (!pool.mBlock)
+            pool.DataArrayInitialize(MagnetCapacity, DataArrayKind::MagnetItems);
+        const auto id = pool.DataArrayAllocContiguous<ReserveGoldBlock>(mSeedType == SEED_GOLD_MAGNET ? MagnetRunSize : 1);
+        if (!id)
+            return false;
+        mMagnet.runID = id;
+        return true;
     }
 
-    std::span<const MagnetItem> MagnetItems() const noexcept
+    // Slot metadata separates adjacent items. Expose only the one or five
+    // logical entries, never the padding of a buddy allocation.
+    auto MagnetItems() noexcept
     {
-        if (const auto count = MagnetItemCount(mSeedType))
-            return {mMagnet.items, count};
-        return {};
+        std::span<MagnetPool::DataArrayItem> slots;
+        if (MagnetItemCount(mSeedType))
+        {
+            slots = mMagnet.pool->DataArrayRun(mMagnet.runID);
+            if (!slots.empty())
+                slots = slots.first(MagnetItemCount(mSeedType));
+        }
+        return slots | std::views::transform([](auto& slot) -> MagnetItem& { return slot.mItem; });
+    }
+
+    auto MagnetItems() const noexcept
+    {
+        std::span<const MagnetPool::DataArrayItem> slots;
+        if (MagnetItemCount(mSeedType))
+        {
+            slots = mMagnet.pool->DataArrayRun(mMagnet.runID);
+            if (!slots.empty())
+                slots = slots.first(MagnetItemCount(mSeedType));
+        }
+        return slots | std::views::transform([](const auto& slot) -> const MagnetItem& { return slot.mItem; });
     }
 
     Plant();
@@ -286,7 +364,7 @@ public:
     Plant(const Plant&) = delete;
     Plant& operator=(const Plant&) = delete;
 
-    void                    PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType);
+    void                    PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, MagnetPool* magnetPool = nullptr);
     void                    Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t theLevelDeltaNs);
     void                    Animate(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::uint64_t deltaNs);
     void                    Draw(std::int64_t ownerNowNs, Graphics* g);
@@ -363,7 +441,6 @@ public:
     void                    UpdateBlink(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::uint64_t deltaNs);
     void                    PlayBodyReanim(std::int64_t ownerNowNs, ReanimTrackId theTrackId, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate);
     void                    UpdateMagnetShroom(std::int64_t ownerNowNs);
-    MagnetItem*             GetFreeMagnetItem();
     std::uint8_t            MagnetItemMask() const;
     void                    DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g);
     void                    DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g, std::uint8_t theItems);
@@ -402,7 +479,7 @@ public:
     void                    UpdateUmbrella(std::int64_t ownerNowNs);
     void                    EndBlink();
     void                    AnimateGarlic();
-    [[nodiscard]] Coin*                   FindGoldMagnetTarget(std::int64_t visualNowNs);
+    [[nodiscard]] Pickup*                   FindGoldMagnetTarget(std::int64_t visualNowNs);
     void                    SpikeweedAttack(std::int64_t ownerNowNs);
     void                    ImitaterMorph(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateImitater(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);

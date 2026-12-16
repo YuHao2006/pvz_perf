@@ -4,7 +4,7 @@
 #include "Lawn/CatapultState.h"
 #include "Lawn/Plant.h"
 #include "Lawn/Projectile.h"
-#include "Lawn/Coin.h"
+#include "Lawn/Pickup.h"
 #include "Lawn/LawnMower.h"
 #include "Lawn/GridItem.h"
 #include "Lawn/Challenge.h"
@@ -274,6 +274,7 @@ void CheckLiveSave()
         source.mSystemPositionOriginX = 1'048'576.015625;
         source.mSystemPositionOriginY = -1'048'576.03125;
         source.mSystemPositionBound = 1;
+        source.mInterpolationSeed = 0x31415926U;
         source.mSpawnRemainder = 123'456'789'012;
     }
     const auto fields = SaveTimeFields<T>();
@@ -285,39 +286,22 @@ void CheckLiveSave()
         std::memcpy(ObjectBytes(source) + offset, &ns, 8);
     }
     const auto original = WriteSaveRecord(source);
-    const auto tail = std::span(original).subspan(SaveV2Size<T>());
-    if constexpr (std::is_same_v<T, TodParticleEmitter>)
-        Require(std::all_of(original.begin() + 16, original.begin() + 48,
-            [](unsigned char byte) { return byte == 0; }),
-            "Retired particle roster bytes were written to the historical reserved slot");
-    if constexpr (std::is_same_v<T, TodParticleEmitter>)
-        Require(tail.size() == 44 && V7SaveSchema::Read(tail,0,8) == 123'456'789'012LL &&
-            std::all_of(tail.begin()+8, tail.begin()+24, [](unsigned char byte){return byte==0;}) &&
-            V7SaveSchema::Double(tail,24) == 1'048'576.015625 &&
-            V7SaveSchema::Double(tail,32) == -1'048'576.03125 &&
-            V7SaveSchema::Read(tail,40,4) == 1,
-            "Emitter curve samples/reserved bytes differ from their frozen wire offsets");
-    if constexpr (std::is_same_v<T, TodParticle>)
-        Require(tail.size() == 20 &&
-            V7SaveSchema::Read(tail, 0, 8) == 123'456'789'012LL &&
-            V7SaveSchema::Read(tail, 8, 8) == 987'654'321 &&
-            V7SaveSchema::Read(tail, 16, 4) == 0x71234567U,
-            "Native particle animation/random tail changed its compact wire offsets");
-    // The emitter's historical projection still has retired roster cache bytes.
-    // They are not runtime state and must serialize back as canonical zeros.
-    auto oldRecord = original;
-    if constexpr (std::is_same_v<T, TodParticleEmitter>)
-    {
-        std::fill(oldRecord.begin() + 16, oldRecord.begin() + 48, 0xa5);
-        // Retired held-input anchors must not re-enter runtime or survive a save.
-        std::fill(oldRecord.begin() + SaveV2Size<T>() + 8,
-            oldRecord.begin() + SaveV2Size<T>() + 24, 0xa5);
-    }
+    Require(original.size() == PoolRecordBytes<T>, "Unexpected particle pool record width");
     for (const unsigned fps : {60u, 100u, 144u, 240u, 250u, 1000u})
     {
         Configure(fps);
         T restored{};
-        ReadSaveRecord(restored, oldRecord.data());
+        ReadSaveRecord(restored, original.data());
+        if constexpr (std::is_same_v<T, TodParticleEmitter>)
+            Require(source.mInterpolationSeed == restored.mInterpolationSeed &&
+                source.mSpawnRemainder == restored.mSpawnRemainder &&
+                source.mSystemPositionOriginX == restored.mSystemPositionOriginX &&
+                source.mSystemPositionOriginY == restored.mSystemPositionOriginY &&
+                source.mSystemPositionBound == restored.mSystemPositionBound, "Emitter state changed");
+        else
+            Require(source.mRandomSeed == restored.mRandomSeed &&
+                source.mAnimationBirthTimeNs == restored.mAnimationBirthTimeNs &&
+                source.mAnimationSampleIntegral == restored.mAnimationSampleIntegral, "Particle state changed");
         Require(WriteSaveRecord(restored) == original,
             "Real native v2 save/load lost sub-tick nanoseconds across FPS");
         for (const auto& field : fields)
@@ -358,17 +342,9 @@ void CheckObjectCoordinateSave()
             source.mSeedPackets[i].mSlotMachineEndTimeNs = 123'456'789 + i;
         }
     const auto bytes = WriteSaveRecord(source);
-    const auto canonical = Dat64TimeSchema::Collapse(bytes, SaveTimeFields<T>(),
-        [](const auto&, std::uint64_t) { return std::uint32_t(0); });
-    Require(V7SaveSchema::Read(canonical, 16, 4) == 123 &&
-        V7SaveSchema::Read(canonical, 20, 4) == std::uint32_t(-45),
-        "Float GameObject coordinates were copied as raw bits into historical integer slots");
     auto restored = makeObject();
     ReadSaveRecord(restored, bytes.data());
-    constexpr bool exactActor = std::is_same_v<T, Plant> || std::is_same_v<T, Zombie>;
-    Require(restored.mX == (exactActor ? 123.75f : 123.0f) &&
-        restored.mY == (exactActor ? -45.25f : -45.0f),
-        "GameObject integer projection or exact actor coordinate restoration failed");
+    Require(restored.mX == source.mX && restored.mY == source.mY, "Float coordinates changed on reload");
     if constexpr (std::is_same_v<T, SeedBank>)
         for (int i = 0; i < 10; ++i)
             Require(restored.mSeedPackets[i].mX == source.mSeedPackets[i].mX &&
@@ -382,36 +358,63 @@ void CheckObjectCoordinateSave()
     Require(WriteSaveRecord(restored) == bytes, "GameObject coordinate save was not stable after reload");
 }
 
-void CheckV4FrameMapping()
+void CheckPoolRecordSizes()
 {
     static_assert(std::is_integral_v<decltype(Reanimation::mStartTimeNs)>);
     static_assert(std::is_integral_v<decltype(Reanimation::mFramePeriodNs)>);
     static_assert(std::is_integral_v<decltype(Reanimation::mPeriodNs)>);
-    VisitV7Members<Zombie>([&](size_t, size_t wire, size_t width) {
-        Require(wire + width <= 105, "Zombie mapping retains removed root cache fields");
-    });
-    Require(V7SaveSchema::Size(LevelSaveFormat::RecordKind::Zombie) == 105,
-        "v4 Zombie retains removed root cache tail");
-    size_t mapped = 0;
-    VisitV7Members<Reanimation>([&](size_t native, size_t wire, size_t width) {
-        if (native == offsetof(Reanimation, mCurrentFrame)) {
-            Require(wire == 12 && width == 4, "v4 current frame mapping differs"); ++mapped;
-        }
-        if (native == offsetof(Reanimation, mFramePeriodNs)) {
-            Require(wire == 16 && width == 8, "v4 frame duration mapping differs"); ++mapped;
-        }
-        if (native == offsetof(Reanimation, mFrameAgeNs)) {
-            Require(wire == 64 && width == 8, "v5 keyframe remainder mapping differs"); ++mapped;
-        }
-    });
-    bool crossings = false, displacement = false;
-    VisitV7Members<Reanimation>([&](size_t native, size_t wire, size_t width) {
-        if (native == offsetof(Reanimation, mCycleCrossings)) crossings = wire == 32 && width == 8;
-        if (native == offsetof(Reanimation, mRootDisplacement)) displacement = wire == 48 && width == 8;
-    });
-    Require(crossings && displacement, "v4 root displacement/event interval mapping is incomplete");
-    Require(mapped == 3 && V7SaveSchema::Size(LevelSaveFormat::RecordKind::Reanimation) == 72,
-        "v4 frame cursor state mapping is incomplete");
+    static_assert(PoolRecordBytes<Zombie> == 381);
+    static_assert(PoolRecordBytes<Reanimation> == 197);
+    static_assert(PoolRecordBytes<Plant> == 215);
+    static_assert(PoolRecordBytes<PottedPlant> == 80);
+}
+
+void CheckMagnetPool()
+{
+    Plant::MagnetPool pool;
+    std::array<Plant, MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y> plants;
+    for (auto& plant : plants)
+        plant.ResetTypeState(SEED_GOLD_MAGNET, &pool);
+    Require(!pool.mBlock, "Idle gold magnets reserved storage");
+    for (unsigned i = 1; i < plants.size(); ++i)
+        plants[i].ResetTypeState(SEED_MAGNETSHROOM, &pool);
+    for (unsigned pass = 0; pass < plants.size(); ++pass)
+    {
+        auto& gold = plants[pass];
+        Require(gold.EnsureMagnetItems() && pool.mSize == plants.size() - 1 + Plant::MagnetRunSize,
+            "One active gold batch did not fit beside a full lawn of magnet-shrooms");
+        auto items = gold.MagnetItems();
+        Require(items.size() == 5 && items[4].mItemType == MAGNET_ITEM_NONE, "Stale fifth item after reuse");
+        items[4].mItemType = MAGNET_ITEM_DIAMOND;
+        auto& next = plants[(pass + 1) % plants.size()];
+        next.ResetTypeState(SEED_GOLD_MAGNET, &pool);
+        Require(next.EnsureMagnetItems() && next.MagnetItems().size() == 5 &&
+            items[4].mItemType == MAGNET_ITEM_DIAMOND, "Overlapping flights shared a run");
+        gold.ResetTypeState(SEED_MAGNETSHROOM, &pool);
+    }
+    for (auto& plant : plants)
+        plant.ClearTypeState();
+    Require(pool.mSize == 0, "Magnet runs remained allocated after clearing the lawn");
+
+    // Return the gold block last so it heads the free list, then scatter
+    // ordinary plants across the other blocks and request another full run.
+    auto& gold = plants.front();
+    gold.ResetTypeState(SEED_GOLD_MAGNET, &pool);
+    Require(gold.EnsureMagnetItems(), "Initial gold reservation failed");
+    gold.ClearTypeState();
+    for (auto& plant : plants)
+    {
+        plant.ResetTypeState(SEED_MAGNETSHROOM, &pool);
+        const auto slots = pool.DataArrayRun(plant.mMagnet.runID);
+        Require(slots.size() == 1 && slots.data() < pool.mBlock + Plant::MagnetCapacity - Plant::MagnetRunSize,
+            "A single item split the reserved gold block");
+    }
+    for (unsigned i = 0; i < plants.size(); i += 2)
+        plants[i].ClearTypeState();
+    gold.ResetTypeState(SEED_GOLD_MAGNET, &pool);
+    Require(gold.EnsureMagnetItems() &&
+        pool.DataArrayRun(gold.mMagnet.runID).data() == pool.mBlock + Plant::MagnetCapacity - Plant::MagnetRunSize,
+        "Fragmented singles blocked the reserved gold run");
 }
 
 void CheckPlantDeadlineSave()
@@ -419,7 +422,7 @@ void CheckPlantDeadlineSave()
     Plant source;
     ClearNativeObject(source);
     source.ResetTypeState(SeedType::SEED_GOLD_MAGNET);
-    Require(source.MagnetItems().size() == 5 && source.MagnetItems().data() == source.mMagnet.items,
+    Require(source.MagnetItems().empty() && source.EnsureMagnetItems() && source.MagnetItems().size() == 5,
         "Gold magnet did not bind its five-item storage");
     source.mState = PlantState::STATE_READY;
     source.mLaunchWindowStartNs = 91'234'567'891;
@@ -428,27 +431,40 @@ void CheckPlantDeadlineSave()
     source.mMagnet.startTimeNs = -31'234'567; // 31ms elapsed at epoch zero.
     for (auto& item : source.MagnetItems())
     {
+        item.mItemType = MAGNET_ITEM_GOLD_COIN;
         item.mPosX = 321.25f;
         item.mPosY = -12.125f;
         item.mVelocityX = 512.75f;
         item.mVelocityY = -125.5f;
     }
+    source.MagnetItems()[2] = {};
     const auto wire = WriteSaveRecord(source);
-    Require(wire.size() == SaveV2Size<Plant>() + 96 &&
-        V7SaveSchema::Time(wire, LevelSaveFormat::RecordKind::Plant, 100) == 217'123'456,
-        "Battle launch compatibility projection lost exact remaining nanoseconds");
-    const auto tail = std::span(wire).subspan(SaveV2Size<Plant>());
-    Require(V7SaveSchema::Read(tail, 24, 8) == 0, "Magnet pointer leaked into bowling time");
-    Require(V7SaveSchema::Read(tail, 32, 8) == std::uint64_t(source.mNextLaunchTimeNs) &&
-        V7SaveSchema::Read(tail, 40, 8) == std::uint64_t(source.mLaunchWindowStartNs) &&
-        tail.size() == 96,
-        "Native Plant deadline/cursor fields or compact tail differ from the frozen wire");
+    MagnetPool restoredPool;
     Plant restored;
     ClearNativeObject(restored);
-    ReadSaveRecord(restored, wire.data());
+    auto reload = [&](Plant& plant, const auto& record) {
+        auto& pool = *plant.mMagnet.pool;
+        auto run = pool.DataArrayRun(plant.mMagnet.runID);
+        const auto id = pool.DataArrayGetID(&run.front().mItem);
+        Require(record.size() == PoolRecordBytes<Plant> && V7SaveSchema::Read(record,4,4) == id,
+            "Plant must store only the magnet head ID");
+        std::vector<unsigned char> block(MagnetBlockSize(pool));
+        WriteMagnetBlock(pool, block);
+        restored.ClearTypeState();
+        SavedOwners owners;
+        Require(ReadMagnetBlock(block, &owners, nullptr) && owners.Claim(owners.magnets,id) &&
+            !owners.Claim(owners.magnets,id), "Magnet block allowed duplicate ownership");
+        Require(!ReadMagnetBlock(std::span(block).first(block.size()-1), &owners, nullptr),
+            "Truncated magnet block was accepted");
+        Require(ReadMagnetBlock(block, nullptr, &restoredPool) && restoredPool.mNextKey == pool.mNextKey,
+            "Magnet pool generation changed");
+        TransferPoolRecord(PoolFields<true>(record.data(),record.size()),restored,nullptr,&restoredPool);
+    };
+    reload(source, wire);
     Require(restored.mNextLaunchTimeNs == source.mNextLaunchTimeNs &&
         restored.mLaunchWindowStartNs == source.mLaunchWindowStartNs &&
         restored.mMagnet.startTimeNs == source.mMagnet.startTimeNs &&
+        restored.MagnetItems()[2].mItemType == MAGNET_ITEM_NONE &&
         restored.MagnetItems()[4].mPosX == source.MagnetItems()[4].mPosX &&
         restored.MagnetItems()[4].mVelocityX == source.MagnetItems()[4].mVelocityX &&
         restored.MagnetItems()[4].mVelocityY == source.MagnetItems()[4].mVelocityY &&
@@ -459,8 +475,6 @@ void CheckPlantDeadlineSave()
     source.mState = PlantState::STATE_BOWLING_UP;
     source.mZenProductionCountdown.Arm(0, 7);
     const auto bowling = WriteSaveRecord(source);
-    Require(V7SaveSchema::Time(bowling, LevelSaveFormat::RecordKind::Plant, 100) == 70'000'000,
-        "Bowling compatibility projection serialized the launch deadline as its collision count");
     ReadSaveRecord(restored, bowling.data());
     Require(restored.mBowling.arrivalTimeNs == 987654321 && restored.mZenProductionCountdown.Ticks(0) == 7,
         "Bowling auxiliary count did not survive native save/load");
@@ -468,18 +482,15 @@ void CheckPlantDeadlineSave()
     source.mNextLaunchTimeNs = source.mLaunchWindowStartNs - 123'456'789;
     const auto overdue = WriteSaveRecord(source);
     ReadSaveRecord(restored, overdue.data());
-    Require(restored.mNextLaunchTimeNs == source.mNextLaunchTimeNs &&
-        std::bit_cast<std::int64_t>(V7SaveSchema::Time(
-            overdue, LevelSaveFormat::RecordKind::Plant, 100)) == -123'456'789,
-        "Overdue launch deadline was clamped or wrapped during native save");
+    Require(restored.mNextLaunchTimeNs == source.mNextLaunchTimeNs, "Overdue deadline changed");
     Plant single;
     ClearNativeObject(single);
     single.ResetTypeState(SEED_MAGNETSHROOM);
-    Require(single.MagnetItems().size() == 1 && single.MagnetItems().data() == single.mMagnet.items,
+    Require(single.MagnetItems().size() == 1 && single.mMagnet.pool->DataArrayRun(single.mMagnet.runID).size() == 1,
         "Magnet-shroom did not bind its single item");
     single.MagnetItems().front() = {42.5f, -13.5f, 3.0f, 4.0f, MAGNET_ITEM_PAIL_1, -25.0f, 20.0f};
     const auto singleWire = WriteSaveRecord(single);
-    ReadSaveRecord(restored, singleWire.data());
+    reload(single, singleWire);
     Require(restored.MagnetItems().size() == 1 && WriteSaveRecord(restored) == singleWire,
         "Reloading a magnet-shroom did not replace an existing gold magnet's state");
 
@@ -506,13 +517,14 @@ void CheckFrozenBossSave()
     Zombie restored{};
     ClearNativeObject(restored);
     ReadSaveRecord(restored, wire.data());
-    SaveClockProjection::Bind(restored);
+    const auto bossState = WriteSaveRecord(*boss.mBoss);
+    ReadSaveRecord(*restored.mBoss, bossState.data());
     Require(restored.mIceTrapEndTimeNs == 123'456'789 &&
         restored.mPhaseCounter.Remaining(restored.mIceTrapEndTimeNs) == 750'000'000 &&
         restored.mSummonCounter.Remaining(restored.mIceTrapEndTimeNs) == 900'000'000 &&
         restored.mGroanCounter.mEndNs == 500'000'000 &&
         restored.mBoss->mBossHeadCounter.Remaining(restored.mIceTrapEndTimeNs) == 3'000'000'000 &&
-        restored.mBoss->mBossStompCounter.mEndNs == 0 &&
+        restored.mBoss->mBossStompCounter.mEndNs == boss.mBoss->mBossStompCounter.mEndNs &&
         restored.mBoss->mBossBungeeCounter.mEndNs == -10'000'000,
         "Frozen boss save duplicated the predicted pause or changed ready/disabled actions");
     Require(WriteSaveRecord(restored) == wire, "Frozen boss deadlines changed on reload");
@@ -553,18 +565,19 @@ void CheckEpochClockProjection()
     plant.mBeghouledFlashEndTimeNs = 41'234'567;
     plant.mWakeUpEndTimeNs = 51'234'567;
     const auto plantWire = WriteSaveRecord(plant);
+    MagnetPool savedPool;
     Plant plantRestored;
     ClearNativeObject(plantRestored);
-    ReadSaveRecord(plantRestored, plantWire.data());
+    std::vector<unsigned char> block(MagnetBlockSize(*plant.mMagnet.pool));
+    WriteMagnetBlock(*plant.mMagnet.pool, block);
+    Require(ReadMagnetBlock(block,nullptr,&savedPool), "Magnet block failed");
+    TransferPoolRecord(PoolFields<true>(plantWire.data(),plantWire.size()),plantRestored,nullptr,&savedPool);
     Require(plantRestored.mMagnet.startTimeNs == plant.mMagnet.startTimeNs &&
         plantRestored.mRecentlyEatenEndTimeNs == plant.mRecentlyEatenEndTimeNs &&
         plantRestored.mEatenFlashEndTimeNs == plant.mEatenFlashEndTimeNs &&
         plantRestored.mBeghouledFlashEndTimeNs == plant.mBeghouledFlashEndTimeNs &&
         plantRestored.mWakeUpEndTimeNs == plant.mWakeUpEndTimeNs,
         "Plant epoch-zero clock decoding lost exact lifetime/deadline nanoseconds");
-    Require(plantRestored.mDisappearEndTimeNs == 2'000'000'000,
-        "Plant inactive disappearance sentinel did not retain frozen wire meaning before binding");
-    SaveClockProjection::Bind(plantRestored);
     Require(plantRestored.mDisappearEndTimeNs == 0 && WriteSaveRecord(plantRestored) == plantWire,
         "Plant binding failed to recover the inactive disappearance state");
 }
@@ -642,9 +655,6 @@ void CheckBlendRegionSave()
 void CheckCatapultCycle()
 {
     using enum CatapultLoadState;
-    Require(SaveV2Size<Zombie>() == 436 &&
-        Dat64Layout<Zombie>::SlotSize() == 444 + V7SaveSchema::Size(LevelSaveFormat::RecordKind::Zombie),
-        "Catapult presentation changed the frozen prefix or v4 motion tail");
     Require(CatapultCycle::Resolve(true, true, CatapultCycle::ProjectileEvent) == Loaded,
         "Projectile creation incorrectly released the carried ball early");
     Require(CatapultCycle::Resolve(true, true, 17.0f / 31.0f) == Released,
@@ -688,7 +698,7 @@ int main()
         CheckRecord<Zombie>();
         CheckRecord<Plant>();
         CheckRecord<Projectile>();
-        CheckRecord<Coin>();
+        CheckRecord<Pickup>();
         CheckRecord<LawnMower>();
         CheckRecord<GridItem>();
         CheckRecord<TodParticle>();
@@ -710,7 +720,8 @@ int main()
         CheckObjectCoordinateSave<CursorPreview>();
         CheckObjectCoordinateSave<SeedPacket>();
         CheckObjectCoordinateSave<SeedBank>();
-        CheckV4FrameMapping();
+        CheckPoolRecordSizes();
+        CheckMagnetPool();
         CheckPlantDeadlineSave();
         CheckMusicFloatSave();
         CheckFrozenBossSave();

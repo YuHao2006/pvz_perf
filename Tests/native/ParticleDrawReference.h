@@ -194,10 +194,10 @@ inline bool GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theP
 	const auto aSystemTime = SystemTime(*aEmitter, nowNs);
 	const auto aParticleTime = ParticleTime(theParticle, nowNs);
 	const auto evaluateSystem = [&](const FloatParameterTrack& track, ParticleClusterTracks slot) {
-		return FloatTrackEvaluate(track, aSystemTime, aEmitter->mTrackInterp[static_cast<int>(slot)]);
+		return FloatTrackEvaluate(track, aSystemTime, aEmitter->Interpolation().mTracks[static_cast<int>(slot)]);
 	};
 	const auto evaluateParticle = [&](const FloatParameterTrack& track, ParticleTracks slot) {
-		return FloatTrackEvaluate(track, aParticleTime, theParticle->mParticleInterp[static_cast<int>(slot)]);
+		return FloatTrackEvaluate(track, aParticleTime, theParticle->Interpolation().mTracks[static_cast<int>(slot)]);
 	};
 	float aSystemRed = evaluateSystem(render.mSystemRed, ParticleClusterTracks::TRACK_SYSTEM_RED);
 	float aSystemGreen = evaluateSystem(render.mSystemGreen, ParticleClusterTracks::TRACK_SYSTEM_GREEN);
@@ -292,13 +292,13 @@ inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	Rect aSrcRect(0, 0, aCelWidth, aCelHeight);
 	const auto aParticleTime = ParticleTime(theParticle, nowNs);
 	float aClipTop = FloatTrackEvaluate(render.mClipTop, aParticleTime,
-		theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_CLIP_TOP]);
+		theParticle->Interpolation().mTracks[ParticleTracks::TRACK_PARTICLE_CLIP_TOP]);
 	float aClipBottom = FloatTrackEvaluate(render.mClipBottom, aParticleTime,
-		theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_CLIP_BOTTOM]);
+		theParticle->Interpolation().mTracks[ParticleTracks::TRACK_PARTICLE_CLIP_BOTTOM]);
 	float aClipLeft = FloatTrackEvaluate(render.mClipLeft, aParticleTime,
-		theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_CLIP_LEFT]);
+		theParticle->Interpolation().mTracks[ParticleTracks::TRACK_PARTICLE_CLIP_LEFT]);
 	float aClipRight = FloatTrackEvaluate(render.mClipRight, aParticleTime,
-		theParticle->mParticleInterp[ParticleTracks::TRACK_PARTICLE_CLIP_RIGHT]);
+		theParticle->Interpolation().mTracks[ParticleTracks::TRACK_PARTICLE_CLIP_RIGHT]);
 	TOD_ASSERT(aClipTop >= 0.0f && aClipTop <= 1.0f);
 	TOD_ASSERT(aClipBottom >= 0.0f && aClipBottom <= 1.0f);
 	TOD_ASSERT(aClipLeft >= 0.0f && aClipLeft <= 1.0f);

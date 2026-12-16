@@ -9,7 +9,7 @@
 #include "Lawn/System/PlayerInfo.h"
 #include "Lawn/Projectile.h"
 #include "Lawn/SeedPacket.h"
-#include "Lawn/Coin.h"
+#include "Lawn/Pickup.h"
 #include "Lawn/LawnMower.h"
 #include "Lawn/GridItem.h"
 #include "Lawn/ZenGarden.h"
@@ -35,7 +35,7 @@
 #include <random>
 #include <stdexcept>
 #include <vector>
-#include "CoinFallRuntimeChecks.h"
+#include "PickupFallRuntimeChecks.h"
 #include "MowerMotionRuntimeChecks.h"
 #include "ZombieAltitudeRuntimeChecks.h"
 #include "CreditsScrollRuntimeChecks.h"
@@ -255,7 +255,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
                 profile.mStinkyPosX == stinky->mPosX && profile.mStinkyPosY == stinky->mPosY,
                 "Impossible saved Stinky position did not recover through original default goals");
         }
-        // Coin chasing may legitimately leave the raised platform: preserve that save.
+        // Pickup chasing may legitimately leave the raised platform: preserve that save.
         garden.LeaveGarden();
         reentered.ClearGridItems();
         app.mEffectSystem->EffectSystemFreeAll();
@@ -452,8 +452,7 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
             const auto bytes = SaveRecordMapping::WriteSaveRecord(timer);
             SaveRecordMapping::ReadSaveRecord(timer, bytes.data());
             timer.mApp = &app; timer.mBoard = &board;
-            SaveClockProjection::Bind(timer);
-            Require(timer.mShootingEndTimeNs == (end == 0 ? 0 : end > now ? end : now + 1),
+            Require(timer.mShootingEndTimeNs == end,
                 "Attack deadline save projection lost activity or remaining time");
             const auto count = board.mProjectiles.mSize;
             Sexy::ApplySimulationStep(16'666'667);
@@ -1317,6 +1316,7 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
         plant.mState = PlantState::STATE_MAGNETSHROOM_CHARGING;
         plant.mStateCountdown.Arm(0, 100);
         plant.mBodyReanimID = app.ReanimationGetID(animation);
+        Require(plant.EnsureMagnetItems(), "Magnet flight fixture allocation failed");
         auto& item = plant.MagnetItems()[0];
         item.mPosX = 900;
         item.mPosY = 100;
@@ -1330,35 +1330,41 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
             if(frequency==100 && board.mLevelTimeNs==10'000'000)
                 Require(item.mVelocityX==-15.625f && item.mVelocityY==0 && item.mPosX==899.84375f,
                     "Production 100Hz magnet differs from inverse-square velocity-before-position baseline");
+            if (gold && plant.MagnetItems().empty()) return;
             Require(std::isfinite(item.mPosX) && item.mPosX>=100 && item.mPosX<=900 &&
                 std::isfinite(item.mVelocityX) && std::isfinite(item.mVelocityY),
                 "Production actual-step magnet left its legal flight segment");
         });
         if (duration == 900'000'000)
-            Require(gold ? item.mItemType == MagnetItemType::MAGNET_ITEM_NONE && profile.mCoins == 5 :
+            Require(gold ? plant.MagnetItems().empty() && profile.mCoins == 5 :
                 item.mPosX == 100 && item.mPosY == 100,
                 "Production magnet did not capture its distant item below one second");
         else
         {
             const auto saved = SaveRecordMapping::WriteSaveRecord(plant);
+            auto& pool = *plant.mMagnet.pool;
+            std::vector<unsigned char> magnets(SaveRecordMapping::MagnetBlockSize(pool));
+            SaveRecordMapping::WriteMagnetBlock(pool, magnets);
             const auto saveTimeNs=board.mLevelTimeNs;
             Sexy::gUpdateIntervalNs = 23'456'789;
             board.mLevelTimeNs+=Sexy::gUpdateIntervalNs;
             if (gold) plant.UpdateGoldMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs)); else plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
             const auto expected = std::array<std::uint64_t, 3>{
                 Bits(item.mPosX), Bits(item.mPosY), static_cast<std::uint64_t>(plant.mMagnet.startTimeNs)};
-            SaveRecordMapping::ReadSaveRecord(plant, saved.data());
+            plant.ClearTypeState();
+            Require(SaveRecordMapping::ReadMagnetBlock(magnets, nullptr, &pool), "Restoring magnet pool failed");
+            SaveRecordMapping::TransferPoolRecord(SaveRecordMapping::PoolFields<true>(saved.data(), saved.size()),
+                plant, nullptr, &pool);
             plant.mApp = &app;
             plant.mBoard = &board;
             board.mLevelTimeNs=saveTimeNs;
-            SaveClockProjection::Bind(plant);
             board.mLevelTimeNs+=Sexy::gUpdateIntervalNs;
             if (gold) plant.UpdateGoldMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs)); else plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
             const auto& restored = plant.MagnetItems().front();
             Require(std::array<std::uint64_t, 3>{Bits(restored.mPosX), Bits(restored.mPosY),
                 static_cast<std::uint64_t>(plant.mMagnet.startTimeNs)} == expected, "Magnet flight changed after native save/reload");
         }
-        const auto& current = plant.MagnetItems().front();
+        const auto current = plant.MagnetItems().empty() ? MagnetItem{} : plant.MagnetItems().front();
         return std::array<std::uint64_t, 4>{
               Bits(current.mPosX), Bits(current.mPosY), static_cast<std::uint64_t>(plant.mMagnet.startTimeNs),
               static_cast<std::uint64_t>(profile.mCoins)};
@@ -1394,7 +1400,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
         int sun, collected, levelCoins;
         ~RestorePickup()
         {
-            board.ClearCoins();
+            board.ClearPickups();
             app.mPlayerInfo = profile;
             app.mGameMode = mode;
             app.mCrazyDaveState = dave;
@@ -1403,22 +1409,22 @@ inline void PickupMotion(LawnApp& app, Board& board)
             board.mLevelCoinsCollected = levelCoins;
         }
     } restore{app, board, oldProfile, oldMode, oldDave, oldSun, oldCollected, oldLevelCoins};
-    const auto make = [&](CoinType type) {
-        board.ClearCoins();
+    const auto make = [&](PickupType type) {
+        board.ClearPickups();
         board.mSunMoney = 100;
         board.mCoinsCollected = 0;
         board.mLevelCoinsCollected = 0;
         profile.mCoins = 0;
         app.mGameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
-        auto* coin = board.mCoins.DataArrayAlloc();
+        auto* coin = board.mPickups.DataArrayAlloc();
         coin->mApp = &app;
         coin->mBoard = &board;
         coin->mType = type;
         coin->mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
         coin->mDead = false;
         coin->mIsBeingCollected = true;
-        coin->mOrigin.x = coin->mPosX = type == CoinType::COIN_SUN ? 415.0f : 439.0f;
-        coin->mOrigin.y = coin->mPosY = type == CoinType::COIN_SUN ? 0.0f : 558.0f;
+        coin->mOrigin.x = coin->mX = type == PickupType::PICKUP_SUN ? 415.0f : 439.0f;
+        coin->mOrigin.y = coin->mY = type == PickupType::PICKUP_SUN ? 0.0f : 558.0f;
         coin->mDisappearStartTimeNs=INT64_MAX;
         return coin;
     };
@@ -1426,18 +1432,18 @@ inline void PickupMotion(LawnApp& app, Board& board)
         Sexy::gUpdateIntervalNs = ns;
         Sexy::gUpdateTicks = double(ns) / 10'000'000;
     };
-    const auto state = [](const Coin& coin) {
-        return std::array<std::uint64_t, 5>{Bits(coin.mPosX), Bits(coin.mPosY),
+    const auto state = [](const Pickup& coin) {
+        return std::array<std::uint64_t, 5>{Bits(coin.mX), Bits(coin.mY),
             Bits(coin.mCollectionDistance), Bits(coin.mScale),
             static_cast<std::uint64_t>(coin.mDisappearStartTimeNs==INT64_MAX ? 0 : coin.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs-coin.mDisappearStartTimeNs)};
     };
-    for (const auto type : {CoinType::COIN_SUN, CoinType::COIN_GOLD})
+    for (const auto type : {PickupType::PICKUP_SUN, PickupType::PICKUP_GOLD})
     {
         const auto sample = [&](int frequency) {
             auto* coin = make(type);
-            float expectedX = coin->mPosX, expectedY = coin->mPosY;
-            const float targetX = type == CoinType::COIN_SUN ? 15.f : 39.f;
-            const float targetY = type == CoinType::COIN_SUN ? 0.f : 558.f;
+            float expectedX = coin->mX, expectedY = coin->mY;
+            const float targetX = type == PickupType::PICKUP_SUN ? 15.f : 39.f;
+            const float targetY = type == PickupType::PICKUP_SUN ? 0.f : 558.f;
             Schedule(frequency, 137'192'835, [&](std::int64_t ns) {
                 // Reference integrates each actual nanosecond step from its
                 // current coordinate, never from the original collection point.
@@ -1445,7 +1451,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
                 expectedX += (dx / 21.f) * static_cast<float>(double(ns) / 10'000'000);
                 expectedY += (dy / 21.f) * static_cast<float>(double(ns) / 10'000'000);
                 coin->UpdateCollected();
-                Require(Bits(coin->mPosX) == Bits(expectedX) && Bits(coin->mPosY) == Bits(expectedY),
+                Require(Bits(coin->mX) == Bits(expectedX) && Bits(coin->mY) == Bits(expectedY),
                     "Pickup did not accumulate its current nanosecond step");
             });
             Require(!coin->mDead, "Pickup completed before the original distance threshold");
@@ -1483,15 +1489,15 @@ inline void PickupMotion(LawnApp& app, Board& board)
             coin->UpdateCollected();
             ++updates;
         }
-        Require(updates == (type == CoinType::COIN_SUN ? 82 : 73),
+        Require(updates == (type == PickupType::PICKUP_SUN ? 82 : 73),
             "400px pickup changed the original 100Hz completion update");
-        Require(type == CoinType::COIN_SUN ? board.mSunMoney == 125 : profile.mCoins == 5,
+        Require(type == PickupType::PICKUP_SUN ? board.mSunMoney == 125 : profile.mCoins == 5,
             "Pickup did not award its value exactly once");
     }
-    auto* coin = make(CoinType::COIN_GOLD);
+    auto* coin = make(PickupType::PICKUP_GOLD);
     setStep(123'456'789);
     coin->UpdateCollected();
-    const auto previousX = coin->mPosX, previousY = coin->mPosY;
+    const auto previousX = coin->mX, previousY = coin->mY;
     app.mGameMode = GameMode::GAMEMODE_LIMBO_ZEN_GARDEN;
     setStep(7'192'835);
     coin->UpdateCollected();
@@ -1499,9 +1505,9 @@ inline void PickupMotion(LawnApp& app, Board& board)
         static_cast<float>(double(7'192'835) / 10'000'000);
     const float expectedY = previousY + ((558.f - previousY) / 21.f) *
         static_cast<float>(double(7'192'835) / 10'000'000);
-    Require(Bits(coin->mPosX) == Bits(expectedX) && Bits(coin->mPosY) == Bits(expectedY),
+    Require(Bits(coin->mX) == Bits(expectedX) && Bits(coin->mY) == Bits(expectedY),
         "Pickup destination switch did not continue from the current position");
-    coin = make(CoinType::COIN_GOLD);
+    coin = make(PickupType::PICKUP_GOLD);
     coin->mDisappearStartTimeNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs+10'000'000;
     const auto untouched = state(*coin);
     setStep(0);
@@ -1652,7 +1658,6 @@ inline void ChangingVelocitySave(LawnApp& app, Board& board)
     Zombie resumed{};
     SaveRecordMapping::ReadSaveRecord(resumed, record.data());
     resumed.mApp = &app; resumed.mBoard = &board;
-    SaveClockProjection::Bind(resumed);
     const auto state = [](const Zombie& zombie) {
         const auto& motion = zombie.mVelocityX;
         return std::array<std::uint64_t, 5>{Bits(zombie.mX), Bits(motion.origin),
@@ -1766,8 +1771,8 @@ inline void Check(LawnApp& app)
         "teleport, invalidation, nonlinear handoff and native save continuation\n";
     SharedClockConsumers(board);
     CreditsScrollRuntime::Check();
-    CoinFallRuntime::Check(app,board);
-    std::cerr << "PASS actual analytic Coin/Sun falling and wall events\n";
+    PickupFallRuntime::Check(app,board);
+    std::cerr << "PASS actual analytic Pickup/Sun falling and wall events\n";
     MowerMotionRuntime::Run(app,board);
     MowerMotionRuntime::SaveContinuation(app,board);
     std::cerr << "PASS actual analytic mower motion, pool height and brain falling\n";

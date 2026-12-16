@@ -223,7 +223,6 @@ inline void Check(LawnApp& app, Board& board)
         Initialize(resumed, app, board, path);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
         resumed.mApp = &app; resumed.mBoard = &board;
-        SaveClockProjection::Bind(resumed);
         Require(State(resumed) == State(original), "Zombie save mapping lost its altitude segment");
         const auto resumeTime=board.mLevelTimeNs;
         Schedule(100, 413'192'835, [&] { Step(original, path); });
@@ -314,7 +313,6 @@ inline void Check(LawnApp& app, Board& board)
     Initialize(restoredClock, app, board, Path::Flyer);
     SaveRecordMapping::ReadSaveRecord(restoredClock, longSave.data());
     restoredClock.mApp = &app; restoredClock.mBoard = &board;
-    SaveClockProjection::Bind(restoredClock);
     Sexy::gUpdateIntervalNs = 1; Sexy::gUpdateTicks = 1e-7;
     board.mLevelTimeNs+=1;
     longClock.UpdateZombieFlyer(static_cast<std::int64_t>(longClock.mBoard->mLevelTimeNs), longClock.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (longClock.mBoard->AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(longClock.mBoard->mLevelTimeNs) : longClock.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs)); restoredClock.UpdateZombieFlyer(static_cast<std::int64_t>(restoredClock.mBoard->mLevelTimeNs), restoredClock.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (restoredClock.mBoard->AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(restoredClock.mBoard->mLevelTimeNs) : restoredClock.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
@@ -348,7 +346,6 @@ inline void Check(LawnApp& app, Board& board)
         Initialize(resumed, app, board, Path::Imp);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
         resumed.mApp = &app; resumed.mBoard = &board;
-        SaveClockProjection::Bind(resumed);
         const auto roofResumeTime=board.mLevelTimeNs;
         Schedule(200, 37'192'835, [&] { zombie.UpdateZombieImp(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); });
         board.mLevelTimeNs=roofResumeTime;

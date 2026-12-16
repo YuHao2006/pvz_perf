@@ -341,29 +341,33 @@ bool ZenGarden::CanDropChocolate()
 //0x51D740
 bool ZenGarden::IsZenGardenFull(bool theIncludeDroppedPresents)
 {
-    int aNumDroppedPresents = 0;
-    if (mBoard && theIncludeDroppedPresents)
-    {
-        aNumDroppedPresents += mBoard->CountCoinByType(CoinType::COIN_AWARD_PRESENT);
-        aNumDroppedPresents += mBoard->CountCoinByType(CoinType::COIN_PRESENT_PLANT);
-    }
+    unsigned occupied = 0;
+    for (int i = 0; i < mApp->mPlayerInfo->mNumPottedPlants; ++i)
+        if (PottedPlantFromIndex(i)->mWhichZenGarden == GardenType::GARDEN_MAIN)
+            ++occupied;
+    if (occupied >= GARDEN_GIFT_CAPACITY)
+        return true;
 
-    int aNumPottedPlantsInGarden = 0;
-    for (int i = 0; i < mApp->mPlayerInfo->mNumPottedPlants; i++)
-    {
-        PottedPlant* aPottedPlant = PottedPlantFromIndex(i);
-        if (aPottedPlant->mWhichZenGarden == GardenType::GARDEN_MAIN)
-        {
-            aNumPottedPlantsInGarden++;
-        }
-    }
+    // ZenGarden::mBoard is bound only during garden visits. Live battle
+    // gifts reserve space until pickup, when the profile takes over.
+    Board* board = mApp->mBoard;
+    if (!theIncludeDroppedPresents || !board ||
+        occupied + board->mGiftPlants.mSize < GARDEN_GIFT_CAPACITY)
+        return false;
 
-    return aNumDroppedPresents + aNumPottedPlantsInGarden >= ZEN_MAX_GRIDSIZE_X * ZEN_MAX_GRIDSIZE_Y;
+    Pickup* coin = nullptr;
+    while (board->IteratePickups(coin))
+        if (Pickup::HasGift(coin->mType) && !coin->mIsBeingCollected &&
+            ++occupied == GARDEN_GIFT_CAPACITY)
+            return true;
+    return false;
 }
 
 bool ZenGarden::CanDropPottedPlantLoot()
 {
-    return mApp->HasFinishedAdventure() && !IsZenGardenFull(true);
+    return mApp->HasFinishedAdventure() &&
+        (!mApp->mBoard || mApp->mBoard->mGiftPlants.mSize < GARDEN_GIFT_CAPACITY) &&
+        !IsZenGardenFull(true);
 }
 
 //0x51D7B0
@@ -613,23 +617,23 @@ void ZenGarden::PlantFertilized(Plant* thePlant)
     mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
     if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_SMALL)
     {
-        mBoard->AddCoin((thePlant->mX) + 40, (thePlant->mY), CoinType::COIN_GOLD, CoinMotion::COIN_MOTION_COIN);
+        mBoard->AddPickup((thePlant->mX) + 40, (thePlant->mY), PickupType::PICKUP_GOLD, PickupMotion::PICKUP_MOTION_TOSS);
     }
     else if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_MEDIUM)
     {
-        mBoard->AddCoin((thePlant->mX) + 30, (thePlant->mY), CoinType::COIN_GOLD, CoinMotion::COIN_MOTION_COIN);
-        mBoard->AddCoin((thePlant->mX) + 50, (thePlant->mY), CoinType::COIN_GOLD, CoinMotion::COIN_MOTION_COIN);
+        mBoard->AddPickup((thePlant->mX) + 30, (thePlant->mY), PickupType::PICKUP_GOLD, PickupMotion::PICKUP_MOTION_TOSS);
+        mBoard->AddPickup((thePlant->mX) + 50, (thePlant->mY), PickupType::PICKUP_GOLD, PickupMotion::PICKUP_MOTION_TOSS);
     }
     else if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_FULL)
     {
         if (aPottedPlant->mSeedType == SeedType::SEED_MARIGOLD)
         {
-            mBoard->AddCoin((thePlant->mX) + 40, (thePlant->mY), CoinType::COIN_DIAMOND, CoinMotion::COIN_MOTION_COIN);
+            mBoard->AddPickup((thePlant->mX) + 40, (thePlant->mY), PickupType::PICKUP_DIAMOND, PickupMotion::PICKUP_MOTION_TOSS);
         }
         else
         {
-            mBoard->AddCoin((thePlant->mX) + 10, (thePlant->mY), CoinType::COIN_DIAMOND, CoinMotion::COIN_MOTION_COIN);
-            mBoard->AddCoin((thePlant->mX) + 70, (thePlant->mY), CoinType::COIN_DIAMOND, CoinMotion::COIN_MOTION_COIN);
+            mBoard->AddPickup((thePlant->mX) + 10, (thePlant->mY), PickupType::PICKUP_DIAMOND, PickupMotion::PICKUP_MOTION_TOSS);
+            mBoard->AddPickup((thePlant->mX) + 70, (thePlant->mY), PickupType::PICKUP_DIAMOND, PickupMotion::PICKUP_MOTION_TOSS);
         }
     }
 }
@@ -644,11 +648,11 @@ void ZenGarden::PlantFulfillNeed(Plant* thePlant)
 
     mApp->PlayFoley(FoleyType::FOLEY_PRIZE);
     mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
-    mBoard->AddCoin((thePlant->mX) + 40, (thePlant->mY), CoinType::COIN_GOLD, CoinMotion::COIN_MOTION_COIN);
+    mBoard->AddPickup((thePlant->mX) + 40, (thePlant->mY), PickupType::PICKUP_GOLD, PickupMotion::PICKUP_MOTION_TOSS);
     if (Plant::IsNocturnal(thePlant->mSeedType) || Plant::IsAquatic(thePlant->mSeedType))
     {
-        mBoard->AddCoin((thePlant->mX) + 10, (thePlant->mY), CoinType::COIN_GOLD, CoinMotion::COIN_MOTION_COIN);
-        mBoard->AddCoin((thePlant->mX) + 70, (thePlant->mY), CoinType::COIN_GOLD, CoinMotion::COIN_MOTION_COIN);
+        mBoard->AddPickup((thePlant->mX) + 10, (thePlant->mY), PickupType::PICKUP_GOLD, PickupMotion::PICKUP_MOTION_TOSS);
+        mBoard->AddPickup((thePlant->mX) + 70, (thePlant->mY), PickupType::PICKUP_GOLD, PickupMotion::PICKUP_MOTION_TOSS);
     }
 }
 
@@ -720,7 +724,7 @@ void ZenGarden::PlantWatered(Plant* thePlant)
     aPottedPlant->mLastWateredTime = std::time(nullptr) - (long long)aTimeSpan;
 
     mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
-    mBoard->AddCoin((thePlant->mX) + 40, (thePlant->mY), CoinType::COIN_SILVER, CoinMotion::COIN_MOTION_COIN);
+    mBoard->AddPickup((thePlant->mX) + 40, (thePlant->mY), PickupType::PICKUP_SILVER, PickupMotion::PICKUP_MOTION_TOSS);
     if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_FULL && aPottedPlant->mPlantNeed == PottedPlantNeed::PLANTNEED_NONE)
     {
         aPottedPlant->mPlantNeed = (PottedPlantNeed)RandRangeInt((int)PottedPlantNeed::PLANTNEED_BUGSPRAY, (int)PottedPlantNeed::PLANTNEED_PHONOGRAPH);
@@ -1444,34 +1448,34 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
 {
     float aCurDistToGoal = Distance2D(theStinky->mGoalX, theStinky->mGoalY, theStinky->mPosX, theStinky->mPosY);
 
-    Coin* aBestCoin = nullptr;
+    Pickup* aBestCoin = nullptr;
     float aCurWeight = 0.0f;
     {
-        Coin* aCoin = nullptr;
-        while (mBoard->IterateCoins(aCoin))
+        Pickup* aPickup = nullptr;
+        while (mBoard->IteratePickups(aPickup))
         {
-            if (!aCoin->mIsBeingCollected && aCoin->mPosY == aCoin->mGroundY)
+            if (!aPickup->mIsBeingCollected && aPickup->mY == aPickup->mGroundY)
             {
-                float aWeight = Distance2D(aCoin->mPosX, aCoin->mPosY + 30.0f, theStinky->mPosX, theStinky->mPosY);
-                if (aCoin->mType == CoinType::COIN_GOLD)
+                float aWeight = Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mPosX, theStinky->mPosY);
+                if (aPickup->mType == PickupType::PICKUP_GOLD)
                 {
                     aWeight -= 40.0f;
                 }
-                else if (aCoin->mType == CoinType::COIN_DIAMOND)
+                else if (aPickup->mType == PickupType::PICKUP_DIAMOND)
                 {
                     aWeight -= 80.0f;
                 }
 
-                float aDistFromLastGoal = Distance2D(aCoin->mPosX, aCoin->mPosY + 30.0f, theStinky->mGoalX, theStinky->mGoalY);
+                float aDistFromLastGoal = Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mGoalX, theStinky->mGoalY);
                 if (aDistFromLastGoal < 5.0f)
                 {
                     aWeight -= 20.0f;
-                    aWeight += TodAnimateCurveNs(30'000'000'000LL, 60'000'000'000LL, (aCoin->mDisappearStartTimeNs==INT64_MAX ? 0 : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs-aCoin->mDisappearStartTimeNs), 0, -40, Curves::Linear);
+                    aWeight += TodAnimateCurveNs(30'000'000'000LL, 60'000'000'000LL, (aPickup->mDisappearStartTimeNs==INT64_MAX ? 0 : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs-aPickup->mDisappearStartTimeNs), 0, -40, Curves::Linear);
                 }
 
                 if (aBestCoin == nullptr || aWeight < aCurWeight)
                 {
-                    aBestCoin = aCoin;
+                    aBestCoin = aPickup;
                     aCurWeight = aWeight;
                 }
             }
@@ -1480,8 +1484,8 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
 
     if (aBestCoin)
     {
-        theStinky->mGoalX = aBestCoin->mPosX;
-        theStinky->mGoalY = aBestCoin->mPosY + 30.0f;
+        theStinky->mGoalX = aBestCoin->mX;
+        theStinky->mGoalY = aBestCoin->mY + 30.0f;
     }
     else
     {
@@ -1522,14 +1526,14 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
         Reanimation* aStinyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
         theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_TURNING_LEFT;
         aStinyReanim->PlayReanim(ReanimTrackId::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
-        theStinky->mTrail->count = 0;
+        mSnailTrail.count = 0;
     }
     else if (theStinky->mGoalX > theStinky->mPosX && theStinky->mGridItemState == GridItemState::GRIDITEM_STINKY_WALKING_LEFT)
     {
         Reanimation* aStinyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
         theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_TURNING_RIGHT;
         aStinyReanim->PlayReanim(ReanimTrackId::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
-        theStinky->mTrail->count = 0;
+        mSnailTrail.count = 0;
     }
 }
 
@@ -1579,31 +1583,22 @@ void ZenGarden::UpdateStinkyMotionTrail(GridItem* theStinky, bool theStinkyHighO
     Reanimation* aStinkyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
     if (!theStinkyHighOnChocolate)
     {
-        theStinky->mTrail->count = 0;
+        mSnailTrail.count = 0;
         return;
     }
     if (theStinky->mGridItemState != GridItemState::GRIDITEM_STINKY_WALKING_RIGHT && theStinky->mGridItemState != GridItemState::GRIDITEM_STINKY_WALKING_LEFT)
     {
-        theStinky->mTrail->count = 0;
+        mSnailTrail.count = 0;
         return;
     }
 
-    if (theStinky->mTrail->count == NUM_MOTION_TRAIL_FRAMES)
-    {
-        theStinky->mTrail->count--;
-    }
-    if (theStinky->mTrail->count > 0)
-    {
-        memmove(theStinky->mTrail->frames + 1, theStinky->mTrail->frames, theStinky->mTrail->count * sizeof(MotionTrailFrame));
-    }
-
-    theStinky->mTrail->frames[0].mPosX = theStinky->mPosX;
-    theStinky->mTrail->frames[0].mPosY = theStinky->mPosY;
+    auto& frame = mSnailTrail.Push();
+    frame.mPosX = theStinky->mPosX;
+    frame.mPosY = theStinky->mPosY;
     // Only the persisted trail representation needs the old source-frame scale.
-    theStinky->mTrail->frames[0].mAnimClock = ReanimClock::SignedMulDiv(
+    frame.mAnimClock = ReanimClock::SignedMulDiv(
         aStinkyReanim->SamplePlayback().phaseNs,
         std::int64_t(aStinkyReanim->mFrameCount) * ReanimClock::Frame, aStinkyReanim->mPeriodNs);
-    theStinky->mTrail->count++;
 }
 
 //0x520470
@@ -1729,7 +1724,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
                 Reanimation* aReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
                 theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_TURNING_LEFT;
                 aReanim->PlayReanim(ReanimTrackId::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
-                theStinky->mTrail->count = 0;
+                mSnailTrail.count = 0;
                 theStinky->mGoalX = theStinky->mPosX;
                 theStinky->mGoalY = theStinky->mPosY;
                 if(theStinky->mStateEndTimeNs==oldDeadline && oldDeadline!=0)
@@ -1740,13 +1735,13 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
     }
 
 
-    Coin* aCoin = nullptr;
-    while (mBoard->IterateCoins(aCoin))
+    Pickup* aPickup = nullptr;
+    while (mBoard->IteratePickups(aPickup))
     {
-        if (!aCoin->mIsBeingCollected && Distance2D(aCoin->mPosX, aCoin->mPosY + 30.0f, theStinky->mPosX, theStinky->mPosY) < 20.0f)
+        if (!aPickup->mIsBeingCollected && Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mPosX, theStinky->mPosY) < 20.0f)
         {
-            aCoin->PlayCollectSound();
-            aCoin->Collect();
+            aPickup->PlayCollectSound();
+            aPickup->Collect();
         }
     }
 
@@ -1991,7 +1986,7 @@ void ZenGarden::GotoNextGarden()
 	mApp->CrazyDaveDie();
     mBoard->mPlants.DataArrayFreeAll();
     mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
-    mBoard->ClearCoins();
+    mBoard->ClearPickups();
     mApp->mEffectSystem->EffectSystemFreeAll();
 
     bool aGoToTree = false;
@@ -2397,17 +2392,17 @@ void ZenGarden::PlantUpdateProduction(Plant* thePlant)
         PlantSetLaunchCounter(thePlant);
         mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
 
-        int aCoinHit = Rand(1000);
+        int aPickupHit = Rand(1000);
         const uint64_t aElapsedSeconds = mFrameTime > aPottedPlant->mLastNeedFulfilledTime && !PlantHighOnChocolate(aPottedPlant)
             ? static_cast<uint64_t>(mFrameTime) - static_cast<uint64_t>(aPottedPlant->mLastNeedFulfilledTime) : 0;
         const int64_t aAgeNs = static_cast<int64_t>(aElapsedSeconds > 1800 ? 1800 : aElapsedSeconds) * 1'000'000'000LL;
-        aCoinHit += TodAnimateCurveNs(300'000'000'000LL, 1'800'000'000'000LL, aAgeNs, 0, 80, Curves::Linear);
-        CoinType aCoinType = CoinType::COIN_SILVER;
-        if (aCoinHit < 100)
+        aPickupHit += TodAnimateCurveNs(300'000'000'000LL, 1'800'000'000'000LL, aAgeNs, 0, 80, Curves::Linear);
+        PickupType aPickupType = PickupType::PICKUP_SILVER;
+        if (aPickupHit < 100)
         {
-            aCoinType = CoinType::COIN_GOLD;
+            aPickupType = PickupType::PICKUP_GOLD;
         }
-        mBoard->AddCoin((thePlant->mX), (thePlant->mY), aCoinType, CoinMotion::COIN_MOTION_COIN);
+        mBoard->AddPickup((thePlant->mX), (thePlant->mY), aPickupType, PickupMotion::PICKUP_MOTION_TOSS);
     }
 }
 
@@ -2597,16 +2592,16 @@ void ZenGarden::LeaveGarden()
         }
     }
     {
-        Coin* aCoin = nullptr;
-        while (mBoard->IterateCoins(aCoin))
+        Pickup* aPickup = nullptr;
+        while (mBoard->IteratePickups(aPickup))
         {
-            if (aCoin->mIsBeingCollected)
+            if (aPickup->mIsBeingCollected)
             {
-                aCoin->ScoreCoin();
+                aPickup->ScorePickup();
             }
             else
             {
-                aCoin->Die();
+                aPickup->Die();
             }
         }
     }

@@ -3,11 +3,12 @@
 #include "TodCommon.h"
 #include "sound/SoundManager.h"
 #include "platform/Audio.h"
+#include <bit>
 
 static int gFoleyParamArraySize;        //[0x6A9F04]
-static FoleyParams* gFoleyParamArray;   //[0x6A9F00]
+static const FoleyParams* gFoleyParamArray;   //[0x6A9F00]
 
-FoleyParams gLawnFoleyParamArray[(int)FoleyType::NUM_FOLEY] = {  //0x69FAD0
+constexpr FoleyParams gLawnFoleyParamArray[(int)FoleyType::NUM_FOLEY] = {  //0x69FAD0
 	{ FoleyType::FOLEY_SUN,                     10.0f,  { &Sexy::SOUND_POINTS}, 0U },
 	{ FoleyType::FOLEY_SPLAT,                   10.0f,  { &Sexy::SOUND_SPLAT, &Sexy::SOUND_SPLAT2, &Sexy::SOUND_SPLAT3}, 0U },
 	{ FoleyType::FOLEY_LAWNMOWER,               10.0f,  { &Sexy::SOUND_LAWNMOWER}, 0U },
@@ -114,125 +115,116 @@ FoleyParams gLawnFoleyParamArray[(int)FoleyType::NUM_FOLEY] = {  //0x69FAD0
 	{ FoleyType::FOLEY_CRAZY_DAVE_SCREAM_2,     0.0f,   { &Sexy::SOUND_CRAZYDAVESCREAM2}, 0U }
 };
 
-FoleyInstance::FoleyInstance()
-{
-	mInstance = nullptr;
-	mRefCount = 0;
-	mPaused = false;
-	mStartTime = 0;
-	mPauseOffset = 0;
-}
+static_assert([] {
+    for (int i = 0; i < NUM_FOLEY; ++i)
+    {
+        const auto& row = gLawnFoleyParamArray[i];
+        if (row.mFoleyType != i || !row.mSfxID[0])
+            return false;
+    }
+    return true;
+}(), "Each FoleyType needs a matching row and at least one sample");
 
-//0x514ED0
-FoleyTypeData::FoleyTypeData()
-{
-	mLastVariationPlayed = -1;
-}
-
-void TodFoleyInitialize(FoleyParams* theFoleyParamArray, int theFoleyParamArraySize)
+void TodFoleyInitialize(const FoleyParams* theFoleyParamArray, int theFoleyParamArraySize)
 {
 	TOD_ASSERT(gFoleyParamArray == nullptr && gFoleyParamArraySize == 0);
 	gFoleyParamArray = theFoleyParamArray;
 	gFoleyParamArraySize = theFoleyParamArraySize;
 }
 
-//0x514F70
-void SoundSystemReleaseFinishedInstances(TodFoley* theSoundSystem)
+void TodFoley::ReleaseInstance(FoleyInstance& instance)
 {
-	for (int aFoleyType = 0; aFoleyType < gFoleyParamArraySize; aFoleyType++)
-		for (int i = 0; i < MAX_FOLEY_INSTANCES; i++)
-		{
-			FoleyInstance* aFoleyInstance = &theSoundSystem->mFoleyTypeData[aFoleyType].mFoleyInstances[i];
-			if (aFoleyInstance->mRefCount == 0)
-			{
-				TOD_ASSERT(aFoleyInstance->mInstance == nullptr);
-			}
-			else if (!aFoleyInstance->mPaused)
-			{
-				TOD_ASSERT(aFoleyInstance->mInstance);
-				if (!aFoleyInstance->mInstance->IsPlaying())
-				{
-					aFoleyInstance->mInstance->Release();
-					aFoleyInstance->mInstance = nullptr;
-					aFoleyInstance->mRefCount = 0;
-				}
-			}
-		}
+    const auto index = &instance - mInstances;
+    instance.mInstance->Release();
+    auto* link = &mFoleyTypeData[instance.mType].mHead;
+    while (*link != index + 1)
+        link = &mInstances[*link - 1].mNext;
+    *link = instance.mNext;
+    mActive &= ~(1u << index);
+    instance = {};
 }
 
-//0x514FE0
-bool SoundSystemHasFoleyPlayedTooRecently(TodFoley* theSoundSystem, FoleyType theFoleyType)
+void SoundSystemReleaseFinishedInstances(TodFoley* system)
 {
-	FoleyTypeData* aFoleyData = &theSoundSystem->mFoleyTypeData[(int)theFoleyType];
-	for (int i = 0; i < MAX_FOLEY_INSTANCES; i++)
-	{
-		FoleyInstance* aFoleyInstance = &aFoleyData->mFoleyInstances[i];
-		if (aFoleyInstance->mRefCount != 0 && gSexyAppBase->mUpdateCount - aFoleyInstance->mStartTime < 10U)  // 若同种音效存在近 10 cs 内播放的实例
-			return true;
-	}
-	return false;
+    for (auto active = system->mActive; active; active &= active - 1)
+    {
+        auto& instance = system->mInstances[std::countr_zero(active)];
+        if (!instance.mPaused && !instance.mInstance->IsPlaying())
+            system->ReleaseInstance(instance);
+    }
 }
 
-static FoleyParams* LookupFoley(FoleyType theFoleyType)
+SoundInstance* AcquireSoundWithFoleyCleanup(SoundManager& manager, TodFoley* system, unsigned id)
+{
+    // Ordinary samples share the backend channels with Foley.
+    if (auto* sound = manager.GetSoundInstance(id))
+        return sound;
+    if (!system || !system->mActive)
+        return nullptr;
+    const auto before = system->mActive;
+    SoundSystemReleaseFinishedInstances(system);
+    return before != system->mActive ? manager.GetSoundInstance(id) : nullptr;
+}
+
+struct FoleyTypeState
+{
+    FoleyInstance* first = nullptr;
+    unsigned occupied = 0;
+    bool recent = false;
+};
+
+static FoleyTypeState InspectFoleyType(TodFoley& system, FoleyType type, bool limitRate = false)
+{
+    FoleyTypeState state;
+    auto slot = system.mFoleyTypeData[type].mHead;
+    while (slot)
+    {
+        auto& instance = system.mInstances[slot - 1];
+        slot = instance.mNext;
+        if (!instance.mPaused && !instance.mInstance->IsPlaying())
+        {
+            system.ReleaseInstance(instance);
+            continue;
+        }
+        // Stop order follows the original type-local slot, even after reuse.
+        if (!state.first || instance.mTypeSlot < state.first->mTypeSlot)
+            state.first = &instance;
+        state.occupied |= 1u << instance.mTypeSlot;
+        if (limitRate && gSexyAppBase->mUpdateCount - instance.mStartTime < 10U)
+        {
+            state.recent = true;
+            break;
+        }
+    }
+    return state;
+}
+
+static const FoleyParams* LookupFoley(FoleyType theFoleyType)
 {
 	TOD_ASSERT(theFoleyType >= 0 && theFoleyType < gFoleyParamArraySize);
-	TOD_ASSERT(gFoleyParamArraySize < MAX_FOLEY_TYPES);
-	FoleyParams* aFoleyParams = &gFoleyParamArray[(int)theFoleyType];
+	TOD_ASSERT(gFoleyParamArraySize <= NUM_FOLEY);
+	const FoleyParams* aFoleyParams = &gFoleyParamArray[(int)theFoleyType];
 	TOD_ASSERT(aFoleyParams->mFoleyType == theFoleyType);
 	return aFoleyParams;
-}
-
-static FoleyInstance* SoundSystemFindInstance(TodFoley* theSoundSystem, FoleyType theFoleyType)
-{
-	FoleyTypeData* aFoleyData = &theSoundSystem->mFoleyTypeData[(int)theFoleyType];
-	for (int i = 0; i < MAX_FOLEY_INSTANCES; i++)
-	{
-		FoleyInstance* aFoleyInstance = &aFoleyData->mFoleyInstances[i];
-		if (aFoleyInstance->mRefCount > 0)
-		{
-			TOD_ASSERT(aFoleyInstance->mInstance);
-			return aFoleyInstance;
-		}
-	}
-	return nullptr;
-}
-
-static FoleyInstance* SoundSystemGetFreeInstanceIndex(TodFoley* theSoundSystem, FoleyType theFoleyType)
-{
-	FoleyTypeData* aFoleyData = &theSoundSystem->mFoleyTypeData[(int)theFoleyType];
-	for (int i = 0; i < MAX_FOLEY_INSTANCES; i++)
-	{
-		FoleyInstance* aFoleyInstance = &aFoleyData->mFoleyInstances[i];
-		if (aFoleyInstance->mRefCount == 0)
-		{
-			TOD_ASSERT(aFoleyInstance->mInstance == nullptr);
-			return aFoleyInstance;
-		}
-	}
-	return nullptr;
 }
 
 //0x515020
 void TodFoley::PlayFoleyPitch(FoleyType theFoleyType, float thePitch)
 {
-	FoleyParams* aFoleyParams = LookupFoley(theFoleyType);
-	SoundSystemReleaseFinishedInstances(this);  // 释放已播放完成的音效实例
-	if (SoundSystemHasFoleyPlayedTooRecently(this, theFoleyType) && !TestBit(aFoleyParams->mFoleyFlags, FoleyFlags::FOLEYFLAGS_LOOP))
-		return;  // 非循环音效不可重叠播放
-
-	if (TestBit(aFoleyParams->mFoleyFlags, FoleyFlags::FOLEYFLAGS_ONE_AT_A_TIME))  // 如果定义了不可叠加播放
-	{
-		FoleyInstance* aFoleyInstance = SoundSystemFindInstance(this, theFoleyType);
-		if (aFoleyInstance != nullptr)
-		{
-			aFoleyInstance->mRefCount++;  // 增加 1 次引用计数
-			aFoleyInstance->mStartTime = gSexyAppBase->mUpdateCount;  // 刷新开始的时间
-			return;
-		}
-	}
-	FoleyInstance* aFoleyInstance = SoundSystemGetFreeInstanceIndex(this, theFoleyType);
-	if (aFoleyInstance == nullptr)  // 如果已经存在 8 个音效实例
-		return;
+	const FoleyParams* aFoleyParams = LookupFoley(theFoleyType);
+    const bool limitRate = !TestBit(aFoleyParams->mFoleyFlags, FOLEYFLAGS_LOOP);
+    const auto state = InspectFoleyType(*this, theFoleyType, limitRate);
+    if (state.recent)
+        return;
+    if (state.first && TestBit(aFoleyParams->mFoleyFlags, FOLEYFLAGS_ONE_AT_A_TIME))
+    {
+        ++state.first->mRefCount;
+        state.first->mStartTime = gSexyAppBase->mUpdateCount;
+        return;
+    }
+    const int typeSlot = std::countr_one(state.occupied);
+    if (typeSlot == MAX_FOLEY_INSTANCES)
+        return;
 
 	int aVariations = 0;
 	intptr_t aVariationsArray[10];
@@ -249,29 +241,40 @@ void TodFoley::PlayFoleyPitch(FoleyType theFoleyType, float thePitch)
 	}
 	TOD_ASSERT(aVariations > 0);
 	int aVariation = TodPickFromArray(aVariationsArray, aVariations);
-	aFoleyData->mLastVariationPlayed = aVariation;
-	SoundInstance* aSoundInstance = gSexyAppBase->mSoundManager->GetSoundInstance(*aFoleyParams->mSfxID[aVariation]);
-	if (aSoundInstance == nullptr)
-		return;
+    aFoleyData->mLastVariationPlayed = static_cast<std::int8_t>(aVariation);
+    if (mActive == UINT32_MAX)
+    {
+        SoundSystemReleaseFinishedInstances(this);
+        if (mActive == UINT32_MAX)
+            return;
+    }
+    auto* sound = AcquireSoundWithFoleyCleanup(*gSexyAppBase->mSoundManager, this, *aFoleyParams->mSfxID[aVariation]);
+    if (!sound)
+        return;
 
-	aFoleyInstance->mInstance = aSoundInstance;
-	aFoleyInstance->mPaused = false;
-	aFoleyInstance->mRefCount = 1;
-	aFoleyInstance->mStartTime = gSexyAppBase->mUpdateCount;
-	aFoleyData->mLastVariationPlayed = aVariation;
-	if (thePitch != 0.0f)  // 如果参数指定了音高
-		aSoundInstance->AdjustPitch(thePitch);  // 调整音高
-	if (TestBit(aFoleyParams->mFoleyFlags, FoleyFlags::FOLEYFLAGS_USES_MUSIC_VOLUME))  // 如果定义了使用音乐音量
-		ApplyMusicVolume(aFoleyInstance);  // 将音效的音量调整为与音乐一致
-	bool aIsLooping = TestBit(aFoleyParams->mFoleyFlags, FoleyFlags::FOLEYFLAGS_LOOP);
-	aSoundInstance->Play(aIsLooping, false);  // 正式开始播放音效
+    const int index = std::countr_one(mActive);
+    auto& instance = mInstances[index];
+    instance.mInstance = sound;
+    instance.mRefCount = 1;
+    instance.mStartTime = gSexyAppBase->mUpdateCount;
+    instance.mType = static_cast<FoleyInstance::TypeIndex>(theFoleyType);
+    instance.mTypeSlot = static_cast<std::uint8_t>(typeSlot);
+    instance.mNext = aFoleyData->mHead;
+    aFoleyData->mHead = static_cast<std::uint8_t>(index + 1);
+    mActive |= 1u << index;
+    if (thePitch != 0.0f)
+        sound->AdjustPitch(thePitch);
+    if (TestBit(aFoleyParams->mFoleyFlags, FOLEYFLAGS_USES_MUSIC_VOLUME))
+        ApplyMusicVolume(&instance);
+    if (!sound->Play(TestBit(aFoleyParams->mFoleyFlags, FOLEYFLAGS_LOOP), false))
+        ReleaseInstance(instance);
 }
 
 //0x515240
 // GOTY @Patoke: 0x51F900
 void TodFoley::PlayFoley(FoleyType theFoleyType)
 {
-	FoleyParams* aFoleyParams = LookupFoley(theFoleyType);
+	const FoleyParams* aFoleyParams = LookupFoley(theFoleyType);
 	float aPitch = 0.0f;
 	if (aFoleyParams->mPitchRange != 0.0f)  // 如果定义了音高范围
 		aPitch = Sexy::Rand(aFoleyParams->mPitchRange);  // 在范围内随机选取一个音高
@@ -281,72 +284,43 @@ void TodFoley::PlayFoley(FoleyType theFoleyType)
 //0x515290
 void TodFoley::StopFoley(FoleyType theFoleyType)
 {
-	SoundSystemReleaseFinishedInstances(this);
-	FoleyInstance* aFoleyInstance = SoundSystemFindInstance(this, theFoleyType);
+    auto* aFoleyInstance = InspectFoleyType(*this, theFoleyType).first;
 	if (aFoleyInstance == nullptr)
 		return;
 
 	TOD_ASSERT(aFoleyInstance->mRefCount > 0);
 	TOD_ASSERT(aFoleyInstance->mInstance);
-	aFoleyInstance->mRefCount--;  // 减少 1 次引用计数
-	if (aFoleyInstance->mRefCount == 0)  // 如果减少之后无引用，则直接释放
-	{
-		aFoleyInstance->mInstance->Release();
-		aFoleyInstance->mInstance = nullptr;
-	}
+    if (--aFoleyInstance->mRefCount == 0)
+        ReleaseInstance(*aFoleyInstance);
 }
 
-//0x5152D0
-void TodFoley::GamePause(bool theEnteringPause)
+void TodFoley::GamePause(bool entering)
 {
-	SoundSystemReleaseFinishedInstances(this);
-	for (int aFoleyType = 0; aFoleyType < gFoleyParamArraySize; aFoleyType++)
-	{
-		FoleyParams* aFoleyParams = LookupFoley((FoleyType)aFoleyType);
-		if (TestBit(aFoleyParams->mFoleyFlags, FoleyFlags::FOLEYFLAGS_MUTE_ON_PAUSE))  // 如果指定了暂停时静默
-		{
-			FoleyTypeData* aFoleyData = &mFoleyTypeData[aFoleyType];
-			for (int i = 0; i < MAX_FOLEY_INSTANCES; i++)  // 设定每一个音效实例的暂停与否
-			{
-				FoleyInstance* aFoleyInstance = &aFoleyData->mFoleyInstances[i];
-				if (aFoleyInstance->mRefCount != 0)  // 如果音效实例存在引用
-				{
-					auto* aSoundInstance = static_cast<NativeSoundInstance*>(aFoleyInstance->mInstance);
-					if (theEnteringPause)
-					{
-						aFoleyInstance->mPaused = true;
-						aSoundInstance->PausePlayback(aFoleyInstance->mPauseOffset);
-					}
-					else if (aFoleyInstance->mPaused)
-					{
-						aFoleyInstance->mPaused = false;
-						bool aIsLooping = TestBit(aFoleyParams->mFoleyFlags, FoleyFlags::FOLEYFLAGS_LOOP);
-						aSoundInstance->ResumePlayback(aFoleyInstance->mPauseOffset, aIsLooping);
-					}
-				}
-			}
-		}
-	}
+    SoundSystemReleaseFinishedInstances(this);
+    for (auto active = mActive; active; active &= active - 1)
+    {
+        auto& instance = mInstances[std::countr_zero(active)];
+        const auto flags = gFoleyParamArray[instance.mType].mFoleyFlags;
+        if (instance.mPaused == entering || !TestBit(flags, FOLEYFLAGS_MUTE_ON_PAUSE))
+            continue;
+        auto* sound = static_cast<NativeSoundInstance*>(instance.mInstance);
+        if (entering)
+            sound->PausePlayback(instance.mPauseOffset);
+        else
+            sound->ResumePlayback(instance.mPauseOffset, TestBit(flags, FOLEYFLAGS_LOOP));
+        instance.mPaused = entering;
+    }
 }
 
-//0x5153F0
 void TodFoley::CancelPausedFoley()
 {
-	SoundSystemReleaseFinishedInstances(this);
-	for (int aFoleyType = 0; aFoleyType < gFoleyParamArraySize; aFoleyType++)
-	{
-		FoleyTypeData* aFoleyData = &mFoleyTypeData[aFoleyType];
-		for (int i = 0; i < MAX_FOLEY_INSTANCES; i++)  // 判断每一个音效实例的暂停与否
-		{
-			FoleyInstance* aFoleyInstance = &aFoleyData->mFoleyInstances[i];
-			if (aFoleyInstance->mRefCount != 0 && aFoleyInstance->mPaused)  // 如果音效实例存在引用且处于暂停状态
-			{
-				aFoleyInstance->mRefCount = 0;
-				aFoleyInstance->mInstance->Release();
-				aFoleyInstance->mInstance = nullptr;
-			}
-		}
-	}
+    SoundSystemReleaseFinishedInstances(this);
+    for (auto active = mActive; active; active &= active - 1)
+    {
+        auto& instance = mInstances[std::countr_zero(active)];
+        if (instance.mPaused)
+            ReleaseInstance(instance);
+    }
 }
 
 //0x515460
@@ -361,26 +335,17 @@ void TodFoley::ApplyMusicVolume(FoleyInstance* theFoleyInstance)
 //0x5154A0
 void TodFoley::RehookupSoundWithMusicVolume()
 {
-	SoundSystemReleaseFinishedInstances(this);
-	for (int aFoleyType = 0; aFoleyType < gFoleyParamArraySize; aFoleyType++)
-	{
-		FoleyParams* aFoleyParams = LookupFoley((FoleyType)aFoleyType);
-		if (TestBit(aFoleyParams->mFoleyFlags, FoleyFlags::FOLEYFLAGS_USES_MUSIC_VOLUME))  // 如果规定了使用音乐音量
-		{
-			FoleyTypeData* aFoleyData = &mFoleyTypeData[aFoleyType];
-			for (int i = 0; i < MAX_FOLEY_INSTANCES; i++)  // 设定每一个音效实例的音量
-			{
-				FoleyInstance* aFoleyInstance = &aFoleyData->mFoleyInstances[i];
-				if (aFoleyInstance->mRefCount != 0)  // 如果音效实例存在引用
-					ApplyMusicVolume(aFoleyInstance);
-			}
-		}
-	}
+    SoundSystemReleaseFinishedInstances(this);
+    for (auto active = mActive; active; active &= active - 1)
+    {
+        auto& instance = mInstances[std::countr_zero(active)];
+        if (TestBit(gFoleyParamArray[instance.mType].mFoleyFlags, FOLEYFLAGS_USES_MUSIC_VOLUME))
+            ApplyMusicVolume(&instance);
+    }
 }
 
 //0x515560
 bool TodFoley::IsFoleyPlaying(FoleyType theFoleyType)
 {
-	SoundSystemReleaseFinishedInstances(this);
-	return SoundSystemFindInstance(this, theFoleyType) != nullptr;
+    return InspectFoleyType(*this, theFoleyType).first != nullptr;
 }

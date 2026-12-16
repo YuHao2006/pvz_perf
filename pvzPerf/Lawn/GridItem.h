@@ -33,7 +33,21 @@ public:
     struct SnailTrail
     {
         MotionTrailFrame frames[NUM_MOTION_TRAIL_FRAMES];
-        int count;
+        int count = 0;
+        int head = 0;
+
+        MotionTrailFrame& Push()
+        {
+            head = head ? head - 1 : NUM_MOTION_TRAIL_FRAMES - 1;
+            if (count < NUM_MOTION_TRAIL_FRAMES)
+                ++count;
+            return frames[head];
+        }
+
+        const MotionTrailFrame& At(unsigned age) const
+        {
+            return frames[(head + age) % NUM_MOTION_TRAIL_FRAMES];
+        }
     };
 
     LawnApp* mApp;
@@ -41,7 +55,7 @@ public:
     union
     {
         PotContents mPot;
-        SnailTrail* mTrail;
+        SnailTrail* mTrail; // Borrowed from the active ZenGarden.
     };
     union
     {
@@ -74,22 +88,7 @@ public:
 
     GridItem(const GridItem&) = delete;
     GridItem& operator=(const GridItem&) = delete;
-    ~GridItem()
-    {
-        if (mGridItemType == GRIDITEM_STINKY)
-            delete mTrail;
-    }
-    void ResetTypeState(GridItemType type)
-    {
-        auto* trail = type == GRIDITEM_STINKY ? new SnailTrail{} : nullptr;
-        if (mGridItemType == GRIDITEM_STINKY)
-            delete mTrail;
-        mGridItemType = type;
-        if (trail)
-            mTrail = trail;
-        else
-            mPot = {ZOMBIE_INVALID, SEED_NONE, SCARYPOT_NONE, 0};
-    }
+    void ResetTypeState(GridItemType type);
 
 	GridItem();
 

@@ -143,6 +143,71 @@ def reviewed_animation_inputs(sources, cache):
         yield key, dest
 
 
+def selector_shadow_inputs(sources, cache):
+    """Bake the three fixed button shadows at the end of the opening slide."""
+    import hashlib
+    import re
+    from PIL import Image
+
+    action = 'definitions/reanim/units/SelectorScreen.dsl'
+    variants = 'definitions/reanim/appearances/SelectorScreen.dsl'
+    stone = 'runtime/reanim/SelectorScreen_BG_Right.png'
+    if action not in sources:
+        return
+    shadows = {'Survival': 'Survival', 'Challenges': 'Challenge', 'ZenGarden': 'ZenGarden'}
+    definition = sources[action].read_text(encoding='utf-8')
+    appearances = sources[variants].read_text(encoding='utf-8')
+
+    def position(name):
+        track = definition.split(f'source-name: "SelectorScreen_{name}";', 1)[1].split('    }', 1)[0]
+        xy = {'x': 0, 'y': 0}
+        for frame, fields in re.findall(r'frame (\d+) \{([^}]+)', track):
+            if int(frame) > 12:
+                break
+            for axis, value in re.findall(r'\b(x|y): ([-.\d]+);', fields):
+                if float(value) != -10000:
+                    xy[axis] = float(value)
+        return xy['x'], xy['y']
+
+    left, top = position('BG_Right')
+    layers = []
+    digest = hashlib.sha256(Path(__file__).read_bytes())
+    for key in (action, variants, stone):
+        digest.update(sources[key].read_bytes())
+    for track, name in shadows.items():
+        symbol = 'IMAGE_REANIM_SELECTORSCREEN_SHADOW_' + name.upper()
+        binding = 'image: ' + symbol + ';'
+        if binding not in definition:
+            continue
+        x, y = position(track + '_shadow')
+        src = sources[f'runtime/reanim/SelectorScreen_Shadow_{name}.png']
+        digest.update(src.read_bytes())
+        layers.append((src, (round(x - left), round(y - top))))
+        definition = definition.replace(binding, 'image: none;')
+        appearances = appearances.replace('["' + symbol + '"]', '[]')
+    if not layers:
+        return
+    folder = cache / 'selector-shadows' / digest.hexdigest()
+    if not folder.exists():
+        from tempfile import TemporaryDirectory
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=folder.parent) as tmp:
+            stage = Path(tmp) / 'baked'
+            for key in (action, variants, stone):
+                (stage / key).parent.mkdir(parents=True, exist_ok=True)
+            with Image.open(sources[stone]) as original:
+                background = original.convert('RGBA')
+            for src, offset in layers:
+                with Image.open(src) as shadow:
+                    background.alpha_composite(shadow.convert('RGBA'), offset)
+            background.save(stage / stone)
+            (stage / action).write_text(definition, encoding='utf-8', newline='\n')
+            (stage / variants).write_text(appearances, encoding='utf-8', newline='\n')
+            stage.rename(folder)
+    for key in (action, variants, stone):
+        yield key, folder / key
+
+
 def sync(library, edition):
     manifest = json.loads((library/'library.json').read_text(encoding='utf-8-sig'))
     if manifest['format'] != 1:
@@ -168,6 +233,10 @@ def sync(library, edition):
                 for filename in files:
                     src=Path(here)/filename
                     key=src.relative_to(directory).as_posix()
+                    # Shared layers also supply editions with the GOTY portrait editor.
+                    if key.startswith(('definitions/', 'runtime/')) and (
+                            'zombatar' in key.lower() or key.lower() == 'runtime/reanim/zombie_head_with_neck.png'):
+                        continue
                     st=src.stat()
                     sources[key]=src
                     current[key]=[layer,st.st_size,st.st_mtime_ns,st.st_dev,st.st_ino]
@@ -176,6 +245,10 @@ def sync(library, edition):
                 st = src.stat()
                 sources[key] = src
                 current[key] = ['animation-canvases', st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino]
+            for key, src in selector_shadow_inputs(sources, cache):
+                st = src.stat()
+                sources[key] = src
+                current[key] = ['selector-shadows', st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino]
             for key, src in trimmed_almanac_images(sources, cache):
                 st = src.stat()
                 sources[key] = src

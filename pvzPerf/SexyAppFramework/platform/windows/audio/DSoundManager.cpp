@@ -15,7 +15,6 @@ using namespace Sexy;
 #define SOUND_FLAGS (DSBCAPS_CTRLPAN | DSBCAPS_CTRLVOLUME |  DSBCAPS_STATIC | DSBCAPS_LOCSOFTWARE | DSBCAPS_GLOBALFOCUS | DSBCAPS_CTRLFREQUENCY)
 DSoundManager::DSoundManager(HWND theHWnd)
 {
-	mLastReleaseTick = 0;
 	mPrimaryBuffer = NULL;
 
 	int i;
@@ -27,9 +26,6 @@ DSoundManager::DSoundManager(HWND theHWnd)
 		mBaseVolumes[i] = 1;
 		mBasePans[i] = 0;
 	}
-
-	for (i = 0; i < MAX_CHANNELS; i++)
-		mPlayingSounds[i] = NULL;
 
 	mDirectSound = NULL;
 
@@ -120,29 +116,28 @@ DSoundManager::~DSoundManager()
 	}
 }
 
-int	DSoundManager::FindFreeChannel()
+int DSoundManager::FindFreeChannel(LPDIRECTSOUNDBUFFER source)
 {
-	DWORD aTick = GetTickCount();
-	if (aTick-mLastReleaseTick > 1000)
-	{
-		ReleaseFreeChannels();
-		mLastReleaseTick = aTick;
-	}
+    // Keep up to MAX_CHANNELS duplicates, reusing a matching buffer first.
+    int spare = -1;
+    for (int i = 0; i < MAX_CHANNELS; ++i)
+    {
+        auto& channel = mPlayingSounds[i];
+        if (!channel)
+            return i;
+        if (channel->mSourceSoundBuffer == source && channel->IsReleased())
+            return i;
+        if (spare < 0 && channel->mReleased)
+            spare = i;
+    }
+    if (spare >= 0)
+        return spare;
 
-	for (int i = 0; i < MAX_CHANNELS; i++)
-	{		
-		if (mPlayingSounds[i] == NULL)
-			return i;
-		
-		if (mPlayingSounds[i]->IsReleased())
-		{
-			delete mPlayingSounds[i];
-			mPlayingSounds[i] = NULL;
-			return i;
-		}
-	}
-	
-	return -1;
+    // Only poll unrelated automatic voices when all slots are occupied.
+    for (int i = 0; i < MAX_CHANNELS; ++i)
+        if (mPlayingSounds[i]->mSourceSoundBuffer != source && mPlayingSounds[i]->IsReleased())
+            return i;
+    return -1;
 }
 
 int DSoundManager::VolumeToDB(double theVolume)
@@ -158,9 +153,9 @@ void DSoundManager::SetVolume(double theVolume)
 {
 	mMasterVolume = theVolume;
 
-	for (int i = 0; i < MAX_CHANNELS; i++)
-		if (mPlayingSounds[i] != NULL)
-			mPlayingSounds[i]->RehupVolume();
+	for (auto& channel : mPlayingSounds)
+		if (channel)
+			channel->RehupVolume();
 }
 
 
@@ -234,7 +229,17 @@ void DSoundManager::ReleaseSound(unsigned int theSfxID)
 
 	if (mSourceSounds[theSfxID] != nullptr)
 	{
-		mSourceSounds[theSfxID]->Release();
+        // Existing duplicates can finish, but a reloaded sample may reuse the address.
+        for (auto& channel : mPlayingSounds)
+        {
+            if (!channel || channel->mSourceSoundBuffer != mSourceSounds[theSfxID])
+                continue;
+            if (channel->IsReleased())
+                channel.reset();
+            else
+                channel->mSourceSoundBuffer = nullptr;
+        }
+        mSourceSounds[theSfxID]->Release();
 		mSourceSounds[theSfxID] = nullptr;
 	}
 	mSourceDataSizes[theSfxID] = 0;
@@ -287,67 +292,51 @@ SoundInstance* DSoundManager::GetSoundInstance(unsigned int theSfxID)
 	if (theSfxID >= MAX_SOURCE_SOUNDS)
 		return NULL;
 
-	int aFreeChannel = FindFreeChannel();
-	if (aFreeChannel < 0)
-		return NULL;
+    auto* source = mDirectSound ? mSourceSounds[theSfxID] : nullptr;
+    if (mDirectSound && !source)
+        return nullptr;
 
-	if (mDirectSound==NULL)
-	{
-		mPlayingSounds[aFreeChannel] = new DSoundInstance(this, NULL);
-	}
-	else
-	{
-		if (mSourceSounds[theSfxID] == NULL)
-			return NULL;
+    const int index = FindFreeChannel(source);
+    if (index < 0)
+        return nullptr;
 
-		mPlayingSounds[aFreeChannel] = new DSoundInstance(this, mSourceSounds[theSfxID]);
-	}
-
-	mPlayingSounds[aFreeChannel]->SetBasePan(mBasePans[theSfxID]);
-	mPlayingSounds[aFreeChannel]->SetBaseVolume(mBaseVolumes[theSfxID]);
-
-	return mPlayingSounds[aFreeChannel];
+    auto& channel = mPlayingSounds[index];
+    if (channel && channel->mSourceSoundBuffer == source)
+        channel->ResetForReuse();
+    else
+    {
+        channel.emplace(this, source);
+        if (source && !channel->mSoundBuffer)
+        {
+            channel.reset();
+            return nullptr;
+        }
+    }
+    channel->SetBasePan(mBasePans[theSfxID]);
+    channel->SetBaseVolume(mBaseVolumes[theSfxID]);
+    return &*channel;
 }
 
 void DSoundManager::ReleaseSounds()
 {
-	for (int i = 0; i < MAX_SOURCE_SOUNDS; i++)
-		if (mSourceSounds[i] != NULL)
-		{
-			mSourceSounds[i]->Release();
-			mSourceSounds[i] = NULL;
-			mSourceDataSizes[i] = 0;
-		}
+    for (unsigned int id = 0; id < MAX_SOURCE_SOUNDS; ++id)
+        ReleaseSound(id);
 }
 
 void DSoundManager::ReleaseChannels()
 {
-	for (int i = 0; i < MAX_CHANNELS; i++)
-		if (mPlayingSounds[i] != NULL)
-		{
-			delete mPlayingSounds[i];
-			mPlayingSounds[i] = NULL;
-		}
-}
-
-void DSoundManager::ReleaseFreeChannels()
-{
-	for (int i = 0; i < MAX_CHANNELS; i++)
-		if (mPlayingSounds[i] != NULL && mPlayingSounds[i]->IsReleased())
-		{
-			delete mPlayingSounds[i];
-			mPlayingSounds[i] = NULL;
-		}
+	for (auto& channel : mPlayingSounds)
+		channel.reset();
 }
 
 void DSoundManager::StopAllSounds()
 {
-	for (int i = 0; i < MAX_CHANNELS; i++)
-		if (mPlayingSounds[i] != NULL)
+	for (auto& channel : mPlayingSounds)
+		if (channel)
 		{
-			bool isAutoRelease = mPlayingSounds[i]->mAutoRelease;
-			mPlayingSounds[i]->Stop();
-			mPlayingSounds[i]->mAutoRelease = isAutoRelease;
+			bool isAutoRelease = channel->mAutoRelease;
+			channel->Stop();
+			channel->mAutoRelease = isAutoRelease;
 		}
 }
 

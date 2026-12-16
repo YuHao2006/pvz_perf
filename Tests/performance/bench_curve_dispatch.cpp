@@ -1,6 +1,6 @@
 // 曲线分发表 LPE14 恒频复核（2026-10-07，用户指令"所有数据不是来自
 // LPE 核的都重测"）：当时 P 核判 21.4→17.1ns（-20%）。两形态对拍：
-// before = 原 switch 曲线分发（14 case）；after = 现行 kCurveEvals
+// before = 原 switch 曲线分发（14 case）；after = 历史 kCurveEvals
 // 函数指针表直下标。求值函数 noinline 模拟跨 TU（真实代码 Curves 族
 // 定义于 TodCommon.cpp、消费者跨 TU 不可内联）。口径：cl /O2、N=2M、
 // min-of-5、自锁 LP14（掩码 0x4000）。负载两形态：均匀 0..13 与
@@ -48,7 +48,7 @@ __declspec(noinline) float KernelSwitch(int c, float t, float a, float b)
     }
 }
 
-// after：现行 kCurveEvals 直下标（TodCommon.cpp:361 同构）
+// after：历史 kCurveEvals 直下标（TodCommon.cpp:361 同构）
 static constexpr CurveFn kCurveEvals[14] = {
     EvalConstant, EvalLinear, EvalQuad, EvalInvQuad, EvalDoubleS, EvalS,
     EvalQuad, EvalS, EvalConstant, EvalBounce, EvalBounce, EvalBounce,

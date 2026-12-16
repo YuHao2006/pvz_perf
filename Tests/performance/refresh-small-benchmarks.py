@@ -15,6 +15,22 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def seed_dispatch_fixture(source, original):
+    start = source.index("    switch (mSeedType)", source.index("void Plant::UpdateAbilities("))
+    dispatch = source[start:source.index("    if (shooter)", start)]
+    # The archived fixture defines a small Plant with no-argument Mix stubs.
+    prefix, rest = original.split("// ---------------- FormA", 1)
+    prefix = re.sub(r"void (Update\w+)\(\)", r"void \1(std::int64_t = 0, std::int64_t = 0, std::int64_t = 0)", prefix)
+    end = prefix.rindex("};")
+    method = ("    void CurrentDispatch() {\n"
+              "        constexpr std::int64_t ownerNowNs = 0, visualNowNs = 0, animationNowNs = 0;\n"
+              + dispatch + "    }\n")
+    start = rest.index("    static constexpr auto kProductionUpdate", rest.index("void OneB("))
+    stop = rest.index("    if (p.mSubclass", start)
+    rest = rest[:start] + "    p.CurrentDispatch();\n" + rest[stop:]
+    return "#include <cstdint>\n" + prefix[:end] + method + prefix[end:] + "// ---------------- FormA" + rest, dispatch
+
+
 def declaration(text, name, last=False):
     matches = list(re.finditer(r"^.*\b" + name + r"\s*\[.*?=\s*\{", text, re.M))
     if not matches:
@@ -86,7 +102,7 @@ def main():
     retired = {"bench03_shootctr", "bench10_prodraw", "bench12_proimmediate", "bench13_dynamics",
                "bench16_falltime", "bench11_ZombatarItems_DrawCategoryHighlight", "bench_plant"}
     selection = [source for source in selection if source.stem not in retired]
-    current = [("01_dmgflags","kDamageRangeFlags","Lawn/Plant.cpp"),("02_fireproj","kFireProjectiles","Lawn/Plant.cpp"),("04_flowerpot","kFlowerPotAdjust","Lawn/Plant.cpp"),("05_packetdraw","kSeedPacketDrawMetrics","Lawn/SeedPacket.cpp"),("06_zimgoff","kZombieImageOffsetFix","Lawn/Zombie.cpp"),("07_walkhead","kWalkHeadPos","Lawn/Zombie.cpp"),("08_seedupdate","kSeedTypeUpdates","Lawn/Plant.cpp"),("11_proshadow","kShadowParams","Lawn/Projectile.cpp"),("14_seedcost","kSeedCostOverrides","Lawn/Plant.cpp"),("15_storecost","kStoreItemCosts","Lawn/UI/StoreScreen.cpp")]
+    current = [("01_dmgflags","kDamageRangeFlags","Lawn/Plant.cpp"),("02_fireproj","kFireProjectiles","Lawn/Plant.cpp"),("04_flowerpot","kFlowerPotAdjust","Lawn/Plant.cpp"),("05_packetdraw","kSeedPacketDrawMetrics","Lawn/SeedPacket.cpp"),("06_zimgoff","kZombieImageOffsetFix","Lawn/Zombie.cpp"),("07_walkhead","kWalkHeadPos","Lawn/Zombie.cpp"),("11_proshadow","kShadowParams","Lawn/Projectile.cpp"),("14_seedcost","kSeedCostOverrides","Lawn/Plant.cpp"),("15_storecost","kStoreItemCosts","Lawn/UI/StoreScreen.cpp")]
     jobs = [(p, "historical_fixture_reproduction", {}) for p in selection]
     for fixture, table, relative in current:
         source = project / "pvzPerf" / relative
@@ -100,26 +116,20 @@ def main():
         target = old.with_name("current_" + old.name)
         adapted = original[:lo] + extracted + original[hi:]
         metadata = {"production_source":str(source.relative_to(project)), "production_sha256":digest(source), "table":table, "declaration_sha256":hashlib.sha256(extracted.encode()).hexdigest()}
-        if table == "kSeedTypeUpdates" and "std::int64_t" in extracted:
-            # Keep the production table verbatim; adapt only common test stubs
-            # and the invocation ABI to the explicit owner/visual/animation clocks.
-            split = adapted.index('// ---------------- FormA')
-            prefix = re.sub(r'void (Update\w+)\(\)',
-                            r'void \1(std::int64_t = 0, std::int64_t = 0, std::int64_t = 0)', adapted[:split])
-            adapted = prefix + adapted[split:]
-            for helper in ("kProductionUpdate", "kSpikeweedUpdate"):
-                pattern = r'^\s*static constexpr auto '+helper+r'\s*=.*?;\s*};'
-                helper_line = re.search(pattern, text, re.M)
-                if not helper_line:
-                    raise ValueError("Missing current dispatcher helper " + helper)
-                adapted = re.sub(pattern, lambda _: helper_line.group(), adapted, count=1, flags=re.M)
-            adapted = adapted.replace('void (*aUpdate)(Plant*)',
-                                      'void (*aUpdate)(std::int64_t, std::int64_t, std::int64_t, Plant*)')
-            adapted = adapted.replace('aUpdate(this_);', 'aUpdate(0, 0, 0, this_);')
-            metadata['harness_adapter'] = 'Explicit 3-clock ABI; common Mix stubs ignore clocks. Not full Plant::Update.'
         target.write_text(adapted, encoding="utf-8")
         jobs.append((target, "current_table_in_historical_harness", metadata))
-    for fixture, table, relative, last in [("ifelse/bench7_plantheight.cpp", "kPlantHeightOffsets", "Lawn/Plant.cpp", True), ("ifelse/bench5_plantshadow.cpp", "kPlantShadow", "Lawn/Plant.cpp", True), ("ui/bench13_ZombatarColors_SetColorMode.cpp", "kZombatarPaletteRange", "Lawn/Widget/ZombatarColors.cpp", False)]:
+    source = project / "pvzPerf/Lawn/Plant.cpp"
+    target = archived / "r4/current_bench08_seedupdate.cpp"
+    original = target.with_name("bench08_seedupdate.cpp").read_text(encoding="utf-8-sig")
+    adapted, dispatch = seed_dispatch_fixture(source.read_text(encoding="utf-8-sig"), original)
+    target.write_text(adapted, encoding="utf-8")
+    jobs.append((target, "current_switch_in_historical_harness", {
+        "production_source": str(source.relative_to(project)),
+        "production_sha256": digest(source),
+        "declaration_sha256": hashlib.sha256(dispatch.encode()).hexdigest(),
+        "harness_adapter": "Plant::UpdateAbilities switch with zero clocks and the historical Mix stubs.",
+    }))
+    for fixture, table, relative, last in [("ifelse/bench7_plantheight.cpp", "kPlantHeightOffsets", "Lawn/Plant.cpp", True), ("ifelse/bench5_plantshadow.cpp", "kPlantShadow", "Lawn/Plant.cpp", True)]:
         source = project / "pvzPerf" / relative
         _, _, extracted = declaration(source.read_text(encoding="utf-8-sig"), table)
         old = archived / fixture

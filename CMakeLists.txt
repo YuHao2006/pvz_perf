@@ -470,8 +470,6 @@ if(BUILD_TESTING AND PVZ_BUILD_LEGACY_GAME)
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tools/native-tests/test_projectile_atlas.py")
     add_test(NAME projectile_records
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tools/native-tests/test_projectile_records.py")
-    add_test(NAME zombatar_atlas
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tools/native-tests/test_zombatar_atlas.py")
     add_test(NAME scene_atlas
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tools/native-tests/test_scene_atlas.py")
     add_test(NAME scene_atlas_corpus

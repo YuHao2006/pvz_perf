@@ -1223,108 +1223,6 @@ namespace
     static_assert(sizeof(kSunflowerHeadAppearance) / sizeof(kSunflowerHeadAppearance[0]) == 6,
         "kSunflowerHeadOverride 槽位须与 aSunflowerFrame 值域(0..5)同步");
 
-    // CreditScreen::UpdateMovie 相位推进表：表内匿名 lambda = 原 case 体逐句
-    // 迁移（原支 mLoopCount > 0 前置保留在 lambda 内）；aCreditsReanim 经引用
-    // 传出（MAIN1/MAIN2 支 PlayReanim 重指向）。
-    using CreditsPhaseFn = void (*)(CreditScreen&, Reanimation*&, std::uint64_t);
-
-    // 匿名 lambda 函数指针表，行序 = CreditsPhase 枚举值序（0..3）。
-    constexpr CreditsPhaseFn kCreditsPhaseCases[(int)CreditsPhase::CREDITS_END + 1] = {
-        // 原 case CREDITS_MAIN1 && mLoopCount > 0
-        [](CreditScreen& s, Reanimation*& aCreditsReanim, std::uint64_t)
-        {
-            if (aCreditsReanim->mLoopCount > 0)
-            {
-                aCreditsReanim = s.PlayReanim(2);
-                s.mCreditsPhase = CreditsPhase::CREDITS_MAIN2;
-            }
-        },  // 0 CREDITS_MAIN1
-        // 原 case CREDITS_MAIN2 && mLoopCount > 0
-        [](CreditScreen& s, Reanimation*& aCreditsReanim, std::uint64_t)
-        {
-            if (aCreditsReanim->mLoopCount > 0)
-            {
-                aCreditsReanim = s.PlayReanim(3);
-                s.mCreditsPhase = CreditsPhase::CREDITS_MAIN3;
-            }
-        },  // 1 CREDITS_MAIN2
-        // 原 case CREDITS_MAIN3 && mLoopCount > 0
-        [](CreditScreen& s, Reanimation*& aCreditsReanim, std::uint64_t)
-        {
-            if (aCreditsReanim->mLoopCount > 0)
-            {
-                s.mCreditsPhase = CreditsPhase::CREDITS_END;
-            }
-        },  // 2 CREDITS_MAIN3
-        // 原 case CREDITS_END
-        [](CreditScreen& s, Reanimation*& aCreditsReanim, std::uint64_t deltaNs)
-        {
-            (void)aCreditsReanim;
-            s.mCreditsPhaseCounter.AddNanoseconds(static_cast<std::int64_t>(deltaNs));
-            if (s.mCreditsPhaseCounter == 50)
-            {
-                s.mMainMenuButton->SetVisible(true);
-                s.mReplayButton->SetVisible(true);
-            }
-        },  // 3 CREDITS_END
-    };
-    static_assert(sizeof(kCreditsPhaseCases) / sizeof(kCreditsPhaseCases[0]) ==
-        (int)CreditsPhase::CREDITS_END + 1, "kCreditsPhaseCases 槽位数须与 CreditsPhase 枚举同步");
-}  // namespace
-
-namespace
-{
-    // UpdateMovie 脑子移动相位表（C 形态 -> 匿名 lambda 函数指针表）：行序 =
-    // CreditBrainType 枚举值序 0..5（原链书写序 FLY_ON/FAST_ON/FLY_OFF/FAST_OFF
-    // 与值序不同，勿照抄链序）。nullptr = 该 brain 类型无 after 支（NEXT_WORD/
-    // OFF），未命中时回落函数内保留的 aBeforeTiming 支（原第 5 支，判别式
-    // 切换到 aBeforeTiming->mBrainType 属混排，表外保留）。lambda 体 = 原 case
-    // 体逐句迁移。
-    using BrainMoveFn = void (*)(CreditScreen&, const CreditsTiming*, const CreditsTiming*, float);
-
-    constexpr BrainMoveFn kBrainMoveCases[(int)CreditBrainType::BRAIN_OFF + 1] = {
-        // 原 aAfterTiming->mBrainType == BRAIN_FLY_ON 支
-        [](CreditScreen& s, const CreditsTiming* aBeforeTiming, const CreditsTiming* aAfterTiming, float aFraction)
-        {
-            (void)aBeforeTiming;
-            s.mBrainPosX = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, -50.0f, aAfterTiming->mWordX - 15.0f, Curves::EaseInOut);
-            s.mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 505.0f, 485.0f, Curves::BounceFastMiddle);
-            s.mDrawBrain = true;
-        },  // 0 BRAIN_FLY_ON
-        // 原 aAfterTiming->mBrainType == BRAIN_FAST_ON 支
-        [](CreditScreen& s, const CreditsTiming* aBeforeTiming, const CreditsTiming* aAfterTiming, float aFraction)
-        {
-            (void)aBeforeTiming;
-            s.mBrainPosX = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, aAfterTiming->mWordX - 50.0f, aAfterTiming->mWordX - 15.0f, Curves::EaseInOut);
-            s.mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 485.0f, 505.0f, Curves::EaseInOut);
-            s.mDrawBrain = true;
-        },  // 1 BRAIN_FAST_ON
-        nullptr,  // 2 BRAIN_NEXT_WORD（无 after 支；走表外 aBeforeTiming 回落支）
-        // 原 aAfterTiming->mBrainType == BRAIN_FAST_OFF 支
-        [](CreditScreen& s, const CreditsTiming* aBeforeTiming, const CreditsTiming* aAfterTiming, float aFraction)
-        {
-            (void)aAfterTiming;
-            s.mBrainPosX = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, aBeforeTiming->mWordX - 15.0f, aBeforeTiming->mWordX + 25.0f, Curves::EaseInOut);
-            s.mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 505.0f, 485.0f, Curves::EaseInOut);
-            s.mDrawBrain = true;
-        },  // 3 BRAIN_FAST_OFF
-        // 原 aAfterTiming->mBrainType == BRAIN_FLY_OFF 支
-        [](CreditScreen& s, const CreditsTiming* aBeforeTiming, const CreditsTiming* aAfterTiming, float aFraction)
-        {
-            (void)aAfterTiming;
-            s.mBrainPosX = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, aBeforeTiming->mWordX - 15.0f, 850.0f, Curves::EaseInOut);
-            s.mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 505.0f, 485.0f, Curves::BounceFastMiddle);
-            s.mDrawBrain = true;
-        },  // 4 BRAIN_FLY_OFF
-        nullptr,  // 5 BRAIN_OFF（无 after 支；走表外 aBeforeTiming 回落支）
-    };
-    static_assert(sizeof(kBrainMoveCases) / sizeof(kBrainMoveCases[0]) ==
-        (int)CreditBrainType::BRAIN_OFF + 1, "kBrainMoveCases 槽位须与 CreditBrainType 枚举同步");
-    static_assert(kBrainMoveCases[(int)CreditBrainType::BRAIN_NEXT_WORD] == nullptr &&
-        kBrainMoveCases[(int)CreditBrainType::BRAIN_OFF] == nullptr &&
-        kBrainMoveCases[(int)CreditBrainType::BRAIN_FLY_OFF] != nullptr &&
-        kBrainMoveCases[(int)CreditBrainType::BRAIN_FAST_OFF] != nullptr,
-        "kBrainMoveCases 关键槽位锚定（NEXT_WORD/OFF 空槽，FLY_OFF/FAST_OFF 有支）");
 }  // namespace
 
 //0x436BE0
@@ -1580,29 +1478,50 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     mDrawBrain = false;
     if (aBeforeTiming && aAfterTiming)
     {
-        // C 形态 -> lambda 表 kBrainMoveCases（上方）：aAfterTiming->mBrainType
-        // 键控（枚举值序 0..5，越界守卫；NEXT_WORD/OFF 空槽）。
-        BrainMoveFn aBrainMove = nullptr;
-        const unsigned anAfterBrainIndex = (unsigned)aAfterTiming->mBrainType;
-        if (anAfterBrainIndex < sizeof(kBrainMoveCases) / sizeof(kBrainMoveCases[0]))
+        switch (aAfterTiming->mBrainType)
         {
-            aBrainMove = kBrainMoveCases[anAfterBrainIndex];
+        case CreditBrainType::BRAIN_FLY_ON: {
+            (void)aBeforeTiming;
+            this->mBrainPosX = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, -50.0f, aAfterTiming->mWordX - 15.0f, Curves::EaseInOut);
+            this->mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 505.0f, 485.0f, Curves::BounceFastMiddle);
+            this->mDrawBrain = true;
+            break;
         }
-        if (aBrainMove != nullptr)
-        {
-            aBrainMove(*this, aBeforeTiming, aAfterTiming, aFraction);
+        case CreditBrainType::BRAIN_FAST_ON: {
+            (void)aBeforeTiming;
+            this->mBrainPosX =
+                TodAnimateCurveFloat(0.0f, 1.0f, aFraction, aAfterTiming->mWordX - 50.0f, aAfterTiming->mWordX - 15.0f, Curves::EaseInOut);
+            this->mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 485.0f, 505.0f, Curves::EaseInOut);
+            this->mDrawBrain = true;
+            break;
         }
-        // 表外特例：原第 5 支判别式切换到 aBeforeTiming->mBrainType（混排），
-        // 仅在 after 支未命中时判定，整支保留。
-        else if (aBeforeTiming->mBrainType == CreditBrainType::BRAIN_FLY_ON ||
-            aBeforeTiming->mBrainType == CreditBrainType::BRAIN_FAST_ON ||
-            aBeforeTiming->mBrainType == CreditBrainType::BRAIN_NEXT_WORD)
-        {
-            mBrainPosX = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, aBeforeTiming->mWordX - 15.0f, aAfterTiming->mWordX - 15.0f, Curves::EaseInOut);
-            mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 505.0f, 485.0f, Curves::BounceFastMiddle);
-            mDrawBrain = true;
+        case CreditBrainType::BRAIN_FAST_OFF: {
+            (void)aAfterTiming;
+            this->mBrainPosX = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, aBeforeTiming->mWordX - 15.0f, aBeforeTiming->mWordX + 25.0f,
+                                                    Curves::EaseInOut);
+            this->mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 505.0f, 485.0f, Curves::EaseInOut);
+            this->mDrawBrain = true;
+            break;
         }
+        case CreditBrainType::BRAIN_FLY_OFF: {
+            (void)aAfterTiming;
+            this->mBrainPosX = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, aBeforeTiming->mWordX - 15.0f, 850.0f, Curves::EaseInOut);
+            this->mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 505.0f, 485.0f, Curves::BounceFastMiddle);
+            this->mDrawBrain = true;
+            break;
+        }
+        default:
+            if (aBeforeTiming->mBrainType == CreditBrainType::BRAIN_FLY_ON || aBeforeTiming->mBrainType == CreditBrainType::BRAIN_FAST_ON ||
+                aBeforeTiming->mBrainType == CreditBrainType::BRAIN_NEXT_WORD)
+            {
+                mBrainPosX = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, aBeforeTiming->mWordX - 15.0f, aAfterTiming->mWordX - 15.0f,
+                                                  Curves::EaseInOut);
+                mBrainPosY = TodAnimateCurveFloat(0.0f, 1.0f, aFraction, 505.0f, 485.0f, Curves::BounceFastMiddle);
+                mDrawBrain = true;
+            }
 
+            break;
+        }
         float aFramesForWord = aAfterTiming->mFrame - aBeforeTiming->mFrame;
         float aFramesTillEnd = (1.0f - aFraction) * aFramesForWord;
 
@@ -1665,10 +1584,42 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     // earlier would discard crossed events (including sound stop/particle
     // cleanup), and mix the new movie with the old frame-count denominator.
     // Nothing below this point may use the retiring animation pointers.
-    const unsigned aPhaseIndex = static_cast<unsigned>(mCreditsPhase);
-    if (aPhaseIndex <= static_cast<unsigned>(CreditsPhase::CREDITS_END))
+    switch (mCreditsPhase)
     {
-        kCreditsPhaseCases[aPhaseIndex](*this, aCreditsReanim, deltaNs);
+    case CreditsPhase::CREDITS_MAIN1: {
+        if (aCreditsReanim->mLoopCount > 0)
+        {
+            aCreditsReanim = PlayReanim(2);
+            mCreditsPhase = CreditsPhase::CREDITS_MAIN2;
+        }
+        break;
+    }
+    case CreditsPhase::CREDITS_MAIN2: {
+        if (aCreditsReanim->mLoopCount > 0)
+        {
+            aCreditsReanim = PlayReanim(3);
+            mCreditsPhase = CreditsPhase::CREDITS_MAIN3;
+        }
+        break;
+    }
+    case CreditsPhase::CREDITS_MAIN3: {
+        if (aCreditsReanim->mLoopCount > 0)
+        {
+            mCreditsPhase = CreditsPhase::CREDITS_END;
+        }
+        break;
+    }
+    case CreditsPhase::CREDITS_END: {
+        mCreditsPhaseCounter.AddNanoseconds(static_cast<std::int64_t>(deltaNs));
+        if (mCreditsPhaseCounter == 50)
+        {
+            mMainMenuButton->SetVisible(true);
+            mReplayButton->SetVisible(true);
+        }
+        break;
+    }
+    default:
+        break;
     }
 }
 

@@ -54,13 +54,7 @@ struct BeghouledBoardState
 class Challenge
 {
 public:
-	using UpdateFn = void (*)(Challenge&, std::uint64_t);
-	// Static storage only; constexpr definitions and all handlers live in .cpp.
-	static const std::array<UpdateFn, NUM_GAME_MODES> kChallengeUpdates;
-	static const std::array<UpdateFn, NUM_LEVELS> kAdventureChallengeUpdates;
 	using MouseDownFn = int (*)(Challenge&, int, int, int, HitResult&);
-	static const std::array<MouseDownFn, NUM_GAME_MODES> kChallengeMouseDowns;
-	static const std::array<MouseDownFn, NUM_LEVELS> kAdventureChallengeMouseDowns;
 
 	LawnApp*				mApp;                                               //+0x0
 	Board*					mBoard;                                             //+0x4
@@ -212,7 +206,7 @@ public:
     void                    BeghouledFlashPlant(int theFlashX, int theFlashY, int theFromX, int theFromY, int theToX, int theToY);
     void                    BeghouledFlashAMatch();
     int                    BeghouledFlashFromBoardState(BeghouledBoardState* theBoardState, int theFromX, int theFromY, int theToX, int theToY);
-    void                    IZombiePlantDropRemainingSun(Plant* thePlant);
+    void                    IZombiePlantDropRemainingSun(Plant* thePlant, int healthAfter = 0);
     void                    IZombieSquishBrain(GridItem* theBrain);
     void                    IZombieScoreBrain(GridItem* theBrain);
     void                    LastStandUpdate();

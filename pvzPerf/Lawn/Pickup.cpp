@@ -1,4 +1,4 @@
-#include "Coin.h"
+#include "Pickup.h"
 #include "LandscapeHud.h"
 #include "Sexy.TodLib/ReanimClock.h"
 #include "Board.h"
@@ -66,23 +66,53 @@ static_assert(sizeof(kPresentSeeds) / sizeof(kPresentSeeds[0]) == (int)Backgroun
     "礼物种子槽位须与 BackgroundType 枚举尾同步");
 }  // namespace
 
-Coin::Coin()
+Pickup::Pickup() : GameObjectPosition{gLawnApp, gLawnApp->mBoard, 0, 0}
 {
 }
 
-Coin::~Coin()
+PottedPlant* Pickup::GiftPlant() const
 {
-	ResetTypeState(COIN_NONE);
+    return HasGift(mType) && mBoard ? mBoard->mGiftPlants.DataArrayTryToGet(mGiftID) : nullptr;
+}
+
+void Pickup::ResetTypeState(PickupType type)
+{
+    if (HasGift(mType))
+    {
+        if (auto* gift = GiftPlant())
+            mBoard->mGiftPlants.DataArrayFree(gift);
+        mType = PICKUP_NONE;
+    }
+    if (HasGift(type))
+    {
+        if (!mBoard)
+            throw std::length_error("No free garden gift slot");
+        auto& pool = mBoard->mGiftPlants;
+        auto* gift = pool.DataArrayAlloc();
+        if (!gift)
+            throw std::length_error("No free garden gift slot");
+        mGiftID = pool.DataArrayGetID(gift);
+    }
+    else if (type == PICKUP_USABLE_SEED_PACKET)
+        mCard = {SEED_NONE, 0};
+    else
+        mOrigin = {};
+    mType = type;
+}
+
+Pickup::~Pickup()
+{
+	ResetTypeState(PICKUP_NONE);
 	AttachmentDie(mAttachmentID);
 }
 
 
 //0x42FF60
-void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion theCoinMotion)
+void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion)
 {
-	mPosX = theX;
-	mPosY = theY;
-	ResetTypeState(theCoinType);
+	mX = theX;
+	mY = theY;
+	ResetTypeState(thePickupType);
 	mCollectionDistance = 0.0f;
 	mDead = false;
 	mWidth = 60;
@@ -90,12 +120,12 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
 	mDisappearStartTimeNs = INT64_MAX;
 	mIsBeingCollected = false;
 	mFadeEndTimeNs = 0;
-	mCoinMotion = theCoinMotion;
+	mPickupMotion = thePickupMotion;
 	mBirthTimeNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
 	mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-	mDrawPhase = CoinDrawPhase::Bank;
+	mDrawPhase = PickupDrawPhase::Bank;
     mScale = 1.0f;
-	mNeedsBouncyArrow = CoinGetsBouncyArrow();
+	mNeedsBouncyArrow = PickupGetsBouncyArrow();
 	mHasBouncyArrow = false;
 	mHitGround = false;
     // Preserve the two legacy draws without constructing a discarded PottedPlant.
@@ -107,52 +137,52 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         float aPosX = mWidth * 0.5f;
         float aPosY = mHeight * 0.5f;
         Reanimation* aSunReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? ReanimTimeDomain::Battle : ReanimTimeDomain::Visual));
-        aSunReanim->mOverlayMatrix.m02 = mPosX + aPosX;
-        aSunReanim->mOverlayMatrix.m12 = mPosY + aPosY;
+        aSunReanim->mOverlayMatrix.m02 = mX + aPosX;
+        aSunReanim->mOverlayMatrix.m12 = mY + aPosY;
         aSunReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aSunReanim->ApplyRate(6.0f);
         AttachReanim(mAttachmentID, aSunReanim, aPosX, aPosY, 1);
     }
-    else if (mType == CoinType::COIN_SILVER)
+    else if (mType == PickupType::PICKUP_SILVER)
     {
-        mPosX -= 10.0f;
-        mPosY -= 8.0f;
+        mX -= 10.0f;
+        mY -= 8.0f;
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
         Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? ReanimTimeDomain::Battle : ReanimTimeDomain::Visual));
-        aCoinReanim->mOverlayMatrix.m02 = mPosX + aPosX;
-        aCoinReanim->mOverlayMatrix.m12 = mPosY + aPosY;
+        aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
+        aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aCoinReanim->SeekRatio(RandRangeFloat(0.0f, 0.99f));
         aCoinReanim->ApplyRate(aCoinReanim->mAnimRate * RandRangeFloat(0.6f, 1.0f));
         AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY, mNeedsBouncyArrow ? 2 : 1);
     }
-    else if (mType == CoinType::COIN_GOLD)
+    else if (mType == PickupType::PICKUP_GOLD)
     {
-        mPosX -= 10.0f;
-        mPosY -= 8.0f;
+        mX -= 10.0f;
+        mY -= 8.0f;
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
         Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? ReanimTimeDomain::Battle : ReanimTimeDomain::Visual));
-        aCoinReanim->mOverlayMatrix.m02 = mPosX + aPosX;
-        aCoinReanim->mOverlayMatrix.m12 = mPosY + aPosY;
+        aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
+        aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aCoinReanim->SeekRatio(RandRangeFloat(0.0f, 0.99f));
         aCoinReanim->ApplyRate(aCoinReanim->mAnimRate * RandRangeFloat(0.6f, 1.0f));
         AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY, mNeedsBouncyArrow ? 2 : 1);
     }
-    else if (mType == CoinType::COIN_DIAMOND)
+    else if (mType == PickupType::PICKUP_DIAMOND)
     {
-        mPosX -= 15.0f;
-        mPosY -= 15.0f;
+        mX -= 15.0f;
+        mY -= 15.0f;
 
         float aPosX = -3.0f;
         float aPosY = 4.0f;
         Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? ReanimTimeDomain::Battle : ReanimTimeDomain::Visual));
-        aCoinReanim->mOverlayMatrix.m02 = mPosX + aPosX;
-        aCoinReanim->mOverlayMatrix.m12 = mPosY + aPosY;
+        aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
+        aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aCoinReanim->SeekRatio(RandRangeFloat(0.0f, 0.99f));
         aCoinReanim->ApplyRate(RandRangeFloat(50.0f, 80.0f));
@@ -161,49 +191,49 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
 
     if (mApp->IsStormyNightLevel())
     {
-        mDrawPhase = CoinDrawPhase::AboveUi;
+        mDrawPhase = PickupDrawPhase::AboveUi;
     }
 
-    // B 形态 -> 常量表 kCoinSizeRows（原 15 支链合并；行序 = CoinType 枚举序
+    // B 形态 -> 常量表 kPickupSizeRows（原 15 支链合并；行序 = PickupType 枚举序
     // 0..27，count_last=末值 PRESENT_SURVIVAL_MODE 锚定）。零尺寸槽 = 原链
     // 不匹配（无 default 体）。PRESENT_PLANT/AWARD_PRESENT 原链只取 W/H 不改
     // draw phase（mSetPhase=false），礼物内容挑选特例保留在表外。
-    static constexpr struct { int mWidth; int mHeight; CoinDrawPhase mDrawPhase; bool mSetPhase; } kCoinSizeRows[] = {
-        {   0,   0, CoinDrawPhase::AboveUi, false },  // 0 COIN_NONE（原链不匹配）
-        {   0,   0, CoinDrawPhase::AboveUi, false },  // 1 COIN_SILVER（原链不匹配）
-        {   0,   0, CoinDrawPhase::AboveUi, false },  // 2 COIN_GOLD（原链不匹配）
-        {   0,   0, CoinDrawPhase::AboveUi, false },  // 3 COIN_DIAMOND（原链不匹配）
-        {   0,   0, CoinDrawPhase::AboveUi, false },  // 4 COIN_SUN（原链不匹配）
-        {   0,   0, CoinDrawPhase::AboveUi, false },  // 5 COIN_SMALLSUN（原链不匹配）
-        {   0,   0, CoinDrawPhase::AboveUi, false },  // 6 COIN_LARGESUN（原链不匹配）
-        {  50,  70, CoinDrawPhase::AboveUi, true  },  // 7 COIN_FINAL_SEED_PACKET
-        {  83,  63, CoinDrawPhase::AboveUi, true  },  // 8 COIN_TROPHY
-        {  80,  80, CoinDrawPhase::AboveUi, true  },  // 9 COIN_SHOVEL
-        {  80,  80, CoinDrawPhase::AboveUi, true  },  // 10 COIN_ALMANAC
-        {  80,  80, CoinDrawPhase::AboveUi, true  },  // 11 COIN_CARKEYS
-        {  80, 101, CoinDrawPhase::AboveUi, true  },  // 12 COIN_VASE
-        {  80,  80, CoinDrawPhase::AboveUi, true  },  // 13 COIN_WATERING_CAN
-        {  80,  80, CoinDrawPhase::AboveUi, true  },  // 14 COIN_TACO
-        {  78,  52, CoinDrawPhase::AboveUi, true  },  // 15 COIN_NOTE
-        {  50,  70, CoinDrawPhase::FieldCard, true  },  // 16 COIN_USABLE_SEED_PACKET
-        {  80,  80, CoinDrawPhase::AboveUi, false },  // 17 COIN_PRESENT_PLANT（不改绘制阶段）
-        {  91,  78, CoinDrawPhase::AboveUi, true  },  // 18 COIN_AWARD_MONEY_BAG
-        {  80,  80, CoinDrawPhase::AboveUi, false },  // 19 COIN_AWARD_PRESENT（不改绘制阶段）
-        {  91,  78, CoinDrawPhase::AboveUi, true  },  // 20 COIN_AWARD_BAG_DIAMOND（共体）
-        { 157, 269, CoinDrawPhase::AboveUi, true  },  // 21 COIN_AWARD_SILVER_SUNFLOWER
-        { 157, 269, CoinDrawPhase::AboveUi, true  },  // 22 COIN_AWARD_GOLD_SUNFLOWER（共体）
-        {  57,  66, CoinDrawPhase::AboveUi, true  },  // 23 COIN_CHOCOLATE
-        {  57,  66, CoinDrawPhase::AboveUi, true  },  // 24 COIN_AWARD_CHOCOLATE（共体）
-        {  80,  80, CoinDrawPhase::AboveUi, true  },  // 25 COIN_PRESENT_MINIGAMES
-        {  80,  80, CoinDrawPhase::AboveUi, true  },  // 26 COIN_PRESENT_PUZZLE_MODE
-        {  80,  80, CoinDrawPhase::AboveUi, true  },  // 27 COIN_PRESENT_SURVIVAL_MODE
+    static constexpr struct { std::uint16_t mWidth; std::uint16_t mHeight; PickupDrawPhase mDrawPhase; bool mSetPhase; } kPickupSizeRows[] = {
+        {   0,   0, PickupDrawPhase::AboveUi, false },  // 0 PICKUP_NONE（原链不匹配）
+        {   0,   0, PickupDrawPhase::AboveUi, false },  // 1 PICKUP_SILVER（原链不匹配）
+        {   0,   0, PickupDrawPhase::AboveUi, false },  // 2 PICKUP_GOLD（原链不匹配）
+        {   0,   0, PickupDrawPhase::AboveUi, false },  // 3 PICKUP_DIAMOND（原链不匹配）
+        {   0,   0, PickupDrawPhase::AboveUi, false },  // 4 PICKUP_SUN（原链不匹配）
+        {   0,   0, PickupDrawPhase::AboveUi, false },  // 5 PICKUP_SMALLSUN（原链不匹配）
+        {   0,   0, PickupDrawPhase::AboveUi, false },  // 6 PICKUP_LARGESUN（原链不匹配）
+        {  50,  70, PickupDrawPhase::AboveUi, true  },  // 7 PICKUP_FINAL_SEED_PACKET
+        {  83,  63, PickupDrawPhase::AboveUi, true  },  // 8 PICKUP_TROPHY
+        {  80,  80, PickupDrawPhase::AboveUi, true  },  // 9 PICKUP_SHOVEL
+        {  80,  80, PickupDrawPhase::AboveUi, true  },  // 10 PICKUP_ALMANAC
+        {  80,  80, PickupDrawPhase::AboveUi, true  },  // 11 PICKUP_CARKEYS
+        {  80, 101, PickupDrawPhase::AboveUi, true  },  // 12 PICKUP_VASE
+        {  80,  80, PickupDrawPhase::AboveUi, true  },  // 13 PICKUP_WATERING_CAN
+        {  80,  80, PickupDrawPhase::AboveUi, true  },  // 14 PICKUP_TACO
+        {  78,  52, PickupDrawPhase::AboveUi, true  },  // 15 PICKUP_NOTE
+        {  50,  70, PickupDrawPhase::FieldCard, true  },  // 16 PICKUP_USABLE_SEED_PACKET
+        {  80,  80, PickupDrawPhase::AboveUi, false },  // 17 PICKUP_PRESENT_PLANT（不改绘制阶段）
+        {  91,  78, PickupDrawPhase::AboveUi, true  },  // 18 PICKUP_AWARD_MONEY_BAG
+        {  80,  80, PickupDrawPhase::AboveUi, false },  // 19 PICKUP_AWARD_PRESENT（不改绘制阶段）
+        {  91,  78, PickupDrawPhase::AboveUi, true  },  // 20 PICKUP_AWARD_BAG_DIAMOND（共体）
+        { 157, 269, PickupDrawPhase::AboveUi, true  },  // 21 PICKUP_AWARD_SILVER_SUNFLOWER
+        { 157, 269, PickupDrawPhase::AboveUi, true  },  // 22 PICKUP_AWARD_GOLD_SUNFLOWER（共体）
+        {  57,  66, PickupDrawPhase::AboveUi, true  },  // 23 PICKUP_CHOCOLATE
+        {  57,  66, PickupDrawPhase::AboveUi, true  },  // 24 PICKUP_AWARD_CHOCOLATE（共体）
+        {  80,  80, PickupDrawPhase::AboveUi, true  },  // 25 PICKUP_PRESENT_MINIGAMES
+        {  80,  80, PickupDrawPhase::AboveUi, true  },  // 26 PICKUP_PRESENT_PUZZLE_MODE
+        {  80,  80, PickupDrawPhase::AboveUi, true  },  // 27 PICKUP_PRESENT_SURVIVAL_MODE
     };
-    static_assert(sizeof(kCoinSizeRows) / sizeof(kCoinSizeRows[0]) == (int)CoinType::COIN_PRESENT_SURVIVAL_MODE + 1,
-        "kCoinSizeRows 槽位须与 CoinType 枚举同步");
+    static_assert(sizeof(kPickupSizeRows) / sizeof(kPickupSizeRows[0]) == (int)PickupType::PICKUP_PRESENT_SURVIVAL_MODE + 1,
+        "kPickupSizeRows 槽位须与 PickupType 枚举同步");
 
-    if ((unsigned)mType < sizeof(kCoinSizeRows) / sizeof(kCoinSizeRows[0]) && kCoinSizeRows[(int)mType].mWidth != 0)
+    if ((unsigned)mType < sizeof(kPickupSizeRows) / sizeof(kPickupSizeRows[0]) && kPickupSizeRows[(int)mType].mWidth != 0)
     {
-        const auto& aRow = kCoinSizeRows[(int)mType];
+        const auto& aRow = kPickupSizeRows[(int)mType];
         mWidth = aRow.mWidth;
         mHeight = aRow.mHeight;
         if (aRow.mSetPhase)
@@ -212,7 +242,7 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         }
     }
 
-    // 表外特例：礼物内容挑选（原 COIN_PRESENT_PLANT/COIN_AWARD_PRESENT 分支体）
+    // 表外特例：礼物内容挑选（原 PICKUP_PRESENT_PLANT/PICKUP_AWARD_PRESENT 分支体）
     if (HasGift(mType))
     {
         TOD_ASSERT(mBoard);
@@ -220,7 +250,7 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         if (mApp->IsSurvivalEndless(mApp->mGameMode) || mApp->IsEndlessIZombie(mApp->mGameMode) || mApp->IsEndlessScaryPotter(mApp->mGameMode))
         {
             SeedType aSeedType = mApp->mZenGarden->PickRandomSeedType();
-            mGift->InitializePottedPlant(aSeedType);
+            GiftPlant()->InitializePottedPlant(aSeedType);
         }
         else
         {
@@ -229,42 +259,42 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
             if ((unsigned)aBackground < (unsigned)(sizeof(kPresentSeeds) / sizeof(kPresentSeeds[0])) &&
                 kPresentSeeds[aBackground].mSeedList != nullptr)
             {
-                mGift->InitializePottedPlant(
+                GiftPlant()->InitializePottedPlant(
                     TodPickFromList(kPresentSeeds[aBackground].mSeedList, kPresentSeeds[aBackground].mCount));
             }
             else
             {
                 SeedType aSeedType = mApp->mZenGarden->PickRandomSeedType();
-                mGift->InitializePottedPlant(aSeedType);
+                GiftPlant()->InitializePottedPlant(aSeedType);
             }
         }
     }
 
-    switch (mCoinMotion)
+    switch (mPickupMotion)
     {
-    case CoinMotion::COIN_MOTION_FROM_SKY: {
+    case PickupMotion::PICKUP_MOTION_FROM_SKY: {
         mVelY = 0.67f;
         mVelX = 0.0f;
         mGroundY = Rand(250) + 300;
         break;
     }
-    case CoinMotion::COIN_MOTION_FROM_SKY_SLOW: {
+    case PickupMotion::PICKUP_MOTION_FROM_SKY_SLOW: {
         mVelY = 0.33f;
         mVelX = 0.0f;
         mGroundY = Rand(250) + 300;
         break;
     }
-    case CoinMotion::COIN_MOTION_FROM_PLANT: {
+    case PickupMotion::PICKUP_MOTION_FROM_PLANT: {
         mVelY = -1.7f - RandRangeFloat(0.0f, 1.7f);
         mVelX = -0.4f + RandRangeFloat(0.0f, 0.8f);
-        mGroundY = mPosY + 15 + Rand(20);
+        mGroundY = mY + 15 + Rand(20);
         mScale = 0.4f;
         break;
     }
-    case CoinMotion::COIN_MOTION_COIN: {
+    case PickupMotion::PICKUP_MOTION_TOSS: {
         mVelY = -3.0f - RandRangeFloat(0.0f, 2.0f);
         mVelX = -0.5f + RandRangeFloat(0.0f, 1.0f);
-        mGroundY = mPosY + 45 + Rand(20);
+        mGroundY = mY + 45 + Rand(20);
         if (mGroundY > 521)
         {
             mGroundY = 521;
@@ -273,44 +303,44 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         {
             mGroundY = 80;
         }
-        if (mType == CoinType::COIN_AWARD_SILVER_SUNFLOWER || mType == CoinType::COIN_AWARD_GOLD_SUNFLOWER)
+        if (mType == PickupType::PICKUP_AWARD_SILVER_SUNFLOWER || mType == PickupType::PICKUP_AWARD_GOLD_SUNFLOWER)
         {
-            mPosY -= 100.0f;
-            mGroundY = mPosY + 45.0f;
+            mY -= 100.0f;
+            mGroundY = mY + 45.0f;
             if (mGroundY > 400)
             {
                 mGroundY = 400;
             }
         }
-        if (mType == CoinType::COIN_FINAL_SEED_PACKET || mType == CoinType::COIN_USABLE_SEED_PACKET || mType == CoinType::COIN_TROPHY ||
-            mType == CoinType::COIN_SHOVEL || mType == CoinType::COIN_CARKEYS || mType == CoinType::COIN_ALMANAC ||
-            mType == CoinType::COIN_VASE || mType == CoinType::COIN_WATERING_CAN || mType == CoinType::COIN_TACO ||
-            mType == CoinType::COIN_NOTE)
+        if (mType == PickupType::PICKUP_FINAL_SEED_PACKET || mType == PickupType::PICKUP_USABLE_SEED_PACKET || mType == PickupType::PICKUP_TROPHY ||
+            mType == PickupType::PICKUP_SHOVEL || mType == PickupType::PICKUP_CARKEYS || mType == PickupType::PICKUP_ALMANAC ||
+            mType == PickupType::PICKUP_VASE || mType == PickupType::PICKUP_WATERING_CAN || mType == PickupType::PICKUP_TACO ||
+            mType == PickupType::PICKUP_NOTE)
         {
             mGroundY -= 30;
         }
         break;
     }
-    case CoinMotion::COIN_MOTION_LAWNMOWER_COIN: {
+    case PickupMotion::PICKUP_MOTION_LAWNMOWER_COIN: {
         mVelY = 0.0f;
         mVelX = 0.0f;
         mGroundY = 600;
         Collect();
         break;
     }
-    case CoinMotion::COIN_MOTION_FROM_PRESENT: {
+    case PickupMotion::PICKUP_MOTION_FROM_PRESENT: {
         mVelY = 0.0f;
         mVelX = 0.0f;
         mGroundY = 600;
-        mDrawPhase = CoinDrawPhase::RewardSpread;
+        mDrawPhase = PickupDrawPhase::RewardSpread;
         break;
     }
-    case CoinMotion::COIN_MOTION_FROM_BOSS: {
+    case PickupMotion::PICKUP_MOTION_FROM_BOSS: {
         mVelY = -5.0f;
         mVelX = -3.0f;
-        mPosX = 750.0f;
-        mPosY = mType == CoinType::COIN_AWARD_SILVER_SUNFLOWER ? 130.0f : 245.0f;
-        mGroundY = mPosY + 40;
+        mX = 750.0f;
+        mY = mType == PickupType::PICKUP_AWARD_SILVER_SUNFLOWER ? 130.0f : 245.0f;
+        mGroundY = mY + 40;
         break;
     }
     default:
@@ -318,11 +348,11 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
         break;
     }
     float aScale;
-    if (mType == CoinType::COIN_SMALLSUN)
+    if (mType == PickupType::PICKUP_SMALLSUN)
     {
         aScale = 0.5f;
     }
-    else if (mType == CoinType::COIN_LARGESUN)
+    else if (mType == PickupType::PICKUP_LARGESUN)
     {
         aScale = 2.0f;
     }
@@ -332,39 +362,39 @@ void Coin::CoinInitialize(int theX, int theY, CoinType theCoinType, CoinMotion t
     }
     mScale *= aScale;
 
-    if (mCoinMotion != CoinMotion::COIN_MOTION_FROM_PRESENT)
+    if (mPickupMotion != PickupMotion::PICKUP_MOTION_FROM_PRESENT)
     {
         PlayLaunchSound();
     }
 }
 
-bool Coin::IsMoney(CoinType theType)
+bool Pickup::IsMoney(PickupType theType)
 {
     // 这个函数原本是完全没有的，但是由于在 Board 中涉及到，并且感觉能在需要添加新钱币种类的时候提供方便，所以就留下来了
-    return theType == CoinType::COIN_SILVER || theType == CoinType::COIN_GOLD || theType == CoinType::COIN_DIAMOND;
+    return theType == PickupType::PICKUP_SILVER || theType == PickupType::PICKUP_GOLD || theType == PickupType::PICKUP_DIAMOND;
 }
 
 //0x430970
-bool Coin::IsMoney()
+bool Pickup::IsMoney()
 {
     return IsMoney(mType);
 }
 
 //0x430990
-bool Coin::IsSun()
+bool Pickup::IsSun()
 {
-    return mType == CoinType::COIN_SUN || mType == CoinType::COIN_SMALLSUN || mType == CoinType::COIN_LARGESUN;
+    return mType == PickupType::PICKUP_SUN || mType == PickupType::PICKUP_SMALLSUN || mType == PickupType::PICKUP_LARGESUN;
 }
 
 //0x4309B0
-bool Coin::IsPresentWithAdvice()
+bool Pickup::IsPresentWithAdvice()
 {
-    return mType == CoinType::COIN_PRESENT_MINIGAMES || mType == CoinType::COIN_PRESENT_PUZZLE_MODE || mType == CoinType::COIN_PRESENT_SURVIVAL_MODE;
+    return mType == PickupType::PICKUP_PRESENT_MINIGAMES || mType == PickupType::PICKUP_PRESENT_PUZZLE_MODE || mType == PickupType::PICKUP_PRESENT_SURVIVAL_MODE;
 }
 
 //0x4309D0
 // GOTY @Patoke: 0x4336C0
-void Coin::ScoreCoin()
+void Pickup::ScorePickup()
 {
     Die();
 
@@ -375,14 +405,14 @@ void Coin::ScoreCoin()
     }
     else if (IsMoney())
     {
-        int aCoinValue = Coin::GetCoinValue(mType);
+        int aCoinValue = Pickup::GetCoinValue(mType);
         mApp->mPlayerInfo->AddCoins(aCoinValue);
         if (mBoard)
         {
             mBoard->mCoinsCollected += aCoinValue;
 
             // @Patoke: implemented
-            if (mType == CoinType::COIN_SILVER || mType == CoinType::COIN_GOLD) {
+            if (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD) {
                 mBoard->mLevelCoinsCollected++;
                 if (mBoard->mLevelCoinsCollected == 30 && mApp->mPlayerInfo->mCoins != 0)
                     ReportAchievement::GiveAchievement(mApp, PennyPincher, true);
@@ -390,16 +420,16 @@ void Coin::ScoreCoin()
         }
     }
 
-    if (mType == CoinType::COIN_DIAMOND && mBoard)
+    if (mType == PickupType::PICKUP_DIAMOND && mBoard)
     {
         mBoard->mDiamondsCollected++;
     }
 }
 
-void Coin::UpdateFade()
+void Pickup::UpdateFade()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    if (mApp->IsEndlessIZombie(mApp->mGameMode) || mApp->IsEndlessScaryPotter(mApp->mGameMode) || mType == CoinType::COIN_NOTE || !IsLevelAward())
+    if (mApp->IsEndlessIZombie(mApp->mGameMode) || mApp->IsEndlessScaryPotter(mApp->mGameMode) || mType == PickupType::PICKUP_NOTE || !IsLevelAward())
     {
         if (nowNs >= mFadeEndTimeNs)
         {
@@ -411,15 +441,15 @@ void Coin::UpdateFade()
 }
 
 //0x430AC0
-void Coin::UpdateFall()
+void Pickup::UpdateFall()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     if (Sexy::gUpdateIntervalNs == 0) return;
     bool disappearActive=false;
-    if (mCoinMotion == CoinMotion::COIN_MOTION_FROM_PRESENT)
+    if (mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PRESENT)
     {
-        mPosX += Sexy::UpdateDelta(mVelX);
-        mPosY += Sexy::UpdateDelta(mVelY);
+        mX += Sexy::UpdateDelta(mVelX);
+        mY += Sexy::UpdateDelta(mVelY);
         const float decay = std::max(0.0f, 1.0f - Sexy::UpdateDelta(0.05f));
         mVelX *= decay;
         mVelY *= decay;
@@ -428,27 +458,27 @@ void Coin::UpdateFall()
             Collect();
         }
     }
-    else if (mPosY + Sexy::UpdateDelta(mVelY) < mGroundY)
+    else if (mY + Sexy::UpdateDelta(mVelY) < mGroundY)
     {
-        mPosY += Sexy::UpdateDelta(mVelY);
-        if (mCoinMotion == CoinMotion::COIN_MOTION_FROM_PLANT)
+        mY += Sexy::UpdateDelta(mVelY);
+        if (mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PLANT)
         {
             mVelY += Sexy::UpdateDelta(0.09f);
         }
-        else if (mCoinMotion == CoinMotion::COIN_MOTION_COIN || mCoinMotion == CoinMotion::COIN_MOTION_FROM_BOSS)
+        else if (mPickupMotion == PickupMotion::PICKUP_MOTION_TOSS || mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_BOSS)
         {
             mVelY += Sexy::UpdateDelta(0.15f);
         }
 
-        mPosX += Sexy::UpdateDelta(mVelX);
-        if (mPosX > BOARD_WIDTH - mWidth && mCoinMotion != CoinMotion::COIN_MOTION_FROM_BOSS)
+        mX += Sexy::UpdateDelta(mVelX);
+        if (mX > BOARD_WIDTH - mWidth && mPickupMotion != PickupMotion::PICKUP_MOTION_FROM_BOSS)
         {
-            mPosX = BOARD_WIDTH - mWidth;
+            mX = BOARD_WIDTH - mWidth;
             mVelX = -0.4f - RandRangeFloat(0.0f, 0.4f);
         }
-        else if (mPosX < 0.0f)
+        else if (mX < 0.0f)
         {
-            mPosX = 0.0f;
+            mX = 0.0f;
             mVelX = 0.4f + RandRangeFloat(0.0f, 0.4f);
         }
     }
@@ -459,51 +489,51 @@ void Coin::UpdateFall()
             float aParticleOffsetX = mWidth / 2;
             float aParticleOffsetY = mHeight / 2 - 60;
 
-            // B 形态 -> 常量表 kCoinArrowOffsets（原 5 支链合并；行序 = CoinType
+            // B 形态 -> 常量表 kPickupArrowOffsets（原 5 支链合并；行序 = PickupType
             // 枚举序 0..27，count_last=末值 PRESENT_SURVIVAL_MODE 锚定）。IsMoney()/
             // IsPresentWithAdvice() 谓词槽位与字面 mType 槽位互不重叠，{0,0} 槽 =
             // 原链不匹配（不修正）。
-            static constexpr struct { float mOffX; float mOffY; } kCoinArrowOffsets[] = {
-                {  0.0f,   0.0f },  // 0 COIN_NONE（原链不匹配）
-                { 12.0f,  21.0f },  // 1 COIN_SILVER（原 IsMoney 支）
-                { 12.0f,  21.0f },  // 2 COIN_GOLD（原 IsMoney 支）
-                { 12.0f,  21.0f },  // 3 COIN_DIAMOND（原 IsMoney 支）
-                {  0.0f,   0.0f },  // 4 COIN_SUN（原链不匹配）
-                {  0.0f,   0.0f },  // 5 COIN_SMALLSUN（原链不匹配）
-                {  0.0f,   0.0f },  // 6 COIN_LARGESUN（原链不匹配）
-                {  0.0f,   0.0f },  // 7 COIN_FINAL_SEED_PACKET（原链不匹配）
-                {  2.0f,   0.0f },  // 8 COIN_TROPHY
-                {  0.0f,   0.0f },  // 9 COIN_SHOVEL（原链不匹配）
-                {  0.0f,   0.0f },  // 10 COIN_ALMANAC（原链不匹配）
-                {  0.0f,   0.0f },  // 11 COIN_CARKEYS（原链不匹配）
-                {  0.0f,   0.0f },  // 12 COIN_VASE（原链不匹配）
-                {  0.0f,   0.0f },  // 13 COIN_WATERING_CAN（原链不匹配）
-                {  0.0f,   0.0f },  // 14 COIN_TACO（原链不匹配）
-                {  0.0f,   0.0f },  // 15 COIN_NOTE（原链不匹配）
-                {  0.0f,   0.0f },  // 16 COIN_USABLE_SEED_PACKET（原链不匹配）
-                {  0.0f,   0.0f },  // 17 COIN_PRESENT_PLANT（原链不匹配）
-                {  2.0f,  -2.0f },  // 18 COIN_AWARD_MONEY_BAG
-                {  0.0f, -20.0f },  // 19 COIN_AWARD_PRESENT
-                {  2.0f,  -2.0f },  // 20 COIN_AWARD_BAG_DIAMOND（共体）
-                { -6.0f, -40.0f },  // 21 COIN_AWARD_SILVER_SUNFLOWER
-                { -6.0f, -40.0f },  // 22 COIN_AWARD_GOLD_SUNFLOWER（共体）
-                {  0.0f,   0.0f },  // 23 COIN_CHOCOLATE（原链不匹配）
-                {  0.0f,   0.0f },  // 24 COIN_AWARD_CHOCOLATE（原链不匹配）
-                {  0.0f, -20.0f },  // 25 COIN_PRESENT_MINIGAMES（原 IsPresentWithAdvice 支）
-                {  0.0f, -20.0f },  // 26 COIN_PRESENT_PUZZLE_MODE（共体）
-                {  0.0f, -20.0f },  // 27 COIN_PRESENT_SURVIVAL_MODE（共体）
+            static constexpr struct { float mOffX; float mOffY; } kPickupArrowOffsets[] = {
+                {  0.0f,   0.0f },  // 0 PICKUP_NONE（原链不匹配）
+                { 12.0f,  21.0f },  // 1 PICKUP_SILVER（原 IsMoney 支）
+                { 12.0f,  21.0f },  // 2 PICKUP_GOLD（原 IsMoney 支）
+                { 12.0f,  21.0f },  // 3 PICKUP_DIAMOND（原 IsMoney 支）
+                {  0.0f,   0.0f },  // 4 PICKUP_SUN（原链不匹配）
+                {  0.0f,   0.0f },  // 5 PICKUP_SMALLSUN（原链不匹配）
+                {  0.0f,   0.0f },  // 6 PICKUP_LARGESUN（原链不匹配）
+                {  0.0f,   0.0f },  // 7 PICKUP_FINAL_SEED_PACKET（原链不匹配）
+                {  2.0f,   0.0f },  // 8 PICKUP_TROPHY
+                {  0.0f,   0.0f },  // 9 PICKUP_SHOVEL（原链不匹配）
+                {  0.0f,   0.0f },  // 10 PICKUP_ALMANAC（原链不匹配）
+                {  0.0f,   0.0f },  // 11 PICKUP_CARKEYS（原链不匹配）
+                {  0.0f,   0.0f },  // 12 PICKUP_VASE（原链不匹配）
+                {  0.0f,   0.0f },  // 13 PICKUP_WATERING_CAN（原链不匹配）
+                {  0.0f,   0.0f },  // 14 PICKUP_TACO（原链不匹配）
+                {  0.0f,   0.0f },  // 15 PICKUP_NOTE（原链不匹配）
+                {  0.0f,   0.0f },  // 16 PICKUP_USABLE_SEED_PACKET（原链不匹配）
+                {  0.0f,   0.0f },  // 17 PICKUP_PRESENT_PLANT（原链不匹配）
+                {  2.0f,  -2.0f },  // 18 PICKUP_AWARD_MONEY_BAG
+                {  0.0f, -20.0f },  // 19 PICKUP_AWARD_PRESENT
+                {  2.0f,  -2.0f },  // 20 PICKUP_AWARD_BAG_DIAMOND（共体）
+                { -6.0f, -40.0f },  // 21 PICKUP_AWARD_SILVER_SUNFLOWER
+                { -6.0f, -40.0f },  // 22 PICKUP_AWARD_GOLD_SUNFLOWER（共体）
+                {  0.0f,   0.0f },  // 23 PICKUP_CHOCOLATE（原链不匹配）
+                {  0.0f,   0.0f },  // 24 PICKUP_AWARD_CHOCOLATE（原链不匹配）
+                {  0.0f, -20.0f },  // 25 PICKUP_PRESENT_MINIGAMES（原 IsPresentWithAdvice 支）
+                {  0.0f, -20.0f },  // 26 PICKUP_PRESENT_PUZZLE_MODE（共体）
+                {  0.0f, -20.0f },  // 27 PICKUP_PRESENT_SURVIVAL_MODE（共体）
             };
-            static_assert(sizeof(kCoinArrowOffsets) / sizeof(kCoinArrowOffsets[0]) == (int)CoinType::COIN_PRESENT_SURVIVAL_MODE + 1,
-                "kCoinArrowOffsets 槽位须与 CoinType 枚举同步");
+            static_assert(sizeof(kPickupArrowOffsets) / sizeof(kPickupArrowOffsets[0]) == (int)PickupType::PICKUP_PRESENT_SURVIVAL_MODE + 1,
+                "kPickupArrowOffsets 槽位须与 PickupType 枚举同步");
 
-            if ((unsigned)mType < sizeof(kCoinArrowOffsets) / sizeof(kCoinArrowOffsets[0]))
+            if ((unsigned)mType < sizeof(kPickupArrowOffsets) / sizeof(kPickupArrowOffsets[0]))
             {
-                aParticleOffsetX += kCoinArrowOffsets[(int)mType].mOffX;
-                aParticleOffsetY += kCoinArrowOffsets[(int)mType].mOffY;
+                aParticleOffsetX += kPickupArrowOffsets[(int)mType].mOffX;
+                aParticleOffsetY += kPickupArrowOffsets[(int)mType].mOffY;
             }
 
             ParticleEffect aEffect;
-            if (mType == CoinType::COIN_FINAL_SEED_PACKET)
+            if (mType == PickupType::PICKUP_FINAL_SEED_PACKET)
             {
                 aEffect = ParticleEffect::PARTICLE_SEED_PACKET;
             }
@@ -516,7 +546,7 @@ void Coin::UpdateFall()
                 aEffect = ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW;
             }
 
-            TodParticleCluster* aParticle = mApp->AddTodParticle(mPosX + aParticleOffsetX, mPosY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            TodParticleCluster* aParticle = mApp->AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
             AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
             mHasBouncyArrow = true;
         }
@@ -527,11 +557,11 @@ void Coin::UpdateFall()
             PlayGroundSound();
         }
 
-        mPosY = mGroundY;
-        mPosX = FloatRoundToInt(mPosX);
+        mY = mGroundY;
+        mX = FloatRoundToInt(mX);
 
 
-        if (mApp->mGameMode != GameMode::GAMEMODE_MINIGAME_LAST_STAND || mBoard == nullptr || 
+        if (mApp->mGameMode != GameMode::GAMEMODE_MINIGAME_LAST_STAND || mBoard == nullptr ||
             mBoard->mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_LAST_STAND_ONSLAUGHT)
         {
             if (!IsLevelAward() && !IsPresentWithAdvice())
@@ -547,7 +577,7 @@ void Coin::UpdateFall()
         }
     }
 
-    if (mCoinMotion == CoinMotion::COIN_MOTION_FROM_PLANT)
+    if (mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PLANT)
     {
         float aFinalScale = GetSunScale();
         if (mScale < aFinalScale)
@@ -566,12 +596,12 @@ void Coin::UpdateFall()
 
 //0x430E40
 // GOTY @Patoke: 0x433BD0
-void Coin::UpdateCollected()
+void Pickup::UpdateCollected()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     if (Sexy::gUpdateIntervalNs == 0) return;
-    const bool disappearActive=mType==CoinType::COIN_AWARD_PRESENT || mType==CoinType::COIN_PRESENT_PLANT ||
-        mType==CoinType::COIN_USABLE_SEED_PACKET || IsLevelAward();
+    const bool disappearActive=mType==PickupType::PICKUP_AWARD_PRESENT || mType==PickupType::PICKUP_PRESENT_PLANT ||
+        mType==PickupType::PICKUP_USABLE_SEED_PACKET || IsLevelAward();
     if(!disappearActive && mDisappearStartTimeNs!=INT64_MAX)
         mDisappearStartTimeNs=ReanimClock::Add(mDisappearStartTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
     int aDestX, aDestY;
@@ -607,7 +637,7 @@ void Coin::UpdateCollected()
         aDestX = 35;
         aDestY = 487;
     }
-    else if(mType == CoinType::COIN_AWARD_PRESENT || mType == CoinType::COIN_PRESENT_PLANT)
+    else if(mType == PickupType::PICKUP_AWARD_PRESENT || mType == PickupType::PICKUP_PRESENT_PLANT)
     {
         if(mDisappearStartTimeNs==INT64_MAX)
             mDisappearStartTimeNs=ReanimClock::Subtract(nowNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
@@ -620,7 +650,7 @@ void Coin::UpdateCollected()
     }
     else if (!IsLevelAward())
     {
-        if (mType == CoinType::COIN_USABLE_SEED_PACKET)
+        if (mType == PickupType::PICKUP_USABLE_SEED_PACKET)
         {
             if(mDisappearStartTimeNs==INT64_MAX)
             mDisappearStartTimeNs=ReanimClock::Subtract(nowNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
@@ -640,15 +670,15 @@ void Coin::UpdateCollected()
     {
         mScale = TodAnimateCurveNs(0, 4'000'000'000LL, ReanimClock::Subtract(nowNs,mDisappearStartTimeNs),
             1.01f, 2.0f, Curves::EaseInOut);
-        mPosX = TodAnimateCurveNs(0, 3'500'000'000LL, ReanimClock::Subtract(nowNs,mDisappearStartTimeNs),
+        mX = TodAnimateCurveNs(0, 3'500'000'000LL, ReanimClock::Subtract(nowNs,mDisappearStartTimeNs),
             mOrigin.x, static_cast<float>(aDestX), Curves::EaseOut);
-        mPosY = TodAnimateCurveNs(0, 3'500'000'000LL, ReanimClock::Subtract(nowNs,mDisappearStartTimeNs),
+        mY = TodAnimateCurveNs(0, 3'500'000'000LL, ReanimClock::Subtract(nowNs,mDisappearStartTimeNs),
             mOrigin.y, static_cast<float>(aDestY), Curves::EaseOut);
         return;
     }
 
-    const float deltaX = static_cast<float>(aDestX) - mPosX;
-    const float deltaY = static_cast<float>(aDestY) - mPosY;
+    const float deltaX = static_cast<float>(aDestX) - mX;
+    const float deltaY = static_cast<float>(aDestY) - mY;
     mCollectionDistance = std::sqrt(deltaX * deltaX + deltaY * deltaY);
     // The original pursuit step reaches its destination after 21 legacy
     // intervals. A longer actual interval must stop there: extrapolating past
@@ -656,14 +686,14 @@ void Coin::UpdateCollected()
     // converge. Keep the ordinary-step arithmetic and scoring order intact.
     if (Sexy::gUpdateIntervalNs >= 210'000'000ULL)
     {
-        mPosX = static_cast<float>(aDestX);
-        mPosY = static_cast<float>(aDestY);
+        mX = static_cast<float>(aDestX);
+        mY = static_cast<float>(aDestY);
         mCollectionDistance = 0.0f;
     }
     else
     {
-        mPosX += Sexy::UpdateDelta(deltaX / 21.0f);
-        mPosY += Sexy::UpdateDelta(deltaY / 21.0f);
+        mX += Sexy::UpdateDelta(deltaX / 21.0f);
+        mY += Sexy::UpdateDelta(deltaY / 21.0f);
     }
 
     if (IsPresentWithAdvice())
@@ -672,12 +702,12 @@ void Coin::UpdateCollected()
         {
             if (!mBoard->mHelpDisplayed[(int)AdviceType::ADVICE_UNLOCKED_MODE])
             {
-                if (mType == CoinType::COIN_PRESENT_MINIGAMES)
+                if (mType == PickupType::PICKUP_PRESENT_MINIGAMES)
                 {
                     // 注：此处的 theMessageStyle 参数，原版中为 MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE，内测版中为 MESSAGE_STYLE_HINT_TALL_8SECONDS
                     mBoard->DisplayAdvice(gStr.UNLOCKED_MINIGAMES, MessageStyle::MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE, AdviceType::ADVICE_UNLOCKED_MODE);
                 }
-                else if (mType == CoinType::COIN_PRESENT_PUZZLE_MODE)
+                else if (mType == PickupType::PICKUP_PRESENT_PUZZLE_MODE)
                 {
                     mBoard->DisplayAdvice(gStr.UNLOCKED_PUZZLE_MODE, MessageStyle::MESSAGE_STYLE_HINT_TALL_UNLOCKMESSAGE, AdviceType::ADVICE_UNLOCKED_MODE);
                 }
@@ -701,7 +731,7 @@ void Coin::UpdateCollected()
 
         if (mCollectionDistance < aScoringDistance)
         {
-            ScoreCoin();
+            ScorePickup();
         }
 
         mScale = ClampFloat(mCollectionDistance * 0.05f, 0.5f, 1.0f);
@@ -710,7 +740,7 @@ void Coin::UpdateCollected()
 }
 
 //0x431500
-void Coin::Update()
+void Pickup::Update()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     if (mApp->mGameScene != GameScenes::SCENE_PLAYING && mApp->mGameScene != GameScenes::SCENE_AWARD && mBoard && !mBoard->mCutScene->ShouldRunUpsellBoard())
@@ -738,18 +768,18 @@ void Coin::Update()
     {
         float aOffsetX = 0.0f;
         float aOffsetY = 0.0f;
-        if (mType == CoinType::COIN_DIAMOND)
+        if (mType == PickupType::PICKUP_DIAMOND)
         {
             aOffsetX = 18.0f - 18.0f * mScale;
             aOffsetY = 13.0f - 13.0f * mScale;
         }
 
-        AttachmentUpdateAndMoveAt(mAttachmentID, mPosX + aOffsetX, mPosY + aOffsetY,
+        AttachmentUpdateAndMoveAt(mAttachmentID, mX + aOffsetX, mY + aOffsetY,
             mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
         AttachmentOverrideColor(mAttachmentID, GetColor());
         AttachmentOverrideScale(mAttachmentID, mScale);
 
-        if ((!mHitGround || mIsBeingCollected) && (mType == CoinType::COIN_SILVER || mType == CoinType::COIN_GOLD))
+        if ((!mHitGround || mIsBeingCollected) && (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD))
         {
             AttachmentOverrideColor(mAttachmentID, Color(0, 0, 0, 0));  // 运动中的金币和银币使用贴图，故以此法隐藏附件的动画
         }
@@ -757,7 +787,7 @@ void Coin::Update()
 }
 
 //0x4316F0
-Color Coin::GetColor()
+Color Pickup::GetColor()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     if ((IsSun() || IsMoney()) && mIsBeingCollected)
@@ -776,7 +806,7 @@ Color Coin::GetColor()
 }
 
 //0x4317D0
-SeedType Coin::GetFinalSeedPacketType()
+SeedType Pickup::GetFinalSeedPacketType()
 {
     if (mApp->IsFirstTimeAdventureMode() && mBoard && mBoard->mLevel <= 50)
     {
@@ -787,7 +817,7 @@ SeedType Coin::GetFinalSeedPacketType()
 }
 
 //0x431810
-void Coin::Draw(Graphics* g)
+void Pickup::Draw(Graphics* g)
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     struct RestoreTranslation
@@ -812,51 +842,50 @@ void Coin::Draw(Graphics* g)
             const float aFlightLengthSquared = aFlightX * aFlightX + aFlightY * aFlightY;
             // Project the simulated flight onto its original vector; shift only rendering.
             const float aProgress = aFlightLengthSquared > 0.0f ?
-                ClampFloat(((mPosX - mOrigin.x) * aFlightX +
-                    (mPosY - mOrigin.y) * aFlightY) / aFlightLengthSquared, 0.0f, 1.0f) : 1.0f;
+                ClampFloat(((mX - mOrigin.x) * aFlightX +
+                    (mY - mOrigin.y) * aFlightY) / aFlightLengthSquared, 0.0f, 1.0f) : 1.0f;
             g->TranslateF(mApp->mScreenBounds.mX * aProgress, 0.0f);
         }
     }
 
     g->mColor = GetColor();
-    if (mType == CoinType::COIN_DIAMOND)
+    if (mType == PickupType::PICKUP_DIAMOND)
     {
         g->mColorizeImages = true;
-        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mPosX - 56.0f, mPosY - 66.0f);
+        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mX - 56.0f, mY - 66.0f);
         g->mColorizeImages = false;
     }
-    if (mType == CoinType::COIN_PRESENT_PLANT)
+    if (mType == PickupType::PICKUP_PRESENT_PLANT)
     {
         g->mColorizeImages = true;
-        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mPosX - 50.0f, mPosY - 64.0f);
+        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mX - 50.0f, mY - 64.0f);
         g->mColorizeImages = false;
     }
-    if (mType == CoinType::COIN_AWARD_PRESENT && mIsBeingCollected)
+    if (mType == PickupType::PICKUP_AWARD_PRESENT && mIsBeingCollected)
     {
         g->mColorizeImages = true;
-        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mPosX - 50.0f, mPosY - 64.0f);
+        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mX - 50.0f, mY - 64.0f);
         g->mColorizeImages = false;
     }
-    if (mType == CoinType::COIN_CHOCOLATE || mType == CoinType::COIN_AWARD_CHOCOLATE)
+    if (mType == PickupType::PICKUP_CHOCOLATE || mType == PickupType::PICKUP_AWARD_CHOCOLATE)
     {
         g->mColorizeImages = true;
-        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mPosX - 56.0f, mPosY - 50.0f);
+        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mX - 56.0f, mY - 50.0f);
         g->mColorizeImages = false;
     }
 
     if (mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
     {
         Graphics theAttachmentGraphics(*g);
-        MakeParentGraphicsFrame(&theAttachmentGraphics);
         AttachmentDraw(mAttachmentID, &theAttachmentGraphics, false, mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
     }
 
-    if ((mType == CoinType::COIN_SILVER || mType == CoinType::COIN_GOLD) && mHitGround && !mIsBeingCollected)
+    if ((mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD) && mHitGround && !mIsBeingCollected)
     {
         return;
     }
 
-    if (mType == CoinType::COIN_DIAMOND)
+    if (mType == PickupType::PICKUP_DIAMOND)
     {
         return;
     }
@@ -867,10 +896,10 @@ void Coin::Draw(Graphics* g)
         g->mColor = aFlashingColor;
     }
 
-    if (mType == CoinType::COIN_SILVER || mType == CoinType::COIN_GOLD)
+    if (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD)
     {
         g->mColorizeImages = true;
-        TodDrawImageCenterScaledF(g, IMAGE_REANIM_COINGLOW, mPosX - 14.0f, mPosY - 12.0f, mScale, mScale);
+        TodDrawImageCenterScaledF(g, IMAGE_REANIM_COINGLOW, mX - 14.0f, mY - 12.0f, mScale, mScale);
         g->mColorizeImages = false;
     }
 
@@ -881,22 +910,23 @@ void Coin::Draw(Graphics* g)
         return;
     }
 
-    if (mType == CoinType::COIN_FINAL_SEED_PACKET)
+    if (mType == PickupType::PICKUP_FINAL_SEED_PACKET)
     {
         SeedType aSeedType = GetFinalSeedPacketType();
         g->SetScale(mScale, mScale, 0.0f, 0.0f);
-        DrawSeedPacket(g, 0.5f * (mWidth - mScale * mWidth) + mPosX, 0.5f * (mHeight - mScale * mHeight) + mPosY, aSeedType, SeedType::SEED_NONE, 0.0f, 255, true, false);
+        DrawSeedPacket(g, 0.5f * (mWidth - mScale * mWidth) + mX, 0.5f * (mHeight - mScale * mHeight) + mY, aSeedType, SeedType::SEED_NONE, 0.0f, 255, true, false);
         g->SetScale(1.0f, 1.0f, 0.0f, 0.0f);
         return;
     }
 
     if (HasGift(mType) && mIsBeingCollected)
     {
-        mApp->mZenGarden->DrawPottedPlantIcon(static_cast<std::int64_t>(mBoard->mLevelTimeNs), g, mPosX + 10.0f, mPosY - 20.0f, mGift);
+        if (auto* gift = GiftPlant())
+            mApp->mZenGarden->DrawPottedPlantIcon(mBoard->mLevelTimeNs, g, mX + 10.0f, mY - 20.0f, gift);
         return;
     }
 
-    if (mType == CoinType::COIN_USABLE_SEED_PACKET)
+    if (mType == PickupType::PICKUP_USABLE_SEED_PACKET)
     {
         int aGrayness = 255;
         if (!mIsBeingCollected)
@@ -909,7 +939,7 @@ void Coin::Draw(Graphics* g)
         }
 
         g->mColorizeImages = true;
-        DrawSeedPacket(g, (int)mPosX, (int)mPosY, mCard.seed, SeedType::SEED_NONE, 0.0f, aGrayness, false, false);
+        DrawSeedPacket(g, (int)mX, (int)mY, mCard.seed, SeedType::SEED_NONE, 0.0f, aGrayness, false, false);
         g->mColorizeImages = false;
         if (mIsBeingCollected)
             mBoard->DrawFieldCardSelection(g, *this);
@@ -917,53 +947,53 @@ void Coin::Draw(Graphics* g)
         return;
     }
 
-    // B 形态 -> 常量表 kCoinDrawRows（原 19 支链合并；行序 = CoinType 枚举序
+    // B 形态 -> 常量表 kPickupDrawRows（原 19 支链合并；行序 = PickupType 枚举序
     // 0..27，count_last=末值 PRESENT_SURVIVAL_MODE 锚定）。mCentered = 原链
     // "-= mWidth/2、-= mHeight/2"（整数除法保留在应用处）；nullptr 槽 = 表外
     // 预检（Sun 族/两种卡包）或原 default（NONE/DIAMOND 不在此绘制）。
     // Source PNG dimensions are resolved offline: Scary_Pot is 240x202 and
     // Sunflower_trophy is 314x269; other entries use their complete image.
-    static constexpr struct { Image* const* mImage; TextureRegion mSource; float mOffX; float mOffY; float mScaleMul; bool mCentered; } kCoinDrawRows[] = {
-        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 0 COIN_NONE
-        { &IMAGE_REANIM_COIN_SILVER_DOLLAR, {0, 0, 1, 1, 43, 40},         8.0f,  10.0f, 1.0f, false },  // 1 COIN_SILVER
-        { &IMAGE_REANIM_COIN_GOLD_DOLLAR,   {0, 0, 1, 1, 45, 45},         8.0f,  10.0f, 1.0f, false },  // 2 COIN_GOLD
-        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 3 COIN_DIAMOND
-        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 4 COIN_SUN
-        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 5 COIN_SMALLSUN
-        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 6 COIN_LARGESUN
-        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 7 COIN_FINAL_SEED_PACKET
-        { &IMAGE_TROPHY_HI_RES,             {0, 0, 1, 1, 166, 136},       0.0f,   0.0f, 0.5f, true  },  // 8 COIN_TROPHY
-        { &IMAGE_SHOVEL_HI_RES,             {0, 0, 1, 1, 116, 125},     -20.0f, -20.0f, 0.5f, false },  // 9 COIN_SHOVEL
-        { &IMAGE_ALMANAC,                   {0, 0, 1, 1, 80, 80},         0.0f,   0.0f, 1.0f, false },  // 10 COIN_ALMANAC
-        { &IMAGE_CARKEYS,                   {0, 0, 1, 1, 80, 80},         0.0f,   0.0f, 1.0f, false },  // 11 COIN_CARKEYS
-        { &IMAGE_SCARY_POT,                 {0, 0, 1.0f/3.0f, .5f, 80, 101}, 0.0f, 0.0f, 1.0f, false },  // 12 COIN_VASE
-        { &IMAGE_WATERINGCAN,               {0, 0, 1, 1, 80, 80},         0.0f,   0.0f, 1.0f, false },  // 13 COIN_WATERING_CAN
-        { &IMAGE_TACO,                      {0, 0, 1, 1, 80, 80},         0.0f,   0.0f, 1.0f, false },  // 14 COIN_TACO
-        { &IMAGE_ZOMBIE_NOTE_SMALL,         {0, 0, 1, 1, 78, 52},         0.0f,   0.0f, 1.0f, false },  // 15 COIN_NOTE
-        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 16 COIN_USABLE_SEED_PACKET
-        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 17 COIN_PRESENT_PLANT
-        { &IMAGE_MONEYBAG_HI_RES,           {0, 0, 1, 1, 182, 171},       0.0f,   0.0f, 0.5f, true  },  // 18 COIN_AWARD_MONEY_BAG
-        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 19 COIN_AWARD_PRESENT
-        { &IMAGE_MONEYBAG_HI_RES,           {0, 0, 1, 1, 182, 171},       0.0f,   0.0f, 0.5f, true  },  // 20 COIN_AWARD_BAG_DIAMOND
-        { &IMAGE_SUNFLOWER_TROPHY,          {0, 0, .5f, 1, 157, 269},    -5.0f,   0.0f, 0.6f, false },  // 21 COIN_AWARD_SILVER_SUNFLOWER
-        { &IMAGE_SUNFLOWER_TROPHY,          {.5f, 0, 1, 1, 157, 269},    -5.0f,   0.0f, 0.6f, false },  // 22 COIN_AWARD_GOLD_SUNFLOWER
-        { &IMAGE_CHOCOLATE,                 {0, 0, 1, 1, 57, 66},         0.0f,   0.0f, 1.0f, false },  // 23 COIN_CHOCOLATE
-        { &IMAGE_CHOCOLATE,                 {0, 0, 1, 1, 57, 66},         0.0f,   0.0f, 1.0f, false },  // 24 COIN_AWARD_CHOCOLATE
-        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 25 COIN_PRESENT_MINIGAMES
-        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 26 COIN_PRESENT_PUZZLE_MODE
-        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 27 COIN_PRESENT_SURVIVAL_MODE
+    static constexpr struct { Image* const* mImage; TextureRegion mSource; float mOffX; float mOffY; float mScaleMul; bool mCentered; } kPickupDrawRows[] = {
+        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 0 PICKUP_NONE
+        { &IMAGE_REANIM_COIN_SILVER_DOLLAR, {0, 0, 1, 1, 43, 40},         8.0f,  10.0f, 1.0f, false },  // 1 PICKUP_SILVER
+        { &IMAGE_REANIM_COIN_GOLD_DOLLAR,   {0, 0, 1, 1, 45, 45},         8.0f,  10.0f, 1.0f, false },  // 2 PICKUP_GOLD
+        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 3 PICKUP_DIAMOND
+        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 4 PICKUP_SUN
+        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 5 PICKUP_SMALLSUN
+        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 6 PICKUP_LARGESUN
+        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 7 PICKUP_FINAL_SEED_PACKET
+        { &IMAGE_TROPHY_HI_RES,             {0, 0, 1, 1, 166, 136},       0.0f,   0.0f, 0.5f, true  },  // 8 PICKUP_TROPHY
+        { &IMAGE_SHOVEL_HI_RES,             {0, 0, 1, 1, 116, 125},     -20.0f, -20.0f, 0.5f, false },  // 9 PICKUP_SHOVEL
+        { &IMAGE_ALMANAC,                   {0, 0, 1, 1, 80, 80},         0.0f,   0.0f, 1.0f, false },  // 10 PICKUP_ALMANAC
+        { &IMAGE_CARKEYS,                   {0, 0, 1, 1, 80, 80},         0.0f,   0.0f, 1.0f, false },  // 11 PICKUP_CARKEYS
+        { &IMAGE_SCARY_POT,                 {0, 0, 1.0f/3.0f, .5f, 80, 101}, 0.0f, 0.0f, 1.0f, false },  // 12 PICKUP_VASE
+        { &IMAGE_WATERINGCAN,               {0, 0, 1, 1, 80, 80},         0.0f,   0.0f, 1.0f, false },  // 13 PICKUP_WATERING_CAN
+        { &IMAGE_TACO,                      {0, 0, 1, 1, 80, 80},         0.0f,   0.0f, 1.0f, false },  // 14 PICKUP_TACO
+        { &IMAGE_ZOMBIE_NOTE_SMALL,         {0, 0, 1, 1, 78, 52},         0.0f,   0.0f, 1.0f, false },  // 15 PICKUP_NOTE
+        { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 16 PICKUP_USABLE_SEED_PACKET
+        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 17 PICKUP_PRESENT_PLANT
+        { &IMAGE_MONEYBAG_HI_RES,           {0, 0, 1, 1, 182, 171},       0.0f,   0.0f, 0.5f, true  },  // 18 PICKUP_AWARD_MONEY_BAG
+        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 19 PICKUP_AWARD_PRESENT
+        { &IMAGE_MONEYBAG_HI_RES,           {0, 0, 1, 1, 182, 171},       0.0f,   0.0f, 0.5f, true  },  // 20 PICKUP_AWARD_BAG_DIAMOND
+        { &IMAGE_SUNFLOWER_TROPHY,          {0, 0, .5f, 1, 157, 269},    -5.0f,   0.0f, 0.6f, false },  // 21 PICKUP_AWARD_SILVER_SUNFLOWER
+        { &IMAGE_SUNFLOWER_TROPHY,          {.5f, 0, 1, 1, 157, 269},    -5.0f,   0.0f, 0.6f, false },  // 22 PICKUP_AWARD_GOLD_SUNFLOWER
+        { &IMAGE_CHOCOLATE,                 {0, 0, 1, 1, 57, 66},         0.0f,   0.0f, 1.0f, false },  // 23 PICKUP_CHOCOLATE
+        { &IMAGE_CHOCOLATE,                 {0, 0, 1, 1, 57, 66},         0.0f,   0.0f, 1.0f, false },  // 24 PICKUP_AWARD_CHOCOLATE
+        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 25 PICKUP_PRESENT_MINIGAMES
+        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 26 PICKUP_PRESENT_PUZZLE_MODE
+        { &IMAGE_PRESENT,                   {0, 0, 1, 1, 80, 80},         0.0f, -20.0f, 1.0f, false },  // 27 PICKUP_PRESENT_SURVIVAL_MODE
     };
-    static_assert(sizeof(kCoinDrawRows) / sizeof(kCoinDrawRows[0]) == (int)CoinType::COIN_PRESENT_SURVIVAL_MODE + 1,
-        "kCoinDrawRows 槽位须与 CoinType 枚举同步");
+    static_assert(sizeof(kPickupDrawRows) / sizeof(kPickupDrawRows[0]) == (int)PickupType::PICKUP_PRESENT_SURVIVAL_MODE + 1,
+        "kPickupDrawRows 槽位须与 PickupType 枚举同步");
 
     Image* aImage = nullptr;
     TextureRegion aSourceRegion;
     float aDrawScale = mScale;
     float aOffsetX = 0.0f;
     float aOffsetY = 0.0f;
-    if ((unsigned)mType < sizeof(kCoinDrawRows) / sizeof(kCoinDrawRows[0]) && kCoinDrawRows[(int)mType].mImage != nullptr)
+    if ((unsigned)mType < sizeof(kPickupDrawRows) / sizeof(kPickupDrawRows[0]) && kPickupDrawRows[(int)mType].mImage != nullptr)
     {
-        const auto& aRow = kCoinDrawRows[(int)mType];
+        const auto& aRow = kPickupDrawRows[(int)mType];
         aImage = *aRow.mImage;
         aSourceRegion = aRow.mSource;
         aDrawScale = mScale * aRow.mScaleMul;
@@ -994,8 +1024,8 @@ void Coin::Draw(Graphics* g)
         throw NonScreenDrawError(DrawOperation::BltMatrix);
     auto& render = *g->mDestImage->mRenderOwner;
     const TextureSource texture{render.CreateImageTexture(aImage), aImage->mGpuSamplingFlags};
-    const float aDrawX = mPosX + aOffsetX;
-    const float aDrawY = mPosY + aOffsetY;
+    const float aDrawX = mX + aOffsetX;
+    const float aDrawY = mY + aOffsetY;
     if (aDrawScale == 1.0f)
         DrawAtlasImageScaled(g, texture, aSourceRegion, aDrawX, aDrawY, 1.0f, 1.0f);
     else
@@ -1010,26 +1040,26 @@ void Coin::Draw(Graphics* g)
 }
 
 //0x431F30
-void Coin::FanOutCoins(CoinType theCoinType, int theNumCoins)
+void Pickup::FanOutCoins(PickupType thePickupType, int theNumCoins)
 {
     TOD_ASSERT(mBoard);
 
     for (int i = 0; i < theNumCoins; i++)
     {
         float aAngle = PI / 2 + PI * (i + 1) / (theNumCoins + 1);
-        float aPosX = mPosX + 20.0f;
-        float aPosY = mPosY;
-        Coin* aCoin = mBoard->AddCoin((int)aPosX, (int)aPosY, theCoinType, CoinMotion::COIN_MOTION_FROM_PRESENT);
-        aCoin->mVelX = 5.0f * sin(aAngle);
-        aCoin->mVelY = 5.0f * cos(aAngle);
+        float aPosX = mX + 20.0f;
+        float aPosY = mY;
+        Pickup* aPickup = mBoard->AddPickup((int)aPosX, (int)aPosY, thePickupType, PickupMotion::PICKUP_MOTION_FROM_PRESENT);
+        aPickup->mVelX = 5.0f * sin(aAngle);
+        aPickup->mVelY = 5.0f * cos(aAngle);
     }
 }
 
 //0x432000
-void Coin::TryAutoCollectAfterLevelAward()
+void Pickup::TryAutoCollectAfterLevelAward()
 {
     bool aCanBeAutoCollected = false;
-    if (IsMoney() && mCoinMotion != CoinMotion::COIN_MOTION_FROM_PRESENT)
+    if (IsMoney() && mPickupMotion != PickupMotion::PICKUP_MOTION_FROM_PRESENT)
     {
         aCanBeAutoCollected = true;
     }
@@ -1037,7 +1067,7 @@ void Coin::TryAutoCollectAfterLevelAward()
     {
         aCanBeAutoCollected = true;
     }
-    if (mType == CoinType::COIN_PRESENT_PLANT || mType == CoinType::COIN_CHOCOLATE || IsPresentWithAdvice())
+    if (mType == PickupType::PICKUP_PRESENT_PLANT || mType == PickupType::PICKUP_CHOCOLATE || IsPresentWithAdvice())
     {
         aCanBeAutoCollected = true;
     }
@@ -1051,14 +1081,14 @@ void Coin::TryAutoCollectAfterLevelAward()
 
 //0x432060
 // GOTY @Patoke: 0x434DC0
-void Coin::Collect()
+void Pickup::Collect()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    if (mDead)
+    if (mDead || (HasGift(mType) && mIsBeingCollected))
         return;
 
-    if (!HasGift(mType) && mType != COIN_USABLE_SEED_PACKET)
-        mOrigin = {mPosX, mPosY};
+    if (!HasGift(mType) && mType != PICKUP_USABLE_SEED_PACKET)
+        mOrigin = {mX, mY};
     mIsBeingCollected = true;
 
     bool aIsEndlessAward = false;
@@ -1075,12 +1105,12 @@ void Coin::Collect()
         {
             mBoard->DisplayAdvice(gStr.DIALOG_ZEN_GARDEN_FULL, MessageStyle::MESSAGE_STYLE_HINT_FAST, AdviceType::ADVICE_NONE);
         }
-        else
+        else if (auto* gift = GiftPlant())
         {
             mBoard->mPottedPlantsCollected++;
             mBoard->DisplayAdvice(gStr.ADVICE_FOUND_PLANT, MessageStyle::MESSAGE_STYLE_HINT_FAST, AdviceType::ADVICE_NONE);
-            mApp->AddTodParticle(mPosX + 30.0f, mPosY + 30.0f, CoinPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-            mApp->mZenGarden->AddPottedPlant(mGift);
+            mApp->AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            mApp->mZenGarden->AddPottedPlant(gift);
         }
 
         mDisappearStartTimeNs = INT64_MAX;
@@ -1094,11 +1124,11 @@ void Coin::Collect()
         return;
     }
 
-    if (mType == CoinType::COIN_PRESENT_MINIGAMES)
+    if (mType == PickupType::PICKUP_PRESENT_MINIGAMES)
     {
         TOD_ASSERT(mBoard);
 
-        mApp->AddTodParticle(mPosX + 30.0f, mPosY + 30.0f, CoinPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        mApp->AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
@@ -1108,11 +1138,11 @@ void Coin::Collect()
 
         return;
     }
-    if (mType == CoinType::COIN_PRESENT_PUZZLE_MODE)
+    if (mType == PickupType::PICKUP_PRESENT_PUZZLE_MODE)
     {
         TOD_ASSERT(mBoard);
 
-        mApp->AddTodParticle(mPosX + 30.0f, mPosY + 30.0f, CoinPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        mApp->AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
@@ -1122,11 +1152,11 @@ void Coin::Collect()
 
         return;
     }
-    if (mType == CoinType::COIN_PRESENT_SURVIVAL_MODE)
+    if (mType == PickupType::PICKUP_PRESENT_SURVIVAL_MODE)
     {
         TOD_ASSERT(mBoard);
 
-        mApp->AddTodParticle(mPosX + 30.0f, mPosY + 30.0f, CoinPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        mApp->AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
@@ -1137,12 +1167,12 @@ void Coin::Collect()
         return;
     }
 
-    if (mType == CoinType::COIN_CHOCOLATE || mType == CoinType::COIN_AWARD_CHOCOLATE)
+    if (mType == PickupType::PICKUP_CHOCOLATE || mType == PickupType::PICKUP_AWARD_CHOCOLATE)
     {
         TOD_ASSERT(mBoard);
 
         mBoard->mChocolateCollected++;
-        mApp->AddTodParticle(mPosX + 30.0f, mPosY + 30.0f, CoinPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        mApp->AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
         if (mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] < PURCHASE_COUNT_OFFSET)
         {
@@ -1170,41 +1200,41 @@ void Coin::Collect()
     {
         if (aIsEndlessAward)
         {
-            if (mType == CoinType::COIN_AWARD_BAG_DIAMOND)
+            if (mType == PickupType::PICKUP_AWARD_BAG_DIAMOND)
             {
                 mApp->PlaySample(SOUND_DIAMOND);
-                FanOutCoins(CoinType::COIN_DIAMOND, 1);
+                FanOutCoins(PickupType::PICKUP_DIAMOND, 1);
                 mFadeEndTimeNs = ReanimClock::Add(nowNs,150'000'000);
             }
-            else if (mType == CoinType::COIN_AWARD_MONEY_BAG)
+            else if (mType == PickupType::PICKUP_AWARD_MONEY_BAG)
             {
                 mApp->PlayFoley(FoleyType::FOLEY_COIN);
-                FanOutCoins(CoinType::COIN_GOLD, 5);
+                FanOutCoins(PickupType::PICKUP_GOLD, 5);
                 mFadeEndTimeNs = ReanimClock::Add(nowNs,150'000'000);
             }
         }
         else if (mApp->IsScaryPotterLevel())
         {
-            if (mType == CoinType::COIN_TROPHY)
+            if (mType == PickupType::PICKUP_TROPHY)
             {
                 mApp->PlayFoley(FoleyType::FOLEY_COIN);
-                FanOutCoins(CoinType::COIN_GOLD, 5);
+                FanOutCoins(PickupType::PICKUP_GOLD, 5);
             }
-            else if (mType == CoinType::COIN_AWARD_MONEY_BAG)
+            else if (mType == PickupType::PICKUP_AWARD_MONEY_BAG)
             {
                 // 1073 00435046: ordinary vase bags contain two gold coins.
                 // The separate endless-award branch above still contains five.
                 mApp->PlayFoley(FoleyType::FOLEY_COIN);
-                FanOutCoins(CoinType::COIN_GOLD, 2);
+                FanOutCoins(PickupType::PICKUP_GOLD, 2);
             }
         }
         else if (mApp->IsAdventureMode() && mBoard->mLevel == 50)
         {
-            FanOutCoins(CoinType::COIN_DIAMOND, 3);
+            FanOutCoins(PickupType::PICKUP_DIAMOND, 3);
         }
-        else if (mType == CoinType::COIN_AWARD_GOLD_SUNFLOWER)
+        else if (mType == PickupType::PICKUP_AWARD_GOLD_SUNFLOWER)
         {
-            FanOutCoins(CoinType::COIN_DIAMOND, 5);
+            FanOutCoins(PickupType::PICKUP_DIAMOND, 5);
         }
         else if (mApp->IsFirstTimeAdventureMode() && mBoard->mLevel == 4)
         {
@@ -1214,15 +1244,15 @@ void Coin::Collect()
         {
             mApp->PlaySample(SOUND_TAP2);
         }
-        else if (mType == CoinType::COIN_TROPHY)
+        else if (mType == PickupType::PICKUP_TROPHY)
         {
             mApp->PlaySample(SOUND_DIAMOND);
-            FanOutCoins(CoinType::COIN_DIAMOND, 1);
+            FanOutCoins(PickupType::PICKUP_DIAMOND, 1);
         }
-        else if (mType == CoinType::COIN_AWARD_MONEY_BAG)
+        else if (mType == PickupType::PICKUP_AWARD_MONEY_BAG)
         {
             mApp->PlayFoley(FoleyType::FOLEY_COIN);
-            FanOutCoins(CoinType::COIN_GOLD, 5);
+            FanOutCoins(PickupType::PICKUP_GOLD, 5);
         }
         else
         {
@@ -1230,7 +1260,7 @@ void Coin::Collect()
             mApp->PlaySample(SOUND_TAP2);
         }
 
-        mApp->AddTodParticle(mPosX + 30.0f, mPosY + 30.0f, CoinPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_STARBURST, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        mApp->AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_STARBURST, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
         TOD_ASSERT(mBoard);
 
@@ -1239,16 +1269,16 @@ void Coin::Collect()
         AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
         AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_COIN_PICKUP_ARROW);
 
-        if (mType == CoinType::COIN_NOTE)
+        if (mType == PickupType::PICKUP_NOTE)
         {
-            mApp->AddTodParticle(mPosX + 30.0f, mPosY + 30.0f, CoinPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            mApp->AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
             mFadeEndTimeNs = ReanimClock::Add(nowNs,150'000'000);
         }
         else if (!aIsEndlessAward)
         {
             float aParticleOffsetX = mWidth / 2;
             float aParticleOffsetY = mHeight / 2;
-            TodParticleCluster* aParticle = mApp->AddTodParticle(mPosX + aParticleOffsetX, mPosY + aParticleOffsetY, CoinPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            TodParticleCluster* aParticle = mApp->AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, PickupPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
             AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
         }
 
@@ -1256,15 +1286,15 @@ void Coin::Collect()
         return;
     }
 
-    if (mType == CoinType::COIN_USABLE_SEED_PACKET)
+    if (mType == PickupType::PICKUP_USABLE_SEED_PACKET)
     {
         TOD_ASSERT(mBoard);
 
         mBoard->mCursorObject->mType = mCard.seed;
-        mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_USABLE_COIN;
-        mBoard->mCursorObject->mCoinID = (CoinID)mBoard->mCoins.DataArrayGetID(this);
+        mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_PICKUP;
+        mBoard->mCursorObject->mPickupID = (PickupID)mBoard->mPickups.DataArrayGetID(this);
 
-        mGroundY = (int)mPosY;
+        mGroundY = (int)mY;
         mFadeEndTimeNs = 0;
         return;
     }
@@ -1293,12 +1323,12 @@ void Coin::Collect()
 
         if (mBoard->StageHasFog())
         {
-            SetDrawPhase(CoinDrawPhase::CollectedSun);
+            SetDrawPhase(PickupDrawPhase::CollectedSun);
         }
     }
 
     AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_COIN_PICKUP_ARROW);
-    if (mApp->IsFirstTimeAdventureMode() && mBoard && mBoard->mLevel == 11 && (mType == CoinType::COIN_GOLD || mType == CoinType::COIN_SILVER))
+    if (mApp->IsFirstTimeAdventureMode() && mBoard && mBoard->mLevel == 11 && (mType == PickupType::PICKUP_GOLD || mType == PickupType::PICKUP_SILVER))
     {
         mBoard->DisplayAdvice(gStr.ADVICE_CLICKED_ON_COIN, MessageStyle::MESSAGE_STYLE_HINT_FAST, AdviceType::ADVICE_CLICKED_ON_COIN);
     }
@@ -1307,13 +1337,13 @@ void Coin::Collect()
 //0x4329D0
 
 //0x432A00
-void Coin::PlayLaunchSound()
+void Pickup::PlayLaunchSound()
 {
-    if (mType == CoinType::COIN_DIAMOND || 
-        mType == CoinType::COIN_CHOCOLATE || 
-        mType == CoinType::COIN_AWARD_CHOCOLATE || 
-        mType == CoinType::COIN_PRESENT_PLANT ||
-        mType == CoinType::COIN_AWARD_PRESENT || 
+    if (mType == PickupType::PICKUP_DIAMOND ||
+        mType == PickupType::PICKUP_CHOCOLATE ||
+        mType == PickupType::PICKUP_AWARD_CHOCOLATE ||
+        mType == PickupType::PICKUP_PRESENT_PLANT ||
+        mType == PickupType::PICKUP_AWARD_PRESENT ||
         IsPresentWithAdvice())
     {
         mApp->PlayFoley(FoleyType::FOLEY_CHIME);
@@ -1321,9 +1351,9 @@ void Coin::PlayLaunchSound()
 }
 
 //0x432A90
-void Coin::PlayGroundSound()
+void Pickup::PlayGroundSound()
 {
-    if (mType == CoinType::COIN_GOLD)
+    if (mType == PickupType::PICKUP_GOLD)
     {
         mApp->PlayFoley(FoleyType::FOLEY_MONEYFALLS);
         return;
@@ -1331,21 +1361,21 @@ void Coin::PlayGroundSound()
 }
 
 // GOTY @Patoke: 0x435850
-void Coin::PlayCollectSound()
+void Pickup::PlayCollectSound()
 {
-    if (mType == CoinType::COIN_USABLE_SEED_PACKET)
+    if (mType == PickupType::PICKUP_USABLE_SEED_PACKET)
     {
         mApp->PlaySample(SOUND_SEEDLIFT);
         return;
     }
 
-    if (mType == CoinType::COIN_SILVER || mType == CoinType::COIN_GOLD)
+    if (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD)
     {
         mApp->PlayFoley(FoleyType::FOLEY_COIN);
         return;
     }
 
-    if (mType == CoinType::COIN_DIAMOND)
+    if (mType == PickupType::PICKUP_DIAMOND)
     {
         mApp->PlaySample(SOUND_DIAMOND);
         return;
@@ -1357,11 +1387,11 @@ void Coin::PlayCollectSound()
         return;
     }
 
-    if (mType == CoinType::COIN_CHOCOLATE || 
-        mType == CoinType::COIN_PRESENT_PLANT || 
-        IsPresentWithAdvice() || 
-        mType == CoinType::COIN_AWARD_PRESENT || 
-        mType == CoinType::COIN_AWARD_CHOCOLATE)
+    if (mType == PickupType::PICKUP_CHOCOLATE ||
+        mType == PickupType::PICKUP_PRESENT_PLANT ||
+        IsPresentWithAdvice() ||
+        mType == PickupType::PICKUP_AWARD_PRESENT ||
+        mType == PickupType::PICKUP_AWARD_CHOCOLATE)
     {
         mApp->PlayFoley(FoleyType::FOLEY_PRIZE);
         return;
@@ -1373,7 +1403,7 @@ void Coin::PlayCollectSound()
     }
 }
 
-void Coin::DroppedUsableSeed()
+void Pickup::DroppedUsableSeed()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     mIsBeingCollected = false;
@@ -1388,7 +1418,7 @@ void Coin::DroppedUsableSeed()
 }
 
 //0x432C00
-void Coin::MouseDown(int x, int y, int theClickCount)
+void Pickup::MouseDown(int x, int y, int theClickCount)
 {
     (void)x;(void)y;
     if (mBoard == nullptr || mBoard->mPaused || mApp->mGameScene != GameScenes::SCENE_PLAYING || mDead)
@@ -1408,72 +1438,72 @@ void Coin::MouseDown(int x, int y, int theClickCount)
     }
 }
 
-void Coin::SetDrawPhase(CoinDrawPhase thePhase)
+void Pickup::SetDrawPhase(PickupDrawPhase thePhase)
 {
     if (mDrawPhase == thePhase)
         return;
     if (mBoard)
-        mBoard->SetCoinDrawSlot(*this, false);
+        mBoard->SetPickupDrawSlot(*this, false);
     mDrawPhase = thePhase;
     if (mBoard)
-        mBoard->SetCoinDrawSlot(*this, true);
+        mBoard->SetPickupDrawSlot(*this, true);
 }
 
 //0x432DD0
 // GOTY @Patoke: 0x435B20
-void Coin::Die()
+void Pickup::Die()
 {
-    TOD_ASSERT(!mBoard || mBoard->mCursorObject->mCoinID != (CoinID)mBoard->mCoins.DataArrayGetID(this));
+    TOD_ASSERT(!mBoard || mBoard->mCursorObject->mPickupID != (PickupID)mBoard->mPickups.DataArrayGetID(this));
 
     mDead = true;
     if (mBoard)
-        mBoard->SetCoinDrawSlot(*this, false);
+        mBoard->SetPickupDrawSlot(*this, false);
     AttachmentDie(mAttachmentID);
 }
 
 namespace {
-struct CoinHitBounds {
+struct PickupHitBounds {
     float left, top, right, bottom;
 };
 
-CoinHitBounds HitBounds(const Coin& coin)
+PickupHitBounds HitBounds(const Pickup& pickup)
 {
-    const auto type = coin.mType;
-    const int offsetY = type == COIN_PRESENT_PLANT || type == COIN_AWARD_PRESENT ||
-        type == COIN_PRESENT_MINIGAMES || type == COIN_PRESENT_PUZZLE_MODE ||
-        type == COIN_PRESENT_SURVIVAL_MODE ? -20 : 0;
-    const bool whack = coin.mApp->IsWhackAZombieLevel();
-    const int margin = whack || type == COIN_SUN ? 15 : 0;
-    return {coin.mPosX - margin, coin.mPosY + offsetY - margin,
-        coin.mPosX + coin.mWidth + margin,
-        coin.mPosY + coin.mHeight + offsetY + margin + (whack ? 30 : 0)};
+    const auto type = pickup.mType;
+    const int offsetY = type == PICKUP_PRESENT_PLANT || type == PICKUP_AWARD_PRESENT ||
+        type == PICKUP_PRESENT_MINIGAMES || type == PICKUP_PRESENT_PUZZLE_MODE ||
+        type == PICKUP_PRESENT_SURVIVAL_MODE ? -20 : 0;
+    const bool whack = pickup.mApp->IsWhackAZombieLevel();
+    const int margin = whack || type == PICKUP_SUN ? 15 : 0;
+    return {pickup.mX - margin, pickup.mY + offsetY - margin,
+        pickup.mX + pickup.mWidth + margin,
+        pickup.mY + pickup.mHeight + offsetY + margin + (whack ? 30 : 0)};
 }
 }
 
 //0x432E20
-bool Coin::MouseHitTest(int theX, int theY, HitResult* theHitResult)
+bool Pickup::MouseHitTest(int theX, int theY, HitResult* theHitResult)
 {
     const auto bounds = HitBounds(*this);
 
-    bool aCanHitCoin = true;
+    bool aCanHitPickup = true;
     if (mDead || mIsBeingCollected)
     {
-        aCanHitCoin = false;
+        aCanHitPickup = false;
     }
-    if (mType == CoinType::COIN_USABLE_SEED_PACKET && mBoard)
+    if (mType == PickupType::PICKUP_USABLE_SEED_PACKET && mBoard)
     {
         if (mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL && !mApp->IsWhackAZombieLevel())
         {
-            aCanHitCoin = false;
+            aCanHitPickup = false;
         }
     }
 
-    if (aCanHitCoin &&
+    if (aCanHitPickup &&
         theX >= bounds.left && theX < bounds.right &&
         theY >= bounds.top && theY < bounds.bottom)
     {
         theHitResult->mObject = this;
-        theHitResult->mObjectType = GameObjectType::OBJECT_TYPE_COIN;
+        theHitResult->mObjectType = GameObjectType::OBJECT_TYPE_PICKUP;
         return true;
     }
 
@@ -1482,7 +1512,7 @@ bool Coin::MouseHitTest(int theX, int theY, HitResult* theHitResult)
     return false;
 }
 
-bool Coin::TouchHitTest(int fromX, int fromY, int toX, int toY)
+bool Pickup::TouchHitTest(int fromX, int fromY, int toX, int toY)
 {
     if (mDead || mIsBeingCollected || (!IsSun() && !IsMoney() && !IsLevelAward())) return false;
     const auto bounds = HitBounds(*this);
@@ -1510,33 +1540,33 @@ bool Coin::TouchHitTest(int fromX, int fromY, int toX, int toY)
 }
 
 //0x432F80
-bool Coin::IsLevelAward()
+bool Pickup::IsLevelAward()
 {
-    return 
-        mType == CoinType::COIN_FINAL_SEED_PACKET || 
-        mType == CoinType::COIN_TROPHY || 
-        mType == CoinType::COIN_AWARD_SILVER_SUNFLOWER || 
-        mType == CoinType::COIN_AWARD_GOLD_SUNFLOWER || 
-        mType == CoinType::COIN_SHOVEL || 
-        mType == CoinType::COIN_CARKEYS || 
-        mType == CoinType::COIN_ALMANAC || 
-        mType == CoinType::COIN_VASE || 
-        mType == CoinType::COIN_WATERING_CAN || 
-        mType == CoinType::COIN_TACO || 
-        mType == CoinType::COIN_NOTE || 
-        mType == CoinType::COIN_AWARD_MONEY_BAG || 
-        mType == CoinType::COIN_AWARD_BAG_DIAMOND || 
-        mType == CoinType::COIN_AWARD_PRESENT || 
-        mType == CoinType::COIN_AWARD_CHOCOLATE;
+    return
+        mType == PickupType::PICKUP_FINAL_SEED_PACKET ||
+        mType == PickupType::PICKUP_TROPHY ||
+        mType == PickupType::PICKUP_AWARD_SILVER_SUNFLOWER ||
+        mType == PickupType::PICKUP_AWARD_GOLD_SUNFLOWER ||
+        mType == PickupType::PICKUP_SHOVEL ||
+        mType == PickupType::PICKUP_CARKEYS ||
+        mType == PickupType::PICKUP_ALMANAC ||
+        mType == PickupType::PICKUP_VASE ||
+        mType == PickupType::PICKUP_WATERING_CAN ||
+        mType == PickupType::PICKUP_TACO ||
+        mType == PickupType::PICKUP_NOTE ||
+        mType == PickupType::PICKUP_AWARD_MONEY_BAG ||
+        mType == PickupType::PICKUP_AWARD_BAG_DIAMOND ||
+        mType == PickupType::PICKUP_AWARD_PRESENT ||
+        mType == PickupType::PICKUP_AWARD_CHOCOLATE;
 }
 
 //0x432FE0
-bool Coin::CoinGetsBouncyArrow()
+bool Pickup::PickupGetsBouncyArrow()
 {
     if (IsLevelAward())
         return true;
 
-    if (mType == CoinType::COIN_SILVER || mType == CoinType::COIN_GOLD)
+    if (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD)
     {
         if (mApp->IsFirstTimeAdventureMode() && mBoard && mBoard->mLevel == 11 && !mBoard->mDroppedFirstCoin)
         {
@@ -1548,16 +1578,16 @@ bool Coin::CoinGetsBouncyArrow()
 }
 
 //0x433050
-int Coin::GetDisappearTime()
+int Pickup::GetDisappearTime()
 {
     int aTime = 750;
 
-    if (mType == CoinType::COIN_DIAMOND || mType == CoinType::COIN_PRESENT_PLANT || mType == CoinType::COIN_CHOCOLATE || mHasBouncyArrow)
+    if (mType == PickupType::PICKUP_DIAMOND || mType == PickupType::PICKUP_PRESENT_PLANT || mType == PickupType::PICKUP_CHOCOLATE || mHasBouncyArrow)
     {
         aTime = 1500;
     }
 
-    if ((mApp->IsScaryPotterLevel() || mApp->IsSlotMachineLevel()) && mType == CoinType::COIN_USABLE_SEED_PACKET)
+    if ((mApp->IsScaryPotterLevel() || mApp->IsSlotMachineLevel()) && mType == PickupType::PICKUP_USABLE_SEED_PACKET)
     {
         aTime = 1500;
     }

@@ -3,7 +3,7 @@
 #include <bit>
 #include "Sexy.TodLib/generated/EntityStrings.h"  // 动态键实体表（阶段 3）
 #include "Sexy.TodLib/generated/ReanimVariantOptions.h"
-#include "Coin.h"
+#include "Pickup.h"
 #include "Plant.h"
 #include "PlantLaunchClock.h"
 #include "Motion.h"
@@ -146,22 +146,79 @@ Plant::Plant()
 }
 
 
+bool Plant::BeginBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
+{
+    if (!mIsAsleep && (mState == STATE_FLOWERPOT_INVULNERABLE || mState == STATE_LILYPAD_INVULNERABLE ||
+                       mState == STATE_SQUASH_LOOK || mState == STATE_SQUASH_PRE_LAUNCH))
+        return false;
+
+    switch (mSeedType)
+    {
+    case SEED_JALAPENO:
+    case SEED_CHERRYBOMB:
+    case SEED_DOOMSHROOM:
+    case SEED_ICESHROOM:
+    case SEED_HYPNOSHROOM:
+        return mIsAsleep;
+    case SEED_POTATOMINE:
+        return mState == STATE_NOTREADY;
+    case SEED_BLOVER:
+        DoSpecial(ownerNowNs, visualNowNs, animationNowNs);
+        return false;
+    default:
+        return true;
+    }
+}
+
+void Plant::ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
+                        int damage, bool allowNutBonus)
+{
+    if (mApp->IsIZombieLevel())
+    {
+        if (allowNutBonus && (mSeedType == SEED_WALLNUT || mSeedType == SEED_TALLNUT || mSeedType == SEED_PUMPKINSHELL))
+            damage *= 2;
+        TakeDamage(damage, HitKind::IZombieBite);
+    }
+    else
+        TakeDamage(damage);
+
+    mRecentlyEatenEndTimeNs = ownerNowNs + 500'000'000;
+    if (mPlantHealth > 0)
+        return;
+
+    mApp->PlaySample(SOUND_GULP);
+    ++mBoard->mPlantsEaten;
+    Die(ownerNowNs, visualNowNs, animationNowNs);
+    mBoard->mChallenge->ZombieAtePlant(this);
+
+    if (mBoard->mLevel >= 2 && mBoard->mLevel <= 4 && mApp->IsFirstTimeAdventureMode() &&
+        mPlantCol > 4 && mBoard->mPlants.mSize < 15 && mSeedType == SEED_PEASHOOTER)
+    {
+        mBoard->DisplayAdvice(gStr.ADVICE_PEASHOOTER_DIED, MESSAGE_STYLE_HINT_TALL_FAST, ADVICE_PEASHOOTER_DIED);
+    }
+}
+
+void Plant::TakeDamage(int damage, HitKind kind)
+{
+    if (damage <= 0)
+        return;
+
+    if (kind == HitKind::IZombieBite && mSeedType == SEED_SUNFLOWER)
+        mBoard->mChallenge->IZombiePlantDropRemainingSun(this, mPlantHealth - damage);
+
+    TakeDamage(damage);
+}
+
 //0x45DB60
 // GOTY @Patoke: 0x461483
-void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType)
+void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, MagnetPool* magnetPool)
 {
-    // PlantInitialize 槽位上下文：switch 外提引用（主体 reanim 指针、定义动画
-    // 型）经此传递。表内匿名 lambda = 原 case 体逐句迁移（生成器 + 逆变换
-    // token 对拍 0 差异），标签共体组与 default 具名（lambda 无法跨槽复用）。
     struct PlantInitLocals
     {
     Reanimation* mBodyReanim;
     ReanimationType mReanimationType;
     };
-    using PlantInitCaseFn = void (*)(std::int64_t, std::int64_t, std::int64_t, Plant&, PlantInitLocals&);
 
-    // 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-    // 原 case SEED_PEASHOOTER, SEED_SNOWPEA, SEED_REPEATER, SEED_LEFTPEATER, SEED_GATLINGPEA
     static constexpr auto PlantInitPeashooter = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
     {
     if (lc.mBodyReanim)
@@ -174,14 +231,12 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     p.mHeads.ids[0] = p.mApp->ReanimationGetID(aHeadReanim);
 
     if (lc.mBodyReanim->TrackExists(ReanimTrackId::anim_stem))
-    aHeadReanim->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_stem);
+    aHeadReanim->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_stem, 1);
     else if (lc.mBodyReanim->TrackExists(ReanimTrackId::anim_idle))
-    aHeadReanim->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_idle);
+    aHeadReanim->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_idle, 1);
     }
     };
 
-    // 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-    // 原 case SEED_CHERRYBOMB, SEED_JALAPENO
     static constexpr auto PlantInitCherrybomb = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
     {
     TOD_ASSERT(lc.mBodyReanim);
@@ -197,8 +252,6 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     }
     };
 
-    // 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-    // 原 case SEED_PUFFSHROOM, SEED_SEASHROOM
     static constexpr auto PlantInitPuffshroom = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
     {
     if (p.IsInPlay())
@@ -208,316 +261,10 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     }
     };
 
-    // 原 default（无 case 的 15 型（空操作）共用）
     static constexpr auto PlantInitDefault = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
     {
 
     };
-
-    // 匿名 lambda 函数指针表，行序 = SeedType 枚举值序（0..52）。
-    static constexpr PlantInitCaseFn kPlantInitCases[(int)SeedType::NUM_SEED_TYPES] = {
-    PlantInitPeashooter,  // 0 SEED_PEASHOOTER（共体）
-    PlantInitDefault,  // 1 SEED_SUNFLOWER（原 default）
-    PlantInitCherrybomb,  // 2 SEED_CHERRYBOMB（共体）
-    // 原 case SEED_WALLNUT
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mPlantHealth = 4000;
-    p.mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Sexy::Rand(1000)) * 10'000'000LL);
-    },  // 3 SEED_WALLNUT
-    // 原 case SEED_POTATOMINE
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-
-    lc.mBodyReanim->ApplyRate(12.0f);
-
-    if (p.IsInPlay())
-    {
-    lc.mBodyReanim->AssignRenderGroupToTrack(ReanimTrackId::anim_glow, RENDER_GROUP_HIDDEN);
-    p.mStateCountdown.Arm(ownerNowNs, 1500);
-    }
-    else
-    {
-    lc.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_armed);
-    p.mState = PlantState::STATE_POTATO_ARMED;
-    }
-    },  // 4 SEED_POTATOMINE
-    PlantInitPeashooter,  // 5 SEED_SNOWPEA（共体）
-    // 原 case SEED_CHOMPER
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mState = PlantState::STATE_READY;
-    },  // 6 SEED_CHOMPER
-    PlantInitPeashooter,  // 7 SEED_REPEATER（共体）
-    PlantInitPuffshroom,  // 8 SEED_PUFFSHROOM（共体）
-    // 原 case SEED_SUNSHROOM
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-
-    lc.mBodyReanim->mFrameBasePose = 6;
-
-    if (p.IsInPlay())
-    {
-    { p.mX += (Sexy::Rand(10) - 5); }
-    p.mY += (Sexy::Rand(10) - 5);
-    }
-    else if (p.mIsAsleep)
-    lc.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_bigsleep);
-    else
-    lc.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_bigidle);
-
-    p.mState = PlantState::STATE_SUNSHROOM_SMALL;
-    p.mStateCountdown.Arm(ownerNowNs, 12000);
-    },  // 9 SEED_SUNSHROOM
-    PlantInitDefault,  // 10 SEED_FUMESHROOM（原 default）
-    // 原 case SEED_GRAVEBUSTER
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-
-    if (p.IsInPlay())
-    {
-    lc.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_land);
-    lc.mBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-
-    p.mState = PlantState::STATE_GRAVEBUSTER_LANDING;
-    p.mApp->PlayFoley(FoleyType::FOLEY_GRAVEBUSTERCHOMP);
-    }
-    },  // 11 SEED_GRAVEBUSTER
-    PlantInitDefault,  // 12 SEED_HYPNOSHROOM（原 default）
-    // 原 case SEED_SCAREDYSHROOM
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mState = PlantState::STATE_READY;
-    },  // 13 SEED_SCAREDYSHROOM
-    PlantInitDefault,  // 14 SEED_ICESHROOM（原 default）
-    PlantInitDefault,  // 15 SEED_DOOMSHROOM（原 default）
-    // 原 case SEED_LILYPAD
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    if (p.IsInPlay())
-    {
-    p.mState = PlantState::STATE_LILYPAD_INVULNERABLE;
-    p.mStateCountdown.Arm(ownerNowNs, 100);
-    }
-    },  // 16 SEED_LILYPAD
-    PlantInitDefault,  // 17 SEED_SQUASH（原 default）
-    // 原 case SEED_THREEPEATER
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-
-    lc.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
-    Reanimation* aHeadReanim1 = p.mApp->AddReanimation(0.0f, 0.0f, p.DrawPlacement().Shifted(2), lc.mReanimationType, animationNowNs);
-    aHeadReanim1->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    aHeadReanim1->ApplyRate(lc.mBodyReanim->mAnimRate);
-    aHeadReanim1->SetFramesForLayer(ReanimTrackId::anim_head_idle1);
-    aHeadReanim1->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_head1);
-    p.mHeads.ids[0] = p.mApp->ReanimationGetID(aHeadReanim1);
-
-    Reanimation* aHeadReanim2 = p.mApp->AddReanimation(0.0f, 0.0f, p.DrawPlacement().Shifted(2), lc.mReanimationType, animationNowNs);
-    aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    aHeadReanim2->ApplyRate(lc.mBodyReanim->mAnimRate);
-    aHeadReanim2->SetFramesForLayer(ReanimTrackId::anim_head_idle2);
-    aHeadReanim2->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_head2);
-    p.mHeads.ids[1] = p.mApp->ReanimationGetID(aHeadReanim2);
-
-    Reanimation* aHeadReanim3 = p.mApp->AddReanimation(0.0f, 0.0f, p.DrawPlacement().Shifted(2), lc.mReanimationType, animationNowNs);
-    aHeadReanim3->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    aHeadReanim3->ApplyRate(lc.mBodyReanim->mAnimRate);
-    aHeadReanim3->SetFramesForLayer(ReanimTrackId::anim_head_idle3);
-    aHeadReanim3->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_head3);
-    p.mHeads.ids[2] = p.mApp->ReanimationGetID(aHeadReanim3);
-    },  // 18 SEED_THREEPEATER
-    // 原 case SEED_TANGLEKELP
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-    lc.mBodyReanim->SetTruncateDisappearingFramesAll(false);
-    },  // 19 SEED_TANGLEKELP
-    PlantInitCherrybomb,  // 20 SEED_JALAPENO（共体）
-    PlantInitDefault,  // 21 SEED_SPIKEWEED（原 default）
-    // 原 case SEED_TORCHWOOD
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-
-    },  // 22 SEED_TORCHWOOD
-    // 原 case SEED_TALLNUT
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mPlantHealth = 8000;
-    p.mHeight = 80;
-    p.mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Sexy::Rand(1000)) * 10'000'000LL);
-    },  // 23 SEED_TALLNUT
-    PlantInitPuffshroom,  // 24 SEED_SEASHROOM（共体）
-    // 原 case SEED_PLANTERN
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mStateCountdown.Arm(ownerNowNs, 50);
-
-    if (!p.mIsOnBoard || p.mApp->mGameMode != GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
-    {
-    p.AddAttachedParticle(ownerNowNs, (p.mX) + 40, (p.mY) + 40, BoardDrawPlacement::OnScreen(ScreenDrawPass::Fog, 1), ParticleEffect::PARTICLE_LANTERN_SHINE);
-    }
-    if (p.IsInPlay())
-    {
-    p.mApp->PlaySample(Sexy::SOUND_PLANTERN);
-    }
-    },  // 25 SEED_PLANTERN
-    // 原 case SEED_CACTUS
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mState = PlantState::STATE_CACTUS_LOW;
-    },  // 26 SEED_CACTUS
-    // 原 case SEED_BLOVER
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mSpecialEndTimeNs = ReanimClock::Add(ownerNowNs, (50) * 10'000'000LL);
-
-    if (p.IsInPlay())
-    {
-    lc.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_blow);
-    lc.mBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-    lc.mBodyReanim->ApplyRate(20.0f);
-    }
-    else
-    {
-    lc.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_idle);
-    lc.mBodyReanim->ApplyRate(10.0f);
-    }
-    },  // 27 SEED_BLOVER
-    // 原 case SEED_SPLITPEA
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-
-    lc.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
-    Reanimation* aHeadReanim1 = p.mApp->AddReanimation(0.0f, 0.0f, p.DrawPlacement().Shifted(2), lc.mReanimationType, animationNowNs);
-    aHeadReanim1->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    aHeadReanim1->ApplyRate(lc.mBodyReanim->mAnimRate);
-    aHeadReanim1->SetFramesForLayer(ReanimTrackId::anim_head_idle);
-    aHeadReanim1->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_idle);
-    p.mHeads.ids[0] = p.mApp->ReanimationGetID(aHeadReanim1);
-
-    Reanimation* aHeadReanim2 = p.mApp->AddReanimation(0.0f, 0.0f, p.DrawPlacement().Shifted(2), lc.mReanimationType, animationNowNs);
-    aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    aHeadReanim2->ApplyRate(lc.mBodyReanim->mAnimRate);
-    aHeadReanim2->SetFramesForLayer(ReanimTrackId::anim_splitpea_idle);
-    aHeadReanim2->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_idle);
-    p.mHeads.ids[1] = p.mApp->ReanimationGetID(aHeadReanim2);
-    },  // 28 SEED_SPLITPEA
-    PlantInitDefault,  // 29 SEED_STARFRUIT（原 default）
-    // 原 case SEED_PUMPKINSHELL
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mPlantHealth = 4000;
-    p.mWidth = 120;
-
-    TOD_ASSERT(lc.mBodyReanim);
-    lc.mBodyReanim->AssignRenderGroupToTrack(ReanimTrackId::Pumpkin_back, 1);
-    },  // 30 SEED_PUMPKINSHELL
-    // 原 case SEED_MAGNETSHROOM
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-    lc.mBodyReanim->SetTruncateDisappearingFramesAll(false);
-    },  // 31 SEED_MAGNETSHROOM
-    PlantInitDefault,  // 32 SEED_CABBAGEPULT（原 default）
-    // 原 case SEED_FLOWERPOT
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    if (p.IsInPlay())
-    {
-    p.mState = PlantState::STATE_FLOWERPOT_INVULNERABLE;
-    p.mStateCountdown.Arm(ownerNowNs, 100);
-    }
-    },  // 33 SEED_FLOWERPOT
-    // 原 case SEED_KERNELPULT
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-    lc.mBodyReanim->AssignRenderGroupToRange(ReanimTrackRanges::Cornpult_butter, RENDER_GROUP_HIDDEN);
-    },  // 34 SEED_KERNELPULT
-    // 原 case SEED_INSTANT_COFFEE
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mSpecialEndTimeNs = ReanimClock::Add(ownerNowNs, (100) * 10'000'000LL);
-    },  // 35 SEED_INSTANT_COFFEE
-    // 原 case SEED_GARLIC
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-    p.mPlantHealth = 400;
-    lc.mBodyReanim->SetTruncateDisappearingFramesAll(false);
-    },  // 36 SEED_GARLIC
-    PlantInitDefault,  // 37 SEED_UMBRELLA（原 default）
-    // 原 case SEED_MARIGOLD
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-    lc.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
-    },  // 38 SEED_MARIGOLD
-    PlantInitDefault,  // 39 SEED_MELONPULT（原 default）
-    PlantInitPeashooter,  // 40 SEED_GATLINGPEA（共体）
-    PlantInitDefault,  // 41 SEED_TWINSUNFLOWER（原 default）
-    PlantInitDefault,  // 42 SEED_GLOOMSHROOM（原 default）
-    PlantInitDefault,  // 43 SEED_CATTAIL（原 default）
-    PlantInitDefault,  // 44 SEED_WINTERMELON（原 default）
-    // 原 case SEED_GOLD_MAGNET
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-    lc.mBodyReanim->SetTruncateDisappearingFramesAll(false);
-    },  // 45 SEED_GOLD_MAGNET
-    // 原 case SEED_SPIKEROCK
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mPlantHealth = 450;
-    TOD_ASSERT(lc.mBodyReanim);
-    },  // 46 SEED_SPIKEROCK
-    // 原 case SEED_COBCANNON
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    if (p.IsInPlay())
-    {
-    p.mState = PlantState::STATE_COBCANNON_ARMING;
-    p.mStateCountdown.Arm(ownerNowNs, 500);
-
-    TOD_ASSERT(lc.mBodyReanim);
-    lc.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_unarmed_idle);
-    }
-    },  // 47 SEED_COBCANNON
-    // 原 case SEED_IMITATER
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-    lc.mBodyReanim->ApplyRate(RandRangeFloat(25.0f, 30.0f));
-    p.mStateCountdown.Arm(ownerNowNs, 200);
-    },  // 48 SEED_IMITATER
-    // 原 case SEED_EXPLODE_O_NUT
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mPlantHealth = 4000;
-    p.mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Sexy::Rand(1000)) * 10'000'000LL);
-    lc.mBodyReanim->mColorOverride = Color(255, 64, 64);
-    },  // 49 SEED_EXPLODE_O_NUT
-    // 原 case SEED_GIANT_WALLNUT
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    p.mPlantHealth = 4000;
-    p.mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Sexy::Rand(1000)) * 10'000'000LL);
-    },  // 50 SEED_GIANT_WALLNUT
-    // 原 case SEED_SPROUT
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-
-    },  // 51 SEED_SPROUT
-    PlantInitPeashooter,  // 52 SEED_LEFTPEATER（共体）
-    };
-    static_assert(sizeof(kPlantInitCases) / sizeof(kPlantInitCases[0]) ==
-    (int)SeedType::NUM_SEED_TYPES, "kPlantInitCases 槽位数须与 SeedType 枚举同步");
 
     mPlantCol = theGridX;
     mRow = theGridY;
@@ -533,7 +280,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     mState = PlantState::STATE_NOTREADY;
     mDead = false;
     mSquished = false;
-    ResetTypeState(theSeedType);
+    ResetTypeState(theSeedType, magnetPool);
     mImitaterType = theImitaterType;
     mPlantHealth = 300;
     mSpecialEndTimeNs = 0;
@@ -608,13 +355,263 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     }
     mNextLaunchTimeNs = PlantLaunchClock::Add(aLaunchStartNs, aInitialLaunchDelay);
 
-    // C 形态 -> 匿名 lambda 函数指针表：行序 = SeedType 枚举序（0..52），
-    // 越界（BEGHOULED 按钮等哨兵）落表外守卫 = 原 default 无操作。
     PlantInitLocals aInitLocals{aBodyReanim, aPlantDef.mReanimationType};
     const unsigned aSeedIndex = static_cast<unsigned>(theSeedType);
     if (aSeedIndex < static_cast<unsigned>(SeedType::NUM_SEED_TYPES))
     {
-        kPlantInitCases[aSeedIndex](ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
+        switch (theSeedType)
+        {
+        case SeedType::SEED_PEASHOOTER:
+        case SeedType::SEED_SNOWPEA:
+        case SeedType::SEED_REPEATER:
+        case SeedType::SEED_GATLINGPEA:
+        case SeedType::SEED_LEFTPEATER:
+            PlantInitPeashooter(ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
+            break;
+        case SeedType::SEED_CHERRYBOMB:
+        case SeedType::SEED_JALAPENO:
+            PlantInitCherrybomb(ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
+            break;
+        case SeedType::SEED_WALLNUT:
+        case SeedType::SEED_GIANT_WALLNUT: {
+            this->mPlantHealth = 4000;
+            this->mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Sexy::Rand(1000)) * 10'000'000LL);
+            break;
+        }
+        case SeedType::SEED_POTATOMINE: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+
+            aInitLocals.mBodyReanim->ApplyRate(12.0f);
+
+            if (this->IsInPlay())
+            {
+                aInitLocals.mBodyReanim->AssignRenderGroupToTrack(ReanimTrackId::anim_glow, RENDER_GROUP_HIDDEN);
+                this->mStateCountdown.Arm(ownerNowNs, 1500);
+            }
+            else
+            {
+                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_armed);
+                this->mState = PlantState::STATE_POTATO_ARMED;
+            }
+            break;
+        }
+        case SeedType::SEED_CHOMPER:
+        case SeedType::SEED_SCAREDYSHROOM:
+            this->mState = PlantState::STATE_READY;
+            break;
+        case SeedType::SEED_PUFFSHROOM:
+        case SeedType::SEED_SEASHROOM:
+            PlantInitPuffshroom(ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
+            break;
+        case SeedType::SEED_SUNSHROOM: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+
+            aInitLocals.mBodyReanim->mFrameBasePose = 6;
+
+            if (this->IsInPlay())
+            {
+                {
+                    this->mX += (Sexy::Rand(10) - 5);
+                }
+                this->mY += (Sexy::Rand(10) - 5);
+            }
+            else if (this->mIsAsleep)
+                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_bigsleep);
+            else
+                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_bigidle);
+
+            this->mState = PlantState::STATE_SUNSHROOM_SMALL;
+            this->mStateCountdown.Arm(ownerNowNs, 12000);
+            break;
+        }
+        case SeedType::SEED_GRAVEBUSTER: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+
+            if (this->IsInPlay())
+            {
+                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_land);
+                aInitLocals.mBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
+
+                this->mState = PlantState::STATE_GRAVEBUSTER_LANDING;
+                this->mApp->PlayFoley(FoleyType::FOLEY_GRAVEBUSTERCHOMP);
+            }
+            break;
+        }
+        case SeedType::SEED_LILYPAD: {
+            if (this->IsInPlay())
+            {
+                this->mState = PlantState::STATE_LILYPAD_INVULNERABLE;
+                this->mStateCountdown.Arm(ownerNowNs, 100);
+            }
+            break;
+        }
+        case SeedType::SEED_THREEPEATER: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+
+            aInitLocals.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
+            Reanimation* aHeadReanim1 =
+                this->mApp->AddReanimation(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
+            aHeadReanim1->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
+            aHeadReanim1->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
+            aHeadReanim1->SetFramesForLayer(ReanimTrackId::anim_head_idle1);
+            aHeadReanim1->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTrackId::anim_head1, 1);
+            this->mHeads.ids[0] = this->mApp->ReanimationGetID(aHeadReanim1);
+
+            Reanimation* aHeadReanim2 =
+                this->mApp->AddReanimation(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
+            aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
+            aHeadReanim2->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
+            aHeadReanim2->SetFramesForLayer(ReanimTrackId::anim_head_idle2);
+            aHeadReanim2->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTrackId::anim_head2, 1);
+            this->mHeads.ids[1] = this->mApp->ReanimationGetID(aHeadReanim2);
+
+            Reanimation* aHeadReanim3 =
+                this->mApp->AddReanimation(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
+            aHeadReanim3->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
+            aHeadReanim3->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
+            aHeadReanim3->SetFramesForLayer(ReanimTrackId::anim_head_idle3);
+            aHeadReanim3->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTrackId::anim_head3, 1);
+            this->mHeads.ids[2] = this->mApp->ReanimationGetID(aHeadReanim3);
+            break;
+        }
+        case SeedType::SEED_TANGLEKELP:
+        case SeedType::SEED_MAGNETSHROOM:
+        case SeedType::SEED_GOLD_MAGNET: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+            aInitLocals.mBodyReanim->SetTruncateDisappearingFramesAll(false);
+            break;
+        }
+        case SeedType::SEED_TORCHWOOD:
+        case SeedType::SEED_SPROUT:
+
+            break;
+        case SeedType::SEED_TALLNUT: {
+            this->mPlantHealth = 8000;
+            this->mHeight = 80;
+            this->mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Sexy::Rand(1000)) * 10'000'000LL);
+            break;
+        }
+        case SeedType::SEED_PLANTERN: {
+            this->mStateCountdown.Arm(ownerNowNs, 50);
+
+            if (!this->mIsOnBoard || this->mApp->mGameMode != GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
+            {
+                this->AddAttachedParticle(ownerNowNs, (this->mX) + 40, (this->mY) + 40,
+                                          BoardDrawPlacement::OnScreen(ScreenDrawPass::Fog, 1), ParticleEffect::PARTICLE_LANTERN_SHINE);
+            }
+            if (this->IsInPlay())
+            {
+                this->mApp->PlaySample(Sexy::SOUND_PLANTERN);
+            }
+            break;
+        }
+        case SeedType::SEED_CACTUS:
+            this->mState = PlantState::STATE_CACTUS_LOW;
+            break;
+        case SeedType::SEED_BLOVER: {
+            this->mSpecialEndTimeNs = ReanimClock::Add(ownerNowNs, (50) * 10'000'000LL);
+
+            if (this->IsInPlay())
+            {
+                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_blow);
+                aInitLocals.mBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
+                aInitLocals.mBodyReanim->ApplyRate(20.0f);
+            }
+            else
+            {
+                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_idle);
+                aInitLocals.mBodyReanim->ApplyRate(10.0f);
+            }
+            break;
+        }
+        case SeedType::SEED_SPLITPEA: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+
+            aInitLocals.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
+            Reanimation* aHeadReanim1 =
+                this->mApp->AddReanimation(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
+            aHeadReanim1->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
+            aHeadReanim1->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
+            aHeadReanim1->SetFramesForLayer(ReanimTrackId::anim_head_idle);
+            aHeadReanim1->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTrackId::anim_idle);
+            this->mHeads.ids[0] = this->mApp->ReanimationGetID(aHeadReanim1);
+
+            Reanimation* aHeadReanim2 =
+                this->mApp->AddReanimation(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
+            aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
+            aHeadReanim2->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
+            aHeadReanim2->SetFramesForLayer(ReanimTrackId::anim_splitpea_idle);
+            aHeadReanim2->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTrackId::anim_idle);
+            this->mHeads.ids[1] = this->mApp->ReanimationGetID(aHeadReanim2);
+            break;
+        }
+        case SeedType::SEED_PUMPKINSHELL: {
+            this->mPlantHealth = 4000;
+            this->mWidth = 120;
+
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+            aInitLocals.mBodyReanim->AssignRenderGroupToTrack(ReanimTrackId::Pumpkin_back, 1);
+            break;
+        }
+        case SeedType::SEED_FLOWERPOT: {
+            if (this->IsInPlay())
+            {
+                this->mState = PlantState::STATE_FLOWERPOT_INVULNERABLE;
+                this->mStateCountdown.Arm(ownerNowNs, 100);
+            }
+            break;
+        }
+        case SeedType::SEED_KERNELPULT: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+            aInitLocals.mBodyReanim->AssignRenderGroupToRange(ReanimTrackRanges::Cornpult_butter, RENDER_GROUP_HIDDEN);
+            break;
+        }
+        case SeedType::SEED_INSTANT_COFFEE:
+            this->mSpecialEndTimeNs = ReanimClock::Add(ownerNowNs, (100) * 10'000'000LL);
+            break;
+        case SeedType::SEED_GARLIC: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+            this->mPlantHealth = 400;
+            aInitLocals.mBodyReanim->SetTruncateDisappearingFramesAll(false);
+            break;
+        }
+        case SeedType::SEED_MARIGOLD: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+            aInitLocals.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
+            break;
+        }
+        case SeedType::SEED_SPIKEROCK: {
+            this->mPlantHealth = 450;
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+            break;
+        }
+        case SeedType::SEED_COBCANNON: {
+            if (this->IsInPlay())
+            {
+                this->mState = PlantState::STATE_COBCANNON_ARMING;
+                this->mStateCountdown.Arm(ownerNowNs, 500);
+
+                TOD_ASSERT(aInitLocals.mBodyReanim);
+                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimTrackId::anim_unarmed_idle);
+            }
+            break;
+        }
+        case SeedType::SEED_IMITATER: {
+            TOD_ASSERT(aInitLocals.mBodyReanim);
+            aInitLocals.mBodyReanim->ApplyRate(RandRangeFloat(25.0f, 30.0f));
+            this->mStateCountdown.Arm(ownerNowNs, 200);
+            break;
+        }
+        case SeedType::SEED_EXPLODE_O_NUT: {
+            this->mPlantHealth = 4000;
+            this->mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Sexy::Rand(1000)) * 10'000'000LL);
+            aInitLocals.mBodyReanim->mColorOverride = Color(255, 64, 64);
+            break;
+        }
+        default:
+            PlantInitDefault(ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
+            break;
+        }
     }
 
 
@@ -830,7 +827,7 @@ void Plant::SpikeRockTakeDamage(std::int64_t ownerNowNs, std::int64_t visualNowN
 
     SpikeweedAttack(ownerNowNs);
 
-    mPlantHealth -= 50;
+    TakeDamage(50);
     if (mPlantHealth <= 300)
     {
         aBodyReanim->AssignRenderGroupToTrack(ReanimTrackId::bigspike3, RENDER_GROUP_HIDDEN);
@@ -1286,108 +1283,47 @@ void Plant::UpdateShooter(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
             PlantLaunchClock::Uniform(mLaunchPeriodNs - 14 * PlantLaunchClock::Tick,
                 mLaunchPeriodNs, [] { return Sexy::Rand(); }));
 
-        // C 形态 -> 匿名 lambda 函数指针表 kShooterFireCases（仿 kSeedTypeUpdates
-        // 范式）：行序 = SeedType 枚举序 0..52；无 case 槽 = 原 else 支（正面
-        // 开火，constexpr 指针变量填满）。SPLITPEA/CACTUS 两支体积较大整体入槽。
-        static constexpr auto kShooterDefaultFire = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p)
-        {
-            p->FindTargetAndFire(ownerNowNs, visualNowNs, animationNowNs, p->mRow, PlantWeapon::WEAPON_PRIMARY);
-        };
-        static constexpr void (*kShooterFireCases[])(std::int64_t, std::int64_t, std::int64_t, Plant*) = {
-			/* SEED_PEASHOOTER        豌豆射手     */ kShooterDefaultFire,
-			/* SEED_SUNFLOWER         向日葵      */ kShooterDefaultFire,
-			/* SEED_CHERRYBOMB        樱桃炸弹     */ kShooterDefaultFire,
-			/* SEED_WALLNUT           坚果       */ kShooterDefaultFire,
-			/* SEED_POTATOMINE        土豆地雷     */ kShooterDefaultFire,
-			/* SEED_SNOWPEA           寒冰射手     */ kShooterDefaultFire,
-			/* SEED_CHOMPER           大嘴花      */ kShooterDefaultFire,
-			/* SEED_REPEATER          双发射手     */ kShooterDefaultFire,
-			/* SEED_PUFFSHROOM        小喷菇      */ kShooterDefaultFire,
-			/* SEED_SUNSHROOM         阳光菇      */ kShooterDefaultFire,
-			/* SEED_FUMESHROOM        大喷菇      */ kShooterDefaultFire,
-			/* SEED_GRAVEBUSTER       墓碑吞噬者    */ kShooterDefaultFire,
-			/* SEED_HYPNOSHROOM       魅惑菇      */ kShooterDefaultFire,
-			/* SEED_SCAREDYSHROOM     胆小菇      */ kShooterDefaultFire,
-			/* SEED_ICESHROOM         寒冰菇      */ kShooterDefaultFire,
-			/* SEED_DOOMSHROOM        毁灭菇      */ kShooterDefaultFire,
-			/* SEED_LILYPAD           睡莲       */ kShooterDefaultFire,
-			/* SEED_SQUASH            窝瓜       */ kShooterDefaultFire,
-			/* SEED_THREEPEATER       三线射手     */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->LaunchThreepeater(ownerNowNs); },
-			/* SEED_TANGLEKELP        缠绕海草     */ kShooterDefaultFire,
-			/* SEED_JALAPENO          火爆辣椒     */ kShooterDefaultFire,
-			/* SEED_SPIKEWEED         地刺       */ kShooterDefaultFire,
-			/* SEED_TORCHWOOD         火炬树桩     */ kShooterDefaultFire,
-			/* SEED_TALLNUT                    */ kShooterDefaultFire,
-			/* SEED_SEASHROOM                  */ kShooterDefaultFire,
-			/* SEED_PLANTERN                   */ kShooterDefaultFire,
-			/* SEED_CACTUS                     */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p)
+        aStartAt(aDue, [&](std::int64_t eventNs) {
+            switch (mSeedType)
             {
-                if (p->mState == PlantState::STATE_CACTUS_HIGH)
+            case SeedType::SEED_THREEPEATER:
+                this->LaunchThreepeater(eventNs);
+                break;
+            case SeedType::SEED_CACTUS: {
+                if (this->mState == PlantState::STATE_CACTUS_HIGH)
                 {
-                    p->FindTargetAndFire(ownerNowNs, visualNowNs, animationNowNs, p->mRow, PlantWeapon::WEAPON_PRIMARY);
+                    this->FindTargetAndFire(eventNs, visualNowNs, animationNowNs, this->mRow, PlantWeapon::WEAPON_PRIMARY);
                 }
-                else if (p->mState == PlantState::STATE_CACTUS_LOW)
+                else if (this->mState == PlantState::STATE_CACTUS_LOW)
                 {
-                    p->FindTargetAndFire(ownerNowNs, visualNowNs, animationNowNs, p->mRow, PlantWeapon::WEAPON_SECONDARY);
+                    this->FindTargetAndFire(eventNs, visualNowNs, animationNowNs, this->mRow, PlantWeapon::WEAPON_SECONDARY);
                 }
-            },
-			/* SEED_BLOVER                     */ kShooterDefaultFire,
-			/* SEED_SPLITPEA                   */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p)
-            {
-                p->FindTargetAndFire(ownerNowNs, visualNowNs, animationNowNs, p->mRow, PlantWeapon::WEAPON_SECONDARY);
+                break;
+            }
+            case SeedType::SEED_SPLITPEA: {
+                this->FindTargetAndFire(eventNs, visualNowNs, animationNowNs, this->mRow, PlantWeapon::WEAPON_SECONDARY);
 
                 // 1073 00463200: the second back shot must not reuse the front
                 // head's previous shooting state. Keep the 25-tick front trigger.
-                Reanimation* aHeadReanim = p->mApp->ReanimationGet(p->HeadID(0));
+                Reanimation* aHeadReanim = this->mApp->ReanimationGet(this->HeadID(0));
 
-                Reanimation* aBodyReanim = p->mApp->ReanimationGet(p->mBodyReanimID);
+                Reanimation* aBodyReanim = this->mApp->ReanimationGet(this->mBodyReanimID);
 
                 aHeadReanim->StartBlend(20);
                 aHeadReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
                 aHeadReanim->SetFramesForLayer(ReanimTrackId::anim_head_idle);
                 aHeadReanim->ApplyRate(aBodyReanim->mAnimRate);
                 aHeadReanim->SynchronizePhase(*aBodyReanim);
-            },
-			/* SEED_STARFRUIT                  */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->LaunchStarFruit(ownerNowNs); },
-			/* SEED_PUMPKINSHELL               */ kShooterDefaultFire,
-			/* SEED_MAGNETSHROOM               */ kShooterDefaultFire,
-			/* SEED_CABBAGEPULT                */ kShooterDefaultFire,
-			/* SEED_FLOWERPOT                  */ kShooterDefaultFire,
-			/* SEED_KERNELPULT                 */ kShooterDefaultFire,
-			/* SEED_INSTANT_COFFEE             */ kShooterDefaultFire,
-			/* SEED_GARLIC                     */ kShooterDefaultFire,
-			/* SEED_UMBRELLA                   */ kShooterDefaultFire,
-			/* SEED_MARIGOLD                   */ kShooterDefaultFire,
-			/* SEED_MELONPULT                  */ kShooterDefaultFire,
-			/* SEED_GATLINGPEA                 */ kShooterDefaultFire,
-			/* SEED_TWINSUNFLOWER              */ kShooterDefaultFire,
-			/* SEED_GLOOMSHROOM                */ kShooterDefaultFire,
-			/* SEED_CATTAIL                    */ kShooterDefaultFire,
-			/* SEED_WINTERMELON                */ kShooterDefaultFire,
-			/* SEED_GOLD_MAGNET                */ kShooterDefaultFire,
-			/* SEED_SPIKEROCK                  */ kShooterDefaultFire,
-			/* SEED_COBCANNON                  */ kShooterDefaultFire,
-			/* SEED_IMITATER                   */ kShooterDefaultFire,
-			/* SEED_EXPLODE_O_NUT              */ kShooterDefaultFire,
-			/* SEED_GIANT_WALLNUT              */ kShooterDefaultFire,
-			/* SEED_SPROUT                     */ kShooterDefaultFire,
-			/* SEED_LEFTPEATER                 */ kShooterDefaultFire,
-        };
-        static_assert(sizeof(kShooterFireCases) / sizeof(kShooterFireCases[0]) == (int)SeedType::NUM_SEED_TYPES,
-            "射手开火槽位须与 SeedType 枚举同步");
-
-        if ((unsigned)mSeedType < sizeof(kShooterFireCases) / sizeof(kShooterFireCases[0]))
-        {
-            aStartAt(aDue,[&](std::int64_t eventNs) {
-                kShooterFireCases[mSeedType](eventNs,visualNowNs,animationNowNs,this);
-            });
-        }
-        else
-        {
-            aStartAt(aDue,[&](std::int64_t eventNs) {
-                kShooterDefaultFire(eventNs,visualNowNs,animationNowNs,this);
-            });  // 原 else 支（哨兵越界等价）
-        }
+                break;
+            }
+            case SeedType::SEED_STARFRUIT:
+                this->LaunchStarFruit(eventNs);
+                break;
+            default:
+                FindTargetAndFire(eventNs, visualNowNs, animationNowNs, mRow, PlantWeapon::WEAPON_PRIMARY);
+                break;
+            }
+        });
         aWindowStart = aDue;
         ++aEvents;
     }
@@ -1462,102 +1398,102 @@ void Plant::UpdateProductionPlant(std::int64_t ownerNowNs)
                 mLaunchPeriodNs, [] { return Sexy::Rand(); }));
         mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
 
-        // B 形态 -> 常量表 kProductionCoins（原 4 支链合并）：行序 = SeedType
+        // B 形态 -> 常量表 kProductionPickups（原 4 支链合并）：行序 = SeedType
         // 枚举序 0..52；mPick=NONE = 无 case 槽（不产币）。币种二选一的两支
         // 编码为行内选择位：SUNSHROOM 按 STATE_SUNSHROOM_SMALL 体型分支
         //（SMALLSUN/SUN），MARIGOLD 按 Sexy::Rand(100)<10 分支（GOLD/SILVER，
         // 仅此槽消耗一次 RNG，与原链抽签次序一致）；TWINSUNFLOWER 同值双槽
         // 产两枚。GAMEMODE_LIMBO_BIG_TIME 加成链判别式混排（mGameMode
         // 前置），表外保留。
-        enum class ProductionCoinPick : unsigned char
+        enum class ProductionPickupChoice : unsigned char
         {
             NONE,        // 无 case 槽
-            FIXED,       // 恒 mCoinA
-            SMALL_STATE, // SUNSHROOM：STATE_SUNSHROOM_SMALL 取 mCoinA 否则 mCoinB
-            RANDOM10     // MARIGOLD：Sexy::Rand(100)<10 取 mCoinA 否则 mCoinB
+            FIXED,       // 恒 mPickupA
+            SMALL_STATE, // SUNSHROOM：STATE_SUNSHROOM_SMALL 取 mPickupA 否则 mPickupB
+            RANDOM10     // MARIGOLD：Sexy::Rand(100)<10 取 mPickupA 否则 mPickupB
         };
         static constexpr struct
         {
-            ProductionCoinPick mPick;
-            CoinType mCoinA;
-            CoinType mCoinB;
-            CoinMotion mMotion;
+            ProductionPickupChoice mPick;
+            PickupType mPickupA;
+            PickupType mPickupB;
+            PickupMotion mMotion;
             int mCount;
-        } kProductionCoins[(int)SeedType::NUM_SEED_TYPES] = {
-            /* SEED_PEASHOOTER      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SUNFLOWER       */ { ProductionCoinPick::FIXED, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 1 },
-            /* SEED_CHERRYBOMB      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_WALLNUT         */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_POTATOMINE      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SNOWPEA         */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_CHOMPER         */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_REPEATER        */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_PUFFSHROOM      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SUNSHROOM       */ { ProductionCoinPick::SMALL_STATE, CoinType::COIN_SMALLSUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 1 },
-            /* SEED_FUMESHROOM      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_GRAVEBUSTER     */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_HYPNOSHROOM     */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SCAREDYSHROOM   */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_ICESHROOM       */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_DOOMSHROOM      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_LILYPAD         */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SQUASH          */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_THREEPEATER     */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_TANGLEKELP      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_JALAPENO        */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SPIKEWEED       */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_TORCHWOOD       */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_TALLNUT         */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SEASHROOM       */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_PLANTERN        */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_CACTUS          */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_BLOVER          */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SPLITPEA        */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_STARFRUIT       */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_PUMPKINSHELL    */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_MAGNETSHROOM    */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_CABBAGEPULT     */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_FLOWERPOT       */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_KERNELPULT      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_INSTANT_COFFEE  */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_GARLIC          */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_UMBRELLA        */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_MARIGOLD        */ { ProductionCoinPick::RANDOM10, CoinType::COIN_GOLD, CoinType::COIN_SILVER, CoinMotion::COIN_MOTION_COIN, 1 },
-            /* SEED_MELONPULT       */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_GATLINGPEA      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_TWINSUNFLOWER   */ { ProductionCoinPick::FIXED, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 2 },
-            /* SEED_GLOOMSHROOM     */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_CATTAIL         */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_WINTERMELON     */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_GOLD_MAGNET     */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SPIKEROCK       */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_COBCANNON       */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_IMITATER        */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_EXPLODE_O_NUT   */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_GIANT_WALLNUT   */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_SPROUT          */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
-            /* SEED_LEFTPEATER      */ { ProductionCoinPick::NONE, CoinType::COIN_SUN, CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT, 0 },
+        } kProductionPickups[(int)SeedType::NUM_SEED_TYPES] = {
+            /* SEED_PEASHOOTER      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SUNFLOWER       */ { ProductionPickupChoice::FIXED, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 1 },
+            /* SEED_CHERRYBOMB      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_WALLNUT         */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_POTATOMINE      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SNOWPEA         */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_CHOMPER         */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_REPEATER        */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_PUFFSHROOM      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SUNSHROOM       */ { ProductionPickupChoice::SMALL_STATE, PickupType::PICKUP_SMALLSUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 1 },
+            /* SEED_FUMESHROOM      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_GRAVEBUSTER     */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_HYPNOSHROOM     */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SCAREDYSHROOM   */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_ICESHROOM       */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_DOOMSHROOM      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_LILYPAD         */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SQUASH          */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_THREEPEATER     */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_TANGLEKELP      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_JALAPENO        */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SPIKEWEED       */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_TORCHWOOD       */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_TALLNUT         */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SEASHROOM       */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_PLANTERN        */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_CACTUS          */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_BLOVER          */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SPLITPEA        */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_STARFRUIT       */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_PUMPKINSHELL    */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_MAGNETSHROOM    */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_CABBAGEPULT     */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_FLOWERPOT       */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_KERNELPULT      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_INSTANT_COFFEE  */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_GARLIC          */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_UMBRELLA        */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_MARIGOLD        */ { ProductionPickupChoice::RANDOM10, PickupType::PICKUP_GOLD, PickupType::PICKUP_SILVER, PickupMotion::PICKUP_MOTION_TOSS, 1 },
+            /* SEED_MELONPULT       */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_GATLINGPEA      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_TWINSUNFLOWER   */ { ProductionPickupChoice::FIXED, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 2 },
+            /* SEED_GLOOMSHROOM     */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_CATTAIL         */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_WINTERMELON     */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_GOLD_MAGNET     */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SPIKEROCK       */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_COBCANNON       */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_IMITATER        */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_EXPLODE_O_NUT   */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_GIANT_WALLNUT   */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_SPROUT          */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
+            /* SEED_LEFTPEATER      */ { ProductionPickupChoice::NONE, PickupType::PICKUP_SUN, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, 0 },
         };
-        static_assert(sizeof(kProductionCoins) / sizeof(kProductionCoins[0]) == (int)SeedType::NUM_SEED_TYPES,
+        static_assert(sizeof(kProductionPickups) / sizeof(kProductionPickups[0]) == (int)SeedType::NUM_SEED_TYPES,
             "产币槽位须与 SeedType 枚举同步");
 
-        if ((unsigned)mSeedType < sizeof(kProductionCoins) / sizeof(kProductionCoins[0]))
+        if ((unsigned)mSeedType < sizeof(kProductionPickups) / sizeof(kProductionPickups[0]))
         {
-            const auto& aRow = kProductionCoins[mSeedType];
-            if (aRow.mPick != ProductionCoinPick::NONE)
+            const auto& aRow = kProductionPickups[mSeedType];
+            if (aRow.mPick != ProductionPickupChoice::NONE)
             {
-                CoinType aCoin = aRow.mCoinA;
-                if (aRow.mPick == ProductionCoinPick::SMALL_STATE)
+                PickupType aCoin = aRow.mPickupA;
+                if (aRow.mPick == ProductionPickupChoice::SMALL_STATE)
                 {
-                    aCoin = (mState == PlantState::STATE_SUNSHROOM_SMALL) ? aRow.mCoinA : aRow.mCoinB;
+                    aCoin = (mState == PlantState::STATE_SUNSHROOM_SMALL) ? aRow.mPickupA : aRow.mPickupB;
                 }
-                else if (aRow.mPick == ProductionCoinPick::RANDOM10)
+                else if (aRow.mPick == ProductionPickupChoice::RANDOM10)
                 {
-                    aCoin = (Sexy::Rand(100) < 10) ? aRow.mCoinA : aRow.mCoinB;
+                    aCoin = (Sexy::Rand(100) < 10) ? aRow.mPickupA : aRow.mPickupB;
                 }
                 for (int i = 0; i < aRow.mCount; i++)
                 {
-                    mBoard->AddCoin((mX), (mY), aCoin, aRow.mMotion);
+                    mBoard->AddPickup((mX), (mY), aCoin, aRow.mMotion);
                 }
             }
         }
@@ -1566,11 +1502,11 @@ void Plant::UpdateProductionPlant(std::int64_t ownerNowNs)
         {
             if (mSeedType == SeedType::SEED_SUNFLOWER)
             {
-                mBoard->AddCoin((mX), (mY), CoinType::COIN_SUN, CoinMotion::COIN_MOTION_FROM_PLANT);
+                mBoard->AddPickup((mX), (mY), PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT);
             }
             else if (mSeedType == SeedType::SEED_MARIGOLD)
             {
-                mBoard->AddCoin((mX), (mY), CoinType::COIN_SILVER, CoinMotion::COIN_MOTION_COIN);
+                mBoard->AddPickup((mX), (mY), PickupType::PICKUP_SILVER, PickupMotion::PICKUP_MOTION_TOSS);
             }
         }
     }
@@ -1731,7 +1667,7 @@ void Plant::UpdatePotato(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
             aLightReanim->ShowOnlyTrack(ReanimTrackId::anim_glow);
             aLightReanim->SetTruncateDisappearingFrames(ReanimTrackId::anim_glow, false);
             mPotatoLight = mApp->ReanimationGetID(aLightReanim);
-            aLightReanim->AttachToAnotherReanimation(aBodyReanim, ReanimTrackId::anim_light);
+            aLightReanim->AttachToAnotherReanimation(aBodyReanim, ReanimTrackId::anim_light, 1);
 
             mState = PlantState::STATE_POTATO_ARMED;
             mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (400 + Sexy::Rand(4000)) * 10'000'000LL);
@@ -1913,114 +1849,51 @@ void Plant::UpdateScaredyShroom(std::int64_t ownerNowNs)
 
     Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 
-    // C 形态 -> 匿名 lambda 函数指针表 kScaredyStateCases（仿 kSeedTypeUpdates
-    // 范式）：行序 = PlantState 枚举序 0..48（count_last=STATE_LILYPAD_
-    // INVULNERABLE 锚定，无 NUM 哨兵）；4 支状态机分散（READY=1，LOWERING
-    // ..RAISING=20..22）故取全宽表；nullptr = 无 case 槽（无操作 = 原链
-    // 落空）。aBodyReanim 与 aHasZombieNearby 两个链前局部经参数传入。
-    using ScaredyStateFn = void (*)(std::int64_t, Plant&, Reanimation*, bool);
-    static constexpr ScaredyStateFn kScaredyStateCases[(int)PlantState::STATE_LILYPAD_INVULNERABLE + 1] = {
-        nullptr,  // 0 STATE_NOTREADY（无 case）
-        // 原 if STATE_READY
-        [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim, bool aHasZombieNearby)
-        {
-            if (aHasZombieNearby)
-            {
-                p.mState = PlantState::STATE_SCAREDYSHROOM_LOWERING;
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_scared, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 10.0f);
-            }
-        },  // 1 STATE_READY
-        nullptr,  // 2 STATE_DOINGSPECIAL（无 case）
-        nullptr,  // 3 STATE_SQUASH_LOOK（无 case）
-        nullptr,  // 4 STATE_SQUASH_PRE_LAUNCH（无 case）
-        nullptr,  // 5 STATE_SQUASH_RISING（无 case）
-        nullptr,  // 6 STATE_SQUASH_FALLING（无 case）
-        nullptr,  // 7 STATE_SQUASH_DONE_FALLING（无 case）
-        nullptr,  // 8 STATE_GRAVEBUSTER_LANDING（无 case）
-        nullptr,  // 9 STATE_GRAVEBUSTER_EATING（无 case）
-        nullptr,  // 10 STATE_CHOMPER_BITING（无 case）
-        nullptr,  // 11 STATE_CHOMPER_BITING_GOT_ONE（无 case）
-        nullptr,  // 12 STATE_CHOMPER_BITING_MISSED（无 case）
-        nullptr,  // 13 STATE_CHOMPER_DIGESTING（无 case）
-        nullptr,  // 14 STATE_CHOMPER_SWALLOWING（无 case）
-        nullptr,  // 15 STATE_POTATO_RISING（无 case）
-        nullptr,  // 16 STATE_POTATO_ARMED（无 case）
-        nullptr,  // 17 STATE_POTATO_MASHED（无 case）
-        nullptr,  // 18 STATE_SPIKEWEED_ATTACKING（无 case）
-        nullptr,  // 19 STATE_SPIKEWEED_ATTACKING_2（无 case）
-        // 原 else-if STATE_SCAREDYSHROOM_LOWERING
-        [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim, bool aHasZombieNearby)
-        {
-            if (aBodyReanim->mLoopCount > 0)
-            {
-                p.mState = PlantState::STATE_SCAREDYSHROOM_SCARED;
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_scaredidle, ReanimLoopType::REANIM_LOOP, 10, 0.0f);
-            }
-        },  // 20 STATE_SCAREDYSHROOM_LOWERING
-        // 原 else-if STATE_SCAREDYSHROOM_SCARED
-        [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim, bool aHasZombieNearby)
-        {
-            if (!aHasZombieNearby)
-            {
-                p.mState = PlantState::STATE_SCAREDYSHROOM_RAISING;
-
-                float aAnimRate = RandRangeFloat(7.0f, 12.0f);
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_grow, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, aAnimRate);
-            }
-        },  // 21 STATE_SCAREDYSHROOM_SCARED
-        // 原 else-if STATE_SCAREDYSHROOM_RAISING
-        [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim, bool aHasZombieNearby)
-        {
-            if (aBodyReanim->mLoopCount > 0)
-            {
-                p.mState = PlantState::STATE_READY;
-
-                float aAnimRate = RandRangeFloat(10.0f, 15.0f);
-                p.PlayIdleAnim(ownerNowNs, aAnimRate);
-            }
-        },  // 22 STATE_SCAREDYSHROOM_RAISING
-        nullptr,  // 23 STATE_SUNSHROOM_SMALL（无 case）
-        nullptr,  // 24 STATE_SUNSHROOM_GROWING（无 case）
-        nullptr,  // 25 STATE_SUNSHROOM_BIG（无 case）
-        nullptr,  // 26 STATE_MAGNETSHROOM_SUCKING（无 case）
-        nullptr,  // 27 STATE_MAGNETSHROOM_CHARGING（无 case）
-        nullptr,  // 28 STATE_BOWLING_UP（无 case）
-        nullptr,  // 29 STATE_BOWLING_DOWN（无 case）
-        nullptr,  // 30 STATE_CACTUS_LOW（无 case）
-        nullptr,  // 31 STATE_CACTUS_RISING（无 case）
-        nullptr,  // 32 STATE_CACTUS_HIGH（无 case）
-        nullptr,  // 33 STATE_CACTUS_LOWERING（无 case）
-        nullptr,  // 34 STATE_TANGLEKELP_GRABBING（无 case）
-        nullptr,  // 35 STATE_COBCANNON_ARMING（无 case）
-        nullptr,  // 36 STATE_COBCANNON_LOADING（无 case）
-        nullptr,  // 37 STATE_COBCANNON_READY（无 case）
-        nullptr,  // 38 STATE_COBCANNON_FIRING（无 case）
-        nullptr,  // 39 STATE_KERNELPULT_BUTTER（无 case）
-        nullptr,  // 40 STATE_UMBRELLA_TRIGGERED（无 case）
-        nullptr,  // 41 STATE_UMBRELLA_REFLECTING（无 case）
-        nullptr,  // 42 STATE_IMITATER_MORPHING（无 case）
-        nullptr,  // 43 STATE_ZEN_GARDEN_WATERED（无 case）
-        nullptr,  // 44 STATE_ZEN_GARDEN_NEEDY（无 case）
-        nullptr,  // 45 STATE_ZEN_GARDEN_HAPPY（无 case）
-        nullptr,  // 46 STATE_MARIGOLD_ENDING（无 case）
-        nullptr,  // 47 STATE_FLOWERPOT_INVULNERABLE（无 case）
-        nullptr,  // 48 STATE_LILYPAD_INVULNERABLE（无 case）
-    };
-    static_assert(sizeof(kScaredyStateCases) / sizeof(kScaredyStateCases[0]) ==
-        (int)PlantState::STATE_LILYPAD_INVULNERABLE + 1, "kScaredyStateCases 槽位须与 PlantState 枚举尾同步");
-
-    const unsigned aStateIndex = static_cast<unsigned>(mState);
-    if (aStateIndex < sizeof(kScaredyStateCases) / sizeof(kScaredyStateCases[0]) &&
-        kScaredyStateCases[aStateIndex] != nullptr)
+    switch (mState)
     {
-        kScaredyStateCases[aStateIndex](ownerNowNs, *this, aBodyReanim, aHasZombieNearby);
+    case PlantState::STATE_READY: {
+        if (aHasZombieNearby)
+        {
+            mState = PlantState::STATE_SCAREDYSHROOM_LOWERING;
+            PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_scared, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 10.0f);
+        }
+        break;
+    }
+    case PlantState::STATE_SCAREDYSHROOM_LOWERING: {
+        if (aBodyReanim->mLoopCount > 0)
+        {
+            mState = PlantState::STATE_SCAREDYSHROOM_SCARED;
+            PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_scaredidle, ReanimLoopType::REANIM_LOOP, 10, 0.0f);
+        }
+        break;
+    }
+    case PlantState::STATE_SCAREDYSHROOM_SCARED: {
+        if (!aHasZombieNearby)
+        {
+            mState = PlantState::STATE_SCAREDYSHROOM_RAISING;
+
+            float aAnimRate = RandRangeFloat(7.0f, 12.0f);
+            PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_grow, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, aAnimRate);
+        }
+        break;
+    }
+    case PlantState::STATE_SCAREDYSHROOM_RAISING: {
+        if (aBodyReanim->mLoopCount > 0)
+        {
+            mState = PlantState::STATE_READY;
+
+            float aAnimRate = RandRangeFloat(10.0f, 15.0f);
+            PlayIdleAnim(ownerNowNs, aAnimRate);
+        }
+        break;
+    }
+    default:
+        break;
     }
 
+    // UpdateShooter runs next. Keep its deadline a full period away until the plant stands up.
     if (mState != PlantState::STATE_READY)
-    {
-        mNextLaunchTimeNs = PlantLaunchClock::Add(ownerNowNs,
-            mLaunchPeriodNs);
-    }
+        mNextLaunchTimeNs = PlantLaunchClock::Add(ownerNowNs, mLaunchPeriodNs);
 }
 
 //0x460610
@@ -2320,63 +2193,48 @@ void Plant::UpdateUmbrella(std::int64_t ownerNowNs)
 // GOTY @Patoke: 0x4649F0
 void Plant::UpdateCobCannon(std::int64_t ownerNowNs)
 {
-    // C 形态 -> 匿名 lambda 函数指针表 kCobCannonStateCases（仿 kBossPhaseCases
-    // 范式）：行序 = PlantState 枚举序 STATE_COBCANNON_ARMING..
-    // STATE_COBCANNON_FIRING（4 状态连续，全覆盖无空槽）；各支原在支内自取
-    // aBodyReanim，lambda 内保持原样。
-    using CobCannonStateFn = void (*)(std::int64_t, Plant&);
-    static constexpr CobCannonStateFn kCobCannonStateCases[(int)PlantState::STATE_COBCANNON_FIRING - (int)PlantState::STATE_COBCANNON_ARMING + 1] = {
-        // 原 if STATE_COBCANNON_ARMING
-        [](std::int64_t ownerNowNs, Plant& p)
-        {
-            if (p.mStateCountdown.Due(ownerNowNs))
-            {
-                p.mState = PlantState::STATE_COBCANNON_LOADING;
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_charge, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
-            }
-        },  // STATE_COBCANNON_ARMING
-        // 原 else-if STATE_COBCANNON_LOADING
-        [](std::int64_t ownerNowNs, Plant& p)
-        {
-            Reanimation* aBodyReanim = p.mApp->ReanimationGet(p.mBodyReanimID);
-
-            if (aBodyReanim->ShouldTriggerTimedEvent(0.5f))
-            {
-                p.mApp->PlayFoley(FoleyType::FOLEY_SHOOP);
-            }
-            if (aBodyReanim->mLoopCount > 0)
-            {
-                p.mState = PlantState::STATE_COBCANNON_READY;
-                p.PlayIdleAnim(ownerNowNs, 12.0f);
-            }
-        },  // STATE_COBCANNON_LOADING
-        // 原 else-if STATE_COBCANNON_READY
-        [](std::int64_t ownerNowNs, Plant& p)
-        {
-            Reanimation* aBodyReanim = p.mApp->ReanimationGet(p.mBodyReanimID);
-
-            ReanimatorTrackInstance* aCobTrack = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::CobCannon_cob);
-            aCobTrack->mTrackColor = GetFlashingColorNs(ownerNowNs, 750'000'000);
-        },  // STATE_COBCANNON_READY
-        // 原 else-if STATE_COBCANNON_FIRING
-        [](std::int64_t ownerNowNs, Plant& p)
-        {
-            Reanimation* aBodyReanim = p.mApp->ReanimationGet(p.mBodyReanimID);
-
-            if (aBodyReanim->ShouldTriggerTimedEvent(0.48f))
-            {
-                p.mApp->PlayFoley(FoleyType::FOLEY_COB_LAUNCH);
-            }
-        },  // STATE_COBCANNON_FIRING
-    };
-    static_assert(sizeof(kCobCannonStateCases) / sizeof(kCobCannonStateCases[0]) ==
-        (int)PlantState::STATE_COBCANNON_FIRING - (int)PlantState::STATE_COBCANNON_ARMING + 1,
-        "kCobCannonStateCases 槽位须与 PlantState COBCANNON 段同步");
-
-    const unsigned aStateIndex = static_cast<unsigned>(mState) - static_cast<unsigned>(PlantState::STATE_COBCANNON_ARMING);
-    if (aStateIndex < sizeof(kCobCannonStateCases) / sizeof(kCobCannonStateCases[0]))
+    switch (mState)
     {
-        kCobCannonStateCases[aStateIndex](ownerNowNs, *this);
+    case PlantState::STATE_COBCANNON_ARMING: {
+        if (mStateCountdown.Due(ownerNowNs))
+        {
+            mState = PlantState::STATE_COBCANNON_LOADING;
+            PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_charge, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
+        }
+        break;
+    }
+    case PlantState::STATE_COBCANNON_LOADING: {
+        Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
+
+        if (aBodyReanim->ShouldTriggerTimedEvent(0.5f))
+        {
+            mApp->PlayFoley(FoleyType::FOLEY_SHOOP);
+        }
+        if (aBodyReanim->mLoopCount > 0)
+        {
+            mState = PlantState::STATE_COBCANNON_READY;
+            PlayIdleAnim(ownerNowNs, 12.0f);
+        }
+        break;
+    }
+    case PlantState::STATE_COBCANNON_READY: {
+        Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
+
+        ReanimatorTrackInstance* aCobTrack = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::CobCannon_cob);
+        aCobTrack->mTrackColor = GetFlashingColorNs(ownerNowNs, 750'000'000);
+        break;
+    }
+    case PlantState::STATE_COBCANNON_FIRING: {
+        Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
+
+        if (aBodyReanim->ShouldTriggerTimedEvent(0.48f))
+        {
+            mApp->PlayFoley(FoleyType::FOLEY_COB_LAUNCH);
+        }
+        break;
+    }
+    default:
+        break;
     }
 }
 
@@ -2388,69 +2246,48 @@ void Plant::UpdateCactus(std::int64_t ownerNowNs)
 
     Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 
-    // C 形态 -> 匿名 lambda 函数指针表 kCactusStateCases（仿 kBossPhaseCases
-    // 范式）：行序 = PlantState 枚举序 STATE_CACTUS_RISING..
-    // STATE_CACTUS_LOWERING（3 状态连续）；表外相位（含 STATE_CACTUS_LOW 与
-    // 未列状态）一律走 kCactusRiseOnTarget 具名默认支（= 原 else 支的条件
-    // 起跳，未命中目标时无操作）。aBodyReanim 为链前局部，经参数传入。
-    using CactusStateFn = void (*)(std::int64_t, Plant&, Reanimation*);
-    static constexpr CactusStateFn kCactusRiseOnTarget = [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim)
+    switch (mState)
     {
-        if (p.HasTargetZombie(p.mRow))
+    case PlantState::STATE_CACTUS_RISING: {
+        if (aBodyReanim->mLoopCount > 0)
         {
-            p.mState = PlantState::STATE_CACTUS_RISING;
-            p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_rise, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, aBodyReanim->mDefinition->mFPS);
-            p.mApp->PlayFoley(FoleyType::FOLEY_PLANTGROW);
+            mState = PlantState::STATE_CACTUS_HIGH;
+            PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_idlehigh, ReanimLoopType::REANIM_LOOP, 20, 0.0f);
+            if (mApp->IsIZombieLevel())
+            {
+                aBodyReanim->ApplyRate(0);
+            }
+
+            mNextLaunchTimeNs = PlantLaunchClock::Add(ownerNowNs, PlantLaunchClock::Tick);
         }
-    };
-    static constexpr CactusStateFn kCactusStateCases[(int)PlantState::STATE_CACTUS_LOWERING - (int)PlantState::STATE_CACTUS_RISING + 1] = {
-        // 原 if STATE_CACTUS_RISING
-        [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim)
-        {
-            if (aBodyReanim->mLoopCount > 0)
-            {
-                p.mState = PlantState::STATE_CACTUS_HIGH;
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_idlehigh, ReanimLoopType::REANIM_LOOP, 20, 0.0f);
-                if (p.mApp->IsIZombieLevel())
-                {
-                    aBodyReanim->ApplyRate(0);
-                }
-
-                p.mNextLaunchTimeNs = PlantLaunchClock::Add(
-                    ownerNowNs, PlantLaunchClock::Tick);
-            }
-        },  // STATE_CACTUS_RISING
-        // 原 else-if STATE_CACTUS_HIGH
-        [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim)
-        {
-            if (!p.HasTargetZombie(p.mRow))
-            {
-                p.mState = PlantState::STATE_CACTUS_LOWERING;
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_lower, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, aBodyReanim->mDefinition->mFPS);
-            }
-        },  // STATE_CACTUS_HIGH
-        // 原 else-if STATE_CACTUS_LOWERING
-        [](std::int64_t ownerNowNs, Plant& p, Reanimation* aBodyReanim)
-        {
-            if (aBodyReanim->mLoopCount > 0)
-            {
-                p.mState = PlantState::STATE_CACTUS_LOW;
-                p.PlayIdleAnim(ownerNowNs, 0.0f);
-            }
-        },  // STATE_CACTUS_LOWERING
-    };
-    static_assert(sizeof(kCactusStateCases) / sizeof(kCactusStateCases[0]) ==
-        (int)PlantState::STATE_CACTUS_LOWERING - (int)PlantState::STATE_CACTUS_RISING + 1,
-        "kCactusStateCases 槽位须与 PlantState CACTUS 段同步");
-
-    const unsigned aStateIndex = static_cast<unsigned>(mState) - static_cast<unsigned>(PlantState::STATE_CACTUS_RISING);
-    if (aStateIndex < sizeof(kCactusStateCases) / sizeof(kCactusStateCases[0]))
-    {
-        kCactusStateCases[aStateIndex](ownerNowNs, *this, aBodyReanim);
+        break;
     }
-    else
-    {
-        kCactusRiseOnTarget(ownerNowNs, *this, aBodyReanim);  // 原 else 支（CACTUS_LOW 及未列状态）
+    case PlantState::STATE_CACTUS_HIGH: {
+        if (!HasTargetZombie(mRow))
+        {
+            mState = PlantState::STATE_CACTUS_LOWERING;
+            PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_lower, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20,
+                           aBodyReanim->mDefinition->mFPS);
+        }
+        break;
+    }
+    case PlantState::STATE_CACTUS_LOWERING: {
+        if (aBodyReanim->mLoopCount > 0)
+        {
+            mState = PlantState::STATE_CACTUS_LOW;
+            PlayIdleAnim(ownerNowNs, 0.0f);
+        }
+        break;
+    }
+    default:
+        if (HasTargetZombie(mRow))
+        {
+            mState = PlantState::STATE_CACTUS_RISING;
+            PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_rise, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20,
+                           aBodyReanim->mDefinition->mFPS);
+            mApp->PlayFoley(FoleyType::FOLEY_PLANTGROW);
+        }
+        break;
     }
 }
 
@@ -2459,14 +2296,7 @@ void Plant::UpdateChomper(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
 {
     Reanimation* aBodyReanim = mApp->ReanimationTryToGet(mBodyReanimID);
 
-    // C 形态 -> 匿名 lambda 函数指针表 kChomperStateCases（仿 kSeedTypeUpdates
-    // 范式）：行序 = PlantState 枚举序 0..48（count_last=STATE_LILYPAD_
-    // INVULNERABLE 锚定）；5 支中 READY=1 与 CHOMPER 段 10..14 分散故取全宽表；
-    // 末支 (SWALLOWING || BITING_MISSED) && mLoopCount>0 为共体 + 复合条件，
-    // 两槽同填（constexpr 指针变量），mLoopCount 判入 lambda；nullptr = 无
-    // case 槽（无操作）。aBodyReanim 为链前局部（TryToGet），经参数传入。
-    using ChomperStateFn = void (*)(std::int64_t, std::int64_t, std::int64_t, Plant&, Reanimation*);
-    static constexpr ChomperStateFn kChomperSwallowDone = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, Reanimation* aBodyReanim)
+    static constexpr auto kChomperSwallowDone = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, Reanimation* aBodyReanim)
     {
         if (aBodyReanim->mLoopCount > 0)
         {
@@ -2474,159 +2304,95 @@ void Plant::UpdateChomper(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
             p.mState = PlantState::STATE_READY;
         }
     };
-    static constexpr ChomperStateFn kChomperStateCases[(int)PlantState::STATE_LILYPAD_INVULNERABLE + 1] = {
-        nullptr,  // 0 STATE_NOTREADY（无 case）
-        // 原 if STATE_READY
-        [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, Reanimation* aBodyReanim)
-        {
-            if (p.HasTargetZombie(p.mRow))
-            {
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_bite, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 24.0f);
-                p.mState = PlantState::STATE_CHOMPER_BITING;
-                p.mStateCountdown.Arm(ownerNowNs, 70);
-            }
-        },  // 1 STATE_READY
-        nullptr,  // 2 STATE_DOINGSPECIAL（无 case）
-        nullptr,  // 3 STATE_SQUASH_LOOK（无 case）
-        nullptr,  // 4 STATE_SQUASH_PRE_LAUNCH（无 case）
-        nullptr,  // 5 STATE_SQUASH_RISING（无 case）
-        nullptr,  // 6 STATE_SQUASH_FALLING（无 case）
-        nullptr,  // 7 STATE_SQUASH_DONE_FALLING（无 case）
-        nullptr,  // 8 STATE_GRAVEBUSTER_LANDING（无 case）
-        nullptr,  // 9 STATE_GRAVEBUSTER_EATING（无 case）
-        // 原 else-if STATE_CHOMPER_BITING
-        [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, Reanimation* aBodyReanim)
-        {
-            if (p.mStateCountdown.Due(ownerNowNs))
-            {
-                p.mApp->PlayFoley(FoleyType::FOLEY_BIGCHOMP);
 
-                Zombie* aZombie = p.FindTargetZombie(p.mRow, PlantWeapon::WEAPON_PRIMARY);
-                bool doBite = false;
-                if (aZombie)
+    switch (mState)
+    {
+    case PlantState::STATE_READY: {
+        if (this->HasTargetZombie(this->mRow))
+        {
+            this->PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_bite, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 24.0f);
+            this->mState = PlantState::STATE_CHOMPER_BITING;
+            this->mStateCountdown.Arm(ownerNowNs, 70);
+        }
+        break;
+    }
+    case PlantState::STATE_CHOMPER_BITING: {
+        if (this->mStateCountdown.Due(ownerNowNs))
+        {
+            this->mApp->PlayFoley(FoleyType::FOLEY_BIGCHOMP);
+
+            Zombie* aZombie = this->FindTargetZombie(this->mRow, PlantWeapon::WEAPON_PRIMARY);
+            bool doBite = false;
+            if (aZombie)
+            {
+                if (aZombie->mZombieType == ZombieType::ZOMBIE_GARGANTUAR ||
+                    aZombie->mZombieType == ZombieType::ZOMBIE_REDEYE_GARGANTUAR ||
+                    ((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0))
                 {
-                    if (aZombie->mZombieType == ZombieType::ZOMBIE_GARGANTUAR || aZombie->mZombieType == ZombieType::ZOMBIE_REDEYE_GARGANTUAR ||
-                        ((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0))
-                    {
-                        doBite = true;
-                    }
+                    doBite = true;
                 }
-                bool doMiss = false;
-                if (aZombie == nullptr)
+            }
+            bool doMiss = false;
+            if (aZombie == nullptr)
+            {
+                doMiss = true;
+            }
+            else if (!aZombie->IsImmobilizied(ownerNowNs))
+            {
+                if (aZombie->IsBouncingPogo() || aZombie->mZombiePhase == ZombiePhase::PHASE_POLEVAULTER_IN_VAULT ||
+                    aZombie->mZombiePhase == ZombiePhase::PHASE_POLEVAULTER_PRE_VAULT)
                 {
                     doMiss = true;
                 }
-                else if (!aZombie->IsImmobilizied(ownerNowNs))
-                {
-                    if (aZombie->IsBouncingPogo() ||
-                        aZombie->mZombiePhase == ZombiePhase::PHASE_POLEVAULTER_IN_VAULT || aZombie->mZombiePhase == ZombiePhase::PHASE_POLEVAULTER_PRE_VAULT)
-                    {
-                        doMiss = true;
-                    }
-                }
-
-                if (doBite)
-                {
-                    p.mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
-                    aZombie->TakeDamage(ownerNowNs, visualNowNs, animationNowNs, 40, 0U);
-                    p.mState = PlantState::STATE_CHOMPER_BITING_MISSED;
-                }
-                else if (doMiss)
-                {
-                    p.mState = PlantState::STATE_CHOMPER_BITING_MISSED;
-                }
-                else
-                {
-                    aZombie->DieWithLoot(ownerNowNs, visualNowNs, animationNowNs);
-                    p.mState = PlantState::STATE_CHOMPER_BITING_GOT_ONE;
-                }
             }
-        },  // 10 STATE_CHOMPER_BITING
-        // 原 else-if STATE_CHOMPER_BITING_GOT_ONE
-        [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, Reanimation* aBodyReanim)
-        {
-            if (aBodyReanim->mLoopCount > 0)
+
+            if (doBite)
             {
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_chew, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
-                if (p.mApp->IsIZombieLevel())
-                {
-                    aBodyReanim->ApplyRate(0);
-                }
-
-                p.mState = PlantState::STATE_CHOMPER_DIGESTING;
-                p.mStateCountdown.Arm(ownerNowNs, 4000);
+                this->mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
+                aZombie->TakeDamage(ownerNowNs, visualNowNs, animationNowNs, 40, 0U);
+                this->mState = PlantState::STATE_CHOMPER_BITING_MISSED;
             }
-        },  // 11 STATE_CHOMPER_BITING_GOT_ONE
-        kChomperSwallowDone,  // 12 STATE_CHOMPER_BITING_MISSED（末支共体）
-        // 原 else-if STATE_CHOMPER_DIGESTING
-        [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, Reanimation* aBodyReanim)
-        {
-            if (p.mStateCountdown.Due(ownerNowNs))
+            else if (doMiss)
             {
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_swallow, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
-                p.mState = PlantState::STATE_CHOMPER_SWALLOWING;
+                this->mState = PlantState::STATE_CHOMPER_BITING_MISSED;
             }
-        },  // 13 STATE_CHOMPER_DIGESTING
-        kChomperSwallowDone,  // 14 STATE_CHOMPER_SWALLOWING（末支共体）
-        nullptr,  // 15 STATE_POTATO_RISING（无 case）
-        nullptr,  // 16 STATE_POTATO_ARMED（无 case）
-        nullptr,  // 17 STATE_POTATO_MASHED（无 case）
-        nullptr,  // 18 STATE_SPIKEWEED_ATTACKING（无 case）
-        nullptr,  // 19 STATE_SPIKEWEED_ATTACKING_2（无 case）
-        nullptr,  // 20 STATE_SCAREDYSHROOM_LOWERING（无 case）
-        nullptr,  // 21 STATE_SCAREDYSHROOM_SCARED（无 case）
-        nullptr,  // 22 STATE_SCAREDYSHROOM_RAISING（无 case）
-        nullptr,  // 23 STATE_SUNSHROOM_SMALL（无 case）
-        nullptr,  // 24 STATE_SUNSHROOM_GROWING（无 case）
-        nullptr,  // 25 STATE_SUNSHROOM_BIG（无 case）
-        nullptr,  // 26 STATE_MAGNETSHROOM_SUCKING（无 case）
-        nullptr,  // 27 STATE_MAGNETSHROOM_CHARGING（无 case）
-        nullptr,  // 28 STATE_BOWLING_UP（无 case）
-        nullptr,  // 29 STATE_BOWLING_DOWN（无 case）
-        nullptr,  // 30 STATE_CACTUS_LOW（无 case）
-        nullptr,  // 31 STATE_CACTUS_RISING（无 case）
-        nullptr,  // 32 STATE_CACTUS_HIGH（无 case）
-        nullptr,  // 33 STATE_CACTUS_LOWERING（无 case）
-        nullptr,  // 34 STATE_TANGLEKELP_GRABBING（无 case）
-        nullptr,  // 35 STATE_COBCANNON_ARMING（无 case）
-        nullptr,  // 36 STATE_COBCANNON_LOADING（无 case）
-        nullptr,  // 37 STATE_COBCANNON_READY（无 case）
-        nullptr,  // 38 STATE_COBCANNON_FIRING（无 case）
-        nullptr,  // 39 STATE_KERNELPULT_BUTTER（无 case）
-        nullptr,  // 40 STATE_UMBRELLA_TRIGGERED（无 case）
-        nullptr,  // 41 STATE_UMBRELLA_REFLECTING（无 case）
-        nullptr,  // 42 STATE_IMITATER_MORPHING（无 case）
-        nullptr,  // 43 STATE_ZEN_GARDEN_WATERED（无 case）
-        nullptr,  // 44 STATE_ZEN_GARDEN_NEEDY（无 case）
-        nullptr,  // 45 STATE_ZEN_GARDEN_HAPPY（无 case）
-        nullptr,  // 46 STATE_MARIGOLD_ENDING（无 case）
-        nullptr,  // 47 STATE_FLOWERPOT_INVULNERABLE（无 case）
-        nullptr,  // 48 STATE_LILYPAD_INVULNERABLE（无 case）
-    };
-    static_assert(sizeof(kChomperStateCases) / sizeof(kChomperStateCases[0]) ==
-        (int)PlantState::STATE_LILYPAD_INVULNERABLE + 1, "kChomperStateCases 槽位须与 PlantState 枚举尾同步");
-
-    const unsigned aStateIndex = static_cast<unsigned>(mState);
-    if (aStateIndex < sizeof(kChomperStateCases) / sizeof(kChomperStateCases[0]) &&
-        kChomperStateCases[aStateIndex] != nullptr)
-    {
-        kChomperStateCases[aStateIndex](ownerNowNs, visualNowNs, animationNowNs, *this, aBodyReanim);
+            else
+            {
+                aZombie->DieWithLoot(ownerNowNs, visualNowNs, animationNowNs);
+                this->mState = PlantState::STATE_CHOMPER_BITING_GOT_ONE;
+            }
+        }
+        break;
     }
-}
+    case PlantState::STATE_CHOMPER_BITING_GOT_ONE: {
+        if (aBodyReanim->mLoopCount > 0)
+        {
+            this->PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_chew, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
+            if (this->mApp->IsIZombieLevel())
+            {
+                aBodyReanim->ApplyRate(0);
+            }
 
-//0x4615D0
-MagnetItem* Plant::GetFreeMagnetItem()
-{
-    if (mSeedType == SeedType::SEED_GOLD_MAGNET)
-    {
-        for (auto& item : MagnetItems())
-            if (item.mItemType == MAGNET_ITEM_NONE)
-                return &item;
-
-        return nullptr;
+            this->mState = PlantState::STATE_CHOMPER_DIGESTING;
+            this->mStateCountdown.Arm(ownerNowNs, 4000);
+        }
+        break;
     }
-
-    return &MagnetItems()[0];
+    case PlantState::STATE_CHOMPER_BITING_MISSED:
+    case PlantState::STATE_CHOMPER_SWALLOWING:
+        kChomperSwallowDone(ownerNowNs, visualNowNs, animationNowNs, *this, aBodyReanim);
+        break;
+    case PlantState::STATE_CHOMPER_DIGESTING: {
+        if (this->mStateCountdown.Due(ownerNowNs))
+        {
+            this->PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_swallow, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
+            this->mState = PlantState::STATE_CHOMPER_SWALLOWING;
+        }
+        break;
+    }
+    default:
+        break;
+    }
 }
 
 //0x460610
@@ -2634,12 +2400,15 @@ MagnetItem* Plant::GetFreeMagnetItem()
 // docs/research/1073-magnet-coordinates.md.
 void Plant::MagnetShroomAttactItem(std::int64_t ownerNowNs, Zombie* theZombie)
 {
+    if (!EnsureMagnetItems())
+        return;
+
     mState = PlantState::STATE_MAGNETSHROOM_SUCKING;
     mStateCountdown.Arm(ownerNowNs, 1500);
     PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_shooting, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
     mApp->PlayFoley(FoleyType::FOLEY_MAGNETSHROOM);
 
-    MagnetItem* aMagnetItem = GetFreeMagnetItem();
+    MagnetItem* aMagnetItem = &MagnetItems().front();
     const float aDrawHeight = PlantDrawHeightOffset(ownerNowNs, mBoard, this, mSeedType, mPlantCol, mRow);
     const auto aTakeTrack = [&](ReanimTrackId track, MagnetItemType type)
     {
@@ -2806,7 +2575,8 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
                 aBodyReanim->ApplyRate(0.0f);
             }
 
-            MagnetItems()[0].mItemType = MagnetItemType::MAGNET_ITEM_NONE;
+            if (auto items = MagnetItems(); !items.empty())
+                items.front().mItemType = MagnetItemType::MAGNET_ITEM_NONE;
         }
     }
     else if (mState == PlantState::STATE_MAGNETSHROOM_SUCKING)
@@ -2894,7 +2664,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
         ////////////////////
 
         auto* aClosestLadder = mBoard->NearestLadder(mPlantCol, mRow);
-        if (aClosestLadder)
+        if (aClosestLadder && EnsureMagnetItems())
         {
             mState = PlantState::STATE_MAGNETSHROOM_SUCKING;
             mStateCountdown.Arm(ownerNowNs, 1500);
@@ -2903,7 +2673,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
 
             aClosestLadder->GridItemDie();
 
-            MagnetItem* aMagnetItem = GetFreeMagnetItem();
+            MagnetItem* aMagnetItem = &MagnetItems().front();
             // Match GridItem::DrawLadder's actual top-left before transfer.
             aMagnetItem->mPosX = mBoard->GridToPixelX(aClosestLadder->mGridX, aClosestLadder->mGridY) + 25.0f;
             aMagnetItem->mPosY = mBoard->GridToPixelY(aClosestLadder->mGridX, aClosestLadder->mGridY) - 4.0f -
@@ -2918,17 +2688,17 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
 }
 
 //0x462390
-Coin* Plant::FindGoldMagnetTarget(std::int64_t visualNowNs)
+Pickup* Plant::FindGoldMagnetTarget(std::int64_t visualNowNs)
 {
-    Coin* aClosestCoin = nullptr;
+    Pickup* aClosestCoin = nullptr;
     float aClosestDistance = 0.0f;
 
-    Coin* aCoin = nullptr;
-    while (mBoard->IterateCoins(aCoin))
+    Pickup* aCoin = nullptr;
+    while (mBoard->IteratePickups(aCoin))
     {
-        if (aCoin->IsMoney() && aCoin->mCoinMotion != CoinMotion::COIN_MOTION_FROM_PRESENT && !aCoin->mIsBeingCollected && visualNowNs - aCoin->mBirthTimeNs >= 500'000'000)
+        if (aCoin->IsMoney() && aCoin->mPickupMotion != PickupMotion::PICKUP_MOTION_FROM_PRESENT && !aCoin->mIsBeingCollected && visualNowNs - aCoin->mBirthTimeNs >= 500'000'000)
         {
-            float aDistance = Distance2D((mX) + mWidth / 2, (mY) + mHeight / 2, aCoin->mPosX + aCoin->mWidth / 2, aCoin->mPosY + aCoin->mHeight / 2);
+            float aDistance = Distance2D((mX) + mWidth / 2, (mY) + mHeight / 2, aCoin->mX + aCoin->mWidth / 2, aCoin->mY + aCoin->mHeight / 2);
             if (aClosestCoin == nullptr || aDistance < aClosestDistance)
             {
                 aClosestCoin = aCoin;
@@ -2943,38 +2713,37 @@ Coin* Plant::FindGoldMagnetTarget(std::int64_t visualNowNs)
 //0x4624B0
 void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    if (GetFreeMagnetItem() == nullptr)
-    {
-        TOD_ASSERT(false);
+    Pickup* aCoin = FindGoldMagnetTarget(visualNowNs);
+    if (!aCoin || !EnsureMagnetItems())
         return;
-    }
 
-    for (;;)
+    for (auto& item : MagnetItems())
     {
-        MagnetItem* aMagnetItem = GetFreeMagnetItem();
-        if (aMagnetItem == nullptr)
+        if (item.mItemType != MAGNET_ITEM_NONE)
+            continue;
+        if (!aCoin)
+            aCoin = FindGoldMagnetTarget(visualNowNs);
+        if (!aCoin)
             break;
 
-        Coin* aCoin = FindGoldMagnetTarget(visualNowNs);
-        if (aCoin == nullptr)
-            break;
-
-        aMagnetItem->mPosX = aCoin->mPosX + 15.0f;
-        aMagnetItem->mPosY = aCoin->mPosY + 15.0f;
+        auto* aMagnetItem = &item;
+        aMagnetItem->mPosX = aCoin->mX + 15.0f;
+        aMagnetItem->mPosY = aCoin->mY + 15.0f;
         aMagnetItem->mDestOffsetX = RandRangeFloat(20.0f, 40.0f);
         aMagnetItem->mDestOffsetY = RandRangeFloat(-20.0f, 0.0f) + 20.0f;
 
         switch (aCoin->mType)
         {
-        case CoinType::COIN_SILVER:     aMagnetItem->mItemType = MagnetItemType::MAGNET_ITEM_SILVER_COIN;   break;
-        case CoinType::COIN_GOLD:       aMagnetItem->mItemType = MagnetItemType::MAGNET_ITEM_GOLD_COIN;     break;
-        case CoinType::COIN_DIAMOND:    aMagnetItem->mItemType = MagnetItemType::MAGNET_ITEM_DIAMOND;       break;
+        case PickupType::PICKUP_SILVER:     aMagnetItem->mItemType = MagnetItemType::MAGNET_ITEM_SILVER_COIN;   break;
+        case PickupType::PICKUP_GOLD:       aMagnetItem->mItemType = MagnetItemType::MAGNET_ITEM_GOLD_COIN;     break;
+        case PickupType::PICKUP_DIAMOND:    aMagnetItem->mItemType = MagnetItemType::MAGNET_ITEM_DIAMOND;       break;
         default:                        TOD_ASSERT(false);                                                       return;
         }
 
         MagnetMotion::Bind(*aMagnetItem, mX + aMagnetItem->mDestOffsetX, mY + aMagnetItem->mDestOffsetY);
         mMagnet.startTimeNs = ownerNowNs;
         aCoin->Die();
+        aCoin = nullptr;
     }
 }
 
@@ -3014,16 +2783,16 @@ void Plant::UpdateGoldMagnetShroom(std::int64_t ownerNowNs, std::int64_t visualN
             if (MagnetMotion::Advance(*aMagnetItem, mX + aMagnetItem->mDestOffsetX,
                 mY + aMagnetItem->mDestOffsetY, magnetAgeNs, Sexy::gUpdateIntervalNs))
             {
-                CoinType aCoinType;
+                PickupType aPickupType;
                 switch (aMagnetItem->mItemType)
                 {
-                case MagnetItemType::MAGNET_ITEM_SILVER_COIN:   aCoinType = CoinType::COIN_SILVER;      break;
-                case MagnetItemType::MAGNET_ITEM_GOLD_COIN:     aCoinType = CoinType::COIN_GOLD;        break;
-                case MagnetItemType::MAGNET_ITEM_DIAMOND:       aCoinType = CoinType::COIN_DIAMOND;     break;
+                case MagnetItemType::MAGNET_ITEM_SILVER_COIN:   aPickupType = PickupType::PICKUP_SILVER;      break;
+                case MagnetItemType::MAGNET_ITEM_GOLD_COIN:     aPickupType = PickupType::PICKUP_GOLD;        break;
+                case MagnetItemType::MAGNET_ITEM_DIAMOND:       aPickupType = PickupType::PICKUP_DIAMOND;     break;
                 default:                                        TOD_ASSERT(false);                           return;
                 }
 
-                int aValue = Coin::GetCoinValue(aCoinType);
+                int aValue = Pickup::GetCoinValue(aPickupType);
                 mApp->mPlayerInfo->AddCoins(aValue);
                 mBoard->mCoinsCollected += aValue;
                 mApp->PlayFoley(FoleyType::FOLEY_COIN);
@@ -3036,6 +2805,9 @@ void Plant::UpdateGoldMagnetShroom(std::int64_t ownerNowNs, std::int64_t visualN
             }
         }
     }
+
+    if (!aIsSuckingCoin)
+        ReleaseMagnetItems();
 
     if (mState == PlantState::STATE_MAGNETSHROOM_CHARGING)
     {
@@ -3214,7 +2986,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
             }
             else if (aZombie->mShieldType != ShieldType::SHIELDTYPE_NONE)
             {
-                aZombie->TakeShieldDamage(ownerNowNs, visualNowNs, animationNowNs, 400, 0U);
+                aZombie->TakeDamage(ownerNowNs, visualNowNs, animationNowNs, 400, 0U, Zombie::HitKind::Shield);
             }
             else if (aZombie->mHelmType != HelmType::HELMTYPE_NONE)
             {
@@ -3227,7 +2999,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
                     mApp->PlayFoley(FoleyType::FOLEY_PLASTIC_HIT);
                 }
 
-                aZombie->TakeHelmDamage(ownerNowNs, 900, 0U);
+                aZombie->TakeDamage(ownerNowNs, visualNowNs, animationNowNs, 900, 0U, Zombie::HitKind::Helm);
             }
             else
             {
@@ -3247,14 +3019,14 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
                 static constexpr struct
                 {
                     int mCount;
-                    CoinType mCoin;
+                    PickupType mCoin;
                     int mOffsets[3];
                     bool mAchv;
                 } kBowlingBounceCoins[] = {
-                    /* impacts == 2 */ { 1, CoinType::COIN_SILVER, { 0, 0, 0 }, false },
-                    /* impacts == 3 */ { 2, CoinType::COIN_SILVER, { -5, 5, 0 }, false },
-                    /* impacts == 4 */ { 3, CoinType::COIN_SILVER, { -10, 0, 10 }, false },
-                    /* impacts >= 5 */ { 1, CoinType::COIN_GOLD, { 0, 0, 0 }, true },
+                    /* impacts == 2 */ { 1, PickupType::PICKUP_SILVER, { 0, 0, 0 }, false },
+                    /* impacts == 3 */ { 2, PickupType::PICKUP_SILVER, { -5, 5, 0 }, false },
+                    /* impacts == 4 */ { 3, PickupType::PICKUP_SILVER, { -10, 0, 10 }, false },
+                    /* impacts >= 5 */ { 1, PickupType::PICKUP_GOLD, { 0, 0, 0 }, true },
                 };
                 static_assert(sizeof(kBowlingBounceCoins) / sizeof(kBowlingBounceCoins[0]) == 4, "kBowlingBounceCoins 槽位（2/3/4/>=5）");
 
@@ -3266,7 +3038,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
                     mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
                     for (int i = 0; i < aRow.mCount; i++)
                     {
-                        mBoard->AddCoin(aPosX + aRow.mOffsets[i], aPosY, aRow.mCoin, CoinMotion::COIN_MOTION_COIN);
+                        mBoard->AddPickup(aPosX + aRow.mOffsets[i], aPosY, aRow.mCoin, PickupMotion::PICKUP_MOTION_TOSS);
                     }
                     if (aRow.mAchv)
                     {
@@ -3428,81 +3200,79 @@ void Plant::UpdateAbilities(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
         return;
     }
 
-    // 各类型专属更新：按 SeedType 槽位直取成员函数指针（行序 = 枚举序 0..52）。
-    // 空槽 = 无专属更新（射手走下方 SUBCLASS_SHOOTER 段，其余公共路径）。
-    // 原 22 级 if-else 阶梯对未命中类型全链比较——射手/坚果/投手等常见类型
-    // 每帧每株走完全部 22 次比较；MakesSun()||MARIGOLD 支已展开为生产槽位
-    // （SUNSHROOM 被更早支截走，不占生产槽）。
-        // 各类型专属更新：按 SeedType 槽位直取（行序 = 枚举序 0..52，槽内 lambda
-    // 转发到命名成员函数，空槽 = 无专属更新——射手走 SUBCLASS_SHOOTER 段）。
-    // 共享专属更新：多类型同函数（向日葵/双子/金盏花=生产，地刺/地刺王）——
-    // 命名 constexpr lambda 复用同一闭包，不重复生成 thunk。
-    static constexpr auto kProductionUpdate = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateProductionPlant(ownerNowNs); };
-    static constexpr auto kSpikeweedUpdate = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateSpikeweed(ownerNowNs, visualNowNs, animationNowNs); };
-    static constexpr void (*kSeedTypeUpdates[] )(std::int64_t, std::int64_t, std::int64_t, Plant*) = {
-		/* SEED_PEASHOOTER        豌豆射手     */ nullptr,
-		/* SEED_SUNFLOWER         向日葵      */ kProductionUpdate,
-		/* SEED_CHERRYBOMB        樱桃炸弹     */ nullptr,
-		/* SEED_WALLNUT           坚果       */ nullptr,
-		/* SEED_POTATOMINE        土豆地雷     */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdatePotato(ownerNowNs, visualNowNs, animationNowNs); },
-		/* SEED_SNOWPEA           寒冰射手     */ nullptr,
-		/* SEED_CHOMPER           大嘴花      */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateChomper(ownerNowNs, visualNowNs, animationNowNs); },
-		/* SEED_REPEATER          双发射手     */ nullptr,
-		/* SEED_PUFFSHROOM        小喷菇      */ nullptr,
-		/* SEED_SUNSHROOM         阳光菇      */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateSunShroom(ownerNowNs); },
-		/* SEED_FUMESHROOM        大喷菇      */ nullptr,
-		/* SEED_GRAVEBUSTER       墓碑吞噬者    */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateGraveBuster(ownerNowNs, visualNowNs, animationNowNs); },
-		/* SEED_HYPNOSHROOM       魅惑菇      */ nullptr,
-		/* SEED_SCAREDYSHROOM     胆小菇      */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateScaredyShroom(ownerNowNs); },
-		/* SEED_ICESHROOM         寒冰菇      */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateIceShroom(ownerNowNs); },
-		/* SEED_DOOMSHROOM        毁灭菇      */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateDoomShroom(ownerNowNs); },
-		/* SEED_LILYPAD           睡莲       */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateLilypad(ownerNowNs); },
-		/* SEED_SQUASH            窝瓜       */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateSquash(ownerNowNs, visualNowNs, animationNowNs); },
-		/* SEED_THREEPEATER       三线射手     */ nullptr,
-		/* SEED_TANGLEKELP        缠绕海草     */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateTanglekelp(ownerNowNs, visualNowNs, animationNowNs); },
-		/* SEED_JALAPENO          火爆辣椒     */ nullptr,
-		/* SEED_SPIKEWEED         地刺       */ kSpikeweedUpdate,
-		/* SEED_TORCHWOOD         火炬树桩     */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateTorchwood(); },
-		/* SEED_TALLNUT                    */ nullptr,
-		/* SEED_SEASHROOM                  */ nullptr,
-		/* SEED_PLANTERN                   */ nullptr,
-		/* SEED_CACTUS                     */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateCactus(ownerNowNs); },
-		/* SEED_BLOVER                     */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateBlover(ownerNowNs, visualNowNs, animationNowNs); },
-		/* SEED_SPLITPEA                   */ nullptr,
-		/* SEED_STARFRUIT                  */ nullptr,
-		/* SEED_PUMPKINSHELL               */ nullptr,
-		/* SEED_MAGNETSHROOM               */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) {
-            p->UpdateMagnetShroom(ownerNowNs);
-        },
-		/* SEED_CABBAGEPULT                */ nullptr,
-		/* SEED_FLOWERPOT                  */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateFlowerPot(ownerNowNs); },
-		/* SEED_KERNELPULT                 */ nullptr,
-		/* SEED_INSTANT_COFFEE             */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateCoffeeBean(ownerNowNs, visualNowNs, animationNowNs); },
-		/* SEED_GARLIC                     */ nullptr,
-		/* SEED_UMBRELLA                   */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateUmbrella(ownerNowNs); },
-		/* SEED_MARIGOLD                   */ kProductionUpdate,
-		/* SEED_MELONPULT                  */ nullptr,
-		/* SEED_GATLINGPEA                 */ nullptr,
-		/* SEED_TWINSUNFLOWER              */ kProductionUpdate,
-		/* SEED_GLOOMSHROOM                */ nullptr,
-		/* SEED_CATTAIL                    */ nullptr,
-		/* SEED_WINTERMELON                */ nullptr,
-		/* SEED_GOLD_MAGNET                */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) {
-            p->UpdateGoldMagnetShroom(ownerNowNs, visualNowNs, animationNowNs);
-        },
-		/* SEED_SPIKEROCK                  */ kSpikeweedUpdate,
-		/* SEED_COBCANNON                  */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateCobCannon(ownerNowNs); },
-		/* SEED_IMITATER                   */ [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* p) { p->UpdateImitater(ownerNowNs, visualNowNs, animationNowNs); },
-		/* SEED_EXPLODE_O_NUT              */ nullptr,
-		/* SEED_GIANT_WALLNUT              */ nullptr,
-		/* SEED_SPROUT                     */ nullptr,
-		/* SEED_LEFTPEATER                 */ nullptr,
-    };
-    static_assert(sizeof(kSeedTypeUpdates) / sizeof(kSeedTypeUpdates[0]) == (int)SeedType::NUM_SEED_TYPES,
-        "专属更新槽位须与 SeedType 枚举同步");
-    if (void (*aUpdate )(std::int64_t, std::int64_t, std::int64_t, Plant*) = kSeedTypeUpdates[mSeedType])
+    switch (mSeedType)
     {
-        aUpdate(ownerNowNs, visualNowNs, animationNowNs, this);
+    case SeedType::SEED_SUNFLOWER:
+    case SeedType::SEED_MARIGOLD:
+    case SeedType::SEED_TWINSUNFLOWER:
+        UpdateProductionPlant(ownerNowNs);
+        break;
+    case SeedType::SEED_POTATOMINE:
+        UpdatePotato(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    case SeedType::SEED_CHOMPER:
+        UpdateChomper(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    case SeedType::SEED_SUNSHROOM:
+        UpdateSunShroom(ownerNowNs);
+        break;
+    case SeedType::SEED_GRAVEBUSTER:
+        UpdateGraveBuster(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    case SeedType::SEED_SCAREDYSHROOM:
+        UpdateScaredyShroom(ownerNowNs);
+        break;
+    case SeedType::SEED_ICESHROOM:
+        UpdateIceShroom(ownerNowNs);
+        break;
+    case SeedType::SEED_DOOMSHROOM:
+        UpdateDoomShroom(ownerNowNs);
+        break;
+    case SeedType::SEED_LILYPAD:
+        UpdateLilypad(ownerNowNs);
+        break;
+    case SeedType::SEED_SQUASH:
+        UpdateSquash(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    case SeedType::SEED_TANGLEKELP:
+        UpdateTanglekelp(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    case SeedType::SEED_SPIKEWEED:
+    case SeedType::SEED_SPIKEROCK:
+        UpdateSpikeweed(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    case SeedType::SEED_TORCHWOOD:
+        UpdateTorchwood();
+        break;
+    case SeedType::SEED_CACTUS:
+        UpdateCactus(ownerNowNs);
+        break;
+    case SeedType::SEED_BLOVER:
+        UpdateBlover(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    case SeedType::SEED_MAGNETSHROOM:
+        UpdateMagnetShroom(ownerNowNs);
+        break;
+    case SeedType::SEED_FLOWERPOT:
+        UpdateFlowerPot(ownerNowNs);
+        break;
+    case SeedType::SEED_INSTANT_COFFEE:
+        UpdateCoffeeBean(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    case SeedType::SEED_UMBRELLA:
+        UpdateUmbrella(ownerNowNs);
+        break;
+    case SeedType::SEED_GOLD_MAGNET:
+        UpdateGoldMagnetShroom(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    case SeedType::SEED_COBCANNON:
+        UpdateCobCannon(ownerNowNs);
+        break;
+    case SeedType::SEED_IMITATER:
+        UpdateImitater(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    default:
+        break;
     }
     if (shooter)
     {
@@ -3864,164 +3634,96 @@ Reanimation* Plant::AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animat
     ReanimTrackId aTrackToPlay = ReanimTrackId::anim_blink;
     ReanimTrackId aTrackToAttach = ReanimTrackId::None;
 
-    // C 形态 -> 匿名 lambda 函数指针表 kBlinkCases（仿 kSeedTypeUpdates 范式）：
-    // 行序 = SeedType 枚举序 0..52；nullptr = 无 case 槽（保持初始三元组 =
-    // 原链落空语义）。扫描报告原判 B 形态，但五支均含 Rand/TrackExists/
-    // FindReanimAttachment 运行期逻辑（非纯 {track,image} 数据，数据表需
-    // 内嵌解释器），按规则 2 落 C 形态。WALLNUT 族四种子与豌豆族五种子为
-    // 共体（constexpr 指针变量复用）。三元组选择结果经 BlinkSelection 回写。
-    struct BlinkSelection
+    switch (mSeedType)
     {
-        Reanimation* mAnimToAttach;
-        ReanimTrackId mTrackToPlay;
-        ReanimTrackId mTrackToAttach;
-    };
-    using BlinkCaseFn = void (*)(std::int64_t, Plant&, Reanimation*, BlinkSelection&);
-    static constexpr BlinkCaseFn kBlinkWallnutFamily = [](std::int64_t ownerNowNs, Plant& p, Reanimation* theReanimBody, BlinkSelection& aSel)
-    {
-        int aHit = Rand(10);
-        if (aHit < 1 && theReanimBody->TrackExists(ReanimTrackId::anim_blink_twitch))
-        {
-            aSel.mTrackToPlay = ReanimTrackId::anim_blink_twitch;
-        }
-        else
-        {
-            aSel.mTrackToPlay = aHit < 7 ? ReanimTrackId::anim_blink_twice : ReanimTrackId::anim_blink_thrice;
-        }
-    };
-    static constexpr BlinkCaseFn kBlinkThreepeater = [](std::int64_t ownerNowNs, Plant& p, Reanimation* theReanimBody, BlinkSelection& aSel)
-    {
-        int aHit = Rand(3);
-        if (aHit == 0)
-        {
-            aSel.mTrackToPlay = ReanimTrackId::anim_blink1;
-            aSel.mTrackToAttach = ReanimTrackId::anim_face1;
-            ReanimatorTrackInstance* aTrackInstance = theReanimBody->GetTrackInstanceByName(ReanimTrackId::anim_head1);
-            aSel.mAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
-        }
-        else if (aHit == 1)
-        {
-            aSel.mTrackToPlay = ReanimTrackId::anim_blink2;
-            aSel.mTrackToAttach = ReanimTrackId::anim_face2;
-            ReanimatorTrackInstance* aTrackInstance = theReanimBody->GetTrackInstanceByName(ReanimTrackId::anim_head2);
-            aSel.mAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
-        }
-        else
-        {
-            aSel.mTrackToPlay = ReanimTrackId::anim_blink3;
-            aSel.mTrackToAttach = ReanimTrackId::anim_face3;
-            ReanimatorTrackInstance* aTrackInstance = theReanimBody->GetTrackInstanceByName(ReanimTrackId::anim_head3);
-            aSel.mAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
-        }
-    };
-    static constexpr BlinkCaseFn kBlinkSplitPea = [](std::int64_t ownerNowNs, Plant& p, Reanimation* theReanimBody, BlinkSelection& aSel)
-    {
-        if (Rand(2) == 0)
-        {
-            aSel.mTrackToPlay = ReanimTrackId::anim_blink;
-            aSel.mTrackToAttach = ReanimTrackId::anim_face;
-            aSel.mAnimToAttach = p.mApp->ReanimationTryToGet(p.HeadID(0));
-        }
-        else
-        {
-            aSel.mTrackToPlay = ReanimTrackId::anim_blink2;
-            aSel.mTrackToAttach = ReanimTrackId::anim_face2;
-            aSel.mAnimToAttach = p.mApp->ReanimationTryToGet(p.HeadID(1));
-        }
-    };
-    static constexpr BlinkCaseFn kBlinkTwinSunflower = [](std::int64_t ownerNowNs, Plant& p, Reanimation* theReanimBody, BlinkSelection& aSel)
-    {
-        if (Rand(2) == 0)
-        {
-            aSel.mTrackToPlay = ReanimTrackId::anim_blink;
-            aSel.mTrackToAttach = ReanimTrackId::anim_face;
-        }
-        else
-        {
-            aSel.mTrackToPlay = ReanimTrackId::anim_blink2;
-            aSel.mTrackToAttach = ReanimTrackId::anim_face2;
-        }
-    };
-    static constexpr BlinkCaseFn kBlinkPeaFamily = [](std::int64_t ownerNowNs, Plant& p, Reanimation* theReanimBody, BlinkSelection& aSel)
-    {
+    case SeedType::SEED_PEASHOOTER:
+    case SeedType::SEED_SNOWPEA:
+    case SeedType::SEED_REPEATER:
+    case SeedType::SEED_GATLINGPEA:
+    case SeedType::SEED_LEFTPEATER: {
         if (theReanimBody->TrackExists(ReanimTrackId::anim_stem))
         {
             ReanimatorTrackInstance* aTrackInstance = theReanimBody->GetTrackInstanceByName(ReanimTrackId::anim_stem);
-            aSel.mAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
+            aAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
         }
         else if (theReanimBody->TrackExists(ReanimTrackId::anim_idle))
         {
             ReanimatorTrackInstance* aTrackInstance = theReanimBody->GetTrackInstanceByName(ReanimTrackId::anim_idle);
-            aSel.mAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
+            aAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
         }
-    };
-    static constexpr BlinkCaseFn kBlinkCases[(int)SeedType::NUM_SEED_TYPES] = {
-        /* SEED_PEASHOOTER        豌豆射手     */ kBlinkPeaFamily,
-        /* SEED_SUNFLOWER         向日葵      */ nullptr,
-        /* SEED_CHERRYBOMB        樱桃炸弹     */ nullptr,
-        /* SEED_WALLNUT           坚果       */ kBlinkWallnutFamily,
-        /* SEED_POTATOMINE        土豆地雷     */ nullptr,
-        /* SEED_SNOWPEA           寒冰射手     */ kBlinkPeaFamily,
-        /* SEED_CHOMPER           大嘴花      */ nullptr,
-        /* SEED_REPEATER          双发射手     */ kBlinkPeaFamily,
-        /* SEED_PUFFSHROOM        小喷菇      */ nullptr,
-        /* SEED_SUNSHROOM         阳光菇      */ nullptr,
-        /* SEED_FUMESHROOM        大喷菇      */ nullptr,
-        /* SEED_GRAVEBUSTER       墓碑吞噬者    */ nullptr,
-        /* SEED_HYPNOSHROOM       魅惑菇      */ nullptr,
-        /* SEED_SCAREDYSHROOM     胆小菇      */ nullptr,
-        /* SEED_ICESHROOM         寒冰菇      */ nullptr,
-        /* SEED_DOOMSHROOM        毁灭菇      */ nullptr,
-        /* SEED_LILYPAD           睡莲       */ nullptr,
-        /* SEED_SQUASH            窝瓜       */ nullptr,
-        /* SEED_THREEPEATER       三线射手     */ kBlinkThreepeater,
-        /* SEED_TANGLEKELP        缠绕海草     */ nullptr,
-        /* SEED_JALAPENO          火爆辣椒     */ nullptr,
-        /* SEED_SPIKEWEED         地刺       */ nullptr,
-        /* SEED_TORCHWOOD         火炬树桩     */ nullptr,
-        /* SEED_TALLNUT                    */ kBlinkWallnutFamily,
-        /* SEED_SEASHROOM                  */ nullptr,
-        /* SEED_PLANTERN                   */ nullptr,
-        /* SEED_CACTUS                     */ nullptr,
-        /* SEED_BLOVER                     */ nullptr,
-        /* SEED_SPLITPEA                   */ kBlinkSplitPea,
-        /* SEED_STARFRUIT                  */ nullptr,
-        /* SEED_PUMPKINSHELL               */ nullptr,
-        /* SEED_MAGNETSHROOM               */ nullptr,
-        /* SEED_CABBAGEPULT                */ nullptr,
-        /* SEED_FLOWERPOT                  */ nullptr,
-        /* SEED_KERNELPULT                 */ nullptr,
-        /* SEED_INSTANT_COFFEE             */ nullptr,
-        /* SEED_GARLIC                     */ nullptr,
-        /* SEED_UMBRELLA                   */ nullptr,
-        /* SEED_MARIGOLD                   */ nullptr,
-        /* SEED_MELONPULT                  */ nullptr,
-        /* SEED_GATLINGPEA                 */ kBlinkPeaFamily,
-        /* SEED_TWINSUNFLOWER              */ kBlinkTwinSunflower,
-        /* SEED_GLOOMSHROOM                */ nullptr,
-        /* SEED_CATTAIL                    */ nullptr,
-        /* SEED_WINTERMELON                */ nullptr,
-        /* SEED_GOLD_MAGNET                */ nullptr,
-        /* SEED_SPIKEROCK                  */ nullptr,
-        /* SEED_COBCANNON                  */ nullptr,
-        /* SEED_IMITATER                   */ nullptr,
-        /* SEED_EXPLODE_O_NUT              */ kBlinkWallnutFamily,
-        /* SEED_GIANT_WALLNUT              */ kBlinkWallnutFamily,
-        /* SEED_SPROUT                     */ nullptr,
-        /* SEED_LEFTPEATER                 */ kBlinkPeaFamily,
-    };
-    static_assert(sizeof(kBlinkCases) / sizeof(kBlinkCases[0]) == (int)SeedType::NUM_SEED_TYPES,
-        "眨眼槽位须与 SeedType 枚举同步");
-
-    BlinkSelection aSelection{aAnimToAttach, aTrackToPlay, aTrackToAttach};
-    if ((unsigned)mSeedType < sizeof(kBlinkCases) / sizeof(kBlinkCases[0]) &&
-        kBlinkCases[mSeedType] != nullptr)
-    {
-        kBlinkCases[mSeedType](ownerNowNs, *this, theReanimBody, aSelection);
+        break;
     }
-    aAnimToAttach = aSelection.mAnimToAttach;
-    aTrackToPlay = aSelection.mTrackToPlay;
-    aTrackToAttach = aSelection.mTrackToAttach;
+    case SeedType::SEED_WALLNUT:
+    case SeedType::SEED_TALLNUT:
+    case SeedType::SEED_EXPLODE_O_NUT:
+    case SeedType::SEED_GIANT_WALLNUT: {
+        int aHit = Rand(10);
+        if (aHit < 1 && theReanimBody->TrackExists(ReanimTrackId::anim_blink_twitch))
+        {
+            aTrackToPlay = ReanimTrackId::anim_blink_twitch;
+        }
+        else
+        {
+            aTrackToPlay = aHit < 7 ? ReanimTrackId::anim_blink_twice : ReanimTrackId::anim_blink_thrice;
+        }
+        break;
+    }
+    case SeedType::SEED_THREEPEATER: {
+        int aHit = Rand(3);
+        if (aHit == 0)
+        {
+            aTrackToPlay = ReanimTrackId::anim_blink1;
+            aTrackToAttach = ReanimTrackId::anim_face1;
+            ReanimatorTrackInstance* aTrackInstance = theReanimBody->GetTrackInstanceByName(ReanimTrackId::anim_head1);
+            aAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
+        }
+        else if (aHit == 1)
+        {
+            aTrackToPlay = ReanimTrackId::anim_blink2;
+            aTrackToAttach = ReanimTrackId::anim_face2;
+            ReanimatorTrackInstance* aTrackInstance = theReanimBody->GetTrackInstanceByName(ReanimTrackId::anim_head2);
+            aAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
+        }
+        else
+        {
+            aTrackToPlay = ReanimTrackId::anim_blink3;
+            aTrackToAttach = ReanimTrackId::anim_face3;
+            ReanimatorTrackInstance* aTrackInstance = theReanimBody->GetTrackInstanceByName(ReanimTrackId::anim_head3);
+            aAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
+        }
+        break;
+    }
+    case SeedType::SEED_SPLITPEA: {
+        if (Rand(2) == 0)
+        {
+            aTrackToPlay = ReanimTrackId::anim_blink;
+            aTrackToAttach = ReanimTrackId::anim_face;
+            aAnimToAttach = mApp->ReanimationTryToGet(HeadID(0));
+        }
+        else
+        {
+            aTrackToPlay = ReanimTrackId::anim_blink2;
+            aTrackToAttach = ReanimTrackId::anim_face2;
+            aAnimToAttach = mApp->ReanimationTryToGet(HeadID(1));
+        }
+        break;
+    }
+    case SeedType::SEED_TWINSUNFLOWER: {
+        if (Rand(2) == 0)
+        {
+            aTrackToPlay = ReanimTrackId::anim_blink;
+            aTrackToAttach = ReanimTrackId::anim_face;
+        }
+        else
+        {
+            aTrackToPlay = ReanimTrackId::anim_blink2;
+            aTrackToAttach = ReanimTrackId::anim_face2;
+        }
+        break;
+    }
+    default:
+        break;
+    }
 
     if (aAnimToAttach == nullptr)
     {
@@ -4040,15 +3742,15 @@ Reanimation* Plant::AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animat
 
     if (aTrackToAttach != ReanimTrackId::None && aAnimToAttach->TrackExists(aTrackToAttach))
     {
-        aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, aTrackToAttach);
+        aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, aTrackToAttach, 1);
     }
     else if (aAnimToAttach->TrackExists(ReanimTrackId::anim_face))
     {
-        aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_face);
+        aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_face, 1);
     }
     else if (aAnimToAttach->TrackExists(ReanimTrackId::anim_idle))
     {
-        aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_idle);
+        aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_idle, 1);
     }
     else
     {
@@ -5166,7 +4868,7 @@ void Plant::MouseDown(int x, int y, int theClickCount)
         mBoard->mCursorObject->mType = SeedType::SEED_NONE;
         mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_COBCANNON_TARGET;
         mBoard->mCursorObject->mSeedBankIndex = -1;
-        mBoard->mCursorObject->mCoinID = CoinID::COINID_NULL;
+        mBoard->mCursorObject->mPickupID = PickupID::PICKUPID_NULL;
         mBoard->mCursorObject->mCobCannonPlantID = (PlantID)mBoard->mPlants.DataArrayGetID(this);
         mBoard->mCobCannonCursorEndTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 300'000'000LL;
         mBoard->mCobCannonMouseX = x;
@@ -5268,180 +4970,13 @@ void Plant::KillAllPlantsNearDoom(std::int64_t ownerNowNs, std::int64_t visualNo
 
 namespace
 {
-// Plant::DoSpecial 分发表：表内匿名 lambda = 原 case 体逐句迁移（生成器 +
-// 逆变换 token 对拍 0 差异）；default 空操作具名补缺槽。
 struct PlantSpecialLocals
 {
     int mPosX;
     int mPosY;
     int mDamageRangeFlags;
 };
-using PlantSpecialCaseFn = void (*)(std::int64_t, std::int64_t, std::int64_t, Plant&, PlantSpecialLocals&);
 
-// 原 default（无 case 的 45 型（空操作）共用）
-void PlantSpecialDefault(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantSpecialLocals& lc)
-{
-
-}
-
-// 匿名 lambda 函数指针表，行序 = SeedType 枚举值序（0..52）。
-constexpr PlantSpecialCaseFn kPlantSpecialCases[(int)SeedType::NUM_SEED_TYPES] = {
-    &PlantSpecialDefault,  // 0 SEED_PEASHOOTER（原 default）
-    &PlantSpecialDefault,  // 1 SEED_SUNFLOWER（原 default）
-    // 原 case SEED_CHERRYBOMB
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantSpecialLocals& lc)
-    {
-            p.mApp->PlayFoley(FoleyType::FOLEY_CHERRYBOMB);
-            p.mApp->PlayFoley(FoleyType::FOLEY_JUICY);
-
-            if (p.mBoard->KillAllZombiesInRadius(p.mRow, lc.mPosX, lc.mPosY, 115, 1, true, lc.mDamageRangeFlags) >= 10)
-                ReportAchievement::GiveAchievement(p.mApp, Explodonator, true); // @Patoke: add achievement
-
-            p.mApp->AddTodParticle(lc.mPosX, lc.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_POWIE, ownerNowNs);
-            p.mBoard->mShakeCounter.Arm(p.mBoard->mBoardUiTimeNs, 12);
-            p.mBoard->mShakeAmountX = 3;
-            p.mBoard->mShakeAmountY = -4;
-
-            p.Die(ownerNowNs, visualNowNs, animationNowNs);
-    },  // 2 SEED_CHERRYBOMB
-    &PlantSpecialDefault,  // 3 SEED_WALLNUT（原 default）
-    // 原 case SEED_POTATOMINE
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantSpecialLocals& lc)
-    {
-            lc.mPosX = (p.mX) + p.mWidth / 2 - 20;
-            lc.mPosY = (p.mY) + p.mHeight / 2;
-
-            p.mApp->PlaySample(SOUND_POTATO_MINE);
-            if (p.mBoard->KillAllZombiesInRadius(p.mRow, lc.mPosX, lc.mPosY, 60, 0, false, lc.mDamageRangeFlags) >= 1)
-                ReportAchievement::GiveAchievement(p.mApp, Spudow, true); // @Patoke: add achievement
-
-            auto aPlacement = BoardDrawPlacement::LawnRow(p.mRow, BoardDrawPlacement::kRowEffect);
-            p.mApp->AddTodParticle(lc.mPosX + 20.0f, lc.mPosY, aPlacement, ParticleEffect::PARTICLE_POTATO_MINE, ownerNowNs);
-            p.mBoard->mShakeCounter.Arm(p.mBoard->mBoardUiTimeNs, 12);
-            p.mBoard->mShakeAmountX = 3;
-            p.mBoard->mShakeAmountY = -4;
-
-            p.Die(ownerNowNs, visualNowNs, animationNowNs);
-    },  // 4 SEED_POTATOMINE
-    &PlantSpecialDefault,  // 5 SEED_SNOWPEA（原 default）
-    &PlantSpecialDefault,  // 6 SEED_CHOMPER（原 default）
-    &PlantSpecialDefault,  // 7 SEED_REPEATER（原 default）
-    &PlantSpecialDefault,  // 8 SEED_PUFFSHROOM（原 default）
-    &PlantSpecialDefault,  // 9 SEED_SUNSHROOM（原 default）
-    &PlantSpecialDefault,  // 10 SEED_FUMESHROOM（原 default）
-    &PlantSpecialDefault,  // 11 SEED_GRAVEBUSTER（原 default）
-    &PlantSpecialDefault,  // 12 SEED_HYPNOSHROOM（原 default）
-    &PlantSpecialDefault,  // 13 SEED_SCAREDYSHROOM（原 default）
-    // 原 case SEED_ICESHROOM
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantSpecialLocals& lc)
-    {
-            p.mApp->PlayFoley(FoleyType::FOLEY_FROZEN);
-            p.IceZombies(ownerNowNs, visualNowNs, animationNowNs);
-            p.mApp->AddTodParticle(lc.mPosX, lc.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_ICE_TRAP, ownerNowNs);
-
-            p.Die(ownerNowNs, visualNowNs, animationNowNs);
-    },  // 14 SEED_ICESHROOM
-    // 原 case SEED_DOOMSHROOM
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantSpecialLocals& lc)
-    {
-            p.mApp->PlaySample(SOUND_DOOMSHROOM);
-
-            p.mBoard->KillAllZombiesInRadius(p.mRow, lc.mPosX, lc.mPosY, 250, 3, true, lc.mDamageRangeFlags);
-            p.KillAllPlantsNearDoom(ownerNowNs, visualNowNs, animationNowNs);
-
-            p.mApp->AddTodParticle(lc.mPosX, lc.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_DOOM, ownerNowNs);
-            p.mBoard->AddACrater(p.mPlantCol, p.mRow)->mStateEndTimeNs = ownerNowNs + 180'000'000'000LL;
-            p.mBoard->mShakeCounter.Arm(p.mBoard->mBoardUiTimeNs, 12);
-            p.mBoard->mShakeAmountX = 3;
-            p.mBoard->mShakeAmountY = -4;
-
-            p.Die(ownerNowNs, visualNowNs, animationNowNs);
-    },  // 15 SEED_DOOMSHROOM
-    &PlantSpecialDefault,  // 16 SEED_LILYPAD（原 default）
-    &PlantSpecialDefault,  // 17 SEED_SQUASH（原 default）
-    &PlantSpecialDefault,  // 18 SEED_THREEPEATER（原 default）
-    &PlantSpecialDefault,  // 19 SEED_TANGLEKELP（原 default）
-    // 原 case SEED_JALAPENO
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantSpecialLocals& lc)
-    {
-            p.mApp->PlayFoley(FoleyType::FOLEY_JALAPENO_IGNITE);
-            p.mApp->PlayFoley(FoleyType::FOLEY_JUICY);
-
-            p.mBoard->DoFwoosh(p.mRow);
-            p.mBoard->mShakeCounter.Arm(p.mBoard->mBoardUiTimeNs, 12);
-            p.mBoard->mShakeAmountX = 3;
-            p.mBoard->mShakeAmountY = -4;
-
-            p.BurnRow(ownerNowNs, visualNowNs, animationNowNs, p.mRow);
-            p.mBoard->mIceTimer[p.mRow].Arm(p.mBoard->mFieldTimeNs, 20);
-
-            p.Die(ownerNowNs, visualNowNs, animationNowNs);
-    },  // 20 SEED_JALAPENO
-    &PlantSpecialDefault,  // 21 SEED_SPIKEWEED（原 default）
-    &PlantSpecialDefault,  // 22 SEED_TORCHWOOD（原 default）
-    &PlantSpecialDefault,  // 23 SEED_TALLNUT（原 default）
-    &PlantSpecialDefault,  // 24 SEED_SEASHROOM（原 default）
-    &PlantSpecialDefault,  // 25 SEED_PLANTERN（原 default）
-    &PlantSpecialDefault,  // 26 SEED_CACTUS（原 default）
-    // 原 case SEED_BLOVER
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantSpecialLocals& lc)
-    {
-            if (p.mState != PlantState::STATE_DOINGSPECIAL)
-            {
-                p.mState = PlantState::STATE_DOINGSPECIAL;
-                p.BlowAwayFliers();
-            }
-    },  // 27 SEED_BLOVER
-    &PlantSpecialDefault,  // 28 SEED_SPLITPEA（原 default）
-    &PlantSpecialDefault,  // 29 SEED_STARFRUIT（原 default）
-    &PlantSpecialDefault,  // 30 SEED_PUMPKINSHELL（原 default）
-    &PlantSpecialDefault,  // 31 SEED_MAGNETSHROOM（原 default）
-    &PlantSpecialDefault,  // 32 SEED_CABBAGEPULT（原 default）
-    &PlantSpecialDefault,  // 33 SEED_FLOWERPOT（原 default）
-    &PlantSpecialDefault,  // 34 SEED_KERNELPULT（原 default）
-    // 原 case SEED_INSTANT_COFFEE
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantSpecialLocals& lc)
-    {
-            Plant* aPlant = p.mBoard->GetTopPlantAt(p.mPlantCol, p.mRow, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
-            if (aPlant && aPlant->mIsAsleep)
-            {
-                aPlant->mWakeUpEndTimeNs = ownerNowNs + 1'000'000'000;
-            }
-
-            p.mState = PlantState::STATE_DOINGSPECIAL;
-            p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_crumble, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 22.0f);
-            p.mApp->PlayFoley(FoleyType::FOLEY_COFFEE);
-    },  // 35 SEED_INSTANT_COFFEE
-    &PlantSpecialDefault,  // 36 SEED_GARLIC（原 default）
-    // 原 case SEED_UMBRELLA
-    [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantSpecialLocals& lc)
-    {
-            if (p.mState != PlantState::STATE_UMBRELLA_TRIGGERED && p.mState != PlantState::STATE_UMBRELLA_REFLECTING)
-            {
-                p.mState = PlantState::STATE_UMBRELLA_TRIGGERED;
-                p.mStateCountdown.Arm(ownerNowNs, 5);
-
-                p.PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_block, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 22.0f);
-            }
-    },  // 37 SEED_UMBRELLA
-    &PlantSpecialDefault,  // 38 SEED_MARIGOLD（原 default）
-    &PlantSpecialDefault,  // 39 SEED_MELONPULT（原 default）
-    &PlantSpecialDefault,  // 40 SEED_GATLINGPEA（原 default）
-    &PlantSpecialDefault,  // 41 SEED_TWINSUNFLOWER（原 default）
-    &PlantSpecialDefault,  // 42 SEED_GLOOMSHROOM（原 default）
-    &PlantSpecialDefault,  // 43 SEED_CATTAIL（原 default）
-    &PlantSpecialDefault,  // 44 SEED_WINTERMELON（原 default）
-    &PlantSpecialDefault,  // 45 SEED_GOLD_MAGNET（原 default）
-    &PlantSpecialDefault,  // 46 SEED_SPIKEROCK（原 default）
-    &PlantSpecialDefault,  // 47 SEED_COBCANNON（原 default）
-    &PlantSpecialDefault,  // 48 SEED_IMITATER（原 default）
-    &PlantSpecialDefault,  // 49 SEED_EXPLODE_O_NUT（原 default）
-    &PlantSpecialDefault,  // 50 SEED_GIANT_WALLNUT（原 default）
-    &PlantSpecialDefault,  // 51 SEED_SPROUT（原 default）
-    &PlantSpecialDefault,  // 52 SEED_LEFTPEATER（原 default）
-};
-static_assert(sizeof(kPlantSpecialCases) / sizeof(kPlantSpecialCases[0]) ==
-    (int)SeedType::NUM_SEED_TYPES, "kPlantSpecialCases 槽位数须与 SeedType 枚举同步");
 }  // namespace
 
 //0x4666A0
@@ -5452,15 +4987,118 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
     int aPosY = (mY) + mHeight / 2;
     int aDamageRangeFlags = GetDamageRangeFlags(PlantWeapon::WEAPON_PRIMARY);
 
-    // C 形态 -> 匿名 lambda 函数指针表：行序 = SeedType 枚举序（0..52）。
-    // 原 default 空操作——缺槽（非即时植物）与表外哨兵均无操作。三 switch
-    // 外提局部经 PlantSpecialLocals 传值（switch 后不再读；POTATOMINE 槽
-    // 内改写仅槽内可见 = 原 case 局部作用域）。
     PlantSpecialLocals aSpecialLocals{aPosX, aPosY, aDamageRangeFlags};
-    const unsigned aSeedIndex = static_cast<unsigned>(mSeedType);
-    if (aSeedIndex < static_cast<unsigned>(SeedType::NUM_SEED_TYPES))
+    switch (mSeedType)
     {
-        kPlantSpecialCases[aSeedIndex](ownerNowNs, visualNowNs, animationNowNs, *this, aSpecialLocals);
+    case SeedType::SEED_CHERRYBOMB: {
+        this->mApp->PlayFoley(FoleyType::FOLEY_CHERRYBOMB);
+        this->mApp->PlayFoley(FoleyType::FOLEY_JUICY);
+
+        if (this->mBoard->KillAllZombiesInRadius(this->mRow, aSpecialLocals.mPosX, aSpecialLocals.mPosY, 115, 1, true,
+                                                 aSpecialLocals.mDamageRangeFlags) >= 10)
+            ReportAchievement::GiveAchievement(this->mApp, Explodonator, true); // @Patoke: add achievement
+
+        this->mApp->AddTodParticle(aSpecialLocals.mPosX, aSpecialLocals.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
+                                   ParticleEffect::PARTICLE_POWIE, ownerNowNs);
+        this->mBoard->mShakeCounter.Arm(this->mBoard->mBoardUiTimeNs, 12);
+        this->mBoard->mShakeAmountX = 3;
+        this->mBoard->mShakeAmountY = -4;
+
+        this->Die(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    }
+    case SeedType::SEED_POTATOMINE: {
+        aSpecialLocals.mPosX = (this->mX) + this->mWidth / 2 - 20;
+        aSpecialLocals.mPosY = (this->mY) + this->mHeight / 2;
+
+        this->mApp->PlaySample(SOUND_POTATO_MINE);
+        if (this->mBoard->KillAllZombiesInRadius(this->mRow, aSpecialLocals.mPosX, aSpecialLocals.mPosY, 60, 0, false,
+                                                 aSpecialLocals.mDamageRangeFlags) >= 1)
+            ReportAchievement::GiveAchievement(this->mApp, Spudow, true); // @Patoke: add achievement
+
+        auto aPlacement = BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kRowEffect);
+        this->mApp->AddTodParticle(aSpecialLocals.mPosX + 20.0f, aSpecialLocals.mPosY, aPlacement, ParticleEffect::PARTICLE_POTATO_MINE,
+                                   ownerNowNs);
+        this->mBoard->mShakeCounter.Arm(this->mBoard->mBoardUiTimeNs, 12);
+        this->mBoard->mShakeAmountX = 3;
+        this->mBoard->mShakeAmountY = -4;
+
+        this->Die(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    }
+    case SeedType::SEED_ICESHROOM: {
+        this->mApp->PlayFoley(FoleyType::FOLEY_FROZEN);
+        this->IceZombies(ownerNowNs, visualNowNs, animationNowNs);
+        this->mApp->AddTodParticle(aSpecialLocals.mPosX, aSpecialLocals.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
+                                   ParticleEffect::PARTICLE_ICE_TRAP, ownerNowNs);
+
+        this->Die(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    }
+    case SeedType::SEED_DOOMSHROOM: {
+        this->mApp->PlaySample(SOUND_DOOMSHROOM);
+
+        this->mBoard->KillAllZombiesInRadius(this->mRow, aSpecialLocals.mPosX, aSpecialLocals.mPosY, 250, 3, true,
+                                             aSpecialLocals.mDamageRangeFlags);
+        this->KillAllPlantsNearDoom(ownerNowNs, visualNowNs, animationNowNs);
+
+        this->mApp->AddTodParticle(aSpecialLocals.mPosX, aSpecialLocals.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
+                                   ParticleEffect::PARTICLE_DOOM, ownerNowNs);
+        this->mBoard->AddACrater(this->mPlantCol, this->mRow)->mStateEndTimeNs = ownerNowNs + 180'000'000'000LL;
+        this->mBoard->mShakeCounter.Arm(this->mBoard->mBoardUiTimeNs, 12);
+        this->mBoard->mShakeAmountX = 3;
+        this->mBoard->mShakeAmountY = -4;
+
+        this->Die(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    }
+    case SeedType::SEED_JALAPENO: {
+        this->mApp->PlayFoley(FoleyType::FOLEY_JALAPENO_IGNITE);
+        this->mApp->PlayFoley(FoleyType::FOLEY_JUICY);
+
+        this->mBoard->DoFwoosh(this->mRow);
+        this->mBoard->mShakeCounter.Arm(this->mBoard->mBoardUiTimeNs, 12);
+        this->mBoard->mShakeAmountX = 3;
+        this->mBoard->mShakeAmountY = -4;
+
+        this->BurnRow(ownerNowNs, visualNowNs, animationNowNs, this->mRow);
+        this->mBoard->mIceTimer[this->mRow].Arm(this->mBoard->mFieldTimeNs, 20);
+
+        this->Die(ownerNowNs, visualNowNs, animationNowNs);
+        break;
+    }
+    case SeedType::SEED_BLOVER: {
+        if (this->mState != PlantState::STATE_DOINGSPECIAL)
+        {
+            this->mState = PlantState::STATE_DOINGSPECIAL;
+            this->BlowAwayFliers();
+        }
+        break;
+    }
+    case SeedType::SEED_INSTANT_COFFEE: {
+        Plant* aPlant = this->mBoard->GetTopPlantAt(this->mPlantCol, this->mRow, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
+        if (aPlant && aPlant->mIsAsleep)
+        {
+            aPlant->mWakeUpEndTimeNs = ownerNowNs + 1'000'000'000;
+        }
+
+        this->mState = PlantState::STATE_DOINGSPECIAL;
+        this->PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_crumble, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 22.0f);
+        this->mApp->PlayFoley(FoleyType::FOLEY_COFFEE);
+        break;
+    }
+    case SeedType::SEED_UMBRELLA: {
+        if (this->mState != PlantState::STATE_UMBRELLA_TRIGGERED && this->mState != PlantState::STATE_UMBRELLA_REFLECTING)
+        {
+            this->mState = PlantState::STATE_UMBRELLA_TRIGGERED;
+            this->mStateCountdown.Arm(ownerNowNs, 5);
+
+            this->PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_block, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 22.0f);
+        }
+        break;
+    }
+    default:
+        break;
     }
 
 }
@@ -6329,124 +5967,22 @@ bool Plant::IsUpgrade(SeedType theSeedtype)
 
 namespace
 {
-// GetPlantAttackRect 槽位表：每槽 = 原 case 的 Rect 表达式（生成器迁移 +
-// 逆变换 token 对拍 0 差异）；default 表达式具名并被越界分支复用。
-using AttackRectCaseFn = Rect (*)(const Plant&);
 
-// 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-// 原 case SEED_SPIKEWEED, SEED_SPIKEROCK
 Rect AttackRectSpikeweed(const Plant& p)
 {
     return Rect((p.mX) + 20,       (p.mY),             p.mWidth - 50,        p.mHeight);
 }
 
-// 标签共体（匿名 lambda 无法跨槽复用，复用即具名）
-// 原 case SEED_PUFFSHROOM, SEED_SEASHROOM
 Rect AttackRectPuffshroom(const Plant& p)
 {
     return Rect((p.mX) + 60,       (p.mY),             230,                p.mHeight);
 }
 
-// 原 default（无 case 的 40 型与表外哨兵共用）
 Rect AttackRectDefault(const Plant& p)
 {
     return Rect((p.mX) + 60,       (p.mY),             BOARD_WIDTH,        p.mHeight);
 }
 
-// 匿名 lambda 函数指针表，行序 = SeedType 枚举值序（0..52）。
-constexpr AttackRectCaseFn kAttackRectCases[(int)SeedType::NUM_SEED_TYPES] = {
-    &AttackRectDefault,  // 0 SEED_PEASHOOTER（原 default）
-    &AttackRectDefault,  // 1 SEED_SUNFLOWER（原 default）
-    &AttackRectDefault,  // 2 SEED_CHERRYBOMB（原 default）
-    &AttackRectDefault,  // 3 SEED_WALLNUT（原 default）
-    // 原 case SEED_POTATOMINE
-    [](const Plant& p)
-    {
-    return Rect((p.mX),            (p.mY),             p.mWidth - 25,        p.mHeight);
-    },  // 4 SEED_POTATOMINE
-    &AttackRectDefault,  // 5 SEED_SNOWPEA（原 default）
-    // 原 case SEED_CHOMPER
-    [](const Plant& p)
-    {
-    return Rect((p.mX) + 80,       (p.mY),             40,                 p.mHeight);
-    },  // 6 SEED_CHOMPER
-    &AttackRectDefault,  // 7 SEED_REPEATER（原 default）
-    &AttackRectPuffshroom,  // 8 SEED_PUFFSHROOM（共体）
-    &AttackRectDefault,  // 9 SEED_SUNSHROOM（原 default）
-    // 原 case SEED_FUMESHROOM
-    [](const Plant& p)
-    {
-    return Rect((p.mX) + 60,       (p.mY),             340,                p.mHeight);
-    },  // 10 SEED_FUMESHROOM
-    &AttackRectDefault,  // 11 SEED_GRAVEBUSTER（原 default）
-    &AttackRectDefault,  // 12 SEED_HYPNOSHROOM（原 default）
-    &AttackRectDefault,  // 13 SEED_SCAREDYSHROOM（原 default）
-    &AttackRectDefault,  // 14 SEED_ICESHROOM（原 default）
-    &AttackRectDefault,  // 15 SEED_DOOMSHROOM（原 default）
-    &AttackRectDefault,  // 16 SEED_LILYPAD（原 default）
-    // 原 case SEED_SQUASH
-    [](const Plant& p)
-    {
-    return Rect((p.mX) + 20,       (p.mY),             p.mWidth - 35,        p.mHeight);
-    },  // 17 SEED_SQUASH
-    &AttackRectDefault,  // 18 SEED_THREEPEATER（原 default）
-    // 原 case SEED_TANGLEKELP
-    [](const Plant& p)
-    {
-    return Rect((p.mX),            (p.mY),             p.mWidth,             p.mHeight);
-    },  // 19 SEED_TANGLEKELP
-    &AttackRectDefault,  // 20 SEED_JALAPENO（原 default）
-    &AttackRectSpikeweed,  // 21 SEED_SPIKEWEED（共体）
-    // 原 case SEED_TORCHWOOD
-    [](const Plant& p)
-    {
-    return Rect((p.mX) + 50,       (p.mY),             30,                 p.mHeight);
-    },  // 22 SEED_TORCHWOOD
-    &AttackRectDefault,  // 23 SEED_TALLNUT（原 default）
-    &AttackRectPuffshroom,  // 24 SEED_SEASHROOM（共体）
-    &AttackRectDefault,  // 25 SEED_PLANTERN（原 default）
-    &AttackRectDefault,  // 26 SEED_CACTUS（原 default）
-    &AttackRectDefault,  // 27 SEED_BLOVER（原 default）
-    &AttackRectDefault,  // 28 SEED_SPLITPEA（原 default）
-    &AttackRectDefault,  // 29 SEED_STARFRUIT（原 default）
-    &AttackRectDefault,  // 30 SEED_PUMPKINSHELL（原 default）
-    &AttackRectDefault,  // 31 SEED_MAGNETSHROOM（原 default）
-    &AttackRectDefault,  // 32 SEED_CABBAGEPULT（原 default）
-    &AttackRectDefault,  // 33 SEED_FLOWERPOT（原 default）
-    &AttackRectDefault,  // 34 SEED_KERNELPULT（原 default）
-    &AttackRectDefault,  // 35 SEED_INSTANT_COFFEE（原 default）
-    &AttackRectDefault,  // 36 SEED_GARLIC（原 default）
-    &AttackRectDefault,  // 37 SEED_UMBRELLA（原 default）
-    &AttackRectDefault,  // 38 SEED_MARIGOLD（原 default）
-    &AttackRectDefault,  // 39 SEED_MELONPULT（原 default）
-    &AttackRectDefault,  // 40 SEED_GATLINGPEA（原 default）
-    &AttackRectDefault,  // 41 SEED_TWINSUNFLOWER（原 default）
-    // 原 case SEED_GLOOMSHROOM
-    [](const Plant& p)
-    {
-    return Rect((p.mX) - 80,       (p.mY) - 80,        240,                240);
-    },  // 42 SEED_GLOOMSHROOM
-    // 原 case SEED_CATTAIL
-    [](const Plant& p)
-    {
-    return Rect(-BOARD_WIDTH,  -BOARD_HEIGHT,  BOARD_WIDTH * 2,    BOARD_HEIGHT * 2);
-    },  // 43 SEED_CATTAIL
-    &AttackRectDefault,  // 44 SEED_WINTERMELON（原 default）
-    &AttackRectDefault,  // 45 SEED_GOLD_MAGNET（原 default）
-    &AttackRectSpikeweed,  // 46 SEED_SPIKEROCK（共体）
-    &AttackRectDefault,  // 47 SEED_COBCANNON（原 default）
-    &AttackRectDefault,  // 48 SEED_IMITATER（原 default）
-    &AttackRectDefault,  // 49 SEED_EXPLODE_O_NUT（原 default）
-    &AttackRectDefault,  // 50 SEED_GIANT_WALLNUT（原 default）
-    &AttackRectDefault,  // 51 SEED_SPROUT（原 default）
-    // 原 case SEED_LEFTPEATER
-    [](const Plant& p)
-    {
-    return Rect(0,             (p.mY),             (p.mX),                 p.mHeight);
-    },  // 52 SEED_LEFTPEATER
-};
-static_assert(sizeof(kAttackRectCases) / sizeof(kAttackRectCases[0]) ==
-    (int)SeedType::NUM_SEED_TYPES, "kAttackRectCases 槽位数须与 SeedType 枚举同步");
 }  // namespace
 
 //0x467F90
@@ -6463,14 +5999,35 @@ Rect Plant::GetPlantAttackRect(PlantWeapon thePlantWeapon)
     }
     else
     {
-        // C 形态 -> 匿名 lambda 函数指针表：行序 = SeedType 枚举序（0..52）。
-        // 原 default 非空——无 case 的型（含 BEGHOULED 按钮等哨兵）均走它。
-        const unsigned aSeedIndex = static_cast<unsigned>(mSeedType);
-        if (aSeedIndex < static_cast<unsigned>(SeedType::NUM_SEED_TYPES))
+        switch (mSeedType)
         {
-            return kAttackRectCases[aSeedIndex](*this);
+        case SeedType::SEED_POTATOMINE:
+            return Rect((this->mX), (this->mY), this->mWidth - 25, this->mHeight);
+        case SeedType::SEED_CHOMPER:
+            return Rect((this->mX) + 80, (this->mY), 40, this->mHeight);
+        case SeedType::SEED_PUFFSHROOM:
+        case SeedType::SEED_SEASHROOM:
+            return AttackRectPuffshroom(*this);
+        case SeedType::SEED_FUMESHROOM:
+            return Rect((this->mX) + 60, (this->mY), 340, this->mHeight);
+        case SeedType::SEED_SQUASH:
+            return Rect((this->mX) + 20, (this->mY), this->mWidth - 35, this->mHeight);
+        case SeedType::SEED_TANGLEKELP:
+            return Rect((this->mX), (this->mY), this->mWidth, this->mHeight);
+        case SeedType::SEED_SPIKEWEED:
+        case SeedType::SEED_SPIKEROCK:
+            return AttackRectSpikeweed(*this);
+        case SeedType::SEED_TORCHWOOD:
+            return Rect((this->mX) + 50, (this->mY), 30, this->mHeight);
+        case SeedType::SEED_GLOOMSHROOM:
+            return Rect((this->mX) - 80, (this->mY) - 80, 240, 240);
+        case SeedType::SEED_CATTAIL:
+            return Rect(-BOARD_WIDTH, -BOARD_HEIGHT, BOARD_WIDTH * 2, BOARD_HEIGHT * 2);
+        case SeedType::SEED_LEFTPEATER:
+            return Rect(0, (this->mY), (this->mX), this->mHeight);
+        default:
+            return AttackRectDefault(*this);
         }
-        return AttackRectDefault(*this);
     }
 
 

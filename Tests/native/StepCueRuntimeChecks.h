@@ -117,12 +117,17 @@ inline void CheckStepCueEvents(LawnApp& app)
             bool IsPlaying() override {return !released;}
             bool IsReleased() override {return released;}
         } scream(credits,*movie,movieId);
-        auto& slot=foley.mFoleyTypeData[FOLEY_SCREAM].mFoleyInstances[0];
-        slot.mInstance=&scream;slot.mRefCount=1;slot.mPaused=false;
+        require(foley.mActive==0,"Expected an empty Foley fixture");
+        auto& slot=foley.mInstances[0];
+        slot.mInstance=&scream;
+        slot.mRefCount=1;
+        slot.mType=FOLEY_SCREAM;
+        foley.mFoleyTypeData[FOLEY_SCREAM].mHead=1;
+        foley.mActive=1;
         struct ClearPlayback {
-            FoleyInstance& slot;
-            ~ClearPlayback(){slot.mInstance=nullptr;slot.mRefCount=0;slot.mPaused=false;}
-        } clear{slot};
+            TodFoley& foley;
+            ~ClearPlayback(){if(foley.mActive & 1u) foley.ReleaseInstance(foley.mInstances[0]);}
+        } clear{foley};
         Sexy::ApplySimulationStep(static_cast<std::uint64_t>(movie->mPeriodNs)+1);
         credits.UpdateMovie();
         require(scream.released&&scream.stoppedBeforeTransition&&slot.mInstance==nullptr,

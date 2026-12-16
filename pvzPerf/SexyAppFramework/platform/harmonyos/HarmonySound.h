@@ -8,7 +8,8 @@ class HarmonySoundInstance final : public SoundInstance {
 public:
     int source = -1, channel = -1, basePan=0, pan=0;
     double baseVolume = 1, volume = 1, pitch = 0;
-    bool released = true, autoRelease = false;
+    bool released = true, autoRelease = false, hasPlayback = false;
+    void UpdateParameters();
     void Release() override;
     void SetBaseVolume(double value) override;
     void SetBasePan(int value) override;

@@ -45,8 +45,8 @@
     },
     {
       "path": "pvz-resource-build.exe",
-      "bytes": 1691648,
-      "sha256": "b257271727f9d9920621b596b2d2764248b9c8ce0843d42af3ac15e0b5fdc76d"
+      "bytes": 2668544,
+      "sha256": "1d36bea12e4bcfbf60b48c316de427ef8b638fda7fd71ab47f75362b28be5ca5"
     },
     {
       "path": "re2.dll",

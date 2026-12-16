@@ -9,6 +9,7 @@
 #include "ReanimTrackMphfGlobal.h"  // 全局单表 MPHF（唯一 MPHF 层）：(type,id) 联合键 -> trackIndex + 语料成员位图（reanimc compile-v2 生成）
 #include "generated/ReanimAttacherMasks.h"  // P4：每类型轨道数 + attacher 位掩码（编译期生成，与本 cpp 独占包含）
 #include "generated/GeneratedDefinitions.h"
+#include "generated/FactoredAppearance.h"
 #include "Attachment.h"
 #include "EffectSystem.h"
 #include "GameConstants.h"
@@ -73,7 +74,7 @@ static int ReanimatorTrackIndexOf(ReanimationType theReanimType, ReanimTrackId t
 	// 全局单表 MPHF（唯一查找层）：全语料 (type,id) 联合键（(type<<32)|id）
 	// 一次查找（ReanimTrackMphfGlobal.h 烘焙；桶/槽均 2 的幂，取模全为掩码零
 	// div；函数体与 reanimc 求解器逐运算一致）。键集 = 每类型首见该 id 的轨道
-	// 下标。语料已覆盖全部 144 类型（含 Zombie_FlagPole/Disco/Backup/Zombatar），
+	// 下标。语料已覆盖全部 143 类型，
 	// 无兜底第二层：-1 即"该定义确无此轨道"的终答——探测式消费方
 	//（TrackExists/AssignRenderGroupToTrack）取 false，直用式消费方经
 	// FindTrackIndex 弹错退出，绝不静默回轨道 0。
@@ -226,7 +227,6 @@ ReanimationParams gLawnReanimationArray[(int)ReanimationType::NUM_REANIMS] = { /
 	{ ReanimationType::REANIM_FLAG,                                 "reanim\\Zombie_FlagPole.reanim" },
 	{ ReanimationType::REANIM_DANCER,                               "reanim\\Zombie_disco.reanim" }, // @Patoke: GOTY has different reanim name
 	{ ReanimationType::REANIM_BACKUP_DANCER,                        "reanim\\Zombie_backup.reanim" }, // @Patoke: GOTY has different reanim name
-	{ ReanimationType::REANIM_ZOMBATAR_HEAD,                        "reanim\\zombatar_zombie_head.reanim" }, // @Patoke: GOTY has different reanim name
 };
 
 //0x471890
@@ -1030,7 +1030,7 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup,
 	const ReanimatorFrameTime* theFrameTime )
 {
 	(void)theRenderGroup;
-	// Compatibility entry point for isolated track callers. Production drawing
+	// Entry point for isolated tracks and tracks with independent bindings. Drawing
 	// resolves the binding mode once per group and calls the shared body below.
 	const auto& trackData = mDefinition->mTracks.tracks[theTrackIndex].mTransforms;
 	if (!trackData.mTransforms)
@@ -1041,7 +1041,8 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup,
 		GetFrameTime(&frameTime);
 		theFrameTime = &frameTime;
 	}
-	auto* texture = mDefinition->mTextures ? mDefinition->mTextures[mVariant] : nullptr;
+	const auto row = AppearanceRow(theTrackIndex);
+	auto* texture = mDefinition->mTextures ? mDefinition->mTextures[row] : nullptr;
 	if (mDefinition->mExternalImageSlotBegin)
 	{
 		const auto slot = trackData.mTransforms[theFrameTime->mAnimFrameBeforeInt].mImageSlot;
@@ -1049,15 +1050,15 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup,
 		{
 			const auto count = mDefinition->mImageSlotCount - mDefinition->mExternalImageSlotBegin;
 			const auto id = GeneratedDefinitions::ExternalTextureIds[mDefinition->mExternalBindingOffset +
-				std::size_t(mVariant) * count + slot - mDefinition->mExternalImageSlotBegin];
+				std::size_t(row) * count + slot - mDefinition->mExternalImageSlotBegin];
 			if (id) texture = GeneratedDefinitions::ExternalTextures[id - 1];
 		}
 	}
-	return DrawTrackWithTexture(g, theTrackIndex, theFrameTime, texture);
+	return DrawTrackWithTexture(g, theTrackIndex, theFrameTime, texture, row);
 }
 
 bool Reanimation::DrawTrackWithTexture(Graphics* g, int theTrackIndex,
-	const ReanimatorFrameTime* theFrameTime, GpuTexture* theTexture)
+	const ReanimatorFrameTime* theFrameTime, GpuTexture* theTexture, std::uint32_t appearanceRow)
 {
 	const auto& trackData = mDefinition->mTracks.tracks[theTrackIndex].mTransforms;
 	if (!trackData.mTransforms)
@@ -1098,7 +1099,7 @@ bool Reanimation::DrawTrackWithTexture(Graphics* g, int theTrackIndex,
 	const TextureRegion* aImageRect = nullptr;
 	if (aHasImage)
 	{
-		aImageRect = &mDefinition->mImageRects[std::size_t(mVariant) * mDefinition->mImageSlotCount + aSlot];
+		aImageRect = &mDefinition->mImageRects[std::size_t(appearanceRow) * mDefinition->mImageSlotCount + aSlot];
 		// Blank appearances keep attachments visible, but fully transparent
 		// tracks above still report hidden. Neither case needs a matrix.
 		if (aImageRect->mWidth == 0 || aImageRect->mHeight == 0)
@@ -1257,44 +1258,11 @@ void Reanimation::DrawRenderGroup(Graphics* g, int theRenderGroup)
 
 	ReanimatorFrameTime aFrameTime;
 	bool aHasFrameTime = false;
-	// Binding mode is definition-wide. Only the few shared-image Credits
-	// definitions resolve external slots; battle tracks receive one atlas value.
-	if (mDefinition->mExternalImageSlotBegin)
-	{
-		const auto firstExternal = mDefinition->mExternalImageSlotBegin;
-		const auto externalCount = mDefinition->mImageSlotCount - firstExternal;
-		const auto* const externalIds = GeneratedDefinitions::ExternalTextureIds +
-			mDefinition->mExternalBindingOffset + std::size_t(mVariant) * externalCount;
-		auto* const atlas = mDefinition->mTextures ? mDefinition->mTextures[mVariant] : nullptr;
-		for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; ++aTrackIndex)
-		{
-			auto* aTrackInstance = &mTrackInstances[aTrackIndex];
-			if (aTrackInstance->mRenderGroup != theRenderGroup)
-				continue;
-			if (!aHasFrameTime)
-			{
-				GetFrameTime(&aFrameTime);
-				aHasFrameTime = true;
-			}
-			const auto* transforms = mDefinition->mTracks.tracks[aTrackIndex].mTransforms.mTransforms;
-			if (!transforms)
-				throw std::logic_error("CPU reanimation track has no transform data");
-			const auto slot = transforms[aFrameTime.mAnimFrameBeforeInt].mImageSlot;
-			auto* texture = atlas;
-			if (slot >= firstExternal)
-			{
-				const auto id = externalIds[slot - firstExternal];
-				if (id) texture = GeneratedDefinitions::ExternalTextures[id - 1];
-			}
-			const bool aTrackDrawn = DrawTrackWithTexture(g, aTrackIndex, &aFrameTime, texture);
-			if (aTrackInstance->mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
-				AttachmentDraw(aTrackInstance->mAttachmentID, g, !aTrackDrawn, mStartTimeNs + mFrameAgeNs);
-		}
-		return;
-	}
-	// Pure text/fullscreen fixtures do not require an atlas at all. Resolve this
-	// once, outside the track loop, retaining their existing null-texture support.
-	auto* const texture = mDefinition->mTextures ? mDefinition->mTextures[mVariant] : nullptr;
+	// Shared external images and independent appearance axes require per-track
+	// binding. Other definitions use one physical atlas row for the whole group.
+	const bool perTrack = mDefinition->mExternalImageSlotBegin ||
+		FactoredAppearance::Get(static_cast<unsigned>(mReanimationType)).tracks;
+	auto* const texture = !perTrack && mDefinition->mTextures ? mDefinition->mTextures[mVariant] : nullptr;
 	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)
 	{
 		ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[aTrackIndex];
@@ -1308,7 +1276,9 @@ void Reanimation::DrawRenderGroup(Graphics* g, int theRenderGroup)
 				GetFrameTime(&aFrameTime);
 				aHasFrameTime = true;
 			}
-			bool aTrackDrawn = DrawTrackWithTexture(g, aTrackIndex, &aFrameTime, texture);
+			const bool aTrackDrawn = perTrack
+				? DrawTrack(g, aTrackIndex, theRenderGroup, &aFrameTime)
+				: DrawTrackWithTexture(g, aTrackIndex, &aFrameTime, texture, mVariant);
 			if (aTrackInstance->mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
 			{
 				AttachmentDraw(aTrackInstance->mAttachmentID, g, !aTrackDrawn, mStartTimeNs + mFrameAgeNs);
@@ -1319,12 +1289,6 @@ void Reanimation::DrawRenderGroup(Graphics* g, int theRenderGroup)
 
 void Reanimation::Draw(Graphics* g)
 {
-	// GOTY 1073 FUN_00477490 draws every supported render group in order.
-	// The older reconstructed path drew only group zero, which made attached
-	// Zombatar heads lose every selected component: their tracks intentionally
-	// occupy groups 2, 4, 6, 8, 10 and 12 to preserve layer ordering.
-	// P4：按分组占用掩码遍历（原 0..17 全扫；空分组整遍跳过——GOTY 18 组
-	// 仅 Zombatar 部件用 2..12，常态仅组 0 占用，bench 2.1×）
 	uint32_t aGroups = mGroupOccMask & ((1u << 18) - 1u);
 	while (aGroups != 0)
 	{
@@ -1447,8 +1411,8 @@ void Reanimation::GetAttachmentOverlayMatrix(int theTrackIndex, SexyTransform2D&
 //0x4731D0
 void Reanimation::GetFramesForLayer(ReanimTrackId theTrackId, int& theFrameStart, int& theFrameCount)
 {
-	// 原版对 0 轨道定义先回 (0,0)：现语料全部 144 定义均非空（smoke:
-	// defs=144 tracks=2641），空定义上的层查询按调用点 bug 硬错（FindTrackIndex）。
+	// 原版对 0 轨道定义先回 (0,0)：现语料全部 143 定义均非空（smoke:
+	// defs=143 tracks=2470），空定义上的层查询按调用点 bug 硬错（FindTrackIndex）。
 	GetFramesForTrackIndex(FindTrackIndex(theTrackId), theFrameStart, theFrameCount);
 }
 
@@ -1560,10 +1524,30 @@ void Reanimation::SetShakeOverride(ReanimTrackId theTrackId, float theShakeAmoun
 	ReanimSetActiveBit(*this, aTrackIndex);  // P4：置位；归零由 Update 自愈
 }
 
+std::uint32_t Reanimation::AppearanceStateCount(ReanimationType type, const ReanimatorDefinition& definition)
+{
+	const auto layout = FactoredAppearance::Get(static_cast<unsigned>(type));
+	return layout.tracks ? layout.states : definition.mVariantCount;
+}
+
+std::uint32_t Reanimation::AppearanceStateCount() const
+{
+	return AppearanceStateCount(mReanimationType, *mDefinition);
+}
+
+std::uint32_t Reanimation::AppearanceRow(int track) const
+{
+	const auto* axes = FactoredAppearance::Get(static_cast<unsigned>(mReanimationType)).tracks;
+	if (!axes)
+		return mVariant;
+	const auto axis = axes[track];
+	return axis.radix == 1 ? 0 : (mVariant / axis.stride) % axis.radix;
+}
+
 //0x473470
 void Reanimation::SelectVariant(std::uint32_t theVariant)
 {
-	if (!mDefinition || theVariant >= mDefinition->mVariantCount)
+	if (!mDefinition || theVariant >= AppearanceStateCount())
 		throw std::out_of_range("reanimation appearance variant out of range");
 	mVariant = theVariant;
 }
@@ -1573,6 +1557,15 @@ void Reanimation::SelectVariant(std::uint32_t theVariant)
 void Reanimation::SetVariantOption(ReanimTrackId theTrackId, std::uint32_t theOption)
 {
 	const int track = FindTrackIndex(theTrackId);
+	if (const auto* axes = FactoredAppearance::Get(static_cast<unsigned>(mReanimationType)).tracks)
+	{
+		const auto axis = axes[track];
+		if (theOption >= axis.radix)
+			throw std::out_of_range("reanimation appearance track option out of range");
+		// Replace only this digit of the logical ID shared with saved games.
+		mVariant = mVariant - AppearanceRow(track) * axis.stride + theOption * axis.stride;
+		return;
+	}
 	if (theOption >= mDefinition->mVariantActionCounts[track])
 	{
 		if (theOption == 0 && mDefinition->mVariantActionCounts[track] == 0)
@@ -1587,6 +1580,8 @@ void Reanimation::SetVariantOption(ReanimTrackId theTrackId, std::uint32_t theOp
 std::uint32_t Reanimation::VariantOption(ReanimTrackId theTrackId)
 {
 	const int track = FindTrackIndex(theTrackId);
+	if (FactoredAppearance::Get(static_cast<unsigned>(mReanimationType)).tracks)
+		return AppearanceRow(track);
 	return mDefinition->mVariantOptions[std::size_t(mVariant) * mDefinition->mTracks.count + track];
 }
 

@@ -70,7 +70,7 @@ void OpenALSoundManager::ReleaseSound(unsigned int id)
 void OpenALSoundManager::SetVolume(double volume)
 {
     mMasterVolume = volume;
-    for (auto& channel : mChannels) if (channel.mClaimed) channel.RehupVolume();
+    for (auto& channel : mChannels) if (channel.mClaimed && channel.mHasPlayed) channel.RehupVolume();
 }
 bool OpenALSoundManager::SetBaseVolume(unsigned int id, double volume)
 {
@@ -99,9 +99,7 @@ SoundInstance* OpenALSoundManager::GetSoundInstance(unsigned int id)
         channel.mVolume = 1;
         channel.mPan = 0;
         alSourcei(channel.mSource, AL_BUFFER, channel.mBuffer);
-        alSourcef(channel.mSource, AL_PITCH, 1);
-        channel.RehupVolume();
-        channel.RehupPan();
+        channel.mPitch = 1;
         CheckOpenAL("OpenAL sound source binding failed");
         return &channel;
     }
@@ -141,6 +139,8 @@ int OpenALSoundManager::GetNumSounds()
 void OpenALSoundInstance::RehupVolume()
 {
     const double volume = std::max(0.0, mBaseVolume * mVolume * mManager->mMasterVolume);
+    if (mAppliedVolume == volume) return;
+    mAppliedVolume = volume;
     const int db = static_cast<int>((std::log10(1 + volume * 9) - 1) * 2333);
     alSourcef(mSource, AL_GAIN, db < -2000 ? 0.0f :
         static_cast<float>(std::pow(10.0, db / 2000.0)));
@@ -148,29 +148,43 @@ void OpenALSoundInstance::RehupVolume()
 void OpenALSoundInstance::RehupPan()
 {
     const int pan = std::clamp(mBasePan + mPan, -10000, 10000);
+    if (mAppliedPan == pan) return;
+    mAppliedPan = pan;
     const double offset = (1 - std::pow(10.0, -std::abs(pan) / 2000.0)) * (pan < 0 ? -1 : 1);
     alSource3f(mSource, AL_POSITION, static_cast<float>(offset), 0,
         -static_cast<float>(std::sqrt(1 - offset * offset)));
 }
 void OpenALSoundInstance::Release()
 {
-    Stop();
+    if (!mClaimed) return;
+    if (mHasPlayed) alSourceStop(mSource);
     alSourcei(mSource, AL_BUFFER, 0);
+    mAutoRelease = mHasPlayed = false;
     mReleased = true;
     mClaimed = false;
 }
-void OpenALSoundInstance::SetBaseVolume(double value) { mBaseVolume = value; RehupVolume(); }
-void OpenALSoundInstance::SetBasePan(int value) { mBasePan = value; RehupPan(); }
-void OpenALSoundInstance::SetVolume(double value) { mVolume = value; RehupVolume(); }
-void OpenALSoundInstance::SetPan(int value) { mPan = value; RehupPan(); }
+void OpenALSoundInstance::SetBaseVolume(double value) { mBaseVolume = value; if (mHasPlayed) RehupVolume(); }
+void OpenALSoundInstance::SetBasePan(int value) { mBasePan = value; if (mHasPlayed) RehupPan(); }
+void OpenALSoundInstance::SetVolume(double value) { mVolume = value; if (mHasPlayed) RehupVolume(); }
+void OpenALSoundInstance::SetPan(int value) { mPan = value; if (mHasPlayed) RehupPan(); }
 void OpenALSoundInstance::AdjustPitch(double steps)
 {
-    alSourcef(mSource, AL_PITCH, static_cast<float>(std::clamp(
-        std::pow(2.0, steps / 12), 100.0 / mFrequency, 200000.0 / mFrequency)));
+    mPitch = static_cast<float>(std::clamp(
+        std::pow(2.0, steps / 12), 100.0 / mFrequency, 200000.0 / mFrequency));
+    if (mHasPlayed) RehupPitch();
+}
+void OpenALSoundInstance::RehupPitch()
+{
+    if (mAppliedPitch == mPitch) return;
+    alSourcef(mSource, AL_PITCH, mPitch);
+    mAppliedPitch = mPitch;
 }
 bool OpenALSoundInstance::Play(bool looping, bool autoRelease)
 {
-    Stop();
+    if (mHasPlayed) Stop();
+    RehupVolume();
+    RehupPan();
+    RehupPitch();
     mHasPlayed = true;
     mAutoRelease = autoRelease;
     alSourcei(mSource, AL_LOOPING, looping ? AL_TRUE : AL_FALSE);

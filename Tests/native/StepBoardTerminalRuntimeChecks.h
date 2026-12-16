@@ -66,7 +66,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
             }
             require(board.mLevelComplete&&board.CountUntriggerLawnMowers()==0,
                 "Level fade expired before consuming its scheduled mower conversions");
-            const int reward=6*Coin::GetCoinValue(COIN_GOLD);
+            const int reward=6*Pickup::GetCoinValue(PICKUP_GOLD);
             require(profile.mCoins==reward&&board.mCoinsCollected==reward,
                 "Terminal mower coins were discarded before their collection reached the bank");
             require(sounds.playbackRequests[SOUND_LIGHTFILL]==lightBefore+1,
@@ -87,7 +87,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=33'333'333;
         board.UpdateLevelEndSequence();
         require(board.mLevelComplete&&board.CountUntriggerLawnMowers()==0&&
-            profile.mCoins==Coin::GetCoinValue(COIN_GOLD),
+            profile.mCoins==Pickup::GetCoinValue(PICKUP_GOLD),
             "Mower scoring at the fade deadline was lost by the completion return");
     }
     app.mBoard=nullptr;app.mEffectSystem->ProcessDeleteQueue();

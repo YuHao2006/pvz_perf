@@ -108,7 +108,7 @@ void AudioUnitSoundManager::SetVolume(double volume)
 {
     std::lock_guard lock(mControls);
     mMasterVolume = volume;
-    for (auto& voice : mChannels) if (voice.mClaimed) voice.RehupGain();
+    for (auto& voice : mChannels) if (voice.mClaimed && voice.mHasPlayed) voice.RehupGain();
 }
 bool AudioUnitSoundManager::SetBaseVolume(unsigned int id, double volume)
 {
@@ -134,7 +134,7 @@ SoundInstance* AudioUnitSoundManager::GetSoundInstance(unsigned int id)
     for (auto& voice : mChannels) {
         if (voice.mClaimed && !(voice.mAutoRelease && voice.mHasPlayed &&
             voice.mVoice->state.load() == AudioUnitVoiceState::Stopped)) continue;
-        voice.ReleaseVoice();
+        if (voice.mClaimed) voice.ReleaseVoice();
         voice.mClaimed = true;
         voice.mReleased = false;
         voice.mHasPlayed = false;
@@ -149,7 +149,6 @@ SoundInstance* AudioUnitSoundManager::GetSoundInstance(unsigned int id)
         voice.mBasePan = sample.pan;
         voice.mVolume = 1;
         voice.mPan = 0;
-        voice.RehupGain();
         return &voice;
     }
     return nullptr;
@@ -225,30 +224,39 @@ void AudioUnitSoundInstance::Release()
 void AudioUnitSoundInstance::SetBaseVolume(double value)
 {
     std::lock_guard lock(mManager->mControls);
-    mBaseVolume = value; RehupGain();
+    mBaseVolume = value;
+    if (mHasPlayed) RehupGain();
 }
 void AudioUnitSoundInstance::SetBasePan(int value)
 {
     std::lock_guard lock(mManager->mControls);
-    mBasePan = value; RehupGain();
+    mBasePan = value;
+    if (mHasPlayed) RehupGain();
 }
 void AudioUnitSoundInstance::SetVolume(double value)
 {
     std::lock_guard lock(mManager->mControls);
-    mVolume = value; RehupGain();
+    mVolume = value;
+    if (mHasPlayed) RehupGain();
 }
 void AudioUnitSoundInstance::SetPan(int value)
 {
     std::lock_guard lock(mManager->mControls);
-    mPan = value; RehupGain();
+    mPan = value;
+    if (mHasPlayed) RehupGain();
 }
 void AudioUnitSoundInstance::AdjustPitch(double steps)
 {
     std::lock_guard lock(mManager->mControls);
     if (!mClaimed) return;
     if (std::isnan(steps)) throw std::invalid_argument("Audio Unit pitch is NaN");
+    const auto frequency = std::clamp(mDefaultFrequency * std::pow(2.0, steps / 12), 100.0, 200000.0);
+    if (!mHasPlayed) {
+        mFrequency = frequency;
+        return;
+    }
     const auto state = QuiesceAudioUnitVoice(*mVoice);
-    mFrequency = std::clamp(mDefaultFrequency * std::pow(2.0, steps / 12), 100.0, 200000.0);
+    mFrequency = frequency;
     mVoice->state.store(state);
 }
 bool AudioUnitSoundInstance::Play(bool looping, bool autoRelease)
@@ -256,7 +264,9 @@ bool AudioUnitSoundInstance::Play(bool looping, bool autoRelease)
     std::lock_guard lock(mManager->mControls);
     if (!mClaimed) return false;
     mManager->mDevice.Check();
-    QuiesceAudioUnitVoice(*mVoice);
+    // A newly claimed voice is already quiescent. Apply the final gain once.
+    if (mHasPlayed) QuiesceAudioUnitVoice(*mVoice);
+    else RehupGain();
     mPosition = 0;
     mBytePosition.store(0, std::memory_order_relaxed);
     mHasPlayed = true;
@@ -319,6 +329,7 @@ void AudioUnitSoundInstance::ResumePlayback(int offset, bool looping)
         throw std::invalid_argument("Audio Unit resume position is outside PCM frames");
     mManager->mDevice.Check();
     QuiesceAudioUnitVoice(*mVoice);
+    if (!mHasPlayed) RehupGain();
     mPosition = static_cast<unsigned int>(offset) / mFrameBytes;
     mBytePosition.store(static_cast<unsigned int>(offset), std::memory_order_relaxed);
     mLooping = looping;

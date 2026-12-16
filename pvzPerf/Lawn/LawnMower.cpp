@@ -70,73 +70,6 @@ void LawnMower::LawnMowerInitialize(int theRow)
     }
 }
 
-namespace
-{
-// LawnMower::UpdatePool 分发表：表内匿名 lambda = 原 case 体逐句迁移；
-// isPoolRange 与 aMowerReanim 经参传入（原 LAND 支内联 isPoolRange 前置，
-// 不满足时原链各支均不命中 = 空操作）。
-using MowerPoolFn = void (*)(LawnMower&, bool, Reanimation*);
-
-// 匿名 lambda 函数指针表，行序 = MowerHeight 枚举值序（0..3）。
-constexpr MowerPoolFn kMowerPoolCases[(int)MowerHeight::MOWER_HEIGHT_UP_TO_LAND + 1] = {
-    // 原 case MOWER_HEIGHT_LAND（isPoolRange 前置）
-    [](LawnMower& m, bool isPoolRange, Reanimation* aMowerReanim)
-    {
-        (void)aMowerReanim;
-        if (isPoolRange)
-        {
-            Reanimation* aSplashReanim = m.mApp->AddReanimation(m.mPosX + 0.0f, m.mPosY + 25.0f, BoardDrawPlacement::LawnRow(m.mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ReanimationType::REANIM_SPLASH, (m.mBoard && m.mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(m.mBoard->mLevelTimeNs) : m.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (m.mBoard ? m.mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
-            aSplashReanim->mOverlayMatrix.m00 = 1.2f;
-            aSplashReanim->mOverlayMatrix.m11 = 0.8f;
-            m.mApp->AddTodParticle(m.mPosX + 0.0f + 50.0f, m.mPosY + 0.0f + 42.0f, BoardDrawPlacement::LawnRow(m.mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(m.mBoard->mLevelTimeNs));
-            m.mApp->PlayFoley(FoleyType::FOLEY_ZOMBIESPLASH);
-            m.mMowerHeight = MowerHeight::MOWER_HEIGHT_DOWN_TO_POOL;
-        }
-    },  // 0 MOWER_HEIGHT_LAND
-    // 原 case MOWER_HEIGHT_DOWN_TO_POOL
-    [](LawnMower& m, bool isPoolRange, Reanimation* aMowerReanim)
-    {
-        (void)isPoolRange;
-        m.mAltitude -= Sexy::UpdateDelta(2.0f);
-        if (m.mAltitude <= -28.0f)
-        {
-            m.mAltitude = 0.0f;
-            m.mMowerHeight = MowerHeight::MOWER_HEIGHT_IN_POOL;
-            aMowerReanim->PlayReanim(ReanimTrackId::anim_water, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
-        }
-    },  // 1 MOWER_HEIGHT_DOWN_TO_POOL
-    // 原 case MOWER_HEIGHT_IN_POOL（!isPoolRange 时改上浮）
-    [](LawnMower& m, bool isPoolRange, Reanimation* aMowerReanim)
-    {
-        if (!isPoolRange)
-        {
-            m.mAltitude = -28.0f;
-            m.mMowerHeight = MowerHeight::MOWER_HEIGHT_UP_TO_LAND;
-            Reanimation* aSplashReanim = m.mApp->AddReanimation(m.mPosX + 0.0f, m.mPosY + 25.0f, BoardDrawPlacement::LawnRow(m.mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ReanimationType::REANIM_SPLASH, (m.mBoard && m.mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(m.mBoard->mLevelTimeNs) : m.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (m.mBoard ? m.mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
-            aSplashReanim->mOverlayMatrix.m00 = 1.2f;
-            aSplashReanim->mOverlayMatrix.m11 = 0.8f;
-            m.mApp->AddTodParticle(m.mPosX + 0.0f + 50.0f, m.mPosY + 0.0f + 42.0f, BoardDrawPlacement::LawnRow(m.mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(m.mBoard->mLevelTimeNs));
-            m.mApp->PlayFoley(FoleyType::FOLEY_PLANT_WATER);
-            aMowerReanim->PlayReanim(ReanimTrackId::anim_land, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
-        }
-    },  // 2 MOWER_HEIGHT_IN_POOL
-    // 原 case MOWER_HEIGHT_UP_TO_LAND
-    [](LawnMower& m, bool isPoolRange, Reanimation* aMowerReanim)
-    {
-        (void)isPoolRange;
-        (void)aMowerReanim;
-        m.mAltitude += Sexy::UpdateDelta(2.0f);
-        if (m.mAltitude >= 0.0f)
-        {
-            m.mAltitude = 0.0f;
-            m.mMowerHeight = MowerHeight::MOWER_HEIGHT_LAND;
-        }
-    },  // 3 MOWER_HEIGHT_UP_TO_LAND
-};
-static_assert(sizeof(kMowerPoolCases) / sizeof(kMowerPoolCases[0]) ==
-    (int)MowerHeight::MOWER_HEIGHT_UP_TO_LAND + 1, "kMowerPoolCases 槽位数须与 MowerHeight 枚举同步");
-}  // namespace
-
 //0x4581E0
 void LawnMower::UpdatePool()
 {
@@ -148,13 +81,79 @@ void LawnMower::UpdatePool()
 
     Reanimation* aMowerReanim = mApp->ReanimationGet(mReanimID);
 
-    // C 形态 -> 匿名 lambda 表（上方 kMowerPoolCases）：行序 = MowerHeight
-    // 枚举序（0..3，无 NUM 哨兵=末值 UP_TO_LAND 锚定）；原 LAND 支的
-    // isPoolRange 前置保留在 lambda 内（不满足 = 原链四支皆不命中）。
-    const unsigned aHeightIndex = static_cast<unsigned>(mMowerHeight);
-    if (aHeightIndex <= static_cast<unsigned>(MowerHeight::MOWER_HEIGHT_UP_TO_LAND))
+    switch (mMowerHeight)
     {
-        kMowerPoolCases[aHeightIndex](*this, isPoolRange, aMowerReanim);
+    case MowerHeight::MOWER_HEIGHT_LAND: {
+        (void)aMowerReanim;
+        if (isPoolRange)
+        {
+            Reanimation* aSplashReanim = this->mApp->AddReanimation(
+                this->mPosX + 0.0f, this->mPosY + 25.0f,
+                BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
+                ReanimationType::REANIM_SPLASH,
+                (this->mBoard && this->mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle
+                     ? static_cast<std::int64_t>(this->mBoard->mLevelTimeNs)
+                     : this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs),
+                (this->mBoard ? this->mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+            aSplashReanim->mOverlayMatrix.m00 = 1.2f;
+            aSplashReanim->mOverlayMatrix.m11 = 0.8f;
+            this->mApp->AddTodParticle(
+                this->mPosX + 0.0f + 50.0f, this->mPosY + 0.0f + 42.0f,
+                BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
+                ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(this->mBoard->mLevelTimeNs));
+            this->mApp->PlayFoley(FoleyType::FOLEY_ZOMBIESPLASH);
+            this->mMowerHeight = MowerHeight::MOWER_HEIGHT_DOWN_TO_POOL;
+        }
+        break;
+    }
+    case MowerHeight::MOWER_HEIGHT_DOWN_TO_POOL: {
+        (void)isPoolRange;
+        this->mAltitude -= Sexy::UpdateDelta(2.0f);
+        if (this->mAltitude <= -28.0f)
+        {
+            this->mAltitude = 0.0f;
+            this->mMowerHeight = MowerHeight::MOWER_HEIGHT_IN_POOL;
+            aMowerReanim->PlayReanim(ReanimTrackId::anim_water, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
+        }
+        break;
+    }
+    case MowerHeight::MOWER_HEIGHT_IN_POOL: {
+        if (!isPoolRange)
+        {
+            this->mAltitude = -28.0f;
+            this->mMowerHeight = MowerHeight::MOWER_HEIGHT_UP_TO_LAND;
+            Reanimation* aSplashReanim = this->mApp->AddReanimation(
+                this->mPosX + 0.0f, this->mPosY + 25.0f,
+                BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
+                ReanimationType::REANIM_SPLASH,
+                (this->mBoard && this->mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle
+                     ? static_cast<std::int64_t>(this->mBoard->mLevelTimeNs)
+                     : this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs),
+                (this->mBoard ? this->mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+            aSplashReanim->mOverlayMatrix.m00 = 1.2f;
+            aSplashReanim->mOverlayMatrix.m11 = 0.8f;
+            this->mApp->AddTodParticle(
+                this->mPosX + 0.0f + 50.0f, this->mPosY + 0.0f + 42.0f,
+                BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
+                ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(this->mBoard->mLevelTimeNs));
+            this->mApp->PlayFoley(FoleyType::FOLEY_PLANT_WATER);
+            aMowerReanim->PlayReanim(ReanimTrackId::anim_land, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
+        }
+        break;
+    }
+    case MowerHeight::MOWER_HEIGHT_UP_TO_LAND: {
+        (void)isPoolRange;
+        (void)aMowerReanim;
+        this->mAltitude += Sexy::UpdateDelta(2.0f);
+        if (this->mAltitude >= 0.0f)
+        {
+            this->mAltitude = 0.0f;
+            this->mMowerHeight = MowerHeight::MOWER_HEIGHT_LAND;
+        }
+        break;
+    }
+    default:
+        break;
     }
 
     if (mMowerHeight == MowerHeight::MOWER_HEIGHT_IN_POOL && aMowerReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aMowerReanim->mLoopCount > 0)

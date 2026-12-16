@@ -3,7 +3,7 @@
 #include "Board.h"
 #include "CursorObject.h"
 #include "SeedPacket.h"
-#include "Coin.h"
+#include "Pickup.h"
 #include "Plant.h"
 #include "Cutscene.h"
 #include "Challenge.h"
@@ -45,8 +45,8 @@ ContactScope::ContactScope(Board& target, BoardTouchContact& input, bool selectC
 {
     if (selectCursor)
     {
-        board.mCursorObject = contact.cursor;
-        board.mCursorPreview = contact.preview;
+        board.mCursorObject = &*contact.cursor;
+        board.mCursorPreview = &*contact.preview;
         // Touch uses drag distance, not the mouse's timed tap-to-aim guard.
         board.mCobCannonCursorEndTimeNs = 0;
         board.mCobCannonMouseX = contact.startX;
@@ -91,14 +91,14 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
 {
     TouchCollection result;
     if (!Interactive(board)) return result;
-    Coin* coin = nullptr;
-    while (board.IterateCoins(coin))
-        if (coin->TouchHitTest(fromX, fromY, toX, toY))
+    Pickup* pickup = nullptr;
+    while (board.IteratePickups(pickup))
+        if (pickup->TouchHitTest(fromX, fromY, toX, toY))
         {
-            const bool award = coin->IsLevelAward();
-            coin->MouseDown(toX, toY, 1);
-            result.collected |= coin->mIsBeingCollected;
-            if (award && coin->mIsBeingCollected)
+            const bool award = pickup->IsLevelAward();
+            pickup->MouseDown(toX, toY, 1);
+            result.collected |= pickup->mIsBeingCollected;
+            if (award && pickup->mIsBeingCollected)
             {
                 // A reward may start the next screen or fan out new coins.
                 // Do not continue this scan or commit the held plant/cannon.
@@ -111,20 +111,20 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
     return result;
 }
 
-bool FieldCardContains(const Coin& coin, int x, int y)
+bool FieldCardContains(const Pickup& pickup, int x, int y)
 {
-    return x >= coin.mPosX && x < coin.mPosX + coin.mWidth &&
-        y >= coin.mPosY && y < coin.mPosY + coin.mHeight;
+    return x >= pickup.mX && x < pickup.mX + pickup.mWidth &&
+        y >= pickup.mY && y < pickup.mY + pickup.mHeight;
 }
 
-Coin* FieldCardAt(Board& board, int x, int y)
+Pickup* FieldCardAt(Board& board, int x, int y)
 {
-    Coin* coin = nullptr;
-    Coin* top = nullptr;
-    while (board.IterateCoins(coin))
+    Pickup* pickup = nullptr;
+    Pickup* top = nullptr;
+    while (board.IteratePickups(pickup))
     {
-        if (coin->mType != COIN_USABLE_SEED_PACKET || !FieldCardContains(*coin, x, y)) continue;
-        if (!top || coin->mDrawPhase >= top->mDrawPhase) top = coin;
+        if (pickup->mType != PICKUP_USABLE_SEED_PACKET || !FieldCardContains(*pickup, x, y)) continue;
+        if (!top || pickup->mDrawPhase >= top->mDrawPhase) top = pickup;
     }
     return top;
 }
@@ -188,10 +188,10 @@ bool IsSelectedControl(Board& board, int x, int y)
     }
     if (cursor.mCursorType == CURSOR_TYPE_SHOVEL)
         return board.mShowShovel && board.GetShovelButtonRect().Contains(x, y);
-    if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_USABLE_COIN)
+    if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP)
     {
-        const auto* coin = board.mCoins.DataArrayTryToGet(cursor.mCoinID);
-        return coin && !coin->mDead && FieldCardContains(*coin, x, y);
+        const auto* pickup = board.mPickups.DataArrayTryToGet(cursor.mPickupID);
+        return pickup && !pickup->mDead && FieldCardContains(*pickup, x, y);
     }
     if (cursor.mCursorType != CURSOR_TYPE_PLANT_FROM_BANK) return false;
     HitResult hit;
@@ -227,10 +227,10 @@ bool CannonClaimed(Board& board, Plant& cannon)
 void ValidateSelection(Board& board)
 {
     const auto& cursor = *board.mCursorObject;
-    if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_USABLE_COIN)
+    if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP)
     {
-        const auto* coin = board.mCoins.DataArrayTryToGet(cursor.mCoinID);
-        if (!coin || coin->mDead) board.ClearCursor();
+        const auto* pickup = board.mPickups.DataArrayTryToGet(cursor.mPickupID);
+        if (!pickup || pickup->mDead) board.ClearCursor();
     }
     else if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE ||
         cursor.mCursorType == CURSOR_TYPE_COBCANNON_TARGET)
@@ -367,7 +367,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
     if (collection.leftBoard) return;
     if (!mTouchState)
     {
-        mTouchState = new BoardTouchState;
+        mTouchState.emplace();
         mTouchState->mouseCursor = mCursorObject;
         mTouchState->mousePreview = mCursorPreview;
     }
@@ -407,8 +407,8 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
         ++mTouchState->activeCount;
         if (!mTouchState->selection)
         {
-            contact.cursor = new CursorObject;
-            contact.preview = new CursorPreview;
+            contact.cursor.emplace();
+            contact.preview.emplace();
             mTouchState->selection = &contact;
             if (mCursorObject->mCursorType != CURSOR_TYPE_NORMAL &&
                 mCursorObject->mCursorType != CURSOR_TYPE_HAMMER &&
@@ -421,7 +421,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
             }
         }
         bool selectsCard = false, selectsShovel = false, boardButton = false;
-        Coin* fieldCard = nullptr;
+        Pickup* fieldCard = nullptr;
         GameObjectType gardenControl = OBJECT_TYPE_NONE;
         if (mTouchState->selection == &contact)
         {
@@ -447,8 +447,8 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
                 contact.ignoreUp = true;
                 return;
             }
-            if (!contact.cursor) contact.cursor = new CursorObject;
-            if (!contact.preview) contact.preview = new CursorPreview;
+            if (!contact.cursor) contact.cursor.emplace();
+            if (!contact.preview) contact.preview.emplace();
             contact.cannon = true;
             {
                 ContactScope scope(*this, contact);
@@ -494,9 +494,9 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
             }
             else if (fieldCard)
             {
-                const auto id = static_cast<CoinID>(mCoins.DataArrayGetID(fieldCard));
-                contact.toggleSelectionOnRelease = mCursorObject->mCursorType == CURSOR_TYPE_PLANT_FROM_USABLE_COIN &&
-                    mCursorObject->mCoinID == id;
+                const auto id = static_cast<PickupID>(mPickups.DataArrayGetID(fieldCard));
+                contact.toggleSelectionOnRelease = mCursorObject->mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP &&
+                    mCursorObject->mPickupID == id;
                 if (fieldCard->mIsBeingCollected && !contact.toggleSelectionOnRelease)
                     contact.ignoreUp = mIgnoreMouseUp = true; // Another input owns the visible top card.
                 else if (!contact.toggleSelectionOnRelease)
@@ -771,7 +771,7 @@ void Board::DrawTouchSelection(Sexy::Graphics* g)
     DrawSelectionFrame(local, bounds, mLandscapeHud);
 }
 
-void Board::DrawFieldCardSelection(Sexy::Graphics* g, const Coin& coin)
+void Board::DrawFieldCardSelection(Sexy::Graphics* g, const Pickup& pickup)
 {
     if (!Interactive(*this)) return;
     const auto& cursor = mTouchState && mTouchState->selection &&
@@ -779,13 +779,13 @@ void Board::DrawFieldCardSelection(Sexy::Graphics* g, const Coin& coin)
         mTouchState->selection->cursor->mCursorType != CURSOR_TYPE_HAMMER &&
         mTouchState->selection->cursor->mCursorType != CURSOR_TYPE_NORMAL ?
         *mTouchState->selection->cursor : *mCursorObject;
-    if (cursor.mCursorType != CURSOR_TYPE_PLANT_FROM_USABLE_COIN ||
-        mCoins.DataArrayTryToGet(cursor.mCoinID) != &coin || coin.mDead)
+    if (cursor.mCursorType != CURSOR_TYPE_PLANT_FROM_PICKUP ||
+        mPickups.DataArrayTryToGet(cursor.mPickupID) != &pickup || pickup.mDead)
         return;
     // Keep the frame in its source card's painter order, not the top UI pass.
     Sexy::Graphics local(*g);
-    DrawSelectionFrame(local, Sexy::Rect(static_cast<int>(coin.mPosX),
-        static_cast<int>(coin.mPosY), coin.mWidth, coin.mHeight));
+    DrawSelectionFrame(local, Sexy::Rect(static_cast<int>(pickup.mX),
+        static_cast<int>(pickup.mY), pickup.mWidth, pickup.mHeight));
 }
 
 void Board::PrepareMouseSelection()
@@ -809,10 +809,8 @@ void Board::DisposeTouchState()
     for (auto& contact : mTouchState->contacts)
     {
         if (contact.cursor) contact.cursor->Die();
-        delete contact.cursor;
-        delete contact.preview;
     }
-    delete std::exchange(mTouchState, nullptr);
+    mTouchState.reset();
 }
 
 void Board::ClearTouchSelection()

@@ -30,25 +30,25 @@ inline void CheckStepCollectionEvents(LawnApp& app)
     PlayerInfo profile;profile.mLevel=31;profile.mFinishedAdventure=1;
     app.mPlayerInfo=&profile;app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
     app.mLandscapeUIActive=false;
-    for(const auto type:{COIN_SUN,COIN_GOLD,COIN_PRESENT_PUZZLE_MODE})
+    for(const auto type:{PICKUP_SUN,PICKUP_GOLD,PICKUP_PRESENT_PUZZLE_MODE})
     for(const std::uint64_t delta:{10'000'000ULL,133'333'333ULL,420'000'000ULL,2'000'000'000ULL}) {
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
         {
             Board board(&app);board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
             board.mSeedBank->mNumPackets=0;
-            auto* coin=board.AddCoin(600,200,type,COIN_MOTION_COIN);
-            coin->mPosX=600;coin->mPosY=200;coin->mIsBeingCollected=true;
+            auto* coin=board.AddPickup(600,200,type,PICKUP_MOTION_TOSS);
+            coin->mX=600;coin->mY=200;coin->mIsBeingCollected=true;
             const auto sun=board.mSunMoney,coins=profile.mCoins;
             for(int i=0;i<180&&!coin->mDead;++i) {
                 Sexy::ApplySimulationStep(delta);clocks.mVisualTimeNs+=delta;
                 coin->UpdateCollected();
-                if(type==COIN_PRESENT_PUZZLE_MODE&&board.mHelpDisplayed[int(ADVICE_UNLOCKED_MODE)])break;
+                if(type==PICKUP_PRESENT_PUZZLE_MODE&&board.mHelpDisplayed[int(ADVICE_UNLOCKED_MODE)])break;
             }
-            if(type==COIN_PRESENT_PUZZLE_MODE)
+            if(type==PICKUP_PRESENT_PUZZLE_MODE)
                 require(board.mHelpDisplayed[int(ADVICE_UNLOCKED_MODE)],"Collected gift never reached its advice destination");
             else {
                 require(coin->mDead,"Collected sun/money did not converge to its scoring destination");
-                require(type==COIN_SUN?board.mSunMoney==sun+25:profile.mCoins==coins+5,
+                require(type==PICKUP_SUN?board.mSunMoney==sun+25:profile.mCoins==coins+5,
                     "Collected sun/money was not credited exactly once");
             }
         }

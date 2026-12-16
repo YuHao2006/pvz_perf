@@ -29,6 +29,7 @@ protected:
 	DWORD					mDefaultFrequency;
 
 protected:
+    void ResetForReuse();
 	void					RehupVolume();
 	void					RehupPan();
 

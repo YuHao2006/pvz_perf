@@ -281,7 +281,7 @@ constexpr const std::string* kPlantDescriptions[NUM_SEED_TYPES] =
 	&gStr.REPEATER_DESCRIPTION,
 };
 
-static_assert(NUM_ZOMBIE_TYPES == 34);
+static_assert(NUM_ZOMBIE_TYPES == 33);
 constexpr const std::string* kZombieNames[NUM_ZOMBIE_TYPES] =
 {
 	&gStr.ZOMBIE,
@@ -317,10 +317,9 @@ constexpr const std::string* kZombieNames[NUM_ZOMBIE_TYPES] =
 	&gStr.ZOMBIE,
 	&gStr.ZOMBIE,
 	&gStr.REDEYED_GARGANTUAR,
-	nullptr,
 };
 
-static_assert(NUM_ZOMBIE_TYPES == 34);
+static_assert(NUM_ZOMBIE_TYPES == 33);
 constexpr const std::string* kZombieDescriptions[NUM_ZOMBIE_TYPES] =
 {
 	&gStr.ZOMBIE_DESCRIPTION,
@@ -355,7 +354,6 @@ constexpr const std::string* kZombieDescriptions[NUM_ZOMBIE_TYPES] =
 	&gStr.ZOMBIE_DESCRIPTION,
 	&gStr.ZOMBIE_DESCRIPTION,
 	&gStr.ZOMBIE_DESCRIPTION,
-	nullptr,
 	nullptr,
 };
 

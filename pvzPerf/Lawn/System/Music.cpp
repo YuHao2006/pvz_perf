@@ -55,8 +55,6 @@ bool Music::TodLoadMusic(MusicFile theMusicFile, const std::string& theFileName)
 //0x45A6C0
 void Music::SetupMusicFileForTune(MusicFile theMusicFile, MusicTune theMusicTune)
 {
-	// Music::SetupMusicFileForTune 分发表：每槽内层 MusicFile switch 随体迁移
-	//（生成器 + 逆变换 token 对拍 0 差异）；default 具名并被缺槽/越界复用。
 	struct MusicSetupLocals
 	{
 	int mTrackCount;
@@ -65,9 +63,7 @@ void Music::SetupMusicFileForTune(MusicFile theMusicFile, MusicTune theMusicTune
 	int mTrackStart2;
 	int mTrackEnd2;
 	};
-	using MusicSetupCaseFn = void (*)(Music&, MusicFile, MusicSetupLocals&);
 
-	// 原 default（无 case 的 9 型与表外哨兵共用）
 	static constexpr auto MusicSetupDefault = [](Music& m, MusicFile theMusicFile, MusicSetupLocals& lc)
 	{
 	if (theMusicFile == MusicFile::MUSIC_FILE_MAIN_MUSIC || theMusicFile == MusicFile::MUSIC_FILE_DRUMS)
@@ -78,78 +74,110 @@ void Music::SetupMusicFileForTune(MusicFile theMusicFile, MusicTune theMusicTune
 	}
 	};
 
-	// 匿名 lambda 函数指针表，行序 = MusicTune 枚举值序（1..13）。
-	static constexpr MusicSetupCaseFn kMusicSetupCases[(int)MusicTune::NUM_MUSIC_TUNES - (int)MusicTune::MUSIC_TUNE_DAY_GRASSWALK] = {
-	// 原 case MUSIC_TUNE_DAY_GRASSWALK
-	[](Music& m, MusicFile theMusicFile, MusicSetupLocals& lc)
-	{
-	switch (theMusicFile) {
-	case MusicFile::MUSIC_FILE_MAIN_MUSIC:		lc.mTrackCount = 30;	lc.mTrackStart1 = 0;	lc.mTrackEnd1 = 23;											break;
-	case MusicFile::MUSIC_FILE_HIHATS:			lc.mTrackCount = 30;	lc.mTrackStart1 = 27;	lc.mTrackEnd1 = 27;											break;
-	case MusicFile::MUSIC_FILE_DRUMS:			lc.mTrackCount = 30;	lc.mTrackStart1 = 24;	lc.mTrackEnd1 = 26;											break;
-	default: break;
-	}
-	},  // 0 MUSIC_TUNE_DAY_GRASSWALK
-	MusicSetupDefault,  // 1 MUSIC_TUNE_NIGHT_MOONGRAINS（原 default）
-	// 原 case MUSIC_TUNE_POOL_WATERYGRAVES
-	[](Music& m, MusicFile theMusicFile, MusicSetupLocals& lc)
-	{
-	switch (theMusicFile) {
-	case MusicFile::MUSIC_FILE_MAIN_MUSIC:		lc.mTrackCount = 30;	lc.mTrackStart1 = 0;	lc.mTrackEnd1 = 17;											break;
-	case MusicFile::MUSIC_FILE_HIHATS:			lc.mTrackCount = 30;	lc.mTrackStart1 = 18;	lc.mTrackEnd1 = 24;	lc.mTrackStart2 = 29;	lc.mTrackEnd2 = 29;	break;
-	// 1073 0045E0DF: DRUMS starts at 18, overlapping the HIHATS range.
-	case MusicFile::MUSIC_FILE_DRUMS:			lc.mTrackCount = 30;	lc.mTrackStart1 = 18;	lc.mTrackEnd1 = 28;											break;
-	default: break;
-	}
-	},  // 2 MUSIC_TUNE_POOL_WATERYGRAVES
-	// 原 case MUSIC_TUNE_FOG_RIGORMORMIST
-	[](Music& m, MusicFile theMusicFile, MusicSetupLocals& lc)
-	{
-	switch (theMusicFile) {
-	case MusicFile::MUSIC_FILE_MAIN_MUSIC:		lc.mTrackCount = 30;	lc.mTrackStart1 = 0;	lc.mTrackEnd1 = 15;											break;
-	case MusicFile::MUSIC_FILE_HIHATS:			lc.mTrackCount = 30;	lc.mTrackStart1 = 23;	lc.mTrackEnd1 = 23;											break;
-	case MusicFile::MUSIC_FILE_DRUMS:			lc.mTrackCount = 30;	lc.mTrackStart1 = 16;	lc.mTrackEnd1 = 22;											break;
-	default: break;
-	}
-	},  // 3 MUSIC_TUNE_FOG_RIGORMORMIST
-	// 原 case MUSIC_TUNE_ROOF_GRAZETHEROOF
-	[](Music& m, MusicFile theMusicFile, MusicSetupLocals& lc)
-	{
-	switch (theMusicFile) {
-	case MusicFile::MUSIC_FILE_MAIN_MUSIC:		lc.mTrackCount = 30;	lc.mTrackStart1 = 0;	lc.mTrackEnd1 = 17;											break;
-	case MusicFile::MUSIC_FILE_HIHATS:			lc.mTrackCount = 30;	lc.mTrackStart1 = 21;	lc.mTrackEnd1 = 21;											break;
-	case MusicFile::MUSIC_FILE_DRUMS:			lc.mTrackCount = 30;	lc.mTrackStart1 = 18;	lc.mTrackEnd1 = 20;											break;
-	default: break;
-	}
-	},  // 4 MUSIC_TUNE_ROOF_GRAZETHEROOF
-	MusicSetupDefault,  // 5 MUSIC_TUNE_CHOOSE_YOUR_SEEDS（原 default）
-	MusicSetupDefault,  // 6 MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME（原 default）
-	MusicSetupDefault,  // 7 MUSIC_TUNE_ZEN_GARDEN（原 default）
-	MusicSetupDefault,  // 8 MUSIC_TUNE_PUZZLE_CEREBRAWL（原 default）
-	MusicSetupDefault,  // 9 MUSIC_TUNE_MINIGAME_LOONBOON（原 default）
-	MusicSetupDefault,  // 10 MUSIC_TUNE_CONVEYER（原 default）
-	MusicSetupDefault,  // 11 MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC（原 default）
-	MusicSetupDefault,  // 12 MUSIC_TUNE_CREDITS_ZOMBIES_ON_YOUR_LAWN（原 default）
-	};
-	static_assert(sizeof(kMusicSetupCases) / sizeof(kMusicSetupCases[0]) ==
-	(int)MusicTune::NUM_MUSIC_TUNES - (int)MusicTune::MUSIC_TUNE_DAY_GRASSWALK, "kMusicSetupCases 槽位数须与 MusicTune 枚举同步");
-
 	int aTrackCount = 0;
 	int aTrackStart1 = -1, aTrackEnd1 = -1, aTrackStart2 = -1, aTrackEnd2 = -1;
 
-	// C 形态 -> 匿名 lambda 函数指针表：行序 = MusicTune 枚举值序（1..13，
-	// 下标平移）。内层 MusicFile switch 随体迁移保持原样；五常量经
-	// MusicSetupLocals 传递（dispatch 前载入、后写回）；default 非空
-	//（MAIN/DRUMS 全曲段）具名并被缺槽与越界（NONE/0）分支复用。
 	MusicSetupLocals aSetupLocals{aTrackCount, aTrackStart1, aTrackEnd1, aTrackStart2, aTrackEnd2};
-	const int aTuneIndex = static_cast<int>(theMusicTune) - (int)MusicTune::MUSIC_TUNE_DAY_GRASSWALK;
-	if (static_cast<unsigned>(aTuneIndex) < static_cast<unsigned>((int)MusicTune::NUM_MUSIC_TUNES - (int)MusicTune::MUSIC_TUNE_DAY_GRASSWALK))
+	switch (theMusicTune)
 	{
-		kMusicSetupCases[aTuneIndex](*this, theMusicFile, aSetupLocals);
+	case MusicTune::MUSIC_TUNE_DAY_GRASSWALK: {
+	    switch (theMusicFile)
+	    {
+	    case MusicFile::MUSIC_FILE_MAIN_MUSIC:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 0;
+	        aSetupLocals.mTrackEnd1 = 23;
+	        break;
+	    case MusicFile::MUSIC_FILE_HIHATS:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 27;
+	        aSetupLocals.mTrackEnd1 = 27;
+	        break;
+	    case MusicFile::MUSIC_FILE_DRUMS:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 24;
+	        aSetupLocals.mTrackEnd1 = 26;
+	        break;
+	    default:
+	        break;
+	    }
+	    break;
 	}
-	else
-	{
-		MusicSetupDefault(*this, theMusicFile, aSetupLocals);
+	case MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES: {
+	    switch (theMusicFile)
+	    {
+	    case MusicFile::MUSIC_FILE_MAIN_MUSIC:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 0;
+	        aSetupLocals.mTrackEnd1 = 17;
+	        break;
+	    case MusicFile::MUSIC_FILE_HIHATS:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 18;
+	        aSetupLocals.mTrackEnd1 = 24;
+	        aSetupLocals.mTrackStart2 = 29;
+	        aSetupLocals.mTrackEnd2 = 29;
+	        break;
+	    // 1073 0045E0DF: DRUMS starts at 18, overlapping the HIHATS range.
+	    case MusicFile::MUSIC_FILE_DRUMS:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 18;
+	        aSetupLocals.mTrackEnd1 = 28;
+	        break;
+	    default:
+	        break;
+	    }
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_FOG_RIGORMORMIST: {
+	    switch (theMusicFile)
+	    {
+	    case MusicFile::MUSIC_FILE_MAIN_MUSIC:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 0;
+	        aSetupLocals.mTrackEnd1 = 15;
+	        break;
+	    case MusicFile::MUSIC_FILE_HIHATS:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 23;
+	        aSetupLocals.mTrackEnd1 = 23;
+	        break;
+	    case MusicFile::MUSIC_FILE_DRUMS:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 16;
+	        aSetupLocals.mTrackEnd1 = 22;
+	        break;
+	    default:
+	        break;
+	    }
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_ROOF_GRAZETHEROOF: {
+	    switch (theMusicFile)
+	    {
+	    case MusicFile::MUSIC_FILE_MAIN_MUSIC:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 0;
+	        aSetupLocals.mTrackEnd1 = 17;
+	        break;
+	    case MusicFile::MUSIC_FILE_HIHATS:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 21;
+	        aSetupLocals.mTrackEnd1 = 21;
+	        break;
+	    case MusicFile::MUSIC_FILE_DRUMS:
+	        aSetupLocals.mTrackCount = 30;
+	        aSetupLocals.mTrackStart1 = 18;
+	        aSetupLocals.mTrackEnd1 = 20;
+	        break;
+	    default:
+	        break;
+	    }
+	    break;
+	}
+	default:
+	    MusicSetupDefault(*this, theMusicFile, aSetupLocals);
+	    break;
 	}
 	aTrackCount = aSetupLocals.mTrackCount;
 	aTrackStart1 = aSetupLocals.mTrackStart1;
@@ -318,151 +346,17 @@ void Music::PlayFromOffset(MusicFile theMusicFile, int theOffset, float theVolum
 
 namespace
 {
-// Music::PlayMusic 分发表：表内匿名 lambda = 原 case 体逐句迁移（生成器
-// + 逆变换 token 对拍 0 差异）；default 具名并被越界分支复用。
 struct MusicPlayLocals
 {
     int mOffset;
     int mDrumsOffset;
 };
-using MusicPlayCaseFn = void (*)(Music&, MusicPlayLocals&);
 
-// 原 default（无 case 的 0 型与表外哨兵共用）
 void MusicPlayDefault(Music& m, MusicPlayLocals& lc)
 {
     		TOD_ASSERT(false);
 }
 
-// 匿名 lambda 函数指针表，行序 = MusicTune 枚举值序（1..13）。
-constexpr MusicPlayCaseFn kMusicPlayCases[(int)MusicTune::NUM_MUSIC_TUNES - (int)MusicTune::MUSIC_TUNE_DAY_GRASSWALK] = {
-    // 原 case MUSIC_TUNE_DAY_GRASSWALK
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		m.mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
-    		m.mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    		m.PlayFromOffset(m.mCurMusicFileDrums, lc.mOffset, 0.0);
-    		m.PlayFromOffset(m.mCurMusicFileHihats, lc.mOffset, 0.0);
-    },  // 0 MUSIC_TUNE_DAY_GRASSWALK
-    // 原 case MUSIC_TUNE_NIGHT_MOONGRAINS
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		m.mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
-    		if (lc.mOffset == -1)
-    		{
-    			lc.mOffset = 0x30;
-    			lc.mDrumsOffset = 0x5C;
-    		}
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    		m.PlayFromOffset(m.mCurMusicFileDrums, lc.mDrumsOffset, 0.0);
-    },  // 1 MUSIC_TUNE_NIGHT_MOONGRAINS
-    // 原 case MUSIC_TUNE_POOL_WATERYGRAVES
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		m.mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
-    		m.mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0x5E;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    		m.PlayFromOffset(m.mCurMusicFileDrums, lc.mOffset, 0.0);
-    		m.PlayFromOffset(m.mCurMusicFileHihats, lc.mOffset, 0.0);
-    },  // 2 MUSIC_TUNE_POOL_WATERYGRAVES
-    // 原 case MUSIC_TUNE_FOG_RIGORMORMIST
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		m.mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
-    		m.mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0x7D;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    		m.PlayFromOffset(m.mCurMusicFileDrums, lc.mOffset, 0.0);
-    		m.PlayFromOffset(m.mCurMusicFileHihats, lc.mOffset, 0.0);
-    },  // 3 MUSIC_TUNE_FOG_RIGORMORMIST
-    // 原 case MUSIC_TUNE_ROOF_GRAZETHEROOF
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		m.mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
-    		m.mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0xB8;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    		m.PlayFromOffset(m.mCurMusicFileDrums, lc.mOffset, 0.0);
-    		m.PlayFromOffset(m.mCurMusicFileHihats, lc.mOffset, 0.0);
-    },  // 4 MUSIC_TUNE_ROOF_GRAZETHEROOF
-    // 原 case MUSIC_TUNE_CHOOSE_YOUR_SEEDS
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0x7A;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    },  // 5 MUSIC_TUNE_CHOOSE_YOUR_SEEDS
-    // 原 case MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0x98;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    },  // 6 MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME
-    // 原 case MUSIC_TUNE_ZEN_GARDEN
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0xDD;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    },  // 7 MUSIC_TUNE_ZEN_GARDEN
-    // 原 case MUSIC_TUNE_PUZZLE_CEREBRAWL
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0xB1;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    },  // 8 MUSIC_TUNE_PUZZLE_CEREBRAWL
-    // 原 case MUSIC_TUNE_MINIGAME_LOONBOON
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0xA6;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    },  // 9 MUSIC_TUNE_MINIGAME_LOONBOON
-    // 原 case MUSIC_TUNE_CONVEYER
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0xD4;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    },  // 10 MUSIC_TUNE_CONVEYER
-    // 原 case MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0x9E;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    },  // 11 MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC
-    // 原 case MUSIC_TUNE_CREDITS_ZOMBIES_ON_YOUR_LAWN
-    [](Music& m, MusicPlayLocals& lc)
-    {
-    		m.mCurMusicFileMain = MusicFile::MUSIC_FILE_CREDITS_ZOMBIES_ON_YOUR_LAWN;
-    		if (lc.mOffset == -1)
-    			lc.mOffset = 0;
-    		m.PlayFromOffset(m.mCurMusicFileMain, lc.mOffset, 1.0);
-    },  // 12 MUSIC_TUNE_CREDITS_ZOMBIES_ON_YOUR_LAWN
-};
-static_assert(sizeof(kMusicPlayCases) / sizeof(kMusicPlayCases[0]) ==
-    (int)MusicTune::NUM_MUSIC_TUNES - (int)MusicTune::MUSIC_TUNE_DAY_GRASSWALK, "kMusicPlayCases 槽位数须与 MusicTune 枚举同步");
 }  // namespace
 
 //0x45ADB0
@@ -477,20 +371,125 @@ void Music::PlayMusic(MusicTune theMusicTune, int theOffset, int theDrumsOffset)
 	mCurMusicFileHihats = MusicFile::MUSIC_FILE_NONE;
 	bool aRestartingSong = theOffset != -1;
 
-	// C 形态 -> 匿名 lambda 函数指针表：行序 = MusicTune 枚举值序（1..13，
-	// 下标平移）。theOffset/theDrumsOffset 仅被 case 读写，经 MusicPlayLocals
-	// 传递；default（TOD_ASSERT）具名并被越界分支复用（1..13 全覆盖无缺槽）。
 	MusicPlayLocals aPlayLocals{theOffset, theDrumsOffset};
-	const int aTuneIndex = static_cast<int>(theMusicTune) - (int)MusicTune::MUSIC_TUNE_DAY_GRASSWALK;
-	if (static_cast<unsigned>(aTuneIndex) < static_cast<unsigned>((int)MusicTune::NUM_MUSIC_TUNES - (int)MusicTune::MUSIC_TUNE_DAY_GRASSWALK))
+	switch (theMusicTune)
 	{
-		kMusicPlayCases[aTuneIndex](*this, aPlayLocals);
+	case MusicTune::MUSIC_TUNE_DAY_GRASSWALK: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    this->mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
+	    this->mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    this->PlayFromOffset(this->mCurMusicFileDrums, aPlayLocals.mOffset, 0.0);
+	    this->PlayFromOffset(this->mCurMusicFileHihats, aPlayLocals.mOffset, 0.0);
+	    break;
 	}
-	else
-	{
-		MusicPlayDefault(*this, aPlayLocals);
+	case MusicTune::MUSIC_TUNE_NIGHT_MOONGRAINS: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    this->mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
+	    if (aPlayLocals.mOffset == -1)
+	    {
+	        aPlayLocals.mOffset = 0x30;
+	        aPlayLocals.mDrumsOffset = 0x5C;
+	    }
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    this->PlayFromOffset(this->mCurMusicFileDrums, aPlayLocals.mDrumsOffset, 0.0);
+	    break;
 	}
-
+	case MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    this->mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
+	    this->mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0x5E;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    this->PlayFromOffset(this->mCurMusicFileDrums, aPlayLocals.mOffset, 0.0);
+	    this->PlayFromOffset(this->mCurMusicFileHihats, aPlayLocals.mOffset, 0.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_FOG_RIGORMORMIST: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    this->mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
+	    this->mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0x7D;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    this->PlayFromOffset(this->mCurMusicFileDrums, aPlayLocals.mOffset, 0.0);
+	    this->PlayFromOffset(this->mCurMusicFileHihats, aPlayLocals.mOffset, 0.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_ROOF_GRAZETHEROOF: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    this->mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
+	    this->mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0xB8;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    this->PlayFromOffset(this->mCurMusicFileDrums, aPlayLocals.mOffset, 0.0);
+	    this->PlayFromOffset(this->mCurMusicFileHihats, aPlayLocals.mOffset, 0.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_CHOOSE_YOUR_SEEDS: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0x7A;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0x98;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_ZEN_GARDEN: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0xDD;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_PUZZLE_CEREBRAWL: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0xB1;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_MINIGAME_LOONBOON: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0xA6;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_CONVEYER: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0xD4;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0x9E;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    break;
+	}
+	case MusicTune::MUSIC_TUNE_CREDITS_ZOMBIES_ON_YOUR_LAWN: {
+	    this->mCurMusicFileMain = MusicFile::MUSIC_FILE_CREDITS_ZOMBIES_ON_YOUR_LAWN;
+	    if (aPlayLocals.mOffset == -1)
+	        aPlayLocals.mOffset = 0;
+	    this->PlayFromOffset(this->mCurMusicFileMain, aPlayLocals.mOffset, 1.0);
+	    break;
+	}
+	default:
+	    MusicPlayDefault(*this, aPlayLocals);
+	    break;
+	}
 
 	if (aRestartingSong)
 	{

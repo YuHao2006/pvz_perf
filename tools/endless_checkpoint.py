@@ -63,7 +63,7 @@ def convert(converter, output, target="dat64-v6.1"):
             if (len(data) < 60 or data[:8] != b"PVZDAT64"
                     or struct.unpack_from("<II", data, 8) != (6, 48)
                     or struct.unpack_from("<Q", data, 24)[0] != len(data) - 48
-                    or struct.unpack_from("<II", data, 36) != (0x10749, 1)):
+                    or struct.unpack_from("<II", data, 36) != (0x1074B, 1)):
                 raise ValueError("Bundled endless checkpoint is not DAT64 v6.1")
             generated.write_bytes(data)
             generated.replace(output)

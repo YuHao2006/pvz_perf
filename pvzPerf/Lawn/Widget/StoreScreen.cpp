@@ -1,7 +1,7 @@
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "Lawn/LawnCommon.h"
 #include <time.h>
-#include "Lawn/Coin.h"
+#include "Lawn/Pickup.h"
 #include "Lawn/Board.h"
 #include "Lawn/Plant.h"
 #include "LawnDialog.h"
@@ -161,7 +161,6 @@ StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STOR
     mHatchOpen = true;
     mEasyBuyingCheat = false;
     mWaitForDialog = false;
-    mCoins.DataArrayInitialize(1024U, DataArrayKind::Coins);
     TodLoadResources(ResourceGroupId::DelayLoad_Store);
     Resize(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
     mPottedPlantSpecs.InitializePottedPlant(SEED_MARIGOLD);
@@ -236,7 +235,6 @@ void StoreScreen::RefreshLayout()
 //0x48A610、0x48A630
 StoreScreen::~StoreScreen()
 {
-    mCoins.DataArrayDispose();
     if (mBackButton) delete mBackButton;
     if (mPrevButton) delete mPrevButton;
     if (mNextButton) delete mNextButton;
@@ -278,67 +276,26 @@ bool StoreScreen::IsPottedPlant(StoreItem theStoreItem)
 //0x48A940
 bool StoreScreen::IsComingSoon(StoreItem theStoreItem)
 {
-    // StoreScreen::IsComingSoon 谓词表（C 形态 -> 匿名 lambda 函数指针表）：行序 =
-    // StoreItem 枚举值序 0..30（原链书写序 PACKET_UPGRADE/WHEEL_BARROW/POTTED/
-    // TREE_FOOD 与值序不同，勿照抄链序）。nullptr = 原 default 支（false）。
-    // TWINSUNFLOWER/PACKET_UPGRADE 槽委托 IsFullVersionOnly（= 原链首支，试玩锁
-    // 语义单点维护）；三盆栽槽共体具名函数。
-    static constexpr auto StoreComingSoonPotted = [](StoreScreen& s)
+
+    switch (theStoreItem)
     {
-    return !s.mApp->HasFinishedAdventure();
-    };
-
-    using StoreComingSoonFn = bool (*)(StoreScreen&);
-
-    static constexpr StoreComingSoonFn kStoreComingSoon[(int)StoreItem::STORE_ITEM_FIRSTAID + 1] = {
-    nullptr,                                                                                       // 0 STORE_ITEM_PLANT_GATLINGPEA
-    [](StoreScreen& s) { return s.IsFullVersionOnly(STORE_ITEM_PLANT_TWINSUNFLOWER); },            // 1 STORE_ITEM_PLANT_TWINSUNFLOWER
-    nullptr,                                                                                       // 2 STORE_ITEM_PLANT_GLOOMSHROOM
-    nullptr,                                                                                       // 3 STORE_ITEM_PLANT_CATTAIL
-    nullptr,                                                                                       // 4 STORE_ITEM_PLANT_WINTERMELON
-    nullptr,                                                                                       // 5 STORE_ITEM_PLANT_GOLD_MAGNET
-    nullptr,                                                                                       // 6 STORE_ITEM_PLANT_SPIKEROCK
-    nullptr,                                                                                       // 7 STORE_ITEM_PLANT_COBCANNON
-    nullptr,                                                                                       // 8 STORE_ITEM_PLANT_IMITATER
-    nullptr,                                                                                       // 9 STORE_ITEM_BONUS_LAWN_MOWER
-    StoreComingSoonPotted,                                                                        // 10 STORE_ITEM_POTTED_MARIGOLD_1
-    StoreComingSoonPotted,                                                                        // 11 STORE_ITEM_POTTED_MARIGOLD_2
-    StoreComingSoonPotted,                                                                        // 12 STORE_ITEM_POTTED_MARIGOLD_3
-    nullptr,                                                                                       // 13 STORE_ITEM_GOLD_WATERINGCAN
-    nullptr,                                                                                       // 14 STORE_ITEM_FERTILIZER
-    nullptr,                                                                                       // 15 STORE_ITEM_BUG_SPRAY
-    nullptr,                                                                                       // 16 STORE_ITEM_PHONOGRAPH
-    nullptr,                                                                                       // 17 STORE_ITEM_GARDENING_GLOVE
-    nullptr,                                                                                       // 18 STORE_ITEM_MUSHROOM_GARDEN
-    [](StoreScreen& s) { return !s.mApp->mPlayerInfo->mPurchases[STORE_ITEM_MUSHROOM_GARDEN] && !s.mApp->mPlayerInfo->mPurchases[STORE_ITEM_AQUARIUM_GARDEN]; },  // 19 STORE_ITEM_WHEEL_BARROW
-    nullptr,                                                                                       // 20 STORE_ITEM_STINKY_THE_SNAIL
-    [](StoreScreen& s) { return s.IsFullVersionOnly(STORE_ITEM_PACKET_UPGRADE); },                 // 21 STORE_ITEM_PACKET_UPGRADE
-    nullptr,                                                                                       // 22 STORE_ITEM_POOL_CLEANER
-    nullptr,                                                                                       // 23 STORE_ITEM_ROOF_CLEANER
-    nullptr,                                                                                       // 24 STORE_ITEM_RAKE
-    nullptr,                                                                                       // 25 STORE_ITEM_AQUARIUM_GARDEN
-    nullptr,                                                                                       // 26 库存保留槽，不是商店商品
-    nullptr,                                                                                       // 27 STORE_ITEM_TREE_OF_WISDOM
-    [](StoreScreen& s) { return !s.mApp->mPlayerInfo->mPurchases[STORE_ITEM_TREE_OF_WISDOM] || s.mApp->mPlayerInfo->mPurchases[STORE_ITEM_TREE_FOOD] < PURCHASE_COUNT_OFFSET; },  // 28 STORE_ITEM_TREE_FOOD
-    nullptr,                                                                                       // 29 STORE_ITEM_FIRSTAID
-    };
-    static_assert(sizeof(kStoreComingSoon) / sizeof(kStoreComingSoon[0]) ==
-    (int)StoreItem::STORE_ITEM_FIRSTAID + 1, "kStoreComingSoon 槽位须与 StoreItem 枚举同步");
-    static_assert(kStoreComingSoon[(int)StoreItem::STORE_ITEM_POTTED_MARIGOLD_1] == +StoreComingSoonPotted &&
-    kStoreComingSoon[(int)StoreItem::STORE_ITEM_POTTED_MARIGOLD_3] == +StoreComingSoonPotted &&
-    kStoreComingSoon[(int)StoreItem::STORE_ITEM_WHEEL_BARROW] != nullptr &&
-    kStoreComingSoon[(int)StoreItem::STORE_ITEM_TREE_FOOD] != nullptr &&
-    kStoreComingSoon[(int)StoreItem::STORE_ITEM_PLANT_GATLINGPEA] == nullptr,
-    "kStoreComingSoon 关键槽位锚定（盆栽三槽共体，WHEEL_BARROW/TREE_FOOD 有支，植物槽默认）");
-
-    // C 形态 -> lambda 表 kStoreComingSoon（上方）：StoreItem 键控，越界（含
-    // STORE_ITEM_INVALID）与 nullptr 槽 = 原 default 支（false）。
-    if ((unsigned)theStoreItem < sizeof(kStoreComingSoon) / sizeof(kStoreComingSoon[0]) &&
-        kStoreComingSoon[theStoreItem] != nullptr)
-    {
-        return kStoreComingSoon[theStoreItem](*this);
+    case StoreItem::STORE_ITEM_PLANT_TWINSUNFLOWER:
+        return this->IsFullVersionOnly(STORE_ITEM_PLANT_TWINSUNFLOWER);
+    case StoreItem::STORE_ITEM_POTTED_MARIGOLD_1:
+    case StoreItem::STORE_ITEM_POTTED_MARIGOLD_2:
+    case StoreItem::STORE_ITEM_POTTED_MARIGOLD_3:
+        return !mApp->HasFinishedAdventure();
+    case StoreItem::STORE_ITEM_WHEEL_BARROW:
+        return !this->mApp->mPlayerInfo->mPurchases[STORE_ITEM_MUSHROOM_GARDEN] &&
+               !this->mApp->mPlayerInfo->mPurchases[STORE_ITEM_AQUARIUM_GARDEN];
+    case StoreItem::STORE_ITEM_PACKET_UPGRADE:
+        return this->IsFullVersionOnly(STORE_ITEM_PACKET_UPGRADE);
+    case StoreItem::STORE_ITEM_TREE_FOOD:
+        return !this->mApp->mPlayerInfo->mPurchases[STORE_ITEM_TREE_OF_WISDOM] ||
+               this->mApp->mPlayerInfo->mPurchases[STORE_ITEM_TREE_FOOD] < PURCHASE_COUNT_OFFSET;
+    default:
+        return false;
     }
-    return false;
 }
 
 //0x48A9D0
@@ -676,14 +633,8 @@ void StoreScreen::Draw(Graphics* g)
 //0x48BA30
 void StoreScreen::DrawOverlay(Graphics* g)
 {
-    Coin* aCoin = nullptr;
-    while (mCoins.IterateNext(aCoin))
-    {
-        if (!aCoin->mDead)
-        {
-            aCoin->Draw(g);
-        }
-    }
+    if (mTacoDiamond && !mTacoDiamond->mDead)
+        mTacoDiamond->Draw(g);
 }
 
 //0x48BAA0
@@ -822,14 +773,12 @@ void StoreScreen::Update()
     mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
     mApp->UpdateCrazyDave();
 
-    // 更新 DataArray<Coin> 中的所有 Coin
-    Coin* aCoin = nullptr;
-    while (mCoins.IterateNext(aCoin))
+    if (mTacoDiamond)
     {
-        if (!aCoin->mDead)
-        {
-            aCoin->Update();
-        }
+        if (!mTacoDiamond->mDead)
+            mTacoDiamond->Update();
+        if (mTacoDiamond->mDead)
+            mTacoDiamond.reset();
     }
 
     if (mWaitForDialog)
@@ -1346,9 +1295,9 @@ void StoreScreen::AdvanceCrazyDaveDialog()
         mApp->mPlayerInfo->mNeedsMagicTacoReward = false;
         mApp->WriteCurrentUserConfig();
         mApp->PlaySample(Sexy::SOUND_DIAMOND);
-        Coin* aCoin = mCoins.DataArrayAlloc();
+        Pickup* aCoin = &mTacoDiamond.emplace();
         aCoin->mBoard = nullptr;
-        aCoin->CoinInitialize(80, 520, COIN_DIAMOND, COIN_MOTION_FROM_PRESENT);
+        aCoin->PickupInitialize(80, 520, PICKUP_DIAMOND, PICKUP_MOTION_FROM_PRESENT);
         aCoin->mVelX = 0;
         aCoin->mVelY = -5;
     }

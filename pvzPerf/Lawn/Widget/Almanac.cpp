@@ -552,7 +552,6 @@ constexpr const int kAlmanacIconOffset[(int)ZombieType::NUM_ZOMBIE_TYPES][2] = {
 		{0x7FFFFFFF, 0x7FFFFFFF},  // 30 ZOMBIE_SQUASH_HEAD（无 case）
 		{0x7FFFFFFF, 0x7FFFFFFF},  // 31 ZOMBIE_TALLNUT_HEAD（无 case）
 		{0x7FFFFFFF, 0x7FFFFFFF},  // 32 ZOMBIE_REDEYE_GARGANTUAR（无 case）
-		{0x7FFFFFFF, 0x7FFFFFFF},  // 33 ZOMBIE_ZOMBATAR（无 case）
 };
 static_assert(sizeof(kAlmanacIconOffset) / sizeof(kAlmanacIconOffset[0]) ==
     (int)ZombieType::NUM_ZOMBIE_TYPES, "槽位须与 ZombieType 枚举同步");
@@ -596,7 +595,6 @@ constexpr const int kAlmanacPortraitOffset[(int)ZombieType::NUM_ZOMBIE_TYPES][2]
 		{0x7FFFFFFF, 0x7FFFFFFF},  // 30 ZOMBIE_SQUASH_HEAD（无 case）
 		{0x7FFFFFFF, 0x7FFFFFFF},  // 31 ZOMBIE_TALLNUT_HEAD（无 case）
 		{0x7FFFFFFF, 0x7FFFFFFF},  // 32 ZOMBIE_REDEYE_GARGANTUAR（无 case）
-		{0x7FFFFFFF, 0x7FFFFFFF},  // 33 ZOMBIE_ZOMBATAR（无 case）
 };
 static_assert(sizeof(kAlmanacPortraitOffset) / sizeof(kAlmanacPortraitOffset[0]) ==
     (int)ZombieType::NUM_ZOMBIE_TYPES, "槽位须与 ZombieType 枚举同步");

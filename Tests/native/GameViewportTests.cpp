@@ -1,6 +1,5 @@
 #include "SexyAppFramework/graphics/GameViewport.h"
 #include "SexyAppFramework/graphics/vulkan/VulkanViewport.h"
-#include "Lawn/Widget/SelectorLayout.h"
 #include "Lawn/Widget/SeedChooserLayout.h"
 #include "Lawn/Widget/ZombiesWonLayout.h"
 #include "Sexy.TodLib/ReanimRenderSemantics.h"
@@ -332,9 +331,6 @@ int main() {
     static_assert(GameViewport::Fit(800, 600).WithinWorld(-220, 1180).left == 0);
     static_assert(GameViewport::Fit(1240, 600).WithinWorld(-220, 1180).left == -220);
     static_assert(GameViewport::Fit(600, 1000).width == 800);
-    static_assert(SelectorLayout::ZombatarSlideDistance(0, 800) == 800);
-    static_assert(SelectorLayout::ZombatarSlideDistance(-133, 1066) == 667);
-    static_assert(SelectorLayout::ZombatarSlideDistance(-300, 1400) == 500);
     static_assert(WindowTrackLimits::FromScaleOutputHeight(0).height == 600);
     static_assert(WindowTrackLimits::FromScaleOutputHeight(-1).minimumWidth == 800);
     static_assert(WindowTrackLimits::FromScaleOutputHeight(1200).maximumWidth == 2800);
@@ -367,13 +363,6 @@ int main() {
     for (int width = 800; width <= GameViewport::MaximumWidth; ++width) {
         const auto view = GameViewport::Fit(width, 600);
         Check(view.width == width);
-        const int pan = SelectorLayout::ZombatarSlideDistance(view.left, view.width);
-        Check(pan >= 500 && pan <= 800);
-        Check(pan + view.left + view.width == 1600);
-        for (int camera = 0; camera <= pan; ++camera) {
-            Check(camera + view.left >= -300);
-            Check(camera + view.left + view.width <= 1600);
-        }
         const int leftPad = -view.left;
         const int rightPad = width - 800 - leftPad;
         Check(rightPad == leftPad || rightPad == leftPad + 1);

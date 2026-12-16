@@ -7,17 +7,28 @@
 #include <stdexcept>
 namespace Sexy {
 void HarmonySoundInstance::Release() { Stop(); released = true; }
-void HarmonySoundInstance::SetBaseVolume(double v) { baseVolume=v; sfx_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-void HarmonySoundInstance::SetBasePan(int v) { basePan=v; sfx_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-void HarmonySoundInstance::AdjustPitch(double v) { pitch=v; sfx_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-void HarmonySoundInstance::SetVolume(double v) { volume=v; sfx_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-void HarmonySoundInstance::SetPan(int v) { pan=v; sfx_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-bool HarmonySoundInstance::Play(bool loop, bool releaseWhenDone) { autoRelease = releaseWhenDone; return sfx_play(source, channel, loop, baseVolume * volume, pitch, basePan+pan); }
-void HarmonySoundInstance::Stop() { sfx_stop(channel); }
-bool HarmonySoundInstance::IsPlaying() { return sfx_playing(channel); }
+void HarmonySoundInstance::UpdateParameters() {
+    if (hasPlayback)
+        sfx_parameters(channel, baseVolume * volume, pitch, basePan + pan);
+}
+void HarmonySoundInstance::SetBaseVolume(double v) { baseVolume = v; UpdateParameters(); }
+void HarmonySoundInstance::SetBasePan(int v) { basePan = v; UpdateParameters(); }
+void HarmonySoundInstance::AdjustPitch(double v) { pitch = v; UpdateParameters(); }
+void HarmonySoundInstance::SetVolume(double v) { volume = v; UpdateParameters(); }
+void HarmonySoundInstance::SetPan(int v) { pan = v; UpdateParameters(); }
+bool HarmonySoundInstance::Play(bool loop, bool releaseWhenDone) {
+    autoRelease = releaseWhenDone;
+    hasPlayback = sfx_play(source, channel, loop, baseVolume * volume, pitch, basePan + pan);
+    return hasPlayback;
+}
+void HarmonySoundInstance::Stop() {
+    if (IsPlaying()) sfx_stop(channel);
+    hasPlayback = false;
+}
+bool HarmonySoundInstance::IsPlaying() { return hasPlayback && sfx_playing(channel); }
 bool HarmonySoundInstance::IsReleased() { return released; }
 void HarmonySoundInstance::PausePlayback(int& offset) { offset = sfx_pause(channel); }
-void HarmonySoundInstance::ResumePlayback(int offset, bool loop) { sfx_resume(channel, offset, loop); }
+void HarmonySoundInstance::ResumePlayback(int offset, bool loop) { if (hasPlayback) sfx_resume(channel, offset, loop); }
 HarmonySoundManager::HarmonySoundManager(NativeWindowHandle) {
     startOutput(); mInitialized = true; volumes.fill(1);
     for (int i = 0; i < MAX_CHANNELS; ++i) channels[i].channel = i;
@@ -54,7 +65,7 @@ SoundInstance* HarmonySoundManager::GetSoundInstance(unsigned int id) {
     if (id >= loaded.size() || !loaded[id]) return nullptr;
     for (auto& c : channels) if (c.released || (c.autoRelease && !c.IsPlaying())) {
         c.source = id; c.baseVolume = volumes[id]; c.volume = 1; c.pitch = 0; c.basePan=pans[id]; c.pan=0;
-        c.released = false; c.autoRelease = false; return &c;
+        c.released = false; c.autoRelease = false; c.hasPlayback = false; return &c;
     }
     return nullptr;
 }
@@ -62,7 +73,9 @@ void HarmonySoundManager::ReleaseSounds() { for (unsigned i = 0; i < loaded.size
 void HarmonySoundManager::ReleaseChannels() { for (auto& c : channels) c.Release(); }
 void HarmonySoundManager::Flush() {}
 void HarmonySoundManager::SetCooperativeWindow(NativeWindowHandle) {}
-void HarmonySoundManager::StopAllSounds() { ReleaseChannels(); }
+void HarmonySoundManager::StopAllSounds() {
+    for (auto& c : channels) if (!c.released) c.Stop();
+}
 int HarmonySoundManager::GetFreeSoundId() { for (int i = 0; i < MAX_SOURCE_SOUNDS; ++i) if (!loaded[i]) return i; return -1; }
 int HarmonySoundManager::GetNumSounds() { return std::count(loaded.begin(), loaded.end(), true); }
 }

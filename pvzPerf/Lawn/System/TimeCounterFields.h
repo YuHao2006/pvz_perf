@@ -46,7 +46,7 @@ void VisitTimeCounterOffsets(Fn&& visit)
     {
         // Frozen wire timers are projections; runtime owns absolute timestamps.
     }
-    else if constexpr (std::is_same_v<Type, Coin>)
+    else if constexpr (std::is_same_v<Type, Pickup>)
     {
         visit(offsetof(Type, mFadeEndTimeNs), false); visit(offsetof(Type, mBirthTimeNs), false); visit(offsetof(Type, mDisappearStartTimeNs), false);
     }

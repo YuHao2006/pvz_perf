@@ -149,17 +149,16 @@ void CheckRunAccess()
 	DataArray<Item, 32, 8> pool;
 	pool.DataArrayInitialize(32);
 	const auto id = pool.DataArrayAllocContiguous(8);
-	auto owner = pool.DataArrayRunHandle(id);
-	auto slots = pool.DataArrayRun(owner);
-	Require(slots.size() == 8 && slots.data() == pool.DataArrayRun(id).data());
+	auto slots = pool.DataArrayRun(id);
+	Require(slots.size() == 8 && slots.data() == pool.mBlock + (id & DATA_ARRAY_INDEX_MASK));
 	Require(pool.DataArrayRun(id + 1).empty());
 	pool.DataArrayRunItem(slots.front().mItem, 7).value = 9;
 	Require(slots.back().mItem.value == 9);
-	pool.DataArrayFreeContiguous(owner);
-	Require(!pool.mSize && pool.DataArrayRun(owner).empty());
+	Require(pool.DataArrayFreeContiguous(id));
+	Require(!pool.mSize && pool.DataArrayRun(id).empty());
 	const auto replacement = pool.DataArrayAllocContiguous(8);
 	Require(pool.DataArrayRun(id).empty() && pool.DataArrayRun(replacement).size() == 8);
-	pool.DataArrayFreeContiguous(owner);
+	Require(!pool.DataArrayFreeContiguous(id));
 	Require(pool.mSize == 8);
 }
 

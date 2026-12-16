@@ -30,14 +30,16 @@ enum class DataArrayKind : std::uintptr_t
 	Zombies = 1,
 	Plants = 2,
 	Projectiles = 3,
-	Coins = 4,
+	Pickups = 4,
 	LawnMowers = 5,
 	GridItems = 6,
 	ParticleClusters = 7,
 	ParticleEmitters = 8,
 	Particles = 9,
 	Reanimations = 10,
-	Attachments = 11
+	Attachments = 11,
+    MagnetItems = 12,
+    GiftPlants = 13
 };
 static_assert(sizeof(DataArrayKind) == sizeof(const char*));
 static_assert(alignof(DataArrayKind) == alignof(const char*));
@@ -155,6 +157,7 @@ public:
 			Add(slots, MaxOrder, static_cast<Index>(end - MaxRun));
 	}
 
+	template<bool ReserveLastBlock = false>
 	unsigned Take(auto* slots, unsigned count)
 	{
 		if (mSingle != None)
@@ -172,7 +175,25 @@ public:
 		if (!fits)
 			return Capacity;
 		unsigned order = std::countr_zero(fits);
-		const Index first = mHeads[order];
+		Index first = mHeads[order];
+        if constexpr (ReserveLastBlock)
+        {
+            // Never split the last aligned block. Full runs prefer it so that
+            // smaller allocations can continue using all other blocks.
+            static_assert(Capacity % MaxRun == 0);
+            constexpr Index last = Capacity - MaxRun;
+            if (order == MaxOrder)
+            {
+                if (count == MaxRun && Free(slots[last], MaxOrder))
+                    first = last;
+                else if (count < MaxRun && first == last)
+                {
+                    first = Read(slots[first]).next;
+                    if (first == None)
+                        return Capacity;
+                }
+            }
+        }
 		Remove(slots, order, first);
 		while (order > wanted)
 		{
@@ -498,47 +519,13 @@ public:
 		return aValue;
 	}
 
-	// Compact reference for the sole owner. External references use the
-	// generation-checked ID. Zero also represents an empty owner after load.
-	class RunHandle
-	{
-		friend class DataArray;
-		unsigned short mSlotPlusOne = 0;
-	};
-
-	RunHandle DataArrayRunHandle(unsigned id) requires Buddy
-	{
-		RunHandle handle;
-		if (DataArrayTryToGet(id) && mBlock[id & DATA_ARRAY_INDEX_MASK].mEnd)
-			handle.mSlotPlusOne = static_cast<unsigned short>((id & DATA_ARRAY_INDEX_MASK) + 1);
-		return handle;
-	}
-
-	// The span covers slots, not T objects: each slot includes its metadata.
-	std::span<DataArrayItem> DataArrayRun(RunHandle handle) const requires Buddy
-	{
-		if (!handle.mSlotPlusOne)
-			return {};
-		const unsigned first = handle.mSlotPlusOne - 1;
-		if (first >= mMaxSize || !mBlock[first].mGeneration || !mBlock[first].mEnd)
-			return {};
-		return {mBlock + first, mBlock[first].mEnd - first};
-	}
-
+	// Only a current head ID may resolve the complete allocation.
 	std::span<DataArrayItem> DataArrayRun(unsigned id) requires Buddy
 	{
-		return DataArrayRun(DataArrayRunHandle(id));
-	}
-
-	void DataArrayFreeContiguous(RunHandle& handle) requires Buddy
-	{
-		if (handle.mSlotPlusOne)
-		{
-			const unsigned first = handle.mSlotPlusOne - 1;
-			handle = {};
-			if (first < mMaxSize && mBlock[first].mGeneration && mBlock[first].mEnd)
-				DestroyRun(first);
-		}
+		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
+		if (!DataArrayTryToGet(id) || !mBlock[first].mEnd)
+			return {};
+		return {mBlock + first, mBlock[first].mEnd - first};
 	}
 
 	// A head already resolved by the owner can walk its slots without
@@ -557,11 +544,12 @@ public:
 
 	// Published members share the head generation but retain distinct IDs.
 	// Only the head owns the allocation. Padding slots remain invisible.
+	template<bool ReserveLastBlock = false>
 	unsigned int DataArrayAllocContiguous(unsigned int count, unsigned published = 1) requires Buddy
 	{
 		if (!published || published > count || !std::has_single_bit(count) || count > MaxRun || count > mMaxSize - mSize)
 			return 0;
-		const unsigned first = mFreeSlots.Take(mBlock, count);
+		const unsigned first = mFreeSlots.template Take<ReserveLastBlock>(mBlock, count);
 		if (first == mMaxSize)
 			return 0;
 

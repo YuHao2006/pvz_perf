@@ -21,26 +21,15 @@ DSoundInstance::DSoundInstance(DSoundManager* theSoundManager, LPDIRECTSOUNDBUFF
 
 	mDefaultFrequency = 44100;
 
-	HRESULT hr;
-
-	if (mSourceSoundBuffer != NULL)
-	{
-		hr=mSoundManagerP->mDirectSound->DuplicateSoundBuffer(mSourceSoundBuffer, &mSoundBuffer);
-		if (hr!=DS_OK)
-		{
-			switch (hr)
-			{
-			case DSERR_ALLOCATED: MessageBoxA(0,"DSERR_ALLOCATED","Hey",MB_OK);break;
-			case DSERR_INVALIDCALL: MessageBoxA(0,"DSERR_INVALIDCALL","Hey",MB_OK);break;
-			case DSERR_INVALIDPARAM: MessageBoxA(0,"DSERR_INVALIDPARAM","Hey",MB_OK);break;
-			case DSERR_OUTOFMEMORY: MessageBoxA(0,"DSERR_OUTOFMEMORY","Hey",MB_OK);break;
-			case DSERR_UNINITIALIZED: MessageBoxA(0,"DSERR_UNINITIALIZED","Hey",MB_OK);break;
-			}
-			exit(0);
-		}
-
-		mSoundBuffer->GetFrequency(&mDefaultFrequency);
-	}
+    if (mSourceSoundBuffer)
+    {
+        // A failed duplicate drops this request. The manager returns the slot.
+        LPDIRECTSOUNDBUFFER duplicate = nullptr;
+        if (FAILED(mSoundManagerP->mDirectSound->DuplicateSoundBuffer(mSourceSoundBuffer, &duplicate)) || !duplicate)
+            return;
+        mSoundBuffer = duplicate;
+        mSoundBuffer->GetFrequency(&mDefaultFrequency);
+    }
 
 	RehupVolume();
 }
@@ -61,6 +50,19 @@ void DSoundInstance::RehupPan()
 {
 	if (mSoundBuffer != NULL)
 		mSoundBuffer->SetPan(mBasePan + mPan);
+}
+
+void DSoundInstance::ResetForReuse()
+{
+    // Release already stopped and rewound the duplicate. GetSoundInstance
+    // reapplies the current base pan and volume after this reset.
+    mReleased = false;
+    mAutoRelease = false;
+    mHasPlayed = false;
+    mPan = 0;
+    mVolume = 1;
+    if (mSoundBuffer)
+        mSoundBuffer->SetFrequency(mDefaultFrequency);
 }
 
 void DSoundInstance::Release()
@@ -95,7 +97,8 @@ void DSoundInstance::SetBasePan(int theBasePan)
 
 bool DSoundInstance::Play(bool looping, bool autoRelease)
 {
-	Stop();
+    if (mHasPlayed)
+        Stop();
 
 	mHasPlayed = true;	
 	mAutoRelease = autoRelease;	

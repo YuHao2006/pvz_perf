@@ -201,7 +201,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             Require(reanimation->mReanimationType >= 0 &&
                 reanimation->mReanimationType < ReanimationType::NUM_REANIMS &&
                 reanimation->mDefinition == &gReanimatorDefArray[reanimation->mReanimationType] &&
-                reanimation->mVariant < reanimation->mDefinition->mVariantCount,
+                reanimation->mVariant < reanimation->AppearanceStateCount(),
                 "Loaded reanimation root/variant identity is inconsistent");
             snapshot.emplace_back(static_cast<int>(reanimation->mReanimationType), reanimation->mVariant);
         }

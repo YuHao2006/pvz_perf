@@ -90,15 +90,24 @@ void LoadParticleImages() { throw std::runtime_error("unexpected image load"); }
 void ReleaseParticleImages() { throw std::runtime_error("unexpected image release"); }
 void ReleaseImages() { throw std::runtime_error("unexpected image release"); }
 }
-void ZombatarFreeResources() { throw std::runtime_error("unexpected resource release"); }
 namespace ImageLib
 {
 Image::~Image() {}
 Image* GetImage(const std::string&, bool) { throw std::runtime_error("unexpected image load"); }
 }
-const TodCurveEvalFn kCurveEvals[14]{
-    Constant, Linear, UnsupportedCurve, UnsupportedCurve, UnsupportedCurve, UnsupportedCurve, UnsupportedCurve,
-    UnsupportedCurve, Constant, UnsupportedCurve, UnsupportedCurve, UnsupportedCurve, UnsupportedCurve, UnsupportedCurve};
+float TodEvaluateCurve(int curve, double progress, float start, float end)
+{
+    switch (curve)
+    {
+    case 0:
+    case 8:
+        return Constant(progress, start, end);
+    case 1:
+        return Linear(progress, start, end);
+    default:
+        return UnsupportedCurve(progress, start, end);
+    }
+}
 
 namespace
 {
@@ -233,8 +242,8 @@ std::vector<std::uint64_t> Snapshot(const Scene& scene)
             vector(particle.mVelocity);
             number(particle.mSpinPosition);
             number(particle.mSpinVelocity);
-            for (float n : particle.mParticleInterp) number(n);
-            for (auto& field : particle.mParticleFieldInterp)
+            for (float n : particle.Interpolation().mTracks) number(n);
+            for (auto& field : particle.Interpolation().mFields)
                 for (float n : field) number(n);
         }
     }
@@ -1005,6 +1014,18 @@ void TestContinuation()
     to->mParticlesSpawned = from->mParticlesSpawned;
     to->mSystemCenter = from->mSystemCenter;
     resumed.system->mRandomState = original.system->mRandomState;
+    to->mInterpolationSeed = from->mInterpolationSeed;
+    to->Interpolation() = {};
+    std::vector<ParticleID> roster(to->ParticleRosterCount());
+    to->CollectParticleIDs(roster.data());
+    for (const auto id : roster)
+        resumed.holder.mParticles.DataArrayGet(id)->Interpolation() = {};
+    to->RestoreInterpolation(roster);
+    const auto& expected = from->Interpolation();
+    const auto& actual = to->Interpolation();
+    Require(std::equal(std::begin(expected.mTracks), std::end(expected.mTracks), actual.mTracks) &&
+        expected.mFields[0][0] == actual.mFields[0][0] && expected.mFields[0][1] == actual.mFields[0][1],
+        "emitter interpolation changed after restore");
     Require(Snapshot(resumed) == Snapshot(original), "copied continuation state differs");
     for (auto delta : {1ULL, 1'234'567ULL, 35'555'555ULL})
     {

@@ -88,11 +88,11 @@ static bool UncachedRender(TodParticle* theParticle, ParticleRenderParams* thePa
 	const float aParticleTime = (theParticle->mParticleDurationNs > 0 ? static_cast<float>(double(ParticleLifeAgeAt(SampleTimeNs,theParticle->mBirthTimeNs,theParticle->mParticleDurationNs))/double(theParticle->mParticleDurationNs)) : 0.0f);
 	const auto systemEvaluate = [aEmitter, aSystemTime](const FloatParameterTrack& track,
 		ParticleClusterTracks index) {
-		return FloatTrackEvaluate(track, aSystemTime, aEmitter->mTrackInterp[int(index)]);
+		return FloatTrackEvaluate(track, aSystemTime, aEmitter->Interpolation().mTracks[int(index)]);
 	};
 	const auto particleEvaluate = [theParticle, aParticleTime](const FloatParameterTrack& track,
 		ParticleTracks index) {
-		return FloatTrackEvaluate(track, aParticleTime, theParticle->mParticleInterp[int(index)]);
+		return FloatTrackEvaluate(track, aParticleTime, theParticle->Interpolation().mTracks[int(index)]);
 	};
 
 	// 实际颜色 = 粒子颜色 * 系统颜色 * 覆写颜色 * 亮度

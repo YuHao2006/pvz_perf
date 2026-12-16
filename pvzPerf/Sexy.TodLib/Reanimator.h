@@ -66,13 +66,13 @@ public:
     float                           mFPS = 12.0f;
     // Zero for ordinary definitions; shared image slots form a compact tail.
     std::uint32_t                   mExternalImageSlotBegin = 0;
-    Sexy::GpuTexture**              mTextures = nullptr; // One owned atlas per variant.
+    Sexy::GpuTexture**              mTextures = nullptr; // One binding per physical appearance row.
     std::uint32_t                   mVariantCount = 0;
     std::uint32_t                   mImageSlotCount = 0;
     std::uint32_t                   mVariantActionCount = 0;
     // Offset into the global external-only binding IDs, never an owned atlas.
     std::uint32_t                   mExternalBindingOffset = 0;
-    // Static definition data [variant][image slot]. Row zero supplies geometry.
+    // Static definition data [physical row][image slot]. Row zero supplies geometry.
     const Sexy::TextureRegion*      mImageRects = nullptr;
     std::uint32_t*                  mVariantTransitions = nullptr;
     // Generated data indexed by the existing MPHF track index.
@@ -367,7 +367,7 @@ public:
     bool                            DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup,
         const ReanimatorFrameTime* theFrameTime = nullptr);
     bool                            DrawTrackWithTexture(Graphics* g, int theTrackIndex,
-        const ReanimatorFrameTime* theFrameTime, Sexy::GpuTexture* theTexture);
+        const ReanimatorFrameTime* theFrameTime, Sexy::GpuTexture* theTexture, std::uint32_t appearanceRow);
     void                            GetCurrentTransform(int theTrackIndex, ReanimatorTransform* theTransformCurrent, const ReanimatorFrameTime* theFrameTime = nullptr);
     void                            GetTransformAtTime(int theTrackIndex, ReanimatorTransform* theTransform, const ReanimatorFrameTime* theFrameTime);
     void                            GetFrameTime(ReanimatorFrameTime* theFrameTime);
@@ -382,6 +382,9 @@ public:
     bool                            TrackExists(ReanimTrackId theTrackId);
     void                            StartBlend(int theBlendTime);
     /*inline*/ void                 SetShakeOverride(ReanimTrackId theTrackId, float theShakeAmount);
+    static std::uint32_t            AppearanceStateCount(ReanimationType type, const ReanimatorDefinition& definition);
+    std::uint32_t                   AppearanceStateCount() const;
+    std::uint32_t                   AppearanceRow(int track) const;
     void                            SelectVariant(std::uint32_t theVariant);
     void                            SetVariantOption(ReanimTrackId theTrackId, std::uint32_t theOption);
     std::uint32_t                   VariantOption(ReanimTrackId theTrackId);

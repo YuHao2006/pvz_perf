@@ -396,7 +396,7 @@ void Projectile::CheckForCollision()
 		if (aPlant)
 		{
 			const ProjectileDefinition& aProjectileDef = GetProjectileDef();
-			aPlant->mPlantHealth -= aProjectileDef.mDamage;
+			aPlant->TakeDamage(aProjectileDef.mDamage);
 			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250'000'000);
 
 			mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
@@ -678,7 +678,7 @@ void Projectile::UpdateLobMotion()
 		}
 		else
 		{
-			aPlant->mPlantHealth -= GetProjectileDef().mDamage;
+			aPlant->TakeDamage(GetProjectileDef().mDamage);
 			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250'000'000);
 			mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
 			Die();
@@ -702,116 +702,80 @@ void Projectile::UpdateLobMotion()
 	}
 }
 
-namespace
-{
-// Projectile::UpdateNormalMotion 分发表：表内匿名 lambda = 原 case 体逐句迁移；
-// default（STRAIGHT/LOBBED/PUFF 直进）具名并被缺槽/越界复用。
-using ProjMotionFn = void (*)(Projectile&);
-
-// 原 else（无 case 的 0/1/5 型与表外值共用）
-void ProjMotionDefault(Projectile& p)
-{
-	p.mPosX += Sexy::UpdateDelta(p.mVelX);
-}
-
-// 匿名 lambda 函数指针表，行序 = ProjectileMotion 枚举值序（0..9）。
-constexpr ProjMotionFn kProjMotionCases[(int)ProjectileMotion::MOTION_HOMING + 1] = {
-    &ProjMotionDefault,  // 0 MOTION_STRAIGHT（原 else）
-    &ProjMotionDefault,  // 1 MOTION_LOBBED（原 else）
-    // 原 case MOTION_THREEPEATER
-    [](Projectile& p)
-    {
-        p.mPosX += Sexy::UpdateDelta(p.mVelX);
-        p.mPosY += Sexy::UpdateDelta(p.mVelY);
-        p.mVelY *= std::max(0.0f, 1.0f - Sexy::UpdateDelta(0.03f));
-        p.mShadowY += Sexy::UpdateDelta(p.mVelY);
-    },  // 2 MOTION_THREEPEATER
-    // 原 case MOTION_BEE
-    [](Projectile& p)
-    {
-        if (ProjectileAge(p) < 60)
-            p.mPosY -= Sexy::UpdateDelta(0.5f);
-        p.mPosX += Sexy::UpdateDelta(p.mVelX);
-    },  // 3 MOTION_BEE
-    // 原 case MOTION_BEE_BACKWARDS
-    [](Projectile& p)
-    {
-        if (ProjectileAge(p) < 60)
-            p.mPosY -= Sexy::UpdateDelta(0.5f);
-        p.mPosX -= Sexy::UpdateDelta(std::fabs(p.mVelX));
-    },  // 4 MOTION_BEE_BACKWARDS
-    &ProjMotionDefault,  // 5 MOTION_PUFF（原 else）
-    // 原 case MOTION_BACKWARDS
-    [](Projectile& p)
-    {
-        p.mPosX -= Sexy::UpdateDelta(std::fabs(p.mVelX));
-    },  // 6 MOTION_BACKWARDS
-    // 原 case MOTION_STAR
-    [](Projectile& p)
-    {
-        p.mPosY += Sexy::UpdateDelta(p.mVelY);
-        p.mPosX += Sexy::UpdateDelta(p.mVelX);
-        p.mShadowY += Sexy::UpdateDelta(p.mVelY);
-
-        if (p.mVelY != 0.0f)
-        {
-            p.mRow = p.mBoard->PixelToGridYKeepOnBoard(p.mPosX, p.mPosY);
-        }
-    },  // 7 MOTION_STAR
-    // 原 case MOTION_FLOAT_OVER
-    [](Projectile& p)
-    {
-        if (p.mVelZ < 0.0f)
-        {
-            p.mVelZ += Sexy::UpdateDelta(0.002f);
-            p.mVelZ = std::min(p.mVelZ, 0.0f);
-            p.mPosY += Sexy::UpdateDelta(p.mVelZ);
-            p.mRotation = 0.3f - 0.7f * p.mVelZ * PI * 0.25f;
-        }
-        p.mPosX += Sexy::UpdateDelta(0.4f);
-    },  // 8 MOTION_FLOAT_OVER
-    // 原 case MOTION_HOMING
-    [](Projectile& p)
-    {
-        Zombie* aZombie = p.mBoard->ZombieTryToGet(p.mTargetZombieID);
-        if (aZombie && aZombie->EffectedByDamage((unsigned int)p.mDamageRangeFlags))
-        {
-            Rect aZombieRect = aZombie->GetZombieRect();
-            SexyVector2 aTargetCenter(aZombieRect.mX + aZombieRect.mWidth / 2, aZombieRect.mY + aZombieRect.mHeight / 2);
-            SexyVector2 aProjectileCenter(p.mPosX + p.mWidth / 2, p.mPosY + p.mHeight / 2);
-            const SexyVector2 toTarget = (aTargetCenter - aProjectileCenter).Normalize();
-            SexyVector2 motion(p.mVelX, p.mVelY);
-            motion += toTarget * Sexy::UpdateDelta(0.001f * static_cast<float>(ProjectileAge(p)));
-            motion = motion.Normalize() * 2.0f;
-            p.mVelX = motion.x;
-            p.mVelY = motion.y;
-            p.mRotation = -atan2(p.mVelY, p.mVelX);
-        }
-
-        p.mPosY += Sexy::UpdateDelta(p.mVelY);
-        p.mPosX += Sexy::UpdateDelta(p.mVelX);
-        p.mShadowY += Sexy::UpdateDelta(p.mVelY);
-        p.mRow = p.mBoard->PixelToGridYKeepOnBoard(p.mPosX, p.mPosY);
-    },  // 9 MOTION_HOMING
-};
-static_assert(sizeof(kProjMotionCases) / sizeof(kProjMotionCases[0]) ==
-    (int)ProjectileMotion::MOTION_HOMING + 1, "kProjMotionCases 槽位数须与 ProjectileMotion 枚举同步");
-}  // namespace
-
 //0x46D890
 void Projectile::UpdateNormalMotion()
 {
-    // C 形态 -> 匿名 lambda 表（上方 kProjMotionCases）：行序 = ProjectileMotion
-    // 枚举序（0..9，无 NUM 哨兵=末值 MOTION_HOMING 锚定）；default 具名并被
-    // 缺槽/越界复用。
-    const unsigned aMotionIndex = static_cast<unsigned>(mMotionType);
-    if (aMotionIndex <= static_cast<unsigned>(ProjectileMotion::MOTION_HOMING))
+    switch (mMotionType)
     {
-        kProjMotionCases[aMotionIndex](*this);
+    case ProjectileMotion::MOTION_THREEPEATER: {
+        this->mPosX += Sexy::UpdateDelta(this->mVelX);
+        this->mPosY += Sexy::UpdateDelta(this->mVelY);
+        this->mVelY *= std::max(0.0f, 1.0f - Sexy::UpdateDelta(0.03f));
+        this->mShadowY += Sexy::UpdateDelta(this->mVelY);
+        break;
     }
-    else
-    {
-        ProjMotionDefault(*this);
+    case ProjectileMotion::MOTION_BEE: {
+        if (ProjectileAge(*this) < 60)
+            this->mPosY -= Sexy::UpdateDelta(0.5f);
+        this->mPosX += Sexy::UpdateDelta(this->mVelX);
+        break;
+    }
+    case ProjectileMotion::MOTION_BEE_BACKWARDS: {
+        if (ProjectileAge(*this) < 60)
+            this->mPosY -= Sexy::UpdateDelta(0.5f);
+        this->mPosX -= Sexy::UpdateDelta(std::fabs(this->mVelX));
+        break;
+    }
+    case ProjectileMotion::MOTION_BACKWARDS:
+        this->mPosX -= Sexy::UpdateDelta(std::fabs(this->mVelX));
+        break;
+    case ProjectileMotion::MOTION_STAR: {
+        this->mPosY += Sexy::UpdateDelta(this->mVelY);
+        this->mPosX += Sexy::UpdateDelta(this->mVelX);
+        this->mShadowY += Sexy::UpdateDelta(this->mVelY);
+
+        if (this->mVelY != 0.0f)
+        {
+            this->mRow = this->mBoard->PixelToGridYKeepOnBoard(this->mPosX, this->mPosY);
+        }
+        break;
+    }
+    case ProjectileMotion::MOTION_FLOAT_OVER: {
+        if (this->mVelZ < 0.0f)
+        {
+            this->mVelZ += Sexy::UpdateDelta(0.002f);
+            this->mVelZ = std::min(this->mVelZ, 0.0f);
+            this->mPosY += Sexy::UpdateDelta(this->mVelZ);
+            this->mRotation = 0.3f - 0.7f * this->mVelZ * PI * 0.25f;
+        }
+        this->mPosX += Sexy::UpdateDelta(0.4f);
+        break;
+    }
+    case ProjectileMotion::MOTION_HOMING: {
+        Zombie* aZombie = this->mBoard->ZombieTryToGet(this->mTargetZombieID);
+        if (aZombie && aZombie->EffectedByDamage((unsigned int)this->mDamageRangeFlags))
+        {
+            Rect aZombieRect = aZombie->GetZombieRect();
+            SexyVector2 aTargetCenter(aZombieRect.mX + aZombieRect.mWidth / 2, aZombieRect.mY + aZombieRect.mHeight / 2);
+            SexyVector2 aProjectileCenter(this->mPosX + this->mWidth / 2, this->mPosY + this->mHeight / 2);
+            const SexyVector2 toTarget = (aTargetCenter - aProjectileCenter).Normalize();
+            SexyVector2 motion(this->mVelX, this->mVelY);
+            motion += toTarget * Sexy::UpdateDelta(0.001f * static_cast<float>(ProjectileAge(*this)));
+            motion = motion.Normalize() * 2.0f;
+            this->mVelX = motion.x;
+            this->mVelY = motion.y;
+            this->mRotation = -atan2(this->mVelY, this->mVelX);
+        }
+
+        this->mPosY += Sexy::UpdateDelta(this->mVelY);
+        this->mPosX += Sexy::UpdateDelta(this->mVelX);
+        this->mShadowY += Sexy::UpdateDelta(this->mVelY);
+        this->mRow = this->mBoard->PixelToGridYKeepOnBoard(this->mPosX, this->mPosY);
+        break;
+    }
+    default:
+        mPosX += Sexy::UpdateDelta(mVelX);
+        break;
     }
 
 	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY)

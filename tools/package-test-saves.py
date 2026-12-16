@@ -41,7 +41,7 @@ def main():
         version, schema, minor = {
             "dat64-v4": (4, 0x10745, 0),
             "dat64-v5": (5, 0x10747, 1),
-            "dat64-v6.1": (6, 0x10749, 1),
+            "dat64-v6.1": (6, 0x1074B, 1),
         }[args.format]
         if (checkpoint_bytes[:8] != b"PVZDAT64"
                 or struct.unpack_from("<I", checkpoint_bytes, 8)[0] != version

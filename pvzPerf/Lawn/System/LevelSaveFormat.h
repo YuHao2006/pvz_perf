@@ -33,7 +33,7 @@ inline constexpr std::uint32_t DAT64_V1_FLAGS = DAT64_FLAG_LITTLE_ENDIAN;
 inline constexpr std::uint32_t DAT64_FLAGS = DAT64_FLAG_LITTLE_ENDIAN | DAT64_FLAG_NANOSECONDS;
 inline constexpr std::uint32_t DAT64_V1_SCHEMA_ID = 0x00010731U;
 inline constexpr std::uint32_t DAT64_V2_SCHEMA_ID = 0x00010732U;
-inline constexpr std::uint32_t DAT64_SCHEMA_ID = 0x00010749U;
+inline constexpr std::uint32_t DAT64_SCHEMA_ID = 0x0001074BU;
 inline constexpr std::uint64_t DAT64_END_MARKER = 0xB4A9ABBEBBA5A9AFULL;
 
 // Older HD saves omitted these slots when the two stem textures were merged.
@@ -110,7 +110,7 @@ enum class RecordKind : std::uint32_t
 	Zombie,
 	Plant,
 	Projectile,
-	Coin,
+	Pickup,
 	LawnMower,
 	GridItem,
 	ParticleCluster,
@@ -148,7 +148,7 @@ inline constexpr CopySegment GAME_OBJECT_PLANT_SEGMENTS[] = {
 inline constexpr CopySegment GAME_OBJECT_PROJECTILE_SEGMENTS[] = {
 	{8, 16, 28}, {36, 48, 108}
 };
-inline constexpr CopySegment COIN_SEGMENTS[] = {
+inline constexpr CopySegment PICKUP_SEGMENTS[] = {
 	{8, 16, 28}, {36, 48, 72}, {112, 120, 96}
 };
 inline constexpr CopySegment LAWN_MOWER_SEGMENTS[] = {
@@ -221,7 +221,7 @@ inline constexpr std::array<RecordLayout, 18> RECORD_LAYOUTS = {
 	MakeLayout(RecordKind::Zombie, 356, 368, 360, 376, GAME_OBJECT_ZOMBIE_SEGMENTS),
 	MakeLayout(RecordKind::Plant, 328, 344, 332, 352, GAME_OBJECT_PLANT_SEGMENTS),
 	MakeLayout(RecordKind::Projectile, 144, 160, 148, 168, GAME_OBJECT_PROJECTILE_SEGMENTS),
-	MakeLayout(RecordKind::Coin, 208, 216, 216, 224, COIN_SEGMENTS),
+	MakeLayout(RecordKind::Pickup, 208, 216, 216, 224, PICKUP_SEGMENTS),
 	MakeLayout(RecordKind::LawnMower, 68, 80, 72, 88, LAWN_MOWER_SEGMENTS),
 	MakeLayout(RecordKind::GridItem, 232, 240, 236, 248, GRID_ITEM_SEGMENTS),
 	MakeLayout(RecordKind::ParticleCluster, 40, 72, 44, 80, PARTICLE_CLUSTER_SEGMENTS),

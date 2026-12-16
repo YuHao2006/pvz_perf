@@ -58,7 +58,6 @@ constexpr uint64_t kZombieFlags[(int)ZombieType::NUM_ZOMBIE_TYPES] = {
 	/* 30 ZOMBIE_SQUASH_HEAD       */ ZombieFlags::Zombotany,
 	/* 31 ZOMBIE_TALLNUT_HEAD      */ ZombieFlags::Zombotany,
 	/* 32 ZOMBIE_REDEYE_GARGANTUAR */ 0,
-	/* 33 ZOMBIE_ZOMBATAR          */ 0,
 };
 static_assert(sizeof(kZombieFlags) / sizeof(kZombieFlags[0]) == (int)ZombieType::NUM_ZOMBIE_TYPES,
 	"kZombieFlags 槽位须与 ZombieType 枚举同步");
@@ -75,8 +74,7 @@ static_assert((kZombieFlags[(int)ZombieType::ZOMBIE_BOSS] & ZombieFlags::Boss) !
 static_assert(kZombieFlags[(int)ZombieType::ZOMBIE_NORMAL] == 0 &&
 	kZombieFlags[(int)ZombieType::ZOMBIE_DANCER] == 0 &&
 	kZombieFlags[(int)ZombieType::ZOMBIE_YETI] == 0 &&
-	kZombieFlags[(int)ZombieType::ZOMBIE_BUNGEE] == 0 &&
-	kZombieFlags[(int)ZombieType::ZOMBIE_ZOMBATAR] == 0,
+	kZombieFlags[(int)ZombieType::ZOMBIE_BUNGEE] == 0,
 	"普通僵尸不应有任何标志位");
 // 活行计数锚：Boss 1 + 火抗 2 + 植物头 6 = 9 行非零
 static_assert([]{

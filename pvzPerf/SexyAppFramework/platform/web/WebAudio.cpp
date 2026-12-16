@@ -6,6 +6,11 @@
 #include <vector>
 #include <cmath>
 #include <cstring>
+#include <cstdint>
+
+// One SoundEngine per Wasm module. Static storage survives manager recreation.
+static_assert(MAX_CHANNELS == 32);
+static std::uint32_t playingChannels;
 #include <stdexcept>
 
 EM_JS(void, web_sound_load, (int id, const unsigned char* data, int size), {
@@ -15,11 +20,21 @@ EM_JS(void, web_sound_pcm, (int id, const float* data, int samples, int channels
     Module.pvzMusic.sound.loadPCM(id,HEAPF32.subarray(Number(data)/4,Number(data)/4+samples),channels,rate);
 });
 EM_JS(void, web_sound_release, (int id), { Module.pvzMusic.sound.release(id); });
-EM_JS(int, web_sound_play, (int id,int channel,int loop,double volume,double pitch,int pan), {
-    return Module.pvzMusic.sound.play(id,channel,!!loop,volume,pitch,pan);
+EM_JS(int, web_sound_play, (int id,int channel,int loop,double volume,double pitch,int pan, unsigned int* mask), {
+    const sound = Module.pvzMusic.sound;
+    if (!sound.onPlayingChanged) {
+        const index = Number(mask) / 4;
+        sound.onPlayingChanged = (slot, active) => {
+            if (slot < 0 || slot >= 32) return;
+            // Refresh the heap view after Wasm memory growth.
+            const bit = 1 << slot;
+            if (active) HEAPU32[index] |= bit;
+            else HEAPU32[index] &= ~bit;
+        };
+    }
+    return sound.play(id,channel,!!loop,volume,pitch,pan);
 });
 EM_JS(void, web_sound_stop, (int channel), { Module.pvzMusic.sound.stop(channel); });
-EM_JS(int, web_sound_playing, (int channel), { return Module.pvzMusic.sound.playing(channel); });
 EM_JS(void, web_sound_volume, (double volume), { Module.pvzMusic.sound.volume(volume); });
 EM_JS(int, web_sound_pause, (int channel), { return Module.pvzMusic.sound.pause(channel); });
 EM_JS(void, web_sound_resume, (int channel,int offset,int loop), { Module.pvzMusic.sound.resume(channel,offset,!!loop); });
@@ -34,17 +49,31 @@ void FinishWebSoundLoading() {
     if (!web_sound_finish()) throw std::runtime_error("Web sound loading failed");
 }
 void WebSoundInstance::Release() { Stop(); released = true; }
-void WebSoundInstance::SetBaseVolume(double v) { baseVolume=v; web_sound_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-void WebSoundInstance::SetBasePan(int v) { basePan=v; web_sound_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-void WebSoundInstance::AdjustPitch(double v) { pitch=v; web_sound_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-void WebSoundInstance::SetVolume(double v) { volume=v; web_sound_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-void WebSoundInstance::SetPan(int v) { pan=v; web_sound_parameters(channel,baseVolume*volume,pitch,basePan+pan); }
-bool WebSoundInstance::Play(bool loop, bool releaseWhenDone) { autoRelease = releaseWhenDone; return web_sound_play(source, channel, loop, baseVolume * volume, pitch, basePan+pan); }
-void WebSoundInstance::Stop() { web_sound_stop(channel); }
-bool WebSoundInstance::IsPlaying() { return web_sound_playing(channel); }
+void WebSoundInstance::UpdateParameters() {
+    // Play submits the initial parameters together. Keep paused voices in sync.
+    if (hasPlayback)
+        web_sound_parameters(channel, baseVolume * volume, pitch, basePan + pan);
+}
+void WebSoundInstance::SetBaseVolume(double v) { baseVolume = v; UpdateParameters(); }
+void WebSoundInstance::SetBasePan(int v) { basePan = v; UpdateParameters(); }
+void WebSoundInstance::AdjustPitch(double v) { pitch = v; UpdateParameters(); }
+void WebSoundInstance::SetVolume(double v) { volume = v; UpdateParameters(); }
+void WebSoundInstance::SetPan(int v) { pan = v; UpdateParameters(); }
+bool WebSoundInstance::Play(bool loop, bool releaseWhenDone) {
+    autoRelease = releaseWhenDone;
+    hasPlayback = web_sound_play(source, channel, loop, baseVolume * volume, pitch, basePan + pan, &playingChannels);
+    return hasPlayback;
+}
+void WebSoundInstance::Stop() {
+    if (hasPlayback) web_sound_stop(channel);
+    hasPlayback = false;
+}
+bool WebSoundInstance::IsPlaying() {
+    return hasPlayback && (playingChannels & (1u << channel));
+}
 bool WebSoundInstance::IsReleased() { return released; }
 void WebSoundInstance::PausePlayback(int& offset) { offset = web_sound_pause(channel); }
-void WebSoundInstance::ResumePlayback(int offset, bool loop) { web_sound_resume(channel, offset, loop); }
+void WebSoundInstance::ResumePlayback(int offset, bool loop) { if (hasPlayback) web_sound_resume(channel, offset, loop); }
 WebSoundManager::WebSoundManager(NativeWindowHandle) {
     mInitialized = true; volumes.fill(1);
     for (int i = 0; i < MAX_CHANNELS; ++i) channels[i].channel = i;
@@ -81,7 +110,7 @@ SoundInstance* WebSoundManager::GetSoundInstance(unsigned int id) {
     if (id >= loaded.size() || !loaded[id]) return nullptr;
     for (auto& c : channels) if (c.released || (c.autoRelease && !c.IsPlaying())) {
         c.source = id; c.baseVolume = volumes[id]; c.volume = 1; c.pitch = 0; c.basePan=pans[id]; c.pan=0;
-        c.released = false; c.autoRelease = false; return &c;
+        c.released = false; c.autoRelease = false; c.hasPlayback = false; return &c;
     }
     return nullptr;
 }
@@ -89,7 +118,9 @@ void WebSoundManager::ReleaseSounds() { for (unsigned i = 0; i < loaded.size(); 
 void WebSoundManager::ReleaseChannels() { for (auto& c : channels) c.Release(); }
 void WebSoundManager::Flush() {}
 void WebSoundManager::SetCooperativeWindow(NativeWindowHandle) {}
-void WebSoundManager::StopAllSounds() { ReleaseChannels(); }
+void WebSoundManager::StopAllSounds() {
+    for (auto& c : channels) if (!c.released) c.Stop();
+}
 int WebSoundManager::GetFreeSoundId() { for (int i = 0; i < MAX_SOURCE_SOUNDS; ++i) if (!loaded[i]) return i; return -1; }
 int WebSoundManager::GetNumSounds() { return std::count(loaded.begin(), loaded.end(), true); }
 }

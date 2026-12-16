@@ -1,5 +1,4 @@
 #pragma once
-#define MAX_NUM_ZOMBATARS 100
 #define MAX_POTTED_PLANTS 200
 // 购买量编码哨兵：mPurchases[] 存 PURCHASE_COUNT_OFFSET+n 表剩余 n 次；
 // >= OFFSET 即已购（消耗品）/一次性购入（否则）。宏转 constexpr（伪枚举普查卫生项）
@@ -7,6 +6,7 @@ constexpr int PURCHASE_COUNT_OFFSET = 1000;
 
 #include <ctime>
 #include <span>
+#include <vector>
 #include <cstdint>
 #include "ConstEnums.h"
 #include "SexyAppFramework/Common.h"
@@ -41,16 +41,6 @@ public:
 
 public:
     void                InitializePottedPlant(SeedType theSeedType);
-};
-
-class Zombatar
-{
-public:
-    // In-memory layout: colors then items, each indexed by customization page.
-    // The 1073 FILE layout is different: nine (item, color) pairs (0046BE80).
-    // PlayerInfo::SyncDetails performs that mapping; never dump this struct.
-    int mColors[ZOMBATAR_NUM_ZOMBATAR_CUSTOM_PAGES];
-    int mItems[ZOMBATAR_NUM_ZOMBATAR_CUSTOM_PAGES];
 };
 
 class DataSync;
@@ -88,13 +78,11 @@ public:
 	int                 mHasSeenUpsell;                     //+GOTY @Patoke: 0x370
 	int                 mPlaceHolderPlayerStats;            //+GOTY @Patoke: 0x374
 	int                 mNumPottedPlants;                   //+GOTY @Patoke: 0x378
-	// Serialized for byte-compatible 1073 detail saves. Legacy intentionally
-	// does not show the one-time desktop message or gate Zombatar behind a ULA.
-	bool                mShownZombatarDesktopMessage;       //+GOTY @Patoke: 0x37C
-	bool                mAcceptedZombatarULA;               //+GOTY @Patoke: 0x37D
+    // Opaque v13 profile extension. Preserve existing data across saves.
+    std::vector<unsigned char> mLegacyProfileData;
+    bool mLegacyConsent;
+    bool mLegacyNotice;
     PottedPlant         mPottedPlant[MAX_POTTED_PLANTS];    //+GOTY @Patoke: 0x380
-    int                 mNumZombatars;                      //+GOTY @Patoke: 0x4840
-    Zombatar            mZombatars[MAX_NUM_ZOMBATARS]{};    //+GOTY @Patoke: 0x4844
     bool                mMiniGamesCompleted[20];            //+GOTY @Patoke: 0x6464
 
     // Not serialized. An unsupported detail file must never be overwritten.
@@ -112,6 +100,5 @@ public:
     bool                LoadDetails();
     bool                SaveDetails();
     /*inline*/ void     ResetChallengeRecord(GameMode theGameMode);
-    void                DeleteZombatarFromIndex(int* theIndex);
 };
 

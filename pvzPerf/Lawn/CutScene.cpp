@@ -696,12 +696,6 @@ bool CutScene::CanGetPacketUpgrade(int theUpgradeIndex)
 
 namespace
 {
-// CutScene::StartLevelIntro 疯狂戴夫开场白分发表：表内匿名 lambda = 原链支体逐句迁移
-// （各支 IsFirstTimeAdventureMode / 升级资格 / isRestart 复合守卫随支体入槽）；
-// nullptr = 原链落空（mCrazyDaveDialogStart 保持进函数前值）。
-// 键序警示：本表按键值（关卡号）排列，行序 ≠ 原链书写序；原链先后遮蔽关系已并入槽值
-// （40 槽为风暴之夜 1101 而非关卡 40 无对白；13/14 槽无二段升级回退；20 槽落空）。
-using CrazyDaveDialogFn = void (*)(CutScene&, bool /* aIsRestart */);
 
 // 共体槽 [13][14]：原链 FTAM && aLevel∈13..24(≠15,20,21) && CanGetPacketUpgrade() 支
 void CrazyDaveDialogPacketUpgrade(CutScene& aCutScene, bool)
@@ -728,124 +722,6 @@ void CrazyDaveDialogPacketOrSecond(CutScene& aCutScene, bool)
 	}
 }
 
-// 冒险关卡→开场白动作表（C 形态）：mLevel-1 直下标（1..50）；仅冒险分支查表。
-constexpr CrazyDaveDialogFn kCrazyDaveDialogPerLevel[FINAL_LEVEL] = {
-	/* [1]  重玩 1 关（原 !FTAM && aLevel==1 支）                             */
-	[](CutScene& aCutScene, bool)
-	{
-		if (!aCutScene.mApp->IsFirstTimeAdventureMode())
-		{
-			aCutScene.mCrazyDaveDialogStart = 1601;
-		}
-	},
-	/* [2..4]  无开场白（原链落空）                                           */ nullptr, nullptr, nullptr,
-	/* [5]  保龄球关（原 IsWallnutBowlingLevel && 冒险支；带标线/铲子副作用）    */
-	[](CutScene& aCutScene, bool)
-	{
-		if (aCutScene.mApp->IsFirstTimeAdventureMode())
-		{
-			aCutScene.mCrazyDaveDialogStart = 2400;
-		}
-		else
-		{
-			aCutScene.mCrazyDaveDialogStart = 2411;
-			aCutScene.mBoard->mChallenge->mShowBowlingLine = true;
-		}
-		aCutScene.mBoard->mShowShovel = true;
-	},
-	/* [6..10] 无开场白（原链落空）                                           */ nullptr, nullptr, nullptr, nullptr, nullptr,
-	/* [11] 首通 11 关                                                        */
-	[](CutScene& aCutScene, bool)
-	{
-		if (aCutScene.mApp->IsFirstTimeAdventureMode())
-		{
-			aCutScene.mCrazyDaveDialogStart = 201;
-		}
-	},
-	/* [12] 首通 12 关                                                        */
-	[](CutScene& aCutScene, bool)
-	{
-		if (aCutScene.mApp->IsFirstTimeAdventureMode())
-		{
-			aCutScene.mCrazyDaveDialogStart = 1401;
-		}
-	},
-	/* [13] 首通 + 可购首套卡槽升级                                           */ CrazyDaveDialogPacketUpgrade,
-	/* [14] 首通 + 可购首套卡槽升级                                           */ CrazyDaveDialogPacketUpgrade,
-	/* [15] 打地鼠关（原 IsWhackAZombieLevel && 冒险支，无 FTAM 条件）          */
-	[](CutScene& aCutScene, bool)
-	{
-		aCutScene.mCrazyDaveDialogStart = 401;
-	},
-	/* [16..19] 首通 + 两段卡槽升级叠加序                                     */ CrazyDaveDialogPacketOrSecond, CrazyDaveDialogPacketOrSecond, CrazyDaveDialogPacketOrSecond, CrazyDaveDialogPacketOrSecond,
-	/* [20] 无开场白（原链 3/4 支均显式排除 20）                              */ nullptr,
-	/* [21] 首通 21 关                                                        */
-	[](CutScene& aCutScene, bool)
-	{
-		if (aCutScene.mApp->IsFirstTimeAdventureMode())
-		{
-			aCutScene.mCrazyDaveDialogStart = 501;
-		}
-	},
-	/* [22..24] 首通 + 两段卡槽升级叠加序                                     */ CrazyDaveDialogPacketOrSecond, CrazyDaveDialogPacketOrSecond, CrazyDaveDialogPacketOrSecond,
-	/* [25] 小麻烦关（原 IsLittleTroubleLevel && 冒险支）                      */
-	[](CutScene& aCutScene, bool)
-	{
-		aCutScene.mCrazyDaveDialogStart = 701;
-	},
-	/* [26..30] 无开场白（原链落空）                                          */ nullptr, nullptr, nullptr, nullptr, nullptr,
-	/* [31] 首通 31 关                                                        */
-	[](CutScene& aCutScene, bool)
-	{
-		if (aCutScene.mApp->IsFirstTimeAdventureMode())
-		{
-			aCutScene.mCrazyDaveDialogStart = 801;
-		}
-	},
-	/* [32..34] 无开场白（原链落空）                                          */ nullptr, nullptr, nullptr,
-	/* [35] 砸罐子关（原 IsScaryPotterLevel && 冒险支）                        */
-	[](CutScene& aCutScene, bool)
-	{
-		aCutScene.mCrazyDaveDialogStart = 2500;
-	},
-	/* [36..39] 无开场白（原链落空）                                          */ nullptr, nullptr, nullptr, nullptr,
-	/* [40] 风暴之夜关（原 IsStormyNightLevel && 冒险支）                      */
-	[](CutScene& aCutScene, bool)
-	{
-		aCutScene.mCrazyDaveDialogStart = 1101;
-	},
-	/* [41] 首通 41 关                                                        */
-	[](CutScene& aCutScene, bool)
-	{
-		if (aCutScene.mApp->IsFirstTimeAdventureMode())
-		{
-			aCutScene.mCrazyDaveDialogStart = 1201;
-		}
-	},
-	/* [42..44] 无开场白（原链落空）                                          */ nullptr, nullptr, nullptr,
-	/* [45] 蹦极闪击关（原 IsBungeeBlitzLevel && 冒险支，FTAM 二选一）          */
-	[](CutScene& aCutScene, bool)
-	{
-		aCutScene.mCrazyDaveDialogStart = aCutScene.mApp->IsFirstTimeAdventureMode() ? 1301 : 1304;
-	},
-	/* [46..49] 无开场白（原链落空）                                          */ nullptr, nullptr, nullptr, nullptr,
-	/* [50] 最终 Boss 关（原 IsFinalBossLevel && 冒险 && !isRestart 支）        */
-	[](CutScene& aCutScene, bool aIsRestart)
-	{
-		if (!aIsRestart)
-		{
-			aCutScene.mCrazyDaveDialogStart = 2300;
-		}
-	},
-};
-static_assert(sizeof(kCrazyDaveDialogPerLevel) / sizeof(kCrazyDaveDialogPerLevel[0]) == FINAL_LEVEL,
-	"冒险关卡→戴夫开场白表槽位须与 FINAL_LEVEL 同步");
-static_assert(kCrazyDaveDialogPerLevel[13 - 1] == CrazyDaveDialogPacketUpgrade &&
-	kCrazyDaveDialogPerLevel[16 - 1] == CrazyDaveDialogPacketOrSecond &&
-	kCrazyDaveDialogPerLevel[24 - 1] == CrazyDaveDialogPacketOrSecond &&
-	kCrazyDaveDialogPerLevel[20 - 1] == nullptr &&
-	kCrazyDaveDialogPerLevel[40 - 1] != nullptr && kCrazyDaveDialogPerLevel[50 - 1] != nullptr,
-	"冒险关卡→戴夫开场白表关键槽锚（升级叠加序/20 落空/40 风暴/50 Boss）须与原链一致");
 }  // namespace
 
 //0x43A900
@@ -914,23 +790,98 @@ void CutScene::StartLevelIntro()
 		isRestart = true;
 	}
 
-	// C 形态 -> 函数指针表（上方 kCrazyDaveDialogPerLevel）：冒险按 mLevel-1 直下标，
-	// nullptr = 原链落空（保持进函数前值，不写 -1）；原链各复合守卫已随支体入槽。
 	if (mApp->IsAdventureMode())
 	{
-		int aLevelIndex = aLevel - 1;
-		if ((unsigned)aLevelIndex < (unsigned)(sizeof(kCrazyDaveDialogPerLevel) / sizeof(kCrazyDaveDialogPerLevel[0])))
+		switch (aLevel)
 		{
-			CrazyDaveDialogFn aDialogFn = kCrazyDaveDialogPerLevel[aLevelIndex];
-			if (aDialogFn != nullptr)
-			{
-				aDialogFn(*this, isRestart);
-			}
+		case 1:
+		    if (!this->mApp->IsFirstTimeAdventureMode())
+		    {
+		        this->mCrazyDaveDialogStart = 1601;
+		    }
+		    break;
+		case 5: {
+		    if (this->mApp->IsFirstTimeAdventureMode())
+		    {
+		        this->mCrazyDaveDialogStart = 2400;
+		    }
+		    else
+		    {
+		        this->mCrazyDaveDialogStart = 2411;
+		        this->mBoard->mChallenge->mShowBowlingLine = true;
+		    }
+		    this->mBoard->mShowShovel = true;
+		    break;
+		}
+		case 11:
+		    if (this->mApp->IsFirstTimeAdventureMode())
+		    {
+		        this->mCrazyDaveDialogStart = 201;
+		    }
+		    break;
+		case 12:
+		    if (this->mApp->IsFirstTimeAdventureMode())
+		    {
+		        this->mCrazyDaveDialogStart = 1401;
+		    }
+		    break;
+		case 13:
+		case 14:
+		    CrazyDaveDialogPacketUpgrade(*this, isRestart);
+		    break;
+		case 15:
+		    this->mCrazyDaveDialogStart = 401;
+		    break;
+		case 16:
+		case 17:
+		case 18:
+		case 19:
+		case 22:
+		case 23:
+		case 24:
+		    CrazyDaveDialogPacketOrSecond(*this, isRestart);
+		    break;
+		case 21:
+		    if (this->mApp->IsFirstTimeAdventureMode())
+		    {
+		        this->mCrazyDaveDialogStart = 501;
+		    }
+		    break;
+		case 25:
+		    this->mCrazyDaveDialogStart = 701;
+		    break;
+		case 31:
+		    if (this->mApp->IsFirstTimeAdventureMode())
+		    {
+		        this->mCrazyDaveDialogStart = 801;
+		    }
+		    break;
+		case 35:
+		    this->mCrazyDaveDialogStart = 2500;
+		    break;
+		case 40:
+		    this->mCrazyDaveDialogStart = 1101;
+		    break;
+		case 41:
+		    if (this->mApp->IsFirstTimeAdventureMode())
+		    {
+		        this->mCrazyDaveDialogStart = 1201;
+		    }
+		    break;
+		case 45:
+		    this->mCrazyDaveDialogStart = this->mApp->IsFirstTimeAdventureMode() ? 1301 : 1304;
+		    break;
+		case 50:
+		    if (!isRestart)
+		    {
+		        this->mCrazyDaveDialogStart = 2300;
+		    }
+		    break;
+		default:
+		    break;
 		}
 	}
 
-	// 表外保留（混排）：3 支纯模式支按原链序（IZombie-1 / 未通关砸罐-1 / 智慧树）；
-	// 冒险模式（mLevel 恒非 0 走上方关卡表）不可能命中，与原链 else-if 先后序等价。
 	if (mApp->mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_1)
 	{
 		mCrazyDaveDialogStart = 2200;
@@ -1966,7 +1917,7 @@ void CutScene::ClearUpsellBoard()
 	                                   // 死亡摘除错位搬移 → 续走死循环，shadow 对拍 bucket=9 pool=4 定罪）
 	mBoard->mPlants.DataArrayFreeAll();
 	mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
-	mBoard->ClearCoins();
+	mBoard->ClearPickups();
 	mBoard->mProjectiles.DataArrayFreeAll();
 	mBoard->ClearGridItems();
 	mBoard->mLawnMowers.DataArrayFreeAll();

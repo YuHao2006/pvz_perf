@@ -53,9 +53,9 @@ inline void CheckStepProductionEvents(LawnApp& app)
         plant.Update(now,now,now,delta);
     };
     const auto coinCounts=[](Board& board) {
-        std::array<int,3> result{};Coin* coin=nullptr;
-        while(board.IterateCoins(coin)) {
-            ++result[0];result[1]+=coin->mType==COIN_SMALLSUN;result[2]+=coin->mType==COIN_SUN;
+        std::array<int,3> result{};Pickup* coin=nullptr;
+        while(board.IteratePickups(coin)) {
+            ++result[0];result[1]+=coin->mType==PICKUP_SMALLSUN;result[2]+=coin->mType==PICKUP_SUN;
         }
         return result;
     };

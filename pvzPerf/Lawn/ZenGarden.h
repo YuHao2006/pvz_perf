@@ -1,18 +1,16 @@
 #pragma once
-#include "ConstEnums.h"
+#include "GameConstants.h"
+#include "GridItem.h"
 #include <time.h>
 #include <span>
 #include <cstdint>
 
-#define ZEN_MAX_GRIDSIZE_X 8
-#define ZEN_MAX_GRIDSIZE_Y 4
 
 constexpr const float STINKY_SLEEP_POS_Y = 461.0f;
 
 class LawnApp;
 class Board;
 class Plant;
-class GridItem;
 class HitResult;
 class PottedPlant;
 namespace Sexy
@@ -35,6 +33,7 @@ class ZenGarden
 public:
     LawnApp*                mApp;           //+0x0
     Board*                  mBoard;         //+0x4
+    GridItem::SnailTrail    mSnailTrail{};
     GardenType              mGardenType;    //+0x8
 	long long              mFrameTime;
 	tm                      mFrameLocalTime;

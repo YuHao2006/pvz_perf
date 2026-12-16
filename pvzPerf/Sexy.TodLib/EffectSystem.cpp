@@ -135,6 +135,92 @@ bool gTodTriangleDrawAdditive = false;
 
 #include "TodDrawTriangleInc.cpp"
 
+// The game supports only textured software triangles. The low four bits
+// select blending and color flags within each pixel format.
+void SWHelper::SWDrawTriangle(bool textured, bool talpha, bool mod_argb, bool global_argb,
+    SWVertex* vertices, unsigned int* buffer, unsigned int pitch, const SWTextureInfo* texture,
+    SWDiffuse& diffuse, int pixelFormat, bool blend)
+{
+    TOD_ASSERT(textured);
+    if (!textured)
+        return;
+
+    int key = blend | (global_argb << 1) | (mod_argb << 2) | (talpha << 3);
+    switch (pixelFormat)
+    {
+    case 0x0888: key |= 16; break;
+    case 0x0565: key |= 32; break;
+    case 0x0555: key |= 48; break;
+    }
+    switch (key)
+    {
+    case 0: return TodDrawTriangle_8888_TEX1_TALPHA0_MOD0_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 1: return TodDrawTriangle_8888_TEX1_TALPHA0_MOD0_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 2: return TodDrawTriangle_8888_TEX1_TALPHA0_MOD0_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 3: return TodDrawTriangle_8888_TEX1_TALPHA0_MOD0_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 4: return TodDrawTriangle_8888_TEX1_TALPHA0_MOD1_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 5: return TodDrawTriangle_8888_TEX1_TALPHA0_MOD1_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 6: return TodDrawTriangle_8888_TEX1_TALPHA0_MOD1_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 7: return TodDrawTriangle_8888_TEX1_TALPHA0_MOD1_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 8: return TodDrawTriangle_8888_TEX1_TALPHA1_MOD0_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 9: return TodDrawTriangle_8888_TEX1_TALPHA1_MOD0_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 10: return TodDrawTriangle_8888_TEX1_TALPHA1_MOD0_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 11: return TodDrawTriangle_8888_TEX1_TALPHA1_MOD0_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 12: return TodDrawTriangle_8888_TEX1_TALPHA1_MOD1_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 13: return TodDrawTriangle_8888_TEX1_TALPHA1_MOD1_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 14: return TodDrawTriangle_8888_TEX1_TALPHA1_MOD1_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 15: return TodDrawTriangle_8888_TEX1_TALPHA1_MOD1_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 16: return TodDrawTriangle_0888_TEX1_TALPHA0_MOD0_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 17: return TodDrawTriangle_0888_TEX1_TALPHA0_MOD0_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 18: return TodDrawTriangle_0888_TEX1_TALPHA0_MOD0_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 19: return TodDrawTriangle_0888_TEX1_TALPHA0_MOD0_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 20: return TodDrawTriangle_0888_TEX1_TALPHA0_MOD1_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 21: return TodDrawTriangle_0888_TEX1_TALPHA0_MOD1_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 22: return TodDrawTriangle_0888_TEX1_TALPHA0_MOD1_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 23: return TodDrawTriangle_0888_TEX1_TALPHA0_MOD1_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 24: return TodDrawTriangle_0888_TEX1_TALPHA1_MOD0_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 25: return TodDrawTriangle_0888_TEX1_TALPHA1_MOD0_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 26: return TodDrawTriangle_0888_TEX1_TALPHA1_MOD0_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 27: return TodDrawTriangle_0888_TEX1_TALPHA1_MOD0_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 28: return TodDrawTriangle_0888_TEX1_TALPHA1_MOD1_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 29: return TodDrawTriangle_0888_TEX1_TALPHA1_MOD1_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 30: return TodDrawTriangle_0888_TEX1_TALPHA1_MOD1_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 31: return TodDrawTriangle_0888_TEX1_TALPHA1_MOD1_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 32: return TodDrawTriangle_0565_TEX1_TALPHA0_MOD0_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 33: return TodDrawTriangle_0565_TEX1_TALPHA0_MOD0_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 34: return TodDrawTriangle_0565_TEX1_TALPHA0_MOD0_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 35: return TodDrawTriangle_0565_TEX1_TALPHA0_MOD0_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 36: return TodDrawTriangle_0565_TEX1_TALPHA0_MOD1_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 37: return TodDrawTriangle_0565_TEX1_TALPHA0_MOD1_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 38: return TodDrawTriangle_0565_TEX1_TALPHA0_MOD1_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 39: return TodDrawTriangle_0565_TEX1_TALPHA0_MOD1_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 40: return TodDrawTriangle_0565_TEX1_TALPHA1_MOD0_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 41: return TodDrawTriangle_0565_TEX1_TALPHA1_MOD0_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 42: return TodDrawTriangle_0565_TEX1_TALPHA1_MOD0_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 43: return TodDrawTriangle_0565_TEX1_TALPHA1_MOD0_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 44: return TodDrawTriangle_0565_TEX1_TALPHA1_MOD1_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 45: return TodDrawTriangle_0565_TEX1_TALPHA1_MOD1_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 46: return TodDrawTriangle_0565_TEX1_TALPHA1_MOD1_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 47: return TodDrawTriangle_0565_TEX1_TALPHA1_MOD1_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 48: return TodDrawTriangle_0555_TEX1_TALPHA0_MOD0_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 49: return TodDrawTriangle_0555_TEX1_TALPHA0_MOD0_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 50: return TodDrawTriangle_0555_TEX1_TALPHA0_MOD0_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 51: return TodDrawTriangle_0555_TEX1_TALPHA0_MOD0_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 52: return TodDrawTriangle_0555_TEX1_TALPHA0_MOD1_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 53: return TodDrawTriangle_0555_TEX1_TALPHA0_MOD1_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 54: return TodDrawTriangle_0555_TEX1_TALPHA0_MOD1_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 55: return TodDrawTriangle_0555_TEX1_TALPHA0_MOD1_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 56: return TodDrawTriangle_0555_TEX1_TALPHA1_MOD0_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 57: return TodDrawTriangle_0555_TEX1_TALPHA1_MOD0_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 58: return TodDrawTriangle_0555_TEX1_TALPHA1_MOD0_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 59: return TodDrawTriangle_0555_TEX1_TALPHA1_MOD0_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 60: return TodDrawTriangle_0555_TEX1_TALPHA1_MOD1_GLOB0_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 61: return TodDrawTriangle_0555_TEX1_TALPHA1_MOD1_GLOB0_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    case 62: return TodDrawTriangle_0555_TEX1_TALPHA1_MOD1_GLOB1_BLEND0(vertices, buffer, pitch, texture, diffuse);
+    case 63: return TodDrawTriangle_0555_TEX1_TALPHA1_MOD1_GLOB1_BLEND1(vertices, buffer, pitch, texture, diffuse);
+    }
+}
+
 //0x4461B0
 TodTriangleGroup::TodTriangleGroup()
 {

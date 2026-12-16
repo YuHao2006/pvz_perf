@@ -6,10 +6,11 @@
 #include "widget/Widget.h"
 #include "widget/ButtonListener.h"
 
+#include "BoardTouch.h"
 #include "Plant.h"
 #include "Zombie.h"
 #include "Projectile.h"
-#include "Coin.h"
+#include "Pickup.h"
 #include "LawnMower.h"
 #include "GridItem.h"
 #include <algorithm>
@@ -26,7 +27,6 @@ constexpr ZombieSide DamageSide(unsigned flags)
     return flags & (1u << DAMAGES_ONLY_MINDCONTROLLED) ? ZombieSide::Charmed : ZombieSide::Normal;
 }
 
-constexpr int MAX_GRID_SIZE_X = 9;
 // Grid items include the portal column just beyond the lawn.
 constexpr int GRID_ITEM_COLUMNS = MAX_GRID_SIZE_X + 1;
 static_assert(GRID_ITEM_COLUMNS <= 16);
@@ -35,6 +35,7 @@ inline constexpr int kLadderDrawOffset = 800;
 // 植物池容量（2026-10-03 用户指令 constexpr 化，原 1024）：合法盘面上限
 // 9x6x4=216，256 留余量；改版扩容单点改此处——池内存与格桶 next 表随之。
 constexpr int PLANT_POOL_CAPACITY = 256;
+constexpr unsigned ZOMBOSS_CAPACITY = 1;
 // 满盘理论上限 = 9x6x4 层 = 216（PLANT_CELL_COUNT 定义在后，此处用层常量 4）
 static_assert(PLANT_POOL_CAPACITY >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y * 4,
     "植物池容量须不小于满盘理论上限");
@@ -42,7 +43,7 @@ static_assert(PLANT_POOL_CAPACITY >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y * 4,
 // 1024）：dat64 整池镜像语义不动；行段桶表尺寸随之（改版扩容单点改）。
 constexpr int ZOMBIE_POOL_CAPACITY = 1024;
 constexpr unsigned PROJECTILE_POOL_CAPACITY = 1024;
-constexpr unsigned COIN_POOL_CAPACITY = 1024;
+constexpr unsigned PICKUP_POOL_CAPACITY = 1024;
 constexpr unsigned LAWNMOWER_POOL_CAPACITY = 32;
 constexpr unsigned GRID_ITEM_POOL_CAPACITY = 128;
 #define MAX_ZOMBIES_IN_WAVE 50
@@ -55,7 +56,6 @@ constexpr int MAX_GRAVE_STONES = MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y;
 class LawnApp;
 class CursorObject;
 class CursorPreview;
-struct BoardTouchState;
 class GameButton;
 class MessageWidget;
 class SeedBank;
@@ -147,18 +147,18 @@ class Board : public Widget, public ButtonListener
             std::sort(mSorted.begin(), mSorted.end());
         }
     };
-    static_assert(LAWNMOWER_POOL_CAPACITY <= 65536 && COIN_POOL_CAPACITY <= 65536 && GRID_ITEM_POOL_CAPACITY <= UINT16_MAX);
+    static_assert(LAWNMOWER_POOL_CAPACITY <= 65536 && PICKUP_POOL_CAPACITY <= 65536 && GRID_ITEM_POOL_CAPACITY <= UINT16_MAX);
     static_assert(ZOMBIE_POOL_CAPACITY <= 65536);
 
     enum class ForegroundSource : std::uint8_t
     {
-        Plant, PlantNeed, GridItem, StinkyHint, Particle, Animation, Sleep, ProjectileShadow, Coin,
+        Plant, PlantNeed, GridItem, StinkyHint, Particle, Animation, Sleep, ProjectileShadow, Pickup,
         Zombie, RaisedArmor, CursorPreview, FormingBossBall, BossSpitBurst,
         LawnMower, BungeeTarget, ImpactParticle, ImpactAnimation, RollingBossBall,
         BossBackLeg, BossFrontLeg, BossMain, BossBackArm, HouseDoorMask,
         GroundIce, GroundShadows, ZombieShadow, Projectile, Count
     };
-    static constexpr auto PLANT_FOREGROUND_CACHED_SOURCES = static_cast<unsigned>(ForegroundSource::Coin);
+    static constexpr auto PLANT_FOREGROUND_CACHED_SOURCES = static_cast<unsigned>(ForegroundSource::Pickup);
     static constexpr auto SCREEN_FOREGROUND_CACHED_SOURCES = static_cast<unsigned>(ForegroundSource::Projectile);
     template<typename Position, bool HasPriority = false>
     struct ForegroundDraw
@@ -211,9 +211,9 @@ class Board : public Widget, public ButtonListener
     std::array<std::vector<ScreenForegroundDraw>, kScreenDrawPassCount> mScreenProjectileSlots;
     std::array<std::array<OrderedDrawCache<ScreenForegroundDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, kScreenDrawPassCount> mScreenForegroundDraws;
     std::array<unsigned, kScreenDrawPassCount> mScreenForegroundSources{};
-    std::array<std::vector<std::uint16_t>, static_cast<unsigned>(CoinDrawPhase::Count)> mCoinDrawSlots;
-    void SetCoinDrawSlot(const Coin& theCoin, bool thePresent);
-    friend class Coin;
+    std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mPickupDrawSlots;
+    void SetPickupDrawSlot(const Pickup& thePickup, bool thePresent);
+    friend class Pickup;
     std::array<std::vector<PlantForegroundDraw>, MAX_GRID_SIZE_Y> mPlantLaunchProjectileSlots;
     std::array<std::array<OrderedDrawCache<PlantForegroundDraw>, PLANT_FOREGROUND_CACHED_SOURCES>, MAX_GRID_SIZE_Y>
         mPlantForegroundDraws;
@@ -247,14 +247,18 @@ public:
 	inline static bool sShownMoreSunTutorial = false;
     // Runtime-only ownership state; precedes the serialized tail at mPaused.
     bool mPoolIntroVisual;
-    BoardTouchState* mTouchState = nullptr;
+    std::optional<BoardTouchState> mTouchState;
     bool mLandscapeHud = false;
     std::array<std::int64_t, SEEDBANK_MAX> mHudFlashStartNs{};
 	LawnApp*						mApp;													//+0x8C
+    // Owners are destroyed before the storage referenced by their type states.
+    std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> mZomBossStates{};
+    Plant::MagnetPool mMagnetItems;
+    DataArray<PottedPlant, GARDEN_GIFT_CAPACITY> mGiftPlants;
 	DataArray<Zombie, ZOMBIE_POOL_CAPACITY>				mZombies;												//+0x90
 	DataArray<Plant, PLANT_POOL_CAPACITY>				mPlants;												//+0xAC
 	DataArray<Projectile, PROJECTILE_POOL_CAPACITY>			mProjectiles;											//+0xC8
-	DataArray<Coin, COIN_POOL_CAPACITY>					mCoins;													//+0xE4
+	DataArray<Pickup, PICKUP_POOL_CAPACITY>					mPickups;													//+0xE4
 	DataArray<LawnMower, LAWNMOWER_POOL_CAPACITY>			mLawnMowers;											//+0x100
 	DataArray<GridItem, GRID_ITEM_POOL_CAPACITY>				mGridItems;												//+0x11C
 	CursorObject*					mCursorObject;											//+0x138
@@ -396,9 +400,9 @@ public:
 	void							StartLevel();
 	Plant*							AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
 	Projectile*						AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType);
-	Coin*							AddCoin(int theX, int theY, CoinType theCoinType, CoinMotion theCoinMotion);
-    void                            ClearCoins();
-    void                            RebuildCoinDrawOrder();
+	Pickup*							AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion);
+    void                            ClearPickups();
+    void                            RebuildPickupDrawOrder();
 	void							RefreshSeedPacketFromCursor();
 	ZombieType						PickGraveRisingZombieType();
 	ZombieType						PickZombieType(int theZombiePoints, int theWaveIndex, ZombiePicker* theZombiePicker);
@@ -421,7 +425,7 @@ public:
     void DrawTouchSelection(Sexy::Graphics* g);
     void DrawCardHud(Graphics* g);
     void UpdateScreenShake();
-    void DrawFieldCardSelection(Sexy::Graphics* g, const Coin& coin);
+    void DrawFieldCardSelection(Sexy::Graphics* g, const Pickup& pickup);
     bool UpdateTouchHighlights();
     void DisposeTouchState();
     void ClearTouchSelection();
@@ -557,7 +561,7 @@ public:
 	bool							IterateZombies(Zombie*& theZombie);
 	bool							IteratePlants(Plant*& thePlant);
 	bool							IterateProjectiles(Projectile*& theProjectile);
-	bool							IterateCoins(Coin*& theCoin);
+	bool							IteratePickups(Pickup*& thePickup);
 	bool							IterateLawnMowers(LawnMower*& theLawnMower);
 	bool							IterateParticles(TodParticleCluster*& theParticle);
 	bool							IterateReanimations(Reanimation*& theReanimation);
@@ -620,7 +624,7 @@ public:
 	/*inline*/ int					CountPlantByType(SeedType theSeedType);
 	bool							HasValidCobCannonSpot();
 	// 基座检查：紫卡（升级种子段 40..47）要求基础植物在场，kUpgradeBasisReqs 表
-	// 烘焙检查（实现于 Board.cpp——头文件不留实现，函数指针表须单一副本）；非紫卡
+	// 烘焙检查（实现于 Board.cpp）；非紫卡
 	// 短路直返 true。阳光（CanTakeSunMoney）与冷却（SeedPacket::mActive）是平级
 	// 前置，地面规则在 CanPlantAt——均不在此。
 	bool							Met(SeedType theSeedType);
@@ -702,7 +706,7 @@ public:
 	void							LoadBackgroundImages();
 	bool							CanUseGameObject(GameObjectType theGameObject);
 	void							SetMustacheMode(bool theEnableMustache);
-	int								CountCoinByType(CoinType theCoinType);
+	int								CountPickupByType(PickupType thePickupType);
 	void							SetSuperMowerMode(bool theEnableSuperMower);
 	void							DrawZenWheelBarrowButton(Graphics* g, const Rect& aButtonRect, int theOffsetY);
 	void							DrawZenButtons(Graphics* g);

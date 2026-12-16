@@ -11,13 +11,17 @@ using namespace Sexy;
 class LawnApp;
 class Board;
 
-class GameObject
+struct GameObjectPosition
 {
-public:
 	LawnApp*                        mApp;
 	Board*                          mBoard;
     float                           mX;
     float                           mY;
+};
+
+class GameObject : public GameObjectPosition
+{
+public:
     int                             mWidth;
     int                             mHeight;
     bool                            mVisible;

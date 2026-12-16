@@ -14,68 +14,6 @@
 #include <memory>
 #include <stdexcept>
 
-namespace
-{
-// ReanimatorCache::UpdateReanimationForVariation 变体分发表：表内匿名
-// lambda = 原 case 体逐句迁移（生成器 + 逆变换 token 对拍 0 差异）；
-// 滤镜两槽与换层四槽同表；default 具名并被缺槽/越界复用。
-using VariationApplyCaseFn = void (*)(Reanimation*);
-
-// 原 default（无 case 的 12 型与表外哨兵共用）
-void VariationApplyDefault(Reanimation* theReanim)
-{
-    			TOD_ASSERT(false);
-}
-
-// 匿名 lambda 函数指针表，行序 = DrawVariation 枚举值序（0..17）。
-constexpr VariationApplyCaseFn kVariationApplyCases[(int)DrawVariation::VARIATION_AQUARIUM + 1] = {
-    &VariationApplyDefault,  // 0 VARIATION_NORMAL（原 default）
-    // 原 case VARIATION_IMITATER
-    [](Reanimation* theReanim)
-    {
-    			theReanim->mFilterEffect = FilterEffect::FILTER_EFFECT_WASHED_OUT;
-    },  // 1 VARIATION_IMITATER
-    &VariationApplyDefault,  // 2 VARIATION_MARIGOLD_WHITE（原 default）
-    &VariationApplyDefault,  // 3 VARIATION_MARIGOLD_MAGENTA（原 default）
-    &VariationApplyDefault,  // 4 VARIATION_MARIGOLD_ORANGE（原 default）
-    &VariationApplyDefault,  // 5 VARIATION_MARIGOLD_PINK（原 default）
-    &VariationApplyDefault,  // 6 VARIATION_MARIGOLD_LIGHT_BLUE（原 default）
-    &VariationApplyDefault,  // 7 VARIATION_MARIGOLD_RED（原 default）
-    &VariationApplyDefault,  // 8 VARIATION_MARIGOLD_BLUE（原 default）
-    &VariationApplyDefault,  // 9 VARIATION_MARIGOLD_VIOLET（原 default）
-    &VariationApplyDefault,  // 10 VARIATION_MARIGOLD_LAVENDER（原 default）
-    &VariationApplyDefault,  // 11 VARIATION_MARIGOLD_YELLOW（原 default）
-    &VariationApplyDefault,  // 12 VARIATION_MARIGOLD_LIGHT_GREEN（原 default）
-    // 原 case VARIATION_ZEN_GARDEN
-    [](Reanimation* theReanim)
-    {
-    			theReanim->SetFramesForLayer(ReanimTrackId::anim_zengarden);
-    },  // 13 VARIATION_ZEN_GARDEN
-    // 原 case VARIATION_ZEN_GARDEN_WATER
-    [](Reanimation* theReanim)
-    {
-    			theReanim->SetFramesForLayer(ReanimTrackId::anim_waterplants);
-    },  // 14 VARIATION_ZEN_GARDEN_WATER
-    // 原 case VARIATION_SPROUT_NO_FLOWER
-    [](Reanimation* theReanim)
-    {
-    			theReanim->SetFramesForLayer(ReanimTrackId::anim_idle_noflower);
-    },  // 15 VARIATION_SPROUT_NO_FLOWER
-    // 原 case VARIATION_IMITATER_LESS
-    [](Reanimation* theReanim)
-    {
-    			theReanim->mFilterEffect = FilterEffect::FILTER_EFFECT_LESS_WASHED_OUT;
-    },  // 16 VARIATION_IMITATER_LESS
-    // 原 case VARIATION_AQUARIUM
-    [](Reanimation* theReanim)
-    {
-    			theReanim->SetFramesForLayer(ReanimTrackId::anim_idle_aquarium);
-    },  // 17 VARIATION_AQUARIUM
-};
-static_assert(sizeof(kVariationApplyCases) / sizeof(kVariationApplyCases[0]) ==
-    (int)DrawVariation::VARIATION_AQUARIUM + 1, "kVariationApplyCases 槽位数须与 DrawVariation 枚举同步");
-}  // namespace
-
 //0x46EF00
 void ReanimatorCache::UpdateReanimationForVariation(Reanimation* theReanim, DrawVariation theDrawVariation)
 {
@@ -101,17 +39,29 @@ void ReanimatorCache::UpdateReanimationForVariation(Reanimation* theReanim, Draw
 	}
 	else
 	{
-		// C 形态 -> 匿名 lambda 函数指针表：行序 = DrawVariation 枚举序（0..17）。
-		// MARIGOLD 段已由上方 if 拦截；缺槽（NORMAL、11 个 MARIGOLD 型）与越界
-		// = 原 default（TOD_ASSERT(false)）具名复用。
-		const unsigned aVariationIndex = static_cast<unsigned>(theDrawVariation);
-		if (aVariationIndex <= static_cast<unsigned>(DrawVariation::VARIATION_AQUARIUM))
+		switch (theDrawVariation)
 		{
-			kVariationApplyCases[aVariationIndex](theReanim);
-		}
-		else
-		{
-			VariationApplyDefault(theReanim);
+		case DrawVariation::VARIATION_IMITATER:
+		    theReanim->mFilterEffect = FilterEffect::FILTER_EFFECT_WASHED_OUT;
+		    break;
+		case DrawVariation::VARIATION_ZEN_GARDEN:
+		    theReanim->SetFramesForLayer(ReanimTrackId::anim_zengarden);
+		    break;
+		case DrawVariation::VARIATION_ZEN_GARDEN_WATER:
+		    theReanim->SetFramesForLayer(ReanimTrackId::anim_waterplants);
+		    break;
+		case DrawVariation::VARIATION_SPROUT_NO_FLOWER:
+		    theReanim->SetFramesForLayer(ReanimTrackId::anim_idle_noflower);
+		    break;
+		case DrawVariation::VARIATION_IMITATER_LESS:
+		    theReanim->mFilterEffect = FilterEffect::FILTER_EFFECT_LESS_WASHED_OUT;
+		    break;
+		case DrawVariation::VARIATION_AQUARIUM:
+		    theReanim->SetFramesForLayer(ReanimTrackId::anim_idle_aquarium);
+		    break;
+		default:
+		    TOD_ASSERT(false);
+		    break;
 		}
 
 	}
@@ -237,63 +187,9 @@ void ReanimatorCache::GetPlantImageSize(SeedType theSeedType, int& theOffsetX, i
 
 namespace
 {
-// ReanimatorCache::MakeCachedMowerFrame 割草机帧分发表：表内匿名 lambda =
-// 原 case 体逐句迁移（生成器 + 逆变换 token 对拍 0 差异）；四型仅
-// 缩放/偏移/轨道/动画型参数差。
 using CachedImagePtr = Image*;
-using MowerFrameCaseFn = void (*)(ReanimatorCache&, CachedImagePtr&);
 
-// 原 default（无 case 的 0 型与表外哨兵共用）
-void MowerFrameDefault(ReanimatorCache& rc, CachedImagePtr& aImage)
-{
-    		TOD_ASSERT(false);
-}
 
-// 匿名 lambda 函数指针表，行序 = LawnMowerType 枚举值序（0..3）。
-constexpr MowerFrameCaseFn kMowerFrameCases[(int)LawnMowerType::NUM_MOWER_TYPES] = {
-    // 原 case LAWNMOWER_LAWN
-    [](ReanimatorCache& rc, CachedImagePtr& aImage)
-    {
-        aImage = rc.MakeBlankRenderImage(90, 100);
-        Graphics aMemoryGraphics(aImage);
-            aMemoryGraphics.mLinearBlend = true;
-    		aMemoryGraphics.mScaleX = 0.85f;
-    		aMemoryGraphics.mScaleY = 0.85f;
-    		rc.DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_LAWNMOWER, ReanimTrackId::anim_normal, DrawVariation::VARIATION_NORMAL);
-    },  // 0 LAWNMOWER_LAWN
-    // 原 case LAWNMOWER_POOL
-    [](ReanimatorCache& rc, CachedImagePtr& aImage)
-    {
-        aImage = rc.MakeBlankRenderImage(90, 100);
-        Graphics aMemoryGraphics(aImage);
-            aMemoryGraphics.mLinearBlend = true;
-    		aMemoryGraphics.mScaleX = 0.8f;
-    		aMemoryGraphics.mScaleY = 0.8f;
-    		rc.DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 25.0f, ReanimationType::REANIM_POOL_CLEANER, ReanimTrackId::None, DrawVariation::VARIATION_NORMAL);
-    },  // 1 LAWNMOWER_POOL
-    // 原 case LAWNMOWER_ROOF
-    [](ReanimatorCache& rc, CachedImagePtr& aImage)
-    {
-        aImage = rc.MakeBlankRenderImage(90, 100);
-        Graphics aMemoryGraphics(aImage);
-            aMemoryGraphics.mLinearBlend = true;
-    		aMemoryGraphics.mScaleX = 0.85f;
-    		aMemoryGraphics.mScaleY = 0.85f;
-    		rc.DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_ROOF_CLEANER, ReanimTrackId::None, DrawVariation::VARIATION_NORMAL);
-    },  // 2 LAWNMOWER_ROOF
-    // 原 case LAWNMOWER_SUPER_MOWER
-    [](ReanimatorCache& rc, CachedImagePtr& aImage)
-    {
-        aImage = rc.MakeBlankRenderImage(90, 100);
-        Graphics aMemoryGraphics(aImage);
-            aMemoryGraphics.mLinearBlend = true;
-    		aMemoryGraphics.mScaleX = 0.85f;
-    		aMemoryGraphics.mScaleY = 0.85f;
-    		rc.DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_LAWNMOWER, ReanimTrackId::anim_tricked, DrawVariation::VARIATION_NORMAL);
-    },  // 3 LAWNMOWER_SUPER_MOWER
-};
-static_assert(sizeof(kMowerFrameCases) / sizeof(kMowerFrameCases[0]) ==
-    (int)LawnMowerType::NUM_MOWER_TYPES, "kMowerFrameCases 槽位数须与 LawnMowerType 枚举同步");
 }  // namespace
 
 //0x46F330
@@ -304,17 +200,51 @@ Image* ReanimatorCache::MakeCachedMowerFrame(LawnMowerType theMowerType)
 	{
 	GpuImageDrawScope drawing(*mApp->mDDInterface->mRenderInterface,nullptr);
 
-	// C 形态 -> 匿名 lambda 函数指针表：行序 = LawnMowerType 枚举序（0..3，
-	// 全覆盖）。裸指针经引用传递；失败时由当前函数清理，成功时
-	// 交给缓存持有；越界 = 原 default（TOD_ASSERT）具名复用。
-	const unsigned aMowerIndex = static_cast<unsigned>(theMowerType);
-	if (aMowerIndex < static_cast<unsigned>(LawnMowerType::NUM_MOWER_TYPES))
+	switch (theMowerType)
 	{
-		kMowerFrameCases[aMowerIndex](*this, aImage);
+	case LawnMowerType::LAWNMOWER_LAWN: {
+	    aImage = this->MakeBlankRenderImage(90, 100);
+	    Graphics aMemoryGraphics(aImage);
+	    aMemoryGraphics.mLinearBlend = true;
+	    aMemoryGraphics.mScaleX = 0.85f;
+	    aMemoryGraphics.mScaleY = 0.85f;
+	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_LAWNMOWER, ReanimTrackId::anim_normal,
+	                              DrawVariation::VARIATION_NORMAL);
+	    break;
 	}
-	else
-	{
-		MowerFrameDefault(*this, aImage);
+	case LawnMowerType::LAWNMOWER_POOL: {
+	    aImage = this->MakeBlankRenderImage(90, 100);
+	    Graphics aMemoryGraphics(aImage);
+	    aMemoryGraphics.mLinearBlend = true;
+	    aMemoryGraphics.mScaleX = 0.8f;
+	    aMemoryGraphics.mScaleY = 0.8f;
+	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 25.0f, ReanimationType::REANIM_POOL_CLEANER, ReanimTrackId::None,
+	                              DrawVariation::VARIATION_NORMAL);
+	    break;
+	}
+	case LawnMowerType::LAWNMOWER_ROOF: {
+	    aImage = this->MakeBlankRenderImage(90, 100);
+	    Graphics aMemoryGraphics(aImage);
+	    aMemoryGraphics.mLinearBlend = true;
+	    aMemoryGraphics.mScaleX = 0.85f;
+	    aMemoryGraphics.mScaleY = 0.85f;
+	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_ROOF_CLEANER, ReanimTrackId::None,
+	                              DrawVariation::VARIATION_NORMAL);
+	    break;
+	}
+	case LawnMowerType::LAWNMOWER_SUPER_MOWER: {
+	    aImage = this->MakeBlankRenderImage(90, 100);
+	    Graphics aMemoryGraphics(aImage);
+	    aMemoryGraphics.mLinearBlend = true;
+	    aMemoryGraphics.mScaleX = 0.85f;
+	    aMemoryGraphics.mScaleY = 0.85f;
+	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_LAWNMOWER, ReanimTrackId::anim_tricked,
+	                              DrawVariation::VARIATION_NORMAL);
+	    break;
+	}
+	default:
+	    TOD_ASSERT(false);
+	    break;
 	}
 
 	return aImage;

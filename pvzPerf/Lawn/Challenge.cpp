@@ -1,6 +1,6 @@
 #include "LandscapeHud.h"
 #include "LawnCommon.h"
-#include "Coin.h"
+#include "Pickup.h"
 #include "Board.h"
 #include "Plant.h"
 #include "Zombie.h"
@@ -978,7 +978,7 @@ void Challenge::BeghouledScore(int theGridX, int theGridY, int theNumPlants, int
 
 		for (int i = 0; i < aNumSuns; i++)
 		{
-			mBoard->AddCoin(aPosX + 20 * i - 10, aPosY, COIN_SUN, COIN_MOTION_COIN);
+			mBoard->AddPickup(aPosX + 20 * i - 10, aPosY, PICKUP_SUN, PICKUP_MOTION_TOSS);
 		}
 	}
 
@@ -1313,7 +1313,9 @@ void Challenge::MouseDownWhackAZombie(int theX, int theY)
 				mApp->PlayFoley(FOLEY_PLASTIC_HIT);
 			}
 
-			aTopZombie->TakeHelmDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), 900, 0U);
+			const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+			aTopZombie->TakeDamage(now, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs,
+				now, 900, 0U, Zombie::HitKind::Helm);
 		}
 		else
 		{
@@ -1430,11 +1432,15 @@ int MouseDownChallengeVases(Challenge& c, int, int, int, HitResult& hit)
 
 int MouseDownChallengeAdventure(Challenge& c, int x, int y, int clicks, HitResult& hit)
 {
-	// Adventure predicates use the profile level, including out-of-range no-ops.
-	const auto index = static_cast<unsigned int>(c.mApp->mPlayerInfo->mLevel) - 1;
-	if (index < Challenge::kAdventureChallengeMouseDowns.size())
-		return Challenge::kAdventureChallengeMouseDowns[index](c, x, y, clicks, hit);
-	return false;
+	switch (c.mApp->mPlayerInfo->mLevel)
+	{
+	case 15:
+	    return MouseDownChallengeWhack(c, x, y, clicks, hit);
+	case 35:
+	    return MouseDownChallengeVases(c, x, y, clicks, hit);
+	default:
+	    return false;
+	}
 }
 
 int MouseDownChallengeGarden(Challenge& c, int x, int y, int clicks, HitResult& hit)
@@ -1454,39 +1460,45 @@ int MouseDownChallengePlaying(Challenge& c, int x, int y, int clicks, HitResult&
 		c.AdvanceCrazyDaveDialog();
 		return true;
 	}
-	if (hit.mObjectType == OBJECT_TYPE_COIN && clicks >= 0)
+	if (hit.mObjectType == OBJECT_TYPE_PICKUP && clicks >= 0)
 		return false;
 	return Handler(c, x, y, clicks, hit);
 }
 }
 
-constexpr std::array<Challenge::MouseDownFn, NUM_LEVELS> Challenge::kAdventureChallengeMouseDowns = [] {
-	std::array<MouseDownFn, NUM_LEVELS> handlers{};
-	handlers.fill(MouseDownChallengeDefault);
-	handlers[15 - 1] = MouseDownChallengeWhack;
-	handlers[35 - 1] = MouseDownChallengeVases;
-	return handlers;
-}();
-
-constexpr std::array<Challenge::MouseDownFn, NUM_GAME_MODES> Challenge::kChallengeMouseDowns = [] {
-	std::array<MouseDownFn, NUM_GAME_MODES> handlers{};
-	handlers.fill(MouseDownChallengePlaying<MouseDownChallengeDefault>);
-	handlers[GAMEMODE_ADVENTURE] = MouseDownChallengePlaying<MouseDownChallengeAdventure>;
-	handlers[GAMEMODE_MINIGAME_BEGHOULED] = MouseDownChallengePlaying<MouseDownChallengeBeghouled>;
-	handlers[GAMEMODE_MINIGAME_BEGHOULED_TWIST] = MouseDownChallengePlaying<MouseDownChallengeTwist>;
-	handlers[GAMEMODE_MINIGAME_SLOT_MACHINE] = MouseDownChallengePlaying<MouseDownChallengeSlotMachine>;
-	handlers[GAMEMODE_MINIGAME_WHACK_A_ZOMBIE] = MouseDownChallengePlaying<MouseDownChallengeWhack>;
-	handlers[GAMEMODE_MINIGAME_ZOMBIQUARIUM] = MouseDownChallengePlaying<MouseDownChallengeAquarium>;
-	for (int mode = GAMEMODE_SCARY_POTTER_1; mode <= GAMEMODE_SCARY_POTTER_ENDLESS; ++mode)
-		handlers[mode] = MouseDownChallengePlaying<MouseDownChallengeVases>;
-	handlers[GAMEMODE_LIMBO_ZEN_GARDEN] = MouseDownChallengeGarden;
-	return handlers;
-}();
-
 //0x421F10
 int Challenge::MouseDown(int x, int y, int theClickCount, HitResult* theHitResult)
 {
-	return kChallengeMouseDowns[mApp->mGameMode](*this, x, y, theClickCount, *theHitResult);
+	switch (mApp->mGameMode)
+	{
+	case GAMEMODE_ADVENTURE:
+	    return MouseDownChallengePlaying<MouseDownChallengeAdventure>(*this, x, y, theClickCount, *theHitResult);
+	case GAMEMODE_MINIGAME_BEGHOULED:
+	    return MouseDownChallengePlaying<MouseDownChallengeBeghouled>(*this, x, y, theClickCount, *theHitResult);
+	case GAMEMODE_MINIGAME_BEGHOULED_TWIST:
+	    return MouseDownChallengePlaying<MouseDownChallengeTwist>(*this, x, y, theClickCount, *theHitResult);
+	case GAMEMODE_MINIGAME_SLOT_MACHINE:
+	    return MouseDownChallengePlaying<MouseDownChallengeSlotMachine>(*this, x, y, theClickCount, *theHitResult);
+	case GAMEMODE_MINIGAME_WHACK_A_ZOMBIE:
+	    return MouseDownChallengePlaying<MouseDownChallengeWhack>(*this, x, y, theClickCount, *theHitResult);
+	case GAMEMODE_MINIGAME_ZOMBIQUARIUM:
+	    return MouseDownChallengePlaying<MouseDownChallengeAquarium>(*this, x, y, theClickCount, *theHitResult);
+	case GAMEMODE_LIMBO_ZEN_GARDEN:
+	    return MouseDownChallengeGarden(*this, x, y, theClickCount, *theHitResult);
+	case GAMEMODE_SCARY_POTTER_1:
+	case GAMEMODE_SCARY_POTTER_2:
+	case GAMEMODE_SCARY_POTTER_3:
+	case GAMEMODE_SCARY_POTTER_4:
+	case GAMEMODE_SCARY_POTTER_5:
+	case GAMEMODE_SCARY_POTTER_6:
+	case GAMEMODE_SCARY_POTTER_7:
+	case GAMEMODE_SCARY_POTTER_8:
+	case GAMEMODE_SCARY_POTTER_9:
+	case GAMEMODE_SCARY_POTTER_ENDLESS:
+	    return MouseDownChallengePlaying<MouseDownChallengeVases>(*this, x, y, theClickCount, *theHitResult);
+	default:
+	    return MouseDownChallengePlaying<MouseDownChallengeDefault>(*this, x, y, theClickCount, *theHitResult);
+	}
 }
 
 //0x4221B0
@@ -2155,7 +2167,7 @@ void Challenge::UpdateRainingSeeds()
 
 	mChallengeStateCounter.Arm(mStateTimeNs, RandRangeInt(500, 999));
 
-	Coin* aCoin = mBoard->AddCoin(RandRangeInt(100, 649), 60, COIN_USABLE_SEED_PACKET, COIN_MOTION_FROM_SKY_SLOW);
+	Pickup* aPickup = mBoard->AddPickup(RandRangeInt(100, 649), 60, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_FROM_SKY_SLOW);
 
 	SeedType aSeedType;
 	do
@@ -2174,7 +2186,7 @@ void Challenge::UpdateRainingSeeds()
 	if (Rand(100) < TodAnimateCurve(0, 18, mBoard->CountPlantByType(SEED_LILYPAD), 30, 1, Curves::Linear))
 		aSeedType = SEED_LILYPAD;
 
-	aCoin->mCard.seed = aSeedType;
+	aPickup->mCard.seed = aSeedType;
 }
 
 //0x423670
@@ -2283,20 +2295,20 @@ void Challenge::UpdateSlotMachine()
 				if (aSeedType == SEED_SLOT_MACHINE_DIAMOND)
 				{
 					mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_2_DIAMONDS, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
-					mBoard->AddCoin(360, 85, COIN_DIAMOND, COIN_MOTION_COIN);
+					mBoard->AddPickup(360, 85, PICKUP_DIAMOND, PICKUP_MOTION_TOSS);
 				}
 				else if (aSeedType == SEED_SLOT_MACHINE_SUN)
 				{
 					mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_2_SUNS, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
 					for (int i = 0; i < 4; i++)
 					{
-						mBoard->AddCoin(320 + i * 15, 85, COIN_SUN, COIN_MOTION_COIN);
+						mBoard->AddPickup(320 + i * 15, 85, PICKUP_SUN, PICKUP_MOTION_TOSS);
 					}
 				}
 				else
 				{
 					mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_2_OF_A_KIND, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
-					mBoard->AddCoin(360, 85, COIN_USABLE_SEED_PACKET, COIN_MOTION_COIN)->mCard.seed = aSeedType;
+					mBoard->AddPickup(360, 85, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_TOSS)->mCard.seed = aSeedType;
 				}
 			}
 		}
@@ -2308,7 +2320,7 @@ void Challenge::UpdateSlotMachine()
 				mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_DIAMOND_JACKPOT, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
 				for (int i = 0; i < 5; i++)
 				{
-					mBoard->AddCoin(320 + i * 12, 85, COIN_DIAMOND, COIN_MOTION_COIN);
+					mBoard->AddPickup(320 + i * 12, 85, PICKUP_DIAMOND, PICKUP_MOTION_TOSS);
 				}
 			}
 			else if (aPacket1 == SEED_SLOT_MACHINE_SUN)
@@ -2316,7 +2328,7 @@ void Challenge::UpdateSlotMachine()
 				mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_SUN_JACKPOT, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
 				for (int i = 0; i < 20; i++)
 				{
-					mBoard->AddCoin(320 + i * 3, 85, COIN_SUN, COIN_MOTION_COIN);
+					mBoard->AddPickup(320 + i * 3, 85, PICKUP_SUN, PICKUP_MOTION_TOSS);
 				}
 			}
 			else
@@ -2325,7 +2337,7 @@ void Challenge::UpdateSlotMachine()
 				// @Patoke: fix silly bug XD
 				for (int i = 0; i < 3; i++)
 				{
-					mBoard->AddCoin(320 + i * 20, 85, COIN_USABLE_SEED_PACKET, COIN_MOTION_COIN)->mCard.seed = aPacket1;
+					mBoard->AddPickup(320 + i * 20, 85, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_TOSS)->mCard.seed = aPacket1;
 				}
 			}
 		}
@@ -2411,68 +2423,19 @@ void UpdateChallengeIZombie(Challenge& challenge, std::uint64_t)
 
 void UpdateChallengeAdventure(Challenge& challenge, std::uint64_t deltaNs)
 {
-	// Match the old predicates' profile level, including out-of-range no-ops.
-	const auto index=static_cast<unsigned>(challenge.mApp->mPlayerInfo->mLevel)-1;
-	if (index < Challenge::kAdventureChallengeUpdates.size())
-		Challenge::kAdventureChallengeUpdates[index](challenge, deltaNs);
+	switch (challenge.mApp->mPlayerInfo->mLevel)
+	{
+	case 15:
+	    UpdateChallengeWhack(challenge, deltaNs);
+	    break;
+	case 35:
+	    UpdateChallengeVases(challenge, deltaNs);
+	    break;
+	default:
+	    break;
+	}
 }
 }
-
-// Static member declarations remain in the header; constexpr definitions and
-// handler bodies stay here. Neither table needs runtime initialization.
-constexpr std::array<Challenge::UpdateFn, NUM_LEVELS> Challenge::kAdventureChallengeUpdates = [] {
-	std::array<Challenge::UpdateFn, NUM_LEVELS> updates{};
-	updates.fill(UpdateChallengeDefault);
-	updates[15-1] = UpdateChallengeWhack;
-	updates[35-1] = UpdateChallengeVases;
-	return updates;
-}();
-static_assert(Challenge::kAdventureChallengeUpdates[15-1] == UpdateChallengeWhack &&
-	Challenge::kAdventureChallengeUpdates[35-1] == UpdateChallengeVases &&
-	Challenge::kAdventureChallengeUpdates[1-1] == UpdateChallengeDefault);
-
-constexpr std::array<Challenge::UpdateFn, NUM_GAME_MODES> Challenge::kChallengeUpdates = [] {
-	std::array<Challenge::UpdateFn, NUM_GAME_MODES> updates{};
-	updates.fill(UpdateChallengeDefault);
-	updates[GAMEMODE_ADVENTURE] = UpdateChallengeAdventure;
-	updates[GAMEMODE_MINIGAME_BEGHOULED] =
-		updates[GAMEMODE_MINIGAME_BEGHOULED_TWIST] = UpdateChallengeBeghouled;
-	for (int mode=GAMEMODE_SCARY_POTTER_1; mode<=GAMEMODE_SCARY_POTTER_ENDLESS; ++mode)
-		updates[mode] = UpdateChallengeVases;
-	updates[GAMEMODE_MINIGAME_WHACK_A_ZOMBIE] = UpdateChallengeWhack;
-	for (int mode=GAMEMODE_PUZZLE_I_ZOMBIE_1; mode<=GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS; ++mode)
-		updates[mode] = UpdateChallengeIZombie;
-	updates[GAMEMODE_MINIGAME_SLOT_MACHINE] = +[](Challenge& c, std::uint64_t) { c.UpdateSlotMachine(); };
-	updates[GAMEMODE_MINIGAME_SPEED] = +[](Challenge& c, std::uint64_t deltaNs) {
-		// Keep the second object update; independent effects retain normal age.
-		auto& board=*c.mBoard;
-		if (board.mLevelTimeNs > std::uint64_t(INT64_MAX) ||
-			deltaNs > std::uint64_t(INT64_MAX) - board.mLevelTimeNs)
-			throw std::overflow_error("speed-mode battle timestamp exceeds clock range");
-		board.mLevelTimeNs += deltaNs;
-		c.mApp->mEffectSystem->mReanimationHolder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
-		c.mApp->mEffectSystem->RebaseIndependentBattleEffects(static_cast<std::int64_t>(board.mLevelTimeNs - deltaNs), static_cast<std::int64_t>(board.mLevelTimeNs));
-		board.UpdateGame(deltaNs);
-	};
-	updates[GAMEMODE_MINIGAME_RAINING_SEEDS] = +[](Challenge& c, std::uint64_t) { c.UpdateRainingSeeds(); };
-	updates[GAMEMODE_MINIGAME_PORTAL_COMBAT] = +[](Challenge& c, std::uint64_t) { c.UpdatePortalCombat(); };
-	updates[GAMEMODE_LIMBO_SQUIRREL] = +[](Challenge& c, std::uint64_t) { c.SquirrelUpdate(); };
-	updates[GAMEMODE_MINIGAME_ZOMBIQUARIUM] = +[](Challenge& c, std::uint64_t) { c.ZombiquariumUpdate(); };
-	updates[GAMEMODE_TREE_OF_WISDOM] = +[](Challenge& c, std::uint64_t) { c.TreeOfWisdomUpdate(); };
-	updates[GAMEMODE_LIMBO_ICE] = +[](Challenge& c, std::uint64_t deltaNs) {
-		if (c.mBoard->mLevelTimeNs - deltaNs < 30'000'000'000 && c.mBoard->mLevelTimeNs >= 30'000'000'000)
-		{
-			c.mApp->PlayFoley(FOLEY_FLOOP);
-			c.mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
-		}
-	};
-	updates[GAMEMODE_MINIGAME_LAST_STAND] = +[](Challenge& c, std::uint64_t) { c.LastStandUpdate(); };
-	return updates;
-}();
-static_assert(Challenge::kChallengeUpdates[GAMEMODE_SCARY_POTTER_1] ==
-	Challenge::kAdventureChallengeUpdates[35-1] &&
-	Challenge::kChallengeUpdates[GAMEMODE_MINIGAME_WHACK_A_ZOMBIE] ==
-	Challenge::kAdventureChallengeUpdates[15-1]);
 
 //0x4246B0
 void Challenge::Update(std::uint64_t theLevelDeltaNs)
@@ -2502,7 +2465,98 @@ void Challenge::Update(std::uint64_t theLevelDeltaNs)
 	{
 		UpdateConveyorBelt();
 	}
-	kChallengeUpdates[mApp->mGameMode](*this, theLevelDeltaNs);
+	switch (mApp->mGameMode)
+	{
+	case GAMEMODE_ADVENTURE:
+	    UpdateChallengeAdventure(*this, theLevelDeltaNs);
+	    break;
+	case GAMEMODE_MINIGAME_BEGHOULED:
+	case GAMEMODE_MINIGAME_BEGHOULED_TWIST:
+	    UpdateChallengeBeghouled(*this, theLevelDeltaNs);
+	    break;
+	case GAMEMODE_MINIGAME_WHACK_A_ZOMBIE:
+	    UpdateChallengeWhack(*this, theLevelDeltaNs);
+	    break;
+	case GAMEMODE_SCARY_POTTER_1:
+	case GAMEMODE_SCARY_POTTER_2:
+	case GAMEMODE_SCARY_POTTER_3:
+	case GAMEMODE_SCARY_POTTER_4:
+	case GAMEMODE_SCARY_POTTER_5:
+	case GAMEMODE_SCARY_POTTER_6:
+	case GAMEMODE_SCARY_POTTER_7:
+	case GAMEMODE_SCARY_POTTER_8:
+	case GAMEMODE_SCARY_POTTER_9:
+	case GAMEMODE_SCARY_POTTER_ENDLESS:
+	    UpdateChallengeVases(*this, theLevelDeltaNs);
+	    break;
+	case GAMEMODE_PUZZLE_I_ZOMBIE_1:
+	case GAMEMODE_PUZZLE_I_ZOMBIE_2:
+	case GAMEMODE_PUZZLE_I_ZOMBIE_3:
+	case GAMEMODE_PUZZLE_I_ZOMBIE_4:
+	case GAMEMODE_PUZZLE_I_ZOMBIE_5:
+	case GAMEMODE_PUZZLE_I_ZOMBIE_6:
+	case GAMEMODE_PUZZLE_I_ZOMBIE_7:
+	case GAMEMODE_PUZZLE_I_ZOMBIE_8:
+	case GAMEMODE_PUZZLE_I_ZOMBIE_9:
+	case GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS:
+	    UpdateChallengeIZombie(*this, theLevelDeltaNs);
+	    break;
+	case GAMEMODE_MINIGAME_SLOT_MACHINE: {
+	    UpdateSlotMachine();
+	    break;
+	}
+	case GAMEMODE_MINIGAME_SPEED: {
+
+	    // Keep the second object update; independent effects retain normal age.
+	    auto& board = *mBoard;
+	    if (board.mLevelTimeNs > std::uint64_t(INT64_MAX) || theLevelDeltaNs > std::uint64_t(INT64_MAX) - board.mLevelTimeNs)
+	        throw std::overflow_error("speed-mode battle timestamp exceeds clock range");
+	    board.mLevelTimeNs += theLevelDeltaNs;
+	    mApp->mEffectSystem->mReanimationHolder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
+	    mApp->mEffectSystem->RebaseIndependentBattleEffects(static_cast<std::int64_t>(board.mLevelTimeNs - theLevelDeltaNs),
+	                                                        static_cast<std::int64_t>(board.mLevelTimeNs));
+	    board.UpdateGame(theLevelDeltaNs);
+
+	    break;
+	}
+	case GAMEMODE_MINIGAME_RAINING_SEEDS: {
+	    UpdateRainingSeeds();
+	    break;
+	}
+	case GAMEMODE_MINIGAME_PORTAL_COMBAT: {
+	    UpdatePortalCombat();
+	    break;
+	}
+	case GAMEMODE_LIMBO_SQUIRREL: {
+	    SquirrelUpdate();
+	    break;
+	}
+	case GAMEMODE_MINIGAME_ZOMBIQUARIUM: {
+	    ZombiquariumUpdate();
+	    break;
+	}
+	case GAMEMODE_TREE_OF_WISDOM: {
+	    TreeOfWisdomUpdate();
+	    break;
+	}
+	case GAMEMODE_LIMBO_ICE: {
+
+	    if (mBoard->mLevelTimeNs - theLevelDeltaNs < 30'000'000'000 && mBoard->mLevelTimeNs >= 30'000'000'000)
+	    {
+	        mApp->PlayFoley(FOLEY_FLOOP);
+	        mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
+	    }
+
+	    break;
+	}
+	case GAMEMODE_MINIGAME_LAST_STAND: {
+	    LastStandUpdate();
+	    break;
+	}
+	default:
+	    UpdateChallengeDefault(*this, theLevelDeltaNs);
+	    break;
+	}
 
 	Reanimation* aReanim = mApp->ReanimationTryToGet(mReanimChallenge);
 	if (aReanim && aReanim->mIsAttachment)
@@ -2534,19 +2588,19 @@ void Challenge::SpawnLevelAward(int theGridX, int theGridY)
 
 	float aPosX = mBoard->GridToPixelX(theGridX, theGridY) + 40;
 	float aPosY = mBoard->GridToPixelY(theGridX, theGridY) + 40;
-	CoinType aCoinType =
-		mApp->IsFirstTimeAdventureMode() ? COIN_FINAL_SEED_PACKET :
-		mApp->IsAdventureMode() || mApp->HasBeatenChallenge(mApp->mGameMode) ? COIN_AWARD_MONEY_BAG : COIN_TROPHY;
+	PickupType aPickupType =
+		mApp->IsFirstTimeAdventureMode() ? PICKUP_FINAL_SEED_PACKET :
+		mApp->IsAdventureMode() || mApp->HasBeatenChallenge(mApp->mGameMode) ? PICKUP_AWARD_MONEY_BAG : PICKUP_TROPHY;
 
 	mBoard->mLevelAwardSpawned = true;
 	mApp->mBoardResult = BOARDRESULT_WON;
 	mApp->PlayFoley(FOLEY_SPAWN_SUN);
-	Coin* aCoin = mBoard->AddCoin(aPosX, aPosY, aCoinType, COIN_MOTION_COIN);
+	Pickup* aPickup = mBoard->AddPickup(aPosX, aPosY, aPickupType, PICKUP_MOTION_TOSS);
 	mApp->AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 
 	if (mApp->mGameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM)
 	{
-		aCoin->Collect();
+		aPickup->Collect();
 	}
 	else if (!mApp->IsIZombieLevel())
 	{
@@ -2633,7 +2687,7 @@ void Challenge::DrawBeghouled(Graphics* g)
 		HitResult aHitResult;
 		mBoard->MouseHitTest(mApp->mWidgetManager->mLastMouseX - mBoard->mX,
 			mApp->mWidgetManager->mLastMouseY - mBoard->mY, &aHitResult);
-		if (mChallengeGridX != -1 && mChallengeGridY != -1 && aHitResult.mObjectType != OBJECT_TYPE_COIN)
+		if (mChallengeGridX != -1 && mChallengeGridY != -1 && aHitResult.mObjectType != OBJECT_TYPE_PICKUP)
 		{
 			float aPixelX = mBoard->GridToPixelX(mChallengeGridX, mChallengeGridY) + 80;
 			float aPixelY = mBoard->GridToPixelY(mChallengeGridX, mChallengeGridY) + 100;
@@ -4405,24 +4459,24 @@ void Challenge::PuzzlePhaseComplete(int theGridX, int theGridY)
 {
 	if (PuzzleIsAwardStage())
 	{
-		CoinType aCoinType;
+		PickupType aPickupType;
 		int aHit = Rand(100);
 		if (aHit < 15)
 		{
-			aCoinType = mApp->mZenGarden->CanDropPottedPlantLoot() ? COIN_AWARD_PRESENT : COIN_AWARD_MONEY_BAG;
+			aPickupType = mApp->mZenGarden->CanDropPottedPlantLoot() ? PICKUP_AWARD_PRESENT : PICKUP_AWARD_MONEY_BAG;
 		}
 		else if (aHit < 30)
 		{
-			aCoinType = mApp->mZenGarden->CanDropChocolate() ? COIN_AWARD_CHOCOLATE : COIN_AWARD_MONEY_BAG;
+			aPickupType = mApp->mZenGarden->CanDropChocolate() ? PICKUP_AWARD_CHOCOLATE : PICKUP_AWARD_MONEY_BAG;
 		}
 		else
 		{
-			aCoinType = COIN_AWARD_BAG_DIAMOND;
+			aPickupType = PICKUP_AWARD_BAG_DIAMOND;
 		}
 
 		int aPosX = mBoard->GridToPixelX(theGridX, theGridY) + 40;
 		int aPosY = mBoard->GridToPixelY(theGridX, theGridY) + 40;
-		mBoard->AddCoin(aPosX, aPosY, aCoinType, COIN_MOTION_COIN);
+		mBoard->AddPickup(aPosX, aPosY, aPickupType, PICKUP_MOTION_TOSS);
 	}
 	else
 	{
@@ -4438,7 +4492,7 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
 	switch (theScaryPot->mPot.type)
 	{
 	case SCARYPOT_SEED:
-		mBoard->AddCoin(aXPos + 20, aYPos, COIN_USABLE_SEED_PACKET, COIN_MOTION_FROM_PLANT)->mCard.seed = theScaryPot->mPot.seed;
+		mBoard->AddPickup(aXPos + 20, aYPos, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_FROM_PLANT)->mCard.seed = theScaryPot->mPot.seed;
 		break;
 	case SCARYPOT_ZOMBIE:
 		{
@@ -4452,7 +4506,7 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
 		int aSunCount = theScaryPot->mPot.sunCount;
 		for (int i = 0; i < aSunCount; i++)
 		{
-			mBoard->AddCoin(aXPos + 15 * i, aYPos, COIN_SUN, COIN_MOTION_FROM_PLANT);
+			mBoard->AddPickup(aXPos + 15 * i, aYPos, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT);
 		}
 		break;
 	}
@@ -4534,16 +4588,16 @@ void Challenge::PuzzleNextStageClear()
 	}
 	mBoard->RefreshSeedPacketFromCursor();
 	{
-		Coin* aCoin = nullptr;
-		while (mBoard->IterateCoins(aCoin))
+		Pickup* aPickup = nullptr;
+		while (mBoard->IteratePickups(aPickup))
 		{
-			if (aCoin->mType == COIN_USABLE_SEED_PACKET)
+			if (aPickup->mType == PICKUP_USABLE_SEED_PACKET)
 			{
-				aCoin->Die();
+				aPickup->Die();
 			}
 			else
 			{
-				aCoin->TryAutoCollectAfterLevelAward();
+				aPickup->TryAutoCollectAfterLevelAward();
 			}
 		}
 	}
@@ -5042,12 +5096,12 @@ void Challenge::IZombieUpdate()
 	// only includes coins already flying toward the counter and reproduces the
 	// older false-loss bug when a sunflower's sun is still resting on the lawn.
 	int aSunMoney = mBoard->mSunMoney;
-	Coin* aSunCoin = nullptr;
-	while (mBoard->IterateCoins(aSunCoin))
+	Pickup* aSunPickup = nullptr;
+	while (mBoard->IteratePickups(aSunPickup))
 	{
-		if (aSunCoin->IsSun())
+		if (aSunPickup->IsSun())
 		{
-			aSunMoney += aSunCoin->GetSunValue();
+			aSunMoney += aSunPickup->GetSunValue();
 		}
 	}
 
@@ -5081,12 +5135,12 @@ void Challenge::IZombieUpdate()
 
 	if (mBoard->mZombies.mSize == 0 && aSunMoney < 50 && !mBoard->HasLevelAwardDropped() && !anActive)
 	{
-		Coin* aCoin = nullptr;
-		while (mBoard->IterateCoins(aCoin))
+		Pickup* aPickup = nullptr;
+		while (mBoard->IteratePickups(aPickup))
 		{
-			if (aCoin->IsMoney())
+			if (aPickup->IsMoney())
 			{
-				aCoin->Die();
+				aPickup->Die();
 			}
 		}
 
@@ -5234,16 +5288,18 @@ int Challenge::IZombieEatBrain(Zombie* theZombie)
 }
 
 //0x42B9D0
-void Challenge::IZombiePlantDropRemainingSun(Plant* thePlant)
+static int RemainingSun(int health)
 {
-	if (thePlant->mSeedType == SEED_SUNFLOWER)
-	{
-		int aSunCount = thePlant->mPlantHealth / 40 + 1;
-		for (int i = 0; i < aSunCount; i++)
-		{
-			mBoard->AddCoin((thePlant->mX) + 5 * i, (thePlant->mY), COIN_SUN, COIN_MOTION_FROM_PLANT);
-		}
-	}
+	return health > 0 ? health / 40 + 1 : 0;
+}
+
+void Challenge::IZombiePlantDropRemainingSun(Plant* thePlant, int healthAfter)
+{
+	if (thePlant->mSeedType != SEED_SUNFLOWER)
+		return;
+	const int count = RemainingSun(thePlant->mPlantHealth) - RemainingSun(healthAfter);
+	for (int i = 0; i < count; ++i)
+		mBoard->AddPickup(thePlant->mX + 5 * i, thePlant->mY, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT);
 }
 
 //0x42BA30
@@ -5687,7 +5743,6 @@ void Challenge::TreeOfWisdomInit()
 	ReanimatorEnsureDefinitionLoaded(REANIM_TREEOFWISDOM, true);
 	Reanimation* aReanimTree = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
 	aReanimTree->SetAttachment(true);
-	aReanimTree->AssignRenderGroupToRange(ReanimTrackRanges::bg, 1);
 	aReanimTree->AssignRenderGroupToRange(ReanimTrackRanges::tree, 2);
 	aReanimTree->AssignRenderGroupToRange(ReanimTrackRanges::grass, 3);
 	aReanimTree->AssignRenderGroupToRange(ReanimTrackRanges::overlay, 4);

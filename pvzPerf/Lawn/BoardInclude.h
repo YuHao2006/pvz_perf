@@ -1,4 +1,4 @@
-#include "Coin.h"
+#include "Pickup.h"
 #include "Board.h"
 #include "Plant.h"
 #include "Zombie.h"

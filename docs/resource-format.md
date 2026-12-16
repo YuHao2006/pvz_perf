@@ -258,26 +258,23 @@ explicitly groups them, for example with a `Root_V*` member pattern. Authoring
 appearance identities do not create extra runtime types or independent compiled
 definitions.
 
-Generated options and the sorted `(trackId, option)` action table select a
-variant using precomputed transitions. An action preserves choices on unrelated
-tracks. Compilation derives direct action ranges per track; drawing selects the
-instance's row directly, without an inheritance chain, image lookup or per-frame
-geometry allocation. `ReanimAppearanceSaveCatalog.h` separately describes
-historical ResourceId choices and mixed-radix indices for the offline save
-converter; it is not a rendering lookup table.
+The 14 multi-axis zombie families use the same factored layout as HD.
+The generator writes each track's stride and radix to `FactoredAppearance.h`.
+For a given logical state, the physical row of a track is
+`(mVariant / stride) % radix`. Fixed tracks use row zero. The texture binding
+and the image rectangle must use the same row. These families represent
+2,661 logical states with 44 physical rows.
 
-The compiler emits whole-appearance enums in `ReanimVariantId.h`,
-with each root represented by `enum class ReanimVariants::<Root>`, containing
-`Default` and named `_V00000001` rows for
-direct `SelectVariant` calls. Separately,
-`tools/generate_reanim_appearances.py` emits the track-choice constants in
-`ReanimVariantOptions.h`, authoring declarations, action transitions and save
-catalog. `SetVariantOption(track, option)` applies a transition from the current
-variant and preserves the other axes; a track option is not a whole-appearance
-index. The production authoring catalog has 31 appearance families and 2,717
-rows including their default rows, with 166 actions. Transition targets occupy
-210,136 bytes before runtime allocation overhead. These counts describe data
-structure, not a timing measurement.
+Use `AppearanceStateCount()` for selection and save validation. The definition's
+`mVariantCount` bounds the physical rows. `SetVariantOption` replaces one digit
+of the logical state and preserves the others. Families with a flat table
+continue to use precomputed transitions.
+
+Run `tools/generate_reanim_appearances.py` for each edition before compiling
+resources. The generator reads that edition's track order and writes its DSL,
+action catalog, track options, factored axes and offline save catalog. The 31
+appearance families now use 100 physical rows in total, including default
+rows. The remaining 51 actions use 936 bytes of transition targets.
 
 ### Particle appearance definitions
 

@@ -24,9 +24,6 @@
 #include "Sexy.TodLib/TodParticle.h"
 #include "widget/Dialog.h"
 #include "widget/WidgetManager.h"
-#include "ZombatarScreen.h"
-#include "ZombatarItems.h"
-#include "SelectorLayout.h"
 #include "LawnDialog.h"
 #include "Sexy.TodLib/TodStringFile.h"
 #include "widget/WidgetLifetimeHold.h"
@@ -129,7 +126,6 @@ GameSelectorOverlay::GameSelectorOverlay(GameSelector* theGameSelector)
 GameSelector::GameSelector(LawnApp* theApp)
 {
 	unsigned int aCtorStart = SexyGetTickCount();
-	TodLoadResources(ResourceGroupId::DelayLoad_Zombatar);
 	unsigned int aAfterResources = SexyGetTickCount();
 
 	mApp = theApp;
@@ -164,11 +160,11 @@ GameSelector::GameSelector(LawnApp* theApp)
 		this, 
 		"", 
 		nullptr, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON,
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT,
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT
 	);
-	mMinigameButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON->mWidth, 130);
+	mMinigameButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON->mWidth, 130);
 	mMinigameButton->mClip = false;
 	mMinigameButton->mBtnNoDraw = true;
 	mMinigameButton->mMouseVisible = false;
@@ -183,11 +179,11 @@ GameSelector::GameSelector(LawnApp* theApp)
 		this, 
 		"", 
 		nullptr, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_BUTTON, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON,
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT,
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT
 	);
-	mPuzzleButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_BUTTON->mWidth, 121);
+	mPuzzleButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON->mWidth, 121);
 	mPuzzleButton->mClip = false;
 	mPuzzleButton->mBtnNoDraw = true;
 	mPuzzleButton->mMouseVisible = false;
@@ -202,11 +198,11 @@ GameSelector::GameSelector(LawnApp* theApp)
 		this, 
 		"", 
 		nullptr, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_BUTTON, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON,
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT,
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT
 	);
-	mSurvivalButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_BUTTON->mWidth, 124);
+	mSurvivalButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON->mWidth, 124);
 	mSurvivalButton->mClip = false;
 	mSurvivalButton->mBtnNoDraw = true;
 	mSurvivalButton->mMouseVisible = false;
@@ -217,20 +213,6 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mSurvivalButton->mUsePolygonShape = true;
 
 	// @Patoke: add these button defs
-	mZombatarButton = MakeNewButton(
-		GameSelector::GameSelector_Zombatar,
-		this,
-		"",
-		nullptr,
-		Sexy::IMAGE_BLANK,
-		Sexy::IMAGE_BLANK,
-		Sexy::IMAGE_BLANK
-	);
-	mZombatarButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_WOODSIGN3_PRESS->mWidth, Sexy::IMAGE_REANIM_SELECTORSCREEN_WOODSIGN3_PRESS->mHeight);
-	mZombatarButton->mClip = false;
-	mZombatarButton->mBtnNoDraw = true;
-	mZombatarButton->mMouseVisible = false;
-
 	mAchievementsButton = MakeNewButton(
 		GameSelector::GameSelector_Achievements,
 		this,
@@ -400,7 +382,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 			ReanimTrackId::anim_flower1, ReanimTrackId::anim_flower2, ReanimTrackId::anim_flower3};
 		aFlowerReanim->PlayReanim(aFlowerLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
 		aFlowerReanim->ApplyRate(0.0f);
-		aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTrackId::SelectorScreen_BG_Right);
+		aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTrackId::SelectorScreen_BG_Right, 4);
 		aFlowerReanim->SetAttachment(false);
 		mFlowerReanimID[i] = mApp->ReanimationGetID(aFlowerReanim);
 	}
@@ -420,10 +402,6 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mStartY = 0;
 	mDestX = 0;
 	mDestY = 0;
-	mZombatarScreen = new ZombatarScreen(mApp);
-	mZombatarScreen->Move(int(SELECTOR_MAIN_PAGE_X) + BOARD_WIDTH, 0);
-    mZombatarScreen->mVisible = false;
-    mZombatarScreen->mWidgetFlagsMod.mRemoveFlags |= WIDGETFLAGS_UPDATE;
 	mAchievementsWidget = new AchievementsWidget(this->mApp);
 	mAchievementsWidget->Move((int)SELECTOR_MAIN_PAGE_X, mApp->mHeight);
 	unsigned int aAfterWidgets = SexyGetTickCount();
@@ -439,9 +417,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 	this->AddWidget(mSurvivalButton);
 	this->AddWidget(mZenGardenButton);
 	this->AddWidget(mChangeUserButton);
-	this->AddWidget(mZombatarButton);
 	this->AddWidget(mAchievementsButton);
-	this->AddWidget(mZombatarScreen);
 	this->AddWidget(mAchievementsWidget);
 	// 1073 adds the overlay last so the hand, leaf, flowers, trophy and tooltip
 	// draw above every selector button.
@@ -481,10 +457,6 @@ GameSelector::~GameSelector()
 	if (mChangeUserButton)
 		delete mChangeUserButton;
 	// @Patoke: new widgets
-	if (mZombatarButton)
-		delete mZombatarButton;
-	if (mZombatarScreen)
-		delete mZombatarScreen;
 	if (mAchievementsButton)
 		delete mAchievementsButton;
 	if (mAchievementsWidget)
@@ -505,8 +477,6 @@ void GameSelector::SyncButtons()
 	mAlmanacButton->mVisible = aAlmanacAvailable;
 	mStoreButton->mDisabled = !aStoreOpen;
 	mStoreButton->mVisible = aStoreOpen;
-	mZombatarButton->mDisabled = false; // @Patoke: added these
-	mZombatarButton->mVisible = true;
 
 	Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
 	if (aAlmanacAvailable)
@@ -531,38 +501,38 @@ void GameSelector::SyncButtons()
 	// @Patoke: all of these are already assigned in the constructor, why assign them here? (this fixes the hover highlight)
 	if (mMinigamesLocked)
 	{
-		//mMinigameButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT;
-		//mMinigameButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT;
+		//mMinigameButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT;
+		//mMinigameButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT;
 		mMinigameButton->SetColor(ButtonWidget::COLOR_BKG, Color(128, 128, 128));
 	}
 	else
 	{
-		//mMinigameButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT;
-		//mMinigameButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT;
+		//mMinigameButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT;
+		//mMinigameButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT;
 		mMinigameButton->SetColor(ButtonWidget::COLOR_BKG, Color::White);
 	}
 	if (mPuzzleLocked)
 	{
-		//mPuzzleButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT;
-		//mPuzzleButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT;
+		//mPuzzleButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT;
+		//mPuzzleButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT;
 		mPuzzleButton->SetColor(ButtonWidget::COLOR_BKG, Color(128, 128, 128));
 	}
 	else
 	{
-		//mPuzzleButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT;
-		//mPuzzleButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_CHALLENGES_HIGHLIGHT;
+		//mPuzzleButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT;
+		//mPuzzleButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT;
 		mPuzzleButton->SetColor(ButtonWidget::COLOR_BKG, Color::White);
 	}
 	if (mSurvivalLocked)
 	{
-		//mSurvivalButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT;
-		//mSurvivalButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT;
+		//mSurvivalButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT;
+		//mSurvivalButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT;
 		mSurvivalButton->SetColor(ButtonWidget::COLOR_BKG, Color(128, 128, 128));
 	}
 	else
 	{
-		//mSurvivalButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT;
-		//mSurvivalButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_VASEBREAKER_HIGHLIGHT;
+		//mSurvivalButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT;
+		//mSurvivalButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT;
 		mSurvivalButton->SetColor(ButtonWidget::COLOR_BKG, Color::White);
 	}
 
@@ -687,16 +657,6 @@ void GameSelector::Draw(Graphics* g)
 	if (mApp->GetDialog(Dialogs::DIALOG_STORE) || mApp->GetDialog(Dialogs::DIALOG_ALMANAC))
 		return;
 
-    LayoutZombatarPage();
-    {
-        Graphics background(*g);
-        background.Translate(mZombatarScreen->mX, mZombatarScreen->mY);
-        // The overlap's wall and grass belong to the animated menu foreground.
-        background.ClipRect(int(SELECTOR_LEFT_ART_EXTENSION), 0,
-            BOARD_WIDTH - int(SELECTOR_LEFT_ART_EXTENSION), BOARD_HEIGHT);
-        if (background.mClipRect.mWidth > 0 && background.mClipRect.mHeight > 0)
-            mZombatarScreen->DrawBackground(&background);
-    }
     Graphics menu(*g);
     menu.ClipRect(int(SELECTOR_MAIN_PAGE_X - SELECTOR_LEFT_ART_EXTENSION), 0,
         BOARD_WIDTH + int(SELECTOR_LEFT_ART_EXTENSION * 2), BOARD_HEIGHT);
@@ -972,10 +932,8 @@ void GameSelector::Update()
 
         if (mSlideCounter.Due(mUpdateCnt.mNanoseconds)) {
             Move(mDestX, mDestY);
-            mZombatarPanning = false;
         }
 	}
-    LayoutZombatarPage();
 
 	mApp->mZenGarden->UpdatePlantNeeds();
 
@@ -1052,7 +1010,6 @@ void GameSelector::Update()
 			mHelpButton->mBtnNoDraw = false;
 			mOptionsButton->mBtnNoDraw = false;
 			mQuitButton->mBtnNoDraw = false;
-			mZombatarButton->mBtnNoDraw = false; // @Patoke: new widgets
 			mAchievementsButton->mBtnNoDraw = false;
 			mAdventureButton->mMouseVisible = true;
 			mMinigameButton->mMouseVisible = true;
@@ -1065,7 +1022,6 @@ void GameSelector::Update()
 			mStoreButton->mMouseVisible = true;
 			mAlmanacButton->mMouseVisible = true;
 			mChangeUserButton->mMouseVisible = true;
-			mZombatarButton->mMouseVisible = true; // @Patoke: new widgets
 			mAchievementsButton->mMouseVisible = true;
 
 			if (mApp->mPlayerInfo == nullptr)
@@ -1167,13 +1123,10 @@ void GameSelector::Update()
 	TrackButton(mAlmanacButton, ReanimTrackId::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 256.0f, 387.0f);
 	TrackButton(mStoreButton, ReanimTrackId::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 334.0f, 441.0f);
 	TrackButton(mChangeUserButton, ReanimTrackId::woodsign2, SELECTOR_MAIN_PAGE_X + 24.0f, 10.0f);
-	TrackButton(mZombatarButton, ReanimTrackId::woodsign3, SELECTOR_MAIN_PAGE_X, 0.0f); // @Patoke: add shart here
 	TrackButton(mAchievementsButton, ReanimTrackId::SelectorScreen_BG_Left,
         SELECTOR_MAIN_PAGE_X + SELECTOR_LEFT_ART_EXTENSION + 20.0f, 480.0f);
 	aSelectorReanim->SetVariantOption(ReanimTrackId::woodsign2, (mChangeUserButton->mIsOver || mChangeUserButton->mIsDown)
 		? ReanimOptions::SelectorScreen::woodsign2::SELECTORSCREEN_WOODSIGN2_PRESS : 0);
-	aSelectorReanim->SetVariantOption(ReanimTrackId::woodsign3, (mZombatarButton->mIsOver || mZombatarButton->mIsDown)
-		? ReanimOptions::SelectorScreen::woodsign3::SELECTORSCREEN_WOODSIGN3_PRESS : 0);
 }
 
 //0x44BB20
@@ -1374,8 +1327,7 @@ void GameSelector::ButtonPress(int theId)
 {
     mTrophyTouchPinned=false;
 	if (theId == GameSelector::GameSelector_Adventure || theId == GameSelector::GameSelector_Minigame ||
-		theId == GameSelector::GameSelector_Puzzle || theId == GameSelector::GameSelector_Survival ||
-		theId == GameSelector::GameSelector_Zombatar) // @Patoke: add case
+		theId == GameSelector::GameSelector_Puzzle || theId == GameSelector::GameSelector_Survival)
 		mApp->PlaySample(Sexy::SOUND_GRAVEBUTTON);
 	else
 		mApp->PlaySample(Sexy::SOUND_TAP);
@@ -1420,7 +1372,6 @@ void GameSelector::ClickedAdventure()
 	mAlmanacButton->SetDisabled(true);
 	mSurvivalButton->SetDisabled(true);
 	mZenGardenButton->SetDisabled(true);
-	mZombatarButton->SetDisabled(true); // @Patoke: added new widgets
 	mAchievementsButton->SetDisabled(true);
 
 	Reanimation* aHandReanim = mApp->AddReanimation(-70.0f, 10.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_HAND, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
@@ -1466,78 +1417,81 @@ void GameSelector::ButtonDepress(int theId)
 		return;
 	}
 
-	// C 形态 -> 成员函数内 lambda 表（表在类作用域内→lambda 可访问 private 方法；
-	// aSession 经引用传入，early return 经标志回传——Store/Almanac 用）
-	// 行序 = 按钮枚举**数值序**（100..113 平移 100），每行锚注释即该槽的枚举名。
-	// 事故教训（2026-10-03 B 树实测抓获）：初版按原 switch 的**文本 case 序**
-	// 排槽，而 Survival 文本位第 4、数值位 110，中间 7 槽整体错位——点生存进
-	// 花园、点商店进账户。id 键控表必须按枚举数值序排槽 + 逐行枚举锚注释。
+	switch (theId)
 	{
-		constexpr int kFirst = GameSelector::GameSelector_Adventure;
-		constexpr int kCount = GameSelector::GameSelector_Achievements - kFirst + 1;
-		static_assert(GameSelector::GameSelector_Options - kFirst == 3 &&
-			GameSelector::GameSelector_Survival - kFirst == 10 &&
-			GameSelector::GameSelector_Achievements - kFirst == 13,
-			"按钮枚举数值序与表槽注释一致性锚");
-		static constexpr void (*kCases[kCount])(GameSelector&, SelectorModalSession&, bool&) = {
-		    /* [100] GameSelector_Adventure */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.ClickedAdventure(); },
-		    /* [101] GameSelector_Minigame */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.mApp->KillGameSelector(); g.mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_CHALLENGE); },
-		    /* [102] GameSelector_Puzzle */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.mApp->KillGameSelector(); g.mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE); },
-		    /* [103] GameSelector_Options */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.mApp->DoNewOptions(true); },
-		    /* [104] GameSelector_Help */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.mApp->KillGameSelector(); g.mApp->ShowAwardScreen(AwardType::AWARD_HELP_ZOMBIENOTE, false); },
-		    /* [105] GameSelector_Quit */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.mApp->ConfirmQuit(); },
-		    /* [106] GameSelector_ChangeUser */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.mApp->DoUserDialog(); },
-		    /* [107] GameSelector_Store */
-		    [](GameSelector& g, SelectorModalSession& s, bool& early) {
-		        StoreScreen* aStore = g.mApp->ShowStoreScreen();
-		        WidgetLifetimeHold aStoreLifetime(*aStore);
-		        const int aResult = g.WaitForSelectorDialog(aStore);
-		        if (!s.IsCurrent()) { early = true; return; }
-		        if (aResult == Dialog::ID_YES && aStore->mGoToTreeNow)
-		        {
-		            g.mApp->KillGameSelector();
-		            g.mApp->PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
-		        }
-		        else
-		            g.mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
-		    },
-		    /* [108] GameSelector_Almanac */
-		    [](GameSelector& g, SelectorModalSession& s, bool& early) {
-		        g.WaitForSelectorDialog(g.mApp->DoAlmanacDialog());
-		        if (!s.IsCurrent()) { early = true; return; }
-		        g.mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
-		    },
-		    /* [109] GameSelector_ZenGarden */
-		    [](GameSelector& g, SelectorModalSession&, bool&) {
-		        g.mApp->KillGameSelector();
-		        g.mApp->PreNewGame(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN, false);
-		        if (g.ShouldDoZenTuturialBeforeAdventure())
-		            g.mApp->mZenGarden->SetupForZenTutorial();
-		    },
-		    /* [110] GameSelector_Survival */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.mApp->KillGameSelector(); g.mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL); },
-		    /* [111] GameSelector_Zombatar */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.ShowZombatarScreen(); },
-		    /* [112] GameSelector_AchievementsBack */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.SlideTo(-(int)SELECTOR_MAIN_PAGE_X, 0); },
-		    /* [113] GameSelector_Achievements */
-		    [](GameSelector& g, SelectorModalSession&, bool&) { g.ShowAchievementsWidget(); },
-		};
-		bool anEarlyReturn = false;
-		const unsigned aCaseIndex = static_cast<unsigned>(theId - kFirst);
-		if (aCaseIndex < kCount)
-		{
-			kCases[aCaseIndex](*this, aSession, anEarlyReturn);
-		}
-		if (anEarlyReturn)
-			return;
+	case GameSelector_Adventure:
+	    this->ClickedAdventure();
+	    break;
+	case GameSelector_Minigame: {
+	    this->mApp->KillGameSelector();
+	    this->mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
+	    break;
+	}
+	case GameSelector_Puzzle: {
+	    this->mApp->KillGameSelector();
+	    this->mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE);
+	    break;
+	}
+	case GameSelector_Options:
+	    this->mApp->DoNewOptions(true);
+	    break;
+	case GameSelector_Help: {
+	    this->mApp->KillGameSelector();
+	    this->mApp->ShowAwardScreen(AwardType::AWARD_HELP_ZOMBIENOTE, false);
+	    break;
+	}
+	case GameSelector_Quit:
+	    this->mApp->ConfirmQuit();
+	    break;
+	case GameSelector_ChangeUser:
+	    this->mApp->DoUserDialog();
+	    break;
+	case GameSelector_Store: {
+	    StoreScreen* aStore = this->mApp->ShowStoreScreen();
+	    WidgetLifetimeHold aStoreLifetime(*aStore);
+	    const int aResult = this->WaitForSelectorDialog(aStore);
+	    if (!aSession.IsCurrent())
+	    {
+	        return;
+	    }
+	    if (aResult == Dialog::ID_YES && aStore->mGoToTreeNow)
+	    {
+	        this->mApp->KillGameSelector();
+	        this->mApp->PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
+	    }
+	    else
+	        this->mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+	    break;
+	}
+	case GameSelector_Almanac: {
+	    this->WaitForSelectorDialog(this->mApp->DoAlmanacDialog());
+	    if (!aSession.IsCurrent())
+	    {
+	        return;
+	    }
+	    this->mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+	    break;
+	}
+	case GameSelector_ZenGarden: {
+	    this->mApp->KillGameSelector();
+	    this->mApp->PreNewGame(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN, false);
+	    if (this->ShouldDoZenTuturialBeforeAdventure())
+	        this->mApp->mZenGarden->SetupForZenTutorial();
+	    break;
+	}
+	case GameSelector_Survival: {
+	    this->mApp->KillGameSelector();
+	    this->mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
+	    break;
+	}
+	case GameSelector_AchievementsBack:
+	    this->SlideTo(-(int)SELECTOR_MAIN_PAGE_X, 0);
+	    break;
+	case GameSelector_Achievements:
+	    this->ShowAchievementsWidget();
+	    break;
+	default:
+	    break;
 	}
 }
 
@@ -1649,64 +1603,11 @@ void GameSelector::AddPreviewProfiles()
 // @Patoke: implemented functions
 // GOTY @Patoke: 0x450140
 void GameSelector::SlideTo(int theX, int theY) {
-    if (mZombatarScreen)
-        mZombatarScreen->mZombatarItems->CancelDeleteDialog();
 	mSlideCounter.Arm(mUpdateCnt.mNanoseconds, 75);
 	mDestX = theX;
 	mDestY = theY;
 	mStartX = mX;
 	mStartY = mY;
-}
-
-void GameSelector::ShowZombatarScreen() {
-	if (!mZombatarScreen)
-		return;
-
-    mSlideCounter.Arm(mUpdateCnt.mNanoseconds, 0);
-    mZombatarPanning = false;
-    Move(-(int)SELECTOR_MAIN_PAGE_X, 0);
-    LayoutZombatarPage();
-	mZombatarScreen->PrepareToShow();
-    mZombatarScreen->mWidgetFlagsMod.mRemoveFlags &=
-        ~(WIDGETFLAGS_UPDATE | WIDGETFLAGS_ALLOW_MOUSE | WIDGETFLAGS_ALLOW_FOCUS);
-    mZombatarScreen->SetVisible(true);
-    mZombatarPanning = true;
-    SlideTo(-int(SELECTOR_MAIN_PAGE_X) - mZombatarSlideDistance, 0);
-	// 1073 focuses the selector child that owns the category controls.  If the
-	// outer full-screen Dialog is focused instead, GameButton::Update suppresses
-	// all hover/down state while a modal dialog exists and the mouse semantics
-	// become inconsistent.
-	mWidgetManager->SetFocus(mZombatarScreen->mZombatarItems);
-}
-
-void GameSelector::HideZombatarScreen() {
-    if (!mZombatarScreen) return;
-    mZombatarScreen->mZombatarItems->CancelDeleteDialog();
-    mZombatarScreen->SetVisible(false);
-    mZombatarScreen->mWidgetFlagsMod.mRemoveFlags |=
-        WIDGETFLAGS_UPDATE | WIDGETFLAGS_ALLOW_MOUSE | WIDGETFLAGS_ALLOW_FOCUS;
-    mZombatarPanning = true;
-    SlideTo(-int(SELECTOR_MAIN_PAGE_X), 0);
-    if (mWidgetManager) mWidgetManager->SetFocus(this);
-    MarkDirtyFull();
-}
-
-void GameSelector::LayoutZombatarPage() {
-    const int mainX = int(SELECTOR_MAIN_PAGE_X);
-    const Rect& view = mApp->mScreenBounds;
-    const int distance = SelectorLayout::ZombatarSlideDistance(view.mX, view.mWidth);
-    const int previousDistance = mZombatarSlideDistance;
-    if (distance == previousDistance) return;
-    if ((mZombatarScreen->mVisible || mZombatarPanning) && previousDistance > 0) {
-        // Preserve the opening/closing fraction when resized mid-transition.
-        const auto remap = [=](int position) {
-            return -mainX + int((position + mainX) * 1LL * distance / previousDistance);
-        };
-        Move(remap(mX), mY);
-        mStartX = remap(mStartX);
-        mDestX = remap(mDestX);
-    }
-    mZombatarSlideDistance = distance;
 }
 
 // GOTY @Patoke: 0x450200

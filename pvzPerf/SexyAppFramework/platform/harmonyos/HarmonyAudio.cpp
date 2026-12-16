@@ -6,6 +6,9 @@
 #define DR_WAV_IMPLEMENTATION
 #include "dr_wav.h"
 #include <array>
+#include <atomic>
+#include <bit>
+#include <cstdint>
 #include <map>
 #include <mutex>
 #include <vector>
@@ -17,7 +20,17 @@
 namespace {
 constexpr int rate=48000;
 struct Sample { std::vector<float> data; int channels=0, hz=0; };
-struct Channel { int sound=-1;double pos=0,gain=1,pitch=0;int pan=0;bool playing=false,loop=false; };
+struct Channel {
+ int sound = -1;
+ double pos = 0, gain = 1, speed = 1, balance = 0;
+ bool loop = false;
+
+ void setParameters(double volume, double pitch, int pan) {
+  gain = volume;
+  speed = std::exp2(pitch / 12.);
+  balance = std::clamp(pan / 10000., -1., 1.);
+ }
+};
 struct Voice {
  openmpt_module_ext* ext=nullptr;openmpt_module* mod=nullptr;
  openmpt_module_ext_interface_interactive controls{};
@@ -27,6 +40,13 @@ struct Voice {
 std::mutex mutex;
 std::array<Sample,256> samples;
 std::array<Channel,32> channels;
+// Writers hold mutex. Status queries only need the mask, never PCM or cursor data.
+std::atomic<std::uint32_t> playingChannels{0};
+void setPlaying(int channel, bool active) {
+ const auto bit = 1u << channel;
+ const auto mask = playingChannels.load(std::memory_order_relaxed);
+ playingChannels.store(active ? mask | bit : mask & ~bit, std::memory_order_relaxed);
+}
 std::map<unsigned,Voice> voices;
 unsigned nextId=1;
 double master=1,musicMaster=1;
@@ -42,10 +62,19 @@ void mixSample(const Sample& s,double& pos,float* out,int frames,double stride,d
 int32_t render(OH_AudioRenderer*,void*,void* buffer,int32_t size){
  auto out=static_cast<float*>(buffer);std::fill_n(out,size/4,0.f);
  std::lock_guard lock(mutex);
- for(auto& c:channels)if(c.playing && c.sound>=0) {
-  const auto& s=samples[c.sound];double pan=std::clamp(c.pan/10000.,-1.,1.);
-  mixSample(s,c.pos,out,size/8,s.hz/double(rate)*std::exp2(c.pitch/12.),master*c.gain*(1-std::max(0.,pan)),master*c.gain*(1+std::min(0.,pan)),c.loop,c.playing);
+ const auto active = playingChannels.load(std::memory_order_relaxed);
+ auto remaining = active;
+ for (auto bits = active; bits; bits &= bits - 1) {
+  const auto index = std::countr_zero(bits);
+  auto& c = channels[index];
+  const auto& s = samples[c.sound];
+  bool playing = true;
+  mixSample(s, c.pos, out, size/8, s.hz/double(rate)*c.speed,
+            master*c.gain*(1-std::max(0., c.balance)),
+            master*c.gain*(1+std::min(0., c.balance)), c.loop, playing);
+  if (!playing) remaining &= ~(1u << index);
  }
+ if (remaining != active) playingChannels.store(remaining, std::memory_order_relaxed);
  for(auto& [id,v]:voices)if(v.state==1){
   double gain=v.gain*v.amplify*musicMaster;
   if(v.mod){
@@ -81,13 +110,44 @@ void sfx_load(int id,const unsigned char* data,int size){
  if(!pcm)throw std::runtime_error("Cannot decode game sound");sfx_pcm(id,pcm,int(frames*ch),ch,hz);drwav_free(pcm,nullptr);
 }
 void sfx_release(int id){std::lock_guard lock(mutex);samples.at(id)={};}
-int sfx_play(int id,int i,bool loop,double gain,double pitch,int pan){std::lock_guard lock(mutex);channels.at(i)={id,0,gain,pitch,pan,true,loop};return 1;}
-void sfx_stop(int i){std::lock_guard lock(mutex);channels.at(i).playing=false;}
-bool sfx_playing(int i){std::lock_guard lock(mutex);return channels.at(i).playing;}
+int sfx_play(int id, int i, bool loop, double gain, double pitch, int pan) {
+ std::lock_guard lock(mutex);
+ auto& c = channels.at(i);
+ c.sound = id;
+ c.pos = 0;
+ c.loop = loop;
+ c.setParameters(gain, pitch, pan);
+ setPlaying(i, true);
+ return 1;
+}
+void sfx_stop(int i) {
+ std::lock_guard lock(mutex);
+ if (static_cast<unsigned>(i) < channels.size()) setPlaying(i, false);
+}
+bool sfx_playing(int i) {
+ return static_cast<unsigned>(i) < channels.size() &&
+        (playingChannels.load(std::memory_order_relaxed) & (1u << i)) != 0;
+}
 void sfx_volume(double v){std::lock_guard lock(mutex);master=v;}
-int sfx_pause(int i){std::lock_guard lock(mutex);channels.at(i).playing=false;return int(channels.at(i).pos);}
-void sfx_resume(int i,int offset,bool loop){std::lock_guard lock(mutex);auto& c=channels.at(i);c.pos=offset;c.loop=loop;c.playing=true;}
-void sfx_parameters(int i,double gain,double pitch,int pan){if(i<0)return;std::lock_guard lock(mutex);auto& c=channels.at(i);c.gain=gain;c.pitch=pitch;c.pan=pan;}
+int sfx_pause(int i) {
+ std::lock_guard lock(mutex);
+ const auto& c = channels.at(i);
+ setPlaying(i, false);
+ return int(c.pos);
+}
+void sfx_resume(int i, int offset, bool loop) {
+ std::lock_guard lock(mutex);
+ auto& c = channels.at(i);
+ if (c.sound < 0) return;
+ c.pos = offset;
+ c.loop = loop;
+ setPlaying(i, true);
+}
+void sfx_parameters(int i, double gain, double pitch, int pan) {
+ if (i < 0) return;
+ std::lock_guard lock(mutex);
+ channels.at(i).setParameters(gain, pitch, pan);
+}
 unsigned loadTracker(const void* data,unsigned size,bool){
  auto ext=openmpt_module_ext_create_from_memory(data,size,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr);
  if(!ext)return 0;

@@ -20,23 +20,22 @@ enum class ResourceGroupId : std::uint32_t
     DelayLoad_GreenHouseOverlay = 13,
     DelayLoad_MushroomGarden = 14,
     DelayLoad_Store = 15,
-    DelayLoad_Zombatar = 16,
-    DelayLoad_ZombieFinalNote = 17,
-    DelayLoad_ZombieNote = 18,
-    DelayLoad_ZombieNote1 = 19,
-    DelayLoad_ZombieNote2 = 20,
-    DelayLoad_ZombieNote3 = 21,
-    DelayLoad_ZombieNote4 = 22,
-    DelayLoad_ZombieNoteHelp = 23,
-    DelayLoad_Zombiquarium = 24,
-    Init = 25,
-    LoaderBar = 26,
-    LoadingFonts = 27,
-    LoadingImages = 28,
-    LoadingSounds = 29,
+    DelayLoad_ZombieFinalNote = 16,
+    DelayLoad_ZombieNote = 17,
+    DelayLoad_ZombieNote1 = 18,
+    DelayLoad_ZombieNote2 = 19,
+    DelayLoad_ZombieNote3 = 20,
+    DelayLoad_ZombieNote4 = 21,
+    DelayLoad_ZombieNoteHelp = 22,
+    DelayLoad_Zombiquarium = 23,
+    Init = 24,
+    LoaderBar = 25,
+    LoadingFonts = 26,
+    LoadingImages = 27,
+    LoadingSounds = 28,
 };
 
-inline constexpr std::uint32_t RESOURCE_GROUP_COUNT = 29;
+inline constexpr std::uint32_t RESOURCE_GROUP_COUNT = 28;
 
 constexpr bool IsCanonicalResourceGroupId(ResourceGroupId theGroup) noexcept
 {

@@ -13,7 +13,7 @@ visit(offsetof(Type, mApp), 192, 8, sizeof(Type::mApp));
 visit(offsetof(Type, mZombies), 200, 40, sizeof(Type::mZombies));
 visit(offsetof(Type, mPlants), 240, 40, sizeof(Type::mPlants));
 visit(offsetof(Type, mProjectiles), 280, 40, sizeof(Type::mProjectiles));
-visit(offsetof(Type, mCoins), 320, 40, sizeof(Type::mCoins));
+visit(offsetof(Type, mPickups), 320, 40, sizeof(Type::mPickups));
 visit(offsetof(Type, mLawnMowers), 360, 40, sizeof(Type::mLawnMowers));
 visit(offsetof(Type, mGridItems), 400, 40, sizeof(Type::mGridItems));
 visit(offsetof(Type, mCursorObject), 440, 8, sizeof(Type::mCursorObject));
@@ -239,24 +239,19 @@ visit(offsetof(Type, mDamageRangeFlags), 128, 4, sizeof(Type::mDamageRangeFlags)
 visit(offsetof(Type, mAttachmentID), 136, 4, sizeof(Type::mAttachmentID));
 visit(offsetof(Type, mLastPortalX), 152, 4, sizeof(Type::mLastPortalX));
 }
-if constexpr (std::is_same_v<Type, Coin>) {
-visit(offsetof(Type, mPosX), 48, 4, sizeof(Type::mPosX));
-visit(offsetof(Type, mPosY), 52, 4, sizeof(Type::mPosY));
+if constexpr (std::is_same_v<Type, Pickup>) {
+visit(offsetof(Type, mX), 48, 4, sizeof(Type::mX));
+visit(offsetof(Type, mY), 52, 4, sizeof(Type::mY));
 visit(offsetof(Type, mVelX), 56, 4, sizeof(Type::mVelX));
 visit(offsetof(Type, mVelY), 60, 4, sizeof(Type::mVelY));
 visit(offsetof(Type, mScale), 64, 4, sizeof(Type::mScale));
-visit(offsetof(Type, mDead), 68, 1, sizeof(Type::mDead));
 visit(offsetof(Type, mFadeEndTimeNs), 72, 4, sizeof(Type::mFadeEndTimeNs));
 visit(offsetof(Type, mGroundY), 84, 4, sizeof(Type::mGroundY));
 visit(offsetof(Type, mBirthTimeNs), 88, 4, sizeof(Type::mBirthTimeNs));
-visit(offsetof(Type, mIsBeingCollected), 92, 1, sizeof(Type::mIsBeingCollected));
 visit(offsetof(Type, mDisappearStartTimeNs), 96, 4, sizeof(Type::mDisappearStartTimeNs));
-visit(offsetof(Type, mCoinMotion), 104, 4, sizeof(Type::mCoinMotion));
+visit(offsetof(Type, mPickupMotion), 104, 4, sizeof(Type::mPickupMotion));
 visit(offsetof(Type, mAttachmentID), 108, 4, sizeof(Type::mAttachmentID));
 visit(offsetof(Type, mCollectionDistance), 112, 4, sizeof(Type::mCollectionDistance));
-visit(offsetof(Type, mNeedsBouncyArrow), 208, 1, sizeof(Type::mNeedsBouncyArrow));
-visit(offsetof(Type, mHasBouncyArrow), 209, 1, sizeof(Type::mHasBouncyArrow));
-visit(offsetof(Type, mHitGround), 210, 1, sizeof(Type::mHitGround));
 }
 if constexpr (std::is_same_v<Type, LawnMower>) {
 visit(offsetof(Type, mApp), 0, 8, sizeof(Type::mApp));
@@ -321,8 +316,7 @@ visit(offsetof(Type, mScaleOverride), 104, 4, sizeof(Type::mScaleOverride));
 visit(offsetof(Type, mCrossFadeEmitterID), 120, 4, sizeof(Type::mCrossFadeEmitterID));
 visit(offsetof(Type, mCrossFadeEndTimeNs), 124, 4, sizeof(Type::mCrossFadeEndTimeNs));
 visit(offsetof(Type, mFrameOverride), 128, 4, sizeof(Type::mFrameOverride));
-visit(offsetof(Type, mTrackInterp), 132, 40, sizeof(Type::mTrackInterp));
-visit(offsetof(Type, mSystemFieldInterp), 172, 32, sizeof(Type::mSystemFieldInterp));
+visit(offsetof(Type, mInterpolationSeed), 132, 4, sizeof(Type::mInterpolationSeed));
 }
 if constexpr (std::is_same_v<Type, TodParticle>) {
 visit(offsetof(Type, mParticleEmitter), 0, 8, sizeof(Type::mParticleEmitter));
@@ -335,8 +329,6 @@ visit(offsetof(Type, mSpinPosition), 48, 4, sizeof(Type::mSpinPosition));
 visit(offsetof(Type, mSpinVelocity), 52, 4, sizeof(Type::mSpinVelocity));
 visit(offsetof(Type, mCrossFadeParticleID), 56, 4, sizeof(Type::mCrossFadeParticleID));
 visit(offsetof(Type, mCrossFadeDurationNs), 60, 4, sizeof(Type::mCrossFadeDurationNs));
-visit(offsetof(Type, mParticleInterp), 64, 64, sizeof(Type::mParticleInterp));
-visit(offsetof(Type, mParticleFieldInterp), 128, 32, sizeof(Type::mParticleFieldInterp));
 }
 if constexpr (std::is_same_v<Type, Reanimation>) {
 visit(offsetof(Type, mReanimationType), 0, 4, sizeof(Type::mReanimationType));
@@ -367,7 +359,7 @@ visit(offsetof(Type, mSeedBankIndex), 48, 4, sizeof(Type::mSeedBankIndex));
 visit(offsetof(Type, mType), 52, 4, sizeof(Type::mType));
 visit(offsetof(Type, mImitaterType), 56, 4, sizeof(Type::mImitaterType));
 visit(offsetof(Type, mCursorType), 60, 4, sizeof(Type::mCursorType));
-visit(offsetof(Type, mCoinID), 64, 4, sizeof(Type::mCoinID));
+visit(offsetof(Type, mPickupID), 64, 4, sizeof(Type::mPickupID));
 visit(offsetof(Type, mGlovePlantID), 68, 4, sizeof(Type::mGlovePlantID));
 visit(offsetof(Type, mDuplicatorPlantID), 72, 4, sizeof(Type::mDuplicatorPlantID));
 visit(offsetof(Type, mCobCannonPlantID), 76, 4, sizeof(Type::mCobCannonPlantID));

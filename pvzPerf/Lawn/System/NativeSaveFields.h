@@ -301,7 +301,6 @@ visit(offsetof(Type, mIsAttachment), 57, 1, sizeof(Type::mIsAttachment));
 visit(offsetof(Type, mDontUpdate), 64, 1, sizeof(Type::mDontUpdate));
 }
 if constexpr (std::is_same_v<Type, TodParticleEmitter>) {
-visit(offsetof(Type, mEmitterDef), 0, 8, sizeof(Type::mEmitterDef));
 visit(offsetof(Type, mParticleCluster), 8, 8, sizeof(Type::mParticleCluster));
 // [16,48) remains reserved and zero after the retired particle-list storage.
 visit(offsetof(Type, mSystemCenter), 52, 8, sizeof(Type::mSystemCenter));
@@ -334,7 +333,6 @@ if constexpr (std::is_same_v<Type, Reanimation>) {
 visit(offsetof(Type, mReanimationType), 0, 4, sizeof(Type::mReanimationType));
 visit(offsetof(Type, mAnimRate), 8, 4, sizeof(Type::mAnimRate));
 visit(offsetof(Type, mVariant), 12, 4, sizeof(Type::mVariant));
-visit(offsetof(Type, mDefinition), 16, 8, sizeof(Type::mDefinition));
 visit(offsetof(Type, mLoopType), 24, 4, sizeof(Type::mLoopType));
 visit(offsetof(Type, mDead), 28, 1, sizeof(Type::mDead));
 visit(offsetof(Type, mFrameStart), 32, 4, sizeof(Type::mFrameStart));

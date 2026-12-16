@@ -1227,10 +1227,10 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
     Reanimation first,second;
     first.ReanimationInitializeType(0,0,ReanimationType::REANIM_GARLIC, 0);
     second.ReanimationInitializeType(0,0,ReanimationType::REANIM_GARLIC, 0);
-    Require(first.mDefinition==second.mDefinition && first.mDefinition->mVariantCount==3,
+    Require(first.Definition()==second.Definition() && first.Definition()->mVariantCount==3,
         "Garlic appearances duplicated shared animation definitions");
-    const auto* sharedTracks=first.mDefinition->mTracks.tracks;
-    for (int track=0;track<first.mDefinition->mTracks.count;++track)
+    const auto* sharedTracks=first.Definition()->mTracks.tracks;
+    for (int track=0;track<first.Definition()->mTracks.count;++track)
         for (int frame=0;frame<sharedTracks[track].mTransforms.count;++frame)
             Require(sharedTracks[track].mTransforms.mTransforms[frame].mFrame!=-10000.0f,
                 "Loaded Garlic retained an unresolved cel placeholder");
@@ -1255,17 +1255,17 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
     render.Flush();
     first.SetVariantOption(ReanimTrackId::anim_face,2);
     Require(first.VariantOption(ReanimTrackId::anim_face)==2 && second.mVariant==0 &&
-        first.mDefinition->mTracks.tracks==sharedTracks,
+        first.Definition()->mTracks.tracks==sharedTracks,
         "Appearance selection modified another instance or copied shared tracks");
-    for (unsigned v=0;v<first.mDefinition->mVariantCount;++v)
+    for (unsigned v=0;v<first.Definition()->mVariantCount;++v)
     {
         first.SelectVariant(v);
-        Require(first.mDefinition->mTextures[v],"Appearance atlas binding was not uploaded");
-        for (int track=0;track<first.mDefinition->mTracks.count;++track)
+        Require(first.Definition()->mTextures[v],"Appearance atlas binding was not uploaded");
+        for (int track=0;track<first.Definition()->mTracks.count;++track)
         {
-            const auto count=first.mDefinition->mVariantActionCounts[track];
+            const auto count=first.Definition()->mVariantActionCounts[track];
             if (!count) continue;
-            const auto id=first.mDefinition->mTracks.tracks[track].mTrackId;
+            const auto id=first.Definition()->mTracks.tracks[track].mTrackId;
             const auto original=first.VariantOption(id);
             for (unsigned option=0;option<count;++option)
             {
@@ -1281,11 +1281,11 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_GARGANTUAR,false);
     Reanimation giant;
     giant.ReanimationInitializeType(0,0,ReanimationType::REANIM_GARGANTUAR, 0);
-    Require(giant.AppearanceStateCount()==144 && giant.mDefinition->mVariantCount==4,
+    Require(giant.AppearanceStateCount()==144 && giant.Definition()->mVariantCount==4,
         "Logical Gargantuar states must be independent of physical atlas rows");
     giant.SelectVariant(143);
-    for (int track=0; track<giant.mDefinition->mTracks.count; ++track)
-        Require(giant.AppearanceRow(track)<giant.mDefinition->mVariantCount,
+    for (int track=0; track<giant.Definition()->mTracks.count; ++track)
+        Require(giant.AppearanceRow(track)<giant.Definition()->mVariantCount,
             "Logical appearance selected an invalid atlas row");
     Require(giant.VariantOption(ReanimTrackId::anim_head1)==3 &&
         giant.VariantOption(ReanimTrackId::Zombie_gargantuar_telephonepole)==2,
@@ -1543,7 +1543,7 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     // counter. Repeated draws/updates at one time cannot consume it twice.
     first->StartBlend(25);
     int blendTrack=-1;
-    for(int i=0;i<first->mDefinition->mTracks.count;++i)
+    for(int i=0;i<first->Definition()->mTracks.count;++i)
         if(first->mTrackInstances[i].mBlendEndTimeNs!=0){blendTrack=i;break;}
     Require(blendTrack>=0,"Blend fixture has no visible track");
     auto& blend=first->mTrackInstances[blendTrack];
@@ -1755,7 +1755,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
     {
         movie=credits.PlayReanim(shot.first==CreditsPhase::CREDITS_MAIN1?1:2);
         credits.mCreditsPhase=shot.first;credits.mCreditsPaused=false;
-        movie->Seek(shot.second,movie->mDefinition->mTracks.tracks->mTransforms.count-1);
+        movie->Seek(shot.second,movie->Definition()->mTracks.tracks->mTransforms.count-1);
         for(int step=0;step<3;++step)credits.UpdateMovie(100'000'000);
         auto* sparkle=app.ParticleTryToGet(credits.mPoolSparklyParticleID);
         Require(sparkle&&!sparkle->mDead&&sparkle->mIsAttachment,
@@ -1793,9 +1793,9 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
             "Changing Credits shot retained its pool sparkle system");
     }
     movie=credits.PlayReanim(1);credits.mCreditsPhase=CreditsPhase::CREDITS_MAIN1;
-    movie->Seek(230,movie->mDefinition->mTracks.tracks->mTransforms.count-1);credits.UpdateMovie(100'000'000);
+    movie->Seek(230,movie->Definition()->mTracks.tracks->mTransforms.count-1);credits.UpdateMovie(100'000'000);
     const auto retiredPool=credits.mPoolSparklyParticleID;
-    movie->Seek(280,movie->mDefinition->mTracks.tracks->mTransforms.count-1);credits.UpdateMovie(10'000'000);
+    movie->Seek(280,movie->Definition()->mTracks.tracks->mTransforms.count-1);credits.UpdateMovie(10'000'000);
     Require(credits.mPoolSparklyParticleID==ParticleClusterID::PARTICLECLUSTERID_NULL&&
         (!app.ParticleTryToGet(retiredPool)||app.ParticleTryToGet(retiredPool)->mDead),
         "Leaving Credits water shot retained its pool sparkles");
@@ -1816,14 +1816,14 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
         app.mEffectSystem->EffectSystemFreeAll();
         movie=credits.PlayReanim(scene.phase==CreditsPhase::CREDITS_END ? 3 : int(scene.phase)+1);
         credits.mCreditsPhase=scene.phase;
-        movie->Seek(scene.frame,movie->mDefinition->mTracks.tracks->mTransforms.count-1);
+        movie->Seek(scene.frame,movie->Definition()->mTracks.tracks->mTransforms.count-1);
         movie->UpdateAt(clocks.mVisualTimeNs, Sexy::gUpdateIntervalNs);
         credits.mDrawCount=10;
         const bool isolatedDisco=scene.phase==CreditsPhase::CREDITS_MAIN2 && scene.frame==150;
         if(isolatedDisco) {
             // Keep the scene timing/visibility that enables DrawDisco, while
             // removing sprites and attachments that could hide a shape change.
-            for(int i=0;i<movie->mDefinition->mTracks.count;++i)
+            for(int i=0;i<movie->Definition()->mTracks.count;++i)
                 movie->mTrackInstances[i].mRenderGroup=RENDER_GROUP_HIDDEN;
         }
         app.mScreenBounds=Rect(0,0,800,600);
@@ -1889,14 +1889,14 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
             // its moving white frame; comparing 800/wide alone misses spill
             // when both renders make the same composition mistake.
             std::vector<Rect> panels;
-            for(int i=0;i<movie->mDefinition->mTracks.count;++i) {
+            for(int i=0;i<movie->Definition()->mTracks.count;++i) {
                 if(movie->mTrackInstances[i].mRenderGroup!=1) {
                     movie->mTrackInstances[i].mRenderGroup=RENDER_GROUP_HIDDEN;
                     continue;
                 }
                 ReanimatorTransform transform;movie->GetCurrentTransform(i,&transform);
                 if(transform.mFrame<0 || !transform.mImageSlot)continue;
-                const auto& region=movie->mDefinition->mImageRects[transform.mImageSlot];
+                const auto& region=movie->Definition()->mImageRects[transform.mImageSlot];
                 panels.emplace_back(int(transform.mTransX)+300-3,int(transform.mTransY)-3,
                     region.mWidth+6,region.mHeight+6);
             }
@@ -9926,6 +9926,15 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     app.mReanimatorCache=&cache;
     sounds.allowSilentPlayback=true;
     if(gStepEventsOnly) {
+        {
+            auto& holder = *effects.mParticleHolder;
+            const auto before = holder.mCustomDefinitions.size();
+            auto* system = holder.AllocParticleCluster(0, 0, BoardDrawPlacement::BeforeBackdrop(),
+                PARTICLE_SEED_PACKET_PICKUP, 0);
+            Require(system && !system->mHasCustomDefinition && holder.mCustomDefinitions.size() == before,
+                "Catalog particle incorrectly registered as a custom definition");
+            holder.mParticleClusters.Free(system);
+        }
         CheckStepProductionEvents(app);
         CheckStepBoardTerminalEvents(app,sounds);
         CheckStepCollectionEvents(app);
@@ -11150,8 +11159,8 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                 fireSystem->Definition()==iceSystem->Definition() &&
                 fireSystem->EmitterRosterCount()>0 && iceSystem->EmitterRosterCount()>0,
                 "Fire/ice allocation lost the shared root or selected variant");
-            Require(fireSystem->EmitterRosterEmitterAt(0)->mEmitterDef==
-                iceSystem->EmitterRosterEmitterAt(0)->mEmitterDef,
+            Require(fireSystem->EmitterRosterEmitterAt(0)->EmitterDefinition()==
+                iceSystem->EmitterRosterEmitterAt(0)->EmitterDefinition(),
                 "Particle appearance selection copied emitter behavior");
             auto* system=holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),glassesEffect, 0);
             Require(system && system->EmitterRosterCount()==1,
@@ -11172,7 +11181,7 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                         const auto v=selected->mVariant;
                         SexyMatrix3 transform;
                         TodScaleRotateTransformMatrix(transform,128,128,0,1,1);
-                        const int mode=TestBit(selectedEmitter->mEmitterDef->mParticleFlags,
+                        const int mode=TestBit(selectedEmitter->EmitterDefinition()->mParticleFlags,
                             ParticleFlags::PARTICLE_ADDITIVE) ? Graphics::DRAWMODE_ADDITIVE :
                             Graphics::DRAWMODE_NORMAL;
                         triangles.AddTriangle(&graphics,referenceAtlases[v],transform,graphics.mClipRect,
@@ -11204,7 +11213,8 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                 graphics.mColor=Color::Black;
                 graphics.FillRect(Rect(0,0,256,256));
                 TodParticleEmitter noImageEmitter{};
-                noImageEmitter.mEmitterDef=const_cast<TodEmitterDefinition*>(&noImage);
+                noImageEmitter.mParticleCluster=empty;
+                ParticleDrawReference::ScopedDefinition noImageBinding(noImageEmitter, holder, const_cast<TodEmitterDefinition&>(noImage));
                 TodParticle noImageParticle{};
                 noImageParticle.mParticleEmitter=&noImageEmitter;
                 ParticleDrawReference::ParticleRenderParams values{};
@@ -11285,13 +11295,8 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             croppedRender.mClipRight={&clipNodes[1],1};
             croppedRender.mClipTop={&clipNodes[2],1};
             croppedRender.mClipBottom={&clipNodes[3],1};
-            struct RestoreEmitterDefinition {
-                TodParticleEmitter* emitter;
-                TodEmitterDefinition* original;
-                ~RestoreEmitterDefinition() { emitter->mEmitterDef=original; }
-            } restoreEmitter{emitter,emitter->mEmitterDef};
             ParticleDrawReference::BindRenderData(cropped,croppedRender);
-            emitter->mEmitterDef=&cropped;
+            ParticleDrawReference::ScopedDefinition binding(*emitter, holder, cropped);
             particle.mImageFrame=3;
             Require(draw(false,0,true)==draw(true,3,true),
                 "Particle UV crop changed rounded pixels or logical center shifts");

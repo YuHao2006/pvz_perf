@@ -166,8 +166,8 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
     };
     Reanimation* animation = nullptr;
     for (unsigned cursor = 0; effects.mReanimationHolder->mReanimations.IterateNext(cursor, animation);)
-        if (animation->mDefinition && animation->mTrackInstances)
-            for (int i = 0; i < animation->mDefinition->mTracks.count; ++i)
+        if (animation->Definition() && animation->mTrackInstances)
+            for (int i = 0; i < animation->Definition()->mTracks.count; ++i)
                 assign(animation->mTrackInstances[i].mAttachmentID, animation->mStartTimeNs + animation->mFrameAgeNs);
     Zombie* zombie = nullptr;
     for (unsigned cursor = 0; board.mZombies.IterateNext(cursor, zombie);)
@@ -620,6 +620,12 @@ constexpr size_t EmitterBytes = PoolRecordBytes<TodParticleEmitter> + 2;
 static void WriteEmitterBlocks(SaveGameContext& context, TodParticleHolder& holder,
     std::span<const std::int64_t> times)
 {
+    // A borrowed definition has no stable catalog ID for a different process.
+    if (!holder.mCustomDefinitions.empty())
+    {
+        context.mFailed = true;
+        return;
+    }
     auto& index = holder.mParticleClusters;
     size_t length = 16 + 2 * (index.mMaxUsedCount - index.mSize);
     index.ForEach([&](const TodParticleCluster& group) {
@@ -737,7 +743,6 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
             if (holder)
             {
                 emitter.mParticleCluster = group;
-                emitter.mEmitterDef = &definition.mEmitterDefs[emitter.mDefinitionIndex];
                 ++group->mEmitterCount;
                 emitter.RestoreInterpolation(roster);
                 emitter.RestoreBatches(roster);
@@ -786,7 +791,7 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 	if (theContext.mReading)
 		ReanimatorEnsureDefinitionLoaded(theReanimation->mReanimationType, true);
 	auto* aDefinition = &gReanimatorDefArray[type];
-	if ((!theContext.mReading && theReanimation->mDefinition != aDefinition) ||
+	if ((!theContext.mReading && theReanimation->Definition() != aDefinition) ||
 		theReanimation->mVariant >= Reanimation::AppearanceStateCount(theReanimation->mReanimationType, *aDefinition))
 	{
 		theContext.mFailed = true;
@@ -830,7 +835,6 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 	{
 		// Definition, holder and all tracks become visible together only after
 		// the complete substream succeeded. Other saved animation fields stay put.
-		theReanimation->mDefinition = aDefinition;
 		theReanimation->mReanimationHolder = theBoard->mApp->mEffectSystem->mReanimationHolder.get();
 		theReanimation->mTrackInstances = aPendingTracks.release();
 		theReanimation->RebuildTrackActivityMasks();  // P4：派生掩码随轨道段重建（不入盘）
@@ -1133,7 +1137,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	aHolder.mBattleTimeNs = static_cast<std::int64_t>(theBoard->mLevelTimeNs);
 	Reanimation* aReanimation = nullptr;
 	for (unsigned cursor = 0; aHolder.mReanimations.IterateNext(cursor, aReanimation);)
-		if (aReanimation->mDefinition && aReanimation->mReanimationHolder == &aHolder)
+		if (aReanimation->Definition() && aReanimation->mReanimationHolder == &aHolder)
 			aReanimation->RebaseTime(aHolder.mTimeDomains[aHolder.mReanimations.DataArrayIndexOf(aReanimation)] == ReanimTimeDomain::Battle
 				? aHolder.mBattleTimeNs : aHolder.mVisualTimeNs);
 }

@@ -47,7 +47,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                         ClampInt(FloatRoundToInt(params.mAlpha),0,255));
                     params.mPosX += graphics.mTransX; params.mPosY += graphics.mTransY;
                     auto* source = &particle;
-                    if (!source->mParticleEmitter->mEmitterDef->mImageRectCount)
+                    if (!source->mParticleEmitter->EmitterDefinition()->mImageRectCount)
                         source = holder.mParticles.DataArrayTryToGet(source->mCrossFadeParticleID);
                     TodTriangleGroup triangles;
                     if (source && color.mAlpha > 0)
@@ -104,7 +104,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 TestBit(emitterDefinition.mParticleFlags,PARTICLE_SOFTWARE_ONLY)) continue;
             const unsigned emitterId = holder.mEmitters.DataArrayAllocContiguous(1);
             auto& emitter = *holder.mEmitters.DataArrayGet(emitterId);
-            emitter.mParticleCluster = &system; emitter.mEmitterDef = &emitterDefinition;
+            emitter.mParticleCluster = &system; emitter.mDefinitionIndex = static_cast<std::uint16_t>(e);
             emitter.mSystemDurationNs = 1'000'000'000;
             RefreshParticleLifeFraction(emitter, 0);
             emitter.mBirthTimeNs = 0 - (370'000'003);
@@ -162,7 +162,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 for(int i=0;i<3;++i)
                 {
                     auto& emitter=*emitters[i];
-                    emitter.mEmitterDef=i==0?&to:&from;emitter.mParticleCluster=&system;
+                    emitter.mDefinitionIndex=static_cast<std::uint16_t>(i==0?root:source);emitter.mParticleCluster=&system;
                     emitter.mSystemDurationNs=1'000'000'000;emitter.mBirthTimeNs = 0 - (370'000'003);
                     RefreshParticleLifeFraction(emitter, 0);
                     emitter.mColorOverride=Color::White;emitter.mScaleOverride=1;emitter.mFrameOverride=-1;

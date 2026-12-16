@@ -2267,7 +2267,7 @@ void Plant::UpdateCactus(std::int64_t ownerNowNs)
         {
             mState = PlantState::STATE_CACTUS_LOWERING;
             PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_lower, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20,
-                           aBodyReanim->mDefinition->mFPS);
+                           aBodyReanim->Definition()->mFPS);
         }
         break;
     }
@@ -2284,7 +2284,7 @@ void Plant::UpdateCactus(std::int64_t ownerNowNs)
         {
             mState = PlantState::STATE_CACTUS_RISING;
             PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_rise, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20,
-                           aBodyReanim->mDefinition->mFPS);
+                           aBodyReanim->Definition()->mFPS);
             mApp->PlayFoley(FoleyType::FOLEY_PLANTGROW);
         }
         break;
@@ -2300,7 +2300,7 @@ void Plant::UpdateChomper(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
     {
         if (aBodyReanim->mLoopCount > 0)
         {
-            p.PlayIdleAnim(ownerNowNs, aBodyReanim->mDefinition->mFPS);
+            p.PlayIdleAnim(ownerNowNs, aBodyReanim->Definition()->mFPS);
             p.mState = PlantState::STATE_READY;
         }
     };
@@ -4162,7 +4162,7 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         {
             PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_idlehigh, ReanimLoopType::REANIM_LOOP, 20, 0.0f);
 
-            aBodyReanim->ApplyRate(aBodyReanim->mDefinition->mFPS);
+            aBodyReanim->ApplyRate(aBodyReanim->Definition()->mFPS);
             if (mApp->IsIZombieLevel())
             {
                 aBodyReanim->ApplyRate(0.0f);
@@ -4191,14 +4191,14 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         {
             mState = PlantState::STATE_COBCANNON_ARMING;
             mStateCountdown.Arm(ownerNowNs, 3000);
-            PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_unarmed_idle, ReanimLoopType::REANIM_LOOP, 20, aBodyReanim->mDefinition->mFPS);
+            PlayBodyReanim(ownerNowNs, ReanimTrackId::anim_unarmed_idle, ReanimLoopType::REANIM_LOOP, 20, aBodyReanim->Definition()->mFPS);
             mShootingEndTimeNs = 0;
             return;
         }
     }
     else if (aBodyReanim && aBodyReanim->mLoopCount > 0)
     {
-        PlayIdleAnim(ownerNowNs, aBodyReanim->mDefinition->mFPS);
+        PlayIdleAnim(ownerNowNs, aBodyReanim->Definition()->mFPS);
         mShootingEndTimeNs = 0;
         return;
     }

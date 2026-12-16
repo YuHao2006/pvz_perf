@@ -655,7 +655,7 @@ void RealConsumers(int reanimationIndex, int particleIndex)
 {
     Reanimation animation;
     animation.ReanimationInitializeType(0, 0, static_cast<ReanimationType>(reanimationIndex), 0);
-    Require(animation.mDefinition == &Definitions::Reanimations[reanimationIndex] &&
+    Require(animation.Definition() == &Definitions::Reanimations[reanimationIndex] &&
         animation.mTrackInstances, "Real reanimation did not borrow the static definition");
     TodParticleData data;
     data.Initialize();
@@ -663,7 +663,7 @@ void RealConsumers(int reanimationIndex, int particleIndex)
     TodParticleHolder holder(&data);
     auto* system = holder.AllocParticleCluster(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ParticleEffect>(particleIndex), 0, 0);
     Require(system && system->Definition() == &Definitions::Particles[particleIndex] &&
-        system->EmitterRosterCount() > 0 && system->EmitterRosterEmitterAt(0)->mEmitterDef ==
+        system->EmitterRosterCount() > 0 && system->EmitterRosterEmitterAt(0)->EmitterDefinition() ==
         Definitions::Particles[particleIndex].mEmitterDefs,
         "Real particle system did not borrow the static emitter backing");
 }
@@ -798,7 +798,7 @@ void ReanimationIntegerPlayback()
         Require(reference.RootMotion(ReanimTrackId::_ground, 15.0f) == future,
             "Production future root sample differs from actual elapsed playback");
         const auto analytic = [&reference, loop, expectedWraps, expectedPhase](bool clipped) {
-            const auto* keys = reference.mDefinition->mTracks.tracks[
+            const auto* keys = reference.Definition()->mTracks.tracks[
                 reference.FindTrackIndex(ReanimTrackId::_ground)].mTransforms.mTransforms;
             const int count = reference.mFrameCount;
             const int intervals = loop == ReanimLoopType::REANIM_LOOP_FULL_LAST_FRAME ? count : count - 1;

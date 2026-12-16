@@ -55,11 +55,13 @@ struct Scenario {
     int start=0,count=0;
     Scenario(ReanimationType type,const char* label,float r):name(label),rate(r) {
         animation.mReanimationType=type;
-        animation.mDefinition=&GeneratedDefinitions::Reanimations[int(type)];
+
+        gReanimatorDefArray = GeneratedDefinitions::Reanimations;
+        gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
         animation.mDead=true;
         animation.GetFramesForLayer(ReanimTrackId::anim_walk,start,count);
         const auto index=animation.FindTrackIndex(ReanimTrackId::_ground);
-        keys=animation.mDefinition->mTracks.tracks[index].mTransforms.mTransforms;
+        keys=animation.Definition()->mTracks.tracks[index].mTransforms.mTransforms;
         Require(keys&&count>1,"Missing authored CPU ground track");
         animation.mFrameStart=start; animation.mFrameCount=count;
         animation.mAnimRate=rate; animation.mLoopType=REANIM_LOOP;

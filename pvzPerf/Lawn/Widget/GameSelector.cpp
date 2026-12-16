@@ -1383,7 +1383,7 @@ void GameSelector::ClickedAdventure()
 	aHandReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 	mHandReanimID = mApp->ReanimationGetID(aHandReanim);
 	mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
-	for (int i = 0; i < aHandReanim->mDefinition->mTracks.count; i++)
+	for (int i = 0; i < aHandReanim->Definition()->mTracks.count; i++)
 		if (ReanimTrackRanges::rock.Contains(aHandReanim->GetTrackId(i)))
 			aHandReanim->mTrackInstances[i].mIgnoreClipRect = true;
 }

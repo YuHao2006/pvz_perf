@@ -29,8 +29,10 @@ struct Snapshot {
     Snapshot() {
         auto& a=animation;
         a.mReanimationType=ReanimationType::REANIM_ZOMBIE;
-        a.mDefinition=&GeneratedDefinitions::Reanimations[int(a.mReanimationType)];
-        tracks.resize(a.mDefinition->mTracks.count);a.mTrackInstances=tracks.data();
+
+        gReanimatorDefArray = GeneratedDefinitions::Reanimations;
+        gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
+        tracks.resize(a.Definition()->mTracks.count);a.mTrackInstances=tracks.data();
         a.GetFramesForLayer(ReanimTrackId::anim_walk,a.mFrameStart,a.mFrameCount);
         a.mAnimRate=12;a.mLoopType=REANIM_LOOP;
         a.mFramePeriodNs=ReanimClock::PeriodFromRate(a.mFrameCount,a.mAnimRate)/(a.mFrameCount-1);
@@ -57,9 +59,9 @@ struct Domain {
             auto& a=s->animation;
             a.Advance(now-(a.mStartTimeNs+a.mFrameAgeNs));
             ReanimatorFrameTime time;a.GetFrameTime(&time);
-            for(int track=0;track<a.mDefinition->mTracks.count;++track) {
+            for(int track=0;track<a.Definition()->mTracks.count;++track) {
                 if(VisibleOnly) {
-                    const auto& before=a.mDefinition->mTracks.tracks[track].mTransforms.mTransforms[time.mAnimFrameBeforeInt];
+                    const auto& before=a.Definition()->mTracks.tracks[track].mTransforms.mTransforms[time.mAnimFrameBeforeInt];
                     if(before.mFrame<0 || before.mImageSlot==0)continue;
                 }
                 ReanimatorTransform transform;

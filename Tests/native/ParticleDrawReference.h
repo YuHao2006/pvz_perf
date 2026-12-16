@@ -22,6 +22,37 @@
 namespace ParticleDrawReference
 {
 // A test-owned copy keeps input mutations separate from the runtime definition.
+struct ScopedDefinition
+{
+    TodParticleEmitter& emitter;
+    TodParticleCluster* original;
+    TodParticleDefinition local;
+    TodParticleCluster group;
+    std::uint16_t index;
+
+    ScopedDefinition(TodParticleEmitter& target, TodParticleHolder& owner, TodEmitterDefinition& definition)
+        : emitter(target), original(target.mParticleCluster), index(target.mDefinitionIndex)
+    {
+        if (original && original->Definition()) local = *original->Definition();
+        local.mEmitterDefs = &definition;
+        local.mEmitterDefCount = 1;
+        group.mParticleHolder = &owner;
+        group.mSlot = UINT16_MAX;
+        group.mHasCustomDefinition = true;
+        group.mVariant = original ? original->mVariant : 0;
+        owner.mCustomDefinitions.emplace_back(group.mSlot, &local);
+        emitter.mParticleCluster = &group;
+        emitter.mDefinitionIndex = 0;
+    }
+
+    ~ScopedDefinition()
+    {
+        emitter.mParticleCluster = original;
+        emitter.mDefinitionIndex = index;
+        group.mParticleHolder->mCustomDefinitions.pop_back();
+    }
+};
+
 struct EmitterRenderData
 {
     FloatParameterTrack mSystemRed{}, mSystemGreen{}, mSystemBlue{}, mSystemAlpha{}, mSystemBrightness{};
@@ -126,7 +157,7 @@ inline float CrossFadeLerp(float theFrom, float theTo, bool theFromIsSet, bool t
 inline bool GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theParams, std::int64_t nowNs)
 {
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
-	TodEmitterDefinition* aDef = aEmitter->mEmitterDef;
+	TodEmitterDefinition* aDef = aEmitter->EmitterDefinition();
 	const auto& render = RenderData(*aDef);
 
 	// P5-④ 快路：def 无任何已设渲染轨且覆写全默认——直给标准渲染参数，
@@ -261,7 +292,7 @@ inline bool GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theP
 inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& theColor, ParticleRenderParams* theParams, TodTriangleGroup* theTriangleGroup, std::int64_t nowNs)
 {
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
-	TodEmitterDefinition* aEmitterDef = aEmitter->mEmitterDef;
+	TodEmitterDefinition* aEmitterDef = aEmitter->EmitterDefinition();
 	const auto& render = RenderData(*aEmitterDef);
 	if (!aEmitterDef->mImageRectCount)
 		return;

@@ -30,16 +30,9 @@ void Same(float actual, float expected, const char* message)
 
 void CompareDefaultRender(TodParticleEmitter& emitter, TodParticle& particle)
 {
-    auto localDefinition = *emitter.mEmitterDef;
-    auto* originalDefinition = emitter.mEmitterDef;
-    emitter.mEmitterDef = &localDefinition;
-    // The generated definition stays immutable. Force the ordinary evaluator
-    // only on this local copy to establish the omitted-track defaults.
-    struct Restore {
-        TodParticleEmitter& emitter;
-        TodEmitterDefinition* definition;
-        ~Restore() { emitter.mEmitterDef = definition; }
-    } restore{emitter, originalDefinition};
+    auto localDefinition = *emitter.EmitterDefinition();
+    auto* originalDefinition = emitter.EmitterDefinition();
+    ParticleDrawReference::ScopedDefinition binding(emitter, *emitter.mParticleCluster->mParticleHolder, localDefinition);
     auto renderData = ParticleDrawReference::RenderData(*originalDefinition);
     ParticleDrawReference::BindRenderData(localDefinition, renderData);
     ParticleRenderParams fast{};
@@ -83,9 +76,9 @@ void PoolSparklyBirthPositions(TodParticleHolder& holder)
     for (int index = 0; index < 2; ++index)
     {
         auto* emitter = system->EmitterRosterEmitterAt(index);
-        Require(emitter->mEmitterDef == &definition.mEmitterDefs[index],
+        Require(emitter->EmitterDefinition() == &definition.mEmitterDefs[index],
             "PoolSparkly emitter order differs from authored definition");
-        const auto& d = *emitter->mEmitterDef;
+        const auto& d = *emitter->EmitterDefinition();
         Same(emitter->mSystemCenter.x, 450.f, "PoolSparkly board x anchor changed");
         Same(emitter->mSystemCenter.y, 295.f, "PoolSparkly board y anchor changed");
         Require(d.mEmitterType == EmitterType::EMITTER_BOX, "PoolSparkly requires box emission");
@@ -143,7 +136,7 @@ void PowieCloudBirthParameters(TodParticleCluster& system)
     for (int index = 0; index < 2; ++index)
     {
         auto* emitter = system.EmitterRosterEmitterAt(index);
-        const auto& d = *emitter->mEmitterDef;
+        const auto& d = *emitter->EmitterDefinition();
         Require(d.mNameId == (index == 0 ? ParticleEmitterName::powiesmallclouds :
             ParticleEmitterName::powiebigclouds), "Powie cloud emitter order changed");
         // These are authored expectations from the original Powie.xml, not
@@ -218,7 +211,7 @@ void ParticleRenderParamsChecks()
     for (int i = 0; i < system->EmitterRosterCount(); ++i)
     {
         auto* emitter = system->EmitterRosterEmitterAt(i);
-        if (emitter->mEmitterDef->mNameId == ParticleEmitterName::powieword)
+        if (emitter->EmitterDefinition()->mNameId == ParticleEmitterName::powieword)
             word = emitter;
     }
     Require(word && word->ParticleRosterCount() == 1, "PowieWord must spawn its visible particle");
@@ -244,8 +237,11 @@ void ParticleRenderParamsChecks()
             if (ParticleDrawReference::RenderData(emitterDefinition).mRenderTrackMask != 0) continue;
             const unsigned emitterId = holder.mEmitters.DataArrayAllocContiguous(1);
             auto& emitter = *holder.mEmitters.DataArrayGet(emitterId);
-            emitter.mEmitterDef = &emitterDefinition;
-            emitter.mParticleCluster = system;
+            TodParticleCluster catalog;
+            catalog.mEffectType = static_cast<ParticleEffect>(&effect - GeneratedDefinitions::Particles);
+            catalog.mParticleHolder = &holder;
+            emitter.mParticleCluster = &catalog;
+            emitter.mDefinitionIndex = static_cast<std::uint16_t>(i);
             emitter.mColorOverride = Color::White;
             emitter.mScaleOverride = 1.f;
             emitter.mSystemDurationNs = std::int64_t(100) * 10'000'000;

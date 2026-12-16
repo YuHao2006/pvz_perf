@@ -1032,7 +1032,7 @@ void Zombie::ReanimIgnoreClipRect(ReanimTrackId theTrackId, bool theIgnoreClipRe
         return;
 
     // 同名（同枚举）轨道全部设置，与原 stricmp 全扫语义一致。
-    for (int i = 0; i < aBodyReanim->mDefinition->mTracks.count; i++)
+    for (int i = 0; i < aBodyReanim->Definition()->mTracks.count; i++)
     {
         if (aBodyReanim->GetTrackId(i) == theTrackId)
         {
@@ -1048,7 +1048,7 @@ void Zombie::ReanimReenableClipping()
     if (aBodyReanim == nullptr)
         return;
 
-    for (int i = 0; i < aBodyReanim->mDefinition->mTracks.count; i++)
+    for (int i = 0; i < aBodyReanim->Definition()->mTracks.count; i++)
     {
         aBodyReanim->mTrackInstances[i].mIgnoreClipRect = false;
     }
@@ -7011,7 +7011,7 @@ void Zombie::UpdateAnimSpeed(std::int64_t ownerNowNs)
         }
         else if (aBodyReanim->TrackExists(ReanimTrackId::_ground))
         {
-            ReanimatorTrack* aTrack = &aBodyReanim->mDefinition->mTracks.tracks[aBodyReanim->FindTrackIndex(ReanimTrackId::_ground)];
+            ReanimatorTrack* aTrack = &aBodyReanim->Definition()->mTracks.tracks[aBodyReanim->FindTrackIndex(ReanimTrackId::_ground)];
             if (!aTrack->mTransforms.mTransforms)
                 throw std::logic_error("Zombie::UpdateAnimSpeed requires CPU _ground keyframes");
             const double aDistance = static_cast<double>(
@@ -8896,7 +8896,7 @@ void Zombie::BalloonPropellerHatSpin(bool theSpinning)
         if (theSpinning)
         {
 
-            aPropellerReanim->ApplyRate(aPropellerReanim->mDefinition->mFPS);
+            aPropellerReanim->ApplyRate(aPropellerReanim->Definition()->mFPS);
         }
         else
         {

@@ -81,6 +81,7 @@ public:
     std::uint32_t*                  mVariantActionCounts = nullptr;
     std::uint32_t*                  mVariantOptions = nullptr;
 };
+extern unsigned int gReanimatorDefCount;
 extern ReanimatorDefinition* gReanimatorDefArray;   //[0x6A9EE8]
 
 struct AttacherSegmentRT final
@@ -296,7 +297,13 @@ public:
     std::int64_t                    mLastFrameNs;
     double                          mRootDisplacement; // Completed _ground displacement, including mRootFrameScale.
     std::int64_t                    mFrameAgeNs; // Cached nanosecond remainder inside mCurrentFrame, not an update timestamp.
-    ReanimatorDefinition*           mDefinition;
+    ReanimatorDefinition* Definition() const noexcept
+    {
+        if (mHasCustomDefinition) return CustomDefinition();
+        const auto type = static_cast<unsigned>(mReanimationType);
+        return gReanimatorDefArray && type < gReanimatorDefCount ? &gReanimatorDefArray[type] : nullptr;
+    }
+    ReanimatorDefinition* CustomDefinition() const noexcept;
     ReanimatorTrackInstance*        mTrackInstances;
     ReanimationHolder*              mReanimationHolder;
     int                             mCurrentFrame;
@@ -332,7 +339,8 @@ public:
     bool                            mEnableExtraAdditiveDraw;
     bool                            mEnableExtraOverlayDraw;
     bool                            mHasLastFrame;
-    unsigned char                   mPendingTiming; // bit 0: prepared pose; bit 1: pending child interval
+    unsigned char                   mPendingTiming : 2; // bit 0: prepared pose; bit 1: pending child interval
+    unsigned char                   mHasCustomDefinition : 1 = false;
 
 public:
     Reanimation();

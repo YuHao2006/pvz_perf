@@ -187,8 +187,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         {
             auto* emitter = particle->EmitterRosterEmitterAt(i);
             Require(emitter->mParticleCluster == particle &&
-                emitter->mEmitterDef >= particle->Definition()->mEmitterDefs &&
-                emitter->mEmitterDef < particle->Definition()->mEmitterDefs + particle->Definition()->mEmitterDefCount,
+                emitter->EmitterDefinition() >= particle->Definition()->mEmitterDefs &&
+                emitter->EmitterDefinition() < particle->Definition()->mEmitterDefs + particle->Definition()->mEmitterDefCount,
                 "Loaded emitter definition/owner is inconsistent");
         }
         ++variants;
@@ -200,7 +200,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         {
             Require(reanimation->mReanimationType >= 0 &&
                 reanimation->mReanimationType < ReanimationType::NUM_REANIMS &&
-                reanimation->mDefinition == &gReanimatorDefArray[reanimation->mReanimationType] &&
+                reanimation->Definition() == &gReanimatorDefArray[reanimation->mReanimationType] &&
                 reanimation->mVariant < reanimation->AppearanceStateCount(),
                 "Loaded reanimation root/variant identity is inconsistent");
             snapshot.emplace_back(static_cast<int>(reanimation->mReanimationType), reanimation->mVariant);
@@ -435,7 +435,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     for (int i=0;i<positionSystem->EmitterRosterCount();++i)
     {
         auto* emitter=positionSystem->EmitterRosterEmitterAt(i);
-        if (!emitter->mEmitterDef->mSystemFields.count) continue;
+        if (!emitter->EmitterDefinition()->mSystemFields.count) continue;
         emitter->mSystemDurationNs=60'000'000'000;
         const auto ownerNow = static_cast<std::int64_t>(board.mLevelTimeNs);
         positionSystem->Update(16'000'000, ownerNow + 16'000'000, ownerNow);
@@ -459,8 +459,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         particleTimes.assign(PARTICLE_CLUSTER_CAPACITY, static_cast<std::int64_t>(board.mLevelTimeNs));
         Reanimation* animation = nullptr;
         while (holder->mReanimations.IterateNext(animation))
-            if (animation->mDefinition && animation->mTrackInstances)
-                for (int track = 0; track < animation->mDefinition->mTracks.count; ++track)
+            if (animation->Definition() && animation->mTrackInstances)
+                for (int track = 0; track < animation->Definition()->mTracks.count; ++track)
                     if (auto* attached = app.mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
                         static_cast<unsigned int>(animation->mTrackInstances[track].mAttachmentID)))
                         for (int i = 0; i < attached->mNumEffects; ++i)

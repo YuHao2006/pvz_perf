@@ -533,7 +533,7 @@ void CreditScreen::PreLoadCredits()
 void CreditScreen::GetTiming(CreditsTiming** theBeforeTiming, CreditsTiming** theAfterTiming, float* theFraction)
 {
     Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
-    float aFrameCount = aCreditsReanim->mDefinition->mTracks.tracks->mTransforms.count * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) - 1.0f;
+    float aFrameCount = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) - 1.0f;
     if (mCreditsPhase == CreditsPhase::CREDITS_MAIN1)
     {
         aFrameCount += 2.0f;
@@ -690,7 +690,7 @@ static void DrawIrisBorder(Graphics* g, Reanimation* movie)
     ReanimatorTransform transform;
     movie->GetCurrentTransform(index,&transform);
     if(transform.mFrame<0 || transform.mImageSlot==0 || transform.mAlpha<=0) return;
-    const auto& region=movie->mDefinition->mImageRects[transform.mImageSlot];
+    const auto& region=movie->Definition()->mImageRects[transform.mImageSlot];
     SexyTransform2D matrix;
     movie->GetTrackMatrix(index,matrix);
     const float halfWidth=(std::abs(matrix.m00)*region.mWidth+std::abs(matrix.m01)*region.mHeight)*0.5f;
@@ -729,7 +729,7 @@ void CreditScreen::DrawFogEffect(Graphics* g, float theTime)
             // 本格浓雾纵坐标 = 行 * 85 + 200
             float aPosY = y * 85 + 200.0f;
             // 开始计算周期变化的颜色，aAnimTime 为 MV 动画播放至当前时刻需要的时间（秒数）
-            float aAnimTime = aCreditsReanim->mDefinition->mTracks.tracks->mTransforms.count * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) / (aCreditsReanim->mAnimRate * SECONDS_PER_UPDATE);
+            float aAnimTime = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) / (aCreditsReanim->mAnimRate * SECONDS_PER_UPDATE);
             float aTime = aAnimTime * PI * 2;
             // 与行、列有关的初始相位
             float aPhaseX = 6 * PI * x / 14;
@@ -846,7 +846,7 @@ void CreditScreen::Draw(Graphics* destination)
     Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
     const double aPlaybackPhase = static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) /
         aCreditsReanim->mPeriodNs;
-    int aFrameCount = aCreditsReanim->mDefinition->mTracks.tracks->mTransforms.count - 1;
+    int aFrameCount = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count - 1;
     float aFrameFactor = 1.0f / aFrameCount;
     int aBackground1Index = aCreditsReanim->FindTrackIndex(ReanimTrackId::Background);
     ReanimatorTransform aTransformBackground1;
@@ -885,7 +885,7 @@ void CreditScreen::Draw(Graphics* destination)
         
         if (aTransformBackground2.mFrame != -1.0f)
         {
-            const TextureRegion& aRegion = aCreditsReanim->mDefinition->mImageRects[aTransformBackground2.mImageSlot];
+            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground2.mImageSlot];
             aBackground2G.ClipRect(aTransformBackground2.mTransX, aTransformBackground2.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
             aBackground2G.DrawImageF(IMAGE_BACKGROUND1, aTransformBackground2.mTransX - BOARD_WIDTH / 2, aTransformBackground2.mTransY - BOARD_HEIGHT / 2);
             aBackground2G.mClipRect = movieClip;
@@ -893,7 +893,7 @@ void CreditScreen::Draw(Graphics* destination)
         if (aTransformBackground3.mFrame != -1.0f)
         {
             Graphics aBackground3G(*g);
-            const TextureRegion& aRegion = aCreditsReanim->mDefinition->mImageRects[aTransformBackground3.mImageSlot];
+            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground3.mImageSlot];
             aBackground3G.ClipRect(aTransformBackground3.mTransX, aTransformBackground3.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
             // 1073 00438CE8: this window crops a different part of the same yard.
             aBackground3G.DrawImageF(IMAGE_BACKGROUND1, aTransformBackground3.mTransX - 600.0f, aTransformBackground3.mTransY - 300.0f);
@@ -901,7 +901,7 @@ void CreditScreen::Draw(Graphics* destination)
         if (aTransformBackground4.mFrame != -1.0f)
         {
             Graphics aBackground4G(*g);
-            const TextureRegion& aRegion = aCreditsReanim->mDefinition->mImageRects[aTransformBackground4.mImageSlot];
+            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground4.mImageSlot];
             aBackground4G.ClipRect(aTransformBackground4.mTransX, aTransformBackground4.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
             aBackground4G.DrawImageF(IMAGE_BACKGROUND2, aTransformBackground4.mTransX - BOARD_WIDTH / 2, aTransformBackground4.mTransY - BOARD_HEIGHT / 2);
         }
@@ -921,7 +921,7 @@ void CreditScreen::Draw(Graphics* destination)
         if (aTransformBackground1.mFrame != -1.0f)
         {
             Graphics aBackground1G(*g);
-            const TextureRegion& aRegion = aCreditsReanim->mDefinition->mImageRects[aTransformBackground1.mImageSlot];
+            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground1.mImageSlot];
             aBackground1G.ClipRect(aTransformBackground1.mTransX, aTransformBackground1.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
             // 1073 00438F42/00438F61: the tricycle scene uses (-80, -360).
             aBackground1G.DrawImageF(IMAGE_BACKGROUND1, aTransformBackground1.mTransX - 80.0f, aTransformBackground1.mTransY - 360.0f);
@@ -931,7 +931,7 @@ void CreditScreen::Draw(Graphics* destination)
             Graphics aBackground3G(*g);
             aBackground3G.mTransX += aTransformBackground3.mTransX - 20.0f;
             aBackground3G.mTransY += aTransformBackground3.mTransY - 260.0f;
-            const TextureRegion& aRegion = aCreditsReanim->mDefinition->mImageRects[aTransformBackground3.mImageSlot];
+            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground3.mImageSlot];
             aBackground3G.ClipRect(20, 260, aRegion.mWidth - 1, aRegion.mHeight - 1);
             aBackground3G.DrawImageF(IMAGE_BACKGROUND3, -220.0f, 0.0f);
             // The map already includes the static pool surface.
@@ -940,7 +940,7 @@ void CreditScreen::Draw(Graphics* destination)
         if (aTransformBackground4.mFrame != -1.0f)
         {
             Graphics aBackground4G(*g);
-            const TextureRegion& aRegion = aCreditsReanim->mDefinition->mImageRects[aTransformBackground4.mImageSlot];
+            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground4.mImageSlot];
             aBackground4G.ClipRect(aTransformBackground4.mTransX, aTransformBackground4.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
             aBackground4G.DrawImageF(IMAGE_BACKGROUND2, aTransformBackground4.mTransX - BOARD_WIDTH / 2, aTransformBackground4.mTransY - BOARD_HEIGHT / 2);
         }
@@ -1033,7 +1033,7 @@ void CreditScreen::Draw(Graphics* destination)
         g->ClipRect(48, 0, BOARD_WIDTH, BOARD_HEIGHT);
     if (aDrawDiscoLights)
     {
-        float aDiscoTime = aCreditsReanim->mDefinition->mTracks.tracks->mTransforms.count * aPlaybackPhase / (aCreditsReanim->mAnimRate);
+        float aDiscoTime = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count * aPlaybackPhase / (aCreditsReanim->mAnimRate);
         DrawDisco(g, 600.0f, 450.0f, aDiscoTime);
         DrawDisco(g, 200.0f, 450.0f, aDiscoTime);
     }
@@ -1084,7 +1084,7 @@ Reanimation* CreditScreen::FindSubReanim(Reanimation* theReanim, ReanimationType
     if (theReanim->mReanimationType == theReanimType)
         return theReanim;
 
-    for (int i = 0; i < theReanim->mDefinition->mTracks.count; i++)
+    for (int i = 0; i < theReanim->Definition()->mTracks.count; i++)
     {
         Reanimation* aReanimation = FindReanimAttachment(theReanim->mTrackInstances[i].mAttachmentID);
         if (aReanimation != nullptr)
@@ -1116,7 +1116,7 @@ void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
     {
         if (mCreditsPhase == CreditsPhase::CREDITS_MAIN3)
         {
-            int aFrameCount = aCreditsReanim->mDefinition->mTracks.tracks->mTransforms.count - 1;
+            int aFrameCount = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count - 1;
             float aFrameFactor = 1.0f / aFrameCount;
             if ((static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) > aFrameFactor * 200.0f)
             {
@@ -1174,7 +1174,7 @@ void CreditScreen::Update()
     {
         Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
         int aDurationSinceStart = mTimerSinceStart.GetDuration();
-        int aDurationReanimation = (aCreditsReanim->mDefinition->mTracks.tracks->mTransforms.count * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) / (aCreditsReanim->mAnimRate)) * 1000.0f;
+        int aDurationReanimation = (aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) / (aCreditsReanim->mAnimRate)) * 1000.0f;
         if (mCreditsPhase == CreditsPhase::CREDITS_MAIN2)
         {
             aDurationReanimation += 57142;
@@ -1236,7 +1236,7 @@ void CreditScreen::StopPoolSparkles()
 void CreditScreen::UpdatePoolSparkles(Reanimation& movie, std::uint64_t deltaNs, std::int64_t nowNs)
 {
     const double phase = static_cast<double>(movie.SamplePlayback().phaseNs) / movie.mPeriodNs;
-    const float factor = 1.0f / (movie.mDefinition->mTracks.tracks->mTransforms.count - 1);
+    const float factor = 1.0f / (movie.Definition()->mTracks.tracks->mTransforms.count - 1);
     const auto visible = [&](ReanimTrackId track) {
         ReanimatorTransform transform;
         movie.GetCurrentTransform(movie.FindTrackIndex(track), &transform);
@@ -1284,7 +1284,7 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     visualNowNs = ReanimClock::Add(visualNowNs, static_cast<std::int64_t>(deltaNs));
 
     Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
-    const int aFrameCount = aCreditsReanim->mDefinition->mTracks.tracks->mTransforms.count - 1;
+    const int aFrameCount = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count - 1;
     float aFrameFactor = 1.0f / aFrameCount;
 
     aCreditsReanim->UpdateAt(visualNowNs, deltaNs);
@@ -1627,7 +1627,7 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
 //0x437F20
 void CreditScreen::TurnOffTongues(Reanimation* theReanim, int aParentTrack)
 {
-    for (int aTrackIndex = 0; aTrackIndex < theReanim->mDefinition->mTracks.count; aTrackIndex++)
+    for (int aTrackIndex = 0; aTrackIndex < theReanim->Definition()->mTracks.count; aTrackIndex++)
     {
         ReanimatorTrackInstance* aTrackInstance = &theReanim->mTrackInstances[aTrackIndex];
         if (theReanim->mReanimationType == ReanimationType::REANIM_ZOMBIE_CREDITS_DANCE &&
@@ -1662,7 +1662,7 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
         aReanim = PlayReanim((int)thePhase + 1);
     }
 
-    float aFrameFactor = 1.0f / (aReanim->mDefinition->mTracks.tracks->mTransforms.count - 1);
+    float aFrameFactor = 1.0f / (aReanim->Definition()->mTracks.tracks->mTransforms.count - 1);
     int aMusicOffset = theFrame * 12142.0f;
     int aJumpMilliseconds = theFrame * 1000.0f / 7.0f;
 
@@ -1760,7 +1760,7 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
     }
     else
     {
-        aReanim->Seek(theFrame, aReanim->mDefinition->mTracks.tracks->mTransforms.count - 1);
+        aReanim->Seek(theFrame, aReanim->Definition()->mTracks.tracks->mTransforms.count - 1);
     }
 
     mCreditsPhase = thePhase;

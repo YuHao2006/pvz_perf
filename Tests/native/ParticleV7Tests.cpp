@@ -235,7 +235,7 @@ std::vector<std::uint64_t> Snapshot(const Scene& scene)
             integer(ParticleLifeAgeAt(OwnerTime(particle.mParticleEmitter->mParticleCluster), particle.mBirthTimeNs, particle.mParticleDurationNs));
             integer(ReanimClock::Subtract(OwnerTime(particle.mParticleEmitter->mParticleCluster), particle.mAnimationBirthTimeNs));
             integer(particle.mAnimationSampleIntegral);
-            integer(TodParticleAnimationPhase(particle, emitter.mEmitterDef->mAnimationRate, OwnerTime(scene.system)));
+            integer(TodParticleAnimationPhase(particle, emitter.EmitterDefinition()->mAnimationRate, OwnerTime(scene.system)));
             integer(particle.mRandomSeed);
             integer(particle.mImageFrame);
             vector(particle.mPosition);
@@ -508,11 +508,12 @@ void TestExplicitParticleTime()
     Require(OwnerTime(scene.system) == -9'000'000'000,
         "particle evaluation unexpectedly wrote the system clock");
 
-    TodEmitterDefinition targetDef = scene.emitter;
+    auto& targetDef = scene.definitions[1];
+    targetDef = scene.emitter;
     FloatParameterTrackNode fadeNode[]{ {0.0, 25.0f, 25.0f, 1, 1} };
     targetDef.mCrossFadeDuration = {fadeNode, 1};
     auto* target = scene.system->AppendEmitter();
-    target->TodEmitterInitialize(100, 200, scene.system, &targetDef, now);
+    target->TodEmitterInitialize(100, 200, scene.system, now, 1);
     Require(target->mBirthTimeNs == now,
         "crossfade emitter did not use the explicit birth timestamp");
     scene.Emitter()->CrossFadeEmitter(target, now);
@@ -572,7 +573,7 @@ void TestCrossfade()
     definitions[0].mOnDurationEmitterIndex = 1;
     scene.definition.mEmitterDefs = definitions;
     scene.definition.mEmitterDefCount = 2;
-    scene.Emitter()->mEmitterDef = definitions;
+    Require(scene.Emitter()->EmitterDefinition() == definitions, "Emitter definition index did not follow the custom catalog");
     auto* source = scene.Spawn();
     source->mParticleDurationNs = 100'000'000;
     RefreshParticleLifeFraction(*source, OwnerTime(source->mParticleEmitter->mParticleCluster));
@@ -591,10 +592,11 @@ void TestCrossfade()
         "crossfade target failed next actual delta");
 
     Scene existing(-1, false, 100, true);
-    TodEmitterDefinition targetDef = existing.emitter;
+    auto& targetDef = existing.definitions[1];
+    targetDef = existing.emitter;
     targetDef.mCrossFadeDuration = {&fade, 1};
     auto* targetEmitter = existing.system->AppendEmitter();
-    targetEmitter->TodEmitterInitialize(100, 200, existing.system, &targetDef, OwnerTime(existing.system));
+    targetEmitter->TodEmitterInitialize(100, 200, existing.system, OwnerTime(existing.system), 1);
     existing.Emitter()->CrossFadeEmitter(targetEmitter, OwnerTime(existing.system));
     StepSystem(existing.system, 20'000'000, ReanimClock::Add(OwnerTime(existing.system), static_cast<std::int64_t>(20'000'000)));
     Require(existing.Emitter()->mCrossFadeEndTimeNs - OwnerTime(existing.system) == 80'000'000,
@@ -629,7 +631,7 @@ void TestSystemPositionDeltas()
     fields[1].mX = fields[1].mY = {second, 2};
     scene.emitter.mSystemFields = {fields, 2};
     auto* emitter = scene.Emitter();
-    emitter->TodEmitterInitialize(1000, -1000, scene.system, &scene.emitter, OwnerTime(scene.system));
+    emitter->TodEmitterInitialize(1000, -1000, scene.system, OwnerTime(scene.system), 0);
     // Two authored position fields sum to (3.25 + 12.5*t, -4.75 - 9.5*t).
     // Birth applies the first sample once. Later calls add sample differences
     // to the current float center; they do not reconstruct an absolute origin.
@@ -806,8 +808,8 @@ void TestPendingBatchDeletion()
     auto* target = scene.Emitter();
     auto* source = scene.system->AppendEmitter();
     Require(source != nullptr, "missing crossfade source");
-    auto sourceDef = scene.emitter;
-    source->TodEmitterInitialize(100, 200, scene.system, &sourceDef, 0);
+    scene.definitions[1] = scene.emitter;
+    source->TodEmitterInitialize(100, 200, scene.system, 0, 1);
     scene.emitter.mCrossFadeDuration = {scene.values, 1};
     scene.values[5].mLow = scene.values[5].mHigh = 6;
     source->UpdateSpawning(0, 0);
@@ -893,7 +895,7 @@ void TestEmitterSlotOrder()
                 "Emitters must share one power-of-two block");
         for (unsigned i = 0; i < count; ++i)
             Require(system->EmitterRosterEmitterAt(i) == &slots[i] &&
-                    system->EmitterRosterEmitterAt(i)->mEmitterDef == &defs[i], "Emitter order changed");
+                    system->EmitterRosterEmitterAt(i)->EmitterDefinition() == &defs[i], "Emitter order changed");
         for (unsigned i = count; i < capacity; ++i)
             Require(system->AppendEmitter() == &slots[i], "Cannot use reserved slot");
         Require(!system->AppendEmitter() && pool.mSize == capacity, "Full block grew");

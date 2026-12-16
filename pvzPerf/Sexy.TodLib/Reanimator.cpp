@@ -36,7 +36,7 @@ static void ConfigureFramePeriod(Reanimation& animation, std::int64_t requestedP
 static void BindFramePosition(Reanimation& animation, std::int64_t nowNs,
     std::int64_t phaseNs);
 
-static unsigned int gReanimatorDefCount;                     //[0x6A9EE4]
+unsigned int gReanimatorDefCount;                     //[0x6A9EE4]
 ReanimatorDefinition* gReanimatorDefArray;   //[0x6A9EE8]
 static unsigned int gReanimationParamArraySize;              //[0x6A9EEC]
 
@@ -280,7 +280,6 @@ Reanimation::Reanimation()
 	mPeriodNs = 1;
 	mAnimRate = 12.0f;
 	mPlaybackGeneration = 0;
-	mDefinition = nullptr;
 	mLoopType = ReanimLoopType::REANIM_PLAY_ONCE;
 	mLastFrameNs = 0;
 	mCycleCrossings = 0;
@@ -311,6 +310,17 @@ Reanimation::Reanimation()
 	mVariant = 0;
 }
 
+// Only non-catalog animations need a borrowed definition. The binding lasts
+// until their tracks are released and has no portable save identity.
+static std::vector<std::pair<const Reanimation*, ReanimatorDefinition*>> gCustomAnimations;
+
+ReanimatorDefinition* Reanimation::CustomDefinition() const noexcept
+{
+    for (const auto& [animation, definition] : gCustomAnimations)
+        if (animation == this) return definition;
+    return nullptr;
+}
+
 //0x471A20
 Reanimation::~Reanimation()
 {
@@ -323,10 +333,15 @@ void Reanimation::ReanimationDelete()
 	TOD_ASSERT(mDead);
 	if (mTrackInstances != nullptr)
 	{
-		int aItemSize = mDefinition->mTracks.count * sizeof(ReanimatorTrackInstance);
+		int aItemSize = Definition()->mTracks.count * sizeof(ReanimatorTrackInstance);
 		FindGlobalAllocator(aItemSize)->Free(mTrackInstances, aItemSize);  // 由 TodAllocator 回收动画轨道的内存区域
 		mTrackInstances = nullptr;
 	}
+    if (mHasCustomDefinition)
+    {
+        std::erase_if(gCustomAnimations, [this](const auto& entry) { return entry.first == this; });
+        mHasCustomDefinition = false;
+    }
 }
 
 //0x471A60
@@ -351,7 +366,11 @@ void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefini
 	mDead = false;
 	mOverlayMatrix.m02 = theX;
 	mOverlayMatrix.m12 = theY;
-	mDefinition = theDefinition;
+    if (Definition() != theDefinition)
+    {
+        gCustomAnimations.emplace_back(this, theDefinition);
+        mHasCustomDefinition = true;
+    }
 	mVariant = 0;
 	mAnimRate = theDefinition->mFPS;
 	mLastFrameNs = 0;
@@ -359,10 +378,10 @@ void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefini
 
 	if (theDefinition->mTracks.count != 0)
 	{
-		mFrameCount = mDefinition->mTracks.tracks[0].mTransforms.count;
+		mFrameCount = theDefinition->mTracks.tracks[0].mTransforms.count;
 		int aItemSize = theDefinition->mTracks.count * sizeof(ReanimatorTrackInstance);
 		mTrackInstances = (ReanimatorTrackInstance*)FindGlobalAllocator(aItemSize)->Calloc(aItemSize);  // 申请动画轨道实例数组所需的内存
-		for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)  // 遍历初始化数组中每个轨道实例
+		for (int aTrackIndex = 0; aTrackIndex < theDefinition->mTracks.count; aTrackIndex++)  // 遍历初始化数组中每个轨道实例
 		{
 			ReanimatorTrackInstance* aTrack = &mTrackInstances[aTrackIndex];
 			if (aTrack != nullptr)
@@ -603,8 +622,8 @@ void ReanimationHolder::BindAnimationTime(Reanimation& animation, ReanimTimeDoma
     if (domain == current) return;
     current = domain;
     animation.RebaseTime(nowNs);
-    if (!gEffectSystem || !animation.mDefinition || !animation.mTrackInstances) return;
-    for (int i=0;i<animation.mDefinition->mTracks.count;++i)
+    if (!gEffectSystem || !animation.Definition() || !animation.mTrackInstances) return;
+    for (int i=0;i<animation.Definition()->mTracks.count;++i)
         if (auto* attachment=gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
             static_cast<unsigned int>(animation.mTrackInstances[i].mAttachmentID)))
             for (int j=0;j<attachment->mNumEffects;++j)
@@ -678,11 +697,11 @@ void Reanimation::Advance(std::int64_t deltaNs)
 
 static double GroundCycleDisplacement(const Reanimation& animation)
 {
-    if (animation.mFrameCount <= 1 || !animation.mDefinition ||
+    if (animation.mFrameCount <= 1 || !animation.Definition() ||
         (unsigned int)animation.mReanimationType >= gReanimGroundTrackIndices.size()) return 0;
     const int index = gReanimGroundTrackIndices[(unsigned int)animation.mReanimationType];
     if (index < 0) return 0;
-    const auto* keys = animation.mDefinition->mTracks.tracks[index].mTransforms.mTransforms;
+    const auto* keys = animation.Definition()->mTracks.tracks[index].mTransforms.mTransforms;
     if (!keys) throw std::logic_error("ground displacement requires CPU keyframes");
     return (double(keys[animation.mFrameStart + animation.mFrameCount - 1].mTransX) -
         keys[animation.mFrameStart].mTransX) * animation.mRootFrameScale;
@@ -738,7 +757,7 @@ double Reanimation::RootMotion(ReanimTrackId trackId, float scale, std::int64_t 
         (unsigned int)mReanimationType < gReanimGroundTrackIndices.size() ?
         gReanimGroundTrackIndices[(unsigned int)mReanimationType] : -1;
     if (groundIndex < 0) throw std::logic_error("RootMotion requires a _ground track");
-    const auto* keys = mDefinition->mTracks.tracks[groundIndex].mTransforms.mTransforms;
+    const auto* keys = Definition()->mTracks.tracks[groundIndex].mTransforms.mTransforms;
     if (!keys) throw std::logic_error("RootMotion requires CPU keyframes");
     const auto now = (mStartTimeNs + mFrameAgeNs);
     const auto position = SampleFrameAt(now, offsetNs);
@@ -762,7 +781,7 @@ double Reanimation::RootMotionClamped(ReanimTrackId trackId, float scale,
     const int groundIndex = (unsigned int)mReanimationType < gReanimGroundTrackIndices.size() ?
         gReanimGroundTrackIndices[(unsigned int)mReanimationType] : -1;
     if (groundIndex < 0) throw std::logic_error("RootMotionClamped requires a _ground track");
-    const auto* keys = mDefinition->mTracks.tracks[groundIndex].mTransforms.mTransforms;
+    const auto* keys = Definition()->mTracks.tracks[groundIndex].mTransforms.mTransforms;
     if (!keys) throw std::logic_error("RootMotionClamped requires CPU keyframes");
     const auto now = (mStartTimeNs + mFrameAgeNs);
     const auto position = SampleFrameAt(now, offsetNs);
@@ -889,9 +908,9 @@ void ReanimMarkAttachmentIdRefOwner(AttachmentID& theAttachmentID)
 	auto& aPool = gEffectSystem->mReanimationHolder->mReanimations;
 	for (unsigned cursor = 0; aPool.IterateNext(cursor, aReanim);)
 	{
-		if (aReanim->mTrackInstances == nullptr || aReanim->mDefinition == nullptr)
+		if (aReanim->mTrackInstances == nullptr || aReanim->Definition() == nullptr)
 			continue;
-		const int aCount = aReanim->mDefinition->mTracks.count;
+		const int aCount = aReanim->Definition()->mTracks.count;
 		for (int i = 0; i < aCount; i++)
 			if (&aReanim->mTrackInstances[i].mAttachmentID == &theAttachmentID)
 			{
@@ -910,7 +929,7 @@ void Reanimation::RebuildTrackActivityMasks()
 	mGroupOccMask = 0;
 	if (mTrackInstances == nullptr)
 		return;
-	const int aCount = mDefinition->mTracks.count;
+	const int aCount = Definition()->mTracks.count;
 	for (int i = 0; i < aCount; i++)
 	{
 		ReanimatorTrackInstance& aTrack = mTrackInstances[i];
@@ -976,12 +995,13 @@ void Reanimation::GetCurrentTransform(int theTrackIndex, ReanimatorTransform* th
 //0x472020
 void Reanimation::GetTransformAtTime(int theTrackIndex, ReanimatorTransform* theTransform, const ReanimatorFrameTime* theFrameTime)
 {
-	TOD_ASSERT(theTrackIndex >= 0 && theTrackIndex < mDefinition->mTracks.count);
-	ReanimatorTrack* aTrack = &mDefinition->mTracks.tracks[theTrackIndex];
+	auto* const definition = Definition();
+	TOD_ASSERT(theTrackIndex >= 0 && theTrackIndex < definition->mTracks.count);
+	ReanimatorTrack* aTrack = &definition->mTracks.tracks[theTrackIndex];
 	if (aTrack->mTransforms.mTransforms == nullptr)
 		throw std::logic_error("GetTransformAtTime requires CPU keyframes for track index " +
 			std::to_string(theTrackIndex) + " (id " + std::to_string(static_cast<std::uint32_t>(aTrack->mTrackId)) + ")");
-	TOD_ASSERT(aTrack->mTransforms.count == mDefinition->mTracks.tracks[0].mTransforms.count);
+	TOD_ASSERT(aTrack->mTransforms.count == definition->mTracks.tracks[0].mTransforms.count);
 	const ReanimatorSourceTransform& aTransBefore = aTrack->mTransforms.mTransforms[theFrameTime->mAnimFrameBeforeInt];
 	const ReanimatorSourceTransform& aTransAfter = aTrack->mTransforms.mTransforms[theFrameTime->mAnimFrameAfterInt];
 
@@ -1029,10 +1049,11 @@ void Reanimation::MatrixFromTransform(const ReanimatorTransform& theTransform, S
 bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup,
 	const ReanimatorFrameTime* theFrameTime )
 {
+	auto* const definition = Definition();
 	(void)theRenderGroup;
 	// Entry point for isolated tracks and tracks with independent bindings. Drawing
 	// resolves the binding mode once per group and calls the shared body below.
-	const auto& trackData = mDefinition->mTracks.tracks[theTrackIndex].mTransforms;
+	const auto& trackData = definition->mTracks.tracks[theTrackIndex].mTransforms;
 	if (!trackData.mTransforms)
 		throw std::logic_error("CPU reanimation track has no transform data");
 	ReanimatorFrameTime frameTime;
@@ -1042,15 +1063,15 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup,
 		theFrameTime = &frameTime;
 	}
 	const auto row = AppearanceRow(theTrackIndex);
-	auto* texture = mDefinition->mTextures ? mDefinition->mTextures[row] : nullptr;
-	if (mDefinition->mExternalImageSlotBegin)
+	auto* texture = definition->mTextures ? definition->mTextures[row] : nullptr;
+	if (definition->mExternalImageSlotBegin)
 	{
 		const auto slot = trackData.mTransforms[theFrameTime->mAnimFrameBeforeInt].mImageSlot;
-		if (slot >= mDefinition->mExternalImageSlotBegin)
+		if (slot >= definition->mExternalImageSlotBegin)
 		{
-			const auto count = mDefinition->mImageSlotCount - mDefinition->mExternalImageSlotBegin;
-			const auto id = GeneratedDefinitions::ExternalTextureIds[mDefinition->mExternalBindingOffset +
-				std::size_t(row) * count + slot - mDefinition->mExternalImageSlotBegin];
+			const auto count = definition->mImageSlotCount - definition->mExternalImageSlotBegin;
+			const auto id = GeneratedDefinitions::ExternalTextureIds[definition->mExternalBindingOffset +
+				std::size_t(row) * count + slot - definition->mExternalImageSlotBegin];
 			if (id) texture = GeneratedDefinitions::ExternalTextures[id - 1];
 		}
 	}
@@ -1060,7 +1081,8 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup,
 bool Reanimation::DrawTrackWithTexture(Graphics* g, int theTrackIndex,
 	const ReanimatorFrameTime* theFrameTime, GpuTexture* theTexture, std::uint32_t appearanceRow)
 {
-	const auto& trackData = mDefinition->mTracks.tracks[theTrackIndex].mTransforms;
+	auto* const definition = Definition();
+	const auto& trackData = definition->mTracks.tracks[theTrackIndex].mTransforms;
 	if (!trackData.mTransforms)
 		throw std::logic_error("CPU reanimation track has no transform data");
 	ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[theTrackIndex];  // 目标轨道的指针
@@ -1099,7 +1121,7 @@ bool Reanimation::DrawTrackWithTexture(Graphics* g, int theTrackIndex,
 	const TextureRegion* aImageRect = nullptr;
 	if (aHasImage)
 	{
-		aImageRect = &mDefinition->mImageRects[std::size_t(appearanceRow) * mDefinition->mImageSlotCount + aSlot];
+		aImageRect = &definition->mImageRects[std::size_t(appearanceRow) * definition->mImageSlotCount + aSlot];
 		// Blank appearances keep attachments visible, but fully transparent
 		// tracks above still report hidden. Neither case needs a matrix.
 		if (aImageRect->mWidth == 0 || aImageRect->mHeight == 0)
@@ -1125,7 +1147,7 @@ bool Reanimation::DrawTrackWithTexture(Graphics* g, int theTrackIndex,
 		aClipRect = Rect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);  // 裁剪矩形重置为屏幕矩形
 	}
 
-	const auto& aGeometry = mDefinition->mImageRects[aSlot];
+	const auto& aGeometry = definition->mImageRects[aSlot];
 	int aCelWidth = 0, aCelHeight = 0;
 	SexyMatrix3 aMatrix;
 	if (aHasImage)
@@ -1210,7 +1232,7 @@ void Reanimation::GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix)
 	ReanimatorTransform aTransform;
 	GetCurrentTransform(theTrackIndex, &aTransform);
 	int aImageFrame = FloatRoundToInt(aTransform.mFrame);
-	const auto* aRegion = &mDefinition->mImageRects[aTransform.mImageSlot];
+	const auto* aRegion = &Definition()->mImageRects[aTransform.mImageSlot];
 
 	theMatrix.LoadIdentity();
 	if (aRegion->mWidth != 0 && aImageFrame >= 0)
@@ -1232,7 +1254,8 @@ void Reanimation::GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix)
 //0x472D90
 void Reanimation::GetFrameTime(ReanimatorFrameTime* theFrameTime)
 {
-	TOD_ASSERT(mFrameStart + mFrameCount <= mDefinition->mTracks.tracks[0].mTransforms.count);
+	auto* const definition = Definition();
+	TOD_ASSERT(mFrameStart + mFrameCount <= definition->mTracks.tracks[0].mTransforms.count);
     const auto now = (mStartTimeNs + mFrameAgeNs);
     const auto position = SampleFrameAt(now);
     int frame; double fraction;
@@ -1246,13 +1269,14 @@ void Reanimation::GetFrameTime(ReanimatorFrameTime* theFrameTime)
 	}
 	else
 		theFrameTime->mAnimFrameAfterInt = theFrameTime->mAnimFrameBeforeInt + 1;  // 后一整数帧等于前一整数帧的后一帧
-	TOD_ASSERT(theFrameTime->mAnimFrameBeforeInt >= 0 && theFrameTime->mAnimFrameAfterInt < mDefinition->mTracks.tracks[0].mTransforms.count);
+	TOD_ASSERT(theFrameTime->mAnimFrameBeforeInt >= 0 && theFrameTime->mAnimFrameAfterInt < definition->mTracks.tracks[0].mTransforms.count);
 }
 
 //0x472E40
 
 void Reanimation::DrawRenderGroup(Graphics* g, int theRenderGroup)
 {
+	auto* const definition = Definition();
 	if (mDead)
 		return;
 
@@ -1260,10 +1284,10 @@ void Reanimation::DrawRenderGroup(Graphics* g, int theRenderGroup)
 	bool aHasFrameTime = false;
 	// Shared external images and independent appearance axes require per-track
 	// binding. Other definitions use one physical atlas row for the whole group.
-	const bool perTrack = mDefinition->mExternalImageSlotBegin ||
+	const bool perTrack = definition->mExternalImageSlotBegin ||
 		FactoredAppearance::Get(static_cast<unsigned>(mReanimationType)).tracks;
-	auto* const texture = !perTrack && mDefinition->mTextures ? mDefinition->mTextures[mVariant] : nullptr;
-	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)
+	auto* const texture = !perTrack && definition->mTextures ? definition->mTextures[mVariant] : nullptr;
+	for (int aTrackIndex = 0; aTrackIndex < definition->mTracks.count; aTrackIndex++)
 	{
 		ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[aTrackIndex];
 		if (aTrackInstance->mRenderGroup == theRenderGroup)
@@ -1329,16 +1353,17 @@ ReanimatorTrackInstance* Reanimation::GetTrackInstanceByName(ReanimTrackId theTr
 
 ReanimTrackId Reanimation::GetTrackId(int theTrackIndex) const
 {
-	if (mDefinition == nullptr || mDefinition->mTracks.tracks == nullptr ||
-		(unsigned)theTrackIndex >= (unsigned)mDefinition->mTracks.count)
+	auto* const definition = Definition();
+	if (definition == nullptr || definition->mTracks.tracks == nullptr ||
+		(unsigned)theTrackIndex >= (unsigned)definition->mTracks.count)
 		return ReanimTrackId::None;
-	return mDefinition->mTracks.tracks[theTrackIndex].mTrackId;
+	return definition->mTracks.tracks[theTrackIndex].mTrackId;
 }
 
 //0x472F80
 void Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity)
 {
-	if (theAttachReanim->mDefinition->mTracks.count <= 0)
+	if (theAttachReanim->Definition()->mTracks.count <= 0)
 		return;
 
 	if (theAttachReanim->mFrameBasePose == -1)
@@ -1418,8 +1443,9 @@ void Reanimation::GetFramesForLayer(ReanimTrackId theTrackId, int& theFrameStart
 
 void Reanimation::GetFramesForTrackIndex(int theTrackIndex, int& theFrameStart, int& theFrameCount)
 {
-	TOD_ASSERT(theTrackIndex >= 0 && theTrackIndex < mDefinition->mTracks.count);
-	ReanimatorTrack* aTrack = &mDefinition->mTracks.tracks[theTrackIndex];
+	auto* const definition = Definition();
+	TOD_ASSERT(theTrackIndex >= 0 && theTrackIndex < definition->mTracks.count);
+	ReanimatorTrack* aTrack = &definition->mTracks.tracks[theTrackIndex];
 	if (aTrack->mTransforms.mTransforms == nullptr)
 		throw std::logic_error("GetFramesForTrackIndex requires CPU keyframes for track index " +
 			std::to_string(theTrackIndex) + " (id " + std::to_string(static_cast<std::uint32_t>(aTrack->mTrackId)) + ")");
@@ -1453,7 +1479,7 @@ void Reanimation::SetFramesForLayerIndex(int theTrackIndex)
 	mCycleCrossings = 0;
     mRootDisplacement = 0;
 	mPendingTiming &= 2;
-	if (mDefinition->mTracks.count == 0)  // 如果动画没有轨道
+	if (Definition()->mTracks.count == 0)  // 如果动画没有轨道
 	{
 		mFrameStart = 0;
 		mFrameCount = 0;
@@ -1481,7 +1507,7 @@ bool Reanimation::TrackExists(ReanimTrackId theTrackId)
 //0x473310
 void Reanimation::StartBlend(int theBlendTime)
 {
-	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)
+	for (int aTrackIndex = 0; aTrackIndex < Definition()->mTracks.count; aTrackIndex++)
 	{
 		ReanimatorTransform aTransform;
 		GetCurrentTransform(aTrackIndex, &aTransform);
@@ -1507,9 +1533,9 @@ void Reanimation::ReanimationDie()
 		mDead = true;
 		if (mReanimationHolder)
 			mReanimationHolder->RefreshBoardDrawSlot(*this);
-		if (mDefinition == nullptr)
+		if (!mTrackInstances || Definition() == nullptr)
 			return;
-		for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)
+		for (int aTrackIndex = 0; aTrackIndex < Definition()->mTracks.count; aTrackIndex++)
 		{
 			TOD_ASSERT(mTrackInstances);
 			AttachmentDie(mTrackInstances[aTrackIndex].mAttachmentID);
@@ -1532,7 +1558,7 @@ std::uint32_t Reanimation::AppearanceStateCount(ReanimationType type, const Rean
 
 std::uint32_t Reanimation::AppearanceStateCount() const
 {
-	return AppearanceStateCount(mReanimationType, *mDefinition);
+	return AppearanceStateCount(mReanimationType, *Definition());
 }
 
 std::uint32_t Reanimation::AppearanceRow(int track) const
@@ -1547,7 +1573,7 @@ std::uint32_t Reanimation::AppearanceRow(int track) const
 //0x473470
 void Reanimation::SelectVariant(std::uint32_t theVariant)
 {
-	if (!mDefinition || theVariant >= AppearanceStateCount())
+	if (!Definition() || theVariant >= AppearanceStateCount())
 		throw std::out_of_range("reanimation appearance variant out of range");
 	mVariant = theVariant;
 }
@@ -1556,6 +1582,7 @@ void Reanimation::SelectVariant(std::uint32_t theVariant)
 // GOTY @Patoke: 0x477BB0
 void Reanimation::SetVariantOption(ReanimTrackId theTrackId, std::uint32_t theOption)
 {
+	auto* const definition = Definition();
 	const int track = FindTrackIndex(theTrackId);
 	if (const auto* axes = FactoredAppearance::Get(static_cast<unsigned>(mReanimationType)).tracks)
 	{
@@ -1566,23 +1593,24 @@ void Reanimation::SetVariantOption(ReanimTrackId theTrackId, std::uint32_t theOp
 		mVariant = mVariant - AppearanceRow(track) * axis.stride + theOption * axis.stride;
 		return;
 	}
-	if (theOption >= mDefinition->mVariantActionCounts[track])
+	if (theOption >= definition->mVariantActionCounts[track])
 	{
-		if (theOption == 0 && mDefinition->mVariantActionCounts[track] == 0)
+		if (theOption == 0 && definition->mVariantActionCounts[track] == 0)
 			return;
 		throw std::out_of_range("reanimation appearance track option out of range");
 	}
-	mVariant = mDefinition->mVariantTransitions[
-		std::size_t(mVariant) * mDefinition->mVariantActionCount +
-		mDefinition->mVariantActionStarts[track] + theOption];
+	mVariant = definition->mVariantTransitions[
+		std::size_t(mVariant) * definition->mVariantActionCount +
+		definition->mVariantActionStarts[track] + theOption];
 }
 
 std::uint32_t Reanimation::VariantOption(ReanimTrackId theTrackId)
 {
+	auto* const definition = Definition();
 	const int track = FindTrackIndex(theTrackId);
 	if (FactoredAppearance::Get(static_cast<unsigned>(mReanimationType)).tracks)
 		return AppearanceRow(track);
-	return mDefinition->mVariantOptions[std::size_t(mVariant) * mDefinition->mTracks.count + track];
+	return definition->mVariantOptions[std::size_t(mVariant) * definition->mTracks.count + track];
 }
 
 //0x4734B0
@@ -1593,7 +1621,7 @@ void Reanimation::SetTruncateDisappearingFrames(ReanimTrackId theTrackId, bool t
 
 void Reanimation::SetTruncateDisappearingFramesAll(bool theTruncateDisappearingFrames)
 {
-	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)  // 依次设置每一轨道
+	for (int aTrackIndex = 0; aTrackIndex < Definition()->mTracks.count; aTrackIndex++)  // 依次设置每一轨道
 		mTrackInstances[aTrackIndex].mTruncateDisappearingFrames = theTruncateDisappearingFrames;
 }
 
@@ -1805,11 +1833,12 @@ void ReanimatorFreeDefinitions()
 //0x473930
 bool Reanimation::IsTrackShowing(ReanimTrackId theTrackId)
 {
+	auto* const definition = Definition();
 	ReanimatorFrameTime aFrameTime;
 	GetFrameTime(&aFrameTime);
 	int aTrackIndex = FindTrackIndex(theTrackId);
-	TOD_ASSERT(aTrackIndex >= 0 && aTrackIndex < mDefinition->mTracks.count);
-	const auto& aTrack = mDefinition->mTracks.tracks[aTrackIndex];
+	TOD_ASSERT(aTrackIndex >= 0 && aTrackIndex < definition->mTracks.count);
+	const auto& aTrack = definition->mTracks.tracks[aTrackIndex];
 	if (aTrack.mTransforms.mTransforms == nullptr)
 		throw std::logic_error("IsTrackShowing requires CPU keyframes for track index " +
 			std::to_string(aTrackIndex) + " (id " + std::to_string(static_cast<std::uint32_t>(aTrack.mTrackId)) + ")");
@@ -1819,9 +1848,10 @@ bool Reanimation::IsTrackShowing(ReanimTrackId theTrackId)
 //0x473980
 void Reanimation::ShowOnlyTrack(ReanimTrackId theTrackId)
 {
+	auto* const definition = Definition();
 	// Duplicate IDs retain the original all-matching-tracks behavior.
-	for (int i = 0; i < mDefinition->mTracks.count; i++)
-		mTrackInstances[i].mRenderGroup = mDefinition->mTracks.tracks[i].mTrackId == theTrackId
+	for (int i = 0; i < definition->mTracks.count; i++)
+		mTrackInstances[i].mRenderGroup = definition->mTracks.tracks[i].mTrackId == theTrackId
 			? RENDER_GROUP_NORMAL : RENDER_GROUP_HIDDEN;
 	ReanimOccupyGroupBit(*this, RENDER_GROUP_NORMAL);  // P4：目标轨占组 0（其余 HIDDEN 不占）
 }
@@ -1840,9 +1870,10 @@ void Reanimation::AssignRenderGroupToTrack(ReanimTrackId theTrackId, int theRend
 
 void Reanimation::AssignRenderGroupToRange(const ReanimTrackIdRange& theRange, int theRenderGroup)
 {
-	for (int i = 0; i < mDefinition->mTracks.count; i++)
+	auto* const definition = Definition();
+	for (int i = 0; i < definition->mTracks.count; i++)
 	{
-		if (theRange.Contains(mDefinition->mTracks.tracks[i].mTrackId))
+		if (theRange.Contains(definition->mTracks.tracks[i].mTrackId))
 			mTrackInstances[i].mRenderGroup = theRenderGroup;
 	}
 	ReanimOccupyGroupBit(*this, theRenderGroup);  // P4：占用置位（只置不清，方向安全）
@@ -1851,7 +1882,7 @@ void Reanimation::AssignRenderGroupToRange(const ReanimTrackIdRange& theRange, i
 //0x473AE0
 void Reanimation::PropogateColorToAttachments()
 {
-	for (int i = 0; i < mDefinition->mTracks.count; i++)
+	for (int i = 0; i < Definition()->mTracks.count; i++)
 		AttachmentPropogateColor(
 			mTrackInstances[i].mAttachmentID, mColorOverride, mEnableExtraAdditiveDraw, mExtraAdditiveColor, mEnableExtraOverlayDraw, mExtraOverlayColor
 		);
@@ -1881,7 +1912,7 @@ void Reanimation::PlayReanim(ReanimTrackId theTrackId, ReanimLoopType theLoopTyp
 //0x473EB0
 void Reanimation::AttacherSynchWalkSpeed(int theTrackIndex, Reanimation* theAttachReanim, int theTextRunStart, int theTextRunEnd)
 {
-	ReanimatorTrack* aTrack = &mDefinition->mTracks.tracks[theTrackIndex];
+	ReanimatorTrack* aTrack = &Definition()->mTracks.tracks[theTrackIndex];
 	if (aTrack->mTransforms.mTransforms == nullptr)
 		throw std::logic_error("AttacherSynchWalkSpeed requires CPU keyframes for parent track index " +
 			std::to_string(theTrackIndex) + " (id " + std::to_string(static_cast<std::uint32_t>(aTrack->mTrackId)) + ")");
@@ -1913,7 +1944,7 @@ void Reanimation::AttacherSynchWalkSpeed(int theTrackIndex, Reanimation* theAtta
 	}
 
 	int aGroundTrackIndex = theAttachReanim->FindTrackIndex(ReanimTrackId::_ground);
-	ReanimatorTrack* aGroundTrack = &theAttachReanim->mDefinition->mTracks.tracks[aGroundTrackIndex];
+	ReanimatorTrack* aGroundTrack = &theAttachReanim->Definition()->mTracks.tracks[aGroundTrackIndex];
 	if (aGroundTrack->mTransforms.mTransforms == nullptr)
 		throw std::logic_error("AttacherSynchWalkSpeed requires CPU keyframes for attached ground track index " +
 			std::to_string(aGroundTrackIndex) + " (id " + std::to_string(static_cast<std::uint32_t>(aGroundTrack->mTrackId)) + ")");
@@ -2057,7 +2088,7 @@ Reanimation* Reanimation::FindSubReanim(ReanimationType theReanimType)
 	if (mReanimationType == theReanimType)
 		return this;
 
-	for (int i = 0; i < mDefinition->mTracks.count; i++)
+	for (int i = 0; i < Definition()->mTracks.count; i++)
 	{
 		Reanimation* aReanimation = FindReanimAttachment(mTrackInstances[i].mAttachmentID);
 		if (aReanimation != nullptr)

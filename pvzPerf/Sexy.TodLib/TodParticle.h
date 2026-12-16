@@ -494,6 +494,7 @@ public:
     bool							mIsAttachment = false;
     ParticleDrawPhase               mBoardDrawPhase : 5 = ParticleDrawPhase::Boundary;
     bool                            mDrawAsCutsceneParticle : 1 = false;
+    bool                            mHasCustomDefinition : 1 = false;
     std::uint8_t                    mBoardDrawRowOrScreenPass = 0;
     bool                            mDontUpdate = false;
     std::uint8_t                    mEmitterCount = 0;
@@ -509,7 +510,13 @@ public:
     void                            SetCutsceneAttachment();
 
     // One fixed block per group, including slots for later fade targets.
-    TodParticleDefinition*          Definition() const;
+    TodParticleDefinition* Definition() const noexcept
+    {
+        if (mHasCustomDefinition) return CustomDefinition();
+        return gParticleDefArray && static_cast<unsigned>(mEffectType) < static_cast<unsigned>(gParticleDefCount)
+            ? &gParticleDefArray[mEffectType] : nullptr;
+    }
+    TodParticleDefinition* CustomDefinition() const noexcept;
     static unsigned                 EmitterCapacity(const TodParticleDefinition& definition, ParticleEffect type);
     std::span<TodParticleEmitter> EmitterBlock() const;
     int                             EmitterRosterCount() const { return mEmitterCount; }
@@ -541,7 +548,12 @@ public:
     EmitterInterpolation& Interpolation() const;
     void RestoreInterpolation(std::span<const ParticleID> roster);
     TodParticleCluster mGroup;
-	TodEmitterDefinition*			mEmitterDef;
+
+    TodEmitterDefinition* EmitterDefinition() const noexcept
+    {
+        auto* definition = mParticleCluster->Definition();
+        return &definition->mEmitterDefs[mDefinitionIndex];
+    }
 	TodParticleCluster*				mParticleCluster;
 	std::int64_t					mSpawnRemainder; // 10^12 units per particle
 	std::int64_t                     mBirthTimeNs;
@@ -551,7 +563,7 @@ public:
 	std::int64_t					mCrossFadeEndTimeNs; // Zero means no fade; otherwise an absolute deadline.
 	Sexy::SexyVector2				mSystemCenter;
 	int								mParticlesSpawned;
-	std::uint16_t                   mDefinitionIndex;
+	std::uint16_t                   mDefinitionIndex = 0;
     std::uint16_t                   mSystemPositionBound; // Historical saves bind from their saved center before advancing.
 	Sexy::Color						mColorOverride;
 	float							mScaleOverride;
@@ -584,7 +596,7 @@ private:
 	void ReleaseBatch(unsigned first);
 
 public:
-	void							TodEmitterInitialize(float theX, float theY, TodParticleCluster* theSystem, TodEmitterDefinition* theEmitterDef, std::int64_t nowNs, int definitionIndex = -1);
+	void							TodEmitterInitialize(float theX, float theY, TodParticleCluster* theSystem, std::int64_t nowNs, int definitionIndex);
 	void							Update(std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousNowNs);
 	float							RandomFloat(float theMaximum);
 	int								RandomInt(int theMaximum);
@@ -604,7 +616,7 @@ public:
 	// OnDuration uses the compiled target definition index.
 	bool							CrossFadeParticleOnDuration(TodParticle* theParticle, std::int64_t nowNs);
 	// 按发射器 def 直取交叉淡入（分配实例 + 入表 + CrossFadeParticle）。
-	bool							CrossFadeParticleToDef(TodParticle* theParticle, TodEmitterDefinition* theToEmitterDef, std::int64_t nowNs, int definitionIndex = -1);
+	bool							CrossFadeParticleToDef(TodParticle* theParticle, std::int64_t nowNs, int definitionIndex);
 	void							DeleteAll();
 	void							UpdateParticleField(TodParticle* theParticle, const ParticleInterpolation& samples, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs);
 	void							SampleSystemPosition(double theTimeValue);

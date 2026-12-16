@@ -39,10 +39,12 @@ struct Scenario {
     int start = 0, count = 0;
     Scenario(ReanimationType type, const char* label, float animationRate) : name(label), rate(animationRate) {
         animation.mReanimationType = type;
-        animation.mDefinition = &GeneratedDefinitions::Reanimations[int(type)];
+
+        gReanimatorDefArray = GeneratedDefinitions::Reanimations;
+        gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
         animation.mDead = true;
         animation.GetFramesForLayer(ReanimTrackId::anim_walk, start, count);
-        keys = animation.mDefinition->mTracks.tracks[animation.FindTrackIndex(ReanimTrackId::_ground)].mTransforms.mTransforms;
+        keys = animation.Definition()->mTracks.tracks[animation.FindTrackIndex(ReanimTrackId::_ground)].mTransforms.mTransforms;
         Require(keys && count > 1, "Need authored CPU ground keys");
         animation.mFrameStart = start;
         animation.mFrameCount = count;

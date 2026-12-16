@@ -90,7 +90,7 @@ inline void CheckStepCueEvents(LawnApp& app)
         CreditScreen credits(&app);app.mCreditScreen=&credits;
         auto* movie=credits.PlayReanim(1);
         const auto movieId=credits.mCreditsReanimID;
-        const auto frameCount=movie->mDefinition->mTracks.tracks[0].mTransforms.count-1;
+        const auto frameCount=movie->Definition()->mTracks.tracks[0].mTransforms.count-1;
         require(frameCount>336,"Credits fixture has no terminal scream-stop event");
         movie->Seek(335,frameCount);
         credits.mBlinkCountdown.Arm(credits.mBlinkTimeNs, INT_MAX);

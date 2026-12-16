@@ -32,11 +32,13 @@ struct Scenario {
     int start = 0, count = 0;
     Scenario(ReanimationType type, const char* label, float animationRate) : name(label), rate(animationRate) {
         animation.mReanimationType = type;
-        animation.mDefinition = &GeneratedDefinitions::Reanimations[int(type)];
+
+        gReanimatorDefArray = GeneratedDefinitions::Reanimations;
+        gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
         animation.mDead = true; // Borrow definition only; no instance tracks/attachments to destroy.
         animation.GetFramesForLayer(ReanimTrackId::anim_walk, start, count);
         const auto index = animation.FindTrackIndex(ReanimTrackId::_ground);
-        keys = animation.mDefinition->mTracks.tracks[index].mTransforms.mTransforms;
+        keys = animation.Definition()->mTracks.tracks[index].mTransforms.mTransforms;
         Require(keys && count > 1, "Walking action needs CPU ground keyframes");
         animation.mFrameStart = start;
         animation.mFrameCount = count;

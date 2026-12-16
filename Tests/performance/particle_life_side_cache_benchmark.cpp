@@ -32,7 +32,7 @@ float CrossFadeLerp(float theFrom, float theTo, bool theFromIsSet, bool theToIsS
 static bool UncachedRender(TodParticle* theParticle, ParticleRenderParams* theParams, int theDepth)
 {
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
-	TodEmitterDefinition* aDef = aEmitter->mEmitterDef;
+	TodEmitterDefinition* aDef = aEmitter->EmitterDefinition();
 
 	// 快路：def 无任何已设渲染轨且覆写全默认——直给标准渲染参数，
 	// 跳过下方 20 次轨道求值（无色无缩放的粒子 def 大多命中）
@@ -185,7 +185,12 @@ int main() {
         std::array<TodParticle*,Count> particles;
         const unsigned emitterId=holder.mEmitters.DataArrayAllocContiguous(1);
         auto* emitter=holder.mEmitters.DataArrayGet(emitterId);
-        emitter->mParticleCluster=system;emitter->mEmitterDef=&emitterDefinition;
+        emitter->mParticleCluster=system;
+        TodParticleDefinition definition;
+        definition.mEmitterDefs=&emitterDefinition;
+        definition.mEmitterDefCount=1;
+        holder.mCustomDefinitions.emplace_back(system->mSlot,&definition);
+        system->mHasCustomDefinition=true;
         emitter->mSystemDurationNs=1'000'000'000;emitter->mBirthTimeNs=0;
         emitter->mScaleOverride=1;emitter->mColorOverride=Color::White;
         RefreshParticleLifeFraction(*emitter,SampleTimeNs);

@@ -47,7 +47,7 @@ struct HiddenWindow {
 enum Mode { Full,NoGlow,NoRays,None };
 constexpr const char* Names[]{"full","no_glow","no_rays","no_award"};
 bool Selected(TodParticleEmitter* emitter,int mode) {
-    const auto name=emitter->mEmitterDef->mNameId;
+    const auto name=emitter->EmitterDefinition()->mNameId;
     return mode!=None && !(mode==NoGlow && name==ParticleEmitterName::awardglow) &&
         !(mode==NoRays && name>=ParticleEmitterName::awardray1 && name<=ParticleEmitterName::awardray8);
 }
@@ -72,9 +72,9 @@ Coverage Measure(TodParticleCluster& system,int mode,std::ostream& emitterLog,in
             auto* particle=emitter->ParticleRosterParticleAt(p);ParticleRenderParams params{};
             if(!Selected(emitter,mode) || particle->mCrossFadeDurationNs>0 ||
                 !TodParticleEmitter::GetRenderParams(particle,&params,nowNs) || params.mAlpha<=0 ||
-                emitter->mEmitterDef->mImageRectCount==0) continue;
+                emitter->EmitterDefinition()->mImageRectCount==0) continue;
             const auto& region=system.Definition()->mImageRects[
-                system.mVariant*system.Definition()->mImageRectCount+emitter->mEmitterDef->mImageRectOffset];
+                system.mVariant*system.Definition()->mImageRectCount+emitter->EmitterDefinition()->mImageRectOffset];
             sourceWidth=region.mWidth;sourceHeight=region.mHeight;
             const double w=std::abs(region.mWidth*params.mParticleScale);
             const double h=std::abs(region.mHeight*params.mParticleScale*params.mParticleStretch);
@@ -86,7 +86,7 @@ Coverage Measure(TodParticleCluster& system,int mode,std::ostream& emitterLog,in
             largestScale=std::max(largestScale,params.mParticleScale);
         }
         total.drawn+=row.drawn;total.quadArea+=row.quadArea;total.clippedAabbArea+=row.clippedAabbArea;
-        emitterLog<<second<<','<<Names[mode]<<','<<int(emitter->mEmitterDef->mNameId)<<','<<row.active<<','
+        emitterLog<<second<<','<<Names[mode]<<','<<int(emitter->EmitterDefinition()->mNameId)<<','<<row.active<<','
             <<row.drawn<<','<<sourceWidth<<','<<sourceHeight<<','<<largestScale<<','<<row.quadArea<<','
             <<row.clippedAabbArea<<'\n';
     }

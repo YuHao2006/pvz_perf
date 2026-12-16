@@ -31,7 +31,7 @@ EditWidget::EditWidget(int theId, EditListener* theEditListener)
 	mUndoCursor = 0;
 	mUndoHilitePos = 0;
 	mLastModifyIdx = 0;
-	mBlinkAcc = 0;
+	mBlinkAcc.Arm(mUpdateCnt.mNanoseconds, 0);
 	mCursorPos = 0;
 	mShowingCursor = false;
 	mDrawSelOverride = false;
@@ -203,7 +203,7 @@ void EditWidget::GotFocus()
 	}
 	
 	mShowingCursor = true;
-	mBlinkAcc = 0;
+	mBlinkAcc.Arm(mUpdateCnt.mNanoseconds, mBlinkDelay);
 	MarkDirty();	
 }
 
@@ -237,10 +237,10 @@ void EditWidget::Update()
 			UpdateCaretPos();
 		}
 
-		if (++mBlinkAcc > mBlinkDelay)
+		if (mUpdateCnt.mNanoseconds > static_cast<std::uint64_t>(mBlinkAcc.mEndNs))
 		{
 			MarkDirty();
-			mBlinkAcc = 0;
+			mBlinkAcc.Arm(mUpdateCnt.mNanoseconds, mBlinkDelay);
 			mShowingCursor = !mShowingCursor;			
 		}		
 	}	
@@ -532,7 +532,7 @@ void EditWidget::ProcessKey(KeyCode theKey, SexyChar theChar)
 	
 	if (anOldCursorPos != mCursorPos)
 	{
-		mBlinkAcc = 0;
+		mBlinkAcc.Arm(mUpdateCnt.mNanoseconds, mBlinkDelay);
 		mShowingCursor = true;
 	}
 	

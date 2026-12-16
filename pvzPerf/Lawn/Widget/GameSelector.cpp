@@ -381,12 +381,13 @@ GameSelector::GameSelector(LawnApp* theApp)
 			ReanimTrackId::anim_cloud5, ReanimTrackId::anim_cloud6, ReanimTrackId::anim_cloud7};
 		aCloudReanim->PlayReanim(aCloudLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
 		mCloudReanimID[i] = mApp->ReanimationGetID(aCloudReanim);
-		mCloudCounter[i] = RandRangeInt(-6000, 2000);
-		if (mCloudCounter[i] < 0)
+		const int start = RandRangeInt(-6000, 2000);
+		mCloudCounter[i].Arm(mUpdateCnt.mNanoseconds, start);
+		if (start < 0)
 		{
-			aCloudReanim->Seek(-mCloudCounter[i], 6000);
+			aCloudReanim->Seek(-start, 6000);
 			aCloudReanim->ApplyRate(0.5f);
-			mCloudCounter[i] = 0;
+			mCloudCounter[i].Arm(mUpdateCnt.mNanoseconds, 0);
 		}
 		else
 			aCloudReanim->ApplyRate(0.0f);
@@ -408,13 +409,13 @@ GameSelector::GameSelector(LawnApp* theApp)
 	aLeafReanim->PlayReanim(ReanimTrackId::anim_grass, ReanimLoopType::REANIM_LOOP, 0, 6.0f);
 	aLeafReanim->ApplyRate(0.0f);
 	mLeafReanimID = mApp->ReanimationGetID(aLeafReanim);
-	mLeafCounter = 50;
+	mLeafCounter.Arm(mUpdateCnt.mNanoseconds, 50);
 
 	SyncProfile(false);
 	mApp->PlaySample(Sexy::SOUND_ROLL_IN);
 
 	// @Patoke: add new var init
-	mSlideCounter = 0;
+	mSlideCounter.Arm(mUpdateCnt.mNanoseconds, 0);
 	mStartX = 0;
 	mStartY = 0;
 	mDestX = 0;
@@ -954,7 +955,6 @@ void GameSelector::UpdateTooltip()
 	}
 
 	mToolTip->mVisible = false;
-	mToolTip->Update();
 }
 
 //0x44B2A0
@@ -965,13 +965,12 @@ void GameSelector::Update()
 	MarkDirty();
 	UpdateTooltip();
 
-	if (mSlideCounter > 0) {
-		int aNewX = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.mNanoseconds, mStartX, mDestX, Curves::EaseInOut);
-		int aNewY = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.mNanoseconds, mStartY, mDestY, Curves::EaseInOut);
+	if (mSlideCounter.Pending(mUpdateCnt.mPreviousNanoseconds)) {
+		int aNewX = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(mUpdateCnt.mPreviousNanoseconds), mStartX, mDestX, Curves::EaseInOut);
+		int aNewY = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(mUpdateCnt.mPreviousNanoseconds), mStartY, mDestY, Curves::EaseInOut);
 		Move(aNewX, aNewY);
 
-		mSlideCounter--;
-        if (mSlideCounter <= 0) {
+        if (mSlideCounter.Due(mUpdateCnt.mNanoseconds)) {
             Move(mDestX, mDestY);
             mZombatarPanning = false;
         }
@@ -1122,17 +1121,18 @@ void GameSelector::Update()
 	for (int i = 0; i < 6; i++)
 	{
 		Reanimation* aCloudReanim = mApp->ReanimationGet(mCloudReanimID[i]);
-		if (mCloudCounter[i] > 0)
+		if (mCloudCounter[i].mEndNs > 0)
 		{
-			if (--mCloudCounter[i] == 0)
+			if (mCloudCounter[i].Due(mUpdateCnt.mNanoseconds))
 			{
+				mCloudCounter[i].mEndNs = 0;
 				aCloudReanim->mLoopCount = 0;
 				aCloudReanim->Seek(0);
 				aCloudReanim->ApplyRate(0.5f);
 			}
 		}
 		else if (aCloudReanim->mLoopCount > 0)
-			mCloudCounter[i] = RandRangeInt(2000, 4000);
+			mCloudCounter[i].Arm(mUpdateCnt.mNanoseconds, RandRangeInt(2000, 4000));
 	}
 	aSelectorReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
 
@@ -1143,11 +1143,11 @@ void GameSelector::Update()
 	aSelectorReanim->GetCurrentTransform(aLeafTrackIndex, &aLeafTransform);
 	aLeafReanim->mOverlayMatrix.m02 = aLeafTransform.mTransX - 71.0f;
 	aLeafReanim->mOverlayMatrix.m12 = aLeafTransform.mTransY - 41.0f;
-	if (--mLeafCounter == 0)
+	if (mLeafCounter.Due(mUpdateCnt.mNanoseconds))
 	{
 		float aRate = RandRangeFloat(3.0f, 12.0f);
 		aLeafReanim->PlayReanim(ReanimTrackId::anim_grass, ReanimLoopType::REANIM_LOOP, 20, aRate);
-		mLeafCounter = RandRangeInt(200, 400);
+		mLeafCounter.Arm(mUpdateCnt.mNanoseconds, RandRangeInt(200, 400));
 	}
 
 	for (int i = 0; i < 6; i++)
@@ -1445,7 +1445,7 @@ void GameSelector::ButtonDepress(int theId)
 {
     // 1073 0044F5C3: ButtonListener's this is selector+0xA0; +0xB4
     // is mSlideCounter(+0x154). SlideTo itself remains retargetable.
-    if (mSlideCounter != 0 || mWaitingDialog)
+    if (mSlideCounter.Pending(mUpdateCnt.mNanoseconds) || mWaitingDialog)
         return;
     SelectorModalSession aSession(*this);
     if (!aSession.IsCurrent())
@@ -1651,7 +1651,7 @@ void GameSelector::AddPreviewProfiles()
 void GameSelector::SlideTo(int theX, int theY) {
     if (mZombatarScreen)
         mZombatarScreen->mZombatarItems->CancelDeleteDialog();
-	mSlideCounter = 75;
+	mSlideCounter.Arm(mUpdateCnt.mNanoseconds, 75);
 	mDestX = theX;
 	mDestY = theY;
 	mStartX = mX;
@@ -1662,7 +1662,7 @@ void GameSelector::ShowZombatarScreen() {
 	if (!mZombatarScreen)
 		return;
 
-    mSlideCounter = 0;
+    mSlideCounter.Arm(mUpdateCnt.mNanoseconds, 0);
     mZombatarPanning = false;
     Move(-(int)SELECTOR_MAIN_PAGE_X, 0);
     LayoutZombatarPage();

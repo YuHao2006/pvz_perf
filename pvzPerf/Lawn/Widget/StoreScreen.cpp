@@ -148,13 +148,13 @@ StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STOR
 	mApp = theApp;
     mClip = false;
     mStoreTime = 0;
-    mBubbleCountDown = 0;
+    mBubbleCountDown.Arm(mBubbleTimeNs, 0);
     mBubbleClickToContinue = false;
-    mAmbientSpeechCountDown = 200;
+    mAmbientSpeechCountDown.Arm(mAmbientTimeNs, 200);
     mPreviousAmbientSpeechIndex = -1;
     mPage = STORE_PAGE_SLOT_UPGRADES;
     mMouseOverItem = STORE_ITEM_INVALID;
-    mHatchTimer = 0;
+    mHatchTimer.Arm(mHatchTimeNs, 0);
     mShakeX = 0;
     mShakeY = 0;
     mStartDialog = -1;
@@ -613,7 +613,7 @@ void StoreScreen::Draw(Graphics* g)
 
     // Foreground extensions keep their authored left edges; centering each
     // layer separately would move the shelves away from their item hit boxes.
-    if (!mHatchTimer && mHatchOpen)
+    if (mHatchTimer.Due(mHatchTimeNs) && mHatchOpen)
     {
         // Main's original car and open hatch are composed offline. Night
         // patches remain shared, avoiding four duplicated full-car textures.
@@ -639,7 +639,7 @@ void StoreScreen::Draw(Graphics* g)
     gCrazyDave.mTransY += 68.0f;
     mApp->DrawCrazyDave(&gCrazyDave);
 
-    if (!mHatchTimer && mHatchOpen)
+    if (mHatchTimer.Due(mHatchTimeNs) && mHatchOpen)
     {
         for (int i = 0; i < MAX_PAGE_SPOTS; i++)
         {
@@ -691,7 +691,7 @@ void StoreScreen::DrawOverlay(Graphics* g)
 void StoreScreen::SetBubbleText(int theCrazyDaveMessage, int theTime, bool theClickToContinue)
 {
     mApp->CrazyDaveTalkIndex(theCrazyDaveMessage);
-    mBubbleCountDown = theTime;
+    mBubbleCountDown.Arm(mBubbleTimeNs, theTime);
     mBubbleClickToContinue = theClickToContinue;
 }
 
@@ -776,7 +776,7 @@ void StoreScreen::UpdateMouse()
 
                 if (mApp->mCrazyDaveMessageIndex != aMessageIndex)
                     SetBubbleText(aMessageIndex, 100, false);
-                else mBubbleCountDown = 100;
+                else mBubbleCountDown.Arm(mBubbleTimeNs, 100);
                 if (IsFullVersionOnly(aItemType) || (!IsItemSoldOut(aItemType) && !IsItemUnavailable(aItemType) && !IsComingSoon(aItemType)))
                     aShowFinger = true;
                 break;
@@ -812,7 +812,7 @@ void StoreScreen::StorePreload()
 bool StoreScreen::CanInteractWithButtons()
 {
     return mStoreTime >= 120 && !mBubbleClickToContinue && !mPurchaseDialoguePending &&
-        mHatchTimer <= 0 && !mWaitForDialog;
+        mHatchTimer.Due(mHatchTimeNs) && !mWaitForDialog;
 }
 
 //0x48BF60
@@ -847,9 +847,9 @@ void StoreScreen::Update()
     mStoreTime++;
     if (mApp->mCrazyDaveState != CRAZY_DAVE_OFF && mApp->mCrazyDaveState != CRAZY_DAVE_ENTERING)
     {
-        if (mHatchTimer > 0)
+        if (mHatchTimer.Pending(mHatchTimeNs))
         {
-            mHatchTimer--;
+            mHatchTimeNs = Sexy::Deadline::Add(mHatchTimeNs, Sexy::gUpdateIntervalNs);
             mBackButton->mX -= mShakeX;
             mBackButton->mY -= mShakeY;
             mPrevButton->mX -= mShakeX;
@@ -858,9 +858,9 @@ void StoreScreen::Update()
             mNextButton->mY -= mShakeY;
 
             /*
-            if (mHatchTimer <= 35)
+            if (mHatchTimer.Remaining(mHatchTimeNs) <= Sexy::TimeCounter::Encode(35))
             {
-                if (mHatchTimer == 0)
+                if (mHatchTimer.Due(mHatchTimeNs))
                 {
                     EnableButtons(true);
                 }
@@ -873,7 +873,7 @@ void StoreScreen::Update()
             mShakeX = 0;
             */
 
-            if (mHatchTimer == 0)
+            if (mHatchTimer.Due(mHatchTimeNs))
             {
                 EnableButtons(true);
                 mShakeX = 0;
@@ -882,7 +882,7 @@ void StoreScreen::Update()
             else
             {
                 mShakeX = 0;
-                if (mHatchTimer > 35)
+                if (mHatchTimer.Remaining(mHatchTimeNs) > Sexy::TimeCounter::Encode(35))
                 {
                     mShakeY = RandRangeInt(1, 3);
                 }
@@ -906,16 +906,16 @@ void StoreScreen::Update()
         }
         else if (!mBubbleClickToContinue)
         {
-            if (mBubbleCountDown > 0)
+            if (mBubbleCountDown.Pending(mBubbleTimeNs))
             {
-                mBubbleCountDown--;
-                if (mBubbleCountDown == 0)
+                mBubbleTimeNs = Sexy::Deadline::Add(mBubbleTimeNs, Sexy::gUpdateIntervalNs);
+                if (mBubbleCountDown.Due(mBubbleTimeNs))
                 {
                     if (mApp->mSoundSystem->IsFoleyPlaying(FOLEY_CRAZY_DAVE_SHORT) || 
                         mApp->mSoundSystem->IsFoleyPlaying(FOLEY_CRAZY_DAVE_LONG) ||
                         mApp->mSoundSystem->IsFoleyPlaying(FOLEY_CRAZY_DAVE_EXTRA_LONG))
                     {
-                        mBubbleCountDown = 1;
+                        mBubbleCountDown.Arm(mBubbleTimeNs, 1);
                     }
                     else
                     {
@@ -928,8 +928,8 @@ void StoreScreen::Update()
             }
             else
             {
-                mAmbientSpeechCountDown--;
-                if (mAmbientSpeechCountDown <= 0)
+                mAmbientTimeNs = Sexy::Deadline::Add(mAmbientTimeNs, Sexy::gUpdateIntervalNs);
+                if (mAmbientSpeechCountDown.Due(mAmbientTimeNs))
                 {
                     TodWeightedArray aPickArray[4];
                     for (int i = 0; i < 4; i++)
@@ -953,7 +953,7 @@ void StoreScreen::Update()
                     int aDaveMessage = TodPickFromWeightedArray(aPickArray, 4);
                     mPreviousAmbientSpeechIndex = aDaveMessage;
                     SetBubbleText(aDaveMessage, 800, false);
-                    mAmbientSpeechCountDown = RandRangeInt(500, 1000);
+                    mAmbientSpeechCountDown.Arm(mAmbientTimeNs, RandRangeInt(500, 1000));
                 }
             }
         }
@@ -1041,9 +1041,9 @@ void StoreScreen::ButtonDepress(int theId)
         mResult = 1000;
     else if (theId == StoreScreen::StoreScreen_Prev || theId == StoreScreen::StoreScreen_Next)
     {
-        mHatchTimer = 50;
+        mHatchTimer.Arm(mHatchTimeNs, 50);
         mApp->PlaySample(Sexy::SOUND_HATCHBACK_CLOSE);
-        mBubbleCountDown = 0;
+        mBubbleCountDown.Arm(mBubbleTimeNs, 0);
         mApp->CrazyDaveStopTalking();
         EnableButtons(false);
         do
@@ -1145,7 +1145,7 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
     const int aQuotedStock = mApp->mPlayerInfo->mPurchases[theStoreItem];
     PottedPlant aQuotedPlant = mPottedPlantSpecs;
     mApp->SetCursor(CURSOR_POINTER);
-    mBubbleCountDown = 0;
+    mBubbleCountDown.Arm(mBubbleTimeNs, 0);
     mApp->CrazyDaveStopTalking();
     if (!CanAffordItem(theStoreItem))
     {
@@ -1314,7 +1314,7 @@ void StoreScreen::AdvanceCrazyDaveDialog()
     // “嘿，我的邻居！我有一些新东西出售啦！”
     if (mApp->mCrazyDaveMessageIndex == 3100)
     {
-        mHatchTimer = 150;
+        mHatchTimer.Arm(mHatchTimeNs, 150);
         mHatchOpen = true;
         mApp->PlaySample(Sexy::SOUND_HATCHBACK_OPEN);
     }
@@ -1323,8 +1323,8 @@ void StoreScreen::AdvanceCrazyDaveDialog()
         mApp->CrazyDaveStopTalking();
         mBubbleClickToContinue = false;
         mPurchaseDialoguePending = false;
-        mAmbientSpeechCountDown = 500;
-        if (mHatchTimer == 0)
+        mAmbientSpeechCountDown.Arm(mAmbientTimeNs, 500);
+        if (mHatchTimer.Due(mHatchTimeNs))
         {
             EnableButtons(true);
         }
@@ -1337,7 +1337,7 @@ void StoreScreen::AdvanceCrazyDaveDialog()
     int aMessage = mApp->mCrazyDaveMessageIndex;
     if (aMessage == 303 || aMessage == 606 || aMessage == 2601)
     {
-        mHatchTimer = 150;
+        mHatchTimer.Arm(mHatchTimeNs, 150);
         mHatchOpen = true;
         mApp->PlaySample(Sexy::SOUND_HATCHBACK_OPEN);
     }

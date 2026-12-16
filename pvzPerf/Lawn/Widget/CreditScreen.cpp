@@ -318,7 +318,7 @@ CreditScreen::CreditScreen(LawnApp* theApp)
 	mUpdateCount = 0;
 	mDrawCount = 0;
     mLastDrawCount = 0;
-	mBlinkCountdown = 700;
+	mBlinkCountdown.Arm(mBlinkTimeNs, 700);
 	mDontSync = false;
 	mCreditsPaused = false;
 	mPreloaded = false;
@@ -1103,13 +1103,13 @@ Reanimation* CreditScreen::FindSubReanim(Reanimation* theReanim, ReanimationType
 //0x436940
 void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
 {
-    mBlinkCountdown.AddNanoseconds(-static_cast<std::int64_t>(deltaNs));
-    if (mBlinkCountdown > 0)
+    mBlinkTimeNs = Sexy::Deadline::Add(mBlinkTimeNs, deltaNs);
+    if (mBlinkCountdown.Pending(mBlinkTimeNs))
     {
         return;
     }
 
-    mBlinkCountdown = 700;
+    mBlinkCountdown.Arm(mBlinkTimeNs, 700);
     Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
     Reanimation* aSunFlowerReanim = FindSubReanim(aCreditsReanim, ReanimationType::REANIM_SUNFLOWER);
     if (aSunFlowerReanim)

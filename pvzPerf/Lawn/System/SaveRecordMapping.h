@@ -158,6 +158,38 @@ template<class T> constexpr size_t SaveV2Size()
     return Dat64TimeSchema::V2Size(SaveV1Size<T>(), SaveTimeFields<T>());
 }
 
+// Phase clocks are local to a board. Store relative delays, then restart
+// the phase clocks at zero. No history word follows a deadline in memory.
+template<class T>
+const std::int64_t* DeadlineClock(const T& value, size_t offset)
+{
+    if constexpr (std::is_same_v<T, Board>)
+    {
+        if (offset == offsetof(T, mFogBlownCountDown)) return &value.mFieldTimeNs;
+        if (offset >= offsetof(T, mIceTimer) && offset < offsetof(T, mIceTimer) + sizeof(value.mIceTimer)) return &value.mFieldTimeNs;
+        if (offset == offsetof(T, mSunCountDown)) return &value.mFieldTimeNs;
+        if (offset == offsetof(T, mShakeCounter)) return &value.mBoardUiTimeNs;
+        if (offset == offsetof(T, mRiseFromGraveCounter)) return &value.mFieldTimeNs;
+        if (offset == offsetof(T, mTutorialTimer)) return &value.mBoardUiTimeNs;
+        if (offset == offsetof(T, mCoinBankFadeCount)) return &value.mBoardUiTimeNs;
+        if (offset == offsetof(T, mBoardFadeOutCounter)) return &value.mEndSequenceTimeNs;
+        if (offset == offsetof(T, mNextSurvivalStageCounter)) return &value.mEndSequenceTimeNs;
+        if (offset == offsetof(T, mScoreNextMowerCounter)) return &value.mEndSequenceTimeNs;
+        if (offset == offsetof(T, mFlagRaiseCounter)) return &value.mFieldTimeNs;
+        if (offset == offsetof(T, mIceTrapCounter)) return &value.mFieldTimeNs;
+        if (offset == offsetof(T, mFwooshCountDown)) return &value.mFieldTimeNs;
+        if (offset == offsetof(T, mFinalWaveSoundCounter)) return &value.mFieldTimeNs;
+    }
+    if constexpr (std::is_same_v<T, Challenge>)
+    {
+        if (offset == offsetof(T, mChallengeStateCounter)) return &value.mStateTimeNs;
+        if (offset == offsetof(T, mConveyorBeltCounter)) return &value.mBeltTimeNs;
+        if (offset >= offsetof(T, mCloudsCounter) && offset < offsetof(T, mCloudsCounter) + sizeof(value.mCloudsCounter)) return &value.mWeatherTimeNs;
+        if (offset == offsetof(T, mRainCounter)) return &value.mWeatherTimeNs;
+    }
+    return nullptr;
+}
+
 template<class T> size_t NativeTimeOffset(const Dat64TimeSchema::Field& field)
 {
     if constexpr (std::is_same_v<T, Board>)
@@ -473,7 +505,7 @@ template<class T, class Fn> void VisitActorState(T& actor, Fn visit)
     }
 }
 
-inline Sexy::TimeCounter& BossClock(Zombie::BossState& boss, size_t wire)
+inline Sexy::Deadline& BossClock(Zombie::BossState& boss, size_t wire)
 {
     if (wire == 320) return boss.mBossBungeeCounter;
     if (wire == 324) return boss.mBossStompCounter;
@@ -545,10 +577,10 @@ template<class T> void WriteSaveRecordTo(std::span<LegacyByte> expanded, const T
                 if (field.mOffset == 100)
                 {
                     if (value.mApp && value.mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
-                        return static_cast<std::uint64_t>(value.mZenProductionCountdown.mNanoseconds);
+                        return static_cast<std::uint64_t>(value.mZenProductionCountdown.Remaining(value.mBoard ? value.mBoard->mLevelTimeNs : 0));
                     if (value.mState == PlantState::STATE_BOWLING_UP ||
                         value.mState == PlantState::STATE_BOWLING_DOWN)
-                        return static_cast<std::uint64_t>(value.mZenProductionCountdown.mNanoseconds);
+                        return static_cast<std::uint64_t>(value.mZenProductionCountdown.mEndNs);
                     const auto now = value.mBoard ? static_cast<std::int64_t>(value.mBoard->mLevelTimeNs)
                         : value.mLaunchWindowStartNs;
                     return static_cast<std::uint64_t>(
@@ -558,8 +590,16 @@ template<class T> void WriteSaveRecordTo(std::span<LegacyByte> expanded, const T
             const auto native = NativeTimeOffset<T>(field);
             if constexpr (std::is_same_v<T, Zombie>)
                 if (native == SIZE_MAX && value.mZombieType == ZOMBIE_BOSS)
-                    return static_cast<std::uint64_t>(BossClock(*value.mBoss, field.mOffset).mNanoseconds);
+                    return static_cast<std::uint64_t>(BossClock(*value.mBoss, field.mOffset).Remaining(
+                        value.ImmobilizedUntil(value.mBoard ? value.mBoard->mLevelTimeNs : 0)));
             if (native == SIZE_MAX) return std::uint64_t(0);
+            if constexpr (std::is_same_v<T, Board> || std::is_same_v<T, Challenge>)
+                if (const auto* clock = DeadlineClock(value, native))
+                {
+                    Sexy::Deadline event;
+                    std::memcpy(&event, ObjectBytes(value) + native, sizeof(event));
+                    return static_cast<std::uint64_t>(event.Remaining(*clock));
+                }
             std::memcpy(&result, ObjectBytes(value) + native, 8);
             if constexpr (SaveClockProjection::Supported<T>)
                 result = static_cast<std::uint64_t>(SaveClockProjection::Encode(value, native, static_cast<std::int64_t>(result)));
@@ -692,7 +732,7 @@ template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, Reanim
             for (size_t i = 0; i < bossTimes.size(); ++i)
             {
                 auto& clock = BossClock(*value.mBoss, 320 + i * 4);
-                clock.mPreviousNanoseconds = clock.mNanoseconds = bossTimes[i];
+                clock.mEndNs = bossTimes[i];
             }
     if constexpr (std::is_same_v<T, Reanimation> || std::is_same_v<T, TodParticleCluster>)
     {
@@ -700,12 +740,18 @@ template<class T> void ReadSaveRecord(T& value, const LegacyByte* source, Reanim
         value.SetBoardDrawOrder(std::bit_cast<std::int32_t>(
             static_cast<std::uint32_t>(V7SaveSchema::Read(bytes, placementOffset, 4))));
     }
+    if constexpr (std::is_same_v<T, Board>)
+        value.mBoardUiTimeNs = value.mFieldTimeNs = value.mEndSequenceTimeNs = 0;
+    if constexpr (std::is_same_v<T, Challenge>)
+        value.mStateTimeNs = value.mWeatherTimeNs = value.mBeltTimeNs = 0;
     for (const auto& [offset, ns] : std::span(times).first(timeCount))
     {
         auto decoded = ns;
         if constexpr (SaveClockProjection::Supported<T>)
             decoded = static_cast<std::uint64_t>(SaveClockProjection::Decode(value, offset, static_cast<std::int64_t>(ns)));
         std::memcpy(ObjectBytes(value) + offset, &decoded, 8);
+        if constexpr (std::is_same_v<T, Board> || std::is_same_v<T, Challenge>)
+            if (DeadlineClock(value, offset)) continue;
         if constexpr (std::is_same_v<T, Board>)
         {
             if (offset != offsetof(Board, mLevelTimeNs) &&

@@ -96,7 +96,8 @@ public:
 	Music*							mMusic;											//+0x83C
 	ReanimationID					mCrazyDaveReanimID;								//+0x840
 	CrazyDaveState					mCrazyDaveState;								//+0x844
-	Sexy::TimeCounter								mCrazyDaveBlinkCounter;							//+0x848
+    std::int64_t mDaveTimeNs = 0;
+	Sexy::Deadline								mCrazyDaveBlinkCounter;							//+0x848
 	ReanimationID					mCrazyDaveBlinkReanimID;						//+0x84C
 	int								mCrazyDaveMessageIndex;							//+0x850
 	SexyString						mCrazyDaveMessageText;							//+0x854

@@ -115,9 +115,9 @@ public:
 public:
     struct BossState
     {
-        Sexy::TimeCounter mBossBungeeCounter = -1;
-        Sexy::TimeCounter mBossStompCounter = -1;
-        Sexy::TimeCounter mBossHeadCounter = -1;
+        Sexy::Deadline    mBossBungeeCounter{-10'000'000};
+        Sexy::Deadline    mBossStompCounter{-10'000'000};
+        Sexy::Deadline    mBossHeadCounter{-10'000'000};
         ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{};
         int mTargetRow = -1;
         int mTargetCol = -1;
@@ -193,11 +193,18 @@ public:
         bool mFlatTires;
     };
 
-    Sexy::TimeCounter                             mPhaseCounter;                              //+0x68
+    Sexy::Deadline                                mPhaseCounter;                              //+0x68
+    std::int64_t ImmobilizedUntil(std::int64_t now) const
+    {
+        return std::max(now, std::max(mIceTrapEndTimeNs, mButteredEndTimeNs));
+    }
+    std::int64_t StatusChangeBase(std::int64_t now) const;
+    void SetImmobilization(std::int64_t base, std::int64_t iceEnd, std::int64_t butterEnd);
+    void RebaseActions(std::int64_t from, std::int64_t to);
     Sexy::TimeCounter                             mAnimCounter;                               //+0x38
-    Sexy::TimeCounter                             mGroanCounter;                              //+0x3C
+    Sexy::Deadline                                mGroanCounter;                              //+0x3C
     // Catapults store ammunition in whole units.
-    Sexy::TimeCounter                             mSummonCounter;                             //+0x114; Catapult uses encoded whole units as ammo, not elapsed time.
+    Sexy::Deadline                                mSummonCounter;                             //+0x114; Catapult uses encoded whole units as ammo, not elapsed time.
     long long                             mSpriteFramePeriodNs;                         //+0x40
     std::int64_t                             mBirthTimeNs;                                 //+0x60
     std::int64_t                             mFadeEndTimeNs;                                //+0x74
@@ -303,7 +310,7 @@ public:
     [[nodiscard]] Plant*                          FindPlantTarget(ZombieAttackType theAttackType);
     void                            CheckSquish(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, ZombieAttackType theAttackType);
     void                            RiseFromGrave(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theCol, int theRow);
-    void                            UpdateZombieRiseFromGrave();
+    void                            UpdateZombieRiseFromGrave(std::int64_t ownerNowNs);
     void                            UpdateDamageStates(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, unsigned int theDamageFlags);
     void                            UpdateZombiePool(std::int64_t ownerNowNs);
     void                            CheckForPool(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
@@ -520,12 +527,12 @@ public:
     void                            RemoveColdEffects(std::int64_t ownerNowNs);
     void                            BossHeadSpitEffect(std::int64_t ownerNowNs);
     void                            DrawBossFireBall(Graphics* g);
-    void                            UpdateZombiePeaHead();
+    void                            UpdateZombiePeaHead(std::int64_t ownerNowNs);
     void                            UpdateZombieJalapenoHead(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            ApplyBossSmokeParticles(std::int64_t ownerNowNs, bool theEnable);
     void                            UpdateZombiquarium(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     bool                            ZombiquariumFindClosestBrain(std::int64_t ownerNowNs);
-    void                            UpdateZombieGatlingHead();
+    void                            UpdateZombieGatlingHead(std::int64_t ownerNowNs);
     void                            UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     bool                            IsTanglekelpTarget();
     bool                            HasYuckyFaceImage();

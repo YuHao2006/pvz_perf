@@ -88,7 +88,7 @@ void RefreshGameViewport(LawnApp& app)
 	// Preserve the chosen UI expansion. Fit the world behind it to the complete
 	// native backdrop, including after loading a save made at another width.
 	// Window HUD anchors subtract this Board translation independently.
-	if (battle && app.mGameScene == SCENE_PLAYING && app.mBoard->mShakeCounter == 0)
+	if (battle && app.mGameScene == SCENE_PLAYING && app.mBoard->mShakeCounter.Due(app.mBoard->mBoardUiTimeNs))
 	{
 		const auto world=view.WithinWorld(-BOARD_OFFSET,BOARD_IMAGE_WIDTH_OFFSET);
 		const int restX=view.left-world.left;
@@ -191,7 +191,7 @@ LawnApp::LawnApp()
 	mTodCheatKeys = false;
 	mCrazyDaveReanimID = ReanimationID::REANIMATIONID_NULL;
 	mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_OFF;
-	mCrazyDaveBlinkCounter = 0;
+	mCrazyDaveBlinkCounter.Arm(mDaveTimeNs, 0);
 	mCrazyDaveBlinkReanimID = ReanimationID::REANIMATIONID_NULL;
 	mCrazyDaveMessageIndex = -1;
 	mDRM = nullptr;
@@ -416,7 +416,7 @@ bool LawnApp::CanPauseNow()
 	if (mSeedChooserScreen && mSeedChooserScreen->mMouseVisible)  // 处于选卡界面
 		return false;
 
-	if (mBoard->mBoardFadeOutCounter >= 0)  // 退出关卡过程中
+	if (mBoard->mBoardFadeOutCounter.mEndNs >= 0)  // 退出关卡过程中
 		return false;
 
 	if (mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)  // 存在戴夫
@@ -2727,7 +2727,7 @@ void LawnApp::CrazyDaveEnter()
 	mCrazyDaveMessageIndex = -1;
 	mCrazyDaveMessageText.clear();
 	mCrazyDaveDialogueMetadata = {};
-	mCrazyDaveBlinkCounter = RandRangeInt(400, 800);
+	mCrazyDaveBlinkCounter.Arm(mDaveTimeNs, RandRangeInt(400, 800));
 
 	if (mGameScene == GameScenes::SCENE_LEVEL_INTRO && IsStormyNightLevel())
 	{
@@ -3116,10 +3116,10 @@ void LawnApp::UpdateCrazyDave()
 	if (mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_IDLING || mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_TALKING || 
 		mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_HANDING_TALKING || mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_HANDING_IDLING)
 	{
-		mCrazyDaveBlinkCounter--;
-		if (mCrazyDaveBlinkCounter <= 0)
+		mDaveTimeNs = Sexy::Deadline::Add(mDaveTimeNs, Sexy::gUpdateIntervalNs);
+		if (mCrazyDaveBlinkCounter.Due(mDaveTimeNs))
 		{
-			mCrazyDaveBlinkCounter = RandRangeInt(400, 800);
+			mCrazyDaveBlinkCounter.Arm(mDaveTimeNs, RandRangeInt(400, 800));
 			Reanimation* aBlinkReanim = AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CRAZY_DAVE, mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
 			aBlinkReanim->SetFramesForLayer(ReanimTrackId::anim_blink);
 			aBlinkReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD);

@@ -277,19 +277,23 @@ public:
 	int								mSpecialGraveStoneX;									//+0x5C8
 	int								mSpecialGraveStoneY;									//+0x5CC
 	float							mFogOffset;												//+0x5D0
-	Sexy::TimeCounter								mFogBlownCountDown;										//+0x5D4
+	// Independent update phases can stop during dialogs, intros or repicks.
+	std::int64_t mFieldTimeNs = 0;
+	std::int64_t mBoardUiTimeNs = 0;
+	std::int64_t mEndSequenceTimeNs = 0;
+	Sexy::Deadline								mFogBlownCountDown;										//+0x5D4
 	PlantRowType					mPlantRow[MAX_GRID_SIZE_Y];								//+0x5D8
 	int								mWaveRowGotLawnMowered[MAX_GRID_SIZE_Y];				//+0x5F0
 	int								mBonusLawnMowersRemaining;								//+0x608
 	int								mIceMinX[MAX_GRID_SIZE_Y];								//+0x60C
-	Sexy::TimeCounter								mIceTimer[MAX_GRID_SIZE_Y];								//+0x624
+	Sexy::Deadline								mIceTimer[MAX_GRID_SIZE_Y];								//+0x624
 	ParticleClusterID				mIceParticleID[MAX_GRID_SIZE_Y];						//+0x63C
 	TodSmoothArray					mRowPickingArray[MAX_GRID_SIZE_Y];						//+0x654
 	ZombieType						mZombiesInWave[MAX_ZOMBIE_WAVES][MAX_ZOMBIES_IN_WAVE];	//+0x6B4
 	bool							mZombieAllowed[100];									//+0x54D4
-	Sexy::TimeCounter								mSunCountDown;											//+0x5538
+	Sexy::Deadline								mSunCountDown;											//+0x5538
 	int								mNumSunsFallen;											//+0x553C
-	Sexy::TimeCounter								mShakeCounter;											//+0x5540
+	Sexy::Deadline								mShakeCounter;											//+0x5540
 	int								mShakeAmountX;											//+0x5544
 	int								mShakeAmountY;											//+0x5548
 	BackgroundType					mBackground;											//+0x554C
@@ -302,13 +306,13 @@ public:
 	std::uint64_t					mLevelTimeNs;
 	Sexy::UnsignedTimeCounter						mEffectCounter;											//+0x556C（存储 uint；DrawRain 按 1073 有符号取模读取，负分数钳回起点）
 	int								mDrawCount;												//+0x5570
-	Sexy::TimeCounter								mRiseFromGraveCounter;									//+0x5574
+	Sexy::Deadline								mRiseFromGraveCounter;									//+0x5574
 	long long								mOutOfMoneyEndTimeNs;										//+0x5578
 	int								mCurrentWave;											//+0x557C
 	int								mTotalSpawnedWaves;										//+0x5580
 	TutorialState					mTutorialState;											//+0x5584
 	ParticleClusterID				mTutorialParticleID;									//+0x5588
-	Sexy::TimeCounter								mTutorialTimer;											//+0x558C
+	Sexy::Deadline								mTutorialTimer;											//+0x558C
 	int								mLastBungeeWave;										//+0x5590
 	int								mZombieHealthToNextWave;								//+0x5594
 	int								mZombieHealthWaveStart;									//+0x5598
@@ -319,23 +323,23 @@ public:
 	AdviceType						mHelpIndex;												//+0x55EC
 	bool							mFinalBossKilled;										//+0x55F0
 	bool							mShowShovel;											//+0x55F1
-	Sexy::TimeCounter								mCoinBankFadeCount;										//+0x55F4
+	Sexy::Deadline								mCoinBankFadeCount;										//+0x55F4
 	DebugTextMode					mDebugTextMode;											//+0x55F8
 	bool							mLevelComplete;											//+0x55FC
-	Sexy::TimeCounter								mBoardFadeOutCounter;									//+0x5600
-	Sexy::TimeCounter								mNextSurvivalStageCounter;								//+0x5604
-	Sexy::TimeCounter								mScoreNextMowerCounter;									//+0x5608
+	Sexy::Deadline								mBoardFadeOutCounter;									//+0x5600
+	Sexy::Deadline								mNextSurvivalStageCounter;								//+0x5604
+	Sexy::Deadline								mScoreNextMowerCounter;									//+0x5608
 	bool							mLevelAwardSpawned;										//+0x560C
 	int								mProgressMeterWidth;									//+0x5610
-	Sexy::TimeCounter								mFlagRaiseCounter;										//+0x5614
-	Sexy::TimeCounter								mIceTrapCounter;										//+0x5618
+	Sexy::Deadline								mFlagRaiseCounter;										//+0x5614
+	Sexy::Deadline								mIceTrapCounter;										//+0x5618
 	int								mBoardRandSeed;											//+0x561C
 	ParticleClusterID				mPoolSparklyParticleID;									//+0x5620
 	ReanimationID					mFwooshID[MAX_GRID_SIZE_Y][12];							//+0x5624
-	Sexy::TimeCounter								mFwooshCountDown;										//+0x5744
+	Sexy::Deadline								mFwooshCountDown;										//+0x5744
 	Sexy::TimeCounter								mTimeStopCounter;										//+0x5748
 	bool							mDroppedFirstCoin;										//+0x574C
-	Sexy::TimeCounter								mFinalWaveSoundCounter;									//+0x5750
+	Sexy::Deadline								mFinalWaveSoundCounter;									//+0x5750
 	long long								mCobCannonCursorEndTimeNs;							//+0x5754
 	int								mCobCannonMouseX;										//+0x5758
 	int								mCobCannonMouseY;										//+0x575C
@@ -759,6 +763,7 @@ public:
     void ActivateTorchwood(Plant& plant);
     std::uint16_t FirstTorchSlot() const { return nextPlantSlot; }
     Plant* NextTorchwood(int row, const Rect& box, unsigned first, int lastCol) const;
+    bool UpdatingPlants() const { return !plantsReady; }
     void FinishPlants() { plantsReady = true; }
 
     ~PlantCollisionPass() { active = previous; }

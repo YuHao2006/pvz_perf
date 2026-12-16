@@ -1677,7 +1677,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
         sunflower->PlayReanim(ReanimTrackId::anim_idle,REANIM_LOOP,0,12);
         sunflower->AttachToAnotherReanimation(movie,ReanimTrackId::Words);
     }
-    credits.mBlinkCountdown=0;
+    credits.mBlinkCountdown.Arm(credits.mBlinkTimeNs, 0);
     credits.UpdateMovie();
     auto* blink=FindReanimAttachment(
         sunflower->GetTrackInstanceByName(ReanimTrackId::anim_idle)->mAttachmentID);
@@ -1689,13 +1689,13 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
     const int blinkSteps=static_cast<int>(blinkDuration/10'000'000)+3;
     Require(blinkSteps<600,"Credits blink fixture would cross the next scheduled blink");
     for (int step=0;step<blinkSteps;++step) credits.UpdateMovie();
-    Require(blink->mDead && credits.mBlinkCountdown>0,
+    Require(blink->mDead && credits.mBlinkCountdown.Pending(credits.mBlinkTimeNs),
         "Credits blink countdown advanced while its attached blink remained frozen");
 
     credits.mCreditsPaused=true;
     const auto pausedTime=clocks.mVisualTimeNs;
     const auto pausedPhase=movie->SamplePlayback().phaseNs;
-    const auto pausedBlink=credits.mBlinkCountdown.mNanoseconds;
+    const auto pausedBlink=credits.mBlinkCountdown.Remaining(credits.mBlinkTimeNs);
     for (int step=0;step<250;++step)
     {
         app.UpdateFrames();
@@ -1703,7 +1703,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
     }
     Require(clocks.mVisualTimeNs==pausedTime && (movie->mStartTimeNs + movie->mFrameAgeNs)==pausedTime &&
         movie->SamplePlayback().phaseNs==pausedPhase &&
-        credits.mBlinkCountdown.mNanoseconds==pausedBlink,
+        credits.mBlinkCountdown.Remaining(credits.mBlinkTimeNs)==pausedBlink,
         "Paused Credits advanced its movie clock, pose or blink schedule");
     const auto resumeExpected=movie->SamplePlaybackAt(
         pausedTime+static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)).phaseNs;
@@ -1997,13 +1997,13 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
     holder.mVisualTimeNs=987'654'000'000;
     board.mNumWaves=20;
     board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (100000) * 10'000'000LL;
-    board.mSunCountDown=100000;
+    board.mSunCountDown.Arm(board.mFieldTimeNs, 100000);
     auto* plant=board.NewPlant(2,2,SEED_PEASHOOTER,SEED_NONE);
     auto* body=app.ReanimationGet(plant->mBodyReanimID);
     auto battleTime=board.mLevelTimeNs;
     auto phase=body->SamplePlayback().phaseNs;
     auto deadline=plant->mNextLaunchTimeNs;
-    board.mNextSurvivalStageCounter=500;
+    board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 500);
     const auto step=1'000'000'000ULL/hz;
     Sexy::gUpdateIntervalNs=step;
     Sexy::gUpdateTicks=100.0/hz;
@@ -2014,9 +2014,9 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
     }
     Require(board.mLevelTimeNs==battleTime+30*step && holder.mBattleTimeNs==static_cast<std::int64_t>(battleTime+30*step) &&
         body->SamplePlayback().phaseNs!=phase &&
-        board.mNextSurvivalStageCounter.mNanoseconds==5'000'000'000LL-30*static_cast<std::int64_t>(step),
+        board.mNextSurvivalStageCounter.Remaining(board.mEndSequenceTimeNs)==5'000'000'000LL-30*static_cast<std::int64_t>(step),
         "Survival round-end wait froze battle time/animation or failed to advance its countdown");
-    board.mNextSurvivalStageCounter=0;
+    board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);
     board.mChallenge->mSurvivalStage=1;
     app.mGameScene=SCENE_LEVEL_INTRO;
     board.mDrawCount=0; // Keep the real cutscene from starting the chooser in this hidden fixture.
@@ -2156,7 +2156,7 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
     // These focused fixtures skip InitLevel; initialize its ice rows explicitly
     // rather than interpreting recycled Board storage as an active ice trail.
     for (int row=0;row<MAX_GRID_SIZE_Y;++row) {
-        board.mIceTimer[row]=0;
+        board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);
         board.mIceMinX[row]=BOARD_ICE_START;
         board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
     }
@@ -2176,11 +2176,11 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
     board.mZombieWaveCountdownDurationNs = board.mNextZombieWaveTimeNs - static_cast<long long>(board.mLevelTimeNs);
     board.mCurrentWave=0;
     board.mHugeWaveCountDown=0;
-    board.mRiseFromGraveCounter=0;
+    board.mRiseFromGraveCounter.Arm(board.mFieldTimeNs, 0);
     board.mZombieHealthToNextWave=-1;
-    board.mSunCountDown=1'000'000;
+    board.mSunCountDown.Arm(board.mFieldTimeNs, 1'000'000);
     for (int row=0;row<MAX_GRID_SIZE_Y;++row) {
-        board.mIceTimer[row]=0;
+        board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);
         board.mIceMinX[row]=0;
     }
     // The first new-level intro owns the water on Visual, even before the
@@ -2248,7 +2248,7 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
     Plant ice;
     ice.mBoard=&board;ice.mApp=&app;
     ice.IceZombies(board.mLevelTimeNs,holder.mVisualTimeNs,board.mLevelTimeNs);
-    Require(sparkle->mDontUpdate && board.mIceTrapCounter>0,
+    Require(sparkle->mDontUpdate && board.mIceTrapCounter.Pending(board.mFieldTimeNs),
         "Ice-shroom did not freeze pool sparkle like GOTY 1073 0x469EFF");
     const auto frozenAge=sampleTime()-emitter->mBirthTimeNs;
     const auto frozenWater=pool.mSampleTimeNs-pool.mBirthTimeNs;
@@ -2260,9 +2260,9 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
         "Ice-shroom failed to freeze water and sparkles together");
     board.FreezeEffectsForCutscene(false);
     Require(sparkle->mDontUpdate,"Cutscene resume overrode the active ice freeze");
-    board.mIceTrapCounter.mNanoseconds=step;
+    board.mIceTrapCounter.mEndNs=board.mFieldTimeNs+step;
     holder.mVisualTimeNs+=step;board.Update();
-    Require(!sparkle->mDontUpdate && board.mIceTrapCounter==0,
+    Require(!sparkle->mDontUpdate && board.mIceTrapCounter.Due(board.mFieldTimeNs),
         "Ice expiry did not release the sparkle freeze");
     holder.mVisualTimeNs+=step;board.Update();
     Require(sampleTime()-emitter->mBirthTimeNs==frozenAge+step &&
@@ -2564,7 +2564,7 @@ void MinigameBehaviorRuntime(TestApp& app)
     app.mGameMode=GAMEMODE_MINIGAME_BEGHOULED_TWIST;
     board.mBackground=BACKGROUND_1_DAY;
     challenge.mChallengeState=STATECHALLENGE_NORMAL;
-    challenge.mChallengeStateCounter=100000;
+    challenge.mChallengeStateCounter.Arm(challenge.mStateTimeNs, 100000);
     const std::array<SeedType,4> seeds{SEED_PEASHOOTER,SEED_SUNFLOWER,SEED_SNOWPEA,SEED_WALLNUT};
     for(int i=0;i<4;++i) board.NewPlant(2+i%2,1+i/2,seeds[i],SEED_NONE);
     const int localX=board.GridToPixelX(2,1)+60, localY=board.GridToPixelY(2,1)+60;
@@ -2615,7 +2615,7 @@ void MinigameBehaviorRuntime(TestApp& app)
     app.mGameMode=GAMEMODE_MINIGAME_SPEED;
     board.mBackground=BACKGROUND_3_POOL;
     board.mLevelTimeNs=0;clocks.mBattleTimeNs=0;clocks.mVisualTimeNs=0;
-    board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (100000) * 10'000'000LL;board.mSunCountDown=100000;
+    board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (100000) * 10'000'000LL;board.mSunCountDown.Arm(board.mFieldTimeNs, 100000);
     PoolEffect pool;
     pool.PoolEffectInitialize();app.mPoolEffect=&pool;
     auto* shooter=board.NewPlant(3,0,SEED_PEASHOOTER,SEED_NONE);
@@ -2707,7 +2707,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
         for(int row=0;row<MAX_GRID_SIZE_Y;++row)
         {
             board.mPlantRow[row]=(row==2||row==3)?PLANTROW_POOL:PLANTROW_NORMAL;
-            board.mIceMinX[row]=1000;board.mIceTimer[row]=0;board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
+            board.mIceMinX[row]=1000;board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
         }
         const int row=(seed==SEED_TANGLEKELP||seed==SEED_LILYPAD)?2:1;
         if(seed==SEED_GRAVEBUSTER) board.AddAGraveStone(3,row);
@@ -2820,7 +2820,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
                 "Cob Cannon remained on its held shooting animation after firing");
             // Recreate the persisted zero-countdown/held-terminal combination
             // from the reported checkpoint, independently of zombie updates.
-            plant->mState=STATE_COBCANNON_FIRING;plant->mShootingEndTimeNs=0;plant->mStateCountdown=0;
+            plant->mState=STATE_COBCANNON_FIRING;plant->mShootingEndTimeNs=0;plant->mStateCountdown.Arm(0, 0);
             plant->PlayBodyReanim(board.mLevelTimeNs,ReanimTrackId::anim_shooting,REANIM_PLAY_ONCE_AND_HOLD,0,12);
             auto* held=app.ReanimationGet(plant->mBodyReanimID);
             held->Seek(1,1);held->mLoopCount=1;
@@ -2846,7 +2846,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
                 plant->mPlantHealth>0 && plant->mPlantHealth<startingHealth,
                 "Defensive plant health or real chewing damage changed");break;
         case SEED_LILYPAD:case SEED_FLOWERPOT:
-            Require(!plant->mDead && plant->mState==STATE_NOTREADY && plant->mStateCountdown==0,
+            Require(!plant->mDead && plant->mState==STATE_NOTREADY && plant->mStateCountdown.Due(board.mLevelTimeNs),
                 "Support plant did not finish its initial invulnerability");break;
         case SEED_SPIKEWEED:case SEED_SPIKEROCK:
             Require(target->mBodyHealth<1000000 && (1000000-target->mBodyHealth)%20==0 && !plant->mDead,
@@ -3090,7 +3090,7 @@ void LightAndSideRuntime(TestApp& app)
     for (auto& row : board.mPlantRow)
         row = PLANTROW_NORMAL;
     const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
-    board.mFogBlownCountDown = 0;
+    board.mFogBlownCountDown.Arm(board.mFieldTimeNs, 0);
     board.mFogOffset = 0;
     const auto fog = [&] {
         board.mGridCelFog[8][2] = 100;
@@ -3703,7 +3703,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
         for(int row=0;row<MAX_GRID_SIZE_Y;++row)
         {
             board.mPlantRow[row]=(row==2||row==3)?PLANTROW_POOL:PLANTROW_NORMAL;
-            board.mIceMinX[row]=1000;board.mIceTimer[row]=0;
+            board.mIceMinX[row]=1000;board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);
             board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
         }
         const int row=(test.seed==SEED_SEASHROOM||test.seed==SEED_CATTAIL)?2:1;
@@ -3941,7 +3941,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         for(int row=0;row<MAX_GRID_SIZE_Y;++row)
         {
             board.mPlantRow[row]=row==5?PLANTROW_DIRT:PLANTROW_NORMAL;
-            board.mIceMinX[row]=1000;board.mIceTimer[row]=0;board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
+            board.mIceMinX[row]=1000;board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
         }
         auto* plant=board.NewPlant(3,1,SEED_WALLNUT,SEED_NONE);
         plant->mPlantHealth=1000000;
@@ -3968,18 +3968,18 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             if(launching && zombie->mZombiePhase!=PHASE_CATAPULT_LAUNCHING)
             {
                 ++launches;
-                std::cout<<"Catapult Hz="<<hz<<" launch="<<launches<<" ammoNs="<<zombie->mSummonCounter.mNanoseconds
+                std::cout<<"Catapult Hz="<<hz<<" launch="<<launches<<" ammoNs="<<zombie->mSummonCounter.mEndNs
                     <<" shots="<<shots.size()<<'\n';
-                Require(zombie->mSummonCounter.mNanoseconds==TimeCounter::Encode(20-launches),
+                Require(zombie->mSummonCounter.mEndNs==TimeCounter::Encode(20-launches),
                     "Catapult ammunition was decremented by elapsed time instead of one launch");
             }
             app.mEffectSystem->ProcessDeleteQueue();
         }
         std::cout<<"Catapult end Hz="<<hz<<" launches="<<launches<<" shots="<<shots.size()
-            <<" ammoNs="<<zombie->mSummonCounter.mNanoseconds<<" x="<<zombie->mX<<" scene="<<app.mGameScene<<'\n';
+            <<" ammoNs="<<zombie->mSummonCounter.mEndNs<<" x="<<zombie->mX<<" scene="<<app.mGameScene<<'\n';
         Require(app.mGameScene==SCENE_PLAYING && zombie->mX>500,
             "Catapult resumed its walking segment by catching up the stationary shooting time");
-        Require(launches==20 && shots.size()==20 && zombie->mSummonCounter.mNanoseconds==0,
+        Require(launches==20 && shots.size()==20 && zombie->mSummonCounter.mEndNs==0,
             "Catapult did not fire exactly twenty basketballs before exhausting ammunition");
     }
     std::cout<<"PASS actual Catapult ammunition: twenty shots and one unit per completed launch at four schedules\n";
@@ -3994,7 +3994,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         for(int row=0;row<MAX_GRID_SIZE_Y;++row)
         {
             board.mPlantRow[row]=(row==2||row==3)?PLANTROW_POOL:PLANTROW_NORMAL;
-            board.mIceMinX[row]=1000;board.mIceTimer[row]=0;board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
+            board.mIceMinX[row]=1000;board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
         }
         const bool poolMover=type==ZOMBIE_SNORKEL||type==ZOMBIE_DOLPHIN_RIDER||type==ZOMBIE_DUCKY_TUBE;
         const int row=poolMover?2:1;
@@ -4085,7 +4085,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         for(int row=0;row<MAX_GRID_SIZE_Y;++row)
         {
             board.mPlantRow[row]=pool&&(row==2||row==3)?PLANTROW_POOL:row==5?PLANTROW_DIRT:PLANTROW_NORMAL;
-            board.mIceMinX[row]=1000;board.mIceTimer[row]=0;board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
+            board.mIceMinX[row]=1000;board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
         }
         const int row=pool?2:1;
         auto* plant=board.NewPlant(action==Action::Giant?5:3,row,action==Action::Ladder?SEED_TALLNUT:SEED_WALLNUT,SEED_NONE);
@@ -4216,7 +4216,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         for(int row=0;row<MAX_GRID_SIZE_Y;++row)
         {
             board.mPlantRow[row]=row==5?PLANTROW_DIRT:PLANTROW_NORMAL;
-            board.mIceMinX[row]=1000;board.mIceTimer[row]=0;board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
+            board.mIceMinX[row]=1000;board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
             if(row<5)
                 for(int col=0;col<9;++col)
                 {
@@ -4292,7 +4292,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         {
             board.mPlantRow[row] = row == 5 ? PLANTROW_DIRT : PLANTROW_NORMAL;
             board.mIceMinX[row] = 1000;
-            board.mIceTimer[row] = 0;
+            board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);
             board.mIceParticleID[row] = PARTICLECLUSTERID_NULL;
         }
 
@@ -4648,7 +4648,7 @@ void MinigameRulesRuntime(TestApp& app)
         }
         case GAMEMODE_MINIGAME_SLOT_MACHINE:
         {
-            board.mSunCountDown=100000;
+            board.mSunCountDown.Arm(board.mFieldTimeNs, 100000);
             const auto firstInterval=board.mZombieWaveCountdownDurationNs;
             advance(1'000'000'000);
             Require(board.mTutorialState==TUTORIAL_SLOT_MACHINE_PULL&&board.mTotalSpawnedWaves==0,
@@ -4754,7 +4754,7 @@ void MinigameRulesRuntime(TestApp& app)
             Require(brain!=nullptr,"Aquarium failed to drop a later brain");
             const auto laterID=board.mGridItems.DataArrayGetID(brain);
             fish=board.ZombieGet(hungryID);fish->mBodyHealth=150;fish->mX=350;fish->mY=180;
-            fish->mZombiePhase=PHASE_ZOMBIQUARIUM_DRIFT;fish->mPhaseCounter=100;
+            fish->mZombiePhase=PHASE_ZOMBIQUARIUM_DRIFT;fish->mPhaseCounter.Arm(0, 100);
             advance(149'999'999);
             Require(board.mGridItems.DataArrayTryToGet(laterID),"Nonzero brain birth time was mistaken for its age");
             advance(1);
@@ -4765,7 +4765,7 @@ void MinigameRulesRuntime(TestApp& app)
             Require(brain!=nullptr,"Aquarium failed to create a pursuit target");
             const auto pursuitID=board.mGridItems.DataArrayGetID(brain);
             fish->mBodyHealth=150;fish->mX=600;fish->mY=180;
-            fish->mZombiePhase=PHASE_ZOMBIQUARIUM_DRIFT;fish->mPhaseCounter=100;
+            fish->mZombiePhase=PHASE_ZOMBIQUARIUM_DRIFT;fish->mPhaseCounter.Arm(0, 100);
             // Keep the companions non-hungry so the distant pursuit target
             // cannot be consumed by a different fish before this one arrives.
             Zombie* companion=nullptr;
@@ -4969,7 +4969,7 @@ void PuzzleRulesRuntime(TestApp& app)
                 Require(challenge.mChallengeScore==5,"I-Zombie failed to score all five actual brains");
                 if(app.IsEndlessIZombie(app.mGameMode))
                 {
-                    Require(board.mNextSurvivalStageCounter>0,"Endless I-Zombie did not schedule the next round");
+                    Require(board.mNextSurvivalStageCounter.Pending(board.mEndSequenceTimeNs),"Endless I-Zombie did not schedule the next round");
                     const auto battle=board.mLevelTimeNs;advance(5'100'000'000);
                     Require(challenge.mSurvivalStage==1&&challenge.mChallengeScore==0&&board.mLevelTimeNs==battle+5'100'000'000ULL,
                         "Endless I-Zombie repopulation reset time or failed to start the next round");
@@ -4985,7 +4985,7 @@ void PuzzleRulesRuntime(TestApp& app)
                 defender=nullptr;while(board.IteratePlants(defender)) defender->Die(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
                 GridItem* item=nullptr;while(board.IterateGridItems(item)) item->GridItemDie();
                 board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
-                board.mLevelAwardSpawned=false;board.mLevelComplete=false;board.mBoardFadeOutCounter=-1;board.mNextSurvivalStageCounter=0;
+                board.mLevelAwardSpawned=false;board.mLevelComplete=false;board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);
                 challenge.IZombieInitLevel();board.mSunMoney=0;app.mBoardResult=BOARDRESULT_NONE;
                 challenge.IZombieUpdate();
                 Require(app.mBoardResult==BOARDRESULT_LOST&&app.GetDialog(DIALOG_GAME_OVER),"I-Zombie did not end when no zombie or spendable sun remained");
@@ -5071,7 +5071,7 @@ void PuzzleRulesRuntime(TestApp& app)
                 Require(challenge.ScaryPotterIsCompleted(),"Vasebreaker did not finish after pots and enemies were gone");
                 if(app.IsEndlessScaryPotter(app.mGameMode))
                 {
-                    Require(board.mNextSurvivalStageCounter>0,"Endless Vasebreaker did not schedule its next round");
+                    Require(board.mNextSurvivalStageCounter.Pending(board.mEndSequenceTimeNs),"Endless Vasebreaker did not schedule its next round");
                     advance(5'100'000'000);
                     Require(challenge.mSurvivalStage==1&&challenge.ScaryPotterCountPots()==35,"Endless Vasebreaker did not repopulate the next round");
                     PlayerInfo loaded;loaded.mId=42;
@@ -5171,8 +5171,8 @@ void PuzzleRulesRuntime(TestApp& app)
         }
         const int coinsBefore=board.mCoins.mSize;
         challenge.PuzzlePhaseComplete(2,2);
-        Require(expectedAward?board.mCoins.mSize==coinsBefore+1&&board.mNextSurvivalStageCounter==0:
-            board.mCoins.mSize==coinsBefore&&board.mNextSurvivalStageCounter>0,
+        Require(expectedAward?board.mCoins.mSize==coinsBefore+1&&board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs):
+            board.mCoins.mSize==coinsBefore&&board.mNextSurvivalStageCounter.Pending(board.mEndSequenceTimeNs),
             "Endless puzzle completion did not follow its reward/nonreward branch");
         std::cout<<"Puzzle endless mode="<<int(mode)<<" stage="<<stage<<" reward="<<expectedAward
             <<" giants="<<gargantuars<<" puffs="<<puffshrooms<<" sunflowers="<<sunflowers<<'\n';
@@ -5385,7 +5385,7 @@ void SurvivalRulesRuntime(TestApp& app)
                     Require(warned&&board.mCurrentWave==wave+1&&
                         elapsed-warningStart>=7'500'000'000ULL,
                         "Huge wave did not spawn after its full warning");
-                    Require(board.mHugeWaveCountDown==0&&board.mNextSurvivalStageCounter==0,
+                    Require(board.mHugeWaveCountDown==0&&board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs),
                         "Huge-wave warning remained active after spawning");
                     if(wave==19) {
                         Require(board.mNextZombieWaveTimeNs-static_cast<long long>(board.mLevelTimeNs)==55'000'000'000LL,
@@ -5395,7 +5395,7 @@ void SurvivalRulesRuntime(TestApp& app)
                                 jitter[sequence++%jitter.size()],10'000'000'000ULL-held);
                             Sexy::ApplySimulationStep(step);board.mLevelTimeNs+=step;board.UpdateZombieSpawning();held+=step;
                         }
-                        Require(board.mNextSurvivalStageCounter==0&&
+                        Require(board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs)&&
                             board.mNextZombieWaveTimeNs-static_cast<long long>(board.mLevelTimeNs)==45'000'000'000LL,
                             "Final wave entered repick while its timeout and zombies remained");
                     }
@@ -5446,7 +5446,7 @@ void SurvivalRulesRuntime(TestApp& app)
             cooling.mRefreshStartTimeNs=static_cast<std::int64_t>(board.mLevelTimeNs);
             cooling.mCooldownDurationNs=(Plant::GetRefreshTime(cooling.mPacketType,cooling.mImitaterType)) * 10'000'000LL;
             removeEnemies();
-            Require(board.mNextSurvivalStageCounter>0&&!board.mLevelComplete,"Survival did not enter its round-end wait");
+            Require(board.mNextSurvivalStageCounter.Pending(board.mEndSequenceTimeNs)&&!board.mLevelComplete,"Survival did not enter its round-end wait");
             const auto waitStart=board.mLevelTimeNs;
             advance(500'000'000);
             Require(board.mLevelTimeNs==waitStart+500'000'000ULL&&!board.mLevelComplete,
@@ -5535,7 +5535,7 @@ void SurvivalRulesRuntime(TestApp& app)
                 challenge.mSurvivalStage=4;board.InitZombieWaves();
                 Require(board.IsFinalSurvivalStage()&&!board.IsSurvivalStageWithRepick(),"Survival did not end at five/ten flags");
                 board.mCurrentWave=board.mNumWaves-1;board.SpawnZombieWave();removeEnemies();
-                Require(board.HasLevelAwardDropped()&&board.mNextSurvivalStageCounter==0&&app.mBoardResult==BOARDRESULT_WON,
+                Require(board.HasLevelAwardDropped()&&board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs)&&app.mBoardResult==BOARDRESULT_WON,
                     "Final survival stage attempted another chooser instead of an award");
             }
             else {
@@ -5554,16 +5554,16 @@ void SurvivalRulesRuntime(TestApp& app)
                     switch(control) {
                     case 0: board.mCurrentWave=board.mNumWaves-1;break;
                     case 1: board.mLevelAwardSpawned=false;break;
-                    case 2: board.mNextSurvivalStageCounter.mNanoseconds=17'000'000;break;
+                    case 2: board.mNextSurvivalStageCounter.mEndNs=17'000'000;break;
                     case 3: board.mLevelComplete=true;break;
-                    case 4: board.mBoardFadeOutCounter=300;break;
+                    case 4: board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 300);break;
                     case 5: board.mNextZombieWaveTimeNs=static_cast<long long>(board.mLevelTimeNs)+1;break;
                     case 6: app.mGameMode=GAMEMODE_ADVENTURE;break;
                     case 7: app.mGameMode=GAMEMODE_SURVIVAL_NORMAL_STAGE_3;board.mChallenge->mSurvivalStage=4;break;
                     }
-                    const auto pending=control==5?1:board.mNextSurvivalStageCounter.mNanoseconds;
+                    const auto pending=control==5?1:board.mNextSurvivalStageCounter.Remaining(board.mEndSequenceTimeNs);
                     Require(LawnSaveGame(&board,controlSave)&&board.LoadGame(controlSave)&&
-                        board.mNextSurvivalStageCounter.mNanoseconds==pending,
+                        board.mNextSurvivalStageCounter.Remaining(board.mEndSequenceTimeNs)==pending,
                         "Cold-load interruption repair misclassified a normal state or future-deadline fast clear");
                 }
                 app.mGameMode=GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
@@ -5571,13 +5571,12 @@ void SurvivalRulesRuntime(TestApp& app)
                 const auto stage=board.mChallenge->mSurvivalStage;
                 const auto plants=board.mPlants.mSize;
                 Require(board.mCurrentWave==board.mNumWaves&&board.mLevelAwardSpawned&&
-                    board.mNextSurvivalStageCounter.mNanoseconds==1&&!board.mLevelComplete,
+                    board.mNextSurvivalStageCounter.Remaining(board.mEndSequenceTimeNs)==1&&!board.mLevelComplete,
                     "Reported zero/unfinished checkpoint did not regain a pending transition");
                 board.DisplayAdvice(gStr.ADVICE_MORE_ZOMBIES,MESSAGE_STYLE_BIG_MIDDLE,ADVICE_NONE);
-                board.mNextSurvivalStageCounter.mNanoseconds=0;
-                board.mNextSurvivalStageCounter.mPreviousNanoseconds=0;
+                board.mNextSurvivalStageCounter.mEndNs=0;
                 Require(LawnSaveGame(&board,controlSave)&&board.LoadGame(controlSave)&&
-                    board.mNextSurvivalStageCounter.mNanoseconds==1,
+                    board.mNextSurvivalStageCounter.Remaining(board.mEndSequenceTimeNs)==1,
                     "Interrupted More Zombies checkpoint did not regain its pending transition");
                 app.CheckForGameEnd();
                 Require(board.mChallenge->mSurvivalStage==stage&&!app.mSeedChooserScreen,
@@ -5598,7 +5597,7 @@ void SurvivalRulesRuntime(TestApp& app)
                     app.KillSeedChooserScreen();app.ProcessSafeDeleteList();
                     Require(board.LoadGame(generated),"Cannot load independent-generator chooser save");
                     const auto generatedStage=board.mChallenge->mSurvivalStage;
-                    Require(board.mNextSurvivalStageCounter.mNanoseconds>0&&!board.mLevelComplete,
+                    Require(board.mNextSurvivalStageCounter.Remaining(board.mEndSequenceTimeNs)>0&&!board.mLevelComplete,
                         "Generated chooser save lost its pending transition");
                     board.mPaused=false;Sexy::ApplySimulationStep(16'666'667);
                     board.UpdateLevelEndSequence();app.CheckForGameEnd();
@@ -5755,7 +5754,7 @@ void AdventureRulesRuntime(TestApp& app)
                 std::cout<<"Adventure tutorial level="<<level<<" Hz="<<hz<<" planted="<<count<<" completed=1\n";
             }
             if(conveyor) {
-                board.mChallenge->mConveyorBeltCounter=1;advance(100'000'000);
+                board.mChallenge->mConveyorBeltCounter.Arm(board.mChallenge->mBeltTimeNs, 1);advance(100'000'000);
                 Require(board.mSeedBank->mNumPackets>0&&board.mSeedBank->mSeedPackets[0].mPacketType!=SEED_NONE,
                     "Adventure conveyor never produced an actual usable seed");
             }
@@ -5791,7 +5790,7 @@ void AdventureRulesRuntime(TestApp& app)
             Coin* coin=nullptr;while(board.IterateCoins(coin)) coin->Die();
             board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
             board.mCurrentWave=board.mNumWaves;board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (0) * 10'000'000LL;board.mLevelAwardSpawned=false;
-            board.mBoardFadeOutCounter=-1;board.mNextSurvivalStageCounter=0;board.mLevelComplete=false;
+            board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);board.mLevelComplete=false;
             auto* finalEnemy=board.AddZombieInRow(level==50?ZOMBIE_BOSS:ZOMBIE_NORMAL,level==50?0:2,board.mNumWaves-1);
             finalEnemy->mX=500;
             finalEnemy->DieNoLoot(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
@@ -5819,7 +5818,7 @@ void AdventureRulesRuntime(TestApp& app)
                     Coin* oldCoin=nullptr;while(board.IterateCoins(oldCoin)) oldCoin->Die();
                     board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
                     board.mLevelAwardSpawned=false;board.mLevelComplete=false;
-                    board.mNextSurvivalStageCounter=0;board.mBoardFadeOutCounter=-1;
+                    board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);
                     app.mGameScene=SCENE_PLAYING;app.mBoardResult=BOARDRESULT_NONE;
                     board.mCurrentWave=board.mNumWaves;
                     const auto first=board.mZombies.DataArrayGetID(board.AddZombieInRow(ZOMBIE_NORMAL,2,board.mNumWaves-1));
@@ -6012,7 +6011,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 Require(board.mPlants.mSize==45,"Shovel mode did not initialize five full rows of wallnuts");
                 auto* nut=board.GetTopPlantAt(1,2,TOPPLANT_ONLY_NORMAL_POSITION);Require(nut!=nullptr,"Shovel target missing");
                 shovel(*nut);board.ProcessDeleteQueue();Require(board.mPlants.mSize==44&&board.mPlantsShoveled==1,"Shovel removal count changed");
-                challenge.mConveyorBeltCounter=1;advance(100'000'000);
+                challenge.mConveyorBeltCounter.Arm(challenge.mBeltTimeNs, 1);advance(100'000'000);
                 Require(board.mSeedBank->mNumPackets>0&&board.mSeedBank->mSeedPackets[0].mPacketType==SEED_PEASHOOTER,"Shovel conveyor did not deliver peashooters");
                 const int sun=board.mSunMoney;board.mSeedBank->mSeedPackets[0].MouseDown(0,0,1);
                 board.MouseDownWithPlant(board.GridToPixelX(1,2)+20,board.GridToPixelY(1,2)+20,1);
@@ -6042,18 +6041,18 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             }
             else if(mode==GAMEMODE_LIMBO_STORMY_NIGHT) {
                 Require(challenge.mChallengeState==STATECHALLENGE_STORM_FLASH_1,"Stormy Night did not begin its first flash");
-                challenge.mChallengeStateCounter=1;advance(100'000'000);
+                challenge.mChallengeStateCounter.Arm(challenge.mStateTimeNs, 1);advance(100'000'000);
                 Require(challenge.mChallengeState>=STATECHALLENGE_STORM_FLASH_1&&challenge.mChallengeState<=STATECHALLENGE_STORM_FLASH_3&&
-                    challenge.mChallengeStateCounter>0,"Stormy Night did not schedule its next flash");
-                board.mPaused=true;challenge.mChallengeState=STATECHALLENGE_STORM_FLASH_1;challenge.mChallengeStateCounter=151;
+                    challenge.mChallengeStateCounter.Pending(challenge.mStateTimeNs),"Stormy Night did not schedule its next flash");
+                board.mPaused=true;challenge.mChallengeState=STATECHALLENGE_STORM_FLASH_1;challenge.mChallengeStateCounter.Arm(challenge.mStateTimeNs, 151);
                 // Retail checks the paused stop before decrementing. A step
                 // crossing the threshold therefore settles on the next call.
-                advance(100'000'000);Require(challenge.mChallengeStateCounter==1,"Paused storm did not finish at its safe dark frame");
-                const auto held=challenge.mChallengeStateCounter.mNanoseconds;advance(200'000'000);
-                Require(challenge.mChallengeStateCounter.mNanoseconds==held,"Paused storm continued past its safe dark frame");board.mPaused=false;
+                advance(100'000'000);Require(challenge.mChallengeStateCounter.Remaining(challenge.mStateTimeNs) == Sexy::TimeCounter::Encode(1),"Paused storm did not finish at its safe dark frame");
+                const auto held=challenge.mChallengeStateCounter.Remaining(challenge.mStateTimeNs);advance(200'000'000);
+                Require(challenge.mChallengeStateCounter.Remaining(challenge.mStateTimeNs)==held,"Paused storm continued past its safe dark frame");board.mPaused=false;
             }
             else if(mode==GAMEMODE_LIMBO_SUNNY_DAY) {
-                board.mSunCountDown=1;advance(100'000'000);
+                board.mSunCountDown.Arm(board.mFieldTimeNs, 1);advance(100'000'000);
                 Coin* sun=nullptr;bool large=false;while(board.IterateCoins(sun)) large|=sun->mType==COIN_LARGESUN;
                 Require(large,"Sunny Day did not drop a large sun");
             }
@@ -7037,7 +7036,7 @@ void ActorBirthClockRuntime(TestApp& app)
         board.mLevelTimeNs=born;holder.mBattleTimeNs=born;holder.mVisualTimeNs=123'456'789'000+born;
         for(int row=0;row<MAX_GRID_SIZE_Y;++row) {
             board.mPlantRow[row]=(row==2||row==3)?PLANTROW_POOL:PLANTROW_NORMAL;
-            board.mIceMinX[row]=1000;board.mIceTimer[row]=0;board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
+            board.mIceMinX[row]=1000;board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
         }
         const bool preview=group>=2;
         const auto domain=preview||scene==SCENE_LEVEL_INTRO?ReanimTimeDomain::Visual:ReanimTimeDomain::Battle;
@@ -7189,7 +7188,7 @@ void AwardRulesRuntime(TestApp& app)
                     const auto step=std::min<unsigned long long>(nextStep(),1'900'000'000ULL-elapsed);
                     Sexy::ApplySimulationStep(step);app.UpdateFrames();elapsed+=step;
                 }
-                Require(award->mFadeInCounter==0&&!award->mShowingAchievements,"Controlled award failed to finish its normal fade");
+                Require(award->mFadeInCounter.Due(award->mUpdateCnt.mNanoseconds)&&!award->mShowingAchievements,"Controlled award failed to finish its normal fade");
                 draw(*award);
                 {
                     WidgetLifetimeHold hold(*award);
@@ -7291,7 +7290,7 @@ void LateLifecycleRuntime(TestApp& app)
                 board.mSeedBank->mNumPackets=0;
                 for(int row=0;row<MAX_GRID_SIZE_Y;++row) {
                     board.mPlantRow[row]=row==5?PLANTROW_DIRT:PLANTROW_NORMAL;
-                    board.mIceMinX[row]=1000;board.mIceTimer[row]=0;board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
+                    board.mIceMinX[row]=1000;board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
                     if(row<5) for(int col=0;col<9;++col) board.NewPlant(col,row,SEED_WALLNUT,SEED_NONE)->mPlantHealth=1'000'000;
                 }
                 auto* boss=board.AddZombieInRow(ZOMBIE_BOSS,0,0);
@@ -7692,7 +7691,7 @@ void HudAndGraveSeamsRuntime(TestApp& app)
     }
     app.mScreenBounds=Rect(0,0,800,600);clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;
     app.PreNewGame(GAMEMODE_ADVENTURE,false);app.KillSeedChooserScreen();app.StartPlaying();
-    auto& board=*app.mBoard;board.ClearGridItems();board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (100000) * 10'000'000LL;board.mSunCountDown=100000;
+    auto& board=*app.mBoard;board.ClearGridItems();board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (100000) * 10'000'000LL;board.mSunCountDown.Arm(board.mFieldTimeNs, 100000);
     auto* grave=board.AddAGraveStone(3,1);grave->mStateStartTimeNs=-1'000'000'000;
     auto* plant=board.NewPlant(3,1,SEED_GRAVEBUSTER,SEED_NONE);
     constexpr std::array<unsigned long long,24> samples{0,100'000'000,200'000'000,300'000'000,500'000'000,660'000'000,750'000'000,1'000'000'000,
@@ -7708,7 +7707,7 @@ void HudAndGraveSeamsRuntime(TestApp& app)
             Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;board.Update();board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
         }
         std::cout<<"Gravebuster seam frame="<<index<<" timeNs="<<board.mLevelTimeNs<<" state="<<int(plant->mState)
-            <<" remainingNs="<<plant->mStateCountdown.mNanoseconds<<" frame="<<app.ReanimationGet(plant->mBodyReanimID)->mCurrentFrame<<'\n';
+            <<" remainingNs="<<plant->mStateCountdown.Remaining(board.mLevelTimeNs)<<" frame="<<app.ReanimationGet(plant->mBodyReanimID)->mCurrentFrame<<'\n';
         GpuImageDrawScope scope(render,gallery.image);Graphics graphics(gallery.image);graphics.mLinearBlend=true;
         graphics.Translate(int(index%8)*160+40-board.GridToPixelX(3,1),int(index/8)*160+50-board.GridToPixelY(3,1));
         grave->DrawGraveStone(&graphics);
@@ -8381,7 +8380,7 @@ void TouchCannonPickupRuntime(TestApp& app, Board& board)
     // encountered mid-drag must cancel the cannon before it can fire on up.
     board.RefreshSeedPacketFromCursor();
     for(const auto type:{COIN_FINAL_SEED_PACKET,COIN_AWARD_MONEY_BAG,COIN_TROPHY}) {
-        arm();board.mBoardFadeOutCounter=-1;board.mLevelComplete=false;
+        arm();board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);board.mLevelComplete=false;
         auto* award=placeCoin(type,type==COIN_FINAL_SEED_PACKET?450:(a.x+targetA.x)/2,
             type==COIN_FINAL_SEED_PACKET?260:(a.y+targetA.y)/2);
         if(type==COIN_FINAL_SEED_PACKET) {
@@ -8391,17 +8390,17 @@ void TouchCannonPickupRuntime(TestApp& app, Board& board)
             if(type==COIN_AWARD_MONEY_BAG) manager.TouchMoved(targetA);
             else manager.TouchEnded(targetA);
         }
-        Require(award->mIsBeingCollected&&board.mBoardFadeOutCounter>=0&&manager.mTouchCount==0&&
+        Require(award->mIsBeingCollected&&board.mBoardFadeOutCounter.mEndNs >= 0&&manager.mTouchCount==0&&
             board.mTouchState->activeCount==0&&first->mState==STATE_COBCANNON_READY,
             ("Touch award did not enter the existing level transition or committed a canceled cannon: type="+
             std::to_string(int(type))+" collected="+std::to_string(award->mIsBeingCollected)+
-            " fade="+std::to_string(board.mBoardFadeOutCounter.mNanoseconds)+" touches="+
+            " fade="+std::to_string(board.mBoardFadeOutCounter.Remaining(board.mEndSequenceTimeNs))+" touches="+
             std::to_string(manager.mTouchCount)+" active="+std::to_string(board.mTouchState->activeCount)+
             " cannon="+std::to_string(int(first->mState))).c_str());
         manager.TouchEnded({a.id,700,200});
         Require(first->mState==STATE_COBCANNON_READY,"A late award gesture fired a cannon");
     }
-    board.mBoardFadeOutCounter=-1;board.mLevelComplete=false;
+    board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);board.mLevelComplete=false;
     std::cout<<"PASS award touch pickup: new plant on down, moneybag on move, trophy on up, real FadeOutLevel, canceled gesture and late release\n";
 }
 
@@ -9134,7 +9133,7 @@ void ConveyorSelectionRuntime(TestApp& app)
         app.mLandscapeUIActive=landscape;
         app.mScreenBounds=Rect(SelectGameViewport(width,600,landscape).left,0,width,600);
         Board board(&app);board.mLandscapeHud=landscape;board.mX=camera;board.mY=-7;
-        board.mPaused=false;board.mTimeStopCounter=0;board.mBoardFadeOutCounter=-1;
+        board.mPaused=false;board.mTimeStopCounter=0;board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);
         auto& bank=*board.mSeedBank;bank.mX=0;bank.mY=camera?-43:0;bank.mVisible=true;bank.mNumPackets=1;
         auto& packet=bank.mSeedPackets[0];packet.mX=91;packet.mY=8;packet.mPacketType=SEED_PEASHOOTER;
         auto& cursor=*board.mCursorObject;cursor.mCursorType=CURSOR_TYPE_PLANT_FROM_BANK;cursor.mSeedBankIndex=0;
@@ -9410,8 +9409,9 @@ void LandscapeHudRuntime(TestApp& app)
                 app.mScreenBounds.mX=left;
                 const GameViewport view{width,600,left};
                 const int origin=left-view.WithinWorld(-220,1180).left;
-                board.mShakeCounter=12;board.mShakeAmountX=3;board.mShakeAmountY=0;
-                while(board.mShakeCounter>0) {
+                board.mShakeCounter.Arm(board.mBoardUiTimeNs, 12);board.mShakeAmountX=3;board.mShakeAmountY=0;
+                while(board.mShakeCounter.Pending(board.mBoardUiTimeNs)) {
+                    board.mBoardUiTimeNs += Sexy::gUpdateIntervalNs;
                     board.UpdateScreenShake();
                     Require(std::abs(board.mX-origin)<=3,"Shake replaced the viewport baseline with x=0");
                 }
@@ -9748,7 +9748,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         board.mLevelTimeNs = 0;
         auto* reward = board.AddCoin(360, 280, COIN_AWARD_MONEY_BAG, COIN_MOTION_FROM_SKY);
         reward->Collect();
-        Require(reward->mIsBeingCollected && board.mBoardFadeOutCounter > 0,
+        Require(reward->mIsBeingCollected && board.mBoardFadeOutCounter.Pending(board.mEndSequenceTimeNs),
             "Collecting the reward did not start the board fade");
         constexpr int64_t step = 10'000'000;
         Sexy::ApplySimulationStep(step);
@@ -10043,10 +10043,10 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             {
                 const auto previousPage=store->mPage;
                 store->ButtonDepress(button);
-                Require(store->mPage!=previousPage && store->mHatchTimer>0,
+                Require(store->mPage!=previousPage && store->mHatchTimer.Pending(store->mHatchTimeNs),
                     "Store page button did not start its hatch transition");
                 for (int frame=0;frame<hz;++frame) app.UpdateFrames();
-                Require(store->mHatchTimer==0 && !store->mPrevButton->mDisabled &&
+                Require(store->mHatchTimer.Due(store->mHatchTimeNs) && !store->mPrevButton->mDisabled &&
                     !store->mNextButton->mDisabled,"Store hatch remained closed after page navigation");
             }
             constexpr int nestedDialogId=41000;

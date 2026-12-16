@@ -197,7 +197,7 @@ void ZenGarden::PlantSetLaunchCounter(Plant* thePlant)
         ? static_cast<uint64_t>(mFrameTime) - static_cast<uint64_t>(aPottedPlant->mLastNeedFulfilledTime) : 0;
     const int64_t aAgeNs = static_cast<int64_t>(aElapsedSeconds > 1800 ? 1800 : aElapsedSeconds) * 1'000'000'000LL;
     int aCounterMax = TodAnimateCurveNs(300'000'000'000LL, 1'800'000'000'000LL, aAgeNs, 3000, 15000, Curves::Linear);
-    thePlant->mZenProductionCountdown = RandRangeInt(1800, aCounterMax);
+    thePlant->mZenProductionCountdown.Arm(mBoard->mLevelTimeNs, RandRangeInt(1800, aCounterMax));
 }
 
 //0x51D3A0
@@ -226,7 +226,7 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
     {
         Plant* aPot = mBoard->NewPlant(aPottedPlant->mX, aPottedPlant->mY, SeedType::SEED_FLOWERPOT, SeedType::SEED_NONE);
         aPot->SetGardenDrawPosition((aPot->mY));
-        aPot->mStateCountdown = 0;
+        aPot->mStateCountdown.Arm(mBoard->mLevelTimeNs, 0);
 
         Reanimation* aPotReanim = mApp->ReanimationGet(aPot->mBodyReanimID);
         if (Plant::IsAquatic(aSeedType))
@@ -242,7 +242,7 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
     Plant* aPlant = mBoard->NewPlant(aPottedPlant->mX, aPottedPlant->mY, aSeedType, SeedType::SEED_NONE);
     aPlant->mPottedPlantIndex = thePottedPlantIndex;
     aPlant->SetGardenDrawPosition((aPlant->mY) + 1);
-    aPlant->mStateCountdown = 0;
+    aPlant->mStateCountdown.Arm(mBoard->mLevelTimeNs, 0);
 
     Reanimation* aPlantReanim = mApp->ReanimationTryToGet(aPlant->mBodyReanimID);
     if (aPlantReanim)
@@ -316,7 +316,7 @@ void ZenGarden::ZenGardenInitLevel()
         }
     }
 
-    mBoard->mChallenge->mChallengeStateCounter = 3000;
+    mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 3000);
     AddStinky();
     mApp->mMusic->StartGameMusic();
 }
@@ -529,7 +529,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
     Dialog* aDialog = mApp->DoDialog(Dialogs::DIALOG_ZEN_SELL, true, aHeader, aLines, (""), Dialog::BUTTONS_YES_NO);
     aDialog->mX += 120;
     aDialog->mY += 60;
-    mBoard->mCoinBankFadeCount = 1000;
+    mBoard->mCoinBankFadeCount.Arm(mBoard->mBoardUiTimeNs, 1000);
     int aResult = aDialog->WaitForResult(true);
     // A Yes callback may have closed the dialog before a later message replaced
     // its board. Full PlantIDs are unique only within one DataArray lifetime;
@@ -606,7 +606,7 @@ void ZenGarden::PlantFertilized(Plant* thePlant)
     }
     else
     {
-        thePlant->mStateCountdown = 100;
+        thePlant->mStateCountdown.Arm(mBoard->mLevelTimeNs, 100);
         mApp->PlayFoley(FoleyType::FOLEY_PLANTGROW);
     }
 
@@ -1107,7 +1107,7 @@ void ZenGarden::FeedChocolateToPlant(Plant* thePlant)
 {
     PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
     aPottedPlant->mLastChocolateTime = std::time(nullptr);
-    thePlant->mZenProductionCountdown = 60;
+    thePlant->mZenProductionCountdown.Arm(mBoard->mLevelTimeNs, 60);
     mApp->AddTodParticle((thePlant->mX) + 40.0f, (thePlant->mY) + 40.0f, thePlant->DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 }
 
@@ -1921,18 +1921,16 @@ void ZenGarden::ZenGardenUpdate()
     if (mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL)
     {
         mBoard->mChallenge->mChallengeState = ChallengeState::STATECHALLENGE_NORMAL;
-        mBoard->mChallenge->mChallengeStateCounter = 3000;
+        mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 3000);
     }
     else if (mApp->mBoard->mTutorialState == TutorialState::TUTORIAL_OFF)
     {
-        if (mBoard->mChallenge->mChallengeStateCounter > 0)
-        {
-            mBoard->mChallenge->mChallengeStateCounter--;
-        }
-        if (mBoard->mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_NORMAL && mBoard->mChallenge->mChallengeStateCounter == 0)
+        auto& stateTime = mBoard->mChallenge->mStateTimeNs;
+        stateTime = Sexy::Deadline::Add(stateTime, Sexy::gUpdateIntervalNs);
+        if (mBoard->mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_NORMAL && mBoard->mChallenge->mChallengeStateCounter.Due(mBoard->mChallenge->mStateTimeNs))
         {
             mBoard->mChallenge->mChallengeState = ChallengeState::STATECHALLENGE_ZEN_FADING;
-            mBoard->mChallenge->mChallengeStateCounter = 50;
+            mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 50);
         }
     }
 
@@ -2272,7 +2270,7 @@ bool ZenGarden::MouseDownZenGarden(int x, int y, int theClickCount, HitResult* t
     {
         mBoard->mChallenge->mChallengeState = ChallengeState::STATECHALLENGE_NORMAL;
     }
-    mBoard->mChallenge->mChallengeStateCounter = 3000;
+    mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 3000);
 
     if (theHitResult->mObjectType == GameObjectType::OBJECT_TYPE_STINKY && mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_NORMAL)
     {
@@ -2385,15 +2383,16 @@ void ZenGarden::SetPlantAnimSpeed(Plant* thePlant)
 //0x521D40
 void ZenGarden::PlantUpdateProduction(Plant* thePlant)
 {
-    thePlant->mZenProductionCountdown--;
     SetPlantAnimSpeed(thePlant);
     PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
     if (PlantHighOnChocolate(aPottedPlant))
     {
-        thePlant->mZenProductionCountdown--;
+        const auto step = static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+        auto& end = thePlant->mZenProductionCountdown.mEndNs;
+        end = std::max<std::int64_t>(0, end - step);
     }
 
-    if (thePlant->mZenProductionCountdown <= 0)
+    if (thePlant->mZenProductionCountdown.Due(mBoard->mLevelTimeNs))
     {
         PlantSetLaunchCounter(thePlant);
         mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
@@ -2418,16 +2417,15 @@ void ZenGarden::PottedPlantUpdate(Plant* thePlant)
     PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
     if (thePlant->mIsAsleep)
     {
+        thePlant->mZenProductionCountdown.Pause(mBoard->mLevelTimeNs, Sexy::gUpdateIntervalNs);
         return;
-    }
-    if (thePlant->mStateCountdown > 0)
-    {
-        thePlant->mStateCountdown--;
     }
     if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_FULL && WasPlantNeedFulfilledToday(aPottedPlant))
     {
         PlantUpdateProduction(thePlant);
     }
+    else
+        thePlant->mZenProductionCountdown.Pause(mBoard->mLevelTimeNs, Sexy::gUpdateIntervalNs);
     UpdatePlantEffectState(thePlant);
 }
 

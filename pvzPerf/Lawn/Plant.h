@@ -181,7 +181,7 @@ public:
         ReanimationID mPotatoLight;
     };
 
-    Sexy::TimeCounter                     mStateCountdown;                //+0x54
+    Sexy::Deadline                        mStateCountdown;                //+0x54
     std::int64_t                     mDisappearEndTimeNs;            //+0x4C
     long long                     mSpecialEndTimeNs;            //+0x50
     std::int64_t                          mShootingEndTimeNs;             // 0 = inactive; expired stays active until animation cleanup
@@ -200,7 +200,7 @@ public:
     std::int64_t                     mBeghouledFlashEndTimeNs;       //+0xBC
     std::int64_t                     mWakeUpEndTimeNs;                 //+0x130
     // Garden production timer or bowling impact count in legacy units.
-    Sexy::TimeCounter                     mZenProductionCountdown;       //+0x58
+    Sexy::Deadline                        mZenProductionCountdown;       //+0x58
 
     float                   mShakeOffsetX;                  //+0xC0
     float                   mShakeOffsetY;                  //+0xC4
@@ -413,8 +413,8 @@ public:
     /*inline*/ bool         IsInPlay();
     void                    UpdateNeedsFood() { ; }
     void                    PlayIdleAnim(std::int64_t ownerNowNs, float theRate);
-    void                    UpdateFlowerPot();
-    void                    UpdateLilypad();
+    void                    UpdateFlowerPot(std::int64_t ownerNowNs);
+    void                    UpdateLilypad(std::int64_t ownerNowNs);
     void                    GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     bool                    IsAGoldMagnetAboutToSuck(std::int64_t ownerNowNs);
     bool                    DrawMagnetItemsOnTop();

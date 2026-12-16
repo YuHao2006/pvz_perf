@@ -359,14 +359,14 @@ inline void SharedClockConsumers(Board& board)
     board.mZombieHealthToNextWave = -1;
     board.mZombieWaveCountdownDurationNs = 1'000'000'000;
     board.mNextZombieWaveTimeNs = 0;
-    board.mFlagRaiseCounter = 4;
+    board.mFlagRaiseCounter.Arm(board.mFieldTimeNs, 4);
     board.mProgressMeterWidth = 0;
     board.mLevelTimeNs = 49'999'999;
-    auto expectedFlag = board.mFlagRaiseCounter;
-    --expectedFlag; // TimeCounter decrements by the published nanosecond step.
+    const auto expectedFlag = Sexy::TimeCounter::Encode(4) - 1;
+    board.mFieldTimeNs += 1;
     board.UpdateProgressMeter(1);
     Require(board.mProgressMeterWidth == 0, "Progress event fired before its nanosecond boundary");
-    Require(board.mFlagRaiseCounter == expectedFlag, "Progress width early exit skipped flag animation countdown");
+    Require(board.mFlagRaiseCounter.Remaining(board.mFieldTimeNs) == expectedFlag, "Progress width early exit skipped flag animation countdown");
     board.mLevelTimeNs += 1;
     board.UpdateProgressMeter(1);
     Require(board.mProgressMeterWidth == 1, "Progress event missed an exact nanosecond boundary");
@@ -385,6 +385,7 @@ inline void SharedClockConsumers(Board& board)
     board.mNextZombieWaveTimeNs = oldCountdown;
     board.mZombieWaveCountdownDurationNs = oldStart;
     board.mFlagRaiseCounter = oldFlag;
+    board.mFieldTimeNs -= 1;
 
     GameObject object;
     object.mX = 12.25f;
@@ -1314,7 +1315,7 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
         plant.mX = plant.mY = 100;
         plant.ResetTypeState(gold ? SeedType::SEED_GOLD_MAGNET : SeedType::SEED_MAGNETSHROOM);
         plant.mState = PlantState::STATE_MAGNETSHROOM_CHARGING;
-        plant.mStateCountdown = 100;
+        plant.mStateCountdown.Arm(0, 100);
         plant.mBodyReanimID = app.ReanimationGetID(animation);
         auto& item = plant.MagnetItems()[0];
         item.mPosX = 900;

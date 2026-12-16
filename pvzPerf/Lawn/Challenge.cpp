@@ -300,8 +300,8 @@ Challenge::Challenge()
 	mBeghouledMouseCapture = false;
 	mBeghouledMouseDownX = 0;
 	mBeghouledMouseDownY = 0;
-	mChallengeStateCounter = 0;
-	mConveyorBeltCounter = 0;
+	mChallengeStateCounter.Arm(mStateTimeNs, 0);
+	mConveyorBeltCounter.Arm(mBeltTimeNs, 0);
 	mChallengeScore = 0;
 	mChallengeState = STATECHALLENGE_NORMAL;
 	mShowBowlingLine = false;
@@ -313,7 +313,7 @@ Challenge::Challenge()
 	mChallengeGridY = 0;
 	mScaryPotterPots = 0;
 	mBeghouledMatchesThisMove = 0;
-	mRainCounter = 0;
+	mRainCounter.Arm(mWeatherTimeNs, 0);
 	mTreeOfWisdomTalkIndex = 0;
 	for (int i = 0; i < 6; i++)
 		mReanimClouds[i] = REANIMATIONID_NULL;
@@ -404,13 +404,13 @@ void Challenge::InitLevel()
 {
 	if (mApp->mGameMode == GAMEMODE_MINIGAME_RAINING_SEEDS)
 	{
-		mChallengeStateCounter = 100;
+		mChallengeStateCounter.Arm(mStateTimeNs, 100);
 		mApp->PlayFoley(FOLEY_RAIN);
 	}
 	if (mApp->IsStormyNightLevel())
 	{
 		mChallengeState = STATECHALLENGE_STORM_FLASH_2;
-		mChallengeStateCounter = 100;
+		mChallengeStateCounter.Arm(mStateTimeNs, 100);
 		mApp->PlayFoley(FOLEY_RAIN);
 	}
 	if (mApp->IsFinalBossLevel())
@@ -419,7 +419,7 @@ void Challenge::InitLevel()
 		mBoard->mSeedBank->AddSeed(SEED_JALAPENO);
 		mBoard->mSeedBank->AddSeed(SEED_CABBAGEPULT);
 		mBoard->mSeedBank->AddSeed(SEED_ICESHROOM);
-		mConveyorBeltCounter = 1000;
+		mConveyorBeltCounter.Arm(mBeltTimeNs, 1000);
 	}
 	if (mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN)
 	{
@@ -434,13 +434,13 @@ void Challenge::InitLevel()
 		mBoard->mSeedBank->AddSeed(SEED_MAGNETSHROOM);
 		mBoard->mSeedBank->AddSeed(SEED_INSTANT_COFFEE);
 		mBoard->mSeedBank->AddSeed(SEED_MELONPULT);
-		mConveyorBeltCounter = 1000;
+		mConveyorBeltCounter.Arm(mBeltTimeNs, 1000);
 	}
 	if (mApp->mGameMode == GAMEMODE_MINIGAME_INVISIGHOUL)
 	{
 		mBoard->mSeedBank->AddSeed(SEED_PEASHOOTER);
 		mBoard->mSeedBank->AddSeed(SEED_ICESHROOM);
-		mConveyorBeltCounter = 1000;
+		mConveyorBeltCounter.Arm(mBeltTimeNs, 1000);
 	}
 	if (mApp->IsIZombieLevel())
 	{
@@ -479,7 +479,7 @@ void Challenge::StartLevel()
 	if (mApp->IsStormyNightLevel())
 	{
 		mChallengeState = STATECHALLENGE_STORM_FLASH_1;
-		mChallengeStateCounter = 400;
+		mChallengeStateCounter.Arm(mStateTimeNs, 400);
 	}
 	GameMode aGameMode = mApp->mGameMode;
 	if (aGameMode == GAMEMODE_MINIGAME_BOBSLED_BONANZA)
@@ -489,7 +489,7 @@ void Challenge::StartLevel()
 			if (mBoard->mPlantRow[i] != PLANTROW_POOL)
 			{
 				mBoard->mIceMinX[i] = 400;
-				mBoard->mIceTimer[i] = 0x7FFFFFFF;
+				mBoard->mIceTimer[i].Arm(mBoard->mFieldTimeNs, 0x7FFFFFFF);
 			}
 		}
 	}
@@ -498,7 +498,7 @@ void Challenge::StartLevel()
 		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 2'000'000'000LL;
 		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
 		mBoard->mSeedBank->AddSeed(SEED_WALLNUT);
-		mConveyorBeltCounter = 400;
+		mConveyorBeltCounter.Arm(mBeltTimeNs, 400);
 		mShowBowlingLine = true;
 	}
 	if (aGameMode == GAMEMODE_LIMBO_SHOVEL || aGameMode == GAMEMODE_LIMBO_SQUIRREL)
@@ -513,7 +513,7 @@ void Challenge::StartLevel()
 	{
 		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 2'000'000'000LL;
 		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
-		mConveyorBeltCounter = 200;
+		mConveyorBeltCounter.Arm(mBeltTimeNs, 200);
 	}
 	if (mApp->IsSurvivalMode() && mSurvivalStage == 0)
 	{
@@ -547,7 +547,7 @@ void Challenge::StartLevel()
 	{
 		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 2'000'000'000LL;
 		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
-		mChallengeStateCounter = 1500;
+		mChallengeStateCounter.Arm(mStateTimeNs, 1500);
 		BeghouledMakeStartBoard();
 		BeghouledUpdateCraters();
 
@@ -564,7 +564,7 @@ void Challenge::StartLevel()
 	{
 		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 1'000'000'000LL;
 		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
-		mConveyorBeltCounter = 200;
+		mConveyorBeltCounter.Arm(mBeltTimeNs, 200);
 	}
 	if (aGameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT)
 	{
@@ -706,7 +706,7 @@ void Challenge::BeghouledTwistMouseDown(int x, int y)
 void Challenge::BeghouledStartFalling(ChallengeState theState)
 {
 	mChallengeState = theState;
-	mChallengeStateCounter = 100;
+	mChallengeStateCounter.Arm(mStateTimeNs, 100);
 	BeghouledCancelMatchFlashing();
 	mBoard->ClearAdvice(AdviceType::ADVICE_BEGHOULED_NO_MOVES);
 }
@@ -1241,7 +1241,7 @@ int Challenge::MouseMove(int x, int y)
 	{
 		if (mChallengeState == STATECHALLENGE_ZEN_FADING)
 			mChallengeState = STATECHALLENGE_NORMAL;
-		mChallengeStateCounter = 3000;
+		mChallengeStateCounter.Arm(mStateTimeNs, 3000);
 	}
 	return false;
 }
@@ -1537,7 +1537,7 @@ int Challenge::UpdateBeghouledPlant(Plant* thePlant)
 	const float aDiffY = mBoard->GridToPixelY(thePlant->mPlantCol, thePlant->mRow) - thePlant->mY;
 	// Speeds are pixels per second; every update contributes its actual duration.
 	const float aSpeed = mChallengeState == STATECHALLENGE_BEGHOULED_MOVING ? 300.0f
-		: TodAnimateCurveNs(900'000'000, 300'000'000, mChallengeStateCounter.mNanoseconds, 100.0f, 2000.0f, Curves::EaseIn);
+		: TodAnimateCurveNs(900'000'000, 300'000'000, mChallengeStateCounter.Remaining(mStateTimeNs), 100.0f, 2000.0f, Curves::EaseIn);
 	const float aDelta = aSpeed * (static_cast<float>(Sexy::gUpdateIntervalNs) * 1.0e-9f);
 	float aDeltaX = 0, aDeltaY = 0;
 
@@ -1753,7 +1753,7 @@ void Challenge::UpdateBeghouled()
 	if (!aMovingPlant && (mChallengeState == STATECHALLENGE_BEGHOULED_FALLING || mChallengeState == STATECHALLENGE_BEGHOULED_MOVING))
 	{
 		mChallengeState = STATECHALLENGE_NORMAL;
-		mChallengeStateCounter = 1500;
+		mChallengeStateCounter.Arm(mStateTimeNs, 1500);
 
 		BeghouledBoardState aBoardState;
 		LoadBeghouledBoardState(&aBoardState);
@@ -1765,20 +1765,20 @@ void Challenge::UpdateBeghouled()
 		if (mChallengeState == STATECHALLENGE_BEGHOULED_FALLING)
 			return;
 
-		mChallengeStateCounter = 1500;
+		mChallengeStateCounter.Arm(mStateTimeNs, 1500);
 		mBeghouledMatchesThisMove = 0;
 		BeghouledCheckStuckState();
 	}
 
-	if (mChallengeStateCounter)
+	if (mChallengeStateCounter.Pending(mStateTimeNs))
 	{
-		mChallengeStateCounter--;
-		if (mChallengeStateCounter <= 0 && !mBoard->HasLevelAwardDropped())
+		mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
+		if (mChallengeStateCounter.Due(mStateTimeNs) && !mBoard->HasLevelAwardDropped())
 		{
 			if (mChallengeState == STATECHALLENGE_NORMAL)
 			{
 				BeghouledFlashAMatch();
-				mChallengeStateCounter = 1500;
+				mChallengeStateCounter.Arm(mStateTimeNs, 1500);
 			}
 			else if (mChallengeState == STATECHALLENGE_BEGHOULED_NO_MATCHES)
 			{
@@ -2009,8 +2009,8 @@ void Challenge::UpdateConveyorBelt()
 		return;
 
 	mBoard->mSeedBank->UpdateConveyorBelt();
-	mConveyorBeltCounter--;
-	if (mConveyorBeltCounter > 0)
+	mBeltTimeNs = Sexy::Deadline::Add(mBeltTimeNs, Sexy::gUpdateIntervalNs);
+	if (mConveyorBeltCounter.Pending(mBeltTimeNs))
 		return;
 
 	// 表外特例（保留原链）：速度倍率判别式混排——IsShovelLevel 谓词与 PORTAL_COMBAT 模式
@@ -2034,7 +2034,7 @@ void Challenge::UpdateConveyorBelt()
 		aConveyorSpeedMultiplier = 3.0f;
 	}
 	int aNumSeedsOnConveyor = mBoard->mSeedBank->GetNumSeedsOnConveyorBelt();
-	mConveyorBeltCounter = aConveyorSpeedMultiplier * (aNumSeedsOnConveyor > 8 ? 1000 : aNumSeedsOnConveyor > 6 ? 500 : aNumSeedsOnConveyor > 4 ? 425 : 400);
+	mConveyorBeltCounter.Arm(mBeltTimeNs, aConveyorSpeedMultiplier * (aNumSeedsOnConveyor > 8 ? 1000 : aNumSeedsOnConveyor > 6 ? 500 : aNumSeedsOnConveyor > 4 ? 425 : 400));
 
 	TodWeightedArray aSeedPickArray[20];
 	int aSeedPickCount = 0;
@@ -2147,10 +2147,13 @@ void Challenge::UpdateConveyorBelt()
 //0x4234A0
 void Challenge::UpdateRainingSeeds()
 {
-	if (mBoard->HasLevelAwardDropped() || --mChallengeStateCounter != 0)
+	if (mBoard->HasLevelAwardDropped())
+        return;
+    mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
+    if (mChallengeStateCounter.Pending(mStateTimeNs))
 		return;
 
-	mChallengeStateCounter = RandRangeInt(500, 999);
+	mChallengeStateCounter.Arm(mStateTimeNs, RandRangeInt(500, 999));
 
 	Coin* aCoin = mBoard->AddCoin(RandRangeInt(100, 649), 60, COIN_USABLE_SEED_PACKET, COIN_MOTION_FROM_SKY_SLOW);
 
@@ -2177,37 +2180,44 @@ void Challenge::UpdateRainingSeeds()
 //0x423670
 void Challenge::UpdateStormyNight()
 {
-	if (mBoard->mPaused)
-	{
-		if (mChallengeStateCounter == 1)
-			return;
+    // The pause gate consumes the preceding update's crossing. Its length
+    // may differ from this step, so remember the event, not a guessed delta.
+    const bool firstFlash = mChallengeState == STATECHALLENGE_STORM_FLASH_1;
+    if (mBoard->mPaused)
+    {
+        const auto remaining = mChallengeStateCounter.Remaining(mStateTimeNs);
+        if (remaining == Sexy::TimeCounter::Encode(1))
+            return;
+        if (mStormDarkFramePending || (firstFlash && remaining == Sexy::TimeCounter::Encode(150)))
+        {
+            mStormDarkFramePending = false;
+            mChallengeStateCounter.Arm(mStateTimeNs, 1);
+            return;
+        }
+    }
 
-		if (mChallengeStateCounter == 150 && mChallengeState == ChallengeState::STATECHALLENGE_STORM_FLASH_1)
-		{
-			mChallengeStateCounter = 1;
-			return;
-		}
-	}
+    mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
+    const bool crossed150 = mChallengeStateCounter.Crossed(mStateTimeNs, 150);
+    if ((mChallengeStateCounter.Crossed(mStateTimeNs, 300) &&
+            (firstFlash || mChallengeState == STATECHALLENGE_STORM_FLASH_2)) ||
+        (crossed150 && (firstFlash || mChallengeState == STATECHALLENGE_STORM_FLASH_3)))
+        mApp->PlayFoley(FoleyType::FOLEY_THUNDER);
 
-	mChallengeStateCounter--;
-	if ((mChallengeStateCounter == 300 && (mChallengeState == STATECHALLENGE_STORM_FLASH_1 || mChallengeState == STATECHALLENGE_STORM_FLASH_2)) ||
-		(mChallengeStateCounter == 150 && (mChallengeState == STATECHALLENGE_STORM_FLASH_1 || mChallengeState == STATECHALLENGE_STORM_FLASH_3)))
-	{
-		mApp->PlayFoley(FoleyType::FOLEY_THUNDER);
-	}
-	if (mChallengeStateCounter > 0)
-		return;
+    const bool pending = mChallengeStateCounter.Pending(mStateTimeNs);
+    mStormDarkFramePending = pending && firstFlash && crossed150;
+    if (pending)
+        return;
 
 	if (mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
-		mChallengeStateCounter = STORM_FLASH_TIME + RandRangeInt(-50, 50);
+		mChallengeStateCounter.Arm(mStateTimeNs, STORM_FLASH_TIME + RandRangeInt(-50, 50));
 		mChallengeState = ChallengeState::STATECHALLENGE_STORM_FLASH_3;
 		return;
 	}
 	else if (mApp->mGameScene != GameScenes::SCENE_PLAYING)
 	{
 		mChallengeState = ChallengeState::STATECHALLENGE_NORMAL;
-		mChallengeStateCounter = 0;
+		mChallengeStateCounter.Arm(mStateTimeNs, 0);
 		return;
 	}
 	else
@@ -2215,12 +2225,12 @@ void Challenge::UpdateStormyNight()
 		//判断是否存在雪人僵尸，存在则状态倒计时从 350~450 随机
 		if (mBoard->CountZombieByType(ZombieType::ZOMBIE_YETI))
 		{
-			mChallengeStateCounter = STORM_FLASH_TIME + RandRangeInt(200, 300);
+			mChallengeStateCounter.Arm(mStateTimeNs, STORM_FLASH_TIME + RandRangeInt(200, 300));
 		}
 		else
 		{
 			int aMaxDur = Sexy::Rand(2) ? 400 : 750;
-			mChallengeStateCounter = STORM_FLASH_TIME + RandRangeInt(300, aMaxDur);
+			mChallengeStateCounter.Arm(mStateTimeNs, STORM_FLASH_TIME + RandRangeInt(300, aMaxDur));
 		}
 
 		mChallengeState = (ChallengeState)RandRangeInt((int)STATECHALLENGE_STORM_FLASH_1, (int)STATECHALLENGE_STORM_FLASH_3);
@@ -2333,7 +2343,7 @@ void Challenge::BeghouledCheckStuckState()
 	if (!BeghouledCheckForPossibleMoves(&aBoardState))
 	{
 		mChallengeState = STATECHALLENGE_BEGHOULED_NO_MATCHES;
-		mChallengeStateCounter = 500;
+		mChallengeStateCounter.Arm(mStateTimeNs, 500);
 		mBoard->DisplayAdviceAgain(gStr.ADVICE_BEGHOULED_NO_MOVES, MESSAGE_STYLE_HINT_FAST, ADVICE_BEGHOULED_NO_MOVES);
 	}
 }
@@ -3052,14 +3062,15 @@ void Challenge::WhackAZombieSpawning()
 		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 20'000'000'000LL;
 		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
 		mBoard->mCurrentWave++;
-		mChallengeStateCounter = mBoard->mCurrentWave == mBoard->mNumWaves ? 300 : 1;
+		mChallengeStateCounter.Arm(mStateTimeNs, mBoard->mCurrentWave == mBoard->mNumWaves ? 300 : 1);
 	}
 	else if (mBoard->mNextZombieWaveTimeNs - now < 3'000'000'000LL)
 	{
 		return;
 	}
 
-	if (--mChallengeStateCounter == 0)
+	mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
+	if (mChallengeStateCounter.Crossed(mStateTimeNs))
 	{
 		// 根据当前波数计算当前处于的阶段
 		int aPhase = ClampInt((mBoard->mCurrentWave - 1) * 6 / 12, 0, 5);
@@ -3142,18 +3153,18 @@ void Challenge::WhackAZombieSpawning()
 				break;
 
 			aZombie->RiseFromGrave(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), aGraveStone->mGridX, aGraveStone->mGridY);
-			aZombie->mPhaseCounter = 50;
+			aZombie->mPhaseCounter.Arm(aZombie->ImmobilizedUntil(mBoard->mLevelTimeNs), 50);
 			aZombie->mVelX = RandRangeFloat(0.5f, aMaxSpeed);
 			aZombie->UpdateAnimSpeed(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		}
 
 		int aStateCounterMin = TodAnimateCurve(1, 12, mBoard->mCurrentWave, 100, 30, Curves::Linear);
 		int aStateCounterMax = TodAnimateCurve(1, 12, mBoard->mCurrentWave, 200, 60, Curves::Linear);
-		mChallengeStateCounter = RandRangeInt(aStateCounterMin, aStateCounterMax);
+		mChallengeStateCounter.Arm(mStateTimeNs, RandRangeInt(aStateCounterMin, aStateCounterMax));
 		if (aIsFinalWave)
 		{
 			mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 0LL;
-			mChallengeStateCounter = 0;
+			mChallengeStateCounter.Arm(mStateTimeNs, 0);
 		}
 	}
 }
@@ -3355,24 +3366,24 @@ void Challenge::DrawRain(Graphics* g)
 //0x426E90
 void Challenge::DrawStormNight(Graphics* g)
 {
-	if (mChallengeState == STATECHALLENGE_STORM_FLASH_1 && mChallengeStateCounter < 300)
+	if (mChallengeState == STATECHALLENGE_STORM_FLASH_1 && mChallengeStateCounter.Remaining(mStateTimeNs) < Sexy::TimeCounter::Encode(300))
 	{
-		if (mChallengeStateCounter > STORM_FLASH_TIME)
+		if (mChallengeStateCounter.Remaining(mStateTimeNs) > Sexy::TimeCounter::Encode(STORM_FLASH_TIME))
 		{
-			DrawStormFlash(g, mChallengeStateCounter.mNanoseconds - std::int64_t(STORM_FLASH_TIME) * 10'000'000, 255);
+			DrawStormFlash(g, mChallengeStateCounter.Remaining(mStateTimeNs) - std::int64_t(STORM_FLASH_TIME) * 10'000'000, 255);
 		}
 		else
 		{
-			DrawStormFlash(g, mChallengeStateCounter.mNanoseconds, 92);
+			DrawStormFlash(g, mChallengeStateCounter.Remaining(mStateTimeNs), 92);
 		}
 	}
-	else if (mChallengeState == STATECHALLENGE_STORM_FLASH_2 && mChallengeStateCounter < 300)
+	else if (mChallengeState == STATECHALLENGE_STORM_FLASH_2 && mChallengeStateCounter.Remaining(mStateTimeNs) < Sexy::TimeCounter::Encode(300))
 	{
-		DrawStormFlash(g, mChallengeStateCounter.mNanoseconds / 2, 255);
+		DrawStormFlash(g, mChallengeStateCounter.Remaining(mStateTimeNs) / 2, 255);
 	}
-	else if (mChallengeState == STATECHALLENGE_STORM_FLASH_3 && mChallengeStateCounter < 150)
+	else if (mChallengeState == STATECHALLENGE_STORM_FLASH_3 && mChallengeStateCounter.Remaining(mStateTimeNs) < Sexy::TimeCounter::Encode(150))
 	{
-		DrawStormFlash(g, mChallengeStateCounter.mNanoseconds, 255);
+		DrawStormFlash(g, mChallengeStateCounter.Remaining(mStateTimeNs), 255);
 	}
 	else
 	{
@@ -3398,7 +3409,7 @@ void Challenge::PlayBossEnter()
 //0x426FC0
 void Challenge::PortalStart()
 {
-	mChallengeStateCounter = 9000;
+	mChallengeStateCounter.Arm(mStateTimeNs, 9000);
 	GridItem* aPortal;
 
 	aPortal = mBoard->AddGridItem(GRIDITEM_PORTAL_SQUARE, 2, 0);
@@ -3415,7 +3426,7 @@ void Challenge::PortalStart()
 
 	mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 2'000'000'000LL;
 	mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
-	mConveyorBeltCounter = 200;
+	mConveyorBeltCounter.Arm(mBeltTimeNs, 200);
 }
 
 //0x4270A0
@@ -3559,15 +3570,15 @@ void Challenge::UpdatePortalCombat()
 	}
 	else
 	{
-		mChallengeStateCounter--;
-		if (mChallengeStateCounter == 500)
+		mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
+		if (mChallengeStateCounter.Crossed(mStateTimeNs, 500))
 		{
 			mBoard->DisplayAdviceAgain(gStr.ADVICE_PORTAL_RELOCATING, MESSAGE_STYLE_HINT_FAST, ADVICE_PORTAL_RELOCATING);
 		}
-		else if (mChallengeStateCounter <= 0)
+		else if (mChallengeStateCounter.Due(mStateTimeNs))
 		{
 			mBoard->ClearAdvice(ADVICE_PORTAL_RELOCATING);
-			mChallengeStateCounter = 6000;
+			mChallengeStateCounter.Arm(mStateTimeNs, 6000);
 			MoveAPortal();
 		}
 	}
@@ -4007,7 +4018,7 @@ void Challenge::ScaryPotterFillColumnWithPlant(int theCol, SeedType theSeedType,
 		Plant* aPlant = mBoard->NewPlant(theCol, i, theSeedType, SeedType::SEED_NONE);
 		if (theSeedType == SeedType::SEED_POTATOMINE)
 		{
-			aPlant->mStateCountdown = 10;
+			aPlant->mStateCountdown.Arm(mBoard->mLevelTimeNs, 10);
 		}
 	}
 }
@@ -4498,7 +4509,7 @@ void Challenge::ScaryPotterJackExplode(int thePosX, int thePosY)
 void Challenge::PuzzleNextStageClear()
 {
 	mApp->PlaySample(Sexy::SOUND_HUGE_WAVE);
-	mBoard->mNextSurvivalStageCounter = 0;
+	mBoard->mNextSurvivalStageCounter.Arm(mBoard->mEndSequenceTimeNs, 0);
 	mBoard->mProgressMeterWidth = 0;
 
 	{
@@ -5457,8 +5468,8 @@ void Challenge::SquirrelUpdate()
 //0x42C340
 void Challenge::UpdateRain()
 {
-	mRainCounter--;
-	if (mRainCounter < 0 && !mBoard->mCutScene->IsBeforePreloading())
+	mWeatherTimeNs = Sexy::Deadline::Add(mWeatherTimeNs, Sexy::gUpdateIntervalNs);
+	if (mRainCounter.mEndNs < mWeatherTimeNs && !mBoard->mCutScene->IsBeforePreloading())
 	{
 		float aPosX = RandRangeFloat(40.0f, 740.0f);
 		float aPosY = RandRangeFloat(90.0f, 240.0f);
@@ -5486,14 +5497,14 @@ void Challenge::UpdateRain()
 		aSplashReanim->mOverlayMatrix.m00 = aScale;
 		aSplashReanim->mOverlayMatrix.m11 = aScale;
 
-        mRainCounter = RandRangeInt(10, 20);
+        mRainCounter.Arm(mWeatherTimeNs, RandRangeInt(10, 20));
 	}
 }
 
 //0x42C5C0
 void Challenge::LastStandUpdate()
 {
-	if (mBoard->mNextSurvivalStageCounter == 0 && mChallengeState == STATECHALLENGE_NORMAL && mBoard->mStoreButton->mBtnNoDraw)
+	if (mBoard->mNextSurvivalStageCounter.Due(mBoard->mEndSequenceTimeNs) && mChallengeState == STATECHALLENGE_NORMAL && mBoard->mStoreButton->mBtnNoDraw)
 	{
 		GameButton* aButton = mBoard->mStoreButton;
 		aButton->mBtnNoDraw = false;
@@ -5518,7 +5529,7 @@ void Challenge::LastStandUpdate()
 	}
 
 	if (mChallengeState == STATECHALLENGE_LAST_STAND_ONSLAUGHT && mApp->mGameScene == SCENE_PLAYING)
-		mChallengeStateCounter++;
+		mChallengeStateCounter.mEndNs = Sexy::Deadline::Add(mChallengeStateCounter.mEndNs, Sexy::gUpdateIntervalNs);
 }
 
 //0x42C6F0
@@ -5534,7 +5545,8 @@ void Challenge::LastStandCompletedStage()
 		if (aPlant->mState == STATE_CHOMPER_DIGESTING || aPlant->mState == STATE_COBCANNON_ARMING ||
 			aPlant->mState == STATE_MAGNETSHROOM_SUCKING || aPlant->mState == STATE_MAGNETSHROOM_CHARGING)
 		{
-			aPlant->mStateCountdown = std::min<Sexy::TimeCounter>(aPlant->mStateCountdown, 200);
+			if (aPlant->mStateCountdown.Remaining(mBoard->mLevelTimeNs) > 2'000'000'000)
+                aPlant->mStateCountdown.Arm(mBoard->mLevelTimeNs, 200);
 		}
 	}
 
@@ -5553,14 +5565,14 @@ void Challenge::WhackAZombieUpdate()
 	if (mBoard->mSunMoney > 0 && mBoard->mTutorialState == TUTORIAL_OFF)
 	{
 		mBoard->SetTutorialState(TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED);
-		mBoard->mTutorialTimer = 1500;
+		mBoard->mTutorialTimer.Arm(mBoard->mBoardUiTimeNs, 1500);
 	}
-	if (mBoard->mTutorialState == TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED && mBoard->mTutorialTimer == 0)
+	if (mBoard->mTutorialState == TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED && mBoard->mTutorialTimer.Due(mBoard->mBoardUiTimeNs))
 	{
 		mBoard->SetTutorialState(TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED);
-		mBoard->mTutorialTimer = 400;
+		mBoard->mTutorialTimer.Arm(mBoard->mBoardUiTimeNs, 400);
 	}
-	if (mBoard->mTutorialState == TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED && mBoard->mTutorialTimer == 0)
+	if (mBoard->mTutorialState == TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED && mBoard->mTutorialTimer.Due(mBoard->mBoardUiTimeNs))
 	{
 		mBoard->SetTutorialState(TUTORIAL_WHACK_A_ZOMBIE_COMPLETED);
 	}
@@ -5649,11 +5661,11 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 	float aScale = 1.0f;
 	if (mChallengeState == STATECHALLENGE_TREE_JUST_GREW)
 	{
-		if (mChallengeStateCounter > 30)
+		if (mChallengeStateCounter.Remaining(mStateTimeNs) > Sexy::TimeCounter::Encode(30))
 		{
 			aCurSize--;
 		}
-		aScale = TodAnimateCurveNs(550'000'000, 200'000'000, mChallengeStateCounter.mNanoseconds, 1.0f, 1.2f, Curves::Bounce);
+		aScale = TodAnimateCurveNs(550'000'000, 200'000'000, mChallengeStateCounter.Remaining(mStateTimeNs), 1.0f, 1.2f, Curves::Bounce);
 	}
 	if (aCurSize >= 50)
 	{
@@ -5701,12 +5713,12 @@ void Challenge::TreeOfWisdomInit()
 		mReanimClouds[i] = mApp->ReanimationGetID(aReanimCloud);
 
 		int aCloudCounter = RandRangeInt(-6000, 2000);
-		mCloudsCounter[i] = aCloudCounter;
+		mCloudsCounter[i].Arm(mWeatherTimeNs, aCloudCounter);
 		if (aCloudCounter < 0)
 		{
 			aReanimCloud->Seek(-aCloudCounter, 6000);
 			aReanimCloud->ApplyRate(0.4f); // 1073: pool update plus explicit cloud update.
-			mCloudsCounter[i] = 0;
+			mCloudsCounter[i].Arm(mWeatherTimeNs, 0);
 		}
 		else
 		{
@@ -5715,7 +5727,7 @@ void Challenge::TreeOfWisdomInit()
 	}
 
 	mChallengeState = STATECHALLENGE_TREE_WAITING_TO_BABBLE;
-	mChallengeStateCounter = RandRangeInt(700, 1500);
+	mChallengeStateCounter.Arm(mStateTimeNs, RandRangeInt(700, 1500));
 }
 
 //0x42D1F0
@@ -5736,7 +5748,7 @@ void Challenge::TreeOfWisdomGrow()
 	if (aTreeSize > 1)
 	{
 		mChallengeState = STATECHALLENGE_TREE_JUST_GREW;
-		mChallengeStateCounter = 120;
+		mChallengeStateCounter.Arm(mStateTimeNs, 120);
 	}
 	else
 	{
@@ -5771,7 +5783,7 @@ void Challenge::TreeOfWisdomFertilize()
 void Challenge::TreeOfWisdomBabble()
 {
 	mChallengeState = STATECHALLENGE_TREE_BABBLING;
-	mChallengeStateCounter = 400;
+	mChallengeStateCounter.Arm(mStateTimeNs, 400);
 
 	int aTreeSize = TreeOfWisdomGetSize();
 	int aBabbleHit = RandRangeInt(0, 2);
@@ -5809,7 +5821,7 @@ static_assert(sizeof(kTreeWisdomMilestoneSize) / sizeof(kTreeWisdomMilestoneSize
 void Challenge::TreeOfWisdomGiveWisdom()
 {
 	mChallengeState = STATECHALLENGE_TREE_GIVE_WISDOM;
-	mChallengeStateCounter = 1000;
+	mChallengeStateCounter.Arm(mStateTimeNs, 1000);
 
 	int aTreeSize = TreeOfWisdomGetSize();
 	// B 形态 -> 里程碑表（上方 kTreeWisdomMilestoneSize/kTreeWisdomMilestoneTalk）；
@@ -5850,7 +5862,7 @@ void Challenge::TreeOfWisdomSayRepeat()
 		mTreeOfWisdomTalkIndex = RandRangeInt(2, ClampInt(aTreeSize, 3, 49) - 1);
 	}
 
-	mChallengeStateCounter = 600;
+	mChallengeStateCounter.Arm(mStateTimeNs, 600);
 }
 
 void Challenge::TreeOfWisdomToolUpdate(GridItem* theZenTool)
@@ -5880,11 +5892,11 @@ void Challenge::TreeOfWisdomUpdate()
 		TreeOfWisdomToolUpdate(aGridItem);
 	}
 
-	if (mApp->mGameScene == SCENE_PLAYING && mChallengeStateCounter > 0)
+	if (mApp->mGameScene == SCENE_PLAYING && mChallengeStateCounter.Pending(mStateTimeNs))
 	{
-		mChallengeStateCounter--;
+		mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
 	}
-	if (mChallengeStateCounter == 0)
+	if (mChallengeStateCounter.Due(mStateTimeNs))
 	{
 		if (mChallengeState == STATECHALLENGE_TREE_JUST_GREW)
 		{
@@ -5903,21 +5915,22 @@ void Challenge::TreeOfWisdomUpdate()
 			else
 			{
 				mChallengeState = STATECHALLENGE_TREE_WAITING_TO_BABBLE;
-				mChallengeStateCounter = RandRangeInt(700, 1000);
+				mChallengeStateCounter.Arm(mStateTimeNs, RandRangeInt(700, 1000));
 			}
 		}
 	}
 
+	mWeatherTimeNs = Sexy::Deadline::Add(mWeatherTimeNs, Sexy::gUpdateIntervalNs);
 	for (int i = 5; i >= 0; i--) // Off by one error!
 	{
 		Reanimation* aReanimCloud = mApp->ReanimationGet(mReanimClouds[i]);
 		mApp->mEffectSystem->mReanimationHolder->BindAnimationTime(*aReanimCloud, domain, nowNs);
 		aReanimCloud->PrepareTimeAt(nowNs);
-		if (mCloudsCounter[i] > 0)
+		if (mCloudsCounter[i].mEndNs > 0)
 		{
-			mCloudsCounter[i]--;
-			if (mCloudsCounter[i] == 0)
+			if (mCloudsCounter[i].Due(mWeatherTimeNs))
 			{
+				mCloudsCounter[i].mEndNs = 0;
 				aReanimCloud->mLoopCount = 0;
 				aReanimCloud->Seek(0);
 				aReanimCloud->ApplyRate(0.4f); // 1073: pool update plus explicit cloud update.
@@ -5925,7 +5938,7 @@ void Challenge::TreeOfWisdomUpdate()
 		}
 		else if (aReanimCloud->mLoopCount > 0)
 		{
-			mCloudsCounter[i] = RandRangeInt(2000, 4000);
+			mCloudsCounter[i].Arm(mWeatherTimeNs, RandRangeInt(2000, 4000));
 		}
 
 		aReanimCloud->UpdateAt(nowNs, Sexy::gUpdateIntervalNs);

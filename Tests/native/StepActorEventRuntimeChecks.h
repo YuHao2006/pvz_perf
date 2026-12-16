@@ -48,6 +48,69 @@ inline void CheckStepActorEvents(LawnApp& app)
         animation.PrepareTimeAt(static_cast<std::int64_t>(step));
         return static_cast<std::int64_t>(step);
     };
+    // The phase clock skips whole immobilized updates. A new status can
+    // extend or shorten a prediction, and chill alone must not pause it.
+    resetClocks();
+    {
+        Board board(&app);
+        initialize(board);
+        auto* zombie = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
+        zombie->mPhaseCounter.Arm(0, 100);
+        zombie->mGroanCounter.Arm(0, 100);
+        const auto advance = [&](std::int64_t now) {
+            const auto step = now - static_cast<std::int64_t>(board.mLevelTimeNs);
+            Sexy::ApplySimulationStep(step);
+            board.mLevelTimeNs = now;
+            clocks.mBattleTimeNs = clocks.mVisualTimeNs = now;
+            zombie->Update(now, now, now, step);
+        };
+        zombie->SetImmobilization(0, 100'000'000, 0);
+        advance(10'000'000);
+        require(zombie->mPhaseCounter.mEndNs == 1'100'000'000, "Ice prepayment missed the first tick");
+        advance(21'000'000);
+        require(zombie->mPhaseCounter.mEndNs == 1'100'000'000, "Repeated ice compensation");
+        zombie->SetImmobilization(21'000'000, 150'000'000, 0);
+        advance(33'000'000);
+        require(zombie->mPhaseCounter.mEndNs == 1'150'000'000, "Refreeze did not replace the prediction");
+        zombie->SetImmobilization(33'000'000, 150'000'000, 72'000'000);
+        advance(44'000'000);
+        require(zombie->mPhaseCounter.mEndNs == 1'150'000'000, "Overlapping butter added twice");
+        zombie->SetImmobilization(44'000'000, 0, 72'000'000);
+        advance(60'000'000);
+        require(zombie->mPhaseCounter.mEndNs == 1'072'000'000, "Early thaw discarded butter");
+        zombie->mChilledEndTimeNs = 500'000'000;
+        advance(80'000'000);
+        advance(90'000'000);
+        require(zombie->mPhaseCounter.Remaining(90'000'000) == 970'000'000 &&
+            zombie->mGroanCounter.Remaining(90'000'000) == 910'000'000,
+            "Release step, chill speed or independent groan clock changed");
+
+        // Ice from a plant holds the current step. Butter from a projectile
+        // holds only subsequent steps. Test the actual gameplay entry points.
+        Sexy::ApplySimulationStep(10'000'000);
+        board.mLevelTimeNs = 100'000'000;
+        {
+            PlantCollisionPass pass(board);
+            zombie->HitIceTrap(100'000'000, 100'000'000, 100'000'000);
+            pass.FinishPlants();
+        }
+        const auto iceEnd = zombie->mIceTrapEndTimeNs;
+        require(iceEnd > 100'000'000 &&
+            zombie->mPhaseCounter.Remaining(iceEnd) == 970'000'000,
+            "Plant ice missed the current update");
+        zombie->Update(100'000'000, 100'000'000, 100'000'000, 10'000'000);
+        zombie->RemoveColdEffects(100'000'000);
+        zombie->ApplyButter(100'000'000);
+        require(zombie->mButteredEndTimeNs == 4'100'000'000 &&
+            zombie->mPhaseCounter.Remaining(zombie->mButteredEndTimeNs) == 970'000'000,
+            "Projectile butter compensated the current update twice");
+        zombie->SetImmobilization(100'000'000, 114'000'000, 117'000'000);
+        zombie->mPhaseCounter.Arm(zombie->ImmobilizedUntil(100'000'000), 50);
+        advance(120'000'000);
+        require(zombie->mPhaseCounter.Remaining(120'000'000) == 480'000'000,
+            "Both statuses expired in one step and shifted a newly armed event twice");
+    }
+    app.mEffectSystem->ProcessDeleteQueue();
     for(const auto seed:{SEED_SPIKEWEED,SEED_SPIKEROCK}) {
         resetClocks();
         {
@@ -56,8 +119,8 @@ inline void CheckStepActorEvents(LawnApp& app)
             auto* zombie=board.AddZombieInRow(ZOMBIE_NORMAL,2,0);
             zombie->mX=static_cast<float>(plant->mX);zombie->mRootBindingGeneration=0;
             zombie->mBodyHealth=zombie->mBodyMaxHealth=10000;
-            plant->mState=STATE_SPIKEWEED_ATTACKING;plant->mStateCountdown=80;
-            Sexy::ApplySimulationStep(800'000'000);--plant->mStateCountdown;
+            plant->mState=STATE_SPIKEWEED_ATTACKING;plant->mStateCountdown.Arm(0, 80);
+            Sexy::ApplySimulationStep(800'000'000);
             board.mLevelTimeNs=800'000'000;
             plant->UpdateSpikeweed(800'000'000,800'000'000,800'000'000);
             require(zombie->mBodyHealth==10000-(seed==SEED_SPIKEROCK?40:20),
@@ -71,15 +134,15 @@ inline void CheckStepActorEvents(LawnApp& app)
         {
             Board board(&app);initialize(board);
             auto* zombie=board.AddZombieInRow(type,2,0);
-            zombie->mPhaseCounter=110;
-            Sexy::ApplySimulationStep(1'100'000'000);--zombie->mPhaseCounter;
-            if(type==ZOMBIE_PEA_HEAD)zombie->UpdateZombiePeaHead();
-            else zombie->UpdateZombieGatlingHead();
+            zombie->mPhaseCounter.Arm(0, 110);
+            Sexy::ApplySimulationStep(1'100'000'000);
+            if(type==ZOMBIE_PEA_HEAD)zombie->UpdateZombiePeaHead(1'100'000'000);
+            else zombie->UpdateZombieGatlingHead(1'100'000'000);
             int shots=0;Projectile* projectile=nullptr;
             while(board.IterateProjectiles(projectile))++shots;
             require(shots==(type==ZOMBIE_PEA_HEAD?1:4),
                 "Zombie head lost shots when preparation, firing and expiry crossed together");
-            require(zombie->mPhaseCounter.mNanoseconds==TimeCounter::Encode(150),
+            require(zombie->mPhaseCounter.Remaining(1'100'000'000)==TimeCounter::Encode(150),
                 "Zombie head failed to reset its next cycle after firing");
         }
         app.mEffectSystem->ProcessDeleteQueue();

@@ -172,7 +172,7 @@ void GridItem::DrawGraveStone(Graphics* g)
     Plant* aPlant = mBoard->GetTopPlantAt(mGridX, mGridY, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
     if (aPlant && aPlant->mState == PlantState::STATE_GRAVEBUSTER_EATING)
     {
-        aExtraTopClip = TodAnimateCurveNs(4'000'000'000LL, 0, aPlant->mStateCountdown.mNanoseconds, 10.0f, 40.0f, Curves::Linear);
+        aExtraTopClip = TodAnimateCurveNs(4'000'000'000LL, 0, aPlant->mStateCountdown.Remaining(mBoard->mLevelTimeNs), 10.0f, 40.0f, Curves::Linear);
     }
 
     Rect aSrcRect(aCelWidth * aGraveCol, aCelHeight * aGraveRow + aExtraTopClip, aCelWidth, aVisibleHeight - aExtraBottomClip - aExtraTopClip);

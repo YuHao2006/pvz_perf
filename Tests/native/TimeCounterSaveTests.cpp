@@ -31,6 +31,10 @@ using namespace SaveRecordMapping;
 // The standalone wire fixture has no application singleton.
 GameObject::GameObject() = default;
 Plant::Plant() = default;
+Zombie::~Zombie() { ClearTypeState(); }
+// Drawing is outside the standalone timer fixture.
+int Zombie::LegacyPlacementOrder() const { return 0; }
+void Zombie::RestoreLegacyPlacementOrder(int) {}
 
 namespace
 {
@@ -132,7 +136,7 @@ void CheckRuntime()
     static_assert(std::is_same_v<decltype(Board::mLevelTimeNs), std::uint64_t>);
     static_assert(std::is_same_v<decltype(GameObject::mX), float>);
     static_assert(std::is_same_v<decltype(GameObject::mY), float>);
-    static_assert(std::is_same_v<decltype(Plant::mZenProductionCountdown), Sexy::TimeCounter>);
+    static_assert(std::is_same_v<decltype(Plant::mZenProductionCountdown), Sexy::Deadline>);
     for (const unsigned fps : {100u, 144u, 240u, 250u, 1000u})
     {
         Configure(fps);
@@ -420,7 +424,7 @@ void CheckPlantDeadlineSave()
     source.mState = PlantState::STATE_READY;
     source.mLaunchWindowStartNs = 91'234'567'891;
     source.mNextLaunchTimeNs = source.mLaunchWindowStartNs + 217'123'456;
-    source.mZenProductionCountdown.mNanoseconds = 333'333'333;
+    source.mZenProductionCountdown.mEndNs = 333'333'333;
     source.mMagnet.startTimeNs = -31'234'567; // 31ms elapsed at epoch zero.
     for (auto& item : source.MagnetItems())
     {
@@ -453,12 +457,12 @@ void CheckPlantDeadlineSave()
     source.ResetTypeState(SEED_WALLNUT);
     source.mBowling.arrivalTimeNs = 987654321;
     source.mState = PlantState::STATE_BOWLING_UP;
-    source.mZenProductionCountdown = 7;
+    source.mZenProductionCountdown.Arm(0, 7);
     const auto bowling = WriteSaveRecord(source);
     Require(V7SaveSchema::Time(bowling, LevelSaveFormat::RecordKind::Plant, 100) == 70'000'000,
         "Bowling compatibility projection serialized the launch deadline as its collision count");
     ReadSaveRecord(restored, bowling.data());
-    Require(restored.mBowling.arrivalTimeNs == 987654321 && static_cast<int>(restored.mZenProductionCountdown) == 7,
+    Require(restored.mBowling.arrivalTimeNs == 987654321 && restored.mZenProductionCountdown.Ticks(0) == 7,
         "Bowling auxiliary count did not survive native save/load");
     source.mState = PlantState::STATE_READY;
     source.mNextLaunchTimeNs = source.mLaunchWindowStartNs - 123'456'789;
@@ -485,6 +489,33 @@ void CheckPlantDeadlineSave()
     ReadSaveRecord(restored, ordinaryWire.data());
     Require(restored.MagnetItems().empty() && WriteSaveRecord(restored) == ordinaryWire,
         "Reloading an ordinary plant retained a magnet-shroom's state");
+}
+
+void CheckFrozenBossSave()
+{
+    Zombie boss{};
+    ClearNativeObject(boss);
+    boss.ResetTypeState(ZOMBIE_BOSS);
+    boss.mIceTrapEndTimeNs = 123'456'789;
+    boss.mPhaseCounter.Arm(boss.mIceTrapEndTimeNs, 75);
+    boss.mSummonCounter.Arm(boss.mIceTrapEndTimeNs, 90);
+    boss.mBoss->mBossHeadCounter.Arm(boss.mIceTrapEndTimeNs, 300);
+    boss.mBoss->mBossStompCounter.Arm(boss.mIceTrapEndTimeNs, 0);
+    boss.mGroanCounter.Arm(0, 50);
+    const auto wire = WriteSaveRecord(boss);
+    Zombie restored{};
+    ClearNativeObject(restored);
+    ReadSaveRecord(restored, wire.data());
+    SaveClockProjection::Bind(restored);
+    Require(restored.mIceTrapEndTimeNs == 123'456'789 &&
+        restored.mPhaseCounter.Remaining(restored.mIceTrapEndTimeNs) == 750'000'000 &&
+        restored.mSummonCounter.Remaining(restored.mIceTrapEndTimeNs) == 900'000'000 &&
+        restored.mGroanCounter.mEndNs == 500'000'000 &&
+        restored.mBoss->mBossHeadCounter.Remaining(restored.mIceTrapEndTimeNs) == 3'000'000'000 &&
+        restored.mBoss->mBossStompCounter.mEndNs == 0 &&
+        restored.mBoss->mBossBungeeCounter.mEndNs == -10'000'000,
+        "Frozen boss save duplicated the predicted pause or changed ready/disabled actions");
+    Require(WriteSaveRecord(restored) == wire, "Frozen boss deadlines changed on reload");
 }
 
 void CheckEpochClockProjection()
@@ -682,6 +713,7 @@ int main()
         CheckV4FrameMapping();
         CheckPlantDeadlineSave();
         CheckMusicFloatSave();
+        CheckFrozenBossSave();
         CheckEpochClockProjection();
         CheckBlendRegionSave();
         CheckCatapultCycle();

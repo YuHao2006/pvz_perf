@@ -213,6 +213,60 @@ struct BasicTimeCounter
     }
 };
 using TimeCounter = BasicTimeCounter<int>;
+// A timestamp on the caller's timeline. Zero is ready, negative values
+// are disabled. Only the remaining duration crosses the save boundary.
+struct Deadline
+{
+    using Nanoseconds = std::int64_t;
+    Nanoseconds mEndNs;
+
+    static Nanoseconds Add(Nanoseconds now, Nanoseconds delay)
+    {
+        if (delay > 0 && now > INT64_MAX - delay)
+            throw std::overflow_error("deadline overflow");
+        return now + delay;
+    }
+
+    void Bind(Nanoseconds now)
+    {
+        if (mEndNs > 0) mEndNs = Add(now, mEndNs);
+    }
+    template<class T> void Arm(Nanoseconds now, T ticks)
+    {
+        mEndNs = TimeCounter::Encode(ticks);
+        Bind(now);
+    }
+    bool Due(Nanoseconds now) const { return mEndNs >= 0 && mEndNs <= now; }
+    bool Pending(Nanoseconds now) const { return mEndNs > now; }
+    Nanoseconds Remaining(Nanoseconds now) const
+    {
+        if (mEndNs <= 0) return mEndNs;
+        return mEndNs > now ? mEndNs - now : 0;
+    }
+    int Ticks(Nanoseconds now) const
+    {
+        TimeCounter value{};
+        value.mNanoseconds = Remaining(now);
+        return static_cast<int>(value);
+    }
+    bool Crossed(Nanoseconds now, int ticks = 0) const
+    {
+        const auto offset = TimeCounter::Encode(ticks);
+        if (mEndNs <= offset) return false;
+        const auto event = mEndNs - offset;
+        return event <= now && event > now - static_cast<Nanoseconds>(gUpdateIntervalNs);
+    }
+    void Rebase(Nanoseconds from, Nanoseconds to)
+    {
+        if (mEndNs > 0)
+            mEndNs = mEndNs > from ? Add(to, mEndNs - from) : 0;
+    }
+    void Pause(Nanoseconds now, Nanoseconds step)
+    {
+        Rebase(now - step, now);
+    }
+};
+static_assert(sizeof(Deadline) == 8);
 using UnsignedTimeCounter = BasicTimeCounter<unsigned int>;
 using MillisecondCounter = BasicTimeCounter<int, 1'000'000>;
 using UnsignedMillisecondCounter = BasicTimeCounter<unsigned int, 1'000'000>;

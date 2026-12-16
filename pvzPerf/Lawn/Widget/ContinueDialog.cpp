@@ -119,7 +119,7 @@ void ContinueDialog::ButtonDepress(int theId)
 {
     if (theId == ContinueDialog::ContinueDialog_Continue)
     {
-        if (mApp->mBoard->mNextSurvivalStageCounter != 1)
+        if (mApp->mBoard->mNextSurvivalStageCounter.Remaining(mApp->mBoard->mEndSequenceTimeNs) != Sexy::TimeCounter::Encode(1))
         {
             std::string aFileName = GetSavedGameName(mApp->mGameMode, mApp->mPlayerInfo->mId);
             mApp->EraseFile(aFileName);

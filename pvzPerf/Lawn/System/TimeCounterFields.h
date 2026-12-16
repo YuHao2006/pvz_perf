@@ -24,7 +24,7 @@ void VisitTimeCounterOffsets(Fn&& visit)
         visit(offsetof(Type, mZombieWaveCountdownDurationNs), false); TIMER(mPlayTimeActiveLevel); TIMER(mPlayTimeInactiveLevel);
         TIMER(mStartDrawTime); TIMER(mIntervalDrawTime); TIMER(mPreloadTime);
         for (size_t i = 0; i < MAX_GRID_SIZE_Y; ++i)
-            visit(offsetof(Type, mIceTimer) + i * sizeof(Sexy::TimeCounter), false);
+            visit(offsetof(Type, mIceTimer) + i * sizeof(Sexy::Deadline), false);
     }
     else if constexpr (std::is_same_v<Type, Zombie>)
     {
@@ -97,7 +97,7 @@ void VisitTimeCounterOffsets(Fn&& visit)
     {
         TIMER(mChallengeStateCounter); TIMER(mConveyorBeltCounter); TIMER(mRainCounter);
         for (size_t i = 0; i < 6; ++i)
-            visit(offsetof(Type, mCloudsCounter) + i * sizeof(Sexy::TimeCounter), false);
+            visit(offsetof(Type, mCloudsCounter) + i * sizeof(Sexy::Deadline), false);
     }
     else if constexpr (std::is_same_v<Type, Music>)
     {

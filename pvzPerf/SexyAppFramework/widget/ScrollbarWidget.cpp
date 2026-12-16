@@ -23,8 +23,8 @@ ScrollbarWidget::ScrollbarWidget(int theId, ScrollListener* theScrollListener)
 	mValue = 0;
 	mMaxValue = 0;
 	mPageSize = 0;
-	mUpdateAcc = 0;
-	mButtonAcc = 0;
+	mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 25);
+	mButtonAcc.Arm(mButtonTimeNs, 25);
 	mUpdateMode = 0;
 	mHorizontal = false;
 
@@ -214,7 +214,7 @@ void ScrollbarWidget::SetThumbPosition(int thePosition)
 	
 void ScrollbarWidget::ButtonPress(int theId) 
 {
-	mButtonAcc = 0;
+	mButtonAcc.Arm(mButtonTimeNs, 25);
 		
 	if (theId == 0) 
 		SetValue(mValue-1);
@@ -226,20 +226,21 @@ void ScrollbarWidget::ButtonDepress(int){}
 
 void ScrollbarWidget::ButtonDownTick(int theId)
 {
+	mButtonTimeNs = Sexy::Deadline::Add(mButtonTimeNs, Sexy::gUpdateIntervalNs);
 	if (theId == 0) 
 	{
-		if (++mButtonAcc >= 25)	
+		if (mButtonAcc.Due(mButtonTimeNs))
 		{
 			SetValue(mValue-1);
-			mButtonAcc = 24;	
+			mButtonAcc.Arm(mButtonTimeNs, 1);
 		}
 	}
 	else 
 	{
-		if (++mButtonAcc >= 25)	
+		if (mButtonAcc.Due(mButtonTimeNs))
 		{
 			SetValue(mValue+1);
-			mButtonAcc = 24;
+			mButtonAcc.Arm(mButtonTimeNs, 1);
 		}
 	}
 }
@@ -256,10 +257,10 @@ void ScrollbarWidget::Update()
 			mUpdateMode = UPDATE_MODE_IDLE;
 			MarkDirty();
 		}
-		else if (++mUpdateAcc >= 25)
+		else if (mUpdateAcc.Due(mUpdateCnt.mNanoseconds))
 		{
 			SetValue(mValue - mPageSize);
-			mUpdateAcc = 20;
+			mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 5);
 		}
 		break;
 	case UPDATE_MODE_PGDN:
@@ -268,10 +269,10 @@ void ScrollbarWidget::Update()
 			mUpdateMode = UPDATE_MODE_IDLE;
 			MarkDirty();
 		}
-		else if (++mUpdateAcc >= 25) 
+		else if (mUpdateAcc.Due(mUpdateCnt.mNanoseconds))
 		{
 			SetValue(mValue + mPageSize);
-			mUpdateAcc = 20;
+			mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 5);
 		}
 		break;
 	}
@@ -306,7 +307,7 @@ void ScrollbarWidget::MouseDown(int x, int y, int theBtnNum, int theClickCount)
 		case -1:
 			SetValue(mValue - mPageSize);
 			mUpdateMode = UPDATE_MODE_PGUP;
-			mUpdateAcc = 0;
+			mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 25);
 			break;
 		case 0:
 			mPressedOnThumb = true;
@@ -317,7 +318,7 @@ void ScrollbarWidget::MouseDown(int x, int y, int theBtnNum, int theClickCount)
 		case 1:
 			SetValue(mValue + mPageSize);
 			mUpdateMode = UPDATE_MODE_PGDN;
-			mUpdateAcc = 0;
+			mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 25);
 			break;
 		}
 	}

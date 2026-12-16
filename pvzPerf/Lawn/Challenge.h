@@ -69,10 +69,15 @@ public:
     int                     mBeghouledMouseDownY;                               //+0x10
     bool                    mBeghouledEated[9][6];                              //+0x14
     bool                    mBeghouledPurcasedUpgrade[NUM_BEGHOULED_UPGRADES];  //+0x4A
+    bool                    mStormDarkFramePending = false;
     int                     mBeghouledMatchesThisMove;                          //+0x50
     ChallengeState          mChallengeState;                                    //+0x54
-    Sexy::TimeCounter                     mChallengeStateCounter;                             //+0x58
-    Sexy::TimeCounter                     mConveyorBeltCounter;                               //+0x5C
+	// Independent update phases can stop during dialogs, intros or repicks.
+	std::int64_t mStateTimeNs = 0;
+	std::int64_t mBeltTimeNs = 0;
+	std::int64_t mWeatherTimeNs = 0;
+    Sexy::Deadline                     mChallengeStateCounter;                             //+0x58
+    Sexy::Deadline                     mConveyorBeltCounter;                               //+0x5C
     int                     mChallengeScore;                                    //+0x60
     int                    mShowBowlingLine;                                   //+0x64
     SeedType                mLastConveyorSeedType;                              //+0x68
@@ -80,11 +85,11 @@ public:
     int                     mSlotMachineRollCount;                              //+0x70
     ReanimationID           mReanimChallenge;                                   //+0x74
     ReanimationID           mReanimClouds[6];                                   //+0x78
-    Sexy::TimeCounter                     mCloudsCounter[6];                                  //+0x90
+    Sexy::Deadline                     mCloudsCounter[6];                                  //+0x90
     int                     mChallengeGridX;                                    //+0xA8
     int                     mChallengeGridY;                                    //+0xAC
     int                     mScaryPotterPots;                                   //+0xB0
-    Sexy::TimeCounter                     mRainCounter;                                       //+0xB4
+    Sexy::Deadline                     mRainCounter;                                       //+0xB4
     int                     mTreeOfWisdomTalkIndex;                             //+0xB8
 
 public:

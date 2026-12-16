@@ -47,8 +47,9 @@ public:
 	int						mMouseDownY;
 
 	int						mUpdateMode;
-	TimeCounter				mUpdateAcc;
-	TimeCounter				mButtonAcc;
+    std::int64_t mButtonTimeNs = 0;
+	Sexy::Deadline				mUpdateAcc;
+	Sexy::Deadline				mButtonAcc;
 	int						mLastMouseX;
 	int						mLastMouseY;
 	ScrollListener*			mScrollListener;

@@ -23,6 +23,7 @@ template<class T, class F> void Fields(const T& v, F&& f)
 {
 #define CLOCK(field,kind) f(offsetof(T, field),Kind::kind)
     if constexpr(std::is_same_v<T,Plant>) {
+        CLOCK(mStateCountdown,End); CLOCK(mZenProductionCountdown,Raw);
         CLOCK(mLaunchPeriodNs,Raw);
         CLOCK(mSpecialEndTimeNs,Raw); CLOCK(mNextBlinkTimeNs,Raw);
         CLOCK(mDisappearEndTimeNs,Disappear); CLOCK(mRecentlyEatenEndTimeNs,End);
@@ -30,6 +31,8 @@ template<class T, class F> void Fields(const T& v, F&& f)
         if (Plant::MagnetItemCount(v.mSeedType)) CLOCK(mMagnet.startTimeNs,Start);
         CLOCK(mShootingEndTimeNs,ShootingEnd);
     } else if constexpr(std::is_same_v<T,Zombie>) {
+        CLOCK(mPhaseCounter,End); CLOCK(mGroanCounter,End);
+        f(offsetof(T,mSummonCounter),v.mZombieType == ZOMBIE_CATAPULT ? Kind::Raw : Kind::End);
         CLOCK(mSpriteFramePeriodNs,Raw); CLOCK(mShotFlashEndTimeNs,SignedEnd); CLOCK(mShieldFlashEndTimeNs,End); CLOCK(mShieldRecoilEndTimeNs,End);
         CLOCK(mBirthTimeNs,Start); CLOCK(mFadeEndTimeNs,Fade); CLOCK(mChilledEndTimeNs,End);
         CLOCK(mButteredEndTimeNs,End); CLOCK(mIceTrapEndTimeNs,End); CLOCK(mYuckyFaceStartTimeNs,Start);
@@ -76,6 +79,8 @@ template<class T> std::int64_t EncodeAt(const T& v,std::size_t p,std::int64_t ra
     if constexpr(std::is_same_v<T,GridItem>) if(k==Kind::Health)return static_cast<std::int64_t>(v.mBrainHealth)*10'000'000;
     if constexpr(std::is_same_v<T,Plant>) if(k==Kind::Disappear && raw==0)return 2'000'000'000;
     if constexpr(std::is_same_v<T,Zombie>) {
+        if (p == offsetof(T, mPhaseCounter) || p == offsetof(T, mSummonCounter))
+            return std::max<std::int64_t>(0, ReanimClock::Subtract(raw, v.ImmobilizedUntil(now)));
         if(p==offsetof(T,mYuckyFaceStartTimeNs)&&!v.mYuckyFace)return 0;
         if(p==offsetof(T,mVelocityX)+offsetof(TimedLinearMotion,startTimeNs)&&!v.mVelocityX.bound)return 0;
         if(p==offsetof(T,mVelocityY)+offsetof(TimedLinearMotion,startTimeNs)&&!v.mVelocityY.bound)return 0;
@@ -139,7 +144,24 @@ void Bind(Plant& v) {BindAt(v);}
 bool IsRawTime(const Zombie& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
 std::int64_t Encode(const Zombie& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw);}
 std::int64_t Decode(const Zombie& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}
-void Bind(Zombie& v) {BindAt(v);}
+void Bind(Zombie& v)
+{
+    BindAt(v);
+    const auto owner = Now(v, 0);
+    const auto now = v.ImmobilizedUntil(owner);
+    if (now > owner)
+    {
+        v.mPhaseCounter.Rebase(owner, now);
+        if (v.mZombieType != ZOMBIE_CATAPULT)
+            v.mSummonCounter.Rebase(owner, now);
+    }
+    if (v.mZombieType == ZOMBIE_BOSS && v.mBoss)
+    {
+        v.mBoss->mBossBungeeCounter.Bind(now);
+        v.mBoss->mBossStompCounter.Bind(now);
+        v.mBoss->mBossHeadCounter.Bind(now);
+    }
+}
 bool IsRawTime(const Coin& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
 std::int64_t Encode(const Coin& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw);}
 std::int64_t Decode(const Coin& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}

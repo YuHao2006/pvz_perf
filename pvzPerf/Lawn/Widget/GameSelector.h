@@ -74,18 +74,18 @@ public:
     ParticleClusterID            mTrophyParticleID;          //+0xCC
     ReanimationID               mSelectorReanimID;          //+0xD0
     ReanimationID               mCloudReanimID[6];          //+0xD4
-    Sexy::TimeCounter                         mCloudCounter[6];           //+0xEC
+    Sexy::Deadline                         mCloudCounter[6];           //+0xEC
     ReanimationID               mFlowerReanimID[3];         //+0x104
     ReanimationID               mLeafReanimID;              //+0x110
     ReanimationID               mHandReanimID;              //+0x114
-    Sexy::TimeCounter                         mLeafCounter;               //+0x118
+    Sexy::Deadline                         mLeafCounter;               //+0x118
     SelectorAnimState           mSelectorState;             //+0x11C
     int                         mLevel;                     //+0x120
     bool                        mLoading;                   //+0x124
     ToolTipWidget*              mToolTip;                   //+0x128
     bool                        mHasTrophy;                 //+0x12C
     bool                        mUnlockSelectorCheat;       //+0x12D
-    Sexy::TimeCounter                         mSlideCounter;              //+GOTY @Patoke: 0x154
+    Sexy::Deadline                         mSlideCounter;              //+GOTY @Patoke: 0x154
     int                         mStartX;                    //+GOTY @Patoke: 0x158
     int                         mStartY;                    //+GOTY @Patoke: 0x15C
     int                         mDestX;                     //+GOTY @Patoke: 0x160

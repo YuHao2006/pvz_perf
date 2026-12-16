@@ -92,7 +92,7 @@ Board::Board(LawnApp* theApp)
 	{
 		mBoardRandSeed = Rand();
 	}
-	mCoinBankFadeCount = 0;
+	mCoinBankFadeCount.Arm(mBoardUiTimeNs, 0);
 	mLevel = 0;
 	mCursorObject = new CursorObject();
 	mCursorPreview = new CursorPreview();
@@ -116,22 +116,22 @@ Board::Board(LawnApp* theApp)
 		}
 	}
 	mFogOffset = 0.0f;
-	mSunCountDown = 0;
-	mShakeCounter = 0;
+	mSunCountDown.Arm(mFieldTimeNs, 0);
+	mShakeCounter.Arm(mBoardUiTimeNs, 0);
 	mShakeAmountX = 0;
 	mShakeAmountY = 0;
 	mPaused = false;
 	mLevelAwardSpawned = false;
-	mFlagRaiseCounter = 0;
-	mIceTrapCounter = 0;
+	mFlagRaiseCounter.Arm(mFieldTimeNs, 0);
+	mIceTrapCounter.Arm(mFieldTimeNs, 0);
 	mLevelComplete = false;
-	mBoardFadeOutCounter = -1;
-	mNextSurvivalStageCounter = 0;
-	mScoreNextMowerCounter = 0;
+	mBoardFadeOutCounter.Arm(mEndSequenceTimeNs, -1);
+	mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 0);
+	mScoreNextMowerCounter.Arm(mEndSequenceTimeNs, 0);
 	mProgressMeterWidth = 0;
 	mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
-	mFogBlownCountDown = 0;
-	mFwooshCountDown = 0;
+	mFogBlownCountDown.Arm(mFieldTimeNs, 0);
+	mFwooshCountDown.Arm(mFieldTimeNs, 0);
 	mTimeStopCounter = 0;
 	mCobCannonCursorEndTimeNs = 0;
 	mCobCannonMouseX = 0;
@@ -142,8 +142,8 @@ Board::Board(LawnApp* theApp)
 	mHelpIndex = AdviceType::ADVICE_NONE;
 	mEffectCounter = 0;
 	mDrawCount = 0;
-	mRiseFromGraveCounter = 0;
-	mFinalWaveSoundCounter = 0;
+	mRiseFromGraveCounter.Arm(mFieldTimeNs, 0);
+	mFinalWaveSoundCounter.Arm(mFieldTimeNs, 0);
 	mKilledYeti = false;
 	mTriggeredLawnMowers = 0;
 	mPlayTimeActiveLevel = 0;
@@ -192,7 +192,7 @@ Board::Board(LawnApp* theApp)
 	mBackground = BackgroundType::BACKGROUND_1_DAY;
 	mLevelTimeNs = 0;
 	mTutorialState = TutorialState::TUTORIAL_OFF;
-	mTutorialTimer = -1;
+	mTutorialTimer.Arm(mBoardUiTimeNs, -1);
 	mTutorialParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mChallenge = new Challenge();
 	mClip = false;
@@ -344,7 +344,7 @@ void Board::TryToSaveGame()
 
 	if (NeedSaveGame())
 	{
-		if (mBoardFadeOutCounter > 0)
+		if (mBoardFadeOutCounter.Pending(mEndSequenceTimeNs))
 		{
 			CompleteEndLevelSequenceForSaving();
 			return;
@@ -1653,7 +1653,7 @@ void Board::FreezeEffectsForCutscene(bool theFreeze)
 		{
 			aParticle->mDontUpdate = theFreeze;
 		}
-		else if (aParticle->mEffectType == ParticleEffect::PARTICLE_POOL_SPARKLY && mIceTrapCounter == 0)
+		else if (aParticle->mEffectType == ParticleEffect::PARTICLE_POOL_SPARKLY && mIceTrapCounter.Due(mFieldTimeNs))
 		{
             aParticle->mDontUpdate = theFreeze &&
                 !(mPoolIntroVisual && mApp->mGameScene == SCENE_LEVEL_INTRO && !mCutScene->IsSurvivalRepick());
@@ -1693,7 +1693,7 @@ void Board::InitSurvivalStage()
 
 	if (StageHasFog())
 	{
-		mFogBlownCountDown = FOG_BLOW_RETURN_TIME;
+		mFogBlownCountDown.Arm(mFieldTimeNs, FOG_BLOW_RETURN_TIME);
 	}
 	for (int j = 0; j < MAX_GRID_SIZE_Y; j++)
 	{
@@ -1733,7 +1733,7 @@ void Board::GetZenButtonRect(GameObjectType theObjectType, Rect& theRect)
 	theRect.mY = frame.top;
 	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN &&
 		mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_ZEN_FADING)
-		theRect.mY += TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.mNanoseconds, 0, -72, Curves::EaseInOut);
+		theRect.mY += TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.Remaining(mChallenge->mStateTimeNs), 0, -72, Curves::EaseInOut);
 	if (theObjectType == GameObjectType::OBJECT_TYPE_NEXT_GARDEN)
 	{
         theRect.mWidth = Sexy::IMAGE_ZEN_NEXTGARDEN->mWidth + 2;
@@ -1951,7 +1951,7 @@ void Board::InitLevel()
 	{
 		mWaveRowGotLawnMowered[aRow] = -100;
 		mIceMinX[aRow] = BOARD_ICE_START;
-		mIceTimer[aRow] = 0;
+		mIceTimer[aRow].Arm(mFieldTimeNs, 0);
 		mIceParticleID[aRow] = ParticleClusterID::PARTICLECLUSTERID_NULL;
 		mRowPickingArray[aRow].mItem = aRow;
 	}
@@ -1959,7 +1959,7 @@ void Board::InitLevel()
 	mNumSunsFallen = 0;
 	if (!StageIsNight())
 	{
-		mSunCountDown = RandRangeInt(425, 700);
+		mSunCountDown.Arm(mFieldTimeNs, RandRangeInt(425, 700));
 	}
 	// 初始化字幕播放记录
 	memset(mHelpDisplayed, 0, sizeof(mHelpDisplayed));
@@ -2027,7 +2027,7 @@ void Board::InitLevel()
 	mOutOfMoneyEndTimeNs = 0;
 	if (StageHasFog())
 	{
-		mFogBlownCountDown = 200;
+		mFogBlownCountDown.Arm(mFieldTimeNs, 200);
 		mFogOffset = 1065 - LeftFogColumn() * 80;
 	}
 	// 关卡玩法相关的初始化
@@ -2138,7 +2138,7 @@ bool Board::ChooseSeedsOnCurrentLevel()
 void Board::StartLevel()
 {
     PrepareBattleCardAtlas(*this);
-	mCoinBankFadeCount = 0;
+	mCoinBankFadeCount.Arm(mBoardUiTimeNs, 0);
 	mApp->mLastLevelStats->mUnusedLawnMowers = 0;
 	mChallenge->StartLevel();
 
@@ -2195,7 +2195,9 @@ LawnMower* Board::GetBottomLawnMower()
 // GOTY @Patoke: 0x40E860
 void Board::UpdateLevelEndSequence()
 {
-	if (mNextSurvivalStageCounter > 0)
+    const auto previous = mEndSequenceTimeNs;
+    const auto next = Sexy::Deadline::Add(previous, Sexy::gUpdateIntervalNs);
+	if (mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs))
 	{
 		if (!IsScaryPotterDaveTalking())
 		{
@@ -2205,21 +2207,21 @@ void Board::UpdateLevelEndSequence()
 			// testing it after decrement could therefore save counter=0 and
 			// mLevelComplete=false, permanently stranding a reloaded endless.
 			if (mApp->IsSurvivalMode() &&
-				mNextSurvivalStageCounter.mNanoseconds <= static_cast<long long>(Sexy::gUpdateIntervalNs))
+				mNextSurvivalStageCounter.Remaining(mEndSequenceTimeNs) <= static_cast<long long>(Sexy::gUpdateIntervalNs))
 			{
 				TryToSaveGame();
 			}
-			mNextSurvivalStageCounter--;
-			if (mApp->IsAdventureMode() && mApp->IsScaryPotterLevel() && mNextSurvivalStageCounter == 300)
+			mEndSequenceTimeNs = next;
+			if (mApp->IsAdventureMode() && mApp->IsScaryPotterLevel() && mNextSurvivalStageCounter.Crossed(mEndSequenceTimeNs, 300))
 			{
 				mApp->CrazyDaveEnter();
 				mApp->CrazyDaveTalkIndex(mChallenge->mSurvivalStage == 0 ? 2700 : 2800);
 				mChallenge->PuzzleNextStageClear();
-				mNextSurvivalStageCounter = 100;
+				mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 100);
 			}
 		}
 
-		if (!mNextSurvivalStageCounter)
+		if (mNextSurvivalStageCounter.Due(mEndSequenceTimeNs))
 		{
 			if (mApp->IsScaryPotterLevel())
 			{
@@ -2250,19 +2252,17 @@ void Board::UpdateLevelEndSequence()
 		}
 	}
 
-	if (mBoardFadeOutCounter < 0)
+	if (mBoardFadeOutCounter.mEndNs < 0)
 		return;
 
-	if (!mBoardFadeOutCounter)
+	if (mBoardFadeOutCounter.Due(mEndSequenceTimeNs))
 	{
 		mLevelComplete = true;
 		return;
 	}
-	const auto aPreviousFadeNs = mBoardFadeOutCounter.mNanoseconds;
-	const auto aFadeDeltaNs = std::min<std::uint64_t>(Sexy::gUpdateIntervalNs, aPreviousFadeNs);
-	mBoardFadeOutCounter--;
-	if (aPreviousFadeNs > Sexy::TimeCounter::Encode(300) &&
-		mBoardFadeOutCounter.mNanoseconds <= Sexy::TimeCounter::Encode(300))
+    mEndSequenceTimeNs = std::min(next, mBoardFadeOutCounter.mEndNs);
+    if (mBoardFadeOutCounter.mEndNs - mEndSequenceTimeNs <= Sexy::TimeCounter::Encode(300) &&
+        mBoardFadeOutCounter.mEndNs - previous > Sexy::TimeCounter::Encode(300))
 	{
 		if (!IsSurvivalStageWithRepick() && !(mLevel == 9 || mLevel == 19 || mLevel == 29 || mLevel == 39 || mLevel == 49))
 		{
@@ -2275,16 +2275,15 @@ void Board::UpdateLevelEndSequence()
 		// Preserve the scheduled spacing, including overshoot. Only consume
 		// events up to the fade deadline; the board is retired immediately
 		// afterwards, so a large final step must settle all preceding mowers.
-		mScoreNextMowerCounter.AddNanoseconds(-static_cast<long long>(aFadeDeltaNs));
-		while (mScoreNextMowerCounter.mNanoseconds <= 0)
+		while (mScoreNextMowerCounter.Due(mEndSequenceTimeNs))
 		{
 			LawnMower* aLawnMower = GetBottomLawnMower();
 			if (!aLawnMower)
 			{
-				mScoreNextMowerCounter = 40;
+				mScoreNextMowerCounter.Arm(mEndSequenceTimeNs, 40);
 				break;
 			}
-			mScoreNextMowerCounter.AddNanoseconds(Sexy::TimeCounter::Encode(40));
+			mScoreNextMowerCounter.mEndNs = Sexy::Deadline::Add(mScoreNextMowerCounter.mEndNs, 400'000'000);
 			AddCoin(aLawnMower->mPosX + 40, aLawnMower->mPosY + 40, CoinType::COIN_GOLD, CoinMotion::COIN_MOTION_LAWNMOWER_COIN);
 			SoundInstance* aSoundInstance = mApp->mSoundManager->GetSoundInstance(Sexy::SOUND_POINTS);
 			if (aSoundInstance)
@@ -2296,7 +2295,7 @@ void Board::UpdateLevelEndSequence()
 			aLawnMower->Die();
 		}
 	}
-	if (!mBoardFadeOutCounter)
+	if (mBoardFadeOutCounter.Due(mEndSequenceTimeNs))
 	{
 		// LAWNMOWER_COIN begins collection immediately. Coins created by
 		// this terminal interval will have no subsequent Coin::Update before
@@ -2380,7 +2379,7 @@ void Board::FadeOutLevel()
 
 	if (mApp->IsScaryPotterLevel() && !IsFinalScaryPotterStage())
 	{
-		mNextSurvivalStageCounter = 500;
+		mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 500);
 		if (mApp->IsAdventureMode())
 		{
 			ClearAdvice(AdviceType::ADVICE_NONE);
@@ -2399,7 +2398,7 @@ void Board::FadeOutLevel()
 
 	if (mApp->IsEndlessIZombie(mApp->mGameMode))
 	{
-		mNextSurvivalStageCounter = 500;
+		mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 500);
 		SexyString aMessage = TodReplaceNumberString(gStr.ADVICE_MORE_IZOMBIE, UiTextPlaceholder::Streak, mChallenge->mSurvivalStage + 1);
 		PuzzleSaveStreak();
 		ClearAdvice(AdviceType::ADVICE_NONE);
@@ -2409,7 +2408,7 @@ void Board::FadeOutLevel()
 
 	if (IsLastStandStageWithRepick())
 	{
-		mNextSurvivalStageCounter = 500;
+		mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 500);
 		mChallenge->LastStandCompletedStage();
 		return;
 	}
@@ -2419,15 +2418,15 @@ void Board::FadeOutLevel()
 		RefreshSeedPacketFromCursor();
 		mApp->mLastLevelStats->mUnusedLawnMowers = CountUntriggerLawnMowers();
 
-		mBoardFadeOutCounter = 600;
+		mBoardFadeOutCounter.Arm(mEndSequenceTimeNs, 600);
 		if (mLevel == 9 || mLevel == 19 || mLevel == 29 || mLevel == 39 || mLevel == 49)
 		{
-			mBoardFadeOutCounter = 500;
+			mBoardFadeOutCounter.Arm(mEndSequenceTimeNs, 500);
 		}
 
 		if (CanDropLoot())
 		{
-			mScoreNextMowerCounter = 200;
+			mScoreNextMowerCounter.Arm(mEndSequenceTimeNs, 200);
 		}
 
 		Coin* aCoin = nullptr;
@@ -2439,13 +2438,13 @@ void Board::FadeOutLevel()
 	else
 	{
 		TOD_ASSERT(mApp->IsSurvivalMode());
-		mNextSurvivalStageCounter = 500;
+		mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 500);
 		DisplayAdvice(gStr.ADVICE_MORE_ZOMBIES, MessageStyle::MESSAGE_STYLE_BIG_MIDDLE, AdviceType::ADVICE_NONE);
 		mApp->mMusic->FadeOut(500);
 		mApp->PlaySample(Sexy::SOUND_HUGE_WAVE);
 		for (int aRow = 0; aRow < MAX_GRID_SIZE_Y; aRow++)
 		{
-			mIceTimer[aRow] = mNextSurvivalStageCounter;
+			mIceTimer[aRow].Arm(mFieldTimeNs, 500);
 		}
 	}
 
@@ -4067,7 +4066,7 @@ bool Board::RowCanHaveZombieType(int theRow, ZombieType theZombieType)
 		return false;
 	}
 	// 雪橇僵尸小队仅能在有冰道的行刷出
-	if (theZombieType == ZOMBIE_BOBSLED && !mIceTimer[theRow])
+	if (theZombieType == ZOMBIE_BOBSLED && mIceTimer[theRow].Due(mFieldTimeNs))
 	{
 		return false;
 	}
@@ -4153,7 +4152,7 @@ bool Board::CanAddBobSled()
 {
 	for (int aRow = 0; aRow < MAX_GRID_SIZE_Y; aRow++)
 	{
-		if (mIceTimer[aRow] > 0 && mIceMinX[aRow] < 700)
+		if (mIceTimer[aRow].Pending(mFieldTimeNs) && mIceMinX[aRow] < 700)
 		{
 			return true;
 		}
@@ -4275,7 +4274,7 @@ void Board::RemoveCutsceneZombies()
 bool Board::IsIceAt(int theGridX, int theGridY)
 {
 	TOD_ASSERT(theGridY >= 0 && theGridY < MAX_GRID_SIZE_Y);
-	if (mIceTimer[theGridY] == 0 || mIceMinX[theGridY] > 750)
+	if (mIceTimer[theGridY].Due(mFieldTimeNs) || mIceMinX[theGridY] > 750)
 		return false;
 
 	return theGridX >= PixelToGridXKeepOnBoard(mIceMinX[theGridY] + 12, 0);
@@ -4528,7 +4527,7 @@ void Board::UpdateCursor()
 	if (mApp->GetDialogCount() > 0)
 		return;
 
-	if (mPaused || mBoardFadeOutCounter >= 0 || mTimeStopCounter > 0 || mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
+	if (mPaused || mBoardFadeOutCounter.mEndNs >= 0 || mTimeStopCounter > 0 || mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
 		mApp->SetCursor(Sexy::CURSOR_POINTER);
 		return;
@@ -5628,7 +5627,7 @@ void Board::MouseDownWithPlant(int x, int y, int theClickCount)
 		{
 			SetTutorialState(TutorialState::TUTORIAL_MORESUN_COMPLETED);
 			DisplayAdvice(gStr.ADVICE_PLANT_SUNFLOWER5, MessageStyle::MESSAGE_STYLE_TUTORIAL_LATER, AdviceType::ADVICE_PLANT_SUNFLOWER5);
-			mTutorialTimer = -1;
+			mTutorialTimer.Arm(mBoardUiTimeNs, -1);
 		}
 		else if (!mSeedBank->mSeedPackets[1].CanPickUp())
 		{
@@ -5817,7 +5816,7 @@ bool Board::MouseHitTestPlant(int x, int y, HitResult* theHitResult)
 bool Board::MouseHitTest(int x, int y, HitResult* theHitResult)
 {
 	RefreshHudLayout();
-	if (mBoardFadeOutCounter >= 0 || IsScaryPotterDaveTalking())
+	if (mBoardFadeOutCounter.mEndNs >= 0 || IsScaryPotterDaveTalking())
 	{
 		theHitResult->mObject = nullptr;
 		theHitResult->mObjectType = GameObjectType::OBJECT_TYPE_NONE;
@@ -6157,14 +6156,14 @@ void Board::MouseDown(int x, int y, int theClickCount)
 		mCutScene->MouseDown(x, y);
 	}
 
-	if (mApp->mTodCheatKeys && !mApp->IsScaryPotterLevel() && mNextSurvivalStageCounter > 0)
+	if (mApp->mTodCheatKeys && !mApp->IsScaryPotterLevel() && mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs))
 	{
-		mNextSurvivalStageCounter = 2;
+		mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 2);
 		for (int i = 0; i < MAX_GRID_SIZE_Y; i++)
 		{
-			if (mIceTimer[i] > 2)
+			if (mIceTimer[i].Remaining(mFieldTimeNs) > Sexy::TimeCounter::Encode(2))
 			{
-				mIceTimer[i] = 2;
+				mIceTimer[i].Arm(mFieldTimeNs, 2);
 			}
 		}
 	}
@@ -6330,7 +6329,7 @@ void Board::ClearCursor()
 //0x412490
 bool Board::CanInteractWithBoardButtons()
 {
-	if (mBoardFadeOutCounter >= 0)
+	if (mBoardFadeOutCounter.mEndNs >= 0)
 		return false;
 
 	if (mPaused || mApp->GetDialogCount() > 0)
@@ -6522,7 +6521,7 @@ void Board::Pause(bool thePause)
 	mPaused = thePause;
 	if (thePause && mApp->mPlayerInfo->mCoins > 0)
 	{
-		mCoinBankFadeCount = 1000;
+		mCoinBankFadeCount.Arm(mBoardUiTimeNs, 1000);
 	}
 
 	if (!thePause || mApp->mGameScene != GameScenes::SCENE_LEVEL_INTRO)
@@ -6574,7 +6573,7 @@ void Board::PickSpecialGraveStone()
 //0x4128F0
 void Board::SpawnZombiesFromPool()
 {
-	if (mIceTrapCounter > 0)
+	if (mIceTrapCounter.Pending(mFieldTimeNs))
 		return;
 
 	int aCount, aZombiePoints;
@@ -6667,7 +6666,7 @@ void Board::BungeeDropZombie(BungeeDropGrid* theBungeeDropGrid, ZombieType theZo
 //0x412C30
 void Board::SpawnZombiesFromSky()
 {
-	if (mIceTrapCounter > 0)
+	if (mIceTrapCounter.Pending(mFieldTimeNs))
 		return;
 
 	int aCount, aZombiePoints;
@@ -6826,11 +6825,11 @@ void Board::SpawnZombieWave()
 	if (mCurrentWave == mNumWaves - 1 && !mApp->IsContinuousChallenge())
 	{
 		// GOTY 1.2.0.1073 Board::SpawnZombieWave @ 0x00415870.
-		mRiseFromGraveCounter = 200;
+		mRiseFromGraveCounter.Arm(mFieldTimeNs, 200);
 	}
 	if (IsFlagWave(mCurrentWave))
 	{
-		mFlagRaiseCounter = FLAG_RAISE_TIME;
+		mFlagRaiseCounter.Arm(mFieldTimeNs, FLAG_RAISE_TIME);
 	}
 	mCurrentWave++;
 	mTotalSpawnedWaves++;
@@ -6953,7 +6952,7 @@ int Board::GetSurvivalFlagsCompleted()
 	int aWavesPerFlag = GetNumWavesPerFlag();
 	int aFlagsCompleted = mChallenge->mSurvivalStage * GetNumWavesPerSurvivalStage() / aWavesPerFlag;
 	int aCurrentWave = mCurrentWave;
-	if (IsFlagWave(aCurrentWave - 1) && mBoardFadeOutCounter < 0 && !mNextSurvivalStageCounter)
+	if (IsFlagWave(aCurrentWave - 1) && mBoardFadeOutCounter.mEndNs < 0 && mNextSurvivalStageCounter.Due(mEndSequenceTimeNs))
 	{
 		aCurrentWave -= 1;
 	}
@@ -7217,7 +7216,7 @@ bool Board::IsLastStandStageWithRepick()
 //0x413A40
 bool Board::HasLevelAwardDropped()
 {
-	return mLevelAwardSpawned || mNextSurvivalStageCounter > 0 || mBoardFadeOutCounter >= 0;
+	return mLevelAwardSpawned || mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs) || mBoardFadeOutCounter.mEndNs >= 0;
 }
 
 //0x413A70
@@ -7235,24 +7234,22 @@ void Board::UpdateSunSpawning()
 		mApp->IsIZombieLevel() ||
 		mApp->IsScaryPotterLevel() ||
 		mApp->IsSquirrelLevel() ||
-		HasConveyorBeltSeedBank() ||
-		mTutorialState == TutorialState::TUTORIAL_SLOT_MACHINE_PULL)
+		HasConveyorBeltSeedBank())
 		return;
 
-	if (mTutorialState == TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER || mTutorialState == TutorialState::TUTORIAL_LEVEL_1_PLANT_PEASHOOTER)
-	{
-		if (mPlants.mSize == 0)
-		{
-			return;
-		}
-	}
+    if (mTutorialState == TutorialState::TUTORIAL_SLOT_MACHINE_PULL ||
+        (mPlants.mSize == 0 && (mTutorialState == TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER ||
+            mTutorialState == TutorialState::TUTORIAL_LEVEL_1_PLANT_PEASHOOTER)))
+    {
+        mSunCountDown.Pause(mFieldTimeNs, Sexy::gUpdateIntervalNs);
+        return;
+    }
 
-	mSunCountDown--;
-	if (mSunCountDown != 0)
+	if (mSunCountDown.Pending(mFieldTimeNs))
 		return;
 
 	mNumSunsFallen++;
-	mSunCountDown = std::min(SUN_COUNTDOWN_MAX, SUN_COUNTDOWN + mNumSunsFallen * 10) + Rand(SUN_COUNTDOWN_RANGE);
+	mSunCountDown.Arm(mFieldTimeNs, std::min(SUN_COUNTDOWN_MAX, SUN_COUNTDOWN + mNumSunsFallen * 10) + Rand(SUN_COUNTDOWN_RANGE));
 	CoinType aSunType = mApp->mGameMode == GameMode::GAMEMODE_LIMBO_SUNNY_DAY ? CoinType::COIN_LARGESUN : CoinType::COIN_SUN;
 	AddCoin(RandRangeInt(100, 649), 60, aSunType, CoinMotion::COIN_MOTION_FROM_SKY);
 }
@@ -7269,7 +7266,7 @@ void Board::NextWaveComing()
 			const auto& aBounds = mApp->mScreenBounds;
 			const float aBannerX = aBounds.mX - mX + (aBounds.mWidth - BOARD_WIDTH) * 0.5f;
 			mApp->AddReanimation(aBannerX, 30, BoardDrawPlacement::OnScreen(ScreenDrawPass::AboveUi), ReanimationType::REANIM_FINAL_WAVE, (AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), AnimationTimeDomain());
-			mFinalWaveSoundCounter = 60;
+			mFinalWaveSoundCounter.Arm(mFieldTimeNs, 60);
 		}
 	}
 
@@ -7296,13 +7293,10 @@ void Board::UpdateZombieSpawning()
 	if (mApp->mGameMode == GameMode::GAMEMODE_INTRO)
 		return;
 
-	if (mFinalWaveSoundCounter > 0)
+	if (mFinalWaveSoundCounter.mEndNs > 0 && mFinalWaveSoundCounter.Due(mFieldTimeNs))
 	{
-		mFinalWaveSoundCounter--;
-		if (mFinalWaveSoundCounter == 0)
-		{
-			mApp->PlaySample(Sexy::SOUND_FINALWAVE);
-		}
+		mFinalWaveSoundCounter.mEndNs = 0;
+		mApp->PlaySample(Sexy::SOUND_FINALWAVE);
 	}
 
 	if (mTutorialState == TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER ||
@@ -7314,13 +7308,10 @@ void Board::UpdateZombieSpawning()
 	if (HasLevelAwardDropped())
 		return;
 
-	if (mRiseFromGraveCounter > 0)
+	if (mRiseFromGraveCounter.mEndNs > 0 && mRiseFromGraveCounter.Due(mFieldTimeNs))
 	{
-		mRiseFromGraveCounter--;
-		if (mRiseFromGraveCounter == 0)
-		{
-			SpawnZombiesFromGraves();
-		}
+		mRiseFromGraveCounter.mEndNs = 0;
+		SpawnZombiesFromGraves();
 	}
 
 	bool aHugeWaveReady = false;
@@ -7457,12 +7448,12 @@ void Board::UpdateIce()
 {
 	for (int aRow = 0; aRow < MAX_GRID_SIZE_Y; aRow++)
 	{
-		if (mIceTimer[aRow])
+		if (mIceTimer[aRow].mEndNs > 0)
 		{
-			mIceTimer[aRow]--;
 			TodParticleCluster* aParticleIce = mApp->ParticleTryToGet(mIceParticleID[aRow]);
-			if (mIceTimer[aRow] == 0)
+			if (mIceTimer[aRow].Due(mFieldTimeNs))
 			{
+				mIceTimer[aRow].mEndNs = 0;
 				mIceMinX[aRow] = BOARD_ICE_START;
 				if (aParticleIce)
 				{
@@ -7487,7 +7478,7 @@ void Board::UpdateIce()
 				}
 			}
 
-			int anAlpha = ClampInt(mIceTimer[aRow] / 10, 0, 255);
+			int anAlpha = ClampInt(mIceTimer[aRow].Ticks(mFieldTimeNs) / 10, 0, 255);
 			aParticleIce->OverrideColor(ParticleEmitterRanges::All, Color(255, 255, 255, anAlpha));
 		}
 	}
@@ -7510,9 +7501,6 @@ void Board::UpdateProgressMeter(std::uint64_t theDeltaNs)
 	}
 	else if (mCurrentWave != 0)
 	{
-		// 更新旗帜升起倒计时
-		if (mFlagRaiseCounter > 0)
-			mFlagRaiseCounter--;
 
         // Width only changes on these boundaries. Avoid scanning the current
         // wave's health and dividing progress geometry on intervening updates.
@@ -7574,26 +7562,25 @@ void Board::UpdateProgressMeter(std::uint64_t theDeltaNs)
 //0x4144E0
 void Board::UpdateTutorial()
 {
-	if (mTutorialTimer > 0)
-		mTutorialTimer--;
+	mBoardUiTimeNs = Sexy::Deadline::Add(mBoardUiTimeNs, Sexy::gUpdateIntervalNs);
 
-	if (mTutorialState == TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER && mTutorialTimer == 0)
+	if (mTutorialState == TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER && mTutorialTimer.Due(mBoardUiTimeNs))
 	{
 		DisplayAdvice(gStr.ADVICE_CLICK_PEASHOOTER, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
 		// 1073 00416FB7/00416FBD read the first packet's position.
 		const auto card = LandscapeHud::PacketBounds(*this,0);
         TutorialArrowShow(mLandscapeHud ? card.mX-mApp->mScreenBounds.mX : mSeedBank->mX+mSeedBank->mSeedPackets[0].mX,
                           mLandscapeHud ? card.mY : mSeedBank->mY+mSeedBank->mSeedPackets[0].mY);
-		mTutorialTimer = -1;
+		mTutorialTimer.Arm(mBoardUiTimeNs, -1);
 	}
 	else if (mTutorialState == TutorialState::TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER ||
 		mTutorialState == TutorialState::TUTORIAL_LEVEL_2_PLANT_SUNFLOWER ||
 		mTutorialState == TutorialState::TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER)
 	{
-		if (mTutorialTimer == 0)
+		if (mTutorialTimer.Due(mBoardUiTimeNs))
 		{
 			DisplayAdvice(gStr.ADVICE_PLANT_SUNFLOWER2, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL2, AdviceType::ADVICE_NONE);
-			mTutorialTimer = -1;
+			mTutorialTimer.Arm(mBoardUiTimeNs, -1);
 		}
 		else if (mCurrentWave == 0 && static_cast<long long>(mLevelTimeNs) >= mNextZombieWaveTimeNs - 7'500'000'000LL &&
 			static_cast<long long>(mLevelTimeNs) - static_cast<long long>(Sexy::gUpdateIntervalNs) < mNextZombieWaveTimeNs - 7'500'000'000LL)
@@ -7605,10 +7592,10 @@ void Board::UpdateTutorial()
 		mTutorialState == TutorialState::TUTORIAL_MORESUN_PLANT_SUNFLOWER ||
 		mTutorialState == TutorialState::TUTORIAL_MORESUN_REFRESH_SUNFLOWER)
 	{
-		if (mTutorialTimer == 0)
+		if (mTutorialTimer.Due(mBoardUiTimeNs))
 		{
 			DisplayAdvice(gStr.ADVICE_PLANT_SUNFLOWER5, MessageStyle::MESSAGE_STYLE_TUTORIAL_LATER, AdviceType::ADVICE_PLANT_SUNFLOWER5);
-			mTutorialTimer = -1;
+			mTutorialTimer.Arm(mBoardUiTimeNs, -1);
 		}
 	}
 
@@ -7620,7 +7607,7 @@ void Board::UpdateTutorial()
 		DisplayAdvice(gStr.ADVICE_PLANT_SUNFLOWER4, MessageStyle::MESSAGE_STYLE_TUTORIAL_LATER_STAY, AdviceType::ADVICE_NONE);
 		sShownMoreSunTutorial = true;
 		SetTutorialState(TutorialState::TUTORIAL_MORESUN_PICK_UP_SUNFLOWER);
-		mTutorialTimer = 500;
+		mTutorialTimer.Arm(mBoardUiTimeNs, 500);
 	}
 }
 
@@ -7669,13 +7656,13 @@ constexpr TutorialStateCaseFn kTutorialStateCases[(int)TutorialState::TUTORIAL_W
     		else
     		{
     			b.DisplayAdvice(gStr.ADVICE_ENOUGH_SUN, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
-    			b.mTutorialTimer = 400;
+				b.mTutorialTimer.Arm(b.mBoardUiTimeNs, 400);
     		}
     },  // 1 TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER
     // 原 case TUTORIAL_LEVEL_1_PLANT_PEASHOOTER
     [](Board& b)
     {
-    		b.mTutorialTimer = -1;
+			b.mTutorialTimer.Arm(b.mBoardUiTimeNs, -1);
     		b.TutorialArrowRemove();
     		if (b.mPlants.mSize == 0)
     		{
@@ -7690,7 +7677,7 @@ constexpr TutorialStateCaseFn kTutorialStateCases[(int)TutorialState::TUTORIAL_W
     [](Board& b)
     {
     		b.DisplayAdvice(gStr.ADVICE_PLANTED_PEASHOOTER, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_NONE);
-    		b.mSunCountDown = 400;
+			b.mSunCountDown.Arm(b.mFieldTimeNs, 400);
     },  // 3 TUTORIAL_LEVEL_1_REFRESH_PEASHOOTER
     // 原 case TUTORIAL_LEVEL_1_COMPLETED
     [](Board& b)
@@ -7794,16 +7781,16 @@ void Board::SetTutorialState(TutorialState theTutorialState)
 void Board::UpdateGame(std::uint64_t theDeltaNs)
 {
 	UpdateGameObjects(theDeltaNs);
-	if (StageHasFog() && mFogBlownCountDown > 0)
+	if (StageHasFog() && mFogBlownCountDown.Pending(mFieldTimeNs))
 	{
 		float aMaxFogOffset = 1065.0f - LeftFogColumn() * 80.0f;
 		if (mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO)
 		{
-			mFogOffset = TodAnimateCurveNs(2'000'000'000, 0, mFogBlownCountDown.mNanoseconds, aMaxFogOffset, 0.0f, Curves::EaseOut);
+			mFogOffset = TodAnimateCurveNs(2'000'000'000, 0, mFogBlownCountDown.Remaining(mFieldTimeNs), aMaxFogOffset, 0.0f, Curves::EaseOut);
 		}
-		else if (mFogBlownCountDown < 2000)
+		else if (mFogBlownCountDown.Remaining(mFieldTimeNs) < Sexy::TimeCounter::Encode(2000))
 		{
-			mFogOffset = TodAnimateCurveNs(20'000'000'000LL, 0, mFogBlownCountDown.mNanoseconds, aMaxFogOffset, 0.0f, Curves::EaseOut);
+			mFogOffset = TodAnimateCurveNs(20'000'000'000LL, 0, mFogBlownCountDown.Remaining(mFieldTimeNs), aMaxFogOffset, 0.0f, Curves::EaseOut);
 		}
 		else if (mFogOffset < aMaxFogOffset)
 		{
@@ -7814,26 +7801,20 @@ void Board::UpdateGame(std::uint64_t theDeltaNs)
 	if (mApp->mGameScene != GameScenes::SCENE_PLAYING && !mCutScene->ShouldRunUpsellBoard())
 		return;
 
+	mFieldTimeNs = Sexy::Deadline::Add(mFieldTimeNs, Sexy::gUpdateIntervalNs);
 	UpdateSunSpawning();
 	UpdateZombieSpawning();
 	UpdateIce();
-	if (mIceTrapCounter > 0)
+	if (mIceTrapCounter.mEndNs > 0 && mIceTrapCounter.Due(mFieldTimeNs))
 	{
-		mIceTrapCounter--;
-		if (mIceTrapCounter == 0)
+		mIceTrapCounter.mEndNs = 0;
+		TodParticleCluster* aPoolSparklyParticle = mApp->ParticleTryToGet(mPoolSparklyParticleID);
+		if (aPoolSparklyParticle)
 		{
-			TodParticleCluster* aPoolSparklyParticle = mApp->ParticleTryToGet(mPoolSparklyParticleID);
-			if (aPoolSparklyParticle)
-			{
-				aPoolSparklyParticle->mDontUpdate = false;
-			}
+			aPoolSparklyParticle->mDontUpdate = false;
 		}
 	}
 
-	if (mFogBlownCountDown > 0)
-	{
-		mFogBlownCountDown--;
-	}
 
 	// Start on the first positive battle time, independent of update length.
 	// The existing tutorial state consumes this one-shot trigger, including across saves.
@@ -7848,7 +7829,7 @@ void Board::UpdateGame(std::uint64_t theDeltaNs)
 		{
 			SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER);
 			DisplayAdvice(gStr.ADVICE_PLANT_SUNFLOWER1, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL2, AdviceType::ADVICE_NONE);
-			mTutorialTimer = 500;
+			mTutorialTimer.Arm(mBoardUiTimeNs, 500);
 		}
 	}
 
@@ -7865,11 +7846,10 @@ void Board::UpdateScreenShake()
         const Sexy::GameViewport canvas{bounds.mWidth,BOARD_HEIGHT,bounds.mX};
         originX=canvas.left-canvas.WithinWorld(-BOARD_OFFSET,BOARD_IMAGE_WIDTH_OFFSET).left;
     }
-    --mShakeCounter;
-    if(mShakeCounter==0) {mX=originX;mY=0;return;}
+    if (mShakeCounter.Due(mBoardUiTimeNs)) { mShakeCounter.mEndNs = 0; mX = originX; mY = 0; return; }
     if(Sexy::UpdateChance(3))mShakeAmountX=-mShakeAmountX;
-    mX=originX+TodAnimateCurveNs(120'000'000,0,mShakeCounter.mNanoseconds,0,mShakeAmountX,Curves::Bounce);
-    mY=TodAnimateCurveNs(120'000'000,0,mShakeCounter.mNanoseconds,0,mShakeAmountY,Curves::Bounce);
+    mX=originX+TodAnimateCurveNs(120'000'000,0,mShakeCounter.Remaining(mBoardUiTimeNs),0,mShakeAmountX,Curves::Bounce);
+    mY=TodAnimateCurveNs(120'000'000,0,mShakeCounter.Remaining(mBoardUiTimeNs),0,mShakeAmountY,Curves::Bounce);
 }
 
 
@@ -7972,10 +7952,10 @@ void Board::Update()
 		? aVisualNowNs : static_cast<std::int64_t>(mLevelTimeNs));
 	UpdateTutorial();
 
-    if(mShakeCounter>0)UpdateScreenShake();
-	if (mCoinBankFadeCount > 0 && mApp->GetDialog(Dialogs::DIALOG_PURCHASE_PACKET_SLOT) == nullptr)
+    if (mShakeCounter.mEndNs > 0) UpdateScreenShake();
+	if (mCoinBankFadeCount.mEndNs > 0 && mApp->GetDialog(Dialogs::DIALOG_PURCHASE_PACKET_SLOT))
 	{
-		mCoinBankFadeCount--;
+		mCoinBankFadeCount.Pause(mBoardUiTimeNs, Sexy::gUpdateIntervalNs);
 	}
 	UpdateLayers();
 
@@ -7983,7 +7963,7 @@ void Board::Update()
 		return;
 
 	++mEffectCounter;
-	if (StageHasPool() && !mIceTrapCounter && mApp->mGameScene != GameScenes::SCENE_ZOMBIES_WON && !mCutScene->IsSurvivalRepick())
+	if (StageHasPool() && mIceTrapCounter.Due(mFieldTimeNs) && mApp->mGameScene != GameScenes::SCENE_ZOMBIES_WON && !mCutScene->IsSurvivalRepick())
 	{
         // First intro uses Visual; combat and retained/reloaded boards use Board.
         mApp->mPoolEffect->PoolEffectUpdate(waterSampleNs, waterDeltaNs);
@@ -8032,13 +8012,13 @@ bool Board::RowCanHaveZombies(int theRow)
 void Board::DrawIce(Graphics* g, int theGridY)
 {
 	// Survival repick also starts timers on empty rows; their sentinel is not an ice cap.
-	if (mIceTimer[theGridY] == 0 || mIceMinX[theGridY] == BOARD_ICE_START)
+	if (mIceTimer[theGridY].Due(mFieldTimeNs) || mIceMinX[theGridY] == BOARD_ICE_START)
 		return;
 
 	int aPosY = GridToPixelY(8, theGridY) + 20;
 	int aHeight = Sexy::IMAGE_ICE->mHeight;
 	int aWidth = Sexy::IMAGE_ICE->mWidth;
-	int anAlpha = ClampInt(255 * mIceTimer[theGridY] / 10, 0, 255);
+	int anAlpha = ClampInt(255 * mIceTimer[theGridY].Ticks(mFieldTimeNs) / 10, 0, 255);
 	if (anAlpha < 255)
 	{
 		g->mColorizeImages = true;
@@ -8891,7 +8871,7 @@ void Board::DrawGameObjects(Graphics* g)
 	{
 		if (aPass < MAX_GRID_SIZE_Y)
 		{
-			if (mIceTimer[aPass])
+			if (mIceTimer[aPass].Pending(mFieldTimeNs))
 				collectGround(ForegroundSource::GroundIce, {aPass, GroundDrawPosition::kIce}, aPass);
 			if (aZombieRows.mRowCount[false][aPass] || aZombieRows.mRowCount[true][aPass] || !mProjectileShadowSlots[aPass].empty())
 				collectGround(ForegroundSource::GroundShadows, {aPass, GroundDrawPosition::kShadow}, aPass);
@@ -9560,7 +9540,7 @@ void Board::DrawProgressMeter(Graphics* g)
 			}
 			else if (aTotalWavesAtFlag == mCurrentWave)
 			{
-				aHeight = TodAnimateCurveNs(1'000'000'000, 0, mFlagRaiseCounter.mNanoseconds, 0, 14, Curves::Linear);
+				aHeight = TodAnimateCurveNs(1'000'000'000, 0, mFlagRaiseCounter.Remaining(mFieldTimeNs), 0, 14, Curves::Linear);
 			}
 			// 计算旗帜的横坐标
 			int aPosX = TodAnimateCurve(0, mNumWaves, aTotalWavesAtFlag, aFlagsPosEnd, 606, Curves::Linear);
@@ -9668,7 +9648,7 @@ void Board::DrawLevel(Graphics* g)
 	}
 	else if (mApp->IsEndlessIZombie(mApp->mGameMode) || mApp->IsEndlessScaryPotter(mApp->mGameMode))
 	{
-		aAuxKey = mChallenge->mSurvivalStage + (mNextSurvivalStageCounter > 0 ? 1 : 0);
+		aAuxKey = mChallenge->mSurvivalStage + (mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs) ? 1 : 0);
 	}
 	else
 	{
@@ -9710,7 +9690,7 @@ void Board::DrawLevel(Graphics* g)
 			else if (mApp->IsEndlessIZombie(mApp->mGameMode) || mApp->IsEndlessScaryPotter(mApp->mGameMode))
 			{
 				int aStreak = mChallenge->mSurvivalStage;
-				if (mNextSurvivalStageCounter > 0)
+				if (mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs))
 				{
 					aStreak++;
 				}
@@ -9734,7 +9714,7 @@ void Board::DrawLevel(Graphics* g)
 	}
 	if (mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_ZEN_FADING)
 	{
-		aPosY += TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.mNanoseconds, 0, 50, Curves::EaseInOut);
+		aPosY += TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.Remaining(mChallenge->mStateTimeNs), 0, 50, Curves::EaseInOut);
 	}
 	TodDrawString(g, sLevelStr, aPosX, aPosY, Sexy::FONT_HOUSEOFTERROR16, Color(224, 187, 98), DrawStringJustification::DS_ALIGN_RIGHT);
 }
@@ -9912,7 +9892,7 @@ void Board::DrawZenButtons(Graphics* g)
 	int fadeOffset = 0;
 	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN &&
 		mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_ZEN_FADING)
-		fadeOffset = TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.mNanoseconds, 0, -72, Curves::EaseInOut);
+		fadeOffset = TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.Remaining(mChallenge->mStateTimeNs), 0, -72, Curves::EaseInOut);
 	const auto positions = GardenHudLayout::LayoutTools(
 		available, frame, mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM, fadeOffset,
         available.back() ? Sexy::IMAGE_ZEN_NEXTGARDEN->mWidth + 2 : 0);
@@ -10089,10 +10069,10 @@ constexpr DebugTextCaseFn kDebugTextCases[(int)DebugTextMode::DEBUG_TEXT_COLLISI
     		Zombie* aBossZombie = aBoard.GetBossZombie();
     		if (aBossZombie)
     		{
-				aText += StrFormat(("\nSpawn: %d\n"), static_cast<int>(aBossZombie->mSummonCounter));
-				aText += StrFormat(("Stomp: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossStompCounter));
-				aText += StrFormat(("Bungee: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossBungeeCounter));
-				aText += StrFormat(("Head: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossHeadCounter));
+				aText += StrFormat(("\nSpawn: %d\n"), static_cast<int>(aBossZombie->mSummonCounter.Ticks(aBossZombie->ImmobilizedUntil(aBoard.mLevelTimeNs))));
+				aText += StrFormat(("Stomp: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossStompCounter.Ticks(aBossZombie->ImmobilizedUntil(aBoard.mLevelTimeNs))));
+				aText += StrFormat(("Bungee: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossBungeeCounter.Ticks(aBossZombie->ImmobilizedUntil(aBoard.mLevelTimeNs))));
+				aText += StrFormat(("Head: %d\n"), static_cast<int>(aBossZombie->mBoss->mBossHeadCounter.Ticks(aBossZombie->ImmobilizedUntil(aBoard.mLevelTimeNs))));
     			aText += StrFormat(("Health: %d of %d\n"), aBossZombie->mBodyHealth, aBossZombie->mBodyMaxHealth);
     		}
     },  // 1 DEBUG_TEXT_ZOMBIE_SPAWN
@@ -10294,10 +10274,10 @@ void Board::DrawDebugObjectRects(Graphics* g)
 //0x419EB0
 void Board::DrawFadeOut(Graphics* g)
 {
-	if (mBoardFadeOutCounter < 0 || IsSurvivalStageWithRepick())
+	if (mBoardFadeOutCounter.mEndNs < 0 || IsSurvivalStageWithRepick())
 		return;
 
-	int anAlpha = TodAnimateCurveNs(2'000'000'000, 0, mBoardFadeOutCounter.mNanoseconds, 0, 255, Curves::Linear);
+	int anAlpha = TodAnimateCurveNs(2'000'000'000, 0, mBoardFadeOutCounter.Remaining(mEndSequenceTimeNs), 0, 255, Curves::Linear);
 	if (mLevel == 9 || mLevel == 19 || mLevel == 29 || mLevel == 39 || mLevel == 49)
 	{
 		g->mColor = Color(0, 0, 0, anAlpha);
@@ -10329,12 +10309,12 @@ void Board::RefreshHudLayout()
 			mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_ZEN_FADING;
 		mMenuButton->mX = GardenHudLayout::RightButtonX(628, frame);
 		mMenuButton->mY = frame.top + (fading ?
-			TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.mNanoseconds, -10, -50, Curves::EaseInOut) : -10);
+			TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.Remaining(mChallenge->mStateTimeNs), -10, -50, Curves::EaseInOut) : -10);
 		if (mStoreButton)
 		{
 			const int start = GardenHudLayout::RightButtonX(678, frame);
 			mStoreButton->mX = fading ?
-				TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.mNanoseconds, start, frame.right, Curves::EaseInOut) : start;
+				TodAnimateCurveNs(500'000'000, 0, mChallenge->mChallengeStateCounter.Remaining(mChallenge->mStateTimeNs), start, frame.right, Curves::EaseInOut) : start;
 			mStoreButton->mY = frame.top + 33;
 		}
 		mMouseInsets.mTop = aBounds.mY - mY;
@@ -10473,7 +10453,7 @@ void Board::DrawUICoinBank(Graphics* g)
 	if (mApp->mGameScene != GameScenes::SCENE_PLAYING && mApp->mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_OFF)
 		return;
 
-	if (mCoinBankFadeCount <= 0)
+	if (mCoinBankFadeCount.Due(mBoardUiTimeNs))
 		return;
 
 	int aPosX = 57 + mApp->mScreenBounds.mX;
@@ -10484,7 +10464,7 @@ void Board::DrawUICoinBank(Graphics* g)
 	}
 
 	g->mColorizeImages = true;
-	int anAlpha = ClampInt(255 * mCoinBankFadeCount / 15, 0, 255);
+	int anAlpha = ClampInt(255 * mCoinBankFadeCount.Ticks(mBoardUiTimeNs) / 15, 0, 255);
 	g->mColor = Color(255, 255, 255, anAlpha);
 	g->DrawImage(Sexy::IMAGE_COINBANK, aPosX, aPosY);
 
@@ -10576,7 +10556,7 @@ void Board::UpdateFog()
 	if (bucket.mLightDirty || shift != bucket.mFogShift)
 		RefreshLightCoverage(*this, bucket, shift);
 
-	const int fade = mFogBlownCountDown <= 0 ? 3 : mFogBlownCountDown < 2000 ? 1 : 20;
+	const int fade = mFogBlownCountDown.Due(mFieldTimeNs) ? 3 : mFogBlownCountDown.Remaining(mFieldTimeNs) < Sexy::TimeCounter::Encode(2000) ? 1 : 20;
 	const int left = LeftFogColumn();
 	for (int x = left; x < MAX_GRID_SIZE_X; ++x)
 	{
@@ -10638,7 +10618,7 @@ void Board::DrawFog(Graphics* g)
 //0x41AA00
 bool Board::IsScaryPotterDaveTalking()
 {
-	return mApp->IsScaryPotterLevel() && mNextSurvivalStageCounter > 0 && mApp->mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF;
+	return mApp->IsScaryPotterLevel() && mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs) && mApp->mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF;
 }
 
 //0x41AA40
@@ -11138,7 +11118,7 @@ void Board::KeyChar(SexyChar theChar)
 		}
 		else if (theChar == ('b'))
 		{
-			mChallenge->mChallengeStateCounter = 1;
+			mChallenge->mChallengeStateCounter.Arm(mChallenge->mStateTimeNs, 1);
 		}
 		else if (theChar >= ('0') && theChar <= ('8'))
 		{
@@ -11178,7 +11158,7 @@ void Board::KeyChar(SexyChar theChar)
 		mApp->mBoardResult = BoardResult::BOARDRESULT_CHEAT;
 		if (IsLastStandStageWithRepick())
 		{
-			if (mNextSurvivalStageCounter == 0)
+			if (mNextSurvivalStageCounter.Due(mEndSequenceTimeNs))
 			{
 				mCurrentWave = mNumWaves;
 				RemoveAllZombies();
@@ -11187,7 +11167,7 @@ void Board::KeyChar(SexyChar theChar)
 		}
 		else if ((mApp->IsScaryPotterLevel() && !IsFinalScaryPotterStage()) || mApp->IsEndlessIZombie(mApp->mGameMode))
 		{
-			if (mNextSurvivalStageCounter == 0)
+			if (mNextSurvivalStageCounter.Due(mEndSequenceTimeNs))
 			{
 				RemoveAllZombies();
 				FadeOutLevel();
@@ -11211,7 +11191,7 @@ void Board::KeyChar(SexyChar theChar)
 		{
 			RemoveAllZombies();
 			FadeOutLevel();
-			mBoardFadeOutCounter = 200;
+			mBoardFadeOutCounter.Arm(mEndSequenceTimeNs, 200);
 		}
 	}
 	else if (theChar == ('+'))
@@ -11219,7 +11199,7 @@ void Board::KeyChar(SexyChar theChar)
 		mApp->mBoardResult = BoardResult::BOARDRESULT_CHEAT;
 		if (IsLastStandStageWithRepick())
 		{
-			if (mNextSurvivalStageCounter == 0)
+			if (mNextSurvivalStageCounter.Due(mEndSequenceTimeNs))
 			{
 				mCurrentWave = mNumWaves;
 				RemoveAllZombies();
@@ -11228,7 +11208,7 @@ void Board::KeyChar(SexyChar theChar)
 		}
 		else if ((mApp->IsScaryPotterLevel() && !IsFinalScaryPotterStage()) || mApp->IsEndlessIZombie(mApp->mGameMode))
 		{
-			if (mNextSurvivalStageCounter == 0)
+			if (mNextSurvivalStageCounter.Due(mEndSequenceTimeNs))
 			{
 				RemoveAllZombies();
 				FadeOutLevel();
@@ -11250,13 +11230,13 @@ void Board::KeyChar(SexyChar theChar)
 			mChallenge->mSurvivalStage = 5;
 			RemoveAllZombies();
 			FadeOutLevel();
-			mBoardFadeOutCounter = 200;
+			mBoardFadeOutCounter.Arm(mEndSequenceTimeNs, 200);
 		}
 		else
 		{
 			RemoveAllZombies();
 			FadeOutLevel();
-			mBoardFadeOutCounter = 200;
+			mBoardFadeOutCounter.Arm(mEndSequenceTimeNs, 200);
 		}
 	}
 	else
@@ -11298,17 +11278,17 @@ void Board::KeyChar(SexyChar theChar)
 	{
 		if (theChar == ('b'))
 		{
-			aBossZombie->mBoss->mBossBungeeCounter = 0;
+			aBossZombie->mBoss->mBossBungeeCounter.Arm(aBossZombie->ImmobilizedUntil(mLevelTimeNs), 0);
 			return;
 		}
 		if (theChar == ('u'))
 		{
-			aBossZombie->mSummonCounter = 0;
+			aBossZombie->mSummonCounter.Arm(aBossZombie->ImmobilizedUntil(mLevelTimeNs), 0);
 			return;
 		}
 		if (theChar == ('s'))
 		{
-			aBossZombie->mBoss->mBossStompCounter = 0;
+			aBossZombie->mBoss->mBossStompCounter.Arm(aBossZombie->ImmobilizedUntil(mLevelTimeNs), 0);
 			return;
 		}
 		if (theChar == ('r'))
@@ -11318,7 +11298,7 @@ void Board::KeyChar(SexyChar theChar)
 		}
 		if (theChar == ('h'))
 		{
-			aBossZombie->mBoss->mBossHeadCounter = 0;
+			aBossZombie->mBoss->mBossHeadCounter.Arm(aBossZombie->ImmobilizedUntil(mLevelTimeNs), 0);
 			return;
 		}
 		if (theChar == ('d'))
@@ -11607,7 +11587,7 @@ void Board::KeyChar(SexyChar theChar)
 	}
 	if (theChar == ('B'))
 	{
-		mFogBlownCountDown = 2200;
+		mFogBlownCountDown.Arm(mFieldTimeNs, 2200);
 		return;
 	}
 	if (theChar == ('t'))
@@ -11624,7 +11604,7 @@ void Board::KeyChar(SexyChar theChar)
 			{
 				aPos = 500;
 			}
-			mIceTimer[aRow] = 3000;
+			mIceTimer[aRow].Arm(mFieldTimeNs, 3000);
 			mIceMinX[aRow] = aPos;
 		}
 
@@ -11652,7 +11632,7 @@ void Board::KeyChar(SexyChar theChar)
 	{
 		mApp->mPlayerInfo->AddCoins(100);
 		mApp->PlaySample(SOUND_BUTTONCLICK);
-		mCoinBankFadeCount = 1000;
+		mCoinBankFadeCount.Arm(mBoardUiTimeNs, 1000);
 		return;
 	}
 	if (theChar == ('-'))
@@ -12794,17 +12774,19 @@ void Board::DoFwoosh(int theRow)
 
 		mFwooshID[theRow][i] = mApp->ReanimationGetID(aFwoosh);
 	}
-	mFwooshCountDown = 100;
+	mFwooshCountDown.Arm(mFieldTimeNs, 100);
 }
 
 //0x41D630
 void Board::UpdateFwoosh()
 {
-	if (mFwooshCountDown == 0)
+	if (mFwooshCountDown.mEndNs == 0)
 		return;
 
-	--mFwooshCountDown;
-	int aFwooshRemaining = TodAnimateCurveNs(500'000'000, 0, mFwooshCountDown.mNanoseconds, 12, 0, Curves::Linear);
+    const auto next = Sexy::Deadline::Add(mFieldTimeNs, Sexy::gUpdateIntervalNs);
+    if (mFwooshCountDown.Due(next))
+        mFwooshCountDown.mEndNs = 0;
+	int aFwooshRemaining = TodAnimateCurveNs(500'000'000, 0, mFwooshCountDown.Remaining(next), 12, 0, Curves::Linear);
 	for (int aRow = 0; aRow < MAX_GRID_SIZE_Y; aRow++)
 	{
 		for (int i = 0; i < 12 - aFwooshRemaining; i++)

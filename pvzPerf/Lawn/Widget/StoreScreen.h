@@ -33,13 +33,16 @@ public:
     Widget*                     mOverlayWidget;                 //+0x160
 	Sexy::TimeCounter                         mStoreTime;                     //+0x164
 	std::string                      mBubbleText;                    //+0x168
-    Sexy::TimeCounter                         mBubbleCountDown;               //+0x184
+    std::int64_t mBubbleTimeNs = 0;
+    std::int64_t mAmbientTimeNs = 0;
+    std::int64_t mHatchTimeNs = 0;
+    Sexy::Deadline                         mBubbleCountDown;               //+0x184
     bool                        mBubbleClickToContinue;         //+0x188
-    Sexy::TimeCounter                         mAmbientSpeechCountDown;        //+0x18C
+    Sexy::Deadline                         mAmbientSpeechCountDown;        //+0x18C
     int                         mPreviousAmbientSpeechIndex;    //+0x190
     StorePages                  mPage;                          //+0x194
     StoreItem                   mMouseOverItem;                 //+0x198
-    Sexy::TimeCounter                         mHatchTimer;                    //+0x19C
+    Sexy::Deadline                         mHatchTimer;                    //+0x19C
     bool                        mHatchOpen;                     //+0x1A0
     int                         mShakeX;                        //+0x1A4
     int                         mShakeY;                        //+0x1A8

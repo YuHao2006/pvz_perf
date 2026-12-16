@@ -67,7 +67,8 @@ public:
 	Sexy::TimeCounter						mCreditsPhaseCounter;		//+0x98
 	ReanimationID			mCreditsReanimID;			//+0x9C
 	ParticleClusterID		mFogParticleID;				//+0xA0
-	Sexy::TimeCounter						mBlinkCountdown;			//+0xA4
+    std::int64_t mBlinkTimeNs = 0;
+	Sexy::Deadline						mBlinkCountdown;			//+0xA4
 	LawnStoneButton*		mMainMenuButton;			//+0xA8
 	NewLawnButton*			mReplayButton;				//+0xAC
 	Widget*					mOverlayWidget;				//+0xB0

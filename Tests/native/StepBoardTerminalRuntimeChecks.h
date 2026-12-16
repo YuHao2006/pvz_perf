@@ -56,7 +56,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
         profile.mCoins=0;
         {
             Board board(&app);initialize(board);addMowers(board,6);
-            board.mBoardFadeOutCounter=600;board.mScoreNextMowerCounter=200;
+            board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 600);board.mScoreNextMowerCounter.Arm(board.mEndSequenceTimeNs, 200);
             const auto lightBefore=sounds.playbackRequests[SOUND_LIGHTFILL];
             std::uint64_t elapsed=0;
             while(!board.mLevelComplete&&elapsed<12'000'000'000ULL) {
@@ -82,7 +82,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     profile.mCoins=0;
     {
         Board board(&app);initialize(board);addMowers(board,1);
-        board.mBoardFadeOutCounter=1;board.mScoreNextMowerCounter=1;
+        board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 1);board.mScoreNextMowerCounter.Arm(board.mEndSequenceTimeNs, 1);
         Sexy::ApplySimulationStep(33'333'333);
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=33'333'333;
         board.UpdateLevelEndSequence();
@@ -96,7 +96,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     profile.mCoins=0;
     {
         Board board(&app);initialize(board);addMowers(board,1);
-        board.mBoardFadeOutCounter=1;board.mScoreNextMowerCounter=2;
+        board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 1);board.mScoreNextMowerCounter.Arm(board.mEndSequenceTimeNs, 2);
         Sexy::ApplySimulationStep(33'333'333);
         board.UpdateLevelEndSequence();
         require(board.mLevelComplete&&board.CountUntriggerLawnMowers()==1&&profile.mCoins==0,
@@ -105,17 +105,17 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     app.mBoard=nullptr;app.mEffectSystem->ProcessDeleteQueue();
     {
         Board board(&app);initialize(board);
-        board.mIceTimer[0]=1;board.mIceMinX[0]=200;
+        board.mIceTimer[0].Arm(board.mFieldTimeNs, 1);board.mIceMinX[0]=200;
         board.mIceParticleID[0]=ParticleClusterID::PARTICLECLUSTERID_NULL;
-        Sexy::ApplySimulationStep(33'333'333);board.UpdateIce();
-        require(board.mIceTimer[0].mNanoseconds==0&&board.mIceMinX[0]==BOARD_ICE_START,
+        Sexy::ApplySimulationStep(33'333'333);board.mFieldTimeNs += Sexy::gUpdateIntervalNs; board.UpdateIce();
+        require(board.mIceTimer[0].Remaining(board.mFieldTimeNs)==0&&board.mIceMinX[0]==BOARD_ICE_START,
             "An ice interval without a live particle failed to expire safely");
-        board.mIceTimer[0]=100;board.mIceMinX[0]=200;
-        Sexy::ApplySimulationStep(1'000'000);board.UpdateIce();
+        board.mIceTimer[0].Arm(board.mFieldTimeNs, 100);board.mIceMinX[0]=200;
+        Sexy::ApplySimulationStep(1'000'000);board.mFieldTimeNs += Sexy::gUpdateIntervalNs; board.UpdateIce();
         auto* particle=app.ParticleTryToGet(board.mIceParticleID[0]);
         require(particle&&!particle->mDead,"Ice fixture failed to create its real sparkle particle");
-        Sexy::ApplySimulationStep(2'000'000'000);board.UpdateIce();
-        require(board.mIceTimer[0].mNanoseconds==0&&board.mIceMinX[0]==BOARD_ICE_START&&particle->mDead,
+        Sexy::ApplySimulationStep(2'000'000'000);board.mFieldTimeNs += Sexy::gUpdateIntervalNs; board.UpdateIce();
+        require(board.mIceTimer[0].Remaining(board.mFieldTimeNs)==0&&board.mIceMinX[0]==BOARD_ICE_START&&particle->mDead,
             "Ice expiry failed to retire its live sparkle particle");
     }
     app.mBoard=nullptr;app.mEffectSystem->ProcessDeleteQueue();

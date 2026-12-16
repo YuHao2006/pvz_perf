@@ -44,7 +44,7 @@ public:
 	bool					mNeedToInit;				//+0xAF
 	float					mPrevLoadingPercent;		//+0xB0
 	TitleState				mTitleState;				//+0xB4
-	Sexy::TimeCounter						mTitleStateCounter;			//+0xB8
+	Sexy::Deadline						mTitleStateCounter;			//+0xB8
 	int						mTitleStateDuration;		//+0xBC
 	bool					mDisplayPartnerLogo;		//+0xC0
 	std::atomic<bool>		mLoaderScreenIsLoaded;		//+0xC1 in the 32-bit reference layout

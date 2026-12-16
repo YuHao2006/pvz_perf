@@ -1271,7 +1271,7 @@ void Coin::Collect()
 
     if (IsMoney() && mBoard)
     {
-        mBoard->mCoinBankFadeCount = 1000;
+        mBoard->mCoinBankFadeCount.Arm(mBoard->mBoardUiTimeNs, 1000);
     }
 
     // Collection stops ground-disappearance counting; movement uses current coordinates.

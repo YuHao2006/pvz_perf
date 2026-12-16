@@ -78,7 +78,7 @@ BoardTouchContact* FindContact(Board& board, unsigned long long id)
 bool Interactive(const Board& board)
 {
     return !board.mPaused && board.mTimeStopCounter == 0 &&
-        board.mBoardFadeOutCounter < 0 && board.mApp->GetDialogCount() == 0 &&
+        board.mBoardFadeOutCounter.mEndNs < 0 && board.mApp->GetDialogCount() == 0 &&
         (board.mApp->mGameScene == SCENE_PLAYING || board.mCutScene->IsInShovelTutorial());
 }
 

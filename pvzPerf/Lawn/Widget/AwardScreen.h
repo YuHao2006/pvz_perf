@@ -30,7 +30,7 @@ public:
 	GameButton*							mStartButton;			//+0x88
 	GameButton*							mMenuButton;			//+0x8C
 	LawnApp*							mApp;					//+0x90
-	Sexy::TimeCounter									mFadeInCounter;			//+0x94
+	Sexy::Deadline									mFadeInCounter;			//+0x94
 	AwardType							mAwardType;				//+0x98 GOTY @Patoke: 0xB8
 	GameButton*							mContinueButton;		//+GOTY @Patoke: 0xA8
 	bool								mShowStartButtonAfterAchievements;	//+GOTY @Patoke: 0xAC

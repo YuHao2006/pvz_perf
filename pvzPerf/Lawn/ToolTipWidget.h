@@ -21,10 +21,11 @@ public:
     int                 mHeight;                //+0x60
     bool                mVisible;               //+0x64
     bool                mCenter;                //+0x65
+    bool                mWarningDark = false;
     int                 mMinLeft;               //+0x68
     int                 mMaxBottom;             //+0x6C
     int                 mGetsLinesWidth;        //+0x70
-    Sexy::TimeCounter                 mWarningFlashCounter;   //+0x74
+    Sexy::Deadline      mWarningFlash{};
     // C++23 第一批·条目7：CalculateSize 算好缓存、Draw 直接复用的行数组（非 1073 布局）
     std::vector<SexyString> mLines;
 
@@ -39,7 +40,21 @@ public:
     void                SetWarningText(const SexyString& theWarningText);
     void                CalculateSize();
     void                GetLines(std::vector<SexyString>& theLines);
-    inline void         Update() { if (mWarningFlashCounter > 0) mWarningFlashCounter--; }
+    void FlashWarning(std::int64_t now)
+    {
+        mWarningFlash.Arm(now, 70);
+        mWarningDark = false;
+    }
+    void UpdateWarning(const Sexy::UnsignedTimeCounter& clock)
+    {
+        if (!mWarningFlash.mEndNs) return;
+        // Retain the legacy modulo rule when a step crosses a blink boundary.
+        Sexy::TimeCounter remaining{};
+        remaining.mNanoseconds = mWarningFlash.Remaining(clock.mNanoseconds);
+        remaining.mPreviousNanoseconds = mWarningFlash.Remaining(clock.mPreviousNanoseconds);
+        mWarningDark = remaining > 0 && remaining % 20 < 10;
+        if (!remaining) mWarningFlash.mEndNs = 0;
+    }
 
 private:
     void                DrawAt(Sexy::Graphics* g, int x, int y);

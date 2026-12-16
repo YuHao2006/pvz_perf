@@ -58,7 +58,7 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 {
 	mApp = theApp;
 	mClip = false;
-	mFadeInCounter = 180;
+	mFadeInCounter.Arm(mUpdateCnt.mNanoseconds, 180);
 	mAwardType = theAwardType;
 	mShowingAchievements = false;
 	mShowStartButtonAfterAchievements = false;
@@ -445,7 +445,7 @@ void AwardScreen::Draw(Graphics* g)
 	mMenuButton->DrawAtlas(g, fixedUI);
 	mContinueButton->DrawAtlas(g, fixedUI, &glow);
 
-	int aFadeInAlpha = TodAnimateCurveNs(1'800'000'000, 0, mFadeInCounter.mNanoseconds, 255, 0, Curves::Linear);
+	int aFadeInAlpha = TodAnimateCurveNs(1'800'000'000, 0, mFadeInCounter.Remaining(mUpdateCnt.mNanoseconds), 255, 0, Curves::Linear);
 	g->mColor = IsPaperNote() ? Color(0, 0, 0, aFadeInAlpha) : Color(255, 255, 255, aFadeInAlpha);
 	Rect aScreenRect = mApp->mScreenBounds;
 	aScreenRect.Offset(-mX, -mY);
@@ -477,13 +477,16 @@ void AwardScreen::Update()
 		}
 	}
 
-	if (mApp->GetDialogCount() > 0) return;
-	mStartButton->Update();
+	if (mApp->GetDialogCount() > 0)
+    {
+        mFadeInCounter.Pause(mUpdateCnt.mNanoseconds, Sexy::gUpdateIntervalNs);
+        return;
+    }
+    mStartButton->Update();
 	mMenuButton->Update();
 	mContinueButton->Update(); // @Patoke: add call
 	mApp->SetCursor(mStartButton->IsMouseOver() || mMenuButton->IsMouseOver() || mContinueButton->IsMouseOver() ? CURSOR_HAND : CURSOR_POINTER);
 	MarkDirty();
-	if (mFadeInCounter > 0) mFadeInCounter--;
 }
 
 //0x407760

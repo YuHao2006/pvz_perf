@@ -28,7 +28,6 @@ public:
     bool                        mPreloaded;                       //+0x34
     bool                        mPlacedZombies;                   //+0x35
     bool                        mPlacedLawnItems;                 //+0x36
-    Sexy::TimeCounter                         mCrazyDaveCountDown;              //+0x38 ���������򵹼�ʱ��
     int                         mCrazyDaveLastTalkIndex;          //+0x3C �����������Ļ��ı�š�
     bool                        mUpsellHideBoard;                 //+0x40 ���������عؿ����桿
     ChallengeScreen*            mUpsellChallengeScreen;           //+0x44 �����������С��Ϸ���桿

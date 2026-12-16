@@ -20,7 +20,6 @@ ToolTipWidget::ToolTipWidget()
 	mMinLeft = 0;
 	mMaxBottom = BOARD_HEIGHT;
 	mGetsLinesWidth = 0;
-	mWarningFlashCounter = 0;
 }
 
 // 1051: 0x51A530; 1073: 0x524C20.
@@ -163,7 +162,7 @@ void ToolTipWidget::DrawAt(Graphics* g, int aPosX, int aPosY)
 		int y = aPosY + FONT_PICO129->mAscent;
 
 		Color aWarningColor(255, 0, 0);
-		if (mWarningFlashCounter > 0 && mWarningFlashCounter % 20 < 10)
+		if (mWarningDark)
 		{
 			aWarningColor = Color(0, 0, 0);
 		}

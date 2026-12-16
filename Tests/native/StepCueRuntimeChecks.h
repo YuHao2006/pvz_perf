@@ -93,7 +93,7 @@ inline void CheckStepCueEvents(LawnApp& app)
         const auto frameCount=movie->mDefinition->mTracks.tracks[0].mTransforms.count-1;
         require(frameCount>336,"Credits fixture has no terminal scream-stop event");
         movie->Seek(335,frameCount);
-        credits.mBlinkCountdown=INT_MAX;
+        credits.mBlinkCountdown.Arm(credits.mBlinkTimeNs, INT_MAX);
 
         // A fake playback backend stays live until production StopFoley calls
         // Release. Its callback records which movie still owns that action.

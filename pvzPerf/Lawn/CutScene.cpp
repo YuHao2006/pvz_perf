@@ -145,7 +145,6 @@ CutScene::CutScene()
 	mPreloaded = false;
 	mPlacedZombies = false;
 	mPlacedLawnItems = false;
-	mCrazyDaveCountDown = 0;
 	mCrazyDaveLastTalkIndex = -1;
 	mUpsellHideBoard = false;
 	mUpsellChallengeScreen = nullptr;
@@ -1108,7 +1107,7 @@ void CutScene::CancelIntro()
 		PlaceLawnItems();
 		if (mApp->IsStormyNightLevel())
 		{
-			mBoard->mChallenge->mChallengeStateCounter = 0;
+			mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 0);
 		}
 		if (mApp->IsFinalBossLevel())
 		{
@@ -1128,9 +1127,9 @@ void CutScene::CancelIntro()
 			mApp->mMusic->StartGameMusic();
 		}
 
-		if (mBoard->mFogBlownCountDown > 0)
+		if (mBoard->mFogBlownCountDown.Pending(mBoard->mFieldTimeNs))
 		{
-			mBoard->mFogBlownCountDown = 0;
+			mBoard->mFogBlownCountDown.Arm(mBoard->mFieldTimeNs, 0);
 			mBoard->mFogOffset = 0;
 		}
 
@@ -1248,8 +1247,8 @@ void CutScene::UpdateSeedChooserCamera()
 	// Board::Update applies shake after CutScene::Update. The chooser reapplies
 	// this camera afterwards, including the tick that resets shake to zero.
 	// The native backdrop is exactly 600 high, so vertical shake has no margin.
-	if (mBoard->mShakeCounter > 0)
-		aCameraX += TodAnimateCurveNs(120'000'000, 0, mBoard->mShakeCounter.mNanoseconds, 0, mBoard->mShakeAmountX, Curves::Bounce);
+	if (mBoard->mShakeCounter.Pending(mBoard->mBoardUiTimeNs))
+		aCameraX += TodAnimateCurveNs(120'000'000, 0, mBoard->mShakeCounter.Remaining(mBoard->mBoardUiTimeNs), 0, mBoard->mShakeAmountX, Curves::Bounce);
 	mBoard->Move(ConstrainSeedChooserCameraX(aCameraX, aBounds.mX, aBounds.mWidth), 0);
 }
 
@@ -1414,16 +1413,16 @@ void CutScene::AnimateBoard()
 	// ====================================================================================================
 	// ▲ 浓雾的更新
 	// ====================================================================================================
-	if (mBoard->mFogBlownCountDown > 0)
+	if (mBoard->mFogBlownCountDown.Pending(mBoard->mFieldTimeNs))
 	{
 		int aTimeFogRollIn = TimeFogRollIn + mSodTime + mCrazyDaveTime;
 		if (mCutsceneTime > aTimeFogRollIn)
 		{
-			if (mBoard->mFogBlownCountDown > 200)
+			if (mBoard->mFogBlownCountDown.Remaining(mBoard->mFieldTimeNs) > Sexy::TimeCounter::Encode(200))
 			{
-				mBoard->mFogBlownCountDown = 200;
+				mBoard->mFogBlownCountDown.Arm(mBoard->mFieldTimeNs, 200);
 			}
-			mBoard->mFogBlownCountDown--;
+			mBoard->mFogBlownCountDown.Rebase(Sexy::Deadline::Add(mBoard->mFieldTimeNs, Sexy::gUpdateIntervalNs), mBoard->mFieldTimeNs);
 		}
 	}
 
@@ -1433,7 +1432,7 @@ void CutScene::AnimateBoard()
 	if (mApp->IsStormyNightLevel() && (mCutsceneTime == aTimePanRightEnd - 1000 || mCutsceneTime == aTimePanLeftEnd))
 	{
 		mBoard->mChallenge->mChallengeState = ChallengeState::STATECHALLENGE_STORM_FLASH_2;
-		mBoard->mChallenge->mChallengeStateCounter = 310;
+		mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 310);
 	}
 
 	// ====================================================================================================
@@ -1863,7 +1862,7 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
         DaveUpgradeDialog aDialogLifetime(*mApp, aDialog);
 		aDialog->mX += 120;
 		aDialog->mY += 130;
-		mBoard->mCoinBankFadeCount = 100;
+		mBoard->mCoinBankFadeCount.Arm(mBoard->mBoardUiTimeNs, 100);
 		// 等待返回选择的选项
 		int aResult = aDialog->WaitForResult();
         if (!aSession.IsCurrent() || mApp->GetDialog(DIALOG_PURCHASE_PACKET_SLOT) ||
@@ -1907,69 +1906,26 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 void CutScene::MouseDown(int theX, int theY)
 {
 	(void)theX;(void)theY;
-	if (false) // GAMEMODE_UPSELL 已删除
+	if (IsShowingCrazyDave())
 	{
-		if (mCrazyDaveCountDown > 1)
-		{
-			mCrazyDaveCountDown = 1;
-		}
+		AdvanceCrazyDaveDialog(false);
 	}
-	else
+	else if (mApp->mTodCheatKeys)
 	{
-		if (IsShowingCrazyDave())
-		{
-			AdvanceCrazyDaveDialog(false);
-		}
-		else if (mApp->mTodCheatKeys)
-		{
-			CancelIntro();
-		}
+		CancelIntro();
 	}
 }
 
 //0x43D280
 void CutScene::KeyDown(KeyCode theKey)
 {
-	if (false) // GAMEMODE_UPSELL 已删除
+	if ((theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN) && IsShowingCrazyDave())
 	{
-		if (mApp->mTodCheatKeys && theKey == KeyCode::KEYCODE_ESCAPE)
-		{
-			mCrazyDaveLastTalkIndex = 3316; // “这足够把你的脑子吹到火星，再吹回来！”
-			mCrazyDaveCountDown = 1;
-		}
-		else if (theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN || theKey == KeyCode::KEYCODE_ESCAPE)
-		{
-			mApp->CrazyDaveStopSound();
-			mApp->PlaySample(SOUND_PAUSE);
-			mApp->mMusic->GameMusicPause(true);
-
-			int aResult = mApp->LawnMessageBox(
-				Dialogs::DIALOG_MESSAGE,
-				gStr.UPSELL_PAUSE_HEADER.c_str(),
-				gStr.UPSELL_PAUSE_BODY.c_str(),
-				gStr.UPSELL_RESUME_BUTTON.c_str(),
-				gStr.MAIN_MENU_BUTTON.c_str(),
-				Dialog::BUTTONS_YES_NO
-			);
-			if (aResult == Dialog::ID_NO)
-			{
-				mApp->KillCreditScreen();
-				mApp->DoBackToMain();
-			}
-
-			mApp->mMusic->GameMusicPause(false);
-		}
+		AdvanceCrazyDaveDialog(false);
 	}
-	else
+	else if (mApp->mTodCheatKeys && (theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN || theKey == KeyCode::KEYCODE_ESCAPE))
 	{
-		if ((theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN) && IsShowingCrazyDave())
-		{
-			AdvanceCrazyDaveDialog(false);
-		}
-		else if (mApp->mTodCheatKeys && (theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN || theKey == KeyCode::KEYCODE_ESCAPE))
-		{
-			CancelIntro();
-		}
+		CancelIntro();
 	}
 }
 
@@ -1979,8 +1935,7 @@ int CutScene::ParseDelayTimeFromMessage()
 	const DaveDialogueMetadata& aMetadata = GetDaveDialogueMetadata(mCrazyDaveLastTalkIndex);
 	if ((aMetadata.flags & DaveDialogueHasDelay) != 0)
 	{
-		mCrazyDaveCountDown = aMetadata.delay;
-		return mCrazyDaveCountDown;
+		return aMetadata.delay;
 	}
 	return 100;
 }
@@ -1991,8 +1946,7 @@ int CutScene::ParseTalkTimeFromMessage()
 	const DaveDialogueMetadata& aMetadata = GetDaveDialogueMetadata(mCrazyDaveLastTalkIndex);
 	if ((aMetadata.flags & DaveDialogueHasTime) != 0)
 	{
-		mCrazyDaveCountDown = aMetadata.time;
-		return mCrazyDaveCountDown;
+		return aMetadata.time;
 	}
 	return 100;
 }
@@ -2002,7 +1956,7 @@ void CutScene::ClearUpsellBoard()
 {
 	for (int i = 0; i < MAX_GRID_SIZE_Y; i++)
 	{
-		mBoard->mIceTimer[i] = 0;
+		mBoard->mIceTimer[i].Arm(mBoard->mFieldTimeNs, 0);
 		mBoard->mIceMinX[i] = BOARD_WIDTH;
 	}
 

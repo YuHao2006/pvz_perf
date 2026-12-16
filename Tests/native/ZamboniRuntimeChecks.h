@@ -74,7 +74,7 @@ inline void Check(LawnApp& app, Board& board)
         double ticks;
         unsigned long long time;
         std::array<int, MAX_GRID_SIZE_Y> iceX;
-        std::array<Sexy::TimeCounter, MAX_GRID_SIZE_Y> iceTimer;
+        std::array<Sexy::Deadline, MAX_GRID_SIZE_Y> iceTimer;
         ReanimationID animation;
         ~Restore()
         {

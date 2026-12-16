@@ -985,7 +985,7 @@ void Projectile::DoImpact(Zombie* theZombie)
 		mApp->AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, aPlacement, ParticleEffect::PARTICLE_BLASTMARK, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		mApp->AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_POPCORNSPLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		mApp->PlaySample(SOUND_DOOMSHROOM);
-		mBoard->mShakeCounter = 12;
+		mBoard->mShakeCounter.Arm(mBoard->mBoardUiTimeNs, 12);
 		mBoard->mShakeAmountX = 3;
 		mBoard->mShakeAmountY = -4;
 	}

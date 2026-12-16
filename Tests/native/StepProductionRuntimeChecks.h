@@ -87,7 +87,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
         {
             Board board(&app);initialize(board);board.mCurrentWave=board.mNumWaves;
             auto* plant=board.NewPlant(3,2,SEED_MARIGOLD,SEED_NONE);
-            plant->mState=STATE_MARIGOLD_ENDING;plant->mStateCountdown=2;
+            plant->mState=STATE_MARIGOLD_ENDING;plant->mStateCountdown.Arm(0, 2);
             plant->mNextLaunchTimeNs=due;plant->mLaunchWindowStartNs=0;
             plant->mLaunchPeriodNs=100'000'000'000;
             advance(board,*plant,33'000'000);
@@ -106,7 +106,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
         {
             Board board(&app);initialize(board);
             auto* plant=board.NewPlant(3,2,SEED_SUNSHROOM,SEED_NONE);plant->mIsAsleep=false;
-            plant->mState=STATE_SUNSHROOM_SMALL;plant->mStateCountdown=2;
+            plant->mState=STATE_SUNSHROOM_SMALL;plant->mStateCountdown.Arm(0, 2);
             plant->mNextLaunchTimeNs=due;plant->mLaunchWindowStartNs=0;
             plant->mLaunchPeriodNs=100'000'000'000;
             advance(board,*plant,33'000'000);

@@ -3,6 +3,7 @@
 #include <vector>
 #include "misc/TimeCounter.h"
 #include "DataArray.h"
+#include "TodCommon.h"
 #include "FilterEffect.h"
 #include "misc/SexyMatrix.h"
 #include <map>

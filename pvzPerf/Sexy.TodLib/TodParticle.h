@@ -11,6 +11,7 @@
 #include <vector>
 #include "GameConstants.h"
 #include "DataArray.h"
+#include "TodCommon.h"
 #include "DefinitionImageRegion.h"
 #include "graphics/TextureRegion.h"
 #include "misc/SexyVector.h"
@@ -510,7 +511,7 @@ public:
     // One fixed block per group, including slots for later fade targets.
     TodParticleDefinition*          Definition() const;
     static unsigned                 EmitterCapacity(const TodParticleDefinition& definition, ParticleEffect type);
-    std::span<ParticleEmitterPool::DataArrayItem> EmitterBlock() const;
+    std::span<TodParticleEmitter> EmitterBlock() const;
     int                             EmitterRosterCount() const { return mEmitterCount; }
     TodParticleEmitter*				EmitterRosterEmitterAt(int theIndex) const;
     ParticleEmitterID				EmitterRosterIDAt(int theIndex) const;
@@ -613,7 +614,7 @@ public:
 
 inline TodParticleCluster& ParticleClusterIndex::At(unsigned slot) const
 {
-    return mPool.mBlock[Head(slot)].mItem.mGroup;
+    return mPool.mBlock[Head(slot)].mGroup;
 }
 
 inline unsigned ParticleClusterIndex::ID(const TodParticleCluster* cluster) const

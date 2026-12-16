@@ -943,7 +943,7 @@ void StoreScreen::RemovedFromManager(WidgetManager* theWidgetManager)
         // when another modal keeps it paused after this Store is removed.
         auto& holder = *mApp->mEffectSystem->mReanimationHolder;
         Reanimation* reanimation = nullptr;
-        while (holder.mReanimations.IterateNext(reanimation))
+        for (unsigned cursor = 0; holder.mReanimations.IterateNext(cursor, reanimation);)
         {
             if (!reanimation->mDead && holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(reanimation)] == ReanimTimeDomain::Visual &&
                 (reanimation->mStartTimeNs + reanimation->mFrameAgeNs) != holder.mVisualTimeNs)

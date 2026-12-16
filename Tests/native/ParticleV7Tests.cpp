@@ -892,10 +892,10 @@ void TestEmitterSlotOrder()
         Require(pool.mSize == capacity && slots.size() == capacity,
                 "Emitters must share one power-of-two block");
         for (unsigned i = 0; i < count; ++i)
-            Require(system->EmitterRosterEmitterAt(i) == &slots[i].mItem &&
+            Require(system->EmitterRosterEmitterAt(i) == &slots[i] &&
                     system->EmitterRosterEmitterAt(i)->mEmitterDef == &defs[i], "Emitter order changed");
         for (unsigned i = count; i < capacity; ++i)
-            Require(system->AppendEmitter() == &slots[i].mItem, "Cannot use reserved slot");
+            Require(system->AppendEmitter() == &slots[i], "Cannot use reserved slot");
         Require(!system->AppendEmitter() && pool.mSize == capacity, "Full block grew");
         systems.Free(system);
         Require(!pool.mSize, "Emitter block leaked");

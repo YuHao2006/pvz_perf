@@ -2,6 +2,7 @@
 #include "ConstEnums.h"
 #include "generated/ParticleEmitterName.h"
 #include "DataArray.h"
+#include "TodCommon.h"
 #include "misc/SexyMatrix.h"
 
 namespace Sexy
@@ -45,7 +46,7 @@ public:
 };
 
 using AttachmentPool = DataArray<AttachEffect, ATTACH_EFFECT_CAPACITY, MAX_EFFECTS_PER_ATTACHMENT>;
-static_assert(sizeof(AttachmentPool::DataArrayItem) == 52);
+static_assert(sizeof(AttachEffect) == 48);
 
 inline AttachEffect& AttachEffect::EffectAt(int index)
 {

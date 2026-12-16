@@ -160,7 +160,7 @@ void TitleScreen::Draw(Graphics* g)
 	}
 
 	Reanimation* aReanim = nullptr;
-	while (mApp->mEffectSystem->mReanimationHolder->mReanimations.IterateNext(aReanim))
+	for (unsigned cursor = 0; mApp->mEffectSystem->mReanimationHolder->mReanimations.IterateNext(cursor, aReanim);)
 	{
 		aReanim->Draw(g);
 	}

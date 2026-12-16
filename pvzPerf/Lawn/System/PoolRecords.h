@@ -450,7 +450,7 @@ template<class Fn>
 void VisitMagnetRuns(MagnetPool& pool, Fn visit)
 {
     MagnetItem* head = nullptr;
-    while (pool.IterateNext(head))
+    for (unsigned cursor = 0; pool.IterateNext(cursor, head);)
     {
         const unsigned id = pool.DataArrayGetID(head);
         const auto run = pool.DataArrayRun(id);
@@ -458,7 +458,7 @@ void VisitMagnetRuns(MagnetPool& pool, Fn visit)
         const unsigned count = gold ? MAX_MAGNET_ITEMS : 1;
         unsigned mask = 0;
         for (unsigned i = 0; i < count; ++i)
-            if (run[i].mItem.mItemType != MAGNET_ITEM_NONE)
+            if (run[i].mItemType != MAGNET_ITEM_NONE)
                 mask |= 1U << i;
         visit(id, gold, mask, run);
     }
@@ -482,7 +482,7 @@ inline void WriteMagnetBlock(MagnetPool& pool, std::span<unsigned char> bytes)
         const auto tag = static_cast<unsigned char>(mask | (gold ? GoldBlock : 0));
         write(id, tag);
         for (; mask; mask &= mask - 1)
-            write(run[std::countr_zero(mask)].mItem);
+            write(run[std::countr_zero(mask)]);
     });
 }
 
@@ -552,7 +552,7 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
                 !std::isfinite(item.mDestOffsetX) || !std::isfinite(item.mDestOffsetY) ||
                 !std::isfinite(item.mVelocityX) || !std::isfinite(item.mVelocityY))
                 return false;
-            if (pool) pool->mBlock[slot + std::countr_zero(mask)].mItem = item;
+            if (pool) pool->mBlock[slot + std::countr_zero(mask)] = item;
             bytes = bytes.subspan(sizeof(item));
         }
     }

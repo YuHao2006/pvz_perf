@@ -3123,9 +3123,9 @@ void CompactPoolRuntime(TestApp& app)
         !CreateEffectAttachment(id, EFFECT_TRAIL, 0, 0, 0), "Overflow invalidated a live effect");
     auto& pool = app.mEffectSystem->mAttachmentHolder->mAttachments;
     const unsigned start = static_cast<unsigned>(id) & DATA_ARRAY_INDEX_MASK;
-    Require(pool.mBlock[start].mEnd == start + MAX_EFFECTS_PER_ATTACHMENT, "Wrong exclusive end");
+    Require(pool.mFreeSlots.mEnd[start] == start + MAX_EFFECTS_PER_ATTACHMENT, "Wrong exclusive end");
     for (unsigned i = 0; i < MAX_EFFECTS_PER_ATTACHMENT; ++i)
-        Require(&full->EffectAt(i) == &pool.mBlock[start + i].mItem &&
+        Require(&full->EffectAt(i) == &pool.mBlock[start + i] &&
             full->EffectAt(i).mEffectID == i, "Effect run moved or changed order");
     const auto stale = id;
     full->UpdateAt(0, 0);
@@ -3417,7 +3417,7 @@ void IndexCapacityRuntime(TestApp& app)
     Require(board.IterateGridItems(cursor) && board.mGridItems.DataArrayIndexOf(cursor) == 1,
         "Grid traversal could not resume after freeing its cursor");
     for (unsigned i = 2; i < GRID_ITEM_POOL_CAPACITY; i += 2)
-        board.mGridItems.mBlock[i].mItem.GridItemDie();
+        board.mGridItems.mBlock[i].GridItemDie();
     board.ProcessDeleteQueue();
     board.RebuildGridItemCells();
     cursor = nullptr;

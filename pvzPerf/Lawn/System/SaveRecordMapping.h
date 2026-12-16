@@ -28,7 +28,7 @@ template<class T> ReanimationHolder* SaveReanimationOwner(const T& value, Reanim
         if (!holder || !holder->mReanimations.mBlock) return false;
         const auto address = reinterpret_cast<std::uintptr_t>(&value);
         const auto begin = reinterpret_cast<std::uintptr_t>(holder->mReanimations.mBlock);
-        constexpr auto stride = sizeof(DataArray<Reanimation>::DataArrayItem);
+        constexpr auto stride = sizeof(Reanimation);
         if (address < begin) return false;
         const auto relative = address - begin;
         return relative % stride == 0 &&

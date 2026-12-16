@@ -887,7 +887,7 @@ void ReanimMarkAttachmentIdRefOwner(AttachmentID& theAttachmentID)
 		return;
 	Reanimation* aReanim = nullptr;
 	auto& aPool = gEffectSystem->mReanimationHolder->mReanimations;
-	while (aPool.IterateNext(aReanim))
+	for (unsigned cursor = 0; aPool.IterateNext(cursor, aReanim);)
 	{
 		if (aReanim->mTrackInstances == nullptr || aReanim->mDefinition == nullptr)
 			continue;
@@ -1699,7 +1699,7 @@ void ReanimationHolder::RebuildBoardDrawSlots()
 {
 	mBoardDrawSlots.clear();
 	Reanimation* aReanimation = nullptr;
-	while (mReanimations.IterateNext(aReanimation))
+	for (unsigned cursor = 0; mReanimations.IterateNext(cursor, aReanimation);)
 		if (!aReanimation->mDead && !aReanimation->mIsAttachment)
 			mBoardDrawSlots.push_back(static_cast<std::uint16_t>(mReanimations.DataArrayIndexOf(aReanimation)));
 }

@@ -518,7 +518,7 @@ void AttachmentHolder::InitializeHolder()
 void AttachmentHolder::FreeAll()
 {
 	AttachEffect* head = nullptr;
-	while (mAttachments.IterateNext(head))
+	for (unsigned cursor = 0; mAttachments.IterateNext(cursor, head);)
 		head->AttachmentDie();
 	mAttachments.DataArrayFreeAll();
 }
@@ -804,7 +804,7 @@ AttachEffect* CreateEffectAttachment(AttachmentID& theAttachmentID, EffectType t
 {
 	auto& pool = gEffectSystem->mAttachmentHolder->mAttachments;
 	auto slots = pool.DataArrayRun(theAttachmentID);
-	auto* aAttachment = slots.empty() ? nullptr : &slots.front().mItem;
+	auto* aAttachment = slots.empty() ? nullptr : &slots.front();
 	if (!aAttachment || !aAttachment->mNumEffects)
 	{
 		if (capacity != 1 && capacity != 2 && capacity != 4 && capacity != MAX_EFFECTS_PER_ATTACHMENT)
@@ -814,7 +814,7 @@ AttachEffect* CreateEffectAttachment(AttachmentID& theAttachmentID, EffectType t
 			return nullptr;
 		theAttachmentID = static_cast<AttachmentID>(id);
 		slots = pool.DataArrayRun(id);
-		aAttachment = &slots.front().mItem;
+		aAttachment = &slots.front();
 	}
 	if (aAttachment->mNumEffects >= slots.size())
 	{
@@ -886,5 +886,5 @@ bool IsFullOfAttachments(AttachmentID& theAttachmentID)
 {
 	TOD_ASSERT(gEffectSystem);
 	auto slots = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayRun(theAttachmentID);
-	return !slots.empty() && slots.front().mItem.mNumEffects >= slots.size();
+	return !slots.empty() && slots.front().mNumEffects >= slots.size();
 }

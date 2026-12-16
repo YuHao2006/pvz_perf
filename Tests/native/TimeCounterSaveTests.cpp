@@ -445,7 +445,7 @@ void CheckPlantDeadlineSave()
     auto reload = [&](Plant& plant, const auto& record) {
         auto& pool = *plant.mMagnet.pool;
         auto run = pool.DataArrayRun(plant.mMagnet.runID);
-        const auto id = pool.DataArrayGetID(&run.front().mItem);
+        const auto id = pool.DataArrayGetID(&run.front());
         Require(record.size() == PoolRecordBytes<Plant> && V7SaveSchema::Read(record,4,4) == id,
             "Plant must store only the magnet head ID");
         std::vector<unsigned char> block(MagnetBlockSize(pool));

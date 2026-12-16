@@ -1,5 +1,6 @@
 #pragma once
 #include "DataArray.h"
+#include "TodCommon.h"
 #include "ConstEnums.h"
 #include "graphics/SWTri.h"
 #include "graphics/Graphics.h"

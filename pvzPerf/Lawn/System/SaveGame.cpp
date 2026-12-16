@@ -165,12 +165,12 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
                         samples[particle->mSlot] = now;
     };
     Reanimation* animation = nullptr;
-    while (effects.mReanimationHolder->mReanimations.IterateNext(animation))
+    for (unsigned cursor = 0; effects.mReanimationHolder->mReanimations.IterateNext(cursor, animation);)
         if (animation->mDefinition && animation->mTrackInstances)
             for (int i = 0; i < animation->mDefinition->mTracks.count; ++i)
                 assign(animation->mTrackInstances[i].mAttachmentID, animation->mStartTimeNs + animation->mFrameAgeNs);
     Zombie* zombie = nullptr;
-    while (board.mZombies.IterateNext(zombie))
+    for (unsigned cursor = 0; board.mZombies.IterateNext(cursor, zombie);)
         assign(zombie->mAttachmentID, zombie->mFromWave == Zombie::ZOMBIE_WAVE_CUTSCENE ||
             zombie->mFromWave == Zombie::ZOMBIE_WAVE_UI ? visual : battle);
     if (board.mCutScene)
@@ -338,7 +338,7 @@ void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool, u
 	if constexpr (std::is_same_v<T, AttachEffect>)
 	{
 		AttachEffect* item = nullptr;
-		while (pool.IterateNext(item))
+		for (unsigned cursor = 0; pool.IterateNext(cursor, item);)
 		{
 			if (item->mNumEffects > pool.DataArrayRun(pool.DataArrayGetID(item)).size())
 			{
@@ -359,13 +359,12 @@ void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool, u
 		if (freeBytes) std::memcpy(bytes.data(), pool.FreeSlots().data(), freeBytes);
 	for (unsigned index = 0; index < pool.mMaxUsedCount; ++index)
 	{
-		const auto& slot = pool.mBlock[index];
-		if (!slot.mGeneration)
+		if (!pool.mGeneration[index])
 			continue;
-		const auto id = slot.PackedID(index);
+		const auto id = pool.PackedID(index);
 		std::memcpy(out, &id, 4);
 		out += 4;
-		const auto& item = slot.mItem;
+		const auto& item = pool.mBlock[index];
 		if constexpr (std::is_same_v<T, AttachEffect>)
 		{
 			WriteAttachment(out, item, static_cast<unsigned>(pool.DataArrayRun(id).size()));
@@ -399,7 +398,7 @@ void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun>
 		{
 			live = 0;
 			for (unsigned i = 0; i < used; ++i)
-				live += pool.mBlock[i].mGeneration != 0;
+				live += pool.mGeneration[i] != 0;
 		}
 	}
 	context.SyncUint(nextKey);
@@ -638,7 +637,7 @@ static void WriteEmitterBlocks(SaveGameContext& context, TodParticleHolder& hold
     for (auto slot : holes) write(slot);
     index.ForEach([&](const TodParticleCluster& group) {
         const auto head = index.Head(group.mSlot);
-        const auto id = holder.mEmitters.mBlock[head].PackedID(head);
+        const auto id = holder.mEmitters.PackedID(head);
         const auto capacity = static_cast<std::uint16_t>(group.EmitterBlock().size());
         const auto count = static_cast<std::uint16_t>(group.mEmitterCount);
         write(index.ID(&group), id, capacity, count);
@@ -719,7 +718,7 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
         {
             if (read.Remaining() < EmitterBytes) return false;
             TodParticleEmitter scratch{};
-            auto& emitter = holder ? holder->mEmitters.mBlock[first+i].mItem : scratch;
+            auto& emitter = holder ? holder->mEmitters.mBlock[first+i] : scratch;
             TransferPoolRecord(read.Payload(PoolRecordBytes<TodParticleEmitter>), emitter);
             std::uint16_t particles;
             read(particles);
@@ -997,7 +996,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 
 	{
 		Reanimation* aReanimation = nullptr;
-		while (theBoard->mApp->mEffectSystem->mReanimationHolder->mReanimations.IterateNext(aReanimation))
+		for (unsigned cursor = 0; theBoard->mApp->mEffectSystem->mReanimationHolder->mReanimations.IterateNext(cursor, aReanimation);)
 		{
 			SyncReanimation(theBoard, aReanimation, theContext);
 			if (theContext.mFailed)
@@ -1060,7 +1059,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 {
 	{
 		Plant* aPlant = nullptr;
-		while (theBoard->mPlants.IterateNext(aPlant))
+		for (unsigned cursor = 0; theBoard->mPlants.IterateNext(cursor, aPlant);)
 		{
 			aPlant->mApp = theBoard->mApp;
 			aPlant->mBoard = theBoard;
@@ -1068,7 +1067,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	}
 	{
 		Zombie* aZombie = nullptr;
-		while (theBoard->mZombies.IterateNext(aZombie))
+		for (unsigned cursor = 0; theBoard->mZombies.IterateNext(cursor, aZombie);)
 		{
 			aZombie->mApp = theBoard->mApp;
 			aZombie->mBoard = theBoard;
@@ -1076,7 +1075,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	}
 	{
 		Projectile* aProjectile = nullptr;
-		while (theBoard->mProjectiles.IterateNext(aProjectile))
+		for (unsigned cursor = 0; theBoard->mProjectiles.IterateNext(cursor, aProjectile);)
 		{
 			aProjectile->mApp = theBoard->mApp;
 			aProjectile->mBoard = theBoard;
@@ -1084,7 +1083,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	}
 	{
 		Pickup* aPickup = nullptr;
-		while (theBoard->mPickups.IterateNext(aPickup))
+		for (unsigned cursor = 0; theBoard->mPickups.IterateNext(cursor, aPickup);)
 		{
 			aPickup->mApp = theBoard->mApp;
 			aPickup->mBoard = theBoard;
@@ -1093,7 +1092,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	}
 	{
 		LawnMower* aLawnMower = nullptr;
-		while (theBoard->mLawnMowers.IterateNext(aLawnMower))
+		for (unsigned cursor = 0; theBoard->mLawnMowers.IterateNext(cursor, aLawnMower);)
 		{
 			aLawnMower->mApp = theBoard->mApp;
 			aLawnMower->mBoard = theBoard;
@@ -1102,7 +1101,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	}
 	{
 		GridItem* aGridItem = nullptr;
-		while (theBoard->mGridItems.IterateNext(aGridItem))
+		for (unsigned cursor = 0; theBoard->mGridItems.IterateNext(cursor, aGridItem);)
 		{
 			aGridItem->mApp = theBoard->mApp;
 			aGridItem->mBoard = theBoard;
@@ -1133,7 +1132,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	auto& aHolder = *theBoard->mApp->mEffectSystem->mReanimationHolder;
 	aHolder.mBattleTimeNs = static_cast<std::int64_t>(theBoard->mLevelTimeNs);
 	Reanimation* aReanimation = nullptr;
-	while (aHolder.mReanimations.IterateNext(aReanimation))
+	for (unsigned cursor = 0; aHolder.mReanimations.IterateNext(cursor, aReanimation);)
 		if (aReanimation->mDefinition && aReanimation->mReanimationHolder == &aHolder)
 			aReanimation->RebaseTime(aHolder.mTimeDomains[aHolder.mReanimations.DataArrayIndexOf(aReanimation)] == ReanimTimeDomain::Battle
 				? aHolder.mBattleTimeNs : aHolder.mVisualTimeNs);

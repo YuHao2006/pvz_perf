@@ -6776,7 +6776,7 @@ Zombie* Zombie::FindBiteTargetInRow()
     {
         for (const auto slot : slots)
         {
-            auto& target = mBoard->mZombies.mBlock[slot].mItem;
+            auto& target = mBoard->mZombies.mBlock[slot];
             if (canBite(target))
                 return &target;
         }

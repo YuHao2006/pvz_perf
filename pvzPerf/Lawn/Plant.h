@@ -2,7 +2,6 @@
 #include "misc/TimeCounter.h"
 
 #include <span>
-#include <ranges>
 #include "Sexy.TodLib/DataArray.h"
 #include <string>
 #include "GameObject.h"
@@ -333,30 +332,29 @@ public:
         return true;
     }
 
-    // Slot metadata separates adjacent items. Expose only the one or five
-    // logical entries, never the padding of a buddy allocation.
+    // Expose only the logical entries, excluding buddy padding.
     auto MagnetItems() noexcept
     {
-        std::span<MagnetPool::DataArrayItem> slots;
+        std::span<MagnetItem> slots;
         if (MagnetItemCount(mSeedType))
         {
             slots = mMagnet.pool->DataArrayRun(mMagnet.runID);
             if (!slots.empty())
                 slots = slots.first(MagnetItemCount(mSeedType));
         }
-        return slots | std::views::transform([](auto& slot) -> MagnetItem& { return slot.mItem; });
+        return slots;
     }
 
     auto MagnetItems() const noexcept
     {
-        std::span<const MagnetPool::DataArrayItem> slots;
+        std::span<const MagnetItem> slots;
         if (MagnetItemCount(mSeedType))
         {
             slots = mMagnet.pool->DataArrayRun(mMagnet.runID);
             if (!slots.empty())
                 slots = slots.first(MagnetItemCount(mSeedType));
         }
-        return slots | std::views::transform([](const auto& slot) -> const MagnetItem& { return slot.mItem; });
+        return slots;
     }
 
     Plant();

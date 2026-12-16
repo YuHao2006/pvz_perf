@@ -72,13 +72,13 @@ void EffectSystem::ProcessDeleteQueue()
 	});
 
 	Reanimation* aReanim = nullptr;
-	while (mReanimationHolder->mReanimations.IterateNext(aReanim))
+	for (unsigned cursor = 0; mReanimationHolder->mReanimations.IterateNext(cursor, aReanim);)
 		if (aReanim->mDead)
 			mReanimationHolder->mReanimations.DataArrayFree(aReanim);
 
 	auto& pool = mAttachmentHolder->mAttachments;
 	AttachEffect* aAttachment = nullptr;
-	while (pool.IterateNext(aAttachment))
+	for (unsigned cursor = 0; pool.IterateNext(cursor, aAttachment);)
 		if (!aAttachment->mNumEffects)
 			pool.DataArrayFreeContiguous(pool.DataArrayGetID(aAttachment));
 }
@@ -97,7 +97,7 @@ void EffectSystem::UpdateAt(std::int64_t visualNowNs, std::int64_t battleNowNs,
         }
     });
     Reanimation* animation = nullptr;
-    while (mReanimationHolder->mReanimations.IterateNext(animation))
+    for (unsigned cursor = 0; mReanimationHolder->mReanimations.IterateNext(cursor, animation);)
         if (!animation->mIsAttachment)
         {
             const bool battle = mReanimationHolder->mTimeDomains[
@@ -113,7 +113,7 @@ void EffectSystem::RebaseIndependentBattleEffects(std::int64_t previousNowNs, st
             particle.RebaseClock(previousNowNs, battleNowNs);
     });
     Reanimation* animation = nullptr;
-    while (mReanimationHolder->mReanimations.IterateNext(animation))
+    for (unsigned cursor = 0; mReanimationHolder->mReanimations.IterateNext(cursor, animation);)
         if (!animation->mIsAttachment && mReanimationHolder->mTimeDomains[
                 mReanimationHolder->mReanimations.DataArrayIndexOf(animation)] == ReanimTimeDomain::Battle)
             animation->RebaseTime(battleNowNs);

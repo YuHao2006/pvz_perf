@@ -329,7 +329,7 @@ Zombie* Projectile::FindCollisionTarget()
 	{
 		for (const auto slot : slots)
 		{
-			auto& zombie = mBoard->mZombies.mBlock[slot].mItem;
+			auto& zombie = mBoard->mZombies.mBlock[slot];
 			if (zombie.MayOverlapX(aProjectileRect.mX, right))
 				consider(zombie);
 		}

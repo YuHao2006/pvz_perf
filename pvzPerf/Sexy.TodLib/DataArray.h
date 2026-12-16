@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm>
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <stdexcept>
@@ -12,7 +11,6 @@
 #include <new>
 #include <span>
 #include "TodDebug.h"
-#include "TodCommon.h"
 
 enum
 {
@@ -65,50 +63,60 @@ class DataArrayBuddy
 	Index mSingle = None;
 	unsigned mOrders = 0;
 
-	static Link Read(const auto& slot)
+	// Store links only in inactive storage. Tiny elements need a separate
+	// region after the payload array because a link would overwrite a neighbour.
+	template<class T>
+	static void* LinkStorage(T* block, unsigned index)
+	{
+		if constexpr (LinkStride<T> != 0)
+			return block + Capacity + index * LinkStride<T>;
+		else
+			return block + index;
+	}
+
+	static Link Read(const auto& pool, unsigned index)
 	{
 		Link link;
-		std::memcpy(&link, slot.mStorage.data(), sizeof(link));
+		std::memcpy(&link, LinkStorage(pool.mBlock, index), sizeof(link));
 		return link;
 	}
 
-	static void Write(auto& slot, Link link)
+	static void Write(auto& pool, unsigned index, Link link)
 	{
-		static_assert(sizeof(slot.mStorage) >= sizeof(link));
-		std::memcpy(slot.mStorage.data(), &link, sizeof(link));
+		std::memcpy(LinkStorage(pool.mBlock, index), &link, sizeof(link));
 	}
 
-	void Add(auto* slots, unsigned order, Index first)
+	void Add(auto& pool, unsigned order, Index first)
 	{
 		const Index head = mHeads[order];
-		slots[first].mEnd = static_cast<Index>(order + 1);
-		Write(slots[first], {None, head});
+		mEnd[first] = static_cast<Index>(order + 1);
+		Write(pool, first, {None, head});
 		if (head != None)
-			Write(slots[head], {first, Read(slots[head]).next});
+			Write(pool, head, {first, Read(pool, head).next});
 		mHeads[order] = first;
 		mOrders |= 1U << order;
 	}
 
-	void Remove(auto* slots, unsigned order, Index first)
+	void Remove(auto& pool, unsigned order, Index first)
 	{
-		const auto [prev, next] = Read(slots[first]);
+		const auto [prev, next] = Read(pool, first);
 		if (prev != None)
-			Write(slots[prev], {Read(slots[prev]).prev, next});
+			Write(pool, prev, {Read(pool, prev).prev, next});
 		else
 			mHeads[order] = next;
 		if (next != None)
-			Write(slots[next], {prev, Read(slots[next]).next});
+			Write(pool, next, {prev, Read(pool, next).next});
 		if (mHeads[order] == None)
 			mOrders &= ~(1U << order);
-		slots[first].mEnd = 0;
+		mEnd[first] = 0;
 	}
 
-	static bool Free(const auto& slot, unsigned order)
+	bool Free(const auto& pool, unsigned index, unsigned order) const
 	{
-		return !slot.mGeneration && slot.mEnd == order + 1;
+		return !pool.mGeneration[index] && mEnd[index] == order + 1;
 	}
 
-	void ReleaseBlock(auto* slots, unsigned first, unsigned order)
+	void ReleaseBlock(auto& pool, unsigned first, unsigned order)
 	{
 		while (order < MaxOrder)
 		{
@@ -118,47 +126,53 @@ class DataArrayBuddy
 				if (partner >= Capacity)
 					break;
 			}
-			if (!Free(slots[partner], order))
+			if (!Free(pool, partner, order))
 				break;
-			Remove(slots, order, static_cast<Index>(partner));
-			first = std::min(first, partner);
+			Remove(pool, order, static_cast<Index>(partner));
+			first = (std::min)(first, partner);
 			++order;
 		}
-		Add(slots, order, static_cast<Index>(first));
+		Add(pool, order, static_cast<Index>(first));
 	}
 
-	void FlushSingle(auto* slots)
+	void FlushSingle(auto& pool)
 	{
 		if (mSingle != None)
 		{
-			ReleaseBlock(slots, mSingle, 0);
+			ReleaseBlock(pool, mSingle, 0);
 			mSingle = None;
 		}
 	}
 
 public:
+	template<class T>
+	static constexpr unsigned LinkStride = sizeof(T) < sizeof(Link) ? (sizeof(Link) + sizeof(T) - 1) / sizeof(T) : 0;
+
+	// Exclusive end for a live head, order + 1 for a free head, zero elsewhere.
+	std::array<Index, Capacity> mEnd;
 	DataArrayKind mKind = DataArrayKind::Unknown;
 
-	void Initialize(auto* slots, DataArrayKind kind)
+	void Initialize(auto& pool, DataArrayKind kind)
 	{
 		mKind = kind;
 		mSingle = None;
 		mOrders = 0;
 		mHeads.fill(None);
+		mEnd.fill(0);
 		// Split the partial tail into aligned blocks, keeping every slot usable.
 		unsigned end = Capacity;
 		while (end % MaxRun)
 		{
 			const unsigned order = std::countr_zero(end);
 			end -= 1U << order;
-			Add(slots, order, static_cast<Index>(end));
+			Add(pool, order, static_cast<Index>(end));
 		}
 		for (; end; end -= MaxRun)
-			Add(slots, MaxOrder, static_cast<Index>(end - MaxRun));
+			Add(pool, MaxOrder, static_cast<Index>(end - MaxRun));
 	}
 
 	template<bool ReserveLastBlock = false>
-	unsigned Take(auto* slots, unsigned count)
+	unsigned Take(auto& pool, unsigned count)
 	{
 		if (mSingle != None)
 		{
@@ -168,7 +182,7 @@ public:
 				mSingle = None;
 				return first;
 			}
-			FlushSingle(slots);
+			FlushSingle(pool);
 		}
 		const unsigned wanted = std::countr_zero(count);
 		const unsigned fits = mOrders & (~0U << wanted);
@@ -184,63 +198,63 @@ public:
             constexpr Index last = Capacity - MaxRun;
             if (order == MaxOrder)
             {
-                if (count == MaxRun && Free(slots[last], MaxOrder))
+                if (count == MaxRun && Free(pool, last, MaxOrder))
                     first = last;
                 else if (count < MaxRun && first == last)
                 {
-                    first = Read(slots[first]).next;
+                    first = Read(pool, first).next;
                     if (first == None)
                         return Capacity;
                 }
             }
         }
-		Remove(slots, order, first);
+		Remove(pool, order, first);
 		while (order > wanted)
 		{
 			--order;
-			Add(slots, order, static_cast<Index>(first + (1U << order)));
+			Add(pool, order, static_cast<Index>(first + (1U << order)));
 		}
 		return first;
 	}
 
-	// An older save may span several unaligned blocks. Claim exact slots,
+	// An older save may span several unaligned blocks. Claim exact pool,
 	// returning any already claimed prefix on overlap.
-	bool Restore(auto* slots, unsigned first, unsigned count)
+	bool Restore(auto& pool, unsigned first, unsigned count)
 	{
-		FlushSingle(slots);
+		FlushSingle(pool);
 		for (unsigned i = first; i < first + count; ++i)
 		{
 			unsigned order = 0;
-			while (order <= MaxOrder && !Free(slots[(i >> order) << order], order))
+			while (order <= MaxOrder && !Free(pool, (i >> order) << order, order))
 				++order;
 			if (order > MaxOrder)
 			{
-				Release(slots, first, i - first);
+				Release(pool, first, i - first);
 				return false;
 			}
-			Remove(slots, order, static_cast<Index>((i >> order) << order));
+			Remove(pool, order, static_cast<Index>((i >> order) << order));
 			while (order)
 			{
 				--order;
-				Add(slots, order, static_cast<Index>(((i >> order) ^ 1U) << order));
+				Add(pool, order, static_cast<Index>(((i >> order) ^ 1U) << order));
 			}
 		}
 		return true;
 	}
 
-	void Release(auto* slots, unsigned first, unsigned count)
+	void Release(auto& pool, unsigned first, unsigned count)
 	{
 		if (count == 1)
 		{
-			FlushSingle(slots);
+			FlushSingle(pool);
 			mSingle = static_cast<Index>(first);
 			return;
 		}
 		if (count <= MaxRun && std::has_single_bit(count) && !(first & (count - 1)))
-			ReleaseBlock(slots, first, std::countr_zero(count));
+			ReleaseBlock(pool, first, std::countr_zero(count));
 		else
 			for (unsigned i = first; i < first + count; ++i)
-				ReleaseBlock(slots, i, 0);
+				ReleaseBlock(pool, i, 0);
 	}
 };
 
@@ -251,70 +265,9 @@ class DataArray
 	static constexpr bool Buddy = MaxRun > 1;
 
 public:
-	// Keep the official slot stride (T followed by four metadata bytes), while
-	// giving the slot itself a real lifetime. The byte storage is active for a
-	// free slot; T is constructed only while the slot is allocated.
-	class DataArrayItem
-	{
-	public:
-		using Storage = std::array<std::byte, Buddy ? std::max(sizeof(T), sizeof(unsigned int)) : sizeof(T)>;
-		union
-		{
-			T					mItem;
-			Storage				mStorage;
-		};
-		// Live head: exclusive end. Free head: order + 1. Ordinary pools ignore this field.
-		alignas(unsigned int) unsigned short mEnd;
-		unsigned short			mGeneration;
-
-		static_assert(sizeof(unsigned short) == 2 && sizeof(unsigned int) == 4);
-
-		constexpr unsigned int PackedID(unsigned int index) const noexcept
-		{
-			return (static_cast<unsigned int>(mGeneration) << DATA_ARRAY_KEY_SHIFT) | index;
-		}
-
-		DataArrayItem() noexcept : mGeneration(0)
-		{
-			if constexpr (Buddy)
-				mEnd = 0;
-			// Default-initialize byte storage without clearing the whole pool.
-			// A slot is zeroed only when it is actually allocated, matching 1073.
-			::new (static_cast<void*>(std::addressof(mStorage))) Storage;
-		}
-		~DataArrayItem() {}
-
-		DataArrayItem(const DataArrayItem&) = delete;
-		DataArrayItem& operator=(const DataArrayItem&) = delete;
-
-		T& ConstructItem()
-		{
-			std::memset(mStorage.data(), 0, mStorage.size());
-			try
-			{
-				return *std::construct_at(std::addressof(mItem));
-			}
-			catch (...)
-			{
-				// T's failed constructor has already destroyed its completed
-				// members. Restore byte-storage lifetime, never destroy T again.
-				::new (static_cast<void*>(std::addressof(mStorage))) Storage;
-				throw;
-			}
-		}
-
-		void DestroyItem()
-		{
-			std::destroy_at(std::addressof(mItem));
-			// Begin the lifetime of the inactive byte member without clearing it.
-			// DataArrayAlloc performs the same zero-before-constructor operation as
-			// 1073 when this slot is reused.
-			::new (static_cast<void*>(std::addressof(mStorage))) Storage;
-		}
-	};
-
-public:
-	DataArrayItem*			mBlock;
+	// std::allocator reserves a T array without constructing its elements.
+	// Only allocated slots have a live T. A zero generation hides padding.
+	T*						mBlock;
 	unsigned int			mMaxUsedCount;
 	unsigned int			mMaxSize;
 	// Ordinary pool: free stack depth. Unused by buddy pools.
@@ -326,6 +279,28 @@ public:
 		DataArrayBuddy<Capacity, MaxRun>,
 		std::array<unsigned short, Capacity + 1>>;
 	FreeStorage				mFreeSlots;
+	std::array<std::uint16_t, Capacity> mGeneration;
+
+	unsigned PackedID(unsigned index) const noexcept
+	{
+		return (static_cast<unsigned>(mGeneration[index]) << DATA_ARRAY_KEY_SHIFT) | index;
+	}
+
+private:
+	static constexpr unsigned StorageCount(unsigned capacity)
+	{
+		if constexpr (Buddy)
+			return capacity * (1 + FreeStorage::template LinkStride<T>);
+		return capacity;
+	}
+
+	T* ConstructItem(unsigned index)
+	{
+		// Preserve zero-before-construction, including on reuse.
+		void* storage = mBlock + index;
+		std::memset(storage, 0, sizeof(T));
+		return std::construct_at(mBlock + index);
+	}
 
 public:
 	DataArray()
@@ -352,9 +327,10 @@ public:
 		if (!theMaxSize || theMaxSize > Capacity || (Buddy && theMaxSize != Capacity))
 			throw std::length_error("Invalid DataArray capacity");
 
-		mBlock = new DataArrayItem[theMaxSize];
+		mBlock = std::allocator<T>{}.allocate(StorageCount(theMaxSize));
+		std::fill_n(mGeneration.begin(), theMaxSize, 0);
 		if constexpr (Buddy)
-			mFreeSlots.Initialize(mBlock, theKind);
+			mFreeSlots.Initialize(*this, theKind);
 		else
 			mFreeSlots[0] = static_cast<unsigned short>(theKind);
 		mMaxUsedCount = 0U;
@@ -390,7 +366,7 @@ public:
 		if (mBlock != nullptr)
 		{
 			DataArrayFreeAll();
-			delete[] mBlock;
+			std::allocator<T>{}.deallocate(mBlock, StorageCount(mMaxSize));
 			mBlock = nullptr;
 			mMaxUsedCount = 0U;
 			mMaxSize = 0U;
@@ -407,9 +383,9 @@ public:
 			reinterpret_cast<std::uintptr_t>(theItem);
 		TOD_ASSERT(theItem != nullptr && anItemAddress >= aBlockAddress);
 		const std::uintptr_t anOffset = anItemAddress - aBlockAddress;
-		TOD_ASSERT(anOffset % sizeof(DataArrayItem) == 0U);
+		TOD_ASSERT(anOffset % sizeof(T) == 0U);
 		const unsigned int anIndex =
-			static_cast<unsigned int>(anOffset / sizeof(DataArrayItem));
+			static_cast<unsigned int>(anOffset / sizeof(T));
 		TOD_ASSERT(anIndex < mMaxSize);
 		return anIndex;
 	}
@@ -417,12 +393,11 @@ public:
 	void DataArrayFree(T* theItem) requires (!Buddy)
 	{
 		const unsigned int anIndex = DataArrayIndexOf(theItem);
-		DataArrayItem& aItem = mBlock[anIndex];
-		TOD_ASSERT(DataArrayGet(aItem.PackedID(anIndex)) == theItem,
+		TOD_ASSERT(DataArrayGet(PackedID(anIndex)) == theItem,
 			"Failed: DataArrayFree(%p) in %llu", static_cast<void*>(theItem),
 			static_cast<unsigned long long>(Kind()));
-		aItem.DestroyItem();
-		aItem.mGeneration = 0;
+		std::destroy_at(theItem);
+		mGeneration[anIndex] = 0;
 		mFreeSlots[++mFreeCount] = static_cast<unsigned short>(anIndex);
 		mSize--;
 	}
@@ -431,15 +406,14 @@ public:
 	{
 		for (unsigned int i = 0; i < mMaxUsedCount; ++i)
 		{
-			DataArrayItem& aItem = mBlock[i];
-			if (aItem.mGeneration == 0)
+			if (mGeneration[i] == 0)
 				continue;
 			if constexpr (Buddy)
 				DestroyRun(i);
 			else
 			{
-				aItem.DestroyItem();
-				aItem.mGeneration = 0;
+				std::destroy_at(mBlock + i);
+				mGeneration[i] = 0;
 			}
 		}
 
@@ -451,29 +425,43 @@ public:
 	inline unsigned int DataArrayGetID(T* theItem)
 	{
 		const unsigned int anIndex = DataArrayIndexOf(theItem);
-		DataArrayItem& aItem = mBlock[anIndex];
-		TOD_ASSERT(DataArrayGet(aItem.PackedID(anIndex)) == theItem,
+		TOD_ASSERT(DataArrayGet(PackedID(anIndex)) == theItem,
 			"Failed: DataArrayGetID(%p) for %llu", static_cast<void*>(theItem),
 			static_cast<unsigned long long>(Kind()));
-		return aItem.PackedID(anIndex);
+		return PackedID(anIndex);
+	}
+
+	// The cursor belongs to the caller. Recheck the high-water mark after
+	// each visit so allocations later in this pass remain visible.
+	bool IterateNext(unsigned& cursor, T*& item)
+	{
+		while (cursor < mMaxUsedCount)
+		{
+			const unsigned index = cursor++;
+			if (mGeneration[index])
+			{
+				item = &mBlock[index];
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool IterateLive(unsigned& cursor, T*& item)
+	{
+		while (IterateNext(cursor, item))
+			if (!item->mDead)
+				return true;
+		item = reinterpret_cast<T*>(-1);
+		return false;
 	}
 
 	bool IterateNext(T*& theItem)
 	{
-		DataArrayItem* aSlot = theItem == nullptr
-			? mBlock
-			: std::launder(reinterpret_cast<DataArrayItem*>(theItem)) + 1;
-		DataArrayItem* const anEnd = mBlock + mMaxUsedCount;
-		while (aSlot < anEnd)
-		{
-			if (aSlot->mGeneration != 0)
-			{
-				theItem = std::addressof(aSlot->mItem);
-				return true;
-			}
-			++aSlot;
-		}
-		return false;
+		if (theItem == reinterpret_cast<T*>(-1))
+			return false;
+		unsigned cursor = theItem ? DataArrayIndexOf(theItem) + 1 : 0;
+		return IterateNext(cursor, theItem);
 	}
 
 	T* DataArrayAlloc() requires (!Buddy)
@@ -492,11 +480,10 @@ public:
 		const bool aFromUnusedTail = mFreeCount == 0;
 		const unsigned int aNext = aFromUnusedTail ? mMaxUsedCount++ : mFreeSlots[mFreeCount--];
 
-		DataArrayItem& aNewItem = mBlock[aNext];
 		T* aValue;
 		try
 		{
-			aValue = std::addressof(aNewItem.ConstructItem());
+			aValue = ConstructItem(aNext);
 		}
 		catch (...)
 		{
@@ -514,32 +501,30 @@ public:
 			}
 			throw;
 		}
-		aNewItem.mGeneration = NextGeneration();
+		mGeneration[aNext] = NextGeneration();
 		mSize++;
 		return aValue;
 	}
 
 	// Only a current head ID may resolve the complete allocation.
-	std::span<DataArrayItem> DataArrayRun(unsigned id) requires Buddy
+	std::span<T> DataArrayRun(unsigned id) requires Buddy
 	{
 		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
-		if (!DataArrayTryToGet(id) || !mBlock[first].mEnd)
+		if (!DataArrayTryToGet(id) || !mFreeSlots.mEnd[first])
 			return {};
-		return {mBlock + first, mBlock[first].mEnd - first};
+		return {mBlock + first, mFreeSlots.mEnd[first] - first};
 	}
 
 	// A head already resolved by the owner can walk its slots without
 	// looking up a global pool. The caller bounds the index by its live count.
 	static T& DataArrayRunItem(T& head, unsigned index) requires Buddy
 	{
-		auto* slots = std::launder(reinterpret_cast<DataArrayItem*>(std::addressof(head)));
-		return slots[index].mItem;
+		return std::addressof(head)[index];
 	}
 
 	static const T& DataArrayRunItem(const T& head, unsigned index) requires Buddy
 	{
-		const auto* slots = std::launder(reinterpret_cast<const DataArrayItem*>(std::addressof(head)));
-		return slots[index].mItem;
+		return std::addressof(head)[index];
 	}
 
 	// Published members share the head generation but retain distinct IDs.
@@ -549,7 +534,7 @@ public:
 	{
 		if (!published || published > count || !std::has_single_bit(count) || count > MaxRun || count > mMaxSize - mSize)
 			return 0;
-		const unsigned first = mFreeSlots.template Take<ReserveLastBlock>(mBlock, count);
+		const unsigned first = mFreeSlots.template Take<ReserveLastBlock>(*this, count);
 		if (first == mMaxSize)
 			return 0;
 
@@ -563,16 +548,16 @@ public:
 		const unsigned int first = id & DATA_ARRAY_INDEX_MASK;
 		if (!(id & DATA_ARRAY_KEY_MASK) || !published || published > count || count > MaxRun || first >= mMaxSize || count > mMaxSize - first)
 			return nullptr;
-		if (!mFreeSlots.Restore(mBlock, first, count))
+		if (!mFreeSlots.Restore(*this, first, count))
 			return nullptr;
 		ConstructRun(first, count, static_cast<unsigned short>(id >> DATA_ARRAY_KEY_SHIFT), published);
-		return &mBlock[first].mItem;
+		return &mBlock[first];
 	}
 
 	bool DataArrayFreeContiguous(unsigned int id) requires Buddy
 	{
 		const unsigned int first = id & DATA_ARRAY_INDEX_MASK;
-		if (!DataArrayTryToGet(id) || !mBlock[first].mEnd)
+		if (!DataArrayTryToGet(id) || !mFreeSlots.mEnd[first])
 			return false;
 		DestroyRun(first);
 		return true;
@@ -588,18 +573,18 @@ public:
 		if (first % capacity || first + capacity > mMaxUsedCount)
 			return false;
 		for (unsigned i = first; i < first + published; ++i)
-			if (mBlock[i].mGeneration != mBlock[first].mGeneration || mBlock[i].mEnd != i + 1)
+			if (mGeneration[i] != mGeneration[first] || mFreeSlots.mEnd[i] != i + 1)
 				return false;
 
 		if (capacity > published)
 		{
 			if (!DataArrayRestoreContiguous(id + published, capacity - published))
 				return false;
-			mBlock[first + published].mGeneration = 0;
+			mGeneration[first + published] = 0;
 		}
-		mBlock[first].mEnd = static_cast<unsigned short>(first + capacity);
+		mFreeSlots.mEnd[first] = static_cast<unsigned short>(first + capacity);
 		for (unsigned i = first + 1; i < first + capacity; ++i)
-			mBlock[i].mEnd = 0;
+			mFreeSlots.mEnd[i] = 0;
 		return true;
 	}
 
@@ -612,17 +597,17 @@ public:
 			return;
 		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
 		unsigned used = 0;
-		while (used < slots.size() && slots[used].mGeneration)
+		while (used < slots.size() && mGeneration[first + used])
 		{
-			slots[used].mEnd = static_cast<unsigned short>(first + used + 1);
+			mFreeSlots.mEnd[first + used] = static_cast<unsigned short>(first + used + 1);
 			++used;
 		}
 		const unsigned tail = static_cast<unsigned>(slots.size()) - used;
 		if (tail)
 		{
 			for (unsigned i = used; i < slots.size(); ++i)
-				slots[i].DestroyItem();
-			mFreeSlots.Release(mBlock, first + used, tail);
+				std::destroy_at(slots.data() + i);
+			mFreeSlots.Release(*this, first + used, tail);
 			mSize -= tail;
 		}
 	}
@@ -639,24 +624,23 @@ private:
 		try
 		{
 			for (; next < end; ++next)
-				mBlock[next].ConstructItem();
+				ConstructItem(next);
 		}
 		catch (...)
 		{
 			while (next > first)
-				mBlock[--next].DestroyItem();
-			mFreeSlots.Release(mBlock, first, end - first);
+				std::destroy_at(mBlock + --next);
+			mFreeSlots.Release(*this, first, end - first);
 			mSize -= count;
 			if (end > previousUsed && mMaxUsedCount == end)
 				mMaxUsedCount = previousUsed;
 			throw;
 		}
-		auto& head = mBlock[first];
-		head.mEnd = static_cast<unsigned short>(end);
-		head.mGeneration = generation ? generation : NextGeneration();
+		mFreeSlots.mEnd[first] = static_cast<unsigned short>(end);
+		mGeneration[first] = generation ? generation : NextGeneration();
 		for (unsigned i = 1; i < published; ++i)
-			mBlock[first + i].mGeneration = head.mGeneration;
-		return head.PackedID(first);
+			mGeneration[first + i] = mGeneration[first];
+		return PackedID(first);
 	}
 
 	unsigned short NextGeneration() noexcept
@@ -669,17 +653,15 @@ private:
 
 	void DestroyRun(unsigned int first) requires Buddy
 	{
-		auto& head = mBlock[first];
-		const unsigned int end = head.mEnd;
-		head.mGeneration = 0;
-		head.mEnd = 0;
+		const unsigned int end = mFreeSlots.mEnd[first];
+		mGeneration[first] = 0;
+		mFreeSlots.mEnd[first] = 0;
 		for (unsigned int i = end; i > first;)
 		{
-			auto& slot = mBlock[--i];
-			slot.mGeneration = 0;
-			slot.DestroyItem();
+			mGeneration[--i] = 0;
+			std::destroy_at(mBlock + i);
 		}
-		mFreeSlots.Release(mBlock, first, end - first);
+		mFreeSlots.Release(*this, first, end - first);
 		mSize -= end - first;
 	}
 
@@ -698,20 +680,18 @@ public:
 
 	// Rebuild one slot while reading dat/dat64. Constructors establish a real
 	// T lifetime; layout readers then overwrite the serialized fields exactly
-	// as before. Inactive slots keep byte storage active, so stale pointers
-	// from another process can never reach a destructor.
+	// as before. Inactive slots have no live object.
 	T* DataArrayPrepareItemForLoad(unsigned int theIndex, unsigned int theID) requires (!Buddy)
 	{
 		TOD_ASSERT(theIndex < mMaxSize);
-		DataArrayItem& aItem = mBlock[theIndex];
-		if (aItem.mGeneration != 0)
-			aItem.DestroyItem();
+		if (mGeneration[theIndex] != 0)
+			std::destroy_at(mBlock + theIndex);
 		// A valid ID must never advertise an object whose constructor failed.
-		aItem.mGeneration = 0;
+		mGeneration[theIndex] = 0;
 		if (!(theID & DATA_ARRAY_KEY_MASK))
 			return nullptr;
-		T* aValue = std::addressof(aItem.ConstructItem());
-		aItem.mGeneration = static_cast<unsigned short>(theID >> DATA_ARRAY_KEY_SHIFT);
+		T* aValue = ConstructItem(theIndex);
+		mGeneration[theIndex] = static_cast<unsigned short>(theID >> DATA_ARRAY_KEY_SHIFT);
 		return aValue;
 	}
 
@@ -723,8 +703,7 @@ public:
 		mSize = 0U;
 		for (unsigned int i = mMaxUsedCount; i-- > 0U;)
 		{
-			DataArrayItem& aItem = mBlock[i];
-			if (aItem.mGeneration != 0)
+			if (mGeneration[i] != 0)
 				++mSize;
 			else
 			{
@@ -743,9 +722,9 @@ public:
 		if (!(theId & DATA_ARRAY_KEY_MASK) || (theId & DATA_ARRAY_INDEX_MASK) >= mMaxSize)
 			return nullptr;
 
-		DataArrayItem& aBlock = mBlock[theId & DATA_ARRAY_INDEX_MASK];
-		return aBlock.mGeneration == (theId >> DATA_ARRAY_KEY_SHIFT)
-			? std::addressof(aBlock.mItem) : nullptr;
+		const unsigned index = theId & DATA_ARRAY_INDEX_MASK;
+		return mGeneration[index] == (theId >> DATA_ARRAY_KEY_SHIFT)
+			? mBlock + index : nullptr;
 	}
 
 	T* DataArrayGet(unsigned int theId)
@@ -753,7 +732,7 @@ public:
 		TOD_ASSERT(DataArrayTryToGet(theId) != nullptr,
 			"Failed: DataArrayGet(0x%x) for %llu", theId,
 			static_cast<unsigned long long>(Kind()));
-		return std::addressof(mBlock[theId & DATA_ARRAY_INDEX_MASK].mItem);
+		return mBlock + (theId & DATA_ARRAY_INDEX_MASK);
 	}
 };
 

@@ -5560,7 +5560,7 @@ Zombie* Plant::QueryTargetZombie(int theRow, PlantWeapon thePlantWeapon)
         {
             for (const auto slot : rowSlots)
             {
-                auto& target = mBoard->mZombies.mBlock[slot].mItem;
+                auto& target = mBoard->mZombies.mBlock[slot];
                 if (!target.MayOverlapX(aAttackRect.mX, rightLimit))
                     continue;
                 const Rect hitbox = target.GetHorizontalZombieRect();
@@ -5604,7 +5604,7 @@ Zombie* Plant::QueryTargetZombie(int theRow, PlantWeapon thePlantWeapon)
         {
             if (next == slots.size())
                 break;
-            aZombie = &mBoard->mZombies.mBlock[slots[next++]].mItem;
+            aZombie = &mBoard->mZombies.mBlock[slots[next++]];
         }
         else if (!(aRowSegmentScan ? mBoard->IterateZombiesInRow(theRow, aZombie, ZombieSide::Normal)
             : aGloomScan ? mBoard->IterateZombiesInRowRange(theRow - 1, theRow + 1, aZombie, ZombieSide::Normal)
@@ -5732,7 +5732,7 @@ int Plant::DistanceToClosestZombie()
     // The indicator ignores bosses. A read-only pass can use slots directly.
     for (const auto slot : mBoard->NormalZombieSlotsInRow(mRow))
     {
-        auto& target = mBoard->mZombies.mBlock[slot].mItem;
+        auto& target = mBoard->mZombies.mBlock[slot];
         if (!target.EffectedByDamage(aDamageRangeFlags))
             continue;
         const int distance = -GetRectOverlap(aAttackRect, target.GetHorizontalZombieRect());

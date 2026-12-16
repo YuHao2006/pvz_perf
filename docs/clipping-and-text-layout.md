@@ -34,7 +34,7 @@
 
 ## 正常动态裁剪：不能静态删除
 
-ListWidget、TextWidget、SeedPacket、LawnMower、Zombie、Almanac、Zombatar、Credits 等
+ListWidget、TextWidget、SeedPacket、LawnMower、Zombie、Almanac、Credits 等
 会因滚动、动画、父区域求交或页面布局得到空区域。这些调用并非永远不可见，
 需保留有效区域的路径，只在已确认纯绘制的叶节点或提交入口跳过空结果。
 

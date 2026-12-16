@@ -1,14 +1,14 @@
 # 当前运行时：时间、运动与静态定义
 
 本文维护现行源码机制。发布包的使用与兼容性见
-[当前发布说明](releases/v4.0.4.md)；验证范围以相应发行记录为准。
-当前存档为 DAT64 v5.1 / schema 0x10747；运行时只直接读取当前格式。
+[各版发布说明](releases/README.md)；验证范围以相应发行记录为准。
+当前存档为 DAT64 v6.2 / schema `0x1074C`；运行时只直接读取当前格式。
 已发布格式及旧档转换规则见[存档协议](DAT-DAT64-CONVERSION.md)。
 
 ## 源定义与资源
 
 持久采样区域统一为 `TextureRegion`：四个归一化浮点 UV 端点，加独立的逻辑绘制宽高。
-定义、场景图集、投掷物和头像由离线工具生成；字体、按钮和钱币也使用同一存储。
+定义、场景图集、投掷物由离线工具生成；字体、按钮和钱币也使用同一存储。
 图集定义不再为了采样保留纹理尺寸数组，`TextureSource` 仅借用 GPU 指针与采样标志。
 字体加载与图集重采样、普通 Image 动态局部裁剪仍可临时使用像素参数，
 屏幕矩形和业务碰撞框不属于纹理采样区域。浮点偏移改造暂缓。
@@ -47,12 +47,12 @@ ResourceId、ImageSymbolId 和运行时字体 SymbolId 已退役；
 float `mU0/mV0/mU1/mV1` 与 int 逻辑 `mWidth/mHeight`。
 图集 DSL／生成器在编译期用已知 atlas 尺寸换算 UV；运行期直接提交采样边界。
 `TextureSource` 仅含借用的 GPU 指针和采样 flags。Reanim／particle 定义不再保存
-图集尺寸数组，projectile／Zombatar 删除 atlas width/height 成员，
+图集尺寸数组，projectile 删除 atlas width/height 成员，
 场景模块不再公开 Width/Height；loader 以生成字面量或 PTC1 内的临时尺寸验证 PNG，
 不在加载后的粒子定义中常驻另一份采样尺寸。
 
 字体基础字形、缩放字形及排序命令同样保存 UV／逻辑尺寸；
-只有加载／resize 的 GPU 像素算子临时使用 Rect。通用按钮四态及 Coin 静态表保存 UV，
+只有加载／resize 的 GPU 像素算子临时使用 Rect。通用按钮四态及 Pickup 静态表保存 UV，
 复选框无用切片字段已删除。普通 Image 和后端纹理仍保留分配、离屏目标、
 clone 和动态像素 crop 所需尺寸。屏幕目标、裁剪、碰撞及业务尺寸未被改为 UV，
 浮点绘制偏移任务暂缓。本次只改采样存储，离线装箱仍为整数像素，
@@ -113,7 +113,7 @@ Plant、Zombie 和 Reanimation 不再通过 Board、全局应用或 holder 查�
 传送门粒子只走这一次全局更新，GridItem 不再重复更新。粒子更新的实际步长和当前时刻由持有者传入；粒子系统不保存上一次更新时间，
 年龄仍为当前时间减出生时间。冻结或切换时钟时由持有者提供原时刻和新时刻，平移出生锚点。
 
-v4 开发版使用 DAT64 v5.1：reanim 时钟标签由序列化层从 Holder 侧表读写，
+Reanim 时钟标签由序列化层从 Holder 侧表读写，
 记录缓存帧内余数 `mFrameAgeNs`，当前已处理姿态的时刻由 `mStartTimeNs + mFrameAgeNs`
 得到。`Reanimation::mLastUpdateTimeNs` 已删除；管理者尚未交给动画的时间不冒充动画进度。
 粒子存档仍保存相对出生值，写入时按所属组件提供的采样时刻计算，加载后恢复到相同的所有者时钟。
@@ -213,10 +213,3 @@ Vulkan轮换两套主绘制命令／动态几何资源及各自fence；其1.0兼
 GL／WebGL、DX12与DX9也按后端同步能力隔离帧资源。忙时延期绘制并保留dirty标志，
 逻辑更新和时钟继续推进；显式读回与生命周期操作仍可等待完成。各后端实现及验证边界见
 [GPU提交](gpu-submission.md)。游戏不运行水面工作线程或时间域流水线。
-
-
-## DataFixerUpper
-
-游戏仅读取当前 DAT64 v5.1 关卡档。旧档可用独立转换工具处理。游戏发现无效存档时报告错误并保留文件。
-
-手动转换器`data/pvz_dat64_converter.exe`是同一DFU DLL的启动器，保留普通转换命令；`--dfu 输入.dat64 输出.dat64`输出升级/修复副本。工具源码位于独立PvzDevTools仓库。`users.dat`和用户进度档未因这轮变动换格式；DFU针对关卡DAT64，当前格式仍为v5.1。

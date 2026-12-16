@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $RunDirectory,
 
-    [ValidateSet("StartAdventure", "Achievements", "LevelOneAward", "Zombatar", "ZombatarFirstUse")]
+    [ValidateSet("StartAdventure", "Achievements", "LevelOneAward")]
     [string] $Scenario = "StartAdventure",
 
     [string] $ProfileName = "",
@@ -455,62 +455,6 @@ try {
             Start-Sleep -Seconds 1
             $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "04-level-1-1-reward"
         }
-        "Zombatar" {
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "01-main-menu"
-
-            # The 1073 woodsign3 track settles at logical (32, 180).
-            [PvZRegressionWin32]::Click($window, 100, 220)
-            Start-Sleep -Milliseconds 1200
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "02-zombatar"
-
-            # Hair category, first item, and the first hair palette color.
-            [PvZRegressionWin32]::Click($window, 72, 165)
-            [PvZRegressionWin32]::Click($window, 198, 172)
-            [PvZRegressionWin32]::Click($window, 248, 378)
-            Start-Sleep -Milliseconds 500
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "03-zombatar-edited"
-
-            [PvZRegressionWin32]::Click($window, 485, 495)
-            Start-Sleep -Milliseconds 2100
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "04-zombatar-confirm"
-
-            [PvZRegressionWin32]::Click($window, 420, 370)
-            Start-Sleep -Milliseconds 2100
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "05-zombatar-returned-editor"
-
-            [PvZRegressionWin32]::Click($window, 310, 550)
-            Start-Sleep -Milliseconds 1200
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "06-returned-menu"
-        }
-        "ZombatarFirstUse" {
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "01-main-menu"
-
-            [PvZRegressionWin32]::Click($window, 100, 220)
-            Start-Sleep -Milliseconds 1200
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "02-zombatar-tos"
-
-            # The centered 450x344 1073 TOS dialog places the affirmative
-            # stone button in the lower-left half of the panel.
-            [PvZRegressionWin32]::Click($window, 285, 430)
-            Start-Sleep -Milliseconds 1500
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "03-zombatar-editor"
-
-            [PvZRegressionWin32]::Click($window, 72, 165)
-            [PvZRegressionWin32]::Click($window, 198, 172)
-            [PvZRegressionWin32]::Click($window, 248, 378)
-            Start-Sleep -Milliseconds 500
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "04-zombatar-edited"
-
-            [PvZRegressionWin32]::Click($window, 485, 495)
-            Start-Sleep -Milliseconds 2100
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "05-zombatar-confirm"
-
-            [PvZRegressionWin32]::Click($window, 420, 370)
-            Start-Sleep -Milliseconds 2100
-            [PvZRegressionWin32]::Click($window, 310, 550)
-            Start-Sleep -Milliseconds 1200
-            $captures += Save-GameScreenshot -Window $window -ScreenshotDirectory $screenshotPath -Name "06-returned-menu"
-        }
     }
 
     [PvZRegressionWin32]::PostMessage(
@@ -602,33 +546,6 @@ switch ($Scenario) {
             -First (Join-Path $screenshotPath "03-level-1-1-achievement.png") `
             -Second (Join-Path $screenshotPath "04-level-1-1-reward.png")
     }
-    "Zombatar" {
-        $stateChecks.MenuToZombatar = Measure-SampledFrameDifference -First (Join-Path $screenshotPath "01-main-menu.png") -Second (Join-Path $screenshotPath "02-zombatar.png")
-        $stateChecks.EditorToConfirmation = Measure-SampledFrameDifference -First (Join-Path $screenshotPath "03-zombatar-edited.png") -Second (Join-Path $screenshotPath "04-zombatar-confirm.png")
-        # The editor and confirmation page intentionally share the 1073
-        # background and portrait.  Measure the central confirmation panel
-        # for the pass/fail gate, while retaining the full-frame value above
-        # as a diagnostic signal.
-        $stateChecks.EditorToConfirmationPanel = Measure-RegionFrameDifference `
-            -First (Join-Path $screenshotPath "03-zombatar-edited.png") `
-            -Second (Join-Path $screenshotPath "04-zombatar-confirm.png") `
-            -X 100 -Y 100 -Width 600 -Height 400
-        $stateChecks.ZombatarMenuRoundTrip = Measure-SampledFrameDifference -First (Join-Path $screenshotPath "01-main-menu.png") -Second (Join-Path $screenshotPath "06-returned-menu.png")
-    }
-    "ZombatarFirstUse" {
-        $stateChecks.MenuToTOS = Measure-SampledFrameDifference -First (Join-Path $screenshotPath "01-main-menu.png") -Second (Join-Path $screenshotPath "02-zombatar-tos.png")
-        $stateChecks.MenuToTOSPanel = Measure-RegionFrameDifference `
-            -First (Join-Path $screenshotPath "01-main-menu.png") `
-            -Second (Join-Path $screenshotPath "02-zombatar-tos.png") `
-            -X 150 -Y 100 -Width 500 -Height 380
-        $stateChecks.TOSToEditor = Measure-SampledFrameDifference -First (Join-Path $screenshotPath "02-zombatar-tos.png") -Second (Join-Path $screenshotPath "03-zombatar-editor.png")
-        $stateChecks.EditorToConfirmation = Measure-SampledFrameDifference -First (Join-Path $screenshotPath "04-zombatar-edited.png") -Second (Join-Path $screenshotPath "05-zombatar-confirm.png")
-        $stateChecks.EditorToConfirmationPanel = Measure-RegionFrameDifference `
-            -First (Join-Path $screenshotPath "04-zombatar-edited.png") `
-            -Second (Join-Path $screenshotPath "05-zombatar-confirm.png") `
-            -X 100 -Y 100 -Width 600 -Height 400
-        $stateChecks.ZombatarMenuRoundTrip = Measure-SampledFrameDifference -First (Join-Path $screenshotPath "01-main-menu.png") -Second (Join-Path $screenshotPath "06-returned-menu.png")
-    }
 }
 
 $result = [pscustomobject]@{
@@ -666,7 +583,7 @@ if ($Force3D -and -not $result.Is3DActive) {
 }
 
 foreach ($check in $stateChecks.GetEnumerator()) {
-    if ($check.Key -in @("MenuRoundTrip", "ZombatarMenuRoundTrip")) {
+    if ($check.Key -eq "MenuRoundTrip") {
         if ($check.Value -gt 15.0) {
             throw "UI round-trip did not return to the menu: $($check.Key)=$($check.Value)%"
         }

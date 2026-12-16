@@ -20,9 +20,8 @@ runtime atlas draws submit those UVs directly. `TextureSource` contains only a
 borrowed `GpuTexture* mTexture` and sampling flags. It contains neither dimensions
 nor an owning image pointer.
 
-Reanimation/particle appearance rows, projectile/shadow visuals, scene views and
-Zombatar entries use this same region aggregate. Definition appearance dimension
-arrays, projectile/Zombatar atlas-size members and public scene Width/Height
+Reanimation/particle appearance rows, projectile/shadow visuals and scene views use this same region aggregate. Definition appearance dimension
+arrays, projectile atlas-size members and public scene Width/Height
 constants are removed. Generated loaders pass expected PNG dimensions as literals
 for validation, without storing another sampling extent in runtime definitions.
 Backend textures and ordinary `Image` retain dimensions needed for allocation,
@@ -31,7 +30,7 @@ render targets, clone, pixel operations and dynamic crops.
 Font base glyphs, scaled glyph regions and queued glyph commands also store UV
 regions with logical dimensions. Loading/resize operations temporarily reconstruct
 pixel regions for exact integer-weight GPU font resampling. Button image states
-and the Coin draw table store UV regions; unused checkbox source fields are removed.
+and the Pickup draw table store UV regions; unused checkbox source fields are removed.
 Screen destinations, clipping and collision rectangles remain pixel geometry.
 Floating drawing-offset changes are deferred. This representation change does
 not alter PNG pixels, pak/offline interchange or save layouts.

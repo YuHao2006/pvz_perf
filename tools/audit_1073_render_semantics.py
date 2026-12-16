@@ -10,7 +10,6 @@ game-object ownership or layer order.
 from __future__ import annotations
 from workspace_paths import workspace_path
 
-import csv
 import hashlib
 import re
 import struct
@@ -346,108 +345,6 @@ def audit_official_evidence(audit: Audit) -> None:
         )
     else:
         audit.require(False, f"protected source archive is missing: {BASELINE_ARCHIVE}")
-
-
-def parse_zombatar_source_rows(text: str, array_name: str) -> list[dict[str, object]]:
-    block_match = re.search(
-        rf"const\s+ZombatarItem\s+{re.escape(array_name)}\[\]\s*=\s*\{{(.*?)\n\}};",
-        text,
-        re.DOTALL,
-    )
-    if block_match is None:
-        raise ValueError(f"Zombatar array not found: {array_name}")
-
-    color_modes = {
-        "ZOMBATAR_COLOR_HAIR": 1,
-        "ZOMBATAR_COLOR_BRIGHT": 2,
-        "ZOMBATAR_COLOR_NOT_APPLICABLE": 4,
-    }
-    rows: list[dict[str, object]] = []
-    for match in re.finditer(r"\{([^{}]+)\}\s*,?", block_match.group(1)):
-        fields = [field.strip() for field in match.group(1).split(",")]
-        if len(fields) != 11 or not re.fullmatch(r"ReanimTrackId::\w+", fields[8]) \
-                or not re.fullmatch(r"ReanimTrackId::\w+", fields[9]):
-            raise ValueError(f"unexpected {array_name} initializer: {match.group(0).strip()}")
-        rows.append(
-            {
-                "x": int(fields[2], 0),
-                "y": int(fields[3], 0),
-                "maskX": int(fields[4], 0),
-                "maskY": int(fields[5], 0),
-                "colorMode": color_modes[fields[6]],
-                "alignment": int(fields[7], 0),
-                "track": "" if fields[8] == "ReanimTrackId::None" else fields[8].removeprefix("ReanimTrackId::"),
-                "renderOrder": int(fields[10], 0),
-            }
-        )
-    return rows
-
-
-def audit_zombatar_groups(audit: Audit) -> None:
-    source = read("Lawn/Widget/ZombatarItems.cpp")
-    arrays = {
-        "hair": "gHairItems",
-        "facialHair": "gFacialHairItems",
-        "tidbits": "gTidbitsItems",
-        "eyewear": "gEyewearItems",
-        "clothes": "gClothesItems",
-        "accessories": "gAccessoriesItems",
-        "hats": "gHatsItems",
-        "backdrops": "gBackdropItems",
-    }
-    with (ROOT / "tools/ghidra_output/zombatar_1073_items.csv").open(
-        "r", encoding="utf-8-sig", newline=""
-    ) as stream:
-        official = list(csv.DictReader(stream))
-
-    official_by_category: dict[str, list[dict[str, str]]] = {name: [] for name in arrays}
-    for row in official:
-        official_by_category[row["category"]].append(row)
-
-    compared = 0
-    nonempty_tracks = 0
-    track_ids = set(re.findall(r"^\s+(\w+)\s*=\s*\d+", read("Sexy.TodLib/ReanimTrackId.h"), re.M))
-    unbound_tracks = {"hair_02", "hats_12"}
-    audit.require(
-        not unbound_tracks & track_ids and all(name + "_line" in track_ids for name in unbound_tracks),
-        "the two originally unbound Zombatar component track contracts changed",
-    )
-    for category, array_name in arrays.items():
-        current_rows = parse_zombatar_source_rows(source, array_name)
-        official_rows = official_by_category[category]
-        audit.require(
-            len(current_rows) == len(official_rows),
-            f"Zombatar {category} count differs: source {len(current_rows)}, 1073 {len(official_rows)}",
-        )
-        for index, (current, reference) in enumerate(zip(current_rows, official_rows)):
-            expected = {
-                key: reference[key] if key == "track" else int(reference[key], 0)
-                for key in ("x", "y", "maskX", "maskY", "colorMode", "alignment", "track", "renderOrder")
-            }
-            # These two original lookups have no target in the authored track
-            # corpus. Its compiled absence is explicit, not a runtime name fallback.
-            if expected["track"] in unbound_tracks:
-                expected["track"] = ""
-            audit.require(
-                current == expected,
-                f"Zombatar {category}[{index}] differs: source {current}, 1073 {expected}",
-            )
-            compared += 1
-            if reference["track"]:
-                nonempty_tracks += 1
-
-    audit.require(compared == 116, f"compared {compared} Zombatar rows, expected 116")
-    audit.require(nonempty_tracks == 99, f"found {nonempty_tracks} Zombatar component tracks, expected 99")
-
-    apply_body = function_body(source, "ApplyZombatarReanimation")
-    audit.require(
-        "AssignRenderGroupToTrack(anItem->mTrack, anItem->mRenderGroup)" in apply_body,
-        "Zombatar component track no longer uses its official per-item render group",
-    )
-    audit.require(
-        "AssignRenderGroupToTrack(anItem->mLineTrack, anItem->mRenderGroup + 1)" in apply_body,
-        "Zombatar line track no longer follows its component in the adjacent group",
-    )
 
 
 def audit_portable_fix_parity(audit: Audit) -> None:
@@ -1142,7 +1039,6 @@ def main() -> int:
     try:
         audit_official_evidence(audit)
         audit_group_calls(audit)
-        audit_zombatar_groups(audit)
         audit_portable_fix_parity(audit)
     except (OSError, ValueError, KeyError) as error:
         audit.errors.append(str(error))
@@ -1155,8 +1051,7 @@ def main() -> int:
 
     print(
         "1073 render semantics audit: PASS "
-        f"({audit.checks} checks; 18 generic groups; 29 manual calls; "
-        "116 Zombatar rows / 99 component tracks)"
+        f"({audit.checks} checks; 18 generic groups; 29 manual calls)"
     )
     return 0
 

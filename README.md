@@ -32,7 +32,7 @@
 
 Windows 和 Linux 的网盘版提供可直接使用的裸文件夹。网页版在 Bilibili Toy 提供 600p。
 
-**v4.0.0 是破坏性更新，当前存档格式为 DAT64 v5.1 / schema `0x10747`。** 原生版与网页版通过独立的 DataFixerUpper（DFU）模块自动升级历史 DAT64 v4，并修复已确认的旧植物攻击动画卡死。正确的 v5.1 不执行旧植物动画修复扫描；v4.0.2 在读档冷路径恢复已确认的生存换轮卡档，不改变格式。原版 DAT 可用附带转换器手动转换；未发布的 v3、v5.0 中间格式不支持。程序、DFU、shader、PAK64 必须成套更新。见[存档转换](docs/DAT-DAT64-CONVERSION.md)与[发行说明](docs/releases/v4.0.6.md)。
+**主线开发版使用 DAT64 v6.2（`0x1074C`）。** 续关会清除已识别的旧版关卡快照。请用独立目录试玩，保留原发行版的存档副本。已发布的 v4.0.x 使用 v5.1。详见[当前存档协议](docs/DAT-DAT64-CONVERSION.md)与[各版发行说明](docs/releases/README.md)。
 
 ## 设置与存档
 

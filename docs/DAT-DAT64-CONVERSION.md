@@ -1,40 +1,26 @@
-# 存档转换与兼容性
+# 关卡存档与兼容性
 
-v4.0.0 游戏当前直接读写 **DAT64 v5.1：major 5 / minor 1 / schema `0x00010747`**。用户摘要 users.dat 与 PVZUSR64 版本 13 的玩家详情不改号。
+主线开发版直接读写 **DAT64 v6.2**。同一版本的各平台使用相同的字段宽度、小端字节序和资源编号。不同改版可独立定义编号和布局。发布版的规则见[发行说明](releases/README.md)。
 
-## 自动升级（DFU）
+## 续关时怎样处理文件
 
-游戏只读取当前 DAT64 v5.1 关卡档。历史 DAT64 v4 可用独立 DataFixerUpper 工具离线转换为 v5.1。坏档和未发布格式均由游戏拒绝读取。
+| 文件状态 | 游戏行为 |
+| --- | --- |
+| 当前格式，校验通过 | 恢复棋盘并显示继续游戏对话框 |
+| 头部符合已识别的旧格式 | 续关时删除对应关卡快照，返回新局流程。删除失败且文件仍在时报告错误 |
+| 未识别的头部、当前格式数据损坏或恢复失败 | 报告错误，保留原文件 |
 
-Windows 的模块是程序目录 data/pvz_dfu.dll；Android 的 libpvz_dfu.so 已随 APK 打包；网页在游戏启动前使用独立 wasm32 工具升级，不从游戏 Wasm 中提取转换功能，完成后释放工具 Worker。网页继续使用既有 /persist/development-v331/ 存档目录。
+`users.dat` 保存玩家摘要，`user<ID>.dat64` 保存玩家详情。上表的删除规则只适用于游戏管理的 `game<ID>_<mode>.dat64` 关卡快照。冒险模式共用模式 0，具体进度在玩家详情中。
 
-转换产生经过重新解析验证的临时文件，成功后才替换原档。模块缺失或转换失败会报错并保留原档。不要靠修改头部版本或扩展名冒充当前格式。
+## 文件布局
 
-## 手动转换
+- `PVZDAT64` 头长 48 字节。偏移 8、36、40 分别写入主版本 `6`、schema `0x0001074C` 和次版本 `2`。
+- 棋盘分别保存僵尸、磁吸物件、植物、礼盒盆栽、弹体、掉落物、小推车和场地物件。磁吸物件使用连续块，植物和掉落物通过带代数的 ID 引用子池。僵王专属状态仅在使用时写入。
+- 特效保存粒子、发射器块、动画和附件。发射器定义编号是资源编译阶段确定的全局 16 位下标。读档检查编号所属特效，按种子恢复插值侧表。v6.1 采用簇内编号，直接改文件头会改变编号含义。
+- 对象按磁盘字段写入。原生地址、GPU 句柄和可重建索引留在运行时。校验覆盖文件长度、结束标记、槽代数、拥有关系和跨对象引用。
 
-附带的 data/pvz_dat64_converter.exe 是 DFU DLL 的命令行入口，必须和 pvz_dfu.dll 放在一起。单文件模式保留输入，输入输出不能相同：
+## 旧档转换
 
-```powershell
-.\pvz_dat64_converter.exe .\copies\game3_13.dat .\converted\game1_58.dat64 --target dat64-v5
-.\pvz_dat64_converter.exe --dfu .\copies\old-v4.dat64 .\converted\game1_58.dat64
-.\pvz_dat64_converter.exe .\copies\game1_58.dat64 .\converted\game3_13.dat --target legacy --round-time nearest
-```
+已发布的 v4.0.x 使用 DAT64 v5.1，历史 DFU 的 v4 升级目标也是 v5.1。独立 [PvzDevTools](https://github.com/YuHao2006/PvzDevTools) 的 v6.2 支持仍在[改版待办](mod-port-todo.md)。开发测试可使用仓库配套的[无尽起始档](../android/app/src/main/assets/bundled-saves/game1_58.dat64)。
 
-手动转换器支持原版 1073 DAT、DAT64 v1、v2、v4、v5.1；游戏只直接解析 v5.1，v4 自动走 DFU。目标参数为 legacy|dat64-v1|dat64-v2|dat64-v4|dat64-v5。原版 DAT 默认生成 v5.1；DAT64 默认导出原版 DAT。导出旧单位时间要求精确可表示，只有显式 nearest 允许最接近舍入，超出范围仍拒绝。
-
-无参数批量模式扫描转换器所在目录，成功后删除该批输入、失败保留；备份后再明确使用这一模式。正常游戏自动升级不调用此批处理入口。
-
-## 文件与协议
-
-- users.dat：用户摘要；user<ID>.dat64：玩家详情，不随关卡版本改号。
-- game<ID>_<mode>.dat64：关卡快照，模式编号来自文件名。冒险模式共用模式 0 的槽位，具体冒险进度属于用户详情。
-- 图形句柄、原生指针和派生绘制缓存不入档。按字段序列化，C++ 对象 sizeof 不是磁盘协议。
-- DAT64 头固定 48 字节、小端；magic PVZDAT64，major 位于 8，schema 位于 36，minor 位于 40。当前分别为 5、0x10747、1。
-- 文件长度、结束标记、池代次、拥有关系和跨对象引用均需有效。当前不校验内容 CRC/哈希，修改合法字段无需重算。
-- 当前 11 池为 Zombie、Plant、Projectile、Coin、LawnMower、GridItem、ParticleSystem、ParticleEmitter、Particle、Reanimation、Attachment。旧非空 Trail 池没有运行时对应物，转换拒绝。
-
-## 实现与核对
-
-游戏协议见 LevelSaveFormat.h、V7SaveSchema.h、SaveRecordMapping.h 与 SaveGame.cpp；独立 DFU 源码在 [PvzDevTools](https://github.com/YuHao2006/PvzDevTools)。时间字段迁移清单见 [v5 审计](research/time-deadline-v5-audit.md)。
-
-已验证原版起点转换、真实 v4 自动升级、当前 v5.1 跳过修复、损坏输入与缺失模块不覆盖原档，以及 DLL / 独立 wasm 的转换输出一致。植物修复仅发生在 v4 升级中，正确的当前格式不会被额外扫描或改写。
+源码入口包含[头部识别](../pvzPerf/Lawn/System/LevelSaveFormat.h)、[池记录](../pvzPerf/Lawn/System/PoolRecords.h)、[序列化](../pvzPerf/Lawn/System/SaveGame.cpp)和[续关处理](../pvzPerf/LawnApp.cpp)。

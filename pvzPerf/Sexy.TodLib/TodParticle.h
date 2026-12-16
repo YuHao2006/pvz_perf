@@ -27,7 +27,7 @@ using namespace Sexy;
 
 inline constexpr unsigned int PARTICLE_CLUSTER_CAPACITY = 1024U;
 inline constexpr unsigned PARTICLE_EMITTER_CAPACITY = 1024;
-inline constexpr unsigned PARTICLE_POOL_CAPACITY = 4096;
+inline constexpr unsigned PARTICLE_POOL_CAPACITY = 2048;
 inline constexpr unsigned MAX_PARTICLES_PER_EMITTER = 256;
 inline constexpr int MAX_EMITTERS_PER_CLUSTER = 64;
 

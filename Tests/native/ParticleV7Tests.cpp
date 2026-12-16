@@ -839,26 +839,28 @@ void TestParticleCapacity()
 {
     Scene scene;
     auto& holder = scene.holder;
-    TodEmitterDefinition defs[16];
+    constexpr int emitterCount = PARTICLE_POOL_CAPACITY / MAX_PARTICLES_PER_EMITTER;
+    TodEmitterDefinition defs[emitterCount];
     for (auto& def : defs)
         def = scene.emitter;
     scene.definition.mEmitterDefs = defs;
-    scene.definition.mEmitterDefCount = 16;
+    scene.definition.mEmitterDefCount = emitterCount;
     auto* cluster = holder.AllocParticleClusterFromDef(100, 200, BoardDrawPlacement::BeforeBackdrop(),
         &scene.definition, ParticleEffect::PARTICLE_NONE, 0);
     Require(cluster != nullptr, "Cannot create capacity fixture");
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < emitterCount; ++i)
     {
         auto* emitter = cluster->EmitterRosterEmitterAt(i);
         for (unsigned j = 0; j < MAX_PARTICLES_PER_EMITTER; ++j)
             Require(emitter->SpawnParticle(0, 1, 0) != nullptr, "Particle capacity lost");
         Require(!emitter->SpawnParticle(0, 1, 0), "Exceeded emitter limit");
     }
-    Require(holder.mParticles.mSize == 4096 && !scene.Spawn() && scene.data.mPeakParticles == 4096,
+    Require(holder.mParticles.mSize == PARTICLE_POOL_CAPACITY && !scene.Spawn() &&
+            scene.data.mPeakParticles == PARTICLE_POOL_CAPACITY,
             "Pool overflow or incorrect peak");
-    auto* last = cluster->EmitterRosterEmitterAt(15);
+    auto* last = cluster->EmitterRosterEmitterAt(emitterCount - 1);
     const auto expired = last->ParticleRosterIDAt(0);
-    const auto surviving = last->ParticleRosterIDAt(255);
+    const auto surviving = last->ParticleRosterIDAt(MAX_PARTICLES_PER_EMITTER - 1);
     while (last->ParticleRosterCount() > 32)
         last->DeleteParticle(last->ParticleRosterParticleAt(0));
     Require(!holder.mParticles.DataArrayTryToGet(expired) && last->ParticleRosterIDAt(31) == surviving,
@@ -867,7 +869,8 @@ void TestParticleCapacity()
             "Growing a roster reordered live particles");
     cluster->Update(1, 1, 0);
     holder.mParticleClusters.Free(cluster);
-    Require(!holder.mParticles.mSize && scene.data.mPeakParticles == 4096, "Particle teardown or peak lost");
+    Require(!holder.mParticles.mSize &&
+            scene.data.mPeakParticles == PARTICLE_POOL_CAPACITY, "Particle teardown or peak lost");
 }
 
 void TestEmitterSlotOrder()

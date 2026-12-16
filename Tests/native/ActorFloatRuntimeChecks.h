@@ -362,7 +362,7 @@ inline void SharedClockConsumers(Board& board)
     board.mFlagRaiseCounter.Arm(board.mFieldTimeNs, 4);
     board.mProgressMeterWidth = 0;
     board.mLevelTimeNs = 49'999'999;
-    const auto expectedFlag = Sexy::TimeCounter::Encode(4) - 1;
+    const auto expectedFlag = Sexy::TicksToNs(4) - 1;
     board.mFieldTimeNs += 1;
     board.UpdateProgressMeter(1);
     Require(board.mProgressMeterWidth == 0, "Progress event fired before its nanosecond boundary");

@@ -559,8 +559,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         }
         return state;
     };
-    board.mEffectCounter.mNanoseconds = 9'876'543'210;
-    board.mEffectCounter.mPreviousNanoseconds = board.mEffectCounter.mNanoseconds;
+    board.mEffectTimeNs = 9'876'543'210;
     // Saving must preserve the last processed pose, including paused probes,
     // while the manager's visual clock advances without sampling animations.
     holder->mVisualTimeNs = ReanimClock::Add(holder->mVisualTimeNs, 9'123'456'789);
@@ -660,7 +659,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     holder->mVisualTimeNs += 17'123'456'789;
     Require(LawnLoadGame(&board, roundtrip), "Production v4 roundtrip reload failed");
     Require(board.mLevelTimeNs == savedBoardTime &&
-        board.mEffectCounter.mNanoseconds == 9'876'543'210,
+        board.mEffectTimeNs == 9'876'543'210,
         "Raw level-clock load overwrote its adjacent effect counter with a removed previous sample");
     resetParticleTimes();
     Require(exactSnapshot() == exactBefore, "Native v4 reload changed exact time, motion or random state");

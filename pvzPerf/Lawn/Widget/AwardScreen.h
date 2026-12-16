@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "ConstEnums.h"
 #include "widget/Widget.h"
 using namespace Sexy;
@@ -35,7 +35,6 @@ public:
 	GameButton*							mContinueButton;		//+GOTY @Patoke: 0xA8
 	bool								mShowStartButtonAfterAchievements;	//+GOTY @Patoke: 0xAC
 	bool								mShowMenuButtonAfterAchievements;	//+GOTY @Patoke: 0xAD
-	Sexy::TimeCounter									mAchievementAnimTime;	//+GOTY @Patoke: 0xBC
 	bool								mShowingAchievements;	//+GOTY @Patoke: 0xD8
 	std::vector<AchievementScreenItem>	mAchievementItems;		//+GOTY @Patoke: 0xC0
 

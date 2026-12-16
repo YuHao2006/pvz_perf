@@ -165,7 +165,7 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
                 Check(app.mBoard==&board,"Opening replaced its Board unexpectedly");
             }
             if(app.mGameScene!=SCENE_PLAYING) {
-                std::cerr<<"Opening timeout scene="<<int(app.mGameScene)<<" movie="<<movie.mCutsceneTime.mNanoseconds
+                std::cerr<<"Opening timeout scene="<<int(app.mGameScene)<<" movie="<<movie.mCutsceneTimeNs
                     <<" dave="<<app.mCrazyDaveMessageIndex<<" tutorial="<<int(board.mTutorialState)
                     <<" choosing="<<movie.mSeedChoosing<<'\n';
                 throw std::runtime_error("Opening failed to reach Playing within sixty simulated seconds");

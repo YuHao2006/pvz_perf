@@ -27,12 +27,12 @@ int main()
     FIELD(mZombieHealthWaveStart);
     FIELD(mNextZombieWaveTimeNs);
     FIELD(mZombieWaveCountdownDurationNs);
-    FIELD(mHugeWaveCountDown);
+    FIELD(mHugeWaveCueLimitNs);
     FIELD(mLevelComplete);
     FIELD(mBoardFadeOutCounter);
     FIELD(mNextSurvivalStageCounter);
     FIELD(mLevelAwardSpawned);
-    FIELD(mTimeStopCounter);
+    FIELD(mTimeStopEnd);
     FIELD(mZombiesInWave);
 #undef FIELD
     std::printf(",\"zombieSize\":%zu,\"zombieSlotSize\":%zu,\"zombieFields\":{",

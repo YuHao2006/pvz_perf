@@ -414,7 +414,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 value.mHelmHealth, value.mHelmMaxHealth, value.mShieldType, value.mShieldHealth,
                 value.mShieldMaxHealth, value.mFlyingHealth, value.mUseLadderCol, value.mLastPortalX,
                 value.mRelatedZombieID, value.mBodyReanimID, value.mMoweredReanimID, value.mAttachmentID,
-                value.mAnimFrames, value.mFrame, value.mPhaseCounter.mEndNs, value.mAnimCounter.mNanoseconds,
+                value.mAnimFrames, value.mFrame, value.mPhaseCounter.mEndNs, value.mSpritePhaseNs,
                 value.mGroanCounter.mEndNs, value.mSummonCounter.mEndNs, value.mSpriteFramePeriodNs,
                 value.mBirthTimeNs, value.mFadeEndTimeNs, value.mChilledEndTimeNs, value.mButteredEndTimeNs,
                 value.mIceTrapEndTimeNs, value.mYuckyFaceStartTimeNs, value.mShotFlashEndTimeNs,
@@ -422,8 +422,6 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 value.mRootOriginX, value.mRootBindingGeneration, value.mRootScale);
             for (auto* motion : {&value.mVelocityX, &value.mVelocityY, &value.mAltitudeMotion})
                 fields(motion->origin, motion->startTimeNs, motion->rate, motion->bound);
-            if constexpr (Reading)
-                value.mAnimCounter.mPreviousNanoseconds = value.mAnimCounter.mNanoseconds;
         }
         if constexpr (Reading)
         {

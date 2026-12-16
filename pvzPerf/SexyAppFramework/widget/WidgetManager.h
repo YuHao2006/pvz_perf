@@ -84,7 +84,8 @@ public:
 	int						mLastMouseY;
 	int						mDownButtons;
 	int						mActualDownButtons;
-	std::uint32_t			mLastInputUpdateCnt;
+	std::uint64_t           mUpdatePass = 0;
+	std::int64_t            mLastInputTimeNs;
 	
 	bool					mKeyDown[0xFF];
 	int						mLastDownButtonId;	

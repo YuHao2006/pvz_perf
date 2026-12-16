@@ -2,7 +2,7 @@
 #include <span>
 #include <stdexcept>
 #include <algorithm>
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "GameObject.h"
 #include "Motion.h"
 #include "GameConstants.h"
@@ -205,7 +205,7 @@ public:
     std::int64_t StatusChangeBase(std::int64_t now) const;
     void SetImmobilization(std::int64_t base, std::int64_t iceEnd, std::int64_t butterEnd);
     void RebaseActions(std::int64_t from, std::int64_t to);
-    Sexy::TimeCounter                             mAnimCounter;                               //+0x38
+    std::int64_t                             mSpritePhaseNs;                               //+0x38
     Sexy::Deadline                                mGroanCounter;                              //+0x3C
     // Catapults store ammunition in whole units.
     Sexy::Deadline                                mSummonCounter;                             //+0x114; Catapult uses encoded whole units as ammo, not elapsed time.

@@ -1,5 +1,5 @@
 #include "misc/FrameTiming.h"
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include <cstring>
 #include <cstdlib>
 #include <iostream>
@@ -203,24 +203,27 @@ int main()
             gStepsPerLegacyTick = 1.0 / gUpdateTicks;
             gUpdateIntervalNs = timing.mIntervalNs;
             gLegacyTickPhaseNs = 0;
-            TimeCounter countdown = 150;
-            const auto initialNanoseconds = countdown.mNanoseconds;
+            Deadline countdown{};
+            countdown.Arm(0, 150);
+            std::int64_t nowNs = 0;
+            const auto initialNanoseconds = countdown.mEndNs;
             const auto initialSteps = (initialNanoseconds + timing.mIntervalNs - 1) / timing.mIntervalNs;
             int frames = 0, hit25 = 0, hit50 = 0;
-            while (countdown > 0)
+            while (countdown.Pending(nowNs))
             {
-                --countdown;
+                nowNs += timing.mIntervalNs;
                 ++frames;
-                hit25 += countdown == 25;
-                hit50 += countdown == 50;
+                hit25 += countdown.Crossed(nowNs, 25);
+                hit50 += countdown.Crossed(nowNs, 50);
                 Require(frames <= 2 * static_cast<int>(fps), "Countdown did not terminate");
             }
-            Require(frames == initialSteps && countdown == 0, "Countdown lost sub-tick state");
+            Require(frames == initialSteps && countdown.Due(nowNs), "Countdown lost sub-tick state");
             Require(hit25 == 1 && hit50 == 1, "Attack trigger was repeated or skipped");
             Require(std::abs(frames * timing.mIntervalNs / 1e9 - 1.5) <= 1.0 / fps,
                 "Countdown changed game speed");
 
-            TimeCounter age = 0;
+            std::int64_t ageNs = 0;
+            auto nextPulseNs = TicksToNs(5);
             int pulses = 0, wholeTicks = 0;
             float position = 0;
             float velocity = 1;
@@ -228,8 +231,12 @@ int main()
             {
                 BeginTimedUpdate();
                 wholeTicks += gWholeLegacyTicks;
-                ++age;
-                pulses += age % 5 == 0;
+                ageNs += timing.mIntervalNs;
+                if (ageNs >= nextPulseNs)
+                {
+                    ++pulses;
+                    nextPulseNs += TicksToNs(5);
+                }
                 position += UpdateDelta(3.33f);
                 velocity *= std::max(0.0f, 1.0f - static_cast<float>(gUpdateIntervalNs * 3.0e-9));
             }
@@ -239,18 +246,17 @@ int main()
             Require(velocity >= 0 && std::isfinite(velocity), "Damping became invalid");
             for (int legacy : {0, 1, 25, 150, 725, 1200, 229196})
             {
-                const TimeCounter live = legacy;
-                const int wire = static_cast<int>(live);
+                const auto live = TicksToNs(legacy);
+                const int wire = NsToTicks(live);
                 Require(std::abs(wire - legacy) <= (fps < 100 ? 1 : 0),
                     "Save export leaked runtime step units");
                 unsigned char bytes[8]{};
-                std::memcpy(bytes, &live.mNanoseconds, sizeof(live.mNanoseconds));
+                std::memcpy(bytes, &live, sizeof(live));
                 gUpdateTicks = 1;
                 gStepsPerLegacyTick = 1;
-                TimeCounter restored{};
-                std::memcpy(&restored.mNanoseconds, bytes, sizeof(restored.mNanoseconds));
-                restored.mPreviousNanoseconds = restored.mNanoseconds;
-                Require(restored == wire, "A 100 Hz process could not import the save");
+                std::int64_t restored{};
+                std::memcpy(&restored, bytes, sizeof(restored));
+                Require(NsToTicks(restored) == wire, "A 100 Hz process could not import the save");
                 gUpdateTicks = static_cast<double>(timing.mIntervalNs) / FrameTiming::LegacyTickNs;
                 gStepsPerLegacyTick = 1.0 / gUpdateTicks;
             }

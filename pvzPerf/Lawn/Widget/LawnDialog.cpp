@@ -187,9 +187,10 @@ void LawnDialog::SetButtonDelay(int theDelay)
 //0x457280
 void LawnDialog::Update()
 {
+    const auto previousNs = mWidgetTimeNs;
     Dialog::Update();
     // 1073 0x45ABA0 compares widget age with the delay threshold.
-    if (mButtonDelay >= 0 && mUpdateCnt == static_cast<std::uint32_t>(mButtonDelay))
+    if (mButtonDelay >= 0 && Sexy::CrossedTimeNs(previousNs, mWidgetTimeNs, Sexy::TicksToNs(mButtonDelay)))
     {
         if (mYesButton) mYesButton->SetDisabled(false);
         if (mNoButton) mNoButton->SetDisabled(false);
@@ -207,7 +208,7 @@ void LawnDialog::ButtonPress(int theId)
 //0x457300
 void LawnDialog::ButtonDepress(int theId)
 {
-    if (mButtonDelay < 0 || mUpdateCnt > static_cast<std::uint32_t>(mButtonDelay))
+    if (mButtonDelay < 0 || mWidgetTimeNs > Sexy::TicksToNs(mButtonDelay))
     {
         Dialog::ButtonDepress(theId);
     }

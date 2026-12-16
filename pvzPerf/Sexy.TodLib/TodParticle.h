@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "ParticleClock.h"
 
 #include "generated/ParticleEmitterName.h"

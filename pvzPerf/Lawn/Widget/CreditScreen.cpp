@@ -330,7 +330,7 @@ CreditScreen::CreditScreen(LawnApp* theApp)
     mBrainPosX = 0.0f;
     mBrainPosY = 0.0f;
     mCreditsPhase = CreditsPhase::CREDITS_MAIN1;
-    mCreditsPhaseCounter = 0;
+    mCreditsEndStartNs = 0;
     mDrawBrain = false;
 
 	mMainMenuButton = MakeButton(CreditScreen::Credits_Button_MainMenu, this, gStr.CREDITS_MAIN_MENU_BUTTON);
@@ -753,7 +753,7 @@ void CreditScreen::DrawOverlay(Graphics* g)
 {
     if (mCreditsPhase == CreditsPhase::CREDITS_END)
     {
-        int aFadeAlpha = TodAnimateCurveNs(500'000'000, 1'000'000'000, mCreditsPhaseCounter.mNanoseconds, 255, 0, Curves::Linear);
+        int aFadeAlpha = TodAnimateCurveNs(500'000'000, 1'000'000'000, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs - mCreditsEndStartNs, 255, 0, Curves::Linear);
         if (aFadeAlpha > 0)
         {
             g->mColor = Color(0, 0, 0, aFadeAlpha);
@@ -1606,12 +1606,13 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         if (aCreditsReanim->mLoopCount > 0)
         {
             mCreditsPhase = CreditsPhase::CREDITS_END;
+            mCreditsEndStartNs = visualNowNs;
         }
         break;
     }
     case CreditsPhase::CREDITS_END: {
-        mCreditsPhaseCounter.AddNanoseconds(static_cast<std::int64_t>(deltaNs));
-        if (mCreditsPhaseCounter == 50)
+        const auto revealNs = Sexy::Deadline::Add(mCreditsEndStartNs, Sexy::TicksToNs(50));
+        if (Sexy::CrossedTimeNs(visualNowNs - static_cast<std::int64_t>(deltaNs), visualNowNs, revealNs))
         {
             mMainMenuButton->SetVisible(true);
             mReplayButton->SetVisible(true);
@@ -1648,7 +1649,7 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
 {
     mMainMenuButton->SetVisible(false);
     mReplayButton->SetVisible(false);
-    mCreditsPhaseCounter = 0;
+    mCreditsEndStartNs = 0;
     mApp->mEffectSystem->EffectSystemFreeAll();
 
     Reanimation* aReanim;
@@ -1763,6 +1764,8 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
     }
 
     mCreditsPhase = thePhase;
+    if (thePhase == CreditsPhase::CREDITS_END)
+        mCreditsEndStartNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     mTimerSinceStart.SetStartTime(aJumpMilliseconds);
 }
 

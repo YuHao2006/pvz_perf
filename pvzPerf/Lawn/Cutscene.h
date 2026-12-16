@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "misc/KeyCodes.h"
 #include "Zombie.h"
 #include <vector>
@@ -15,7 +15,7 @@ public:
     std::vector<ParticleClusterID> mVisualParticleIDs; // Cutscene-owned effects; never part of the level save.
     LawnApp*                    mApp;                             //+0x0
     Board*                      mBoard;                           //+0x4
-    Sexy::TimeCounter                         mCutsceneTime;                    //+0x8
+    std::int64_t                         mCutsceneTimeNs;                    //+0x8
     int                         mSodTime;                         //+0xC
     int                         mReadySetPlantTime;               //+0x14
     int                         mFogTime;                         //+0x18
@@ -42,7 +42,7 @@ public:
     void                        Update();
     TodParticleCluster*           AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect);
     void                        UpdateVisualParticles(std::int64_t nowNs, std::uint64_t clockDeltaNs, bool simulate);
-    void                        AnimateBoard();
+    void                        AnimateBoard(std::int64_t previousNs);
     void                        UpdateSeedChooserCamera();
     /*inline*/ void             StartSeedChooser();
     /*inline*/ void             EndSeedChooser();
@@ -53,7 +53,7 @@ public:
     /*inline*/ bool             IsSurvivalRepick();
     /*inline*/ bool             IsAfterSeedChooser();
     void                        AddFlowerPots();
-    void                        UpdateZombiesWon();
+    void                        UpdateZombiesWon(std::int64_t previousNs);
     void                        StartZombiesWon();
     /*inline*/ bool             ShowZombieWalking();
     /*inline*/ bool             IsCutSceneOver();
@@ -85,7 +85,7 @@ public:
     void                        LoadUpsellChallengeScreen();
     void                        LoadUpsellBoardRoof();
     void                        DrawUpsell(Graphics* g);
-    void                        UpdateIntro();
+    void                        UpdateIntro(std::int64_t previousNs);
     void                        DrawIntro(Graphics* g);
     /*inline*/ bool             ShouldRunUpsellBoard();
 };

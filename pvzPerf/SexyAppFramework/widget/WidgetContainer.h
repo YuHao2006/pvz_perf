@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "Common.h"
 #include "misc/Rect.h"
 #include "misc/Flags.h"
@@ -24,8 +24,8 @@ public:
 
 	bool					mUpdateIteratorModified;
 	WidgetList::iterator	mUpdateIterator;
-	Sexy::UnsignedTimeCounter			mLastWMUpdateCount;
-	Sexy::UnsignedTimeCounter			mUpdateCnt;
+	std::uint64_t			mLastManagerPass;
+	std::int64_t			mWidgetTimeNs;
 	bool					mDirty;
 	int						mX;
 	int						mY;

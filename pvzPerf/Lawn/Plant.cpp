@@ -1789,7 +1789,7 @@ void Plant::UpdateSpikeweed(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     if (mState == PlantState::STATE_SPIKEWEED_ATTACKING)
     {
         // A single owner interval may contain both damage pulses and expiry.
-        // Consume the pulses first; TimeCounter equality includes crossed points.
+        // Consume all pulses crossed in this interval first.
         if (mSeedType == SeedType::SEED_SPIKEROCK)
         {
             if (mStateCountdown.Crossed(ownerNowNs, 70))
@@ -3010,7 +3010,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
             {
                 // Bowling and ZenGarden are mutually exclusive: this original
                 // auxiliary slot counts impacts here, in legacy integer units.
-                mZenProductionCountdown.mEndNs += Sexy::TimeCounter::Encode(1);
+                mZenProductionCountdown.mEndNs += Sexy::TicksToNs(1);
                 // B 形态 -> 常量表 kBowlingBounceCoins（原 4 支链合并）：行序 =
                 // impact count-2 直下标（==2/==3/==4 各一槽，>=5 收敛末槽）；
                 // 四支共有的 SPAWN_SUN 音效提至分发前；>=5 支的成就发放为唯一

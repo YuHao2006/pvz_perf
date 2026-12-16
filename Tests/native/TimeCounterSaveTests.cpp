@@ -15,7 +15,7 @@
 #include "Sexy.TodLib/Attachment.h"
 #include "Sexy.TodLib/Reanimator.h"
 #include "Sexy.TodLib/TodParticle.h"
-#include "Lawn/System/TimeCounterFields.h"
+#include "Lawn/System/TimeFields.h"
 #include "Lawn/System/LevelSaveFormat.h"
 #include "misc/FrameTiming.h"
 #include <array>
@@ -53,34 +53,32 @@ void Configure(unsigned int fps)
 
 void CheckDancerClockConversion()
 {
-    // Production GetDancerFrame reads the app clock through its legacy modulo
-    // operator. Check that variable <=10ms steps retain the same 100/200ms
-    // frame windows, including the cycle boundary where modulo synthesizes 0.
+    // The dancer clock retains the unsigned 32-bit legacy cycle.
     static constexpr unsigned long long steps[]{
         10'000'000, 1'000'000, 4'000'000, 3'333'333, 9'000'000,
         7'000'000, 1, 9'999'999, 5'123'456
     };
     for (const auto [length, frames] : {std::pair{20, 23}, std::pair{10, 11}})
     {
-        Sexy::UnsignedTimeCounter clock = 0;
+        std::uint64_t clock = 0;
         unsigned long long elapsed = 0;
         for (unsigned int i = 0; i < 50'000; ++i)
         {
             Sexy::gUpdateIntervalNs = steps[i % std::size(steps)];
-            ++clock;
+            Sexy::AdvanceLegacyClock(clock, Sexy::gUpdateIntervalNs);
             elapsed += Sexy::gUpdateIntervalNs;
-            const auto actual = (clock % (length * frames)) / length;
+            const auto actual = static_cast<int>((clock / Sexy::TicksToNs(length)) % frames);
             const auto expected = (elapsed / (length * 10'000'000ULL)) % frames;
             Require(actual == expected, "Dancer frame changed under variable nanosecond steps");
         }
         unsigned int originalTicks = UINT32_MAX - 10;
-        clock = originalTicks;
+        clock = Sexy::TicksToNs(originalTicks);
         Sexy::gUpdateIntervalNs = 10'000'000;
         for (int i = 0; i < 32; ++i)
         {
             ++originalTicks;
-            ++clock;
-            Require((clock % (length * frames)) / length ==
+            Sexy::AdvanceLegacyClock(clock, Sexy::gUpdateIntervalNs);
+            Require(static_cast<int>((clock / Sexy::TicksToNs(length)) % frames) ==
                 int((originalTicks % (length * frames)) / length),
                 "Dancer frame changed at original unsigned app-counter wrap");
         }
@@ -92,7 +90,7 @@ template<class T>
 void CheckRecord()
 {
     std::vector<std::pair<size_t, bool>> nativeFields;
-    VisitTimeCounterOffsets<T>([&](size_t offset, bool isUnsigned) {
+    VisitTimeOffsets<T>([&](size_t offset, bool isUnsigned) {
         // Inventory entries point at a 64-bit nanosecond value. Some are
         // absolute timestamps, others are the first member of a duration wrapper.
         constexpr size_t width = sizeof(std::int64_t);
@@ -129,10 +127,10 @@ void CheckRecord()
 
 void CheckRuntime()
 {
-    static_assert(sizeof(Sexy::TimeCounter::Nanoseconds) == 8);
-    static_assert(sizeof(Sexy::UnsignedTimeCounter::Nanoseconds) == 8);
-    static_assert(sizeof(Sexy::MillisecondCounter::Nanoseconds) == 8);
-    static_assert(sizeof(Sexy::SecondCounter::Nanoseconds) == 8);
+    static_assert(sizeof(Sexy::Deadline) == 8);
+    static_assert(sizeof(Zombie::mSpritePhaseNs) == 8);
+    static_assert(sizeof(Board::mEffectTimeNs) == 8);
+    static_assert(sizeof(Board::mPlayTimeActiveNs) == 8);
     static_assert(std::is_same_v<decltype(Board::mLevelTimeNs), std::uint64_t>);
     static_assert(std::is_same_v<decltype(GameObject::mX), float>);
     static_assert(std::is_same_v<decltype(GameObject::mY), float>);
@@ -141,118 +139,73 @@ void CheckRuntime()
     {
         Configure(fps);
         const auto interval = static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
-        Sexy::TimeCounter elapsed = 0;
+        Sexy::Deadline expiry{};
+        expiry.Arm(0, 3);
+        std::int64_t nowNs = 0;
         for (unsigned step = 1; step <= fps; ++step)
         {
-            ++elapsed;
-            Require(elapsed.mNanoseconds == interval * step,
-                "Increment rounded the configured update interval");
+            nowNs = Sexy::Deadline::Add(nowNs, interval);
+            Require(nowNs == interval * step, "Updating rounded the configured interval");
         }
-        Sexy::TimeCounter remaining = 3;
-        for (unsigned step = 0; step < fps && remaining > 0; ++step) --remaining;
-        Require(remaining.mNanoseconds == 0, "Countdown skipped exact expiry");
-        Sexy::TimeCounter reversible = 100;
-        const auto initial = reversible.mNanoseconds;
-        ++reversible;
-        Require(reversible.mNanoseconds == initial + interval, "Increment lost nanoseconds");
-        --reversible;
-        Require(reversible.mNanoseconds == initial, "Increment/decrement did not reverse exactly");
-        Sexy::TimeCounter longRunning{};
-        longRunning.mNanoseconds = 123'456'789'123'456'789LL;
-        longRunning.mPreviousNanoseconds = longRunning.mNanoseconds;
-        const auto longInitial = longRunning.mNanoseconds;
-        ++longRunning;
-        Require(longRunning.mNanoseconds == longInitial + interval,
-            "Long-running signed counter lost integer nanosecond precision");
-        --longRunning;
-        Require(longRunning.mNanoseconds == longInitial,
-            "Long-running signed counter did not reverse exactly");
-        Sexy::TimeCounter sentinel = -1;
-        Require(sentinel.mNanoseconds == -10'000'000 && sentinel == -1,
-            "Negative sentinel was not represented exactly");
+        Require(expiry.Remaining(nowNs) == 0, "Expiry skipped zero");
+        constexpr std::int64_t longStart = 123'456'789'123'456'789LL;
+        Require(Sexy::Deadline::Add(longStart, interval) - interval == longStart,
+            "Long-running clock lost integer nanosecond precision");
+        Sexy::Deadline disabled{};
+        disabled.Arm(nowNs, -1);
+        Require(disabled.mEndNs == -10'000'000 && !disabled.Due(nowNs),
+            "Negative sentinel was not preserved");
         for (const int threshold : {1, 3, 7, 25, 50})
         {
-            Sexy::TimeCounter increasing = 0;
-            Sexy::TimeCounter decreasing = 100;
-            unsigned upHits = 0;
-            unsigned downHits = 0;
-            for (unsigned step = 0; step < fps + 1; ++step)
+            Sexy::Deadline end{};
+            end.Arm(0, 100);
+            unsigned upHits = 0, downHits = 0;
+            for (unsigned step = 0; step <= fps; ++step)
             {
-                ++increasing;
-                --decreasing;
-                if (increasing == threshold) ++upHits;
-                if (decreasing == threshold) ++downHits;
+                const auto start = step * interval;
+                if (Sexy::CrossedTimeNs(start, start + interval, Sexy::TicksToNs(threshold))) ++upHits;
+                if (end.Crossed(start + interval, threshold)) ++downHits;
             }
-            Require(upHits == 1 && downHits == 1,
-                "Threshold equality skipped a crossed boundary or fired twice");
+            Require(upHits == 1 && downHits == 1, "A threshold was skipped or fired twice");
         }
-        // Periodic scheduling tests a crossed boundary; an integer conversion
-        // of a sub-tick counter would fire repeatedly inside the same tick.
-        Sexy::TimeCounter periodic = 0;
-        unsigned firings = 0;
-        for (unsigned step = 0; step < fps; ++step)
+        constexpr auto period = Sexy::TicksToNs(7);
+        for (std::int64_t origin : {std::int64_t(0), longStart})
         {
-            ++periodic;
-            if (periodic % 7 == 0) ++firings;
+            auto next = Sexy::Deadline::Add(origin, period);
+            unsigned hits = 0;
+            for (unsigned step = 1; step <= fps; ++step)
+                if (origin + step * interval >= next)
+                {
+                    next += period;
+                    ++hits;
+                }
+            Require(hits == nowNs / period, "Periodic schedule drifted");
         }
-        const auto expected = static_cast<unsigned>(periodic.mNanoseconds / 70'000'000);
-        Require(firings == expected, "Periodic event fired multiple times per crossed boundary");
-        Sexy::TimeCounter periodicDown = 100;
-        unsigned downFirings = 0;
-        for (unsigned step = 0; step < fps && periodicDown > 0; ++step)
-        {
-            --periodicDown;
-            if (periodicDown % 7 == 0) ++downFirings;
-        }
-        const auto remainingPeriods = static_cast<unsigned>(
-            (periodicDown.mNanoseconds + 69'999'999) / 70'000'000);
-        Require(downFirings == 15 - remainingPeriods,
-            "Decreasing periodic event missed a boundary or fired twice");
-        Sexy::TimeCounter longPeriodic{};
-        longPeriodic.mNanoseconds = 123'456'789'123'456'789LL;
-        longPeriodic.mPreviousNanoseconds = longPeriodic.mNanoseconds;
-        const auto firstPeriod = longPeriodic.mNanoseconds / 70'000'000;
-        unsigned longFirings = 0;
-        for (unsigned step = 0; step < fps; ++step)
-        {
-            ++longPeriodic;
-            if (longPeriodic % 7 == 0) ++longFirings;
-        }
-        Require(longFirings == static_cast<unsigned>(
-            longPeriodic.mNanoseconds / 70'000'000 - firstPeriod),
-            "Long-running periodic scheduling lost integer precision");
-        constexpr std::int64_t farBoundary = 70'000'000LL * 1'000'000'000;
-        Sexy::TimeCounter nearBoundary{};
-        nearBoundary.mPreviousNanoseconds = farBoundary - 2;
-        nearBoundary.mNanoseconds = farBoundary - 1;
-        Require(nearBoundary % 7 != 0, "One-nanosecond-distance periodic test fired before boundary");
-        nearBoundary.mPreviousNanoseconds = farBoundary - 1;
-        nearBoundary.mNanoseconds = farBoundary;
-        Require(nearBoundary % 7 == 0, "Exact large periodic boundary was missed");
-        Sexy::UnsignedTimeCounter wrapped = 0;
-        --wrapped;
+        Sexy::Deadline decreasing{};
+        decreasing.Arm(0, 100);
+        unsigned downHits = 0;
+        for (unsigned step = 1; step <= fps; ++step)
+            for (int offset = 0; offset <= 100; offset += 7)
+                downHits += decreasing.Crossed(step * interval, offset);
+        Require(downHits == 15 - (decreasing.Remaining(nowNs) + period - 1) / period,
+            "Periodic countdown skipped a threshold");
+        constexpr std::int64_t farBoundary = period * 1'000'000'000;
+        Require(!Sexy::CrossedTimeNs(farBoundary - 2, farBoundary - 1, farBoundary) &&
+            Sexy::CrossedTimeNs(farBoundary - 1, farBoundary, farBoundary) &&
+            !Sexy::CrossedTimeNs(farBoundary, farBoundary, farBoundary),
+            "An exact event boundary was missed or replayed");
         constexpr std::uint64_t modulus = 4294967296ULL * 10'000'000ULL;
-        Require(wrapped.mNanoseconds == modulus - Sexy::gUpdateIntervalNs,
-            "Unsigned counter lost its legacy wrap period");
-        ++wrapped;
-        Require(wrapped.mNanoseconds == 0, "Unsigned counter failed to wrap to zero");
+        std::uint64_t wrapped = modulus - interval;
+        Sexy::AdvanceLegacyClock(wrapped, interval);
+        Require(wrapped == 0, "Dancer clock failed to wrap to zero");
         std::uint64_t battle = modulus - 1;
-        battle += Sexy::gUpdateIntervalNs;
-        Require(battle == modulus - 1 + Sexy::gUpdateIntervalNs,
-            "Battle clock wrapped at the legacy unsigned 32-bit tick boundary");
-        Sexy::SecondCounter seconds = 3;
-        Sexy::MillisecondCounter milliseconds = 3;
-        Require(seconds.mNanoseconds == 3'000'000'000LL &&
-            milliseconds.mNanoseconds == 3'000'000LL, "Non-tick field units were confused");
-        // Switching FPS changes future advancement only. Values are not scaled
-        // when imported/exported or when changing the update cadence.
-        Sexy::TimeCounter precise{};
-        precise.mNanoseconds = 123'456'789;
-        precise.mPreviousNanoseconds = precise.mNanoseconds;
+        battle += interval;
+        Require(battle == modulus - 1 + interval, "Battle time wrapped at the legacy boundary");
+        Sexy::Deadline precise{123'456'789};
         for (const unsigned destination : {60u, 100u, 144u, 240u, 250u, 1000u})
         {
             Configure(destination);
-            Require(precise.mNanoseconds == 123'456'789, "Changing FPS changed stored time");
+            Require(precise.mEndNs == 123'456'789, "Changing FPS changed stored time");
         }
     }
 }

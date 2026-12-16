@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "ConstEnums.h"
 #include "GameConstants.h"
 #include "Sexy.TodLib/FilterEffect.h"

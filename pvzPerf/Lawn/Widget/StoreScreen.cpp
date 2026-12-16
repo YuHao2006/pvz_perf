@@ -147,7 +147,7 @@ StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STOR
 {
 	mApp = theApp;
     mClip = false;
-    mStoreTime = 0;
+    mStoreTimeNs = 0;
     mBubbleCountDown.Arm(mBubbleTimeNs, 0);
     mBubbleClickToContinue = false;
     mAmbientSpeechCountDown.Arm(mAmbientTimeNs, 200);
@@ -556,7 +556,7 @@ void StoreScreen::Draw(Graphics* g)
     g->mLinearBlend = true;
     mDrawnOnce = true;
 
-    int aStoreSignPosY = TodAnimateCurveNs(500'000'000, 1'100'000'000, mStoreTime.mNanoseconds, -150, 0, Curves::EaseInOut);
+    int aStoreSignPosY = TodAnimateCurveNs(500'000'000, 1'100'000'000, mStoreTimeNs, -150, 0, Curves::EaseInOut);
     if (mApp->IsNight())
     {
         g->DrawImage(Sexy::IMAGE_STORE_BACKGROUNDNIGHT,
@@ -762,7 +762,7 @@ void StoreScreen::StorePreload()
 
 bool StoreScreen::CanInteractWithButtons()
 {
-    return mStoreTime >= 120 && !mBubbleClickToContinue && !mPurchaseDialoguePending &&
+    return mStoreTimeNs >= Sexy::TicksToNs(120) && !mBubbleClickToContinue && !mPurchaseDialoguePending &&
         mHatchTimer.Due(mHatchTimeNs) && !mWaitForDialog;
 }
 
@@ -793,7 +793,7 @@ void StoreScreen::Update()
         return;
     }
 
-    mStoreTime++;
+    mStoreTimeNs = Sexy::Deadline::Add(mStoreTimeNs, Sexy::gUpdateIntervalNs);
     if (mApp->mCrazyDaveState != CRAZY_DAVE_OFF && mApp->mCrazyDaveState != CRAZY_DAVE_ENTERING)
     {
         if (mHatchTimer.Pending(mHatchTimeNs))
@@ -807,7 +807,7 @@ void StoreScreen::Update()
             mNextButton->mY -= mShakeY;
 
             /*
-            if (mHatchTimer.Remaining(mHatchTimeNs) <= Sexy::TimeCounter::Encode(35))
+            if (mHatchTimer.Remaining(mHatchTimeNs) <= Sexy::TicksToNs(35))
             {
                 if (mHatchTimer.Due(mHatchTimeNs))
                 {
@@ -831,7 +831,7 @@ void StoreScreen::Update()
             else
             {
                 mShakeX = 0;
-                if (mHatchTimer.Remaining(mHatchTimeNs) > Sexy::TimeCounter::Encode(35))
+                if (mHatchTimer.Remaining(mHatchTimeNs) > Sexy::TicksToNs(35))
                 {
                     mShakeY = RandRangeInt(1, 3);
                 }

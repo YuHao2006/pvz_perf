@@ -2198,9 +2198,9 @@ void Challenge::UpdateStormyNight()
     if (mBoard->mPaused)
     {
         const auto remaining = mChallengeStateCounter.Remaining(mStateTimeNs);
-        if (remaining == Sexy::TimeCounter::Encode(1))
+        if (remaining == Sexy::TicksToNs(1))
             return;
-        if (mStormDarkFramePending || (firstFlash && remaining == Sexy::TimeCounter::Encode(150)))
+        if (mStormDarkFramePending || (firstFlash && remaining == Sexy::TicksToNs(150)))
         {
             mStormDarkFramePending = false;
             mChallengeStateCounter.Arm(mStateTimeNs, 1);
@@ -3384,7 +3384,7 @@ void Challenge::DrawRain(Graphics* g)
 	// 负分数经曲线钳制回起点。曾改 uint 读取取"模恒非负"——0x80000000 起的计数器
 	// 无符号取模为正、雨纹相位整体偏移全屏不符 1073（PortableRainCoffeeSmoke
 	// 对拍参照实证）。直接在 ns 中保留同一有符号回卷区间，不先舍入到 tick。
-	const auto aUnsignedTimeNs = mBoard->mEffectCounter.mNanoseconds;
+	const auto aUnsignedTimeNs = mBoard->mEffectTimeNs;
 	const auto aTimeNs = static_cast<std::int64_t>(aUnsignedTimeNs) -
 		(aUnsignedTimeNs >= (std::uint64_t(1) << 31) * 10'000'000
 			? (std::int64_t(1) << 32) * 10'000'000 : 0);
@@ -3420,9 +3420,9 @@ void Challenge::DrawRain(Graphics* g)
 //0x426E90
 void Challenge::DrawStormNight(Graphics* g)
 {
-	if (mChallengeState == STATECHALLENGE_STORM_FLASH_1 && mChallengeStateCounter.Remaining(mStateTimeNs) < Sexy::TimeCounter::Encode(300))
+	if (mChallengeState == STATECHALLENGE_STORM_FLASH_1 && mChallengeStateCounter.Remaining(mStateTimeNs) < Sexy::TicksToNs(300))
 	{
-		if (mChallengeStateCounter.Remaining(mStateTimeNs) > Sexy::TimeCounter::Encode(STORM_FLASH_TIME))
+		if (mChallengeStateCounter.Remaining(mStateTimeNs) > Sexy::TicksToNs(STORM_FLASH_TIME))
 		{
 			DrawStormFlash(g, mChallengeStateCounter.Remaining(mStateTimeNs) - std::int64_t(STORM_FLASH_TIME) * 10'000'000, 255);
 		}
@@ -3431,11 +3431,11 @@ void Challenge::DrawStormNight(Graphics* g)
 			DrawStormFlash(g, mChallengeStateCounter.Remaining(mStateTimeNs), 92);
 		}
 	}
-	else if (mChallengeState == STATECHALLENGE_STORM_FLASH_2 && mChallengeStateCounter.Remaining(mStateTimeNs) < Sexy::TimeCounter::Encode(300))
+	else if (mChallengeState == STATECHALLENGE_STORM_FLASH_2 && mChallengeStateCounter.Remaining(mStateTimeNs) < Sexy::TicksToNs(300))
 	{
 		DrawStormFlash(g, mChallengeStateCounter.Remaining(mStateTimeNs) / 2, 255);
 	}
-	else if (mChallengeState == STATECHALLENGE_STORM_FLASH_3 && mChallengeStateCounter.Remaining(mStateTimeNs) < Sexy::TimeCounter::Encode(150))
+	else if (mChallengeState == STATECHALLENGE_STORM_FLASH_3 && mChallengeStateCounter.Remaining(mStateTimeNs) < Sexy::TicksToNs(150))
 	{
 		DrawStormFlash(g, mChallengeStateCounter.Remaining(mStateTimeNs), 255);
 	}
@@ -5717,7 +5717,7 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 	float aScale = 1.0f;
 	if (mChallengeState == STATECHALLENGE_TREE_JUST_GREW)
 	{
-		if (mChallengeStateCounter.Remaining(mStateTimeNs) > Sexy::TimeCounter::Encode(30))
+		if (mChallengeStateCounter.Remaining(mStateTimeNs) > Sexy::TicksToNs(30))
 		{
 			aCurSize--;
 		}

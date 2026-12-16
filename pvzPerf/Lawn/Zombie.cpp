@@ -252,7 +252,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     mShieldType = ShieldType::SHIELDTYPE_NONE;
     mYuckyFace = false;
     mYuckyFaceStartTimeNs = aStatusNowNs;
-    mAnimCounter = 0;
+    mSpritePhaseNs = 0;
     mGroanCounter.Arm(ownerNowNs, RandRangeInt(300, 400));
     mSpriteFramePeriodNs = 12 * 10'000'000LL;
     mAnimFrames = 12;
@@ -685,7 +685,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
             this->mX = (WIDE_BOARD_WIDTH + 25 + Rand(10));
             this->mRootBindingGeneration = 0;
         }
-        mSummonCounter.mEndNs = Sexy::TimeCounter::Encode(20);
+        mSummonCounter.mEndNs = Sexy::TicksToNs(20);
         if (this->IsOnBoard())
         {
             this->PlayZombieReanim(ownerNowNs, ReanimTrackId::anim_walk, ReanimLoopType::REANIM_LOOP, 0, 5.5f);
@@ -1651,20 +1651,20 @@ void Zombie::UpdateZombieCatapult(std::int64_t ownerNowNs)
         {
             // Catapult reuses this timer slot as an ammunition count. One
             // completed launch consumes one ball, independent of step length.
-            mSummonCounter.mEndNs -= Sexy::TimeCounter::Encode(1);
-            if (mSummonCounter.mEndNs == Sexy::TimeCounter::Encode(4))
+            mSummonCounter.mEndNs -= Sexy::TicksToNs(1);
+            if (mSummonCounter.mEndNs == Sexy::TicksToNs(4))
             {
                 ReanimShowTrack(ReanimTrackId::Zombie_catapult_basketball, RENDER_GROUP_HIDDEN);
             }
-            else if (mSummonCounter.mEndNs == Sexy::TimeCounter::Encode(3))
+            else if (mSummonCounter.mEndNs == Sexy::TicksToNs(3))
             {
                 ReanimShowTrack(ReanimTrackId::Zombie_catapult_basketball2, RENDER_GROUP_HIDDEN);
             }
-            else if (mSummonCounter.mEndNs == Sexy::TimeCounter::Encode(2))
+            else if (mSummonCounter.mEndNs == Sexy::TicksToNs(2))
             {
                 ReanimShowTrack(ReanimTrackId::Zombie_catapult_basketball3, RENDER_GROUP_HIDDEN);
             }
-            else if (mSummonCounter.mEndNs == Sexy::TimeCounter::Encode(1))
+            else if (mSummonCounter.mEndNs == Sexy::TicksToNs(1))
             {
                 ReanimShowTrack(ReanimTrackId::Zombie_catapult_basketball4, RENDER_GROUP_HIDDEN);
             }
@@ -2929,7 +2929,7 @@ void Zombie::UpdateZombieDigger(std::int64_t ownerNowNs, std::int64_t visualNowN
         break;
     }
     case ZombiePhase::PHASE_DIGGER_RISING: {
-        if (this->mPhaseCounter.Remaining(ImmobilizedUntil(ownerNowNs)) > Sexy::TimeCounter::Encode(40))
+        if (this->mPhaseCounter.Remaining(ImmobilizedUntil(ownerNowNs)) > Sexy::TicksToNs(40))
         {
             this->mAltitude =
                 TodAnimateCurveNs(1'300'000'000, 400'000'000, this->mPhaseCounter.Remaining(ImmobilizedUntil(ownerNowNs)), -120, 20, Curves::EaseOut);
@@ -2977,7 +2977,7 @@ void Zombie::UpdateZombieDigger(std::int64_t ownerNowNs, std::int64_t visualNowN
         break;
     }
     case ZombiePhase::PHASE_DIGGER_RISE_WITHOUT_AXE: {
-        if (this->mPhaseCounter.Remaining(ImmobilizedUntil(ownerNowNs)) > Sexy::TimeCounter::Encode(40))
+        if (this->mPhaseCounter.Remaining(ImmobilizedUntil(ownerNowNs)) > Sexy::TicksToNs(40))
         {
             this->mAltitude =
                 TodAnimateCurveNs(1'300'000'000, 400'000'000, this->mPhaseCounter.Remaining(ImmobilizedUntil(ownerNowNs)), -120, 20, Curves::EaseOut);
@@ -5411,7 +5411,10 @@ void Zombie::Animate(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
         return;
     }
 
-    mAnimCounter++;
+    // This timeline advances only while the sprite animates. Durations and
+    // crossings are measured in active time, excluding frozen and held poses.
+    auto beforeNs = mSpritePhaseNs;
+    mSpritePhaseNs = Sexy::Deadline::Add(beforeNs, Sexy::gUpdateIntervalNs);
     if (mYuckyFace)
     {
         UpdateYuckyFace(ownerNowNs);
@@ -5424,11 +5427,11 @@ void Zombie::Animate(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
         {
             aFrameLength = 12;
         }
-        if (mAnimCounter >= mAnimFrames * aFrameLength)
+        if (mSpritePhaseNs >= Sexy::TicksToNs(mAnimFrames * aFrameLength))
         {
-            mAnimCounter = aFrameLength;
+            beforeNs = mSpritePhaseNs = Sexy::TicksToNs(aFrameLength);
         }
-        mFrame = mAnimCounter / aFrameLength;
+        mFrame = Sexy::NsToTicks(mSpritePhaseNs) / aFrameLength;
 
         Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
         if (aBodyReanim)
@@ -5500,11 +5503,11 @@ void Zombie::Animate(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
         }
         else
         {
-            if (mAnimCounter == 4 * aFrameLength)
+            if (Sexy::CrossedTimeNs(beforeNs, mSpritePhaseNs, Sexy::TicksToNs(4 * aFrameLength)))
             {
                 AnimateChewSound(ownerNowNs, visualNowNs, animationNowNs);
             }
-            if (mAnimCounter == 7 * aFrameLength && !mMindControlled)
+            if (Sexy::CrossedTimeNs(beforeNs, mSpritePhaseNs, Sexy::TicksToNs(7 * aFrameLength)) && !mMindControlled)
             {
                 AnimateChewEffect(ownerNowNs);
             }
@@ -5512,11 +5515,11 @@ void Zombie::Animate(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
     }
     else
     {
-        if (mAnimCounter.mNanoseconds >= mAnimFrames * mSpriteFramePeriodNs)
+        if (mSpritePhaseNs >= mAnimFrames * mSpriteFramePeriodNs)
         {
-            mAnimCounter = 0;
+            mSpritePhaseNs = 0;
         }
-        mFrame = static_cast<int>(mAnimCounter.mNanoseconds / mSpriteFramePeriodNs);
+        mFrame = static_cast<int>(mSpritePhaseNs / mSpriteFramePeriodNs);
     }
 }
 
@@ -6382,7 +6385,7 @@ void Zombie::GetDrawPos(ZombieDrawPosition& theDrawPos)
     {
         theDrawPos.mBodyY = -mAltitude;
 
-        if (mPhaseCounter.Remaining(ImmobilizedUntil(ownerNowNs)) > Sexy::TimeCounter::Encode(20))
+        if (mPhaseCounter.Remaining(ImmobilizedUntil(ownerNowNs)) > Sexy::TicksToNs(20))
         {
             theDrawPos.mClipHeight = -mAltitude;
         }
@@ -6432,10 +6435,10 @@ int Zombie::GetDancerFrame(std::int64_t ownerNowNs)
     }
     else
     {
-        return (mApp->mAppCounter % (aFrameLength * aFramesCount)) / aFrameLength;
+        return static_cast<int>((mApp->mDancerClockNs / Sexy::TicksToNs(aFrameLength)) % aFramesCount);
     }
 #else
-    return (mApp->mAppCounter % (aFrameLength * aFramesCount)) / aFrameLength;
+    return static_cast<int>((mApp->mDancerClockNs / Sexy::TicksToNs(aFrameLength)) % aFramesCount);
 #endif
 }
 
@@ -8846,7 +8849,7 @@ void Zombie::HitIceTrap(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
         return;
 
     const int ticks = mInPool ? 300 : cold ? RandRangeInt(300, 400) : RandRangeInt(400, 600);
-    const auto end = Sexy::Deadline::Add(aStatusNowNs, Sexy::TimeCounter::Encode(ticks));
+    const auto end = Sexy::Deadline::Add(aStatusNowNs, Sexy::TicksToNs(ticks));
     SetImmobilization(StatusChangeBase(ownerNowNs), end, mButteredEndTimeNs);
 
     StopZombieSound();
@@ -10057,7 +10060,7 @@ void Zombie::UpdateZombieChimney()
 {
     if (mBoard->mBackground == BackgroundType::BACKGROUND_5_ROOF || mBoard->mBackground == BackgroundType::BACKGROUND_6_BOSS)
     {
-        mAltitude = TodAnimateCurveNs(40'000'000'000LL, 50'000'000'000LL, mBoard->mCutScene->mCutsceneTime.mNanoseconds, 200, 0, Curves::EaseIn);
+        mAltitude = TodAnimateCurveNs(4'000'000'000LL, 5'000'000'000LL, mBoard->mCutScene->mCutsceneTimeNs, 200, 0, Curves::EaseIn);
     }
 }
 

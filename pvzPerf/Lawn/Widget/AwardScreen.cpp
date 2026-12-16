@@ -58,12 +58,12 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 {
 	mApp = theApp;
 	mClip = false;
-	mFadeInCounter.Arm(mUpdateCnt.mNanoseconds, 180);
+	mFadeInCounter.Arm(mWidgetTimeNs, 180);
 	mAwardType = theAwardType;
 	mShowingAchievements = false;
 	mShowStartButtonAfterAchievements = false;
 	mShowMenuButtonAfterAchievements = false;
-	mAchievementAnimTime = 0;
+
 	TodLoadResources(ResourceGroupId::DelayLoad_AwardScreen);
 
 	if (theShowingAchievements) {
@@ -445,7 +445,7 @@ void AwardScreen::Draw(Graphics* g)
 	mMenuButton->DrawAtlas(g, fixedUI);
 	mContinueButton->DrawAtlas(g, fixedUI, &glow);
 
-	int aFadeInAlpha = TodAnimateCurveNs(1'800'000'000, 0, mFadeInCounter.Remaining(mUpdateCnt.mNanoseconds), 255, 0, Curves::Linear);
+	int aFadeInAlpha = TodAnimateCurveNs(1'800'000'000, 0, mFadeInCounter.Remaining(mWidgetTimeNs), 255, 0, Curves::Linear);
 	g->mColor = IsPaperNote() ? Color(0, 0, 0, aFadeInAlpha) : Color(255, 255, 255, aFadeInAlpha);
 	Rect aScreenRect = mApp->mScreenBounds;
 	aScreenRect.Offset(-mX, -mY);
@@ -460,14 +460,12 @@ void AwardScreen::Update()
 	Widget::Update();
 	// @Patoke: implemented
 	if (mShowingAchievements) {
-		mAchievementAnimTime++;
-
 		for (size_t i = 0; i < mAchievementItems.size(); i++) {
-			if (mAchievementAnimTime >= mAchievementItems[i].mStartAnimTime) {
+			if (mWidgetTimeNs >= Sexy::TicksToNs(mAchievementItems[i].mStartAnimTime)) {
 				mAchievementItems[i].mY = TodAnimateCurveNs(
 					std::int64_t(mAchievementItems[i].mStartAnimTime) * 10'000'000,
 					std::int64_t(mAchievementItems[i].mEndAnimTime) * 10'000'000,
-					mAchievementAnimTime.mNanoseconds, mAchievementItems[i].mStartY, mAchievementItems[i].mDestY, Curves::EaseInOut);
+					mWidgetTimeNs, mAchievementItems[i].mStartY, mAchievementItems[i].mDestY, Curves::EaseInOut);
 			}
 
 			if (!mAchievementItems.empty() && mAchievementItems[mAchievementItems.size() - 1].mY == mAchievementItems[mAchievementItems.size() - 1].mDestY) {
@@ -479,7 +477,7 @@ void AwardScreen::Update()
 
 	if (mApp->GetDialogCount() > 0)
     {
-        mFadeInCounter.Pause(mUpdateCnt.mNanoseconds, Sexy::gUpdateIntervalNs);
+        mFadeInCounter.Pause(mWidgetTimeNs, Sexy::gUpdateIntervalNs);
         return;
     }
     mStartButton->Update();

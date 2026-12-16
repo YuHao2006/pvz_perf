@@ -71,7 +71,7 @@ inline void CheckStepUiEvents(LawnApp& app)
             if(!conveyor) {
                 // The scheduler freezes at this overshot sample as soon as
                 // StartSeedChooser runs. It must not rely on a later frame.
-                cut.mCutsceneTime=4251;
+                cut.mCutsceneTimeNs=std::int64_t(4251) * 1'000'000;
                 chooser.Move(123,27);chooser.mMenuButton->mY=-23;
                 chooser.mMenuButton->mBtnNoDraw=true;
                 cut.StartSeedChooser();
@@ -84,49 +84,48 @@ inline void CheckStepUiEvents(LawnApp& app)
                 // intro-end points. Selection must remain an input barrier.
                 board.mDrawCount=1;
                 cut.mPreloaded=cut.mPlacedZombies=cut.mPlacedLawnItems=true;
-                cut.mCutsceneTime=4100;
+                cut.mCutsceneTimeNs=std::int64_t(4100) * 1'000'000;
                 Sexy::ApplySimulationStep(3'000'000'000ULL);
                 cut.Update();
                 require(app.mGameScene==SCENE_LEVEL_INTRO&&cut.mSeedChoosing&&
-                    cut.mCutsceneTime.mNanoseconds==TimeCounter::Encode(4250),
+                    cut.mCutsceneTimeNs==std::int64_t(4250) * 1'000'000,
                     "A delayed intro update skipped the seed-selection interaction barrier");
                 cut.Update();
-                require(cut.mCutsceneTime.mNanoseconds==TimeCounter::Encode(4250),
+                require(cut.mCutsceneTimeNs==std::int64_t(4250) * 1'000'000,
                     "Seed selection did not keep its pinned intro timestamp");
                 cut.mSeedChoosing=false;
 
                 // Existing Dave and shovel interactions must also prevent a
                 // delayed update from starting the level behind their UI.
-                cut.mCutsceneTime=5900;
+                cut.mCutsceneTimeNs=std::int64_t(5900) * 1'000'000;
                 app.mCrazyDaveMessageIndex=123;
                 cut.Update();
-                require(cut.mCutsceneTime.mNanoseconds==TimeCounter::Encode(5900)&&
+                require(cut.mCutsceneTimeNs==std::int64_t(5900) * 1'000'000&&
                     app.mGameScene==SCENE_LEVEL_INTRO,"Intro crossed an active Dave dialogue barrier");
                 app.mCrazyDaveMessageIndex=-1;
                 board.mTutorialState=TUTORIAL_SHOVEL_PICKUP;
                 cut.Update();
-                require(cut.mCutsceneTime.mNanoseconds==TimeCounter::Encode(5900)&&
+                require(cut.mCutsceneTimeNs==std::int64_t(5900) * 1'000'000&&
                     app.mGameScene==SCENE_LEVEL_INTRO,"Intro crossed an active shovel tutorial barrier");
                 board.mTutorialState=TUTORIAL_OFF;
             }
 
-            // TimeCounter stores the previous sample in the same authored
-            // units. Exercise a real sample on either side of the end, not
+            // Exercise a real sample on either side of the end, not
             // an equality hit; no unrelated intro event is crossed here.
             const int bankEnd=conveyor?6250:4250;
-            cut.mCutsceneTime=bankEnd-100;
-            cut.AnimateBoard();
-            cut.mCutsceneTime.mPreviousNanoseconds=cut.mCutsceneTime.mNanoseconds;
-            cut.mCutsceneTime.mNanoseconds=TimeCounter::Encode(bankEnd+1);
-            cut.AnimateBoard();
+            cut.mCutsceneTimeNs=std::int64_t(bankEnd-100) * 1'000'000;
+            cut.AnimateBoard(cut.mCutsceneTimeNs);
+            const auto beforeSlideNs=cut.mCutsceneTimeNs;
+            cut.mCutsceneTimeNs=std::int64_t(bankEnd+1) * 1'000'000;
+            cut.AnimateBoard(beforeSlideNs);
             require(board.mSeedBank->mY==0,
                 "SeedBank retained a negative slide position after crossing its deadline");
 
             if(!conveyor) {
                 chooser.Move(app.mScreenBounds.mX,3);
-                cut.mCutsceneTime=4650;cut.AnimateBoard();
-                cut.mCutsceneTime.mPreviousNanoseconds=cut.mCutsceneTime.mNanoseconds;
-                cut.mCutsceneTime.mNanoseconds=TimeCounter::Encode(4751);cut.AnimateBoard();
+                cut.mCutsceneTimeNs=std::int64_t(4650) * 1'000'000;cut.AnimateBoard(cut.mCutsceneTimeNs);
+                const auto beforeSlideNs=cut.mCutsceneTimeNs;
+                cut.mCutsceneTimeNs=std::int64_t(4751) * 1'000'000;cut.AnimateBoard(beforeSlideNs);
                 require(chooser.mY==(landscape?BOARD_HEIGHT:SEED_CHOOSER_OFFSET_Y)&&
                     chooser.mMenuButton->mDisabled,
                     "Seed chooser exit discarded the sample crossing its hidden endpoint");

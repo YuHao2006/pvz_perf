@@ -24,7 +24,7 @@ TitleScreen::TitleScreen(LawnApp* theApp)
 	mPrevLoadingPercent = 0.0f;
 	mApp = theApp;
     mClip = false;
-	mTitleAge = 0;
+	mTitleTimeNs = 0;
 	mRegisterClicked = false;
 	mNeedShowRegisterBox = false;
 	mLoadingThreadComplete = false;
@@ -34,7 +34,7 @@ TitleScreen::TitleScreen(LawnApp* theApp)
 	mDisplayPartnerLogo = false;
 	mTitleState = TitleState::TITLESTATE_WAITING_FOR_FIRST_DRAW;
 	mTitleStateDuration = 0;
-	mTitleStateCounter.Arm(mTitleAge.mNanoseconds, 0);
+	mTitleStateCounter.Arm(mTitleTimeNs, 0);
 	mLoaderScreenIsLoaded = false;
 
 	mStartButton = new Sexy::HyperlinkWidget(0, this);
@@ -83,14 +83,14 @@ void TitleScreen::Draw(Graphics* g)
 		g->FillRect(mApp->mScreenBounds);
 
 		int anAlpha = 255;
-		if (mTitleStateCounter.Remaining(mTitleAge.mNanoseconds) < Sexy::TimeCounter::Encode(mTitleStateDuration - 50))
+		if (mTitleStateCounter.Remaining(mTitleTimeNs) < Sexy::TicksToNs(mTitleStateDuration - 50))
 		{
-			anAlpha = TodAnimateCurveNs(500'000'000, 0, mTitleStateCounter.Remaining(mTitleAge.mNanoseconds), 255, 0, Curves::Linear);
+			anAlpha = TodAnimateCurveNs(500'000'000, 0, mTitleStateCounter.Remaining(mTitleTimeNs), 255, 0, Curves::Linear);
 		}
 		else
 		{
 			anAlpha = TodAnimateCurveNs(std::int64_t(mTitleStateDuration) * 10'000'000,
-				(std::int64_t(mTitleStateDuration) - 50) * 10'000'000, mTitleStateCounter.Remaining(mTitleAge.mNanoseconds), 0, 255, Curves::Linear);
+				(std::int64_t(mTitleStateDuration) - 50) * 10'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), 0, 255, Curves::Linear);
 		}
 		g->mColorizeImages = true;
 		g->mColor = Color(255, 255, 255, anAlpha);
@@ -116,13 +116,13 @@ void TitleScreen::Draw(Graphics* g)
 	}
 
 	int aLogoY;
-	if (mTitleStateCounter.Remaining(mTitleAge.mNanoseconds) > Sexy::TimeCounter::Encode(60))
+	if (mTitleStateCounter.Remaining(mTitleTimeNs) > Sexy::TicksToNs(60))
 	{
-		aLogoY = TodAnimateCurveNs(1'000'000'000, 600'000'000, mTitleStateCounter.Remaining(mTitleAge.mNanoseconds), -150, 10, Curves::EaseIn);
+		aLogoY = TodAnimateCurveNs(1'000'000'000, 600'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), -150, 10, Curves::EaseIn);
 	}
 	else
 	{
-		aLogoY = TodAnimateCurveNs(600'000'000, 500'000'000, mTitleStateCounter.Remaining(mTitleAge.mNanoseconds), 10, 15, Curves::Bounce);
+		aLogoY = TodAnimateCurveNs(600'000'000, 500'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), 10, 15, Curves::Bounce);
 	}
 	g->DrawImage(IMAGE_PVZ_LOGO, mWidth / 2 - IMAGE_PVZ_LOGO->mWidth / 2, aLogoY);
 
@@ -191,25 +191,25 @@ void TitleScreen::Update()
 		mTitleState = TitleState::TITLESTATE_POPCAP_LOGO;
 		mTitleStateDuration = 200;
 		
-		mTitleStateCounter.Arm(mTitleAge.mNanoseconds, mTitleStateDuration);
+		mTitleStateCounter.Arm(mTitleTimeNs, mTitleStateDuration);
 	}
 
 	if (mQuickLoadKey != KeyCode::KEYCODE_UNKNOWN && mTitleState != TitleState::TITLESTATE_SCREEN)
 	{
 		mTitleState = TitleState::TITLESTATE_SCREEN;
 		mTitleStateDuration = 0;
-		mTitleStateCounter.Arm(mTitleAge.mNanoseconds, 100);
+		mTitleStateCounter.Arm(mTitleTimeNs, 100);
 	}
 
-	mTitleAge++;
+	mTitleTimeNs = Sexy::Deadline::Add(mTitleTimeNs, Sexy::gUpdateIntervalNs);
 
 	if (mTitleState == TitleState::TITLESTATE_POPCAP_LOGO)
 	{
-		if (mTitleStateCounter.Due(mTitleAge.mNanoseconds))
+		if (mTitleStateCounter.Due(mTitleTimeNs))
 		{
 			mTitleState = TitleState::TITLESTATE_SCREEN;
 			mTitleStateDuration = 100;
-			mTitleStateCounter.Arm(mTitleAge.mNanoseconds, 100);
+			mTitleStateCounter.Arm(mTitleTimeNs, 100);
 		}
 
 		return;
@@ -232,7 +232,7 @@ void TitleScreen::Update()
 		float aEstimatedTotalLoadTime;
 		if (aCurrentProgress > 0.000001f)
 		{
-			aEstimatedTotalLoadTime = mTitleAge / aCurrentProgress;
+			aEstimatedTotalLoadTime = Sexy::NsToTicks(mTitleTimeNs) / aCurrentProgress;
 		}
 		else
 		{
@@ -248,17 +248,17 @@ void TitleScreen::Update()
 	float aLoadingPercent = (aCurrentProgress - mBarStartProgress) / (1 - mBarStartProgress);
 
 	int aButtonY;
-	if (mTitleStateCounter.Remaining(mTitleAge.mNanoseconds) > Sexy::TimeCounter::Encode(10))
+	if (mTitleStateCounter.Remaining(mTitleTimeNs) > Sexy::TicksToNs(10))
 	{
-		aButtonY = TodAnimateCurveNs(600'000'000, 100'000'000, mTitleStateCounter.Remaining(mTitleAge.mNanoseconds), 650, 534, Curves::EaseIn);
+		aButtonY = TodAnimateCurveNs(600'000'000, 100'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), 650, 534, Curves::EaseIn);
 	}
 	else
 	{
-		aButtonY = TodAnimateCurveNs(100'000'000, 0, mTitleStateCounter.Remaining(mTitleAge.mNanoseconds), 534, 529, Curves::Bounce);
+		aButtonY = TodAnimateCurveNs(100'000'000, 0, mTitleStateCounter.Remaining(mTitleTimeNs), 534, 529, Curves::Bounce);
 	}
 	mStartButton->Resize(mStartButton->mX, aButtonY, mTotalBarWidth, mStartButton->mHeight);
 
-	if (mTitleStateCounter.Pending(mTitleAge.mNanoseconds))
+	if (mTitleStateCounter.Pending(mTitleTimeNs))
 	{
 		return;
 	}

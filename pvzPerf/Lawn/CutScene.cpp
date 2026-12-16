@@ -83,6 +83,13 @@ struct DaveUpgradeDialog
 };
 }
 
+// Cutscene script positions are milliseconds. The movie clock uses the
+// same unscaled nanosecond interval as the other simulation timelines.
+static constexpr std::int64_t MovieTimeNs(int milliseconds)
+{
+    return std::int64_t(milliseconds) * 1'000'000;
+}
+
 static const int	TimePanRightStart				= 1500;
 static const int	TimePanRightEnd					= 3500;		//[0x6A4FFC]
 static const int	TimeEarlyDaveEnterStart			= 2000;		//[0x6A5000]
@@ -132,7 +139,7 @@ CutScene::CutScene()
 {
 	mApp = (LawnApp*)gSexyAppBase;
 	mBoard = mApp->mBoard;
-	mCutsceneTime = 0;
+	mCutsceneTimeNs = 0;
 	mSodTime = 0;
 	mFogTime = 0;
 	mBossTime = 0;
@@ -728,7 +735,7 @@ void CrazyDaveDialogPacketOrSecond(CutScene& aCutScene, bool)
 // GOTY @Patoke: 0x43DB50
 void CutScene::StartLevelIntro()
 {
-	mCutsceneTime = 0;
+	mCutsceneTimeNs = 0;
 	mBoard->mSeedBank->mX = SEED_BANK_OFFSET_X;
 	mBoard->mSeedBank->mY = -IMAGE_SEEDBANK->mHeight;
 	mBoard->mMenuButton->mBtnNoDraw = true;
@@ -1013,9 +1020,9 @@ void CutScene::CancelIntro()
 {
 	PreloadResources();
 	PlaceStreetZombies();
-	if (mCutsceneTime < mCrazyDaveTime + TimePanRightEnd)
+	if (mCutsceneTimeNs < MovieTimeNs(mCrazyDaveTime + TimePanRightEnd))
 	{
-		mCutsceneTime = TimeSeedChoserSlideOnEnd + mCrazyDaveTime - 20;
+		mCutsceneTimeNs = MovieTimeNs(TimeSeedChoserSlideOnEnd + mCrazyDaveTime - 20);
 		if (!IsNonScrollingCutscene())
 		{
 			UpdateSeedChooserCamera();
@@ -1050,10 +1057,10 @@ void CutScene::CancelIntro()
 	}
 	mApp->CrazyDaveDie();
 
-	if (mCutsceneTime > mCrazyDaveTime + TimePanLeftStart || !mBoard->ChooseSeedsOnCurrentLevel())
+	if (mCutsceneTimeNs > MovieTimeNs(mCrazyDaveTime + TimePanLeftStart) || !mBoard->ChooseSeedsOnCurrentLevel())
 	{
 		// 将过场时间快进至关卡引入结束时
-		mCutsceneTime = TimeIntroEnd + mLawnMowerTime + mSodTime + mCrazyDaveTime + mFogTime + mBossTime + mReadySetPlantTime - 20;
+		mCutsceneTimeNs = MovieTimeNs(TimeIntroEnd + mLawnMowerTime + mSodTime + mCrazyDaveTime + mFogTime + mBossTime + mReadySetPlantTime - 20);
 
 		PlaceLawnItems();
 		if (mApp->IsStormyNightLevel())
@@ -1152,7 +1159,7 @@ void CutScene::AddFlowerPots()
 
 int CutScene::CalcPosition(std::int64_t theStartNs, std::int64_t theEndNs, int thePositionStart, int thePositionEnd)
 {
-	return TodAnimateCurveNs(theStartNs, theEndNs, mCutsceneTime.mNanoseconds, thePositionStart, thePositionEnd, Curves::EaseInOut);
+	return TodAnimateCurveNs(theStartNs, theEndNs, mCutsceneTimeNs, thePositionStart, thePositionEnd, Curves::EaseInOut);
 }
 
 void CutScene::UpdateSeedChooserCamera()
@@ -1184,16 +1191,16 @@ void CutScene::UpdateSeedChooserCamera()
 			aCameraX = TodAnimateCurveNs(0, 1'000'000'000, nowNs-aChooser->mViewLawnStartTimeNs, aChooserX, 0, Curves::EaseInOut);
 		else aCameraX = 0;
 	}
-	else if (mCutsceneTime <= TimePanRightStart + mCrazyDaveTime)
+	else if (mCutsceneTimeNs <= MovieTimeNs(TimePanRightStart + mCrazyDaveTime))
 		aCameraX = aStartX;
-	else if (mCutsceneTime <= TimePanRightEnd + mCrazyDaveTime)
-		aCameraX = CalcPosition(std::int64_t(TimePanRightStart + mCrazyDaveTime) * 10'000'000,
-			std::int64_t(TimePanRightEnd + mCrazyDaveTime) * 10'000'000, aStartX, aChooserX);
-	else if (mCutsceneTime <= TimePanLeftStart + mCrazyDaveTime)
+	else if (mCutsceneTimeNs <= MovieTimeNs(TimePanRightEnd + mCrazyDaveTime))
+		aCameraX = CalcPosition(MovieTimeNs(TimePanRightStart + mCrazyDaveTime),
+			MovieTimeNs(TimePanRightEnd + mCrazyDaveTime), aStartX, aChooserX);
+	else if (mCutsceneTimeNs <= MovieTimeNs(TimePanLeftStart + mCrazyDaveTime))
 		aCameraX = aChooserX;
 	else
-		aCameraX = CalcPosition(std::int64_t(TimePanLeftStart + mCrazyDaveTime) * 10'000'000,
-			std::int64_t(TimePanLeftEnd + mCrazyDaveTime) * 10'000'000, aChooserX, 0);
+		aCameraX = CalcPosition(MovieTimeNs(TimePanLeftStart + mCrazyDaveTime),
+			MovieTimeNs(TimePanLeftEnd + mCrazyDaveTime), aChooserX, 0);
 
 	// Board::Update applies shake after CutScene::Update. The chooser reapplies
 	// this camera afterwards, including the tick that resets shake to zero.
@@ -1204,8 +1211,11 @@ void CutScene::UpdateSeedChooserCamera()
 }
 
 //0x43B7D0
-void CutScene::AnimateBoard()
+void CutScene::AnimateBoard(std::int64_t previousNs)
 {
+	const auto reached = [&](int milliseconds) {
+		return Sexy::CrossedTimeNs(previousNs, mCutsceneTimeNs, MovieTimeNs(milliseconds));
+	};
 	int aTimePanRightEnd = TimePanRightEnd + mCrazyDaveTime;
 	int aTimePanLeftStart = TimePanLeftStart + mCrazyDaveTime;
 	int aTimePanLeftEnd = TimePanLeftEnd + mCrazyDaveTime;
@@ -1215,20 +1225,22 @@ void CutScene::AnimateBoard()
 	// ====================================================================================================
 	if (mCrazyDaveTime > 0)
 	{
-		if (mCutsceneTime == TimeEarlyDaveEnterStart)
+		if (reached(TimeEarlyDaveEnterStart))
 		{
 			mApp->CrazyDaveEnter();
 		}
 
-		if (mCutsceneTime == TimeEarlyDaveEnterEnd && mCrazyDaveDialogStart != -1)
+		if (reached(TimeEarlyDaveEnterEnd) && mCrazyDaveDialogStart != -1)
 		{
 			mApp->CrazyDaveTalkIndex(mCrazyDaveDialogStart);
 			mCrazyDaveDialogStart = -1;
 		}
 
-		if (mCutsceneTime == TimeEarlyDaveLeaveEnd && IsNonScrollingCutscene())
+		if (reached(TimeEarlyDaveLeaveEnd) && IsNonScrollingCutscene())
 		{
-			mCutsceneTime = aTimePanLeftEnd;
+			mCutsceneTimeNs = MovieTimeNs(aTimePanLeftEnd);
+			// A scripted seek consumes only cues at its destination.
+			previousNs = mCutsceneTimeNs - 1;
 		}
 	}
 
@@ -1248,10 +1260,10 @@ void CutScene::AnimateBoard()
 		// ====================================================================================================
 		// △ 选卡界面滑出
 		// ====================================================================================================
-		if (mCutsceneTime > aTimeSeedChoserSlideOnStart && mCutsceneTime <= aTimeSeedChoserSlideOnEnd)
+		if (mCutsceneTimeNs > MovieTimeNs(aTimeSeedChoserSlideOnStart) && mCutsceneTimeNs <= MovieTimeNs(aTimeSeedChoserSlideOnEnd))
 		{
-			aSeedChoser->Move(mApp->mScreenBounds.mX, CalcPosition(std::int64_t(aTimeSeedChoserSlideOnStart) * 10'000'000, std::int64_t(aTimeSeedChoserSlideOnEnd) * 10'000'000, (mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y), 0));
-			aSeedChoser->mMenuButton->mY = CalcPosition(std::int64_t(aTimeSeedChoserSlideOnStart) * 10'000'000, std::int64_t(aTimeSeedChoserSlideOnEnd) * 10'000'000, -50, -10);
+			aSeedChoser->Move(mApp->mScreenBounds.mX, CalcPosition(MovieTimeNs(aTimeSeedChoserSlideOnStart), MovieTimeNs(aTimeSeedChoserSlideOnEnd), (mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y), 0));
+			aSeedChoser->mMenuButton->mY = CalcPosition(MovieTimeNs(aTimeSeedChoserSlideOnStart), MovieTimeNs(aTimeSeedChoserSlideOnEnd), -50, -10);
 			aSeedChoser->mMenuButton->mBtnNoDraw = false;
 		}
 		// ====================================================================================================
@@ -1261,9 +1273,9 @@ void CutScene::AnimateBoard()
 		int aTimeSeedChoserSlideOffEnd = TimeSeedChoserSlideOffEnd + mCrazyDaveTime;
 		// Sampling may step past the authored endpoint. Keep the clamped final
 		// pose until the chooser is retired instead of leaving its last sample.
-		if (mCutsceneTime > aTimeSeedChoserSlideOffStart)
+		if (mCutsceneTimeNs > MovieTimeNs(aTimeSeedChoserSlideOffStart))
 		{
-			aSeedChoser->Move(mApp->mScreenBounds.mX, CalcPosition(std::int64_t(aTimeSeedChoserSlideOffStart) * 10'000'000, std::int64_t(aTimeSeedChoserSlideOffEnd) * 10'000'000, 0, (mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y)));
+			aSeedChoser->Move(mApp->mScreenBounds.mX, CalcPosition(MovieTimeNs(aTimeSeedChoserSlideOffStart), MovieTimeNs(aTimeSeedChoserSlideOffEnd), 0, (mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y)));
 			aSeedChoser->mMenuButton->mDisabled = true;
 		}
 	}
@@ -1278,18 +1290,18 @@ void CutScene::AnimateBoard()
 	}
 	int aTimeSeedBankOnStart = TimeSeedBankOnStart + aTimePrepareEnd + mCrazyDaveTime;
 	int aTimeSeedBankOnEnd = TimeSeedBankOnEnd + aTimePrepareEnd + mCrazyDaveTime;
-	if (!mApp->IsChallengeWithoutSeedBank() && mCutsceneTime > aTimeSeedBankOnStart)
+	if (!mApp->IsChallengeWithoutSeedBank() && mCutsceneTimeNs > MovieTimeNs(aTimeSeedBankOnStart))
 	{
-		int aSeedBankY = CalcPosition(std::int64_t(aTimeSeedBankOnStart) * 10'000'000, std::int64_t(aTimeSeedBankOnEnd) * 10'000'000, -IMAGE_SEEDBANK->mHeight, 0);
+		int aSeedBankY = CalcPosition(MovieTimeNs(aTimeSeedBankOnStart), MovieTimeNs(aTimeSeedBankOnEnd), -IMAGE_SEEDBANK->mHeight, 0);
 		mBoard->mSeedBank->mX = SEED_BANK_OFFSET_X;
 		mBoard->mSeedBank->mY = aSeedBankY;
 	}
 	int aTimeSeedBankRightStart = TimeSeedBankRightStart + mCrazyDaveTime;
 	int aTimeSeedBankRightEnd = TimeSeedBankRightEnd + mCrazyDaveTime;
-	if (mCutsceneTime > aTimeSeedBankRightStart)
+	if (mCutsceneTimeNs > MovieTimeNs(aTimeSeedBankRightStart))
 	{
-		int aSeedBankX = CalcPosition(std::int64_t(aTimeSeedBankRightStart) * 10'000'000, std::int64_t(aTimeSeedBankRightEnd) * 10'000'000, SEED_BANK_OFFSET_X, SEED_BANK_OFFSET_X_END);
-		int aDarken = TodAnimateCurveNs(std::int64_t(aTimeSeedBankRightStart) * 10'000'000, std::int64_t(aTimeSeedBankRightEnd) * 10'000'000, mCutsceneTime.mNanoseconds, 255, 128, Curves::EaseOut);
+		int aSeedBankX = CalcPosition(MovieTimeNs(aTimeSeedBankRightStart), MovieTimeNs(aTimeSeedBankRightEnd), SEED_BANK_OFFSET_X, SEED_BANK_OFFSET_X_END);
+		int aDarken = TodAnimateCurveNs(MovieTimeNs(aTimeSeedBankRightStart), MovieTimeNs(aTimeSeedBankRightEnd), mCutsceneTimeNs, 255, 128, Curves::EaseOut);
 		mBoard->mSeedBank->mCutSceneDarken = aDarken;
 		mBoard->mSeedBank->mX = aSeedBankX;
 	}
@@ -1301,9 +1313,9 @@ void CutScene::AnimateBoard()
 	{
 		int aTimeRollSodStart = TimeRollSodStart + mCrazyDaveTime;
 		int aTimeRollSodEnd = TimeRollSodEnd + mCrazyDaveTime;
-		mBoard->mSodPosition = TodAnimateCurveNs(std::int64_t(aTimeRollSodStart) * 10'000'000, std::int64_t(aTimeRollSodEnd) * 10'000'000, mCutsceneTime.mNanoseconds, 0, 1000, Curves::Linear);
+		mBoard->mSodPosition = TodAnimateCurveNs(MovieTimeNs(aTimeRollSodStart), MovieTimeNs(aTimeRollSodEnd), mCutsceneTimeNs, 0, 1000, Curves::Linear);
 
-		if (mCutsceneTime == aTimeRollSodStart)
+		if (reached(aTimeRollSodStart))
 		{
 			mApp->PlayFoley(FoleyType::FOLEY_DIGGER);
 			if (mBoard->mLevel == 1)
@@ -1327,7 +1339,7 @@ void CutScene::AnimateBoard()
 			}
 		}
 
-		if (mCutsceneTime == aTimeRollSodEnd)
+		if (reached(aTimeRollSodEnd))
 		{
 			mApp->mSoundSystem->StopFoley(FoleyType::FOLEY_DIGGER);
 		}
@@ -1336,7 +1348,7 @@ void CutScene::AnimateBoard()
 	// ====================================================================================================
 	// ▲ 画面开始向左滚动时，创建战场物品
 	// ====================================================================================================
-	if (mCutsceneTime == aTimePanLeftStart)
+	if (reached(aTimePanLeftStart))
 	{
 		PlaceLawnItems();
 	}
@@ -1349,13 +1361,13 @@ void CutScene::AnimateBoard()
 		for (int aGridY = 0; aGridY < MAX_GRID_SIZE_Y; aGridY++)
 		{
 			int aTimeLawnMowerStart = TimeLawnMowerStart[aGridY] + mSodTime + mCrazyDaveTime;
-			if (mCutsceneTime > aTimeLawnMowerStart)
+			if (mCutsceneTimeNs > MovieTimeNs(aTimeLawnMowerStart))
 			{
 				LawnMower* aLawnMower = mBoard->FindLawnMowerInRow(aGridY);
 				if (aLawnMower)
 				{
 					aLawnMower->mVisible = true;
-					aLawnMower->mPosX = CalcPosition(std::int64_t(aTimeLawnMowerStart) * 10'000'000, std::int64_t(aTimeLawnMowerStart + TimeLawnMowerDuration) * 10'000'000, -80, -21);
+					aLawnMower->mPosX = CalcPosition(MovieTimeNs(aTimeLawnMowerStart), MovieTimeNs(aTimeLawnMowerStart + TimeLawnMowerDuration), -80, -21);
 				}
 			}
 		}
@@ -1367,9 +1379,9 @@ void CutScene::AnimateBoard()
 	if (mBoard->mFogBlownCountDown.Pending(mBoard->mFieldTimeNs))
 	{
 		int aTimeFogRollIn = TimeFogRollIn + mSodTime + mCrazyDaveTime;
-		if (mCutsceneTime > aTimeFogRollIn)
+		if (mCutsceneTimeNs > MovieTimeNs(aTimeFogRollIn))
 		{
-			if (mBoard->mFogBlownCountDown.Remaining(mBoard->mFieldTimeNs) > Sexy::TimeCounter::Encode(200))
+			if (mBoard->mFogBlownCountDown.Remaining(mBoard->mFieldTimeNs) > Sexy::TicksToNs(200))
 			{
 				mBoard->mFogBlownCountDown.Arm(mBoard->mFieldTimeNs, 200);
 			}
@@ -1380,7 +1392,7 @@ void CutScene::AnimateBoard()
 	// ====================================================================================================
 	// ▲ 暴风雨的更新
 	// ====================================================================================================
-	if (mApp->IsStormyNightLevel() && (mCutsceneTime == aTimePanRightEnd - 1000 || mCutsceneTime == aTimePanLeftEnd))
+	if (mApp->IsStormyNightLevel() && (reached(aTimePanRightEnd - 1000) || reached(aTimePanLeftEnd)))
 	{
 		mBoard->mChallenge->mChallengeState = ChallengeState::STATECHALLENGE_STORM_FLASH_2;
 		mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 310);
@@ -1392,7 +1404,7 @@ void CutScene::AnimateBoard()
 	if (mBossTime > 0)
 	{
 		int aTimeBossEnter = TimeReadySetPlantStart + mLawnMowerTime + mCrazyDaveTime;
-		if (mCutsceneTime == aTimeBossEnter)
+		if (reached(aTimeBossEnter))
 		{
 			mBoard->mChallenge->PlayBossEnter();
 		}
@@ -1401,7 +1413,7 @@ void CutScene::AnimateBoard()
 	// ====================================================================================================
 	// ▲ 僵王博士关卡背景音乐的播放
 	// ====================================================================================================
-	if (mApp->IsFinalBossLevel() && mCutsceneTime == aTimeSeedBankOnStart)
+	if (mApp->IsFinalBossLevel() && reached(aTimeSeedBankOnStart))
 	{
 		mApp->mMusic->StartGameMusic();
 	}
@@ -1410,7 +1422,7 @@ void CutScene::AnimateBoard()
 	// ▲ Ready Set Plant 动画的播放
 	// ====================================================================================================
 	int aTimeReadySetPlant = TimeReadySetPlantStart + mLawnMowerTime + mSodTime + mCrazyDaveTime + mFogTime + mBossTime;
-	if (mReadySetPlantTime > 0 && mCutsceneTime == aTimeReadySetPlant)
+	if (mReadySetPlantTime > 0 && reached(aTimeReadySetPlant))
 	{
 		mApp->AddReanimation(400, 324, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_READYSETPLANT, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
 		mApp->PlaySample(SOUND_READYSETPLANT);
@@ -1419,7 +1431,7 @@ void CutScene::AnimateBoard()
 			mApp->mMusic->FadeOut(150);
 		}
 	}
-	if (mReadySetPlantTime == 0 && mCutsceneTime == aTimeReadySetPlant - 2000)
+	if (mReadySetPlantTime == 0 && reached(aTimeReadySetPlant - 2000))
 	{
 		if (!mApp->IsFinalBossLevel())
 		{
@@ -1478,13 +1490,13 @@ void CutScene::EndSeedChooser()
     PrepareBattleCardAtlas(*mBoard);
 	mApp->mSeedChooserScreen->mMouseVisible = false;
 	mSeedChoosing = false;
-	mCutsceneTime = mCrazyDaveTime + TimeSeedChoserSlideOnEnd + 10;
+	mCutsceneTimeNs = MovieTimeNs(mCrazyDaveTime + TimeSeedChoserSlideOnEnd + 10);
 	mApp->mWidgetManager->SetFocus(mBoard);
 }
 
 bool CutScene::IsShowingCrazyDave()
 {
-	return mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO && (mCrazyDaveTime > 0 && mCutsceneTime < TimePanRightEnd + mCrazyDaveTime);
+	return mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO && (mCrazyDaveTime > 0 && mCutsceneTimeNs < MovieTimeNs(TimePanRightEnd + mCrazyDaveTime));
 }
 
 TodParticleCluster* CutScene::AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect)
@@ -1526,11 +1538,12 @@ void CutScene::Update()
 	if (mBoard->mPaused)
 		return;
 
+	const auto previousNs = mCutsceneTimeNs;
 	// 僵尸进家过场的更新
 	if (mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
-		mCutsceneTime.Advance(10);
-		UpdateZombiesWon();
+		mCutsceneTimeNs = Sexy::Deadline::Add(previousNs, Sexy::gUpdateIntervalNs);
+		UpdateZombiesWon(previousNs);
 		return;
 	}
 
@@ -1561,8 +1574,8 @@ void CutScene::Update()
 	}
 	if (mApp->mGameMode == GameMode::GAMEMODE_INTRO)
 	{
-		mCutsceneTime.Advance(10);
-		UpdateIntro();
+		mCutsceneTimeNs = Sexy::Deadline::Add(previousNs, Sexy::gUpdateIntervalNs);
+		UpdateIntro(previousNs);
 		return;
 	}
 	if (aCutsceneTimeStop)
@@ -1575,41 +1588,39 @@ void CutScene::Update()
 	const int aTimeStart = TimeIntroEnd + mLawnMowerTime + mSodTime + mCrazyDaveTime + mFogTime + mBossTime + mReadySetPlantTime;
 	const int aChooserTime = TimeSeedChoserSlideOnEnd + mCrazyDaveTime;
 	{
-		mCutsceneTime.Advance(10);
+		mCutsceneTimeNs = Sexy::Deadline::Add(previousNs, Sexy::gUpdateIntervalNs);
 		// Player interaction is a barrier, not an event that can be consumed
 		// together with the movie's end. Preserve the interval start while
 		// stopping at the earliest pending barrier so its earlier events fire.
 		const auto stopAt = [&](int authoredTime) {
-			const auto endpoint = Sexy::TimeCounter::Encode(authoredTime);
-			if (mCutsceneTime.mPreviousNanoseconds < endpoint && mCutsceneTime.mNanoseconds >= endpoint)
-				mCutsceneTime.mNanoseconds = endpoint;
+			const auto endpoint = MovieTimeNs(authoredTime);
+			if (Sexy::CrossedTimeNs(previousNs, mCutsceneTimeNs, endpoint))
+				mCutsceneTimeNs = endpoint;
 		};
 		if (mCrazyDaveTime > 0 && mCrazyDaveDialogStart != -1)
 			stopAt(TimeEarlyDaveEnterEnd);
 		if (mBoard->ChooseSeedsOnCurrentLevel())
 			stopAt(aChooserTime);
-		if (mCutsceneTime > aTimeStart)
-			mCutsceneTime.mNanoseconds = Sexy::TimeCounter::Encode(aTimeStart);
+		if (mCutsceneTimeNs > MovieTimeNs(aTimeStart))
+			mCutsceneTimeNs = MovieTimeNs(aTimeStart);
 	}
-	const bool aChooserReached = mBoard->ChooseSeedsOnCurrentLevel() && mCutsceneTime == aChooserTime;
-	AnimateBoard();
+	const bool aChooserReached = mBoard->ChooseSeedsOnCurrentLevel() && Sexy::CrossedTimeNs(previousNs, mCutsceneTimeNs, MovieTimeNs(aChooserTime));
+	AnimateBoard(previousNs);
 	if (mApp->mCrazyDaveMessageIndex != -1 || IsInShovelTutorial())
 	{
-		mCutsceneTime.mPreviousNanoseconds = mCutsceneTime.mNanoseconds;
 		return;
 	}
 	if (aChooserReached)
 	{
-		mCutsceneTime.mNanoseconds = Sexy::TimeCounter::Encode(aChooserTime);
+		mCutsceneTimeNs = MovieTimeNs(aChooserTime);
 		StartSeedChooser();
-		mCutsceneTime.mPreviousNanoseconds = mCutsceneTime.mNanoseconds;
 		return;
 	}
 	if (mSeedChoosing)
 		return;
 
 	// Only retire the intro after its final interval has dispatched events.
-	if (mCutsceneTime >= aTimeStart)
+	if (mCutsceneTimeNs >= MovieTimeNs(aTimeStart))
 	{
 		// This update can also skip AnimateBoard's entire final interval.
 		// Both ordinary packets and conveyor packets share this SeedBank.
@@ -1633,7 +1644,7 @@ void CutScene::Update()
 //0x43C3C0
 void CutScene::StartZombiesWon()
 {
-	mCutsceneTime = 0;
+	mCutsceneTimeNs = 0;
 	mBoard->mMenuButton->mBtnNoDraw = true;
 	mBoard->mShowShovel = false;
 	mApp->mMusic->StopAllMusic();
@@ -1642,13 +1653,16 @@ void CutScene::StartZombiesWon()
 }
 
 //0x43C410
-void CutScene::UpdateZombiesWon()
+void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 {
+	const auto reached = [&](int milliseconds) {
+		return Sexy::CrossedTimeNs(previousNs, mCutsceneTimeNs, MovieTimeNs(milliseconds));
+	};
 	// Retail 1073 (0043F650) pans 0 -> 220 with the original easing.
 	// Keep that curve, constrained by the backdrop visible at this width.
 	const Rect& aView = mApp->mScreenBounds;
 	mBoard->Move(ZombiesWonLayout::CameraX(
-		CalcPosition(std::int64_t(LostTimePanRightStart) * 10'000'000, std::int64_t(LostTimePanRightEnd) * 10'000'000, 0, BOARD_OFFSET),
+		CalcPosition(MovieTimeNs(LostTimePanRightStart), MovieTimeNs(LostTimePanRightEnd), 0, BOARD_OFFSET),
 		aView.mX, aView.mWidth), 0);
 	if (Reanimation* aWon = mApp->ReanimationTryToGet(mZombiesWonReanimID))
 	{
@@ -1656,13 +1670,13 @@ void CutScene::UpdateZombiesWon()
 	}
 
 	// 啃食脑子的音效
-	if (mCutsceneTime == LostTimeBrainGraphicStart - 400 || mCutsceneTime == LostTimeBrainGraphicStart - 900)
+	if (reached(LostTimeBrainGraphicStart - 400) || reached(LostTimeBrainGraphicStart - 900))
 	{
 		mApp->PlayFoley(FoleyType::FOLEY_CHOMP);
 	}
 
 	// 食脑的动画及惨叫的音效
-	if (mCutsceneTime == LostTimeBrainGraphicStart)
+	if (reached(LostTimeBrainGraphicStart))
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZOMBIES_WON, true);
 		auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade);
@@ -1678,23 +1692,23 @@ void CutScene::UpdateZombiesWon()
 	}
 
 	// 食脑动画开始抖动
-	if (mCutsceneTime == LostTimeBrainGraphicShake)
+	if (reached(LostTimeBrainGraphicShake))
 	{
 		mApp->ReanimationGet(mZombiesWonReanimID)->SetShakeOverride(ReanimTrackId::ZombiesWon, 1.0f);
 	}
 	// 食脑动画结束抖动
-	if (mCutsceneTime == LostTimeBrainGraphicCancelShake)
+	if (reached(LostTimeBrainGraphicCancelShake))
 	{
 		mApp->ReanimationGet(mZombiesWonReanimID)->SetShakeOverride(ReanimTrackId::ZombiesWon, 0.0f);
 	}
 	// 食脑动画结束
-	if (mCutsceneTime == LostTimeBrainGraphicEnd)
+	if (reached(LostTimeBrainGraphicEnd))
 	{
 		mApp->ReanimationGet(mZombiesWonReanimID)->SetFramesForLayer(ReanimTrackId::anim_screen);
 	}
 
 	// 过场结束，游戏失败
-	if (mCutsceneTime == LostTimeEnd)
+	if (reached(LostTimeEnd))
 	{
 		if (mApp->IsSurvivalMode())
 		{
@@ -1715,7 +1729,7 @@ void CutScene::UpdateZombiesWon()
 bool CutScene::IsCutSceneOver()
 {
 	TOD_ASSERT(mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON);
-	return mCutsceneTime >= LostTimeEnd;
+	return mCutsceneTimeNs >= MovieTimeNs(LostTimeEnd);
 }
 
 //0x43C910
@@ -2289,21 +2303,24 @@ void CutScene::DrawUpsell(Graphics* g)
 }
 
 //0x441480
-void CutScene::UpdateIntro()
+void CutScene::UpdateIntro(std::int64_t previousNs)
 {
+	const auto reached = [&](int milliseconds) {
+		return Sexy::CrossedTimeNs(previousNs, mCutsceneTimeNs, MovieTimeNs(milliseconds));
+	};
 	// Retain the authored intro pan. At the widest viewport the native backdrop
 	// has no spare pan margin, so uncovered sides intentionally remain black.
-	mBoard->Move(-TodAnimateCurveNs(std::int64_t(TimeIntro_PanRightStart) * 10'000'000, std::int64_t(TimeIntro_PanRightEnd) * 10'000'000, mCutsceneTime.mNanoseconds, -100, 100, Curves::Linear), 0);
+	mBoard->Move(-TodAnimateCurveNs(MovieTimeNs(TimeIntro_PanRightStart), MovieTimeNs(TimeIntro_PanRightEnd), mCutsceneTimeNs, -100, 100, Curves::Linear), 0);
 
-	if (mCutsceneTime == 10)
+	if (reached(10))
 	{
 		LoadIntroBoard();
 	}
-	if (mCutsceneTime == TimeIntro_FadeOut)
+	if (reached(TimeIntro_FadeOut))
 	{
 		mApp->mMusic->FadeOut(250);
 	}
-	if (mCutsceneTime == TimeIntro_LogoEnd)
+	if (reached(TimeIntro_LogoEnd))
 	{
 		auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1);
 		AddVisualParticle(400, 300, aPlacement, ParticleEffect::PARTICLE_SCREEN_FLASH);
@@ -2312,13 +2329,13 @@ void CutScene::UpdateIntro()
 		mApp->PlaySample(SOUND_HUGE_WAVE);
 		mApp->mMuteSoundsForCutscene = true;
 	}
-	if (mCutsceneTime == TimeIntro_FadeOut - 200)
+	if (reached(TimeIntro_FadeOut - 200))
 	{
 		mApp->mMuteSoundsForCutscene = false;
 		mApp->PlaySample(SOUND_SIREN);
 		mApp->mMuteSoundsForCutscene = true;
 	}
-	if (mCutsceneTime == TimeIntro_End)
+	if (reached(TimeIntro_End))
 	{
 		mApp->PreNewGame(GameMode::GAMEMODE_ADVENTURE, false);
 	}
@@ -2330,7 +2347,7 @@ void CutScene::DrawIntro(Graphics* g)
 	const Rect& aBounds = mApp->mScreenBounds;
 	const Rect aScreenRect(aBounds.mX - mBoard->mX, aBounds.mY - mBoard->mY,
 		aBounds.mWidth, aBounds.mHeight);
-	if (mCutsceneTime <= TimeIntro_PanRightStart || mCutsceneTime > TimeIntro_FadeOutEnd)
+	if (mCutsceneTimeNs <= MovieTimeNs(TimeIntro_PanRightStart) || mCutsceneTimeNs > MovieTimeNs(TimeIntro_FadeOutEnd))
 	{
 		g->mColor = Color::Black;
 		g->FillRect(aScreenRect);
@@ -2338,11 +2355,11 @@ void CutScene::DrawIntro(Graphics* g)
 
 	// 绘制“PopCap Games 出品”字样
 	int aTimePanRightStart = TimeIntro_PanRightStart - TimeIntro_PresentsFadeIn;
-	if (mCutsceneTime > TimeIntro_PresentsFadeIn && mCutsceneTime <= aTimePanRightStart)
+	if (mCutsceneTimeNs > MovieTimeNs(TimeIntro_PresentsFadeIn) && mCutsceneTimeNs <= MovieTimeNs(aTimePanRightStart))
 	{
-		int anAlpha = mCutsceneTime < aTimePanRightStart - 600 ?
-					  TodAnimateCurveNs(std::int64_t(TimeIntro_PresentsFadeIn) * 10'000'000, std::int64_t(TimeIntro_PresentsFadeIn + 300) * 10'000'000, mCutsceneTime.mNanoseconds, 0, 255, Curves::Linear) :
-					  TodAnimateCurveNs(std::int64_t(aTimePanRightStart - 600) * 10'000'000, std::int64_t(aTimePanRightStart - 300) * 10'000'000, mCutsceneTime.mNanoseconds, 255, 0, Curves::Linear);
+		int anAlpha = mCutsceneTimeNs < MovieTimeNs(aTimePanRightStart - 600) ?
+					  TodAnimateCurveNs(MovieTimeNs(TimeIntro_PresentsFadeIn), MovieTimeNs(TimeIntro_PresentsFadeIn + 300), mCutsceneTimeNs, 0, 255, Curves::Linear) :
+					  TodAnimateCurveNs(MovieTimeNs(aTimePanRightStart - 600), MovieTimeNs(aTimePanRightStart - 300), mCutsceneTimeNs, 255, 0, Curves::Linear);
 
 		TodDrawString(
 			g,
@@ -2356,9 +2373,9 @@ void CutScene::DrawIntro(Graphics* g)
 	}
 
 	// 绘制“Plants Vs Zombies”的 Logo
-	if (mCutsceneTime > TimeIntro_LogoStart && mCutsceneTime <= TimeIntro_PanRightEnd)
+	if (mCutsceneTimeNs > MovieTimeNs(TimeIntro_LogoStart) && mCutsceneTimeNs <= MovieTimeNs(TimeIntro_PanRightEnd))
 	{
-		float aScale = TodAnimateCurveNs(std::int64_t(TimeIntro_LogoStart) * 10'000'000, std::int64_t(TimeIntro_LogoEnd) * 10'000'000, mCutsceneTime.mNanoseconds, 5.0f, 1.0f, Curves::EaseOut);
+		float aScale = TodAnimateCurveNs(MovieTimeNs(TimeIntro_LogoStart), MovieTimeNs(TimeIntro_LogoEnd), mCutsceneTimeNs, 5.0f, 1.0f, Curves::EaseOut);
 		float aCenter = aScale * 0.5;
 		int aOffsetX = BOARD_WIDTH / 2 - mBoard->mX, aOffsetY = BOARD_HEIGHT / 2 - mBoard->mY;
 		const Rect aRect(aScreenRect.mX, aOffsetY - 75 * aScale,
@@ -2369,9 +2386,9 @@ void CutScene::DrawIntro(Graphics* g)
 		TodDrawImageScaledF(g, aImage, aOffsetX - aImage->mWidth * aCenter, aOffsetY - aImage->mHeight * aCenter, aScale, aScale);
 	}
 
-	if (mCutsceneTime > TimeIntro_FadeOut && mCutsceneTime <= TimeIntro_FadeOutEnd)
+	if (mCutsceneTimeNs > MovieTimeNs(TimeIntro_FadeOut) && mCutsceneTimeNs <= MovieTimeNs(TimeIntro_FadeOutEnd))
 	{
-		g->mColor = Color(0, 0, 0, TodAnimateCurveNs(std::int64_t(TimeIntro_FadeOut) * 10'000'000, std::int64_t(TimeIntro_FadeOutEnd) * 10'000'000, mCutsceneTime.mNanoseconds, 0, 255, Curves::Linear));
+		g->mColor = Color(0, 0, 0, TodAnimateCurveNs(MovieTimeNs(TimeIntro_FadeOut), MovieTimeNs(TimeIntro_FadeOutEnd), mCutsceneTimeNs, 0, 255, Curves::Linear));
 		g->FillRect(aScreenRect);
 	}
 }
@@ -2383,10 +2400,10 @@ bool CutScene::ShouldRunUpsellBoard()
 
 bool CutScene::IsAfterSeedChooser()
 {
-	return mCutsceneTime > TimeSeedChoserSlideOffStart + mCrazyDaveTime;
+	return mCutsceneTimeNs > MovieTimeNs(TimeSeedChoserSlideOffStart + mCrazyDaveTime);
 }
 
 bool CutScene::ShowZombieWalking()
 {
-	return mCutsceneTime > LostTimePanRightStart;
+	return mCutsceneTimeNs > MovieTimeNs(LostTimePanRightStart);
 }

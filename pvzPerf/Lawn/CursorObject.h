@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "GameObject.h"
 
 class Reanimation;
@@ -15,7 +15,7 @@ public:
 	PlantID					mGlovePlantID;			//+0x38
 	PlantID					mDuplicatorPlantID;		//+0x3C
 	PlantID					mCobCannonPlantID;		//+0x40
-	Sexy::TimeCounter						mHammerDownCounter;		//+0x44
+	Sexy::Deadline						mHammerEnd;		//+0x44
 	ReanimationID			mReanimCursorID;		//+0x48
 
 public:

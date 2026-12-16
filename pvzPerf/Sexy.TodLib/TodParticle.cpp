@@ -425,9 +425,9 @@ void TodParticleEmitter::TodEmitterInitialize(float theX, float theY, TodParticl
 	mDefinitionIndex = static_cast<std::uint16_t>(definitionIndex);
 
 	if (FloatTrackIsSet(mEmitterDef->mSystemDuration))
-		mSystemDurationNs = Sexy::TimeCounter::Encode(FloatTrackEvaluate(mEmitterDef->mSystemDuration, 0.0f, RandomFloat(1.0f)));
+		mSystemDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(mEmitterDef->mSystemDuration, 0.0f, RandomFloat(1.0f)));
 	else
-		mSystemDurationNs = Sexy::TimeCounter::Encode(FloatTrackEvaluate(mEmitterDef->mParticleDuration, 0.0f, 1.0f));
+		mSystemDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(mEmitterDef->mParticleDuration, 0.0f, 1.0f));
 	mSystemDurationNs = std::max(ParticleSourceIntervalNs, mSystemDurationNs);
 	RefreshParticleLifeFraction(*this, nowNs);
 
@@ -530,7 +530,7 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 	const auto& aHolder = *mParticleCluster->mParticleHolder;
 	const auto& aData = *aHolder.mData;
 	const double aSystemTime = aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(this)];
-	aParticle->mParticleDurationNs = Sexy::TimeCounter::Encode(FloatTrackEvaluate(mEmitterDef->mParticleDuration, aSystemTime, aParticleDurationInterp));
+	aParticle->mParticleDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(mEmitterDef->mParticleDuration, aSystemTime, aParticleDurationInterp));
 	aParticle->mParticleDurationNs = std::max(ParticleSourceIntervalNs, aParticle->mParticleDurationNs);
 	std::int64_t initialAgeNs = 0;
 	aParticle->mRandomSeed = NextParticleRandom(mParticleCluster->mRandomState);
@@ -1088,7 +1088,7 @@ bool TodParticleEmitter::CrossFadeParticle(TodParticle* theParticle, TodParticle
 	else
 	{
 		float aCrossFadeDurationInterp = RandomFloat(1.0f);
-		theParticle->mCrossFadeDurationNs = Sexy::TimeCounter::Encode(FloatTrackEvaluate(theToEmitter->mEmitterDef->mCrossFadeDuration,
+		theParticle->mCrossFadeDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(theToEmitter->mEmitterDef->mCrossFadeDuration,
 			aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(this)], aCrossFadeDurationInterp));
 		theParticle->mCrossFadeDurationNs = std::max(ParticleSourceIntervalNs, theParticle->mCrossFadeDurationNs);
 	}
@@ -1736,7 +1736,7 @@ void TodParticleEmitter::CrossFadeEmitter(TodParticleEmitter* theToEmitter, std:
 		return;
 
 	float aCrossFadeDurationInterp = RandomFloat(1.0f);
-	const auto durationNs = std::max(ParticleSourceIntervalNs, Sexy::TimeCounter::Encode(
+	const auto durationNs = std::max(ParticleSourceIntervalNs, Sexy::TicksToNs(
 		FloatTrackEvaluate(theToEmitter->mEmitterDef->mCrossFadeDuration, aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(this)], aCrossFadeDurationInterp)));
 	mCrossFadeEndTimeNs = ReanimClock::Add(nowNs, durationNs);
 	mCrossFadeEmitterID = static_cast<ParticleEmitterID>(index + 1);

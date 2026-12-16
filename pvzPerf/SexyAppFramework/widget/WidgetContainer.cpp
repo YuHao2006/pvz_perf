@@ -17,8 +17,8 @@ WidgetContainer::WidgetContainer()
 	mWidgetManager = NULL;
 	mUpdateIteratorModified = false;
 	mUpdateIterator = mWidgets.end();
-	mLastWMUpdateCount = 0;
-	mUpdateCnt = 0;
+	mLastManagerPass = 0;
+	mWidgetTimeNs = 0;
 	mDirty = false;	
 	mHasAlpha = false;
 	mClip = true;
@@ -474,7 +474,7 @@ void WidgetContainer::MarkDirty(WidgetContainer* theWidget)
 
 void WidgetContainer::Update()
 {
-	mUpdateCnt++;
+	mWidgetTimeNs = Sexy::Deadline::Add(mWidgetTimeNs, Sexy::gUpdateIntervalNs);
 }
 
 void WidgetContainer::UpdateAll(ModalFlags* theFlags)
@@ -491,9 +491,9 @@ void WidgetContainer::UpdateAll(ModalFlags* theFlags)
 
 	if (theFlags->GetFlags() & WIDGETFLAGS_UPDATE)
 	{	
-		if (mLastWMUpdateCount != mWidgetManager->mUpdateCnt)
+		if (mLastManagerPass != mWidgetManager->mUpdatePass)
 		{
-			mLastWMUpdateCount = mWidgetManager->mUpdateCnt;
+			mLastManagerPass = mWidgetManager->mUpdatePass;
 			Update();
 		}
 	}

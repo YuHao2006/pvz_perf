@@ -331,7 +331,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
 
 	mStartingGame = false;
-	mStartingGameCounter = 0;
+	mStartGameEndNs = 0;
 	mMinigamesLocked = false;
 	mPuzzleLocked = false;
 	mSurvivalLocked = false;
@@ -364,12 +364,12 @@ GameSelector::GameSelector(LawnApp* theApp)
 		aCloudReanim->PlayReanim(aCloudLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
 		mCloudReanimID[i] = mApp->ReanimationGetID(aCloudReanim);
 		const int start = RandRangeInt(-6000, 2000);
-		mCloudCounter[i].Arm(mUpdateCnt.mNanoseconds, start);
+		mCloudCounter[i].Arm(mWidgetTimeNs, start);
 		if (start < 0)
 		{
 			aCloudReanim->Seek(-start, 6000);
 			aCloudReanim->ApplyRate(0.5f);
-			mCloudCounter[i].Arm(mUpdateCnt.mNanoseconds, 0);
+			mCloudCounter[i].Arm(mWidgetTimeNs, 0);
 		}
 		else
 			aCloudReanim->ApplyRate(0.0f);
@@ -391,13 +391,13 @@ GameSelector::GameSelector(LawnApp* theApp)
 	aLeafReanim->PlayReanim(ReanimTrackId::anim_grass, ReanimLoopType::REANIM_LOOP, 0, 6.0f);
 	aLeafReanim->ApplyRate(0.0f);
 	mLeafReanimID = mApp->ReanimationGetID(aLeafReanim);
-	mLeafCounter.Arm(mUpdateCnt.mNanoseconds, 50);
+	mLeafCounter.Arm(mWidgetTimeNs, 50);
 
 	SyncProfile(false);
 	mApp->PlaySample(Sexy::SOUND_ROLL_IN);
 
 	// @Patoke: add new var init
-	mSlideCounter.Arm(mUpdateCnt.mNanoseconds, 0);
+	mSlideCounter.Arm(mWidgetTimeNs, 0);
 	mStartX = 0;
 	mStartY = 0;
 	mDestX = 0;
@@ -921,16 +921,17 @@ void GameSelector::UpdateTooltip()
 // GOTY @Patoke: 0x44E030
 void GameSelector::Update()
 {
+	const auto previousNs = mWidgetTimeNs;
 	Widget::Update();
 	MarkDirty();
 	UpdateTooltip();
 
-	if (mSlideCounter.Pending(mUpdateCnt.mPreviousNanoseconds)) {
-		int aNewX = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(mUpdateCnt.mPreviousNanoseconds), mStartX, mDestX, Curves::EaseInOut);
-		int aNewY = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(mUpdateCnt.mPreviousNanoseconds), mStartY, mDestY, Curves::EaseInOut);
+	if (mSlideCounter.Pending(previousNs)) {
+		int aNewX = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(previousNs), mStartX, mDestX, Curves::EaseInOut);
+		int aNewY = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(previousNs), mStartY, mDestY, Curves::EaseInOut);
 		Move(aNewX, aNewY);
 
-        if (mSlideCounter.Due(mUpdateCnt.mNanoseconds)) {
+        if (mSlideCounter.Due(mWidgetTimeNs)) {
             Move(mDestX, mDestY);
         }
 	}
@@ -942,10 +943,11 @@ void GameSelector::Update()
 		aParticle->Update(Sexy::gUpdateIntervalNs, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs,
             mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
 
+	if (mStartingGame && mWaitingDialog)
+		mStartGameEndNs = Sexy::Deadline::Add(mStartGameEndNs, mWidgetTimeNs - previousNs);
 	if (mStartingGame && !mWaitingDialog)
 	{
-		mStartingGameCounter++;
-		if (mStartingGameCounter > 450)
+		if (mWidgetTimeNs > mStartGameEndNs)
 		{
 			SelectorModalSession aTransition(*this);
 			mApp->KillGameSelector();
@@ -984,8 +986,10 @@ void GameSelector::Update()
 			return;
 		}
 
-		mAdventureButton->SetColor(ButtonWidget::COLOR_BKG, mStartingGameCounter % 20 < 10 ? Color(80, 80, 80) : Color::White);
-		if (mStartingGameCounter == 125)
+		const auto startNs = mStartGameEndNs - Sexy::TicksToNs(450);
+		const auto blinkNs = (mWidgetTimeNs - startNs) % Sexy::TicksToNs(20);
+		mAdventureButton->SetColor(ButtonWidget::COLOR_BKG, blinkNs < Sexy::TicksToNs(10) ? Color(80, 80, 80) : Color::White);
+		if (Sexy::CrossedTimeNs(previousNs, mWidgetTimeNs, startNs + Sexy::TicksToNs(125)))
 			mApp->PlaySample(Sexy::SOUND_EVILLAUGH);
 	}
 
@@ -1079,7 +1083,7 @@ void GameSelector::Update()
 		Reanimation* aCloudReanim = mApp->ReanimationGet(mCloudReanimID[i]);
 		if (mCloudCounter[i].mEndNs > 0)
 		{
-			if (mCloudCounter[i].Due(mUpdateCnt.mNanoseconds))
+			if (mCloudCounter[i].Due(mWidgetTimeNs))
 			{
 				mCloudCounter[i].mEndNs = 0;
 				aCloudReanim->mLoopCount = 0;
@@ -1088,7 +1092,7 @@ void GameSelector::Update()
 			}
 		}
 		else if (aCloudReanim->mLoopCount > 0)
-			mCloudCounter[i].Arm(mUpdateCnt.mNanoseconds, RandRangeInt(2000, 4000));
+			mCloudCounter[i].Arm(mWidgetTimeNs, RandRangeInt(2000, 4000));
 	}
 	aSelectorReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
 
@@ -1099,11 +1103,11 @@ void GameSelector::Update()
 	aSelectorReanim->GetCurrentTransform(aLeafTrackIndex, &aLeafTransform);
 	aLeafReanim->mOverlayMatrix.m02 = aLeafTransform.mTransX - 71.0f;
 	aLeafReanim->mOverlayMatrix.m12 = aLeafTransform.mTransY - 41.0f;
-	if (mLeafCounter.Due(mUpdateCnt.mNanoseconds))
+	if (mLeafCounter.Due(mWidgetTimeNs))
 	{
 		float aRate = RandRangeFloat(3.0f, 12.0f);
 		aLeafReanim->PlayReanim(ReanimTrackId::anim_grass, ReanimLoopType::REANIM_LOOP, 20, aRate);
-		mLeafCounter.Arm(mUpdateCnt.mNanoseconds, RandRangeInt(200, 400));
+		mLeafCounter.Arm(mWidgetTimeNs, RandRangeInt(200, 400));
 	}
 
 	for (int i = 0; i < 6; i++)
@@ -1305,8 +1309,8 @@ void GameSelector::MouseDown(int x, int y, int theClickCount)
 		}
 	}
 
-	if (mApp->mTodCheatKeys && mStartingGame && mStartingGameCounter < 450)
-		mStartingGameCounter = 450;
+	if (mApp->mTodCheatKeys && mStartingGame && mWidgetTimeNs < mStartGameEndNs)
+		mStartGameEndNs = mWidgetTimeNs;
 }
 
 //0x44C4C0
@@ -1361,6 +1365,7 @@ void GameSelector::ClickedAdventure()
 	mApp->mMusic->StopAllMusic();
 	mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
 	mStartingGame = true;
+	mStartGameEndNs = Sexy::Deadline::Add(mWidgetTimeNs, Sexy::TicksToNs(450));
 	mAdventureButton->SetDisabled(true);
 	mMinigameButton->SetDisabled(true);
 	mPuzzleButton->SetDisabled(true);
@@ -1396,7 +1401,7 @@ void GameSelector::ButtonDepress(int theId)
 {
     // 1073 0044F5C3: ButtonListener's this is selector+0xA0; +0xB4
     // is mSlideCounter(+0x154). SlideTo itself remains retargetable.
-    if (mSlideCounter.Pending(mUpdateCnt.mNanoseconds) || mWaitingDialog)
+    if (mSlideCounter.Pending(mWidgetTimeNs) || mWaitingDialog)
         return;
     SelectorModalSession aSession(*this);
     if (!aSession.IsCurrent())
@@ -1603,7 +1608,7 @@ void GameSelector::AddPreviewProfiles()
 // @Patoke: implemented functions
 // GOTY @Patoke: 0x450140
 void GameSelector::SlideTo(int theX, int theY) {
-	mSlideCounter.Arm(mUpdateCnt.mNanoseconds, 75);
+	mSlideCounter.Arm(mWidgetTimeNs, 75);
 	mDestX = theX;
 	mDestY = theY;
 	mStartX = mX;

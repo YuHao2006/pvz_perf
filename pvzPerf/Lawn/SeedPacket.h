@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "GameObject.h"
 #include "GameConstants.h"
 #include "SlotMachineMotion.h"
@@ -46,7 +46,7 @@ public:
     int				    mNumPackets;                    //+0x24
     SeedPacket		    mSeedPackets[SEEDBANK_MAX];     //+0x28
     int				    mCutSceneDarken;                //+0x348
-    Sexy::TimeCounter				    mConveyorBeltCounter;           //+0x34C
+    std::int64_t				    mBeltPhaseNs;           //+0x34C
 
 public:
     SeedBank();

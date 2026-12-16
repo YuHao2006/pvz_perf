@@ -154,7 +154,7 @@ LawnApp::LawnApp()
 	mWidth = BOARD_WIDTH;
 	mHeight = BOARD_HEIGHT;
 	mFullscreenBits = 32;
-	mAppCounter = 0;
+	mDancerClockNs = 0;
 	mAppRandSeed = std::time(nullptr);
 	mTrialType = TrialType::TRIALTYPE_NONE;
 	mDebugTrialLocked = false;
@@ -1679,7 +1679,7 @@ void LawnApp::UpdatePlayTimeStats()
 
 			if (mBoard)
 			{
-				mBoard->mPlayTimeActiveLevel += aSession;
+				mBoard->mPlayTimeActiveNs += static_cast<std::int64_t>(aSession) * 1'000'000'000;
 			}
 
 			if (mPlayerInfo)
@@ -1693,7 +1693,7 @@ void LawnApp::UpdatePlayTimeStats()
 
 			if (mBoard)
 			{
-				mBoard->mPlayTimeInactiveLevel += aSession;
+				mBoard->mPlayTimeInactiveNs += static_cast<std::int64_t>(aSession) * 1'000'000'000;
 			}
 
 			if (mPlayerInfo)
@@ -1756,7 +1756,7 @@ void LawnApp::UpdateFrames()
             const auto now = mEffectSystem->mReanimationHolder->mVisualTimeNs;
             mBoard->mCutScene->UpdateVisualParticles(now, static_cast<std::uint64_t>(now-previousVisualNowNs), false);
 		}
-		mAppCounter++;
+		Sexy::AdvanceLegacyClock(mDancerClockNs, Sexy::gUpdateIntervalNs);
 		
 		if (mBoard)
 		{

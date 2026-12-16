@@ -14,7 +14,7 @@ TouchEvent LocalEvent(Widget& widget, const TouchEvent& event)
 void WidgetManager::NoteTouchInput()
 {
     mLastPointerInput = PointerInputSource::Touch;
-    mLastInputUpdateCnt = mUpdateCnt;
+    mLastInputTimeNs = mWidgetTimeNs;
     if (mMouseHoverEnabled)
     {
         mMouseHoverEnabled = false;
@@ -25,7 +25,7 @@ void WidgetManager::NoteTouchInput()
 void WidgetManager::NoteMouseInput()
 {
     mLastPointerInput = PointerInputSource::Mouse;
-    mLastInputUpdateCnt = mUpdateCnt;
+    mLastInputTimeNs = mWidgetTimeNs;
     if (!mMouseHoverEnabled)
     {
         mMouseHoverEnabled = true;

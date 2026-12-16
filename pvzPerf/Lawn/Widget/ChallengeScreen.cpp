@@ -133,7 +133,7 @@ ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
 	mCheatEnableChallenges = mApp->mUnlockAllLevels;
 	mUnlockState = UNLOCK_OFF;
 	mUnlockChallengeIndex = -1;
-	mUnlockStateCounter.Arm(mUpdateCnt.mNanoseconds, 0);
+	mUnlockStateCounter.Arm(mWidgetTimeNs, 0);
 	TodLoadResources(ResourceGroupId::DelayLoad_ChallengeScreen);
 
 	mBackButton = MakeCommonUIBackButton(ChallengeScreen::ChallengeScreen_Back, this, gStr.BACK_TO_MENU);
@@ -262,7 +262,7 @@ bool ChallengeScreen::IsIZombieLevel(GameMode theGameMode)
 void ChallengeScreen::SetUnlockChallengeIndex(ChallengePage thePage, bool theIsIZombie)
 {
 	mUnlockState = UNLOCK_SHAKING;
-	mUnlockStateCounter.Arm(mUpdateCnt.mNanoseconds, 100);
+	mUnlockStateCounter.Arm(mWidgetTimeNs, 100);
 	mUnlockChallengeIndex = 0;
 	for (int aChallengeMode = 0; aChallengeMode < NUM_CHALLENGE_MODES; aChallengeMode++)
 	{
@@ -464,7 +464,7 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
 				}
 				else if (mUnlockState == UNLOCK_FADING)
 				{
-					int aColor = TodAnimateCurveNs(500'000'000, 250'000'000, mUnlockStateCounter.Remaining(mUpdateCnt.mNanoseconds), 92, 255, Curves::Linear);
+					int aColor = TodAnimateCurveNs(500'000'000, 250'000'000, mUnlockStateCounter.Remaining(mWidgetTimeNs), 92, 255, Curves::Linear);
 					g->mColor = Color(aColor, aColor, aColor);
 				}
 				g->mColorizeImages = true;
@@ -539,7 +539,7 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
 				if (mUnlockState == UNLOCK_FADING)
 				{
 					aLockImage = Sexy::IMAGE_LOCK_OPEN;
-					g->mColor = Color(255, 255, 255, TodAnimateCurveNs(250'000'000, 0, mUnlockStateCounter.Remaining(mUpdateCnt.mNanoseconds), 255, 0, Curves::Linear));
+					g->mColor = Color(255, 255, 255, TodAnimateCurveNs(250'000'000, 0, mUnlockStateCounter.Remaining(mWidgetTimeNs), 255, 0, Curves::Linear));
 					g->mColorizeImages = true;
 				}
 				TodDrawImageScaledF(g, aLockImage, aPosX + 24 + mLockShakeX, aPosY + 9 + mLockShakeY, 0.7f, 0.7f);
@@ -618,11 +618,11 @@ void ChallengeScreen::Update()
 
 	if (mUnlockState == UNLOCK_SHAKING)
 	{
-		if (mUnlockStateCounter.Due(mUpdateCnt.mNanoseconds))
+		if (mUnlockStateCounter.Due(mWidgetTimeNs))
 		{
 			mApp->PlayFoley(FOLEY_PAPER);
 			mUnlockState = UNLOCK_FADING;
-			mUnlockStateCounter.Arm(mUpdateCnt.mNanoseconds, 50);
+			mUnlockStateCounter.Arm(mWidgetTimeNs, 50);
 			mLockShakeX = 0;
 			mLockShakeY = 0;
 		}
@@ -632,10 +632,10 @@ void ChallengeScreen::Update()
 			mLockShakeY = RandRangeFloat(-2, 2);
 		}
 	}
-	else if (mUnlockState == UNLOCK_FADING && mUnlockStateCounter.Due(mUpdateCnt.mNanoseconds))
+	else if (mUnlockState == UNLOCK_FADING && mUnlockStateCounter.Due(mWidgetTimeNs))
 	{
 		mUnlockState = UNLOCK_OFF;
-		mUnlockStateCounter.Arm(mUpdateCnt.mNanoseconds, 0);
+		mUnlockStateCounter.Arm(mWidgetTimeNs, 0);
 		mUnlockChallengeIndex = -1;
 	}
 

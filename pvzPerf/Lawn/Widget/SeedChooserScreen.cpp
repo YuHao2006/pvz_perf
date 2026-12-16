@@ -669,7 +669,7 @@ void SeedChooserScreen::Update()
 	mLastMouseX = SeedChooserLayout::RebaseX(mApp->mWidgetManager->mLastMouseX, 0, mX);
 	mLastMouseY = mApp->mWidgetManager->mLastMouseY - mY;
 
-	mToolTip->UpdateWarning(mUpdateCnt);
+	mToolTip->UpdateWarning(mWidgetTimeNs);
 
 	for (SeedType aSeedType = SEED_PEASHOOTER; aSeedType < NUM_SEEDS_IN_CHOOSER; aSeedType = (SeedType)(aSeedType + 1))
 	{
@@ -1293,7 +1293,7 @@ void SeedChooserScreen::MouseDown(int x, int y, int theClickCount)
 					if (aChosenSeed.mCrazyDavePicked)
 					{
 						mApp->PlaySample(Sexy::SOUND_BUZZER);
-						mToolTip->FlashWarning(mUpdateCnt.mNanoseconds);
+						mToolTip->FlashWarning(mWidgetTimeNs);
 					}
 					else ClickedSeedInBank(aChosenSeed);
 				}

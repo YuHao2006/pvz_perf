@@ -35,8 +35,8 @@ WidgetManager::WidgetManager(SexyAppBase* theApp)
 	mWidth = 0;
 	mHeight = 0;
 	mHasFocus = true;
-	mUpdateCnt = 0;
-	mLastInputUpdateCnt = 0;
+	mWidgetTimeNs = 0;
+	mLastInputTimeNs = 0;
 	mLastDownButtonId = 0;
 	mDownButtons = 0;
 	mActualDownButtons = 0;
@@ -509,9 +509,9 @@ bool WidgetManager::UpdateFrame()
 	ModalFlags aModalFlags;
 	InitModalFlags(&aModalFlags);
 
-	// Keep us from having mLastWMUpdateCount interfere with our own updating
-	mUpdateCnt++;
-	mLastWMUpdateCount = mUpdateCnt;	
+	// Keep us from having mLastManagerPass interfere with our own updating
+	mWidgetTimeNs = Sexy::Deadline::Add(mWidgetTimeNs, Sexy::gUpdateIntervalNs);
+	mLastManagerPass = ++mUpdatePass;
 	UpdateAll(&aModalFlags);
 
 	return mDirty;
@@ -601,7 +601,7 @@ void WidgetManager::RehupMouse()
 bool WidgetManager::MouseUp(int x, int y, int theClickCount)
 {	
     NoteMouseInput();
-	mLastInputUpdateCnt = mUpdateCnt;
+	mLastInputTimeNs = mWidgetTimeNs;
 	
 	int aMask;
 	
@@ -643,7 +643,7 @@ bool WidgetManager::MouseUp(int x, int y, int theClickCount)
 bool WidgetManager::MouseDown(int x, int y, int theClickCount) 
 {	
     NoteMouseInput();
-	mLastInputUpdateCnt = mUpdateCnt;
+	mLastInputTimeNs = mWidgetTimeNs;
 
 	if (theClickCount < 0)
 		mActualDownButtons |= 0x02;
@@ -713,7 +713,7 @@ bool WidgetManager::MouseMove(int x, int y)
 {	
     if (x != mLastMouseX || y != mLastMouseY || !mMouseIn)
         NoteMouseInput();
-	mLastInputUpdateCnt = mUpdateCnt;
+	mLastInputTimeNs = mWidgetTimeNs;
 
 	if (mDownButtons)
 		return MouseDrag(x,y);
@@ -726,7 +726,7 @@ bool WidgetManager::MouseMove(int x, int y)
 
 bool WidgetManager::MouseDrag(int x, int y) 
 {	
-	mLastInputUpdateCnt = mUpdateCnt;
+	mLastInputTimeNs = mWidgetTimeNs;
 
 	mMouseIn = true;
 	mLastMouseX = x;
@@ -774,7 +774,7 @@ bool WidgetManager::MouseDrag(int x, int y)
 bool WidgetManager::MouseExit(int x, int y)
 {
 	(void)x;(void)y;
-	mLastInputUpdateCnt = mUpdateCnt;
+	mLastInputTimeNs = mWidgetTimeNs;
 
 	mMouseIn = false;
 
@@ -790,7 +790,7 @@ bool WidgetManager::MouseExit(int x, int y)
 void WidgetManager::MouseWheel(int theDelta)
 {
     NoteMouseInput();
-	mLastInputUpdateCnt = mUpdateCnt;
+	mLastInputTimeNs = mWidgetTimeNs;
 
 	if (mFocusWidget != NULL)
 		mFocusWidget->MouseWheel(theDelta);
@@ -798,7 +798,7 @@ void WidgetManager::MouseWheel(int theDelta)
 
 bool WidgetManager::KeyChar(SexyChar theChar)
 {
-	mLastInputUpdateCnt = mUpdateCnt;
+	mLastInputTimeNs = mWidgetTimeNs;
 
 	if (theChar == KEYCODE_TAB)
 	{
@@ -821,7 +821,7 @@ bool WidgetManager::KeyChar(SexyChar theChar)
 
 bool WidgetManager::KeyDown(KeyCode key)
 {
-	mLastInputUpdateCnt = mUpdateCnt;
+	mLastInputTimeNs = mWidgetTimeNs;
 
 	if ((key >= 0) && (key < 0xFF))
 		mKeyDown[key] = true;
@@ -834,7 +834,7 @@ bool WidgetManager::KeyDown(KeyCode key)
 
 bool WidgetManager::KeyUp(KeyCode key)
 {
-	mLastInputUpdateCnt = mUpdateCnt;
+	mLastInputTimeNs = mWidgetTimeNs;
 
 	if ((key >= 0) && (key < 0xFF))
 		mKeyDown[key] = false;

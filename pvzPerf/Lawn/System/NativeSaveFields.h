@@ -59,7 +59,7 @@ visit(offsetof(Type, mPrevMouseY), 22024, 4, sizeof(Type::mPrevMouseY));
 visit(offsetof(Type, mSunMoney), 22028, 4, sizeof(Type::mSunMoney));
 visit(offsetof(Type, mNumWaves), 22032, 4, sizeof(Type::mNumWaves));
 visit(offsetof(Type, mLevelTimeNs), 22036, 4, sizeof(Type::mLevelTimeNs));
-visit(offsetof(Type, mEffectCounter), 22040, 4, sizeof(Type::mEffectCounter));
+visit(offsetof(Type, mEffectTimeNs), 22040, 4, sizeof(Type::mEffectTimeNs));
 visit(offsetof(Type, mDrawCount), 22044, 4, sizeof(Type::mDrawCount));
 visit(offsetof(Type, mRiseFromGraveCounter), 22048, 4, sizeof(Type::mRiseFromGraveCounter));
 visit(offsetof(Type, mOutOfMoneyEndTimeNs), 22052, 4, sizeof(Type::mOutOfMoneyEndTimeNs));
@@ -73,7 +73,7 @@ visit(offsetof(Type, mZombieHealthToNextWave), 22080, 4, sizeof(Type::mZombieHea
 visit(offsetof(Type, mZombieHealthWaveStart), 22084, 4, sizeof(Type::mZombieHealthWaveStart));
 visit(offsetof(Type, mNextZombieWaveTimeNs), 22088, 4, sizeof(Type::mNextZombieWaveTimeNs));
 visit(offsetof(Type, mZombieWaveCountdownDurationNs), 22092, 4, sizeof(Type::mZombieWaveCountdownDurationNs));
-visit(offsetof(Type, mHugeWaveCountDown), 22096, 4, sizeof(Type::mHugeWaveCountDown));
+visit(offsetof(Type, mHugeWaveCueLimitNs), 22096, 4, sizeof(Type::mHugeWaveCueLimitNs));
 visit(offsetof(Type, mHelpDisplayed), 22100, 66, sizeof(Type::mHelpDisplayed));
 visit(offsetof(Type, mHelpIndex), 22168, 4, sizeof(Type::mHelpIndex));
 visit(offsetof(Type, mFinalBossKilled), 22172, 1, sizeof(Type::mFinalBossKilled));
@@ -92,7 +92,7 @@ visit(offsetof(Type, mBoardRandSeed), 22216, 4, sizeof(Type::mBoardRandSeed));
 visit(offsetof(Type, mPoolSparklyParticleID), 22220, 4, sizeof(Type::mPoolSparklyParticleID));
 visit(offsetof(Type, mFwooshID), 22224, 288, sizeof(Type::mFwooshID));
 visit(offsetof(Type, mFwooshCountDown), 22512, 4, sizeof(Type::mFwooshCountDown));
-visit(offsetof(Type, mTimeStopCounter), 22516, 4, sizeof(Type::mTimeStopCounter));
+visit(offsetof(Type, mTimeStopEnd), 22516, 4, sizeof(Type::mTimeStopEnd));
 visit(offsetof(Type, mDroppedFirstCoin), 22520, 1, sizeof(Type::mDroppedFirstCoin));
 visit(offsetof(Type, mFinalWaveSoundCounter), 22524, 4, sizeof(Type::mFinalWaveSoundCounter));
 visit(offsetof(Type, mCobCannonCursorEndTimeNs), 22528, 4, sizeof(Type::mCobCannonCursorEndTimeNs));
@@ -114,14 +114,14 @@ visit(offsetof(Type, mGargantuarsKillsByCornCob), 22560, 4, sizeof(Type::mGargan
 visit(offsetof(Type, mMushroomAndCoffeeBeansOnly), 22564, 1, sizeof(Type::mMushroomAndCoffeeBeansOnly));
 visit(offsetof(Type, mMushroomsUsed), 22565, 1, sizeof(Type::mMushroomsUsed));
 visit(offsetof(Type, mTriggeredLawnMowers), 22568, 4, sizeof(Type::mTriggeredLawnMowers));
-visit(offsetof(Type, mPlayTimeActiveLevel), 22572, 4, sizeof(Type::mPlayTimeActiveLevel));
-visit(offsetof(Type, mPlayTimeInactiveLevel), 22576, 4, sizeof(Type::mPlayTimeInactiveLevel));
+visit(offsetof(Type, mPlayTimeActiveNs), 22572, 4, sizeof(Type::mPlayTimeActiveNs));
+visit(offsetof(Type, mPlayTimeInactiveNs), 22576, 4, sizeof(Type::mPlayTimeInactiveNs));
 visit(offsetof(Type, mMaxSunPlants), 22580, 4, sizeof(Type::mMaxSunPlants));
-visit(offsetof(Type, mStartDrawTime), 22584, 4, sizeof(Type::mStartDrawTime));
-visit(offsetof(Type, mIntervalDrawTime), 22588, 4, sizeof(Type::mIntervalDrawTime));
+visit(offsetof(Type, mStartDrawTimeNs), 22584, 4, sizeof(Type::mStartDrawTimeNs));
+visit(offsetof(Type, mIntervalDrawTimeNs), 22588, 4, sizeof(Type::mIntervalDrawTimeNs));
 visit(offsetof(Type, mIntervalDrawCountStart), 22592, 4, sizeof(Type::mIntervalDrawCountStart));
 visit(offsetof(Type, mMinFPS), 22596, 4, sizeof(Type::mMinFPS));
-visit(offsetof(Type, mPreloadTime), 22600, 4, sizeof(Type::mPreloadTime));
+visit(offsetof(Type, mPreloadTimeNs), 22600, 4, sizeof(Type::mPreloadTimeNs));
 visit(offsetof(Type, mGameID), 22608, 8, sizeof(Type::mGameID));
 visit(offsetof(Type, mGravesCleared), 22616, 4, sizeof(Type::mGravesCleared));
 visit(offsetof(Type, mPlantsEaten), 22620, 4, sizeof(Type::mPlantsEaten));
@@ -135,7 +135,7 @@ if constexpr (std::is_same_v<Type, Zombie>) {
 visit(offsetof(Type, mZombieType), 48, 4, sizeof(Type::mZombieType));
 visit(offsetof(Type, mZombiePhase), 52, 4, sizeof(Type::mZombiePhase));
 visit(offsetof(Type, mVelX), 64, 4, sizeof(Type::mVelX));
-visit(offsetof(Type, mAnimCounter), 68, 4, sizeof(Type::mAnimCounter));
+visit(offsetof(Type, mSpritePhaseNs), 68, 4, sizeof(Type::mSpritePhaseNs));
 visit(offsetof(Type, mGroanCounter), 72, 4, sizeof(Type::mGroanCounter));
 visit(offsetof(Type, mSpriteFramePeriodNs), 76, 4, sizeof(Type::mSpriteFramePeriodNs));
 visit(offsetof(Type, mAnimFrames), 80, 4, sizeof(Type::mAnimFrames));
@@ -363,7 +363,7 @@ visit(offsetof(Type, mPickupID), 64, 4, sizeof(Type::mPickupID));
 visit(offsetof(Type, mGlovePlantID), 68, 4, sizeof(Type::mGlovePlantID));
 visit(offsetof(Type, mDuplicatorPlantID), 72, 4, sizeof(Type::mDuplicatorPlantID));
 visit(offsetof(Type, mCobCannonPlantID), 76, 4, sizeof(Type::mCobCannonPlantID));
-visit(offsetof(Type, mHammerDownCounter), 80, 4, sizeof(Type::mHammerDownCounter));
+visit(offsetof(Type, mHammerEnd), 80, 4, sizeof(Type::mHammerEnd));
 visit(offsetof(Type, mReanimCursorID), 84, 4, sizeof(Type::mReanimCursorID));
 }
 if constexpr (std::is_same_v<Type, CursorPreview>) {
@@ -400,7 +400,7 @@ if constexpr (std::is_same_v<Type, SeedBank>) {
 visit(offsetof(Type, mNumPackets), 48, 4, sizeof(Type::mNumPackets));
 visit(offsetof(Type, mSeedPackets), 56, 960, sizeof(Type::mSeedPackets));
 visit(offsetof(Type, mCutSceneDarken), 1016, 4, sizeof(Type::mCutSceneDarken));
-visit(offsetof(Type, mConveyorBeltCounter), 1020, 4, sizeof(Type::mConveyorBeltCounter));
+visit(offsetof(Type, mBeltPhaseNs), 1020, 4, sizeof(Type::mBeltPhaseNs));
 }
 if constexpr (std::is_same_v<Type, Challenge>) {
 visit(offsetof(Type, mApp), 0, 8, sizeof(Type::mApp));

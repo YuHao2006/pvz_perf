@@ -16,7 +16,7 @@
 #include <map>
 #include <list>
 #include <algorithm>
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include <cstdlib>
 #include <cstdint>
 #include <cstdarg>

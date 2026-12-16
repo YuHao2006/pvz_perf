@@ -831,7 +831,7 @@ SeedBank::SeedBank()
 	mHeight = IMAGE_SEEDBANK->mHeight;
 
 	mNumPackets = 0;
-	mConveyorBeltCounter = 0;
+	mBeltPhaseNs = 0;
 	mCutSceneDarken = 255;
 }
 
@@ -852,7 +852,7 @@ void SeedBank::Draw(Graphics* g)
 	if (mBoard->HasConveyorBeltSeedBank())
 	{
 		g->DrawImage(IMAGE_CONVEYORBELT_BACKDROP, 83, 0);
-		g->DrawImage(IMAGE_CONVEYORBELT, 90, 63, Rect(0, (mConveyorBeltCounter / 4 % 6) * 16, 502, 16));
+		g->DrawImage(IMAGE_CONVEYORBELT, 90, 63, Rect(0, (Sexy::NsToTicks(mBeltPhaseNs) / 4 % 6) * 16, 502, 16));
 		g->SetClipRect(90, 0, 501, BOARD_HEIGHT);
 	}
 	else if (!mApp->IsSlotMachineLevel())
@@ -1087,8 +1087,10 @@ void SeedPacket::SetPacketType(SeedType theSeedType, SeedType theImitaterType)
 //0x489C70
 void SeedBank::UpdateConveyorBelt()
 {
-	mConveyorBeltCounter++;
-	if (mConveyorBeltCounter % CONVEYOR_SPEED == 0)
+	const auto previous = mBeltPhaseNs;
+	mBeltPhaseNs = Sexy::Deadline::Add(previous, Sexy::gUpdateIntervalNs);
+	constexpr auto period = Sexy::TicksToNs(CONVEYOR_SPEED);
+	if (previous / period != mBeltPhaseNs / period)
 	{
 		for (int i = 0; i < mNumPackets; i++)
 		{

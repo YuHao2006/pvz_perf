@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "ConstEnums.h"
 #include "widget/Widget.h"
 #include "widget/ButtonListener.h"
@@ -63,7 +63,7 @@ public:
     NewLawnButton*              mAchievementsButton;        //+GOTY @Patoke: 0xC4
     Widget*                     mOverlayWidget;             //+0xBC
     bool                        mStartingGame;              //+0xC0
-    Sexy::TimeCounter                         mStartingGameCounter;       //+0xC4
+    std::int64_t                         mStartGameEndNs;       //+0xC4
     bool                        mMinigamesLocked;           //+0xC8
     bool                        mPuzzleLocked;              //+0xC9
     bool                        mSurvivalLocked;            //+0xCA

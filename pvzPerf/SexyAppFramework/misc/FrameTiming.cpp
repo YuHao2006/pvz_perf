@@ -1,5 +1,5 @@
 #include "FrameTiming.h"
-#include "TimeCounter.h"
+#include "SimulationTime.h"
 #include <limits>
 
 namespace Sexy

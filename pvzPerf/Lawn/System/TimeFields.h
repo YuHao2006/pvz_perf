@@ -7,7 +7,7 @@
 // members, including durations and time snapshots. Wire encoding is handled by
 // Dat64TimeSchema/SaveRecordMapping, never by overwriting native 4-byte slots.
 template<class T, class Fn>
-void VisitTimeCounterOffsets(Fn&& visit)
+void VisitTimeOffsets(Fn&& visit)
 {
     using Type = std::remove_cv_t<T>;
 #define TIMER(field) visit(offsetof(Type, field), std::is_unsigned_v<typename decltype(Type::field)::Nanoseconds>)
@@ -15,20 +15,20 @@ void VisitTimeCounterOffsets(Fn&& visit)
     {
         TIMER(mFogBlownCountDown); TIMER(mSunCountDown); TIMER(mShakeCounter);
         visit(offsetof(Type, mLevelTimeNs), true);
-        TIMER(mEffectCounter); TIMER(mRiseFromGraveCounter);
+        visit(offsetof(Type, mEffectTimeNs), true); TIMER(mRiseFromGraveCounter);
         visit(offsetof(Type, mOutOfMoneyEndTimeNs), false); TIMER(mTutorialTimer); visit(offsetof(Type, mNextZombieWaveTimeNs), false);
-        TIMER(mHugeWaveCountDown); TIMER(mCoinBankFadeCount); TIMER(mBoardFadeOutCounter);
+        visit(offsetof(Type, mHugeWaveCueLimitNs), false); TIMER(mCoinBankFadeCount); TIMER(mBoardFadeOutCounter);
         TIMER(mNextSurvivalStageCounter); TIMER(mScoreNextMowerCounter);
         TIMER(mFlagRaiseCounter); TIMER(mIceTrapCounter); TIMER(mFwooshCountDown);
-        TIMER(mTimeStopCounter); TIMER(mFinalWaveSoundCounter); visit(offsetof(Type, mCobCannonCursorEndTimeNs), false);
-        visit(offsetof(Type, mZombieWaveCountdownDurationNs), false); TIMER(mPlayTimeActiveLevel); TIMER(mPlayTimeInactiveLevel);
-        TIMER(mStartDrawTime); TIMER(mIntervalDrawTime); TIMER(mPreloadTime);
+        TIMER(mTimeStopEnd); TIMER(mFinalWaveSoundCounter); visit(offsetof(Type, mCobCannonCursorEndTimeNs), false);
+        visit(offsetof(Type, mZombieWaveCountdownDurationNs), false); visit(offsetof(Type, mPlayTimeActiveNs), false); visit(offsetof(Type, mPlayTimeInactiveNs), false);
+        visit(offsetof(Type, mStartDrawTimeNs), true); visit(offsetof(Type, mIntervalDrawTimeNs), true); visit(offsetof(Type, mPreloadTimeNs), false);
         for (size_t i = 0; i < MAX_GRID_SIZE_Y; ++i)
             visit(offsetof(Type, mIceTimer) + i * sizeof(Sexy::Deadline), false);
     }
     else if constexpr (std::is_same_v<Type, Zombie>)
     {
-        TIMER(mAnimCounter); TIMER(mGroanCounter); visit(offsetof(Type, mShotFlashEndTimeNs), false);
+        visit(offsetof(Type, mSpritePhaseNs), false); TIMER(mGroanCounter); visit(offsetof(Type, mShotFlashEndTimeNs), false);
         visit(offsetof(Type, mShieldFlashEndTimeNs), false); visit(offsetof(Type, mShieldRecoilEndTimeNs), false); visit(offsetof(Type, mBirthTimeNs), false);
         TIMER(mPhaseCounter); visit(offsetof(Type, mFadeEndTimeNs), false); visit(offsetof(Type, mChilledEndTimeNs), false); visit(offsetof(Type, mButteredEndTimeNs), false);
         visit(offsetof(Type, mIceTrapEndTimeNs), false); visit(offsetof(Type, mYuckyFaceStartTimeNs), false); TIMER(mSummonCounter);
@@ -75,7 +75,7 @@ void VisitTimeCounterOffsets(Fn&& visit)
         visit(offsetof(Type, mBlendEndTimeNs), false); visit(offsetof(Type, mBlendDurationNs), false);
     }
     else if constexpr (std::is_same_v<Type, CursorObject>)
-        TIMER(mHammerDownCounter);
+        TIMER(mHammerEnd);
     else if constexpr (std::is_same_v<Type, MessageWidget>)
     {
         visit(offsetof(Type, mDisplayDurationNs), false); visit(offsetof(Type, mEndTimeNs), false); visit(offsetof(Type, mSlideDurationNs), false);
@@ -87,9 +87,9 @@ void VisitTimeCounterOffsets(Fn&& visit)
     }
     else if constexpr (std::is_same_v<Type, SeedBank>)
     {
-        TIMER(mConveyorBeltCounter);
+        visit(offsetof(Type, mBeltPhaseNs), false);
         for (size_t i = 0; i < 10; ++i)
-            VisitTimeCounterOffsets<SeedPacket>([&](size_t offset, bool isUnsigned) {
+            VisitTimeOffsets<SeedPacket>([&](size_t offset, bool isUnsigned) {
                 visit(offsetof(Type, mSeedPackets) + i * sizeof(SeedPacket) + offset, isUnsigned);
             });
     }

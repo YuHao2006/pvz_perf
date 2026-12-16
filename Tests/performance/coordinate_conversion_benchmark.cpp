@@ -199,9 +199,9 @@ int main(int argc, char** argv)
     }
     if (argc == 2 && std::strcmp(argv[1], "--layout") == 0)
     {
-        std::printf("GameObject=%zu Plant=%zu Zombie=%zu TimedLinearMotion=%zu TimeCounter=%zu\n",
+        std::printf("GameObject=%zu Plant=%zu Zombie=%zu TimedLinearMotion=%zu Deadline=%zu\n",
             sizeof(GameObject), sizeof(Plant), sizeof(Zombie),
-            sizeof(TimedLinearMotion), sizeof(Sexy::TimeCounter));
+            sizeof(TimedLinearMotion), sizeof(Sexy::Deadline));
         std::printf("Plant launch flag span=%zu Zombie pending tail=%zu LawnMower unused timer=%zu\n",
             offsetof(Plant, mLaunchPeriodNs) - offsetof(Plant, mLaunchClockActive),
             sizeof(Zombie) - offsetof(Zombie, mPendingAdditionalSpeedX),

@@ -23,7 +23,7 @@ CursorObject::CursorObject()
     mCobCannonPlantID = PlantID::PLANTID_NULL;
     mGlovePlantID = PlantID::PLANTID_NULL;
     mReanimCursorID = ReanimationID::REANIMATIONID_NULL;
-    mHammerDownCounter = 0;
+    mHammerEnd.mEndNs = 0;
     
     if (mApp->IsWhackAZombieLevel()) EnsureHammerAnimation();
 

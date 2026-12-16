@@ -1,7 +1,7 @@
 #pragma once
 #include <span>
 #include <vector>
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "DataArray.h"
 #include "TodCommon.h"
 #include "FilterEffect.h"

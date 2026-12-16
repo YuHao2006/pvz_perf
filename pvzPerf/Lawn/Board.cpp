@@ -133,7 +133,7 @@ Board::Board(LawnApp* theApp)
 	mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mFogBlownCountDown.Arm(mFieldTimeNs, 0);
 	mFwooshCountDown.Arm(mFieldTimeNs, 0);
-	mTimeStopCounter = 0;
+	mTimeStopEnd.mEndNs = 0;
 	mCobCannonCursorEndTimeNs = 0;
 	mCobCannonMouseX = 0;
 	mCobCannonMouseY = 0;
@@ -141,19 +141,19 @@ Board::Board(LawnApp* theApp)
 	mBonusLawnMowersRemaining = 0;
 	mEnableGraveStones = false;
 	mHelpIndex = AdviceType::ADVICE_NONE;
-	mEffectCounter = 0;
+	mEffectTimeNs = 0;
 	mDrawCount = 0;
 	mRiseFromGraveCounter.Arm(mFieldTimeNs, 0);
 	mFinalWaveSoundCounter.Arm(mFieldTimeNs, 0);
 	mKilledYeti = false;
 	mTriggeredLawnMowers = 0;
-	mPlayTimeActiveLevel = 0;
-	mPlayTimeInactiveLevel = 0;
+	mPlayTimeActiveNs = 0;
+	mPlayTimeInactiveNs = 0;
 	mMaxSunPlants = 0;
-	mStartDrawTime = 0;
-	mIntervalDrawTime = 0;
+	mStartDrawTimeNs = 0;
+	mIntervalDrawTimeNs = 0;
 	mIntervalDrawCountStart = 0;
-	mPreloadTime = 0;
+	mPreloadTimeNs = 0;
 	mGameID = std::time(nullptr);
 	mMinFPS = 1000.0f;
 	mGravesCleared = 0;
@@ -379,8 +379,8 @@ void Board::SaveGame(const std::string& theFileName)
 void Board::ResetFPSStats()
 {
 	unsigned int aTickCount = SexyGetTickCount();
-	mStartDrawTime = aTickCount;
-	mIntervalDrawTime = aTickCount;
+	mStartDrawTimeNs = std::uint64_t(static_cast<std::uint32_t>(aTickCount)) * 1'000'000;
+	mIntervalDrawTimeNs = std::uint64_t(static_cast<std::uint32_t>(aTickCount)) * 1'000'000;
 	mDrawCount = 1;
 	mIntervalDrawCountStart = 1;
 }
@@ -1644,7 +1644,7 @@ void Board::InitZombieWaves()
 	mZombieHealthWaveStart = 0;
 	mLastBungeeWave = 0;
 	mProgressMeterWidth = 0;
-	mHugeWaveCountDown = 0;
+	mHugeWaveCueLimitNs = 0;
 	mLevelAwardSpawned = false;
 	mZombieWaveCountdownDurationNs = mNextZombieWaveTimeNs - static_cast<long long>(mLevelTimeNs);
 	mZombieHealthToNextWave = -1;
@@ -2268,8 +2268,8 @@ void Board::UpdateLevelEndSequence()
 		return;
 	}
     mEndSequenceTimeNs = std::min(next, mBoardFadeOutCounter.mEndNs);
-    if (mBoardFadeOutCounter.mEndNs - mEndSequenceTimeNs <= Sexy::TimeCounter::Encode(300) &&
-        mBoardFadeOutCounter.mEndNs - previous > Sexy::TimeCounter::Encode(300))
+    if (mBoardFadeOutCounter.mEndNs - mEndSequenceTimeNs <= Sexy::TicksToNs(300) &&
+        mBoardFadeOutCounter.mEndNs - previous > Sexy::TicksToNs(300))
 	{
 		if (!IsSurvivalStageWithRepick() && !(mLevel == 9 || mLevel == 19 || mLevel == 29 || mLevel == 39 || mLevel == 49))
 		{
@@ -4555,7 +4555,7 @@ void Board::UpdateCursor()
 	if (mApp->GetDialogCount() > 0)
 		return;
 
-	if (mPaused || mBoardFadeOutCounter.mEndNs >= 0 || mTimeStopCounter > 0 || mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
+	if (mPaused || mBoardFadeOutCounter.mEndNs >= 0 || mTimeStopEnd.Pending(mBoardUiTimeNs) || mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
 		mApp->SetCursor(Sexy::CURSOR_POINTER);
 		return;
@@ -4952,7 +4952,7 @@ static_assert(kZenToolToolTip[GameObjectType::OBJECT_TYPE_WATERING_CAN] == &gStr
 //0x40EF00
 void Board::UpdateToolTip()
 {
-	if (!mApp->mWidgetManager->mMouseIn || !mApp->mActive || mTimeStopCounter > 0 || mApp->GetDialogCount() > 0 || mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
+	if (!mApp->mWidgetManager->mMouseIn || !mApp->mActive || mTimeStopEnd.Pending(mBoardUiTimeNs) || mApp->GetDialogCount() > 0 || mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
 		mToolTip->mVisible = false;
 		return;
@@ -6060,7 +6060,7 @@ void Board::MouseDown(int x, int y, int theClickCount)
 	UpdatePointerHighlights(x, y);
 	Widget::MouseDown(x, y, theClickCount);
 	mIgnoreMouseUp = !CanInteractWithBoardButtons();
-	if (mTimeStopCounter > 0)
+	if (mTimeStopEnd.Pending(mBoardUiTimeNs))
 		return;
 
 	HitResult aHitResult;
@@ -6103,7 +6103,7 @@ void Board::MouseDown(int x, int y, int theClickCount)
 		mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 2);
 		for (int i = 0; i < MAX_GRID_SIZE_Y; i++)
 		{
-			if (mIceTimer[i].Remaining(mFieldTimeNs) > Sexy::TimeCounter::Encode(2))
+			if (mIceTimer[i].Remaining(mFieldTimeNs) > Sexy::TicksToNs(2))
 			{
 				mIceTimer[i].Arm(mFieldTimeNs, 2);
 			}
@@ -7251,21 +7251,16 @@ void Board::UpdateZombieSpawning()
 	}
 
 	bool aHugeWaveReady = false;
-	if (mHugeWaveCountDown > 0)
+	if (mHugeWaveCueLimitNs > 0)
 	{
-        // The deadline is the only spawning clock. This counter is a
-        // projection for voice/music thresholds and the existing save field;
-        // repeated updates at the same Board time cannot advance the warning.
-        mHugeWaveCountDown.mPreviousNanoseconds = mHugeWaveCountDown.mNanoseconds;
-        mHugeWaveCountDown.mNanoseconds = std::max(0LL,
-            mNextZombieWaveTimeNs - static_cast<long long>(mLevelTimeNs));
-		// Dispatch all cues crossed by this interval before consuming expiry.
-		// Voice and music are separate events: a long step can cross both.
-		if (mHugeWaveCountDown.mPreviousNanoseconds > 7'250'000'000LL &&
-			mHugeWaveCountDown.mNanoseconds <= 7'250'000'000LL)
-		{
-			mApp->PlaySample(Sexy::SOUND_HUGE_WAVE);
-		}
+        // Only the spawn deadline advances. Consume cue thresholds once, even
+        // when the scheduler is called repeatedly at the same board timestamp.
+        const auto remaining = mNextZombieWaveTimeNs - static_cast<std::int64_t>(mLevelTimeNs);
+        if (mHugeWaveCueLimitNs > 7'250'000'000LL && remaining <= 7'250'000'000LL)
+        {
+            mHugeWaveCueLimitNs = 7'250'000'000LL;
+            mApp->PlaySample(Sexy::SOUND_HUGE_WAVE);
+        }
 		const auto aTune = mApp->mMusic->mCurMusicTune;
 		const auto aBurstThresholdNs = aTune == MusicTune::MUSIC_TUNE_NIGHT_MOONGRAINS
 			? 7'000'000'000LL :
@@ -7273,18 +7268,17 @@ void Board::UpdateZombieSpawning()
 			 aTune == MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES ||
 			 aTune == MusicTune::MUSIC_TUNE_FOG_RIGORMORMIST ||
 			 aTune == MusicTune::MUSIC_TUNE_ROOF_GRAZETHEROOF) ? 4'000'000'000LL : 0LL;
-		if (aBurstThresholdNs != 0 &&
-			mHugeWaveCountDown.mPreviousNanoseconds > aBurstThresholdNs &&
-			mHugeWaveCountDown.mNanoseconds <= aBurstThresholdNs)
-		{
-			mApp->mMusic->StartBurst();
-		}
-        if (static_cast<long long>(mLevelTimeNs) >= mNextZombieWaveTimeNs)
-		{
-			ClearAdvice(AdviceType::ADVICE_HUGE_WAVE);
-			NextWaveComing();
-			// The absolute spawn deadline was set when this warning began.
-			aHugeWaveReady = true;
+        if (aBurstThresholdNs && mHugeWaveCueLimitNs > aBurstThresholdNs && remaining <= aBurstThresholdNs)
+        {
+            mHugeWaveCueLimitNs = aBurstThresholdNs;
+            mApp->mMusic->StartBurst();
+        }
+        if (remaining <= 0)
+        {
+            mHugeWaveCueLimitNs = 0;
+            ClearAdvice(AdviceType::ADVICE_HUGE_WAVE);
+            NextWaveComing();
+            aHugeWaveReady = true;
 		}
 		else
 		{
@@ -7342,7 +7336,7 @@ void Board::UpdateZombieWaveScheduler(bool theHugeWaveReady)
 		{
 			ClearAdviceImmediately();
 			DisplayAdviceAgain(gStr.ADVICE_HUGE_WAVE, MessageStyle::MESSAGE_STYLE_HUGE_WAVE, AdviceType::ADVICE_HUGE_WAVE);
-			mHugeWaveCountDown = 750;
+			mHugeWaveCueLimitNs = 7'500'000'000LL;
 			mNextZombieWaveTimeNs = now + 7'500'000'000LL;
 			return;
 		}
@@ -7665,7 +7659,7 @@ void Board::SetTutorialState(TutorialState theTutorialState)
 	    break;
 	case TutorialState::TUTORIAL_SHOVEL_COMPLETED: {
 	    this->ClearAdvice(AdviceType::ADVICE_NONE);
-	    this->mCutScene->mCutsceneTime = 1500;
+	    this->mCutScene->mCutsceneTimeNs = 1'500'000'000;
 	    this->mCutScene->mCrazyDaveDialogStart = 2410;
 	    break;
 	}
@@ -7687,7 +7681,7 @@ void Board::UpdateGame(std::uint64_t theDeltaNs)
 		{
 			mFogOffset = TodAnimateCurveNs(2'000'000'000, 0, mFogBlownCountDown.Remaining(mFieldTimeNs), aMaxFogOffset, 0.0f, Curves::EaseOut);
 		}
-		else if (mFogBlownCountDown.Remaining(mFieldTimeNs) < Sexy::TimeCounter::Encode(2000))
+		else if (mFogBlownCountDown.Remaining(mFieldTimeNs) < Sexy::TicksToNs(2000))
 		{
 			mFogOffset = TodAnimateCurveNs(20'000'000'000LL, 0, mFogBlownCountDown.Remaining(mFieldTimeNs), aMaxFogOffset, 0.0f, Curves::EaseOut);
 		}
@@ -7818,7 +7812,7 @@ void Board::Update()
 	// Publish the current action timestamp before effects, grid items and
 	// actors sample it. Visual effects have their separately published clock.
 	const std::uint64_t aLevelDeltaNs =
-		mTimeStopCounter == 0 &&
+		!mTimeStopEnd.Pending(mBoardUiTimeNs) &&
 		AnimationTimeDomain() == ReanimTimeDomain::Battle
 		? Sexy::gUpdateIntervalNs : 0;
 	if (mLevelTimeNs > std::uint64_t(INT64_MAX) ||
@@ -7858,10 +7852,10 @@ void Board::Update()
 	}
 	UpdateLayers();
 
-	if (mTimeStopCounter > 0)
+	if (mTimeStopEnd.Pending(mBoardUiTimeNs))
 		return;
 
-	++mEffectCounter;
+	Sexy::AdvanceLegacyClock(mEffectTimeNs, Sexy::gUpdateIntervalNs);
 	if (StageHasPool() && mIceTrapCounter.Due(mFieldTimeNs) && mApp->mGameScene != GameScenes::SCENE_ZOMBIES_WON && !mCutScene->IsSurvivalRepick())
 	{
         // First intro uses Visual; combat and retained/reloaded boards use Board.
@@ -8704,7 +8698,7 @@ void Board::DrawGameObjects(Graphics* g)
 			}
 		}
 	}
-	const bool aBottomUIOverlaysLawn = mTimeStopCounter > 0 ||
+	const bool aBottomUIOverlaysLawn = mTimeStopEnd.Pending(mBoardUiTimeNs) ||
         !(mApp->mGameScene == SCENE_PLAYING || mApp->mGameScene == SCENE_ZOMBIES_WON ||
           mCutScene->IsAfterSeedChooser() || mCutScene->IsInShovelTutorial() ||
           mHelpIndex == ADVICE_CLICK_TO_CONTINUE);
@@ -9870,9 +9864,9 @@ void Board::DrawDebugText(Graphics* g)
 	        aText += StrFormat(("ZombieHealth: before first wave\n"));
 	    }
 
-	    if (this->mHugeWaveCountDown > 0)
+	    if (this->mHugeWaveCueLimitNs > 0)
 	    {
-	        aText += StrFormat(("HugeWaveCountDown: %d\n"), static_cast<int>(this->mHugeWaveCountDown));
+	        aText += StrFormat(("HugeWaveCountDown: %d\n"), Sexy::NsToTicks(mNextZombieWaveTimeNs - static_cast<std::int64_t>(mLevelTimeNs)));
 	    }
 
 	    Zombie* aBossZombie = this->GetBossZombie();
@@ -10377,7 +10371,7 @@ void Board::UpdateFog()
 	if (bucket.mLightDirty || shift != bucket.mFogShift)
 		RefreshLightCoverage(*this, bucket, shift);
 
-	const int fade = mFogBlownCountDown.Due(mFieldTimeNs) ? 3 : mFogBlownCountDown.Remaining(mFieldTimeNs) < Sexy::TimeCounter::Encode(2000) ? 1 : 20;
+	const int fade = mFogBlownCountDown.Due(mFieldTimeNs) ? 3 : mFogBlownCountDown.Remaining(mFieldTimeNs) < Sexy::TicksToNs(2000) ? 1 : 20;
 	const int left = LeftFogColumn();
 	for (int x = left; x < MAX_GRID_SIZE_X; ++x)
 	{
@@ -10453,7 +10447,7 @@ void Board::DrawUITop(Graphics* g)
 		DrawTopRightUI(g);
 	}
 
-	if (mTimeStopCounter > 0)
+	if (mTimeStopEnd.Pending(mBoardUiTimeNs))
 	{
 		g->mColor = Color(200, 200, 200, 210);
 		g->FillRect(aScreenRect);
@@ -10498,7 +10492,7 @@ void Board::DrawUITop(Graphics* g)
 
 	const float aBeforeCursorX = g->mTransX, aBeforeCursorY = g->mTransY;
     DrawTouchCursors(g);
-	if (mTimeStopCounter == 0 && mCursorObject->BeginDraw(g))
+	if (!mTimeStopEnd.Pending(mBoardUiTimeNs) && mCursorObject->BeginDraw(g))
 	{
 		mCursorObject->Draw(g);
 		mCursorObject->EndDraw(g, aBeforeCursorX, aBeforeCursorY);
@@ -10530,7 +10524,7 @@ void Board::Draw(Graphics* g)
 		static const unsigned int aTickCount = SexyGetTickCount();
 		const int aIntervalDraws = Sexy::FrameCounterMath::SignedDelta32(
 			static_cast<uint32_t>(mDrawCount), static_cast<uint32_t>(mIntervalDrawCountStart));
-		const int aInterval = Sexy::FrameCounterMath::SignedDelta32(aTickCount, mIntervalDrawTime);
+		const int aInterval = Sexy::FrameCounterMath::SignedDelta32(aTickCount, static_cast<std::uint32_t>(mIntervalDrawTimeNs / 1'000'000));
 		if (aInterval > 10000)
 		{
 			const float aIntervalFPS = Sexy::FrameCounterMath::BoardIntervalFps(aIntervalDraws, aInterval);
@@ -10539,7 +10533,7 @@ void Board::Draw(Graphics* g)
 				mMinFPS = aIntervalFPS;
 			}
 			mIntervalDrawCountStart = mDrawCount;
-			mIntervalDrawTime = aTickCount;
+			mIntervalDrawTimeNs = std::uint64_t(static_cast<std::uint32_t>(aTickCount)) * 1'000'000;
 		}
 	}
 	else

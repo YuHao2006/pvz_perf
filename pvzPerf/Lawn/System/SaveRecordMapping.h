@@ -161,6 +161,7 @@ const std::int64_t* DeadlineClock(const T& value, size_t offset)
         if (offset == offsetof(T, mFogBlownCountDown)) return &value.mFieldTimeNs;
         if (offset >= offsetof(T, mIceTimer) && offset < offsetof(T, mIceTimer) + sizeof(value.mIceTimer)) return &value.mFieldTimeNs;
         if (offset == offsetof(T, mSunCountDown)) return &value.mFieldTimeNs;
+        if (offset == offsetof(T, mTimeStopEnd)) return &value.mBoardUiTimeNs;
         if (offset == offsetof(T, mShakeCounter)) return &value.mBoardUiTimeNs;
         if (offset == offsetof(T, mRiseFromGraveCounter)) return &value.mFieldTimeNs;
         if (offset == offsetof(T, mTutorialTimer)) return &value.mBoardUiTimeNs;
@@ -198,7 +199,7 @@ template<class T> size_t NativeTimeOffset(const Dat64TimeSchema::Field& field)
     VisitSaveMembers<T>([&](size_t native, size_t wire, size_t oldSize, size_t newSize) {
         if (field.mOffset >= wire && field.mOffset + 4 <= wire + oldSize)
         {
-            if (newSize != oldSize * 4 && newSize != oldSize * 2)
+            if (newSize != oldSize * 2)
                 throw std::runtime_error(std::string(field.mName) + ": native time member is not 64 bit");
             result = native + (field.mOffset - wire) * (newSize / oldSize);
         }
@@ -320,23 +321,7 @@ void ReadSaveRecord(T& value, const LegacyByte* source, ReanimationHolder* owner
         if constexpr (SaveClockProjection::Supported<T>)
             decoded = static_cast<std::uint64_t>(SaveClockProjection::Decode(value, offset, static_cast<std::int64_t>(ns)));
         std::memcpy(ObjectBytes(value) + offset, &decoded, 8);
-        if constexpr (std::is_same_v<T, Board> || std::is_same_v<T, Challenge>)
-            if (DeadlineClock(value, offset)) continue;
-        if constexpr (std::is_same_v<T, Board>)
-        {
-            if (offset != offsetof(Board, mLevelTimeNs) &&
-                offset != offsetof(Board, mNextZombieWaveTimeNs) &&
-                offset != offsetof(Board, mZombieWaveCountdownDurationNs) &&
-                offset != offsetof(Board, mOutOfMoneyEndTimeNs) &&
-                offset != offsetof(Board, mCobCannonCursorEndTimeNs))
-                std::memcpy(ObjectBytes(value) + offset + 8, &ns, 8);
-        }
-        else if constexpr (!std::is_same_v<T, ReanimatorTrackInstance>)
-        {
-            if constexpr (SaveClockProjection::Supported<T>)
-                if (SaveClockProjection::IsRawTime(value, offset)) continue;
-            std::memcpy(ObjectBytes(value) + offset + 8, &ns, 8);
-        }
+
     }
     if constexpr (std::is_same_v<T, ReanimatorTrackInstance>)
         if (value.mBlendDurationNs < 0 || (value.mBlendEndTimeNs != 0 && value.mBlendDurationNs == 0))

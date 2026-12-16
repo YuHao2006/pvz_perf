@@ -74,7 +74,7 @@
 #include "Lawn/System/PoolEffect.h"
 #include "Lawn/System/V7SaveSchema.h"
 #include "Lawn/System/SaveClockProjection.h"
-#include "Lawn/System/TimeCounterFields.h"
+#include "Lawn/System/TimeFields.h"
 #include "Lawn/System/SaveRecordMapping.h"
 #include "Lawn/LawnCommon.h"
 #include "QuitDialogRuntimeChecks.h"
@@ -2050,7 +2050,7 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
     // Retail stops immediately on the PLAYING -> LEVEL_INTRO transition,
     // before the camera moves. Verify the stationary and scrolling portions.
     for (const int introTime : {0,1490,1500,3500}) {
-        board.mCutScene->mCutsceneTime=introTime;
+        board.mCutScene->mCutsceneTimeNs=std::int64_t(introTime) * 1'000'000;
         holder.mVisualTimeNs+=step;
         board.Update();
         Require(board.mLevelTimeNs==battleTime &&
@@ -2199,7 +2199,7 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
     // scheduler inputs explicitly; recycled heap contents must not spawn a wave.
     board.mZombieWaveCountdownDurationNs = board.mNextZombieWaveTimeNs - static_cast<long long>(board.mLevelTimeNs);
     board.mCurrentWave=0;
-    board.mHugeWaveCountDown=0;
+    board.mHugeWaveCueLimitNs=0;
     board.mRiseFromGraveCounter.Arm(board.mFieldTimeNs, 0);
     board.mZombieHealthToNextWave=-1;
     board.mSunCountDown.Arm(board.mFieldTimeNs, 1'000'000);
@@ -2691,14 +2691,14 @@ void MinigameBehaviorRuntime(TestApp& app)
     board.ZombiesWon(target);
     Require(app.mGameScene==SCENE_ZOMBIES_WON,"Actual home invasion did not enter the loss scene");
     const auto frozen=board.mLevelTimeNs;
-    const auto cutscene=board.mCutScene->mCutsceneTime.mNanoseconds;
+    const auto cutscene=board.mCutScene->mCutsceneTimeNs;
     for(int i=0;i<10;++i)
     {
         Sexy::ApplySimulationStep(speedStep);clocks.mVisualTimeNs+=speedStep;board.Update();
         Require(board.mLevelTimeNs==frozen && clocks.mBattleTimeNs==frozen,
             "Home invasion advanced the frozen battle clock");
     }
-    Require(board.mCutScene->mCutsceneTime.mNanoseconds>cutscene,"Freezing battle time stopped the loss cutscene");
+    Require(board.mCutScene->mCutsceneTimeNs>cutscene,"Freezing battle time stopped the loss cutscene");
     std::cout<<"PASS actual home invasion: Board clock frozen while the loss cutscene continues\n";
 }
 
@@ -4053,7 +4053,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         ZenGarden* garden=app.mZenGarden;
         GameMode mode=app.mGameMode;
         GameScenes scene=app.mGameScene;
-        Sexy::UnsignedTimeCounter appCounter=app.mAppCounter;
+        std::uint64_t appCounter=app.mDancerClockNs;
         unsigned long long interval=Sexy::gUpdateIntervalNs, phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks, steps=Sexy::gStepsPerLegacyTick;
@@ -4062,7 +4062,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         ~Restore() {
             app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;
             app.mGameMode=mode;app.mGameScene=scene;
-            app.mAppCounter=appCounter;
+            app.mDancerClockNs=appCounter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -4211,7 +4211,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
                 ++launches;
                 std::cout<<"Catapult Hz="<<hz<<" launch="<<launches<<" ammoNs="<<zombie->mSummonCounter.mEndNs
                     <<" shots="<<shots.size()<<'\n';
-                Require(zombie->mSummonCounter.mEndNs==TimeCounter::Encode(20-launches),
+                Require(zombie->mSummonCounter.mEndNs==TicksToNs(20-launches),
                     "Catapult ammunition was decremented by elapsed time instead of one launch");
             }
             app.mEffectSystem->ProcessDeleteQueue();
@@ -4316,7 +4316,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
     for(const int hz:{100,30,240,0})
     {
         Sexy::SRand(0x58B10+int(type));Sexy::gLegacyTickPhaseNs=0;
-        app.mAppCounter=0;
+        app.mDancerClockNs=0;
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mGameScene=SCENE_PLAYING;
         Board board(&app);
         board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;board.mTotalSpawnedWaves=0;
@@ -4389,7 +4389,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             }
             // The production outer update advances this application clock;
             // legacy dancer phases read it independently of Board time.
-            app.mAppCounter++;
+            Sexy::AdvanceLegacyClock(app.mDancerClockNs, Sexy::gUpdateIntervalNs);
             minimumX=std::min(minimumX,zombie->mX);
             ate|=zombie->mIsEating;damaged|=plant->mPlantHealth<1000000;
             seenAir|=zombie->mAltitude>5;seenPool|=zombie->mInPool;
@@ -4635,7 +4635,7 @@ void MinigameRulesRuntime(TestApp& app)
         GameMode mode=app.mGameMode;
         GameScenes scene=app.mGameScene;
         BoardResult result=app.mBoardResult;
-        Sexy::UnsignedTimeCounter counter=app.mAppCounter;
+        std::uint64_t counter=app.mDancerClockNs;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -4644,7 +4644,7 @@ void MinigameRulesRuntime(TestApp& app)
         int mouseX=app.mWidgetManager->mLastMouseX,mouseY=app.mWidgetManager->mLastMouseY;
         ~Restore() {
             app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;app.mPoolEffect=pool;
-            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mAppCounter=counter;
+            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mDancerClockNs=counter;
             app.mWidgetManager->mLastMouseX=mouseX;app.mWidgetManager->mLastMouseY=mouseY;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -4668,7 +4668,7 @@ void MinigameRulesRuntime(TestApp& app)
     {
         std::cout<<"Minigame begin mode="<<mode<<" Hz="<<hz<<'\n';
         Sexy::SRand(0x81F00+mode);Sexy::gLegacyTickPhaseNs=0;
-        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mAppCounter=0;
+        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mDancerClockNs=0;
         app.mGameMode=static_cast<GameMode>(mode);app.mGameScene=SCENE_PLAYING;app.mBoardResult=BOARDRESULT_NONE;
         PoolEffect pool;pool.PoolEffectInitialize();app.mPoolEffect=&pool;
         Board board(&app);
@@ -4685,7 +4685,7 @@ void MinigameRulesRuntime(TestApp& app)
         constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
         const auto update=[&](unsigned long long step) {
             Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
-            board.Update();app.mAppCounter++;
+            board.Update();Sexy::AdvanceLegacyClock(app.mDancerClockNs, Sexy::gUpdateIntervalNs);
             board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
         };
         const auto advance=[&](unsigned long long duration) {
@@ -5079,7 +5079,7 @@ void PuzzleRulesRuntime(TestApp& app)
         GameMode mode=app.mGameMode;
         GameScenes scene=app.mGameScene;
         BoardResult result=app.mBoardResult;
-        Sexy::UnsignedTimeCounter counter=app.mAppCounter;
+        std::uint64_t counter=app.mDancerClockNs;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -5087,7 +5087,7 @@ void PuzzleRulesRuntime(TestApp& app)
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;
-            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mAppCounter=counter;
+            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mDancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -5103,7 +5103,7 @@ void PuzzleRulesRuntime(TestApp& app)
     {
         std::cout<<"Puzzle begin mode="<<mode<<" Hz="<<hz<<'\n';
         Sexy::SRand(0xB68A0+mode);Sexy::gLegacyTickPhaseNs=0;
-        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mAppCounter=0;
+        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mDancerClockNs=0;
         app.mGameMode=static_cast<GameMode>(mode);app.mGameScene=SCENE_PLAYING;app.mBoardResult=BOARDRESULT_NONE;
         Board board(&app);
         try
@@ -5114,7 +5114,7 @@ void PuzzleRulesRuntime(TestApp& app)
             constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
-                board.Update();app.mAppCounter++;
+                board.Update();Sexy::AdvanceLegacyClock(app.mDancerClockNs, Sexy::gUpdateIntervalNs);
                 board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
@@ -5450,7 +5450,7 @@ void PuzzleRulesRuntime(TestApp& app)
     for(const int stage:{0,1,2,8,9,10,19,79,80})
     {
         Sexy::SRand(0xE380+int(mode)*83+stage);
-        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mAppCounter=0;
+        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mDancerClockNs=0;
         app.mGameMode=mode;app.mGameScene=SCENE_PLAYING;app.mBoardResult=BOARDRESULT_NONE;
         Board board(&app);
         board.mChallenge->mSurvivalStage=stage;
@@ -5509,7 +5509,7 @@ void SurvivalRulesRuntime(TestApp& app)
         GameMode mode=app.mGameMode;
         GameScenes scene=app.mGameScene;
         BoardResult result=app.mBoardResult;
-        Sexy::UnsignedTimeCounter counter=app.mAppCounter;
+        std::uint64_t counter=app.mDancerClockNs;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -5517,7 +5517,7 @@ void SurvivalRulesRuntime(TestApp& app)
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;app.mPoolEffect=pool;
-            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mAppCounter=counter;
+            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mDancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -5534,7 +5534,7 @@ void SurvivalRulesRuntime(TestApp& app)
     {
         std::cout<<"Survival begin mode="<<mode<<" Hz="<<hz<<'\n';
         Sexy::SRand(0xC62E0+mode);Sexy::gLegacyTickPhaseNs=0;
-        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mAppCounter=0;
+        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mDancerClockNs=0;
         app.mGameMode=static_cast<GameMode>(mode);app.mGameScene=SCENE_PLAYING;app.mBoardResult=BOARDRESULT_NONE;
         PoolEffect pool;pool.PoolEffectInitialize();app.mPoolEffect=&pool;
         Board board(&app);
@@ -5599,7 +5599,7 @@ void SurvivalRulesRuntime(TestApp& app)
             constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
-                board.Update();app.mAppCounter++;
+                board.Update();Sexy::AdvanceLegacyClock(app.mDancerClockNs, Sexy::gUpdateIntervalNs);
                 board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
@@ -5647,7 +5647,7 @@ void SurvivalRulesRuntime(TestApp& app)
                         board.mZombieWaveCountdownDurationNs==28'123'456'789LL,
                         "DAT64 changed a future, due or overdue wave deadline during absolute-deadline serialization");
                 }
-                board.mHugeWaveCountDown=700;
+                board.mHugeWaveCueLimitNs=7'000'000'000LL;
                 board.mNextZombieWaveTimeNs=static_cast<long long>(board.mLevelTimeNs)+7'000'000'000LL;
                 const auto warningSave=(std::filesystem::current_path()/"legacy-active-warning.dat64").string();
                 Require(LawnSaveGame(&board,warningSave),"Could not save the active warning fixture");
@@ -5657,7 +5657,7 @@ void SurvivalRulesRuntime(TestApp& app)
                 Require(LawnSaveGame(&board,warningSave)&&LawnLoadGame(&board,warningSave)&&
                     board.mNextZombieWaveTimeNs==static_cast<long long>(board.mLevelTimeNs)+7'000'000'000LL,
                     "Active warning deadline changed after another DAT64 roundtrip");
-                board.mHugeWaveCountDown=0;
+                board.mHugeWaveCueLimitNs=0;
                 board.mLevelTimeNs=oldTime;board.mNextZombieWaveTimeNs=oldDeadline;
                 board.mZombieWaveCountdownDurationNs=oldDuration;
             }
@@ -5689,7 +5689,7 @@ void SurvivalRulesRuntime(TestApp& app)
                 for(const int wave:{9,19}) {
                     challenge.mSurvivalStage=stage;
                     board.mCurrentWave=wave;
-                    board.mHugeWaveCountDown=0;
+                    board.mHugeWaveCueLimitNs=0;
                     board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (6) * 10'000'000LL;
                     board.mZombieWaveCountdownDurationNs=45'000'000'000LL;
                     board.mZombieHealthToNextWave=-1;
@@ -5700,7 +5700,7 @@ void SurvivalRulesRuntime(TestApp& app)
                             static_cast<unsigned long long>(jitter[sequence++%jitter.size()]);
                         Sexy::ApplySimulationStep(step);
                         board.mLevelTimeNs+=step;board.UpdateZombieSpawning();elapsed+=step;
-                        if(!warned&&board.mHugeWaveCountDown>0) {
+                        if(!warned&&board.mHugeWaveCueLimitNs>0) {
                             warned=true;warningStart=elapsed;
                         }
                         if(warned&&elapsed-warningStart<7'500'000'000ULL)
@@ -5710,7 +5710,7 @@ void SurvivalRulesRuntime(TestApp& app)
                     Require(warned&&board.mCurrentWave==wave+1&&
                         elapsed-warningStart>=7'500'000'000ULL,
                         "Huge wave did not spawn after its full warning");
-                    Require(board.mHugeWaveCountDown==0&&board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs),
+                    Require(board.mHugeWaveCueLimitNs==0&&board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs),
                         "Huge-wave warning remained active after spawning");
                     if(wave==19) {
                         Require(board.mNextZombieWaveTimeNs-static_cast<long long>(board.mLevelTimeNs)==55'000'000'000LL,
@@ -5761,7 +5761,7 @@ void SurvivalRulesRuntime(TestApp& app)
             // death callbacks to enter the five-second repick sequence.
             board.mCurrentWave=board.mNumWaves-1;
             board.mNextZombieWaveTimeNs=static_cast<long long>(board.mLevelTimeNs);
-            board.mHugeWaveCountDown.mNanoseconds=1;
+            board.mHugeWaveCueLimitNs=1;
             board.UpdateZombieSpawning();
             Require(board.mCurrentWave==board.mNumWaves&&board.mZombies.mSize>0,"Survival final wave was not generated");
             Require(board.mNextZombieWaveTimeNs==static_cast<long long>(board.mLevelTimeNs)+55'000'000'000LL,
@@ -5954,7 +5954,7 @@ void AdventureRulesRuntime(TestApp& app)
         GameMode mode=app.mGameMode;
         GameScenes scene=app.mGameScene;
         BoardResult result=app.mBoardResult;
-        Sexy::UnsignedTimeCounter counter=app.mAppCounter;
+        std::uint64_t counter=app.mDancerClockNs;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -5962,7 +5962,7 @@ void AdventureRulesRuntime(TestApp& app)
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;app.mPoolEffect=pool;
-            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mAppCounter=counter;
+            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mDancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -5983,7 +5983,7 @@ void AdventureRulesRuntime(TestApp& app)
         std::cout<<"Adventure begin level="<<level<<" replay="<<replay<<" Hz="<<hz<<'\n';
         Sexy::SRand(0xA30C0+level+replay*100);Sexy::gLegacyTickPhaseNs=0;
         profile.mLevel=level;profile.mFinishedAdventure=replay;profile.mPurchases[STORE_ITEM_ROOF_CLEANER]=0;
-        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mAppCounter=0;
+        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mDancerClockNs=0;
         app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_LEVEL_INTRO;app.mBoardResult=BOARDRESULT_NONE;
         PoolEffect pool;pool.PoolEffectInitialize();app.mPoolEffect=&pool;
         Board board(&app);
@@ -6020,7 +6020,7 @@ void AdventureRulesRuntime(TestApp& app)
             constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
-                board.Update();app.mAppCounter++;
+                board.Update();Sexy::AdvanceLegacyClock(app.mDancerClockNs, Sexy::gUpdateIntervalNs);
                 board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
@@ -6201,7 +6201,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         GameMode mode=app.mGameMode;
         GameScenes scene=app.mGameScene;
         BoardResult result=app.mBoardResult;
-        Sexy::UnsignedTimeCounter counter=app.mAppCounter;
+        std::uint64_t counter=app.mDancerClockNs;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -6209,7 +6209,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;app.mPoolEffect=pool;
-            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mAppCounter=counter;
+            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mDancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -6227,7 +6227,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     {
         std::cout<<"Hidden begin mode="<<mode<<" Hz="<<hz<<'\n';
         Sexy::SRand(0xD7A00+mode);Sexy::gLegacyTickPhaseNs=0;
-        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mAppCounter=0;
+        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;app.mDancerClockNs=0;
         app.mGameMode=static_cast<GameMode>(mode);app.mGameScene=SCENE_PLAYING;app.mBoardResult=BOARDRESULT_NONE;
         PoolEffect pool;pool.PoolEffectInitialize();app.mPoolEffect=&pool;
         Board board(&app);
@@ -6240,7 +6240,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
-                board.Update();app.mAppCounter++;
+                board.Update();Sexy::AdvanceLegacyClock(app.mDancerClockNs, Sexy::gUpdateIntervalNs);
                 board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
@@ -6371,7 +6371,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 board.mPaused=true;challenge.mChallengeState=STATECHALLENGE_STORM_FLASH_1;challenge.mChallengeStateCounter.Arm(challenge.mStateTimeNs, 151);
                 // Retail checks the paused stop before decrementing. A step
                 // crossing the threshold therefore settles on the next call.
-                advance(100'000'000);Require(challenge.mChallengeStateCounter.Remaining(challenge.mStateTimeNs) == Sexy::TimeCounter::Encode(1),"Paused storm did not finish at its safe dark frame");
+                advance(100'000'000);Require(challenge.mChallengeStateCounter.Remaining(challenge.mStateTimeNs) == Sexy::TicksToNs(1),"Paused storm did not finish at its safe dark frame");
                 const auto held=challenge.mChallengeStateCounter.Remaining(challenge.mStateTimeNs);advance(200'000'000);
                 Require(challenge.mChallengeStateCounter.Remaining(challenge.mStateTimeNs)==held,"Paused storm continued past its safe dark frame");board.mPaused=false;
             }
@@ -6410,7 +6410,7 @@ void GardenRulesRuntime(TestApp& app)
         GameMode mode=app.mGameMode;
         GameScenes scene=app.mGameScene;
         BoardResult result=app.mBoardResult;
-        Sexy::UnsignedTimeCounter counter=app.mAppCounter;
+        std::uint64_t counter=app.mDancerClockNs;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -6418,7 +6418,7 @@ void GardenRulesRuntime(TestApp& app)
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;
-            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mAppCounter=counter;
+            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mDancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -6431,7 +6431,7 @@ void GardenRulesRuntime(TestApp& app)
     {
         std::cout<<"Garden begin Hz="<<hz<<'\n';
         Sexy::SRand(0x6A8E0);Sexy::gLegacyTickPhaseNs=0;
-        clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;app.mAppCounter=0;
+        clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;app.mDancerClockNs=0;
         PlayerInfo profile;ZenGarden garden;
         profile.mId=45;profile.mLevel=50;profile.mFinishedAdventure=1;
         profile.mNumPottedPlants=4;
@@ -6460,7 +6460,7 @@ void GardenRulesRuntime(TestApp& app)
             int sequence=0;
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
-                board.Update();app.mAppCounter++;
+                board.Update();Sexy::AdvanceLegacyClock(app.mDancerClockNs, Sexy::gUpdateIntervalNs);
                 board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
@@ -6641,7 +6641,7 @@ void GardenRulesRuntime(TestApp& app)
     {
         std::cout<<"Tree begin height="<<height<<" Hz="<<hz<<'\n';
         Sexy::SRand(0x7EE00+height);Sexy::gLegacyTickPhaseNs=0;
-        clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;app.mAppCounter=0;
+        clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;app.mDancerClockNs=0;
         PlayerInfo profile;ZenGarden garden;
         profile.mId=46;profile.mLevel=50;profile.mFinishedAdventure=1;
         profile.mChallengeRecords[GAMEMODE_TREE_OF_WISDOM]=height;
@@ -6657,7 +6657,7 @@ void GardenRulesRuntime(TestApp& app)
                 tree->SamplePlayback().phaseNs==ReanimClock::SignedMulDiv(990,tree->mPeriodNs,1000),"Tree entry did not show its already-grown pose");
             int sequence=0;
             const auto update=[&](unsigned long long step) {
-                Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;board.Update();app.mAppCounter++;
+                Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;board.Update();Sexy::AdvanceLegacyClock(app.mDancerClockNs, Sexy::gUpdateIntervalNs);
                 board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
@@ -6774,7 +6774,7 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         GameScenes scene=app.mGameScene;
         BoardResult result=app.mBoardResult;
         bool mute=app.mMuteSoundsForCutscene;
-        Sexy::UnsignedTimeCounter counter=app.mAppCounter;
+        std::uint64_t counter=app.mDancerClockNs;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -6783,7 +6783,7 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         ~Restore() {
             app.KillBoard();app.ProcessSafeDeleteList();
             app.mPlayerInfo=player;app.mZenGarden=garden;app.mPoolEffect=pool;
-            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mAppCounter=counter;
+            app.mGameMode=mode;app.mGameScene=scene;app.mBoardResult=result;app.mDancerClockNs=counter;
             app.mMuteSoundsForCutscene=mute;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -6800,7 +6800,7 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         PlayerInfo profile;ZenGarden garden;PoolEffect pool;pool.PoolEffectInitialize();
         profile.mId=47;profile.mLevel=1;profile.mFinishedAdventure=0;
         app.mPlayerInfo=&profile;app.mZenGarden=&garden;app.mPoolEffect=&pool;
-        clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;app.mAppCounter=0;
+        clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;app.mDancerClockNs=0;
         Sexy::SRand(0x1A7E0);Sexy::gLegacyTickPhaseNs=0;
         try
         {
@@ -6814,7 +6814,7 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 Sexy::ApplySimulationStep(step);Sexy::BeginTimedUpdate();clocks.mVisualTimeNs+=step;
                 auto* active=app.mBoard;
                 {WidgetLifetimeHold hold(*active);active->mDrawCount=1;active->Update();}
-                app.mAppCounter++;
+                Sexy::AdvanceLegacyClock(app.mDancerClockNs, Sexy::gUpdateIntervalNs);
                 if(app.mBoard) app.mBoard->ProcessDeleteQueue();
                 app.mEffectSystem->ProcessDeleteQueue();app.ProcessSafeDeleteList();
             };
@@ -6830,9 +6830,9 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             Require(Sexy::gUpdateIntervalNs==step&&!introBoard->mCutScene->mPreUpdatingBoard&&introBoard->mPlants.mSize>0&&introBoard->mZombies.mSize>0,
                 "Intro warmup lost the caller step, guard or demonstration actors");
             const auto heldTime=introBoard->mLevelTimeNs;
-            const auto heldCutscene=introBoard->mCutScene->mCutsceneTime.mNanoseconds;
+            const auto heldCutscene=introBoard->mCutScene->mCutsceneTimeNs;
             introBoard->mPaused=true;update(step);introBoard->mPaused=false;
-            Require(introBoard->mLevelTimeNs==heldTime&&introBoard->mCutScene->mCutsceneTime.mNanoseconds==heldCutscene,
+            Require(introBoard->mLevelTimeNs==heldTime&&introBoard->mCutScene->mCutsceneTimeNs==heldCutscene,
                 "Paused intro advanced its demonstration or movie timeline");
             while(app.mGameMode==GAMEMODE_INTRO&&elapsed<14'000'000'000ULL) {
                 const auto dt=hz?1'000'000'000ULL/hz:jitter[sequence++%jitter.size()];update(dt);elapsed+=dt;
@@ -7085,7 +7085,7 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
         GameScenes scene=app.mGameScene;
         Rect bounds=app.mScreenBounds;
         Rect mouseBounds=app.mWidgetManager->mMouseDestRect;
-        Sexy::UnsignedTimeCounter counter=app.mAppCounter;
+        std::uint64_t counter=app.mDancerClockNs;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -7095,7 +7095,7 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
             app.KillAlmanacDialog();app.KillBoard();app.ProcessSafeDeleteList();
             app.mPlayerInfo=player;app.mZenGarden=garden;app.mPoolEffect=pool;
             app.mGameMode=mode;app.mGameScene=scene;app.mScreenBounds=bounds;app.mWidgetManager->mMouseDestRect=mouseBounds;
-            app.mAppCounter=counter;
+            app.mDancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -7362,8 +7362,10 @@ void ActorBirthClockRuntime(TestApp& app)
             allPassed=false;std::cerr<<"Actor birth failed group="<<group<<" type="<<type<<" scene="<<scene<<" born="<<born<<" message="<<error.what()<<'\n';
         }
     }
-    Require(allPassed&&checked==620,"Actor birth clock cases failed or the catalog is incomplete");
-    std::cout<<"PASS actual actor birth clocks: 620 plant/zombie/preview creation contexts, all animation fields and the first managed update\n";
+    // Two scenes, two birth times, one plant group and three zombie groups.
+    constexpr int expectedCases = 2 * 2 * (NUM_SEED_TYPES + 3 * NUM_ZOMBIE_TYPES);
+    Require(allPassed && checked == expectedCases, "Actor birth clock cases failed or the catalog is incomplete");
+    std::cout<<"PASS actual actor birth clocks: "<<checked<<" plant/zombie/preview creation contexts, all animation fields and the first managed update\n";
 }
 
 void AwardRulesRuntime(TestApp& app)
@@ -7460,7 +7462,7 @@ void AwardRulesRuntime(TestApp& app)
                     const auto step=std::min<unsigned long long>(nextStep(),1'900'000'000ULL-elapsed);
                     Sexy::ApplySimulationStep(step);app.UpdateFrames();elapsed+=step;
                 }
-                Require(award->mFadeInCounter.Due(award->mUpdateCnt.mNanoseconds)&&!award->mShowingAchievements,"Controlled award failed to finish its normal fade");
+                Require(award->mFadeInCounter.Due(award->mWidgetTimeNs)&&!award->mShowingAchievements,"Controlled award failed to finish its normal fade");
                 draw(*award);
                 {
                     WidgetLifetimeHold hold(*award);
@@ -9405,7 +9407,7 @@ void ConveyorSelectionRuntime(TestApp& app)
         app.mLandscapeUIActive=landscape;
         app.mScreenBounds=Rect(SelectGameViewport(width,600,landscape).left,0,width,600);
         Board board(&app);board.mLandscapeHud=landscape;board.mX=camera;board.mY=-7;
-        board.mPaused=false;board.mTimeStopCounter=0;board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);
+        board.mPaused=false;board.mTimeStopEnd.mEndNs = 0;board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);
         auto& bank=*board.mSeedBank;bank.mX=0;bank.mY=camera?-43:0;bank.mVisible=true;bank.mNumPackets=1;
         auto& packet=bank.mSeedPackets[0];packet.mX=91;packet.mY=8;packet.mPacketType=SEED_PEASHOOTER;
         auto& cursor=*board.mCursorObject;cursor.mCursorType=CURSOR_TYPE_PLANT_FROM_BANK;cursor.mSeedBankIndex=0;

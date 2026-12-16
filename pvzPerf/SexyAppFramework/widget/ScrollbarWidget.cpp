@@ -23,7 +23,7 @@ ScrollbarWidget::ScrollbarWidget(int theId, ScrollListener* theScrollListener)
 	mValue = 0;
 	mMaxValue = 0;
 	mPageSize = 0;
-	mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 25);
+	mUpdateAcc.Arm(mWidgetTimeNs, 25);
 	mButtonAcc.Arm(mButtonTimeNs, 25);
 	mUpdateMode = 0;
 	mHorizontal = false;
@@ -257,10 +257,10 @@ void ScrollbarWidget::Update()
 			mUpdateMode = UPDATE_MODE_IDLE;
 			MarkDirty();
 		}
-		else if (mUpdateAcc.Due(mUpdateCnt.mNanoseconds))
+		else if (mUpdateAcc.Due(mWidgetTimeNs))
 		{
 			SetValue(mValue - mPageSize);
-			mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 5);
+			mUpdateAcc.Arm(mWidgetTimeNs, 5);
 		}
 		break;
 	case UPDATE_MODE_PGDN:
@@ -269,10 +269,10 @@ void ScrollbarWidget::Update()
 			mUpdateMode = UPDATE_MODE_IDLE;
 			MarkDirty();
 		}
-		else if (mUpdateAcc.Due(mUpdateCnt.mNanoseconds))
+		else if (mUpdateAcc.Due(mWidgetTimeNs))
 		{
 			SetValue(mValue + mPageSize);
-			mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 5);
+			mUpdateAcc.Arm(mWidgetTimeNs, 5);
 		}
 		break;
 	}
@@ -307,7 +307,7 @@ void ScrollbarWidget::MouseDown(int x, int y, int theBtnNum, int theClickCount)
 		case -1:
 			SetValue(mValue - mPageSize);
 			mUpdateMode = UPDATE_MODE_PGUP;
-			mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 25);
+			mUpdateAcc.Arm(mWidgetTimeNs, 25);
 			break;
 		case 0:
 			mPressedOnThumb = true;
@@ -318,7 +318,7 @@ void ScrollbarWidget::MouseDown(int x, int y, int theBtnNum, int theClickCount)
 		case 1:
 			SetValue(mValue + mPageSize);
 			mUpdateMode = UPDATE_MODE_PGDN;
-			mUpdateAcc.Arm(mUpdateCnt.mNanoseconds, 25);
+			mUpdateAcc.Arm(mWidgetTimeNs, 25);
 			break;
 		}
 	}

@@ -63,7 +63,7 @@ inline void CheckStepCueEvents(LawnApp& app)
             board.mCurrentWave=1;board.mNumWaves=20;
             for(auto& wave:board.mZombiesInWave)
                 for(auto& type:wave)type=ZOMBIE_INVALID;
-            board.mHugeWaveCountDown=750;
+            board.mHugeWaveCueLimitNs=7'500'000'000LL;
             board.mNextZombieWaveTimeNs=7'500'000'000;
             board.mZombieWaveCountdownDurationNs=7'500'000'000;
             Sexy::ApplySimulationStep(step);

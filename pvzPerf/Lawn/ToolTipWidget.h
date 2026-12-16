@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "misc/Rect.h"
 #include <vector>
 
@@ -45,14 +45,14 @@ public:
         mWarningFlash.Arm(now, 70);
         mWarningDark = false;
     }
-    void UpdateWarning(const Sexy::UnsignedTimeCounter& clock)
+    void UpdateWarning(std::int64_t nowNs)
     {
         if (!mWarningFlash.mEndNs) return;
-        // Retain the legacy modulo rule when a step crosses a blink boundary.
-        Sexy::TimeCounter remaining{};
-        remaining.mNanoseconds = mWarningFlash.Remaining(clock.mNanoseconds);
-        remaining.mPreviousNanoseconds = mWarningFlash.Remaining(clock.mPreviousNanoseconds);
-        mWarningDark = remaining > 0 && remaining % 20 < 10;
+        const auto remaining = mWarningFlash.Remaining(nowNs);
+        const auto before = mWarningFlash.Remaining(nowNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
+        constexpr auto period = Sexy::TicksToNs(20);
+        const bool crossed = before > 0 && (before - 1) / period != (remaining - 1) / period;
+        mWarningDark = remaining > 0 && (crossed || remaining % period < period / 2);
         if (!remaining) mWarningFlash.mEndNs = 0;
     }
 

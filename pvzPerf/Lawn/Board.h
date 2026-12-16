@@ -1,6 +1,6 @@
 #pragma once
 #include "GameConstants.h"
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "ConstEnums.h"
 #include "Sexy.TodLib/DataArray.h"
 #include "Sexy.TodLib/TodCommon.h"
@@ -309,7 +309,7 @@ public:
 	int								mSunMoney;												//+0x5560
 	int								mNumWaves;												//+0x5564
 	std::uint64_t					mLevelTimeNs;
-	Sexy::UnsignedTimeCounter						mEffectCounter;											//+0x556C（存储 uint；DrawRain 按 1073 有符号取模读取，负分数钳回起点）
+	std::uint64_t						mEffectTimeNs;											//+0x556C（存储 uint；DrawRain 按 1073 有符号取模读取，负分数钳回起点）
 	int								mDrawCount;												//+0x5570
 	Sexy::Deadline								mRiseFromGraveCounter;									//+0x5574
 	long long								mOutOfMoneyEndTimeNs;										//+0x5578
@@ -323,7 +323,7 @@ public:
 	int								mZombieHealthWaveStart;									//+0x5598
 	long long								mNextZombieWaveTimeNs;										// Absolute Board-time spawn deadline; v5 stores it directly.
 	long long								mZombieWaveCountdownDurationNs;									// Original refresh interval in ns; health shortening preserves it for the 4s guard and progress UI.
-	Sexy::TimeCounter								mHugeWaveCountDown;										//+0x55A4
+	std::int64_t								mHugeWaveCueLimitNs;										//+0x55A4
 	bool							mHelpDisplayed[NUM_ADVICE_TYPES];						//+0x55A8
 	AdviceType						mHelpIndex;												//+0x55EC
 	bool							mFinalBossKilled;										//+0x55F0
@@ -342,7 +342,7 @@ public:
 	ParticleClusterID				mPoolSparklyParticleID;									//+0x5620
 	ReanimationID					mFwooshID[MAX_GRID_SIZE_Y][12];							//+0x5624
 	Sexy::Deadline								mFwooshCountDown;										//+0x5744
-	Sexy::TimeCounter								mTimeStopCounter;										//+0x5748
+	Sexy::Deadline								mTimeStopEnd;										//+0x5748
 	bool							mDroppedFirstCoin;										//+0x574C
 	Sexy::Deadline								mFinalWaveSoundCounter;									//+0x5750
 	long long								mCobCannonCursorEndTimeNs;							//+0x5754
@@ -364,14 +364,14 @@ public:
 	bool							mMushroomAndCoffeeBeansOnly;							//+GOTY @Patoke: 0x5790
 	bool							mMushroomsUsed;											//+GOTY @Patoke: 0x5791
 	int								mTriggeredLawnMowers;									//+0x576C
-	Sexy::SecondCounter								mPlayTimeActiveLevel;									//+0x5770
-	Sexy::SecondCounter								mPlayTimeInactiveLevel;									//+0x5774
+	std::int64_t								mPlayTimeActiveNs;									//+0x5770
+	std::int64_t								mPlayTimeInactiveNs;									//+0x5774
 	int								mMaxSunPlants;											//+0x5778
-	Sexy::UnsignedMillisecondCounter							mStartDrawTime;											//+0x577C
-	Sexy::UnsignedMillisecondCounter							mIntervalDrawTime;										//+0x5780
+	std::uint64_t							mStartDrawTimeNs;											//+0x577C
+	std::uint64_t							mIntervalDrawTimeNs;										//+0x5780
 	int								mIntervalDrawCountStart;								//+0x5784
 	float							mMinFPS;												//+0x5788
-	Sexy::MillisecondCounter								mPreloadTime;											//+0x578C
+	std::int64_t								mPreloadTimeNs;											//+0x578C
 	intptr_t						mGameID;												//+0x5790
 	int								mGravesCleared;											//+0x5794
 	int								mPlantsEaten;											//+0x5798

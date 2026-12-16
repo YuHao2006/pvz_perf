@@ -77,7 +77,7 @@ BoardTouchContact* FindContact(Board& board, unsigned long long id)
 
 bool Interactive(const Board& board)
 {
-    return !board.mPaused && board.mTimeStopCounter == 0 &&
+    return !board.mPaused && !board.mTimeStopEnd.Pending(board.mBoardUiTimeNs) &&
         board.mBoardFadeOutCounter.mEndNs < 0 && board.mApp->GetDialogCount() == 0 &&
         (board.mApp->mGameScene == SCENE_PLAYING || board.mCutScene->IsInShovelTutorial());
 }
@@ -699,7 +699,7 @@ bool Board::UpdateTouchHighlights()
 
 void Board::DrawTouchCursors(Sexy::Graphics* g)
 {
-    if (!mTouchState || mTouchState->activeCount == 0 || mTimeStopCounter > 0) return;
+    if (!mTouchState || mTouchState->activeCount == 0 || mTimeStopEnd.Pending(mBoardUiTimeNs)) return;
     for (auto& contact : mTouchState->contacts)
         if (contact.active && contact.cursor && contact.cursor->mVisible &&
             contact.cursor->mCursorType != CURSOR_TYPE_NORMAL)

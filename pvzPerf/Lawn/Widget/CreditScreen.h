@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "ConstEnums.h"
 #include "widget/Widget.h"
 #include "misc/PerfTimer.h"
@@ -64,7 +64,7 @@ public:
 	GameButton*				mCloseButton;				//+0x8C
 	LawnApp*				mApp;						//+0x90
 	CreditsPhase			mCreditsPhase;				//+0x94
-	Sexy::TimeCounter						mCreditsPhaseCounter;		//+0x98
+	std::int64_t						mCreditsEndStartNs;		//+0x98
 	ReanimationID			mCreditsReanimID;			//+0x9C
 	ParticleClusterID		mFogParticleID;				//+0xA0
     std::int64_t mBlinkTimeNs = 0;

@@ -1,5 +1,5 @@
 #pragma once
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include "ConstEnums.h"
 #include "Lawn/System/PlayerInfo.h"
 #include "Lawn/Pickup.h"
@@ -31,7 +31,7 @@ public:
 	NewLawnButton*				mPrevButton;                    //+0x158
 	NewLawnButton*				mNextButton;                    //+0x15C
     Widget*                     mOverlayWidget;                 //+0x160
-	Sexy::TimeCounter                         mStoreTime;                     //+0x164
+	std::int64_t                         mStoreTimeNs;                     //+0x164
 	std::string                      mBubbleText;                    //+0x168
     std::int64_t mBubbleTimeNs = 0;
     std::int64_t mAmbientTimeNs = 0;

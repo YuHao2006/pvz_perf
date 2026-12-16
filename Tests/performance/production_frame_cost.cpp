@@ -22,7 +22,7 @@
 #include "SexyAppFramework/platform/windows/WindowApi.h"
 #include <array>
 #include <cstdlib>
-#include "misc/TimeCounter.h"
+#include "misc/SimulationTime.h"
 #include <chrono>
 #include <cstdio>
 #include <filesystem>

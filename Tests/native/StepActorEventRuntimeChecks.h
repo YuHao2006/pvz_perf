@@ -142,7 +142,7 @@ inline void CheckStepActorEvents(LawnApp& app)
             while(board.IterateProjectiles(projectile))++shots;
             require(shots==(type==ZOMBIE_PEA_HEAD?1:4),
                 "Zombie head lost shots when preparation, firing and expiry crossed together");
-            require(zombie->mPhaseCounter.Remaining(1'100'000'000)==TimeCounter::Encode(150),
+            require(zombie->mPhaseCounter.Remaining(1'100'000'000)==TicksToNs(150),
                 "Zombie head failed to reset its next cycle after firing");
         }
         app.mEffectSystem->ProcessDeleteQueue();

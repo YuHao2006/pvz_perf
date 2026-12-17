@@ -504,3 +504,6 @@ standalone_build.log
 
 # Generated checkout view of the external asset library
 /assets
+
+# Local DirectX shader validation outputs
+/pvzPerf/SexyAppFramework/graphics/d3d12/shaders/.dxc-check/

@@ -10,7 +10,6 @@ interface Progress {
   unlocks: boolean[];
   achievements: boolean[];
   plants?: number;
-  zombatars?: number;
 }
 interface ProfileRow { id: number; name: string; progress: Progress; }
 interface Lineup { scene: number; rake: number; cells: number[]; }
@@ -513,8 +512,7 @@ export struct Dat64Editor {
       SaveField({ label: '冒险当前关卡（1–50）', value: this.level, update: (s: string) => { this.level = s; }, numeric: true })
       SaveField({ label: '金币', value: this.coins, update: (s: string) => { this.coins = s; }, numeric: true })
       SaveField({ label: '冒险通关次数', value: this.finished, update: (s: string) => { this.finished = s; }, numeric: true })
-      Text('保留 ' + this.profiles[this.profileIndex].progress.plants + ' 株花园植物、' +
-        this.profiles[this.profileIndex].progress.zombatars + ' 份大头贴。金币以 10 为单位。')
+      Text('保留 ' + this.profiles[this.profileIndex].progress.plants + ' 株花园植物。金币以 10 为单位。')
         .fontSize(13).fontColor(MUTED).width('100%')
     }.width('100%')
   }

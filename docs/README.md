@@ -24,7 +24,6 @@
 | [资源格式](resource-format.md) | 查编译产物、粒子定义、静态绑定和纹理所有权 |
 | [场景图集 DSL](scene-atlas-dsl.md) | 编写 sheet、view 和图集定义 |
 | [素材库与发行边界](ASSETS.md) | 准备本地素材、构建输入与可发行文件 |
-| [仓库图片规则](repository-artwork-policy.md) | 判断哪些美术文件可进入源码仓库 |
 | [对话框烘焙记录](main-dialog-baking-todo.md) | 查普通和高底座的九区适配、尺寸与像素验证 |
 | [资源烘焙记录](main-hd-baking-20261118.md) | 追溯透明蒙版合并、泳池背景和商店后盖制作参数 |
 
@@ -39,8 +38,7 @@
 | [性能总账](perf-fix-ledger.md) | 查优化依据、历史对照与测试条件 |
 | [修复总账](fix-ledger.md) | 按根因查已解决的缺陷和回归条件 |
 | [验证入口](validation.md) | 选择原生测试、图像回归及平台专项检查 |
-| [主线待办](main-backlog.md) | 跟踪用户反馈、待验收和暂缓项目 |
-| [改版待办](mod-port-todo.md) | 查跨项目迁移、旧原型和外部工具依赖 |
+| [主线与改版待办](main-backlog.md) | 查未实施项、外部工具依赖、验收环境和用户反馈 |
 | [原版调查逐篇索引](research/README.md) | 查特定原版行为的证据、来源和适用边界 |
 | [发行说明逐版索引](releases/README.md) | 查每版修改、兼容性及发布附件 |
 

@@ -33,6 +33,9 @@ with open(sys.argv[1],"wb") as f:
         CFBundlePackageType="APPL",CFBundleVersion=sys.argv[2],CFBundleShortVersionString=sys.argv[2],
         MinimumOSVersion=sys.argv[4],CFBundleSupportedPlatforms=["iPhoneOS"],LSRequiresIPhoneOS=True,
         UIDeviceFamily=[1,2],UIRequiresFullScreen=True,UILaunchScreen={},UIFileSharingEnabled=True,
+        UTImportedTypeDeclarations=[dict(UTTypeIdentifier="io.github.yuhao2006.pvzperf.pak64",
+            UTTypeDescription="PvZ Perf resource archive", UTTypeConformsTo=["public.data"],
+            UTTypeTagSpecification={"public.filename-extension":["pak64"]})],
         CADisableMinimumFrameDurationOnPhone=True,
         LSSupportsOpeningDocumentsInPlace=True,UISupportedInterfaceOrientations=[
         "UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]),f)

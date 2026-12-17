@@ -40,20 +40,21 @@
       "sha256": "5272954785c3ee950cf0e6335346dc7efc7cb565096bee65ccb76b64db1b68ee"
     },
     "save-tool-worker.js": {
-      "bytes": 3461,
-      "sha256": "a11c38721008d4ececeaee5794e9f7b851283686499f3791e0a7546ab2a4d8d7"
+      "bytes": 2681,
+      "sha256": "e7c93b68aac9beb22bd8c8cdc6e1b1952dd5185c6c5f0be70b98b64cb66251d7"
     },
     "save-model.js": {
       "bytes": 4403,
       "sha256": "7cd0c4b131ff0fa97d2111b9bb6bc59ee223ed88aa0f5685399026b0643b49c9"
     },
     "save-prefab.js": {
-      "bytes": 4185,
-      "sha256": "22bd767491c0064ab0c50a1b2516ed8db02bdd382565adce343c96e93bbafa9e"
+      "bytes": 182632,
+      "sha256": "6776f870c1020aa9ee7f148e945a5518fabcac9ea0e93b0df4e5423aad966ee4"
     },
     "save-generate.js": {
-      "bytes": 382525,
-      "sha256": "dc241ea3d51fd60e9b68692e2da37fe118e97476301e69c331d0815420a33307"
+      "bytes": 15892,
+      "sha256": "ccdcde8612a5fdf8f71c560aa947779911ca819725b79573b7396ae3e8a6d808"
     }
-  }
+  },
+  "lineup_format": "DAT64 v6.2"
 }

@@ -330,8 +330,8 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
 	return bytes.empty();
 }
 
-template<class T, unsigned Capacity, unsigned MaxRun>
-void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool, unsigned live, std::span<const std::int64_t> particleTimes)
+template<class T, unsigned Capacity, unsigned MaxRun, PoolTrimPolicy Policy>
+void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun, Policy>& pool, unsigned live, std::span<const std::int64_t> particleTimes)
 {
 	const size_t freeBytes = FreeStackBytes<T>(pool.mMaxUsedCount, live);
 	size_t length = freeBytes;
@@ -382,8 +382,8 @@ void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool, u
 	TOD_ASSERT(out == bytes.data() + length);
 }
 
-template<class T, unsigned Capacity, unsigned MaxRun>
-void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool,
+template<class T, unsigned Capacity, unsigned MaxRun, PoolTrimPolicy Policy>
+void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun, Policy>& pool,
 	std::span<const std::int64_t> particleTimes = {}, Board* board = nullptr)
 {
 	if (context.mFailed)
@@ -1186,7 +1186,7 @@ bool ValidateDat64PoolHeaders(const LegacyByte* thePayload, size_t thePayloadSiz
     if (aBoardSize != boardSize)
         return false;
     SavedOwners owners;
-    const auto Check = [&]<class T, unsigned Capacity, unsigned MaxRun>(const DataArray<T, Capacity, MaxRun>& pool)
+    const auto Check = [&]<class T, unsigned Capacity, unsigned MaxRun, PoolTrimPolicy Policy>(const DataArray<T, Capacity, MaxRun, Policy>& pool)
     {
         return ValidateNextDat64Pool<T>(thePayload, thePayloadSize, anOffset, pool.mMaxSize, pool.Kind(), theFailedPool, owners);
     };

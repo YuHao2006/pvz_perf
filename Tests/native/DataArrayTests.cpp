@@ -208,6 +208,7 @@ void CheckBuddyRunIDs()
 	Require(pool.DataArrayFreeContiguous(middle) && !pool.DataArrayFreeContiguous(middle));
 	Require(!pool.DataArrayAllocContiguous(64));
 	Require(pool.DataArrayFreeContiguous(last));
+	Require(pool.ScanEnd() == 64 && pool.mMaxUsedCount == 128);
 	const unsigned merged = pool.DataArrayAllocContiguous(64);
 	Require((merged & DATA_ARRAY_INDEX_MASK) == 64 && !pool.DataArrayTryToGet(middle));
 	Require(!pool.DataArrayFreeContiguous(middle) && pool.mFreeSlots.mEnd[64] == 128);
@@ -242,6 +243,41 @@ void CheckLayout()
 	static_assert(std::is_same_v<decltype(SmallPool::mGeneration), std::array<std::uint16_t, 32>>);
 }
 
+void CheckTrimPolicies()
+{
+	static_assert(std::is_same_v<DataArray<Item>, DataArray<Item, 1024, 1, PoolTrimPolicy::ScanOnly>>);
+	DataArray<Item, 16, 1, PoolTrimPolicy::Original> original;
+	original.DataArrayInitialize(16);
+	auto* item = original.DataArrayAlloc();
+	original.DataArrayFree(item);
+	Require(original.ScanEnd() == 1 && original.DataArrayAlloc() == item);
+
+	DataArray<Item, 16, 1, PoolTrimPolicy::Compact> compact;
+	compact.DataArrayInitialize(16);
+	for (unsigned i = 0; i < 16; ++i)
+		compact.DataArrayAlloc();
+	compact.DataArrayFree(&compact.mBlock[0]);
+	for (unsigned i = 4; i < 16; ++i)
+		compact.DataArrayFree(&compact.mBlock[i]);
+	Require(compact.ScanEnd() == 4 && compact.mMaxUsedCount == 16);
+	compact.DataArrayFree(&compact.mBlock[1]);
+	compact.DataArrayFree(&compact.mBlock[3]);
+	Require(compact.ScanEnd() == 3 && compact.mMaxUsedCount == 3 && compact.mFreeCount == 2);
+	Require(compact.DataArrayAlloc() == &compact.mBlock[1]);
+	Require(compact.DataArrayAlloc() == &compact.mBlock[0]);
+	Require(compact.DataArrayAlloc() == &compact.mBlock[3]);
+
+	DataArray<Item, 16, 8, PoolTrimPolicy::Compact> runs;
+	runs.DataArrayInitialize(16);
+	const auto first = runs.DataArrayAllocContiguous(8, 2);
+	const auto last = runs.DataArrayAllocContiguous(8);
+	Require(first && last && runs.DataArrayFreeContiguous(last));
+	Require(runs.ScanEnd() == 8 && runs.mMaxUsedCount == 16);
+	runs.DataArraySplitContiguous(first);
+	Require(runs.ScanEnd() == 2 && runs.mMaxUsedCount == 2);
+	Require(runs.DataArrayAllocContiguous(8) && runs.ScanEnd() == 16);
+}
+
 void CheckCursor()
 {
 	DataArray<Item, 8> pool;
@@ -265,6 +301,7 @@ void CheckCursor()
 
 int main()
 {
+	CheckTrimPolicies();
 	CheckCursor();
 	CheckLayout<Item>();
 	CheckBuddyRunIDs();
@@ -339,7 +376,13 @@ int main()
 	Require(pool.DataArrayAlloc() == &pool.mBlock[1]);
 	Require(pool.DataArrayAlloc() == &pool.mBlock[4]);
 	Require(pool.DataArrayAlloc() == &pool.mBlock[5]);
+	pool.DataArrayFree(&pool.mBlock[4]);
+	pool.DataArrayFree(&pool.mBlock[5]);
+	Require(pool.ScanEnd() == 4 && pool.mMaxUsedCount == 6);
+	Require(pool.DataArrayAlloc() == &pool.mBlock[5] && pool.ScanEnd() == 6);
+	Require(pool.DataArrayAlloc() == &pool.mBlock[4]);
 	pool.DataArrayFreeAll();
+	Require(pool.ScanEnd() == 0);
 
 	DataArray<ThrowingItem> throwing;
 	throwing.DataArrayInitialize(2);

@@ -569,6 +569,13 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     const auto beforeSave = appearanceSnapshot();
     const auto nondefault = std::count_if(beforeSave.begin(), beforeSave.end(),
         [](const auto& entry) { return entry.second != 0; });
+    // The traversal bound excludes tail holes, but the free stack must retain them.
+    const auto& plants = board.mPlants;
+    const auto plantFrontier = plants.mMaxUsedCount;
+    const auto plantEnd = plants.ScanEnd();
+    const auto nextPlantKey = plants.mNextKey;
+    const std::vector<unsigned short> freePlants(plants.FreeSlots().begin(), plants.FreeSlots().end());
+    const auto clusterFrontier = systems.mMaxUsedCount;
     const std::string roundtrip = std::string(save) + ".runtime-roundtrip.dat64";
     Require(LawnSaveGame(&board, roundtrip), "Production v4 save writer failed");
     std::ifstream saved(roundtrip, std::ios::binary);
@@ -664,6 +671,10 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         board.mEffectTimeNs == 9'876'543'210,
         "Raw level-clock load overwrote its adjacent effect counter with a removed previous sample");
     resetParticleTimes();
+    Require(plants.mMaxUsedCount == plantFrontier && plants.ScanEnd() == plantEnd &&
+        plants.mNextKey == nextPlantKey && std::ranges::equal(plants.FreeSlots(), freePlants),
+        "Plant allocation order or traversal bound changed after reload");
+    Require(systems.mMaxUsedCount == clusterFrontier, "Particle cluster allocation frontier changed");
     Require(exactSnapshot() == exactBefore, "Native v4 reload changed exact time, motion or random state");
     if (coordinateProbe)
     {

@@ -2534,7 +2534,7 @@ void Board::RebuildPickupDrawOrder()
 {
 	for (auto& aSlots : mPickupDrawSlots)
 		aSlots.clear();
-	for (unsigned aSlot = 0; aSlot < mPickups.mMaxUsedCount; ++aSlot)
+	for (unsigned aSlot = 0; aSlot < mPickups.ScanEnd(); ++aSlot)
 	{
 		if (!mPickups.mGeneration[aSlot])
 			continue;
@@ -3226,7 +3226,7 @@ ZombieAreaTargets::ZombieAreaTargets(Board& board, ZombieSide selected)
 
 Zombie* ZombieAreaTargets::Next(Board& board)
 {
-	while (word * 64 < board.mZombies.mMaxUsedCount)
+	while (word * 64 < board.mZombies.ScanEnd())
 	{
 		auto& pending = slots[word];
 		if (!pending)
@@ -12247,7 +12247,7 @@ public:
 
     Plant* Next(Board& board)
     {
-        while (word * 64 < board.mPlants.mMaxUsedCount)
+        while (word * 64 < board.mPlants.ScanEnd())
         {
             auto& bits = slots[word];
             if (!bits)

@@ -258,7 +258,15 @@ public:
 	}
 };
 
-template <typename T, unsigned Capacity = 1024, unsigned MaxRun = 1>
+enum class PoolTrimPolicy
+{
+	Original, // Traverse the historical allocation frontier.
+	ScanOnly, // Skip tail holes while preserving every recycled slot.
+	Compact   // Also discard the free tail below one quarter utilization by span.
+};
+
+template <typename T, unsigned Capacity = 1024, unsigned MaxRun = 1,
+	PoolTrimPolicy Policy = PoolTrimPolicy::ScanOnly>
 	requires ValidDataArrayConfig<Capacity, MaxRun>
 class DataArray
 {
@@ -287,6 +295,62 @@ public:
 	}
 
 private:
+	// The allocation frontier includes the LIFO free stack. Traversal only
+	// needs the occupied prefix, including any tail reserved by a buddy run.
+	unsigned mScanEnd = 0;
+
+	void ExtendScanEnd(unsigned end)
+	{
+		if constexpr (Policy != PoolTrimPolicy::Original)
+			mScanEnd = (std::max)(mScanEnd, end);
+	}
+
+	void TrimScanEnd(unsigned first)
+	{
+		mScanEnd = mSize ? first : 0;
+		while (mScanEnd)
+		{
+			const auto slot = mScanEnd - 1;
+			if (mGeneration[slot])
+			{
+				if constexpr (!Buddy)
+					return;
+				else if (mFreeSlots.mEnd[slot])
+				{
+					mScanEnd = mFreeSlots.mEnd[slot];
+					return;
+				}
+			}
+			--mScanEnd;
+		}
+	}
+
+	void ReleaseTail(unsigned first, unsigned end)
+	{
+		if constexpr (Policy == PoolTrimPolicy::Original)
+			return;
+		if (end != mScanEnd)
+			return;
+		TrimScanEnd(first);
+		if constexpr (Policy == PoolTrimPolicy::Compact)
+		{
+			if (4 * mScanEnd >= mMaxUsedCount)
+				return;
+			if constexpr (!Buddy)
+			{
+				// A reentrant constructor can still own an unpublished slot.
+				if (mSize + mFreeCount != mMaxUsedCount)
+					return;
+				unsigned kept = 0;
+				for (auto slot : FreeSlots())
+					if (slot < mScanEnd)
+						mFreeSlots[++kept] = slot;
+				mFreeCount = kept;
+			}
+			mMaxUsedCount = mScanEnd;
+		}
+	}
+
 	static constexpr unsigned StorageCount(unsigned capacity)
 	{
 		if constexpr (Buddy)
@@ -303,6 +367,13 @@ private:
 	}
 
 public:
+	unsigned ScanEnd() const noexcept
+	{
+		if constexpr (Policy == PoolTrimPolicy::Original)
+			return mMaxUsedCount;
+		return mScanEnd;
+	}
+
 	DataArray()
 	{
 		mBlock = nullptr;
@@ -400,11 +471,12 @@ public:
 		mGeneration[anIndex] = 0;
 		mFreeSlots[++mFreeCount] = static_cast<unsigned short>(anIndex);
 		mSize--;
+		ReleaseTail(anIndex, anIndex + 1);
 	}
 
 	void DataArrayFreeAll()
 	{
-		for (unsigned int i = 0; i < mMaxUsedCount; ++i)
+		for (unsigned int i = 0; i < ScanEnd(); ++i)
 		{
 			if (mGeneration[i] == 0)
 				continue;
@@ -419,6 +491,7 @@ public:
 
 		mFreeCount = 0U;
 		mMaxUsedCount = 0U;
+		mScanEnd = 0;
 		mSize = 0U;
 	}
 
@@ -435,7 +508,7 @@ public:
 	// each visit so allocations later in this pass remain visible.
 	bool IterateNext(unsigned& cursor, T*& item)
 	{
-		while (cursor < mMaxUsedCount)
+		while (cursor < ScanEnd())
 		{
 			const unsigned index = cursor++;
 			if (mGeneration[index])
@@ -502,6 +575,7 @@ public:
 			throw;
 		}
 		mGeneration[aNext] = NextGeneration();
+		ExtendScanEnd(aNext + 1);
 		mSize++;
 		return aValue;
 	}
@@ -609,6 +683,7 @@ public:
 				std::destroy_at(slots.data() + i);
 			mFreeSlots.Release(*this, first + used, tail);
 			mSize -= tail;
+			ReleaseTail(first + used, first + static_cast<unsigned>(slots.size()));
 		}
 	}
 
@@ -636,6 +711,7 @@ private:
 				mMaxUsedCount = previousUsed;
 			throw;
 		}
+		ExtendScanEnd(end);
 		mFreeSlots.mEnd[first] = static_cast<unsigned short>(end);
 		mGeneration[first] = generation ? generation : NextGeneration();
 		for (unsigned i = 1; i < published; ++i)
@@ -663,6 +739,7 @@ private:
 		}
 		mFreeSlots.Release(*this, first, end - first);
 		mSize -= end - first;
+		ReleaseTail(first, end);
 	}
 
 public:
@@ -688,10 +765,13 @@ public:
 			std::destroy_at(mBlock + theIndex);
 		// A valid ID must never advertise an object whose constructor failed.
 		mGeneration[theIndex] = 0;
+		if (theIndex + 1 == mScanEnd)
+			TrimScanEnd(theIndex);
 		if (!(theID & DATA_ARRAY_KEY_MASK))
 			return nullptr;
 		T* aValue = ConstructItem(theIndex);
 		mGeneration[theIndex] = static_cast<unsigned short>(theID >> DATA_ARRAY_KEY_SHIFT);
+		ExtendScanEnd(theIndex + 1);
 		return aValue;
 	}
 

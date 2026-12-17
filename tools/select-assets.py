@@ -231,8 +231,13 @@ def sync(library, edition):
                 raise FileNotFoundError(directory)
             for here, dirs, files in os.walk(directory):
                 for filename in files:
+                    if filename == '.gitkeep':
+                        continue
                     src=Path(here)/filename
                     key=src.relative_to(directory).as_posix()
+                    # The old 96x33 EditBox variant cannot mask the 90x42 runtime image.
+                    if key.lower() == 'runtime/images/editbox_.gif':
+                        continue
                     # Shared layers also supply editions with the GOTY portrait editor.
                     if key.startswith(('definitions/', 'runtime/')) and (
                             'zombatar' in key.lower() or key.lower() == 'runtime/reanim/zombie_head_with_neck.png'):

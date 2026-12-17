@@ -64,6 +64,51 @@ def copy_runtime_javascript(source, destination, memory64):
     destination.write_text(text, encoding='utf-8')
 
 
+def prepare_toy_data(source, destination):
+    """Keep the game ZIP stored. Only standalone color images can switch format."""
+    from io import BytesIO
+    from PIL import Image
+
+    with zipfile.ZipFile(source) as src, zipfile.ZipFile(destination, 'w') as out:
+        resources = src.read('compiled/resources.compiled').lower()
+        names = set(src.namelist())
+        for name in src.namelist():
+            data = src.read(name)
+            if name.startswith('images/') and name.endswith(('.png', '.gif')):
+                # Only extensionless resource descriptors use the engine's JPEG-first lookup.
+                stem = name[:-4].lower().encode()
+                if struct.pack('<I', len(stem)) + stem in resources:
+                    with Image.open(BytesIO(data)) as image:
+                        rgba = image.convert('RGBA')
+                        opaque = rgba.getchannel('A').getextrema()[0] == 255
+                        # The title fills the screen. Its 4x art has tiny alpha rounding errors.
+                        if opaque or (name == 'images/titlescreen.png' and rgba.getchannel('A').getextrema()[0] >= 253):
+                            target = name[:-4] + '.jpg'
+                            if target in names:
+                                raise ValueError(f'Duplicate JPEG resource: {target}')
+                            encoded = BytesIO()
+                            rgba.convert('RGB').save(encoded, 'JPEG', quality=95, subsampling=0, optimize=True)
+                            name, data = target, encoded.getvalue()
+            if name.endswith('.png') and len(data) >= 65536:
+                with Image.open(BytesIO(data)) as image:
+                    if image.mode == 'RGBA' and not image.info and not image.is_animated:
+                        encoded = BytesIO()
+                        image.save(encoded, 'PNG', compress_level=7)
+                        if encoded.tell() < len(data):
+                            data = encoded.getvalue()
+            out.writestr(zipfile.ZipInfo(name), data)
+
+def update_preload_size(path, old_size, new_size):
+    # Emscripten embeds both the virtual file range and download length in each loader.
+    def descriptor(size):
+        return f'filename:"/main.pak64",start:0,end:{size}}}],remote_package_size:{size}'
+
+    text = path.read_text(encoding='utf-8')
+    if text.count(descriptor(old_size)) != 1:
+        raise ValueError(f'Unexpected main.pak64 preload descriptor in {path}')
+    path.write_text(text.replace(descriptor(old_size), descriptor(new_size)), encoding='utf-8', newline='\n')
+
+
 def fingerprint_toy_assets(output, files):
     """Rewrite local references before hashing so Web Workers and worklets also resolve."""
     available = set(files)
@@ -118,6 +163,8 @@ def fingerprint_toy_assets(output, files):
     asset_names = {name: mapped[name] for name in files
                    if name == 'pvz-perf.data' or (name.startswith('pvz-perf') and name.endswith(('.js', '.wasm.gz')))}
     markup = index.read_text(encoding='utf-8')
+    # Toy disallows off-site navigation. Preserve the project credits as text.
+    markup = re.sub(r'<a href="https://github\.com/[^"]+"[^>]*>([^<]+)</a>', r'\1', markup)
     entry = '<body>'
     if markup.count(entry) != 1:
         raise ValueError('Toy index must have exactly one <body> tag')
@@ -214,7 +261,12 @@ def main():
         'authority': schema_constant('DAT64_AUTHORITY_BUILD'),
         'profileVersion': schema_constant('USER64_VERSION'),
     }
-    shutil.copyfile(resource_build / 'pvz-perf.data', args.output / 'pvz-perf.data')
+    source_data = resource_build / 'pvz-perf.data'
+    staged_data = args.output / 'pvz-perf.data'
+    if args.bilibili:
+        prepare_toy_data(source_data, staged_data)
+    else:
+        shutil.copyfile(source_data, staged_data)
     files = support_files + ['web-config.js', 'pvz-perf.data']
     if not args.omit_wasm32_webgpu:
         copy_runtime_javascript(args.build / 'pvz-perf.js', args.output / 'pvz-perf.js', args.memory64)
@@ -299,6 +351,11 @@ def main():
     (args.output / 'save-bundle.json').write_text(json.dumps(bundle,separators=(',',':')),encoding='utf-8')
     files = [name for name in files if not name.startswith('development-save/')] + ['save-bundle.json']
     if args.bilibili:
+        old_size, new_size = source_data.stat().st_size, staged_data.stat().st_size
+        if old_size != new_size:
+            for name in files:
+                if name.startswith('pvz-perf') and name.endswith('.js'):
+                    update_preload_size(args.output / name, old_size, new_size)
         files = fingerprint_toy_assets(args.output, files)
     source_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     manifest = {
@@ -329,6 +386,8 @@ def main():
     with zipfile.ZipFile(archive_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for name in files:
             archive.write(args.output / name, name)
+    if args.bilibili and archive_path.stat().st_size > 140_000_000:
+        raise ValueError(f'Toy ZIP exceeds 140 MB: {archive_path.stat().st_size} bytes')
     print(json.dumps({'files': sizes, 'total_bytes': sum(sizes.values()),
                       'zip_bytes': archive_path.stat().st_size}, indent=2))
 

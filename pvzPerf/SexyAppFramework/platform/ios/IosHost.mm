@@ -189,7 +189,7 @@ bool ShowNativeErrorDialog(const char* msg,const char* title){
     play=[UIButton buttonWithType:UIButtonTypeSystem];[play setTitle:@"开始游戏" forState:UIControlStateNormal];[play addTarget:self action:@selector(startGame) forControlEvents:UIControlEventTouchUpInside];
     id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
     const BOOL supported = [gpu supportsFamily:MTLGPUFamilyApple5];
-    const BOOL hasPak = [NSFileManager.defaultManager fileExistsAtPath:gameArchive().path];
+    const BOOL hasPak = IsUsableImportedPak(gameArchive().path.fileSystemRepresentation);
     if (hasPak) message.text = @"资源已就绪，再次导入将替换当前资源包。";
     if (!supported) {
         message.text = @"此版本需要 A12 级或更新的 GPU。";
@@ -392,12 +392,18 @@ bool ShowNativeErrorDialog(const char* msg,const char* title){
         if(!ok)[fm removeItemAtURL:tmp error:nil];
         dispatch_async(dispatch_get_main_queue(),^{
             self->message.text = ok ? @"导入成功，再次导入将替换当前资源包。" : error.localizedDescription;
-            self->play.enabled = [fm fileExistsAtPath:gameArchive().path];
+            self->play.enabled = ok || IsUsableImportedPak(gameArchive().path.fileSystemRepresentation);
             self->pick.enabled = YES;
         });
     });
 }
 - (void)startGame {
+    NSURL* archive = gameArchive();
+    if (!IsUsableImportedPak(archive.path.fileSystemRepresentation)) {
+        message.text = @"资源包不完整或版本不匹配，请重新导入。";
+        play.enabled = NO;
+        return;
+    }
     NSURL* data=gameDataDirectory();
     try { PvzRecoverIosSaveEdits(data); }
     catch(const std::exception& error) { message.text=@(error.what());return; }
@@ -408,7 +414,7 @@ bool ShowNativeErrorDialog(const char* msg,const char* title){
     metalMode.enabled = NO;
     setenv("PVZ_METAL_MODE", metalMode && metalMode.selectedSegmentIndex == 1 ? "4" : "classic", 1);
     setenv("PVZ_APPDATA_DIR",data.path.fileSystemRepresentation,1);
-    NSString* pak=gameArchive().path;setenv("PVZ_IOS_PAK",pak.fileSystemRepresentation,1);
+    setenv("PVZ_IOS_PAK",archive.path.fileSystemRepresentation,1);
     [self performSelector:@selector(runGame) withObject:nil afterDelay:0.05];
 }
 - (void)runGame {

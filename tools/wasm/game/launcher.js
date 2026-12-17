@@ -83,19 +83,12 @@ void import('./runtime-selection.js').then(({highResolutionLink})=>{
  const hdUrl=highResolutionLink(webConfig,window.PVZGraphicsConfig.renderHeight);
  if(hdUrl){
   const link=document.getElementById('high-resolution');
-  link.href=hdUrl;
-  link.hidden=false;
   const target=new URL(hdUrl);
   const slug=target.hostname==='www.bilibili.com' && /^\/toy\/([\w-]+)\/index\.html$/.exec(target.pathname)?.[1];
-  if(slug)link.onclick=async event=>{
-   if(webConfig.bypassBilibiliChecks||typeof globalThis.toy?.navigate!=='function')return;
-   event.preventDefault();
-   try{await globalThis.toy.navigate({type:'toy',id:slug})}
-   catch{
-    link.onclick=null;
-    document.getElementById('reward-status').textContent='请再次点击“高清版”，使用网页链接进入。';
-   }
-  };
+  if(!webConfig.bypassBilibiliChecks&&!slug)return;
+  link.href=hdUrl;
+  link.hidden=false;
+  if(slug)bindToyLink(link,'toy',slug,document.getElementById('navigation-status'));
  }
 });
 if(typeof webConfig?.bypassBilibiliChecks!=='boolean')throw Error('缺少有效的 web-config.js 配置');
@@ -179,7 +172,7 @@ function fitPortraitStage(view){
  const style=getComputedStyle(stage);
  const positive=value=>Number.isFinite(value)&&value>0?value:0;
  const insets=edges=>edges.map(edge=>positive(parseFloat(style.getPropertyValue('--system-safe-'+edge))));
- const toy=toyContainerState?.orientation==='landscape'?null:toyContainerState?.safeArea;
+ const toy=toyContainerState?.safeArea;
  const fitInsets=(edges,extent)=>{
   const system=insets(edges);
   const combined=edges.map((edge,i)=>Math.max(system[i],positive(toy?.[edge])));
@@ -335,20 +328,29 @@ async function preparePersistentFiles(){
 }
 const rewardStatus=document.getElementById('reward-status');
 document.getElementById('coin-video').href='https://www.bilibili.com/video/'+webConfig.rewardVideoBvid+'/';
-document.getElementById('coin-video').onclick=event=>{
- if(webConfig.bypassBilibiliChecks||typeof globalThis.toy?.navigate!=='function')return;
- event.preventDefault();
- // Call within the click activation; awaiting SDK loading would lose it.
- globalThis.toy.navigate({type:'video',id:webConfig.rewardVideoBvid}).catch(error=>{
-  rewardStatus.textContent='视频跳转失败：'+(error.message||error)+'；请再次点击网页链接。';
-  document.getElementById('coin-video').onclick=null;
+function bindToyLink(link,type,id,status){
+ if(webConfig.bypassBilibiliChecks)return;
+ link.addEventListener('click',async event=>{
+  event.preventDefault();
+  if(typeof globalThis.toy?.navigate!=='function'){
+   status.textContent='跳转接口尚未就绪，请稍后重试。';
+   return;
+  }
+  status.textContent='';
+  try{await globalThis.toy.navigate({type,id})}
+  catch(error){status.textContent='跳转失败，请重试。'+(error?.message||'')}
  });
-};
+}
+bindToyLink(document.getElementById('coin-video'),'video',webConfig.rewardVideoBvid,rewardStatus);
 if(!webConfig.bypassBilibiliChecks)import('./rewards.js').then(async m=>{
  const toy=await m.provideBilibiliToy();
  let notified=false;
  const apply=state=>{
   toyContainerState=state;
+  for(const edge of ['top','right','bottom','left']){
+   const value=state?.safeArea?.[edge];
+   document.documentElement.style.setProperty('--toy-'+edge,(Number.isFinite(value)&&value>0?value:0)+'px');
+  }
   scheduleSettledResize();
  };
  if(typeof toy?.onContainerChange==='function')await toy.onContainerChange(state=>{notified=true;apply(state)});

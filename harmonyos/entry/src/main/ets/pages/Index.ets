@@ -245,6 +245,7 @@ struct Index {
   }
 
   private async readLaunchPolicy(): Promise<void> {
+    const generation = this.generation;
     try {
       // Only the standard 600p package includes this marker.
       const marker = await this.abilityContext().resourceManager
@@ -255,17 +256,17 @@ struct Index {
     }
     this.vulkanVersion = this.compatibilityAllowed ? '1.0' : '1.3';
     const context = this.abilityContext();
+    let hasBundle = false;
     try {
       const descriptor = await context.resourceManager.getRawFd('main.pak64');
-      this.bundledPak = descriptor.length > 0;
+      hasBundle = descriptor.length > 0;
       await context.resourceManager.closeRawFd('main.pak64');
     } catch (_) {}
-    if (fs.accessSync(context.filesDir + '/main.pak64')) {
-      this.bundledPak = false;
-      this.needsPak = false;
-    } else {
-      this.needsPak = !this.bundledPak;
-    }
+    if (generation !== this.generation || !this.game) return;
+    const archive = context.filesDir + '/main.pak64';
+    const installed = fs.accessSync(archive) && this.game.validatePak(archive);
+    this.bundledPak = !installed && hasBundle;
+    this.needsPak = !installed && !hasBundle;
     this.policyReady = true;
   }
 
@@ -378,10 +379,12 @@ struct Index {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     const root = ctx.filesDir;
     const installed = root + '/native-resources-v2';
-    if (!fs.accessSync(installed) || (this.bundledPak && !fs.accessSync(root + '/main.pak64'))) {
+    if (!fs.accessSync(installed) || this.bundledPak) {
       const names: string[] = this.bundledPak ? ['main.pak64'] : [];
       for (const shader of await ctx.resourceManager.getRawFileList('shaders')) names.push('shaders/' + shader);
       await this.installResources(ctx, names, 'shaders', installed, generation);
+      if (generation !== this.generation) return;
+      this.bundledPak = false;
     }
     if (this.vulkanVersion === '1.0') {
       const legacyInstalled = root + '/legacy-shaders-v3';
@@ -444,6 +447,10 @@ struct Index {
       } finally {
         fs.closeSync(file);
       }
+      if (name === 'main.pak64' && !this.game?.validatePak(temp)) {
+        fs.unlinkSync(temp);
+        throw new Error('内置资源包不完整或版本不匹配，请重新导入。');
+      }
       fs.renameSync(temp, root + '/' + name);
     }
     fs.closeSync(fs.openSync(marker, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY));
@@ -451,7 +458,6 @@ struct Index {
 
   aboutToAppear(): void {
     this.saveBridge = new Dat64Bridge(this.abilityContext());
-    this.readLaunchPolicy();
     this.keyboardDevicesReady = false;
     try { inputDevice.on('change', this.keyboardDeviceChanged); } catch (_) {}
     this.refreshKeyboardDevices();
@@ -567,6 +573,8 @@ struct Index {
         .onLoad((context?: object) => {
           if (!context) { this.message = '鸿蒙原生游戏库加载失败'; return; }
           this.game = context as GameHost;
+          this.policyReady = false;
+          this.readLaunchPolicy();
           this.surfaceReady = true;
         })
         .onDestroy(() => this.detach())

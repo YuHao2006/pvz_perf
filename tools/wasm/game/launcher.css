@@ -13,6 +13,20 @@ body.playing header,body.playing footer{display:none}body.playing main{padding:0
 #startup-status{position:absolute;left:12px;top:12px;right:12px;z-index:2;padding:10px 14px;background:#152011ed;color:#edf2e7;border:1px solid #61784d;border-radius:8px;pointer-events:none;white-space:pre-wrap;font-size:14px}
 #startup-status[hidden]{display:none}
 #error pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;user-select:text}#error h2{margin-top:0}.error-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+:root{
+ --safe-top:max(env(safe-area-inset-top,0px),var(--toy-top,0px));
+ --safe-right:max(env(safe-area-inset-right,0px),var(--toy-right,0px));
+ --safe-bottom:max(env(safe-area-inset-bottom,0px),var(--toy-bottom,0px));
+ --safe-left:max(env(safe-area-inset-left,0px),var(--toy-left,0px));
+}
+body:not(.portrait-game){
+ padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+body dialog:modal{
+ inset:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+ max-height:calc(100dvh - var(--safe-top) - var(--safe-bottom) - 12px)!important;
+ max-width:calc(100vw - var(--safe-left) - var(--safe-right) - 12px)!important;
+}
 body.playing.portrait-game .stage{
  position:fixed;flex:none;
  width:var(--portrait-width);height:var(--portrait-height);

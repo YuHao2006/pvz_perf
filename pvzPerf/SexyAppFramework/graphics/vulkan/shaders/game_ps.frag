@@ -25,6 +25,24 @@ layout(location = 0) out vec4 outColor;
 // One compiled module serves the scene, generated-image and coverage pipelines.
 layout(constant_id = 0) const bool premultipliedOutput = false;
 layout(constant_id = 1) const bool coverageInput = false;
+layout(constant_id = 2) const bool presenting = false;
+
+highp vec4 sceneTap(uint index, highp vec2 point)
+{
+    return textureLod(sampler2D(images[nonuniformEXT(index)], samplers[nonuniformEXT(samplerIndex)]), point, 0.0);
+}
+
+// At 4:1 each bilinear sample averages one quadrant of the 4x4 footprint.
+highp vec4 sampleScene(uint index, highp vec2 center)
+{
+    highp vec2 footprint = fwidth(center);
+    if (footprint.y * float(textureSize(sampler2D(images[nonuniformEXT(index)], samplers[nonuniformEXT(samplerIndex)]), 0).y) <= 2.01)
+        return sceneTap(index, center);
+    highp vec2 d = footprint * 0.25;
+    return 0.25 * (sceneTap(index, center - d) + sceneTap(index, center + d) +
+                   sceneTap(index, center + vec2(d.x, -d.y)) +
+                   sceneTap(index, center + vec2(-d.x, d.y)));
+}
 
 vec3 filterRgb(vec3 encodedRgb, uint colorFilterKind)
 {
@@ -134,6 +152,10 @@ vec4 filterSource(uint descriptorIndex, bool straightResult)
 void main()
 {
     const uint descriptorIndex = slot & 0xfffu;
+    if (presenting) {
+        outColor = sampleScene(descriptorIndex, uv);
+        return;
+    }
     const uint colorFilterKind = (slot >> 28u) & 3u;
     const bool sandStraight = (slot & 0x08000000u) != 0u && (slot & 0x80000000u) == 0u;
     vec4 source = texture(sampler2D(images[nonuniformEXT(descriptorIndex)],

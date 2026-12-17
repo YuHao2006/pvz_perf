@@ -20,6 +20,7 @@ class LauncherPreferences {
 }
 
 interface GameHost {
+  validatePak(path: string): boolean;
   start(surfaceId: string, dataRoot: string, vulkanVersion: string): void;
   stop(): void;
   setForeground(foreground: boolean): void;
@@ -259,7 +260,12 @@ struct Index {
       this.bundledPak = descriptor.length > 0;
       await context.resourceManager.closeRawFd('main.pak64');
     } catch (_) {}
-    this.needsPak = !this.bundledPak && !fs.accessSync(context.filesDir + '/main.pak64');
+    if (fs.accessSync(context.filesDir + '/main.pak64')) {
+      this.bundledPak = false;
+      this.needsPak = false;
+    } else {
+      this.needsPak = !this.bundledPak;
+    }
     this.policyReady = true;
   }
 
@@ -287,19 +293,13 @@ struct Index {
       } finally {
         await fs.close(source);
       }
-      const staged = await fs.open(temporary, fs.OpenMode.READ_ONLY);
-      try {
-        const header = new ArrayBuffer(4);
-        const read = await fs.read(staged.fd, header);
-        if (read !== 4 || new DataView(header).getUint32(0, true) !== 0x04034b50) {
-          throw new Error('请选择与本版本配套的 main.pak64。');
-        }
-      } finally {
-        await fs.close(staged);
+      if (!this.game?.validatePak(temporary)) {
+        throw new Error('请选择与本版本配套的 main.pak64。');
       }
       await fs.rename(temporary, destination);
+      this.bundledPak = false;
       this.needsPak = false;
-      this.message = '';
+      this.message = '导入成功';
     } catch (error) {
       this.message = '导入失败：' + (error as Error).message;
     } finally {
@@ -611,8 +611,11 @@ struct Index {
               Text(this.message).fontSize(14).fontColor('#FFD1A1').width('100%')
                 .textAlign(TextAlign.Center)
             }
-            if (this.policyReady && !this.bundledPak) {
-              Button('导入 main.pak64').enabled(!this.importingPak).onClick(() => this.importPak())
+            if (this.policyReady) {
+              Text(this.needsPak ? '请选择本版本配套的 main.pak64。' : '资源已就绪，再次导入将替换当前资源包。')
+                .fontSize(14).fontColor('#D0D9CA')
+              Button('导入 pak64').width('100%').height(46)
+                .enabled(this.surfaceReady && !this.importingPak).onClick(() => this.importPak())
             }
             Button('开始游戏').fontSize(17).fontWeight(FontWeight.Medium)
               .width('100%').height(46).backgroundColor('#A7CD70').fontColor('#142008')

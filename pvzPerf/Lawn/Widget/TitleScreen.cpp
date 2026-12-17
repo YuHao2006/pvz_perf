@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "TitleScreen.h"
 #include "widget/HyperlinkWidget.h"
@@ -52,11 +53,6 @@ TitleScreen::~TitleScreen()
 	{
 		delete mStartButton;
 	}
-}
-
-void TitleScreen::DrawToPreload(Graphics* g)
-{
-	g->DrawImageF(IMAGE_PLANTSHADOW, 1000.0f, 0.0f);
 }
 
 //0x48D730
@@ -134,10 +130,6 @@ void TitleScreen::Draw(Graphics* g)
 	{
 		g->DrawImage(IMAGE_LOADBAR_GRASS, aGrassX, aGrassY);
 
-		if (mLoadingThreadComplete)
-		{
-			DrawToPreload(g);
-		}
 	}
 	else
 	{
@@ -154,9 +146,10 @@ void TitleScreen::Draw(Graphics* g)
 		float aScale = TodAnimateCurveFloat(0, mTotalBarWidth, mCurBarWidth, 1, 0.5f, Curves::Linear);
 		SexyTransform2D aTransform;
 		TodScaleRotateTransformMatrix(aTransform, aGrassX + 11.0f + aRollLen, aGrassY - 3.0f - 35.0f * aScale + 35.0f, aRotation, aScale, aScale);
-		Rect aSrcRect(0, 0, IMAGE_REANIM_SODROLLCAP->mWidth, IMAGE_REANIM_SODROLLCAP->mHeight);
-        // This is a widget-local matrix; Graphics applies the viewport offset.
-        g->DrawImageMatrix(IMAGE_REANIM_SODROLLCAP, aTransform, aSrcRect);
+		aTransform.m02 += g->mTransX;
+        aTransform.m12 += g->mTransY;
+        TodBltMatrix(g, ReanimSprites::SodRollCap.Texture(), aTransform, g->mClipRect,
+            g->mColorizeImages ? g->mColor : Color::White, g->mDrawMode, ReanimSprites::SodRollCap.Region());
 	}
 
 	Reanimation* aReanim = nullptr;

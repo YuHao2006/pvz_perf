@@ -1,5 +1,6 @@
 #include "graphics/GpuBackend.h"
 #include <stdexcept>
+#include <charconv>
 #include "platform/ApplicationHost.h"
 #include "platform/SaveFileWriter.h"
 #include "SexyAppBase.h"
@@ -75,6 +76,7 @@ extern char** environ;
 #include <chrono>
 #include <memory>
 #include <stdexcept>
+#include <charconv>
 #include "misc/Debug.h"
 #include "paklib/PakInterface.h"
 #include <string>
@@ -1349,6 +1351,10 @@ void SexyAppBase::WriteToRegistry()
 	aDoc.SetInt("muted", (mMuteCount - mAutoMuteCount > 0) ? 1 : 0);
 	aDoc.SetString("screenMode", mIsWindowed ? "windowed" : "fullscreen");
 	aDoc.SetInt("preferredX", mPreferredX);
+#ifdef _WIN32
+    aDoc.SetInt("windowWidth", mWindowClientWidth);
+    aDoc.SetInt("windowHeight", mWindowClientHeight);
+#endif
 	aDoc.SetInt("preferredY", mPreferredY);
 	aDoc.SetInt("customCursors", mCustomCursorsEnabled ? 1 : 0);
 	aDoc.SetInt("waitForVSync", mWaitForVSync ? 1 : 0);
@@ -1739,7 +1745,11 @@ void SexyAppBase::ReadFromRegistry()
 		mMuteCount = (int)aDoc.GetInt("muted", 0);
 	if (aDoc.Has("screenMode"))
 		mIsWindowed = LowerScaleText(aDoc.GetString("screenMode", "")) == "windowed";
-	if (aDoc.Has("preferredX"))
+	#ifdef _WIN32
+    mWindowClientWidth = int(std::clamp(aDoc.GetInt("windowWidth", 0), 0LL, 32768LL));
+    mWindowClientHeight = int(std::clamp(aDoc.GetInt("windowHeight", 0), 0LL, 32768LL));
+#endif
+    if (aDoc.Has("preferredX"))
 		mPreferredX = (int)aDoc.GetInt("preferredX", 0);
 	if (aDoc.Has("preferredY"))
 		mPreferredY = (int)aDoc.GetInt("preferredY", 0);
@@ -3870,6 +3880,28 @@ void SexyAppBase::InitHook()
 {
 }
 
+RenderResolution RenderResolution::FromPackage()
+{
+    constexpr auto marker = "compiled/render-height.txt";
+    std::unique_ptr<PFILE, decltype(&p_fclose)> file(p_fopen(marker, "rb"), p_fclose);
+    if (!file)
+        return {}; // Existing 600p archives predate the resolution marker.
+    char bytes[32];
+    const auto count = p_fread(bytes, 1, sizeof(bytes), file.get());
+    std::string_view value(bytes, count);
+    const auto first = value.find_first_not_of(" \t\r\n");
+    if (first != std::string_view::npos && count < sizeof(bytes)) {
+        const auto last = value.find_last_not_of(" \t\r\n");
+        value = value.substr(first, last - first + 1);
+        int height = 0;
+        const char* end = value.data() + value.size();
+        const auto parsed = std::from_chars(value.data(), end, height);
+        if (parsed.ec == std::errc{} && parsed.ptr == end && (height == 600 || height == 1200 || height == 2400))
+            return {height};
+    }
+    throw std::runtime_error("main.pak64: compiled/render-height.txt must contain 600, 1200 or 2400");
+}
+
 void SexyAppBase::Init()
 {
 	mPrimaryThreadId = CurrentNativeThreadIdentity();
@@ -3969,6 +4001,7 @@ void SexyAppBase::Init()
 	{
 		throw std::runtime_error("missing or invalid plain x64 resource archive: main.pak64");
 	}
+    mResolution = RenderResolution::FromPackage();
 
 	// Create a message we can use to talk to ourselves inter-process
 #ifdef _WIN32

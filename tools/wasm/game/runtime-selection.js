@@ -25,8 +25,9 @@ export function runtimeStem(config,backend,memoryModel){
  return base+(memoryModel==='wasm64'&&!config.memory64?'-wasm64':'');
 }
 
-// The destination selects a runtime for the browser that opens it.
-export function highResolutionLink(config){
+// The packager reads the scene height from the deployed .data archive.
+export function highResolutionLink(config,renderHeight){
+ if(renderHeight!==600)return '';
  if(typeof config?.highResolutionUrl!=='string'||!config.highResolutionUrl.trim())return '';
  try{const url=new URL(config.highResolutionUrl);return ['https:','http:'].includes(url.protocol)?url.href:''}catch{return ''}
 }

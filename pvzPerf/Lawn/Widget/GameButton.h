@@ -8,6 +8,7 @@
 using namespace Sexy;
 
 class LawnApp;
+struct ReanimSprite;
 namespace Sexy { struct TextureSource; }
 class GameButton
 {
@@ -95,6 +96,7 @@ public:
 class NewLawnButton : public DialogButton
 {
 public:
+    const ReanimSprite* mNormalSprite = nullptr;
     _Font*					mHiliteFont;            //+0x138
     int						mTextDownOffsetX;       //+0x13C
     int						mTextDownOffsetY;       //+0x140
@@ -113,6 +115,6 @@ public:
 };
 
 LawnStoneButton*			MakeButton(int theId, ButtonListener* theListener, const SexyString& theText);
-NewLawnButton*				MakeNewButton(int theId, ButtonListener* theListener, const SexyString& theText, _Font* theFont, Image* theImageNormal, Image* theImageOver, Image* theImageDown);
+NewLawnButton*				MakeNewButton(int theId, ButtonListener* theListener, const SexyString& theText, _Font* theFont, Image* theImageNormal, Image* theImageOver, Image* theImageDown, const ReanimSprite* normalSprite = nullptr);
 NewLawnButton* MakeCommonUIBackButton(int id, ButtonListener* listener, const SexyString& text);
 

@@ -167,6 +167,7 @@ public:
 struct MetalTexture {
     id<MTLTexture> resource;
     int width{}, height{};
+    int drawingWidth{}, drawingHeight{};
     uint32_t slot = InvalidSlot, staticSlot = InvalidSlot;
     uint64_t sampledBatch = 0;
     bool generated = false, opaque = false, renderable = false;
@@ -205,6 +206,7 @@ struct MetalRenderer::Impl {
     };
     id<MTLRenderCommandEncoder> targetPass;
     id<MTLTexture> passTarget;
+    int passDrawingWidth = 0, passDrawingHeight = 0;
     bool passGenerated = false;
     std::array<const void*, SlotCount> passTextures{};
     std::vector<uint32_t> passSlots;
@@ -328,7 +330,7 @@ struct MetalRenderer::Impl {
         poolIndices = [device newBufferWithBytes:GpuPoolIndices.data()
             length:sizeof(GpuPoolIndices) options:MTLResourceStorageModeShared];
         if (!poolVertices || !poolIndices) MetalError(nil, "Allocate immutable Metal pool mesh");
-        scene = Image(w, h, MTLPixelFormatBGRA8Unorm, false, true);
+        scene = SceneImage(w, h);
         scene->slot = 0;
         owners[0] = scene.get();
     }
@@ -382,11 +384,19 @@ struct MetalRenderer::Impl {
             desc.usage |= MTLTextureUsageShaderWrite;
         result->resource = [device newTextureWithDescriptor:desc];
         if (!result->resource) MetalError(nil, "Allocate Metal texture");
-        result->width = w;
-        result->height = h;
+        result->width = result->drawingWidth = w;
+        result->height = result->drawingHeight = h;
         result->generated = generated;
         result->renderable = renderable;
         return result;
+    }
+    std::unique_ptr<MetalTexture> SceneImage(int logicalWidth, int logicalHeight) {
+        Dimensions(logicalWidth, logicalHeight);
+        const auto [w, h] = context.resolution.ScenePixels(logicalWidth, logicalHeight);
+        auto image = Image(w, h, MTLPixelFormatBGRA8Unorm, false, true);
+        image->drawingWidth = logicalWidth;
+        image->drawingHeight = logicalHeight;
+        return image;
     }
     void Register(MetalTexture* image, uint32_t requested = InvalidSlot) {
         uint32_t slot = requested;
@@ -490,7 +500,7 @@ struct MetalRenderer::Impl {
         const auto& state = pendingDraw.state;
         const auto& box = state.scissor;
         const MTLScissorRect scissor{box[0], box[1], box[2], box[3]};
-        const MetalSceneConstants constants{float(passTarget.width), float(passTarget.height),
+        const MetalSceneConstants constants{float(passDrawingWidth), float(passDrawingHeight),
             passGenerated ? 1u : 0u, state.coverage ? 1u : 0u};
         id<MTLBuffer> stream = frames[frameIndex].vertices;
         if (!hasEncodedDraw || encodedDraw.blend != state.blend)
@@ -564,6 +574,8 @@ struct MetalRenderer::Impl {
             targetPass = [commands renderCommandEncoderWithDescriptor:desc];
             if (!targetPass) MetalError(nil, "Create Metal target pass");
             passTarget = target->resource;
+            passDrawingWidth = target->drawingWidth;
+            passDrawingHeight = target->drawingHeight;
             passGenerated = target->generated;
             const MTLViewport viewport{0, 0, double(target->width), double(target->height), 0, 1};
             [targetPass setViewport:viewport];
@@ -617,6 +629,8 @@ struct MetalRenderer::Impl {
             image->generated, image->renderable);
         Register(next.get());
         next->opaque = image->opaque;
+        next->drawingWidth = image->drawingWidth;
+        next->drawingHeight = image->drawingHeight;
         id<MTLBlitCommandEncoder> encoder = Blit();
         [encoder copyFromTexture:image->resource sourceSlice:0 sourceLevel:0
             sourceOrigin:MTLOriginMake(0, 0, 0)
@@ -700,7 +714,7 @@ struct MetalRenderer::Impl {
             throw std::invalid_argument("Invalid Metal triangle list or blend");
         if (!vertexCount) return;
         auto* target = Output();
-        int64_t left = 0, top = 0, right = target->width, bottom = target->height;
+        int64_t left = 0, top = 0, right = target->drawingWidth, bottom = target->drawingHeight;
         if (clip) {
             left = std::clamp<int64_t>(clip->x, 0, right);
             top = std::clamp<int64_t>(clip->y, 0, bottom);
@@ -779,6 +793,15 @@ struct MetalRenderer::Impl {
         for (const auto& binding : bindings)
             MarkSampled(binding.image);
 
+        // Vertices and clips use logical coordinates. Metal scissors use target pixels.
+        if (target->width != target->drawingWidth) {
+            left = left * target->width / target->drawingWidth;
+            right = right * target->width / target->drawingWidth;
+        }
+        if (target->height != target->drawingHeight) {
+            top = top * target->height / target->drawingHeight;
+            bottom = bottom * target->height / target->drawingHeight;
+        }
         DrawState state{blend, {NSUInteger(left), NSUInteger(top),
             NSUInteger(right - left), NSUInteger(bottom - top)}, coverage, quads};
         if (directTextures && DirectQuad) {
@@ -845,7 +868,7 @@ struct MetalRenderer::Impl {
         [commands presentDrawable:drawable];
         return true;
     }
-    ImagePixels Read(MetalTexture* texture) {
+    ImagePixels Read(MetalTexture* texture, bool logical = false) {
         if (sceneOpen) throw std::logic_error("Metal readback requires a closed scene");
         Finish(true);
         const MTLPixelFormat format = texture->resource.pixelFormat;
@@ -863,7 +886,8 @@ struct MetalRenderer::Impl {
         [encoder endEncoding];
         Keep(buffer); Keep(texture->resource);
         Finish(true);
-        ImagePixels result(texture->width, texture->height);
+        ImagePixels result(logical ? texture->drawingWidth : texture->width,
+            logical ? texture->drawingHeight : texture->height);
         const auto halfToFloat = [](uint16_t value) -> float {
             const uint32_t exponent = (value >> 10) & 31u;
             const uint32_t mantissa = value & 1023u;
@@ -877,9 +901,11 @@ struct MetalRenderer::Impl {
             if (!std::isfinite(f)) return 0;
             return uint32_t(std::lround(std::clamp(f, 0.0f, 1.0f) * 255.0f));
         };
-        for (int y = 0; y < texture->height; ++y) {
+        for (int dy = 0; dy < result.height; ++dy) {
+            const int y = (2 * dy + 1) * texture->height / (2 * result.height);
             const auto* line = static_cast<const uint8_t*>(buffer.contents) + size_t(y) * row;
-            for (int x = 0; x < texture->width; ++x) {
+            for (int dx = 0; dx < result.width; ++dx) {
+                const int x = (2 * dx + 1) * texture->width / (2 * result.width);
                 uint32_t r, g, b, a;
                 if (format == MTLPixelFormatRGBA16Float || format == MTLPixelFormatRGBA32Float) {
                     const auto* h = reinterpret_cast<const uint16_t*>(line) + size_t(x) * 4;
@@ -904,7 +930,7 @@ struct MetalRenderer::Impl {
                         b = a ? std::min(255u, (b * 255u + a / 2) / a) : 0;
                     }
                 }
-                result.pixels[size_t(y) * texture->width + x] = (a << 24) | (r << 16) | (g << 8) | b;
+                result.pixels[size_t(dy) * result.width + dx] = (a << 24) | (r << 16) | (g << 8) | b;
             }
         }
         return result;
@@ -1019,10 +1045,15 @@ MetalTexture* MetalRenderer::CreateCoverageMask(int w, int h, std::span<const ui
     s.Upload(texture, data.data(), pitch, 1);
     return texture;
 }
-MetalTexture* MetalRenderer::CreateRenderImage(int w, int h) {
+MetalTexture* MetalRenderer::CreateRenderImage(int w, int h, int pixelScale) {
+    if ((pixelScale != 1 && pixelScale != 2 && pixelScale != 4) || w <= 0 || h <= 0 ||
+        unsigned(w)>MaxImageDimension2D()/pixelScale || unsigned(h)>MaxImageDimension2D()/pixelScale)
+        throw std::invalid_argument("Invalid render image pixel scale or dimensions");
+
     auto& s = *impl_;
-    auto* texture = s.Own(s.Image(w, h, MTLPixelFormatRGBA16Float, true, true), true);
+    auto* texture = s.Own(s.Image(w*pixelScale, h*pixelScale, MTLPixelFormatRGBA16Float, true, true), true);
     s.Clear(texture);
+    texture->drawingWidth=w; texture->drawingHeight=h;
     return texture;
 }
 void MetalRenderer::SetRenderImage(MetalTexture* image) {
@@ -1036,6 +1067,13 @@ void MetalRenderer::SetRenderImage(MetalTexture* image) {
         s.sceneOpen = false;
     }
     s.renderImage = image;
+}
+MetalTexture* MetalRenderer::CopyTexture(MetalTexture* source)
+{
+    if (!source) throw std::invalid_argument("Texture copy requires a source");
+    auto* copy=CopyTextureRegion(source,0,0,source->width,source->height);
+    copy->drawingWidth=source->drawingWidth; copy->drawingHeight=source->drawingHeight;
+    return copy;
 }
 MetalTexture* MetalRenderer::CopyTextureRegion(MetalTexture* source, int x, int y, int w, int h) {
     auto& s = *impl_;
@@ -1242,11 +1280,6 @@ void MetalRenderer::SubmitPool(MetalTexture* texture, const GpuPoolParams& p) {
         throw std::invalid_argument("Invalid Metal pool draw parameters");
     s.Begin();
     auto* target = s.Output();
-    const auto left = std::clamp<long long>(p.clip.x, 0, target->width);
-    const auto top = std::clamp<long long>(p.clip.y, 0, target->height);
-    const auto right = std::clamp<long long>(static_cast<long long>(p.clip.x) + p.clip.width, 0, target->width);
-    const auto bottom = std::clamp<long long>(static_cast<long long>(p.clip.y) + p.clip.height, 0, target->height);
-    if (right <= left || bottom <= top) return;
     auto* source = texture;
     if (source == target) {
         s.Snapshot(target, true);
@@ -1258,7 +1291,7 @@ void MetalRenderer::SubmitPool(MetalTexture* texture, const GpuPoolParams& p) {
     s.hasEncodedDraw = false;
     if (s.directTextures)
         [encoder setFragmentTexture:source->resource atIndex:0];
-    const MetalSceneConstants scene{float(target->width), float(target->height),
+    const MetalSceneConstants scene{float(target->drawingWidth), float(target->drawingHeight),
         target->generated ? 1u : 0u, 0u};
     constexpr uint32_t filters = GpuVertex::kIndependentColorFilter |
         GpuVertex::kColorFilterMask | GpuVertex::kAlphaEdgeFilter;
@@ -1273,7 +1306,7 @@ void MetalRenderer::SubmitPool(MetalTexture* texture, const GpuPoolParams& p) {
     [encoder setVertexBytes:&scene length:sizeof(scene) atIndex:1];
     [encoder setVertexBytes:&constants length:sizeof(constants) atIndex:3];
     [encoder setFragmentBytes:&scene length:sizeof(scene) atIndex:1];
-    const MTLScissorRect scissor{NSUInteger(left), NSUInteger(top), NSUInteger(right-left), NSUInteger(bottom-top)};
+    const MTLScissorRect scissor{0, 0, NSUInteger(target->width), NSUInteger(target->height)};
     [encoder setScissorRect:scissor];
     [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:GpuPoolIndices.size()
         indexType:MTLIndexTypeUInt16 indexBuffer:s.poolIndices indexBufferOffset:0];
@@ -1308,9 +1341,10 @@ void MetalRenderer::ResizeScene(int width, int height) {
     auto& s = *impl_;
     if (s.sceneOpen || s.renderImage)
         throw std::logic_error("Resize the main Metal canvas between scenes");
-    if (s.width == width && s.height == height) return;
+    const auto [w, h] = s.context.resolution.ScenePixels(width, height);
+    if (s.width == width && s.height == height && s.scene->width == w && s.scene->height == h) return;
     s.Finish(true);
-    auto next = s.Image(width, height, MTLPixelFormatBGRA8Unorm, false, true);
+    auto next = s.SceneImage(width, height);
     next->slot = 0;
     s.scene = std::move(next);
     s.owners[0] = s.scene.get();
@@ -1327,7 +1361,7 @@ GpuHdrParams MetalRenderer::HdrParams() const {
 GpuClip MetalRenderer::PresentRect(int w, int h) const { return impl_->Rectangle(w, h); }
 std::vector<uint32_t> MetalRenderer::ReadScenePixels() {
     if (!impl_->initialized) throw std::logic_error("No initialized Metal scene to read");
-    return impl_->Read(impl_->scene.get()).pixels;
+    return impl_->Read(impl_->scene.get(), true).pixels;
 }
 ImagePixels MetalRenderer::ReadTexturePixels(MetalTexture* texture) {
     impl_->Require(texture);

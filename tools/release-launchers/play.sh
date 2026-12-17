@@ -41,6 +41,6 @@ if [ ! -x "$engine/pvz_perf" ]; then
   printf 'Renderer %s is unavailable on %s.\n' "$backend" "$arch" >&2
   exit 1
 fi
-ln -sfn "$root/main.pak64" "$engine/main.pak64"
+export PVZ_RESOURCE_ARCHIVE="$root/main.pak64"
 cd "$engine"
 exec ./pvz_perf "$@"

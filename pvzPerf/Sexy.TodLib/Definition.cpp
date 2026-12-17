@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include "Definition.h"
+#include "generated/AtlasBorders.h"
 #include "DefinitionImageRegion.h"
 #include "generated/GeneratedDefinitions.h"
 #include "graphics/DDInterface.h"
@@ -38,6 +39,42 @@ std::vector<PendingAtlasBinding> gPendingAtlasBindings;
 struct PendingImageBinding {Sexy::GpuTexture** destination;Sexy::Image** image;};
 std::vector<PendingImageBinding> gPendingImageBindings;
 
+void ExtendAtlasBorders(ImageLib::Image& image, const std::string& path, int scale)
+{
+    const auto* end = std::end(AtlasBorders::pages);
+    const auto* page = std::lower_bound(std::begin(AtlasBorders::pages), end, path,
+        [](const auto& entry, std::string_view key) { return entry.path < key; });
+    if (page == end || page->path != path)
+        throw std::runtime_error("Missing atlas bounds: " + path);
+
+    const int stride = image.mWidth;
+    // Each sprite owns one logical pixel on all four sides, including page edges.
+    const int padding = scale;
+    for (unsigned i = 0; i < page->count; ++i)
+    {
+        const auto cell = AtlasBorders::cells[page->first + i];
+        const int x = cell.x * scale, y = cell.y * scale;
+        const int right = x + cell.w * scale, bottom = y + cell.h * scale;
+        const int left = x - padding, top = y - padding;
+        const int endX = right + padding, endY = bottom + padding;
+        if (!cell.w || !cell.h || left < 0 || top < 0 || endX > stride || endY > image.mHeight)
+            throw std::runtime_error("Invalid atlas bounds: " + path);
+        for (int row = y; row < bottom; ++row)
+        {
+            auto* pixels = image.mBits + row * stride;
+            std::fill(pixels + left, pixels + x, pixels[x]);
+            std::fill_n(pixels + right, endX - right, pixels[right - 1]);
+        }
+        // Copy rows after the columns so each corner takes its nearest texel.
+        const auto* first = image.mBits + y * stride + left;
+        const auto* last = image.mBits + (bottom - 1) * stride + left;
+        for (int row = top; row < y; ++row)
+            std::copy_n(first, endX - left, image.mBits + row * stride + left);
+        for (int row = bottom; row < endY; ++row)
+            std::copy_n(last, endX - left, image.mBits + row * stride + left);
+    }
+}
+
 AtlasResource& LoadSharedDefinitionAtlas(const std::string& path,
     unsigned width,unsigned height)
 {
@@ -53,12 +90,14 @@ AtlasResource& LoadSharedDefinitionAtlas(const std::string& path,
     }
     if (!path.ends_with(".png"))
         throw std::invalid_argument("Definition atlas requires a PNG path");
+    const int scale = gSexyAppBase ? gSexyAppBase->mResolution.height / 600 : 1;
     ImageLib::Image* decoded=ImageLib::GetImage(path,false);
     try
     {
         if (!decoded || !decoded->mBits || decoded->HasComposition() ||
-            decoded->mWidth!=int(width) || decoded->mHeight!=int(height))
+            decoded->mWidth!=int(width)*scale || decoded->mHeight!=int(height)*scale)
             throw std::runtime_error("definition atlas PNG dimensions mismatch: "+path);
+        ExtendAtlasBorders(*decoded, path, scale);
         const auto [entry,inserted]=gDefinitionAtlasImages.emplace(
             path,AtlasResource{nullptr,decoded,int(width),int(height)});
         if (!inserted)

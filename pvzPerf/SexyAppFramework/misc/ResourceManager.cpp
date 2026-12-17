@@ -1,4 +1,5 @@
 #include "ResourceManager.h"
+#include "Resources.h"
 #include "Buffer.h"
 #include "Sexy.TodLib/generated/NumericResourceBindings.h"
 #include "sound/SoundManager.h"
@@ -322,6 +323,10 @@ bool ResourceManager::LoadImage(ImageRes& metadata,Image*& target,SharedImageRef
                 if ((!metadata.mAlphaImage.empty() && !LoadAlphaImage(&metadata,decoded)) ||
                     (!metadata.mAlphaGridImage.empty() && !LoadAlphaGridImage(&metadata,decoded)))
                     throw ResourceManagerException(mError);
+                // Compute lookup tables have a fixed sample grid at every resolution.
+                const int scale = mApp->mResolution.height / 600;
+                if (scale > 1 && &target != &IMAGE_POOL_CAUSTIC_EFFECT)
+                    decoded->SetPixelScale(scale);
                 decoded->CommitBits();
                 TodMarkImageForSanding(decoded);
             },metadata.mAutoFindAlpha && metadata.mAlphaImage.empty() && metadata.mAlphaGridImage.empty());

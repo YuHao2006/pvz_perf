@@ -71,6 +71,7 @@ public:
 	RenderInterface* mRenderOwner = nullptr;
 	SexyAppBase* mApp = nullptr;
 	std::uint32_t mGpuSamplingFlags = 0;
+	std::uint8_t mPixelScale = 1;
 	bool mRenderTarget = false;
 	bool mBitsChanged = false;
 	bool mForcedMode = false;
@@ -79,6 +80,7 @@ public:
 
 	Image& operator=(const Image&) = delete;
 	void AdoptDecodedImage(ImageLib::Image* image, bool commitBits = true);
+	void SetPixelScale(int scale);
 	void AppendAlphaImage(ImageLib::Image* image);
 	void SetBits(unsigned int* bits, int width, int height, bool commitBits = true);
 	void Create(int width, int height);

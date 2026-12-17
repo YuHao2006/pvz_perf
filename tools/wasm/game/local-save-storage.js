@@ -77,6 +77,33 @@ export class LocalSaveStorage {
    this.known.add(path);
   }
  }
+ async discardIncompatible(root,format){
+  // Read only managed DAT64 headers. A damaged file is not proof of a format change.
+  const fs=this.fs,header=new Uint8Array(format.headerSize),view=new DataView(header.buffer);
+  const word=offset=>view.getUint32(offset,true);
+  const decoder=new TextDecoder();
+  for(const name of fs.readdir(root)){
+   const profile=/^user[1-9]\d*\.dat64$/.test(name);
+   if(!profile&&!/^game[1-9]\d*_\d+\.dat64$/.test(name))continue;
+   const path=root+'/'+name,stat=fs.stat(path);
+   const length=profile?12:header.length;
+   if(fs.isDir(stat.mode)||stat.size<length)continue;
+   const stream=fs.open(path,'r');
+   try{if(fs.read(stream,header,0,length,0)!==length)continue}
+   finally{fs.close(stream)}
+   const magic=decoder.decode(header.subarray(0,8));
+   if(profile){
+    if(magic!=='PVZUSR64'||word(8)===format.profileVersion)continue;
+   }else{
+    if(magic!=='PVZDAT64'||word(12)<header.length||word(12)>stat.size||
+       word(28)!==0||word(24)!==stat.size-word(12))continue;
+    if(word(8)===format.version&&word(12)===format.headerSize&&word(16)===format.authority&&
+       word(20)===format.flags&&word(36)===format.schema&&word(40)===format.minor)continue;
+   }
+   fs.unlink(path);
+  }
+  await this.flush();
+ }
  capture(path){
   if(!this.valid(path))return;
   const stat=this.fs.stat(path);if(this.fs.isDir(stat.mode))return;

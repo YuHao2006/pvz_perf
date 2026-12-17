@@ -79,7 +79,7 @@
 #include "Lawn/LawnCommon.h"
 #include "QuitDialogRuntimeChecks.h"
 #include "OpeningFlowRuntimeChecks.h"
-#include "BattleCardAtlasRuntimeChecks.h"
+#include "BattleCardRuntimeChecks.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -112,7 +112,7 @@ bool FixtureCloseRequest() { return false; }
 bool (*gAppCloseRequest)() = FixtureCloseRequest;
 
 static bool gAwardLightOnly=false;
-static bool gVramOnly=false,gCardAtlasOnly=false,gStepEventsOnly=false;
+static bool gVramOnly=false,gBattleCardsOnly=false,gStepEventsOnly=false;
 namespace
 {
 using namespace Sexy;
@@ -867,11 +867,11 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     render.CreateImageTexture(&base);
     render.CreateImageTexture(&alternate);
     GpuTexture* textures[]{base.mTexture,base.mTexture,alternate.mTexture,alternate.mTexture};
-    TextureRegion rectangles[]{
+    ReanimRegion rectangles[]{
         {},{2.f/12,2.f/8,4.f/12,4.f/8,2,2},{6.f/12,2.f/8,8.f/12,4.f/8,2,2},
         {},{},                                  {6.f/12,2.f/8,8.f/12,4.f/8,2,2},
-        {},{2.f/16,2.f/10,4.f/16,4.f/10,2,2},{7.f/16,5.f/10,11.f/16,7.f/10,4,2},
-        {},{},                                  {7.f/16,5.f/10,11.f/16,7.f/10,4,2}};
+        {},{2.f/16,2.f/10,4.f/16,4.f/10,2,2},{{7.f/16,5.f/10,11.f/16,7.f/10,4,2},1,1,2,2},
+        {},{},                                  {{7.f/16,5.f/10,11.f/16,7.f/10,4,2},1,1,2,2}};
     std::array<std::uint32_t,16> transitions;
     std::vector<std::uint32_t> starts(trackCount),counts(trackCount),options(4*trackCount);
     starts[face]=0;counts[face]=2;
@@ -890,7 +890,8 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     definition.mVariantCount=4;
     definition.mImageSlotCount=3;
     definition.mVariantActionCount=4;
-    definition.mTextures=textures;
+    definition.mVariantTextures=textures;
+    definition.mSplitAtlas=true;
     definition.mImageRects=rectangles;
     definition.mVariantTransitions=transitions.data();
     definition.mVariantActionStarts=starts.data();
@@ -1142,7 +1143,7 @@ void ReanimationFullscreenPixels(SexyAppBase& app)
     transform.mTransX=12345; transform.mTransY=-7654;
     transform.mSkewX=37; transform.mSkewY=-91;
     transform.mScaleX=-17; transform.mScaleY=23;
-    TextureRegion empty{};
+    ReanimRegion empty{};
     ReanimatorDefinition definition;
     definition.mTracks={tracks.data(),int(tracks.size())};
     definition.mImageRects=&empty;
@@ -1260,7 +1261,7 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
     for (unsigned v=0;v<first.Definition()->mVariantCount;++v)
     {
         first.SelectVariant(v);
-        Require(first.Definition()->mTextures[v],"Appearance atlas binding was not uploaded");
+        Require(first.Definition()->AtlasForRow(v),"Appearance atlas binding was not uploaded");
         for (int track=0;track<first.Definition()->mTracks.count;++track)
         {
             const auto count=first.Definition()->mVariantActionCounts[track];
@@ -9410,6 +9411,14 @@ void ConveyorSelectionRuntime(TestApp& app)
         board.mPaused=false;board.mTimeStopEnd.mEndNs = 0;board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);
         auto& bank=*board.mSeedBank;bank.mX=0;bank.mY=camera?-43:0;bank.mVisible=true;bank.mNumPackets=1;
         auto& packet=bank.mSeedPackets[0];packet.mX=91;packet.mY=8;packet.mPacketType=SEED_PEASHOOTER;
+        packet.mOffsetX=1;
+        for(int step=0;step<4;++step) {
+            bank.mBeltPhaseNs=Sexy::TicksToNs(CONVEYOR_SPEED)*step/4;
+            Require(packet.ConveyorDrawOffset()==1.0f-step*0.25f,"Moving packet snapped to a logical pixel");
+        }
+        packet.mOffsetX=0;
+        Require(packet.ConveyorDrawOffset()==0.0f,"Settled packet drifted with the belt");
+        bank.mBeltPhaseNs=0;
         auto& cursor=*board.mCursorObject;cursor.mCursorType=CURSOR_TYPE_PLANT_FROM_BANK;cursor.mSeedBankIndex=0;
         Image* target=render.CreateRenderImage(width,600);
         const auto draw=[&] {
@@ -9944,9 +9953,9 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         CheckStepCueEvents(app);
         return;
     }
-    if(gCardAtlasOnly) {
+    if(gBattleCardsOnly) {
         cache.PrebuildCacheFrames();LoadSceneAtlases(false);LandscapeUIAtlas::Load();
-        CheckBattleCardAtlas(app,[](LawnApp& a){static_cast<TestApp&>(a).ProcessSafeDeleteList();});
+        CheckBattleCards(app,[](LawnApp& a){static_cast<TestApp&>(a).ProcessSafeDeleteList();});
         FreeSceneAtlases();return;
     }
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_OPENGL)
@@ -10790,7 +10799,7 @@ void AllResourceGroups(SexyAppBase& app)
         "Cannot parse production resource plans for full loading");
     Require(manager.GetNumResources()==RESOURCE_LOAD_PLAN_RECORD_COUNT &&
         manager.GetNumImages()==RESOURCE_LOAD_IMAGE_COUNT &&
-        manager.GetNumSounds()==168 && manager.GetNumFonts()==20,
+        manager.GetNumSounds()==168 && manager.GetNumFonts()==21,
         "Production resource acceptance counts changed");
     unsigned expectedVolumeCalls=0,expectedPanCalls=0,loadedGroups=0;
     std::vector<SharedImageMap::key_type> imageRecipes;
@@ -10851,8 +10860,8 @@ void AllResourceGroups(SexyAppBase& app)
     for (auto** image:namedImages)
         Require(*image && (*image)->mTexture && !(*image)->mPendingDecoded,
             "Resource loading failed to publish a named GPU-only image");
-    std::array<_Font**,20> fonts{
-        &FONT_BRIANNETOD32,&FONT_BRIANNETOD32BLACK,&FONT_BRIANNETOD16,&FONT_BRIANNETOD12,
+    std::array<_Font**,21> fonts{
+        &FONT_BRIANNETOD32,&FONT_BRIANNETOD32PLAIN,&FONT_BRIANNETOD32BLACK,&FONT_BRIANNETOD16,&FONT_BRIANNETOD12,
         &FONT_CONTINUUMBOLD14,&FONT_CONTINUUMBOLD14OUTLINE,&FONT_DWARVENTODCRAFT12,
         &FONT_DWARVENTODCRAFT15,&FONT_DWARVENTODCRAFT18,&FONT_DWARVENTODCRAFT18BRIGHTGREENINSET,
         &FONT_DWARVENTODCRAFT18GREENINSET,&FONT_DWARVENTODCRAFT18YELLOW,&FONT_DWARVENTODCRAFT24,
@@ -10871,7 +10880,7 @@ void AllResourceGroups(SexyAppBase& app)
         }
     }
     Require(loadedImages==RESOURCE_LOAD_IMAGE_COUNT,"Full loading skipped an image recipe");
-    if(gStepEventsOnly||gCardAtlasOnly||gVramOnly||gPlantCatalogOnly||gZombieCatalogOnly||gMinigameRulesOnly||gPuzzleRulesOnly||gSurvivalRulesOnly||gAdventureRulesOnly||gHiddenRulesOnly||gGardenRulesOnly||gIntroRulesOnly||gUiRulesOnly||gAwardRulesOnly||gAlmanacClockOnly||gActorBirthOnly||gCreditsOnly||gLossRulesOnly||gOpeningRulesOnly||gLifecycleRulesOnly||gGraveRulesOnly||gHudSeamsOnly||gTouchOnly)
+    if(gStepEventsOnly||gBattleCardsOnly||gVramOnly||gPlantCatalogOnly||gZombieCatalogOnly||gMinigameRulesOnly||gPuzzleRulesOnly||gSurvivalRulesOnly||gAdventureRulesOnly||gHiddenRulesOnly||gGardenRulesOnly||gIntroRulesOnly||gUiRulesOnly||gAwardRulesOnly||gAlmanacClockOnly||gActorBirthOnly||gCreditsOnly||gLossRulesOnly||gOpeningRulesOnly||gLifecycleRulesOnly||gGraveRulesOnly||gHudSeamsOnly||gTouchOnly)
     {
         StorePauseClockRuntime(static_cast<TestApp&>(app),sounds);
         DefinitionFreeAtlasImages();
@@ -10983,10 +10992,10 @@ void ResourceLoadingShutdown(SexyAppBase& app)
 
 void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
 {
-    Require(gPakInterface && gPakInterface->AddPakFile(pakPath),
+    Require(!pakPath || (gPakInterface && gPakInterface->AddPakFile(pakPath)),
         "Cannot mount the production particle package");
     AllResourceGroups(app);
-    if(gStepEventsOnly||gCardAtlasOnly||gVramOnly||gPlantCatalogOnly||gZombieCatalogOnly||gMinigameRulesOnly||gPuzzleRulesOnly||gSurvivalRulesOnly||gAdventureRulesOnly||gHiddenRulesOnly||gGardenRulesOnly||gIntroRulesOnly||gUiRulesOnly||gAwardRulesOnly||gAlmanacClockOnly||gActorBirthOnly||gCreditsOnly||gLossRulesOnly||gOpeningRulesOnly||gLifecycleRulesOnly||gGraveRulesOnly||gHudSeamsOnly||gTouchOnly) return;
+    if(gStepEventsOnly||gBattleCardsOnly||gVramOnly||gPlantCatalogOnly||gZombieCatalogOnly||gMinigameRulesOnly||gPuzzleRulesOnly||gSurvivalRulesOnly||gAdventureRulesOnly||gHiddenRulesOnly||gGardenRulesOnly||gIntroRulesOnly||gUiRulesOnly||gAwardRulesOnly||gAlmanacClockOnly||gActorBirthOnly||gCreditsOnly||gLossRulesOnly||gOpeningRulesOnly||gLifecycleRulesOnly||gGraveRulesOnly||gHudSeamsOnly||gTouchOnly) return;
     ResourceLoadingOwnership(app);
     ReanimationAppearanceDefinitions(app);
     constexpr ParticleEffect fireEffect=ParticleEffect::PARTICLE_ZOMBIE_BOSS_FIREBALL;
@@ -11360,7 +11369,7 @@ void TitleGrassRevealPixels(TestApp& app)
         Image* logo=IMAGE_PVZ_LOGO;
         Image* dirt=IMAGE_LOADBAR_DIRT;
         Image* grass=IMAGE_LOADBAR_GRASS;
-        Image* cap=IMAGE_REANIM_SODROLLCAP;
+        GpuTexture* cap=GeneratedDefinitions::Reanimations[REANIM_SODROLL].mTexture;
         ~RestoreTitleWorld() {
             app.mEffectSystem=effects;
             app.mScreenBounds=bounds;
@@ -11368,12 +11377,13 @@ void TitleGrassRevealPixels(TestApp& app)
             IMAGE_PVZ_LOGO=logo;
             IMAGE_LOADBAR_DIRT=dirt;
             IMAGE_LOADBAR_GRASS=grass;
-            IMAGE_REANIM_SODROLLCAP=cap;
+            GeneratedDefinitions::Reanimations[REANIM_SODROLL].mTexture=cap;
         }
     } restore{app,app.mEffectSystem,app.mScreenBounds};
     app.mEffectSystem=&effects;
     app.mScreenBounds=Rect(0,0,800,600);
-    IMAGE_TITLESCREEN=IMAGE_PVZ_LOGO=IMAGE_LOADBAR_DIRT=IMAGE_REANIM_SODROLLCAP=&transparent;
+    IMAGE_TITLESCREEN=IMAGE_PVZ_LOGO=IMAGE_LOADBAR_DIRT=&transparent;
+    GeneratedDefinitions::Reanimations[REANIM_SODROLL].mTexture=render.CreateImageTexture(&transparent);
     IMAGE_LOADBAR_GRASS=&grass;
     TitleScreen title(&app);
     title.mTitleState=TITLESTATE_SCREEN;
@@ -11465,7 +11475,7 @@ void PrecomputedTransparentEdges(TestApp& app)
 
 int main(int argc, char** argv)
 {
-    gCardAtlasOnly=argc==3 && std::string_view(argv[2])=="card-atlas";
+    gBattleCardsOnly=argc==3 && std::string_view(argv[2])=="card-atlas";
     gStepEventsOnly=argc==3 && std::string_view(argv[2])=="step-events";
     gAwardLightOnly=argc==3 && std::string_view(argv[2])=="award-light";
     gVramOnly=gAwardLightOnly || (argc==3 && std::string_view(argv[2])=="gpu-memory");
@@ -11508,6 +11518,12 @@ int main(int argc, char** argv)
         app.mPrimaryThreadId=CurrentNativeThreadIdentity();
         app.mScaleHDREnabled=false;
         app.mReadFromRegistry=false;
+        const bool loadPackageFirst = gBattleCardsOnly || gAwardRulesOnly || gCreditsOnly || gUiRulesOnly ||
+            gAlmanacClockOnly || gGardenRulesOnly || gMinigameRulesOnly || gAwardLightOnly;
+        if (loadPackageFirst) {
+            Require(gPakInterface && gPakInterface->AddPakFile(argv[1]), "Cannot mount test package");
+            app.mResolution = RenderResolution::FromPackage();
+        }
         app.mWidth=800;app.mHeight=600;
 #if defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_D3D9) || defined(PVZ_GPU_D3D12)
         app.mGpuContext=std::make_unique<GpuContext>(window.handle,false,false);
@@ -11528,7 +11544,7 @@ int main(int argc, char** argv)
         app.mDDInterface=new DDInterface(&app);
         Require(app.mDDInterface->Init(window.handle,true)==DDInterface::RESULT_OK,
             "Cannot initialize public image runtime");
-        if(!gStepEventsOnly&&!gVramOnly&&!gCardAtlasOnly&&!gMinigameRulesOnly&&!gZombieCatalogOnly&&!gTouchOnly) {
+        if(!gStepEventsOnly&&!gVramOnly&&!gBattleCardsOnly&&!gMinigameRulesOnly&&!gZombieCatalogOnly&&!gTouchOnly) {
         WrappedTextMeasurements();
         PoolGpuChecks::Run(*app.mDDInterface->mRenderInterface->mRenderer);
         PrecomputedTransparentEdges(app);
@@ -11541,8 +11557,8 @@ int main(int argc, char** argv)
         ReanimationAppearancePixels(app);
         ReanimationFullscreenPixels(app);
         }
-        Require(argc==2||gStepEventsOnly||gCardAtlasOnly||gVramOnly||gPlantCatalogOnly||gZombieCatalogOnly||gMinigameRulesOnly||gPuzzleRulesOnly||gSurvivalRulesOnly||gAdventureRulesOnly||gHiddenRulesOnly||gGardenRulesOnly||gIntroRulesOnly||gUiRulesOnly||gAwardRulesOnly||gAlmanacClockOnly||gActorBirthOnly||gCreditsOnly||gLossRulesOnly||gOpeningRulesOnly||gLifecycleRulesOnly||gGraveRulesOnly||gHudSeamsOnly||gTouchOnly,"Pass the production main.pak64 path and optional focused case");
-        ParticleDefinitionsAndFrames(app,argv[1]);
+        Require(argc==2||gStepEventsOnly||gBattleCardsOnly||gVramOnly||gPlantCatalogOnly||gZombieCatalogOnly||gMinigameRulesOnly||gPuzzleRulesOnly||gSurvivalRulesOnly||gAdventureRulesOnly||gHiddenRulesOnly||gGardenRulesOnly||gIntroRulesOnly||gUiRulesOnly||gAwardRulesOnly||gAlmanacClockOnly||gActorBirthOnly||gCreditsOnly||gLossRulesOnly||gOpeningRulesOnly||gLifecycleRulesOnly||gGraveRulesOnly||gHudSeamsOnly||gTouchOnly,"Pass the production main.pak64 path and optional focused case");
+        ParticleDefinitionsAndFrames(app,loadPackageFirst ? nullptr : argv[1]);
     }
     catch (const ResourceManagerException& error)
     {

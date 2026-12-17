@@ -13,6 +13,7 @@
 #include "DefinitionImageRegion.h"
 #include "graphics/TextureRegion.h"
 #include "ReanimClock.h"
+#include "ReanimSprite.h"
 //using namespace std;
 using namespace Sexy;
 
@@ -67,19 +68,34 @@ public:
     float                           mFPS = 12.0f;
     // Zero for ordinary definitions; shared image slots form a compact tail.
     std::uint32_t                   mExternalImageSlotBegin = 0;
-    Sexy::GpuTexture**              mTextures = nullptr; // One binding per physical appearance row.
+    union {
+        Sexy::GpuTexture*           mTexture = nullptr;
+        Sexy::GpuTexture**          mVariantTextures; // Only for variants on separate pages.
+    };
     std::uint32_t                   mVariantCount = 0;
     std::uint32_t                   mImageSlotCount = 0;
     std::uint32_t                   mVariantActionCount = 0;
     // Offset into the global external-only binding IDs, never an owned atlas.
-    std::uint32_t                   mExternalBindingOffset = 0;
+    std::uint32_t                   mExternalBindingOffset : 31 = 0;
+    std::uint32_t                   mSplitAtlas : 1 = 0;
     // Static definition data [physical row][image slot]. Row zero supplies geometry.
-    const Sexy::TextureRegion*      mImageRects = nullptr;
+    const ReanimRegion*             mImageRects = nullptr;
     std::uint32_t*                  mVariantTransitions = nullptr;
     // Generated data indexed by the existing MPHF track index.
     std::uint32_t*                  mVariantActionStarts = nullptr;
     std::uint32_t*                  mVariantActionCounts = nullptr;
     std::uint32_t*                  mVariantOptions = nullptr;
+
+    Sexy::GpuTexture* AtlasForRow(std::uint32_t row) const noexcept {
+        return mSplitAtlas ? mVariantTextures[row] : mTexture;
+    }
+
+    void UnbindAtlas() {
+        if (mSplitAtlas)
+            DefinitionUnbindAtlasRange(mVariantTextures, mVariantCount);
+        else
+            DefinitionUnbindAtlas(mTexture);
+    }
 };
 extern unsigned int gReanimatorDefCount;
 extern ReanimatorDefinition* gReanimatorDefArray;   //[0x6A9EE8]

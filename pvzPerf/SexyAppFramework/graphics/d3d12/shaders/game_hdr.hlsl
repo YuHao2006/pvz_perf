@@ -1,15 +1,15 @@
 // Native port of vulkan/shaders/game_hdr_ps.hlsl, including presenter VS.
 // b0, space0: 8 root DWORDs:
 // DWORD 0,1 (bytes 0,4): float2 viewport (width, height).
-// DWORD 2,3 (bytes 8,12): reserved padding.
+// DWORD 2,3 (bytes 8,12): HDR enable flag and padding.
 // DWORD 4..7 (bytes 16..28): float4 hdr
 // (paperWhite, maxNits, reinhardPaper, strength), matching Vulkan PresentParams.
 // t0: SDR UNORM Texture2D<float4> presentation source; s0: linear/clamp.
-// Output is Rec.2020 PQ for the HDR swapchain. Decode SDR and encode PQ once.
+// Apply HDR conversion after filtering the SDR scene.
 cbuffer PresentConstants : register(b0, space0)
 {
     float2 viewport : packoffset(c0.x);
-    float2 padding : packoffset(c0.z);
+    float hdrEnabled : packoffset(c0.z);
     float4 hdr : packoffset(c1);
 };
 
@@ -138,7 +138,26 @@ float4 ConvertHdr(float3 signal)
     return float4(mul(M2020to709, s) * (PAPER_WHITE / 80.0), 1.0);
 }
 
+float4 SampleScene(float2 uv)
+{
+    uint width, height;
+    sourceImage.GetDimensions(width, height);
+    float2 footprint = fwidth(uv);
+    [branch] if (footprint.y * float(height) <= 2.01)
+        return sourceImage.SampleLevel(sourceSampler, uv, 0);
+
+    float2 d = footprint * 0.25;
+    float2 other = float2(d.x, -d.y);
+    return 0.25 * (sourceImage.SampleLevel(sourceSampler, uv - d, 0) +
+                   sourceImage.SampleLevel(sourceSampler, uv + d, 0) +
+                   sourceImage.SampleLevel(sourceSampler, uv - other, 0) +
+                   sourceImage.SampleLevel(sourceSampler, uv + other, 0));
+}
+
 float4 PSMain(VertexOut input) : SV_Target0
 {
-    return ConvertHdr(sourceImage.Sample(sourceSampler, input.uv).rgb * input.color.rgb);
+    float4 color = SampleScene(input.uv) * input.color;
+    if (hdrEnabled != 0.0)
+        return ConvertHdr(color.rgb);
+    return color;
 }

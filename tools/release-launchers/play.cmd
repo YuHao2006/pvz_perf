@@ -46,10 +46,7 @@ if not exist "%engine%\pvz_perf.exe" (
   echo Renderer %backend% is unavailable on %arch%. >&2
   exit /b 1
 )
-if not exist "%engine%\main.pak64" (
-  mklink /H "%engine%\main.pak64" "%root%main.pak64" >nul
-  if errorlevel 1 exit /b 1
-)
+set "PVZ_RESOURCE_ARCHIVE=%root%main.pak64"
 pushd "%engine%" || exit /b 1
 start "" /wait "pvz_perf.exe"
 set "result=%ERRORLEVEL%"

@@ -222,13 +222,20 @@ namespace ParticleLayout
     }
 }
 
+// Pre-transformed local top-left, relative to the particle's point of rotation.
+struct ParticleRegion : Sexy::TextureRegion
+{
+    float mLocalX = 0, mLocalY = 0;
+    std::uint16_t mLeft = 0, mTop = 0;
+};
+
 class TodParticleDefinition
 {
 public:
     Sexy::GpuTexture**          mTextures = nullptr;
     std::uint32_t               mVariantCount = 0;
     std::uint32_t               mImageRectCount = 0;
-    const Sexy::TextureRegion*  mImageRects = nullptr;
+    const ParticleRegion*       mImageRects = nullptr;
     TodEmitterDefinition*       mEmitterDefs = nullptr;
     int                         mEmitterDefCount = 0;
     std::array<int, static_cast<std::size_t>(ParticleEmitterName::top)> mEmitterIndexByName = [] {
@@ -237,6 +244,9 @@ public:
         return indices;
     }();
 };
+
+// Reuse a particle's first authored sprite for direct UI draws.
+void DrawParticleSprite(Graphics* g, ParticleEffect effect, float x, float y);
 
 extern int gParticleDefCount;                       // [0x6A9F08]
 extern TodParticleDefinition* gParticleDefArray;    // [0x6A9F0C]。于 LawnApp::LoadingThreadProc() 函数中读取并赋值

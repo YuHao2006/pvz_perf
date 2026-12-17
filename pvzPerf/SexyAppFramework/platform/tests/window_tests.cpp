@@ -92,17 +92,17 @@ struct WaylandTestBuffer {
 #include <X11/keysym.h>
 
 namespace {
-void CheckFixedSize(Sexy::NativeWindow& window, int width, int height)
+void CheckMinimumSize(Sexy::NativeWindow& window, int width, int height)
 {
     const auto handles = window.SurfaceHandles();
     XSizeHints hints{};
     long supplied = 0;
     if (!XGetWMNormalHints(static_cast<Display*>(handles.connection),
             static_cast<Window>(handles.windowId), &hints, &supplied) ||
-        (hints.flags & (PMinSize | PMaxSize)) != (PMinSize | PMaxSize) ||
-        hints.min_width != width || hints.max_width != width ||
-        hints.min_height != height || hints.max_height != height)
-        throw std::runtime_error("X11 fixed content bounds disagree with requested size");
+        (hints.flags & (PMinSize | PMaxSize)) != PMinSize ||
+        hints.min_width != width ||
+        hints.min_height != height)
+        throw std::runtime_error("X11 minimum size changed during resize");
 }
 
 struct X11Capture {
@@ -230,6 +230,8 @@ int main(int argc, char** argv) {
             Sexy::NativeWindowConfig config;
             config.width = interactive ? 800 : 86;
             config.height = interactive ? 600 : 36;
+            config.minimumWidth = config.width;
+            config.minimumHeight = config.height;
             config.visible = false;
             config.title = "PVZ native window gate";
             std::vector<Sexy::NativeWindowEvent> received;
@@ -244,19 +246,19 @@ int main(int argc, char** argv) {
             };
             Sexy::NativeWindow window(config);
 #ifdef PVZ_WINDOW_TEST_X11
-            CheckFixedSize(window, config.width, config.height);
+            CheckMinimumSize(window, config.width, config.height);
 #endif
             if (!visible) {
                 window.Resize(config.width * 2, config.height * 2);
 #ifdef PVZ_WINDOW_TEST_X11
-                CheckFixedSize(window, config.width * 2, config.height * 2);
+                CheckMinimumSize(window, config.width, config.height);
 #endif
                 for (int i = 0; i < 10; ++i) window.PumpEvents();
                 if (window.Width != config.width * 2 || window.Height != config.height * 2)
                     throw std::runtime_error("Application-driven scale size was not applied");
                 window.Resize(config.width, config.height);
 #ifdef PVZ_WINDOW_TEST_X11
-                CheckFixedSize(window, config.width, config.height);
+                CheckMinimumSize(window, config.width, config.height);
 #endif
             }
             if (visible) {

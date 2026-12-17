@@ -1344,7 +1344,10 @@ bool FontData::Load(SexyAppBase* theSexyApp, const std::string& theFontDescFileN
 	{
 		const auto& imagePath = imagePaths[index];
 		// Retail font descriptors can name a glyph page stored only as _name.png.
-		layer.mImage = theSexyApp->GetPreparedSharedImage(imagePath, 0, nullptr, {}, true);
+		layer.mImage = theSexyApp->GetPreparedSharedImage(imagePath, 0, nullptr,
+            [theSexyApp](Image* image) {
+                image->SetPixelScale(theSexyApp->mResolution.height / 600);
+            }, true);
 		if (static_cast<Image*>(layer.mImage) == nullptr ||
 			layer.mImage->mWidth<=0 || layer.mImage->mHeight<=0) return false;
 		for (int ch=0;ch<FontLayer::kCharSlots;++ch)
@@ -1611,10 +1614,11 @@ void ImageFont::GenerateActiveFontLayers()
 						// Font atlas generation is a pixel-exact resampling operation.
 						// Reconstruct its transient texel origin once while preparing
 						// the scaled layer; glyph drawing keeps the stored UV region.
+						const int scale = aFontLayer->mImage->mPixelScale;
 						glyphs.push_back({
-							static_cast<int>(std::lround(source.mU0 * aFontLayer->mImage->mWidth)),
-							static_cast<int>(std::lround(source.mV0 * aFontLayer->mImage->mHeight)),
-							source.mWidth,source.mHeight,
+							static_cast<int>(std::lround(source.mU0 * aFontLayer->mImage->mWidth)) * scale,
+							static_cast<int>(std::lround(source.mV0 * aFontLayer->mImage->mHeight)) * scale,
+							source.mWidth * scale, source.mHeight * scale,
 							target.mX,target.mY,target.mWidth,target.mHeight});
 					}
 					render.RenderFontAtlas(aMemoryImage,static_cast<Image*>(aFontLayer->mImage),

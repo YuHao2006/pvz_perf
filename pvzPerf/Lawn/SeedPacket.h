@@ -27,6 +27,7 @@ public:
     SeedPacket();
 
     void                Update();
+    float               ConveyorDrawOffset() const;
     void                Draw(Graphics* g);
     void                MouseDown(int x, int y, int theClickCount);
     bool                MouseHitTest(int theX, int theY, HitResult* theHitResult);

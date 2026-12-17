@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/TodParticle.h"
 #include "Sexy.TodLib/generated/EntityStrings.h"  // 动态键实体表（阶段 3）
 #include "Lawn/Board.h"
 #include "Lawn/Plant.h"
@@ -61,7 +62,9 @@ void DrawAlmanacBackground(Graphics* g, const TextureSource& texture, const Rect
     const auto& decor = image(decoration);
     const bool watermark = decoration == AlmanacSprite::ALMANAC_PLANTDECOR ||
                            decoration == AlmanacSprite::ALMANAC_ZOMBIEDECOR;
-    DrawAtlasImage(&background, texture, decor, decorationX, watermark ? BOARD_HEIGHT - decor.mHeight : 0);
+    const auto& crop = AlmanacAtlas::Crops[static_cast<unsigned>(decoration)];
+    DrawAtlasImage(&background, texture, decor, decorationX + crop.mX,
+        watermark ? BOARD_HEIGHT - decor.mHeight : crop.mY);
 
     constexpr int corner = 64;
     const int right = left + bounds.mWidth - corner, bottom = bounds.mHeight - corner;
@@ -447,7 +450,7 @@ void AlmanacDialog::DrawPlants(Graphics* g)
 			{
 				DrawSeedPacket(g, aPosX, aPosY, aSeedType, SeedType::SEED_NONE, 0, 255, true, false);
 				if (aSeedType == aSeedMouseOn)
-					g->DrawImage(Sexy::IMAGE_SEEDPACKETFLASH, aPosX, aPosY);
+					DrawParticleSprite(g, PARTICLE_SEED_PACKET_FLASH, aPosX, aPosY);
 			}
 		}
 	}

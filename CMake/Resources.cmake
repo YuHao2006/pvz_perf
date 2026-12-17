@@ -47,6 +47,7 @@ set(PVZ_RESOURCE_CACHE "${CMAKE_BINARY_DIR}/cache/resources" CACHE PATH
     "Resource compiler cache, optionally shared with a verified host build")
 
 file(GLOB_RECURSE PVZ_RESOURCE_INPUTS CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/config/assets/*"
     "${CMAKE_SOURCE_DIR}/assets/definitions/*"
     "${CMAKE_SOURCE_DIR}/assets/runtime/*"
     "${CMAKE_SOURCE_DIR}/assets/source-art/ai/runtime/*"
@@ -81,6 +82,7 @@ set(PVZ_RESOURCE_CONTRACT_HEADERS
 add_custom_command(
     OUTPUT "${PVZ_RESOURCE_CACHE}/resources.stamp" "${PVZ_RESOURCE_CACHE}/main.pak64"
     BYPRODUCTS
+        "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/AtlasBorders.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/DefinitionImageBindings.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/SceneAtlasData.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/AlmanacTitleLayers.h"
@@ -118,4 +120,12 @@ add_custom_target(pvz_resources
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "${PVZ_RESOURCE_CACHE}/main.pak64" "${CMAKE_BINARY_DIR}/$<CONFIG>/main.pak64"
     DEPENDS "${PVZ_RESOURCE_CACHE}/resources.stamp" "${PVZ_RESOURCE_CACHE}/main.pak64"
+    VERBATIM)
+
+# Derive both larger packages from one immutable logical atlas layout.
+add_custom_target(pvz_resolution_packs
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/build-resolution-packs.py"
+        --cache "${PVZ_RESOURCE_CACHE}" --library "${_pvz_library}"
+        --output "${CMAKE_BINARY_DIR}/resources"
+    DEPENDS pvz_resources
     VERBATIM)

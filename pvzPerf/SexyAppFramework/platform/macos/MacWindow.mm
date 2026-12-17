@@ -376,6 +376,7 @@ MacWindow::MacWindow(const MacWindowConfig& config) : impl_(std::make_unique<Imp
                 NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
             backing:NSBackingStoreBuffered defer:NO];
         if (!impl_->window) throw std::runtime_error("Cannot create Cocoa window");
+        impl_->window.contentMinSize = NSMakeSize(config.minimumWidth, config.minimumHeight);
         impl_->window.releasedWhenClosed = NO;
         impl_->window.opaque = YES;
         impl_->window.backgroundColor = NSColor.blackColor;

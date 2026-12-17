@@ -181,12 +181,12 @@ struct NativeWindow::Impl {
             throw std::logic_error("X11 NativeWindow no longer has a native window");
     }
 
-    void ConstrainSize(int width, int height)
+    void SetMinimumSize(int width, int height)
     {
         XSizeHints hints{};
-        hints.flags = PMinSize | PMaxSize;
-        hints.min_width = hints.max_width = width;
-        hints.min_height = hints.max_height = height;
+        hints.flags = PMinSize;
+        hints.min_width = width;
+        hints.min_height = height;
         XSetWMNormalHints(display, window, &hints);
     }
 
@@ -467,7 +467,7 @@ NativeWindow::NativeWindow(const NativeWindowConfig& config)
     hints.input = True;
     hints.initial_state = NormalState;
     XSetWMHints(state.display, state.window, &hints);
-    state.ConstrainSize(config.width, config.height);
+    state.SetMinimumSize(config.minimumWidth, config.minimumHeight);
     if (!std::setlocale(LC_CTYPE, "") || !XSupportsLocale() || !XSetLocaleModifiers(""))
         throw std::runtime_error("Cannot initialize X11 input locale");
     state.Title(config.title);
@@ -643,7 +643,6 @@ void NativeWindow::Resize(int width, int height)
     impl_->RequireWindow();
     RequireSize(width, height);
     XErrors errors(impl_->display);
-    impl_->ConstrainSize(width, height);
     XResizeWindow(impl_->display, impl_->window,
         static_cast<unsigned>(width), static_cast<unsigned>(height));
     errors.Finish("Resize X11 window");

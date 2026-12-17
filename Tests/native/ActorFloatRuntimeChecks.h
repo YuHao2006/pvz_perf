@@ -1237,7 +1237,8 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
             plant.MagnetShroomAttactItem(static_cast<std::int64_t>(board.mLevelTimeNs), &zombie);
             const auto& item = plant.MagnetItems()[0];
             const auto sprite = static_cast<size_t>(sample.sprite);
-            const auto& rect = MagnetAtlas::Images[sprite];
+            // Transfer coordinates use the untrimmed canvas. Drawing applies the crop offset.
+            const auto& rect = MagnetAtlas::Canvases[sprite];
             const float drawScale = MagnetAtlas::Scales[sprite];
             Require(std::abs(item.mPosX + rect.mWidth * drawScale * 0.5f - sourceX) < 0.0001f &&
                 std::abs(item.mPosY + PlantDrawHeightOffset(static_cast<std::int64_t>(board.mLevelTimeNs), &board, &plant, plant.mSeedType,

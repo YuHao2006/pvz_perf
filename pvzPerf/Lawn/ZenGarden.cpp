@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "Sexy.TodLib/generated/ReanimVariantOptions.h"
 #include <time.h>
@@ -2210,7 +2211,10 @@ void ZenGarden::DrawBackdrop(Graphics* g)
         {
             if (mBoard->GetTopPlantAt(aGrid.mGridX, aGrid.mGridY, PlantPriority::TOPPLANT_ZEN_TOOL_ORDER) == nullptr)
             {
-                TodDrawImageRectScaled(g, IMAGE_PLANTSHADOW, aGrid.mPixelX - 35, (aGrid.mPixelY + 33), Rect(0, 0, IMAGE_PLANTSHADOW->mWidth, IMAGE_PLANTSHADOW->mHeight), 1.7f, 1.7f);
+                const auto& canvas = ReanimSprites::PlantShadow.Region();
+                ReanimSprites::PlantShadow.DrawScaled(g, aGrid.mPixelX - 35, aGrid.mPixelY + 33,
+                    float(FloatRoundToInt(canvas.mCanvasWidth * 1.7f)) / canvas.mCanvasWidth,
+                    float(FloatRoundToInt(canvas.mCanvasHeight * 1.7f)) / canvas.mCanvasHeight);
             }
         }
     }
@@ -2426,19 +2430,19 @@ void ZenGarden::PottedPlantUpdate(Plant* thePlant)
 
 namespace
 {
-    // ZenGarden::DrawPlantOverlay 需求图标表：原 switch 五 case 中三槽同构
-    // IMAGE_ZEN_NEED_ICONS 的 30x30 图标（行序 = PLANTNEED_
-    // FERTILIZER..PHONOGRAPH 枚举段序 0..2）；WATER/NONE 不入表（见分发点）。
+    // Reuse the full-resolution inventory art. Rectangles use logical
+    // coordinates; trimming and sizing are authored once, not scanned per frame.
     struct ZenNeedIcon
     {
-        int mX;
-        int mCel;
+        Image** mImage;
+        int mSourceX, mSourceY, mSourceWidth, mSourceHeight;
+        int mX, mY, mWidth, mHeight;
     };
     static constexpr ZenNeedIcon kZenNeedIcon[(int)PottedPlantNeed::PLANTNEED_PHONOGRAPH -
                                        (int)PottedPlantNeed::PLANTNEED_FERTILIZER + 1] = {
-        {61, 0},  // 0 PLANTNEED_FERTILIZER
-        {61, 1},  // 1 PLANTNEED_BUGSPRAY
-        {60, 2},  // 2 PLANTNEED_PHONOGRAPH
+        {&IMAGE_FERTILIZER, 7,13,68,60, 61,9,30,26},
+        {&IMAGE_BUG_SPRAY, 12,3,44,66, 66,8,19,28},
+        {&IMAGE_PHONOGRAPH, 8,0,51,68, 66,8,21,28},
     };
     static_assert(sizeof(kZenNeedIcon) / sizeof(kZenNeedIcon[0]) ==
         (int)PottedPlantNeed::PLANTNEED_PHONOGRAPH - (int)PottedPlantNeed::PLANTNEED_FERTILIZER + 1,
@@ -2457,7 +2461,8 @@ void ZenGarden::DrawPlantOverlay(Graphics* g, PottedPlantNeed theNeed)
     else
     {
         const ZenNeedIcon& aIcon = kZenNeedIcon[(int)theNeed - (int)PottedPlantNeed::PLANTNEED_FERTILIZER];
-        g->DrawImage(IMAGE_ZEN_NEED_ICONS, aIcon.mX, 7, Rect(aIcon.mCel * 30, 0, 30, 30));
+        g->DrawImage(*aIcon.mImage, Rect(aIcon.mX,aIcon.mY,aIcon.mWidth,aIcon.mHeight),
+            Rect(aIcon.mSourceX,aIcon.mSourceY,aIcon.mSourceWidth,aIcon.mSourceHeight));
     }
 }
 

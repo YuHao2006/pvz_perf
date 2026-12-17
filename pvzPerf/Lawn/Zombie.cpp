@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "Plant.h"
 #include <bit>
 #include "Board.h"
@@ -5791,7 +5792,7 @@ void Zombie::DrawBobsledReanim(std::int64_t ownerNowNs, Graphics* g, const Zombi
 
     if (aDrawBack && aBobsledDamageStatus != 3)
     {
-        g->DrawImageF(IMAGE_ZOMBIE_BOBSLED_INSIDE, aOffsetX, aOffsetY);
+        g->DrawImageF(IMAGE_ZOMBIE_BOBSLED_INSIDE, aOffsetX + 89.0f, aOffsetY);
     }
     if (aDrawFront)
     {
@@ -5807,7 +5808,7 @@ void Zombie::DrawBobsledReanim(std::int64_t ownerNowNs, Graphics* g, const Zombi
 
         if (aDrawBack && aBobsledDamageStatus != 3)
         {
-            g->DrawImageF(IMAGE_ZOMBIE_BOBSLED_INSIDE, aOffsetX, aOffsetY);
+            g->DrawImageF(IMAGE_ZOMBIE_BOBSLED_INSIDE, aOffsetX + 89.0f, aOffsetY);
         }
         if (aDrawFront)
         {
@@ -5921,7 +5922,7 @@ void Zombie::DrawDancerReanim(std::int64_t ownerNowNs, Graphics* g)
 
         g->mColorizeImages = true;
         g->mColor = aSpotLightColor;
-        TodDrawImageScaledF(g, IMAGE_SPOTLIGHT2, -30.0f, 60.0f, 4.0f, 4.0f);
+        ReanimSprites::Spotlight2.DrawScaled(g, -30.0f, 60.0f, 4.0f, 4.0f);
         g->mColorizeImages = false;
     }
 
@@ -5932,7 +5933,7 @@ void Zombie::DrawDancerReanim(std::int64_t ownerNowNs, Graphics* g)
     {
         g->mColorizeImages = true;
         g->mColor = aSpotLightColor;
-        TodDrawImageScaledF(g, IMAGE_SPOTLIGHT, -30.0f, -480.0f, 4.0f, 4.0f);
+        ReanimSprites::Spotlight.DrawScaled(g, -30.0f, -480.0f, 4.0f, 4.0f);
         g->mColorizeImages = false;
     }
 }
@@ -6596,7 +6597,7 @@ void Zombie::DrawButter(Graphics* g, const ZombieDrawPosition& theDrawPos)
     aScale = aAdjust.mScale;
 
 
-    TodDrawImageScaledF(g, IMAGE_REANIM_CORNPULT_BUTTER_SPLAT, aOffsetX, aOffsetY, aScale, aScale);
+    ReanimSprites::ButterSplat.DrawScaled(g, aOffsetX, aOffsetY, aScale, aScale);
 }
 
 //0x52E2E0
@@ -9972,7 +9973,7 @@ void Zombie::DrawShadow(Graphics* g)
     }
     else
     {
-        TodDrawImageCenterScaledF(g, aShadowType == 0 ? IMAGE_PLANTSHADOW : IMAGE_PLANTSHADOW2, aShadowOffsetX, aShadowOffsetY + 92.0f, aScale, aScale);
+        (aShadowType == 0 ? ReanimSprites::PlantShadow : ReanimSprites::PlantShadow2).DrawCenterScaled(g, aShadowOffsetX, aShadowOffsetY + 92.0f, aScale, aScale);
     }
 
     g->ClearClipRect();

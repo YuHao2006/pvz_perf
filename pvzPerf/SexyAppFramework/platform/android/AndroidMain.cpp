@@ -305,13 +305,6 @@ void android_main(android_app* state) {
             if (!settings.SaveFile(settingsPath))
                 throw std::runtime_error("Cannot create settings: " + settingsPath);
         }
-        const auto scalePath = userDirectory / "scale.json";
-        if (!std::filesystem::exists(scalePath)) {
-            const auto temporary = userDirectory / "scale.json.tmp";
-            ExtractAsset(state->activity->assetManager, "scale.json", temporary);
-            std::filesystem::rename(temporary, scalePath);
-        }
-        setenv("PVZ_SCALE_CONFIG_FILE", scalePath.string().c_str(), 1);
         if (!std::filesystem::exists(userDirectory / "users.dat")) {
             for (const char* name : {"user1.dat64", "game1_58.dat64", "users.dat"}) {
                 const std::string asset = std::string("bundled-saves/") + name;
@@ -383,7 +376,7 @@ void android_main(android_app* state) {
         LogStartup("Assets prepared; initializing game and Vulkan");
         app->Init();
         LogStartup("Game initialized; entering game loop");
-        SetAndroidOutputHeightLimit(600);
+        SetAndroidOutputHeightLimit(app->mResolution.height);
         SetAndroidFrameRatePreference(static_cast<float>(app->mFrameTiming.mTargetFps));
         started = true;
         app->Start();

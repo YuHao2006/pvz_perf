@@ -7,10 +7,19 @@
 #include "GameConstants.h"
 #include "generated/GeneratedDefinitions.h"
 #include "graphics/Graphics.h"
+#include "graphics/AtlasDraw.h"
 #include "graphics/DDInterface.h"
 #include "graphics/RenderInterface.h"
 #include <stdexcept>
 #include <limits>
+
+void DrawParticleSprite(Graphics* g, ParticleEffect effect, float x, float y)
+{
+    const auto& definition = gParticleDefArray[effect];
+    const auto& region = definition.mImageRects[0];
+    DrawAtlasImage(g, TextureSource{definition.mTextures[0], 0}, region,
+                   x + region.mLeft, y + region.mTop);
+}
 
 namespace
 {
@@ -1362,6 +1371,58 @@ bool TodParticleEmitter::GetRenderParamsDepth(TodParticle* theParticle, Particle
 	return true;
 }
 
+static void ClipParticle(const ParticleRegion& sprite, TextureRegion& aRegion, float& localX, float& localY,
+	TodParticle* theParticle, const TodEmitterDefinition* aEmitterDef, float aParticleTime, ParticleRenderParams* theParams)
+{
+	const auto particleEvaluate = [&samples = theParticle->Interpolation(), aParticleTime](const FloatParameterTrack& track,
+		ParticleTracks index) {
+		return FloatTrackEvaluate(track, aParticleTime, samples.mTracks[int(index)]);
+	};
+	const float aClipTop = particleEvaluate(aEmitterDef->mClipTop, ParticleTracks::TRACK_PARTICLE_CLIP_TOP);
+	const float aClipBottom = particleEvaluate(aEmitterDef->mClipBottom, ParticleTracks::TRACK_PARTICLE_CLIP_BOTTOM);
+	const float aClipLeft = particleEvaluate(aEmitterDef->mClipLeft, ParticleTracks::TRACK_PARTICLE_CLIP_LEFT);
+	const float aClipRight = particleEvaluate(aEmitterDef->mClipRight, ParticleTracks::TRACK_PARTICLE_CLIP_RIGHT);
+	const bool clipped = aClipLeft > 0 || aClipTop > 0 || aClipRight > 0 || aClipBottom > 0;
+	if (!clipped) return;
+	const float aCelWidth = 2 * (sprite.mLeft - sprite.mLocalX);
+	const float aCelHeight = 2 * (sprite.mTop - sprite.mLocalY);
+	if (aRegion.mWidth != aCelWidth || aRegion.mHeight != aCelHeight)
+	{
+		// Only animated clipping changes the packed pivot after loading.
+		const int x = FloatRoundToInt(aClipLeft * aCelWidth);
+		const int y = FloatRoundToInt(aClipTop * aCelHeight);
+		const int w = int(aCelWidth) - FloatRoundToInt(aCelWidth * (aClipLeft + aClipRight));
+		const int h = int(aCelHeight) - FloatRoundToInt(aCelHeight * (aClipTop + aClipBottom));
+		const int left = sprite.mLeft, top = sprite.mTop;
+		const int l = std::max(x, left), t = std::max(y, top);
+		const int r = std::min(x + w, left + aRegion.mWidth);
+		const int b = std::min(y + h, top + aRegion.mHeight);
+		theParams->mPosX += aClipLeft * aCelWidth;
+		theParams->mPosY += aClipTop * aCelHeight;
+		localX = l - x - w * 0.5f;
+		localY = t - y - h * 0.5f;
+		aRegion = CropTextureRegion(aRegion, Rect(l - left, t - top, std::max(0, r - l), std::max(0, b - t)));
+	}
+	else
+	{
+		// Legacy clipping rounds source boundaries to texels before converting
+		// them to UVs. The draw-position shift retains the unrounded fraction.
+		theParams->mPosX += aClipLeft * aCelWidth;
+		theParams->mPosY += aClipTop * aCelHeight;
+		const float uSpan = aRegion.mU1 - aRegion.mU0, vSpan = aRegion.mV1 - aRegion.mV0;
+		const int left = FloatRoundToInt(aClipLeft * aCelWidth);
+		const int top = FloatRoundToInt(aClipTop * aCelHeight);
+		aRegion.mWidth -= FloatRoundToInt(aCelWidth * (aClipLeft + aClipRight));
+		aRegion.mHeight -= FloatRoundToInt(aCelHeight * (aClipTop + aClipBottom));
+		localX = -aRegion.mWidth * 0.5f;
+		localY = -aRegion.mHeight * 0.5f;
+		aRegion.mU1 = aRegion.mU0 + uSpan * (float(left + aRegion.mWidth) / aCelWidth);
+		aRegion.mV1 = aRegion.mV0 + vSpan * (float(top + aRegion.mHeight) / aCelHeight);
+		aRegion.mU0 += uSpan * (float(left) / aCelWidth);
+		aRegion.mV0 += vSpan * (float(top) / aCelHeight);
+	}
+}
+
 // 求值完成的粒子 → 一个变换后的贴图三角形（v2.0 RenderParticle 语义，
 // 图源从 Image cel 网格改为编译图集的逐帧 TextureRegion）。
 static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& theColor,
@@ -1394,35 +1455,14 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 			aFrame = theParticle->mImageFrame;
 	}
 	aFrame = std::clamp(aFrame, 0, aEmitterDef->mImageRectCount - 1);
-	TextureRegion aRegion = aDefinition.mImageRects[
+	const ParticleRegion& sprite = aDefinition.mImageRects[
 		std::size_t(aSystem.mVariant) * aDefinition.mImageRectCount + aEmitterDef->mImageRectOffset + unsigned(aFrame)];
-	if (!aRegion.mWidth || !aRegion.mHeight) return;
-
-	const auto particleEvaluate = [&samples = theParticle->Interpolation(), aParticleTime](const FloatParameterTrack& track,
-		ParticleTracks index) {
-		return FloatTrackEvaluate(track, aParticleTime, samples.mTracks[int(index)]);
-	};
-	const float aClipTop = particleEvaluate(aEmitterDef->mClipTop, ParticleTracks::TRACK_PARTICLE_CLIP_TOP);
-	const float aClipBottom = particleEvaluate(aEmitterDef->mClipBottom, ParticleTracks::TRACK_PARTICLE_CLIP_BOTTOM);
-	const float aClipLeft = particleEvaluate(aEmitterDef->mClipLeft, ParticleTracks::TRACK_PARTICLE_CLIP_LEFT);
-	const float aClipRight = particleEvaluate(aEmitterDef->mClipRight, ParticleTracks::TRACK_PARTICLE_CLIP_RIGHT);
-	const float aCelWidth = float(aRegion.mWidth), aCelHeight = float(aRegion.mHeight);
-	if (aClipLeft > 0.0f || aClipTop > 0.0f || aClipRight > 0.0f || aClipBottom > 0.0f)
-	{
-		// Legacy clipping rounds source boundaries to texels before converting
-		// them to UVs. The draw-position shift retains the unrounded fraction.
-		theParams->mPosX += aClipLeft * aCelWidth;
-		theParams->mPosY += aClipTop * aCelHeight;
-		const float uSpan = aRegion.mU1 - aRegion.mU0, vSpan = aRegion.mV1 - aRegion.mV0;
-		const int left = FloatRoundToInt(aClipLeft * aCelWidth);
-		const int top = FloatRoundToInt(aClipTop * aCelHeight);
-		aRegion.mWidth -= FloatRoundToInt(aCelWidth * (aClipLeft + aClipRight));
-		aRegion.mHeight -= FloatRoundToInt(aCelHeight * (aClipTop + aClipBottom));
-		aRegion.mU1 = aRegion.mU0 + uSpan * (float(left + aRegion.mWidth) / aCelWidth);
-		aRegion.mV1 = aRegion.mV0 + vSpan * (float(top + aRegion.mHeight) / aCelHeight);
-		aRegion.mU0 += uSpan * (float(left) / aCelWidth);
-		aRegion.mV0 += vSpan * (float(top) / aCelHeight);
-	}
+	if (!sprite.mWidth || !sprite.mHeight) return;
+	float localX = sprite.mLocalX, localY = sprite.mLocalY;
+	TextureRegion aRegion = sprite;
+	if (aEmitterDef->mClipTop.mCountNodes || aEmitterDef->mClipBottom.mCountNodes ||
+		aEmitterDef->mClipLeft.mCountNodes || aEmitterDef->mClipRight.mCountNodes)
+		ClipParticle(sprite, aRegion, localX, localY, theParticle, aEmitterDef, aParticleTime, theParams);
 
 	if (TestBit(aEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_ALIGN_TO_PIXELS))
 	{
@@ -1452,10 +1492,11 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 			theParams->mSpinPosition,
 			theParams->mParticleScale * targetScale,
 			theParams->mParticleStretch * theParams->mParticleScale * targetScale);
-		const TextureSource aSource{aAtlas, Sexy::RenderInterface::sImageSamplingFlags};
-		theTriangleGroup->AddTriangle(g, aSource, aTransform, g->mClipRect, theColor, aDrawMode, aRegion);
+		if (!aRegion.mWidth || !aRegion.mHeight) return;
+        const TextureSource aSource{aAtlas, Sexy::RenderInterface::sImageSamplingFlags};
+		theTriangleGroup->AddTriangle(g, aSource, aTransform, g->mClipRect, theColor, aDrawMode, aRegion, localX, localY);
 		if (aEmitter->mExtraAdditiveDrawOverride)
-			theTriangleGroup->AddTriangle(g, aSource, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aRegion);
+			theTriangleGroup->AddTriangle(g, aSource, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aRegion, localX, localY);
 	}
 }
 

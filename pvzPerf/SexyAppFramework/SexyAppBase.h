@@ -1,5 +1,6 @@
 #pragma once
 #include "Common.h"
+#include "graphics/RenderResolution.h"
 #include "platform/NativeHandles.h"
 #include "misc/Rect.h"
 #include "graphics/Color.h"
@@ -152,6 +153,7 @@ public:
 #endif
 	int mInstanceLockFd = -1;
 #endif
+    RenderResolution mResolution;
     std::unique_ptr<GpuContext> mGpuContext;
     std::array<HCURSOR, 10> mNativeCursors{};
     int mNativeCursorIndex = -1;
@@ -161,6 +163,8 @@ public:
     bool mNativeTopologyPending = false;
     bool mNativeWindowReady = false;
     bool mNativeWindowShown = false;
+    int mWindowClientWidth = 0;
+    int mWindowClientHeight = 0;
     bool mNativeFullscreen = false;
     RECT mNativeSavedWindowRect{};
     LONG_PTR mNativeSavedWindowStyle = 0;

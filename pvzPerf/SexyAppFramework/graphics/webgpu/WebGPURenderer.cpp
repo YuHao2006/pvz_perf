@@ -79,6 +79,7 @@ struct WebGPUTexture
     BindGroup targetGroup;
     std::array<BindGroup, 4> sourceGroups;
     int width = 0, height = 0;
+    int drawingWidth=0, drawingHeight=0, pixelScale=1;
     unsigned int slot = ~0U, staticSlot = ~0U, flags = 0;
     bool render = false, caustic = false;
     TextureFormat format = TextureFormat::RGBA8Unorm;
@@ -145,6 +146,29 @@ struct WebGPURenderer::Impl
         Submit(context.queue, pendingEncoder);
         pendingEncoder = nullptr;
     }
+    GpuClip SceneRect(int logicalWidth, int logicalHeight, int surfaceWidth, int surfaceHeight) const
+    {
+        // CSS already aspect-fits the canvas. Rounding to physical and logical
+        // pixels independently can otherwise introduce a one-pixel border.
+        const auto delta = int64_t(surfaceWidth)*logicalHeight - int64_t(surfaceHeight)*logicalWidth;
+        if (std::abs(delta)*2 <= int64_t(surfaceHeight)+logicalHeight+logicalWidth)
+            return {0,0,surfaceWidth,surfaceHeight};
+        return FitSceneToSurface(logicalWidth,logicalHeight,surfaceWidth,surfaceHeight);
+    }
+    std::pair<int,int> ScenePixels(int w, int h) const
+    {
+        return context.resolution.ScenePixels(w, h);
+    }
+    WebGPUTexture *AllocateScene(int logicalWidth, int logicalHeight)
+    {
+        const auto [pixelsWide,pixelsHigh] = ScenePixels(logicalWidth,logicalHeight);
+        auto *target = Allocate(pixelsWide,pixelsHigh,TextureFormat::RGBA8Unorm,false);
+        target->drawingWidth = logicalWidth;
+        target->drawingHeight = logicalHeight;
+        const std::array<float,4> params{float(logicalWidth),float(logicalHeight),0,0};
+        context.queue.WriteBuffer(target->targetParams,0,&params,sizeof(params));
+        return target;
+    }
     void Register(WebGPUTexture *t)
     {
         for (unsigned int i = 1; i < staticBase; i++)
@@ -163,8 +187,8 @@ struct WebGPURenderer::Impl
         auto *t = new WebGPUTexture;
         try
         {
-            t->width = w;
-            t->height = h;
+            t->width = t->drawingWidth = w;
+            t->height = t->drawingHeight = h;
             t->format = format;
             t->render = render;
             t->flags = render ? 0x80000000U : 0;
@@ -336,12 +360,12 @@ struct WebGPURenderer::Impl
         if (!open || inputCount % primitive)
             throw std::logic_error("WebGPU draw needs an open scene and complete primitives");
         auto *target = selected ? selected : scene;
-        GpuClip clip = requested ? *requested : GpuClip{0, 0, target->width, target->height};
+        GpuClip clip = requested ? *requested : GpuClip{0, 0, target->drawingWidth, target->drawingHeight};
         if (requested) {
             const long long right =
-                std::min<long long>(target->width, static_cast<long long>(clip.x) + std::max(0, clip.width));
+                std::min<long long>(target->drawingWidth, static_cast<long long>(clip.x) + std::max(0, clip.width));
             const long long bottom =
-                std::min<long long>(target->height, static_cast<long long>(clip.y) + std::max(0, clip.height));
+                std::min<long long>(target->drawingHeight, static_cast<long long>(clip.y) + std::max(0, clip.height));
             clip.x = std::max(0, clip.x);
             clip.y = std::max(0, clip.y);
             clip.width = static_cast<int>(std::max(0LL, right - clip.x));
@@ -349,6 +373,16 @@ struct WebGPURenderer::Impl
         }
         if (!clip.width || !clip.height)
             return;
+        if (target == scene) {
+            const auto x = [&](int edge){ return int(int64_t(edge)*target->width/target->drawingWidth); };
+            const auto y = [&](int edge){ return int(int64_t(edge)*target->height/target->drawingHeight); };
+            clip = {x(clip.x),y(clip.y),x(clip.x + clip.width)-x(clip.x),y(clip.y + clip.height)-y(clip.y)};
+        } else {
+            clip.x *= target->pixelScale;
+            clip.y *= target->pixelScale;
+            clip.width *= target->pixelScale;
+            clip.height *= target->pixelScale;
+        }
         WebGPUTexture *feedback = nullptr;
         for (size_t first = 0; first < inputCount;)
         {
@@ -483,6 +517,7 @@ struct WebGPURenderer::Impl
         pass.End();
         Submit(context.queue, encoder);
     }
+    uint64_t reportedSurfaceGeneration = 0;
     bool Present()
     {
         if (!context.BeginPresent())
@@ -497,12 +532,17 @@ struct WebGPURenderer::Impl
             DrainPending();
             return false;
         }
-        const auto rect = FitSceneToSurface(width, height, context.width, context.height);
+        if (reportedSurfaceGeneration != context.swapchainGeneration) {
+            EM_ASM({ Module.pvzPresentedExtent = ({width:$0,height:$1}); },
+                   surface.texture.GetWidth(), surface.texture.GetHeight());
+            reportedSurfaceGeneration = context.swapchainGeneration;
+        }
+        const auto rect = SceneRect(width, height, context.width, context.height);
         auto &frame = frames[frameIndex];
         if (!pendingEncoder) pendingEncoder = context.device.CreateCommandEncoder();
         auto pass = Pass(pendingEncoder, surface.texture.CreateView(), true);
         pass.SetPipeline(presentPipeline);
-        pass.SetBindGroup(0, SourceGroup(scene, 1));
+        pass.SetBindGroup(0, SourceGroup(scene, 1U)); // Linear clamp for the completed scene at either scale.
         pass.SetViewport(rect.x, rect.y, rect.width, rect.height, 0, 1);
         pass.Draw(3);
         pass.End();
@@ -529,7 +569,7 @@ WebGPURenderer::WebGPURenderer(WebGPUContext &c, int w, int h, const std::filesy
         if (hdr)
             impl_->hdr = *hdr;
         PrepareLoadingPipelines();
-        impl_->scene = impl_->Allocate(w, h, TextureFormat::RGBA8Unorm, false);
+        impl_->scene = impl_->AllocateScene(w,h);
         impl_->Clear(impl_->scene);
         const unsigned int white = ~0U;
         impl_->white = CreateTexture(1, 1, &white, 4, true);
@@ -635,7 +675,7 @@ void WebGPURenderer::PrepareLoadingPipelines()
     for (unsigned int i = 0; i < 4; i++)
     {
         SamplerDescriptor desc;
-        desc.minFilter = desc.magFilter = (i & 1) ? FilterMode::Linear : FilterMode::Nearest;
+        desc.minFilter = desc.magFilter = (i & 1U) ? FilterMode::Linear : FilterMode::Nearest;
         desc.addressModeU = desc.addressModeV = (i & 2) ? AddressMode::Repeat : AddressMode::ClampToEdge;
         s.samplers[i] = d.CreateSampler(&desc);
     }
@@ -719,10 +759,17 @@ WebGPUTexture *WebGPURenderer::CreateCoverageMask(int w, int h, std::span<const 
     impl_->Upload(t, pixels.data(), pitch, true);
     return t;
 }
-WebGPUTexture *WebGPURenderer::CreateRenderImage(int w, int h)
+WebGPUTexture *WebGPURenderer::CreateRenderImage(int w, int h, int pixelScale)
 {
-    auto *t = impl_->Allocate(w, h, TextureFormat::RGBA16Float, true, true);
+    if((pixelScale!=1 && pixelScale!=2 && pixelScale!=4) || w<=0 || h<=0 ||
+        unsigned(w)>MaxImageDimension2D()/pixelScale || unsigned(h)>MaxImageDimension2D()/pixelScale)
+        throw std::invalid_argument("Invalid render image pixel scale or dimensions");
+
+    auto *t = impl_->Allocate(w*pixelScale, h*pixelScale, TextureFormat::RGBA16Float, true, true);
     impl_->Clear(t);
+    t->drawingWidth=w; t->drawingHeight=h; t->pixelScale=pixelScale;
+    const std::array<float,4> params{float(w),float(h),0,0};
+    impl_->context.queue.WriteBuffer(t->targetParams,0,&params,sizeof(params));
     return t;
 }
 void WebGPURenderer::SetRenderImage(WebGPUTexture *t)
@@ -766,6 +813,16 @@ unsigned int WebGPURenderer::SlotOf(const WebGPUTexture *t)
     if (!t || t->slot == ~0U)
         throw std::logic_error("WebGPU raw image not adopted");
     return t->slot | t->flags;
+}
+WebGPUTexture* WebGPURenderer::CopyTexture(WebGPUTexture* source)
+{
+    if (!source) throw std::invalid_argument("Texture copy requires a source");
+    auto* copy=CopyTextureRegion(source,0,0,source->width,source->height);
+    copy->drawingWidth=source->drawingWidth; copy->drawingHeight=source->drawingHeight;
+    copy->pixelScale=source->pixelScale;
+    const std::array<float,4> params{float(copy->drawingWidth),float(copy->drawingHeight),0,0};
+    impl_->context.queue.WriteBuffer(copy->targetParams,0,&params,sizeof(params));
+    return copy;
 }
 WebGPUTexture *WebGPURenderer::CopyTextureRegion(WebGPUTexture *source, int x, int y, int w, int h)
 {
@@ -996,9 +1053,12 @@ void WebGPURenderer::SubmitPool(WebGPUTexture *texture, const GpuPoolParams &p)
     for (size_t i = 0; i < v.size(); i++)
     {
         const auto &m = mesh[GpuPoolIndices[i]];
-        v[i] = {m.x, m.y, 1, 1, 1, m.alpha, m.u, m.v, SlotOf(texture) | p.samplingFlags, p.sampler};
+        const int x = static_cast<int>(m.x - p.transX), y = static_cast<int>(m.y - p.transY);
+        const bool visible = x >= p.clip.x && y >= p.clip.y && x < static_cast<long long>(p.clip.x) + p.clip.width &&
+                             y < static_cast<long long>(p.clip.y) + p.clip.height;
+        v[i] = {m.x, m.y, 1, 1, 1, visible ? m.alpha : 0.0f, m.u, m.v, SlotOf(texture) | p.samplingFlags, p.sampler};
     }
-    impl_->Draw(v, p.blend, &p.clip, false, false);
+    impl_->Draw(v, p.blend, nullptr, false, false);
 }
 void WebGPURenderer::EndSceneAndPresent()
 {
@@ -1027,12 +1087,13 @@ bool WebGPURenderer::ResizePresent()
 void WebGPURenderer::ResizeScene(int w, int h)
 {
     auto &s = *impl_;
-    if (s.width == w && s.height == h)
+    const auto [pixelsWide,pixelsHigh] = s.ScenePixels(w,h);
+    if (s.width == w && s.height == h && s.scene->width == pixelsWide && s.scene->height == pixelsHigh)
         return;
     if (s.open || s.selected)
         throw std::logic_error("Resize WebGPU between scenes");
     auto *old = s.scene;
-    s.scene = s.Allocate(w, h, TextureFormat::RGBA8Unorm, false);
+    s.scene = s.AllocateScene(w,h);
     s.width = w;
     s.height = h;
     s.sceneInitialized = false;
@@ -1070,7 +1131,7 @@ WebGPURenderer::ScaleCounts WebGPURenderer::GetScaleCounts() const
 }
 GpuClip WebGPURenderer::PresentRect(int w, int h) const
 {
-    return FitSceneToSurface(impl_->width, impl_->height, w, h);
+    return impl_->SceneRect(impl_->width, impl_->height, w, h);
 }
 unsigned int WebGPURenderer::MaxImageDimension2D() const
 {
@@ -1154,7 +1215,16 @@ ImagePixels WebGPURenderer::ReadTexturePixels(WebGPUTexture *t)
 }
 std::vector<unsigned int> WebGPURenderer::ReadScenePixels()
 {
-    return ReadTexturePixels(impl_->scene).pixels;
+    const auto &s = *impl_;
+    auto physical = ReadTexturePixels(s.scene);
+    std::vector<unsigned int> logical(size_t(s.width)*s.height);
+    for (int y=0; y<s.height; ++y)
+        for (int x=0; x<s.width; ++x) {
+            const int px=int((2LL*x+1)*s.scene->width/(2*s.width));
+            const int py=int((2LL*y+1)*s.scene->height/(2*s.height));
+            logical[size_t(y)*s.width+x]=physical.pixels[size_t(py)*s.scene->width+px];
+        }
+    return logical;
 }
 std::vector<unsigned int> WebGPURenderer::ReadScalePixels(bool)
 {

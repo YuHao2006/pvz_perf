@@ -1,4 +1,5 @@
 #pragma once
+#include "graphics/RenderResolution.h"
 
 #include "SexyAppFramework/platform/windows/NativeHandles.h"
 
@@ -17,6 +18,7 @@ namespace Sexy {
 // Calls and member access use one render thread; all COM pointers are borrowed.
 class D3d12Context {
 public:
+    RenderResolution resolution;
     D3d12Context(NativeWindowHandle hwnd, bool validation, bool hdr = false);
     ~D3d12Context();
     D3d12Context(const D3d12Context&) = delete;

@@ -290,6 +290,9 @@ void SexyAppBase::MakeWindow()
     config.title = mTitle;
     config.width = GameViewport::MaximumWidth;
     config.height = mHeight;
+    config.minimumWidth = mLandscapeUI ? 890 : 800;
+    config.minimumHeight = 600;
+    config.iosDrawableHeightLimit = mResolution.height;
     config.callback = QueueEvent;
     config.callbackContext = this;
     mNativeWindow = std::make_unique<MacWindow>(config);
@@ -395,9 +398,6 @@ void SexyAppBase::SwitchScreenMode(bool windowed, bool force)
     auto& render = *mDDInterface->mRenderInterface;
     render.Flush();
     SetWindowFullscreen(!windowed);
-    if (windowed) {
-        ResizeWindowClient(render.mRenderer->sceneWidth, render.mRenderer->sceneHeight);
-    }
     mIsWindowed = windowed;
     mIsPhysWindowed = true;
     UpdateWindowGeometry();

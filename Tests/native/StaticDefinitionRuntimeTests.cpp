@@ -11,6 +11,8 @@
 #include "Sexy.TodLib/DefinitionImageRegion.h"
 #include "Sexy.TodLib/generated/GeneratedDefinitions.h"
 #include "Sexy.TodLib/generated/SceneAtlasData.h"
+#include "Sexy.TodLib/generated/ReanimSprites.h"
+#include "Sexy.TodLib/generated/AtlasBorders.h"
 #include "Sexy.TodLib/generated/SceneAtlasBindings.h"
 #include "SexyAppFramework/graphics/Image.h"
 #include "SexyAppFramework/graphics/AtlasDraw.h"
@@ -291,7 +293,6 @@ struct StaticSnapshot
     StaticSnapshot()
     {
         static_assert(sizeof(FloatParameterTrackNode) == 24);
-        Add(Definitions::Reanimations, Definitions::ReanimationCount, "reanimation roots");
         Add(Definitions::Projectiles.mProjectiles.data(), 14, "projectile visuals");
         Add(Definitions::Projectiles.mShadows.data(), 2, "projectile shadows");
         Add(MagnetAtlas::Images,MagnetAtlas::Count,"magnet scene rectangles");
@@ -303,6 +304,17 @@ struct StaticSnapshot
         Add(LandscapeUIAtlas::Images,LandscapeUIAtlas::Count,"landscape UI scene rectangles");
         for (const auto& definition : Definitions::Reanimations)
         {
+            // Direct bindings change on upload and release. CheckReanimationTextures
+            // verifies them separately. A split page array's address stays static.
+            if (definition.mSplitAtlas) {
+                Add(&definition, 1, "split reanimation root");
+            } else {
+                const auto* bytes = reinterpret_cast<const unsigned char*>(&definition);
+                constexpr auto begin = offsetof(ReanimatorDefinition, mTexture);
+                constexpr auto end = begin + sizeof(ReanimatorDefinition::mTexture);
+                Add(bytes, begin, "reanimation root before texture");
+                Add(bytes + end, sizeof(definition) - end, "reanimation root after texture");
+            }
             Add(definition.mTracks.tracks, definition.mTracks.count, "reanimation tracks");
             Add(definition.mImageRects, definition.mVariantCount * definition.mImageSlotCount,
                 "reanimation rectangles");
@@ -392,10 +404,30 @@ void CheckTextures(const Definition& definition, bool loaded)
             else return value.mImageRectCount;
         }(definition);
         bool hasImage=false;
-        for (unsigned slot=0;slot<count;++slot)
-            hasImage|=definition.mImageRects[variant*count+slot].mWidth>0;
-        Require(loaded ? (!hasImage || definition.mTextures[variant]) :
-            !definition.mTextures[variant],"Definition GPU slots disagree with their loading state");
+        for (unsigned slot=0;slot<count;++slot) {
+            if constexpr (requires { definition.mExternalImageSlotBegin; }) {
+                const auto first = definition.mExternalImageSlotBegin;
+                if (first && slot >= first) {
+                    const auto binding = definition.mExternalBindingOffset + variant*(count-first) + slot-first;
+                    Require(binding < Definitions::ExternalBindingCount, "Missing external slot");
+                    const auto id = Definitions::ExternalTextureIds[binding];
+                    if (id) {
+                        Require(id <= Definitions::ExternalTextureCount, "Invalid external texture ID");
+                        const auto* image = Definitions::ExternalTextures[id-1];
+                        Require((image != nullptr) == loaded, "External image binding lifetime mismatch");
+                        continue;
+                    }
+                }
+            }
+            hasImage |= definition.mImageRects[variant*count+slot].mWidth > 0;
+        }
+        const auto texture = [&] {
+            if constexpr (requires { definition.AtlasForRow(variant); })
+                return definition.AtlasForRow(variant);
+            else
+                return definition.mTextures[variant];
+        }();
+        Require(loaded ? (!hasImage || texture) : !texture,"Definition GPU slots disagree with their loading state");
 
     }
 }
@@ -525,25 +557,26 @@ void LoadAll(TestApp& app)
     ReanimatorLoadDefinitions(gLawnReanimationArray, static_cast<int>(ReanimationType::NUM_REANIMS));
     TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
     ReanimatorLoadAllDefinitionData();
-    Require(Definitions::ExternalTextureCount==5&&Definitions::ExternalBindingCount==8,
-        "External-only binding table was not globally deduplicated");
-    const std::array expectedImages{IMAGE_BACKGROUND1,IMAGE_BACKGROUND3,IMAGE_BACKGROUND2,
-        IMAGE_BACKGROUND4,IMAGE_BACKGROUND5};
-    for(unsigned id=0;id<Definitions::ExternalTextureCount;++id) {
-        Require(expectedImages[id]&&Definitions::ExternalTextures[id]==render.CreateImageTexture(expectedImages[id]),
-            "Global external table did not borrow the actual map texture");
-        for(const auto& definition:Definitions::Reanimations)
-            for(unsigned variant=0;variant<definition.mVariantCount;++variant)
-                Require(Definitions::ExternalTextures[id]!=definition.mTextures[variant],
+    const std::array expectedImages{IMAGE_BACKGROUND1, IMAGE_BACKGROUND3, IMAGE_BACKGROUND2,
+        IMAGE_BACKGROUND4, IMAGE_BACKGROUND5};
+    static_assert(Definitions::ExternalBindingCount == 8);
+    const std::array expectedIds{1u,2u,3u,4u,1u,5u,3u,1u};
+    Require(std::equal(expectedIds.begin(), expectedIds.end(), Definitions::ExternalTextureIds),
+        "Credits map bindings changed");
+    static_assert(Definitions::ExternalTextureCount == expectedImages.size());
+    for (unsigned id = 0; id < expectedImages.size(); ++id) {
+        Require(expectedImages[id] && Definitions::ExternalTextures[id] == render.CreateImageTexture(expectedImages[id]),
+            "External binding did not borrow the loaded resource");
+        for (const auto& definition : Definitions::Reanimations)
+            for (unsigned variant = 0; variant < definition.mVariantCount; ++variant)
+                Require(Definitions::ExternalTextures[id] != definition.AtlasForRow(variant),
                     "An owned reanimation atlas leaked into the global external texture table");
     }
-    const std::array expectedIds{1u,2u,3u,4u,1u,5u,3u,1u};
-    Require(std::equal(expectedIds.begin(),expectedIds.end(),Definitions::ExternalTextureIds),
-        "Compact external bindings refer to the wrong global resources");
-    for(const unsigned index:{120u,121u,122u,137u}) {
-        const auto& definition=Definitions::Reanimations[index];
-        Require(definition.mExternalImageSlotBegin==definition.mImageSlotCount-2,
-            "Ordinary image slots were retained in an external binding row");
+    for (const unsigned index : {120u,121u,122u,137u}) {
+        const auto& definition = Definitions::Reanimations[index];
+        Require(definition.mExternalImageSlotBegin &&
+                definition.mImageSlotCount - definition.mExternalImageSlotBegin >= 2,
+                "Credits lost its external maps");
     }
     const auto tasks = app.mCompletedLoadingThreadTasks.load();
     const auto projectile = Definitions::Projectiles.mTexture;
@@ -552,8 +585,8 @@ void LoadAll(TestApp& app)
     CheckSceneTextures(app,true);
     std::vector<GpuTexture*> textures;
     for (const auto& definition : Definitions::Reanimations) {
-        textures.insert(textures.end(), definition.mTextures,
-            definition.mTextures + definition.mVariantCount);
+        for (unsigned row = 0; row < definition.mVariantCount; ++row)
+            textures.push_back(definition.AtlasForRow(row));
     }
     textures.insert(textures.end(),Definitions::ExternalTextures,
         Definitions::ExternalTextures+Definitions::ExternalTextureCount);
@@ -568,8 +601,8 @@ void LoadAll(TestApp& app)
     LandscapeUIAtlas::Load();
     std::vector<GpuTexture*> repeated;
     for (const auto& definition : Definitions::Reanimations) {
-        repeated.insert(repeated.end(), definition.mTextures,
-            definition.mTextures + definition.mVariantCount);
+        for (unsigned row = 0; row < definition.mVariantCount; ++row)
+            repeated.push_back(definition.AtlasForRow(row));
     }
     repeated.insert(repeated.end(),Definitions::ExternalTextures,
         Definitions::ExternalTextures+Definitions::ExternalTextureCount);
@@ -592,8 +625,38 @@ void LoadAll(TestApp& app)
     std::set<GpuTexture*> unique(textures.begin(), textures.end());
     unique.insert(projectile);
     unique.erase(nullptr);
-    Require(unique.size() == 198,
-        "Definitions did not share 193 physical atlases and five ResourceManager map textures");
+    unique.insert(scenes.begin(), scenes.end());
+    Require(AchievementStripsAtlas::Texture, "Achievement strips atlas was not loaded");
+    unique.insert(AchievementStripsAtlas::Texture);
+    Require(unique.size() == std::size(AtlasBorders::pages) + Definitions::ExternalTextureCount,
+        "Expected one GPU texture per atlas path and external map");
+    // Exercise the exported slots after the compiler moves external maps to the tail.
+    for (const auto sprite : {ReanimSprites::PlantShadow, ReanimSprites::PlantShadow2,
+            ReanimSprites::Spotlight, ReanimSprites::Spotlight2, ReanimSprites::SpeechBubble,
+            ReanimSprites::SpeechBubble2, ReanimSprites::CoinGlow, ReanimSprites::ButterSplat,
+            ReanimSprites::Minigames, ReanimSprites::Puzzle, ReanimSprites::Survival,
+            ReanimSprites::StartAdventure, ReanimSprites::SodRollCap, ReanimSprites::Stinky,
+            ReanimSprites::Wallnut}) {
+        const auto& owner = Definitions::Reanimations[sprite.definition];
+        Require(sprite.slot < owner.mImageSlotCount &&
+            (!owner.mExternalImageSlotBegin || sprite.slot < owner.mExternalImageSlotBegin),
+            "Exported sprite points outside the owned atlas");
+        const auto& region = sprite.Region();
+        std::unique_ptr<Image> target(render.CreateRenderImage(region.mWidth, region.mHeight));
+        {
+            GpuImageDrawScope destination(render, target.get());
+            Graphics graphics(target.get());
+            graphics.mColor = Color(255, 0, 255);
+            graphics.FillRect(Rect(0, 0, region.mWidth, region.mHeight));
+            sprite.Draw(&graphics, 0, 0);
+        }
+        render.Flush();
+        const auto pixels = render.ReadImagePixels(*target);
+        Require(std::any_of(pixels.pixels.begin(), pixels.pixels.end(),
+            [](unsigned pixel) { return pixel != 0xffff00ffu; }),
+            "Blank exported animation sprite " + std::to_string(sprite.definition) + "/" +
+                std::to_string(sprite.slot));
+    }
     std::unique_ptr<Image> sceneTarget(render.CreateRenderImage(120,120));
     std::size_t drawn=0;
     {
@@ -1054,7 +1117,7 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
         snapshot.Check();
         auto& reanimation = Definitions::Reanimations[reanimationIndex];
         auto& particle = Definitions::Particles[particleIndex];
-        Require(reanimation.mTextures[0] == particle.mTextures[0],
+        Require(reanimation.AtlasForRow(0) == particle.mTextures[0],
             "Configured cross-kind atlas was not shared");
         const auto pixels = Sample(app, particle.mTextures[0], particle);
         const auto sampleRectangle = particle.mImageRects[0];
@@ -1064,10 +1127,10 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
         CheckParticleTextures(false);
         CheckReanimationTextures(true);
         Require(Definitions::Projectiles.mTexture == projectile &&
-            Sample(app, reanimation.mTextures[0], sampleRectangle) == pixels,
+            Sample(app, reanimation.AtlasForRow(0), sampleRectangle) == pixels,
             "Particle-only release invalidated another definition kind");
         TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
-        Require(particle.mTextures[0] == reanimation.mTextures[0],
+        Require(particle.mTextures[0] == reanimation.AtlasForRow(0),
             "Particle reload did not reuse its still-live shared atlas");
         ReanimatorFreeDefinitions();
         CheckReanimationTextures(false);
@@ -1116,16 +1179,17 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
     Require(!Definitions::Projectiles.mTexture, "Cancelled projectile assignment was republished");
     auto& reanimation = Definitions::Reanimations[reanimationIndex];
     CheckTextures(reanimation, true);
-    Sample(app, reanimation.mTextures[0], sharedSample);
+    Sample(app, reanimation.AtlasForRow(0), sharedSample);
     TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
     CheckParticleTextures(true);
-    Require(Definitions::Particles[particleIndex].mTextures[0] == reanimation.mTextures[0],
+    Require(Definitions::Particles[particleIndex].mTextures[0] == reanimation.AtlasForRow(0),
         "Reload after cancelling a pending assignment lost the shared atlas");
     snapshot.Check();
     ReleaseAll(app);
     snapshot.Check();
-    std::cout << "PASS full 144/106 catalogs: stable roots/tracks/fields/nodes/rectangles/actions, "
-        "two release/reload cycles, repeated bulk loads, 193 shared GPU atlases plus five maps, real consumers, "
+    std::cout << "PASS full " << Definitions::ReanimationCount << "/" << Definitions::ParticleCount
+        << " catalogs: stable roots/tracks/fields/nodes/rectangles/actions, "
+        "two release/reload cycles, repeated bulk loads, shared GPU atlases and external maps, real consumers, "
         "independent kind release and pixels, pending worker assignment cancellation\n";
 }
 

@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "platform/ApplicationHost.h"
 #include <thread>
 #include <chrono>
@@ -5,7 +6,6 @@
 #include <cstdlib>
 #include "LawnApp.h"
 #include "Lawn/System/PendingSaveRecovery.h"
-#include "Lawn/BattleCardAtlas.h"
 #include "Sexy.TodLib/generated/ReanimVariantOptions.h"
 #include "misc/StableTime.h"
 #include "Lawn/Board.h"
@@ -165,7 +165,7 @@ LawnApp::LawnApp()
 	mDebugKeysEnabled = false;
 	mFullCompanyName = "PopCap Games";
 	mProdName = "PopCap\\PlantsVsZombies";
-    mProductVersion = "4.0.16alpha";
+    mProductVersion = "5.0";
 	std::string aTitleName = "pvz_perf";
 #ifdef _DEBUG
 	aTitleName += " BETA ";
@@ -204,7 +204,6 @@ LawnApp::~LawnApp()
 		mCloseRequest = true;
 	}
 	WaitForLoadingThread();
-    mBattleCardAtlas.reset();
 	if (mBoard)
 	{
 		WriteCurrentUserConfig();
@@ -1424,6 +1423,7 @@ void LawnApp::Init()
 
 	ReanimatorLoadDefinitions(gLawnReanimationArray, ReanimationType::NUM_REANIMS);
 	// Preload the loader-bar definitions before the loading thread starts.
+	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_SODROLL, true);
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_LOADBAR_SPROUT, true);
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_LOADBAR_ZOMBIEHEAD, true);
 }
@@ -3139,16 +3139,16 @@ void LawnApp::DrawCrazyDave(Graphics* g)
 
 	if (mCrazyDaveMessageText.size())
 	{
-		Image* aBubbleImage = IMAGE_STORE_SPEECHBUBBLE2;
+		auto bubble = ReanimSprites::SpeechBubble2;
 		int aPosX = 285;
 		int aPosY = 20;
 		if (GetDialog(Dialogs::DIALOG_STORE))
 		{
-			aBubbleImage = IMAGE_STORE_SPEECHBUBBLE;
+			bubble = ReanimSprites::SpeechBubble;
 			aPosX -= 180;
 			aPosY -= 78;
 		}
-		g->DrawImage(aBubbleImage, aPosX, aPosY);
+		bubble.Draw(g, aPosX, aPosY);
 
 		const SexyString& aBubbleText = mCrazyDaveMessageText;
 		Rect aRect(aPosX + 25, aPosY + 6, 233, 144);

@@ -107,6 +107,7 @@ bool RenderInterface::InitGPU()
 #endif
 	const GpuHdrParams hdr{gSexyAppBase->mScaleHDRPaperWhite,gSexyAppBase->mScaleHDRMaxNits,
         gSexyAppBase->mScaleHDRReinhardPaperNits,gSexyAppBase->mScaleHDRStrength};
+    gSexyAppBase->mGpuContext->resolution = gSexyAppBase->mResolution;
     mRenderer = GpuBackendDetail::CreateRenderer<BuildConfig::Graphics, GpuRenderer>(
         *gSexyAppBase->mGpuContext, mWidth, mHeight,
         shaderDir, gSexyAppBase->mScaleHDREnabled ? &hdr : nullptr);
@@ -188,6 +189,11 @@ bool RenderInterface::PreDraw()
 
 Image* RenderInterface::CreateRenderImage(int width, int height)
 {
+    return CreateRenderImage(width, height, 1);
+}
+
+Image* RenderInterface::CreateRenderImage(int width, int height, int pixelScale)
+{
 	RequireImageDimensions(mRenderer, width, height);
 	auto* image = new Image(gSexyAppBase);
 	try
@@ -199,7 +205,8 @@ Image* RenderInterface::CreateRenderImage(int width, int height)
 	image->mHasAlpha = true;
 	image->mForcedMode = true;
 	image->mRenderTarget = true;
-	image->mTexture = mRenderer->CreateRenderImage(width,height);
+	image->mTexture = mRenderer->CreateRenderImage(width, height, pixelScale);
+    image->mPixelScale = static_cast<std::uint8_t>(pixelScale);
 	if (!image->mTexture)
 		throw std::runtime_error("Render image allocation returned no GPU texture");
 	mImageSet.insert(image);
@@ -227,7 +234,13 @@ Image* RenderInterface::ProcessImage(Image* source,const GpuImageProcessing& pro
 	image->mWidth=processing.width;image->mHeight=processing.height;
 	image->mHasTrans=true;image->mHasAlpha=true;image->mForcedMode=true;
 	image->mRenderTarget=false;
-	image->mTexture=mRenderer->ProcessImage(original,processing);
+	image->mPixelScale = source->mPixelScale;
+    auto physical = processing;
+    physical.x *= source->mPixelScale;
+    physical.y *= source->mPixelScale;
+    physical.width *= source->mPixelScale;
+    physical.height *= source->mPixelScale;
+    image->mTexture=mRenderer->ProcessImage(original,physical);
 	if (!image->mTexture)
 		throw std::runtime_error("Image processing returned no GPU texture");
 	mImageSet.insert(image);
@@ -284,7 +297,7 @@ ImagePixels RenderInterface::ReadImagePixels(const Image& image)
 	auto* texture=CreateImageTexture(const_cast<Image*>(&image));
 	if (!texture) throw std::logic_error("Image has no GPU texture");
 	auto result=mRenderer->ReadTexturePixels(texture);
-	if (result.width!=image.mWidth || result.height!=image.mHeight)
+	if (result.width!=image.mWidth*image.mPixelScale || result.height!=image.mHeight*image.mPixelScale)
 		throw std::logic_error("GPU readback dimensions disagree with source image");
 	return result;
 }
@@ -632,7 +645,7 @@ GpuTexture* RenderInterface::CreateImageTexture(Image *image)
 		throw std::logic_error("Image has no loading payload for GPU upload");
 	image->CommitBits();
 	const auto& decoded=*image->mPendingDecoded;
-	if (decoded.mWidth!=image->mWidth || decoded.mHeight!=image->mHeight)
+	if (decoded.mWidth!=image->mWidth*image->mPixelScale || decoded.mHeight!=image->mHeight*image->mPixelScale)
 		throw std::logic_error("Image loading payload dimensions differ");
 	const bool fixTransparentEdges=decoded.HasComposition() &&
 		(image->mGpuSamplingFlags & GpuVertex::kAlphaEdgeFilter) != 0;
@@ -699,7 +712,7 @@ void RenderInterface::CloneUploadedImage(Image* target,const Image& source)
 	{
 		// A copied font/render image must remain a writable GPU target. Use a
 		// temporary render target rather than a sampled-only texture copy.
-		auto* clone=CreateRenderImage(source.mWidth,source.mHeight);
+		auto* clone=CreateRenderImage(source.mWidth,source.mHeight,source.mPixelScale);
 		try
 		{
 			{
@@ -736,7 +749,7 @@ void RenderInterface::CloneUploadedImage(Image* target,const Image& source)
 		catch (...) { delete clone; throw; }
 	}
 	RequireImageDimensions(mRenderer,source.mWidth,source.mHeight);
-	auto* copy=mRenderer->CopyTextureRegion(original,0,0,source.mWidth,source.mHeight);
+	auto* copy=mRenderer->CopyTexture(original);
 	if (!copy)
 		throw std::runtime_error("Image copy returned no GPU texture");
 	try

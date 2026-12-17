@@ -1125,10 +1125,10 @@ _Font* TodLoadCreditsFont()
 {
     if (gSexyAppBase == nullptr || gSexyAppBase->mResourceManager == nullptr)
         return nullptr;
-    if (!FONT_BRIANNETOD32 &&
+    if (!FONT_BRIANNETOD32PLAIN &&
         !gSexyAppBase->mResourceManager->TodLoadResources(ResourceGroupId::DelayLoad_Credits))
         return nullptr;
-    return FONT_BRIANNETOD32;
+    return FONT_BRIANNETOD32PLAIN;
 }
 
 bool TodLoadNextResource()

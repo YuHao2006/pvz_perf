@@ -280,6 +280,12 @@ void TodTriangleGroup::AddTriangle(Graphics* g, Image* theImage, const SexyMatri
 
 void TodTriangleGroup::AddTriangle(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect)
 {
+	AddTriangle(g, texture, theMatrix, theClipRect, theColor, theDrawMode, theSrcRect,
+		-theSrcRect.mWidth * 0.5f, -theSrcRect.mHeight * 0.5f);
+}
+
+void TodTriangleGroup::AddTriangle(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect, float x, float y)
+{
 	if (theClipRect.mWidth <= 0 || theClipRect.mHeight <= 0) return;
 	TOD_ASSERT(texture.mTexture != nullptr);
 
@@ -295,8 +301,6 @@ void TodTriangleGroup::AddTriangle(Graphics* g, const TextureSource& texture, co
 	mClipRect = theClipRect;
 
 	SexyVector2 p[4];
-	float x = -theSrcRect.mWidth * 0.5f;
-	float y = -theSrcRect.mHeight * 0.5f;
 	p[0].x = x;
 	p[0].y = y;
 	p[1].x = x;

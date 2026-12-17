@@ -59,7 +59,7 @@ def package(args):
             raise FileNotFoundError(path)
         files[name] = path
 
-    for name in ("pvz_perf.exe", "main.pak64", "bass.dll"):
+    for name in ("pvz_perf.exe", "bass.dll"):
         include(release / name, name)
     if modern:
         for name in (("dxcompiler.dll", "dxil.dll", "start-lp14.cmd") if args.backend == "d3d12" else ("start-lp14.cmd",)):
@@ -104,9 +104,9 @@ def package(args):
         "This build writes PVZDAT64 v6.2 level saves (schema 0x1074C).\n"
         "Opening a level with a recognized incompatible checkpoint deletes that checkpoint and starts a new game.\n"
         "users.dat summaries and PVZUSR64 v13 player details retain their existing formats.\n"
-        "This main.pak64 uses generated reanim/particle definitions and current offline atlases. Update EXE and PAK64 together.\n"
+        "Download the matching 600p, 1200p or 2400p main.pak64 separately.\n"
         "Do not mix old and new executables, definition files or resource packages.\n\n"
-        "Extract the entire archive into a fresh writable directory, then run pvz_perf.exe.\n"
+        "Extract the archive into a writable directory and place main.pak64 next to pvz_perf.exe before launching.\n"
         "data/ contains the generated PerfTest completed profile and canonical endless baseline.\n"
         "retail/ contains equivalent original-format saves; see TEST-SAVES.txt when present.\n"
         "No personal settings or progressed personal saves are included.\n"

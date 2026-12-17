@@ -269,16 +269,18 @@ def package(args: argparse.Namespace) -> dict:
     require(executable.is_file() and elf(executable), f"Missing ELF executable: {executable}")
     require((source / "libbass.so").is_file() and elf(source / "libbass.so"),
             "Release must already contain dynamic libbass.so")
-    require((source / "main.pak64").is_file() and (source / "shaders").is_dir(),
-            "Release must contain main.pak64 and shaders/ for loader-relative resource paths")
-    source_hashes = {str(p.relative_to(source)): digest(p)
-                     for p in source.rglob("*") if p.is_file()}
+    require((source / "shaders").is_dir(), "Release must contain shaders/")
+    def release_hashes():
+        return {str(p.relative_to(source)): digest(p)
+                for p in source.rglob("*") if p.is_file() and p.suffix != ".pak64"}
+
+    source_hashes = release_hashes()
     loader, infos, aliases, provenance = collect(source, executable)
     dependency_hashes = {p: digest(p) for p in infos}
     # Stage beside the final destination; failures never leave a plausible final package.
     with tempfile.TemporaryDirectory(prefix=".linux-runtime-", dir=output.parent) as temporary:
         stage = Path(temporary) / "package"
-        shutil.copytree(source, stage, symlinks=False)
+        shutil.copytree(source, stage, symlinks=False, ignore=shutil.ignore_patterns("*.pak64"))
         (stage / "env").mkdir()
         file_sources = {str(p.relative_to(stage)): str(source / p.relative_to(stage))
                         for p in stage.rglob("*") if p.is_file()}
@@ -363,9 +365,7 @@ exec "$root/env/LOADER" --inhibit-cache --inhibit-rpath '' --library-path "$root
         }
         (stage / "runtime-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n",
                                                    encoding="utf-8")
-        final_hashes = {str(p.relative_to(source)): digest(p)
-                        for p in source.rglob("*") if p.is_file()}
-        require(final_hashes == source_hashes,
+        require(release_hashes() == source_hashes,
                 "Release changed during packaging; wait for builds to finish")
         require(all(digest(p) == expected for p, expected in dependency_hashes.items()),
                 "System/build dependency changed during packaging; retry on a stable host")

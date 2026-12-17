@@ -1,6 +1,7 @@
 #include <metal_stdlib>
 #include "../MetalShaderTypes.h"
 using namespace metal;
+#include "present.h"
 
 // Native port of game_hdr.hlsl/game_hdr_ps.hlsl. All curve constants and
 // operation order are retained; input is encoded SDR, output is Rec.2020 PQ.
@@ -124,5 +125,5 @@ fragment float4 pvz_hdr_fragment(MetalPresentVaryings input [[stage_in]],
     texture2d<float> source [[texture(0)]],
     sampler sourceSampler [[sampler(0)]])
 {
-    return pvz_hdr_convert(source.sample(sourceSampler, input.uv).rgb * input.color.rgb, p);
+    return pvz_hdr_convert(pvz_sample_scene(source, sourceSampler, input.uv).rgb * input.color.rgb, p);
 }

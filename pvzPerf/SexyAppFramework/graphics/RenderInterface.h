@@ -89,6 +89,7 @@ public:
     void ResizeScene(int width, int height);
 	[[nodiscard("caller owns the returned Image")]]
 	Image* CreateRenderImage(int width, int height);
+    Image* CreateRenderImage(int width, int height, int pixelScale);
 	[[nodiscard("assign the returned GPU pointer to the shared atlas binding")]]
 	GpuTexture* UploadAtlasTexture(ImageLib::Image*& decoded);
 	void FreeAtlasTextures();

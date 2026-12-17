@@ -1,16 +1,17 @@
 # 场景图集 DSL
 
-`scene_atlas.py` 离线解析场景图片和局部 view，生成 atlas PNG 与 C++ 静态 UV 区域。
+`pvz-resource-build` 离线解析场景图片和局部 view，生成 atlas PNG 与 C++ 静态 UV 区域。
 游戏只持有最终 GPU 指针和 `TextureRegion`，不解析 DSL，不读取场景行为 compiled，
 不通过资源 SymbolId 查图。
 
-当前作者文件位于 `assets/definitions/ui/`：Magnet、Almanac、Achievements、
+当前作者文件位于 `assets/definitions/ui/`：Magnet、Almanac、Achievements、AchievementStrips、
 DesktopUI 和 LandscapeUI 各有 `.atlas.dsl`。CommonUI 的共用按钮、对话框和蓝色选择框
-由 `tools/scene_atlas.py` 的显式源表描述。旧 FixedUI 已拆分，不是当前生成接口。
+由 `pvz-resource-build` 的显式源表描述。旧 FixedUI 已拆分，不是当前生成接口。
 
 | 模块 | 用途 |
 | --- | --- |
 | Magnet、Almanac、Achievements | 磁铁物件、图鉴、成就 |
+| AchievementStrips | 成就页九张横幅。三张全宽，六张按两档母图共同可见范围对称裁边 |
 | CommonUI | 两种布局共用 |
 | DesktopUI | 电脑布局专用 |
 | LandscapeUI | 横板布局专用 |

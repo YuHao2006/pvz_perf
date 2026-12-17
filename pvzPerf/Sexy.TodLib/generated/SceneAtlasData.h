@@ -32,6 +32,8 @@ enum class Sprite : std::uint16_t {
 };
 inline constexpr std::size_t Count = 21;
 extern const Sexy::TextureRegion Images[Count];
+extern const Sexy::Rect Crops[Count];
+extern const Sexy::Rect Canvases[Count];
 extern const float Scales[Count];
 void Load();
 void Free();
@@ -92,47 +94,59 @@ void Free();
 namespace AchievementsAtlas {
 extern Sexy::GpuTexture* Texture;
 enum class Sprite : std::uint16_t {
+    ACHEESEMENTS_BACK_HIGHLIGHT = 0,
+    ACHEESEMENTS_MORE_ROCK = 1,
+    ACHEESEMENTS_MORE_BUTTON = 2,
+    ACHEESEMENTS_MORE_BUTTON_HIGHLIGHT = 3,
+    ACHEESEMENTS_TOP_BUTTON = 4,
+    ACHEESEMENTS_TOP_BUTTON_HIGHLIGHT = 5,
+    ICON_0 = 6,
+    ICON_1 = 7,
+    ICON_2 = 8,
+    ICON_3 = 9,
+    ICON_4 = 10,
+    ICON_5 = 11,
+    ICON_6 = 12,
+    ICON_7 = 13,
+    ICON_8 = 14,
+    ICON_9 = 15,
+    ICON_10 = 16,
+    ICON_11 = 17,
+    ICON_12 = 18,
+    ICON_13 = 19,
+    ICON_14 = 20,
+    ICON_15 = 21,
+    ICON_16 = 22,
+    ICON_17 = 23,
+    ICON_18 = 24,
+    ICON_19 = 25,
+    Count = 26,
+};
+inline constexpr std::size_t Count = 26;
+extern const Sexy::TextureRegion Images[Count];
+extern const Sexy::Rect Crops[Count];
+inline constexpr std::size_t IconCount = 20;
+extern const Sexy::TextureRegion Icons[IconCount];
+void Load();
+void Free();
+}
+namespace AchievementStripsAtlas {
+extern Sexy::GpuTexture* Texture;
+enum class Sprite : std::uint16_t {
     SELECTORSCREEN_ACHIEVEMENTS_BG = 0,
-    ACHEESEMENTS_BEJEWELED = 1,
-    ACHEESEMENTS_BOOKWORM = 2,
-    ACHEESEMENTS_CHINA = 3,
-    ACHEESEMENTS_CHUZZLE = 4,
-    ACHEESEMENTS_HOLE_TILE = 5,
+    ACHEESEMENTS_CHINA = 1,
+    ACHEESEMENTS_HOLE_TILE = 2,
+    ACHEESEMENTS_BEJEWELED = 3,
+    ACHEESEMENTS_BOOKWORM = 4,
+    ACHEESEMENTS_CHUZZLE = 5,
     ACHEESEMENTS_PEGGLE = 6,
     ACHEESEMENTS_PIPE = 7,
     ACHEESEMENTS_ZUMA = 8,
-    ACHEESEMENTS_BACK_HIGHLIGHT = 9,
-    ACHEESEMENTS_MORE_ROCK = 10,
-    ACHEESEMENTS_MORE_BUTTON = 11,
-    ACHEESEMENTS_MORE_BUTTON_HIGHLIGHT = 12,
-    ACHEESEMENTS_TOP_BUTTON = 13,
-    ACHEESEMENTS_TOP_BUTTON_HIGHLIGHT = 14,
-    ICON_0 = 15,
-    ICON_1 = 16,
-    ICON_2 = 17,
-    ICON_3 = 18,
-    ICON_4 = 19,
-    ICON_5 = 20,
-    ICON_6 = 21,
-    ICON_7 = 22,
-    ICON_8 = 23,
-    ICON_9 = 24,
-    ICON_10 = 25,
-    ICON_11 = 26,
-    ICON_12 = 27,
-    ICON_13 = 28,
-    ICON_14 = 29,
-    ICON_15 = 30,
-    ICON_16 = 31,
-    ICON_17 = 32,
-    ICON_18 = 33,
-    ICON_19 = 34,
-    Count = 35,
+    Count = 9,
 };
-inline constexpr std::size_t Count = 35;
+inline constexpr std::size_t Count = 9;
 extern const Sexy::TextureRegion Images[Count];
-inline constexpr std::size_t IconCount = 20;
-extern const Sexy::TextureRegion Icons[IconCount];
+extern const Sexy::Rect Crops[Count];
 void Load();
 void Free();
 }
@@ -325,16 +339,22 @@ enum class Sprite : std::uint16_t {
     TOUCH_FRAME_TR = 25,
     TOUCH_FRAME_BL = 26,
     TOUCH_FRAME_BR = 27,
-    DIALOG_BAKED_NORMAL = 28,
-    DIALOG_BAKED_TALL = 29,
-    Count = 30,
+    SEED_CARD_54 = 28,
+    SEED_CARD_55 = 29,
+    SEED_CARD_56 = 30,
+    SEED_CARD_57 = 31,
+    SEED_CARD_58 = 32,
+    SEED_CARD_59 = 33,
+    DIALOG_BAKED_NORMAL = 34,
+    DIALOG_BAKED_TALL = 35,
+    Count = 36,
 };
-inline constexpr std::size_t Count = 30;
+inline constexpr std::size_t Count = 36;
 extern const Sexy::TextureRegion Images[Count];
 inline constexpr bool HasBakedDialogs=true;
 extern const Sexy::TextureRegion BakedDialogs[2];
-inline constexpr bool HasSeedCards=false;
-extern const Sexy::TextureRegion SeedCards[53];
+inline constexpr bool HasSeedCards=true;
+extern const Sexy::TextureRegion SeedCards[60];
 void Load();
 void Free();
 }

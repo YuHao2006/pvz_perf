@@ -124,12 +124,15 @@ concept HasRetiredImageState = requires(T& image) { image.mPurgeBits; }
 
 // Definitions embed the borrowed GPU pointer; frames/emitters keep the same
 // pointer-free inline region. Drawing needs no image wrapper dereference.
-static_assert(std::is_same_v<decltype(ReanimatorDefinition::mTextures),Sexy::GpuTexture**>);
+static_assert(std::is_same_v<decltype(ReanimatorDefinition::mTexture),Sexy::GpuTexture*>);
 static_assert(std::is_same_v<decltype(TodParticleDefinition::mTextures),Sexy::GpuTexture**>);
 static_assert(!HasAtlasWrapper<ReanimatorDefinition>);
 static_assert(!HasAtlasWrapper<TodParticleDefinition>);
 static_assert(!HasDefinitionAtlasDimensions<ReanimatorDefinition>);
 static_assert(!HasDefinitionAtlasDimensions<TodParticleDefinition>);
+static_assert(sizeof(Sexy::TextureRegion) == 24);
+static_assert(sizeof(ReanimRegion) == 36);
+static_assert(sizeof(ParticleRegion) == 36);
 static_assert(!HasPixelSourceOrigin<Sexy::TextureRegion>);
 static_assert(!HasTextureSourceDimensions<Sexy::TextureSource>);
 static_assert(std::is_same_v<decltype(Sexy::TextureRegion::mU0),float>);
@@ -150,10 +153,10 @@ static_assert(!HasImageOverrideApi<Reanimation>);
 static_assert(!HasImageOverrideApi<TodParticleCluster>);
 static_assert(!HasImageOverrideApi<TodParticleEmitter>);
 static_assert(std::is_same_v<decltype(Reanimation::mVariant), std::uint32_t>);
-static_assert(std::is_same_v<decltype(ReanimatorDefinition::mImageRects), const Sexy::TextureRegion*>);
+static_assert(std::is_same_v<decltype(ReanimatorDefinition::mImageRects), const ReanimRegion*>);
 static_assert(std::is_same_v<decltype(TodEmitterDefinition::mImageRectOffset), std::uint32_t>);
 static_assert(std::is_same_v<decltype(TodParticleCluster::mVariant), std::uint32_t>);
-static_assert(std::is_same_v<decltype(TodParticleDefinition::mImageRects), const Sexy::TextureRegion*>);
+static_assert(std::is_same_v<decltype(TodParticleDefinition::mImageRects), const ParticleRegion*>);
 
 // These are API/ownership boundaries, not a mirrored GPU field layout.
 // Positive draw controls also ensure a missing/renamed API cannot make the

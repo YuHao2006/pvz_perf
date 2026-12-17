@@ -387,9 +387,6 @@ void SexyAppBase::SwitchScreenMode(bool windowed, bool force)
     auto& render = *mDDInterface->mRenderInterface;
     render.Flush();
     SetWindowFullscreen(!windowed);
-    if (windowed) {
-        ResizeWindowClient(render.mRenderer->sceneWidth,render.mRenderer->sceneHeight);
-    }
     mIsWindowed = windowed;
     mIsPhysWindowed = true;
     mWidgetManager->MarkAllDirty();

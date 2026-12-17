@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "GameButton.h"
 #include "LawnApp.h"
@@ -16,9 +17,9 @@ static Color gGameButtonColors[6] = { Color(0, 0, 0), Color(0, 0, 0), Color(0, 0
 static void DrawStoneButton(Graphics* g, int x, int y, int theWidth, int theHeight, bool isDown, bool isHighLighted, const SexyString& theLabel)
 {
 	using enum CommonUIAtlas::Sprite;
-	const TextureRegion& left = CommonUIAtlas::Images[static_cast<size_t>(isDown ? BUTTON_DOWN_LEFT : BUTTON_LEFT)];
-	const TextureRegion& middle = CommonUIAtlas::Images[static_cast<size_t>(isDown ? BUTTON_DOWN_MIDDLE : BUTTON_MIDDLE)];
-	const TextureRegion& right = CommonUIAtlas::Images[static_cast<size_t>(isDown ? BUTTON_DOWN_RIGHT : BUTTON_RIGHT)];
+	const TextureRegion& left = CommonUIAtlas::Images[static_cast<size_t>(BUTTON_LEFT)];
+	const TextureRegion& middle = CommonUIAtlas::Images[static_cast<size_t>(BUTTON_MIDDLE)];
+	const TextureRegion& right = CommonUIAtlas::Images[static_cast<size_t>(BUTTON_RIGHT)];
 	const Sexy::TextureSource texture{CommonUIAtlas::Texture, 0};
 	int aFontX = x;
 	int aFontY = y;
@@ -28,6 +29,9 @@ static void DrawStoneButton(Graphics* g, int x, int y, int theWidth, int theHeig
 		aFontX++;
 		aFontY++;
 		aImageX++;
+		// 1073's pressed artwork is the normal image shifted down one pixel.
+		// Reuse its atlas regions instead of storing another three images.
+		y++;
 	}
 
 	int aRepeat = (theWidth - left.mWidth - right.mWidth) / middle.mWidth;
@@ -391,6 +395,13 @@ void NewLawnButton::Draw(Graphics* g)
 	if (mBtnNoDraw)
 		return;
 
+    const bool hasNormal = mNormalSprite || HaveButtonImage(mButtonImage, mNormalRegion);
+    const auto drawNormal = [&](int x, int y) {
+        if (mNormalSprite)
+            mNormalSprite->Draw(g, x, y);
+        else
+            DrawButtonImage(g, mButtonImage, mNormalRegion, x, y);
+    };
 	bool isDown = (mIsDown && mIsOver && !mDisabled) ^ mInverted;
 	int aFontX = mTextOffsetX + mTranslateX;
 	int aFontY = mTextOffsetY + mTranslateY;
@@ -412,16 +423,16 @@ void NewLawnButton::Draw(Graphics* g)
 			DrawButtonImage(g, mDisabledImage, mDisabledRegion, mButtonOffsetX, mButtonOffsetY);
 		else if (mOverAlpha > 0.0f && HaveButtonImage(mOverImage, mOverRegion))
 		{
-			if (HaveButtonImage(mButtonImage, mNormalRegion) && mOverAlpha < 1.0f)  // 未完全过渡结束
-				DrawButtonImage(g, mButtonImage, mNormalRegion, mButtonOffsetX, mButtonOffsetY);
+			if (hasNormal && mOverAlpha < 1.0f)  // 未完全过渡结束
+				drawNormal(mButtonOffsetX, mButtonOffsetY);
 
 			g->mColor.mAlpha = mOverAlpha * 255;
 			DrawButtonImage(g, mOverImage, mOverRegion, mButtonOffsetX, mButtonOffsetY);
 		}
 		else if ((mIsOver || mIsDown) && HaveButtonImage(mOverImage, mOverRegion))
 			DrawButtonImage(g, mOverImage, mOverRegion, mButtonOffsetX, mButtonOffsetY);
-		else if (HaveButtonImage(mButtonImage, mNormalRegion))
-			DrawButtonImage(g, mButtonImage, mNormalRegion, mButtonOffsetX, mButtonOffsetY);
+		else if (hasNormal)
+			drawNormal(mButtonOffsetX, mButtonOffsetY);
 
 		g->mColorizeImages = false;
 		if (mIsOver)
@@ -444,7 +455,7 @@ void NewLawnButton::Draw(Graphics* g)
 		else if (HaveButtonImage(mOverImage, mOverRegion))
 			DrawButtonImage(g, mOverImage, mOverRegion, mButtonOffsetX + mTranslateX, mButtonOffsetY + mTranslateY);
 		else
-			DrawButtonImage(g, mButtonImage, mNormalRegion, mButtonOffsetX + mTranslateX, mButtonOffsetY + mTranslateY);
+			drawNormal(mButtonOffsetX + mTranslateX, mButtonOffsetY + mTranslateY);
 
 		g->mColorizeImages = false;
 		g->mFont = mHiliteFont ? mHiliteFont : mFont;
@@ -465,14 +476,15 @@ bool NewLawnButton::IsPointVisible(int x, int y)
 
 //0x448BC0
 // GOTY @Patoke: 0x44B810
-NewLawnButton* MakeNewButton(int theId, ButtonListener* theListener, const SexyString& theText, _Font* theFont, Image* theImageNormal, Image* theImageOver, Image* theImageDown)
+NewLawnButton* MakeNewButton(int theId, ButtonListener* theListener, const SexyString& theText, _Font* theFont, Image* theImageNormal, Image* theImageOver, Image* theImageDown, const ReanimSprite* normalSprite)
 {
 	NewLawnButton* aButton = new NewLawnButton(nullptr, theId, theListener);
 	aButton->SetFont(theFont == nullptr ? Sexy::FONT_BRIANNETOD12 : theFont);
 	aButton->mLabel = theText;
 
-	aButton->mWidth = theImageNormal->mWidth;
-	aButton->mHeight = theImageNormal->mHeight;
+	aButton->mNormalSprite = normalSprite;
+    aButton->mWidth = normalSprite ? normalSprite->Region().mCanvasWidth : theImageNormal->mWidth;
+	aButton->mHeight = normalSprite ? normalSprite->Region().mCanvasHeight : theImageNormal->mHeight;
 	aButton->mButtonImage = theImageNormal;
 	aButton->mDownImage = theImageDown;
 	aButton->mOverImage = theImageOver;

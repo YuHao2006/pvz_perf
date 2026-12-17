@@ -77,8 +77,8 @@ void PoolEffect::PoolEffectDraw(Sexy::Graphics* g, bool theIsNight)
     // the draw parameters retain the existing phase and clock behavior.
     const double phase=static_cast<double>(static_cast<unsigned long long>(mSampleTimeNs - mBirthTimeNs) % 1'584'000'000'000ull)*2*PI;
     Sexy::GpuPoolParams params{};
-    params.width=720.0f;
-    params.height=159.0f;
+    params.width=float(IMAGE_POOL->mWidth);
+    params.height=float(IMAGE_POOL->mHeight);
     params.transX=g->mTransX;
     params.transY=g->mTransY;
     params.time1=float(phase/8'000'000'000.0);

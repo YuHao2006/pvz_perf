@@ -20,7 +20,8 @@
             android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".SaveEditorActivity" android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboard|keyboardHidden" />
-        <activity android:name=".LauncherActivity" android:resizeableActivity="true" android:exported="true">
+        <activity android:name=".LauncherActivity" android:resizeableActivity="true" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

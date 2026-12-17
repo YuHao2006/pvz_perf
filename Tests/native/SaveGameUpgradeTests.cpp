@@ -83,6 +83,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     std::cout << "Fixture: initialize native renderer" << std::endl;
     app.mPrimaryThreadId = CurrentNativeThreadIdentity();
     app.mScaleHDREnabled = false;
+    Require(gPakInterface && gPakInterface->AddPakFile(pak), "Cannot mount resource package");
+    app.mResolution = Sexy::RenderResolution::FromPackage();
+    std::cout << "Fixture: pack height " << app.mResolution.height << std::endl;
     app.mNoSoundNeeded = true;
     app.mWidth = 800;
     app.mHeight = 600;
@@ -106,9 +109,6 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     app.mDDInterface = new Sexy::DDInterface(&app);
     Require(app.mDDInterface->Init(window.handle, true) == Sexy::DDInterface::RESULT_OK,
         "Cannot initialize hidden native renderer");
-    // Match LawnApp::InitHook before any resource image is queued or uploaded.
-    std::cout << "Fixture: mount package and parse manifest" << std::endl;
-    Require(gPakInterface && gPakInterface->AddPakFile(pak), "Cannot mount resource package");
     if (!app.mResourceManager->ParseResourcesFile("compiled/resources.compiled"))
     {
         const auto& error = app.mResourceManager->mError;

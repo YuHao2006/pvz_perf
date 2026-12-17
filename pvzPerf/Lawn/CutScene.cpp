@@ -1,4 +1,3 @@
-#include "BattleCardAtlas.h"
 #include "EffectSystem.h"
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "Board.h"
@@ -1487,7 +1486,6 @@ void CutScene::StartSeedChooser()
 
 void CutScene::EndSeedChooser()
 {
-    PrepareBattleCardAtlas(*mBoard);
 	mApp->mSeedChooserScreen->mMouseVisible = false;
 	mSeedChoosing = false;
 	mCutsceneTimeNs = MovieTimeNs(mCrazyDaveTime + TimeSeedChoserSlideOnEnd + 10);

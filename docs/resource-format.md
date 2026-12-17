@@ -1,6 +1,6 @@
 # Static definitions, CPU particles and NRSC4 resources
 
-This page describes the current runtime resource contract and the retained offline interchange formats. Reanimation and projectile behavior is generated as static C++ data; particles load complete PTC1 CPU records. Definitions share behavior and select an appearance row with its atlas pointer and final UVs. Reanimation/particle evaluation and drawing preparation run on the CPU; there are no GRU1/PGP1 GPU animation records in the runtime package.
+This page describes the current runtime resource contract and the retained offline interchange formats. Reanimation and projectile behavior is generated as static C++ data; particles load complete PTC1/PTC2 CPU records. Definitions share behavior and select an appearance row with its atlas pointer and final UVs. Reanimation/particle evaluation and drawing preparation run on the CPU; there are no GRU1/PGP1 GPU animation records in the runtime package.
 
 ## Runtime sampling contract
 
@@ -59,7 +59,7 @@ reproduction; it is not a production build input or runtime texture registry.
 The projectile DSL frontend accepts the existing fourteen `ProjectileType`
 names, PNG source paths and finite positive float scales. The compiler outputs
 source metadata, then the common atlas pipeline packs the thirteen unique
-images, extrudes two pixels, and emits one atlas PNG. The fire pea has no direct
+images, reserves one logical pixel between neighbors, and emits one atlas PNG. The fire pea has no direct
 image; normal and zombie pea currently share a source, but mods may give them
 different PNGs. The DSL also specifies day/night shadow source crops.
 
@@ -96,7 +96,7 @@ Each definition's sampling rows are one dense `TextureRegion[]`, indexed as
 `variant * slots + imageSlot`. Reanimation roots and eight `ReanimData*.cpp`
 shards retain static tracks, transforms, UVs, option transitions and precomputed
 attacher action ranges. The final resource compilation pass runs
-`tools/compile-particle-layout.py` on the ordered particle catalog and PTC1
+`tools/compile-particle-layout.py` on the ordered particle catalog and PTC1/PTC2
 streams. It generates `ParticleLayout.h` with exclusive ranges and
 `ParticleCurves.inc` with bit-identical curves interned as read-only C++ nodes.
 The loader fills shared emitter and field arrays, verifies each curve against
@@ -111,18 +111,27 @@ of a release with the same generated catalog and layout.
 
 ## Compiled particle CPU records
 
-Particle roots contain all CPU simulation and drawing tracks. PTC1 is an explicit little-endian stream, without native pointers or copied C++ aggregates. Appearance rows share the root's emitter, field and track arrays.
+Particle roots contain all CPU simulation and drawing tracks. PTC1/PTC2 is an explicit little-endian stream, without native pointers or copied C++ aggregates. Appearance rows share the root's emitter, field and track arrays.
 
 Each `compiled/particle-runtime/<root>.compiled` contains:
 
 | Section | Layout |
 | --- | --- |
-| Header | six u32: `PTC1` (`0x31435450`), emitter-name count, emitter-name registry hash, emitter count, variant count, slots per variant |
+| Header | six u32: `PTC1` (`0x31435450`) or `PTC2` (`0x32435450`), emitter-name count, emitter-name registry hash, emitter count, variant count, slots per variant |
 | Emitter header | nine words: u32 region offset/count; i32 image frames, animated, flags; u32 emitter type, name ID, duration-target index, render-track mask. Target `0xffffffff` means none |
 | Emitter tracks and fields | 22 system tracks, particle-field array, system-field array, then 16 particle tracks in `TodEmitterDefinition` declaration order |
 | Track | u32 node count followed by `{f64 time; f32 low,high; u32 curve,distribution}` nodes, 24 bytes each |
 | Field array | u32 count followed by `{u32 type; Track x; Track y}` records; at most four |
 | Each variant | u32 atlas width, height and UTF-8 path byte count; path bytes with no terminator; then one `{f32 U0,V0,U1,V1; i32 width,height}` per slot |
+
+PTC2 adds four signed 32-bit values per slot after width and height. These
+store the trim origin and trimmed dimensions on the original logical canvas.
+Zero trim dimensions designate a full sprite. Clipping uses the original canvas
+before intersecting the stored rectangle. The atlas uses the cropped pixels
+directly for all resolutions. The crop ledger in `config/assets/definitions/packed-masters.json`
+lists canvas width, canvas height, left, top, packed width and packed height.
+The asset library supplies reviewed masters and edition-specific files under
+`variants/pvz_perf/source-art/packed-masters/{1x,4x}`.
 
 Defaults are filled offline. Authored time fractions are converted to double
 once during compilation, preserving values such as `1/3` without decimal
@@ -149,12 +158,20 @@ that image. The default row uses the root name, and generated reanimation appear
 `<Root>_V<index>` with an eight-digit decimal index. Explicit groups instead use
 `compiled/atlases/<group>.atlas.png`. These paths are literal calls generated
 in `GeneratedDefinitionLoading.cpp` for reanimations or length-prefixed strings
-inside PTC1 for particles.
+inside PTC1/PTC2 for particles.
 Loading code assigns the definition's texture bindings directly.
-An image-free row has no PNG and uses empty UV regions. Particle and reanimation
-roots retain `mTextures`, indexed by appearance, plus a flat `mImageRects`
-table of `TextureRegion` values indexed by appearance and image slot. They do not
-retain per-appearance atlas dimensions. A particle emitter
+An image-free row has no PNG and uses empty UV regions. With `direct_reanim_atlas(1)`, each reanimation definition binds its atlas
+once in `mTexture`. Only definitions spanning multiple atlas paths use the
+`mVariantTextures` array. Particle definitions use `mTextures` by appearance.
+Both keep a flat `mImageRects` table indexed by appearance and image slot.
+`reanim_sprite(alias root track_symbol)` exports a default-appearance sprite
+to ordinary drawing code. The compiler resolves its slot after external slots
+have moved to the end of the row. The generated handle reads the animation's
+current atlas and UVs on each draw, including after a release and reload.
+Load the owning animation before its first use, as the title screen does for
+`SodRoll`. Keep full-size level backgrounds in the resource manager and bind
+them with `shared-image` in the Credits animation definitions.
+A particle emitter
 stores an offset/count into each appearance row, while a shared reanimation
 transform stores one slot index. No image or atlas
 wrapper lies on the drawing path. A path-indexed loading registry
@@ -313,7 +330,7 @@ are not shipped. The source image name is an offline label, not a runtime
 image identity.
 
 The runtime loads one root's emitters, fields, tracks and flat UV-region rows
-from PTC1 and binds its textures for all appearances. Each system stores only
+from PTC1/PTC2 and binds its textures for all appearances. Each system stores only
 `mEffectType` and `mVariant`. An emitter's
 offset/count selects the same range within every row. Loading does not recurse
 through parent definitions, and update/drawing do not follow an inheritance
@@ -372,16 +389,21 @@ a replacement aggregate DSL.
 resource_build(1)
 sources(reanim "reanim/units/*.dsl")
 sources(particle "particles/particles/*.particle.dsl")
-atlas_defaults(solver exact max_side 4096 time_limit_seconds 60 workers 1 require_optimal false)
+atlas_defaults(solver exact padding 1 max_side 2048 time_limit_seconds 60 workers 1 require_optimal false)
 atlas(pea_family reanim:PeaShooter reanim:SnowPea)
 # A group can also mix reanim:Name and particle:Name.
 # Optional strict override: this group must prove its global minimum.
 atlas_settings(pea_family time_limit_seconds unlimited require_optimal true)
 ```
 
-Atlas width and height are independently bounded by **4096 pixels**, including
+Each sprite owns one logical pixel of padding on all four sides, including
+the outer edges of the atlas. Adjacent UV rectangles are separated by at least
+2 pixels at 600p, 4 at 1200p and 8 at 2400p. The loader extends each sprite's
+edge texels into its own padding before uploading the texture.
+
+Atlas width and height are independently bounded by **2048 pixels at 600p**, including
 padding. Both the native incumbent search and exact solver enforce this bound;
-a larger configured maximum is rejected. Existing layouts are revalidated under
+the 1200p and 2400p packages scale the same rectangles to limits of 4096 and 8192 respectively. Existing layouts are revalidated under
 the smaller bound. Completed bounded searches keep their actual FEASIBLE/UNKNOWN
 status and gap; a retained wider-domain proof is usable only if its layout fits.
 Oversized bitmap-font strips are folded at glyph boundaries during resource
@@ -487,8 +509,8 @@ and height maps its coordinates back before emitting the layout; this explores
 vertical filling without rotating any source image.
 The previous shelf layout remains a candidate, so compact packing cannot
 increase an individual atlas's area. Search is bounded and happens only during
-resource compilation. Python applies the selected coordinates and pixel
-extrusion; the game does no layout search.
+resource compilation. The offline compiler applies the selected coordinates.
+The game replicates edges during loading.
 
 ## Numeric resource load plans
 
@@ -620,8 +642,12 @@ The same behavior scalar/track/field allocations serve every appearance.
 No runtime parent path, image symbol ID, source handle, rows or columns are
 stored in these final particle records.
 
-Packing does not rotate images. Two pixels of replicated edge padding surround
-each packed image; padding is outside its rectangle. Old cookies and the
+Packing does not rotate images. The spacing between adjacent cells is 1, 2 or 4 physical
+pixels at 600p, 1200p or 2400p. Edge replication stays outside the UV rectangle.
+The packer leaves gutters transparent. The shared atlas loader uses the generated
+`AtlasBorders.h` table once per decoded page before upload. At 600p it replicates
+the right and bottom edges. Higher resolutions split the gutter equally between
+neighbors. Each 1200p tile is downsampled independently from its 2400p master. Old cookies and the
 IDP5/IDR5/IDV1 runtime particle representations are rejected; executable and
 package must be rebuilt together. Save conversion is independent and uses the
 explicit DAT64 v4 schema.
@@ -675,7 +701,7 @@ texture bindings do not by themselves establish a Vulkan performance gain.
 
 ## Whole-sheet scene atlases
 
-`tools/scene_atlas.py` compiles the Magnet, Almanac, Achievements, DesktopUI
+`pvz-resource-build` compiles the Magnet, Almanac, Achievements, AchievementStrips, DesktopUI
 and LandscapeUI DSLs plus a built-in CommonUI source list. CommonUI contains
 shared controls; DesktopUI and LandscapeUI contain layout-specific images.
 The generated manifest is authoritative for view and full-sheet counts.
@@ -685,7 +711,7 @@ pixel dimensions. It is not trimmed, split into frames, rotated or rearranged
 internally. Unreferenced parts of a sheet remain present. Multiple views of the
 same sheet use one packed copy. A local rectangle `[x,y,w,h]` becomes
 `[sheetOriginX+x,sheetOriginY+y,w,h]`; no view image or new source PNG is created.
-Two-pixel edge extrusion applies outside the sheet, without changing its interior.
+Edge extrusion applies outside the sheet, without changing its interior.
 The existing author's alpha composition policy is preserved before packing.
 
 Generated `SceneAtlasData.h/.cpp` defines the global namespaces `MagnetAtlas`,
@@ -709,7 +735,7 @@ assuming that icon entries occupy consecutive enum values.
 Scene source selection uses `sources(scene "ui/*.atlas.dsl")`; atlas members use
 `scene:Magnet`, `scene:Almanac`, `scene:Achievements`, `scene:CommonUI`,
 `scene:DesktopUI` and `scene:LandscapeUI`. CommonUI uses the built-in source list. These use the existing exact solver, native incumbent, geometry
-cache, no-rotation rule, two-pixel padding and 60-second budget per unit. Reports
+cache, no-rotation rule, one-pixel spacing and 60-second budget per unit. Reports
 retain proof status and gap; a bounded feasible result is not a proof of optimality.
 `SceneAtlasBindings.h` stores offline extent and full-sheet RGBA verification
 metadata. The offline generator normalizes view coordinates using that extent

@@ -54,6 +54,10 @@ void RenderInterface::StretchBlt(Image*, const Rect&, const Rect&, const Rect*, 
 {
     throw std::runtime_error("unexpected rendering");
 }
+void DrawAtlasImage(Graphics*, const TextureSource&, const TextureRegion&, float, float)
+{
+    throw std::runtime_error("unexpected rendering");
+}
 void Graphics::FillRect(int, int, int, int) { throw std::runtime_error("unexpected rendering"); }
 GpuTexture* RenderInterface::UploadAtlasTexture(ImageLib::Image*&) { throw std::runtime_error("unexpected atlas upload"); }
 void RenderInterface::FreeAtlasTextures() { throw std::runtime_error("unexpected atlas release"); }
@@ -79,7 +83,7 @@ void TodScaleRotateTransformMatrix(Sexy::SexyMatrix3&, float, float, float, floa
 TodTriangleGroup::TodTriangleGroup() {}
 void TodTriangleGroup::DrawGroup(Sexy::Graphics*) { throw std::runtime_error("unexpected rendering"); }
 void TodTriangleGroup::AddTriangle(Sexy::Graphics*, const Sexy::TextureSource&,
-    const Sexy::SexyMatrix3&, const Sexy::Rect&, const Sexy::Color&, int, const Sexy::TextureRegion&)
+    const Sexy::SexyMatrix3&, const Sexy::Rect&, const Sexy::Color&, int, const Sexy::TextureRegion&, float, float)
 {
     throw std::runtime_error("unexpected rendering");
 }

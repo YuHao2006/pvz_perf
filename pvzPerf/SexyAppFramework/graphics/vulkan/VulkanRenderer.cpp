@@ -48,6 +48,37 @@ unsigned int VulkanRenderer::benchmarkTriangles = 0, VulkanRenderer::benchmarkSc
 namespace {
 // Each frame slot owns one fixed geometry allocation; capacity exhaustion is an error.
 constexpr unsigned int kFrameVertexCapacity = 65536;
+
+VulkanClip FitGameSceneToSurface(int sceneWidth, int sceneHeight, int width, int height)
+{
+    // The game viewport rounds width to a logical pixel. The matching surface
+    // ratio can differ by half a logical pixel without needing a letterbox.
+    const auto difference = int64_t(width)*sceneHeight - int64_t(height)*sceneWidth;
+    if (difference*2 >= -int64_t(height) && difference*2 <= int64_t(height))
+        return {0,0,width,height};
+    return FitSceneToSurface(sceneWidth,sceneHeight,width,height);
+}
+
+
+VulkanClip ScenePixelExtent(const VulkanContext& window, int width, int height)
+{
+    const auto [w,h] = window.resolution.ScenePixels(width, height);
+    return {0, 0, w, h};
+}
+
+VkRect2D ScaleSceneScissor(VkRect2D rect, int width, int height, int pixelWidth, int pixelHeight)
+{
+    const auto scale = [](int64_t edge, int pixels, int logical) {
+        return int32_t(edge*pixels/logical);
+    };
+    const auto left = scale(rect.offset.x,pixelWidth,width);
+    const auto top = scale(rect.offset.y,pixelHeight,height);
+    const auto right = scale(int64_t(rect.offset.x)+rect.extent.width,pixelWidth,width);
+    const auto bottom = scale(int64_t(rect.offset.y)+rect.extent.height,pixelHeight,height);
+    return {{left,top},{uint32_t(right-left),uint32_t(bottom-top)}};
+
+}
+
 constexpr VkDeviceSize kFrameVertexBytes = VkDeviceSize{kFrameVertexCapacity} * sizeof(VulkanVertex);
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
 struct PackedColorVertex {
@@ -290,6 +321,7 @@ struct VulkanTexture {
     uint32_t slot = UINT32_MAX;
     VulkanTexture** slotOwner = nullptr;
     int width = 0, height = 0;
+    int drawingWidth=0, drawingHeight=0, pixelScale=1;
     VkFormat format = VK_FORMAT_B8G8R8A8_UNORM;
     uint32_t texelBytes = 4;
     // Sampled-descriptor layout: GENERAL for compute-written images (caustics),
@@ -366,6 +398,9 @@ struct VulkanRenderer::Impl {
     std::string poolShaderPath;
     std::optional<VulkanHdrParams> hdr;
     std::array<VkSampler, 4> samplers{};
+    VkSampler upscaleSampler{};
+    VkDescriptorSet upscaleSet{};
+    bool upscalePresentation = false;
 #if defined(PVZ_VULKAN_LEGACY)
     std::array<VkDescriptorSet,4> samplerSets{};
     std::vector<VkDescriptorSet> freeImageSets;
@@ -442,6 +477,7 @@ struct VulkanRenderer::Impl {
     // 即可无等待覆写（单在途批约束下，环回时旧批必已完成）。
     std::vector<std::unique_ptr<Buffer>> stagingRing;
     size_t stagingIndex = 0;
+    bool uploadedSinceDisplayFrame = false;
     static constexpr size_t kStagingRingSize = 4;
     Buffer* Staging() { return stagingIndex < stagingRing.size() ? stagingRing[stagingIndex].get() : nullptr; }
     // 管线缓存：Adreno 单条几何/计算管线编译秒级（12 条 GS 管线曾冻结
@@ -616,6 +652,7 @@ struct VulkanRenderer::Impl {
         if (mixedSpriteFragmentShader) vkDestroyShaderModule(device,mixedSpriteFragmentShader,nullptr);
         if (hdrFragmentShader) vkDestroyShaderModule(device, hdrFragmentShader, nullptr);
         for (auto pool : pools) vkDestroyDescriptorPool(device, pool, nullptr);
+        if (upscaleSampler) vkDestroySampler(device, upscaleSampler, nullptr);
         for (auto sampler : samplers) if (sampler) vkDestroySampler(device, sampler, nullptr);
 #if !defined(PVZ_VULKAN_LEGACY)
         if (textureArrayPool) vkDestroyDescriptorPool(device, textureArrayPool, nullptr);
@@ -832,8 +869,8 @@ struct VulkanRenderer::Impl {
         VkImageLayout sampledLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         uint32_t staticSlot=0xFFFFFFFFu, bool registerSlot=true) {
         auto image = std::make_unique<VulkanTexture>();
-        image->width = w;
-        image->height = h;
+        image->width = image->drawingWidth = w;
+        image->height = image->drawingHeight = h;
         image->opaque = opaque;
         image->format = format;
         image->texelBytes = format==VK_FORMAT_R8_UNORM?1:
@@ -996,6 +1033,7 @@ struct VulkanRenderer::Impl {
     }
 
     void QueueTextureUpload(VulkanTexture* texture,const void* pixels,int pitch) {
+        uploadedSinceDisplayFrame = true;
         const auto imageWidth=texture->width,imageHeight=texture->height;
         const VkDeviceSize rowBytes=VkDeviceSize(imageWidth)*texture->texelBytes;
         const VkDeviceSize bytes=rowBytes*imageHeight;
@@ -1023,17 +1061,19 @@ struct VulkanRenderer::Impl {
     VkPipeline Pipeline(VkRenderPass pass, VulkanBlend blend, VkShaderModule pixelShader = VK_NULL_HANDLE,
         bool premultiplied = false, bool coverage = false, bool pool = false,
         bool dualSource = false) {
+        const bool presenting = pass == window.renderPass && pixelShader == fragmentShader;
         const VkBool32 specializations[] = {premultiplied ? VK_TRUE : VK_FALSE,
-            coverage ? VK_TRUE : VK_FALSE};
+            coverage ? VK_TRUE : VK_FALSE, presenting ? VK_TRUE : VK_FALSE};
         static constexpr VkSpecializationMapEntry entries[] = {
-            {0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}};
-        const VkSpecializationInfo specialization{2, entries, sizeof(specializations), specializations};
+            {0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)},
+            {2, 2 * sizeof(VkBool32), sizeof(VkBool32)}};
+        const VkSpecializationInfo specialization{presenting ? 3u : 2u, entries, sizeof(specializations), specializations};
         VkPipelineShaderStageCreateInfo shaders[] = {
             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
                 VK_SHADER_STAGE_VERTEX_BIT, pool ? poolVertexShader : vertexShader, "main", nullptr},
             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
                 VK_SHADER_STAGE_FRAGMENT_BIT, pixelShader ? pixelShader : fragmentShader, "main",
-                premultiplied || coverage ? &specialization : nullptr},{}};
+                premultiplied || coverage || presenting ? &specialization : nullptr},{}};
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT) || defined(PVZ_VULKAN_SEPARATE_BLEND_TEST)
         if (pixelShader && pixelShader == separateBlendExperimentShader)
             shaders[1].pSpecializationInfo = nullptr;
@@ -1275,7 +1315,8 @@ void VulkanRenderer::Impl::Initialize(const std::string& vsPath, const std::stri
 #endif
     for (unsigned i = 0; i < 4; ++i) {
         VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-        sampler.magFilter = sampler.minFilter = (i & 1) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+        const bool linear = window.resolution.height > 600 || (i & 1);
+        sampler.magFilter = sampler.minFilter = linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
         sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = (i & 2) ?
             VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         VK_REQUIRE(vkCreateSampler(device, &sampler, nullptr, &samplers[i]));
@@ -1301,6 +1342,19 @@ void VulkanRenderer::Impl::Initialize(const std::string& vsPath, const std::stri
     }
     const VkPushConstantRange push{VkShaderStageFlags(hdr ? VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT),
         0,hdr ? 32u : 8u};
+    VkSamplerCreateInfo upscaleInfo{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    upscaleInfo.magFilter = upscaleInfo.minFilter = VK_FILTER_LINEAR;
+    upscaleInfo.addressModeU = upscaleInfo.addressModeV = upscaleInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    VK_REQUIRE(vkCreateSampler(device, &upscaleInfo, nullptr, &upscaleSampler));
+    upscaleSet = AllocateSet(samplerLayout);
+    std::array<VkDescriptorImageInfo, 4> upscaleBindings{};
+    for (auto& image : upscaleBindings) image.sampler = upscaleSampler;
+    VkWriteDescriptorSet upscaleWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    upscaleWrite.dstSet = upscaleSet;
+    upscaleWrite.descriptorCount = binding.descriptorCount;
+    upscaleWrite.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+    upscaleWrite.pImageInfo = upscaleBindings.data();
+    vkUpdateDescriptorSets(device, 1, &upscaleWrite, 0, nullptr);
     const VkDescriptorSetLayout layouts[] = {imageLayout, samplerLayout};
     VkPipelineLayoutCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pipelineInfo.setLayoutCount = 2;
@@ -1359,7 +1413,8 @@ void VulkanRenderer::Impl::Initialize(const std::string& vsPath, const std::stri
     VK_REQUIRE(vkAllocateCommandBuffers(device, &command, &imageCommand));
     VK_REQUIRE(vkCreateFence(device, &fence, nullptr, &imageFence));
 
-    scene = Image(width, height, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+    const auto extent = ScenePixelExtent(window,width,height);
+    scene = Image(extent.width, extent.height, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
         VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, false);
     VkAttachmentDescription attachment{};
     attachment.format = VK_FORMAT_B8G8R8A8_UNORM;
@@ -1387,8 +1442,8 @@ void VulkanRenderer::Impl::Initialize(const std::string& vsPath, const std::stri
     fb.renderPass = scenePass;
     fb.attachmentCount = 1;
     fb.pAttachments = &scene->view;
-    fb.width = width;
-    fb.height = height;
+    fb.width = scene->width;
+    fb.height = scene->height;
     fb.layers = 1;
     VK_REQUIRE(vkCreateFramebuffer(device, &fb, nullptr, &sceneFramebuffer));
     for (unsigned i = 0; i < pipelines.size(); ++i) pipelines[i] = Pipeline(scenePass, static_cast<VulkanBlend>(i));
@@ -1812,9 +1867,13 @@ VulkanTexture* VulkanRenderer::ConvertBenchmarkTexture(VulkanTexture* source,VkF
 }
 #endif
 
-VulkanTexture* VulkanRenderer::CreateRenderImage(int width, int height) {
+VulkanTexture* VulkanRenderer::CreateRenderImage(int width, int height, int pixelScale) {
+    if((pixelScale!=1 && pixelScale!=2 && pixelScale!=4) || width<=0 || height<=0 ||
+        unsigned(width)>MaxImageDimension2D()/pixelScale || unsigned(height)>MaxImageDimension2D()/pixelScale)
+        throw std::invalid_argument("Invalid render image pixel scale or dimensions");
+
     auto& s = *impl_;
-    auto image = s.RenderImage(width, height);
+    auto image = s.RenderImage(width*pixelScale, height*pixelScale);
     // A separate synchronous transfer touches only this new allocation. It never
     // submits the open parent frame or rewinds its mapped vertex streams.
     const auto cmd = s.BeginTransfer();
@@ -1831,6 +1890,7 @@ VulkanTexture* VulkanRenderer::CreateRenderImage(int width, int height) {
     image->uploaded = true;
     auto* handle = image.get();
     s.textures.emplace(handle, std::move(image));
+    handle->drawingWidth=width; handle->drawingHeight=height; handle->pixelScale=pixelScale;
     return handle;
 }
 
@@ -2024,13 +2084,22 @@ void VulkanRenderer::BindStaticTexture(VulkanTexture* texture,uint32_t staticSlo
     s.UpdateImageDescriptor(*texture);
 }
 
+VulkanTexture* VulkanRenderer::CopyTexture(VulkanTexture* source)
+{
+    if (!source) throw std::invalid_argument("Texture copy requires a source");
+    auto* copy=CopyTextureRegion(source,0,0,source->width,source->height);
+    copy->drawingWidth=source->drawingWidth; copy->drawingHeight=source->drawingHeight;
+    copy->pixelScale=source->pixelScale;
+    return copy;
+}
 VulkanTexture* VulkanRenderer::CopyTextureRegion(VulkanTexture* source,int x,int y,int width,int height) {
     auto& s=*impl_;
     if(!s.textures.contains(source) ||
         x<0 || y<0 || width<=0 || height<=0 || x>=source->width || y>=source->height)
         throw std::exception{};
     s.FlushTextureUploads();
-    auto allocated=s.Image(width,height,VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+    auto allocated=source->framebuffer ? s.RenderImage(width,height) :
+        s.Image(width,height,VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
         VK_IMAGE_USAGE_TRANSFER_DST_BIT,source->opaque,source->format);
     auto* target=allocated.get();
     s.textures.emplace(target,std::move(allocated));
@@ -2391,6 +2460,15 @@ bool VulkanRenderer::BeginScene() try {
     // 队列提交序（传输批 → 帧批）。
     if (s.transferOpen) s.FinishTransfer();
     s.CompleteTransfers();  // 回收上批合成描述集；栅栏多半已 signaled，代价≈0
+    // The previous transfer fence has completed. Keep arenas across a burst of
+    // uploads, then release them after a display frame without any new uploads.
+    if (!s.renderImage && !s.stagingRing.empty()) {
+        if (!s.uploadedSinceDisplayFrame && s.pendingUploads.empty()) {
+            s.stagingRing.clear();
+            s.stagingIndex = 0;
+        }
+        s.uploadedSinceDisplayFrame = false;
+    }
     if (s.renderImage
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
         || true // This isolated executable always renders offscreen.
@@ -2657,9 +2735,9 @@ void VulkanRenderer::Impl::AppendRun(DrawStream* stream, VkDeviceSize offset, ui
     // 对恒为 {纹理数组, 采样器数组}——首绘绑定一次，帧内不再变化；断点
     // 只剩 管线/剪刀/视口
 #if defined(PVZ_VULKAN_LEGACY)
-    const std::array sets{imageSet,selectedSampler};
+    const std::array sets{imageSet, pipeline == presentPipeline && upscalePresentation ? upscaleSet : selectedSampler};
 #else
-    const std::array sets{textureArray,samplerSet};
+    const std::array sets{textureArray, pipeline == presentPipeline && upscalePresentation ? upscaleSet : samplerSet};
 #endif
     const bool aVpChange = drawState.width!=vw || drawState.height!=vh;
     const bool aScChange = !drawState.hasScissor || drawState.scissor.offset.x!=scissor.offset.x ||
@@ -2671,7 +2749,10 @@ void VulkanRenderer::Impl::AppendRun(DrawStream* stream, VkDeviceSize offset, ui
     if (pendingRun.count != 0 && (aVpChange || aScChange || aPlChange || aDsChange))
         FlushPendingRun(cmd);
     if (aVpChange) {
-        const VkViewport viewport{0,0,static_cast<float>(vw),static_cast<float>(vh),0,1};
+        const int pixelScale=targetPassOpen && renderImage ? renderImage->pixelScale : 1;
+        const bool mainScene=targetPassOpen && !renderImage;
+        const VkViewport viewport{0,0,float(mainScene ? scene->width : vw*pixelScale),
+            float(mainScene ? scene->height : vh*pixelScale),0,1};
         vkCmdSetViewport(cmd,0,1,&viewport);
         const float extent[]={static_cast<float>(vw),static_cast<float>(vh)};
         vkCmdPushConstants(cmd,
@@ -2681,7 +2762,17 @@ void VulkanRenderer::Impl::AppendRun(DrawStream* stream, VkDeviceSize offset, ui
         drawState.width=vw;drawState.height=vh;
     }
     if (aScChange) {
-        vkCmdSetScissor(cmd,0,1,&scissor);
+        auto physicalScissor=scissor;
+        if (targetPassOpen && !renderImage)
+            physicalScissor = ScaleSceneScissor(scissor,vw,vh,scene->width,scene->height);
+        else if (targetPassOpen) {
+            const int scale=renderImage->pixelScale;
+            physicalScissor.offset.x*=scale;
+            physicalScissor.offset.y*=scale;
+            physicalScissor.extent.width*=scale;
+            physicalScissor.extent.height*=scale;
+        }
+        vkCmdSetScissor(cmd,0,1,&physicalScissor);
         drawState.scissor=scissor;drawState.hasScissor=true;
     }
     if (aPlChange) {
@@ -2854,7 +2945,8 @@ void VulkanRenderer::SubmitTriangles(std::span<const VulkanVertex> vertices, Vul
     auto& s = *impl_;
     auto* output = s.renderImage ? s.renderImage : s.scene.get();
     const auto& pipelines = s.renderImage ? s.imagePipelines : s.pipelines;
-    s.Draw(vertices, texture, pipelines.at(static_cast<size_t>(blend)), clip, output->width, output->height
+    s.Draw(vertices, texture, pipelines.at(static_cast<size_t>(blend)), clip,
+        s.renderImage?output->drawingWidth:s.width,s.renderImage?output->drawingHeight:s.height
     );
 }
 
@@ -2863,7 +2955,7 @@ void VulkanRenderer::SubmitQuads(std::span<const VulkanVertex> vertices,VulkanTe
     (void)linear; (void)wrap;
     auto& s=*impl_;
     s.Draw<true>(vertices,texture,(s.renderImage ? s.imagePipelines : s.pipelines).at(size_t(blend)),
-        clip,(s.renderImage ? s.renderImage->width : s.width),(s.renderImage ? s.renderImage->height : s.height));
+        clip,(s.renderImage ? s.renderImage->drawingWidth : s.width),(s.renderImage ? s.renderImage->drawingHeight : s.height));
 }
 
 #if !defined(PVZ_VULKAN_LEGACY) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
@@ -2871,7 +2963,7 @@ void VulkanRenderer::SubmitTexturedQuad(const GpuTexturedQuad& quad, VulkanTextu
     VulkanBlend blend, const VulkanClip* clip) {
     auto& s=*impl_;
     s.Draw<true, true>({},texture,(s.renderImage ? s.imagePipelines : s.pipelines).at(size_t(blend)),
-        clip,(s.renderImage ? s.renderImage->width : s.width),(s.renderImage ? s.renderImage->height : s.height), &quad, blend);
+        clip,(s.renderImage ? s.renderImage->drawingWidth : s.width),(s.renderImage ? s.renderImage->drawingHeight : s.height), &quad, blend);
 }
 #endif
 
@@ -2927,8 +3019,10 @@ void VulkanRenderer::SubmitPool(VulkanTexture* texture,const GpuPoolParams& p) {
     auto* output=s.renderImage ? s.renderImage : s.scene.get();
     const auto left=std::max<int64_t>(0,p.clip.x);
     const auto top=std::max<int64_t>(0,p.clip.y);
-    const auto right=std::min<int64_t>(output->width,int64_t(p.clip.x)+p.clip.width);
-    const auto bottom=std::min<int64_t>(output->height,int64_t(p.clip.y)+p.clip.height);
+    const int logicalWidth=s.renderImage?output->drawingWidth:s.width;
+    const int logicalHeight=s.renderImage?output->drawingHeight:s.height;
+    const auto right=std::min<int64_t>(logicalWidth,int64_t(p.clip.x)+p.clip.width);
+    const auto bottom=std::min<int64_t>(logicalHeight,int64_t(p.clip.y)+p.clip.height);
     if (right<=left || bottom<=top) return;
     if (texture==s.renderImage) {
         const uint32_t sourceSlot=texture->slot;
@@ -2942,8 +3036,10 @@ void VulkanRenderer::SubmitPool(VulkanTexture* texture,const GpuPoolParams& p) {
     texture->lastDraw=s.frameSerial;
     const auto& pipelines=s.renderImage ? s.poolImagePipelines : s.poolPipelines;
     const VkViewport viewport{0,0,float(output->width),float(output->height),0,1};
-    const VkRect2D scissor{{int32_t(left),int32_t(top)},
+    const VkRect2D logicalScissor{{int32_t(left),int32_t(top)},
         {uint32_t(right-left),uint32_t(bottom-top)}};
+    const auto scissor = ScaleSceneScissor(logicalScissor,logicalWidth,logicalHeight,
+        output->width,output->height);
     vkCmdSetViewport(s.frame.cmd,0,1,&viewport);
     vkCmdSetScissor(s.frame.cmd,0,1,&scissor);
     vkCmdBindPipeline(s.frame.cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelines.at(size_t(p.blend)));
@@ -2972,7 +3068,7 @@ void VulkanRenderer::SubmitPool(VulkanTexture* texture,const GpuPoolParams& p) {
         unsigned int slot, sampler;
     };
     static_assert(sizeof(PoolPush)==16);
-    const PoolPush push{{float(output->width),float(output->height)},SlotOf(texture)|p.samplingFlags,p.sampler};
+    const PoolPush push{{float(logicalWidth),float(logicalHeight)},SlotOf(texture)|p.samplingFlags,p.sampler};
     vkCmdPushConstants(s.frame.cmd,s.poolLayout,VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(push),&push);
     vkCmdDrawIndexed(s.frame.cmd,uint32_t(GpuPoolIndices.size()),1,0,0,0);
     // A dedicated layout/vertex format was bound; ordinary draws restore their
@@ -2987,7 +3083,8 @@ void VulkanRenderer::SubmitCoverageTriangles(std::span<const VulkanVertex> verti
         throw std::invalid_argument("Coverage drawing requires a live R8 mask");
     auto* output = s.renderImage ? s.renderImage : s.scene.get();
     const auto& pipelines = s.renderImage ? s.imageCoveragePipelines : s.coveragePipelines;
-    s.Draw(vertices,mask,pipelines.at(static_cast<size_t>(blend)),clip,output->width,output->height
+    s.Draw(vertices,mask,pipelines.at(static_cast<size_t>(blend)),clip,
+        s.renderImage?output->drawingWidth:s.width,s.renderImage?output->drawingHeight:s.height
     );
 }
 
@@ -3022,6 +3119,7 @@ void VulkanRenderer::EndSceneAndPresent() try {
     // all state before presenting, including when surface == logical canvas.
     s.drawState = {};
     const auto rect = PresentRect(int(s.frame.extent.width),int(s.frame.extent.height));
+    s.upscalePresentation = rect.width > presentImage->width || rect.height > presentImage->height;
     std::array<VkClearRect,4> borders{};
     unsigned int borderCount=0;
     for(const auto& border:PresentBorderRects(rect,int(s.frame.extent.width),int(s.frame.extent.height)))
@@ -3085,22 +3183,23 @@ void VulkanRenderer::ResizeScene(int width, int height) {
     auto& s = *impl_;
     if (s.frame.valid || s.renderImage)
         throw std::logic_error("Resize the main Vulkan canvas between scenes");
-    if (s.width == width && s.height == height) return;
-    if (width <= 0 || height <= 0 ||
-        unsigned(width) > MaxImageDimension2D() || unsigned(height) > MaxImageDimension2D())
+    const auto extent = ScenePixelExtent(s.window,width,height);
+    if (s.width == width && s.height == height &&
+        s.scene->width == extent.width && s.scene->height == extent.height) return;
+    if (unsigned(extent.width) > MaxImageDimension2D() || unsigned(extent.height) > MaxImageDimension2D())
         throw std::invalid_argument("Invalid Vulkan canvas size");
     s.FlushTextureUploads();
     if (s.transferOpen) s.FinishTransfer();
     s.CompleteTransfers();
     s.window.WaitForFrame();
-    auto next = s.Image(width, height, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+    auto next = s.Image(extent.width, extent.height, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
         VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, false);
     VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
     info.renderPass = s.scenePass;
     info.attachmentCount = 1;
     info.pAttachments = &next->view;
-    info.width = unsigned(width);
-    info.height = unsigned(height);
+    info.width = unsigned(next->width);
+    info.height = unsigned(next->height);
     info.layers = 1;
     VkFramebuffer framebuffer = VK_NULL_HANDLE;
     VK_REQUIRE(vkCreateFramebuffer(s.device, &info, nullptr, &framebuffer));
@@ -3138,7 +3237,7 @@ void VulkanRenderer::PrepareScale(bool fullscreen,std::span<const VulkanScaleSte
     std::unique_ptr<Impl::ScaleMode> next;
     if (!steps.empty()) {
         next=std::make_unique<Impl::ScaleMode>();
-        const VulkanScaleImage input{s.scene->image,s.scene->view,VK_FORMAT_B8G8R8A8_UNORM,uint32_t(s.width),uint32_t(s.height)};
+        const VulkanScaleImage input{s.scene->image,s.scene->view,VK_FORMAT_B8G8R8A8_UNORM,uint32_t(s.scene->width),uint32_t(s.scene->height)};
         next->pipeline=std::make_unique<VulkanScalePipeline>(*s.scaleLibrary,input,steps,targetW,targetH);
         const auto output=next->pipeline->output;
         next->sampledOutput=std::make_unique<VulkanTexture>();
@@ -3196,6 +3295,9 @@ VulkanScaleImage VulkanRenderer::ScaleOutput(bool fullscreen) const {
     const auto* mode=impl_->scaleModes[unsigned(fullscreen)].get();
     return mode?mode->pipeline->output:VulkanScaleImage{};
 }
+VkExtent2D VulkanRenderer::SceneTargetExtent() const {
+    return {static_cast<uint32_t>(impl_->scene->width), static_cast<uint32_t>(impl_->scene->height)};
+}
 VulkanClip VulkanRenderer::PresentRect(int fw,int fh) const {
     if (fw<=0 || fh<=0) throw std::invalid_argument("Invalid scale surface dimensions");
     const auto& s=*impl_;
@@ -3204,7 +3306,7 @@ VulkanClip VulkanRenderer::PresentRect(int fw,int fh) const {
         // User-defined output size: center and clip/letterbox, never rescale.
         return {(fw-int(image.width))/2,(fh-int(image.height))/2,int(image.width),int(image.height)};
     }
-    return FitSceneToSurface(s.width,s.height,fw,fh);
+    return FitGameSceneToSurface(s.width,s.height,fw,fh);
 }
 VulkanRenderer::ScaleCounts VulkanRenderer::GetScaleCounts() const {
     const auto& s=*impl_;
@@ -3329,13 +3431,13 @@ std::vector<uint32_t> VulkanRenderer::ReadScenePixels() {
 #endif
     s.window.WaitForFrame();
     Buffer readback;
-    readback.Create(VkDeviceSize(s.width) * s.height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+    readback.Create(VkDeviceSize(image->width) * image->height * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     auto cmd = s.BeginTransfer();
     Barrier(cmd, image->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT);
     VkBufferImageCopy copy{};
     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    copy.imageExtent = {static_cast<uint32_t>(s.width), static_cast<uint32_t>(s.height), 1};
+    copy.imageExtent = {static_cast<uint32_t>(image->width), static_cast<uint32_t>(image->height), 1};
     vkCmdCopyImageToBuffer(cmd, image->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.buffer, 1, &copy);
     Barrier(cmd, image->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT);
@@ -3343,7 +3445,11 @@ std::vector<uint32_t> VulkanRenderer::ReadScenePixels() {
     s.FinishTransfer();
     s.CompleteTransfers();
     std::vector<uint32_t> pixels(size_t(s.width) * s.height);
-    std::memcpy(pixels.data(), readback.mapped, pixels.size() * 4);
+    const auto* physical=static_cast<const uint32_t*>(readback.mapped);
+    for(int y=0;y<s.height;++y)
+        for(int x=0;x<s.width;++x)
+            pixels[size_t(y)*s.width+x]=physical[size_t((y*2+1)*image->height/(s.height*2))*image->width+
+                (x*2+1)*image->width/(s.width*2)];
     return pixels;
 }
 }

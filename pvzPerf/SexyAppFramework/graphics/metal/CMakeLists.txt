@@ -36,7 +36,7 @@ foreach(source IN LISTS metalSources)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${shaderDirectory}"
         COMMAND "${PVZ_XCRUN}" -sdk "${metalSdk}" metal ${metalTargetArgs} -std=metal3.0 -fno-fast-math
             -c "${source}" -o "${object}"
-        DEPENDS "${source}" "${CMAKE_CURRENT_SOURCE_DIR}/MetalShaderTypes.h"
+        DEPENDS "${source}" "${CMAKE_CURRENT_SOURCE_DIR}/MetalShaderTypes.h" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present.h"
         VERBATIM)
     list(APPEND metalObjects "${object}")
 endforeach()
@@ -52,7 +52,7 @@ add_custom_command(OUTPUT "${metalDirectObject}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${shaderDirectory}"
     COMMAND "${PVZ_XCRUN}" -sdk "${metalSdk}" metal ${metalTargetArgs} -std=metal3.0 -fno-fast-math
         -DPVZ_METAL_DIRECT_ONLY=1 -c "${CMAKE_CURRENT_SOURCE_DIR}/shaders/game.metal" -o "${metalDirectObject}"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/game.metal" "${CMAKE_CURRENT_SOURCE_DIR}/MetalShaderTypes.h"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/game.metal" "${CMAKE_CURRENT_SOURCE_DIR}/MetalShaderTypes.h" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/present.h"
     VERBATIM)
 add_custom_command(OUTPUT "${shaderDirectory}/game-direct.metallib"
     COMMAND "${PVZ_XCRUN}" -sdk "${metalSdk}" metallib ${metalDirectObjects} "${metalDirectObject}"

@@ -76,7 +76,7 @@ def package(args):
             raise FileNotFoundError(path)
         files[name] = path
 
-    for name in ('pvz_perf', 'main.pak64', 'libbass.so',
+    for name in ('pvz_perf', 'libbass.so',
                  'pvz_perf.png', 'pvz_perf.desktop'):
         include(release / name, name)
     include(release / 'data/pvz_dat64_converter', 'data/pvz_dat64_converter')
@@ -143,7 +143,8 @@ def package(args):
     window_packages = 'libx11-6' if args.backend == 'x11' else 'libwayland-client0 libwayland-cursor0 libxkbcommon0 libdecor-0-0 libdecor-0-plugin-1-cairo'
     readme = f'''pvz_perf {args.version} - Linux x64 / {args.backend} / Vulkan
 
-Extract the entire archive, then run ./start.sh from a terminal.
+Extract the archive and place this version's 600p, 1200p or 2400p main.pak64 next to start.sh.
+Then run ./start.sh from a terminal.
 data/ contains the generated PerfTest completed profile and canonical endless baseline.
 retail/ contains equivalent original-format saves; see TEST-SAVES.txt when present.
 No personal settings, progressed personal saves, performance probes or logs are included.

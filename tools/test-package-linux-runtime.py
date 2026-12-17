@@ -88,6 +88,8 @@ class RuntimePackageTests(unittest.TestCase):
                              (release / "scale.json").read_bytes())
             moved = root / "moved package's directory"
             output.rename(moved)
+            self.assertFalse((moved / "main.pak64").exists())
+            (moved / "main.pak64").write_bytes((release / "main.pak64").read_bytes())
             link = root / "launcher"
             link.symlink_to(moved / "start")
             launched = subprocess.run([str(link), "argument with spaces"], cwd="/",

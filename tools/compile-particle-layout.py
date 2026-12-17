@@ -11,7 +11,7 @@ import zipfile
 
 def scan(record, unique, starts):
     magic, _, _, emitters, _, _ = struct.unpack_from("<4s5I", record)
-    if magic != b"PTC1" or emitters > 1000:
+    if magic not in (b"PTC1", b"PTC2", b"PTC3", b"PTC4") or emitters > 1000:
         raise ValueError("Invalid particle header")
     offset = 24
     fields = 0

@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "EffectSystem.h"
 #include "Board.h"
 #include "GridItem.h"
@@ -345,7 +346,7 @@ void GridItem::DrawScaryPot(Graphics* g)
 
     int aXPos = mBoard->GridToPixelX(mGridX, mGridY) - 5;
     int aYPos = mBoard->GridToPixelY(mGridX, mGridY) - 15;
-    TodDrawImageRectCenterScaledF(g, IMAGE_PLANTSHADOW2, aXPos - 5.0f, aYPos + 72.0f, Rect(0, 0, IMAGE_PLANTSHADOW2->mWidth, IMAGE_PLANTSHADOW2->mHeight), 1.3f, 1.3f);
+    ReanimSprites::PlantShadow2.DrawCenterScaled(g, aXPos - 5.0f, aYPos + 72.0f, 1.3f, 1.3f);
 
     if (transparencyNs > 0)
     {
@@ -434,9 +435,10 @@ void GridItem::DrawLadder(Graphics* g)
     int aXPos = mBoard->GridToPixelX(mGridX, mGridY);
     int aYPos = mBoard->GridToPixelY(mGridX, mGridY);
     const Sexy::TextureSource texture{MagnetAtlas::Texture, 0};
-    Sexy::DrawAtlasImageScaled(g, texture,
-        MagnetAtlas::Images[size_t(MagnetAtlas::Sprite::REANIM_ZOMBIE_LADDER_5)],
-        aXPos + 25.0f, aYPos - 4.0f, 0.8f, 0.8f);
+    constexpr auto sprite = size_t(MagnetAtlas::Sprite::REANIM_ZOMBIE_LADDER_5);
+    const auto& crop = MagnetAtlas::Crops[sprite];
+    Sexy::DrawAtlasImageScaled(g, texture, MagnetAtlas::Images[sprite],
+        aXPos + 25.0f + crop.mX * 0.8f, aYPos - 4.0f + crop.mY * 0.8f, 0.8f, 0.8f);
 }
 
 /*

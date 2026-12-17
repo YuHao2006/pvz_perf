@@ -123,7 +123,7 @@ void NativeWindow::PumpEvents() {
             Resize(w, h);
             NativeWindowEvent resized{};
             resized.kind = NativeWindowEventKind::Resize;
-            resized.width = w; resized.height = h;
+            resized.width = Width; resized.height = Height;
             if (impl_->config.callback) impl_->config.callback(impl_->config.callbackContext, resized);
         }
     }
@@ -202,7 +202,13 @@ void NativeWindow::Show() { Visible = true; SDL_StartTextInput(); }
 void NativeWindow::ApplyCursor(NativeCursor cursor) { SDL_ShowCursor(cursor == NativeCursor::Hidden ? SDL_DISABLE : SDL_ENABLE); }
 void NativeWindow::SetTitle(const std::string& title) { SDL_SetWindowTitle(impl_->window, title.c_str()); }
 void NativeWindow::SetFullscreen(bool fullscreen) { EM_ASM({ Module.pvzSetFullscreen(!!$0); }, fullscreen); }
-void NativeWindow::Resize(int w, int h) { Width = w; Height = h; SDL_SetWindowSize(impl_->window, w, h); }
+void NativeWindow::Resize(int, int) {
+    // The shared window initializer requests logical scene dimensions. The browser
+    // owns the physical canvas size, both on first presentation and after a resize.
+    Width = WebPixelWidth();
+    Height = WebPixelHeight();
+    SDL_SetWindowSize(impl_->window, Width, Height);
+}
 bool NativeWindow::Minimized() const { return false; }
 double NativeWindow::RefreshRate() const { return WebRefreshRate(); }
 NativeWindowBackend NativeWindow::Backend() const { return NativeWindowBackend::Browser; }

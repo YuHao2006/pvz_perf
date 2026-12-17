@@ -2339,497 +2339,434 @@ void LoadReanimationImages(int type) {
     if (reanimationImages[type]) return;
     switch(type) {
     case 0:
-        DefinitionBindAtlasPath(Reanimations[0].mTextures[0], 56, 36, "compiled/reanim/loadbar_sprout.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[0].mTexture, 50, 34, "compiled/reanim/loadbar_sprout.atlas.png");
         break;
     case 1:
-        DefinitionBindAtlasPath(Reanimations[1].mTextures[0], 131, 54, "compiled/reanim/loadbar_zombiehead.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[1].mTexture, 123, 50, "compiled/reanim/loadbar_zombiehead.atlas.png");
         break;
     case 2:
-        DefinitionBindAtlasPath(Reanimations[2].mTextures[0], 77, 220, "compiled/reanim/sodroll.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[2].mTexture, 75, 216, "compiled/reanim/sodroll.atlas.png");
         break;
     case 3:
-        DefinitionBindAtlasPath(Reanimations[3].mTextures[0], 345, 84, "compiled/reanim/finalwave.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[3].mTexture, 549, 186, "compiled/atlases/wave_text.atlas.png");
         break;
     case 4:
-        DefinitionBindAtlasPath(Reanimations[4].mTextures[0], 390, 188, "compiled/atlases/pea_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[4].mTexture, 426, 156, "compiled/atlases/pea_family.atlas.png");
         break;
     case 5:
-        DefinitionBindAtlasPath(Reanimations[5].mTextures[0], 372, 104, "compiled/atlases/appearance_wallnut.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[5].mTextures[1], 372, 104, "compiled/atlases/appearance_wallnut.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[5].mTextures[2], 372, 104, "compiled/atlases/appearance_wallnut.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[5].mTexture, 88, 368, "compiled/atlases/appearance_wallnut.atlas.png");
         break;
     case 6:
-        DefinitionBindAtlasPath(Reanimations[6].mTextures[0], 104, 131, "compiled/reanim/lilypad.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[6].mTexture, 102, 101, "compiled/reanim/lilypad.atlas.png");
         break;
     case 7:
-        DefinitionBindAtlasPath(Reanimations[7].mTextures[0], 172, 254, "compiled/atlases/sunflower_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[7].mTextures[1], 172, 254, "compiled/atlases/sunflower_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[7].mTextures[2], 172, 254, "compiled/atlases/sunflower_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[7].mTextures[3], 172, 254, "compiled/atlases/sunflower_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[7].mTextures[4], 172, 254, "compiled/atlases/sunflower_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[7].mTextures[5], 172, 254, "compiled/atlases/sunflower_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[7].mTextures[6], 172, 254, "compiled/atlases/sunflower_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[7].mTexture, 164, 238, "compiled/atlases/sunflower_family.atlas.png");
         break;
     case 8:
-        DefinitionBindAtlasPath(Reanimations[8].mTextures[0], 189, 175, "compiled/reanim/lawnmower.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[8].mTexture, 360, 87, "compiled/reanim/lawnmower.atlas.png");
         break;
     case 9:
-        DefinitionBindAtlasPath(Reanimations[9].mTextures[0], 304, 411, "compiled/reanim/startreadysetplant.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[9].mTexture, 549, 186, "compiled/atlases/wave_text.atlas.png");
         break;
     case 10:
-        DefinitionBindAtlasPath(Reanimations[10].mTextures[0], 124, 164, "compiled/reanim/cherrybomb.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[10].mTexture, 168, 109, "compiled/reanim/cherrybomb.atlas.png");
         break;
     case 11:
-        DefinitionBindAtlasPath(Reanimations[11].mTextures[0], 90, 126, "compiled/reanim/squash.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[11].mTexture, 88, 120, "compiled/reanim/squash.atlas.png");
         break;
     case 12:
-        DefinitionBindAtlasPath(Reanimations[12].mTextures[0], 268, 142, "compiled/reanim/doomshroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[12].mTexture, 262, 138, "compiled/reanim/doomshroom.atlas.png");
         break;
     case 13:
-        DefinitionBindAtlasPath(Reanimations[13].mTextures[0], 390, 188, "compiled/atlases/pea_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[13].mTexture, 426, 156, "compiled/atlases/pea_family.atlas.png");
         break;
     case 14:
-        DefinitionBindAtlasPath(Reanimations[14].mTextures[0], 390, 188, "compiled/atlases/pea_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[14].mTexture, 426, 156, "compiled/atlases/pea_family.atlas.png");
         break;
     case 15:
-        DefinitionBindAtlasPath(Reanimations[15].mTextures[0], 100, 143, "compiled/reanim/sunshroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[15].mTexture, 187, 69, "compiled/reanim/sunshroom.atlas.png");
         break;
     case 16:
-        DefinitionBindAtlasPath(Reanimations[16].mTextures[0], 103, 522, "compiled/atlases/appearance_tallnut.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[16].mTextures[1], 103, 522, "compiled/atlases/appearance_tallnut.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[16].mTextures[2], 103, 522, "compiled/atlases/appearance_tallnut.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[16].mTexture, 108, 477, "compiled/atlases/appearance_tallnut.atlas.png");
         break;
     case 17:
-        DefinitionBindAtlasPath(Reanimations[17].mTextures[0], 196, 76, "compiled/reanim/fumeshroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[17].mTexture, 190, 73, "compiled/reanim/fumeshroom.atlas.png");
         break;
     case 18:
-        DefinitionBindAtlasPath(Reanimations[18].mTextures[0], 87, 102, "compiled/reanim/puffshroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[18].mTexture, 83, 96, "compiled/reanim/puffshroom.atlas.png");
         break;
     case 19:
-        DefinitionBindAtlasPath(Reanimations[19].mTextures[0], 73, 131, "compiled/reanim/hypnoshroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[19].mTexture, 118, 73, "compiled/reanim/hypnoshroom.atlas.png");
         break;
     case 20:
-        DefinitionBindAtlasPath(Reanimations[20].mTextures[0], 196, 153, "compiled/reanim/chomper.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[20].mTexture, 160, 169, "compiled/reanim/chomper.atlas.png");
         break;
     case 21:
-        DefinitionBindAtlasPath(Reanimations[21].mTextures[0], 250, 524, "compiled/atlases/appearance_zombie.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[21].mTextures[1], 250, 524, "compiled/atlases/appearance_zombie.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[21].mTextures[2], 250, 524, "compiled/atlases/appearance_zombie.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[21].mTextures[3], 250, 524, "compiled/atlases/appearance_zombie.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[21].mTextures[4], 250, 524, "compiled/atlases/appearance_zombie.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[21].mTextures[5], 250, 524, "compiled/atlases/appearance_zombie.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[21].mTextures[6], 250, 524, "compiled/atlases/appearance_zombie.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[21].mTexture, 277, 437, "compiled/atlases/appearance_zombie.atlas.png");
         break;
     case 22:
-        DefinitionBindAtlasPath(Reanimations[22].mTextures[0], 121, 203, "compiled/reanim/sun.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[22].mTexture, 198, 119, "compiled/reanim/sun.atlas.png");
         break;
     case 23:
-        DefinitionBindAtlasPath(Reanimations[23].mTextures[0], 204, 401, "compiled/atlases/potato_mine.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[23].mTexture, 197, 226, "compiled/atlases/potato_mine.atlas.png");
         break;
     case 24:
-        DefinitionBindAtlasPath(Reanimations[24].mTextures[0], 146, 56, "compiled/reanim/caltrop.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[24].mTexture, 140, 52, "compiled/reanim/caltrop.atlas.png");
         break;
     case 25:
-        DefinitionBindAtlasPath(Reanimations[25].mTextures[0], 129, 78, "compiled/reanim/spikerock.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[25].mTexture, 114, 76, "compiled/reanim/spikerock.atlas.png");
         break;
     case 26:
-        DefinitionBindAtlasPath(Reanimations[26].mTextures[0], 390, 188, "compiled/atlases/pea_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[26].mTexture, 426, 156, "compiled/atlases/pea_family.atlas.png");
         break;
     case 27:
-        DefinitionBindAtlasPath(Reanimations[27].mTextures[0], 149, 126, "compiled/reanim/marigold.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[27].mTexture, 139, 118, "compiled/reanim/marigold.atlas.png");
         break;
     case 28:
-        DefinitionBindAtlasPath(Reanimations[28].mTextures[0], 186, 74, "compiled/reanim/iceshroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[28].mTexture, 105, 126, "compiled/reanim/iceshroom.atlas.png");
         break;
     case 29:
-        DefinitionBindAtlasPath(Reanimations[29].mTextures[0], 140, 551, "compiled/atlases/appearance_football.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[29].mTextures[1], 140, 551, "compiled/atlases/appearance_football.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[29].mTextures[2], 140, 551, "compiled/atlases/appearance_football.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[29].mTexture, 189, 288, "compiled/atlases/appearance_football.atlas.png");
         break;
     case 30:
-        DefinitionBindAtlasPath(Reanimations[30].mTextures[0], 526, 172, "compiled/atlases/appearance_paper.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[30].mTextures[1], 526, 172, "compiled/atlases/appearance_paper.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[30].mTextures[2], 526, 172, "compiled/atlases/appearance_paper.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[30].mTexture, 412, 167, "compiled/atlases/appearance_paper.atlas.png");
         break;
     case 31:
-        DefinitionBindAtlasPath(Reanimations[31].mTextures[0], 1144, 233, "compiled/atlases/zamboni_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[31].mTextures[1], 1144, 233, "compiled/atlases/zamboni_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[31].mTextures[2], 1144, 233, "compiled/atlases/zamboni_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[31].mTexture, 191, 1054, "compiled/atlases/zamboni_family.atlas.png");
         break;
     case 32:
-        DefinitionBindAtlasPath(Reanimations[32].mTextures[0], 181, 75, "compiled/reanim/splash.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[32].mTexture, 177, 71, "compiled/reanim/splash.atlas.png");
         break;
     case 33:
-        DefinitionBindAtlasPath(Reanimations[33].mTextures[0], 64, 141, "compiled/reanim/jalapeno.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[33].mTexture, 59, 135, "compiled/reanim/jalapeno.atlas.png");
         break;
     case 34:
-        DefinitionBindAtlasPath(Reanimations[34].mTextures[0], 351, 364, "compiled/reanim/fire.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[34].mTexture, 345, 356, "compiled/reanim/fire.atlas.png");
         break;
     case 35:
-        DefinitionBindAtlasPath(Reanimations[35].mTextures[0], 138, 86, "compiled/reanim/coin_silver.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[35].mTexture, 113, 139, "compiled/atlases/coin_faces.atlas.png");
         break;
     case 36:
-        DefinitionBindAtlasPath(Reanimations[36].mTextures[0], 391, 201, "compiled/reanim/zombie_charred.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[36].mTexture, 234, 303, "compiled/reanim/zombie_charred.atlas.png");
         break;
     case 37:
-        DefinitionBindAtlasPath(Reanimations[37].mTextures[0], 193, 180, "compiled/reanim/zombie_charred_imp.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[37].mTexture, 227, 125, "compiled/reanim/zombie_charred_imp.atlas.png");
         break;
     case 38:
-        DefinitionBindAtlasPath(Reanimations[38].mTextures[0], 1163, 109, "compiled/reanim/zombie_charred_digger.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[38].mTexture, 363, 318, "compiled/reanim/zombie_charred_digger.atlas.png");
         break;
     case 39:
-        DefinitionBindAtlasPath(Reanimations[39].mTextures[0], 184, 1968, "compiled/reanim/zombie_charred_zamboni.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[39].mTexture, 883, 382, "compiled/reanim/zombie_charred_zamboni.atlas.png");
         break;
     case 40:
-        DefinitionBindAtlasPath(Reanimations[40].mTextures[0], 192, 1505, "compiled/reanim/zombie_charred_catapult.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[40].mTexture, 1648, 148, "compiled/reanim/zombie_charred_catapult.atlas.png");
         break;
     case 41:
-        DefinitionBindAtlasPath(Reanimations[41].mTextures[0], 121, 2253, "compiled/atlases/appearance_charred_gargantuar.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[41].mTextures[1], 121, 2253, "compiled/atlases/appearance_charred_gargantuar.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[41].mTexture, 445, 536, "compiled/atlases/appearance_charred_gargantuar.atlas.png");
         break;
     case 42:
-        DefinitionBindAtlasPath(Reanimations[42].mTextures[0], 214, 57, "compiled/reanim/scaredyshroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[42].mTexture, 198, 56, "compiled/reanim/scaredyshroom.atlas.png");
         break;
     case 43:
-        DefinitionBindAtlasPath(Reanimations[43].mTextures[0], 248, 168, "compiled/atlases/appearance_pumpkin.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[43].mTextures[1], 248, 168, "compiled/atlases/appearance_pumpkin.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[43].mTextures[2], 248, 168, "compiled/atlases/appearance_pumpkin.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[43].mTexture, 467, 74, "compiled/atlases/appearance_pumpkin.atlas.png");
         break;
     case 44:
-        DefinitionBindAtlasPath(Reanimations[44].mTextures[0], 74, 181, "compiled/reanim/plantern.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[44].mTexture, 72, 173, "compiled/reanim/plantern.atlas.png");
         break;
     case 45:
-        DefinitionBindAtlasPath(Reanimations[45].mTextures[0], 334, 77, "compiled/reanim/torchwood.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[45].mTexture, 174, 133, "compiled/reanim/torchwood.atlas.png");
         break;
     case 46:
-        DefinitionBindAtlasPath(Reanimations[46].mTextures[0], 390, 188, "compiled/atlases/pea_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[46].mTexture, 426, 156, "compiled/atlases/pea_family.atlas.png");
         break;
     case 47:
-        DefinitionBindAtlasPath(Reanimations[47].mTextures[0], 152, 63, "compiled/reanim/seashroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[47].mTexture, 124, 70, "compiled/reanim/seashroom.atlas.png");
         break;
     case 48:
-        DefinitionBindAtlasPath(Reanimations[48].mTextures[0], 174, 41, "compiled/reanim/blover.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[48].mTexture, 164, 39, "compiled/reanim/blover.atlas.png");
         break;
     case 49:
-        DefinitionBindAtlasPath(Reanimations[49].mTextures[0], 293, 105, "compiled/atlases/appearance_pot.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[49].mTextures[1], 293, 105, "compiled/atlases/appearance_pot.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[49].mTexture, 287, 101, "compiled/atlases/appearance_pot.atlas.png");
         break;
     case 50:
-        DefinitionBindAtlasPath(Reanimations[50].mTextures[0], 161, 135, "compiled/reanim/cactus.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[50].mTexture, 124, 159, "compiled/reanim/cactus.atlas.png");
         break;
     case 51:
-        DefinitionBindAtlasPath(Reanimations[51].mTextures[0], 193, 535, "compiled/reanim/tanglekelp.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[51].mTexture, 189, 285, "compiled/reanim/tanglekelp.atlas.png");
         break;
     case 52:
-        DefinitionBindAtlasPath(Reanimations[52].mTextures[0], 149, 94, "compiled/reanim/starfruit.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[52].mTexture, 143, 90, "compiled/reanim/starfruit.atlas.png");
         break;
     case 53:
-        DefinitionBindAtlasPath(Reanimations[53].mTextures[0], 210, 163, "compiled/atlases/appearance_polevaulter.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[53].mTextures[1], 210, 163, "compiled/atlases/appearance_polevaulter.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[53].mTexture, 339, 88, "compiled/atlases/appearance_polevaulter.atlas.png");
         break;
     case 54:
-        DefinitionBindAtlasPath(Reanimations[54].mTextures[0], 204, 329, "compiled/atlases/appearance_balloon.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[54].mTextures[1], 204, 329, "compiled/atlases/appearance_balloon.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[54].mTexture, 214, 265, "compiled/atlases/appearance_balloon.atlas.png");
         break;
     case 55:
-        DefinitionBindAtlasPath(Reanimations[55].mTextures[0], 399, 421, "compiled/atlases/appearance_gargantuar.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[55].mTextures[1], 399, 421, "compiled/atlases/appearance_gargantuar.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[55].mTextures[2], 399, 421, "compiled/atlases/appearance_gargantuar.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[55].mTextures[3], 399, 421, "compiled/atlases/appearance_gargantuar.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[55].mTexture, 233, 679, "compiled/atlases/appearance_gargantuar.atlas.png");
         break;
     case 56:
-        DefinitionBindAtlasPath(Reanimations[56].mTextures[0], 142, 60, "compiled/atlases/appearance_imp.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[56].mTextures[1], 142, 60, "compiled/atlases/appearance_imp.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[56].mTexture, 99, 73, "compiled/atlases/appearance_imp.atlas.png");
         break;
     case 57:
-        DefinitionBindAtlasPath(Reanimations[57].mTextures[0], 327, 523, "compiled/atlases/appearance_digger.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[57].mTextures[1], 327, 523, "compiled/atlases/appearance_digger.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[57].mTextures[2], 327, 523, "compiled/atlases/appearance_digger.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[57].mTexture, 430, 372, "compiled/atlases/appearance_digger.atlas.png");
         break;
     case 58:
-        DefinitionBindAtlasPath(Reanimations[58].mTextures[0], 230, 164, "compiled/reanim/digger_rising_dirt.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[58].mTexture, 217, 99, "compiled/reanim/digger_rising_dirt.atlas.png");
         break;
     case 59:
-        DefinitionBindAtlasPath(Reanimations[59].mTextures[0], 227, 216, "compiled/atlases/appearance_dolphin.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[59].mTextures[1], 227, 216, "compiled/atlases/appearance_dolphin.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[59].mTexture, 214, 208, "compiled/atlases/appearance_dolphin.atlas.png");
         break;
     case 60:
-        DefinitionBindAtlasPath(Reanimations[60].mTextures[0], 212, 186, "compiled/atlases/appearance_pogo.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[60].mTextures[1], 212, 186, "compiled/atlases/appearance_pogo.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[60].mTexture, 102, 333, "compiled/atlases/appearance_pogo.atlas.png");
         break;
     case 61:
-        DefinitionBindAtlasPath(Reanimations[61].mTextures[0], 215, 103, "compiled/atlases/appearance_bobsled.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[61].mTextures[1], 215, 103, "compiled/atlases/appearance_bobsled.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[61].mTexture, 109, 171, "compiled/atlases/appearance_bobsled.atlas.png");
         break;
     case 62:
-        DefinitionBindAtlasPath(Reanimations[62].mTextures[0], 218, 253, "compiled/atlases/appearance_jackbox.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[62].mTextures[1], 218, 253, "compiled/atlases/appearance_jackbox.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[62].mTexture, 253, 202, "compiled/atlases/appearance_jackbox.atlas.png");
         break;
     case 63:
-        DefinitionBindAtlasPath(Reanimations[63].mTextures[0], 219, 233, "compiled/atlases/appearance_snorkle.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[63].mTextures[1], 219, 233, "compiled/atlases/appearance_snorkle.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[63].mTexture, 119, 345, "compiled/atlases/appearance_snorkle.atlas.png");
         break;
     case 64:
-        DefinitionBindAtlasPath(Reanimations[64].mTextures[0], 179, 291, "compiled/reanim/zombie_bungi.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[64].mTexture, 187, 252, "compiled/reanim/zombie_bungi.atlas.png");
         break;
     case 65:
-        DefinitionBindAtlasPath(Reanimations[65].mTextures[0], 193, 776, "compiled/atlases/appearance_catapult.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[65].mTextures[1], 193, 776, "compiled/atlases/appearance_catapult.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[65].mTextures[2], 193, 776, "compiled/atlases/appearance_catapult.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[65].mTextures[3], 193, 776, "compiled/atlases/appearance_catapult.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[65].mTextures[4], 193, 776, "compiled/atlases/appearance_catapult.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[65].mTexture, 382, 361, "compiled/atlases/appearance_catapult.atlas.png");
         break;
     case 66:
-        DefinitionBindAtlasPath(Reanimations[66].mTextures[0], 162, 601, "compiled/atlases/appearance_ladder.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[66].mTextures[1], 162, 601, "compiled/atlases/appearance_ladder.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[66].mTextures[2], 162, 601, "compiled/atlases/appearance_ladder.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[66].mTexture, 370, 246, "compiled/atlases/appearance_ladder.atlas.png");
         break;
     case 67:
-        DefinitionBindAtlasPath(Reanimations[67].mTextures[0], 58, 285, "compiled/reanim/puff.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[67].mTexture, 102, 83, "compiled/reanim/puff.atlas.png");
         break;
     case 68:
-        DefinitionBindAtlasPath(Reanimations[68].mTextures[0], 34, 38, "compiled/reanim/z.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[68].mTexture, 32, 36, "compiled/reanim/z.atlas.png");
         break;
     case 69:
-        DefinitionBindAtlasPath(Reanimations[69].mTextures[0], 120, 103, "compiled/reanim/gravebuster.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[69].mTexture, 90, 125, "compiled/reanim/gravebuster.atlas.png");
         break;
     case 70:
-        DefinitionBindAtlasPath(Reanimations[70].mTextures[0], 1667, 805, "compiled/atlases/credits_stage.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[70].mTexture, 1678, 803, "compiled/atlases/credits_stage.atlas.png");
         break;
     case 71:
-        DefinitionBindAtlasPath(Reanimations[71].mTextures[0], 578, 115, "compiled/reanim/magnetshroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[71].mTexture, 267, 206, "compiled/reanim/magnetshroom.atlas.png");
         break;
     case 72:
-        DefinitionBindAtlasPath(Reanimations[72].mTextures[0], 815, 2425, "compiled/atlases/boss_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[72].mTextures[1], 815, 2425, "compiled/atlases/boss_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[72].mTextures[2], 815, 2425, "compiled/atlases/boss_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[72].mTexture, 1352, 1425, "compiled/atlases/boss_family.atlas.png");
         break;
     case 73:
-        DefinitionBindAtlasPath(Reanimations[73].mTextures[0], 134, 132, "compiled/reanim/cabbagepult.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[73].mTexture, 126, 122, "compiled/reanim/cabbagepult.atlas.png");
         break;
     case 74:
-        DefinitionBindAtlasPath(Reanimations[74].mTextures[0], 126, 162, "compiled/reanim/cornpult.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[74].mTexture, 139, 125, "compiled/reanim/cornpult.atlas.png");
         break;
     case 75:
-        DefinitionBindAtlasPath(Reanimations[75].mTextures[0], 234, 159, "compiled/atlases/melon_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[75].mTexture, 315, 108, "compiled/atlases/melon_family.atlas.png");
         break;
     case 76:
-        DefinitionBindAtlasPath(Reanimations[76].mTextures[0], 61, 1951, "compiled/reanim/coffeebean.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[76].mTexture, 59, 1262, "compiled/reanim/coffeebean.atlas.png");
         break;
     case 77:
-        DefinitionBindAtlasPath(Reanimations[77].mTextures[0], 177, 147, "compiled/reanim/umbrellaleaf.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[77].mTexture, 162, 151, "compiled/reanim/umbrellaleaf.atlas.png");
         break;
     case 78:
-        DefinitionBindAtlasPath(Reanimations[78].mTextures[0], 390, 188, "compiled/atlases/pea_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[78].mTexture, 426, 156, "compiled/atlases/pea_family.atlas.png");
         break;
     case 79:
-        DefinitionBindAtlasPath(Reanimations[79].mTextures[0], 162, 120, "compiled/reanim/cattail.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[79].mTexture, 202, 90, "compiled/reanim/cattail.atlas.png");
         break;
     case 80:
-        DefinitionBindAtlasPath(Reanimations[80].mTextures[0], 165, 170, "compiled/reanim/gloomshroom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[80].mTexture, 255, 101, "compiled/reanim/gloomshroom.atlas.png");
         break;
     case 81:
-        DefinitionBindAtlasPath(Reanimations[81].mTextures[0], 179, 847, "compiled/reanim/zombie_boss_iceball.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[81].mTexture, 177, 729, "compiled/reanim/zombie_boss_iceball.atlas.png");
         break;
     case 82:
-        DefinitionBindAtlasPath(Reanimations[82].mTextures[0], 638, 361, "compiled/reanim/zombie_boss_fireball.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[82].mTexture, 442, 433, "compiled/reanim/zombie_boss_fireball.atlas.png");
         break;
     case 83:
-        DefinitionBindAtlasPath(Reanimations[83].mTextures[0], 337, 213, "compiled/reanim/cobcannon.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[83].mTexture, 321, 217, "compiled/reanim/cobcannon.atlas.png");
         break;
     case 84:
-        DefinitionBindAtlasPath(Reanimations[84].mTextures[0], 113, 189, "compiled/atlases/appearance_garlic.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[84].mTextures[1], 113, 189, "compiled/atlases/appearance_garlic.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[84].mTextures[2], 113, 189, "compiled/atlases/appearance_garlic.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[84].mTexture, 63, 287, "compiled/atlases/appearance_garlic.atlas.png");
         break;
     case 85:
-        DefinitionBindAtlasPath(Reanimations[85].mTextures[0], 480, 162, "compiled/reanim/goldmagnet.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[85].mTexture, 336, 154, "compiled/reanim/goldmagnet.atlas.png");
         break;
     case 86:
-        DefinitionBindAtlasPath(Reanimations[86].mTextures[0], 234, 159, "compiled/atlases/melon_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[86].mTexture, 315, 108, "compiled/atlases/melon_family.atlas.png");
         break;
     case 87:
-        DefinitionBindAtlasPath(Reanimations[87].mTextures[0], 172, 254, "compiled/atlases/sunflower_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[87].mTexture, 164, 238, "compiled/atlases/sunflower_family.atlas.png");
         break;
     case 88:
-        DefinitionBindAtlasPath(Reanimations[88].mTextures[0], 108, 157, "compiled/reanim/poolcleaner.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[88].mTexture, 136, 114, "compiled/reanim/poolcleaner.atlas.png");
         break;
     case 89:
-        DefinitionBindAtlasPath(Reanimations[89].mTextures[0], 142, 241, "compiled/reanim/roofcleaner.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[89].mTexture, 532, 60, "compiled/reanim/roofcleaner.atlas.png");
         break;
     case 90:
-        DefinitionBindAtlasPath(Reanimations[90].mTextures[0], 250, 43, "compiled/reanim/firepea.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[90].mTexture, 120, 80, "compiled/reanim/firepea.atlas.png");
         break;
     case 91:
-        DefinitionBindAtlasPath(Reanimations[91].mTextures[0], 529, 101, "compiled/reanim/imitater.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[91].mTexture, 499, 98, "compiled/reanim/imitater.atlas.png");
         break;
     case 92:
-        DefinitionBindAtlasPath(Reanimations[92].mTextures[0], 177, 349, "compiled/atlases/appearance_yeti.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[92].mTextures[1], 177, 349, "compiled/atlases/appearance_yeti.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[92].mTexture, 209, 287, "compiled/atlases/appearance_yeti.atlas.png");
         break;
     case 93:
-        DefinitionBindAtlasPath(Reanimations[93].mTextures[0], 171, 156, "compiled/reanim/zombie_boss_driver.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[93].mTexture, 110, 222, "compiled/reanim/zombie_boss_driver.atlas.png");
         break;
     case 94:
         break;
     case 95:
-        DefinitionBindAtlasPath(Reanimations[95].mTextures[0], 980, 790, "compiled/atlases/dave_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[95].mTextures[1], 980, 790, "compiled/atlases/dave_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[95].mTextures[2], 980, 790, "compiled/atlases/dave_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[95].mTextures[3], 980, 790, "compiled/atlases/dave_family.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[95].mTextures[4], 980, 790, "compiled/atlases/dave_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[95].mTexture, 629, 1193, "compiled/atlases/dave_family.atlas.png");
         break;
     case 96:
         break;
     case 97:
-        DefinitionBindAtlasPath(Reanimations[97].mTextures[0], 64, 87, "compiled/reanim/hammer.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[97].mTexture, 60, 83, "compiled/reanim/hammer.atlas.png");
         break;
     case 98:
-        DefinitionBindAtlasPath(Reanimations[98].mTextures[0], 109, 182, "compiled/reanim/slotmachine.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[98].mTexture, 97, 66, "compiled/reanim/slotmachine.atlas.png");
         break;
     case 99:
         break;
     case 100:
         break;
     case 101:
-        DefinitionBindAtlasPath(Reanimations[101].mTextures[0], 2435, 1176, "compiled/atlases/selector_clouds.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[101].mTextures[1], 2435, 1176, "compiled/atlases/selector_clouds.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[101].mTextures[2], 2435, 1176, "compiled/atlases/selector_clouds.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[101].mTextures[3], 2435, 1176, "compiled/atlases/selector_clouds.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[101].mTextures[4], 2435, 1176, "compiled/atlases/selector_clouds.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[101].mTextures[5], 2435, 1176, "compiled/atlases/selector_clouds.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[101].mTexture, 1856, 1533, "compiled/atlases/selector_clouds.atlas.png");
         break;
     case 102:
-        DefinitionBindAtlasPath(Reanimations[102].mTextures[0], 112, 329, "compiled/reanim/portal_circle.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[102].mTexture, 180, 312, "compiled/atlases/portal_animations.atlas.png");
         break;
     case 103:
-        DefinitionBindAtlasPath(Reanimations[103].mTextures[0], 130, 145, "compiled/reanim/portal_square.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[103].mTexture, 180, 312, "compiled/atlases/portal_animations.atlas.png");
         break;
     case 104:
-        DefinitionBindAtlasPath(Reanimations[104].mTextures[0], 80, 36, "compiled/reanim/zengarden_sprout.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[104].mTexture, 64, 36, "compiled/reanim/zengarden_sprout.atlas.png");
         break;
     case 105:
-        DefinitionBindAtlasPath(Reanimations[105].mTextures[0], 102, 539, "compiled/reanim/zengarden_wateringcan.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[105].mTexture, 71, 631, "compiled/reanim/zengarden_wateringcan.atlas.png");
         break;
     case 106:
-        DefinitionBindAtlasPath(Reanimations[106].mTextures[0], 95, 422, "compiled/atlases/appearance_fertilizer.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[106].mTextures[1], 95, 422, "compiled/atlases/appearance_fertilizer.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[106].mTexture, 144, 241, "compiled/atlases/appearance_fertilizer.atlas.png");
         break;
     case 107:
-        DefinitionBindAtlasPath(Reanimations[107].mTextures[0], 160, 104, "compiled/reanim/zengarden_bugspray.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[107].mTexture, 97, 122, "compiled/reanim/zengarden_bugspray.atlas.png");
         break;
     case 108:
-        DefinitionBindAtlasPath(Reanimations[108].mTextures[0], 47, 118, "compiled/reanim/zengarden_phonograph.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[108].mTexture, 45, 110, "compiled/reanim/zengarden_phonograph.atlas.png");
         break;
     case 109:
-        DefinitionBindAtlasPath(Reanimations[109].mTextures[0], 144, 168, "compiled/reanim/diamond.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[109].mTexture, 209, 108, "compiled/reanim/diamond.atlas.png");
         break;
     case 110:
-        DefinitionBindAtlasPath(Reanimations[110].mTextures[0], 358, 208, "compiled/reanim/zombie_hand.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[110].mTexture, 262, 263, "compiled/reanim/zombie_hand.atlas.png");
         break;
     case 111:
-        DefinitionBindAtlasPath(Reanimations[111].mTextures[0], 407, 126, "compiled/reanim/stinky.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[111].mTexture, 312, 119, "compiled/reanim/stinky.atlas.png");
         break;
     case 112:
-        DefinitionBindAtlasPath(Reanimations[112].mTextures[0], 42, 87, "compiled/reanim/rake.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[112].mTexture, 38, 85, "compiled/reanim/rake.atlas.png");
         break;
     case 113:
-        DefinitionBindAtlasPath(Reanimations[113].mTextures[0], 32, 28, "compiled/reanim/rain_circle.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[113].mTexture, 163, 30, "compiled/atlases/rain_splash.atlas.png");
         break;
     case 114:
-        DefinitionBindAtlasPath(Reanimations[114].mTextures[0], 74, 64, "compiled/reanim/rain_splash.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[114].mTexture, 163, 30, "compiled/atlases/rain_splash.atlas.png");
         break;
     case 115:
-        DefinitionBindAtlasPath(Reanimations[115].mTextures[0], 28, 46, "compiled/reanim/zombie_surprise.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[115].mTexture, 26, 44, "compiled/reanim/zombie_surprise.atlas.png");
         break;
     case 116:
-        DefinitionBindAtlasPath(Reanimations[116].mTextures[0], 84, 175, "compiled/reanim/coin_gold.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[116].mTexture, 113, 139, "compiled/atlases/coin_faces.atlas.png");
         break;
     case 117:
-        DefinitionBindAtlasPath(Reanimations[117].mTextures[0], 1493, 1413, "compiled/reanim/treeofwisdom.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[117].mTexture, 1487, 1405, "compiled/reanim/treeofwisdom.atlas.png");
         break;
     case 118:
-        DefinitionBindAtlasPath(Reanimations[118].mTextures[0], 2435, 1176, "compiled/atlases/selector_clouds.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[118].mTexture, 1856, 1533, "compiled/atlases/selector_clouds.atlas.png");
         break;
     case 119:
-        DefinitionBindAtlasPath(Reanimations[119].mTextures[0], 218, 161, "compiled/reanim/treefood.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[119].mTexture, 170, 141, "compiled/reanim/treefood.atlas.png");
         break;
     case 120:
-        DefinitionBindAtlasPath(Reanimations[120].mTextures[0], 1667, 805, "compiled/atlases/credits_stage.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[120].mTexture, 1678, 803, "compiled/atlases/credits_stage.atlas.png");
         DefinitionBindImageResource(ExternalTextures[0], &Sexy::IMAGE_BACKGROUND1);
         DefinitionBindImageResource(ExternalTextures[1], &Sexy::IMAGE_BACKGROUND3);
         break;
     case 121:
-        DefinitionBindAtlasPath(Reanimations[121].mTextures[0], 1667, 805, "compiled/atlases/credits_stage.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[121].mTexture, 1678, 803, "compiled/atlases/credits_stage.atlas.png");
         DefinitionBindImageResource(ExternalTextures[2], &Sexy::IMAGE_BACKGROUND2);
         DefinitionBindImageResource(ExternalTextures[3], &Sexy::IMAGE_BACKGROUND4);
         break;
     case 122:
-        DefinitionBindAtlasPath(Reanimations[122].mTextures[0], 1667, 805, "compiled/atlases/credits_stage.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[122].mTexture, 1678, 803, "compiled/atlases/credits_stage.atlas.png");
         DefinitionBindImageResource(ExternalTextures[0], &Sexy::IMAGE_BACKGROUND1);
         DefinitionBindImageResource(ExternalTextures[4], &Sexy::IMAGE_BACKGROUND5);
         break;
     case 123:
-        DefinitionBindAtlasPath(Reanimations[123].mTextures[0], 270, 131, "compiled/reanim/zombie_credits_dance.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[123].mTexture, 1678, 803, "compiled/atlases/credits_stage.atlas.png");
         break;
     case 124:
-        DefinitionBindAtlasPath(Reanimations[124].mTextures[0], 470, 372, "compiled/reanim/credits_stage.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[124].mTexture, 522, 257, "compiled/reanim/credits_stage.atlas.png");
         break;
     case 125:
-        DefinitionBindAtlasPath(Reanimations[125].mTextures[0], 463, 1533, "compiled/atlases/credits_brain.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[125].mTexture, 461, 1525, "compiled/atlases/credits_brain.atlas.png");
         break;
     case 126:
-        DefinitionBindAtlasPath(Reanimations[126].mTextures[0], 278, 171, "compiled/reanim/credits_flower_petals.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[126].mTexture, 274, 167, "compiled/reanim/credits_flower_petals.atlas.png");
         break;
     case 127:
         break;
     case 128:
-        DefinitionBindAtlasPath(Reanimations[128].mTextures[0], 463, 1533, "compiled/atlases/credits_brain.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[128].mTexture, 461, 1525, "compiled/atlases/credits_brain.atlas.png");
         break;
     case 129:
-        DefinitionBindAtlasPath(Reanimations[129].mTextures[0], 980, 790, "compiled/atlases/dave_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[129].mTexture, 629, 1193, "compiled/atlases/dave_family.atlas.png");
         break;
     case 130:
-        DefinitionBindAtlasPath(Reanimations[130].mTextures[0], 815, 2425, "compiled/atlases/boss_family.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[130].mTexture, 1352, 1425, "compiled/atlases/boss_family.atlas.png");
         break;
     case 131:
-        DefinitionBindAtlasPath(Reanimations[131].mTextures[0], 116, 289, "compiled/reanim/zombie_credits_screendoor.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[131].mTexture, 172, 178, "compiled/reanim/zombie_credits_screendoor.atlas.png");
         break;
     case 132:
-        DefinitionBindAtlasPath(Reanimations[132].mTextures[0], 202, 120, "compiled/reanim/zombie_credits_conehead.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[132].mTexture, 187, 115, "compiled/reanim/zombie_credits_conehead.atlas.png");
         break;
     case 133:
         break;
     case 134:
         break;
     case 135:
-        DefinitionBindAtlasPath(Reanimations[135].mTextures[0], 59, 52, "compiled/reanim/credits_tombstones.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[135].mTexture, 315, 108, "compiled/atlases/melon_family.atlas.png");
         break;
     case 136:
-        DefinitionBindAtlasPath(Reanimations[136].mTextures[0], 32, 309, "compiled/reanim/credits_solarpower.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[136].mTexture, 1678, 803, "compiled/atlases/credits_stage.atlas.png");
         break;
     case 137:
-        DefinitionBindAtlasPath(Reanimations[137].mTextures[0], 1667, 805, "compiled/atlases/credits_stage.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[137].mTexture, 1678, 803, "compiled/atlases/credits_stage.atlas.png");
         DefinitionBindImageResource(ExternalTextures[2], &Sexy::IMAGE_BACKGROUND2);
         DefinitionBindImageResource(ExternalTextures[0], &Sexy::IMAGE_BACKGROUND1);
         break;
     case 138:
-        DefinitionBindAtlasPath(Reanimations[138].mTextures[0], 1667, 805, "compiled/atlases/credits_stage.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[138].mTexture, 1678, 803, "compiled/atlases/credits_stage.atlas.png");
         break;
     case 139:
-        DefinitionBindAtlasPath(Reanimations[139].mTextures[0], 54, 159, "compiled/reanim/credits_discolights.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[139].mTexture, 1678, 803, "compiled/atlases/credits_stage.atlas.png");
         break;
     case 140:
-        DefinitionBindAtlasPath(Reanimations[140].mTextures[0], 168, 77, "compiled/atlases/appearance_flag.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[140].mTextures[1], 168, 77, "compiled/atlases/appearance_flag.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[140].mTexture, 161, 75, "compiled/atlases/appearance_flag.atlas.png");
         break;
     case 141:
-        DefinitionBindAtlasPath(Reanimations[141].mTextures[0], 347, 164, "compiled/atlases/appearance_disco.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[141].mTextures[1], 347, 164, "compiled/atlases/appearance_disco.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[141].mTexture, 156, 333, "compiled/atlases/appearance_disco.atlas.png");
         break;
     case 142:
-        DefinitionBindAtlasPath(Reanimations[142].mTextures[0], 269, 166, "compiled/atlases/appearance_backup.atlas.png");
-        DefinitionBindAtlasPath(Reanimations[142].mTextures[1], 269, 166, "compiled/atlases/appearance_backup.atlas.png");
+        DefinitionBindAtlasPath(Reanimations[142].mTexture, 124, 315, "compiled/atlases/appearance_backup.atlas.png");
         break;
     }
     reanimationImages[type]=true;
@@ -2846,7 +2783,7 @@ void LoadParticleImages() {
 }
 void LoadProjectileImages() {
     if (projectileImages) return;
-    DefinitionBindAtlasPath(Projectiles.mTexture, 244, 134, "compiled/atlases/projectiles.atlas.png");
+    DefinitionBindAtlasPath(Projectiles.mTexture, 221, 140, "compiled/atlases/projectiles.atlas.png");
     projectileImages=true;
 }
 void LoadAllImages() {
@@ -2857,7 +2794,7 @@ void LoadAllImages() {
 }
 void ReleaseReanimationImages() {
     for(auto& definition:Reanimations) {
-        DefinitionUnbindAtlasRange(definition.mTextures,definition.mVariantCount);
+        definition.UnbindAtlas();
     }
     DefinitionUnbindAtlasRange(ExternalTextures,ExternalTextureCount);
     Reanim120Frames20[0].mFont = nullptr;

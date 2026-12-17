@@ -24,6 +24,8 @@ void SexyAppBase::MakeWindow()
     config.title = mTitle;
     config.width = GameViewport::MaximumWidth;
     config.height = mHeight;
+    config.minimumWidth = mLandscapeUI ? 890 : 800;
+    config.minimumHeight = 600;
     config.visible = false;
     config.callback = QueueNativeWindowEvent;
     config.callbackContext = this;

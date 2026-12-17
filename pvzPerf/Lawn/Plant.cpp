@@ -1,5 +1,5 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include <optional>
-#include "BattleCardAtlas.h"
 #include <bit>
 #include "Sexy.TodLib/generated/EntityStrings.h"  // 动态键实体表（阶段 3）
 #include "Sexy.TodLib/generated/ReanimVariantOptions.h"
@@ -2417,7 +2417,7 @@ void Plant::MagnetShroomAttactItem(std::int64_t ownerNowNs, Zombie* theZombie)
         // receiving plant's height applied again by DrawMagnetItems.
         theZombie->GetTrackPosition(track, aMagnetItem->mPosX, aMagnetItem->mPosY);
         const auto sprite = static_cast<size_t>(kMagnetSprites[static_cast<size_t>(type)]);
-        const TextureRegion& rect = MagnetAtlas::Images[sprite];
+        const auto& rect = MagnetAtlas::Canvases[sprite];
         const float scale = MagnetAtlas::Scales[sprite];
         aMagnetItem->mPosX -= rect.mWidth * scale * 0.5f;
         aMagnetItem->mPosY -= rect.mHeight * scale * 0.5f + aDrawHeight;
@@ -4527,13 +4527,15 @@ void Plant::DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g, std::uint8_t t
         TOD_ASSERT(aType > 0 && aType < static_cast<int>(std::size(kMagnetSprites)));
         const auto aSprite = static_cast<unsigned>(kMagnetSprites[aType]);
         const TextureRegion& aSrcRect = MagnetAtlas::Images[aSprite];
+        const auto& canvas = MagnetAtlas::Canvases[aSprite];
+        const auto& crop = MagnetAtlas::Crops[aSprite];
         const float baseScale = MagnetAtlas::Scales[aSprite];
         const float aScale = baseScale * sizeFactor;
         // Preserve the original sprite center while its geometry shrinks.
         const float drawX = aMagnetItem.mPosX - mX + aOffsetX +
-            aSrcRect.mWidth * baseScale * (1.0f - sizeFactor) * 0.5f;
+            crop.mX * aScale + canvas.mWidth * baseScale * (1.0f - sizeFactor) * 0.5f;
         const float drawY = aMagnetItem.mPosY - mY + aOffsetY +
-            aSrcRect.mHeight * baseScale * (1.0f - sizeFactor) * 0.5f;
+            crop.mY * aScale + canvas.mHeight * baseScale * (1.0f - sizeFactor) * 0.5f;
         if (aScale == 1.0f)
             DrawAtlasImage(g, aTexture, aSrcRect, drawX, drawY);
         else
@@ -4662,13 +4664,11 @@ void Plant::DrawShadow(std::int64_t ownerNowNs, Sexy::Graphics* g, float theOffs
 
     if (aShadowType == 0)
     {
-        TodDrawImageRectCenterScaledF(g, IMAGE_PLANTSHADOW, theOffsetX + aShadowOffsetX, theOffsetY + aShadowOffsetY,
-            Rect(0, 0, IMAGE_PLANTSHADOW->mWidth, IMAGE_PLANTSHADOW->mHeight), aScale, aScale);
+        ReanimSprites::PlantShadow.DrawCenterScaled(g, theOffsetX + aShadowOffsetX, theOffsetY + aShadowOffsetY, aScale, aScale);
     }
     else
     {
-        TodDrawImageRectCenterScaledF(g, IMAGE_PLANTSHADOW2, theOffsetX + aShadowOffsetX, theOffsetY + aShadowOffsetY,
-            Rect(0, 0, IMAGE_PLANTSHADOW2->mWidth, IMAGE_PLANTSHADOW2->mHeight), aScale, aScale);
+        ReanimSprites::PlantShadow2.DrawCenterScaled(g, theOffsetX + aShadowOffsetX, theOffsetY + aShadowOffsetY, aScale, aScale);
     }
 }
 
@@ -4847,7 +4847,7 @@ void Plant::DrawSeedType(Graphics* g, SeedType theSeedType, SeedType theImitater
         {
             aSeedG.mScaleX *= 1.4f;
             aSeedG.mScaleY *= 1.4f;
-            TodDrawImageScaledF(&aSeedG, IMAGE_REANIM_WALLNUT_BODY, thePosX - 53.0f, thePosY - 56.0f, aSeedG.mScaleX, aSeedG.mScaleY);
+            ReanimSprites::Wallnut.DrawScaled(&aSeedG, thePosX - 53.0f, thePosY - 56.0f, aSeedG.mScaleX, aSeedG.mScaleY);
         }
         else if (aPlantDef.mReanimationType != ReanimationType::REANIM_NONE)
         {
@@ -5747,7 +5747,6 @@ int Plant::DistanceToClosestZombie()
 //0x4679B0
 void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    if(mIsOnBoard&&Plant::IsUpgrade(mSeedType)&&mApp->mBattleCardAtlas)mApp->mBattleCardAtlas->InvalidatePrices();
     // PSS 修复（用户方案）：玉米炮死亡即清空瞄准该炮的发射状态——防
     // DataArray 槽位回收复用后 mCobCannonPlantID 悬空（1073 原版：模仿者
     // 土豆雷复用同 ID 会被 CobCannonFire 强改状态卡出无敌土豆，且土豆

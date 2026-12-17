@@ -30,6 +30,7 @@ enum class MacCursor {
 struct MacWindowConfig {
     std::string title = "pvz_perf";
     int width = 800, height = 600;
+    int minimumWidth = 0, minimumHeight = 0;
     int iosDrawableHeightLimit = 600;
     void* callbackContext = nullptr;
     void (*callback)(void*, const MacWindowEvent&) = nullptr;

@@ -11,7 +11,7 @@
 #include "SexyAppFramework/SexyAppBase.h"
 #include "SexyAppFramework/graphics/metal/MetalContext.h"
 #include "SexyAppFramework/platform/ApplicationHost.h"
-#include "SexyAppFramework/paklib/PakInterface.h"
+#include "SexyAppFramework/platform/ImportedPak.h"
 #include "SexyAppFramework/widget/WidgetManager.h"
 #include "SexyAppFramework/widget/EditWidget.h"
 #include "SexyAppFramework/misc/KeyCodes.h"
@@ -33,10 +33,10 @@ static NSURL* documents() {
 static NSURL* gameDataDirectory() {
     return [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
 }
-// A full sideload package runs directly from its signed, read-only bundle.
 static NSURL* gameArchive() {
-    NSURL* bundled = [NSBundle.mainBundle URLForResource:@"main" withExtension:@"pak64"];
-    return bundled ?: [documents() URLByAppendingPathComponent:@"main.pak64"];
+    NSURL* imported = [documents() URLByAppendingPathComponent:@"main.pak64"];
+    if ([NSFileManager.defaultManager fileExistsAtPath:imported.path]) return imported;
+    return [NSBundle.mainBundle URLForResource:@"main" withExtension:@"pak64"] ?: imported;
 }
 @interface GameView : UIView <UIKeyInput>
 - (UIScreen*)gameScreen;
@@ -189,16 +189,13 @@ bool ShowNativeErrorDialog(const char* msg,const char* title){
     play=[UIButton buttonWithType:UIButtonTypeSystem];[play setTitle:@"开始游戏" forState:UIControlStateNormal];[play addTarget:self action:@selector(startGame) forControlEvents:UIControlEventTouchUpInside];
     id<MTLDevice> gpu = MTLCreateSystemDefaultDevice();
     const BOOL supported = [gpu supportsFamily:MTLGPUFamilyApple5];
-    BOOL bundled = [NSBundle.mainBundle URLForResource:@"main" withExtension:@"pak64"] != nil;
-    if (bundled) {
-        message.text = @"游戏资源已就绪";
-        pick.hidden = YES;
-    }
+    const BOOL hasPak = [NSFileManager.defaultManager fileExistsAtPath:gameArchive().path];
+    if (hasPak) message.text = @"资源已就绪，再次导入将替换当前资源包。";
     if (!supported) {
         message.text = @"此版本需要 A12 级或更新的 GPU。";
         pick.enabled = NO;
     }
-    play.enabled = supported && [NSFileManager.defaultManager fileExistsAtPath:gameArchive().path];
+    play.enabled = supported && hasPak;
     UIStackView* stack=[[UIStackView alloc] initWithArrangedSubviews:@[message,pick]];
     if (SupportsMetal4((__bridge void*)gpu)) {
         metalMode = [[UISegmentedControl alloc] initWithItems:@[@"经典 Metal", @"Metal 4 呈现实验"]];
@@ -220,7 +217,8 @@ bool ShowNativeErrorDialog(const char* msg,const char* title){
     [settingsButton addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:settingsButton];
     stack.axis=UILayoutConstraintAxisVertical;stack.spacing=12;stack.translatesAutoresizingMaskIntoConstraints=NO;
-    [self.view addSubview:stack];[NSLayoutConstraint activateConstraints:@[[stack.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],[stack.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor]]];
+    [self.view addSubview:stack];[NSLayoutConstraint activateConstraints:@[[stack.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],[stack.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [stack.widthAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor constant:-24]]];
 }
 - (void)openSaveEditor {
     try { [self presentViewController:PvzCreateIosSaveEditor(gameDataDirectory()) animated:YES completion:nil]; }
@@ -386,17 +384,17 @@ bool ShowNativeErrorDialog(const char* msg,const char* title){
         NSURL* tmp=[documents() URLByAppendingPathComponent:NSUUID.UUID.UUIDString];NSError* error=nil;
         BOOL ok=[fm copyItemAtURL:src toURL:tmp error:&error];
         if(ok){
-            PakInterface archive;
-            constexpr bool needsHdMarker = false;
-            ok=archive.AddPakFile(tmp.path.fileSystemRepresentation)
-                && archive.mPakRecordMap.contains("COMPILED\\ATLASES\\ALMANAC_UI.ATLAS.PNG")
-                && archive.mPakRecordMap.contains("COMPILED\\RENDER-HEIGHT.TXT")==needsHdMarker;
+            ok = IsUsableImportedPak(tmp.path.fileSystemRepresentation);
             if(!ok)error=[NSError errorWithDomain:@"PvZResourceImport" code:1 userInfo:@{
-                NSLocalizedDescriptionKey:@"资源包不完整或版本不匹配。请使用此测试版配套的 main.pak64。"}];
+                NSLocalizedDescriptionKey:@"资源包不完整或版本不匹配，请选择本版本配套的 main.pak64。"}];
         }
         if(ok){if([fm fileExistsAtPath:dest.path])ok=[fm replaceItemAtURL:dest withItemAtURL:tmp backupItemName:nil options:0 resultingItemURL:nil error:&error];else ok=[fm moveItemAtURL:tmp toURL:dest error:&error];}
         if(!ok)[fm removeItemAtURL:tmp error:nil];
-        dispatch_async(dispatch_get_main_queue(),^{self->message.text=ok?@"资源已就绪":error.localizedDescription;self->play.enabled=[fm fileExistsAtPath:dest.path];self->pick.enabled=YES;});
+        dispatch_async(dispatch_get_main_queue(),^{
+            self->message.text = ok ? @"导入成功，再次导入将替换当前资源包。" : error.localizedDescription;
+            self->play.enabled = [fm fileExistsAtPath:gameArchive().path];
+            self->pick.enabled = YES;
+        });
     });
 }
 - (void)startGame {

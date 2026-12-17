@@ -53,6 +53,9 @@ public final class LauncherActivity extends Activity {
     private static final String PAK_NAME = "main.pak64";
     private static final String PAK_PROMPT_SHOWN = "pakPromptShown";
     private Button start;
+    private Button importPak;
+    private TextView pakStatus;
+    private boolean useInternalPak;
     private boolean bundledPak;
     private File bundledPakFallback;
     private String bundledPakStatus;
@@ -135,6 +138,14 @@ public final class LauncherActivity extends Activity {
         start.setOnClickListener(view -> launchGame());
         spaced(content, start, 14);
 
+        importPak = new Button(this);
+        importPak.setText("导入 pak64");
+        importPak.setAllCaps(false);
+        importPak.setOnClickListener(view -> choosePak());
+        spaced(content, importPak, 8);
+        pakStatus = label("", 14, MUTED);
+        spaced(content, pakStatus, 4);
+
         Button saveTools = new Button(this);
         saveTools.setText("自定义存档");
         saveTools.setAllCaps(false);
@@ -162,7 +173,7 @@ public final class LauncherActivity extends Activity {
         final boolean legacy = BuildConfig.VULKAN_COMPATIBILITY && renderers.getCheckedRadioButtonId() == COMPATIBILITY;
         if (BuildConfig.VULKAN_COMPATIBILITY) preferences.edit().putBoolean("compatibility", legacy).apply();
         StartupDiagnostics.begin(this, legacy, advertisedVulkanVersion());
-        if (bundledPakFallback != null) {
+        if (!useInternalPak && bundledPakFallback != null) {
             prepareFallbackPak(legacy);
             return;
         }
@@ -171,17 +182,19 @@ public final class LauncherActivity extends Activity {
 
     private void openGame(boolean legacy) {
         Intent game = new Intent(this, legacy ? CompatibilityActivity.class : PerfActivity.class);
-        game.putExtra("preparedEmbeddedPak", bundledPakFallback != null);
+        game.putExtra("preparedEmbeddedPak", useInternalPak || bundledPakFallback != null);
         for (String key : new String[]{"targetFps", "resetEndless"}) {
             if (getIntent().hasExtra(key)) game.putExtra(key, getIntent().getIntExtra(key, 0));
         }
         start.setEnabled(false);
+        importPak.setEnabled(false);
         StartupDiagnostics.note(this, legacy, "Requesting game Activity");
         try {
             startActivity(game);
         } catch (RuntimeException error) {
             StartupDiagnostics.note(this, legacy, "Activity launch rejected: " + error);
             start.setEnabled(true);
+            importPak.setEnabled(true);
             showStartupDiagnostics();
         }
     }
@@ -210,7 +223,8 @@ public final class LauncherActivity extends Activity {
     protected void onResume() {
         super.onResume();
         start.setEnabled(!importing);
-        if (!importing && !pakPromptShown && !hasUsablePak()) promptForPak();
+        importPak.setEnabled(!importing);
+        if (!importing && !hasUsablePak() && !pakPromptShown) promptForPak();
     }
 
     @Override
@@ -258,6 +272,7 @@ public final class LauncherActivity extends Activity {
     private void prepareFallbackPak(boolean legacy) {
         importing = true;
         start.setEnabled(false);
+        importPak.setEnabled(false);
         start.setText("正在读取内置资源…");
         new Thread(() -> {
             boolean ready = false;
@@ -276,16 +291,23 @@ public final class LauncherActivity extends Activity {
                 if (isDestroyed()) return;
                 start.setText("开始游戏");
                 start.setEnabled(true);
+                importPak.setEnabled(true);
                 if (success) openGame(legacy);
                 else showStartupDiagnostics();
             });
         }, "pvz-embedded-pak").start();
     }
 
-    private void validateArchive(File file) throws IOException {
+    private String validateArchive(File file) throws IOException {
         try (ZipFile archive = new ZipFile(file)) {
-            if (archive.getEntry("compiled/atlases/almanac_ui.atlas.png") == null)
+            ZipEntry atlas = archive.getEntry("compiled/atlases/almanac_ui.atlas.png");
+            if (atlas == null || atlas.getSize() <= 0)
                 throw new IOException("资源包缺少配套图集。");
+            java.util.Enumeration<? extends ZipEntry> entries = archive.entries();
+            while (entries.hasMoreElements()) {
+                if (entries.nextElement().getMethod() != ZipEntry.STORED)
+                    throw new IOException("请选择原始 pak64 文件。");
+            }
             ZipEntry marker = archive.getEntry("compiled/render-height.txt");
             String height = "600";
             if (marker != null) {
@@ -297,21 +319,24 @@ public final class LauncherActivity extends Activity {
                 }
                 height = new String(bytes, StandardCharsets.US_ASCII).trim();
             }
-            if (BuildConfig.HIGH_RESOLUTION ? !(height.equals("1200") || height.equals("2400"))
-                    : !height.equals("600"))
+            if (!height.equals("600") && !height.equals("1200") && !height.equals("2400"))
                 throw new IOException("请选择与当前版本配套的 main.pak64。");
+            return height + "p";
         }
     }
 
     private boolean hasUsablePak() {
-        if (bundledPak) return true;
         try {
-            validateArchive(archiveFile());
-            importedPakStatus = "已验证";
+            importedPakStatus = validateArchive(archiveFile());
+            useInternalPak = true;
+            pakStatus.setText("已导入 " + importedPakStatus + "，再次导入将替换当前资源包。");
             return true;
         } catch (IOException | SecurityException error) {
+            useInternalPak = false;
             importedPakStatus = archiveFile().exists() ? error.toString() : "未导入";
-            return false;
+            pakStatus.setText(bundledPak ? "正在使用内置资源，可导入其他资源包。" :
+                    "请选择本版本的 600p、1200p 或 2400p 资源包。");
+            return bundledPak;
         }
     }
 
@@ -344,6 +369,7 @@ public final class LauncherActivity extends Activity {
         Uri selected = data.getData();
         importing = true;
         start.setEnabled(false);
+        importPak.setEnabled(false);
         start.setText("正在导入 main.pak64…");
         new Thread(() -> {
             String message = "资源包已导入";
@@ -359,7 +385,8 @@ public final class LauncherActivity extends Activity {
                 if (isDestroyed()) return;
                 start.setText("开始游戏");
                 start.setEnabled(true);
-                importedPakStatus = resultMessage;
+                importPak.setEnabled(true);
+                hasUsablePak();
                 Toast.makeText(this, resultMessage, Toast.LENGTH_LONG).show();
             });
         }, "pvz-pak-import").start();

@@ -5,7 +5,7 @@ release=$(cd "$1" && pwd -P)
 mkdir -p "$2"
 out=$(cd "$2" && pwd -P)
 version=$3
-pak_mode=${4:-with-pak}
+pak_mode=${4:-without-pak}
 case "$pak_mode" in with-pak|without-pak) ;; *) echo "Invalid PAK mode" >&2; exit 2 ;; esac
 name="pvz_perf"
 stem="pvz-perf-macos-arm64-$version"
@@ -32,6 +32,7 @@ if [ "$pak_mode" = with-pak ]; then
     cp "$release/main.pak64" "$res/"
 else
     stem="$stem-no-pak"
+    printf '%s\n' '请将 pvz_perf.app 拷贝到可写文件夹，在 .app 旁放入本版本的 main.pak64（600p、1200p 或 2400p）。' > "$stage/image/README.txt"
 fi
 cp -R "$release/shaders/." "$res/shaders/"
 for f in licenses; do

@@ -35,7 +35,10 @@ static_assert(std::size(ZombiePortraits)==SEED_ZOMBIE_IMP-SEED_ZOMBIE_NORMAL+1);
 void DrawSprite(Graphics* g, Sprite sprite, float x, float y) {
     const auto& region=LandscapeUIAtlas::Images[static_cast<size_t>(sprite)];
     g->mLinearBlend=false;
-    DrawAtlasImage(g,{LandscapeUIAtlas::Texture,0},region,x,y);
+    if (g->mTransY != static_cast<int>(g->mTransY))
+        DrawAtlasImageScaled(g,{LandscapeUIAtlas::Texture,0},region,x,y,g->mScaleX,g->mScaleY);
+    else
+        DrawAtlasImage(g,{LandscapeUIAtlas::Texture,0},region,x,y);
 }
 const SexyString& CostText(SeedType seed, SeedType imitater, bool current) {
     struct Entry { int cost=-1; bool plus=false; SexyString text; };
@@ -136,10 +139,12 @@ void DrawBank(SeedBank& bank,Graphics* graphics) {
         DrawSprite(&g,Sprite::BELT_BACKDROP,bounds.mX-6,track.mY);
         g.ClipRect(bounds.mX,track.mY,CardWidth,480);
     } else g.ClipRect(bounds);
-    const auto drawCard=[&](int i,int y) {
+    const auto drawCard=[&](int i,float y) {
         auto& packet=bank.mSeedPackets[i];
         if(packet.mPacketType==SEED_NONE||!packet.mVisible)return;
-        Graphics card(g);card.Translate(bounds.mX,y);
+        Graphics card(g);
+        card.mTransX+=bounds.mX;
+        card.mTransY+=y;
         packet.Draw(&card);
         const auto start=board.mHudFlashStartNs[i];
         if(start>=0 && static_cast<std::int64_t>(board.mLevelTimeNs)>=start) {
@@ -153,7 +158,7 @@ void DrawBank(SeedBank& bank,Graphics* graphics) {
     // Classify the bank once, not for each packet's geometry and clip.
     if(conveyor)for(int i=0;i<bank.mNumPackets;++i) {
         const auto& packet=bank.mSeedPackets[i];
-        drawCard(i,bounds.mY+33+(packet.mX-91+packet.mOffsetX)*Pitch/50);
+        drawCard(i,bounds.mY+33+(packet.mX-91+packet.ConveyorDrawOffset())*Pitch/50.0f);
     } else for(int i=0;i<bank.mNumPackets;++i)drawCard(i,bounds.mY+33+i*Pitch);
     bank.DrawSun(graphics);
 }

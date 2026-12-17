@@ -693,8 +693,8 @@ static void DrawIrisBorder(Graphics* g, Reanimation* movie)
     const auto& region=movie->Definition()->mImageRects[transform.mImageSlot];
     SexyTransform2D matrix;
     movie->GetTrackMatrix(index,matrix);
-    const float halfWidth=(std::abs(matrix.m00)*region.mWidth+std::abs(matrix.m01)*region.mHeight)*0.5f;
-    const float halfHeight=(std::abs(matrix.m10)*region.mWidth+std::abs(matrix.m11)*region.mHeight)*0.5f;
+    const float halfWidth=(std::abs(matrix.m00)*region.mCanvasWidth+std::abs(matrix.m01)*region.mCanvasHeight)*0.5f;
+    const float halfHeight=(std::abs(matrix.m10)*region.mCanvasWidth+std::abs(matrix.m11)*region.mCanvasHeight)*0.5f;
     const auto& clip=g->mClipRect;
     const int left=std::clamp(int(std::ceil(matrix.m02+g->mTransX-halfWidth)),clip.mX,clip.mX+clip.mWidth);
     const int right=std::clamp(int(std::floor(matrix.m02+g->mTransX+halfWidth)),left,clip.mX+clip.mWidth);
@@ -885,24 +885,24 @@ void CreditScreen::Draw(Graphics* destination)
         
         if (aTransformBackground2.mFrame != -1.0f)
         {
-            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground2.mImageSlot];
-            aBackground2G.ClipRect(aTransformBackground2.mTransX, aTransformBackground2.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
+            const auto& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground2.mImageSlot];
+            aBackground2G.ClipRect(aTransformBackground2.mTransX, aTransformBackground2.mTransY, aRegion.mCanvasWidth - 1, aRegion.mCanvasHeight - 1);
             aBackground2G.DrawImageF(IMAGE_BACKGROUND1, aTransformBackground2.mTransX - BOARD_WIDTH / 2, aTransformBackground2.mTransY - BOARD_HEIGHT / 2);
             aBackground2G.mClipRect = movieClip;
         }
         if (aTransformBackground3.mFrame != -1.0f)
         {
             Graphics aBackground3G(*g);
-            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground3.mImageSlot];
-            aBackground3G.ClipRect(aTransformBackground3.mTransX, aTransformBackground3.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
+            const auto& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground3.mImageSlot];
+            aBackground3G.ClipRect(aTransformBackground3.mTransX, aTransformBackground3.mTransY, aRegion.mCanvasWidth - 1, aRegion.mCanvasHeight - 1);
             // 1073 00438CE8: this window crops a different part of the same yard.
             aBackground3G.DrawImageF(IMAGE_BACKGROUND1, aTransformBackground3.mTransX - 600.0f, aTransformBackground3.mTransY - 300.0f);
         }
         if (aTransformBackground4.mFrame != -1.0f)
         {
             Graphics aBackground4G(*g);
-            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground4.mImageSlot];
-            aBackground4G.ClipRect(aTransformBackground4.mTransX, aTransformBackground4.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
+            const auto& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground4.mImageSlot];
+            aBackground4G.ClipRect(aTransformBackground4.mTransX, aTransformBackground4.mTransY, aRegion.mCanvasWidth - 1, aRegion.mCanvasHeight - 1);
             aBackground4G.DrawImageF(IMAGE_BACKGROUND2, aTransformBackground4.mTransX - BOARD_WIDTH / 2, aTransformBackground4.mTransY - BOARD_HEIGHT / 2);
         }
     }
@@ -921,8 +921,8 @@ void CreditScreen::Draw(Graphics* destination)
         if (aTransformBackground1.mFrame != -1.0f)
         {
             Graphics aBackground1G(*g);
-            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground1.mImageSlot];
-            aBackground1G.ClipRect(aTransformBackground1.mTransX, aTransformBackground1.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
+            const auto& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground1.mImageSlot];
+            aBackground1G.ClipRect(aTransformBackground1.mTransX, aTransformBackground1.mTransY, aRegion.mCanvasWidth - 1, aRegion.mCanvasHeight - 1);
             // 1073 00438F42/00438F61: the tricycle scene uses (-80, -360).
             aBackground1G.DrawImageF(IMAGE_BACKGROUND1, aTransformBackground1.mTransX - 80.0f, aTransformBackground1.mTransY - 360.0f);
         }
@@ -931,8 +931,8 @@ void CreditScreen::Draw(Graphics* destination)
             Graphics aBackground3G(*g);
             aBackground3G.mTransX += aTransformBackground3.mTransX - 20.0f;
             aBackground3G.mTransY += aTransformBackground3.mTransY - 260.0f;
-            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground3.mImageSlot];
-            aBackground3G.ClipRect(20, 260, aRegion.mWidth - 1, aRegion.mHeight - 1);
+            const auto& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground3.mImageSlot];
+            aBackground3G.ClipRect(20, 260, aRegion.mCanvasWidth - 1, aRegion.mCanvasHeight - 1);
             aBackground3G.DrawImageF(IMAGE_BACKGROUND3, -220.0f, 0.0f);
             // The map already includes the static pool surface.
             DrawPoolSparkles(&aBackground3G);
@@ -940,8 +940,8 @@ void CreditScreen::Draw(Graphics* destination)
         if (aTransformBackground4.mFrame != -1.0f)
         {
             Graphics aBackground4G(*g);
-            const TextureRegion& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground4.mImageSlot];
-            aBackground4G.ClipRect(aTransformBackground4.mTransX, aTransformBackground4.mTransY, aRegion.mWidth - 1, aRegion.mHeight - 1);
+            const auto& aRegion = aCreditsReanim->Definition()->mImageRects[aTransformBackground4.mImageSlot];
+            aBackground4G.ClipRect(aTransformBackground4.mTransX, aTransformBackground4.mTransY, aRegion.mCanvasWidth - 1, aRegion.mCanvasHeight - 1);
             aBackground4G.DrawImageF(IMAGE_BACKGROUND2, aTransformBackground4.mTransX - BOARD_WIDTH / 2, aTransformBackground4.mTransY - BOARD_HEIGHT / 2);
         }
     }

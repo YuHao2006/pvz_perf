@@ -69,51 +69,6 @@ def view_lock(path):
         yield
 
 
-def trimmed_almanac_images(sources, cache):
-    """Tighten projected 600p artwork while preserving its original anchor."""
-    import hashlib
-    from PIL import Image
-
-    output = cache / 'almanac-crops'
-    output.mkdir(exist_ok=True)
-    assets = {f'{page}_border_{i}': side for page in ('index', 'plant', 'zombie')
-              for i, side in ((1, 'top'), (3, 'left'), (4, 'right'), (6, 'bottom'))}
-    assets.update(plantdecor='watermark', zombiedecor='watermark')
-    for name, side in assets.items():
-        key = f'runtime/images/almanac/{name}.png'
-        if key not in sources:
-            continue
-        source = sources[key]
-        digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        dest = output / f'v1-{name}-{digest}.png'
-        if not dest.exists():
-            with Image.open(source) as original:
-                image = original.convert('RGBA')
-            box = image.getchannel('A').getbbox()
-            if not box:
-                yield key, source
-                continue
-            x, y, r, b = box
-            bounds = [0, 0, image.width, image.height]
-            # Edges skip one texel at draw time; keep another for filtering.
-            if side == 'top':
-                bounds[3] = min(image.height, b + 2)
-            elif side == 'left':
-                bounds[2] = min(image.width, r + 2)
-            elif side == 'right':
-                bounds[0] = max(0, x - 2)
-            elif side == 'bottom':
-                bounds[1] = max(0, y - 2)
-            else:
-                # Watermarks have a common bottom-left anchor in the 600p canvas.
-                bounds[1] = max(0, y - 1)
-                bounds[2] = min(image.width, r + 1)
-            staging = dest.with_suffix('.tmp')
-            image.crop(bounds).save(staging, format='PNG')
-            staging.replace(dest)
-        yield key, dest
-
-
 def reviewed_animation_inputs(sources, cache):
     """Restore authored coordinates for compilers that expect full sprite canvases."""
     manifest = sources.get('definitions/reviewed-source-crops.json')
@@ -122,9 +77,33 @@ def reviewed_animation_inputs(sources, cache):
     import hashlib
     from PIL import Image
 
+    packed = json.loads(sources['definitions/packed-masters.json'].read_bytes())
+    reviewed = json.loads(manifest.read_bytes())['images']
+    runtime = {key.lower(): key for key in sources if key.startswith('runtime/')}
+    prefix = 'source-art/paired-masters/'
+    pairs = {key.removeprefix(prefix + '1x/'): path for key, path in sources.items()
+             if key.startswith(prefix + '1x/')}
+    high = {key.removeprefix(prefix + '4x/'): path for key, path in sources.items()
+            if key.startswith(prefix + '4x/')}
+    if pairs.keys() != high.keys():
+        raise ValueError(f'Unpaired masters: {sorted(pairs.keys() ^ high.keys())}')
+    for name, source in pairs.items():
+        with Image.open(source) as image, Image.open(high[name]) as hd:
+            if hd.size != (4 * image.width, 4 * image.height):
+                raise ValueError(f'Incorrect paired master size: {name}')
+        yield runtime['runtime/' + name], source
+    for name in packed.keys() - pairs.keys():
+        key = runtime['runtime/' + name]
+        master = sources.get('source-art/packed-masters/1x/' + name)
+        if master is None:
+            master = sources[reviewed[key]['master']]
+        yield key, master
+
     output = cache / 'animation-canvases'
     output.mkdir(exist_ok=True)
-    for key, record in json.loads(manifest.read_bytes())['images'].items():
+    for key, record in reviewed.items():
+        if key[8:].lower() in packed or key[8:].lower() in pairs:
+            continue
         source = sources[record.get('master', key)]
         canvas = tuple(record['canvas'])
         left, top, right, bottom = record['bounds']
@@ -246,18 +225,29 @@ def sync(library, edition):
                     sources[key]=src
                     current[key]=[layer,st.st_size,st.st_mtime_ns,st.st_dev,st.st_ino]
         if edition == 'pvz_perf':
+            # Separate credits layer in the package, shared 1x source in the library.
+            black = 'runtime/data/_BrianneTod32Black.png'
+            if black not in sources:
+                normal = 'runtime/data/_BrianneTod32.png'
+                sources[black] = sources[normal]
+                current[black] = current[normal]
+            # Edition-specific atlas partitions and pack metadata live with the executable.
+            overlay = ROOT / 'config/assets'
+            for src in overlay.rglob('*'):
+                if not src.is_file():
+                    continue
+                key = src.relative_to(overlay).as_posix()
+                st = src.stat()
+                sources[key] = src
+                current[key] = ['config', st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino]
             for key, src in reviewed_animation_inputs(sources, cache):
                 st = src.stat()
                 sources[key] = src
-                current[key] = ['animation-canvases', st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino]
+                current[key] = [src.relative_to(library).as_posix() if src.is_relative_to(library) else 'animation-canvases', st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino]
             for key, src in selector_shadow_inputs(sources, cache):
                 st = src.stat()
                 sources[key] = src
                 current[key] = ['selector-shadows', st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino]
-            for key, src in trimmed_almanac_images(sources, cache):
-                st = src.stat()
-                sources[key] = src
-                current[key] = ['almanac-crops', st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino]
         for key in old.keys()-current.keys():
             target=view/safe_relative(key)
             target.unlink(missing_ok=True)

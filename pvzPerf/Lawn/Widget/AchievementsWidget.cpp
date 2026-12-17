@@ -24,6 +24,7 @@
 
 namespace
 {
+using Strip = AchievementStripsAtlas::Sprite;
 using AchievementSprite = AchievementsAtlas::Sprite;
 static_assert(AchievementsAtlas::IconCount == MAX_ACHIEVEMENTS,
 	"Achievement icons need one authored rectangle per achievement");
@@ -62,8 +63,8 @@ AchievementsWidget::AchievementsWidget(LawnApp* theApp) {
 	mClip = false;
 	mMouseInsets.mLeft = -kBackgroundExtension;
 	mMouseInsets.mRight = -kBackgroundExtension;
-	mHeight = AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_CHINA)].mHeight
-		+ AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::SELECTORSCREEN_ACHIEVEMENTS_BG)].mHeight + 15700;
+	mHeight = AchievementStripsAtlas::Images[static_cast<unsigned>(Strip::ACHEESEMENTS_CHINA)].mHeight
+		+ AchievementStripsAtlas::Images[static_cast<unsigned>(Strip::SELECTORSCREEN_ACHIEVEMENTS_BG)].mHeight + 15700;
 	mScrollDirection = -1;
 	mScrollValue = 0;
 	mDefaultScrollValue = 3000.0f;
@@ -135,22 +136,27 @@ void AchievementsWidget::Draw(Graphics* g) {
 	// Opaque underpaint also covers the original artwork's antialiased edges.
 	g->mColor = Color(55, 37, 19);
 	g->FillRect(-kBackgroundExtension, 0, kBackgroundWidth, mHeight);
-	DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::SELECTORSCREEN_ACHIEVEMENTS_BG)],-kBackgroundExtension,0);
+    const TextureSource strips{AchievementStripsAtlas::Texture, 0};
+    const auto drawStrip = [&](Strip sprite, int y) {
+        const auto& region = AchievementStripsAtlas::Images[static_cast<unsigned>(sprite)];
+        const auto& crop = AchievementStripsAtlas::Crops[static_cast<unsigned>(sprite)];
+        DrawAtlasImage(g, strips, region, crop.mX - kBackgroundExtension, y + crop.mY);
+    };
+    drawStrip(Strip::SELECTORSCREEN_ACHIEVEMENTS_BG, 0);
+    const int height = AchievementStripsAtlas::Images[static_cast<unsigned>(Strip::ACHEESEMENTS_HOLE_TILE)].mHeight;
+    for (int i = 1; i <= 70; ++i)
+        drawStrip(Strip::ACHEESEMENTS_HOLE_TILE, height * i);
 
-	int aHeight = AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::SELECTORSCREEN_ACHIEVEMENTS_BG)].mHeight;
-	for (int i = 1; i <= 70; i++)
-		DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_HOLE_TILE)],-kBackgroundExtension,aHeight*i);
+    drawStrip(Strip::ACHEESEMENTS_BOOKWORM, 1125);
+    drawStrip(Strip::ACHEESEMENTS_BEJEWELED, 2250);
+    drawStrip(Strip::ACHEESEMENTS_CHUZZLE, 4500);
+    drawStrip(Strip::ACHEESEMENTS_PEGGLE, 6750);
+    drawStrip(Strip::ACHEESEMENTS_PIPE, 9000);
+    drawStrip(Strip::ACHEESEMENTS_ZUMA, 11250);
 
-	DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_BOOKWORM)],-kBackgroundExtension,1125);
-	DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_BEJEWELED)],-kBackgroundExtension,2250);
-	DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_CHUZZLE)],-kBackgroundExtension,4500);
-	DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_PEGGLE)],-kBackgroundExtension,6750);
-	DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_PIPE)],-kBackgroundExtension,9000);
-	DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_ZUMA)],-kBackgroundExtension,11250);
+    const auto& china = AchievementStripsAtlas::Images[static_cast<unsigned>(Strip::ACHEESEMENTS_CHINA)];
+    drawStrip(Strip::ACHEESEMENTS_CHINA, mHeight - china.mHeight - 50);
 
-	const TextureRegion& aChina=AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_CHINA)];
-	DrawAtlasImage(g,aTexture,aChina,-kBackgroundExtension,mHeight-aChina.mHeight-50);
-	
 	if (aBackButtonRect.Contains(aMousePosition))
 		DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_BACK_HIGHLIGHT)],128,55);
 
@@ -194,14 +200,12 @@ void AchievementsWidget::Draw(Graphics* g) {
 	DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_MORE_ROCK)],700,450);
 
 	bool aIsHighlight = mMoreRockRect.Contains(aMousePosition);
-	if (mDidPressMoreButton) {
-		const auto aButton=aIsHighlight ? AchievementSprite::ACHEESEMENTS_TOP_BUTTON_HIGHLIGHT : AchievementSprite::ACHEESEMENTS_TOP_BUTTON;
-		DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(aButton)],700,450);
-	}
-	else {
-		const auto aButton=aIsHighlight ? AchievementSprite::ACHEESEMENTS_MORE_BUTTON_HIGHLIGHT : AchievementSprite::ACHEESEMENTS_MORE_BUTTON;
-		DrawAtlasImage(g,aTexture,AchievementsAtlas::Images[static_cast<unsigned>(aButton)],700,450);
-	}
+    const auto button = mDidPressMoreButton
+        ? (aIsHighlight ? AchievementSprite::ACHEESEMENTS_TOP_BUTTON_HIGHLIGHT : AchievementSprite::ACHEESEMENTS_TOP_BUTTON)
+        : (aIsHighlight ? AchievementSprite::ACHEESEMENTS_MORE_BUTTON_HIGHLIGHT : AchievementSprite::ACHEESEMENTS_MORE_BUTTON);
+    const auto index = static_cast<unsigned>(button);
+    const auto& crop = AchievementsAtlas::Crops[index];
+    DrawAtlasImage(g, aTexture, AchievementsAtlas::Images[index], 700 + crop.mX, 450 + crop.mY);
 }
 
 // GOTY @Patoke: 0x4019D0

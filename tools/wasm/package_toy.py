@@ -96,17 +96,6 @@ def fingerprint_toy_assets(output, files):
 
             source.write_text(relative_file.sub(replace, source.read_text(encoding='utf-8')),
                               encoding='utf-8', newline='\n')
-        elif name in {'start-local.cmd', 'start-local.sh'}:
-            server_name = rewrite('serve.py')
-            source.write_text(source.read_text(encoding='utf-8').replace('serve.py', server_name),
-                              encoding='utf-8', newline='\r\n' if name.endswith('.cmd') else '\n')
-        elif name == 'README.txt':
-            documentation = source.read_text(encoding='utf-8')
-            for target in ('start-local.cmd', 'start-local.sh', 'web-config.js', 'save-bundle.json',
-                           'save-editor-manifest.json'):
-                documentation = documentation.replace(target, rewrite(target))
-            documentation = documentation.replace('web-build-manifest.json', 'web-build-manifest.*.json')
-            source.write_text(documentation, encoding='utf-8', newline='\n')
         active.remove(name)
         if name == 'index.html':
             mapped[name] = name
@@ -194,8 +183,9 @@ def main():
     (args.output / "save-tool.html").unlink(missing_ok=True)
     (args.output / "save-tool-runtime.js").unlink(missing_ok=True)
     (args.output / "save-initial-records-v4.json.gz").unlink(missing_ok=True)
-    support_files = ['index.html', 'launcher.js', 'launcher.css', 'startup.js', 'diagnostics.js', 'rewards.js', 'lineups.js', 'lineup-storage.js', 'frame-rate.js', 'graphics.js', 'runtime-selection.js', 'save-tools.js', 'save-maintenance.js', 'save-editor-host.js', 'progress-storage.js', 'shared-storage.js', 'local-save-storage.js', 'text-input.js', 'serve.py',
-                     'start-local.cmd', 'start-local.sh', 'README.txt']
+    support_files = ['index.html', 'launcher.js', 'launcher.css', 'startup.js', 'diagnostics.js', 'rewards.js', 'lineups.js', 'lineup-storage.js', 'frame-rate.js', 'graphics.js', 'runtime-selection.js', 'save-tools.js', 'save-maintenance.js', 'save-editor-host.js', 'progress-storage.js', 'shared-storage.js', 'local-save-storage.js', 'text-input.js']
+    if not args.bilibili:
+        support_files += ['serve.py', 'start-local.cmd', 'start-local.sh', 'README.txt']
     for name in support_files:
         shutil.copyfile(ROOT / 'tools/wasm/game' / name, args.output / name)
     # The HTML tool is built and maintained in PvzDevTools; ship its artifact.
@@ -210,10 +200,20 @@ def main():
         shutil.copyfile(ROOT / 'tools/bin/web' / name, args.output / name)
         support_files.append(name)
     support_files += ['save-editor-document.js', 'save-editor-manifest.json', 'save-codec.js', 'lineup-library.js']
-    readme = args.output / 'README.txt'
-    text = readme.read_text(encoding='utf-8')
-    readme.write_text('pvz_perf Web v' + version + '\n' + text.split('\n', 1)[1], encoding='utf-8')
-    (args.output / 'web-config.js').write_text('window.PVZWebConfig = ' + json.dumps(config, ensure_ascii=False, indent=2) + ';\n', encoding='utf-8')
+    if not args.bilibili:
+        readme = args.output / 'README.txt'
+        text = readme.read_text(encoding='utf-8')
+        readme.write_text('pvz_perf Web v' + version + '\n' + text.split('\n', 1)[1], encoding='utf-8')
+    schema_source=(ROOT/'pvzPerf/Lawn/System/LevelSaveFormat.h').read_text(encoding='utf-8')
+    def schema_constant(name):
+        return int(re.search(r'\b'+name+r'\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)',schema_source).group(1),0)
+    expected=(schema_constant('DAT64_VERSION'),schema_constant('DAT64_SCHEMA_ID'),schema_constant('DAT64_MINOR_VERSION'))
+    config['saveFormat'] = {
+        'version': expected[0], 'schema': expected[1], 'minor': expected[2],
+        'headerSize': schema_constant('DAT64_HEADER_SIZE'),
+        'authority': schema_constant('DAT64_AUTHORITY_BUILD'),
+        'profileVersion': schema_constant('USER64_VERSION'),
+    }
     shutil.copyfile(resource_build / 'pvz-perf.data', args.output / 'pvz-perf.data')
     files = support_files + ['web-config.js', 'pvz-perf.data']
     if not args.omit_wasm32_webgpu:
@@ -236,7 +236,12 @@ def main():
         copy_runtime_javascript(build / 'pvz-perf.js', args.output / (stem + '.js'), True)
         (args.output / (stem + '.wasm.gz')).write_bytes(gzip.compress((build / 'pvz-perf.wasm').read_bytes(), compresslevel=9, mtime=0))
         files += [stem + '.js', stem + '.wasm.gz']
-    graphics = {'version': version, 'webgpu': args.webgpu, 'fallback': bool(args.webgl_build),
+    with zipfile.ZipFile(resource_build / 'pvz-perf.data') as package:
+        render_height = int(package.read('compiled/render-height.txt'))
+    if render_height not in (600, 1200, 2400):
+        raise ValueError(f'Unsupported scene height: {render_height}')
+    graphics = {'version': version, 'renderHeight': render_height,
+                'webgpu': args.webgpu, 'fallback': bool(args.webgl_build),
                 'memory64': args.memory64, 'memory64Available': bool(args.wasm64_build), 'simd128': True,
                 'webgpuMemory64Only': args.omit_wasm32_webgpu}
     (args.output / 'graphics-config.js').write_text('window.PVZGraphicsConfig = ' + json.dumps(graphics) + ';\n', encoding='utf-8')
@@ -276,10 +281,6 @@ def main():
         raise FileNotFoundError(f'Build matching save bundle first: {baseline}')
     with zipfile.ZipFile(baseline) as source:
         checkpoint=source.read('data/game1_58.dat64')
-        schema_source=(ROOT/'pvzPerf/Lawn/System/LevelSaveFormat.h').read_text(encoding='utf-8')
-        def schema_constant(name):
-            return int(re.search(r'\b'+name+r'\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)',schema_source).group(1),0)
-        expected=(schema_constant('DAT64_VERSION'),schema_constant('DAT64_SCHEMA_ID'),schema_constant('DAT64_MINOR_VERSION'))
         actual=(struct.unpack_from('<I',checkpoint,8)[0],*struct.unpack_from('<II',checkpoint,36))
         if checkpoint[:8]!=b'PVZDAT64' or actual!=expected:
             raise ValueError(f'Preset save format differs from game: {actual}, expected {expected}')
@@ -288,10 +289,12 @@ def main():
             destination = args.output / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             # Regenerate the completed profile: older release ZIPs omitted First Aid.
-            data = (runpy.run_path(str(ROOT / 'tools/package-test-saves.py'))['completed_profile']()
+            data = (runpy.run_path(str(ROOT / 'tools/endless_checkpoint.py'))['completed_profile']()
                     if name == 'user1.dat64' else source.read('data/' + name))
             destination.write_bytes(data)
             files.append(relative)
+    config['saveFormat']['flags'] = struct.unpack_from('<I', checkpoint, 20)[0]
+    (args.output / 'web-config.js').write_text('window.PVZWebConfig = ' + json.dumps(config, ensure_ascii=False, indent=2) + ';\n', encoding='utf-8')
     bundle = {name: base64.b64encode((args.output / 'development-save' / name).read_bytes()).decode('ascii') for name in ['users.dat','user1.dat64','game1_58.dat64']}
     (args.output / 'save-bundle.json').write_text(json.dumps(bundle,separators=(',',':')),encoding='utf-8')
     files = [name for name in files if not name.startswith('development-save/')] + ['save-bundle.json']
@@ -300,6 +303,7 @@ def main():
     source_commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     manifest = {
         'version': version,
+        'render_height': render_height,
         'backend': 'WebGPU' if args.webgpu else 'WebGL2',
         'webgl_fallback': bool(args.webgl_build),
         'memory_model': 'wasm64' if args.memory64 else 'wasm32',

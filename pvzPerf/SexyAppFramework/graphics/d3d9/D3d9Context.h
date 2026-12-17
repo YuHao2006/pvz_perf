@@ -1,4 +1,5 @@
 #pragma once
+#include "graphics/RenderResolution.h"
 #include "SexyAppFramework/platform/windows/NativeHandles.h"
 #include <memory>
 #include <string>
@@ -17,6 +18,7 @@ struct D3d9Capabilities {
 };
 class D3d9Context final {
 public:
+    RenderResolution resolution;
     D3d9Context(NativeWindowHandle hwnd, bool validation, bool hdr = false);
     ~D3d9Context();
     D3d9Context(const D3d9Context&) = delete;

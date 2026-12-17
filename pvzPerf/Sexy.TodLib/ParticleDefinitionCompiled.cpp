@@ -182,12 +182,16 @@ void TodParticleLoadCompiledDefinition(TodParticleDefinition& definition, const 
         if (length < 24 || length > 256 * 1024 * 1024 || p_fseek(file, 0, SEEK_SET))
             throw std::runtime_error("Invalid particle data length");
         Reader reader{file, std::size_t(length), path};
-        reader.require(reader.word() == 0x31435450 &&
+        const unsigned format = reader.word();
+        const bool localOrigin = format == 0x34435450;
+        const bool bakedPivots = localOrigin || format == 0x33435450;
+        const bool trimmedFormat = bakedPivots || format == 0x32435450;
+        reader.require((trimmedFormat || format == 0x31435450) &&
             reader.word() == unsigned(ParticleEmitterName::top) &&
             reader.word() == kParticleEmitterNameTableHash);
         const unsigned emitters = reader.word(), variants = reader.word(), slots = reader.word();
         reader.require(emitters <= 1000 && variants > 0 && variants <= 4096 &&
-            slots <= 100000 && std::uint64_t(variants) * slots <= reader.remaining / 24);
+            slots <= 100000 && std::uint64_t(variants) * slots <= reader.remaining / (trimmedFormat ? 40 : 24));
         const auto index = CatalogIndex(definition);
         if (index < ParticleLayout::count)
         {
@@ -204,7 +208,7 @@ void TodParticleLoadCompiledDefinition(TodParticleDefinition& definition, const 
         definition.mEmitterDefCount = int(emitters);
         definition.mTextures = new Sexy::GpuTexture*[variants]{};
         definition.mVariantCount = variants;
-        auto* rectangles = new Sexy::TextureRegion[std::size_t(variants) * slots]{};
+        auto* rectangles = new ParticleRegion[std::size_t(variants) * slots]{};
         definition.mImageRects = rectangles;
         definition.mImageRectCount = slots;
         unsigned nextSlot = 0;
@@ -268,11 +272,61 @@ void TodParticleLoadCompiledDefinition(TodParticleDefinition& definition, const 
                 auto& rect = rectangles[std::size_t(v) * slots + slot];
                 rect.mU0 = reader.value<float>(); rect.mV0 = reader.value<float>();
                 rect.mU1 = reader.value<float>(); rect.mV1 = reader.value<float>();
-                rect.mWidth = reader.value<std::int32_t>(); rect.mHeight = reader.value<std::int32_t>();
+                const int x = reader.value<std::int32_t>();
+                const int y = reader.value<std::int32_t>();
+                reader.require(unsigned(x) <= 65535 && unsigned(y) <= 65535);
+                if (localOrigin)
+                {
+                    rect.mLeft = static_cast<std::uint16_t>(x);
+                    rect.mTop = static_cast<std::uint16_t>(y);
+                    rect.mWidth = reader.value<std::int32_t>();
+                    rect.mHeight = reader.value<std::int32_t>();
+                    rect.mLocalX = reader.value<float>();
+                    rect.mLocalY = reader.value<float>();
+                }
+                else
+                {
+                    // PTC1–3 begin with the original canvas dimensions.
+                    rect.mWidth = x;
+                    rect.mHeight = y;
+                    float left = 0, top = 0;
+                    if (bakedPivots)
+                    {
+                        rect.mWidth = reader.value<std::int32_t>();
+                        rect.mHeight = reader.value<std::int32_t>();
+                        left = reader.value<float>() + (float(x) - rect.mWidth) * 0.5f;
+                        top = reader.value<float>() + (float(y) - rect.mHeight) * 0.5f;
+                    }
+                    else if (trimmedFormat)
+                    {
+                        const int l = reader.value<std::int32_t>(), t = reader.value<std::int32_t>();
+                        const int w = reader.value<std::int32_t>(), h = reader.value<std::int32_t>();
+                        reader.require(l >= 0 && t >= 0 && w >= 0 && h >= 0 &&
+                            std::int64_t(l) + w <= x && std::int64_t(t) + h <= y && ((w == 0) == (h == 0)));
+                        if (w)
+                        {
+                            rect.mWidth = w;
+                            rect.mHeight = h;
+                            left = float(l);
+                            top = float(t);
+                        }
+                    }
+                    reader.require(left >= 0 && top >= 0 && left <= x && top <= y &&
+                        left == std::floor(left) && top == std::floor(top));
+                    rect.mLeft = static_cast<std::uint16_t>(left);
+                    rect.mTop = static_cast<std::uint16_t>(top);
+                    rect.mLocalX = left - x * 0.5f;
+                    rect.mLocalY = top - y * 0.5f;
+                }
+                const float canvasWidth = 2 * (rect.mLeft - rect.mLocalX);
+                const float canvasHeight = 2 * (rect.mTop - rect.mLocalY);
+                reader.require(canvasWidth <= 65535 && canvasHeight <= 65535 &&
+                               canvasWidth >= rect.mLeft + float(rect.mWidth) &&
+                               canvasHeight >= rect.mTop + float(rect.mHeight));
                 reader.require(std::isfinite(rect.mU0) && std::isfinite(rect.mV0) &&
                     std::isfinite(rect.mU1) && std::isfinite(rect.mV1) &&
                     rect.mU0 >= 0 && rect.mV0 >= 0 && rect.mU1 >= rect.mU0 && rect.mV1 >= rect.mV0 &&
-                    rect.mU1 <= 1 && rect.mV1 <= 1 && rect.mWidth >= 0 && rect.mHeight >= 0 &&
+                    rect.mU1 <= 1 && rect.mV1 <= 1 &&
                     unsigned(rect.mWidth) <= width && unsigned(rect.mHeight) <= height);
             }
             if (pathLength) DefinitionBindAtlasPath(definition.mTextures[v], int(width), int(height), atlasPath.c_str());

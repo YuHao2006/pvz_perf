@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "EffectSystem.h"
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "Sexy.TodLib/generated/ReanimVariantOptions.h"
@@ -160,11 +161,12 @@ GameSelector::GameSelector(LawnApp* theApp)
 		this, 
 		"", 
 		nullptr, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON,
+		nullptr,
 		Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT,
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_HIGHLIGHT,
+		&ReanimSprites::Minigames
 	);
-	mMinigameButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON->mWidth, 130);
+	mMinigameButton->Resize(0, 0, mMinigameButton->mWidth, 130);
 	mMinigameButton->mClip = false;
 	mMinigameButton->mBtnNoDraw = true;
 	mMinigameButton->mMouseVisible = false;
@@ -179,11 +181,12 @@ GameSelector::GameSelector(LawnApp* theApp)
 		this, 
 		"", 
 		nullptr, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON,
+		nullptr,
 		Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT,
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_HIGHLIGHT,
+		&ReanimSprites::Puzzle
 	);
-	mPuzzleButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON->mWidth, 121);
+	mPuzzleButton->Resize(0, 0, mPuzzleButton->mWidth, 121);
 	mPuzzleButton->mClip = false;
 	mPuzzleButton->mBtnNoDraw = true;
 	mPuzzleButton->mMouseVisible = false;
@@ -198,11 +201,12 @@ GameSelector::GameSelector(LawnApp* theApp)
 		this, 
 		"", 
 		nullptr, 
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON,
+		nullptr,
 		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT,
-		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT
+		Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_HIGHLIGHT,
+		&ReanimSprites::Survival
 	);
-	mSurvivalButton->Resize(0, 0, Sexy::IMAGE_REANIM_SELECTORSCREEN_SURVIVAL_BUTTON->mWidth, 124);
+	mSurvivalButton->Resize(0, 0, mSurvivalButton->mWidth, 124);
 	mSurvivalButton->mClip = false;
 	mSurvivalButton->mBtnNoDraw = true;
 	mSurvivalButton->mMouseVisible = false;
@@ -549,7 +553,7 @@ void GameSelector::SyncButtons()
 		// never touched; only swap which button track is visible.
 		aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_Adventure_button, RENDER_GROUP_HIDDEN);
 		aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_StartAdventure_button, RENDER_GROUP_NORMAL);
-		mAdventureButton->mButtonImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_BUTTON;
+		mAdventureButton->mNormalSprite = &ReanimSprites::StartAdventure;
 		mAdventureButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_HIGHLIGHT;
 		mAdventureButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_HIGHLIGHT;
 	}
@@ -557,7 +561,7 @@ void GameSelector::SyncButtons()
 	{
 		aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_StartAdventure_button, RENDER_GROUP_HIDDEN);
 		aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_Adventure_button, RENDER_GROUP_NORMAL);
-		mAdventureButton->mButtonImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_BUTTON;
+		mAdventureButton->mNormalSprite = nullptr;
 		mAdventureButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_HIGHLIGHT;
 		mAdventureButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_HIGHLIGHT;
 	}
@@ -657,6 +661,16 @@ void GameSelector::Draw(Graphics* g)
 	if (mApp->GetDialog(Dialogs::DIALOG_STORE) || mApp->GetDialog(Dialogs::DIALOG_ALMANAC))
 		return;
 
+    Graphics sky(*g);
+    sky.Translate(-mX, 0);
+    sky.ClipRect(-int(SELECTOR_LEFT_ART_EXTENSION), 0,
+        BOARD_WIDTH + int(SELECTOR_LEFT_ART_EXTENSION * 2), BOARD_HEIGHT);
+    sky.mLinearBlend = true;
+    mApp->ReanimationGet(mSelectorReanimID)->DrawRenderGroup(&sky, 1);
+    for (auto cloud : mCloudReanimID)
+        mApp->ReanimationGet(cloud)->Draw(&sky);
+
+
     Graphics menu(*g);
     menu.ClipRect(int(SELECTOR_MAIN_PAGE_X - SELECTOR_LEFT_ART_EXTENSION), 0,
         BOARD_WIDTH + int(SELECTOR_LEFT_ART_EXTENSION * 2), BOARD_HEIGHT);
@@ -683,9 +697,6 @@ void GameSelector::Draw(Graphics* g)
 	const float aMenuTransX = g->mTransX;
 	g->mTransX = aMenuTransX + 800;
 
-	aSelectorReanim->DrawRenderGroup(g, 1);  // "SelectorScreen_BG"
-	for (int i = 0; i < 6; i++)
-		mApp->ReanimationGet(mCloudReanimID[i])->Draw(g);
 	aSelectorReanim->DrawRenderGroup(g, RENDER_GROUP_NORMAL);
 
 	g->mTransX = aMenuTransX;

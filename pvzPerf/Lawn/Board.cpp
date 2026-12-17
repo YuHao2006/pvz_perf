@@ -1,4 +1,3 @@
-#include "BattleCardAtlas.h"
 #include <time.h>
 #include <type_traits>
 #include <functional>
@@ -281,7 +280,6 @@ Board::~Board()
 // GOTY @Patoke: 0x40B320
 void Board::DisposeBoard()
 {
-    mApp->mBattleCardAtlas.reset();
 	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
 		mApp->mZenGarden->LeaveGarden();
 	if (mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
@@ -391,7 +389,6 @@ bool Board::LoadGame(const std::string& theFileName)
 {
 	if (!LawnLoadGame(this, theFileName))
 		return false;
-    PrepareBattleCardAtlas(*this);
 
 	LoadBackgroundImages();
 	mApp->ClearUpdateBacklog();
@@ -1680,7 +1677,6 @@ void Board::FreezeEffectsForCutscene(bool theFreeze)
 //0x40AD60
 void Board::InitSurvivalStage()
 {
-    mApp->mBattleCardAtlas.reset();
 	RefreshSeedPacketFromCursor();
 	mApp->mSoundSystem->GamePause(true);
 	FreezeEffectsForCutscene(true);
@@ -2144,7 +2140,6 @@ bool Board::ChooseSeedsOnCurrentLevel()
 // GOTY @Patoke: 0x40E6A0
 void Board::StartLevel()
 {
-    PrepareBattleCardAtlas(*this);
 	mCoinBankFadeCount.Arm(mBoardUiTimeNs, 0);
 	mApp->mLastLevelStats->mUnusedLawnMowers = 0;
 	mChallenge->StartLevel();
@@ -2634,7 +2629,6 @@ Plant* Board::NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedTyp
 	if (!PlantFitsColumns(theGridX, seed))
 		return nullptr;
 	theGridY = std::clamp(theGridY, 0, MAX_GRID_SIZE_Y - 1);
-    if(Plant::IsUpgrade(theSeedType)&&mApp->mBattleCardAtlas)mApp->mBattleCardAtlas->InvalidatePrices();
 	const auto domain = AnimationTimeDomain();
 	const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
 	const auto animationNowNs = domain == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mLevelTimeNs) : visualNowNs;
@@ -6871,7 +6865,6 @@ void Board::UpdateGameObjects(std::uint64_t theLevelDeltaNs)
 	{
 		mSeedBank->mSeedPackets[i].Update();
 	}
-    if(mApp->mBattleCardAtlas)mApp->mBattleCardAtlas->UpdatePrices();
 }
 
 //0x413220
@@ -10171,27 +10164,29 @@ void Board::DrawUIBottom(Graphics* g)
 	if (mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
 	{
 		int aWaveTime = std::abs(static_cast<int>((mLevelTimeNs / 80'000'000) % 22) - 11);
-		const Rect aWaveSource(0, aWaveTime * 27, 160, 27);
-		g->mDrawMode = Graphics::DRAWMODE_ADDITIVE;
-		g->DrawImage(Sexy::IMAGE_WAVESIDE, 0, 40, aWaveSource);
-		g->DrawImage(Sexy::IMAGE_WAVECENTER, 160, 40, aWaveSource);
-		g->DrawImage(Sexy::IMAGE_WAVECENTER, 320, 40, aWaveSource);
-		g->DrawImage(Sexy::IMAGE_WAVECENTER, 480, 40, aWaveSource);
-		TodDrawImageRectScaled(g, Sexy::IMAGE_WAVESIDE, 800, 40, aWaveSource, -1.0f, 1.0f);
+		// HD uses only the approved full-width native line; omit the old low-res side sheet.
+		TOD_ASSERT(Sexy::IMAGE_WAVECENTER->mWidth == BOARD_WIDTH);
+		// The native HD water material is baked offline as one complete line.
+		// Its transparent row margins were cropped; compensate by position,
+		// preserving the original cadence and avoiding shader work per frame.
+		constexpr int waveHeight = 20;
+		constexpr int waveY = 42;
+		const int sourceY = aWaveTime * waveHeight;
+		g->mDrawMode = Graphics::DRAWMODE_NORMAL;
+		g->DrawImage(Sexy::IMAGE_WAVECENTER, 0, waveY,
+			Rect(0, sourceY, BOARD_WIDTH, waveHeight));
 		if (mApp->mScreenBounds.mWidth > BOARD_WIDTH)
 		{
 			const int left = std::min(0, mApp->mScreenBounds.mX - mX);
 			const int right = std::max(BOARD_WIDTH,
 				mApp->mScreenBounds.mX + mApp->mScreenBounds.mWidth - mX);
-			constexpr int waveWidth = 160;
-			Graphics aLeftWaves(*g);
-			aLeftWaves.ClipRect(left, 0, -left, BOARD_HEIGHT);
-			for (int edge = 0; edge > left; edge -= waveWidth)
-				TodDrawImageRectScaled(&aLeftWaves, Sexy::IMAGE_WAVESIDE, edge, 40, aWaveSource, -1.0f, 1.0f);
-			Graphics aRightWaves(*g);
-			aRightWaves.ClipRect(BOARD_WIDTH, 0, right - BOARD_WIDTH, BOARD_HEIGHT);
-			for (int edge = BOARD_WIDTH; edge < right; edge += waveWidth)
-				aRightWaves.DrawImage(Sexy::IMAGE_WAVESIDE, edge, 40, aWaveSource);
+			if (left < 0)
+				g->DrawImage(Sexy::IMAGE_WAVECENTER,
+					Rect(left, waveY, -left, waveHeight), Rect(0, sourceY, 1, waveHeight));
+			if (right > BOARD_WIDTH)
+				g->DrawImage(Sexy::IMAGE_WAVECENTER,
+					Rect(BOARD_WIDTH, waveY, right - BOARD_WIDTH, waveHeight),
+					Rect(BOARD_WIDTH - 1, sourceY, 1, waveHeight));
 		}
 		g->mDrawMode = Graphics::DRAWMODE_NORMAL;
 	}

@@ -5,6 +5,7 @@
 #include "Sexy.TodLib/TodStringFile.h"
 #include "platform/NativeWindow.h"
 #include "platform/ErrorDialog.h"
+#include "platform/ImportedPak.h"
 #include "misc/FloatingPointMode.h"
 #include "widget/EditWidget.h"
 #include "widget/WidgetManager.h"
@@ -304,6 +305,14 @@ napi_value setForeground(napi_env env, napi_callback_info info) {
     session->lifecycleChanged.notify_all();
     return nullptr;
 }
+napi_value validatePak(napi_env env, napi_callback_info info) {
+    napi_value path, result;
+    size_t count = 1;
+    napi_get_cb_info(env, info, &count, &path, nullptr, nullptr);
+    const bool valid = count == 1 && IsUsableImportedPak(stringArg(env, path));
+    napi_get_boolean(env, valid, &result);
+    return result;
+}
 napi_value startupStatus(napi_env env, napi_callback_info) {
     napi_value result;
     std::lock_guard lock(session->errorMutex);
@@ -406,6 +415,7 @@ napi_value isEditing(napi_env env, napi_callback_info) {
 }
 napi_value init(napi_env env,napi_value exports) {
     napi_property_descriptor methods[]={
+        {"validatePak",nullptr,validatePak},
         {"start",nullptr,start},{"stop",nullptr,stop},{"touch",nullptr,touch},
         {"mouse",nullptr,mouse},{"key",nullptr,key},{"insertText",nullptr,insertText},
         {"isEditing",nullptr,isEditing},{"status",nullptr,status},

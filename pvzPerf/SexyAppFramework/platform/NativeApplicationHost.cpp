@@ -96,7 +96,10 @@ void HostRunMainLoop(SexyAppBase& app)
 std::string HostResourceArchivePath()
 {
     constexpr auto defaultArchive = "main.pak64";
-#if defined(PVZ_IOS)
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__OHOS__))
+    if (const char* selected = std::getenv("PVZ_RESOURCE_ARCHIVE"); selected && *selected)
+        return selected;
+#elif defined(PVZ_IOS)
     if (const char* selected = std::getenv("PVZ_IOS_PAK"))
         return selected;
 #elif defined(__APPLE__)

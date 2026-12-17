@@ -37,6 +37,7 @@ void QueueNativeWindowEvent(void* context, const NativeWindowEvent& event);
 struct NativeWindowConfig {
     std::string title = "pvz_perf";
     int width = 800, height = 600;
+    int minimumWidth = 0, minimumHeight = 0;
     bool visible = true;
     void* callbackContext = nullptr;
     NativeWindowEventCallback callback = nullptr;

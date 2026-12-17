@@ -142,8 +142,7 @@ struct NativeWindow::Impl {
                             "libdecor frame");
             libdecor_frame_set_title(frame, config.title.c_str());
             libdecor_frame_set_app_id(frame, "pvz_perf");
-            libdecor_frame_unset_capabilities(frame, LIBDECOR_ACTION_RESIZE);
-            ConstrainSize(config.width, config.height);
+            libdecor_frame_set_min_content_size(frame, config.minimumWidth, config.minimumHeight);
 
             // Even visible=false needs this bufferless commit to obtain a configure.
             // Wayland has no portable hidden-window flag: this adapter never attaches
@@ -242,13 +241,6 @@ struct NativeWindow::Impl {
         auto* state = Require(libdecor_state_new(width, height), "libdecor content state");
         libdecor_frame_commit(frame, state, configuration);
         libdecor_state_free(state);
-    }
-
-    void ConstrainSize(int width, int height) {
-        // Clear the previous minimum so shrinking cannot conflict with it.
-        libdecor_frame_set_min_content_size(frame, 0, 0);
-        libdecor_frame_set_max_content_size(frame, width, height);
-        libdecor_frame_set_min_content_size(frame, width, height);
     }
 
     void WaitForContentCommit() {
@@ -617,8 +609,10 @@ struct NativeWindow::Impl {
                     self.configuring = false;
                     self.owner.Width = newWidth;
                     self.owner.Height = newHeight;
-                    // Only Resize changes the requested floating size; a
-                    // fullscreen configure must not replace its fixed bounds.
+                    if (libdecor_frame_is_floating(self.frame)) {
+                        self.requestedWidth = newWidth;
+                        self.requestedHeight = newHeight;
+                    }
                     self.configured = true;
                     if (changed) {
                         NativeWindowEvent event{};
@@ -917,7 +911,6 @@ void NativeWindow::Resize(int width, int height) {
         throw std::invalid_argument("Wayland: window dimensions must be positive");
     impl_->requestedWidth = width;
     impl_->requestedHeight = height;
-    impl_->ConstrainSize(width, height);
     // Fullscreen/maximized/tiled sizes remain compositor-controlled. Remember
     // the requested floating content size for the transition back to windowed.
     if (!libdecor_frame_is_floating(impl_->frame))

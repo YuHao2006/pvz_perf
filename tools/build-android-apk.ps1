@@ -20,7 +20,9 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $project = Join-Path $root 'android'
 $resolution = switch ($TexturePack) { '2x' { '1200p' } '4x' { '2400p' } default { '600p' } }
-$platform = "$resolution-universal"
+if ($WithoutPak -and $PakFile) { throw 'Use either -WithoutPak or -PakFile.' }
+$WithoutPak = !$PakFile
+$platform = if ($WithoutPak) { 'universal' } else { "$resolution-universal" }
 $minSdk = 24
 if (!$OutputDirectory) {
     $OutputDirectory = & "$PSScriptRoot/workspace-path.ps1" 'releaseRoot' 'android-universal' -Fallback 'out/distribution'
@@ -40,7 +42,6 @@ if (!$BuildDirectory) { $BuildDirectory = Get-DefaultAndroidBuildDirectory 'arm6
 if (!$X86BuildDirectory) { $X86BuildDirectory = Get-DefaultAndroidBuildDirectory 'x86_64' 'vk13' }
 if (!$CompatibilityBuildDirectory) { $CompatibilityBuildDirectory = Get-DefaultAndroidBuildDirectory 'arm64-v8a' 'vk10' }
 if (!$X86CompatibilityBuildDirectory) { $X86CompatibilityBuildDirectory = Get-DefaultAndroidBuildDirectory 'x86_64' 'vk10' }
-if ($TexturePack -and !$PakFile -and !$WithoutPak) { throw 'Specify -PakFile for the selected HD texture pack.' }
 
 function Get-AndroidBuild([string]$Path, [string]$Abi, [bool]$Legacy) {
     $dir = (Resolve-Path -LiteralPath $Path).Path
@@ -60,7 +61,6 @@ $x86Compat = Get-AndroidBuild $X86CompatibilityBuildDirectory 'x86_64' $true
 $builds = @($arm,$x86,$armCompat,$x86Compat)
 if ($arm.Hdr -ne $x86.Hdr) { throw 'The modern builds must agree on the Android HDR test option.' }
 if (!$WithoutPak) {
-    if (!$PakFile) { $PakFile = Join-Path $arm.Output 'main.pak64' }
     $PakFile = (Resolve-Path -LiteralPath $PakFile).Path
 }
 if (!$BassLibrary) { $BassLibrary = Join-Path $project 'app/src/main/jniLibs/arm64-v8a/libbass.so' }
@@ -93,7 +93,6 @@ $expected = @('assets/shaders/game_ps.spv','assets/save-editor/engine.html',`
     'assets/save-editor/native-engine.js','assets/save-editor/save-tool-executor.js') +
     @($bundledNames | ForEach-Object { "assets/bundled-saves/$_" })
 $hdrTest = $arm.Hdr.ToString().ToLowerInvariant()
-$highResolutionFlag = ([bool]$TexturePack).ToString().ToLowerInvariant()
 New-Item -ItemType Directory -Path $bundledAssets -Force | Out-Null
 try {
     foreach ($name in $bundledNames) {
@@ -102,15 +101,6 @@ try {
     if (!$WithoutPak) {
         Copy-Item -LiteralPath $PakFile -Destination (Join-Path $assetDir 'main.pak64')
         $expected += 'assets/main.pak64'
-    }
-    if (!$TexturePack) {
-        Copy-Item -LiteralPath (Join-Path $root 'pvzPerf/SexyAppFramework/platform/android/default-scale.json') -Destination (Join-Path $assetDir 'scale.json')
-        $expected += 'assets/scale.json'
-    } else {
-        $settings = Get-Content -LiteralPath (Join-Path $root 'config/default-settings.json') -Raw | ConvertFrom-Json
-        $settings.landscapeUI = $true
-        [IO.File]::WriteAllText((Join-Path $assetDir 'settings.json'), ($settings | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
-        $expected += 'assets/settings.json'
     }
     Copy-ShaderSet $arm $x86 (Join-Path $assetDir 'shaders')
     Copy-ShaderSet $armCompat $x86Compat (Join-Path $assetDir 'shaders-vk10')
@@ -152,7 +142,7 @@ try {
     Push-Location $project
     try {
         $arguments = @(":app:assemble$Configuration", "-PpvzMinSdk=$minSdk", "-PpvzStagingDir=$staging",
-            "-PpvzHdrTest=$hdrTest", "-PpvzVulkanCompatibility=true", "-PpvzHighResolution=$highResolutionFlag",
+            "-PpvzHdrTest=$hdrTest", "-PpvzVulkanCompatibility=true",
             "-PpvzBundledPak=$((!$WithoutPak).ToString().ToLowerInvariant())")
         & $gradle @arguments
         if ($LASTEXITCODE) { throw "Gradle failed with exit code $LASTEXITCODE" }

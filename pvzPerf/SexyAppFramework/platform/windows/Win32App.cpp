@@ -76,11 +76,8 @@ RECT ClientRect(HWND window) {
     if(!GetClientRect(window,&rect)) WindowFailure("GetClientRect");
     return rect;
 }
-WindowTrackLimits WindowClientLimits(const SexyAppBase& app) {
-    int height=600;
-    auto limits=WindowTrackLimits::FromScaleOutputHeight(app.mLandscapeUI?std::max(600,height):height);
-    if(app.mLandscapeUI)limits.minimumWidth=int((890LL*limits.height+300)/600);
-    return limits;
+int MinimumClientWidth(const SexyAppBase& app) {
+    return app.mLandscapeUI ? 890 : 800;
 }
 Point LogicalMouse(SexyAppBase& app,double x,double y) {
     int sx=0,sy=0;
@@ -113,7 +110,7 @@ void SexyAppBase::MakeWindow() {
     if constexpr (!NativeWindowsWindowApi::HdrOutput) mScaleHDREnabled=false;
     mTitle="pvz_perf";
     const DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|
-        WS_THICKFRAME;
+        WS_THICKFRAME|WS_MAXIMIZEBOX;
     const DWORD exStyle=WS_EX_APPWINDOW;
     const POINT preferred{mPreferredX < 0 ? 0 : mPreferredX,
         mPreferredY < 0 ? 0 : mPreferredY};
@@ -122,6 +119,20 @@ void SexyAppBase::MakeWindow() {
     if(!monitor || !GetMonitorInfoW(monitor,&monitorInfo)) WindowFailure("GetMonitorInfo(startup)");
     const auto& display = monitorInfo.rcMonitor;
     nativeStartupViewport = GameViewport::Fit(display.right-display.left,display.bottom-display.top);
+    const bool savedSize = mWindowClientWidth > 0 && mWindowClientHeight > 0;
+    if (savedSize || mResolution.height > 600) {
+        const int requestedWidth = savedSize ? mWindowClientWidth : 1920;
+        const int requestedHeight = savedSize ? mWindowClientHeight : 1200;
+        const auto& work = monitorInfo.rcWork;
+        RECT border{};
+        if (!NativeWindowsWindowApi::AdjustClientRect(border, style, exStyle, nullptr))
+            WindowFailure("AdjustClientRect");
+        const int maxWidth = work.right - work.left - (border.right - border.left);
+        const int maxHeight = work.bottom - work.top - (border.bottom - border.top);
+        nativeStartupViewport.width = std::clamp(requestedWidth, MinimumClientWidth(*this),
+                                                 std::max(MinimumClientWidth(*this), maxWidth));
+        nativeStartupViewport.height = std::clamp(requestedHeight, 600, std::max(600, maxHeight));
+    }
     RECT bounds{0,0,nativeStartupViewport.width,nativeStartupViewport.height};
     if(!NativeWindowsWindowApi::AdjustClientRect(bounds,style,exStyle,nullptr))
         WindowFailure("AdjustClientRect");
@@ -262,14 +273,12 @@ DEVMODEW SexyAppBase::TargetVideoMode() const {
 void SexyAppBase::ResizeWindowClient(int width,int height) {
     if(width<=0 || height<=0) throw std::invalid_argument("Invalid window client size");
     if(mNativeFullscreen) throw std::logic_error("Cannot resize a fullscreen client as a window");
-    const auto limits=WindowClientLimits(*this);
-    // WarmScalePipelinesBeforeShow resizes the hidden window a second time.
-    // Keep the chosen monitor ratio while applying its prepared output height.
-    if(!mNativeWindowShown)
-        width=WindowStartupSize::FromMonitor(
-            nativeStartupViewport.width,nativeStartupViewport.height,limits.height).width;
-    width=limits.ConstrainWidth(width);
-    height=limits.height;
+    if (!mNativeWindowShown) {
+        width = nativeStartupViewport.width;
+        height = nativeStartupViewport.height;
+    }
+    width = std::max(width, MinimumClientWidth(*this));
+    height = std::max(height, 600);
     RECT rect{0,0,width,height};
     const auto style=DWORD(GetWindowLongPtrW(mHWnd,GWL_STYLE));
     const auto exStyle=DWORD(GetWindowLongPtrW(mHWnd,GWL_EXSTYLE));
@@ -347,6 +356,11 @@ void SexyAppBase::UpdateWindowGeometry() {
     if(resized==DDInterface::RESULT_DEFERRED) return;
     if(resized!=DDInterface::RESULT_OK)
         throw NativeDisplayError(NativeDisplayOperation::ResizePreparedPresent,resized);
+    if (!mNativeFullscreen && !IsZoomed(mHWnd) && !IsIconic(mHWnd)) {
+        const auto client = ClientRect(mHWnd);
+        mWindowClientWidth = client.right;
+        mWindowClientHeight = client.bottom;
+    }
     mNativeResizePending=false;
     mWidgetManager->Resize(mScreenBounds,mDDInterface->mVisibleGameRect);
     mWidgetManager->MarkAllDirty();
@@ -363,11 +377,7 @@ void SexyAppBase::SwitchScreenMode(bool windowed,bool force) {
     mWidgetManager->CancelMouseDownState();ClearKeysDown();
     auto& render=*mDDInterface->mRenderInterface;
     render.Flush();
-    auto& renderer=*render.mRenderer;
     SetWindowFullscreen(!windowed);
-    if(windowed) {
-        ResizeWindowClient(renderer.sceneWidth,renderer.sceneHeight);
-    }
     mIsWindowed=windowed;mIsPhysWindowed=true;
     UpdateWindowGeometry();
     UpdateHdrDisplay();
@@ -944,38 +954,20 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 
 	try
 	{
-	if ((uMsg == WM_GETMINMAXINFO || uMsg == WM_SIZING) &&
+	if (uMsg == WM_GETMINMAXINFO &&
 		!aSexyApp->mNativeFullscreen &&
 		(GetWindowLongPtrW(hWnd, GWL_STYLE) & WS_THICKFRAME) &&
 		(hWnd == aSexyApp->mHWnd || !aSexyApp->mHWnd))
 	{
-		const auto limits = WindowClientLimits(*aSexyApp);
 		RECT border{};
 		if (!NativeWindowsWindowApi::AdjustClientRect(border,
 			DWORD(GetWindowLongPtrW(hWnd, GWL_STYLE)),
 			DWORD(GetWindowLongPtrW(hWnd, GWL_EXSTYLE)), hWnd))
 			WindowFailure("AdjustClientRect");
-		const int borderWidth = border.right - border.left;
-		const int windowHeight = limits.height + border.bottom - border.top;
-		if (uMsg == WM_GETMINMAXINFO)
-		{
-			auto& info = *reinterpret_cast<MINMAXINFO*>(lParam);
-			info.ptMinTrackSize = {limits.minimumWidth + borderWidth, windowHeight};
-			info.ptMaxTrackSize = {limits.maximumWidth + borderWidth, windowHeight};
-			return 0;
-		}
-		auto& rect = *reinterpret_cast<RECT*>(lParam);
-		const int width = limits.ConstrainWidth(
-			int(rect.right - rect.left) - borderWidth) + borderWidth;
-		if (wParam == WMSZ_LEFT || wParam == WMSZ_TOPLEFT || wParam == WMSZ_BOTTOMLEFT)
-			rect.left = rect.right - width;
-		else
-			rect.right = rect.left + width;
-		if (wParam == WMSZ_TOP || wParam == WMSZ_TOPLEFT || wParam == WMSZ_TOPRIGHT)
-			rect.top = rect.bottom - windowHeight;
-		else
-			rect.bottom = rect.top + windowHeight;
-		return TRUE;
+        auto& info = *reinterpret_cast<MINMAXINFO*>(lParam);
+        info.ptMinTrackSize = {MinimumClientWidth(*aSexyApp) + border.right - border.left,
+                               600 + border.bottom - border.top};
+        return 0;
 	}
 	if (!aSexyApp->mNativeWindowReady)
 		return DefWindowProc(hWnd, uMsg, wParam, lParam);
@@ -1077,8 +1069,8 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 		{
 			const auto& rect = *reinterpret_cast<const RECT*>(lParam);
 			const auto client = ClientRect(hWnd);
-			const auto limits = WindowClientLimits(*aSexyApp);
-			RECT bounds{0, 0, limits.ConstrainWidth(client.right), limits.height};
+            RECT bounds{0, 0, std::max<LONG>(client.right, MinimumClientWidth(*aSexyApp)),
+                        std::max<LONG>(client.bottom, 600)};
 			if (!NativeWindowsWindowApi::AdjustClientRect(bounds,
 				DWORD(GetWindowLongPtrW(hWnd, GWL_STYLE)),
 				DWORD(GetWindowLongPtrW(hWnd, GWL_EXSTYLE)), hWnd))

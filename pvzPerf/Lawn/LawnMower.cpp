@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "Board.h"
 #include "Sexy.TodLib/EffectSystem.h"
 #include "Sexy.TodLib/ReanimClock.h"
@@ -346,11 +347,11 @@ void LawnMower::Draw(Graphics* g)
 
         if (aShadowType == 0)
         {
-            TodDrawImageRectCenterScaledF(g, IMAGE_PLANTSHADOW, aShadowX, aShadowY, Rect(0, 0, IMAGE_PLANTSHADOW->mWidth, IMAGE_PLANTSHADOW->mHeight), aScaleX, aScaleY);
+            ReanimSprites::PlantShadow.DrawCenterScaled(g, aShadowX, aShadowY, aScaleX, aScaleY);
         }
         else
         {
-            TodDrawImageRectCenterScaledF(g, IMAGE_PLANTSHADOW2, aShadowX, aShadowY, Rect(0, 0, IMAGE_PLANTSHADOW2->mWidth, IMAGE_PLANTSHADOW2->mHeight), aScaleX, aScaleY);
+            ReanimSprites::PlantShadow2.DrawCenterScaled(g, aShadowX, aShadowY, aScaleX, aScaleY);
         }
     }
 

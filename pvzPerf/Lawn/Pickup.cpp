@@ -1,3 +1,6 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
+#include "Sexy.TodLib/generated/SceneAtlasData.h"
+#include "Sexy.TodLib/TodParticle.h"
 #include "Pickup.h"
 #include "LandscapeHud.h"
 #include "Sexy.TodLib/ReanimClock.h"
@@ -852,25 +855,25 @@ void Pickup::Draw(Graphics* g)
     if (mType == PickupType::PICKUP_DIAMOND)
     {
         g->mColorizeImages = true;
-        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mX - 56.0f, mY - 66.0f);
+        DrawParticleSprite(g, PARTICLE_AWARD_PICKUP_ARROW, mX - 56.0f, mY - 66.0f);
         g->mColorizeImages = false;
     }
     if (mType == PickupType::PICKUP_PRESENT_PLANT)
     {
         g->mColorizeImages = true;
-        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mX - 50.0f, mY - 64.0f);
+        DrawParticleSprite(g, PARTICLE_AWARD_PICKUP_ARROW, mX - 50.0f, mY - 64.0f);
         g->mColorizeImages = false;
     }
     if (mType == PickupType::PICKUP_AWARD_PRESENT && mIsBeingCollected)
     {
         g->mColorizeImages = true;
-        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mX - 50.0f, mY - 64.0f);
+        DrawParticleSprite(g, PARTICLE_AWARD_PICKUP_ARROW, mX - 50.0f, mY - 64.0f);
         g->mColorizeImages = false;
     }
     if (mType == PickupType::PICKUP_CHOCOLATE || mType == PickupType::PICKUP_AWARD_CHOCOLATE)
     {
         g->mColorizeImages = true;
-        g->DrawImage(IMAGE_AWARDPICKUPGLOW, mX - 56.0f, mY - 50.0f);
+        DrawParticleSprite(g, PARTICLE_AWARD_PICKUP_ARROW, mX - 56.0f, mY - 50.0f);
         g->mColorizeImages = false;
     }
 
@@ -899,7 +902,7 @@ void Pickup::Draw(Graphics* g)
     if (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD)
     {
         g->mColorizeImages = true;
-        TodDrawImageCenterScaledF(g, IMAGE_REANIM_COINGLOW, mX - 14.0f, mY - 12.0f, mScale, mScale);
+        ReanimSprites::CoinGlow.DrawCenterScaled(g, mX - 14.0f, mY - 12.0f, mScale, mScale);
         g->mColorizeImages = false;
     }
 
@@ -955,8 +958,8 @@ void Pickup::Draw(Graphics* g)
     // Sunflower_trophy is 314x269; other entries use their complete image.
     static constexpr struct { Image* const* mImage; TextureRegion mSource; float mOffX; float mOffY; float mScaleMul; bool mCentered; } kPickupDrawRows[] = {
         { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 0 PICKUP_NONE
-        { &IMAGE_REANIM_COIN_SILVER_DOLLAR, {0, 0, 1, 1, 43, 40},         8.0f,  10.0f, 1.0f, false },  // 1 PICKUP_SILVER
-        { &IMAGE_REANIM_COIN_GOLD_DOLLAR,   {0, 0, 1, 1, 45, 45},         8.0f,  10.0f, 1.0f, false },  // 2 PICKUP_GOLD
+        { nullptr, {}, 0.0f, 0.0f, 1.0f, false },  // 1 PICKUP_SILVER uses MagnetAtlas
+        { nullptr, {}, 0.0f, 0.0f, 1.0f, false },  // 2 PICKUP_GOLD uses MagnetAtlas
         { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 3 PICKUP_DIAMOND
         { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 4 PICKUP_SUN
         { nullptr,                         {},                           0.0f,   0.0f, 1.0f, false },  // 5 PICKUP_SMALLSUN
@@ -991,7 +994,16 @@ void Pickup::Draw(Graphics* g)
     float aDrawScale = mScale;
     float aOffsetX = 0.0f;
     float aOffsetY = 0.0f;
-    if ((unsigned)mType < sizeof(kPickupDrawRows) / sizeof(kPickupDrawRows[0]) && kPickupDrawRows[(int)mType].mImage != nullptr)
+    if (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD)
+    {
+        const auto sprite = mType == PickupType::PICKUP_SILVER
+            ? MagnetAtlas::Sprite::REANIM_COIN_SILVER_DOLLAR
+            : MagnetAtlas::Sprite::REANIM_COIN_GOLD_DOLLAR;
+        aSourceRegion = MagnetAtlas::Images[static_cast<unsigned>(sprite)];
+        aOffsetX = 8.0f;
+        aOffsetY = 10.0f;
+    }
+    else if ((unsigned)mType < sizeof(kPickupDrawRows) / sizeof(kPickupDrawRows[0]) && kPickupDrawRows[(int)mType].mImage != nullptr)
     {
         const auto& aRow = kPickupDrawRows[(int)mType];
         aImage = *aRow.mImage;
@@ -1023,7 +1035,9 @@ void Pickup::Draw(Graphics* g)
     if (!g->mDestImage || !g->mDestImage->IsGpuDrawTarget())
         throw NonScreenDrawError(DrawOperation::BltMatrix);
     auto& render = *g->mDestImage->mRenderOwner;
-    const TextureSource texture{render.CreateImageTexture(aImage), aImage->mGpuSamplingFlags};
+    const TextureSource texture = (mType == PickupType::PICKUP_GOLD || mType == PickupType::PICKUP_SILVER)
+        ? TextureSource{MagnetAtlas::Texture, 0}
+        : TextureSource{render.CreateImageTexture(aImage), aImage->mGpuSamplingFlags};
     const float aDrawX = mX + aOffsetX;
     const float aDrawY = mY + aOffsetY;
     if (aDrawScale == 1.0f)

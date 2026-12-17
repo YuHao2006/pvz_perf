@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "LandscapeHud.h"
 #include "LawnCommon.h"
 #include "Pickup.h"
@@ -1991,30 +1992,6 @@ namespace
 }  // namespace
 
 //0x422CD0
-std::vector<SeedType> Challenge::ConveyorCardTypes() const
-{
-	const ConveyorSeedSet* aSeedSet = nullptr;
-	if (mApp->IsAdventureMode())
-	{
-		int aLevelIndex = mBoard->mLevel - 1;
-		if ((unsigned)aLevelIndex < (unsigned)(sizeof(kConveyorSeedsPerLevel) / sizeof(kConveyorSeedsPerLevel[0])))
-		{
-			aSeedSet = &kConveyorSeedsPerLevel[aLevelIndex];
-		}
-	}
-	else
-	{
-		int aMode = (int)mApp->mGameMode;
-		if ((unsigned)aMode < (unsigned)(sizeof(kConveyorSeedsPerMode) / sizeof(kConveyorSeedsPerMode[0])))
-		{
-			aSeedSet = &kConveyorSeedsPerMode[aMode];
-		}
-	}
-	std::vector<SeedType> result;
-	if(aSeedSet && aSeedSet->mRows) for(int i=0;i<aSeedSet->mCount;++i) result.push_back(aSeedSet->mRows[i].mSeed);
-	return result;
-}
-
 void Challenge::UpdateConveyorBelt()
 {
 	if (mBoard->HasLevelAwardDropped())
@@ -5530,7 +5507,8 @@ void Challenge::UpdateRain()
 		float aPosX = RandRangeFloat(40.0f, 740.0f);
 		float aPosY = RandRangeFloat(90.0f, 240.0f);
 		Reanimation* aSplashReanim = mApp->AddReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
-		aSplashReanim->mColorOverride = Color(255, 255, 255, RandRangeInt(100, 200));
+        // HD impact textures already include 100/255 opacity. Keep the original RNG sequence.
+        (void)RandRangeInt(100, 200);
 		float aScale = RandRangeFloat(0.7f, 1.2f);
 		aSplashReanim->mOverlayMatrix.m00 = aScale;
 		aSplashReanim->mOverlayMatrix.m11 = aScale;
@@ -5539,7 +5517,7 @@ void Challenge::UpdateRain()
 		aPosY = RandRangeFloat(290.0f, 410.0f);
 		Reanimation* aCircleReanim = mApp->AddReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_CIRCLE, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
 		(void)aCircleReanim; // unused
-		aSplashReanim->mColorOverride = Color(255, 255, 255, RandRangeInt(50, 150));
+		(void)RandRangeInt(50, 150);
 		aScale = RandRangeFloat(0.7f, 1.1f);
 		aSplashReanim->mOverlayMatrix.m00 = aScale;
 		aSplashReanim->mOverlayMatrix.m11 = aScale;
@@ -5548,7 +5526,9 @@ void Challenge::UpdateRain()
 		aPosY = RandRangeFloat(450.0f, 580.0f);
 		Reanimation* aRainReanim = mApp->AddReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
 		(void)aRainReanim; // unused
-		aSplashReanim->mColorOverride = Color(255, 255, 255, RandRangeInt(100, 200));
+		const int alpha = RandRangeInt(100, 200);
+        if (mApp->mResolution.height == 600)
+            aSplashReanim->mColorOverride = Color(255, 255, 255, alpha);
 		aScale = RandRangeFloat(0.7f, 1.2f);
 		aSplashReanim->mOverlayMatrix.m00 = aScale;
 		aSplashReanim->mOverlayMatrix.m11 = aScale;
@@ -5708,7 +5688,7 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 			aPosY = 52;
 		}
 
-		g->DrawImage(Sexy::IMAGE_STORE_SPEECHBUBBLE2, aPosX, aPosY);
+		ReanimSprites::SpeechBubble2.Draw(g, aPosX, aPosY);
 		SexyString aText = EntityTreeOfWisdomText(mTreeOfWisdomTalkIndex);
 		TodDrawStringWrapped(g, aText, Rect(aPosX + 25, aPosY + 6, 233, 144), Sexy::FONT_BRIANNETOD16, Color::Black, DS_ALIGN_CENTER_VERTICAL_MIDDLE);
 	}

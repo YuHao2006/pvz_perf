@@ -4,6 +4,8 @@
 #include "Definition.h"
 #include "TodAllocator.h"
 #include "Reanimator.h"
+#include "ReanimSprite.h"
+#include "graphics/AtlasDraw.h"
 #include <chrono>
 #include "ReanimRenderSemantics.h"
 #include "ReanimTrackMphfGlobal.h"  // 全局单表 MPHF（唯一 MPHF 层）：(type,id) 联合键 -> trackIndex + 语料成员位图（reanimc compile-v2 生成）
@@ -30,6 +32,35 @@
 #include <string>
 #include <stdexcept>
 #include "paklib/PakInterface.h"
+
+const ReanimRegion& ReanimSprite::Region() const
+{
+    return GeneratedDefinitions::Reanimations[definition].mImageRects[slot];
+}
+
+TextureSource ReanimSprite::Texture() const
+{
+    return {GeneratedDefinitions::Reanimations[definition].AtlasForRow(0), 0};
+}
+
+void ReanimSprite::Draw(Graphics* g, int x, int y) const
+{
+    const auto& r = Region();
+    DrawAtlasImage(g, Texture(), r, x + left, y + top);
+}
+
+void ReanimSprite::DrawScaled(Graphics* g, float x, float y, float sx, float sy) const
+{
+    const auto& r = Region();
+    DrawAtlasImageScaled(g, Texture(), r, x + left * sx, y + top * sy, sx, sy);
+}
+
+void ReanimSprite::DrawCenterScaled(Graphics* g, float x, float y, float sx, float sy) const
+{
+    const auto& canvas = Region();
+    DrawScaled(g, x + canvas.mCanvasWidth * (1 - sx) * 0.5f,
+        y + canvas.mCanvasHeight * (1 - sy) * 0.5f, sx, sy);
+}
 
 static bool ReanimFullLast(ReanimLoopType loop);
 static void ConfigureFramePeriod(Reanimation& animation, std::int64_t requestedPeriod);
@@ -1063,7 +1094,7 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup,
 		theFrameTime = &frameTime;
 	}
 	const auto row = AppearanceRow(theTrackIndex);
-	auto* texture = definition->mTextures ? definition->mTextures[row] : nullptr;
+	auto* texture = definition->AtlasForRow(row);
 	if (definition->mExternalImageSlotBegin)
 	{
 		const auto slot = trackData.mTransforms[theFrameTime->mAnimFrameBeforeInt].mImageSlot;
@@ -1118,7 +1149,7 @@ bool Reanimation::DrawTrackWithTexture(Graphics* g, int theTrackIndex,
 		return false;
 	}
 	aColor.mAlpha = aImageAlpha;
-	const TextureRegion* aImageRect = nullptr;
+	const ReanimRegion* aImageRect = nullptr;
 	if (aHasImage)
 	{
 		aImageRect = &definition->mImageRects[std::size_t(appearanceRow) * definition->mImageSlotCount + aSlot];
@@ -1147,15 +1178,11 @@ bool Reanimation::DrawTrackWithTexture(Graphics* g, int theTrackIndex,
 		aClipRect = Rect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);  // 裁剪矩形重置为屏幕矩形
 	}
 
-	const auto& aGeometry = definition->mImageRects[aSlot];
-	int aCelWidth = 0, aCelHeight = 0;
 	SexyMatrix3 aMatrix;
 	if (aHasImage)
 	{
-		aCelWidth = aGeometry.mWidth;
-		aCelHeight = aGeometry.mHeight;
 		aMatrix.LoadIdentity();
-		SexyMatrix3Translation(aMatrix, aCelWidth * 0.5f, aCelHeight * 0.5f);  // 将矩阵变换的坐标设定在贴图的中心位置
+		SexyMatrix3Translation(aMatrix, aImageRect->mCenterX, aImageRect->mCenterY);
 	}
 	else if (aTransform.mFont != nullptr && aTransform.mText != nullptr)  // 如果存在字体且文本不为空
 	{
@@ -1235,10 +1262,10 @@ void Reanimation::GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix)
 	const auto* aRegion = &Definition()->mImageRects[aTransform.mImageSlot];
 
 	theMatrix.LoadIdentity();
-	if (aRegion->mWidth != 0 && aImageFrame >= 0)
+	if (aRegion->mCanvasWidth != 0 && aImageFrame >= 0)
 	{
-		int aCelWidth = aRegion->mWidth;
-		int aCelHeight = aRegion->mHeight;
+		int aCelWidth = aRegion->mCanvasWidth;
+		int aCelHeight = aRegion->mCanvasHeight;
 		SexyMatrix3Translation(theMatrix, aCelWidth * 0.5f, aCelHeight * 0.5f);  // 将矩阵变换的坐标设定在贴图的中心位置
 	}
 	else if (aTransform.mFont != nullptr && aTransform.mText != nullptr)
@@ -1286,7 +1313,7 @@ void Reanimation::DrawRenderGroup(Graphics* g, int theRenderGroup)
 	// binding. Other definitions use one physical atlas row for the whole group.
 	const bool perTrack = definition->mExternalImageSlotBegin ||
 		FactoredAppearance::Get(static_cast<unsigned>(mReanimationType)).tracks;
-	auto* const texture = !perTrack && definition->mTextures ? definition->mTextures[mVariant] : nullptr;
+	auto* const texture = perTrack ? nullptr : definition->AtlasForRow(mVariant);
 	for (int aTrackIndex = 0; aTrackIndex < definition->mTracks.count; aTrackIndex++)
 	{
 		ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[aTrackIndex];

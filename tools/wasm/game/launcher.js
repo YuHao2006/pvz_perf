@@ -80,7 +80,7 @@ const storageKey='pvz_perf_web_launcher_v1';
 const webConfig=window.PVZWebConfig;
 
 void import('./runtime-selection.js').then(({highResolutionLink})=>{
- const hdUrl=highResolutionLink(webConfig);
+ const hdUrl=highResolutionLink(webConfig,window.PVZGraphicsConfig.renderHeight);
  if(hdUrl){
   const link=document.getElementById('high-resolution');
   link.href=hdUrl;
@@ -164,9 +164,10 @@ function updateControls(){
 function viewportFor(width,height,mode,minimumWidth=800){
  const requested=mode==='auto'?width/height:Number(mode.split(':')[0])/Number(mode.split(':')[1]);
  const logicalWidth=Math.round(Math.max(minimumWidth,Math.min(1400,requested*600)));
- const ratio=logicalWidth/600,cssWidth=Math.min(width,height*ratio);
+ const ratio=Math.max(minimumWidth/600,Math.min(1400/600,requested)),cssWidth=Math.min(width,height*ratio);
  return {width:logicalWidth,height:600,cssWidth,cssHeight:cssWidth/ratio};
 }
+let measuredCanvas=null;
 let toyContainerState=null;
 function measureView(){
  const visual=window.visualViewport;
@@ -207,11 +208,23 @@ function fitCanvas(){
  const p=preferences(),w=stage.clientWidth,h=playing?stage.clientHeight:Math.max(1,innerHeight-document.querySelector('header').offsetHeight-document.querySelector('footer').offsetHeight);
  const view=viewportFor(mobile&&!playing?Math.max(w,h):w,mobile&&!playing?Math.min(w,h):h,p.aspect,running&&Module.pvzLandscapeActive?890:800);
  canvas.style.width=`${view.cssWidth}px`;canvas.style.height=`${view.cssHeight}px`;
+ const box=canvas.getBoundingClientRect();
+ const displayWidth=(rotate?box.height:box.width)||view.cssWidth;
+ const displayHeight=(rotate?box.width:box.height)||view.cssHeight;
  const dpr=devicePixelRatio||1;
- const scale=Math.min(1,view.cssWidth*dpr/view.width,view.cssHeight*dpr/view.height);
- const pixelWidth=Math.max(1,Math.floor(view.width*scale)),pixelHeight=Math.max(1,Math.floor(view.height*scale));
- Module.pvzViewport={width:view.width,height:view.height,pixelWidth,pixelHeight};
- document.getElementById('viewport-info').textContent=`${view.width} × 600 · ${(view.width/600).toFixed(2)}:1`;
+ const estimatedWidth=Math.max(1,Math.round(displayWidth*dpr)),estimatedHeight=Math.max(1,Math.round(displayHeight*dpr));
+ // Some compositors report an unscaled device-pixel box under DPI emulation.
+ // Prefer edge-snapped layout pixels, but never undersize by a scale factor.
+ const exact=playing && measuredCanvas?.dpr===dpr &&
+  measuredCanvas.width>=estimatedWidth-1 && measuredCanvas.height>=estimatedHeight-1 &&
+  Math.abs(measuredCanvas.cssWidth-displayWidth)<0.02 && Math.abs(measuredCanvas.cssHeight-displayHeight)<0.02;
+ const visibleWidth=exact?measuredCanvas.width:estimatedWidth;
+ const visibleHeight=exact?measuredCanvas.height:estimatedHeight;
+ const scale=Math.min((window.PVZGraphicsConfig?.renderHeight??600)/view.height,visibleWidth/view.width,visibleHeight/view.height);
+ const pixelWidth=Math.max(1,Math.round(view.width*scale)),pixelHeight=Math.max(1,Math.round(view.height*scale));
+ Module.pvzViewport={width:view.width,height:view.height,pixelWidth,pixelHeight,visibleWidth,visibleHeight};
+ document.getElementById('viewport-info').textContent=playing?
+  `可见 ${visibleWidth}×${visibleHeight} · DPR ${dpr}`:`逻辑 ${view.width}×600`;
  if(running&&runtimeReady&&(lastWidth!==pixelWidth||lastHeight!==pixelHeight)){Module._pvz_web_resize(pixelWidth,pixelHeight);lastWidth=pixelWidth;lastHeight=pixelHeight}
  return view;
 }
@@ -427,6 +440,20 @@ var Module={canvas,pvzSetLandscapePreference(enabled){
 fillPreferences(readPreferences());
 form.addEventListener('input',()=>{formEdited=true;updateControls()});form.addEventListener('change',()=>{formEdited=true;updateControls()});
 new ResizeObserver(scheduleResize).observe(stage);
+function observePixelRatio(){
+ matchMedia('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change',()=>{
+  scheduleResize();observePixelRatio();
+ },{once:true});
+}
+observePixelRatio();
+const canvasObserver=new ResizeObserver(([entry])=>{
+ const size=entry.devicePixelContentBoxSize?.[0];
+ if(!size?.inlineSize||!size.blockSize){measuredCanvas=null;return}
+ measuredCanvas={width:size.inlineSize,height:size.blockSize,cssWidth:entry.contentRect.width,
+  cssHeight:entry.contentRect.height,dpr:devicePixelRatio||1};
+ scheduleResize();
+});
+try{canvasObserver.observe(canvas,{box:'device-pixel-content-box'})}catch{canvasObserver.observe(canvas)}
 form.addEventListener('submit',async event=>{
  event.preventDefault();if(!runtimeReady||running||rewardBusy)return;
  localSaveStorage.requestPersistence().then(persistent=>diagnostics?.record('persistent-storage',JSON.stringify({granted:persistent})));
@@ -442,6 +469,7 @@ form.addEventListener('submit',async event=>{
   const audio=Module.pvzMusic.unlock();
   await startupDeadline(Promise.all([audio,textInputReady]),'初始化音频与输入');
   document.documentElement.classList.add('playing');document.body.classList.add('playing');window.scrollTo(0,0);fitCanvas();
+  await localSaveStorage.discardIncompatible(saveRoot,webConfig.saveFormat);
   await synchronizeProgress();
   await startupDeadline(saveSettings(p),'保存启动设置');
   running=true;if(!webConfig.bypassBilibiliChecks)void import('./rewards.js').then(m=>m.setToyPlaying(true)).then(scheduleSettledResize);lastWidth=Module.pvzViewport.pixelWidth;lastHeight=Module.pvzViewport.pixelHeight;stage.classList.add('running');

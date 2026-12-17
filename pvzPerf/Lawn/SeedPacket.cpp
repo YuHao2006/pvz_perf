@@ -1,4 +1,3 @@
-#include "BattleCardAtlas.h"
 #include "ReanimClock.h"
 #include "Sexy.TodLib/EffectSystem.h"
 #include "Sexy.TodLib/Reanimator.h"
@@ -7,6 +6,7 @@
 #include "Cutscene.h"
 #include "Challenge.h"
 #include "SeedPacket.h"
+#include "System/ReanimationLawn.h"
 #include "LandscapeHud.h"
 #include "Sexy.TodLib/generated/SceneAtlasData.h"
 #include "graphics/AtlasDraw.h"
@@ -199,32 +199,38 @@ void SeedPacket::Update()
 //0x487380
 static void SeedPacketDrawSeed(Graphics* g, float x, float y, SeedType theSeedType, SeedType theImitaterType, float theOffsetX, float theOffsetY, float theScale)
 {
+    const auto effective=theSeedType==SEED_IMITATER && theImitaterType!=SEED_NONE?theImitaterType:theSeedType;
+    struct CardPortrait { float scale,x,y; };
+    // Match the visible bounds/centre of the original 50x70 packet_plants
+    // cels, using the HD placement cache with one uniform scale. Constants
+    // are derived offline; no alpha-bound scans or animation evaluation here.
+    static constexpr auto portraits=[] {
+        std::array<CardPortrait,NUM_SEED_TYPES> values{};
+        values[SEED_TALLNUT]={0.3277310924f,6.1638655462f,9.1806722689f};
+        values[SEED_COBCANNON]={0.2626865672f,0.5044776119f,17.7492537313f};
+        return values;
+    }();
+    if(g->mScaleX<=1.0f && static_cast<unsigned>(effective)<portraits.size() && portraits[effective].scale!=0)
+    {
+        const auto& pose=portraits[effective];
+        auto& cache=*gLawnApp->mReanimatorCache;
+        // Tall-nut is a legal imitater target; Cob Cannon is not.
+        Image* image=theSeedType==SEED_IMITATER && theImitaterType!=SEED_NONE?
+            cache.mImageVariations.At(effective,VARIATION_IMITATER):cache.mPlantImages[effective];
+        if(!image)throw std::logic_error("Card portrait cache was not prebuilt");
+        TodDrawImageScaledF(g,image,x+pose.x*g->mScaleX,y+pose.y*g->mScaleY,
+            pose.scale*g->mScaleX,pose.scale*g->mScaleY);
+        return;
+    }
     Graphics seed(*g);
     seed.mScaleX=theScale*g->mScaleX;
     seed.mScaleY=theScale*g->mScaleY;
     Plant::DrawSeedType(&seed,theSeedType,theImitaterType,VARIATION_NORMAL,x+theOffsetX,y+theOffsetY);
 }
 
-//0x4876F0
-void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedType theImitaterType, float thePercentDark, int theGrayness, bool theDrawCost, bool theUseCurrentCost)
+static void DrawLayeredPacket(Graphics* g, float x, float y, SeedType theSeedType,
+                              SeedType theImitaterType, SeedType aSeedType, float thePercentDark)
 {
-	SeedType aSeedType = theSeedType;
-	if (aSeedType == SeedType::SEED_IMITATER && theImitaterType != SeedType::SEED_NONE)
-	{
-		aSeedType = theImitaterType;
-	}
-
-	if (theGrayness != 255)
-	{
-		g->mColor = Color(theGrayness, theGrayness, theGrayness);
-		g->mColorizeImages = true;
-	}
-	else if (thePercentDark > 0)
-	{
-		g->mColor = Color(128, 128, 128, 255);
-		g->mColorizeImages = true;
-	}
-
 	int aPacketBackground =
 		theSeedType == SeedType::SEED_IMITATER ? 0 :
 		Plant::IsUpgrade(aSeedType) ? 1 :
@@ -373,7 +379,49 @@ void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedTyp
 			SeedPacketDrawSeed(&aPlantG, x, y, theSeedType, theImitaterType, aOffsetX, aOffsetY, aScale);
 		}
 	}
+}
 
+//0x4876F0
+void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedType theImitaterType, float thePercentDark, int theGrayness, bool theDrawCost, bool theUseCurrentCost)
+{
+	SeedType aSeedType = theSeedType;
+	if (aSeedType == SeedType::SEED_IMITATER && theImitaterType != SeedType::SEED_NONE)
+	{
+		aSeedType = theImitaterType;
+	}
+
+	if (theGrayness != 255)
+	{
+		g->mColor = Color(theGrayness, theGrayness, theGrayness);
+		g->mColorizeImages = true;
+	}
+	else if (thePercentDark > 0)
+	{
+		g->mColor = Color(128, 128, 128, 255);
+		g->mColorizeImages = true;
+	}
+
+    const auto index = static_cast<unsigned>(theSeedType);
+    if (index < std::size(CommonUIAtlas::SeedCards) && CommonUIAtlas::SeedCards[index].mWidth)
+    {
+        const auto& face = CommonUIAtlas::SeedCards[index];
+        const auto draw = [&](Graphics* target) {
+            Sexy::DrawAtlasImageScaled(target, {CommonUIAtlas::Texture, 0}, face, x, y, g->mScaleX, g->mScaleY);
+        };
+        draw(g);
+        if (thePercentDark > 0)
+        {
+            Graphics dark(*g);
+            dark.mColor = Color(64, 64, 64);
+            dark.mColorizeImages = true;
+            dark.ClipRect(x, y, SEED_PACKET_WIDTH, FloatRoundToInt(68 * thePercentDark) + 2);
+            draw(&dark);
+        }
+    }
+    else
+    {
+        DrawLayeredPacket(g, x, y, theSeedType, theImitaterType, aSeedType, thePercentDark);
+    }
 	if (theDrawCost)
 	{
 		// C++23 第一批·条目1/9：成本串按种子类型直取缓存，值变才经 to_chars 重建
@@ -475,6 +523,18 @@ void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedTyp
 }
 
 //0x488220
+float SeedPacket::ConveyorDrawOffset() const
+{
+    if (mOffsetX <= 0)
+        return mOffsetX;
+
+    // The simulation advances one logical pixel per period. Render the fraction
+    // already travelled, including on the last step into a stationary slot.
+    constexpr auto period = Sexy::TicksToNs(CONVEYOR_SPEED);
+    const auto elapsed = mBoard->mSeedBank->mBeltPhaseNs % period;
+    return mOffsetX - static_cast<float>(elapsed) / period;
+}
+
 void SeedPacket::Draw(Graphics* g)
 {
 	float aPercentDark = 0.0f;
@@ -560,11 +620,17 @@ void SeedPacket::Draw(Graphics* g)
 			aGrayness = 128;
 		}
 
-        if(mApp->mBattleCardAtlas&&mApp->mBattleCardAtlas->Draw(*this,g,aPercentDark,aGrayness))return;
-		if (mBoard->mLandscapeHud)
-            LandscapeHud::DrawPacket(g,0,0,mPacketType,mImitaterType,aPercentDark,aGrayness,aDrawCost,true);
+        Graphics card(*g);
+        if (mBoard->mLandscapeHud)
+            LandscapeHud::DrawPacket(&card, 0, 0, mPacketType, mImitaterType, aPercentDark, aGrayness, aDrawCost, true);
         else
-            DrawSeedPacket(g, mOffsetX, 0.0f, mPacketType, mImitaterType, aPercentDark, aGrayness, aDrawCost, true);
+        {
+            const float offset = ConveyorDrawOffset();
+            const int left = static_cast<int>(offset);
+            card.ClipRect(left, 0, SEED_PACKET_WIDTH + (offset != left), SEED_PACKET_HEIGHT);
+            card.mTransX += offset - mOffsetX;
+            DrawSeedPacket(&card, mOffsetX, 0, mPacketType, mImitaterType, aPercentDark, aGrayness, aDrawCost, true);
+        }
 	}
 }
 

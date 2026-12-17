@@ -1,3 +1,5 @@
+#include "Sexy.TodLib/generated/ReanimSprites.h"
+#include "Sexy.TodLib/TodParticle.h"
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "Lawn/LawnCommon.h"
 #include <time.h>
@@ -191,7 +193,7 @@ StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STOR
     mPrevButton->mDownImage = Sexy::IMAGE_STORE_PREVBUTTONHIGHLIGHT;
     mPrevButton->mColors[ButtonWidget::COLOR_LABEL] = Color(255, 240, 0);
     mPrevButton->mColors[ButtonWidget::COLOR_LABEL_HILITE] = Color(200, 200, 255);
-    mPrevButton->Resize(252, 402, aPrevImage->mWidth, aPrevImage->mHeight);
+    mPrevButton->Resize(246, 398, aPrevImage->mWidth, aPrevImage->mHeight);
 
     mNextButton = new NewLawnButton(nullptr, StoreScreen::StoreScreen_Next, this);
     mNextButton->mDoFinger = true;
@@ -202,7 +204,7 @@ StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STOR
     mNextButton->mDownImage = Sexy::IMAGE_STORE_NEXTBUTTONHIGHLIGHT;
     mNextButton->mColors[ButtonWidget::COLOR_LABEL] = Color(255, 240, 0);
     mNextButton->mColors[ButtonWidget::COLOR_LABEL_HILITE] = Color(200, 200, 255);
-    mNextButton->Resize(596, 402, aNextImage->mWidth, aNextImage->mHeight);
+    mNextButton->Resize(587, 396, aNextImage->mWidth, aNextImage->mHeight);
 
     mOverlayWidget = new StoreScreenOverlay(this);
     mOverlayWidget->Resize(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
@@ -418,7 +420,7 @@ void StoreScreen::DrawItemIcon(Graphics* g, int theItemPosition, StoreItem theIt
     { nullptr, 0, 0, false },                                   // 5 STORE_ITEM_PLANT_GOLD_MAGNET（种子包默认支）
     { nullptr, 0, 0, false },                                   // 6 STORE_ITEM_PLANT_SPIKEROCK（种子包默认支）
     { nullptr, 0, 0, false },                                   // 7 STORE_ITEM_PLANT_COBCANNON（种子包默认支）
-    { &Sexy::IMAGE_IMITATERSEED, 0, 0, false },                 // 8 STORE_ITEM_PLANT_IMITATER
+    { nullptr, 0, 0, false },                 // 8 STORE_ITEM_PLANT_IMITATER
     { nullptr, 0, 0, false },                                   // 9 STORE_ITEM_BONUS_LAWN_MOWER（种子包默认支）
     { nullptr, 0, 0, false },                                   // 10 STORE_ITEM_POTTED_MARIGOLD_1（表外 IsPottedPlant 支）
     { nullptr, 0, 0, false },                                   // 11 STORE_ITEM_POTTED_MARIGOLD_2（表外 IsPottedPlant 支）
@@ -430,7 +432,7 @@ void StoreScreen::DrawItemIcon(Graphics* g, int theItemPosition, StoreItem theIt
     { &Sexy::IMAGE_ZEN_GARDENGLOVE, -12, 3, false },            // 17 STORE_ITEM_GARDENING_GLOVE
     { &Sexy::IMAGE_STORE_MUSHROOMGARDENICON, -8, 2, false },    // 18 STORE_ITEM_MUSHROOM_GARDEN
     { &Sexy::IMAGE_ZEN_WHEELBARROW, -12, 3, false },            // 19 STORE_ITEM_WHEEL_BARROW
-    { &Sexy::IMAGE_REANIM_STINKY_TURN3, -24, 14, false },       // 20 STORE_ITEM_STINKY_THE_SNAIL
+    { nullptr, -24, 14, false },       // 20 STORE_ITEM_STINKY_THE_SNAIL
     { nullptr, 0, 0, false },                                   // 21 STORE_ITEM_PACKET_UPGRADE（表外特例支）
     { &Sexy::IMAGE_ICON_POOLCLEANER, 1, 7, false },             // 22 STORE_ITEM_POOL_CLEANER
     { &Sexy::IMAGE_ICON_ROOFCLEANER, 0, 28, false },            // 23 STORE_ITEM_ROOF_CLEANER
@@ -445,7 +447,7 @@ void StoreScreen::DrawItemIcon(Graphics* g, int theItemPosition, StoreItem theIt
     (int)StoreItem::STORE_ITEM_FIRSTAID + 1, "kStoreIconDrawRows 槽位须与 StoreItem 枚举同步");
     static_assert(kStoreIconDrawRows[(int)StoreItem::STORE_ITEM_POOL_CLEANER].mImage == &Sexy::IMAGE_ICON_POOLCLEANER &&
     kStoreIconDrawRows[(int)StoreItem::STORE_ITEM_WHEEL_BARROW].mImage == &Sexy::IMAGE_ZEN_WHEELBARROW &&
-    kStoreIconDrawRows[(int)StoreItem::STORE_ITEM_PLANT_IMITATER].mImage == &Sexy::IMAGE_IMITATERSEED &&
+    kStoreIconDrawRows[(int)StoreItem::STORE_ITEM_PLANT_IMITATER].mImage == nullptr &&
     kStoreIconDrawRows[(int)StoreItem::STORE_ITEM_PACKET_UPGRADE].mImage == nullptr &&
     kStoreIconDrawRows[(int)StoreItem::STORE_ITEM_PLANT_GATLINGPEA].mImage == nullptr,
     "kStoreIconDrawRows 关键槽位锚定（POOL_CLEANER/WHEEL_BARROW/IMITATER 有图，PACKET_UPGRADE/GATLINGPEA 默认）");
@@ -479,6 +481,11 @@ void StoreScreen::DrawItemIcon(Graphics* g, int theItemPosition, StoreItem theIt
     else if (IsPottedPlant(theItemType))
     {
         mApp->mZenGarden->DrawPottedPlantIcon(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, aPosX, aPosY, &mPottedPlantSpecs);
+    }
+    else if (theItemType == STORE_ITEM_STINKY_THE_SNAIL)
+    {
+        const auto& icon = kStoreIconDrawRows[STORE_ITEM_STINKY_THE_SNAIL];
+        ReanimSprites::Stinky.Draw(g, aPosX + icon.mDx, aPosY + icon.mDy);
     }
     else
     {
@@ -536,7 +543,7 @@ void StoreScreen::DrawItem(Graphics* g, int theItemPosition, StoreItem theItemTy
     {
         if (theItemType >= 0 && theItemType <= 8)
         {
-            g->DrawImage(Sexy::IMAGE_SEEDPACKETFLASH, aPosX, aPosY);
+            DrawParticleSprite(g, PARTICLE_SEED_PACKET_FLASH, aPosX, aPosY);
         }
         else
         {
@@ -568,27 +575,11 @@ void StoreScreen::Draw(Graphics* g)
             (BOARD_WIDTH - Sexy::IMAGE_STORE_BACKGROUND->mWidth) / 2, 0);
     }
 
-    // Foreground extensions keep their authored left edges; centering each
-    // layer separately would move the shelves away from their item hit boxes.
-    if (mHatchTimer.Due(mHatchTimeNs) && mHatchOpen)
-    {
-        // Main's original car and open hatch are composed offline. Night
-        // patches remain shared, avoiding four duplicated full-car textures.
-        g->DrawImage(Sexy::IMAGE_STORE_CAR, mShakeX + 196, mShakeY);
-        if (mApp->IsNight())
-        {
-            g->DrawImage(Sexy::IMAGE_STORE_CAR_NIGHT, mShakeX + 688, mShakeY + 193);
-        }
-    }
-    else
-    {
-        g->DrawImage(Sexy::IMAGE_STORE_CARCLOSED, mShakeX + 196, mShakeY + 138);
-        if (mApp->IsNight())
-        {
-            g->DrawImage(Sexy::IMAGE_STORE_CAR_NIGHT, mShakeX + 688, mShakeY + 193);
-            g->DrawImage(Sexy::IMAGE_STORE_CARCLOSED_NIGHT, mShakeX + 337, mShakeY + 187);
-        }
-    }
+    const bool night = mApp->IsNight();
+    Image* car = (mHatchTimer.Due(mHatchTimeNs) && mHatchOpen)
+        ? (night ? Sexy::IMAGE_STORE_CAR_NIGHT : Sexy::IMAGE_STORE_CAR)
+        : (night ? Sexy::IMAGE_STORE_CARCLOSED_NIGHT : Sexy::IMAGE_STORE_CARCLOSED);
+    g->DrawImage(car, mShakeX + 196, mShakeY);
     g->DrawImage(Sexy::IMAGE_STORE_SIGN, 285, aStoreSignPosY);
 
     Graphics gCrazyDave = Graphics(*g);

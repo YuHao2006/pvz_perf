@@ -118,9 +118,23 @@ float4 ConvertHdr(float3 signal) {
 #ifndef PVZ_HDR_COMPUTE_PROBE
 float4 main(PSIn input) : SV_Target {
 #if defined(PVZ_VULKAN_LEGACY)
-    return ConvertHdr(Tex[0].Sample(Sam[0],input.UV).rgb*input.Color.rgb);
+    const uint index = 0, linearIndex = 0;
 #else
-    return ConvertHdr(Tex[input.Slot].Sample(Sam[1],input.UV).rgb*input.Color.rgb);
+    const uint index = input.Slot, linearIndex = 1;
 #endif
+    uint width, height;
+    Tex[index].GetDimensions(width, height);
+    float2 footprint = fwidth(input.UV);
+    float3 rgb;
+    if (footprint.y * height > 2.01) {
+        float2 d = footprint * 0.25;
+        rgb = 0.25 * (Tex[index].Sample(Sam[linearIndex], input.UV - d).rgb +
+                      Tex[index].Sample(Sam[linearIndex], input.UV + d).rgb +
+                      Tex[index].Sample(Sam[linearIndex], input.UV + float2(d.x, -d.y)).rgb +
+                      Tex[index].Sample(Sam[linearIndex], input.UV + float2(-d.x, d.y)).rgb);
+    } else {
+        rgb = Tex[index].Sample(Sam[linearIndex], input.UV).rgb;
+    }
+    return ConvertHdr(rgb * input.Color.rgb);
 }
 #endif

@@ -400,8 +400,8 @@ final class NativeSaveEditor {
         sun = integer(sunField);
         destination = text(destinationField);
         JSONArray packed = new JSONArray();
-        int count = scene == 2 || scene == 3 ? 54 : 45;
-        for (int i = 0; i < count; i++) packed.put(cells[i]);
+        // The save generator takes six rows. Only the lineup-code encoder trims the empty row.
+        for (int cell : cells) packed.put(cell);
         return json("scene", scene, "rake", rake, "cells", packed, "flags", flags, "seed", seed, "sun", sun);
     }
 

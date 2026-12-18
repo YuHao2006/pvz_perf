@@ -974,33 +974,39 @@ void Reanimation::RebuildTrackActivityMasks()
 }
 
 //0x471E50
-static void BlendTransform(ReanimatorTransform* theResult, const ReanimatorTransform& theTransform1, const ReanimatorBlendTransform& theTransform2, float theBlendFactor)
+static inline void InterpolatePose(auto& pose, const ReanimatorSourceTransform& before,
+    const ReanimatorSourceTransform& after, float fraction)
 {
-	theResult->mTransX = FloatLerp(theTransform1.mTransX, theTransform2.mTransX, theBlendFactor);
-	theResult->mTransY = FloatLerp(theTransform1.mTransY, theTransform2.mTransY, theBlendFactor);
-	theResult->mScaleX = FloatLerp(theTransform1.mScaleX, theTransform2.mScaleX, theBlendFactor);
-	theResult->mScaleY = FloatLerp(theTransform1.mScaleY, theTransform2.mScaleY, theBlendFactor);
-	theResult->mAlpha = FloatLerp(theTransform1.mAlpha, theTransform2.mAlpha, theBlendFactor);
+    pose.mTransX = FloatLerp(before.mTransX, after.mTransX, fraction);
+    pose.mTransY = FloatLerp(before.mTransY, after.mTransY, fraction);
+    pose.mSkewX = FloatLerp(before.mSkewX, after.mSkewX, fraction);
+    pose.mSkewY = FloatLerp(before.mSkewY, after.mSkewY, fraction);
+    pose.mScaleX = FloatLerp(before.mScaleX, after.mScaleX, fraction);
+    pose.mScaleY = FloatLerp(before.mScaleY, after.mScaleY, fraction);
+    pose.mAlpha = FloatLerp(before.mAlpha, after.mAlpha, fraction);
+}
 
-	float aSkewX2 = theTransform2.mSkewX;
-	float aSkewY2 = theTransform2.mSkewY;
-	// 推测这里原意是为了确保从两个变换之间的倾斜角度不超过 π（WP 版），
-	// 原版（以及内测版）实际为，倾斜超过 π 时 theTransform2 变换无效
-	while (aSkewX2 > theTransform1.mSkewX + 180.0f)
-		aSkewX2 = theTransform1.mSkewX;  // （aSkewX2 -= 360.0f）
-	while (aSkewX2 < theTransform1.mSkewX - 180.0f)
-		aSkewX2 = theTransform1.mSkewX;  // （aSkewX2 += 360.0f）
-	while (aSkewY2 > theTransform1.mSkewY + 180.0f)
-		aSkewY2 = theTransform1.mSkewY;  // （aSkewY2 -= 360.0f）
-	while (aSkewY2 < theTransform1.mSkewY - 180.0f)
-		aSkewY2 = theTransform1.mSkewY;  // （aSkewY2 += 360.0f）
+static inline void ApplyActiveBlend(auto& pose, const ReanimatorTrackInstance& track, std::int64_t now)
+{
+    if (!track.mBlendEndTimeNs || track.mBlendEndTimeNs <= now)
+        return;
 
-	theResult->mSkewX = FloatLerp(theTransform1.mSkewX, aSkewX2, theBlendFactor);
-	theResult->mSkewY = FloatLerp(theTransform1.mSkewY, aSkewY2, theBlendFactor);
-	theResult->mFrame = theTransform1.mFrame;
-	theResult->mFont = theTransform1.mFont;
-	theResult->mText = theTransform1.mText;
-	theResult->mImageSlot = theTransform1.mImageSlot;
+    const auto& previous = track.mBlendTransform;
+    const float factor = float(track.mBlendEndTimeNs - now) / float(track.mBlendDurationNs);
+    pose.mTransX = FloatLerp(pose.mTransX, previous.mTransX, factor);
+    pose.mTransY = FloatLerp(pose.mTransY, previous.mTransY, factor);
+    pose.mScaleX = FloatLerp(pose.mScaleX, previous.mScaleX, factor);
+    pose.mScaleY = FloatLerp(pose.mScaleY, previous.mScaleY, factor);
+    pose.mAlpha = FloatLerp(pose.mAlpha, previous.mAlpha, factor);
+
+    // The original discards an angle outside the half-turn window instead of wrapping it.
+    const auto blendAngle = [factor](float current, float old) {
+        if (old > current + 180.0f || old < current - 180.0f)
+            old = current;
+        return FloatLerp(current, old, factor);
+    };
+    pose.mSkewX = blendAngle(pose.mSkewX, previous.mSkewX);
+    pose.mSkewY = blendAngle(pose.mSkewY, previous.mSkewY);
 }
 
 //0x471F90
@@ -1014,13 +1020,8 @@ void Reanimation::GetCurrentTransform(int theTrackIndex, ReanimatorTransform* th
 		theFrameTime = &aFrameTime;
 	}
 	GetTransformAtTime(theTrackIndex, theTransformCurrent, theFrameTime);  // 结合两帧之间的自然补间取得基础变换
-	
-	ReanimatorTrackInstance* aTrack = &mTrackInstances[theTrackIndex];
-	if (FloatRoundToInt(theTransformCurrent->mFrame) >= 0 && aTrack->mBlendEndTimeNs != 0 && aTrack->mBlendEndTimeNs > (mStartTimeNs + mFrameAgeNs))  // 若当前不为空白帧且轨道处于变换混合过程中
-	{
-		float aBlendFactor = float(aTrack->mBlendEndTimeNs - (mStartTimeNs + mFrameAgeNs)) / float(aTrack->mBlendDurationNs);
-		BlendTransform(theTransformCurrent, *theTransformCurrent, aTrack->mBlendTransform, aBlendFactor);  // 结合覆写变换计算混合后的实际变换
-	}
+    if (theTransformCurrent->mFrame >= 0)
+        ApplyActiveBlend(*theTransformCurrent, mTrackInstances[theTrackIndex], mStartTimeNs + mFrameAgeNs);
 }
 
 //0x472020
@@ -1036,13 +1037,7 @@ void Reanimation::GetTransformAtTime(int theTrackIndex, ReanimatorTransform* the
 	const ReanimatorSourceTransform& aTransBefore = aTrack->mTransforms.mTransforms[theFrameTime->mAnimFrameBeforeInt];
 	const ReanimatorSourceTransform& aTransAfter = aTrack->mTransforms.mTransforms[theFrameTime->mAnimFrameAfterInt];
 
-	theTransform->mTransX = FloatLerp(aTransBefore.mTransX, aTransAfter.mTransX, theFrameTime->mFraction);
-	theTransform->mTransY = FloatLerp(aTransBefore.mTransY, aTransAfter.mTransY, theFrameTime->mFraction);
-	theTransform->mSkewX = FloatLerp(aTransBefore.mSkewX, aTransAfter.mSkewX, theFrameTime->mFraction);
-	theTransform->mSkewY = FloatLerp(aTransBefore.mSkewY, aTransAfter.mSkewY, theFrameTime->mFraction);
-	theTransform->mScaleX = FloatLerp(aTransBefore.mScaleX, aTransAfter.mScaleX, theFrameTime->mFraction);
-	theTransform->mScaleY = FloatLerp(aTransBefore.mScaleY, aTransAfter.mScaleY, theFrameTime->mFraction);
-	theTransform->mAlpha = FloatLerp(aTransBefore.mAlpha, aTransAfter.mAlpha, theFrameTime->mFraction);
+    InterpolatePose(*theTransform, aTransBefore, aTransAfter, theFrameTime->mFraction);
 	theTransform->mImageSlot = aTransBefore.mImageSlot;
 	theTransform->mFont = aTransBefore.mFont;
 	theTransform->mText = aTransBefore.mText;
@@ -1463,66 +1458,89 @@ void Reanimation::GetAttachmentOverlayMatrix(int theTrackIndex, SexyTransform2D&
 //0x4731D0
 void Reanimation::GetFramesForLayer(ReanimTrackId theTrackId, int& theFrameStart, int& theFrameCount)
 {
-	// 原版对 0 轨道定义先回 (0,0)：现语料全部 143 定义均非空（smoke:
-	// defs=143 tracks=2470），空定义上的层查询按调用点 bug 硬错（FindTrackIndex）。
-	GetFramesForTrackIndex(FindTrackIndex(theTrackId), theFrameStart, theFrameCount);
+    const auto* slot = LookupReanimTrack(static_cast<unsigned>(mReanimationType), static_cast<unsigned>(theTrackId));
+    if (slot && slot->count && !mHasCustomDefinition)
+    {
+        theFrameStart = slot->first;
+        theFrameCount = slot->count;
+        return;
+    }
+    // Custom definitions can use different keyframes for the same track ID.
+    GetFramesForTrackIndex(FindTrackIndex(theTrackId), theFrameStart, theFrameCount);
+}
+
+static void FindFrameRange(const ReanimatorTransformArray& keys, int& start, int& count)
+{
+    int first = 0;
+    while (first < keys.count && keys.mTransforms[first].mFrame < 0)
+        ++first;
+    if (first == keys.count)
+    {
+        start = 0;
+        count = 1;
+        return;
+    }
+    int last = keys.count - 1;
+    while (keys.mTransforms[last].mFrame < 0)
+        --last;
+    start = first;
+    count = last - first + 1;
 }
 
 void Reanimation::GetFramesForTrackIndex(int theTrackIndex, int& theFrameStart, int& theFrameCount)
 {
-	auto* const definition = Definition();
-	TOD_ASSERT(theTrackIndex >= 0 && theTrackIndex < definition->mTracks.count);
-	ReanimatorTrack* aTrack = &definition->mTracks.tracks[theTrackIndex];
-	if (aTrack->mTransforms.mTransforms == nullptr)
-		throw std::logic_error("GetFramesForTrackIndex requires CPU keyframes for track index " +
-			std::to_string(theTrackIndex) + " (id " + std::to_string(static_cast<std::uint32_t>(aTrack->mTrackId)) + ")");
-	theFrameStart = 0;
-	theFrameCount = 1;
-	for (int i = 0; i < aTrack->mTransforms.count; i++)
-		if (aTrack->mTransforms.mTransforms[i].mFrame >= 0.0f)
-		{
-			theFrameStart = i;  // 取轨道上的首个非空白帧作为起始帧
-			break;
-		}
-	for (int j = theFrameStart; j < aTrack->mTransforms.count; j++)
-		if (aTrack->mTransforms.mTransforms[j].mFrame >= 0.0f)
-			theFrameCount = j - theFrameStart + 1;  // 取从起始帧至轨道最后一个非空白帧之间为帧数量
+    const auto& tracks = Definition()->mTracks;
+    TOD_ASSERT(theTrackIndex >= 0 && theTrackIndex < tracks.count);
+    const auto& track = tracks.tracks[theTrackIndex];
+    const auto& keys = track.mTransforms;
+    if (!keys.mTransforms)
+        throw std::logic_error("GetFramesForTrackIndex requires CPU keyframes for track index " +
+            std::to_string(theTrackIndex) + " (id " + std::to_string(static_cast<std::uint32_t>(track.mTrackId)) + ")");
+    if (mHasCustomDefinition || !keys.mFrameCount)
+    {
+        FindFrameRange(keys, theFrameStart, theFrameCount);
+        return;
+    }
+    theFrameStart = keys.mFirstFrame;
+    theFrameCount = keys.mFrameCount;
 }
 
 //0x473280
 void Reanimation::SetFramesForLayer(ReanimTrackId theTrackId)
 {
-	// 原 0 轨道定义传 0 的分支已删（"count==0 ? 0 : FindTrackIndex"）：
-	// 空定义上的层查询是调用点 bug，miss 由 FindTrackIndex 硬错。
-	SetFramesForLayerIndex(FindTrackIndex(theTrackId));
+    int start, count;
+    GetFramesForLayer(theTrackId, start, count);
+    SetFrameRange(start, count);
 }
 
-// index 直达版：时间复位逻辑自 SetFramesForLayer 原样抽出，id 版内部共用。
 void Reanimation::SetFramesForLayerIndex(int theTrackIndex)
 {
-	const auto nowNs = mStartTimeNs + mFrameAgeNs;
-	++mPlaybackGeneration;
-	mHasLastFrame = false;
-	mCycleCrossings = 0;
+    int start = 0, count = 0;
+    if (Definition()->mTracks.count)
+        GetFramesForTrackIndex(theTrackIndex, start, count);
+    SetFrameRange(start, count);
+}
+
+void Reanimation::SetFrameRange(int start, int count)
+{
+    const auto nowNs = mStartTimeNs + mFrameAgeNs;
+    ++mPlaybackGeneration;
+    mHasLastFrame = false;
+    mCycleCrossings = 0;
     mRootDisplacement = 0;
-	mPendingTiming &= 2;
-	if (Definition()->mTracks.count == 0)  // 如果动画没有轨道
-	{
-		mFrameStart = 0;
-		mFrameCount = 0;
-		mStartTimeNs = nowNs;
-		mFrameAgeNs = 0;
-		return;
-	}
-	GetFramesForTrackIndex(theTrackIndex, mFrameStart, mFrameCount);
-	if (mAnimRate != 0)
-		ConfigureFramePeriod(*this, ReanimClock::PeriodFromRate(mFrameCount, mAnimRate));
-	ConfigureFramePeriod(*this, mPeriodNs);
-    // Capture the sampled timestamp before changing either part of the cache.
-    // Assigning start=oldStart+oldAge and then adding oldAge again delays every
-    // new action by the previous keyframe remainder.
-    BindFramePosition(*this, nowNs, mAnimRate >= 0 ? 0 : mPeriodNs - 1);
-	mLastFrameNs = SamplePlayback().phaseNs;
+    mPendingTiming &= 2;
+    mFrameStart = start;
+    mFrameCount = count;
+    if (!count)
+    {
+        mStartTimeNs = nowNs;
+        mFrameAgeNs = 0;
+        return;
+    }
+    ConfigureFramePeriod(*this, mAnimRate == 0 ? mPeriodNs :
+        ReanimClock::PeriodFromRate(count, mAnimRate));
+    mLastFrameNs = mAnimRate >= 0 ? 0 : mPeriodNs - 1;
+    BindFramePosition(*this, nowNs, mLastFrameNs);
 }
 
 //0x4732C0
@@ -1534,22 +1552,37 @@ bool Reanimation::TrackExists(ReanimTrackId theTrackId)
 //0x473310
 void Reanimation::StartBlend(int theBlendTime)
 {
-	for (int aTrackIndex = 0; aTrackIndex < Definition()->mTracks.count; aTrackIndex++)
-	{
-		ReanimatorTransform aTransform;
-		GetCurrentTransform(aTrackIndex, &aTransform);
-		if (FloatRoundToInt(aTransform.mFrame) >= 0)  // 若当前轨道当前不处于空白帧
-		{
-			ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[aTrackIndex];
-			aTrackInstance->mBlendTransform = {
-				aTransform.mTransX, aTransform.mTransY, aTransform.mSkewX, aTransform.mSkewY,
-				aTransform.mScaleX, aTransform.mScaleY, aTransform.mFrame, aTransform.mAlpha};
-			aTrackInstance->mBlendDurationNs = std::max(0, theBlendTime) * 10'000'000LL;
-			aTrackInstance->mBlendEndTimeNs = theBlendTime > 0
-                ? ReanimClock::Add((mStartTimeNs + mFrameAgeNs), aTrackInstance->mBlendDurationNs) : 0;
-			ReanimSetActiveBit(*this, aTrackIndex);  // P4：混合置位；归零后由 Update 自愈清位
-		}
-	}
+    const auto& tracks = Definition()->mTracks;
+    if (!tracks.count)
+        return;
+
+    ReanimatorFrameTime time;
+    GetFrameTime(&time);
+    const auto duration = std::max(0, theBlendTime) * 10'000'000LL;
+    const auto end = duration ? ReanimClock::Add(mStartTimeNs + mFrameAgeNs, duration) : 0;
+    for (int i = 0; i < tracks.count; ++i)
+    {
+        const auto* keys = tracks.tracks[i].mTransforms.mTransforms;
+        if (!keys)
+            throw std::logic_error("StartBlend requires CPU keyframes");
+        const auto& before = keys[time.mAnimFrameBeforeInt];
+        if (before.mFrame < 0)
+            continue;
+        auto& track = mTrackInstances[i];
+        const auto& after = keys[time.mAnimFrameAfterInt];
+        if (after.mFrame == -1 && time.mFraction > 0 && track.mTruncateDisappearingFrames)
+            continue;
+
+        ReanimatorBlendTransform pose;
+        pose.mFrame = static_cast<float>(before.mFrame);
+        InterpolatePose(pose, before, after, time.mFraction);
+        ApplyActiveBlend(pose, track, mStartTimeNs + mFrameAgeNs);
+        track.mBlendTransform = pose;
+        track.mBlendDurationNs = duration;
+        track.mBlendEndTimeNs = end;
+        if (i < kReanimActiveMaskCapacityBits)
+            ReanimSetActiveBit(*this, i);
+    }
 }
 
 //0x4733F0
@@ -1787,6 +1820,21 @@ void ReanimatorLoadDefinitions(ReanimationParams* theReanimationParamArray, int 
 	if (theReanimationParamArray != gLawnReanimationArray ||
 		theReanimationParamArraySize != (int)ReanimationType::NUM_REANIMS)
 		throw std::invalid_argument("invalid static reanimation catalog");
+    // Static definitions keep the same frame visibility across atlas reloads.
+    for (int type = 0; type < theReanimationParamArraySize; ++type)
+    {
+        const auto& tracks = GeneratedDefinitions::Reanimations[type].mTracks;
+        for (int index = 0; index < tracks.count; ++index)
+        {
+            auto& keys = tracks.tracks[index].mTransforms;
+            if (!keys.mTransforms || keys.mFrameCount || keys.count <= 0 || keys.count > UINT16_MAX)
+                continue;
+            int first, count;
+            FindFrameRange(keys, first, count);
+            keys.mFirstFrame = static_cast<std::uint16_t>(first);
+            keys.mFrameCount = static_cast<std::uint16_t>(count);
+        }
+    }
 	gReanimationParamArraySize = theReanimationParamArraySize;
 	gReanimationParamArray = theReanimationParamArray;
 	gReanimatorDefCount = theReanimationParamArraySize;
@@ -1925,10 +1973,21 @@ void Reanimation::PlayReanim(ReanimTrackId theTrackId, ReanimLoopType theLoopTyp
 {
 	if (theBlendTime > 0)  // 当需要补间过渡时，开始混合
 		StartBlend(theBlendTime);
-	if (theAnimRate != 0)
-		ApplyRate(theAnimRate);
-
-	ChangeLoopType(theLoopType);
+    // The new layer restarts playback. Only a paused animation needs to
+    // carry its old period through a change of loop type.
+    if (theAnimRate != 0)
+    {
+        if (!std::isfinite(theAnimRate))
+            throw std::overflow_error("nonfinite animation rate");
+        mAnimRate = theAnimRate;
+    }
+    if (mAnimRate == 0)
+        ChangeLoopType(theLoopType);
+    else if (mLoopType != theLoopType)
+    {
+        mLoopType = theLoopType;
+        ++mPlaybackGeneration;
+    }
 	mLoopCount = 0;
 	SetFramesForLayer(theTrackId);
 }

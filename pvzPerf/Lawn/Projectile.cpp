@@ -1263,6 +1263,8 @@ void Projectile::DrawShadow(Graphics* g)
 void Projectile::Die()
 {
 	mDead = true;
+	if (mAttachmentID == AttachmentID::ATTACHMENTID_NULL)
+		return;
 
 	if (mProjectileType == ProjectileType::PROJECTILE_PUFF || mProjectileType == ProjectileType::PROJECTILE_SNOWPEA)
 	{

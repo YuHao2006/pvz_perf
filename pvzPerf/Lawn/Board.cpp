@@ -534,19 +534,6 @@ void Board::ClearGridItems()
 	mGridItems.DataArrayFreeAll();
 }
 
-void Board::RebuildGridItemCells()
-{
-	ResetGridItemIndexes();
-	unsigned count = 0;
-	GridItem* aGridItem = nullptr;
-	for (unsigned cursor = 0; mGridItems.IterateNext(cursor, aGridItem);)
-	{
-		const auto aSlot = mGridItems.DataArrayIndexOf(aGridItem);
-		mOccupiedGridItemSlots[count++] = static_cast<std::uint8_t>(aSlot);
-		SetGridItemCell(*aGridItem, true);
-	}
-}
-
 //0x408E40
 GridItem* Board::GetGridItemAt(GridItemType theGridItemType, int theGridX, int theGridY)
 {
@@ -2832,18 +2819,26 @@ struct PlantCellBucket
 	uint16_t mNext[PLANT_POOL_SLOTS];
 	uint64_t mOccupied[MAX_GRID_SIZE_Y];
 	// The golden watering can reaches four plants and their four pots.
-	std::array<PlantID, 8> mHighlightedPlants{};
+	static constexpr std::uint8_t kPotHighlight = 255;
+	std::array<unsigned int, 8> mHighlightIds{};
 	uint64_t mPlanternCoverage = 0;
 	uint16_t mFogLights[MAX_GRID_SIZE_X][MAX_GRID_SIZE_Y + 1]{};
 	int mFogShift = 0;
 	bool mLightDirty = true;
 	std::uint8_t mHighlightCount = 0;
 
+	// A pot is exclusive with plant highlights. Slot zero holds its full grid item ID.
+	void TrackPotHighlight(unsigned int id)
+	{
+		mHighlightIds[0] = id;
+		mHighlightCount = kPotHighlight;
+	}
+
 	void TrackHighlight(PlantID id)
 	{
-		if (mHighlightCount < mHighlightedPlants.size())
-			mHighlightedPlants[mHighlightCount++] = id;
-		else if (mHighlightCount == mHighlightedPlants.size())
+		if (mHighlightCount < mHighlightIds.size())
+			mHighlightIds[mHighlightCount++] = id;
+		else if (mHighlightCount == mHighlightIds.size())
 			++mHighlightCount; // Overflow: clear the whole pool on the next pointer update.
 	}
 
@@ -3185,6 +3180,29 @@ void Board::RebuildPlantCellBucket()
 		// Older saves can contain active highlights. Track them until the next pointer update.
 		if (aPlant->mHighlighted)
 			aBucket.TrackHighlight(static_cast<PlantID>(mPlants.DataArrayGetID(aPlant)));
+	}
+}
+
+void Board::RebuildGridItemCells()
+{
+	ResetGridItemIndexes();
+	auto& bucket = ThePlantCellBucket();
+	if (bucket.mHighlightCount == bucket.kPotHighlight)
+		bucket.mHighlightCount = 0;
+	unsigned count = 0;
+	GridItem* aGridItem = nullptr;
+	for (unsigned cursor = 0; mGridItems.IterateNext(cursor, aGridItem);)
+	{
+		const auto aSlot = mGridItems.DataArrayIndexOf(aGridItem);
+		mOccupiedGridItemSlots[count++] = static_cast<std::uint8_t>(aSlot);
+		SetGridItemCell(*aGridItem, true);
+		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT && aGridItem->mHighlighted)
+		{
+			if (!aGridItem->mDead && bucket.mHighlightCount == 0)
+				bucket.TrackPotHighlight(mGridItems.DataArrayGetID(aGridItem));
+			else
+				aGridItem->mHighlighted = false;
+		}
 	}
 }
 
@@ -4555,11 +4573,44 @@ PlantingReason Board::CanPlantAt(int theGridX, int theGridY, SeedType theSeedTyp
 	return PlantingReason::PLANTING_OK;
 }
 
+// One query per input event. A miss is reusable too, but only for this cursor and position.
+struct Board::PointerQuery
+{
+	Board& board;
+	const int x;
+	const int y;
+	HitResult hit{};
+	bool queried = false;
+
+	explicit PointerQuery(Board& owner)
+		: PointerQuery(owner, owner.mApp->mWidgetManager->mLastMouseX - owner.mX,
+			owner.mApp->mWidgetManager->mLastMouseY - owner.mY) {}
+
+	PointerQuery(Board& owner, int mouseX, int mouseY)
+		: board(owner), x(mouseX), y(mouseY) {}
+
+	HitResult& Get()
+	{
+		if (!queried)
+		{
+			board.MouseHitTest(x, y, &hit);
+			queried = true;
+		}
+		return hit;
+	}
+};
+
 //0x40E520
 void Board::UpdateCursor()
 {
-	int aMouseX = mApp->mWidgetManager->mLastMouseX - mX;
-	int aMouseY = mApp->mWidgetManager->mLastMouseY - mY;
+	PointerQuery query(*this);
+	UpdateCursor(query);
+}
+
+void Board::UpdateCursor(PointerQuery& query)
+{
+	const int aMouseX = query.x;
+	const int aMouseY = query.y;
 	bool aShowFinger = false;
 	bool aShowDrag = false;
 	bool aHideCursor = false;
@@ -4576,8 +4627,7 @@ void Board::UpdateCursor()
 		return;
 	}
 
-	HitResult aHitResult;
-	MouseHitTest(aMouseX, aMouseY, &aHitResult);
+	const HitResult& aHitResult = query.Get();
 	// 手形光标类型集：命中即显示手指（原 18 连落空 case）。位掩码锚枚举名，
 	// GameObjectType 全 22 值 < 64 位；成员判定一次移位与运算取代跳转表。
 	static constexpr unsigned long long kFingerCursorMask =
@@ -4755,17 +4805,31 @@ void Board::HighlightPlantsForMouse(int theMouseX, int theMouseY)
 //0x40EAB0
 void Board::UpdateMousePosition()
 {
-	UpdateCursor();
-	UpdateToolTip();
-    if (!UpdateTouchHighlights())
-        UpdatePointerHighlights(mApp->mWidgetManager->mLastMouseX - mX,
-            mApp->mWidgetManager->mLastMouseY - mY);
+	PointerQuery query(*this);
+	UpdateCursor(query);
+	UpdateToolTip(query);
+	if (!UpdateTouchHighlights())
+		UpdatePointerHighlights(query);
 }
 
-void Board::UpdatePointerHighlights(int aMouseX, int aMouseY)
+void Board::UpdatePointerHighlights(int x, int y)
 {
+	PointerQuery query(*this, x, y);
+	UpdatePointerHighlights(query);
+}
+
+void Board::UpdatePointerHighlights(PointerQuery& query)
+{
+	const int aMouseX = query.x;
+	const int aMouseY = query.y;
 	auto& bucket = ThePlantCellBucket();
-	if (bucket.mHighlightCount > bucket.mHighlightedPlants.size())
+	if (bucket.mHighlightCount == bucket.kPotHighlight)
+	{
+		if (auto* pot = mGridItems.DataArrayTryToGet(bucket.mHighlightIds[0]);
+			pot && pot->mGridItemType == GRIDITEM_SCARY_POT)
+			pot->mHighlighted = false;
+	}
+	else if (bucket.mHighlightCount > bucket.mHighlightIds.size())
 	{
 		Plant* plant = nullptr;
 		for (unsigned cursor = 0; mPlants.IterateLive(cursor, plant);)
@@ -4775,31 +4839,20 @@ void Board::UpdatePointerHighlights(int aMouseX, int aMouseY)
 	{
 		for (unsigned i = 0; i < bucket.mHighlightCount; ++i)
 		{
-			Plant* plant = mPlants.DataArrayTryToGet(bucket.mHighlightedPlants[i]);
+			Plant* plant = mPlants.DataArrayTryToGet(bucket.mHighlightIds[i]);
 			if (plant && !plant->mDead)
 				plant->mHighlighted = false;
 		}
 	}
 	bucket.mHighlightCount = 0;
 
-	SeedType aCursorSeedType = GetSeedTypeInCursor();
-	// 破罐者关卡中，检测并高亮鼠标悬浮的罐子
-	if (mApp->IsScaryPotterLevel())
+	if (mCursorObject->mCursorType == CURSOR_TYPE_NORMAL && mApp->IsScaryPotterLevel())
 	{
-		GridItem* aGridItem = nullptr;
-		for (GridItemCursor gridCursor; IterateGridItems(gridCursor, aGridItem); )
-		{
-			if (aGridItem->mGridItemType == GridItemType::GRIDITEM_SCARY_POT)
-			{
-				aGridItem->mHighlighted = false;
-			}
-		}
-
-		HitResult aHitResult;
-		MouseHitTest(aMouseX, aMouseY, &aHitResult);
+		const HitResult& aHitResult = query.Get();
 		if (aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_SCARY_POT)
 		{
 			GridItem* aScaryPot = (GridItem*)aHitResult.mObject;
+			bucket.TrackPotHighlight(mGridItems.DataArrayGetID(aScaryPot));
 			aScaryPot->mHighlighted = true;
 			return;
 		}
@@ -4811,8 +4864,7 @@ void Board::UpdatePointerHighlights(int aMouseX, int aMouseY)
 		GridItem* aStinky = mApp->mZenGarden->GetStinky();
 		if (aStinky)
 		{
-			HitResult aHitResult;
-			MouseHitTest(aMouseX, aMouseY, &aHitResult);
+			const HitResult& aHitResult = query.Get();
 			aStinky->mHighlighted = aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_STINKY;
 		}
 	}
@@ -4833,6 +4885,7 @@ void Board::UpdatePointerHighlights(int aMouseX, int aMouseY)
 	}
 
 	// 咖啡豆及坚果包扎术
+	const SeedType aCursorSeedType = GetSeedTypeInCursor();
 	if (aCursorSeedType == SeedType::SEED_INSTANT_COFFEE)
 	{
 		int aGridX = PlantingPixelToGridX(aMouseX, aMouseY, aCursorSeedType);
@@ -4950,14 +5003,20 @@ static_assert(kZenToolToolTip[GameObjectType::OBJECT_TYPE_WATERING_CAN] == &gStr
 //0x40EF00
 void Board::UpdateToolTip()
 {
+	PointerQuery query(*this);
+	UpdateToolTip(query);
+}
+
+void Board::UpdateToolTip(PointerQuery& query)
+{
 	if (!mApp->mWidgetManager->mMouseIn || !mApp->mActive || mTimeStopEnd.Pending(mBoardUiTimeNs) || mApp->GetDialogCount() > 0 || mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
 		mToolTip->mVisible = false;
 		return;
 	}
 
-	int aMouseX = mApp->mWidgetManager->mLastMouseX - mX;
-	int aMouseY = mApp->mWidgetManager->mLastMouseY - mY;
+	const int aMouseX = query.x;
+	const int aMouseY = query.y;
 
 	if (mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO)
 	{
@@ -5043,13 +5102,9 @@ void Board::UpdateToolTip()
 	mToolTip->SetLabel((""));
 	mToolTip->SetWarningText((""));
 	mToolTip->mCenter = false;
-	if (mChallenge->UpdateToolTip(aMouseX, aMouseY))
-	{
+	const HitResult& aHitResult = query.Get();
+	if (mChallenge->UpdateToolTip(aHitResult))
 		return;
-	}
-
-	HitResult aHitResult;
-	MouseHitTest(aMouseX, aMouseY, &aHitResult);
 
 	if (aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_SHOVEL)
 	{
@@ -5871,24 +5926,10 @@ bool Board::MouseHitTest(int x, int y, HitResult* theHitResult)
 
 	if (mCursorObject->mCursorType == CursorType::CURSOR_TYPE_NORMAL || mCursorObject->mCursorType == CursorType::CURSOR_TYPE_HAMMER)
 	{
-		Pickup* aPickup = nullptr;
-		Pickup* aTopPickup = nullptr;
-		for (unsigned cursor = 0; mPickups.IterateLive(cursor, aPickup);)
+		HitResult hit;
+		if (TopPickupMatching([&](Pickup& pickup) { return pickup.MouseHitTest(x, y, &hit); }))
 		{
-			HitResult aHitResultPickup;
-			if (aPickup->MouseHitTest(x, y, &aHitResultPickup))
-			{
-				aPickup = (Pickup*)aHitResultPickup.mObject;
-				if (aTopPickup == nullptr || aPickup->mDrawPhase >= aTopPickup->mDrawPhase)
-				{
-					theHitResult->mObjectType = aHitResultPickup.mObjectType;
-					theHitResult->mObject = aPickup;
-					aTopPickup = aPickup;
-				}
-			}
-		}
-		if (aTopPickup)
-		{
+			*theHitResult = hit;
 			return true;
 		}
 	}
@@ -6090,14 +6131,14 @@ void Board::MouseDown(int x, int y, int theClickCount)
 	PrepareMouseSelection();
 	RefreshHudLayout();
 	// Move and click may arrive between updates; feeding tools use highlights.
-	UpdatePointerHighlights(x, y);
+	PointerQuery query(*this, x, y);
+	UpdatePointerHighlights(query);
 	Widget::MouseDown(x, y, theClickCount);
 	mIgnoreMouseUp = !CanInteractWithBoardButtons();
 	if (mTimeStopEnd.Pending(mBoardUiTimeNs))
 		return;
 
-	HitResult aHitResult;
-	MouseHitTest(x, y, &aHitResult);
+	HitResult& aHitResult = query.Get();
 	if (mChallenge->MouseDown(x, y, theClickCount, &aHitResult))
 		return;
 

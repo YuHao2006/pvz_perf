@@ -7973,17 +7973,17 @@ int Zombie::TakeShieldDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
         }
     }
 
-    int aDamageIndexBeforeDamage = GetShieldDamageIndex();
-    int aDamageActual = std::min(mShieldHealth, theDamage);
-    int aDamageRemaining = theDamage - aDamageActual;
-    mShieldHealth -= aDamageActual;
-    if (mShieldHealth == 0)
+    if (theDamage >= mShieldHealth)
     {
+        const int aDamageRemaining = theDamage - mShieldHealth;
+        mShieldHealth = 0;
         DropShield(ownerNowNs, visualNowNs, animationNowNs, theDamageFlags);
         return aDamageRemaining;
     }
 
-    int aDamageIndexAfterDamage = GetShieldDamageIndex();
+    const int aDamageIndexBeforeDamage = GetShieldDamageIndex();
+    mShieldHealth -= theDamage;
+    const int aDamageIndexAfterDamage = GetShieldDamageIndex();
     if (aDamageIndexAfterDamage != aDamageIndexBeforeDamage)
     {
         Reanimation* aBodyReanim = mApp->ReanimationTryToGet(mBodyReanimID);
@@ -8018,7 +8018,7 @@ int Zombie::TakeShieldDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
         }
     }
 
-    return aDamageRemaining;
+    return 0;
 }
 
 namespace
@@ -8521,18 +8521,8 @@ bool Zombie::EffectedByDamage(unsigned int theDamageRangeFlags)
         return false;  // 被空投的过程中不会受到攻击
     }
 
-    if (((ZombieFlagsOf(mZombieType) & ZombieFlags::Boss) != 0))
+    if ((ZombieFlagsOf(mZombieType) & ZombieFlags::Boss) != 0)
     {
-        Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
-        if (mZombiePhase == ZombiePhase::PHASE_BOSS_HEAD_ENTER && (static_cast<double>(aBodyReanim->SamplePlayback().phaseNs) / aBodyReanim->mPeriodNs) < 0.5f)
-        {
-            return false;
-        }
-        if (mZombiePhase == ZombiePhase::PHASE_BOSS_HEAD_LEAVE && (static_cast<double>(aBodyReanim->SamplePlayback().phaseNs) / aBodyReanim->mPeriodNs) > 0.5f)
-        {
-            return false;
-        }
-
         if (mZombiePhase != ZombiePhase::PHASE_BOSS_HEAD_IDLE_BEFORE_SPIT &&
             mZombiePhase != ZombiePhase::PHASE_BOSS_HEAD_IDLE_AFTER_SPIT &&
             mZombiePhase != ZombiePhase::PHASE_BOSS_HEAD_SPIT)

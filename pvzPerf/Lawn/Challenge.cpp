@@ -1248,14 +1248,10 @@ int Challenge::MouseMove(int x, int y)
 }
 
 //0x4219B0
-int Challenge::UpdateToolTip(int theX, int theY)
+int Challenge::UpdateToolTip(const HitResult& hit)
 {
-	if (!mApp->IsSlotMachineLevel())
-		return false;
-
-	HitResult aHitResult;
-	mBoard->MouseHitTest(theX, theY, &aHitResult);
-	if (aHitResult.mObjectType != GameObjectType::OBJECT_TYPE_SLOT_MACHINE_HANDLE ||
+	if (!mApp->IsSlotMachineLevel() ||
+		hit.mObjectType != GameObjectType::OBJECT_TYPE_SLOT_MACHINE_HANDLE ||
 		mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL ||
 		mChallengeState != ChallengeState::STATECHALLENGE_NORMAL)
 		return false;

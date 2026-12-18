@@ -106,6 +106,8 @@ add_custom_command(
     COMMAND "$<TARGET_FILE:pvz_resource_builder>" build --root "${CMAKE_SOURCE_DIR}"
         --compiler "$<TARGET_FILE:reanimc>" --cache "${PVZ_RESOURCE_CACHE}"
         --config "${CMAKE_SOURCE_DIR}/assets/definitions/ResourceBuild.pvzbuild"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/compile-reanim-lookup.py"
+        "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/compile-particle-layout.py"
         "${PVZ_RESOURCE_CACHE}/main.pak64" "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated"
     COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${PVZ_RESOURCE_CACHE}/manifest.json"
@@ -113,6 +115,7 @@ add_custom_command(
         -P "${CMAKE_SOURCE_DIR}/CMake/AlmanacTitleLayers.cmake"
     DEPENDS reanimc pvz_resource_builder "${CMAKE_SOURCE_DIR}/out/selected-assets/state.json" "${_pvz_library}/library.json" ${_pvz_external_inputs} ${PVZ_RESOURCE_INPUTS} ${PVZ_DEVTOOLS_BINARY_INPUTS}
         "${CMAKE_SOURCE_DIR}/CMake/AlmanacTitleLayers.cmake" "${CMAKE_SOURCE_DIR}/tools/compile-particle-layout.py"
+        "${CMAKE_SOURCE_DIR}/tools/compile-reanim-lookup.py"
     COMMENT "Compiling definitions, generated C++ and runtime PAK64"
     VERBATIM)
 add_custom_target(pvz_resources

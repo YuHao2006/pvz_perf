@@ -15,6 +15,7 @@
 #include "LawnMower.h"
 #include "GridItem.h"
 #include <algorithm>
+#include <ranges>
 #include <span>
 #include <bit>
 #include <vector>
@@ -235,6 +236,22 @@ class Board : public Widget, public ButtonListener
     std::array<unsigned, kScreenDrawPassCount> mScreenForegroundSources{};
     std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mPickupDrawSlots;
     void SetPickupDrawSlot(const Pickup& thePickup, bool thePresent);
+    // Higher phases win, then higher slots. The predicate must not change draw order.
+    Pickup* TopPickupMatching(auto matches)
+    {
+        if (mPickups.Size() == 0)
+            return nullptr;
+
+        for (const auto& slots : mPickupDrawSlots | std::views::reverse)
+        {
+            for (auto& pickup : mPickups.Indexed(slots | std::views::reverse))
+            {
+                if (!pickup.mDead && matches(pickup))
+                    return &pickup;
+            }
+        }
+        return nullptr;
+    }
     friend class Pickup;
     std::array<std::vector<PlantForegroundDraw>, MAX_GRID_SIZE_Y> mPlantLaunchProjectileSlots;
     std::array<std::array<OrderedDrawCache<PlantForegroundDraw>, PLANT_FOREGROUND_CACHED_SOURCES>, MAX_GRID_SIZE_Y>
@@ -557,6 +574,11 @@ public:
 		return ResumeZombieRowRange(first, last, cursor, zombie, side);
 	}
 private:
+	struct PointerQuery;
+	void UpdateCursor(PointerQuery& query);
+	void UpdateToolTip(PointerQuery& query);
+	void UpdatePointerHighlights(PointerQuery& query);
+
 	bool ResumeZombieRowRange(int first, int last, ZombieRowCursor& cursor, Zombie*& zombie, ZombieSide side);
 public:
 	int                             ZombieRowRangeSize(int first, int last, ZombieSide side = ZombieSide::Both) const;

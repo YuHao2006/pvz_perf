@@ -127,7 +127,7 @@ public:
     /*inline*/ Rect         SlotMachineGetHandleRect();
     void                    UpdateSlotMachine();
     void                    DrawSlotMachine(Graphics* g);
-    int                    UpdateToolTip(int theX, int theY);
+    int                    UpdateToolTip(const HitResult& hit);
     void                    WhackAZombieSpawning();
     [[nodiscard]] ZombieSpawningUpdateResult UpdateZombieSpawning();
     void                    BeghouledClearCrater(int theCount);

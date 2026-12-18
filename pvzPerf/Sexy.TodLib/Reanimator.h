@@ -42,6 +42,9 @@ constexpr const double SECONDS_PER_UPDATE = 0.01f;
 struct ReanimatorTransformArray {
     ReanimatorSourceTransform* mTransforms;
     int count;
+    // Shared by all instances. Zero count means the range must be read from the keys.
+    std::uint16_t mFirstFrame = 0;
+    std::uint16_t mFrameCount = 0;
 };
 
 class ReanimatorTrack
@@ -400,8 +403,6 @@ public:
     void                            AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity = 2);
     void                            GetAttachmentOverlayMatrix(int theTrackIndex, SexyTransform2D& theOverlayMatrix);
     /*inline*/ void                 SetFramesForLayer(ReanimTrackId theTrackId);
-    // index 直达版：theTrackIndex 由 FindTrackIndex 预解，id 版
-    // SetFramesForLayer 内部共用。
     void                            SetFramesForLayerIndex(int theTrackIndex);
     static void                     MatrixFromTransform(const ReanimatorTransform& theTransform, SexyMatrix3& theMatrix);
     bool                            TrackExists(ReanimTrackId theTrackId);
@@ -439,6 +440,7 @@ public:
     void                            SetBasePoseFromAnim(ReanimTrackId theTrackId);
     Reanimation*                    FindSubReanim(ReanimationType theReanimType);
 private:
+    void                            SetFrameRange(int start, int count);
     void                            ConsumeTimeAt(std::int64_t nowNs);
 };
 

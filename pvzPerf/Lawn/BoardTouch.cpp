@@ -117,18 +117,6 @@ bool FieldCardContains(const Pickup& pickup, int x, int y)
         y >= pickup.mY && y < pickup.mY + pickup.mHeight;
 }
 
-Pickup* FieldCardAt(Board& board, int x, int y)
-{
-    Pickup* pickup = nullptr;
-    Pickup* top = nullptr;
-    for (unsigned poolCursor = 0; board.mPickups.IterateLive(poolCursor, pickup); )
-    {
-        if (pickup->mType != PICKUP_USABLE_SEED_PACKET || !FieldCardContains(*pickup, x, y)) continue;
-        if (!top || pickup->mDrawPhase >= top->mDrawPhase) top = pickup;
-    }
-    return top;
-}
-
 bool FieldCardDragged(const BoardTouchContact& contact, int x, int y)
 {
     // Logical-pixel movement tolerance; independent of elapsed time or refresh rate.
@@ -437,7 +425,11 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
                 gardenControl = GardenControlAt(*this, event.x, event.y);
             if (Interactive(*this) && !selectsCard && !selectsShovel && !boardButton &&
                 gardenControl == OBJECT_TYPE_NONE)
-                fieldCard = FieldCardAt(*this, event.x, event.y);
+            {
+                fieldCard = TopPickupMatching([&](const Pickup& pickup) {
+                    return pickup.mType == PICKUP_USABLE_SEED_PACKET && FieldCardContains(pickup, event.x, event.y);
+                });
+            }
         }
         // An explicitly selectable card covers a cannon; swept sun/money do not.
         if (auto* cannon = fieldCard ? nullptr : ReadyCannonAt(*this, event.x, event.y))

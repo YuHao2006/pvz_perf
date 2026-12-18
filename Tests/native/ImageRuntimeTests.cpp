@@ -1472,8 +1472,50 @@ void FrameDivisionSampleRuntime()
 
 }
 
+void CheckAnimationRanges()
+{
+    for (unsigned type = 0; type < gReanimatorDefCount; ++type)
+    {
+        Reanimation animation;
+        animation.mReanimationType = static_cast<ReanimationType>(type);
+        const auto& tracks = animation.Definition()->mTracks;
+        for (int index = 0; index < tracks.count; ++index)
+        {
+            const auto id = tracks.tracks[index].mTrackId;
+            const auto* first = std::find_if(tracks.tracks, tracks.tracks + index,
+                [id](const auto& track) { return track.mTrackId == id; });
+            if (first != tracks.tracks + index) continue;
+
+            int start, count, byIndexStart, byIndexCount;
+            animation.GetFramesForLayer(id, start, count);
+            animation.GetFramesForTrackIndex(index, byIndexStart, byIndexCount);
+            Require(animation.FindTrackIndex(id) == index && start == byIndexStart && count == byIndexCount,
+                "Animation lookup disagrees with the first physical track");
+        }
+    }
+    Reanimation lookup;
+    lookup.mReanimationType = REANIM_ZOMBIE_NEWSPAPER;
+    const int gasp = lookup.FindTrackIndex(ReanimTrackId::anim_gasp);
+    ReanimatorSourceTransform keys[2];
+    keys[1].mFrame = 0;
+    std::vector<ReanimatorTrack> tracks(gasp + 1);
+    for (auto& track : tracks)
+        track.mTransforms = {keys, 2};
+    tracks[gasp].mTrackId = ReanimTrackId::anim_gasp;
+    ReanimatorDefinition definition;
+    definition.mTracks = {tracks.data(), gasp + 1};
+    Reanimation custom;
+    custom.mReanimationType = lookup.mReanimationType;
+    custom.ReanimationInitialize(0, 0, &definition, 0);
+    custom.SetFramesForLayer(ReanimTrackId::anim_gasp);
+    Require(custom.mFrameStart == 1 && custom.mFrameCount == 1,
+        "Custom animation used the static playback range");
+    std::cout << "PASS animation ranges and duplicate track priority\n";
+}
+
 void ExplicitReanimationOwnerTime(LawnApp& app)
 {
+    CheckAnimationRanges();
     auto& holder=*app.mEffectSystem->mReanimationHolder;
     struct RestoreClocks {
         ReanimationHolder& holder;
@@ -1566,6 +1608,31 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     Require(blend.mBlendEndTimeNs==0,"Expired blend deadline did not become inactive");
     first->RebaseTime(-9'000'000'000);
     Require(blend.mBlendEndTimeNs==0,"Inactive blend revived after backward rebase");
+    // Interrupt a reverse blend between keys. The new blend must begin at
+    // the displayed pose, including the previous transition still in flight.
+    first->PlayReanim(ReanimTrackId::anim_idle, REANIM_LOOP, 20, -12.0f);
+    first->Advance(43'000'000);
+    const auto switchTime = first->mStartTimeNs + first->mFrameAgeNs;
+    const auto tracks = first->Definition()->mTracks.count;
+    std::vector<ReanimatorTransform> poses(tracks);
+    for (int i = 0; i < tracks; ++i)
+        first->GetCurrentTransform(i, &poses[i]);
+    first->PlayReanim(ReanimTrackId::anim_idle, REANIM_PLAY_ONCE_AND_HOLD, 10, 8.0f);
+    Require(first->mStartTimeNs == switchTime && first->mFrameAgeNs == 0 && first->mCurrentFrame == 0,
+        "Switching from reverse playback moved the owner clock");
+    for (int i = 0; i < tracks; ++i)
+    {
+        const auto& pose = poses[i];
+        if (pose.mFrame < 0) continue;
+        const auto& track = first->mTrackInstances[i];
+        const auto& saved = track.mBlendTransform;
+        Require(track.mBlendEndTimeNs == switchTime + 100'000'000 &&
+            pose.mTransX == saved.mTransX && pose.mTransY == saved.mTransY &&
+            pose.mScaleX == saved.mScaleX && pose.mScaleY == saved.mScaleY &&
+            pose.mSkewX == saved.mSkewX && pose.mSkewY == saved.mSkewY &&
+            pose.mFrame == saved.mFrame && pose.mAlpha == saved.mAlpha,
+            "Interrupted blend did not preserve the sampled pose");
+    }
     std::cout<<"PASS v5 blend deadlines: repeated updates, exact expiry, clock rebase and inactive state\n";
     std::cout<<"PASS explicit reanimation owner time: creation, prepared rate/seek, frame queries and clock switching\n";
 }
@@ -5453,6 +5520,23 @@ void PuzzleRulesRuntime(TestApp& app)
                 }
                 Require(green==2&&!zombies.empty(),"Vasebreaker lost its two green pots or its zombie payloads");
                 seeds.insert(seeds.end(),zombies.begin(),zombies.end());
+                auto* firstPot = board.mGridItems.DataArrayTryToGet(seeds.front());
+                auto* secondPot = board.mGridItems.DataArrayTryToGet(seeds.back());
+                auto hoverPot = [&](GridItem* target) {
+                    board.UpdatePointerHighlights(board.GridToPixelX(target->mGridX, target->mGridY) + 40,
+                                                  board.GridToPixelY(target->mGridX, target->mGridY) + 40);
+                };
+                hoverPot(firstPot);
+                Require(firstPot->mHighlighted, "Vase hover did not highlight the first pot");
+                board.RebuildPlantCellBucket();
+                board.RebuildGridItemCells();
+                hoverPot(secondPot);
+                Require(!firstPot->mHighlighted && secondPot->mHighlighted, "Vase hover survived a target change after rebuild");
+                board.mCursorObject->mCursorType = CURSOR_TYPE_SHOVEL;
+                hoverPot(secondPot);
+                Require(!secondPot->mHighlighted, "Vase hover survived a tool change");
+                board.mCursorObject->mCursorType = CURSOR_TYPE_NORMAL;
+                hoverPot(firstPot);
                 ZombieID lastEnemy=ZOMBIEID_NULL;
                 bool plantedFromCoin=false;
                 for(std::size_t opened=0;opened<seeds.size();++opened)
@@ -8183,7 +8267,7 @@ void HudAndGraveSeamsRuntime(TestApp& app)
         const int x=500+bounds.mX-board.mX,y=std::max(5,bankY+40)+bounds.mY-board.mY;
         HitResult hit;board.MouseHitTest(x,y,&hit);
         const bool hits=hit.mObjectType==OBJECT_TYPE_SLOT_MACHINE_HANDLE;
-        const bool tooltip=board.mChallenge->UpdateToolTip(x,y);
+        const bool tooltip=board.mChallenge->UpdateToolTip(hit);
         const auto rect=board.mChallenge->SlotMachineGetHandleRect();
         passed&=same&&hits&&tooltip;
         std::cout<<"Slot HUD width="<<bounds.mWidth<<" left="<<bounds.mX<<" boardX="<<boardX<<" bankY="<<bankY
@@ -8658,6 +8742,21 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
         auto* top=makeCard(SEED_WALLNUT,550,400);
         if (board.mPickups.DataArrayIndexOf(top) < board.mPickups.DataArrayIndexOf(bottom))
             std::swap(top,bottom);
+        const auto mouseSelects = [&](Pickup* expected) {
+            HitResult hit{};
+            const auto pos = point(top);
+            return board.MouseHitTest(pos.x, pos.y, &hit) &&
+                hit.mObjectType == OBJECT_TYPE_PICKUP && hit.mObject == expected;
+        };
+        Require(mouseSelects(top), "Mouse did not select the highest slot in the same phase");
+        bottom->SetDrawPhase(PickupDrawPhase::AboveUi);
+        Require(mouseSelects(bottom), "Mouse ignored a higher pickup phase");
+        bottom->mIsBeingCollected = true;
+        Require(mouseSelects(top), "A collecting pickup blocked the card below it");
+        bottom->mIsBeingCollected = false;
+        bottom->SetDrawPhase(PickupDrawPhase::FieldCard);
+        board.RebuildPickupDrawOrder();
+        Require(mouseSelects(top), "Rebuilding pickup order changed the mouse selection");
         tap(point(top));
         Require(selected.mPickupID==coinId(top)&&top->mIsBeingCollected&&!bottom->mIsBeingCollected,
             "Overlapping field cards did not select the visible top card");
@@ -9305,6 +9404,10 @@ void TouchInputRuntime(TestApp& app)
     app.mCrazyDaveState=CRAZY_DAVE_OFF;app.mEasyPlantingCheat=false;
     app.mPlayerInfo->mLevel=12; // Adventure predicates read the profile, not Board::mLevel.
     board.mLevel=12;board.mBackground=BACKGROUND_1_DAY;board.mSunMoney=9990;
+    // This fixture saves before normal level initialization builds the wave list.
+    board.mNumWaves=1;
+    board.mZombiesInWave[0][0]=ZOMBIE_NORMAL;
+    board.mZombiesInWave[0][1]=ZOMBIE_INVALID;
     board.mCutScene->mSeedChoosing=false;
     board.mSeedBank->mX=0;board.mSeedBank->mY=0;board.mSeedBank->mNumPackets=3;
     const SeedType seeds[]{SEED_PEASHOOTER,SEED_SUNFLOWER,SEED_WALLNUT};
@@ -11749,7 +11852,7 @@ int main(int argc, char** argv)
         app.mScaleHDREnabled=false;
         app.mReadFromRegistry=false;
         const bool loadPackageFirst = gBattleCardsOnly || gAwardRulesOnly || gCreditsOnly || gUiRulesOnly ||
-            gAlmanacClockOnly || gGardenRulesOnly || gMinigameRulesOnly || gAwardLightOnly;
+            gAlmanacClockOnly || gGardenRulesOnly || gMinigameRulesOnly || gPuzzleRulesOnly || gAwardLightOnly;
         if (loadPackageFirst) {
             Require(gPakInterface && gPakInterface->AddPakFile(argv[1]), "Cannot mount test package");
             app.mResolution = RenderResolution::FromPackage();
@@ -11774,7 +11877,7 @@ int main(int argc, char** argv)
         app.mDDInterface=new DDInterface(&app);
         Require(app.mDDInterface->Init(window.handle,true)==DDInterface::RESULT_OK,
             "Cannot initialize public image runtime");
-        if(!gStepEventsOnly&&!gVramOnly&&!gBattleCardsOnly&&!gMinigameRulesOnly&&!gZombieCatalogOnly&&!gTouchOnly) {
+        if(!gStepEventsOnly&&!gVramOnly&&!gBattleCardsOnly&&!gMinigameRulesOnly&&!gPuzzleRulesOnly&&!gZombieCatalogOnly&&!gTouchOnly) {
         WrappedTextMeasurements();
         PoolGpuChecks::Run(*app.mDDInterface->mRenderInterface->mRenderer);
         PrecomputedTransparentEdges(app);

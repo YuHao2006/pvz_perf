@@ -913,7 +913,9 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     child->mReanimationHolder=effects.mReanimationHolder.get();
     child->mReanimationType=ReanimationType::REANIM_GARLIC;
     child->ReanimationInitialize(0,4,&definition, 0);
-    auto* attachment=AttachReanim(animation.mTrackInstances[face].mAttachmentID,child,0,0);
+    auto* attachment=animation.AttachReanimToTrackIndex(face, child, 0, 0, 2);
+    Require(attachment && (animation.mActiveMask[face / 64] & (1ull << (face % 64))),
+        "A parent outside the animation pool failed to activate its attachment track");
     attachment->mDontDrawIfParentHidden=true;
     animation.SetVariantOption(ReanimTrackId::anim_face,1);
     animation.SetVariantOption(ReanimTrackId::Garlic_stem1,1);
@@ -2731,9 +2733,15 @@ void MinigameBehaviorRuntime(TestApp& app)
         animation->ApplyRate(6);
         animation->ChangeLoopType(REANIM_LOOP);
     }
-    AttachReanim(independent->mTrackInstances[0].mAttachmentID,child,0,0);
+    Require(independent->AttachReanimToTrackIndex(0, child, 0, 0, 2) && (independent->mActiveMask[0] & 1),
+        "Child animation did not activate its parent track");
     auto* childParticle=app.AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_POOL_SPARKLY,0);
-    AttachParticle(child->mTrackInstances[0].mAttachmentID,childParticle,0,0);
+    Require(child->AttachParticleToTrackIndex(0, childParticle, 0, 0, 2) && (child->mActiveMask[0] & 1),
+        "Child particle did not activate its parent track");
+    Require(child->mIsAttachment && childParticle->mIsAttachment &&
+        !std::ranges::binary_search(clocks.BoardDrawSlots(), clocks.mReanimations.DataArrayIndexOf(child)) &&
+        !std::ranges::binary_search(app.mEffectSystem->mParticleHolder->BoardDrawSlots(), childParticle->mSlot),
+        "Attached effects stayed in the independent board draw lists");
     constexpr auto speedStep=37'123'457ULL;
     bool emitted=false;
     for(int i=0;i<20;++i)
@@ -3866,6 +3874,36 @@ void CollisionIndexRuntime(TestApp& app)
     for (auto& holder : holders)
         holder.ClearTypeState();
     Require(pool.Size() == 0, "Gold runs remained live after settlement");
+
+    // The last free slot straddles a tie. Keep the lower pickup slot even when
+    // later, nearer coins displace several candidates.
+    std::array<Pickup*, 7> coins;
+    constexpr int offsets[] = {100, 60, 20, -60, 30, 10, 40};
+    for (unsigned i = 0; i < coins.size(); ++i)
+    {
+        auto* pickup = board.AddPickup(0, 0, PICKUP_GOLD, PICKUP_MOTION_TOSS);
+        pickup->mX = gold->mX + gold->mWidth / 2 - pickup->mWidth / 2 + offsets[i];
+        pickup->mY = gold->mY;
+        pickup->mBirthTimeNs = now - 500'000'000;
+        coins[i] = pickup;
+    }
+    Require(!gold->HasGoldMagnetTarget(now - 1) && gold->HasGoldMagnetTarget(now),
+            "Gold magnet eligibility changed at half a second");
+    gold->GoldMagnetFindTargets(0, now, 0);
+    const auto items = gold->MagnetItems();
+    constexpr unsigned expected[] = {5, 2, 4, 6, 1};
+    Require(items.size() == MAX_MAGNET_ITEMS, "Gold magnet failed to reserve its batch");
+    for (unsigned i = 0; i < items.size(); ++i)
+        Require(coins[expected[i]]->mDead && items[i].mPosX == coins[expected[i]]->mX + 15.0f,
+                "Gold magnet changed nearest-first order or tie priority");
+    Require(!coins[0]->mDead && !coins[3]->mDead, "Gold magnet consumed an extra pickup");
+    items[2].mItemType = MAGNET_ITEM_NONE;
+    gold->GoldMagnetFindTargets(0, now, 0);
+    Require(coins[3]->mDead && !coins[0]->mDead && items[2].mPosX == coins[3]->mX + 15.0f,
+            "Gold magnet ignored a partially occupied run");
+    gold->ReleaseMagnetItems();
+    coins[0]->Die();
+
     Require(board.GetLiveGargantuarCount() == 1, "Giant count after rebuild failed");
     Require(cat->FindTargetZombie(1) == air, "Cattail lost its airborne priority");
     air->mZombiePhase = PHASE_BALLOON_POPPING;
@@ -4285,6 +4323,49 @@ void PlantAttackCatalogRuntime(TestApp& app)
     std::cout<<"PASS complete Plant primary-behavior catalog: all "<<NUM_SEED_TYPES<<" SeedType values, four schedules each\n";
 }
 
+void CheckCobCannonDriveOver(TestApp& app)
+{
+    for (auto vehicle : {ZOMBIE_ZAMBONI, ZOMBIE_CATAPULT})
+    {
+        Board board(&app);
+        board.mLevel = 41;
+        board.mBackground = BACKGROUND_5_ROOF;
+        constexpr int row = 2;
+        board.mPlantRow[row] = PLANTROW_NORMAL;
+        auto* rear = board.NewPlant(4, row, SEED_FLOWERPOT, SEED_NONE);
+        auto* front = board.NewPlant(5, row, SEED_FLOWERPOT, SEED_NONE);
+        auto* cannon = board.NewPlant(4, row, SEED_COBCANNON, SEED_NONE);
+        auto* zombie = board.AddZombieInRow(vehicle, row, 0);
+        PlantCollisionPass pass(board);
+        for (auto* plant : {rear, front, cannon})
+            pass.TrackPlant(*plant);
+        pass.FinishPlants();
+
+        const auto drive = [&](int frontOverlap) {
+            const auto pot = front->GetPlantRect();
+            zombie->mX = pot.mX + pot.mWidth - frontOverlap - zombie->mZombieAttackRect.mX;
+            const auto attack = zombie->GetHorizontalAttackRect();
+            Require(GetRectOverlap(attack, pot) == frontOverlap &&
+                    GetRectOverlap(attack, cannon->GetPlantRect()) == frontOverlap - 10,
+                    "Front pot must extend ten pixels beyond the cannon");
+            zombie->CheckForZombieStep(0, 0, 0);
+        };
+        drive(19);
+        Require(!front->mSquished && !cannon->mSquished && !rear->mSquished && board.mPlantsEaten == 0,
+                "Drive-over before the 20-pixel threshold");
+        drive(20);
+        Require(front->mSquished && !cannon->mSquished && !rear->mSquished && board.mPlantsEaten == 1,
+                "Crushing the front pot also crushed the cannon");
+        drive(29);
+        Require(!cannon->mSquished && !rear->mSquished && board.mPlantsEaten == 1,
+                "Cannon crushed before its own collision threshold");
+        drive(30);
+        Require(cannon->mSquished && rear->mSquished && board.mPlantsEaten == 3,
+                "Cannon and rear pot must be crushed together at the anchor");
+    }
+    std::cout << "PASS front pot and cob cannon drive-over thresholds for Zamboni and catapult\n";
+}
+
 void ZombieBehaviorCatalogRuntime(TestApp& app)
 {
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
@@ -4316,6 +4397,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
     profile.mLevel=31;profile.mFinishedAdventure=1;
     app.mPlayerInfo=&profile;app.mZenGarden=&garden;
     app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
+    CheckCobCannonDriveOver(app);
     for(const auto type:{ZOMBIE_GARGANTUAR,ZOMBIE_REDEYE_GARGANTUAR})
     for(const int hz:{100,30,240,0})
     for(const int stun:{0,1,2})

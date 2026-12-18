@@ -2682,45 +2682,77 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
     }
 }
 
-//0x462390
-Pickup* Plant::FindGoldMagnetTarget(std::int64_t visualNowNs)
+static bool CanAttractCoin(const Pickup& coin, std::int64_t visualNowNs)
 {
-    Pickup* aClosestCoin = nullptr;
-    float aClosestDistance = 0.0f;
+    return Pickup::IsMoney(coin.mType) && coin.mPickupMotion != PICKUP_MOTION_FROM_PRESENT &&
+           !coin.mIsBeingCollected && visualNowNs - coin.mBirthTimeNs >= 500'000'000;
+}
 
-    Pickup* aCoin = nullptr;
-    for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aCoin); )
-    {
-        if (aCoin->IsMoney() && aCoin->mPickupMotion != PickupMotion::PICKUP_MOTION_FROM_PRESENT && !aCoin->mIsBeingCollected && visualNowNs - aCoin->mBirthTimeNs >= 500'000'000)
-        {
-            float aDistance = Distance2D((mX) + mWidth / 2, (mY) + mHeight / 2, aCoin->mX + aCoin->mWidth / 2, aCoin->mY + aCoin->mHeight / 2);
-            if (aClosestCoin == nullptr || aDistance < aClosestDistance)
-            {
-                aClosestCoin = aCoin;
-                aClosestDistance = aDistance;
-            }
-        }
-    }
-
-    return aClosestCoin;
+// Starting the animation only needs an eligible coin. Targets can change before the attraction frame.
+bool Plant::HasGoldMagnetTarget(std::int64_t visualNowNs) const
+{
+    Pickup* coin = nullptr;
+    for (unsigned cursor = 0; mBoard->mPickups.IterateLive(cursor, coin); )
+        if (CanAttractCoin(*coin, visualNowNs))
+            return true;
+    return false;
 }
 
 //0x4624B0
 void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
-    Pickup* aCoin = FindGoldMagnetTarget(visualNowNs);
-    if (!aCoin || !EnsureMagnetItems())
+    unsigned limit = MAX_MAGNET_ITEMS;
+    if (mMagnet.runID)
+    {
+        limit = 0;
+        for (const auto& item : MagnetItems())
+            if (item.mItemType == MAGNET_ITEM_NONE)
+                ++limit;
+        if (!limit)
+            return;
+    }
+
+    struct Candidate
+    {
+        float distance;
+        unsigned slot;
+    };
+    std::array<Candidate, MAX_MAGNET_ITEMS> nearest;
+    unsigned count = 0;
+    auto& pickups = mBoard->mPickups;
+    Pickup* coin = nullptr;
+    for (unsigned cursor = 0; pickups.IterateLive(cursor, coin); )
+    {
+        if (!CanAttractCoin(*coin, visualNowNs))
+            continue;
+
+        const float distance = Distance2D(mX + mWidth / 2, mY + mHeight / 2,
+                                          coin->mX + coin->mWidth / 2, coin->mY + coin->mHeight / 2);
+        // IterateLive visits lower slots first. Only a strictly closer coin can displace one.
+        if (count == limit && distance >= nearest[count - 1].distance)
+            continue;
+        if (count < limit)
+            ++count;
+        unsigned pos = count - 1;
+        while (pos && distance < nearest[pos - 1].distance)
+        {
+            nearest[pos] = nearest[pos - 1];
+            --pos;
+        }
+        nearest[pos] = {distance, cursor - 1};
+    }
+
+    if (!count || !EnsureMagnetItems())
         return;
 
+    unsigned next = 0;
     for (auto& item : MagnetItems())
     {
+        if (next == count)
+            break;
         if (item.mItemType != MAGNET_ITEM_NONE)
             continue;
-        if (!aCoin)
-            aCoin = FindGoldMagnetTarget(visualNowNs);
-        if (!aCoin)
-            break;
-
+        auto* aCoin = &pickups[nearest[next++].slot];
         auto* aMagnetItem = &item;
         aMagnetItem->mPosX = aCoin->mX + 15.0f;
         aMagnetItem->mPosY = aCoin->mY + 15.0f;
@@ -2738,7 +2770,6 @@ void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNo
         MagnetMotion::Bind(*aMagnetItem, mX + aMagnetItem->mDestOffsetX, mY + aMagnetItem->mDestOffsetY);
         mMagnet.startTimeNs = ownerNowNs;
         aCoin->Die();
-        aCoin = nullptr;
     }
 }
 
@@ -2826,7 +2857,7 @@ void Plant::UpdateGoldMagnetShroom(std::int64_t ownerNowNs, std::int64_t visualN
             mStateCountdown.Arm(ownerNowNs, RandRangeInt(200, 300));
         }
     }
-    else if (!IsAGoldMagnetAboutToSuck(ownerNowNs) && Sexy::UpdateChance(50) && FindGoldMagnetTarget(visualNowNs))
+    else if (!IsAGoldMagnetAboutToSuck(ownerNowNs) && Sexy::UpdateChance(50) && HasGoldMagnetTarget(visualNowNs))
     {
         mBoard->mCoinBankFadeCount.Arm(mBoard->mBoardUiTimeNs, 1000);
         mState = PlantState::STATE_MAGNETSHROOM_SUCKING;

@@ -838,8 +838,6 @@ AttachEffect* CreateEffectAttachment(AttachmentID& theAttachmentID, EffectType t
 	aAttachEffect->mOffset.m02 = theOffsetX;
 	aAttachEffect->mOffset.m12 = theOffsetY;
 	aAttachment->mNumEffects++;
-	// P4 掩码联动：引用若直指 reanim 轨道字段（游戏侧 17 处直挂的反查兜底）
-	ReanimMarkAttachmentIdRefOwner(theAttachmentID);
 	return aAttachEffect;
 }
 

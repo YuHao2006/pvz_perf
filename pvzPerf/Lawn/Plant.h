@@ -496,7 +496,7 @@ public:
     void                    UpdateCoffeeBean(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateUmbrella(std::int64_t ownerNowNs);
     void                    EndBlink();
-    [[nodiscard]] Pickup*                   FindGoldMagnetTarget(std::int64_t visualNowNs);
+    [[nodiscard]] bool      HasGoldMagnetTarget(std::int64_t visualNowNs) const;
     void                    SpikeweedAttack(std::int64_t ownerNowNs);
     void                    ImitaterMorph(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateImitater(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);

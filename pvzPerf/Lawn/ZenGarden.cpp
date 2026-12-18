@@ -1574,7 +1574,7 @@ void ZenGarden::StinkyFinishFallingAsleep(GridItem* theStinky, int theBlendTime)
     Reanimation* aSleepingReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
     aSleepingReanim->ApplyRate(3.0f * kGardenGridAnimationRateScale);
     aSleepingReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    AttachReanim(aStinkyReanim->GetTrackInstanceByName(ReanimTrackId::shell)->mAttachmentID, aSleepingReanim, 34.0f, 39.0f, 1);
+    aStinkyReanim->AttachReanimToTrack(ReanimTrackId::shell, aSleepingReanim, 34.0f, 39.0f, 1);
 
     theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_SLEEPING;
     if (!gLawnApp->mPlayerInfo->mHasWokenStinky)

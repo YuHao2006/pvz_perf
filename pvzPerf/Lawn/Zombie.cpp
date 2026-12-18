@@ -310,8 +310,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
             this->mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FLAG, animationNowNs);
         aFlagReanim->PlayReanim(ReanimTrackId::Zombie_flag, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
         this->mSpecialHeadID = this->mApp->ReanimationGetID(aFlagReanim);
-        ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Zombie_flaghand);
-        AttachReanim(aTrackInstance->mAttachmentID, aFlagReanim, 0.0f, 0.0f, 1);
+        aBodyReanim->AttachReanimToTrack(ReanimTrackId::Zombie_flaghand, aFlagReanim, 0.0f, 0.0f, 1);
         aBodyReanim->mFrameBasePose = 0;
 
         {
@@ -753,13 +752,12 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
             aBodyReanim->SetFramesForLayer(ReanimTrackId::anim_walk2);
         }
 
-        ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::anim_head1);
         aBodyReanim->SetVariantOption(ReanimTrackId::anim_head1, ReanimOptions::Zombie::anim_head1::BLANK);
         Reanimation* aHeadReanim = this->mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
                                                               ReanimationType::REANIM_PEASHOOTER, animationNowNs);
         aHeadReanim->PlayReanim(ReanimTrackId::anim_head_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
         this->mSpecialHeadID = this->mApp->ReanimationGetID(aHeadReanim);
-        AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f, 1);
+        AttachEffect* aAttachEffect = aBodyReanim->AttachReanimToTrack(ReanimTrackId::anim_head1, aHeadReanim, 0.0f, 0.0f, 1);
         aBodyReanim->mFrameBasePose = 0;
         if (aAttachEffect)
             TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 65.0f, -5.0f, 0.2f, -1.0f, 1.0f);
@@ -776,12 +774,11 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
         this->ReanimShowRange(ReanimTrackRanges::Zombie_tie, RENDER_GROUP_HIDDEN);
 
         Reanimation* aBodyReanim = this->mApp->ReanimationGet(this->mBodyReanimID);
-        ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Zombie_body);
         Reanimation* aHeadReanim = this->mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
                                                               ReanimationType::REANIM_WALLNUT, animationNowNs);
         aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
         this->mSpecialHeadID = this->mApp->ReanimationGetID(aHeadReanim);
-        AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f, 1);
+        AttachEffect* aAttachEffect = aBodyReanim->AttachReanimToTrack(ReanimTrackId::Zombie_body, aHeadReanim, 0.0f, 0.0f, 1);
         aBodyReanim->mFrameBasePose = 0;
         if (aAttachEffect)
             TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 50.0f, 0.0f, 0.2f, -0.8f, 0.8f);
@@ -799,12 +796,11 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
         this->ReanimShowRange(ReanimTrackRanges::Zombie_tie, RENDER_GROUP_HIDDEN);
 
         Reanimation* aBodyReanim = this->mApp->ReanimationGet(this->mBodyReanimID);
-        ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Zombie_body);
         Reanimation* aHeadReanim = this->mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
                                                               ReanimationType::REANIM_JALAPENO, animationNowNs);
         aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
         this->mSpecialHeadID = this->mApp->ReanimationGetID(aHeadReanim);
-        AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f, 1);
+        AttachEffect* aAttachEffect = aBodyReanim->AttachReanimToTrack(ReanimTrackId::Zombie_body, aHeadReanim, 0.0f, 0.0f, 1);
         aBodyReanim->mFrameBasePose = 0;
         if (aAttachEffect)
             TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 55.0f, -5.0f, 0.2f, -1.0f, 1.0f);
@@ -827,13 +823,12 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
             aBodyReanim->SetFramesForLayer(ReanimTrackId::anim_walk2);
         }
 
-        ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::anim_head1);
         aBodyReanim->SetVariantOption(ReanimTrackId::anim_head1, ReanimOptions::Zombie::anim_head1::BLANK);
         Reanimation* aHeadReanim = this->mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
                                                               ReanimationType::REANIM_GATLINGPEA, animationNowNs);
         aHeadReanim->PlayReanim(ReanimTrackId::anim_head_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
         this->mSpecialHeadID = this->mApp->ReanimationGetID(aHeadReanim);
-        AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f, 1);
+        AttachEffect* aAttachEffect = aBodyReanim->AttachReanimToTrack(ReanimTrackId::anim_head1, aHeadReanim, 0.0f, 0.0f, 1);
         aBodyReanim->mFrameBasePose = 0;
         if (aAttachEffect)
             TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 65.0f, -5.0f, 0.2f, -1.0f, 1.0f);
@@ -854,13 +849,12 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
             aBodyReanim->SetFramesForLayer(ReanimTrackId::anim_walk2);
         }
 
-        ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::anim_head1);
         aBodyReanim->SetVariantOption(ReanimTrackId::anim_head1, ReanimOptions::Zombie::anim_head1::BLANK);
         Reanimation* aHeadReanim = this->mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
                                                               ReanimationType::REANIM_SQUASH, animationNowNs);
         aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
         this->mSpecialHeadID = this->mApp->ReanimationGetID(aHeadReanim);
-        AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f, 1);
+        AttachEffect* aAttachEffect = aBodyReanim->AttachReanimToTrack(ReanimTrackId::anim_head1, aHeadReanim, 0.0f, 0.0f, 1);
         aBodyReanim->mFrameBasePose = 0;
         if (aAttachEffect)
             TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 55.0f, -15.0f, 0.2f, -0.75f, 0.75f);
@@ -877,12 +871,11 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
         this->ReanimShowRange(ReanimTrackRanges::Zombie_tie, RENDER_GROUP_HIDDEN);
 
         Reanimation* aBodyReanim = this->mApp->ReanimationGet(this->mBodyReanimID);
-        ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Zombie_body);
         Reanimation* aHeadReanim = this->mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
                                                               ReanimationType::REANIM_TALLNUT, animationNowNs);
         aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 15.0f);
         this->mSpecialHeadID = this->mApp->ReanimationGetID(aHeadReanim);
-        AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 0.0f, 0.0f, 1);
+        AttachEffect* aAttachEffect = aBodyReanim->AttachReanimToTrack(ReanimTrackId::Zombie_body, aHeadReanim, 0.0f, 0.0f, 1);
         aBodyReanim->mFrameBasePose = 0;
         if (aAttachEffect)
             TodScaleRotateTransformMatrix(aAttachEffect->mOffset, 37.0f, 0.0f, 0.2f, -0.8f, 0.8f);
@@ -6800,12 +6793,15 @@ Zombie* Zombie::FindBiteTargetInRow()
 //0x52E920
 void Zombie::SquishAllInSquare(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theX, int theY, ZombieAttackType theAttackType)
 {
-    // Include the right half of a cannon when crushing a single square.
+    // 1073 0x53F2A0 checks the planting column. The front pot can be
+    // crushed before the vehicle reaches the cannon anchored to its left.
     for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
     {
         PlantCellTargets targets(*mBoard, theY, theX, aLayer);
         while (auto* aPlant = targets.Next(*mBoard))
         {
+            if (aPlant->mDead || aPlant->mPlantCol != theX)
+                continue;
             if (!(theAttackType == ZombieAttackType::ATTACKTYPE_DRIVE_OVER && aPlant->IsSpiky()) &&
                 aPlant->mSeedType != SeedType::SEED_SPIKEROCK)
             {
@@ -10986,8 +10982,7 @@ void Zombie::BossSetupReanim(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
     aHeadReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 18.0f);
     mBoss->driver = mApp->ReanimationGetID(aHeadReanim);
 
-    ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(ReanimTrackId::Boss_head2);
-    AttachEffect* aAttachEffect = AttachReanim(aTrackInstance->mAttachmentID, aHeadReanim, 28.0f, -84.0f, 1);
+    AttachEffect* aAttachEffect = aBodyReanim->AttachReanimToTrack(ReanimTrackId::Boss_head2, aHeadReanim, 28.0f, -84.0f, 1);
     aBodyReanim->mFrameBasePose = 0;
     if (aAttachEffect)
     {

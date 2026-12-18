@@ -927,30 +927,6 @@ void Reanimation::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
 	}
 }
 
-// P4 掩码联动：Attachment.cpp 的 CreateEffectAttachment 漏斗调用——引用
-// 多直指某 reanim 轨道实例的 mAttachmentID 字段（Zombie.cpp 头盔/旗帜/
-// 盾牌等 17 处直挂），按"池=真值"反查引用归属并置活动位；局部变量引用
-//（smoke 夹具）无归属则空过。清位方向由 Update 自愈承担。
-void ReanimMarkAttachmentIdRefOwner(AttachmentID& theAttachmentID)
-{
-	if (gEffectSystem == nullptr || gEffectSystem->mReanimationHolder == nullptr)
-		return;
-	Reanimation* aReanim = nullptr;
-	auto& aPool = gEffectSystem->mReanimationHolder->mReanimations;
-	for (unsigned cursor = 0; aPool.IterateNext(cursor, aReanim);)
-	{
-		if (aReanim->mTrackInstances == nullptr || aReanim->Definition() == nullptr)
-			continue;
-		const int aCount = aReanim->Definition()->mTracks.count;
-		for (int i = 0; i < aCount; i++)
-			if (&aReanim->mTrackInstances[i].mAttachmentID == &theAttachmentID)
-			{
-				ReanimSetActiveBit(*aReanim, i);
-				return;
-			}
-	}
-}
-
 // P4：按轨道字段现值精确重建两掩码（存档读回 / 夹具直写字段后调用；
 // 派生态不入盘）。分组位只收 0..31，HIDDEN(-1) 天然不占。
 void Reanimation::RebuildTrackActivityMasks()
@@ -1382,6 +1358,29 @@ ReanimTrackId Reanimation::GetTrackId(int theTrackIndex) const
 	return definition->mTracks.tracks[theTrackIndex].mTrackId;
 }
 
+AttachEffect* Reanimation::AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y, unsigned capacity)
+{
+	return AttachReanimToTrackIndex(FindTrackIndex(track), child, x, y, capacity);
+}
+
+AttachEffect* Reanimation::AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y, unsigned capacity)
+{
+	TOD_ASSERT(static_cast<unsigned>(index) < static_cast<unsigned>(Definition()->mTracks.count));
+	auto* effect = AttachReanim(mTrackInstances[index].mAttachmentID, child, x, y, capacity);
+	if (effect)
+		ReanimSetActiveBit(*this, index);
+	return effect;
+}
+
+AttachEffect* Reanimation::AttachParticleToTrackIndex(int index, TodParticleCluster* particle, float x, float y, unsigned capacity)
+{
+	TOD_ASSERT(static_cast<unsigned>(index) < static_cast<unsigned>(Definition()->mTracks.count));
+	auto* effect = AttachParticle(mTrackInstances[index].mAttachmentID, particle, x, y, capacity);
+	if (effect)
+		ReanimSetActiveBit(*this, index);
+	return effect;
+}
+
 //0x472F80
 void Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity)
 {
@@ -1390,11 +1389,9 @@ void Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, Reani
 
 	if (theAttachReanim->mFrameBasePose == -1)
 		theAttachReanim->mFrameBasePose = theAttachReanim->mFrameStart;  // 将当前动作的起始帧作为变换基准帧
-	const int aTrackIndex = theAttachReanim->FindTrackIndex(theTrackId);
-	if (!AttachReanim(theAttachReanim->mTrackInstances[aTrackIndex].mAttachmentID, this, 0.0f, 0.0f, capacity))
+	if (!theAttachReanim->AttachReanimToTrack(theTrackId, this, 0.0f, 0.0f, capacity))
 		return;
 	mReanimationHolder->AdoptAnimationTime(*this,*theAttachReanim,(theAttachReanim->mStartTimeNs + theAttachReanim->mFrameAgeNs));
-	ReanimSetActiveBit(*theAttachReanim, aTrackIndex);  // P4：挂附件置位
 }
 
 void Reanimation::SetBasePoseFromAnim(ReanimTrackId theTrackId)
@@ -1424,7 +1421,6 @@ void Reanimation::GetTrackBasePoseMatrix(int theTrackIndex, SexyTransform2D& the
 AttachEffect* Reanimation::AttachParticleToTrack(ReanimTrackId theTrackId, TodParticleCluster* theParticleCluster, float thePosX, float thePosY)
 {
 	int aTrackIndex = FindTrackIndex(theTrackId);
-	ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[aTrackIndex];
 	SexyTransform2D aBasePoseMatrix;
 	GetTrackBasePoseMatrix(aTrackIndex, aBasePoseMatrix);  // 取得轨道基础形态的变换矩阵
 	SexyVector2 aPosition = aBasePoseMatrix * SexyVector2(thePosX, thePosY);  // 以基础形态的矩阵变换位置向量
@@ -1432,10 +1428,7 @@ AttachEffect* Reanimation::AttachParticleToTrack(ReanimTrackId theTrackId, TodPa
 	// Boss_head carries up to three smoke emitters. Seaweed and tire smoke
 	// each have their own track.
 	const unsigned capacity = theTrackId == ReanimTrackId::Boss_head ? 4 : 1;
-	AttachEffect* aEffect = AttachParticle(aTrackInstance->mAttachmentID, theParticleCluster, aPosition.x, aPosition.y, capacity);
-	if (!aEffect) return nullptr;
-	ReanimSetActiveBit(*this, aTrackIndex);  // P4：挂附件置位（空挂失败由自愈收敛）
-	return aEffect;
+	return AttachParticleToTrackIndex(aTrackIndex, theParticleCluster, aPosition.x, aPosition.y, capacity);
 }
 
 //0x473110
@@ -2122,9 +2115,8 @@ void Reanimation::UpdateAttacherTrack(int theTrackIndex)
 		mReanimationHolder->AdoptAnimationTime(*aAttachReanim,*this,(mStartTimeNs + mFrameAgeNs));
 		aAttachReanim->ChangeLoopType(aLoopType);
 		aAttachReanim->ApplyRate(aAnimRate);
-		if (!AttachReanim(aTrackInstance->mAttachmentID, aAttachReanim, 0.0f, 0.0f, 1))
+		if (!AttachReanimToTrackIndex(theTrackIndex, aAttachReanim, 0.0f, 0.0f, 1))
 			return;
-		ReanimSetActiveBit(*this, theTrackIndex);  // P4：attacher 挂附件置位
 		mFrameBasePose = NO_BASE_POSE;  // 设定附属动画后，自身不再存在基准帧
 	}
 

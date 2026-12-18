@@ -58,6 +58,7 @@ inline const AttachEffect& AttachEffect::EffectAt(int index) const
     return AttachmentPool::DataArrayRunItem(*this, index);
 }
 
+// For object-owned effects. Track owners use Reanimation's attachment methods to activate the track.
 AttachEffect*               AttachReanim(AttachmentID& theAttachmentID, Reanimation* theReanimation, float theOffsetX, float theOffsetY, unsigned capacity = 2);
 AttachEffect*               AttachParticle(AttachmentID& theAttachmentID, TodParticleCluster* theParticleCluster, float theOffsetX, float theOffsetY, unsigned capacity = 2);
 /*inline*/ void             AttachmentPropogateColor(AttachmentID& theAttachmentID, const Color& theColor, bool theEnableAdditiveColor, const Color& theAdditiveColor, bool theEnableOverlayColor, const Color& theOverlayColor);

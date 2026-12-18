@@ -284,12 +284,6 @@ struct ReanimPlaybackPosition
     std::int64_t phaseNs;
 };
 
-// P4 掩码联动（Attachment.cpp 漏斗调用）：按 AttachmentID 引用地址反查归属
-// reanim 轨道并置活动位——直挂写点散布（Zombie.cpp 头盔/旗帜/盾牌等 17 处经
-// AttachReanim/AttachParticle 传轨道字段引用），无法逐点挂钩，池=真值反查
-//（挂接是离散事件，O(活轨) 无所谓）；局部变量引用（smoke 夹具）无归属空过。
-void ReanimMarkAttachmentIdRefOwner(AttachmentID& theAttachmentID);
-
 // P4 活动掩码存储容量（位/字）：刻意为固定常量而非生成值——本头被全库
 // 包含，若宽度挂到生成头，改版重生成会级联重编半个树（obj 老问题）；
 // 生成侧在 Reanimator.cpp 内 static_assert(kMaxReanimTracks <= 容量)，
@@ -400,6 +394,9 @@ public:
     void                            GetTransformAtTime(int theTrackIndex, ReanimatorTransform* theTransform, const ReanimatorFrameTime* theFrameTime);
     void                            GetFrameTime(ReanimatorFrameTime* theFrameTime);
     int                             FindTrackIndex(ReanimTrackId theTrackId);
+    AttachEffect*                   AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y, unsigned capacity = 2);
+    AttachEffect*                   AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y, unsigned capacity);
+    AttachEffect*                   AttachParticleToTrackIndex(int index, TodParticleCluster* particle, float x, float y, unsigned capacity);
     void                            AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity = 2);
     void                            GetAttachmentOverlayMatrix(int theTrackIndex, SexyTransform2D& theOverlayMatrix);
     /*inline*/ void                 SetFramesForLayer(ReanimTrackId theTrackId);

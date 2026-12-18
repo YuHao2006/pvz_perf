@@ -3137,6 +3137,12 @@ void CompactPoolRuntime(TestApp& app)
         trophy.mHitGround = true;
         const auto bytes = WriteSaveRecord(trophy);
         ReadSaveRecord(restored, bytes.data());
+        // Decoding yields relative times. Complete the same binding step as the board loader.
+        SaveClockProjection::Bind(restored);
+        Require(restored.mBirthTimeNs == trophy.mBirthTimeNs &&
+                restored.mFadeEndTimeNs == trophy.mFadeEndTimeNs &&
+                restored.mDisappearStartTimeNs == trophy.mDisappearStartTimeNs,
+                "Pickup clocks changed after rebinding to the same visual time");
         Require(restored.mWidth == 157 && restored.mHeight == 269 &&
             restored.mX == trophy.mX && restored.mY == trophy.mY &&
             restored.mType == trophy.mType && restored.mPickupMotion == trophy.mPickupMotion &&

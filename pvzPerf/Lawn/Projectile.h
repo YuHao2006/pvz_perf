@@ -86,7 +86,7 @@ public:
     bool                    CantHitHighGround();
     void                    DoSplashDamage(Zombie* theZombie);
     ProjectileDefinition&   GetProjectileDef();
-    unsigned int            GetDamageFlags(Zombie* theZombie/* = nullptr*/);
+    unsigned int            GetNonSplashDamageFlags() const;
     inline Rect                    GetProjectileRect()
     {
         // B 形态 -> 常量表 kProjRectRows（原 5 支链合并；行序 = ProjectileType 枚举

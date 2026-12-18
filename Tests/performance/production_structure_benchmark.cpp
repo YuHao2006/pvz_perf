@@ -68,7 +68,8 @@ void SeedTracks(bool populated)
         groups[r] = 0;
         for (int t = 0; t < Tracks; ++t) {
             auto& track = tracks[r][t];
-            track.mBlendCounter = 0;
+            track.mBlendEndTimeNs = 0;
+            track.mBlendDurationNs = 0;
             track.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
             track.mShakeOverride = 0;
             track.mRenderGroup = t < 25 ? 0 : 2 + 2 * ((t - 25) % 3);
@@ -86,7 +87,7 @@ unsigned long long Visit(int r, unsigned int t)
 {
     auto& track = tracks[r][t];
     unsigned long long result = 0;
-    if (track.mBlendCounter > 0) { --track.mBlendCounter; ++result; }
+    if (track.mBlendEndTimeNs > 0) ++result;
     if (track.mShakeOverride != 0) { track.mShakeX = 1; ++result; }
     if (track.mAttachmentID != AttachmentID::ATTACHMENTID_NULL) { AttachmentHook(static_cast<unsigned int>(track.mAttachmentID)); ++result; }
     if (t == 3 || t == 7) AttacherHook(t);
@@ -111,7 +112,7 @@ unsigned long long ColdMarker(const ReanimatorTrackInstance& track)
 {
     unsigned long long bits;
     std::memcpy(&bits, &track.mBlendTransform.mTransX, sizeof(bits));
-    return bits + track.mBlendTime.mNanoseconds;
+    return bits + track.mBlendDurationNs;
 }
 __declspec(noinline) unsigned long long AllGroups()
 {
@@ -136,7 +137,7 @@ void PoolPlants(Board& board, int x, int y, PlantsOnLawn& output)
 {
     output = {};
     Plant* plant = nullptr;
-    while (board.IteratePlants(plant)) {
+    for (unsigned poolCursor = 0; board.mPlants.IterateLive(poolCursor, plant); ) {
         const SeedType type = plant->mSeedType;
         if (plant->mRow != y) continue;
         if (type == SEED_COBCANNON) { if (plant->mPlantCol < x - 1 || plant->mPlantCol > x) continue; }
@@ -189,17 +190,18 @@ int main()
         auto* board = new Board(&app);
         for (int i = 0; i < 1024; ++i) {
             auto* zombie = board->mZombies.DataArrayAlloc();
-            zombie->mRow = i % 6; zombie->mZombieType = ZOMBIE_NORMAL; zombie->mDead = false;
+            zombie->mRow = i % 6; zombie->mMindControlled = false; zombie->mZombieType = ZOMBIE_NORMAL; zombie->mDead = false;
         }
         board->RebuildZombieRowBucket();
         auto pool = [&] {
             unsigned long long hit = 0; Zombie* zombie = nullptr;
-            while (board->IterateZombies(zombie)) if (zombie->mRow == 3) ++hit;
+            for (unsigned poolCursor = 0; board->mZombies.IterateLive(poolCursor, zombie); ) if (zombie->mRow == 3) ++hit;
             return hit;
         };
         auto row = [&] {
-            unsigned long long hit = 0; Zombie* zombie = nullptr;
-            while (board->IterateZombiesInRowOnly(3, zombie)) if (zombie->mRow == 3) ++hit;
+            unsigned long long hit = 0;
+            for (const auto& zombie : board->mZombies.Indexed(board->NormalZombieSlotsInRow(3)))
+                if (zombie.mRow == 3) ++hit;
             return hit;
         };
         Require(pool() == 171 && pool() == row(), "Row candidates differ");

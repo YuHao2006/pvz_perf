@@ -266,7 +266,7 @@ ZombieAllowedLevels gZombieAllowedLevels[NUM_ZOMBIE_TYPES] = {  //0x6A35B0
 	{ ZOMBIE_REDEYE_GARGANTUAR, {0} },
 };
 
-static SeedType gArtChallengeWallnut[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_X] = {  //0x6A3260
+static constexpr SeedType gArtChallengeWallnut[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_X] = {  //0x6A3260
 	{SEED_NONE,     SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_WALLNUT,   SEED_WALLNUT,   SEED_WALLNUT,   SEED_NONE,      SEED_NONE},
 	{SEED_NONE,     SEED_NONE,      SEED_NONE,      SEED_WALLNUT,   SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_WALLNUT,   SEED_NONE},
 	{SEED_NONE,     SEED_NONE,      SEED_NONE,      SEED_WALLNUT,   SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_WALLNUT,   SEED_NONE},
@@ -275,7 +275,7 @@ static SeedType gArtChallengeWallnut[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_X] = {  //0x
 	{SEED_NONE,     SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE}
 };
 
-static SeedType gArtChallengeSunFlower[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_X] = {  //0x6A3338
+static constexpr SeedType gArtChallengeSunFlower[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_X] = {  //0x6A3338
 	{SEED_NONE,     SEED_NONE,      SEED_STARFRUIT, SEED_STARFRUIT, SEED_STARFRUIT, SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE},
 	{SEED_NONE,     SEED_STARFRUIT, SEED_WALLNUT,   SEED_WALLNUT,   SEED_WALLNUT,   SEED_STARFRUIT, SEED_NONE,      SEED_NONE,      SEED_NONE},
 	{SEED_NONE,     SEED_NONE,      SEED_STARFRUIT, SEED_STARFRUIT, SEED_STARFRUIT, SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE},
@@ -284,7 +284,7 @@ static SeedType gArtChallengeSunFlower[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_X] = {  //
 	{SEED_NONE,     SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE}
 };
 
-static SeedType gArtChallengeStarFruit[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_X] = {  //0x6A3410
+static constexpr SeedType gArtChallengeStarFruit[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_X] = {  //0x6A3410
 	{SEED_NONE,     SEED_NONE,      SEED_NONE,      SEED_STARFRUIT, SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE},
 	{SEED_NONE,     SEED_NONE,      SEED_NONE,      SEED_STARFRUIT, SEED_STARFRUIT, SEED_NONE,      SEED_NONE,      SEED_NONE,      SEED_NONE},
 	{SEED_NONE,     SEED_STARFRUIT, SEED_STARFRUIT, SEED_STARFRUIT, SEED_STARFRUIT, SEED_STARFRUIT, SEED_STARFRUIT, SEED_NONE,      SEED_NONE},
@@ -396,7 +396,7 @@ void Challenge::LoadBeghouledBoardState(BeghouledBoardState* theBoardState)
 			theBoardState->mSeedType[i][j] = SEED_NONE;
 
 	Plant* aPlant = nullptr;
-	while (mBoard->IteratePlants(aPlant))
+	for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 		theBoardState->mSeedType[aPlant->mPlantCol][aPlant->mRow] = aPlant->mSeedType;
 }
 
@@ -1680,7 +1680,7 @@ int Challenge::BeghouledFlashFromBoardState(BeghouledBoardState* theBoardState, 
 void Challenge::BeghouledCancelMatchFlashing()
 {
 	Plant* aPlant = nullptr;
-	while (mBoard->IteratePlants(aPlant))
+	for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 	{
 		if (std::max<std::int64_t>(0, aPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs)) >= 250000000LL)
 			aPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250000000LL;
@@ -1726,7 +1726,7 @@ void Challenge::UpdateBeghouled()
 
 	int aMovingPlant = false;
 	Plant* aPlant = nullptr;
-	while (mBoard->IteratePlants(aPlant))
+	for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 	{
 		if (UpdateBeghouledPlant(aPlant))
 		{
@@ -2542,19 +2542,28 @@ void Challenge::Update(std::uint64_t theLevelDeltaNs)
 	}
 }
 
+using ArtChallengeRow = SeedType[MAX_GRID_SIZE_X];
+
+static const ArtChallengeRow* GetArtChallengeLayout(GameMode mode)
+{
+	switch (mode)
+	{
+	case GAMEMODE_LIMBO_ART_CHALLENGE_WALLNUT:   return gArtChallengeWallnut;
+	case GAMEMODE_LIMBO_ART_CHALLENGE_SUNFLOWER: return gArtChallengeSunFlower;
+	case GAMEMODE_MINIGAME_SEEING_STARS:         return gArtChallengeStarFruit;
+	default:                                     return nullptr;
+	}
+}
+
 //0x4249F0
 SeedType Challenge::GetArtChallengeSeed(int theGridX, int theGridY)
 {
-	if (theGridY < 6)
-	{
-		TOD_ASSERT(theGridX >= 0 && theGridX < ART_CHALLEGE_SIZE_X && theGridY >= 0);
+	if (static_cast<unsigned>(theGridX) >= MAX_GRID_SIZE_X ||
+		static_cast<unsigned>(theGridY) >= MAX_GRID_SIZE_Y)
+		return SEED_NONE;
 
-		GameMode aGameMode = mApp->mGameMode;
-		if (aGameMode == GAMEMODE_LIMBO_ART_CHALLENGE_WALLNUT)		return gArtChallengeWallnut[theGridY][theGridX];
-		if (aGameMode == GAMEMODE_LIMBO_ART_CHALLENGE_SUNFLOWER)	return gArtChallengeSunFlower[theGridY][theGridX];
-		if (aGameMode == GAMEMODE_MINIGAME_SEEING_STARS)				return gArtChallengeStarFruit[theGridY][theGridX];
-	}
-	return SEED_NONE;
+	const auto* layout = GetArtChallengeLayout(mApp->mGameMode);
+	return layout ? layout[theGridY][theGridX] : SEED_NONE;
 }
 
 //0x424A40
@@ -2599,11 +2608,12 @@ void Challenge::CheckForCompleteArtChallenge(int theGridX, int theGridY)
 	if (mBoard->HasLevelAwardDropped())
 		return;
 
-	for (int aGridY = 0; aGridY < MAX_GRID_SIZE_Y; aGridY++)
+	const auto* layout = GetArtChallengeLayout(mApp->mGameMode);
+	for (int aGridY = 0; layout && aGridY < MAX_GRID_SIZE_Y; aGridY++)
 	{
 		for (int aGridX = 0; aGridX < MAX_GRID_SIZE_X; aGridX++)
 		{
-			SeedType aSeedType = GetArtChallengeSeed(aGridX, aGridY);
+			SeedType aSeedType = layout[aGridY][aGridX];
 			if (aSeedType != SEED_NONE)
 			{
 				Plant* aPlant = mBoard->GetTopPlantAt(aGridX, aGridY, TOPPLANT_ONLY_NORMAL_POSITION);
@@ -2623,11 +2633,12 @@ void Challenge::DrawArtChallenge(Graphics* g)
 	g->mColorizeImages = true;
 	g->mColor = Color(255, 255, 255, 100);
 
-	for (int aRow = 0; aRow < MAX_GRID_SIZE_Y; aRow++)
+	const auto* layout = GetArtChallengeLayout(mApp->mGameMode);
+	for (int aRow = 0; layout && aRow < MAX_GRID_SIZE_Y; aRow++)
 	{
 		for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
 		{
-			SeedType aSeedType = GetArtChallengeSeed(aCol, aRow);
+			SeedType aSeedType = layout[aRow][aCol];
 			if (aSeedType != SEED_NONE && mBoard->GetTopPlantAt(aCol, aRow, TOPPLANT_ONLY_NORMAL_POSITION) == nullptr)
 			{
 				Plant::DrawSeedType(g, aSeedType, SEED_NONE, VARIATION_NORMAL, mBoard->GridToPixelX(aCol, aRow), mBoard->GridToPixelY(aCol, aRow));
@@ -3148,7 +3159,7 @@ void Challenge::WhackAZombieSpawning()
 		int aGridPicksCount = 0;
 
 		GridItem* aGridItem = nullptr;
-		while(mBoard->IterateGridItems(aGridItem))
+		for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 		{
 			if (aGridItem->mGridItemType == GRIDITEM_GRAVESTONE)
 			{
@@ -3496,7 +3507,7 @@ void Challenge::UpdatePortal(GridItem* thePortal)
 	}
 
 	LawnMower* aLawnMower = nullptr;
-	while (mBoard->IterateLawnMowers(aLawnMower))
+	for (unsigned poolCursor = 0; mBoard->mLawnMowers.IterateLive(poolCursor, aLawnMower); )
 	{
 		if (aLawnMower->mMowerState == MOWER_TRIGGERED && aLawnMower->mRow == thePortal->mGridY && aLawnMower->mLastPortalX != thePortal->mGridX)
 		{
@@ -3518,7 +3529,7 @@ void Challenge::UpdatePortal(GridItem* thePortal)
 GridItem* Challenge::GetOtherPortal(GridItem* thePortal)
 {
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem != thePortal && aGridItem->mGridItemType == thePortal->mGridItemType)
 		{
@@ -3541,7 +3552,7 @@ void Challenge::MoveAPortal()
 	int aNumpicks = 0;
 
 	GridItem* aGridItem = nullptr;
-	while(mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->IsOpenPortal())
 		{
@@ -3587,7 +3598,7 @@ void Challenge::MoveAPortal()
 void Challenge::UpdatePortalCombat()
 {
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->IsOpenPortal())
 		{
@@ -3622,7 +3633,7 @@ float Challenge::PortalCombatRowSpawnWeight(int theGridY)
 		return 0.01f;
 
 	GridItem* aGridItem = 0;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 		if (aGridItem->IsOpenPortal() && aGridItem->mGridY == theGridY)
 			return 1.0f;
 
@@ -3771,7 +3782,7 @@ void Challenge::BeghouledPacketClicked(SeedPacket* theSeedPacket)
 		SeedType aSeedPrimary = gUpgradableSeedTypes[aUpgrade];
 
 		Plant* aPlant = nullptr;
-		while (mBoard->IteratePlants(aPlant))
+		for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 		{
 			if (aPlant->mSeedType == aSeedPrimary)
 			{
@@ -3804,7 +3815,7 @@ void Challenge::BeghouledPacketClicked(SeedPacket* theSeedPacket)
 		mBoard->mChallenge->mBeghouledPurcasedUpgrade[(int)aUpgradeRow->mUpgrade] = true;
 
 		Plant* aPlant = nullptr;
-		while (mBoard->IteratePlants(aPlant))
+		for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 		{
 			if (aPlant->mSeedType == aUpgradeRow->mBaseSeedType)
 			{
@@ -3839,7 +3850,7 @@ void Challenge::BeghouledShuffle()
 	mBoard->ClearAdvice(ADVICE_NONE);
 
 	Plant* aPlant = nullptr;
-	while (mBoard->IteratePlants(aPlant))
+	for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 	{
 		aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 	}
@@ -3925,7 +3936,7 @@ void Challenge::ZombiquariumMouseDown(int x, int y)
 
 	int aBrainsCount = 0;
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_BRAIN)
 		{
@@ -3941,7 +3952,7 @@ void Challenge::ZombiquariumMouseDown(int x, int y)
 //0x4280A0
 void Challenge::ZombiquariumUpdate()
 {
-	if (mBoard->mZombies.mSize == 0 && !mBoard->HasLevelAwardDropped())
+	if (mBoard->mZombies.Size() == 0 && !mBoard->HasLevelAwardDropped())
 	{
 		mBoard->ZombiesWon(nullptr);
 		return;
@@ -3991,7 +4002,7 @@ void Challenge::ZombiquariumUpdate()
 	}
 
 	GridItem* aGridItem = nullptr;
-	while(mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_BRAIN)
 		{
@@ -4083,7 +4094,7 @@ void Challenge::ScaryPotterChangePotType(GridItemState thePotType, int theCount)
 	int aPotCount = 0;
 
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT)
 		{
@@ -4355,7 +4366,7 @@ void Challenge::ScaryPotterStart()
 int Challenge::ScaryPotterIsCompleted()
 {
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT)
 		{
@@ -4396,7 +4407,12 @@ void Challenge::ScaryPotterMalletPot(GridItem* theScaryPot)
 	mChallengeGridY = theScaryPot->mGridY;
 	int aXPos = mBoard->GridToPixelX(theScaryPot->mGridX, theScaryPot->mGridY);
 	int aYPos = mBoard->GridToPixelY(theScaryPot->mGridX, theScaryPot->mGridY);
-	Reanimation* aMalletReanim = mApp->AddReanimation(aXPos, aYPos, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), REANIM_HAMMER, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+	const auto domain = mBoard->AnimationTimeDomain();
+	const auto nowNs = domain == ReanimTimeDomain::Battle
+		? static_cast<std::int64_t>(mBoard->mLevelTimeNs)
+		: mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	Reanimation* aMalletReanim = mApp->AddReanimation(aXPos, aYPos,
+		BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), REANIM_HAMMER, nowNs, domain);
 	// 1073 0042C432 selects the real anim_open_pot track, not a missing-name fallback.
 	aMalletReanim->PlayReanim(ReanimTrackId::anim_open_pot, REANIM_PLAY_ONCE_AND_HOLD, 0, 40.0f);
 	mReanimChallenge = mApp->ReanimationGetID(aMalletReanim);
@@ -4409,7 +4425,7 @@ int Challenge::ScaryPotterCountPots()
 {
 	int aCount = 0;
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT)
 		{
@@ -4526,7 +4542,7 @@ void Challenge::ScaryPotterJackExplode(int thePosX, int thePosY)
 	int aGridY = mBoard->PixelToGridY(thePosX, thePosY);
 
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT && GridInRange(aGridItem->mGridX, aGridItem->mGridY, aGridX, aGridY, 1, 1))
 		{
@@ -4545,7 +4561,7 @@ void Challenge::PuzzleNextStageClear()
 
 	{
 		Zombie* aZombie = nullptr;
-		while (mBoard->IterateZombies(aZombie))
+		for (unsigned poolCursor = 0; mBoard->mZombies.IterateLive(poolCursor, aZombie); )
 		{
 			if (aZombie->IsOnBoard())
 			{
@@ -4555,7 +4571,7 @@ void Challenge::PuzzleNextStageClear()
 	}
 	{
 		Plant* aPlant = nullptr;
-		while (mBoard->IteratePlants(aPlant))
+		for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 		{
 			if (aPlant->mIsOnBoard)
 			{
@@ -4566,7 +4582,7 @@ void Challenge::PuzzleNextStageClear()
 	mBoard->RefreshSeedPacketFromCursor();
 	{
 		Pickup* aPickup = nullptr;
-		while (mBoard->IteratePickups(aPickup))
+		for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aPickup); )
 		{
 			if (aPickup->mType == PICKUP_USABLE_SEED_PACKET)
 			{
@@ -4580,7 +4596,7 @@ void Challenge::PuzzleNextStageClear()
 	}
 	{
 		GridItem* aGridItem = nullptr;
-		while (mBoard->IterateGridItems(aGridItem))
+		for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 		{
 			aGridItem->GridItemDie();
 		}
@@ -5074,7 +5090,7 @@ void Challenge::IZombieUpdate()
 	// older false-loss bug when a sunflower's sun is still resting on the lawn.
 	int aSunMoney = mBoard->mSunMoney;
 	Pickup* aSunPickup = nullptr;
-	while (mBoard->IteratePickups(aSunPickup))
+	for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aSunPickup); )
 	{
 		if (aSunPickup->IsSun())
 		{
@@ -5083,7 +5099,7 @@ void Challenge::IZombieUpdate()
 	}
 
 	Zombie* aZombie = nullptr;
-	while (mBoard->IterateZombies(aZombie))
+	for (unsigned poolCursor = 0; mBoard->mZombies.IterateLive(poolCursor, aZombie); )
 	{
 		if (!aZombie->IsDeadOrDying() && aZombie->mZombiePhase != PHASE_POLEVAULTER_IN_VAULT && !aZombie->mIsEating && static_cast<std::int64_t>(mBoard->mLevelTimeNs) - aZombie->mShotFlashEndTimeNs > 5'000'000'000LL)
 		{
@@ -5093,7 +5109,7 @@ void Challenge::IZombieUpdate()
 
 	int anActive = false;
 	Plant* aPlant = nullptr;
-	while (mBoard->IteratePlants(aPlant))
+	for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 	{
 		PlantState aState = aPlant->mState;
 		if (aState == STATE_SQUASH_FALLING || aState == STATE_SQUASH_DONE_FALLING || aState == STATE_CHOMPER_BITING || aState == STATE_CHOMPER_BITING_GOT_ONE)
@@ -5102,7 +5118,7 @@ void Challenge::IZombieUpdate()
 		}
 	}
 	TodParticleCluster* aParticle = nullptr;
-	while (mBoard->IterateParticles(aParticle))
+	for (unsigned poolCursor = 0; mBoard->IterateParticles(poolCursor, aParticle); )
 	{
 		if (aParticle->mEffectType == PARTICLE_POTATO_MINE)
 		{
@@ -5110,10 +5126,10 @@ void Challenge::IZombieUpdate()
 		}
 	}
 
-	if (mBoard->mZombies.mSize == 0 && aSunMoney < 50 && !mBoard->HasLevelAwardDropped() && !anActive)
+	if (mBoard->mZombies.Size() == 0 && aSunMoney < 50 && !mBoard->HasLevelAwardDropped() && !anActive)
 	{
 		Pickup* aPickup = nullptr;
-		while (mBoard->IteratePickups(aPickup))
+		for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aPickup); )
 		{
 			if (aPickup->IsMoney())
 			{
@@ -5295,7 +5311,7 @@ int Challenge::SquirrelCountUncaught()
 	int aCount = 0;
 
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_SQUIRREL &&
 			aGridItem->mGridItemState != GRIDITEM_STATE_SQUIRREL_CAUGHT &&
@@ -5486,7 +5502,7 @@ void Challenge::SquirrelUpdateOne(GridItem* theSquirrel)
 void Challenge::SquirrelUpdate()
 {
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_SQUIRREL)
 		{
@@ -5576,7 +5592,7 @@ void Challenge::LastStandCompletedStage()
 	mBoard->mSeedBank->RefreshAllPackets();
 
 	Plant* aPlant = nullptr;
-	while (mBoard->IteratePlants(aPlant))
+	for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 	{
 		if (aPlant->mState == STATE_CHOMPER_DIGESTING || aPlant->mState == STATE_COBCANNON_ARMING ||
 			aPlant->mState == STATE_MAGNETSHROOM_SUCKING || aPlant->mState == STATE_MAGNETSHROOM_CHARGING)
@@ -5922,7 +5938,7 @@ void Challenge::TreeOfWisdomUpdate()
 	mApp->mEffectSystem->mReanimationHolder->BindAnimationTime(*aTree, domain, nowNs);
 	aTree->PrepareTimeAt(nowNs);
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		TreeOfWisdomToolUpdate(aGridItem);
 	}
@@ -5984,7 +6000,7 @@ void Challenge::TreeOfWisdomUpdate()
 void Challenge::TreeOfWisdomLeave()
 {
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_ZEN_TOOL)
 		{
@@ -6056,7 +6072,7 @@ int Challenge::TreeOfWisdomCanFeed()
 		return false;
 
 	GridItem* aGridItem = nullptr;
-	while (mBoard->IterateGridItems(aGridItem))
+	for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
 	{
 		if (aGridItem->mGridItemType == GRIDITEM_ZEN_TOOL)
 		{

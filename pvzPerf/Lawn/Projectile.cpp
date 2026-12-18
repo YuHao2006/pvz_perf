@@ -327,9 +327,8 @@ Zombie* Projectile::FindCollisionTarget()
 	std::span<const uint16_t> slots;
 	if (mBoard->TryGetTargetRow(mRow, slots, TestBit(mDamageRangeFlags, (int)DamageRangeFlags::DAMAGES_ONLY_MINDCONTROLLED)))
 	{
-		for (const auto slot : slots)
+		for (auto& zombie : mBoard->mZombies.Indexed(slots))
 		{
-			auto& zombie = mBoard->mZombies.mBlock[slot];
 			if (zombie.MayOverlapX(aProjectileRect.mX, right))
 				consider(zombie);
 		}
@@ -337,7 +336,7 @@ Zombie* Projectile::FindCollisionTarget()
 	else
 	{
 		Zombie* zombie = nullptr;
-		while (mBoard->IterateZombiesInRow(mRow, zombie, DamageSide(mDamageRangeFlags)))
+		for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRow(mRow, rowCursor, zombie, DamageSide(mDamageRangeFlags)); )
 			if (zombie->MayOverlapX(aProjectileRect.mX, right))
 				consider(*zombie);
 	}
@@ -486,29 +485,15 @@ bool Projectile::IsSplashDamage(Zombie* theZombie)
 }
 
 //0x46D230
-unsigned int Projectile::GetDamageFlags(Zombie* theZombie)
+unsigned int Projectile::GetNonSplashDamageFlags() const
 {
-	unsigned int aDamageFlags = 0U;
-
-	if (IsSplashDamage(theZombie))
-	{
-		SetBit(aDamageFlags, (int)DamageFlags::DAMAGE_HITS_SHIELD_AND_BODY, true);
-	}
-	else if (mMotionType == ProjectileMotion::MOTION_LOBBED || mMotionType == ProjectileMotion::MOTION_BACKWARDS)
-	{
-		SetBit(aDamageFlags, (int)DamageFlags::DAMAGE_BYPASSES_SHIELD, true);
-	}
-	else if (mMotionType == ProjectileMotion::MOTION_STAR && mVelX < 0.0f)
-	{
-		SetBit(aDamageFlags, (int)DamageFlags::DAMAGE_BYPASSES_SHIELD, true);
-	}
-
-	if (mProjectileType == ProjectileType::PROJECTILE_SNOWPEA || mProjectileType == ProjectileType::PROJECTILE_WINTERMELON)
-	{
-		SetBit(aDamageFlags, (int)DamageFlags::DAMAGE_FREEZE, true);
-	}
-
-	return aDamageFlags;
+	unsigned int flags = 0;
+	if (mMotionType == MOTION_LOBBED || mMotionType == MOTION_BACKWARDS ||
+		(mMotionType == MOTION_STAR && mVelX < 0.0f))
+		flags |= 1u << DAMAGE_BYPASSES_SHIELD;
+	if (mProjectileType == PROJECTILE_SNOWPEA)
+		flags |= 1u << DAMAGE_FREEZE;
+	return flags;
 }
 
 //0x46D390
@@ -517,51 +502,77 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 	const bool fire = mProjectileType == PROJECTILE_FIREBALL;
 	const auto side = DamageSide(mDamageRangeFlags);
 	const int reach = fire ? 0 : 1;
-	const int firstRow = mRow - reach;
-	const int lastRow = mRow + reach;
-	Rect splash = GetProjectileRect();
-	if (fire)
-		splash.mWidth = 100;
-
-	// The row iterator includes every boss. Earlier damage can change a later
-	// target's eligibility, so only reuse the projectile's geometry.
+	const int firstRow = std::max(mRow - reach, 0);
+	const int lastRow = std::min(mRow + reach, MAX_GRID_SIZE_Y - 1);
+	const Rect splash = GetProjectileRect();
+	const int right = splash.mX + (fire ? 100 : splash.mWidth);
 	const auto hit = [&](Zombie* target)
 	{
-		return (!fire || !target->IsFireResistant()) &&
-			GetRectOverlap(splash, target->GetHorizontalZombieRect()) >= 0 &&
+		if (fire && target->IsFireResistant())
+			return false;
+		const Rect box = target->GetHorizontalZombieRect();
+		return box.mX <= right && box.mX + box.mWidth >= splash.mX &&
 			target->EffectedByDamage(mDamageRangeFlags);
+	};
+
+	// Damage can change a later target's eligibility, but dead slots remain
+	// indexed until ProcessDeleteQueue. Reuse row spans, not hit results.
+	std::span<const uint16_t> rows[3];
+	int rowCount = 0;
+	int candidates = 0;
+	bool directRows = true;
+	for (int row = firstRow; row <= lastRow; ++row)
+	{
+		if (!mBoard->TryGetTargetRow(row, rows[rowCount], side == ZombieSide::Charmed))
+		{
+			// A boss is indexed separately and must follow the regular rows.
+			directRows = false;
+			candidates = mBoard->ZombieRowRangeSize(firstRow, lastRow, side);
+			break;
+		}
+		candidates += static_cast<int>(rows[rowCount].size());
+		++rowCount;
+	}
+	const auto visit = [&](auto apply)
+	{
+		if (directRows)
+		{
+			for (int row = 0; row < rowCount; ++row)
+				for (auto& zombie : mBoard->mZombies.Indexed(rows[row]))
+					apply(&zombie);
+		}
+		else
+		{
+			Zombie* target = nullptr;
+			for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRowRange(firstRow, lastRow, rowCursor, target, side); )
+				apply(target);
+		}
 	};
 
 	const int directDamage = GetProjectileDef().mDamage;
 	const int limit = fire ? directDamage : directDamage * 7;
 	int splashDamage = directDamage / 3;
-	// The count pass is unnecessary if even every candidate hitting stays under the cap.
-	if (splashDamage * static_cast<int>(mBoard->mZombies.mSize) > limit &&
-		splashDamage * mBoard->ZombieRowRangeSize(firstRow, lastRow, side) > limit)
+	if (splashDamage * candidates > limit)
 	{
 		int count = 0;
-		Zombie* target = nullptr;
-		while (mBoard->IterateZombiesInRowRange(firstRow, lastRow, target, side))
-		{
+		visit([&](Zombie* target) {
 			if (target != theZombie && hit(target))
 				++count;
-		}
+		});
 		const int total = count * splashDamage;
 		if (total > limit)
 			splashDamage = std::max(1, directDamage * limit / (total * 3));
 	}
 
-	Zombie* target = nullptr;
-	while (mBoard->IterateZombiesInRowRange(firstRow, lastRow, target, side))
-	{
-		if (!hit(target))
-			continue;
-		const int damage = target == theZombie ? directDamage : splashDamage;
-		const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-		const auto visual = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-		target->TakeDamage(now, visual, mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? now : visual,
-			damage, GetDamageFlags(target));
-	}
+	const unsigned flags = (1u << DAMAGE_HITS_SHIELD_AND_BODY) |
+		(mProjectileType == PROJECTILE_WINTERMELON ? 1u << DAMAGE_FREEZE : 0u);
+	const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+	const auto visual = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	const auto animationNow = mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? now : visual;
+	visit([&](Zombie* target) {
+		if (hit(target))
+			target->TakeDamage(now, visual, animationNow, target == theZombie ? directDamage : splashDamage, flags);
+	});
 }
 
 //0x46D490
@@ -880,7 +891,7 @@ void Projectile::DoImpact(Zombie* theZombie)
 	}
 	else if (theZombie)
 	{
-		unsigned int aDamageFlags = GetDamageFlags(theZombie);
+		const unsigned int aDamageFlags = GetNonSplashDamageFlags();
 		theZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), GetProjectileDef().mDamage, aDamageFlags);
 	}
 

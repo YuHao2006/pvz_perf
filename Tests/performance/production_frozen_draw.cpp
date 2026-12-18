@@ -111,8 +111,8 @@ int main(int argc, char** argv)
         Require(gpu.sceneWidth == 800 && gpu.sceneHeight == 600, "Fixture requires 800x600 scene");
         const auto frozenDrawCount = board.mDrawCount;
         const auto clock = board.mLevelTimeNs;
-        const auto plants = board.mPlants.mSize;
-        const auto count = board.mZombies.mSize;
+        const auto plants = board.mPlants.Size();
+        const auto count = board.mZombies.Size();
         Require(plants == 32 && count == 40, "Fixture population differs");
         render.Flush();
         render.SetCausticsTimeNs(2'560'000'000ull);
@@ -149,7 +149,7 @@ int main(int argc, char** argv)
                 samples << round << ',' << sample << ',' << measured.first << ',' << measured.second << ',' << plants << ',' << count << '\n';
             }
             Require(gpu.ReadScenePixels() == pixels, "Frozen pixels changed within run");
-            Require(board.mLevelTimeNs == clock && board.mPlants.mSize == plants && board.mZombies.mSize == count, "Frozen state changed");
+            Require(board.mLevelTimeNs == clock && board.mPlants.Size() == plants && board.mZombies.Size() == count, "Frozen state changed");
         }
         samples.close();
         std::printf("PASS frozen DrawScreen 128 warmup, 640 samples, 32 plants, 40 zombies, 800x600; flush/readback excluded\n");

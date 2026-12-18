@@ -4,6 +4,7 @@
 #include <time.h>
 #include "platform/CalendarTime.h"
 #include <iterator>
+#include <utility>
 #include <stdexcept>
 #include <cmath>
 #include "Plant.h"
@@ -353,11 +354,11 @@ bool ZenGarden::IsZenGardenFull(bool theIncludeDroppedPresents)
     // gifts reserve space until pickup, when the profile takes over.
     Board* board = mApp->mBoard;
     if (!theIncludeDroppedPresents || !board ||
-        occupied + board->mGiftPlants.mSize < GARDEN_GIFT_CAPACITY)
+        occupied + board->mGiftPlants.Size() < GARDEN_GIFT_CAPACITY)
         return false;
 
     Pickup* coin = nullptr;
-    while (board->IteratePickups(coin))
+    for (unsigned poolCursor = 0; board->mPickups.IterateLive(poolCursor, coin); )
         if (Pickup::HasGift(coin->mType) && !coin->mIsBeingCollected &&
             ++occupied == GARDEN_GIFT_CAPACITY)
             return true;
@@ -367,7 +368,7 @@ bool ZenGarden::IsZenGardenFull(bool theIncludeDroppedPresents)
 bool ZenGarden::CanDropPottedPlantLoot()
 {
     return mApp->HasFinishedAdventure() &&
-        (!mApp->mBoard || mApp->mBoard->mGiftPlants.mSize < GARDEN_GIFT_CAPACITY) &&
+        (!mApp->mBoard || mApp->mBoard->mGiftPlants.Size() < GARDEN_GIFT_CAPACITY) &&
         !IsZenGardenFull(true);
 }
 
@@ -507,7 +508,9 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
 
     PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
     SexyString aMessageText = mApp->GetCrazyDaveText(1700);
-    aMessageText = TodReplaceNumberString(aMessageText, UiTextPlaceholder::SellPrice, aPrice);
+    const auto pricePos = aMessageText.find(UiTextPlaceholderToken(UiTextPlaceholder::SellPrice));
+    if (pricePos != SexyString::npos)
+        aMessageText.replace(pricePos, kUiTextControlSize, StrFormat("%d", aPrice));
 
     SexyString aPlantName;
     if (thePlant->mSeedType == SeedType::SEED_SPROUT && aPottedPlant->mSeedType == SeedType::SEED_MARIGOLD)
@@ -518,9 +521,11 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
     {
         aPlantName = Plant::GetNameString(thePlant->mSeedType, thePlant->mImitaterType);
     }
-    aMessageText = TodReplaceString(aMessageText, UiTextPlaceholder::PlantType, aPlantName);
+    const auto plantPos = aMessageText.find(UiTextPlaceholderToken(UiTextPlaceholder::PlantType));
+    if (plantPos != SexyString::npos)
+        aMessageText.replace(plantPos, kUiTextControlSize, EntityTranslate(aPlantName));
 
-    mApp->CrazyDaveTalkMessage(aMessageText, GetDaveDialogueMetadata(1700));
+    mApp->CrazyDaveTalkMessage(std::move(aMessageText), GetDaveDialogueMetadata(1700));
     Reanimation* aCrazyDaveReanim = mApp->ReanimationGet(mApp->mCrazyDaveReanimID);
     aCrazyDaveReanim->PlayReanim(ReanimTrackId::anim_blahblah, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
 
@@ -565,7 +570,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
 				aNumPlantsAfterThis * sizeof(PottedPlant));
 
             Plant* aUpdatePlant = nullptr;
-            while (mBoard->IteratePlants(aUpdatePlant))
+            for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aUpdatePlant); )
             {
 				if (!aUpdatePlant->mDead &&
 					aUpdatePlant->mPottedPlantIndex > aSellPlant->mPottedPlantIndex)
@@ -996,7 +1001,7 @@ void ZenGarden::MouseDownWithFeedingTool(int x, int y, CursorType theCursorType)
     Plant* aPlantToFeed = nullptr;
     {
         Plant* aPlant = nullptr;
-        while (mBoard->IteratePlants(aPlant))
+        for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
         {
             if (aPlant->mHighlighted && aPlant->mPottedPlantIndex != -1)
             {
@@ -1122,7 +1127,7 @@ void ZenGarden::DoFeedingTool(int x, int y, GridItemState theToolType)
     if (theToolType == GridItemState::GRIDITEM_STATE_ZEN_TOOL_GOLD_WATERING_CAN)
     {
         Plant* aPlant = nullptr;
-        while (mBoard->IteratePlants(aPlant))
+        for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
         {
 			if (aPlant->mDead || aPlant->mPottedPlantIndex < 0)
 				continue;
@@ -1453,7 +1458,7 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
     float aCurWeight = 0.0f;
     {
         Pickup* aPickup = nullptr;
-        while (mBoard->IteratePickups(aPickup))
+        for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aPickup); )
         {
             if (!aPickup->mIsBeingCollected && aPickup->mY == aPickup->mGroundY)
             {
@@ -1737,7 +1742,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
 
 
     Pickup* aPickup = nullptr;
-    while (mBoard->IteratePickups(aPickup))
+    for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aPickup); )
     {
         if (!aPickup->mIsBeingCollected && Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mPosX, theStinky->mPosY) < 20.0f)
         {
@@ -1933,7 +1938,7 @@ void ZenGarden::ZenGardenUpdate()
     UpdatePlantNeeds();
     {
         Plant* aPlant = nullptr;
-        while (mBoard->IteratePlants(aPlant))
+        for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
         {
             if (aPlant->mPottedPlantIndex != -1)
             {
@@ -1943,7 +1948,7 @@ void ZenGarden::ZenGardenUpdate()
     }
     {
         GridItem* aGridItem = nullptr;
-        while (mBoard->IterateGridItems(aGridItem))
+        for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
         {
             if (aGridItem->mGridItemType == GridItemType::GRIDITEM_ZEN_TOOL)
             {
@@ -1969,7 +1974,7 @@ void ZenGarden::ZenGardenUpdate()
 GridItem* ZenGarden::GetStinky()
 {
     GridItem* aGridItem = nullptr;
-    while (mBoard->IterateGridItems(aGridItem))
+    for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
     {
         if (aGridItem->mGridItemType == GridItemType::GRIDITEM_STINKY)
         {
@@ -2581,7 +2586,7 @@ void ZenGarden::LeaveGarden()
     CancelPendingSale();
     {
         GridItem* aGridItem = nullptr;
-        while (mBoard->IterateGridItems(aGridItem))
+        for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
         {
             if (aGridItem->mGridItemType == GridItemType::GRIDITEM_ZEN_TOOL)
             {
@@ -2598,7 +2603,7 @@ void ZenGarden::LeaveGarden()
     }
     {
         Pickup* aPickup = nullptr;
-        while (mBoard->IteratePickups(aPickup))
+        for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aPickup); )
         {
             if (aPickup->mIsBeingCollected)
             {

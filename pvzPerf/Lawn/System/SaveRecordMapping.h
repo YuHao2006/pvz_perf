@@ -25,15 +25,9 @@ template<class T> ReanimationHolder* SaveReanimationOwner(const T& value, Reanim
 {
     static_assert(std::is_same_v<T, Reanimation>);
     const auto contains = [&](const ReanimationHolder* holder) {
-        if (!holder || !holder->mReanimations.mBlock) return false;
-        const auto address = reinterpret_cast<std::uintptr_t>(&value);
-        const auto begin = reinterpret_cast<std::uintptr_t>(holder->mReanimations.mBlock);
-        constexpr auto stride = sizeof(Reanimation);
-        if (address < begin) return false;
-        const auto relative = address - begin;
-        return relative % stride == 0 &&
-            relative / stride < holder->mReanimations.mMaxSize &&
-            relative / stride < holder->mTimeDomains.size();
+        if (!holder) return false;
+        const auto slot = holder->mReanimations.TryIndexOf(&value);
+        return slot && *slot < holder->mTimeDomains.size();
     };
     if (contains(candidate)) return candidate;
     auto* holder = value.mReanimationHolder;

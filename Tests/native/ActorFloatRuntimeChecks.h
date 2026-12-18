@@ -454,11 +454,11 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
             timer.mApp = &app; timer.mBoard = &board;
             Require(timer.mShootingEndTimeNs == end,
                 "Attack deadline save projection lost activity or remaining time");
-            const auto count = board.mProjectiles.mSize;
+            const auto count = board.mProjectiles.Size();
             Sexy::ApplySimulationStep(16'666'667);
             board.mLevelTimeNs += Sexy::gUpdateIntervalNs;
             timer.UpdateShooting(board.mLevelTimeNs, board.mLevelTimeNs, board.mLevelTimeNs);
-            Require(board.mProjectiles.mSize == count,
+            Require(board.mProjectiles.Size() == count,
                 "Reloading inactive or expired attack replayed its projectile");
         }
         std::cout << "PASS attack deadline persistence: inactive, future, exact-expiry, expired waiting, no replay\n";
@@ -571,15 +571,15 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
             for (const auto id : {gloom.mBodyReanimID, gloom.HeadID(0), gloom.HeadID(1), gloom.HeadID(2)})
                 if (auto* animation = app.ReanimationTryToGet(id)) animation->PrepareTimeAt(now);
             const int health = target->mBodyHealth;
-            const auto projectiles = board.mProjectiles.mSize;
+            const auto projectiles = board.mProjectiles.Size();
             const auto due = gloom.mNextLaunchTimeNs;
             // UpdateShooter now owns interval consumption. Calling a separate
             // UpdateShooting here would dispatch the same interval twice.
             gloom.UpdateShooter(now, now, now);
-            if (isGloom ? target->mBodyHealth != health : board.mProjectiles.mSize != projectiles)
+            if (isGloom ? target->mBodyHealth != health : board.mProjectiles.Size() != projectiles)
             {
                 Require(isGloom ? target->mBodyHealth == health - 20 :
-                    board.mProjectiles.mSize == projectiles + 1,
+                    board.mProjectiles.Size() == projectiles + 1,
                     "Volley pulse changed its original damage or projectile count");
                 const auto age = board.mLevelTimeNs - volleyStart;
                 Require(hits < 4 && age >= pulseTicks[hits] * PlantLaunchClock::Tick &&
@@ -657,15 +657,15 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
             plant.UpdateShooter(now, now, now);
             if (due <= board.mLevelTimeNs)
             {
-                Require(board.mProjectiles.mSize == 1,
+                Require(board.mProjectiles.Size() == 1,
                     "Repeater lost its first projectile when the second shot restarted its timer");
                 Require(shots == attacks * 2,
                     "Repeater lost or duplicated a projectile in its preceding attack pair");
                 ++attacks;
             }
-            if (board.mProjectiles.mSize)
+            if (board.mProjectiles.Size())
             {
-                Require(board.mProjectiles.mSize == 1,
+                Require(board.mProjectiles.Size() == 1,
                     "Repeater emitted duplicate projectiles in one firing interval");
                 ++shots;
                 board.mProjectiles.DataArrayFreeAll();

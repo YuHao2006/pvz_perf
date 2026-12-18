@@ -1290,7 +1290,7 @@ void Zombie::BungeeLiftTarget(std::int64_t ownerNowNs)
 
 #ifdef DO_FIX_BUGS
     Zombie* aZombie = nullptr;
-    while (mBoard->IterateZombies(aZombie))
+    for (unsigned poolCursor = 0; mBoard->mZombies.IterateLive(poolCursor, aZombie); )
     {
         if (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE && aZombie != this && aZombie->mBungee.mTargetPlantID == mBungee.mTargetPlantID)
         {
@@ -2532,7 +2532,7 @@ void Zombie::UpdateZombiePeaHead(std::int64_t ownerNowNs)
 void Zombie::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow)  // 此函数专用于在定义了 DO_FIX_BUGS 时修复火爆辣椒僵尸的 Bug
 {
     Zombie* aZombie = nullptr;
-    while (mBoard->IterateZombiesInRow(theRow, aZombie, ZombieSide::Normal))
+    for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRow(theRow, rowCursor, aZombie, ZombieSide::Normal); )
     {
         if ((((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0) || aZombie->mRow == theRow) && aZombie->EffectedByDamage(127))
         {
@@ -2542,7 +2542,7 @@ void Zombie::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
     }
 
     GridItem* aGridItem = nullptr;
-    while (mBoard->IterateGridItems(aGridItem))
+    for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
     {
         if (aGridItem->mGridY == theRow && aGridItem->mGridItemType == GridItemType::GRIDITEM_LADDER)
         {
@@ -2752,7 +2752,7 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
 
                 Zombie* aZombie = nullptr;
                 // 行段路径（2026-10-04 全量转换）：Boss‖mRow 候选集，apply-all 与序无关
-                while (mBoard->IterateZombiesInRow(mRow, aZombie, ZombieSide::Normal))
+                for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRow(mRow, rowCursor, aZombie, ZombieSide::Normal); )
                 {
                     if ((aZombie->mRow == mRow || ((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0)) && aZombie->EffectedByDamage(13U))
                     {
@@ -3317,7 +3317,7 @@ bool Zombie::ZombiquariumFindClosestBrain(std::int64_t ownerNowNs)
     GridItem* aBrainClosest = nullptr;
     float aDistanceClosest = 0.0f;
     GridItem* aGridItem = nullptr;
-    while (mBoard->IterateGridItems(aGridItem))
+    for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
     {
         if (aGridItem->mGridItemType == GridItemType::GRIDITEM_BRAIN &&
             ownerNowNs - aGridItem->mStateStartTimeNs >= 150'000'000)
@@ -4994,7 +4994,7 @@ void Zombie::UpdatePlaying(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
 
     TOD_ASSERT(mBodyHealth > 0 || mZombiePhase == ZombiePhase::PHASE_BOBSLED_CRASHING);
 
-    int aZombiesCount = mBoard->mZombies.mSize;
+    int aZombiesCount = mBoard->mZombies.Size();
     if (mGroanCounter.Crossed(ownerNowNs) && Rand(aZombiesCount) == 0 && mHasHead && mZombieType != ZombieType::ZOMBIE_BOSS && !mBoard->HasLevelAwardDropped())
     {
         float aPitch = 0.0f;
@@ -6778,9 +6778,8 @@ Zombie* Zombie::FindBiteTargetInRow()
     std::span<const uint16_t> slots;
     if (mBoard->TryGetTargetRow(mRow, slots, !mMindControlled))
     {
-        for (const auto slot : slots)
+        for (auto& target : mBoard->mZombies.Indexed(slots))
         {
-            auto& target = mBoard->mZombies.mBlock[slot];
             if (canBite(target))
                 return &target;
         }
@@ -6789,7 +6788,7 @@ Zombie* Zombie::FindBiteTargetInRow()
     {
         Zombie* target = nullptr;
         const auto side = mMindControlled ? ZombieSide::Normal : ZombieSide::Charmed;
-        while (mBoard->IterateZombiesInRow(mRow, target, side))
+        for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRow(mRow, rowCursor, target, side); )
         {
             if (canBite(*target))
                 return target;
@@ -7832,7 +7831,7 @@ void Zombie::StopZombieSound()
         if (mBoard)
         {
             Zombie* aZombie = nullptr;
-            while (mBoard->IterateZombies(aZombie))
+            for (unsigned poolCursor = 0; mBoard->mZombies.IterateLive(poolCursor, aZombie); )
             {
                 if (aZombie->mHasHead && !aZombie->IsDeadOrDying() && aZombie->IsOnBoard() &&
                     (aZombie->mZombieType == ZombieType::ZOMBIE_DANCER || aZombie->mZombieType == ZombieType::ZOMBIE_BACKUP_DANCER))
@@ -8945,15 +8944,10 @@ void Zombie::RemoveButter(std::int64_t ownerNowNs)
 //0x5326D0
 void Zombie::ApplyButter(std::int64_t ownerNowNs)
 {
-    const auto aStatusNowNs = ownerNowNs;
-
-    if (!mHasHead || !CanBeFrozen())
+    if (!mHasHead || !CanBeFrozen() || (ZombieFlagsOf(mZombieType) & ZombieFlags::Boss) != 0 || IsTangleKelpTarget())
         return;
 
-    if (mZombieType == ZombieType::ZOMBIE_ZAMBONI || ((ZombieFlagsOf(mZombieType) & ZombieFlags::Boss) != 0) || IsTangleKelpTarget() || IsBobsledTeamWithSled() || IsFlying())
-        return;
-
-    SetImmobilization(ownerNowNs, mIceTrapEndTimeNs, Sexy::Deadline::Add(aStatusNowNs, 4'000'000'000));
+    SetImmobilization(ownerNowNs, mIceTrapEndTimeNs, Sexy::Deadline::Add(ownerNowNs, 4'000'000'000));
     Zombie* aZombie = mBoard->ZombieTryToGet(mRelatedZombieID);
     if (aZombie)
     {
@@ -10655,7 +10649,7 @@ void Zombie::UpdateBossFireball(std::int64_t ownerNowNs, std::int64_t visualNowN
     SquishAllInSquare(ownerNowNs, visualNowNs, animationNowNs, mBoard->PixelToGridX(aPosX + 75, aPosY), mBoss->mFireballRow, ZombieAttackType::ATTACKTYPE_DRIVE_OVER);
 
     LawnMower* aLawnMower = nullptr;
-    while (mBoard->IterateLawnMowers(aLawnMower))
+    for (unsigned poolCursor = 0; mBoard->mLawnMowers.IterateLive(poolCursor, aLawnMower); )
     {
         if (aLawnMower->mMowerState != LawnMowerState::MOWER_SQUISHED && aLawnMower->mRow == mBoss->mFireballRow &&
             aLawnMower->mPosX > aPosX && aLawnMower->mPosX < aPosX + 50.0f)
@@ -10977,7 +10971,7 @@ void Zombie::BossDie(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
     mApp->mMusic->FadeOut(200);
 
     Zombie* aZombie = nullptr;
-    while (mBoard->IterateZombies(aZombie))
+    for (unsigned poolCursor = 0; mBoard->mZombies.IterateLive(poolCursor, aZombie); )
     {
         if (aZombie != this && !aZombie->IsDeadOrDying())
         {

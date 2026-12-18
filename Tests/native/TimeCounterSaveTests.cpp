@@ -328,13 +328,13 @@ void CheckMagnetPool()
     std::array<Plant, MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y> plants;
     for (auto& plant : plants)
         plant.ResetTypeState(SEED_GOLD_MAGNET, &pool);
-    Require(!pool.mBlock, "Idle gold magnets reserved storage");
+    Require(!pool.IsInitialized(), "Idle gold magnets reserved storage");
     for (unsigned i = 1; i < plants.size(); ++i)
         plants[i].ResetTypeState(SEED_MAGNETSHROOM, &pool);
     for (unsigned pass = 0; pass < plants.size(); ++pass)
     {
         auto& gold = plants[pass];
-        Require(gold.EnsureMagnetItems() && pool.mSize == plants.size() - 1 + Plant::MagnetRunSize,
+        Require(gold.EnsureMagnetItems() && pool.Size() == plants.size() - 1 + Plant::MagnetRunSize,
             "One active gold batch did not fit beside a full lawn of magnet-shrooms");
         auto items = gold.MagnetItems();
         Require(items.size() == 5 && items[4].mItemType == MAGNET_ITEM_NONE, "Stale fifth item after reuse");
@@ -347,7 +347,7 @@ void CheckMagnetPool()
     }
     for (auto& plant : plants)
         plant.ClearTypeState();
-    Require(pool.mSize == 0, "Magnet runs remained allocated after clearing the lawn");
+    Require(pool.Size() == 0, "Magnet runs remained allocated after clearing the lawn");
 
     // Return the gold block last so it heads the free list, then scatter
     // ordinary plants across the other blocks and request another full run.
@@ -359,14 +359,14 @@ void CheckMagnetPool()
     {
         plant.ResetTypeState(SEED_MAGNETSHROOM, &pool);
         const auto slots = pool.DataArrayRun(plant.mMagnet.runID);
-        Require(slots.size() == 1 && slots.data() < pool.mBlock + Plant::MagnetCapacity - Plant::MagnetRunSize,
+        Require(slots.size() == 1 && pool.DataArrayIndexOf(slots.data()) < Plant::MagnetCapacity - Plant::MagnetRunSize,
             "A single item split the reserved gold block");
     }
     for (unsigned i = 0; i < plants.size(); i += 2)
         plants[i].ClearTypeState();
     gold.ResetTypeState(SEED_GOLD_MAGNET, &pool);
     Require(gold.EnsureMagnetItems() &&
-        pool.DataArrayRun(gold.mMagnet.runID).data() == pool.mBlock + Plant::MagnetCapacity - Plant::MagnetRunSize,
+        pool.DataArrayIndexOf(pool.DataArrayRun(gold.mMagnet.runID).data()) == Plant::MagnetCapacity - Plant::MagnetRunSize,
         "Fragmented singles blocked the reserved gold run");
 }
 
@@ -409,7 +409,7 @@ void CheckPlantDeadlineSave()
             !owners.Claim(owners.magnets,id), "Magnet block allowed duplicate ownership");
         Require(!ReadMagnetBlock(std::span(block).first(block.size()-1), &owners, nullptr),
             "Truncated magnet block was accepted");
-        Require(ReadMagnetBlock(block, nullptr, &restoredPool) && restoredPool.mNextKey == pool.mNextKey,
+        Require(ReadMagnetBlock(block, nullptr, &restoredPool) && restoredPool.NextKey() == pool.NextKey(),
             "Magnet pool generation changed");
         TransferPoolRecord(PoolFields<true>(record.data(),record.size()),restored,nullptr,&restoredPool);
     };

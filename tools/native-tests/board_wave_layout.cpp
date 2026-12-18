@@ -36,7 +36,7 @@ int main()
     FIELD(mZombiesInWave);
 #undef FIELD
     std::printf(",\"zombieSize\":%zu,\"zombieSlotSize\":%zu,\"zombieFields\":{",
-        sizeof(Zombie), sizeof(*Board::mZombies.mBlock));
+        sizeof(Zombie), sizeof(decltype(Board::mZombies)::value_type));
     std::printf("\"mPosX\":%zu,\"mPosY\":%zu,\"mVelX\":%zu,\"mZombieAge\":%zu,"
         "\"mZombiePhase\":%zu,\"mFromWave\":%zu,\"mBodyHealth\":%zu,\"mDead\":%zu,\"mVisible\":%zu,"
         "\"mBodyReanimID\":%zu,\"mIceTrapCounter\":%zu,\"mButteredCounter\":%zu,"

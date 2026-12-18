@@ -1731,12 +1731,10 @@ void Reanimation::SetAttachment(bool theAttached)
 
 void ReanimationHolder::RefreshBoardDrawSlot(const Reanimation& theAnimation)
 {
-	const auto aBase = reinterpret_cast<std::uintptr_t>(mReanimations.mBlock);
-	const auto anOffset = reinterpret_cast<std::uintptr_t>(&theAnimation) - aBase;
-	const auto aStride = sizeof(*mReanimations.mBlock);
-	if (anOffset >= mReanimations.mMaxUsedCount * aStride || anOffset % aStride != 0)
+	const auto slot = mReanimations.TryIndexOf(&theAnimation);
+	if (!slot || *slot >= mReanimations.AllocationEnd())
 		return;
-	const auto aSlot = static_cast<std::uint16_t>(anOffset / aStride);
+	const auto aSlot = static_cast<std::uint16_t>(*slot);
 	const auto aPosition = std::lower_bound(mBoardDrawSlots.begin(), mBoardDrawSlots.end(), aSlot);
 	const bool aPresent = aPosition != mBoardDrawSlots.end() && *aPosition == aSlot;
 	if (!theAnimation.mDead && !theAnimation.mIsAttachment)
@@ -1762,7 +1760,7 @@ void ReanimationHolder::RebuildBoardDrawSlots()
 //0x473590
 Reanimation* ReanimationHolder::AllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs, ReanimTimeDomain domain)
 {
-	TOD_ASSERT(mReanimations.mSize != mReanimations.mMaxSize);
+	TOD_ASSERT(mReanimations.Size() != mReanimations.MaxSize());
 	Reanimation* aReanim = mReanimations.DataArrayAlloc();
 	aReanim->mReanimationHolder = this;
 	mTimeDomains[mReanimations.DataArrayIndexOf(aReanim)] = domain;

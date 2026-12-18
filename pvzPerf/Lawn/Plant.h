@@ -187,13 +187,34 @@ public:
     [[nodiscard]] bool BeginBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
                      int damage, bool allowNutBonus);
-    enum class HitKind { Normal, IZombieBite };
+    bool HasDamageAppearance() const noexcept
+    {
+        return mSeedType == SEED_WALLNUT || mSeedType == SEED_TALLNUT ||
+            mSeedType == SEED_PUMPKINSHELL || mSeedType == SEED_GARLIC;
+    }
+    void SyncDamageAppearance(bool emitDebris);
     void TakeDamage(int damage)
     {
-        if (damage > 0)
+        if (damage <= 0)
+            return;
+
+        if (!HasDamageAppearance())
+        {
             mPlantHealth -= damage;
+            return;
+        }
+
+        const int previousHealth = mPlantHealth;
+        mPlantHealth -= damage;
+        if (mPlantHealth <= 0)
+            return;
+
+        // A hit crossing both thresholds produces only the final stage.
+        const int severe = mPlantMaxHealth / 3;
+        const int threshold = mPlantHealth < severe ? severe : static_cast<int>(mPlantMaxHealth * 2u / 3);
+        if (mPlantHealth < threshold && previousHealth >= threshold)
+            SyncDamageAppearance(true);
     }
-    void TakeDamage(int damage, HitKind kind);
 
     // mSeedType selects one alternative. Only magnet plants own a pool run.
     union
@@ -323,7 +344,7 @@ public:
         auto& pool = *mMagnet.pool;
         if (!pool.DataArrayRun(mMagnet.runID).empty())
             return true;
-        if (!pool.mBlock)
+        if (!pool.IsInitialized())
             pool.DataArrayInitialize(MagnetCapacity, DataArrayKind::MagnetItems);
         const auto id = pool.DataArrayAllocContiguous<ReserveGoldBlock>(mSeedType == SEED_GOLD_MAGNET ? MagnetRunSize : 1);
         if (!id)
@@ -460,7 +481,6 @@ public:
     void                    MagnetShroomAttactItem(std::int64_t ownerNowNs, Zombie* theZombie);
     void                    UpdateSunShroom(std::int64_t ownerNowNs);
     void                    UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
-    void                    AnimatePumpkin();
     void                    UpdateBlover(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateCactus(std::int64_t ownerNowNs);
     void                    StarFruitFire();
@@ -476,7 +496,6 @@ public:
     void                    UpdateCoffeeBean(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateUmbrella(std::int64_t ownerNowNs);
     void                    EndBlink();
-    void                    AnimateGarlic();
     [[nodiscard]] Pickup*                   FindGoldMagnetTarget(std::int64_t visualNowNs);
     void                    SpikeweedAttack(std::int64_t ownerNowNs);
     void                    ImitaterMorph(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);

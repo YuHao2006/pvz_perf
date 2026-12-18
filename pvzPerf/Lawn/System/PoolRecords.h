@@ -474,7 +474,7 @@ inline size_t MagnetBlockSize(MagnetPool& pool)
 inline void WriteMagnetBlock(MagnetPool& pool, std::span<unsigned char> bytes)
 {
     PoolFields<false> write(bytes.data(), bytes.size());
-    const unsigned next = pool.mBlock ? pool.mNextKey : 1001U;
+    const unsigned next = pool.IsInitialized() ? pool.NextKey() : 1001U;
     write(next);
     VisitMagnetRuns(pool, [&](unsigned id, bool gold, unsigned mask, auto run) {
         const auto tag = static_cast<unsigned char>(mask | (gold ? GoldBlock : 0));
@@ -514,9 +514,9 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
     if (pool)
     {
         pool->DataArrayFreeAll();
-        if (!pool->mBlock && (!bytes.empty() || next != 1001U))
+        if (!pool->IsInitialized() && (!bytes.empty() || next != 1001U))
             pool->DataArrayInitialize(Plant::MagnetCapacity, DataArrayKind::MagnetItems);
-        if (pool->mBlock) pool->mNextKey = next;
+        if (pool->IsInitialized()) pool->RestoreNextKey(next);
     }
     unsigned previousEnd = 0;
     while (!bytes.empty())
@@ -550,7 +550,7 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
                 !std::isfinite(item.mDestOffsetX) || !std::isfinite(item.mDestOffsetY) ||
                 !std::isfinite(item.mVelocityX) || !std::isfinite(item.mVelocityY))
                 return false;
-            if (pool) pool->mBlock[slot + std::countr_zero(mask)] = item;
+            if (pool) (*pool)[slot + std::countr_zero(mask)] = item;
             bytes = bytes.subspan(sizeof(item));
         }
     }

@@ -263,7 +263,7 @@ public:
 	void							UpdateCrazyDave();
 	void							CrazyDaveTalkIndex(int theMessageIndex);
 	void							CrazyDaveTalkMessage(const SexyString& theMessage);
-	void							CrazyDaveTalkMessage(const SexyString& theMessage, const DaveDialogueMetadata& theMetadata);
+	void							CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMetadata& theMetadata);
 	void							CrazyDaveLeave();
 	void							DrawCrazyDave(Graphics* g);
 	void							CrazyDaveDie();

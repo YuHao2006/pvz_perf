@@ -139,7 +139,7 @@ inline void CheckStepActorEvents(LawnApp& app)
             if(type==ZOMBIE_PEA_HEAD)zombie->UpdateZombiePeaHead(1'100'000'000);
             else zombie->UpdateZombieGatlingHead(1'100'000'000);
             int shots=0;Projectile* projectile=nullptr;
-            while(board.IterateProjectiles(projectile))++shots;
+            for (unsigned poolCursor = 0; board.mProjectiles.IterateLive(poolCursor, projectile); )++shots;
             require(shots==(type==ZOMBIE_PEA_HEAD?1:4),
                 "Zombie head lost shots when preparation, firing and expiry crossed together");
             require(zombie->mPhaseCounter.Remaining(1'100'000'000)==TicksToNs(150),

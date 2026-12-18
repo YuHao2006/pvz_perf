@@ -1,6 +1,7 @@
 #include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "platform/ApplicationHost.h"
 #include <thread>
+#include <utility>
 #include <chrono>
 #include <time.h>
 #include <cstdlib>
@@ -2614,12 +2615,25 @@ bool LawnApp::AdvanceCrazyDaveText()
 //0x453DC0
 SexyString LawnApp::GetCrazyDaveText(int theMessageIndex)
 {
-	SexyString aMessage = EntityCrazyDaveText(theMessageIndex);
-	aMessage = TodReplaceString(aMessage, UiTextPlaceholder::PlayerName, mPlayerInfo->mName);
-	aMessage = TodReplaceString(aMessage, UiTextPlaceholder::Money, GetMoneyString(mPlayerInfo->mCoins));
-	int aCost = StoreScreen::GetItemCost(StoreItem::STORE_ITEM_PACKET_UPGRADE);
-	aMessage = TodReplaceString(aMessage, UiTextPlaceholder::UpgradeCost, GetMoneyString(aCost));
-	return aMessage;
+	SexyString message = EntityCrazyDaveText(theMessageIndex);
+	if (message.find(kUiTextPlaceholderMarker) == SexyString::npos)
+		return message;
+
+	auto pos = message.find(UiTextPlaceholderToken(UiTextPlaceholder::PlayerName));
+	if (pos != SexyString::npos)
+		message.replace(pos, kUiTextControlSize, EntityTranslate(mPlayerInfo->mName));
+
+	pos = message.find(UiTextPlaceholderToken(UiTextPlaceholder::Money));
+	if (pos != SexyString::npos)
+		message.replace(pos, kUiTextControlSize, GetMoneyString(mPlayerInfo->mCoins));
+
+	pos = message.find(UiTextPlaceholderToken(UiTextPlaceholder::UpgradeCost));
+	if (pos != SexyString::npos)
+	{
+		const int cost = StoreScreen::GetItemCost(StoreItem::STORE_ITEM_PACKET_UPGRADE);
+		message.replace(pos, kUiTextControlSize, GetMoneyString(cost));
+	}
+	return message;
 }
 
 //0x454070
@@ -2768,8 +2782,7 @@ void LawnApp::CrazyDaveLeave()
 void LawnApp::CrazyDaveTalkIndex(int theMessageIndex)
 {
 	mCrazyDaveMessageIndex = theMessageIndex;
-	SexyString aMessageText = GetCrazyDaveText(theMessageIndex);
-	CrazyDaveTalkMessage(aMessageText, GetDaveDialogueMetadata(theMessageIndex));
+	CrazyDaveTalkMessage(GetCrazyDaveText(theMessageIndex), GetDaveDialogueMetadata(theMessageIndex));
 }
 
 //0x4544A0
@@ -2795,7 +2808,7 @@ void LawnApp::CrazyDaveTalkMessage(const SexyString& theMessage)
 	CrazyDaveTalkMessage(theMessage, DaveDialogueMetadata{});
 }
 
-void LawnApp::CrazyDaveTalkMessage(const SexyString& theMessage, const DaveDialogueMetadata& theMetadata)
+void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMetadata& theMetadata)
 {
 	Reanimation* aCrazyDaveReanim = ReanimationGet(mCrazyDaveReanimID);
 	mCrazyDaveDialogueMetadata = theMetadata;
@@ -3022,7 +3035,7 @@ void LawnApp::CrazyDaveTalkMessage(const SexyString& theMessage, const DaveDialo
 		}
 	}
 
-	mCrazyDaveMessageText = theMessage;
+	mCrazyDaveMessageText = std::move(theMessage);
 }
 
 //0x454ED0

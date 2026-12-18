@@ -4,7 +4,7 @@
 #include "SexyAppFramework/graphics/MemoryImage.h"
 #include "SexyAppFramework/graphics/RenderInterface.h"
 #include "SexyAppFramework/graphics/TextureSource.h"
-#include "SexyAppFramework/graphics/ImageFont.h"
+#include "SexyAppFramework/graphics/FontLayout.h"
 #include "Sexy.TodLib/Reanimator.h"
 #include "Sexy.TodLib/TodParticle.h"
 #include <cmath>
@@ -144,8 +144,8 @@ static_assert(std::is_same_v<decltype(Sexy::TextureRegion::mHeight),int>);
 static_assert(std::is_same_v<decltype(Sexy::CharData::mImageRect),Sexy::TextureRegion>);
 static_assert(std::is_same_v<std::remove_extent_t<decltype(Sexy::ActiveFontLayer::mScaledCharImageRects)>,
     Sexy::TextureRegion>);
-static_assert(std::is_same_v<decltype(Sexy::RenderCommand::mSourceRegion),Sexy::TextureRegion>);
-static_assert(!HasPixelSourceArray<Sexy::RenderCommand>);
+static_assert(sizeof(Sexy::FontLayout::Glyph) == 8);
+static_assert(!HasPixelSourceArray<Sexy::FontLayout::Glyph>);
 static_assert(std::is_same_v<decltype(ReanimatorTransform::mImageSlot), std::uint32_t>);
 static_assert(sizeof(decltype(ReanimatorTransform::mImageSlot)) == sizeof(std::uint32_t));
 static_assert(!HasTrackImageOverride<ReanimatorTrackInstance>);

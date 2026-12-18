@@ -117,8 +117,8 @@ int main(int argc, char** argv)
         Require(gpu.sceneWidth == 800 && gpu.sceneHeight == 600, "Fixture requires 800x600 scene");
         const auto frozenDrawCount = board.mDrawCount;
         const auto clock = board.mLevelTimeNs;
-        const auto plants = board.mPlants.mSize;
-        const auto count = board.mZombies.mSize;
+        const auto plants = board.mPlants.Size();
+        const auto count = board.mZombies.Size();
         Require(plants == 32 && count == 4 * perRow, "Fixture population differs");
         render.Flush();
         render.SetCausticsTimeNs(2'560'000'000ull);
@@ -159,7 +159,7 @@ int main(int argc, char** argv)
                 samples << round << ',' << sample << ',' << measured.first << ',' << measured.second << ',' << plants << ',' << count << '\n';
             }
             Require(gpu.ReadScenePixels() == pixels, "Frozen pixels changed within run");
-            Require(board.mLevelTimeNs == clock && board.mPlants.mSize == plants && board.mZombies.mSize == count, "Frozen state changed");
+            Require(board.mLevelTimeNs == clock && board.mPlants.Size() == plants && board.mZombies.Size() == count, "Frozen state changed");
         }
         samples.close();
         std::printf("PASS frozen DrawScreen 128 warmup, 640 samples, 32 plants, 40 zombies, 800x600; flush/readback excluded\n");
@@ -192,8 +192,8 @@ int main(int argc, char** argv)
         app.mPlayingDemoBuffer = false;
         measure("native_mouse_poll", 1000, [&] { app.SampleNativeMousePosition(); });
         measure("actors_zero_delta", 256, [&] { board.UpdateGameObjects(0); });
-        std::printf("population after phases: %u plants, %u zombies\n", board.mPlants.mSize, board.mZombies.mSize);
-        Require(board.mPlants.mSize == plants && board.mZombies.mSize == count, "Phase population changed");
+        std::printf("population after phases: %u plants, %u zombies\n", board.mPlants.Size(), board.mZombies.Size());
+        Require(board.mPlants.Size() == plants && board.mZombies.Size() == count, "Phase population changed");
         phases.close();
         if (const char* checkpoint = std::getenv("PVZ_AB_ENDLESS"))
         {
@@ -231,7 +231,7 @@ int main(int argc, char** argv)
                             " paused=" + std::to_string(board.mPaused));
                 }
                 replay << second + 1 << ',' << board.mLevelTimeNs << ',' << board.mCurrentWave << ','
-                    << board.mPlants.mSize << ',' << board.mZombies.mSize << ',' << board.mProjectiles.mSize << ','
+                    << board.mPlants.Size() << ',' << board.mZombies.Size() << ',' << board.mProjectiles.Size() << ','
                     << updateUs / 240 << ',' << drawUs / 240 << '\n';
             }
             replay.close();

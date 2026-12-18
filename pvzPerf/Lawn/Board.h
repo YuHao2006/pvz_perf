@@ -23,6 +23,27 @@ using namespace Sexy;
 
 enum class ZombieSide { Normal, Charmed, Both };
 
+// Caller-owned positions into the sorted slot lists. The next slot number
+// lets a scan resume if a callback removes or reuses an earlier entry.
+struct GridItemCursor
+{
+    unsigned position = 0;
+    unsigned nextSlot = 0;
+};
+
+struct ZombieRowCursor
+{
+    unsigned primary = 0;
+    unsigned charmed = 0;
+    unsigned boss = 0;
+    unsigned nextSlot = 0;
+    int rowOffset = 0;
+    // Only the current single-side range segment is borrowed. Both arrays
+    // have fixed storage; the count can change between hits.
+    const uint16_t* slots = nullptr;
+    const uint16_t* count = nullptr;
+};
+
 constexpr ZombieSide DamageSide(unsigned flags)
 {
     return flags & (1u << DAMAGES_ONLY_MINDCONTROLLED) ? ZombieSide::Charmed : ZombieSide::Normal;
@@ -230,7 +251,7 @@ class Board : public Widget, public ButtonListener
     std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> mGridItemCellHeads{};
     std::array<std::int16_t, GRID_ITEM_POOL_CAPACITY> mGridItemCellNext{};
     std::array<std::uint16_t, MAX_GRID_SIZE_Y> mGridItemColumns{};
-    // Only the first mGridItems.mSize slots are live, in ascending order including off-lawn items.
+    // Only the first mGridItems.Size() slots are live, in ascending order including off-lawn items.
     static_assert(GRID_ITEM_POOL_CAPACITY <= UINT8_MAX);
     std::array<std::uint8_t, GRID_ITEM_POOL_CAPACITY> mOccupiedGridItemSlots{};
     void ResetGridItemIndexes();
@@ -508,7 +529,7 @@ public:
 	// 插入、删除和换行同步维护反向下标。装载或重开时从对象池重建。
 	Zombie*							ZombieAtSlot(unsigned int theSlot);
 	unsigned int					ZombieSlotOf(const Zombie* theZombie);
-	bool							IterateZombiesInRow(int theRow, Zombie*& theZombie, ZombieSide side = ZombieSide::Both);
+	bool							IterateZombiesInRow(int theRow, ZombieRowCursor& cursor, Zombie*& theZombie, ZombieSide side = ZombieSide::Both);
 	Plant* FindSpikeweed(Zombie& zombie);
 	Plant* FindProjectilePlant(int row, const Rect& attack, bool pea);
 	Plant* FindAttackPlant(Zombie& attacker, ZombieAttackType attackType, bool squish);
@@ -516,14 +537,28 @@ public:
 	void RegisterCharmedZombie(Zombie* zombie);
 	bool HasCharmedTarget(int row) const;
 	bool TryGetTargetRow(int row, std::span<const uint16_t>& slots, bool targetCharmed) const;
-	// 纯行段（不含侧 Boss；供主动排除 Boss 的裸 row== 查询——用户裁决
-	// 割草机/钉耙/土豆灯偏离 1073，见 Board.cpp 注）
-	bool							IterateZombiesInRowOnly(int theRow, Zombie*& theZombie, ZombieSide side = ZombieSide::Both);
 	// Direct plant and rake queries exclude charmed zombies and bosses.
 	std::span<const uint16_t>        NormalZombieSlotsInRow(int row) const;
+	std::span<const uint16_t>        BossZombieSlots() const;
+	bool                            HasZombieNearScaredyShroom(int row, int x, int y);
 	// 多行区间（行主序 rLo..rHi 各行段 + 尾吐全部侧 Boss；行过滤交循环体
 	// 原样保留的检查——统一候选超集纪律，见 Board.cpp 注）
-	bool							IterateZombiesInRowRange(int theRowLo, int theRowHi, Zombie*& theZombie, ZombieSide side = ZombieSide::Both);
+	bool IterateZombiesInRowRange(int first, int last, ZombieRowCursor& cursor, Zombie*& zombie, ZombieSide side = ZombieSide::Both)
+	{
+		// The last returned slot still occupies its position, so no lookup is needed.
+		const unsigned pos = cursor.primary;
+		if (cursor.count && pos && pos < *cursor.count && cursor.slots[pos - 1] + 1u == cursor.nextSlot)
+		{
+			const unsigned slot = cursor.slots[cursor.primary++];
+			cursor.nextSlot = slot + 1;
+			zombie = &mZombies[slot];
+			return true;
+		}
+		return ResumeZombieRowRange(first, last, cursor, zombie, side);
+	}
+private:
+	bool ResumeZombieRowRange(int first, int last, ZombieRowCursor& cursor, Zombie*& zombie, ZombieSide side);
+public:
 	int                             ZombieRowRangeSize(int first, int last, ZombieSide side = ZombieSide::Both) const;
 	bool							RegisterZombieRowBucket(Zombie* theZombie);
 	void							RemoveZombieRowBucket(Zombie* theZombie);
@@ -559,14 +594,9 @@ public:
 	void							UpdateIce();
 	/*inline*/ bool					CanAddBobSled();
 	int								CountUntriggerLawnMowers();
-	bool							IterateZombies(Zombie*& theZombie);
-	bool							IteratePlants(Plant*& thePlant);
-	bool							IterateProjectiles(Projectile*& theProjectile);
-	bool							IteratePickups(Pickup*& thePickup);
-	bool							IterateLawnMowers(LawnMower*& theLawnMower);
-	bool							IterateParticles(TodParticleCluster*& theParticle);
-	bool							IterateReanimations(Reanimation*& theReanimation);
-	bool							IterateGridItems(GridItem*& theGridItem);
+	bool							IterateParticles(unsigned& cursor, TodParticleCluster*& theParticle);
+	bool							IterateReanimations(unsigned& cursor, Reanimation*& theReanimation);
+	bool							IterateGridItems(GridItemCursor& cursor, GridItem*& theGridItem);
 	/*inline*/ Zombie*				AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave);
 	/*inline*/ bool					IsPoolSquare(int theGridX, int theGridY);
 	void							PickZombieWaves();

@@ -370,7 +370,7 @@ public:
     TodParticleCluster& At(unsigned slot) const;
     unsigned ID(const TodParticleCluster* cluster) const;
     TodParticleCluster* Find(unsigned id) const;
-    bool IterateNext(TodParticleCluster*& cluster) const;
+    bool IterateNext(unsigned& cursor, TodParticleCluster*& cluster) const;
     TodParticleCluster* Allocate(unsigned capacity);
     void Free(TodParticleCluster* cluster);
     void Reset();
@@ -657,7 +657,7 @@ public:
 
 inline TodParticleCluster& ParticleClusterIndex::At(unsigned slot) const
 {
-    return mPool.mBlock[Head(slot)].mGroup;
+    return mPool[Head(slot)].mGroup;
 }
 
 inline unsigned ParticleClusterIndex::ID(const TodParticleCluster* cluster) const

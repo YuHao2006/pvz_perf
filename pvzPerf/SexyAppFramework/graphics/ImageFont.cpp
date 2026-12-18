@@ -1,4 +1,5 @@
 #include "ImageFont.h"
+#include "FontLayout.h"
 #include "Graphics.h"
 #include "Image.h"
 #include "SexyAppBase.h"
@@ -1447,11 +1448,13 @@ ImageFont::ImageFont(const ImageFont& theImageFont) :
 	mPointSize(theImageFont.mPointSize),
 	mTagIds(theImageFont.mTagIds),
 	mActiveListValid(theImageFont.mActiveListValid),
+	mLayersInDrawOrder(theImageFont.mLayersInDrawOrder),
 	mScale(theImageFont.mScale),
 	mForceScaledImagesWhite(theImageFont.mForceScaledImagesWhite)
 {
 	if (mActiveListValid)
 	{
+		mActiveLayerList.reserve(theImageFont.mActiveLayerList.size());
 		for (const ActiveFontLayer& aLayer : theImageFont.mActiveLayerList)
 			mActiveLayerList.emplace_back(aLayer);
 	}
@@ -1500,6 +1503,10 @@ void ImageFont::GenerateActiveFontLayers()
 		return;
 
 	mActiveLayerList.clear();
+	// Growing the vector mid-build would copy already prepared GPU images.
+	mActiveLayerList.reserve(mFontData->mFontLayerList.size());
+	mLayersInDrawOrder = true;
+	int previousOrder = -1;
 
 	unsigned int i;
 
@@ -1534,6 +1541,19 @@ void ImageFont::GenerateActiveFontLayers()
 
 			if (active)
 			{
+				// Layer-major submission is stable only for strictly separated layers.
+				const auto order = FontLayout::Order(*aFontLayer, aFontLayer->mCharData[0]);
+				if (order <= previousOrder)
+					mLayersInDrawOrder = false;
+				for (const auto& glyph : aFontLayer->mCharData)
+				{
+					if (FontLayout::Order(*aFontLayer, glyph) != order)
+					{
+						mLayersInDrawOrder = false;
+						break;
+					}
+				}
+				previousOrder = order;
 				mActiveLayerList.emplace_back();
 
 				ActiveFontLayer* anActiveFontLayer = &mActiveLayerList.back();
@@ -1744,254 +1764,41 @@ int ImageFont::CharWidth(SexyChar theChar)
 }
 
 CritSect gRenderCritSec;
-static const int POOL_SIZE = 4096;
-static RenderCommand gRenderCommandPool[POOL_SIZE];
-static RenderCommand* gRenderTail[256];
-static RenderCommand* gRenderHead[256];
-
 void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, const SexyString& theString, const Color& theColor, RectList* theDrawnAreas, int* theWidth)
 {
-	AutoCrit anAutoCrit(gRenderCritSec);
-
-	int aPoolIdx;
-
-	for (aPoolIdx = 0; aPoolIdx < 256; aPoolIdx++)
-	{
-		gRenderHead[aPoolIdx] = NULL;
-		gRenderTail[aPoolIdx] = NULL;
-	}
-
-	// int aXPos = theX; // unused
-
-	if (theDrawnAreas != NULL)
+	AutoCrit lock(gRenderCritSec);
+	if (theDrawnAreas)
 		theDrawnAreas->clear();
-
-
-	/*if (theDrawnArea != NULL)
-		*theDrawnArea = Rect(0, 0, 0, 0);*/
-
 	if (!mFontData->mInitialized)
 	{
-		if (theWidth != NULL)
+		if (theWidth)
 			*theWidth = 0;
 		return;
 	}
 
 	Prepare();
-
-	bool colorizeImages = g->mColorizeImages;
+	const bool colorize = g->mColorizeImages;
+	const bool linear = g->mLinearBlend;
+	const Color color = g->mColor;
+	const int mode = g->mDrawMode;
 	g->mColorizeImages = true;
+	g->mLinearBlend = false; // Keep bitmap glyphs point-sampled.
 
-	int aCurXPos = theX;
-	int aCurPoolIdx = 0;
+	const int width = FontLayout::DrawText<false>(*this, theString, theColor, theX, theY, theDrawnAreas,
+		[&](const FontLayout::Layer& layer, Point pos, const TextureRegion& region) {
+			const int layerMode = layer.active->mBaseFontLayer->mDrawMode;
+			g->mDrawMode = layerMode == -1 ? mode : layerMode;
+			g->mColor = layer.color;
+			if (layer.active->mScaledImage)
+				g->DrawImage(layer.active->mScaledImage, pos.mX, pos.mY, region);
+		});
 
-	for (unsigned int aCharNum = 0; aCharNum < theString.length(); aCharNum++)
-	{
-		SexyChar aChar = GetMappedChar(theString[aCharNum]);//mFontData->mCharMap[(uchar) theString[aCharNum]];
-
-		SexyChar aNextChar = 0;
-		if (aCharNum < theString.length() - 1)
-			aNextChar = GetMappedChar(theString[aCharNum + 1]);//mFontData->mCharMap[(uchar) theString[aCharNum+1]];
-
-		int aMaxXPos = aCurXPos;
-
-		ActiveFontLayerList::iterator anItr = mActiveLayerList.begin();
-		while (anItr != mActiveLayerList.end())
-		{
-			ActiveFontLayer* anActiveFontLayer = &*anItr;
-
-			int aLayerXPos = aCurXPos;
-
-			int anImageX;
-			int anImageY;
-			int aCharWidth;
-			int aSpacing;
-
-			int aLayerPointSize = anActiveFontLayer->mBaseFontLayer->mPointSize;
-
-			double aScale = mScale;
-			if (aLayerPointSize != 0)
-				aScale *= (float)mPointSize / (float)aLayerPointSize;
-
-			if (aScale == 1.0)
-			{
-				//anImageX = aLayerXPos + anActiveFontLayer->mBaseFontLayer->mOffset.mX + anActiveFontLayer->mBaseFontLayer->mCharData[(uchar) aChar].mOffset.mX;
-				//anImageY = theY - (anActiveFontLayer->mBaseFontLayer->mAscent - anActiveFontLayer->mBaseFontLayer->mOffset.mY - anActiveFontLayer->mBaseFontLayer->mCharData[(uchar) aChar].mOffset.mY);
-				//aCharWidth = anActiveFontLayer->mBaseFontLayer->mCharData[(uchar) aChar].mWidth;				
-				anImageX = aLayerXPos + anActiveFontLayer->mBaseFontLayer->mOffset.mX + anActiveFontLayer->mBaseFontLayer->GetCharData(aChar)->mOffset.mX;
-				anImageY = theY - (anActiveFontLayer->mBaseFontLayer->mAscent - anActiveFontLayer->mBaseFontLayer->mOffset.mY - anActiveFontLayer->mBaseFontLayer->GetCharData(aChar)->mOffset.mY);
-				aCharWidth = anActiveFontLayer->mBaseFontLayer->GetCharData(aChar)->mWidth;
-
-				if (aNextChar != 0)
-				{
-					//aSpacing = anActiveFontLayer->mBaseFontLayer->mSpacing + 
-				   //	 anActiveFontLayer->mBaseFontLayer->mCharData[(uchar) aChar].mKerningOffsets[(uchar) aNextChar];
-					aSpacing = anActiveFontLayer->mBaseFontLayer->mSpacing +
-						anActiveFontLayer->mBaseFontLayer->GetCharData(aChar)->GetKerning(aNextChar);
-				}
-				else
-					aSpacing = 0;
-			}
-			else
-			{
-				//anImageX = aLayerXPos + (int) ((anActiveFontLayer->mBaseFontLayer->mOffset.mX + anActiveFontLayer->mBaseFontLayer->mCharData[(uchar) aChar].mOffset.mX) * aScale);
-				//anImageY = theY - (int) ((anActiveFontLayer->mBaseFontLayer->mAscent - anActiveFontLayer->mBaseFontLayer->mOffset.mY - anActiveFontLayer->mBaseFontLayer->mCharData[(uchar) aChar].mOffset.mY) * aScale);
-				//aCharWidth = (anActiveFontLayer->mBaseFontLayer->mCharData[(uchar) aChar].mWidth * aScale);
-				anImageX = aLayerXPos + (int)((anActiveFontLayer->mBaseFontLayer->mOffset.mX + anActiveFontLayer->mBaseFontLayer->GetCharData(aChar)->mOffset.mX) * aScale);
-				anImageY = theY - (int)((anActiveFontLayer->mBaseFontLayer->mAscent - anActiveFontLayer->mBaseFontLayer->mOffset.mY - anActiveFontLayer->mBaseFontLayer->GetCharData(aChar)->mOffset.mY) * aScale);
-				aCharWidth = (anActiveFontLayer->mBaseFontLayer->GetCharData(aChar)->mWidth * aScale);
-
-				if (aNextChar != 0)
-				{
-					//aSpacing = (int) ((anActiveFontLayer->mBaseFontLayer->mSpacing + 
-					//	 anActiveFontLayer->mBaseFontLayer->mCharData[(uchar) aChar].mKerningOffsets[(uchar) aNextChar]) * aScale);
-					aSpacing = (int)((anActiveFontLayer->mBaseFontLayer->mSpacing +
-						anActiveFontLayer->mBaseFontLayer->GetCharData(aChar)->GetKerning(aNextChar)) * aScale);
-				}
-				else
-					aSpacing = 0;
-			}
-
-			Color aColor;
-			aColor.mRed = std::min((theColor.mRed * anActiveFontLayer->mBaseFontLayer->mColorMult.mRed / 255) + anActiveFontLayer->mBaseFontLayer->mColorAdd.mRed, 255);
-			aColor.mGreen = std::min((theColor.mGreen * anActiveFontLayer->mBaseFontLayer->mColorMult.mGreen / 255) + anActiveFontLayer->mBaseFontLayer->mColorAdd.mGreen, 255);
-			aColor.mBlue = std::min((theColor.mBlue * anActiveFontLayer->mBaseFontLayer->mColorMult.mBlue / 255) + anActiveFontLayer->mBaseFontLayer->mColorAdd.mBlue, 255);
-			aColor.mAlpha = std::min((theColor.mAlpha * anActiveFontLayer->mBaseFontLayer->mColorMult.mAlpha / 255) + anActiveFontLayer->mBaseFontLayer->mColorAdd.mAlpha, 255);
-
-			//int anOrder = anActiveFontLayer->mBaseFontLayer->mBaseOrder + anActiveFontLayer->mBaseFontLayer->mCharData[(uchar) aChar].mOrder;
-			int anOrder = anActiveFontLayer->mBaseFontLayer->mBaseOrder + anActiveFontLayer->mBaseFontLayer->GetCharData(aChar)->mOrder;
-
-			if (aCurPoolIdx >= POOL_SIZE)
-				break;
-
-			RenderCommand* aRenderCommand = &gRenderCommandPool[aCurPoolIdx++];
-
-			aRenderCommand->mImage = anActiveFontLayer->mScaledImage;
-			aRenderCommand->mColor = aColor;
-			aRenderCommand->mDest[0] = anImageX;
-			aRenderCommand->mDest[1] = anImageY;
-			aRenderCommand->mSourceRegion = anActiveFontLayer->mScaledCharImageRects[static_cast<std::size_t>(static_cast<unsigned char>(aChar))];
-			aRenderCommand->mMode = anActiveFontLayer->mBaseFontLayer->mDrawMode;
-			aRenderCommand->mNext = NULL;
-
-			int anOrderIdx = std::min(std::max(anOrder + 128, 0), 255);
-
-			if (gRenderTail[anOrderIdx] == NULL)
-			{
-				gRenderTail[anOrderIdx] = aRenderCommand;
-				gRenderHead[anOrderIdx] = aRenderCommand;
-			}
-			else
-			{
-				gRenderTail[anOrderIdx]->mNext = aRenderCommand;
-				gRenderTail[anOrderIdx] = aRenderCommand;
-			}
-
-			//aRenderCommandMap.insert(RenderCommandMap::value_type(aPriority, aRenderCommand));
-
-			/*int anOldDrawMode = g->mDrawMode;
-			if (anActiveFontLayer->mBaseFontLayer->mDrawMode != -1)
-				g->mDrawMode = anActiveFontLayer->mBaseFontLayer->mDrawMode;
-			Color anOrigColor = g->mColor;
-			g->mColor = aColor;
-			if (anActiveFontLayer->mScaledImage != NULL)
-				g->DrawImage(anActiveFontLayer->mScaledImage, anImageX, anImageY, anActiveFontLayer->mScaledCharImageRects[static_cast<std::size_t>(static_cast<unsigned char>(aChar))]);
-			g->mColor = anOrigColor;
-			g->mDrawMode = anOldDrawMode;*/
-
-			if (theDrawnAreas != NULL)
-			{
-				//Rect aDestRect = Rect(anImageX, anImageY, anActiveFontLayer->mScaledCharImageRects[(uchar) aChar].mWidth, anActiveFontLayer->mScaledCharImageRects[(uchar) aChar].mHeight);
-				Rect aDestRect(anImageX, anImageY, anActiveFontLayer->mScaledCharImageRects[static_cast<std::size_t>(static_cast<unsigned char>(aChar))].mWidth, anActiveFontLayer->mScaledCharImageRects[static_cast<std::size_t>(static_cast<unsigned char>(aChar))].mHeight);
-
-				theDrawnAreas->push_back(aDestRect);
-
-				/*if (theDrawnArea->mWidth == 0)
-					*theDrawnArea = theDestRect;
-				else
-				{
-					if (theDestRect.mX < theDrawnArea->mX)
-					{
-						int aDiff = theDestRect.mX - theDrawnArea->mX;
-						theDrawnArea->mX += aDiff;
-						theDrawnArea->mWidth += aDiff;
-					}
-
-					if (theDestRect.mX + theDestRect.mWidth > theDrawnArea->mX + theDrawnArea->mWidth)
-						theDrawnArea->mWidth = theDestRect.mX + theDestRect.mWidth - theDrawnArea->mX;
-
-					if (theDestRect.mY < theDrawnArea->mY)
-					{
-						int aDiff = theDestRect.mY - theDrawnArea->mY;
-						theDrawnArea->mY += aDiff;
-						theDrawnArea->mHeight += aDiff;
-					}
-
-					if (theDestRect.mY + theDestRect.mHeight > theDrawnArea->mY + theDrawnArea->mHeight)
-						theDrawnArea->mHeight = theDestRect.mY + theDestRect.mHeight - theDrawnArea->mY;
-				}*/
-			}
-
-			aLayerXPos += aCharWidth + aSpacing;
-
-			if (aLayerXPos > aMaxXPos)
-				aMaxXPos = aLayerXPos;
-
-			++anItr;
-		}
-
-		aCurXPos = aMaxXPos;
-	}
-
-	if (theWidth != NULL)
-		*theWidth = aCurXPos - theX;
-
-	Color anOrigColor = g->mColor;
-	const bool anOldLinearBlend = g->mLinearBlend;
-	// Bitmap font glyphs must be point-sampled; linear filtering makes thin
-	// strokes and the sun counter hard to read (blurry / faint).
-	g->mLinearBlend = false;
-
-	for (aPoolIdx = 0; aPoolIdx < 256; aPoolIdx++)
-	{
-		RenderCommand* aRenderCommand = gRenderHead[aPoolIdx];
-
-		while (aRenderCommand != NULL)
-		{
-			int anOldDrawMode = g->mDrawMode;
-			if (aRenderCommand->mMode != -1)
-				g->mDrawMode = aRenderCommand->mMode;
-			g->mColor = Color(aRenderCommand->mColor);
-			if (aRenderCommand->mImage != NULL)
-				g->DrawImage(aRenderCommand->mImage, aRenderCommand->mDest[0], aRenderCommand->mDest[1], aRenderCommand->mSourceRegion);
-			g->mDrawMode = anOldDrawMode;
-
-			aRenderCommand = aRenderCommand->mNext;
-		}
-	}
-
-	g->mColor = anOrigColor;
-	g->mLinearBlend = anOldLinearBlend;
-
-	/*RenderCommandMap::iterator anItr = aRenderCommandMap.begin();
-	while (anItr != aRenderCommandMap.end())
-	{
-		RenderCommand* aRenderCommand = &anItr->second;
-
-		int anOldDrawMode = g->mDrawMode;
-		if (aRenderCommand->mMode != -1)
-			g->mDrawMode = aRenderCommand->mMode;
-		Color anOrigColor = g->mColor;
-		g->mColor = aRenderCommand->mColor;
-		if (aRenderCommand->mImage != NULL)
-			g->DrawImage(aRenderCommand->mImage, aRenderCommand->mDest.mX, aRenderCommand->mDest.mY, aRenderCommand->mSrc);
-		g->mColor = anOrigColor;
-		g->mDrawMode = anOldDrawMode;
-
-		++anItr;
-	}*/
-
-	g->mColorizeImages = colorizeImages;
+	if (theWidth)
+		*theWidth = width;
+	g->mDrawMode = mode;
+	g->mColor = color;
+	g->mLinearBlend = linear;
+	g->mColorizeImages = colorize;
 }
 
 void ImageFont::DrawString(Graphics* g, int theX, int theY, const SexyString& theString, const Color& theColor, const Rect& theClipRect)

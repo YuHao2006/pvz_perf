@@ -1058,7 +1058,7 @@ void CreditScreen::Draw(Graphics* destination)
     aCreditsReanim->DrawRenderGroup(g, 3);
 
     TodParticleCluster* aParticle = nullptr;
-    while (mApp->mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(aParticle))
+    for (unsigned poolCursor = 0; mApp->mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(poolCursor, aParticle); )
     {
         if (!aParticle->mIsAttachment && !aParticle->mDead)
         {
@@ -1408,7 +1408,7 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         if ((aCreditsReanim->TimedEventCount(336, aFrameCount) != 0))
         {
             TodParticleCluster* aParticle = nullptr;
-            while (mApp->mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(aParticle))
+            for (unsigned poolCursor = 0; mApp->mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(poolCursor, aParticle); )
             {
                 if (aParticle->mEffectType == ParticleEffect::PARTICLE_MELONSPLASH)
                 {

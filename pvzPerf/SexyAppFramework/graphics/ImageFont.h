@@ -1,5 +1,6 @@
 #pragma once
 #include "Font.h"
+#include <list>
 #include <vector>
 #if defined(SEXY_FONT_TEXT_COMPAT_TEST_ONLY)
 #include "misc/DescParser.h"
@@ -82,7 +83,7 @@ typedef std::list<FontLayer> FontLayerList;
 #if defined(SEXY_FONT_TEXT_COMPAT_TEST_ONLY)
 typedef std::map<std::string, FontLayer*> FontLayerMap;
 #endif
-typedef std::list<Rect> RectList;
+typedef std::vector<Rect> RectList;
 
 class FontData
 #if defined(SEXY_FONT_TEXT_COMPAT_TEST_ONLY)
@@ -139,21 +140,7 @@ public:
 	~ActiveFontLayer();
 };
 
-typedef std::list<ActiveFontLayer> ActiveFontLayerList;
-
-class RenderCommand
-{
-public:
-	Image*					mImage;
-	int						mDest[2];
-	TextureRegion			mSourceRegion;
-	int						mMode;
-	Color					mColor;
-	bool					mUseAlphaCorrection;
-	RenderCommand*			mNext;
-};
-
-typedef std::multimap<int, RenderCommand> RenderCommandMap;
+typedef std::vector<ActiveFontLayer> ActiveFontLayerList;
 
 class ImageFont : public _Font
 {
@@ -163,6 +150,7 @@ public:
 	std::vector<unsigned>	mTagIds;
 
 	bool					mActiveListValid;
+	bool					mLayersInDrawOrder = true;
 	ActiveFontLayerList		mActiveLayerList;
 	double					mScale;
 	bool					mForceScaledImagesWhite;

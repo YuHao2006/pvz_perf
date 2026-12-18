@@ -61,7 +61,7 @@ void CheckBuddyRuns()
 {
 	using Pool = DataArray<RunItem, 2048, 2048>;
 	static_assert(std::is_same_v<Pool::FreeStorage, DataArrayBuddy<2048>>);
-	static_assert(std::is_same_v<decltype(Pool::mBlock), RunItem*>);
+	static_assert(std::is_same_v<Pool::value_type*, RunItem*>);
 	Pool pool;
 	pool.DataArrayInitialize(2048, DataArrayKind::Attachments);
 	Require(pool.Kind() == DataArrayKind::Attachments);
@@ -72,7 +72,7 @@ void CheckBuddyRuns()
 	const unsigned saved = (42U << 16) | 63U;
 	Require(pool.DataArrayRestoreContiguous(saved, 16));
 	Require(!pool.DataArrayRestoreContiguous(saved - 7, 8));
-	Require(pool.DataArrayTryToGet(saved) && pool.mSize == 16 && pool.mNextKey == 1001);
+	Require(pool.DataArrayTryToGet(saved) && pool.Size() == 16 && pool.NextKey() == 1001);
 	Require(pool.DataArrayFreeContiguous(saved));
 	Require(!pool.DataArrayFreeContiguous(saved));
 
@@ -88,7 +88,7 @@ void CheckBuddyRuns()
 	Require(!pool.DataArrayAllocContiguous(2));
 	for (unsigned i = 1; i < ids.size(); i += 2)
 		Require(pool.DataArrayFreeContiguous(ids[i]));
-	Require(!RunItem::live && !pool.mSize);
+	Require(!RunItem::live && !pool.Size());
 
 	RunItem::failAt = 3;
 	try
@@ -98,7 +98,7 @@ void CheckBuddyRuns()
 	}
 	catch (const std::runtime_error&)
 	{
-		Require(!pool.mSize && !RunItem::live);
+		Require(!pool.Size() && !RunItem::live);
 	}
 	RunItem::failAt = -1;
 	Require(pool.DataArrayAllocContiguous(2048));
@@ -133,7 +133,7 @@ void CheckPartialBuddyTail()
 	{
 		for (unsigned count : {16U, 16U, 4U, 1U})
 			Require(pool.DataArrayAllocContiguous(count));
-		Require(pool.mSize == 37 && !pool.DataArrayAllocContiguous(1));
+		Require(pool.Size() == 37 && !pool.DataArrayAllocContiguous(1));
 		pool.DataArrayFreeAll();
 		Require(!RunItem::live);
 	}
@@ -150,16 +150,16 @@ void CheckRunAccess()
 	pool.DataArrayInitialize(32);
 	const auto id = pool.DataArrayAllocContiguous(8);
 	auto slots = pool.DataArrayRun(id);
-	Require(slots.size() == 8 && slots.data() == pool.mBlock + (id & DATA_ARRAY_INDEX_MASK));
+	Require(slots.size() == 8 && slots.data() == &pool[id & DATA_ARRAY_INDEX_MASK]);
 	Require(pool.DataArrayRun(id + 1).empty());
 	pool.DataArrayRunItem(slots.front(), 7).value = 9;
 	Require(slots.back().value == 9);
 	Require(pool.DataArrayFreeContiguous(id));
-	Require(!pool.mSize && pool.DataArrayRun(id).empty());
+	Require(!pool.Size() && pool.DataArrayRun(id).empty());
 	const auto replacement = pool.DataArrayAllocContiguous(8);
 	Require(pool.DataArrayRun(id).empty() && pool.DataArrayRun(replacement).size() == 8);
 	Require(!pool.DataArrayFreeContiguous(id));
-	Require(pool.mSize == 8);
+	Require(pool.Size() == 8);
 }
 
 void CheckCappedBuddy()
@@ -187,11 +187,11 @@ void CheckBuddyRunIDs()
 	DataArray<RunItem, 128, 128> pool;
 	pool.DataArrayInitialize(128);
 	const unsigned restored = (42U << 16) | 62U;
-	Require(pool.DataArrayRestoreContiguous(restored, 5) == &pool.mBlock[62]);
+	Require(pool.DataArrayRestoreContiguous(restored, 5) == &pool[62]);
 	Require(!pool.DataArrayRestoreContiguous(restored - 1, 2));
 	Require(!pool.DataArrayRestoreContiguous(restored + 3, 2));
 	Require(!pool.DataArrayRestoreContiguous(0, 1) && !pool.DataArrayRestoreContiguous(restored, 100));
-	Require(pool.mSize == 5 && pool.mNextKey == 1001 && pool.mFreeSlots.mEnd[62] == 67);
+	Require(pool.Size() == 5 && pool.NextKey() == 1001 && pool.DataArrayRun(restored).size() == 5);
 	Require(pool.DataArrayFreeContiguous(restored));
 	Require(!pool.DataArrayAllocContiguous(0));
 	Require(!pool.DataArrayAllocContiguous(256));
@@ -199,25 +199,26 @@ void CheckBuddyRunIDs()
 	const unsigned middle = pool.DataArrayAllocContiguous(32);
 	const unsigned last = pool.DataArrayAllocContiguous(32);
 	Require(first == (1001U << 16) && middle == ((1002U << 16) | 64));
-	Require(pool.mSize == 128 && RunItem::live == 128 && !pool.DataArrayAllocContiguous(1));
-	Require(pool.mFreeSlots.mEnd[64] == 96 && pool.mFreeSlots.mEnd[96] == 128);
-	Require(pool.DataArrayGetID(&pool.mBlock[64]) == middle);
+	Require(pool.Size() == 128 && RunItem::live == 128 && !pool.DataArrayAllocContiguous(1));
+	Require(pool.DataArrayRun(middle).size() == 32 && pool.DataArrayRun(last).size() == 32);
+	Require(pool.DataArrayGetID(&pool[64]) == middle);
 	for (unsigned i = 65; i < 96; ++i)
-		Require(pool.mFreeSlots.mEnd[i] == 0 && pool.mGeneration[i] == 0);
+		Require(pool.DataArrayRun(middle + i - 64).empty() && (pool.PackedID(i) & DATA_ARRAY_KEY_MASK) == 0);
 	Require(!pool.DataArrayFreeContiguous(middle + 1));
 	Require(pool.DataArrayFreeContiguous(middle) && !pool.DataArrayFreeContiguous(middle));
 	Require(!pool.DataArrayAllocContiguous(64));
 	Require(pool.DataArrayFreeContiguous(last));
-	Require(pool.ScanEnd() == 64 && pool.mMaxUsedCount == 128);
+	Require(pool.ScanEnd() == 64 && pool.AllocationEnd() == 128);
 	const unsigned merged = pool.DataArrayAllocContiguous(64);
 	Require((merged & DATA_ARRAY_INDEX_MASK) == 64 && !pool.DataArrayTryToGet(middle));
-	Require(!pool.DataArrayFreeContiguous(middle) && pool.mFreeSlots.mEnd[64] == 128);
+	Require(!pool.DataArrayFreeContiguous(middle) && pool.DataArrayRun(merged).size() == 64);
 	RunItem* item = nullptr;
-	Require(pool.IterateNext(item) && item == pool.DataArrayTryToGet(first));
-	Require(pool.IterateNext(item) && item == pool.DataArrayTryToGet(merged));
-	Require(!pool.IterateNext(item));
+	unsigned scanCursor = 0;
+	Require(pool.IterateNext(scanCursor, item) && item == pool.DataArrayTryToGet(first));
+	Require(pool.IterateNext(scanCursor, item) && item == pool.DataArrayTryToGet(merged));
+	Require(!pool.IterateNext(scanCursor, item));
 	pool.DataArrayFreeAll();
-	Require(!RunItem::live && !pool.mSize && !pool.mMaxUsedCount);
+	Require(!RunItem::live && !pool.Size() && !pool.AllocationEnd());
 	RunItem::failAt = 64;
 	try
 	{
@@ -226,7 +227,7 @@ void CheckBuddyRunIDs()
 	}
 	catch (const std::runtime_error&)
 	{
-		Require(!RunItem::live && !pool.mSize && !pool.mMaxUsedCount);
+		Require(!RunItem::live && !pool.Size() && !pool.AllocationEnd());
 	}
 	RunItem::failAt = -1;
 	Require(pool.DataArrayAllocContiguous(128) && RunItem::live == 128);
@@ -239,8 +240,8 @@ void CheckLayout()
 {
 	using SmallPool = DataArray<T, 32>;
 	static_assert(std::is_same_v<typename SmallPool::FreeStorage, std::array<unsigned short, 33>>);
-	static_assert(std::is_same_v<decltype(SmallPool::mBlock), T*>);
-	static_assert(std::is_same_v<decltype(SmallPool::mGeneration), std::array<std::uint16_t, 32>>);
+	static_assert(std::is_same_v<typename SmallPool::value_type*, T*>);
+	static_assert(std::is_standard_layout_v<SmallPool>);
 }
 
 void CheckTrimPolicies()
@@ -256,26 +257,52 @@ void CheckTrimPolicies()
 	compact.DataArrayInitialize(16);
 	for (unsigned i = 0; i < 16; ++i)
 		compact.DataArrayAlloc();
-	compact.DataArrayFree(&compact.mBlock[0]);
+	compact.DataArrayFree(&compact[0]);
 	for (unsigned i = 4; i < 16; ++i)
-		compact.DataArrayFree(&compact.mBlock[i]);
-	Require(compact.ScanEnd() == 4 && compact.mMaxUsedCount == 16);
-	compact.DataArrayFree(&compact.mBlock[1]);
-	compact.DataArrayFree(&compact.mBlock[3]);
-	Require(compact.ScanEnd() == 3 && compact.mMaxUsedCount == 3 && compact.mFreeCount == 2);
-	Require(compact.DataArrayAlloc() == &compact.mBlock[1]);
-	Require(compact.DataArrayAlloc() == &compact.mBlock[0]);
-	Require(compact.DataArrayAlloc() == &compact.mBlock[3]);
+		compact.DataArrayFree(&compact[i]);
+	Require(compact.ScanEnd() == 4 && compact.AllocationEnd() == 16);
+	compact.DataArrayFree(&compact[1]);
+	compact.DataArrayFree(&compact[3]);
+	Require(compact.ScanEnd() == 3 && compact.AllocationEnd() == 3 && compact.FreeSlots().size() == 2);
+	Require(compact.DataArrayAlloc() == &compact[1]);
+	Require(compact.DataArrayAlloc() == &compact[0]);
+	Require(compact.DataArrayAlloc() == &compact[3]);
 
 	DataArray<Item, 16, 8, PoolTrimPolicy::Compact> runs;
 	runs.DataArrayInitialize(16);
 	const auto first = runs.DataArrayAllocContiguous(8, 2);
 	const auto last = runs.DataArrayAllocContiguous(8);
 	Require(first && last && runs.DataArrayFreeContiguous(last));
-	Require(runs.ScanEnd() == 8 && runs.mMaxUsedCount == 16);
+	Require(runs.ScanEnd() == 8 && runs.AllocationEnd() == 16);
 	runs.DataArraySplitContiguous(first);
-	Require(runs.ScanEnd() == 2 && runs.mMaxUsedCount == 2);
+	Require(runs.ScanEnd() == 2 && runs.AllocationEnd() == 2);
 	Require(runs.DataArrayAllocContiguous(8) && runs.ScanEnd() == 16);
+}
+
+void CheckIndexed()
+{
+	DataArray<Item, 8> pool;
+	pool.DataArrayInitialize(8);
+	auto* first = pool.DataArrayAlloc();
+	auto* gap = pool.DataArrayAlloc();
+	auto* last = pool.DataArrayAlloc();
+	pool.DataArrayFree(gap);
+	const std::uint16_t slots[] = {2, 0, 2};
+	static_assert(std::is_same_v<decltype(pool[0]), Item&>);
+	auto items = pool.Indexed(slots);
+	Require(items.size() == 3 && &items[0] == last && &items[1] == first);
+	for (auto& item : items)
+		++item.value;
+	const auto& readOnly = pool;
+	static_assert(std::is_same_v<decltype(readOnly[0]), const Item&>);
+	Require(&readOnly[2] == last && &pool[0] == first);
+	static_assert(std::is_same_v<decltype(readOnly.Indexed(slots)[0]), const Item&>);
+	Require(readOnly.Indexed({}).empty());
+	struct Draw { std::uint16_t position, slot; };
+	const Draw draws[] = {{1, 2}, {3, 0}};
+	auto projected = readOnly.Indexed(draws | std::views::transform(&Draw::slot));
+	Require(projected.size() == 2 && &projected[0] == last && &projected[1] == first);
+	Require(first->value == 18 && last->value == 19);
 }
 
 void CheckCursor()
@@ -303,6 +330,7 @@ int main()
 {
 	CheckTrimPolicies();
 	CheckCursor();
+	CheckIndexed();
 	CheckLayout<Item>();
 	CheckBuddyRunIDs();
 	CheckBuddyRuns();
@@ -319,7 +347,7 @@ int main()
 	}
 	catch (const std::length_error&)
 	{
-		Require(!pool.mBlock);
+		Require(!pool.IsInitialized());
 	}
 	pool.DataArrayInitialize(8);
 	Item* first = pool.DataArrayAlloc();
@@ -331,38 +359,34 @@ int main()
 	Require(pool.DataArrayTryToGet(secondID) == second);
 	pool.DataArrayFree(first);
 	Require(pool.DataArrayTryToGet(firstID) == nullptr);
-	Require(pool.LegacyFreeHead() == 0 && pool.mGeneration[0] == 0);
+	Require(pool.LegacyFreeHead() == 0 && (pool.PackedID(0) & DATA_ARRAY_KEY_MASK) == 0);
 	Item* reused = pool.DataArrayAlloc();
 	Require(reused == first && reused->value == 17);
 	Require(pool.DataArrayGetID(reused) == (1003U << 16));
 	Item* current = nullptr;
-	Require(pool.IterateNext(current) && current == reused);
-	Require(pool.IterateNext(current) && current == second);
-	Require(!pool.IterateNext(current));
-	pool.mNextKey = 65535;
+	unsigned scanCursor = 0;
+	Require(pool.IterateNext(scanCursor, current) && current == reused);
+	Require(pool.IterateNext(scanCursor, current) && current == second);
+	Require(!pool.IterateNext(scanCursor, current));
+	pool.RestoreNextKey(65535);
 	Item* lastGeneration = pool.DataArrayAlloc();
 	Require(pool.DataArrayGetID(lastGeneration) == 0xffff0002U);
-	Require(pool.mNextKey == 1);
+	Require(pool.NextKey() == 1);
 	Item* wrapped = pool.DataArrayAlloc();
 	Require(pool.DataArrayGetID(wrapped) == 0x00010003U);
 
-	pool.DataArrayFreeAll();
-	pool.mMaxUsedCount = 3;
-	pool.mSize = 2;
+	pool.BeginLoad(3, pool.NextKey());
 	Require(pool.DataArrayPrepareItemForLoad(0, 0x12340000U) != nullptr);
 	Require(pool.DataArrayPrepareItemForLoad(1, 3U) == nullptr);
 	Require(pool.DataArrayPrepareItemForLoad(2, 0xabcd0002U) != nullptr);
 	Require(pool.PackedID(0) == 0x12340000U);
-	Require(!pool.mGeneration[1]);
+	Require(!(pool.PackedID(1) & DATA_ARRAY_KEY_MASK));
 	Require(pool.PackedID(2) == 0xabcd0002U);
 	pool.DataArrayRepairAfterFailedLoad();
-	Require(pool.mSize == 2 && pool.LegacyFreeHead() == 1);
-	Require(!pool.mGeneration[1]);
-	Require(pool.DataArrayAlloc() == &pool.mBlock[1]);
-	pool.DataArrayFreeAll();
-
-	pool.mMaxUsedCount = 5;
-	pool.mSize = 2;
+	Require(pool.Size() == 2 && pool.LegacyFreeHead() == 1);
+	Require(!(pool.PackedID(1) & DATA_ARRAY_KEY_MASK));
+	Require(pool.DataArrayAlloc() == &pool[1]);
+	pool.BeginLoad(5, pool.NextKey());
 	Require(pool.DataArrayPrepareItemForLoad(0, 0x12340000U) != nullptr);
 	Require(pool.DataArrayPrepareItemForLoad(1, 4) == nullptr);
 	Require(pool.DataArrayPrepareItemForLoad(2, 1) == nullptr);
@@ -372,15 +396,15 @@ int main()
 	pool.DataArrayRestoreFreeStack(2, [&](unsigned i) { return links[i]; });
 	const auto freeSlots = pool.FreeSlots();
 	Require(freeSlots.size() == 3 && freeSlots[0] == 4 && freeSlots[1] == 1 && freeSlots[2] == 2);
-	Require(pool.DataArrayAlloc() == &pool.mBlock[2]);
-	Require(pool.DataArrayAlloc() == &pool.mBlock[1]);
-	Require(pool.DataArrayAlloc() == &pool.mBlock[4]);
-	Require(pool.DataArrayAlloc() == &pool.mBlock[5]);
-	pool.DataArrayFree(&pool.mBlock[4]);
-	pool.DataArrayFree(&pool.mBlock[5]);
-	Require(pool.ScanEnd() == 4 && pool.mMaxUsedCount == 6);
-	Require(pool.DataArrayAlloc() == &pool.mBlock[5] && pool.ScanEnd() == 6);
-	Require(pool.DataArrayAlloc() == &pool.mBlock[4]);
+	Require(pool.DataArrayAlloc() == &pool[2]);
+	Require(pool.DataArrayAlloc() == &pool[1]);
+	Require(pool.DataArrayAlloc() == &pool[4]);
+	Require(pool.DataArrayAlloc() == &pool[5]);
+	pool.DataArrayFree(&pool[4]);
+	pool.DataArrayFree(&pool[5]);
+	Require(pool.ScanEnd() == 4 && pool.AllocationEnd() == 6);
+	Require(pool.DataArrayAlloc() == &pool[5] && pool.ScanEnd() == 6);
+	Require(pool.DataArrayAlloc() == &pool[4]);
 	pool.DataArrayFreeAll();
 	Require(pool.ScanEnd() == 0);
 
@@ -393,8 +417,8 @@ int main()
 	}
 	catch (const std::runtime_error&)
 	{
-		Require(throwing.mSize == 0 && throwing.mMaxUsedCount == 0);
-		Require(throwing.mGeneration[0] == 0);
+		Require(throwing.Size() == 0 && throwing.AllocationEnd() == 0);
+		Require((throwing.PackedID(0) & DATA_ARRAY_KEY_MASK) == 0);
 	}
 
 	DataArray<ReentrantItem> reentrant;
@@ -408,8 +432,8 @@ int main()
 	}
 	catch (const std::runtime_error&)
 	{
-		Require(reentrant.mSize == 1 && reentrant.mMaxUsedCount == 2 && reentrant.LegacyFreeHead() == 0);
-		Require(reentrant.DataArrayAlloc() == &reentrant.mBlock[0]);
+		Require(reentrant.Size() == 1 && reentrant.AllocationEnd() == 2 && reentrant.LegacyFreeHead() == 0);
+		Require(reentrant.DataArrayAlloc() == &reentrant[0]);
 	}
 	std::puts("PASS: contiguous runs, layouts, IDs, generation wrap, LIFO, legacy load and reentrant failed construction");
 }

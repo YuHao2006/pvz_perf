@@ -752,7 +752,7 @@ bool SeedChooserScreen::FlyersAreComming()
 bool SeedChooserScreen::FlyProtectionCurrentlyPlanted()
 {
 	Plant* aPlant = nullptr;
-	while (mBoard->IteratePlants(aPlant))
+	for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 	{
 		if (aPlant->mSeedType == SEED_CATTAIL || aPlant->mSeedType == SEED_CACTUS)
 		{

@@ -1047,7 +1047,7 @@ void CutScene::CancelIntro()
 		if (mBoard->mLevel == 5)
 		{
 			Plant* aPlant = nullptr;
-			while (mBoard->IteratePlants(aPlant))
+			for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 			{
 				aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 			}
@@ -1935,12 +1935,12 @@ void CutScene::ClearUpsellBoard()
 	mBoard->mLawnMowers.DataArrayFreeAll();
 
 	TodParticleCluster* aParticle = nullptr;
-	while (mBoard->IterateParticles(aParticle))
+	for (unsigned poolCursor = 0; mBoard->IterateParticles(poolCursor, aParticle); )
 	{
 		aParticle->ParticleClusterDie();
 	}
 	Reanimation* aReanim = nullptr;
-	while (mBoard->IterateReanimations(aReanim))
+	for (unsigned poolCursor = 0; mBoard->IterateReanimations(poolCursor, aReanim); )
 	{
 		// 1073 preserves the animation type, not just the app's two Dave IDs.
 		if (aReanim->mReanimationType != ReanimationType::REANIM_CRAZY_DAVE)

@@ -92,7 +92,7 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
     TouchCollection result;
     if (!Interactive(board)) return result;
     Pickup* pickup = nullptr;
-    while (board.IteratePickups(pickup))
+    for (unsigned poolCursor = 0; board.mPickups.IterateLive(poolCursor, pickup); )
         if (pickup->TouchHitTest(fromX, fromY, toX, toY))
         {
             const bool award = pickup->IsLevelAward();
@@ -121,7 +121,7 @@ Pickup* FieldCardAt(Board& board, int x, int y)
 {
     Pickup* pickup = nullptr;
     Pickup* top = nullptr;
-    while (board.IteratePickups(pickup))
+    for (unsigned poolCursor = 0; board.mPickups.IterateLive(poolCursor, pickup); )
     {
         if (pickup->mType != PICKUP_USABLE_SEED_PACKET || !FieldCardContains(*pickup, x, y)) continue;
         if (!top || pickup->mDrawPhase >= top->mDrawPhase) top = pickup;

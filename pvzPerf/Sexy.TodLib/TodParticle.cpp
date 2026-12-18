@@ -467,7 +467,7 @@ public:
         if (owner.mEmitterCount)
         {
             auto& holder = *owner.mParticleHolder;
-            remaining = {holder.mEmitters.mBlock + holder.mParticleClusters.Head(owner.mSlot), owner.mEmitterCount};
+            remaining = holder.mEmitters.RunAt(holder.mParticleClusters.Head(owner.mSlot), owner.mEmitterCount);
         }
     }
 
@@ -521,7 +521,7 @@ TodParticle* TodParticleEmitter::SpawnBatch(unsigned count, int index, int total
 	try
 	{
 		for (unsigned i = 0; i < count; ++i)
-			InitializeParticle(&pool.mBlock[first + i], index + static_cast<int>(i), total, nowNs);
+			InitializeParticle(&pool[first + i], index + static_cast<int>(i), total, nowNs);
 	}
 	catch (...)
 	{
@@ -530,7 +530,7 @@ TodParticle* TodParticleEmitter::SpawnBatch(unsigned count, int index, int total
 	}
 	AppendBatch(first, count);
 	mParticlesSpawned += static_cast<int>(count);
-	return &pool.mBlock[first];
+	return &pool[first];
 }
 
 void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex, int theSpawnCount, std::int64_t nowNs)
@@ -995,7 +995,7 @@ void TodParticleEmitter::DeleteNonCrossFading()
 	auto& pool = mParticleCluster->mParticleHolder->mParticles;
 	for (auto first = mLastBatch; first != NO_PARTICLE_SLOT;)
 	{
-		auto& head = pool.mBlock[first];
+		auto& head = pool[first];
 		const auto prev = head.mPrevBatch;
 		if (head.mCrossFadeDurationNs <= 0)
 		{
@@ -1027,16 +1027,15 @@ void TodParticleCluster::RebaseClock(std::int64_t previousNowNs, std::int64_t no
         emitter->mBirthTimeNs = ReanimClock::Add(emitter->mBirthTimeNs, shift);
         if (emitter->mCrossFadeEndTimeNs != 0)
             emitter->mCrossFadeEndTimeNs = ReanimClock::Add(emitter->mCrossFadeEndTimeNs, shift);
-        auto* slots = mParticleHolder->mParticles.mBlock;
+        auto& slots = mParticleHolder->mParticles;
         for (auto first = emitter->mFirstBatch; first != NO_PARTICLE_SLOT; first = slots[first].mNextBatch)
         {
-            for (unsigned j = 0; j < slots[first].mBatchSize; ++j)
+            for (auto& particle : slots.RunAt(first, slots[first].mBatchSize))
             {
-                auto* particle = &slots[first + j];
                 const auto particleShift = ReanimClock::Subtract(nowNs,
-                    std::max(previousNowNs, particle->mAnimationBirthTimeNs));
-                particle->mBirthTimeNs = ReanimClock::Add(particle->mBirthTimeNs, particleShift);
-                particle->mAnimationBirthTimeNs = ReanimClock::Add(particle->mAnimationBirthTimeNs, particleShift);
+                    std::max(previousNowNs, particle.mAnimationBirthTimeNs));
+                particle.mBirthTimeNs = ReanimClock::Add(particle.mBirthTimeNs, particleShift);
+                particle.mAnimationBirthTimeNs = ReanimClock::Add(particle.mAnimationBirthTimeNs, particleShift);
             }
         }
     }
@@ -1186,15 +1185,14 @@ void TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 	}
 
 	SampleSystemPosition(emitterDef->mSystemFields.count ? aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(this)] : 0.0);
-	auto* slots = aHolder.mParticles.mBlock;
+	auto& slots = aHolder.mParticles;
 	while (mUpdateBatch != NO_PARTICLE_SLOT)
 	{
 		const auto first = mUpdateBatch;
 		auto& head = slots[first];
 		mUpdateBatch = head.mPrevBatch;
-		for (unsigned i = head.mBatchSize; i > 0; --i)
+		for (auto& particle : slots.RunAt(first, head.mBatchSize) | std::views::reverse)
 		{
-			auto& particle = slots[first + i - 1];
 			const auto age = ParticleLifeAgeAt(previousNowNs, particle.mBirthTimeNs, particle.mParticleDurationNs);
 			if (UpdateParticle(&particle, deltaNs, nowNs, age))
 				continue;
@@ -1628,10 +1626,10 @@ void TodParticleEmitter::Draw(Graphics* g, std::int64_t nowNs, float targetScale
 	}
 
 	// Reverse both batches and members to preserve newest-first blending.
-	auto* slots = holder.mParticles.mBlock;
+	auto& slots = holder.mParticles;
 	for (auto first = mLastBatch; first != NO_PARTICLE_SLOT; first = slots[first].mPrevBatch)
-		for (unsigned i = slots[first].mBatchSize; i > 0; --i)
-			DrawParticle(g, &slots[first + i - 1], group.get(), nowNs, targetScale);
+		for (auto& particle : slots.RunAt(first, slots[first].mBatchSize) | std::views::reverse)
+			DrawParticle(g, &particle, group.get(), nowNs, targetScale);
 	group->DrawGroup(g);
 	group->mTexture = {};
 	holder.mData->mDrawGroup = std::move(group);
@@ -1659,12 +1657,12 @@ void TodParticleEmitter::SystemMove(float theX, float theY)
 	mSystemCenter.y = theY;
 	if (!TestBit(EmitterDefinition()->mParticleFlags, (int)ParticleFlags::PARTICLE_PARTICLES_DONT_FOLLOW))
 	{
-		auto* slots = mParticleCluster->mParticleHolder->mParticles.mBlock;
+		auto& slots = mParticleCluster->mParticleHolder->mParticles;
 		for (auto first = mFirstBatch; first != NO_PARTICLE_SLOT; first = slots[first].mNextBatch)
 		{
-			for (unsigned i = 0; i < slots[first].mBatchSize; ++i)
+			for (auto& particle : slots.RunAt(first, slots[first].mBatchSize))
 			{
-				auto& position = slots[first + i].mPosition;
+				auto& position = particle.mPosition;
 				position.x += aDeltaX;
 				position.y += aDeltaY;
 			}
@@ -1799,12 +1797,12 @@ void TodParticleEmitter::CrossFadeEmitter(TodParticleEmitter* theToEmitter, std:
 
 	// A successful fade splits its source run in place. Capture both bounds
 	// before the first split and keep visiting the original slots exactly once.
-	auto* particles = aHolder.mParticles.mBlock;
+	auto& particles = aHolder.mParticles;
 	for (auto first = mLastBatch; first != NO_PARTICLE_SLOT;)
 	{
 		const auto previous = particles[first].mPrevBatch;
-		for (unsigned i = particles[first].mBatchSize; i > 0; --i)
-			CrossFadeParticle(&particles[first + i - 1], theToEmitter, nowNs);
+		for (auto& particle : particles.RunAt(first, particles[first].mBatchSize) | std::views::reverse)
+			CrossFadeParticle(&particle, theToEmitter, nowNs);
 		first = previous;
 	}
 }
@@ -1894,9 +1892,9 @@ TodParticleCluster* ParticleClusterIndex::Allocate(unsigned capacity)
     return &Bind(id, block);
 }
 
-bool ParticleClusterIndex::IterateNext(TodParticleCluster*& cluster) const
+bool ParticleClusterIndex::IterateNext(unsigned& cursor, TodParticleCluster*& cluster) const
 {
-    const unsigned slot = cluster ? cluster->mSlot + 1 : 0;
+    const unsigned slot = cursor;
     if (slot >= mMaxUsedCount)
         return false;
     unsigned word = slot / 64;
@@ -1907,7 +1905,8 @@ bool ParticleClusterIndex::IterateNext(TodParticleCluster*& cluster) const
             return false;
         mask = mActive[word];
     }
-    cluster = &At(word * 64 + std::countr_zero(mask));
+    cursor = word * 64 + std::countr_zero(mask) + 1;
+    cluster = &At(cursor - 1);
     return true;
 }
 
@@ -1997,7 +1996,7 @@ TodParticleEmitter* TodParticleCluster::EmitterRosterEmitterAt(int index) const
     if (static_cast<unsigned>(index) >= mEmitterCount)
         return nullptr;
     const unsigned head = mParticleHolder->mParticleClusters.Head(mSlot);
-    return &mParticleHolder->mEmitters.mBlock[head + index];
+    return &mParticleHolder->mEmitters[head + index];
 }
 
 TodParticleEmitter* TodParticleCluster::AppendEmitter()
@@ -2018,14 +2017,14 @@ void TodParticleEmitter::RestoreBatches(std::span<const ParticleID> newestFirst)
 	{
 		const unsigned id = static_cast<unsigned>(newestFirst.back());
 		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
-		const auto& head = pool.mBlock[first];
+		const auto& head = pool[first];
 		unsigned count = 1;
 		if (canBatch && !head.mCrossFadeParticleID && !head.mCrossFadeDurationNs)
 		{
 			while (count < newestFirst.size() &&
 				static_cast<unsigned>(newestFirst[newestFirst.size() - count - 1]) == id + count)
 			{
-				const auto& item = pool.mBlock[first + count];
+				const auto& item = pool[first + count];
 				if (item.mBirthTimeNs != head.mBirthTimeNs || item.mParticleDurationNs != head.mParticleDurationNs ||
 					item.mCrossFadeParticleID || item.mCrossFadeDurationNs)
 					break;
@@ -2044,7 +2043,7 @@ void TodParticleEmitter::RestoreBatches(std::span<const ParticleID> newestFirst)
 void TodParticleEmitter::AppendBatch(unsigned first, unsigned count)
 {
 	auto& holder = *mParticleCluster->mParticleHolder;
-	auto* slots = holder.mParticles.mBlock;
+	auto& slots = holder.mParticles;
 	auto& head = slots[first];
 	head.mBatchSize = static_cast<std::uint16_t>(count);
 	head.mPrevBatch = mParticleCount ? mLastBatch : NO_PARTICLE_SLOT;
@@ -2061,14 +2060,14 @@ void TodParticleEmitter::AppendBatch(unsigned first, unsigned count)
 	auto& data = *holder.mData;
 	data.mLiveParticles += count;
 	data.mPeakParticles = std::max(data.mPeakParticles, data.mLiveParticles);
-	data.mPeakParticleSlots = std::max(data.mPeakParticleSlots, holder.mParticles.mSize);
+	data.mPeakParticleSlots = std::max(data.mPeakParticleSlots, holder.mParticles.Size());
 }
 
 void TodParticleEmitter::SplitBatch(TodParticle* particle)
 {
 	auto& pool = mParticleCluster->mParticleHolder->mParticles;
 	const unsigned first = pool.DataArrayIndexOf(particle) - particle->mBatchOffset;
-	auto& head = pool.mBlock[first];
+	auto& head = pool[first];
 	const unsigned count = head.mBatchSize;
 	if (count == 1)
 		return;
@@ -2079,7 +2078,7 @@ void TodParticleEmitter::SplitBatch(TodParticle* particle)
 		mUpdateBatch = last;
 	for (unsigned i = first; i <= last; ++i)
 	{
-		auto& item = pool.mBlock[i];
+		auto& item = pool[i];
 		item.mBatchSize = 1;
 		item.mBatchOffset = 0;
 		if (i != first)
@@ -2087,7 +2086,7 @@ void TodParticleEmitter::SplitBatch(TodParticle* particle)
 		item.mNextBatch = i == last ? next : static_cast<std::uint16_t>(i + 1);
 	}
 	if (next != NO_PARTICLE_SLOT)
-		pool.mBlock[next].mPrevBatch = last;
+		pool[next].mPrevBatch = last;
 	else
 		mLastBatch = last;
 }
@@ -2096,16 +2095,16 @@ void TodParticleEmitter::ReleaseBatch(unsigned first)
 {
 	auto& holder = *mParticleCluster->mParticleHolder;
 	auto& pool = holder.mParticles;
-	const auto& head = pool.mBlock[first];
+	const auto& head = pool[first];
 	// A fade target can delete a source in an emitter still waiting to run.
 	if (mUpdateBatch == first)
 		mUpdateBatch = head.mPrevBatch;
 	if (head.mPrevBatch != NO_PARTICLE_SLOT)
-		pool.mBlock[head.mPrevBatch].mNextBatch = head.mNextBatch;
+		pool[head.mPrevBatch].mNextBatch = head.mNextBatch;
 	else
 		mFirstBatch = head.mNextBatch;
 	if (head.mNextBatch != NO_PARTICLE_SLOT)
-		pool.mBlock[head.mNextBatch].mPrevBatch = head.mPrevBatch;
+		pool[head.mNextBatch].mPrevBatch = head.mPrevBatch;
 	else
 		mLastBatch = head.mPrevBatch;
 	mParticleCount -= head.mBatchSize;
@@ -2115,7 +2114,7 @@ void TodParticleEmitter::ReleaseBatch(unsigned first)
 
 void TodParticleEmitter::CollectParticleIDs(ParticleID* output) const
 {
-	auto* slots = mParticleCluster->mParticleHolder->mParticles.mBlock;
+	auto& slots = mParticleCluster->mParticleHolder->mParticles;
 	for (unsigned first = mFirstBatch; first != NO_PARTICLE_SLOT; first = slots[first].mNextBatch)
 	{
 		const unsigned end = first + slots[first].mBatchSize;
@@ -2128,7 +2127,7 @@ TodParticle* TodParticleEmitter::ParticleRosterParticleAt(int index) const
 {
 	if (static_cast<unsigned>(index) >= mParticleCount)
 		return nullptr;
-	auto* slots = mParticleCluster->mParticleHolder->mParticles.mBlock;
+	auto& slots = mParticleCluster->mParticleHolder->mParticles;
 	unsigned first = mFirstBatch;
 	while (index >= slots[first].mBatchSize)
 	{
@@ -2227,7 +2226,7 @@ bool TodParticleHolder::IsOverLoaded()
 {
 	// Retain the original 900/1024 soft limit for effects flagged as expendable.
 	return mParticleClusters.mSize > PARTICLE_CLUSTER_CAPACITY * 900 / 1024 ||
-		mEmitters.mSize > PARTICLE_EMITTER_CAPACITY * 900 / 1024 ||
+		mEmitters.Size() > PARTICLE_EMITTER_CAPACITY * 900 / 1024 ||
 		mData->mLiveParticles > PARTICLE_POOL_CAPACITY * 900 / 1024;
 }
 

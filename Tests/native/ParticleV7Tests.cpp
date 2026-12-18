@@ -775,7 +775,7 @@ void TestParticleBatches()
         Require(scene.Spawn() != nullptr, "single particle after burst");
     emitter->CollectParticleIDs(ids);
     emitter->DeleteParticle(pool.DataArrayGet(ids[2]));
-    Require(pool.mSize == 8 && !pool.DataArrayTryToGet(ids[2]) && scene.data.mLiveParticles == 8,
+    Require(pool.Size() == 8 && !pool.DataArrayTryToGet(ids[2]) && scene.data.mLiveParticles == 8,
         "splitting a batch must release padding and only the requested particle");
     for (int i = 0; i < 9; ++i)
         if (i != 2)
@@ -792,16 +792,16 @@ void TestParticleBatches()
     }
     std::reverse(ids, ids + 6);
     emitter->RestoreBatches({ids, 6});
-    Require(pool.mSize == 8 && pool.DataArrayRun(ids[5]).size() == 8 &&
+    Require(pool.Size() == 8 && pool.DataArrayRun(ids[5]).size() == 8 &&
         emitter->ParticleRosterIDAt(5) == ids[0], "rejoin published prefix on load");
     emitter->DeleteAll();
     burst();
     const auto duration = emitter->ParticleRosterParticleAt(0)->mParticleDurationNs;
     StepSystem(scene.system, duration, OwnerTime(scene.system) + duration);
-    Require(!pool.mSize && !scene.data.mLiveParticles && !emitter->mParticleCount, "batch expiry leaked slots");
+    Require(!pool.Size() && !scene.data.mLiveParticles && !emitter->mParticleCount, "batch expiry leaked slots");
     scene.values[1].mHigh += 1;
     burst();
-    Require(pool.mSize == 6 && emitter->mFirstBatch != emitter->mLastBatch, "random lifetimes must stay independent");
+    Require(pool.Size() == 6 && emitter->mFirstBatch != emitter->mLastBatch, "random lifetimes must stay independent");
 }
 
 void TestPendingBatchDeletion()
@@ -859,7 +859,7 @@ void TestParticleCapacity()
             Require(emitter->SpawnParticle(0, 1, 0) != nullptr, "Particle capacity lost");
         Require(!emitter->SpawnParticle(0, 1, 0), "Exceeded emitter limit");
     }
-    Require(holder.mParticles.mSize == PARTICLE_POOL_CAPACITY && !scene.Spawn() &&
+    Require(holder.mParticles.Size() == PARTICLE_POOL_CAPACITY && !scene.Spawn() &&
             scene.data.mPeakParticles == PARTICLE_POOL_CAPACITY,
             "Pool overflow or incorrect peak");
     auto* last = cluster->EmitterRosterEmitterAt(emitterCount - 1);
@@ -873,7 +873,7 @@ void TestParticleCapacity()
             "Growing a roster reordered live particles");
     cluster->Update(1, 1, 0);
     holder.mParticleClusters.Free(cluster);
-    Require(!holder.mParticles.mSize &&
+    Require(!holder.mParticles.Size() &&
             scene.data.mPeakParticles == PARTICLE_POOL_CAPACITY, "Particle teardown or peak lost");
 }
 
@@ -898,16 +898,16 @@ void TestEmitterSlotOrder()
         Require(system && system->mEmitterCount == count, "Emitter count changed");
         auto slots = system->EmitterBlock();
         const unsigned capacity = std::bit_ceil(count);
-        Require(pool.mSize == capacity && slots.size() == capacity,
+        Require(pool.Size() == capacity && slots.size() == capacity,
                 "Emitters must share one power-of-two block");
         for (unsigned i = 0; i < count; ++i)
             Require(system->EmitterRosterEmitterAt(i) == &slots[i] &&
                     system->EmitterRosterEmitterAt(i)->EmitterDefinition() == &defs[i], "Emitter order changed");
         for (unsigned i = count; i < capacity; ++i)
             Require(system->AppendEmitter() == &slots[i], "Cannot use reserved slot");
-        Require(!system->AppendEmitter() && pool.mSize == capacity, "Full block grew");
+        Require(!system->AppendEmitter() && pool.Size() == capacity, "Full block grew");
         systems.Free(system);
-        Require(!pool.mSize, "Emitter block leaked");
+        Require(!pool.Size(), "Emitter block leaked");
     }
 
     unsigned ids[PARTICLE_EMITTER_CAPACITY];
@@ -915,12 +915,12 @@ void TestEmitterSlotOrder()
         id = pool.DataArrayAllocContiguous(1);
     for (unsigned i = 0; i < PARTICLE_EMITTER_CAPACITY; i += 2)
         Require(pool.DataArrayFreeContiguous(ids[i]), "Cannot scatter slots");
-    Require(!create(4) && !systems.mSize && pool.mSize == PARTICLE_EMITTER_CAPACITY / 2,
+    Require(!create(4) && !systems.mSize && pool.Size() == PARTICLE_EMITTER_CAPACITY / 2,
             "Fragmented pool must reject a split allocation");
     for (unsigned i = 1; i < PARTICLE_EMITTER_CAPACITY; i += 2)
         Require(pool.DataArrayFreeContiguous(ids[i]), "Freed another owner's slot");
     auto* system = create(4);
-    Require(system && pool.mSize == 4, "Cannot reuse coalesced space");
+    Require(system && pool.Size() == 4, "Cannot reuse coalesced space");
     systems.Free(system);
 }
 

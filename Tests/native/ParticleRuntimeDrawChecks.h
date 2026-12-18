@@ -158,7 +158,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 const unsigned run = holder.mEmitters.DataArrayAllocContiguous(4);
                 TodParticleEmitter* emitters[3];
                 for (unsigned i = 0; i < 3; ++i)
-                    emitters[i] = &holder.mEmitters.mBlock[(run & DATA_ARRAY_INDEX_MASK) + i];
+                    emitters[i] = &holder.mEmitters[(run & DATA_ARRAY_INDEX_MASK) + i];
                 for(int i=0;i<3;++i)
                 {
                     auto& emitter=*emitters[i];

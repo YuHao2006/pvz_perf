@@ -22,7 +22,7 @@
 #include "misc/AutoCrit.h"
 #include "graphics/Image.h"
 #include "graphics/Graphics.h"
-#include "graphics/ImageFont.h"
+#include "graphics/FontLayout.h"
 #include "misc/PerfTimer.h"
 #include "misc/StableTime.h"
 #include "misc/SexyMatrix.h"
@@ -377,19 +377,17 @@ float RandRangeFloat(float theMin, float theMax)
 //0x511CE0
 void TodDrawString(Graphics* g, const SexyString& theText, int thePosX, int thePosY, _Font* theFont, const Color& theColor, DrawStringJustification theJustification)
 {
-	SexyString aFinalString = theText;
-
 	int aPosX = thePosX;
 	if (theJustification == DrawStringJustification::DS_ALIGN_RIGHT || theJustification == DrawStringJustification::DS_ALIGN_RIGHT_VERTICAL_MIDDLE)
 	{
-		aPosX -= theFont->StringWidth(aFinalString);
+		aPosX -= theFont->StringWidth(theText);
 	}
 	else if (theJustification == DrawStringJustification::DS_ALIGN_CENTER || theJustification == DrawStringJustification::DS_ALIGN_CENTER_VERTICAL_MIDDLE)
 	{
-		aPosX -= theFont->StringWidth(aFinalString) / 2;
+		aPosX -= theFont->StringWidth(theText) / 2;
 	}
 
-	theFont->DrawString(g, aPosX, thePosY, aFinalString, theColor, g->mClipRect);
+	theFont->DrawString(g, aPosX, thePosY, theText, theColor, g->mClipRect);
 }
 
 //0x511D90
@@ -399,164 +397,33 @@ void TodDrawImageRectScaled(Graphics* g, Image* theImage, int thePosX, int thePo
 	g->DrawImage(theImage, aDestRect, theSrcRect);
 }
 
-static const int POOL_SIZE = 4096;
-static RenderCommand gRenderCommandPool[POOL_SIZE];
-static RenderCommand* gRenderTail[256];
-static RenderCommand* gRenderHead[256];
-
 //0x511E50
 void TodDrawStringMatrix(Graphics* g, const _Font* theFont, const SexyMatrix3& theMatrix, const SexyString& theString, const Color& theColor)
 {
-	SexyString aFinalString = theString;
-
-	memset(gRenderTail, 0, sizeof(gRenderTail));
-	memset(gRenderHead, 0, sizeof(gRenderHead));
-	ImageFont* aFont = (ImageFont*)theFont;
-	if (!aFont->mFontData->mInitialized)
+	auto& font = *static_cast<ImageFont*>(const_cast<_Font*>(theFont));
+	if (!font.mFontData->mInitialized)
 		return;
 
-	aFont->Prepare();
-	int aCurXPos = 0;
-	int aCurPoolIdx = 0;
-	for (int aCharNum = 0; aCharNum < (int)aFinalString.size(); aCharNum++)
-	{
-		SexyChar aChar = aFont->GetMappedChar(aFinalString[aCharNum]);
-		SexyChar aNextChar = '\0';
-		if (aCharNum < (int)aFinalString.size() - 1)
-		{
-			aNextChar = aFont->GetMappedChar(aFinalString[aCharNum + 1]);
-		}
+	font.Prepare();
+	FontLayout::DrawText<true>(font, theString, theColor, 0, 0, nullptr,
+		[&](const FontLayout::Layer& layer, Point pos, const TextureRegion& region) {
+			auto* image = layer.active->mScaledImage;
+			if (!image)
+				return;
+			if (!g->mDestImage || !g->mDestImage->IsGpuDrawTarget())
+				throw NonScreenDrawError(DrawOperation::BltMatrix);
 
-		int aMaxXPos = aCurXPos;
-		for (auto aKernItr = aFont->mActiveLayerList.begin(); aKernItr != aFont->mActiveLayerList.end(); aKernItr++)
-		{
-			FontLayer* aLayer = aKernItr->mBaseFontLayer;
-			CharData* aCharData = aLayer->GetCharData(aChar);
-			double aScale = aFont->mScale;
-			int aLayerPointSize = aLayer->mPointSize;
-			if (aLayerPointSize)
+			auto& render = *g->mDestImage->mRenderOwner;
+			if (auto* texture = render.CreateImageTexture(image))
 			{
-				aScale *= (float)aFont->mPointSize / (float)aLayerPointSize;
+				SexyTransform2D transform;
+				SexyMatrix3Translation(transform, region.mWidth * 0.5f + pos.mX, region.mHeight * 0.5f + pos.mY);
+				SexyMatrix3Multiply(transform, theMatrix, transform);
+				const int mode = layer.active->mBaseFontLayer->mDrawMode;
+				TodBltMatrix(g, TextureSource{texture, image->mGpuSamplingFlags}, transform,
+					g->mClipRect, layer.color, mode == -1 ? g->mDrawMode : mode, region);
 			}
-
-			int anImageX, anImageY, aCharWidth, aSpacing;
-			if (aScale == 1.0f)
-			{
-				anImageX = aCharData->mOffset.mX + aLayer->mOffset.mX + aCurXPos;
-				anImageY = aCharData->mOffset.mY + aLayer->mOffset.mY - aLayer->mAscent;
-				aCharWidth = aCharData->mWidth;
-
-				if (aNextChar == '\0')
-				{
-					aSpacing = 0;
-				}
-				else
-				{
-					aSpacing = aLayer->mSpacing;
-
-					// map 版已删（ASCII 直取阵列改造）；GetKerning miss 返 0，
-					// 与 find 未命中不加的语义一致。
-					aSpacing += aCharData->GetKerning(aNextChar);
-				}
-			}
-			else
-			{
-				anImageX = aCurXPos + floor((aCharData->mOffset.mX + aLayer->mOffset.mX) * aScale);
-				anImageY = -floor((aLayer->mAscent - aLayer->mOffset.mY - aCharData->mOffset.mY) * aScale);
-				aCharWidth = aCharData->mWidth * aScale;
-
-				if (aNextChar == '\0')
-				{
-					aSpacing = 0;
-				}
-				else
-				{
-					aSpacing = aLayer->mSpacing;
-
-					aSpacing += aCharData->GetKerning(aNextChar) * aScale;
-				}
-			}
-
-			Color aColor;
-			aColor.mRed = std::min(aLayer->mColorAdd.mRed + theColor.mRed * aLayer->mColorMult.mRed / 255, 255);
-			aColor.mGreen = std::min(aLayer->mColorAdd.mGreen + theColor.mGreen * aLayer->mColorMult.mGreen / 255, 255);
-			aColor.mBlue = std::min(aLayer->mColorAdd.mBlue + theColor.mBlue * aLayer->mColorMult.mBlue / 255, 255);
-			aColor.mAlpha = std::min(aLayer->mColorAdd.mAlpha + theColor.mAlpha * aLayer->mColorMult.mAlpha / 255, 255);
-			int anOrder = aCharData->mOrder + aLayer->mBaseOrder;
-
-			if (aCurPoolIdx >= POOL_SIZE)
-				break;
-
-			RenderCommand* aRenderCommand = &gRenderCommandPool[aCurPoolIdx++];
-			aRenderCommand->mImage = aKernItr->mScaledImage;
-			aRenderCommand->mColor = aColor;
-			aRenderCommand->mDest[0] = anImageX;
-			aRenderCommand->mDest[1] = anImageY;
-			// 1073 0051DC50 caches an empty region for a missing glyph,
-			// without skipping its metrics/spacing.
-			aRenderCommand->mSourceRegion = aKernItr->mScaledCharImageRects[static_cast<std::size_t>(static_cast<unsigned char>(aChar))];
-			aRenderCommand->mMode = aLayer->mDrawMode;
-			aRenderCommand->mUseAlphaCorrection = aLayer->mUseAlphaCorrection;
-			aRenderCommand->mNext = nullptr;
-
-			int anOrderIdx = std::min(std::max(anOrder + 128, 0), 255);
-			if (gRenderTail[anOrderIdx])
-			{
-				gRenderTail[anOrderIdx]->mNext = aRenderCommand;
-				gRenderTail[anOrderIdx] = aRenderCommand;
-			}
-			else
-			{
-				gRenderHead[anOrderIdx] = aRenderCommand;
-				gRenderTail[anOrderIdx] = aRenderCommand;
-			}
-
-			//aCurXPos += aSpacing + aCharWidth;
-			//if (aCurXPos > aMaxXPos)
-			//{
-			//	aMaxXPos = aCurXPos;
-			//}
-			if (aMaxXPos < aCurXPos + aSpacing + aCharWidth)
-			{
-				aMaxXPos = aCurXPos + aSpacing + aCharWidth;
-			}
-		}
-
-		aCurXPos = aMaxXPos;
-	}
-
-	for (int aPoolIdx = 0; aPoolIdx < 256; aPoolIdx++)
-	{
-		RenderCommand* aRenderCommand = gRenderHead[aPoolIdx];
-
-		while (aRenderCommand)
-		{
-			int aDrawMode = g->mDrawMode;
-			if (aRenderCommand->mMode != -1)
-			{
-				aDrawMode = aRenderCommand->mMode;
-			}
-
-			if (aRenderCommand->mImage)
-			{
-				const auto& aSrcRect=aRenderCommand->mSourceRegion;
-				SexyTransform2D aTransform;
-				float aPosX = aSrcRect.mWidth * 0.5f + aRenderCommand->mDest[0];
-				float aPosY = aSrcRect.mHeight * 0.5f + aRenderCommand->mDest[1];
-				SexyMatrix3Translation(aTransform, aPosX, aPosY);
-				SexyMatrix3Multiply(aTransform, theMatrix, aTransform);
-				if (!g->mDestImage || !g->mDestImage->IsGpuDrawTarget())
-					throw NonScreenDrawError(DrawOperation::BltMatrix);
-				auto& render=*g->mDestImage->mRenderOwner;
-				auto* image=aRenderCommand->mImage;
-				if (auto* texture=render.CreateImageTexture(image))
-					TodBltMatrix(g, TextureSource{texture,image->mGpuSamplingFlags}, aTransform,
-						g->mClipRect, aRenderCommand->mColor, aDrawMode, aSrcRect);
-			}
-			
-			aRenderCommand = aRenderCommand->mNext;
-		}
-	}
+		});
 }
 
 //0x512570

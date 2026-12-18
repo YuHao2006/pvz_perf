@@ -54,7 +54,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
     };
     const auto coinCounts=[](Board& board) {
         std::array<int,3> result{};Pickup* coin=nullptr;
-        while(board.IteratePickups(coin)) {
+        for (unsigned poolCursor = 0; board.mPickups.IterateLive(poolCursor, coin); ) {
             ++result[0];result[1]+=coin->mType==PICKUP_SMALLSUN;result[2]+=coin->mType==PICKUP_SUN;
         }
         return result;
@@ -132,7 +132,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=delta;animation->PrepareTimeAt(delta);
         const auto explosions=[&] {
             int count=0;TodParticleCluster* system=nullptr;
-            while(app.mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(system))
+            for (unsigned poolCursor = 0; app.mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(poolCursor, system); )
                 count+=!system->mDead&&system->mEffectType==PARTICLE_BOSS_EXPLOSION;
             return count;
         };

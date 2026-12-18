@@ -483,7 +483,7 @@ void AlmanacDialog::DrawPlants(Graphics* g)
 	DrawAtlasImage(g,aTexture,AlmanacAtlas::Images[static_cast<unsigned>(AlmanacSprite::ALMANAC_PLANTCARD)],459,86);
 	PlantDefinition& aPlantDef = GetPlantDefinition(mSelectedSeed);
 	SexyString aName = Plant::GetNameString(mSelectedSeed, SEED_NONE);
-	SexyString aDescriptionName = EntityPlantDescription(mSelectedSeed);
+	const SexyString& aDescriptionName = EntityPlantDescription(mSelectedSeed);
 	TodDrawString(g, aName, 617, 288, Sexy::FONT_DWARVENTODCRAFT18YELLOW, Color::White, DS_ALIGN_CENTER);
 	Rect aDescRect(485, 309, 258, 205); // stop above the Cost/Recharge row (y=520)
 	int aTextHeight = TodDrawStringWrappedHelper(g, aDescriptionName, aDescRect, Sexy::FONT_BRIANNETOD12, Color(40, 50, 90), DS_ALIGN_LEFT, false);
@@ -701,21 +701,13 @@ void AlmanacDialog::DrawZombies(Graphics* g)
 	}
 	DrawAtlasImage(g,aTexture,AlmanacAtlas::Images[static_cast<unsigned>(AlmanacSprite::ALMANAC_ZOMBIECARD)],455,78);
 
-	SexyString aName = ZombieHasSilhouette(mSelectedZombie) ? ("???") : EntityZombieName(mSelectedZombie);
+	static const SexyString aHiddenName = "???";
+	const SexyString& aName = ZombieHasSilhouette(mSelectedZombie) ? aHiddenName : EntityZombieName(mSelectedZombie);
 	TodDrawString(g, aName, 613, 362, Sexy::FONT_DWARVENTODCRAFT18GREENINSET, Color(190, 255, 235, 255), DS_ALIGN_CENTER);
 
-	SexyString aDescription;
-	DrawStringJustification aAlign;
-	if (ZombieHasDescription(mSelectedZombie))
-	{
-		aDescription = EntityZombieDescription(mSelectedZombie);
-		aAlign = DS_ALIGN_LEFT;
-	}
-	else
-	{
-		aDescription = gStr.NOT_ENCOUNTERED_YET;
-		aAlign = DS_ALIGN_CENTER_VERTICAL_MIDDLE;
-	}
+	const bool aHasDescription = ZombieHasDescription(mSelectedZombie);
+	const SexyString& aDescription = aHasDescription ? EntityZombieDescription(mSelectedZombie) : gStr.NOT_ENCOUNTERED_YET;
+	const DrawStringJustification aAlign = aHasDescription ? DS_ALIGN_LEFT : DS_ALIGN_CENTER_VERTICAL_MIDDLE;
 	for (TodStringListFormat& aFormat : gLawnStringFormats)
 	{
 		if (TestBit(aFormat.mFormatFlags, TodStringFormatFlag::TOD_FORMAT_HIDE_UNTIL_MAGNETSHROOM))

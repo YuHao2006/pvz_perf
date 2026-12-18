@@ -333,7 +333,7 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
 template<class T, unsigned Capacity, unsigned MaxRun, PoolTrimPolicy Policy>
 void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun, Policy>& pool, unsigned live, std::span<const std::int64_t> particleTimes)
 {
-	const size_t freeBytes = FreeStackBytes<T>(pool.mMaxUsedCount, live);
+	const size_t freeBytes = FreeStackBytes<T>(pool.AllocationEnd(), live);
 	size_t length = freeBytes;
 	if constexpr (std::is_same_v<T, AttachEffect>)
 	{
@@ -357,14 +357,13 @@ void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun, Policy>&
 	auto* out = bytes.data() + freeBytes;
 	if constexpr (MaxRun == 1)
 		if (freeBytes) std::memcpy(bytes.data(), pool.FreeSlots().data(), freeBytes);
-	for (unsigned index = 0; index < pool.mMaxUsedCount; ++index)
+	T* current = nullptr;
+	for (unsigned cursor = 0; pool.IterateNext(cursor, current);)
 	{
-		if (!pool.mGeneration[index])
-			continue;
-		const auto id = pool.PackedID(index);
+		const auto id = pool.PackedID(cursor - 1);
 		std::memcpy(out, &id, 4);
 		out += 4;
-		const auto& item = pool.mBlock[index];
+		const auto& item = *current;
 		if constexpr (std::is_same_v<T, AttachEffect>)
 		{
 			WriteAttachment(out, item, static_cast<unsigned>(pool.DataArrayRun(id).size()));
@@ -388,17 +387,15 @@ void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun,
 {
 	if (context.mFailed)
 		return;
-	unsigned nextKey = pool.mNextKey;
-	unsigned used = pool.mMaxUsedCount;
-	unsigned live = pool.mSize;
+	unsigned nextKey = pool.NextKey();
+	unsigned used = pool.AllocationEnd();
+	unsigned live = pool.Size();
 	if constexpr (std::is_same_v<T, TodParticle>)
 	{
 		// Only published IDs have disk records. Reserved tails are holes on disk.
 		if (!context.mReading)
 		{
-			live = 0;
-			for (unsigned i = 0; i < used; ++i)
-				live += pool.mGeneration[i] != 0;
+			live = pool.PublishedCount();
 		}
 	}
 	context.SyncUint(nextKey);
@@ -420,9 +417,7 @@ void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun,
 	}
 	const auto* in = context.mBuffer.GetDataPtr() + context.mBuffer.mReadBitPos / 8;
 	context.mBuffer.mReadBitPos += length * 8;
-	pool.DataArrayFreeAll();
-	pool.mMaxUsedCount = used;
-	pool.mNextKey = nextKey;
+	pool.BeginLoad(used, nextKey);
 	const size_t freeBytes = FreeStackBytes<T>(used, live);
 	if constexpr (std::is_same_v<T, TodParticle>)
 	{
@@ -444,7 +439,7 @@ void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun,
 	else if constexpr (MaxRun > 1)
 	{
 
-		while (pool.mSize < live)
+		while (pool.Size() < live)
 		{
 			unsigned id;
 			std::memcpy(&id, in, 4);
@@ -461,9 +456,7 @@ void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun,
 	}
 	else
 	{
-		pool.mFreeCount = used - live;
-		if (freeBytes)
-			std::memcpy(pool.mFreeSlots.data() + 1, in, freeBytes);
+		pool.RestoreFreeSlots(in, used - live);
 		in += freeBytes;
 		try
 		{
@@ -473,7 +466,6 @@ void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun,
 				std::memcpy(&id, in, 4);
 				in += 4;
 				T* item = pool.DataArrayPrepareItemForLoad(id & DATA_ARRAY_INDEX_MASK, id);
-				++pool.mSize;
 				if constexpr (std::is_same_v<T, Reanimation>)
 					Dat64Layout<T>::Read(*item, in, gEffectSystem ? gEffectSystem->mReanimationHolder.get() : nullptr);
                 else if constexpr (std::is_same_v<T, Zombie> || std::is_same_v<T, Plant> ||
@@ -636,7 +628,7 @@ static void WriteEmitterBlocks(SaveGameContext& context, TodParticleHolder& hold
     auto block = SyncRecordBlock(context, length);
     if (context.mFailed) return;
     PoolFields<false> write(block.data(), block.size());
-    write(index.NextKey(), index.mMaxUsedCount, index.mSize, holder.mEmitters.mNextKey);
+    write(index.NextKey(), index.mMaxUsedCount, index.mSize, holder.mEmitters.NextKey());
     std::array<unsigned short, PARTICLE_CLUSTER_CAPACITY> free;
     auto holes = std::span(free).first(index.mMaxUsedCount - index.mSize);
     index.CopyFreeSlots(holes);
@@ -686,7 +678,7 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
     if (holder)
     {
         holder->mParticleClusters.RestoreOrder(used, next, holes);
-        holder->mEmitters.mNextKey = emitterNext;
+        holder->mEmitters.RestoreNextKey(emitterNext);
     }
     for (unsigned n = 0; n < live; ++n)
     {
@@ -726,7 +718,7 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
         {
             if (read.Remaining() < EmitterBytes) return false;
             TodParticleEmitter scratch{};
-            auto& emitter = holder ? holder->mEmitters.mBlock[first+i] : scratch;
+            auto& emitter = holder ? holder->mEmitters[first+i] : scratch;
             TransferPoolRecord(read.Payload(PoolRecordBytes<TodParticleEmitter>), emitter);
             std::uint16_t particles;
             read(particles);
@@ -1034,7 +1026,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         const auto samples = ParticleSampleTimes(*theBoard);
         auto& holder = *theBoard->mApp->mEffectSystem->mParticleHolder;
         TodParticleCluster* system = nullptr;
-        while (holder.mParticleClusters.IterateNext(system))
+        for (unsigned poolCursor = 0; holder.mParticleClusters.IterateNext(poolCursor, system); )
         {
             const auto now = samples[system->mSlot];
             for (int i = 0; i < system->EmitterRosterCount(); ++i)
@@ -1069,6 +1061,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 		{
 			aPlant->mApp = theBoard->mApp;
 			aPlant->mBoard = theBoard;
+
 		}
 	}
 	{
@@ -1188,7 +1181,7 @@ bool ValidateDat64PoolHeaders(const LegacyByte* thePayload, size_t thePayloadSiz
     SavedOwners owners;
     const auto Check = [&]<class T, unsigned Capacity, unsigned MaxRun, PoolTrimPolicy Policy>(const DataArray<T, Capacity, MaxRun, Policy>& pool)
     {
-        return ValidateNextDat64Pool<T>(thePayload, thePayloadSize, anOffset, pool.mMaxSize, pool.Kind(), theFailedPool, owners);
+        return ValidateNextDat64Pool<T>(thePayload, thePayloadSize, anOffset, pool.MaxSize(), pool.Kind(), theFailedPool, owners);
     };
     const auto& effects = *theBoard.mApp->mEffectSystem;
     if (thePayloadSize - anOffset < 4) return false;
@@ -1356,6 +1349,12 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
 			static_cast<unsigned long>(aContext.ByteLeftToRead()));
 		return false;
 	}
+    // A save can predate the old next-tick appearance update. Never replay debris.
+    Plant* plant = nullptr;
+    for (unsigned cursor = 0; theBoard->mPlants.IterateLive(cursor, plant);)
+        if (plant->HasDamageAppearance())
+            plant->SyncDamageAppearance(false);
+
     // Restored effects already belong to the saved Board clock, including
     // loading into the Continue/chooser UI. Never replay the first-new intro.
     theBoard->mPoolIntroVisual = false;

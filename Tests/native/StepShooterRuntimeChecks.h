@@ -67,7 +67,7 @@ inline void CheckStepShooterEvents(LawnApp& app)
                     if(auto* animation=app.ReanimationTryToGet(id))animation->PrepareTimeAt(now);
                 plant->UpdateAbilities(now,now,now,delta);
                 int actual=0,expected=0;Projectile* projectile=nullptr;
-                while(board.IterateProjectiles(projectile))++actual;
+                for (unsigned poolCursor = 0; board.mProjectiles.IterateLive(poolCursor, projectile); )++actual;
                 for(int index=0;index<attack.count;++index)expected+=attack.events[index]<=now;
                 // With a 1.5s period, launch two is in [2.36,2.5]s and
                 // launch three in [3.72,4]s. At 3.5s exactly two volleys

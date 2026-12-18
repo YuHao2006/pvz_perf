@@ -10,6 +10,10 @@
 #include <memory>
 #include <new>
 #include <span>
+#include <optional>
+#include <ranges>
+#include <concepts>
+#include <utility>
 #include "TodDebug.h"
 
 enum
@@ -272,7 +276,8 @@ class DataArray
 {
 	static constexpr bool Buddy = MaxRun > 1;
 
-public:
+	friend class DataArrayBuddy<Capacity, MaxRun>;
+
 	// std::allocator reserves a T array without constructing its elements.
 	// Only allocated slots have a live T. A zero generation hides padding.
 	T*						mBlock;
@@ -283,11 +288,16 @@ public:
 	unsigned int			mSize;
 	unsigned int			mNextKey;
 	// Ordinary pools reserve index zero for Kind() and stack free slot indices after it.
+public:
 	using FreeStorage = std::conditional_t<Buddy,
 		DataArrayBuddy<Capacity, MaxRun>,
 		std::array<unsigned short, Capacity + 1>>;
+private:
 	FreeStorage				mFreeSlots;
 	std::array<std::uint16_t, Capacity> mGeneration;
+
+public:
+	using value_type = T;
 
 	unsigned PackedID(unsigned index) const noexcept
 	{
@@ -367,6 +377,42 @@ private:
 	}
 
 public:
+	unsigned Size() const noexcept { return mSize; }
+	unsigned MaxSize() const noexcept { return mMaxSize; }
+	unsigned AllocationEnd() const noexcept { return mMaxUsedCount; }
+	unsigned NextKey() const noexcept { return mNextKey; }
+	bool IsInitialized() const noexcept { return mBlock != nullptr; }
+
+	// Single-slot access for owners of a valid index, including unpublished run members.
+	T& operator[](unsigned slot) noexcept
+	{
+		TOD_ASSERT(slot < mMaxSize);
+		return mBlock[slot];
+	}
+
+	const T& operator[](unsigned slot) const noexcept
+	{
+		TOD_ASSERT(slot < mMaxSize);
+		return mBlock[slot];
+	}
+
+	// Standalone objects can also use board services. Check ownership before indexing.
+	std::optional<unsigned> TryIndexOf(const T* item) const noexcept
+	{
+		const auto offset = reinterpret_cast<std::uintptr_t>(item) - reinterpret_cast<std::uintptr_t>(mBlock);
+		if (offset >= sizeof(T) * mMaxSize || offset % sizeof(T))
+			return std::nullopt;
+		return static_cast<unsigned>(offset / sizeof(T));
+	}
+
+	unsigned PublishedCount() const noexcept requires Buddy
+	{
+		unsigned count = 0;
+		for (unsigned i = 0; i < ScanEnd(); ++i)
+			count += mGeneration[i] != 0;
+		return count;
+	}
+
 	unsigned ScanEnd() const noexcept
 	{
 		if constexpr (Policy == PoolTrimPolicy::Original)
@@ -504,6 +550,28 @@ public:
 		return PackedID(anIndex);
 	}
 
+	// Borrow an ordered list of allocated slot numbers. Keep the list and its
+	// slots valid throughout traversal. Dead objects are visible until freed.
+	template<std::ranges::viewable_range Slots = std::span<const std::uint16_t>>
+		requires std::same_as<std::ranges::range_value_t<Slots>, std::uint16_t>
+	[[nodiscard]] auto Indexed(Slots&& slots)
+	{
+		return std::views::transform(std::forward<Slots>(slots), [this](std::uint16_t slot) -> T& {
+			TOD_ASSERT(slot < mMaxSize && mGeneration[slot]);
+			return mBlock[slot];
+		});
+	}
+
+	template<std::ranges::viewable_range Slots = std::span<const std::uint16_t>>
+		requires std::same_as<std::ranges::range_value_t<Slots>, std::uint16_t>
+	[[nodiscard]] auto Indexed(Slots&& slots) const
+	{
+		return std::views::transform(std::forward<Slots>(slots), [this](std::uint16_t slot) -> const T& {
+			TOD_ASSERT(slot < mMaxSize && mGeneration[slot]);
+			return mBlock[slot];
+		});
+	}
+
 	// The cursor belongs to the caller. Recheck the high-water mark after
 	// each visit so allocations later in this pass remain visible.
 	bool IterateNext(unsigned& cursor, T*& item)
@@ -527,14 +595,6 @@ public:
 				return true;
 		item = reinterpret_cast<T*>(-1);
 		return false;
-	}
-
-	bool IterateNext(T*& theItem)
-	{
-		if (theItem == reinterpret_cast<T*>(-1))
-			return false;
-		unsigned cursor = theItem ? DataArrayIndexOf(theItem) + 1 : 0;
-		return IterateNext(cursor, theItem);
 	}
 
 	T* DataArrayAlloc() requires (!Buddy)
@@ -578,6 +638,13 @@ public:
 		ExtendScanEnd(aNext + 1);
 		mSize++;
 		return aValue;
+	}
+
+	// The owner already has the run head and logical length. Reserved padding is excluded.
+	std::span<T> RunAt(unsigned first, unsigned count) requires Buddy
+	{
+		TOD_ASSERT(first < mMaxSize && mGeneration[first] && first + count <= mFreeSlots.mEnd[first]);
+		return {mBlock + first, count};
 	}
 
 	// Only a current head ID may resolve the complete allocation.
@@ -743,6 +810,28 @@ private:
 	}
 
 public:
+	void RestoreNextKey(unsigned nextKey)
+	{
+		TOD_ASSERT(nextKey && nextKey <= UINT16_MAX);
+		mNextKey = nextKey;
+	}
+
+	void BeginLoad(unsigned used, unsigned nextKey)
+	{
+		TOD_ASSERT(used <= mMaxSize);
+		DataArrayFreeAll();
+		mMaxUsedCount = used;
+		RestoreNextKey(nextKey);
+	}
+
+	void RestoreFreeSlots(const void* bytes, unsigned count) requires (!Buddy)
+	{
+		TOD_ASSERT(count <= mMaxUsedCount);
+		mFreeCount = count;
+		if (count)
+			std::memcpy(mFreeSlots.data() + 1, bytes, count * sizeof(unsigned short));
+	}
+
 	// The save reader validates the complete legacy chain before staging slots.
 	template<class ReadNext>
 	void DataArrayRestoreFreeStack(unsigned int theHead, ReadNext readNext) requires (!Buddy)
@@ -762,7 +851,10 @@ public:
 	{
 		TOD_ASSERT(theIndex < mMaxSize);
 		if (mGeneration[theIndex] != 0)
+		{
 			std::destroy_at(mBlock + theIndex);
+			--mSize;
+		}
 		// A valid ID must never advertise an object whose constructor failed.
 		mGeneration[theIndex] = 0;
 		if (theIndex + 1 == mScanEnd)
@@ -770,6 +862,7 @@ public:
 		if (!(theID & DATA_ARRAY_KEY_MASK))
 			return nullptr;
 		T* aValue = ConstructItem(theIndex);
+		++mSize;
 		mGeneration[theIndex] = static_cast<unsigned short>(theID >> DATA_ARRAY_KEY_SHIFT);
 		ExtendScanEnd(theIndex + 1);
 		return aValue;

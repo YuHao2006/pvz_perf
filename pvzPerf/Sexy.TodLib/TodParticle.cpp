@@ -1538,7 +1538,7 @@ void DrawAwardLights(TodParticleCluster& system, Graphics* g, std::int64_t nowNs
     auto& render = *g->mDestImage->mRenderOwner;
     const int width = g->mDestImage->mWidth, height = g->mDestImage->mHeight;
     const Rect lightBounds(0, 0, (width + 1) / 2, (height + 1) / 2);
-    const Rect compositeBounds(0, 0, lightBounds.mWidth * 2, lightBounds.mHeight * 2);
+    const FRect compositeBounds(0, 0, lightBounds.mWidth * 2, lightBounds.mHeight * 2);
     const int count = system.EmitterRosterCount();
     EmitterCursor group(system);
     for (int i = 0; i < count;)
@@ -1582,7 +1582,7 @@ void DrawAwardLights(TodParticleCluster& system, Graphics* g, std::int64_t nowNs
                 group.Next()->Draw(&light, nowNs, 0.5f);
         }
         render.StretchBlt(buffer.get(), compositeBounds, lightBounds, &g->mClipRect, Color::White,
-            Graphics::DRAWMODE_ADDITIVE, false, false);
+            Graphics::DRAWMODE_ADDITIVE);
     }
 }
 }

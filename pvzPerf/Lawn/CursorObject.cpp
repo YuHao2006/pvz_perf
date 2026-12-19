@@ -38,10 +38,9 @@ Reanimation& CursorObject::EnsureHammerAnimation()
 
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_HAMMER, true);
     Reanimation* animation = mApp->AddReanimation(-25.0f, 16.0f, BoardDrawPlacement::BeforeBackdrop(),
-        ReanimationType::REANIM_HAMMER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs,
-        ReanimTimeDomain::Visual);
-    animation->SetAttachment(true);
-    animation->PlayReanim(ReanimTrackId::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24.0f);
+        ReanimationType::REANIM_HAMMER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+    animation->mReanimationHolder->TakeForOwner(*animation);
+    animation->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24.0f);
     animation->Seek(1000);
     mReanimCursorID = mApp->ReanimationGetID(animation);
     return *animation;

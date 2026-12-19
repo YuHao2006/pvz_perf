@@ -26,7 +26,7 @@ void Require(bool value, const char* message) { if (!value) throw std::runtime_e
 
 struct Scenario {
     Reanimation animation;
-    const ReanimatorSourceTransform* keys = nullptr;
+    const float* keys = nullptr;
     const char* name;
     float rate;
     int start = 0, count = 0;
@@ -36,9 +36,10 @@ struct Scenario {
         gReanimatorDefArray = GeneratedDefinitions::Reanimations;
         gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
         animation.mDead = true; // Borrow definition only; no instance tracks/attachments to destroy.
-        animation.GetFramesForLayer(ReanimTrackId::anim_walk, start, count);
-        const auto index = animation.FindTrackIndex(ReanimTrackId::_ground);
-        keys = animation.Definition()->mTracks.tracks[index].mTransforms.mTransforms;
+        const auto walk = ReanimActions::ZombieBody::anim_walk(animation.mReanimationType);
+        start = walk.start;
+        count = walk.count;
+        keys = animation.Definition()->mRootMotion.x;
         Require(keys && count > 1, "Walking action needs CPU ground keyframes");
         animation.mFrameStart = start;
         animation.mFrameCount = count;
@@ -59,7 +60,7 @@ float LegacyVelocity(const Scenario& s, float phase, float seconds) {
     const float position = s.start + phase * (s.count - 1);
     const int before = int(std::floor(position));
     const int after = std::min(before + 1, s.start + s.count - 1);
-    return (s.keys[after].mTransX - s.keys[before].mTransX) * seconds * s.rate;
+    return (s.keys[after] - s.keys[before]) * seconds * s.rate;
 }
 
 // Same current arithmetic, excluding the public method's MPHF track lookup.
@@ -71,8 +72,8 @@ double ResolvedRoot(const Scenario& s, long long now) {
     const int before = s.start + int(std::min<unsigned long long>(frame, s.count - 1));
     const int after = std::min(before + 1, s.start + s.count - 1);
     return ReanimClock::RootSampleFloat(s.count, false, s.animation.mPeriodNs, sampled.cycles,
-        s.keys[s.start].mTransX, s.keys[before].mTransX, s.keys[after].mTransX,
-        s.keys[s.start + s.count - 1].mTransX, fraction, -1);
+        s.keys[s.start], s.keys[before], s.keys[after],
+        s.keys[s.start + s.count - 1], fraction, -1);
 }
 
 // Independent long-double reference; no runtime clock/mul-div helpers.
@@ -81,10 +82,10 @@ long double Reference(const Scenario& s, long long now) {
     const auto cycles = now / period, remainder = now % period;
     const long double local = static_cast<long double>(remainder) * (s.count - 1) / period;
     const int frame = int(local);
-    const auto before = static_cast<long double>(s.keys[s.start + frame].mTransX);
-    const auto after = static_cast<long double>(s.keys[s.start + std::min(frame + 1, s.count - 1)].mTransX);
-    const auto first = static_cast<long double>(s.keys[s.start].mTransX);
-    const auto last = static_cast<long double>(s.keys[s.start + s.count - 1].mTransX);
+    const auto before = static_cast<long double>(s.keys[s.start + frame]);
+    const auto after = static_cast<long double>(s.keys[s.start + std::min(frame + 1, s.count - 1)]);
+    const auto first = static_cast<long double>(s.keys[s.start]);
+    const auto last = static_cast<long double>(s.keys[s.start + s.count - 1]);
     return Origin - (cycles * (last - first) + before - first + (after - before) * (local - frame)) * s.count / (s.count - 1);
 }
 
@@ -97,7 +98,7 @@ __declspec(noinline) float LegacyStep(Scenario& s, LegacyState& state, long long
 }
 __declspec(noinline) float CurrentStep(Scenario& s, LegacyState&, long long now) {
     s.animation.mFrameAgeNs = (now) - s.animation.mStartTimeNs;
-    return float(Origin + s.animation.RootMotion(ReanimTrackId::_ground, -1));
+    return float(Origin + s.animation.RootMotion(-1));
 }
 __declspec(noinline) float ResolvedStep(Scenario& s, LegacyState&, long long now) {
     return float(Origin + ResolvedRoot(s, now));
@@ -107,7 +108,7 @@ __declspec(noinline) float CurrentLocalStep(Scenario& s, LegacyState&, long long
     // both before/after binaries; this is not an extra production operation.
     now %= s.animation.mPeriodNs;
     s.animation.mFrameAgeNs = (now) - s.animation.mStartTimeNs;
-    return float(Origin + s.animation.RootMotion(ReanimTrackId::_ground, -1));
+    return float(Origin + s.animation.RootMotion(-1));
 }
 using Step = float (*)(Scenario&, LegacyState&, long long);
 __declspec(noinline) unsigned long long Run(Scenario& s, Step step) {
@@ -154,7 +155,7 @@ void Accuracy(Scenario& s, FILE* output) {
             while (phase >= 1) phase -= 1;
             legacy -= LegacyVelocity(s, phase, seconds);
             s.animation.mFrameAgeNs = (now) - s.animation.mStartTimeNs;
-            current = float(Origin + s.animation.RootMotion(ReanimTrackId::_ground, -1));
+            current = float(Origin + s.animation.RootMotion(-1));
         }
         const auto reference = Reference(s, duration);
         Require(std::isfinite(legacy) && std::isfinite(current), "Nonfinite movement output");
@@ -190,7 +191,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 1024; ++i) {
                 const auto now = scenario.animation.mPeriodNs * 7 / 3 + i * 9876543LL;
                 scenario.animation.mFrameAgeNs = (now) - scenario.animation.mStartTimeNs;
-                Require(std::abs(scenario.animation.RootMotion(ReanimTrackId::_ground, -1) - ResolvedRoot(scenario, now)) < 1e-9,
+                Require(std::abs(scenario.animation.RootMotion(-1) - ResolvedRoot(scenario, now)) < 1e-9,
                     "Resolved evaluator differs from actual RootMotion");
             }
             Accuracy(scenario, accuracy);

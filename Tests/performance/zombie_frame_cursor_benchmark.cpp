@@ -33,7 +33,7 @@ struct State {
 };
 struct Scenario {
     Reanimation animation;
-    const ReanimatorSourceTransform* keys;
+    const float* keys;
     const char* name;
     float rate;
     int start = 0, count = 0;
@@ -43,8 +43,10 @@ struct Scenario {
         gReanimatorDefArray = GeneratedDefinitions::Reanimations;
         gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
         animation.mDead = true;
-        animation.GetFramesForLayer(ReanimTrackId::anim_walk, start, count);
-        keys = animation.Definition()->mTracks.tracks[animation.FindTrackIndex(ReanimTrackId::_ground)].mTransforms.mTransforms;
+        const auto walk = ReanimActions::ZombieBody::anim_walk(animation.mReanimationType);
+        start = walk.start;
+        count = walk.count;
+        keys = animation.Definition()->mRootMotion.x;
         Require(keys && count > 1, "Need authored CPU ground keys");
         animation.mFrameStart = start;
         animation.mFrameCount = count;
@@ -74,7 +76,7 @@ __declspec(noinline) float LegacyStep(Scenario& s, State& state, long long) {
     const float frame = s.start + state.legacyPhase*(s.count-1);
     const int before = int(std::floor(frame));
     const int after = std::min(before+1, s.start+s.count-1);
-    state.legacyX -= (s.keys[after].mTransX-s.keys[before].mTransX)*0.01f*s.rate;
+    state.legacyX -= (s.keys[after]-s.keys[before])*0.01f*s.rate;
     return state.legacyX;
 }
 // Historical compatibility fixture: prepare authoritative production state
@@ -90,16 +92,16 @@ void PrepareAbsoluteRoot(Scenario& s, long long now) {
     s.animation.mFrameAgeNs = (now) - s.animation.mStartTimeNs;
     s.animation.mCycleCrossings=0;
     s.animation.mRootDisplacement=double(now/period)*
-        (double(s.keys[s.start+s.count-1].mTransX)-s.keys[s.start].mTransX)*s.animation.mRootFrameScale;
+        (double(s.keys[s.start+s.count-1])-s.keys[s.start])*s.animation.mRootFrameScale;
 }
 __declspec(noinline) float ActualRoot(Scenario& s, State&, long long now) {
     PrepareAbsoluteRoot(s, now);
-    return float(Origin + s.animation.RootMotion(ReanimTrackId::_ground, -1));
+    return float(Origin + s.animation.RootMotion(-1));
 }
 __declspec(noinline) float ActualPeriodLocal(Scenario& s, State&, long long now) {
     now %= s.animation.mPeriodNs; // Same diagnostic input transform as prior benchmark.
     PrepareAbsoluteRoot(s, now);
-    return float(Origin + s.animation.RootMotion(ReanimTrackId::_ground, -1));
+    return float(Origin + s.animation.RootMotion(-1));
 }
 __declspec(noinline) float CursorBasic(Scenario& s, State& state, long long now) {
     auto& cursor = state.cursor;
@@ -109,11 +111,11 @@ __declspec(noinline) float CursorBasic(Scenario& s, State& state, long long now)
     const double scale = -double(s.count)/(s.count-1);
     if (cursor.frame == s.count-1) {
         cursor.frame = 0;
-        state.base += (double(s.keys[s.start+s.count-1].mTransX)-s.keys[s.start].mTransX)*scale;
+        state.base += (double(s.keys[s.start+s.count-1])-s.keys[s.start])*scale;
     }
-    const double first = s.keys[s.start].mTransX;
-    const double before = s.keys[s.start+cursor.frame].mTransX;
-    const double after = s.keys[s.start+cursor.frame+1].mTransX;
+    const double first = s.keys[s.start];
+    const double before = s.keys[s.start+cursor.frame];
+    const double after = s.keys[s.start+cursor.frame+1];
     const double age = double(now-cursor.frameStartNs);
     return float(state.base + (before-first + (after-before)*(age/double(cursor.framePeriodNs)))*scale);
 }
@@ -124,11 +126,11 @@ __declspec(noinline) float CursorCached(Scenario& s, State& state, long long now
     cursor.frameStartNs += cursor.framePeriodNs*advance;
     if (cursor.frame == s.count-1) {
         cursor.frame = 0;
-        state.base += (double(s.keys[s.start+s.count-1].mTransX)-s.keys[s.start].mTransX)*state.scale;
+        state.base += (double(s.keys[s.start+s.count-1])-s.keys[s.start])*state.scale;
     }
-    const double first = s.keys[s.start].mTransX;
-    const double before = s.keys[s.start+cursor.frame].mTransX;
-    const double after = s.keys[s.start+cursor.frame+1].mTransX;
+    const double first = s.keys[s.start];
+    const double before = s.keys[s.start+cursor.frame];
+    const double after = s.keys[s.start+cursor.frame+1];
     const double fraction = double(now-cursor.frameStartNs)*state.reciprocal;
     return float(state.base + (before-first + (after-before)*fraction)*state.scale);
 }
@@ -172,16 +174,16 @@ void Accuracy(Scenario& s,FILE* out) {
                 }
                 const auto cycles=now/cycle, phase=now%cycle;
                 const int frame=int(phase/q); const auto age=phase%q;
-                const double first=s.keys[s.start].mTransX;
-                const double delta=double(s.keys[s.start+s.count-1].mTransX)-first;
-                const double before=s.keys[s.start+frame].mTransX;
-                const double after=s.keys[s.start+frame+1].mTransX;
+                const double first=s.keys[s.start];
+                const double delta=double(s.keys[s.start+s.count-1])-first;
+                const double before=s.keys[s.start+frame];
+                const double after=s.keys[s.start+frame+1];
                 const double reference=Origin+(cycles*delta+before-first+(after-before)*double(age)/q)*state.scale;
                 Require(std::abs(double(x)-reference)<0.002,"Cursor differs from independent quantized reference");
                 if (fps==100) referenceCheckpoints[second-1]=x;
                 Require(x==referenceCheckpoints[second-1],"Position changes with update partition");
                 PrepareAbsoluteRoot(s,now);
-                const auto original=float(Origin+s.animation.RootMotion(ReanimTrackId::_ground,-1));
+                const auto original=float(Origin+s.animation.RootMotion(-1));
                 std::fprintf(out,"%s,%s,%d,%d,%lld,%lld,%.9g,%.9g,%.12g\n",
                     step==CursorBasic?"basic":"cached",s.name,fps,second,q,
                     s.animation.mPeriodNs-cycle,x,original,std::abs(double(x)-original));

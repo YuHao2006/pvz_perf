@@ -59,6 +59,7 @@ void EffectSystem::EffectSystemFreeAll()
 	mParticleHolder->mParticles.DataArrayFreeAll();
 
 	mReanimationHolder->mReanimations.DataArrayFreeAll();
+	mReanimationHolder->ClearIndexes();
 	mAttachmentHolder->mAttachments.DataArrayFreeAll();
 }
 
@@ -96,14 +97,9 @@ void EffectSystem::UpdateAt(std::int64_t visualNowNs, std::int64_t battleNowNs,
             particle.Update(delta, now, now - static_cast<std::int64_t>(delta));
         }
     });
-    Reanimation* animation = nullptr;
-    for (unsigned cursor = 0; mReanimationHolder->mReanimations.IterateNext(cursor, animation);)
-        if (!animation->mIsAttachment)
-        {
-            const bool battle = mReanimationHolder->mTimeDomains[
-                mReanimationHolder->mReanimations.DataArrayIndexOf(animation)] == ReanimTimeDomain::Battle;
-            animation->UpdateAt(battle ? battleNowNs : visualNowNs, battle ? battleDeltaNs : visualDeltaNs);
-        }
+    mReanimationHolder->ForEachIndependent([&](unsigned, Reanimation& animation) {
+        animation.UpdateAt(visualNowNs, visualDeltaNs);
+    });
 }
 
 void EffectSystem::RebaseIndependentBattleEffects(std::int64_t previousNowNs, std::int64_t battleNowNs)
@@ -112,11 +108,6 @@ void EffectSystem::RebaseIndependentBattleEffects(std::int64_t previousNowNs, st
         if (!particle.mIsAttachment)
             particle.RebaseClock(previousNowNs, battleNowNs);
     });
-    Reanimation* animation = nullptr;
-    for (unsigned cursor = 0; mReanimationHolder->mReanimations.IterateNext(cursor, animation);)
-        if (!animation->mIsAttachment && mReanimationHolder->mTimeDomains[
-                mReanimationHolder->mReanimations.DataArrayIndexOf(animation)] == ReanimTimeDomain::Battle)
-            animation->RebaseTime(battleNowNs);
 }
 
 // #################################################################################################### //
@@ -239,7 +230,7 @@ void TodTriangleGroup::DrawGroup(Graphics* g)
             throw NonScreenDrawError(DrawOperation::BltTrianglesTex);
         auto& render=*g->mDestImage->mRenderOwner;
         render.SelectDrawSurface(g->mDestImage);
-        render.DrawQuadsTex(mQuadArray,Color::White,mDrawMode,mTexture,0,0,g->mLinearBlend,clip);
+        render.DrawQuadsTex(mQuadArray,Color::White,mDrawMode,mTexture,0,0,clip);
         mQuadArray.clear();
         gTodTriangleDrawAdditive=false;
     }
@@ -252,7 +243,7 @@ void TodTriangleGroup::DrawGroup(Graphics* g)
 		auto* image=g->mDestImage;
 		auto& render=*image->mRenderOwner;
 		render.SelectDrawSurface(image);
-		render.DrawTrianglesTex(mVertArray,Color::White,mDrawMode,mTexture,0.0f,0.0f,g->mLinearBlend,clip);
+		render.DrawTrianglesTex(mVertArray,Color::White,mDrawMode,mTexture,0.0f,0.0f,clip);
 		mVertArray.clear();
 		gTodTriangleDrawAdditive = false;
 	}

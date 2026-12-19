@@ -317,7 +317,7 @@ void CheckPoolRecordSizes()
     static_assert(std::is_integral_v<decltype(Reanimation::mFramePeriodNs)>);
     static_assert(std::is_integral_v<decltype(Reanimation::mPeriodNs)>);
     static_assert(PoolRecordBytes<Zombie> == 381);
-    static_assert(PoolRecordBytes<Reanimation> == 197);
+    static_assert(PoolRecordBytes<Reanimation> == 188);
     static_assert(PoolRecordBytes<Plant> == 215);
     static_assert(PoolRecordBytes<PottedPlant> == 80);
 }
@@ -537,7 +537,7 @@ void CheckEpochClockProjection()
 
 void CheckMusicFloatSave()
 {
-    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 2);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 3);
     // Desktop recognizes historical v4 as an upgrade case, never as a corrupt
     // or current-format record. Android DFU is outside this header contract.
     {

@@ -175,7 +175,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
     Require(stinky && stinky->mPosX == 400 && stinky->mPosY == 300,
         "Stinky failed to restore a valid saved garden position");
     auto* animation = app.ReanimationGet(stinky->mGridItemReanimID);
-    Require((*app.mEffectSystem->mReanimationHolder).mTimeDomains[(*app.mEffectSystem->mReanimationHolder).mReanimations.DataArrayIndexOf(animation)] == ReanimTimeDomain::Visual &&
+    Require(!clocks.IsIndependent(*animation) &&
         (animation->mStartTimeNs + animation->mFrameAgeNs) == clocks.mVisualTimeNs,
         "Stinky creation used the reset Board clock instead of nonzero visual time");
     stinky->mGoalX = 200;
@@ -191,7 +191,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
         app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, 0, 0, Sexy::gUpdateIntervalNs, 0, 0);
         stinky->Update();
         Require((animation->mStartTimeNs + animation->mFrameAgeNs) == clocks.mVisualTimeNs &&
-            (*app.mEffectSystem->mReanimationHolder).mTimeDomains[(*app.mEffectSystem->mReanimationHolder).mReanimations.DataArrayIndexOf(animation)] == ReanimTimeDomain::Visual && !animation->mDead &&
+            !clocks.IsIndependent(*animation) && !animation->mDead &&
             stinky->mPosX <= initialX && stinky->mPosX >= stinky->mGoalX,
             "GridItem rewound Stinky onto Board time or its source root escaped the goal segment");
     });
@@ -214,7 +214,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
         animation = app.ReanimationGet(stinky->mGridItemReanimID);
         Require(stinky->mPosX == savedX && stinky->mPosY == savedY &&
             (animation->mStartTimeNs + animation->mFrameAgeNs) == clocks.mVisualTimeNs &&
-            (*app.mEffectSystem->mReanimationHolder).mTimeDomains[(*app.mEffectSystem->mReanimationHolder).mReanimations.DataArrayIndexOf(animation)] == ReanimTimeDomain::Visual &&
+            !clocks.IsIndependent(*animation) &&
             stinky->mRootReanimID == ReanimationID::REANIMATIONID_NULL,
             "New-board garden re-entry lost saved coordinates or retained an old root binding");
         garden.StinkyUpdate(stinky);
@@ -222,22 +222,22 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
         Require(!animation->mDead && (animation->mStartTimeNs + animation->mFrameAgeNs) == clocks.mVisualTimeNs &&
             stinky->mPosX == savedX && stinky->mPosY == savedY,
             "First re-entry update jumped the saved snail onto an old root/time origin");
-        // Ordinary grid owners must still rebase from an intro's Visual domain
-        // to their Board's Battle clock, without replaying their entry phase.
+        // Ordinary grid owners start on the battle clock, even during selection.
         GridItem ordinary;
         ordinary.mBoard = &reentered;
         ordinary.mGridItemType = GRIDITEM_LADDER;
         auto* ordinaryAnim = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_STINKY,
-            clocks.mVisualTimeNs, ReanimTimeDomain::Visual);
-        ordinaryAnim->PlayReanim(ReanimTrackId::anim_crawl, REANIM_LOOP, 0, 6.0f);
+            static_cast<std::int64_t>(reentered.mLevelTimeNs));
+        clocks.TakeForOwner(*ordinaryAnim);
+        ordinaryAnim->PlayReanim(ReanimActions::Stinky::anim_crawl, REANIM_LOOP, 0, 6.0f);
         ordinaryAnim->SeekRatio(0.25f);
         const auto ordinaryPhase = ordinaryAnim->SamplePlayback().phaseNs;
         ordinary.mGridItemReanimID = app.ReanimationGetID(ordinaryAnim);
         ordinary.Update();
-        Require((*app.mEffectSystem->mReanimationHolder).mTimeDomains[(*app.mEffectSystem->mReanimationHolder).mReanimations.DataArrayIndexOf(ordinaryAnim)] == ReanimTimeDomain::Battle &&
+        Require(!clocks.IsIndependent(*ordinaryAnim) &&
             (ordinaryAnim->mStartTimeNs + ordinaryAnim->mFrameAgeNs) == 0 &&
             ordinaryAnim->SamplePlayback().phaseNs == ordinaryPhase,
-            "Ordinary grid item failed its Visual-intro to Battle owner clock transition");
+            "Ordinary grid item advanced while its battle clock was frozen");
         ordinary.GridItemDie();
         for (const auto invalid : {std::array<int,2>{-4000,300},
                 std::array<int,2>{800,300}, std::array<int,2>{400,600}})
@@ -316,15 +316,16 @@ inline void TreeOfWisdomEntryPose(LawnApp& app, Board& board)
         auto* tree=app.ReanimationGet(challenge.mReanimChallenge);
         const auto entry=tree->SamplePlayback().phaseNs;
         Require(entry==ReanimClock::SignedMulDiv(990,tree->mPeriodNs,1000) &&
-            (tree->mStartTimeNs + tree->mFrameAgeNs)==clocks.mVisualTimeNs &&
-            (*app.mEffectSystem->mReanimationHolder).mTimeDomains[(*app.mEffectSystem->mReanimationHolder).mReanimations.DataArrayIndexOf(tree)]==ReanimTimeDomain::Visual,
+            (tree->mStartTimeNs + tree->mFrameAgeNs)==clocks.mBattleTimeNs &&
+            !clocks.IsIndependent(*tree),
             "Tree entry replayed growth instead of selecting the original completed pose");
         app.mGameScene=SCENE_PLAYING;
         board.mLevelTimeNs=10'000'000;
+        const auto expectedTreePhase = tree->SamplePlaybackAt(board.mLevelTimeNs).phaseNs;
         challenge.Update(10'000'000);
-        Require((*app.mEffectSystem->mReanimationHolder).mTimeDomains[(*app.mEffectSystem->mReanimationHolder).mReanimations.DataArrayIndexOf(tree)]==ReanimTimeDomain::Battle &&
+        Require(!clocks.IsIndependent(*tree) &&
             (tree->mStartTimeNs + tree->mFrameAgeNs)==static_cast<std::int64_t>(board.mLevelTimeNs) &&
-            tree->SamplePlayback().phaseNs==entry &&
+            tree->SamplePlayback().phaseNs==expectedTreePhase &&
             profile.mChallengeRecords[record]==height &&
             challenge.mChallengeState==STATECHALLENGE_TREE_WAITING_TO_BABBLE,
             "Tree playing-clock transition rewound the entry pose or fabricated growth");
@@ -351,6 +352,7 @@ inline void SharedClockConsumers(Board& board)
     const auto oldTime = board.mLevelTimeNs;
     const auto oldWave = board.mCurrentWave, oldWaves = board.mNumWaves;
     const auto oldWidth = board.mProgressMeterWidth;
+    const auto oldRemainder = board.mProgressMeterRemainder;
     const auto oldHealth = board.mZombieHealthToNextWave;
     const auto oldCountdown = board.mNextZombieWaveTimeNs, oldStart = board.mZombieWaveCountdownDurationNs;
     const auto oldFlag = board.mFlagRaiseCounter;
@@ -361,11 +363,13 @@ inline void SharedClockConsumers(Board& board)
     board.mNextZombieWaveTimeNs = 0;
     board.mFlagRaiseCounter.Arm(board.mFieldTimeNs, 4);
     board.mProgressMeterWidth = 0;
+    board.mProgressMeterRemainder = 0;
     board.mLevelTimeNs = 49'999'999;
     const auto expectedFlag = Sexy::TicksToNs(4) - 1;
     board.mFieldTimeNs += 1;
-    board.UpdateProgressMeter(1);
-    Require(board.mProgressMeterWidth == 0, "Progress event fired before its nanosecond boundary");
+    board.UpdateProgressMeter(49'999'999);
+    Require(board.mProgressMeterWidth == 0 && board.mProgressMeterRemainder == 199'999'996,
+        "Progress did not advance within the first tick");
     Require(board.mFlagRaiseCounter.Remaining(board.mFieldTimeNs) == expectedFlag, "Progress width early exit skipped flag animation countdown");
     board.mLevelTimeNs += 1;
     board.UpdateProgressMeter(1);
@@ -373,14 +377,22 @@ inline void SharedClockConsumers(Board& board)
     board.mLevelTimeNs += 1;
     board.UpdateProgressMeter(1);
     board.UpdateProgressMeter(0);
-    Require(board.mProgressMeterWidth == 1, "Progress event repeated within the same interval");
+    Require(board.mProgressMeterWidth == 1 && board.mProgressMeterRemainder == 4,
+        "Zero step advanced the progress meter");
     board.mLevelTimeNs += 71'234'567;
     board.UpdateProgressMeter(71'234'567);
-    Require(board.mProgressMeterWidth == 2, "Progress event missed a boundary crossed by a variable step");
+    Require(board.mProgressMeterWidth == 2 && board.mProgressMeterRemainder == 84'938'272,
+        "Variable tick lost fractional progress");
+    board.mProgressMeterWidth = 0;
+    board.mProgressMeterRemainder = 0;
+    board.UpdateProgressMeter(121'234'568);
+    Require(board.mProgressMeterWidth == 2 && board.mProgressMeterRemainder == 84'938'272,
+        "Meter speed depended on tick frequency");
     board.mLevelTimeNs = oldTime;
     board.mCurrentWave = oldWave;
     board.mNumWaves = oldWaves;
     board.mProgressMeterWidth = oldWidth;
+    board.mProgressMeterRemainder = oldRemainder;
     board.mZombieHealthToNextWave = oldHealth;
     board.mNextZombieWaveTimeNs = oldCountdown;
     board.mZombieWaveCountdownDurationNs = oldStart;
@@ -477,7 +489,7 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
         plant.mLaunchWindowStartNs = 0;
         Schedule(frequency, 12'718'281'829, [&](std::int64_t delta) {
             board.mLevelTimeNs += delta;
-            plant.UpdateShooter(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            plant.UpdateShooter(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs));
         });
         Require(plant.mNextLaunchTimeNs > board.mLevelTimeNs,
             "Production shooter did not consume elapsed firing periods");
@@ -506,15 +518,15 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
     paused.mLaunchWindowStartNs = 1'000'000'000;
     paused.mNextLaunchTimeNs = 1'712'345'678;
     board.mLevelTimeNs = 1'237'192'835;
-    paused.Update(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 237'192'835);
+    paused.Update(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 237'192'835);
     Require(paused.mNextLaunchTimeNs == 1'949'538'513 &&
         paused.mLaunchWindowStartNs == board.mLevelTimeNs,
         "Production paused plant did not preserve its exact remaining launch time");
     const auto frozenDeadline = paused.mNextLaunchTimeNs;
-    paused.Update(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 0);
+    paused.Update(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 0);
     Require(paused.mNextLaunchTimeNs == frozenDeadline,
         "Plant shifted a deadline while the level clock was stopped");
-    paused.Update(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 237'192'835);
+    paused.Update(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 237'192'835);
     Require(paused.mNextLaunchTimeNs == frozenDeadline,
         "Plant newly anchored at this step's endpoint was frozen for time before its creation");
     std::cout << "PASS actual Plant launch deadlines: ns randomness, exact partitions, "
@@ -552,7 +564,7 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
         board.mLevelTimeNs = 0;
         Sexy::SRand(0x601982);
         Plant gloom;
-        gloom.PlantInitialize(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 3, 2, seed, SeedType::SEED_NONE);
+        gloom.PlantInitialize(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 3, 2, seed, SeedType::SEED_NONE);
         gloom.mIsAsleep = false;
         gloom.mNextLaunchTimeNs = 100'000'000;
         gloom.mLaunchWindowStartNs = 0;
@@ -616,7 +628,7 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
         app.mEffectSystem->EffectSystemFreeAll();
         board.mLevelTimeNs = 0;
         Plant plant;
-        plant.PlantInitialize(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 3, 2, seed, SeedType::SEED_NONE);
+        plant.PlantInitialize(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 3, 2, seed, SeedType::SEED_NONE);
         plant.mNextLaunchTimeNs = 1'000'000'000;
         plant.mLaunchWindowStartNs = 0;
         plant.mShootingEndTimeNs = 3'000'000'000;
@@ -711,22 +723,22 @@ inline std::array<std::uint64_t, 8> Bowling(LawnApp& app, Board& board,
     plant->mDead = false;
     plant->mIsOnBoard = false;
     board.RebuildPlantCellBucket();
-    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs, ReanimTimeDomain::Battle);
-    (*app.mEffectSystem->mReanimationHolder).BindAnimationTime(*animation,ReanimTimeDomain::Battle, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
-    animation->SetFramesForLayer(ReanimTrackId::_ground);
+    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    app.mEffectSystem->mReanimationHolder->TakeForOwner(*animation);
+    animation->SetRootMotionRange();
     animation->ApplyRate(15.3072289f);
     animation->SeekRatio(0.3372819f);
     plant->mBodyReanimID = app.ReanimationGetID(animation);
     const auto scale = seed == SeedType::SEED_GIANT_WALLNUT ? -2.0f : -1.0f;
-    const auto initialRoot = animation->RootMotion(ReanimTrackId::_ground, scale);
+    const auto initialRoot = animation->RootMotion(scale);
     constexpr std::int64_t duration = 1'234'567'891;
     const auto expectedX = CheckedPosition((double(plant->mX) - initialRoot) +
-        animation->RootMotion(ReanimTrackId::_ground, scale, duration));
+        animation->RootMotion(scale, duration));
     AdvanceRoot(*plant, *animation, scale, 0);
     Schedule(frequency, duration, [&](std::int64_t delta) {
         PublishTime(app, board, delta);
         animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
-        plant->UpdateBowling(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        plant->UpdateBowling(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs));
         animation->UpdateAt(app.mEffectSystem->mReanimationHolder->mBattleTimeNs, Sexy::gUpdateIntervalNs);
         if (app.mEffectSystem->mReanimationHolder->mBattleTimeNs < 10'000'000)
             Require(plant->mY != static_cast<float>(board.GridToPixelY(0, 2)),
@@ -797,7 +809,7 @@ inline void GiantBowlingImpact(LawnApp& app, Board& board)
         Sexy::gUpdateIntervalNs = delta;
         PublishTime(app, board, delta);
         const int before = zombie->mBodyHealth;
-        plant->UpdateBowling(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        plant->UpdateBowling(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs));
         Require(plant->mPlantCol == 3 && board.GetCellPlant(2, 3, PLANT_CELL_NORMAL) == plant &&
             !board.GetCellPlant(2, 0, PLANT_CELL_NORMAL), "Bowling nut kept its previous column");
         Require(zombie->mBodyHealth == before - 1'000'000 &&
@@ -828,15 +840,15 @@ inline std::array<std::uint64_t, 6> Walking(LawnApp& app, Board& board, int freq
     zombie.mY = 200.0f;
     zombie.mFromWave = 0;
     zombie.mBlowingAway = additionalMotion;
-    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, static_cast<std::int64_t>(board.mLevelTimeNs), ReanimTimeDomain::Battle);
-    (*app.mEffectSystem->mReanimationHolder).BindAnimationTime(*animation,ReanimTimeDomain::Battle, static_cast<std::int64_t>(board.mLevelTimeNs));
-    animation->PlayReanim(ReanimTrackId::anim_walk, ReanimLoopType::REANIM_LOOP, 0, 13.3072289f);
+    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, static_cast<std::int64_t>(board.mLevelTimeNs));
+    app.mEffectSystem->mReanimationHolder->TakeForOwner(*animation);
+    animation->PlayReanim(ReanimActions::ZombieBody::anim_walk(animation->mReanimationType), ReanimLoopType::REANIM_LOOP, 0, 13.3072289f);
     animation->SeekRatio(0.3372819f);
     zombie.mBodyReanimID = app.ReanimationGetID(animation);
-    const auto initialRoot = animation->RootMotion(ReanimTrackId::_ground, -zombie.mScaleZombie);
+    const auto initialRoot = animation->RootMotion(-zombie.mScaleZombie);
     constexpr std::int64_t duration = 2'718'281'829;
     const auto expectedX = CheckedPosition((double(zombie.mX) - initialRoot) +
-        animation->RootMotion(ReanimTrackId::_ground, -zombie.mScaleZombie, duration) +
+        animation->RootMotion(-zombie.mScaleZombie, duration) +
         (additionalMotion ? 9.5 * duration / 10'000'000.0 : 0.0));
     zombie.mX = CheckedPosition(zombie.RootPosition(*animation, -zombie.mScaleZombie));
     Schedule(frequency, duration, [&](std::int64_t delta) {
@@ -876,9 +888,9 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
             zombie.mZombiePhase = ZombiePhase::PHASE_POLEVAULTER_PRE_VAULT;
             zombie.mX = 279.5f;
             zombie.mVelX = .67f;
-            auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_POLEVAULTER, static_cast<std::int64_t>(board.mLevelTimeNs), ReanimTimeDomain::Battle);
-            (*app.mEffectSystem->mReanimationHolder).BindAnimationTime(*animation,ReanimTimeDomain::Battle, static_cast<std::int64_t>(board.mLevelTimeNs));
-            animation->PlayReanim(ReanimTrackId::anim_run, ReanimLoopType::REANIM_LOOP, 0, 12);
+            auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_POLEVAULTER, static_cast<std::int64_t>(board.mLevelTimeNs));
+            app.mEffectSystem->mReanimationHolder->TakeForOwner(*animation);
+            animation->PlayReanim(ReanimActions::Zombie_polevaulter::anim_run, ReanimLoopType::REANIM_LOOP, 0, 12);
             zombie.mBodyReanimID = app.ReanimationGetID(animation);
             if (priorWalking)
             {
@@ -897,7 +909,7 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
             // This is the real root-to-linear handoff on the entry update.
             zombie.mZombiePhase = ZombiePhase::PHASE_POLEVAULTER_IN_VAULT;
             zombie.mVelX = 0;
-            animation->PlayReanim(ReanimTrackId::anim_jump,
+            animation->PlayReanim(ReanimActions::Zombie_polevaulter::anim_jump,
                 ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24);
             Sexy::gUpdateIntervalNs = 1'000'000'000 / frequency;
             animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
@@ -937,7 +949,7 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
             // Both production calls are required: the previous isolated
             // altitude checks could not expose the stale row-approach origin.
             imp.UpdateZombieImp(static_cast<std::int64_t>(imp.mBoard->mLevelTimeNs));
-            imp.UpdateZombiePosition(static_cast<std::int64_t>(imp.mBoard->mLevelTimeNs), imp.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (imp.mBoard->AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(imp.mBoard->mLevelTimeNs) : imp.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            imp.UpdateZombiePosition(static_cast<std::int64_t>(imp.mBoard->mLevelTimeNs), imp.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(imp.mBoard->mLevelTimeNs));
             const double ticks = double(elapsed) / 10'000'000;
             const double rowY = imp.GetPosYBasedOnRow(imp.mRow);
             const auto expectedAltitude = CheckedPosition(88 - initialY + rowY +
@@ -1185,10 +1197,10 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
         {ZOMBIE_DIGGER, REANIM_DIGGER, ReanimTrackId::Zombie_digger_pickaxe,
             Sprite::REANIM_ZOMBIE_DIGGER_PICKAXE}
     };
-    auto* magnet = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_MAGNETSHROOM, app.mEffectSystem->mReanimationHolder->mBattleTimeNs, ReanimTimeDomain::Battle);
+    auto* magnet = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_MAGNETSHROOM, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
     for (const auto& sample : cases)
     {
-        auto* body = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), sample.animation, app.mEffectSystem->mReanimationHolder->mBattleTimeNs, ReanimTimeDomain::Battle);
+        auto* body = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), sample.animation, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
         for (const float scale : {0.5f, 1.0f, -1.3f})
         {
             Plant plant;
@@ -1219,9 +1231,9 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
                 sample.zombie == ZOMBIE_LADDER ? SHIELDTYPE_LADDER : SHIELDTYPE_NONE;
             zombie.mHelmHealth = zombie.mHelmMaxHealth = 100;
             zombie.mShieldHealth = zombie.mShieldMaxHealth = 100;
-            body->PlayReanim(sample.zombie == ZOMBIE_POGO ? ReanimTrackId::anim_pogo :
-                sample.zombie == ZOMBIE_LADDER ? ReanimTrackId::anim_ladderwalk :
-                ReanimTrackId::anim_walk, REANIM_LOOP, 0, 12.0f);
+            body->PlayReanim(sample.zombie == ZOMBIE_POGO ? ReanimActions::Zombie_pogo::anim_pogo :
+                sample.zombie == ZOMBIE_LADDER ? ReanimActions::Zombie_ladder::anim_ladderwalk :
+                ReanimActions::ZombieBody::anim_walk(body->mReanimationType), REANIM_LOOP, 0, 12.0f);
             body->SeekRatio(0.3372819f);
             body->mOverlayMatrix.LoadIdentity();
             body->mOverlayMatrix.m00 = scale;
@@ -1305,7 +1317,7 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
         }
     } restore{app, board, oldProfile, oldMute, oldCollected, oldLevelCoins};
     MagnetTransferOrigins(app, board);
-    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_GOLD_MAGNET, app.mEffectSystem->mReanimationHolder->mBattleTimeNs, ReanimTimeDomain::Battle);
+    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_GOLD_MAGNET, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
     const auto run = [&](bool gold, int frequency, std::int64_t duration) {
         board.mLevelTimeNs=0;
         Plant plant;
@@ -1326,7 +1338,7 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
         profile.mCoins = 0;
         Schedule(frequency, duration, [&](std::int64_t delta) {
             board.mLevelTimeNs+=delta;
-            if (gold) plant.UpdateGoldMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            if (gold) plant.UpdateGoldMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs));
             else plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
             if(frequency==100 && board.mLevelTimeNs==10'000'000)
                 Require(item.mVelocityX==-15.625f && item.mVelocityY==0 && item.mPosX==899.84375f,
@@ -1349,7 +1361,7 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
             const auto saveTimeNs=board.mLevelTimeNs;
             Sexy::gUpdateIntervalNs = 23'456'789;
             board.mLevelTimeNs+=Sexy::gUpdateIntervalNs;
-            if (gold) plant.UpdateGoldMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs)); else plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
+            if (gold) plant.UpdateGoldMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs)); else plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
             const auto expected = std::array<std::uint64_t, 3>{
                 Bits(item.mPosX), Bits(item.mPosY), static_cast<std::uint64_t>(plant.mMagnet.startTimeNs)};
             plant.ClearTypeState();
@@ -1360,7 +1372,7 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
             plant.mBoard = &board;
             board.mLevelTimeNs=saveTimeNs;
             board.mLevelTimeNs+=Sexy::gUpdateIntervalNs;
-            if (gold) plant.UpdateGoldMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, (board.AnimationTimeDomain()==ReanimTimeDomain::Battle ? static_cast<std::int64_t>(board.mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs)); else plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
+            if (gold) plant.UpdateGoldMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs), app.mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs)); else plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
             const auto& restored = plant.MagnetItems().front();
             Require(std::array<std::uint64_t, 3>{Bits(restored.mPosX), Bits(restored.mPosY),
                 static_cast<std::uint64_t>(plant.mMagnet.startTimeNs)} == expected, "Magnet flight changed after native save/reload");

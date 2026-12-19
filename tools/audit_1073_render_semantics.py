@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Audit the Legacy Reanimation draw contract against local GOTY 1073 evidence.
+"""Verify authored draw intervals, actor ownership and original 1073 draw order.
 
-This is deliberately a source/evidence audit, not a screenshot test.  It locks
-the non-obvious render-group ordering that was recovered from the authoritative
-1.2.0.1073 executable so later rendering optimizations cannot silently change
-game-object ownership or layer order.
+--current-only checks the live source tree without the optional reference files.
+The full audit also checks the archived executable evidence and portable fixes.
 """
 
 from __future__ import annotations
-from workspace_paths import workspace_path
 
+import argparse
 import hashlib
 import re
 import struct
@@ -18,7 +16,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REFERENCE_EXE = workspace_path('retail1073', 'PlantsVsZombies.exe')
+EVIDENCE = ROOT / 'tools/ghidra_output'
 REFERENCE_EXE_SHA256 = "5F650F52D12751E08B63E590EDB0D9B9F09D087CEA900BAA0EB39E4AF8EDA251"
 BASELINE_ARCHIVE = ROOT / "Tests/reference/render-groups/source-baseline.tar.gz"
 BASELINE_ARCHIVE_SHA256 = "54CAEFBDCEBDB18678B1DDB722FE4268893F800DCE8A314F12C90FE9565B4DBA"
@@ -46,6 +44,8 @@ def read_path(path: Path) -> str:
 
 
 def read(relative: str) -> str:
+    if relative.startswith("tools/ghidra_output/"):
+        return read_path(EVIDENCE / Path(relative).name)
     base = ROOT if relative.startswith("tools/") else ROOT / "pvzPerf"
     return read_path(base / relative)
 
@@ -91,7 +91,7 @@ def function_body(text: str, qualified_name: str) -> str:
                 continue
             if char == '"':
                 state = "string"
-            elif char == "'":
+            elif char == "'" and not (text[index - 1].isdigit() and nxt.isdigit()):
                 state = "char"
             elif char == "{":
                 depth += 1
@@ -117,18 +117,17 @@ def function_body(text: str, qualified_name: str) -> str:
     raise ValueError(f"unterminated function: {qualified_name}")
 
 
-def normalize_argument(argument: str) -> str:
-    return re.sub(r"\s+", "", argument)
+def audit_draw_ranges(audit: Audit) -> None:
+    """Check order where one owner draws distinct parts around another object."""
+    def ordered(body: str, *parts: str) -> bool:
+        offset = 0
+        for part in parts:
+            start = body.find(part, offset)
+            if start == -1:
+                return False
+            offset = start + len(part)
+        return True
 
-
-def draw_group_arguments(body: str) -> list[str]:
-    return [
-        normalize_argument(match.group(1))
-        for match in re.finditer(r"DrawRenderGroup\s*\(\s*[^,]+,\s*([^\)]+)\)", body)
-    ]
-
-
-def audit_group_calls(audit: Audit) -> None:
     sources = {
         "reanim": read("Sexy.TodLib/Reanimator.cpp"),
         "attachment": read("Sexy.TodLib/Attachment.cpp"),
@@ -152,125 +151,61 @@ def audit_group_calls(audit: Audit) -> None:
 
     izombie_update = function_body(sources["challenge"], "Challenge::IZombieUpdate")
     audit.require(
-        "while (mBoard->IterateCoins(aSunCoin))" in izombie_update
-        and "if (aSunCoin->IsSun())" in izombie_update
-        and "aSunMoney += aSunCoin->GetSunValue()" in izombie_update,
-        "I, Zombie loss detection no longer counts every live lawn sun at its exact value",
+        ordered(izombie_update, "mBoard->mPickups.IterateLive(poolCursor, aSunPickup)",
+                "aSunPickup->IsSun()", "aSunMoney += aSunPickup->GetSunValue()"),
+        "I, Zombie loss detection must count live pickups at their exact sun value",
     )
-    audit.require(
-        "mBoard->CountSunBeingCollected()" not in izombie_update,
-        "I, Zombie loss detection regressed to counting only sun already being collected",
-    )
+    reanim = sources["reanim"]
+    draw = function_body(reanim, "Reanimation::Draw")
+    audit.require(ordered(draw, "mDead", "definition->mTracks.count", "DrawRanges("),
+                  "Generic drawing must submit the full live track interval")
+    audit.require(ordered(reanim, "void Reanimation::DrawRanges", "DrawSampledTrack(g, track, context)",
+                          "AttachmentDraw(attachment, g, !drawn"),
+                  "Attachments must follow the sampled track and respect its visibility")
+    audit.require("aReanimation->Draw(g)" in function_body(sources["attachment"], "AttachEffect::Draw"),
+                  "Attached animations must draw their full appearance")
 
-    reanim_draw = function_body(sources["reanim"], "Reanimation::Draw")
-    audit.require(
-        "mGroupOccMask&((1u<<18)-1u)" in normalize_argument(reanim_draw)
-        and "std::countr_zero(aGroups)" in reanim_draw and "aGroups &= aGroups - 1" in reanim_draw,
-        "Reanimation::Draw no longer visits occupied GOTY groups 0..17 in ascending order",
-    )
-    audit.require(
-        "DrawRenderGroup(g, (int)aRenderGroup)" in reanim_draw,
-        "Reanimation::Draw no longer forwards each group to DrawRenderGroup",
-    )
-
-    draw_group = function_body(sources["reanim"], "Reanimation::DrawRenderGroup")
-    audit.require("if (mDead)" in draw_group, "DrawRenderGroup lost the dead-Reanimation early return")
-    audit.require(
-        "aTrackInstance->mRenderGroup == theRenderGroup" in draw_group,
-        "DrawRenderGroup no longer filters tracks by exact group",
-    )
-    audit.require(
-        "AttachmentDraw(aTrackInstance->mAttachmentID, g, !aTrackDrawn)" in draw_group,
-        "DrawRenderGroup attachment visibility no longer matches 1073",
-    )
-    audit.require(
-        draw_group.count("aTriangleGroup.DrawGroup(g)") == 2,
-        "DrawRenderGroup must flush once before attachments and once at the end",
-    )
-
-    expected = {
-        ("challenge", "Challenge::IZombieDrawPlant"): ["0", "0", "0", "0"],
-        ("challenge", "Challenge::TreeOfWisdomDraw"): ["1", "2", "3", "4"],
-        ("plant", "Plant::Draw"): ["1", "RENDER_GROUP_NORMAL"],
-        ("zombie", "Zombie::DrawBungeeReanim"): ["RENDER_GROUP_NORMAL", "RENDER_GROUP_ARMS"],
-        ("zombie", "Zombie::DrawDancerReanim"): ["RENDER_GROUP_NORMAL"],
-        ("zombie", "Zombie::DrawReanim"): [
-            "theBaseRenderGroup",
-            "theBaseRenderGroup",
-            "RENDER_GROUP_SHIELD",
-            "RENDER_GROUP_OVER_SHIELD",
-            "RENDER_GROUP_OVER_SHIELD",
-            "4",
-        ],
-        ("zombie", "Zombie::DrawBossFireBall"): [
-            "RENDER_GROUP_NORMAL",
-            "RENDER_GROUP_BOSS_FIREBALL_ADDITIVE",
-            "RENDER_GROUP_BOSS_FIREBALL_TOP",
-        ],
-        ("credits", "CreditScreen::Draw"): ["1", "0", "2", "3", "3"],
-        ("selector", "GameSelector::Draw"): ["1", "RENDER_GROUP_NORMAL"],
-    }
-
-    audited_manual_calls = 0
-    bodies: dict[str, str] = {}
-    for (source_key, name), expected_arguments in expected.items():
-        body = function_body(sources[source_key], name)
-        bodies[name] = body
-        actual_arguments = draw_group_arguments(body)
-        audited_manual_calls += len(actual_arguments)
-        audit.require(
-            actual_arguments == expected_arguments,
-            f"{name} group order differs: expected {expected_arguments}, got {actual_arguments}",
-        )
-
-    all_lawn_cpp = "\n".join(read_path(path) for path in (ROOT / "pvzPerf/Lawn").rglob("*.cpp")
-                             if not path.name.endswith("Smoke.cpp"))
-    source_manual_calls = len(re.findall(r"->DrawRenderGroup\s*\(", all_lawn_cpp))
-    audit.require(audited_manual_calls == 29, f"audited manual group-call total is {audited_manual_calls}, expected 29")
-    audit.require(source_manual_calls == 29, f"source has {source_manual_calls} manual group calls, expected exactly 29")
-
-    tree = bodies["Challenge::TreeOfWisdomDraw"]
-    audit.require(
-        tree.find("DrawRenderGroup(g, 1)")
-        < tree.find("mReanimClouds[i])->Draw(g)")
-        < tree.find("DrawRenderGroup(g, 2)"),
-        "Tree of Wisdom clouds are no longer between background group 1 and tree group 2",
-    )
-    selector = bodies["GameSelector::Draw"]
-    audit.require(
-        selector.find("DrawRenderGroup(g, 1)")
-        < selector.find("mCloudReanimID[i])->Draw(g)")
-        < selector.find("DrawRenderGroup(g, RENDER_GROUP_NORMAL)"),
-        "Selector clouds are no longer between background group 1 and body group 0",
-    )
-    bungee = bodies["Zombie::DrawBungeeReanim"]
-    captured = min(
-        position
-        for position in (bungee.find("aDroppedZombie->DrawReanim"), bungee.find("aPlant->Draw"))
-        if position >= 0
-    )
-    audit.require(
-        bungee.find("DrawRenderGroup(g, RENDER_GROUP_NORMAL)")
-        < captured
-        < bungee.find("DrawRenderGroup(g, RENDER_GROUP_ARMS)"),
-        "Bungee captured object is no longer drawn between body group 0 and arm group 2",
-    )
-
-    plant = bodies["Plant::Draw"]
-    audit.require(
-        "aBodyReanim->Draw(g)" not in plant,
-        "Plant::Draw must draw body group 0 only; generic all-group Draw duplicates Pumpkin_back",
-    )
-    attachment = function_body(sources["attachment"], "Attachment::Draw")
-    audit.require(
-        "aReanimation->Draw(g)" in attachment,
-        "attached Reanimations must use the official all-groups Draw path",
-    )
     board = function_body(sources["board"], "Board::DrawGameObjects")
-    audit.require(
-        "aPlant->mOnBungeeState == PlantOnBungeeState::NOT_ON_BUNGEE" in board,
-        "Board must suppress plants currently owned by a bungee draw",
-    )
+    audit.require("aPlant.mOnBungeeState != NOT_ON_BUNGEE" in board,
+                  "Board must suppress plants owned by a bungee")
+    audit.require(ordered(board, "shell->PumpkinContents()", "inner == &aPlant", "back = shell",
+                          "DrawBoardPlant(aPlant, g, aNow, back)"),
+                  "The pumpkin back must be associated with its contents or an empty shell")
+    plant = function_body(sources["plant"], "Plant::DrawInCell")
+    audit.require(ordered(plant, "Pumpkin::Back", "DrawBody(g, *aBodyReanim)"),
+                  "The back shell must precede the plant")
+    audit.require("Pumpkin::Front" in function_body(sources["plant"], "Plant::DrawBody"),
+                  "Pumpkin bodies must draw only the front shell")
+    paper = function_body(sources["challenge"], "Challenge::IZombieDrawPlant")
+    audit.require(paper.count("Plant::DrawBody(") == 4,
+                  "I, Zombie needs its three paper outline offsets and one body")
+
+    tree = function_body(sources["challenge"], "Challenge::TreeOfWisdomDraw")
+    audit.require(ordered(tree, "mReanimClouds[i])->Draw(g)", "treeofWisdom::Trunk",
+                          "treeofWisdom::Soil", "treeofWisdom::Roots"),
+                  "Tree of Wisdom layers changed order")
+    selector = function_body(sources["selector"], "GameSelector::Draw")
+    audit.require(ordered(selector, "SelectorScreen::Sky", "ReanimationGet(cloud)->Draw(&sky)",
+                          "SelectorScreen::Menu"), "Main screen clouds must sit behind the menu")
+    credits = function_body(sources["credits"], "CreditScreen::Draw")
+    audit.require(ordered(credits, "layers.background", "layers.stage", "layers.actors",
+                          "layers.foreground", "layers.foreground"),
+                  "Credits must preserve stage, actors and both foreground draws")
+
+    bungee = function_body(sources["zombie"], "Zombie::DrawBungeeReanim")
+    for captured in ("aDroppedZombie->DrawReanim", "aPlant->Draw"):
+        audit.require(ordered(bungee, "Zombie_bungi::Body", captured, "Zombie_bungi::Arms"),
+                      f"Bungee must draw {captured} between body and arms")
+    dancer = function_body(sources["zombie"], "Zombie::DrawDancerReanim")
+    audit.require("aBodyReanim->Draw(g)" in dancer, "Dancer must draw the body once")
+    shield = function_body(sources["zombie"], "Zombie::DrawReanim")
+    for body in ("Zombie::BehindDoor", "Zombie::AfterBite", "Zombie_paper::Reader", "Zombie_ladder::Carrier"):
+        audit.require(ordered(shield, body, "DrawRanges(g, shield, frame)", "g->mTransX = aOriginalTransX;",
+                              "DrawRanges(g, hands, frame)"), f"Shield or hand order changed for {body}")
+    ball = function_body(sources["zombie"], "Zombie::DrawBossFireBall")
+    audit.require(ordered(ball, "DrawRanges(g, body)", "DrawRanges(g, glow)"),
+                  "Boss projectiles require a normal layer followed by an additive layer")
+
     zombie_draw = function_body(sources["zombie"], "Zombie::Draw")
     first_logic = zombie_draw.find("ZombieDrawPosition")
     bungee_return = zombie_draw.find("HEIGHT_GETTING_BUNGEE_DROPPED")
@@ -279,8 +214,12 @@ def audit_group_calls(audit: Audit) -> None:
         "a zombie being dropped by a bungee must leave Zombie::Draw before normal drawing",
     )
 
-    all_gameplay_source = all_lawn_cpp + "\n" + sources["reanim"] + "\n" + sources["attachment"]
-    for forbidden in ("mRenderParent", "BungeeZombieRenderPlan", "FindFrontBungeeForPlant"):
+    all_gameplay_source = "\n".join(
+        read_path(path) for path in (ROOT / "pvzPerf").rglob("*")
+        if path.suffix in {".cpp", ".h", ".inl"} and "generated" not in path.parts
+    )
+    for forbidden in ("mRenderParent", "BungeeZombieRenderPlan", "FindFrontBungeeForPlant",
+                      "mRenderGroup", "mGroupOccMask", "DrawRenderGroup", "AssignRenderGroup", "TrackPass"):
         audit.require(forbidden not in all_gameplay_source, f"abandoned render-ownership experiment remains: {forbidden}")
 
 
@@ -305,12 +244,14 @@ def audit_official_evidence(audit: Audit) -> None:
     audit.require(len(generic_refs) == 18, f"1073 generic Draw has {len(generic_refs)} group calls, expected 18")
     audit.require(len(refs) - len(generic_refs) == 29, "1073 must have exactly 29 manual DrawRenderGroup call sites")
 
-    if REFERENCE_EXE.exists():
+    from workspace_paths import workspace_path
+    executable = workspace_path('retail1073', 'PlantsVsZombies.exe')
+    if executable.exists():
         audit.require(
-            sha256(REFERENCE_EXE) == REFERENCE_EXE_SHA256,
+            sha256(executable) == REFERENCE_EXE_SHA256,
             "the local 1073 authority executable hash changed",
         )
-        binary = REFERENCE_EXE.read_bytes()
+        binary = executable.read_bytes()
         pe_offset = struct.unpack_from("<I", binary, 0x3C)[0]
         section_count = struct.unpack_from("<H", binary, pe_offset + 6)[0]
         optional_size = struct.unpack_from("<H", binary, pe_offset + 20)[0]
@@ -1035,11 +976,18 @@ def audit_portable_fix_parity(audit: Audit) -> None:
 
 
 def main() -> int:
+    global EVIDENCE
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--current-only", action="store_true", help="check the current drawing implementation")
+    parser.add_argument("--evidence-dir", type=Path, default=EVIDENCE, help="directory containing archived 1073 output")
+    args = parser.parse_args()
+    EVIDENCE = args.evidence_dir
     audit = Audit()
     try:
-        audit_official_evidence(audit)
-        audit_group_calls(audit)
-        audit_portable_fix_parity(audit)
+        audit_draw_ranges(audit)
+        if not args.current_only:
+            audit_official_evidence(audit)
+            audit_portable_fix_parity(audit)
     except (OSError, ValueError, KeyError) as error:
         audit.errors.append(str(error))
 
@@ -1051,7 +999,7 @@ def main() -> int:
 
     print(
         "1073 render semantics audit: PASS "
-        f"({audit.checks} checks; 18 generic groups; 29 manual calls)"
+        f"({audit.checks} checks)"
     )
     return 0
 

@@ -27,7 +27,6 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 Graphics graphics(target);
                 graphics.mColor = Color::Black;
                 graphics.FillRect(Rect(0,0,256,256));
-                graphics.mLinearBlend = true;
                 graphics.mTransX = .25f; graphics.mTransY = .375f;
                 if (cropped) graphics.mClipRect = Rect(85,81,84,91);
                 if (transformed)

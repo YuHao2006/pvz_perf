@@ -22,6 +22,32 @@
 #include <algorithm>
 #include <cmath>
 
+#include "CreditsPlayback.h"
+
+namespace
+{
+struct MovieLayers
+{
+    std::span<const ReanimRange> background, stage, actors, foreground;
+};
+
+constexpr MovieLayers LayersForMovie(ReanimationType type)
+{
+    using namespace ReanimRanges;
+    switch (type)
+    {
+    case REANIM_CREDITS_MAIN:
+        return {Credits_Main::Background, Credits_Main::Stage, Credits_Main::Actors, Credits_Main::Foreground};
+    case REANIM_CREDITS_MAIN2:
+        return {Credits_Main2::Background, Credits_Main2::Stage, Credits_Main2::Actors, Credits_Main2::Foreground};
+    case REANIM_CREDITS_MAIN3:
+        return {Credits_Main3::Background, Credits_Main3::Stage, Credits_Main3::Actors, Credits_Main3::Foreground};
+    default:
+        return {};
+    }
+}
+}
+
 static CreditsTiming gCreditsTiming[] = {  //0x6A1AD8
     {  128.5f,      CreditWordType::WORD_AW ,         0,     CreditBrainType::BRAIN_OFF       },
     {  133.0f,      CreditWordType::WORD_OH ,         0,     CreditBrainType::BRAIN_OFF       },
@@ -595,31 +621,15 @@ Reanimation* CreditScreen::PlayReanim(int aIndex)
 
     if (aIndex == 1)
     {
-        aCreditsReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::Background, 1);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::attacher__Zombie, 2);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::Words, 3);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::SpotFront, 3);
+        aCreditsReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
     }
     else if (aIndex == 2)
     {
-        aCreditsReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN2, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::Background, 1);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::attacher__Zombie, 2);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::Words, 3);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::SpotFront, 3);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::attacher__undead, 2);
+        aCreditsReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN2, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
     }
     else if (aIndex == 3)
     {
-        aCreditsReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN3, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::Background, 1);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::attacher__Zombie, 2);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::attacher__DiscoLights, 2);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::Words, 3);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::attacher__cattail, 3);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::SpotFront, 3);
-        aCreditsReanim->AssignRenderGroupToRange(ReanimTrackRanges::attacher__undead, 2);
+        aCreditsReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN3, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
     }
     else
     {
@@ -627,7 +637,7 @@ Reanimation* CreditScreen::PlayReanim(int aIndex)
         return nullptr;
     }
 
-    aCreditsReanim->SetAttachment(true);
+    aCreditsReanim->mReanimationHolder->TakeForOwner(*aCreditsReanim);
     aCreditsReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
     mCreditsReanimID = mApp->ReanimationGetID(aCreditsReanim);
 	return aCreditsReanim;
@@ -686,7 +696,7 @@ static void DrawDisco(Graphics* g, float aCenterX, float aCenterY, float theTime
 // Extend those edges instead of stretching the transparent circular opening.
 static void DrawIrisBorder(Graphics* g, Reanimation* movie)
 {
-    const int index=movie->FindTrackIndex(ReanimTrackId::attacher__Zombie1);
+    const int index=movie->FindTrackIndex(ReanimTrackId::anchor_Zombie1);
     ReanimatorTransform transform;
     movie->GetCurrentTransform(index,&transform);
     if(transform.mFrame<0 || transform.mImageSlot==0 || transform.mAlpha<=0) return;
@@ -816,7 +826,6 @@ void CreditScreen::Draw(Graphics* destination)
     // backgrounds and effects extend into the rest of the actual viewport.
     Rect screen=mApp->mScreenBounds;
     screen.Offset(-mX,-mY);
-    g->mLinearBlend = true;
 
     if (!mPreloaded)
     {
@@ -945,7 +954,8 @@ void CreditScreen::Draw(Graphics* destination)
             aBackground4G.DrawImageF(IMAGE_BACKGROUND2, aTransformBackground4.mTransX - BOARD_WIDTH / 2, aTransformBackground4.mTransY - BOARD_HEIGHT / 2);
         }
     }
-    aCreditsReanim->DrawRenderGroup(g, 1);
+    const auto layers = LayersForMovie(aCreditsReanim->mReanimationType);
+    aCreditsReanim->DrawRanges(g, layers.background);
 
     bool aDrawPool = false;
     bool aDrawNightPool = false;
@@ -1027,7 +1037,7 @@ void CreditScreen::Draw(Graphics* destination)
     {
         aBackground2G.DrawImage(IMAGE_BACKGROUND3_GAMEOVER_INTERIOR_OVERLAY, -171, 241);
     }
-    aCreditsReanim->DrawRenderGroup(g, 0);
+    aCreditsReanim->DrawRanges(g, layers.stage);
 
     if (aDrawDoorBottom)
         g->ClipRect(48, 0, BOARD_WIDTH, BOARD_HEIGHT);
@@ -1041,7 +1051,7 @@ void CreditScreen::Draw(Graphics* destination)
     {
         aBackground2G.DrawImage(IMAGE_REANIM_CREDITS_FOGMACHINE, 600, 200);
     }
-    aCreditsReanim->DrawRenderGroup(g, 2);
+    aCreditsReanim->DrawRanges(g, layers.actors);
 
     if (aDrawDoorBottom)
     {
@@ -1055,7 +1065,7 @@ void CreditScreen::Draw(Graphics* destination)
     if (mCreditsPhase==CreditsPhase::CREDITS_MAIN3 &&
         aPlaybackPhase>=aFrameFactor*240.0f && aPlaybackPhase<aFrameFactor*300.0f)
         DrawIrisBorder(g,aCreditsReanim);
-    aCreditsReanim->DrawRenderGroup(g, 3);
+    aCreditsReanim->DrawRanges(g, layers.foreground);
 
     TodParticleCluster* aParticle = nullptr;
     for (unsigned poolCursor = 0; mApp->mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(poolCursor, aParticle); )
@@ -1071,7 +1081,7 @@ void CreditScreen::Draw(Graphics* destination)
         float aPercent = TodAnimateCurveFloat(aFrameFactor * 189.0f, aFrameFactor * 249.0f, aPlaybackPhase, 0.0f, 1.0f, Curves::Linear);
         DrawFogEffect(&aBackground2G, aPercent);
     }
-    aCreditsReanim->DrawRenderGroup(g, 3);
+    aCreditsReanim->DrawRanges(g, layers.foreground);
 
     if (mDrawBrain)
     {
@@ -1124,11 +1134,11 @@ void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
             }
         }
 
-        Reanimation* aBlinkReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUNFLOWER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
-        aBlinkReanim->SetFramesForLayer(ReanimTrackId::anim_blink);
+        Reanimation* aBlinkReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUNFLOWER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        aBlinkReanim->SetFramesForLayer(ReanimActions::SunFlower::anim_blink);
         aBlinkReanim->ApplyRate(15.0f);
         aBlinkReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_FULL_LAST_FRAME);
-        aBlinkReanim->AttachToAnotherReanimation(aSunFlowerReanim, ReanimTrackId::anim_idle);
+        aBlinkReanim->AttachToAnotherReanimation(aSunFlowerReanim, ReanimTracks::SunFlower::anim_idle);
     }
 }
 
@@ -1287,11 +1297,11 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     const int aFrameCount = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count - 1;
     float aFrameFactor = 1.0f / aFrameCount;
 
-    aCreditsReanim->UpdateAt(visualNowNs, deltaNs);
+    CreditsPlayback::Update(*aCreditsReanim, visualNowNs, deltaNs);
     mApp->mEffectSystem->UpdateAt(visualNowNs, visualNowNs, visualNowNs, deltaNs, deltaNs, deltaNs);
     UpdatePoolSparkles(*aCreditsReanim, deltaNs, visualNowNs);
     mApp->mPoolEffect->PoolEffectUpdate(visualNowNs, deltaNs);
-    TurnOffTongues(aCreditsReanim, 0);
+    TurnOffTongues(aCreditsReanim, false);
 
     if (mCreditsPhase == CreditsPhase::CREDITS_MAIN1)
     {
@@ -1337,14 +1347,14 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         Reanimation* aUndeadReanim = FindSubReanim(aCreditsReanim, ReanimationType::REANIM_CREDITS_WEARETHEUNDEAD);
         if (aUndeadReanim)
         {
-            ReanimatorTrackInstance* aTrackWordsUndead1 = aUndeadReanim->GetTrackInstanceByName(ReanimTrackId::bubbletext1);
-            ReanimatorTrackInstance* aTrackWordsUndead2 = aUndeadReanim->GetTrackInstanceByName(ReanimTrackId::bubbletext2);
-            ReanimatorTrackInstance* aTrackWordsUndead3 = aUndeadReanim->GetTrackInstanceByName(ReanimTrackId::bubbletext3);
+            ReanimatorTrackInstance* aTrackWordsUndead1 = &aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::bubbletext1];
+            ReanimatorTrackInstance* aTrackWordsUndead2 = &aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::bubbletext2];
+            ReanimatorTrackInstance* aTrackWordsUndead3 = &aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::bubbletext3];
             aTrackWordsUndead1->mTrackColor = Color::Black;
             aTrackWordsUndead2->mTrackColor = Color::Black;
             aTrackWordsUndead3->mTrackColor = Color::Black;
 
-            ReanimatorTrackInstance* aTrackWordsShake = aUndeadReanim->GetTrackInstanceByName(ReanimTrackId::ShakyText);
+            ReanimatorTrackInstance* aTrackWordsShake = &aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::ShakyText];
             if ((static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) > aFrameFactor * 112.0f)
             {
                 aTrackWordsShake->mShakeOverride = 2.0f;
@@ -1558,7 +1568,7 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     {
         if (mCreditsPhase == CreditsPhase::CREDITS_MAIN3 && (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) > aFrameFactor * 255.0f)
         {
-            aSunFlowerReanim->SetVariantOption(ReanimTrackId::anim_idle, ReanimOptions::SunFlower::anim_idle::SUNFLOWER_HEAD_WINK);
+            aSunFlowerReanim->SetVariantOptionAt(ReanimTracks::SunFlower::anim_idle, ReanimOptions::SunFlower::anim_idle::SUNFLOWER_HEAD_WINK);
             Reanimation* aStageReanim = FindSubReanim(aCreditsReanim, ReanimationType::REANIM_CREDITS_STAGE);
             if (aSunFlowerReanim->mAnimRate != 0.0f)
             {
@@ -1575,7 +1585,7 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         {
             const auto aHeadAppearance = static_cast<unsigned>(aSunflowerFrame) < 6u
                 ? kSunflowerHeadAppearance[aSunflowerFrame] : 0u;
-            aSunFlowerReanim->SetVariantOption(ReanimTrackId::anim_idle, aHeadAppearance);
+            aSunFlowerReanim->SetVariantOptionAt(ReanimTracks::SunFlower::anim_idle, aHeadAppearance);
         }
     }
 
@@ -1625,22 +1635,16 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
 }
 
 //0x437F20
-void CreditScreen::TurnOffTongues(Reanimation* theReanim, int aParentTrack)
+void CreditScreen::TurnOffTongues(Reanimation* theReanim, bool showTongue)
 {
-    for (int aTrackIndex = 0; aTrackIndex < theReanim->Definition()->mTracks.count; aTrackIndex++)
-    {
-        ReanimatorTrackInstance* aTrackInstance = &theReanim->mTrackInstances[aTrackIndex];
-        if (theReanim->mReanimationType == ReanimationType::REANIM_ZOMBIE_CREDITS_DANCE &&
-            aParentTrack % 4 != 1 && theReanim->GetTrackId(aTrackIndex) == ReanimTrackId::anim_tongue)
-        {
-            aTrackInstance->mRenderGroup = RENDER_GROUP_HIDDEN;
-        }
+    if (!showTongue && theReanim->mReanimationType == REANIM_ZOMBIE_CREDITS_DANCE)
+        theReanim->ApplyLook(ReanimLook::NoTongue);
 
-        Reanimation* aAttachedReanim = FindReanimAttachment(aTrackInstance->mAttachmentID);
-        if (aAttachedReanim)
-        {
-            TurnOffTongues(aAttachedReanim, aTrackIndex);
-        }
+    const auto& tracks = theReanim->Definition()->mTracks;
+    for (int i = 0; i < tracks.count; ++i)
+    {
+        if (auto* child = FindReanimAttachment(theReanim->mTrackInstances[i].mAttachmentID))
+            TurnOffTongues(child, tracks.tracks[i].mDrawTag == 1);
     }
 }
 

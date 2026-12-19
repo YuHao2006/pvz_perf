@@ -333,8 +333,6 @@ struct StaticSnapshot
                 frameCount += transforms.count;
             }
         }
-        for (const auto segments : Definitions::AttacherSegments)
-            Add(segments.data(), segments.size(), "prelinked attacher segments");
         Require(frameCount > 10000, "Snapshot did not cover the reanimation catalog");
     }
     std::vector<unsigned char> ReadParticles() const
@@ -439,8 +437,8 @@ void CheckParticleTextures(bool loaded)
 
 void CheckReanimationTextures(bool loaded)
 {
-    static_assert(sizeof(void*)!=8 || sizeof(ReanimatorDefinition)==88,
-        "External binding metadata must fit the static definition's alignment gaps");
+    static_assert(sizeof(void*)!=8 || sizeof(ReanimatorDefinition)==104,
+        "The named root curve adds one pointer and two frame bounds");
     for (const auto& definition : Definitions::Reanimations)
     {
         CheckTextures(definition, loaded);
@@ -822,7 +820,7 @@ void ReanimationIntegerPlayback()
     using I = std::int64_t;
     const auto initialize = [](Reanimation& animation, ReanimLoopType loop, float rate, I nowNs = 0) {
         animation.ReanimationInitializeType(0, 0, ReanimationType::REANIM_STINKY, nowNs);
-        animation.PlayReanim(ReanimTrackId::anim_crawl, loop, 0, rate);
+        animation.PlayReanim(ReanimActions::Stinky::anim_crawl, loop, 0, rate);
         animation.Seek(337);
     };
     for (const auto rate : {8.0f, -8.0f, 13.3072289f})
@@ -832,7 +830,7 @@ void ReanimationIntegerPlayback()
         animation.Advance(17'123'457);
         const auto now = animation.mStartTimeNs + animation.mFrameAgeNs;
         Require(animation.mFrameAgeNs != 0, "Action switch fixture needs an in-frame remainder");
-        animation.PlayReanim(ReanimTrackId::anim_crawl, REANIM_PLAY_ONCE_AND_HOLD, 0, rate);
+        animation.PlayReanim(ReanimActions::Stinky::anim_crawl, REANIM_PLAY_ONCE_AND_HOLD, 0, rate);
         const auto phase = animation.SamplePlayback().phaseNs;
         Require(animation.mStartTimeNs + animation.mFrameAgeNs == now,
             "Action switch added the previous keyframe remainder to the owner timestamp");
@@ -851,18 +849,17 @@ void ReanimationIntegerPlayback()
         I expectedWraps = signedPhase / reference.mPeriodNs;
         I expectedPhase = signedPhase % reference.mPeriodNs;
         if (expectedPhase < 0) { expectedPhase += reference.mPeriodNs; --expectedWraps; }
-        const auto rootOrigin = reference.RootMotion(ReanimTrackId::_ground, 15.0f);
-        const auto clippedOrigin = reference.RootMotionClamped(ReanimTrackId::_ground, 15.0f, 50.0f);
-        const auto future = reference.RootMotion(ReanimTrackId::_ground, 15.0f, total);
+        const auto rootOrigin = reference.RootMotion(15.0f);
+        const auto clippedOrigin = reference.RootMotionClamped(15.0f, 50.0f);
+        const auto future = reference.RootMotion(15.0f, total);
         reference.Advance(total);
         const auto expected = reference.SamplePlayback();
         Require(expected.phaseNs == expectedPhase && expected.cycles == 0,
             "Consumed cursor differs from independent signed integer phase");
-        Require(reference.RootMotion(ReanimTrackId::_ground, 15.0f) == future,
+        Require(reference.RootMotion(15.0f) == future,
             "Production future root sample differs from actual elapsed playback");
         const auto analytic = [&reference, loop, expectedWraps, expectedPhase](bool clipped) {
-            const auto* keys = reference.Definition()->mTracks.tracks[
-                reference.FindTrackIndex(ReanimTrackId::_ground)].mTransforms.mTransforms;
+            const auto* keys = reference.Definition()->mRootMotion.x;
             const int count = reference.mFrameCount;
             const int intervals = loop == ReanimLoopType::REANIM_LOOP_FULL_LAST_FRAME ? count : count - 1;
             const long double source = static_cast<long double>(expectedPhase) * intervals / reference.mPeriodNs;
@@ -872,8 +869,8 @@ void ReanimationIntegerPlayback()
             for (int i = 0; i < intervals; ++i)
             {
                 const auto delta = (static_cast<long double>(
-                    keys[reference.mFrameStart + std::min(i + 1, count - 1)].mTransX) -
-                    keys[reference.mFrameStart + i].mTransX);
+                    keys[reference.mFrameStart + std::min(i + 1, count - 1)]) -
+                    keys[reference.mFrameStart + i]);
                 const long double velocity = delta * static_cast<long double>(count) * 15 / intervals / seconds;
                 const long double distance = (clipped ? std::max(velocity, 50.0L) : velocity) * seconds;
                 cycle += distance;
@@ -887,8 +884,8 @@ void ReanimationIntegerPlayback()
                 1e-9L * (1 + std::fabs(integral)),
                 "Production root differs from independently integrated source intervals");
         };
-        checkAnalytic(reference.RootMotion(ReanimTrackId::_ground, 15.0f), analytic(false));
-        checkAnalytic(reference.RootMotionClamped(ReanimTrackId::_ground, 15.0f, 50.0f), analytic(true));
+        checkAnalytic(reference.RootMotion(15.0f), analytic(false));
+        checkAnalytic(reference.RootMotionClamped(15.0f, 50.0f), analytic(true));
         for (const int frequency : {30, 60, 100, 144, 200, 240, 1000, 0})
         {
             Reanimation animation;
@@ -902,8 +899,8 @@ void ReanimationIntegerPlayback()
                     std::min(total, elapsed + I(random() % 71'000'003 + 1));
                 animation.Advance(next - elapsed);
                 elapsed = next;
-                lastRoot = animation.RootMotion(ReanimTrackId::_ground, 15.0f);
-                lastClipped = animation.RootMotionClamped(ReanimTrackId::_ground, 15.0f, 50.0f);
+                lastRoot = animation.RootMotion(15.0f);
+                lastClipped = animation.RootMotionClamped(15.0f, 50.0f);
                 events += animation.TimedEventCount(2, 5);
             }
             const auto actual = animation.SamplePlayback();
@@ -941,14 +938,14 @@ void ReanimationIntegerPlayback()
         cursor.Seek(rate > 0 ? 999 : 1);
         const auto initial = cursor.SamplePlayback();
         const I delta = rate > 0 ? cursor.mPeriodNs - initial.phaseNs + 1 : initial.phaseNs + 1;
-        const auto pendingRoot = cursor.RootMotion(ReanimTrackId::_ground, 1.0f, delta);
+        const auto pendingRoot = cursor.RootMotion(1.0f, delta);
         const auto pendingFrame = cursor.SamplePlayback(delta);
         Require(pendingFrame.cycles == (rate > 0 ? 1 : -1),
             "Pending wrap must be relative to the cached frame");
         cursor.Advance(delta);
         Require(cursor.SamplePlayback().cycles == 0 && cursor.mCycleCrossings == (rate > 0 ? 1 : -1),
             "Consumed wrap was retained as a cumulative cursor cycle");
-        Require(cursor.RootMotion(ReanimTrackId::_ground, 1.0f) == pendingRoot,
+        Require(cursor.RootMotion(1.0f) == pendingRoot,
             "Committing a forward/reverse wrap changed sampled root displacement");
         const double committed = cursor.mRootDisplacement;
         const auto phase = cursor.SamplePlayback().phaseNs;
@@ -1022,12 +1019,12 @@ void ReanimationIntegerPlayback()
     // UpdateAt performs track work without discarding that consumed interval.
     // Preparing a later time must not include the preceding update's interval.
     ReanimationHolder clocks;
-    for (const auto domain : {ReanimTimeDomain::Battle, ReanimTimeDomain::Visual})
+    for (const bool battle : {true, false})
     for (const float rate : {13.3072289f, -13.3072289f})
     {
         Reanimation events;
         events.mReanimationHolder = &clocks;
-        auto& now = domain == ReanimTimeDomain::Battle ? clocks.mBattleTimeNs : clocks.mVisualTimeNs;
+        auto& now = battle ? clocks.mBattleTimeNs : clocks.mVisualTimeNs;
         now = 123'456'789'000;
         initialize(events, ReanimLoopType::REANIM_LOOP, rate, now);
         events.Seek(rate > 0 ? 0 : 800);

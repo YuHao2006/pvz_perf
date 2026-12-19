@@ -15,6 +15,7 @@ public:
     std::vector<ParticleClusterID> mVisualParticleIDs; // Cutscene-owned effects; never part of the level save.
     LawnApp*                    mApp;                             //+0x0
     Board*                      mBoard;                           //+0x4
+    float                       mCameraOffsetX = 0;
     std::int64_t                         mCutsceneTimeNs;                    //+0x8
     int                         mSodTime;                         //+0xC
     int                         mReadySetPlantTime;               //+0x14
@@ -46,7 +47,7 @@ public:
     void                        UpdateSeedChooserCamera();
     /*inline*/ void             StartSeedChooser();
     /*inline*/ void             EndSeedChooser();
-    /*inline*/ int              CalcPosition(std::int64_t theStartNs, std::int64_t theEndNs, int thePositionStart, int thePositionEnd);
+    float CalcPosition(std::int64_t theStartNs, std::int64_t theEndNs, float thePositionStart, float thePositionEnd);
     void                        PlaceStreetZombies();
     void                        PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY);
     bool                        CanZombieGoInGridSpot(ZombieType theZombieType, int theGridX, int theGridY, bool theZombieGrid[5][5]);

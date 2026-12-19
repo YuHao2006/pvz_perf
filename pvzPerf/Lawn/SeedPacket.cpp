@@ -510,12 +510,7 @@ void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedTyp
 				aTextOffsetX * g->mScaleX + x + g->mTransX,
 				aTextOffsetY * g->mScaleY + y + g->mTransY,
 				g->mScaleX, g->mScaleY);
-			if (g->mScaleX > 1.8f)
-			{
-				g->mLinearBlend = false;
-			}
 			TodDrawStringMatrix(g, aTextFont, aMatrix, aCostStr, Color::Black);
-			g->mLinearBlend = true;
 		}
 	}
 
@@ -955,9 +950,9 @@ void SeedBank::DrawSun(Graphics* graphics)
     Graphics g(*graphics);
     int labelX=34,labelY=78;
     if(mApp->mLandscapeUIActive) {
-        g.Translate(-mX,-mY);
+        g.TranslateF(-mX,-mY);
         const auto bounds=LandscapeHud::SunBounds(*mBoard);
-        g.mColorizeImages=false;g.mLinearBlend=false;
+        g.mColorizeImages=false;
         DrawAtlasImage(&g,{LandscapeUIAtlas::Texture,0},
             LandscapeUIAtlas::Images[size_t(LandscapeUIAtlas::Sprite::SUNBANK)],bounds.mX,bounds.mY);
         labelX=bounds.mX+53;labelY=bounds.mY+23;
@@ -1112,6 +1107,8 @@ int SeedBank::CountOfTypeOnConveyorBelt(SeedType theSeedType)
 //0x489B50
 void SeedPacket::SetPacketType(SeedType theSeedType, SeedType theImitaterType)
 {
+	if (mBoard)
+		mBoard->mUpgradePricesValid = false;
 	mPacketType = theSeedType;
 	mImitaterType = theImitaterType;
 	mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;

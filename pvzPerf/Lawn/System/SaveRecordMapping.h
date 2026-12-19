@@ -19,21 +19,6 @@ template<class T> const LegacyByte* ObjectBytes(const T& value)
 {
     return reinterpret_cast<const LegacyByte*>(&value);
 }
-// The wire tag belongs to the pool owner; scalar fixture records have no owner.
-// Validate addresses before indexing, including while a pool slot is being read.
-template<class T> ReanimationHolder* SaveReanimationOwner(const T& value, ReanimationHolder* candidate = nullptr)
-{
-    static_assert(std::is_same_v<T, Reanimation>);
-    const auto contains = [&](const ReanimationHolder* holder) {
-        if (!holder) return false;
-        const auto slot = holder->mReanimations.TryIndexOf(&value);
-        return slot && *slot < holder->mTimeDomains.size();
-    };
-    if (contains(candidate)) return candidate;
-    auto* holder = value.mReanimationHolder;
-    return contains(holder) ? holder : nullptr;
-}
-
 template<class T> void ClearNativeObject(T& value)
 {
     if constexpr (std::is_same_v<T, Plant> || std::is_same_v<T, Zombie>)
@@ -238,9 +223,7 @@ template<class T, class Copy> void VisitRecordRanges(Copy copy)
 template<class T> requires (PoolRecordBytes<T> != 0)
 void WriteSaveRecordTo(std::span<LegacyByte> bytes, const T& value, std::int64_t sampleTime)
 {
-    ReanimationHolder* owner = nullptr;
-    if constexpr (std::is_same_v<T, Reanimation>) owner = SaveReanimationOwner(value);
-    TransferPoolRecord(PoolFields<false>(bytes.data(), bytes.size()), value, nullptr, nullptr, sampleTime, owner);
+    TransferPoolRecord(PoolFields<false>(bytes.data(), bytes.size()), value, nullptr, nullptr, sampleTime);
 }
 
 template<class T> requires (PoolRecordBytes<T> == 0)
@@ -281,18 +264,15 @@ template<class T> std::vector<LegacyByte> WriteSaveRecord(const T& value, std::i
 }
 
 template<class T> requires (PoolRecordBytes<T> != 0)
-void ReadSaveRecord(T& value, const LegacyByte* source, ReanimationHolder* owner = nullptr, Board* board = nullptr)
+void ReadSaveRecord(T& value, const LegacyByte* source, Board* board = nullptr)
 {
     if constexpr (std::is_same_v<T, Reanimation>)
-    {
-        owner = SaveReanimationOwner(value, owner);
         ClearNativeObject(value);
-    }
-    TransferPoolRecord(PoolFields<true>(source, PoolRecordBytes<T>), value, board, nullptr, 0, owner);
+    TransferPoolRecord(PoolFields<true>(source, PoolRecordBytes<T>), value, board);
 }
 
 template<class T> requires (PoolRecordBytes<T> == 0)
-void ReadSaveRecord(T& value, const LegacyByte* source, ReanimationHolder* owner = nullptr, Board* board = nullptr)
+void ReadSaveRecord(T& value, const LegacyByte* source, Board* board = nullptr)
 {
     if constexpr (std::is_same_v<T, Board>)
         std::memset(ObjectBytes(value) + offsetof(Board, mPaused), 0,
@@ -325,7 +305,7 @@ void ReadSaveRecord(T& value, const LegacyByte* source, ReanimationHolder* owner
 template<class T> struct Dat64Layout
 {
     static constexpr size_t Size() { return RecordSize<T>(); }
-    static void Read(T& value, const LegacyByte* bytes, ReanimationHolder* owner = nullptr)
+    static void Read(T& value, const LegacyByte* bytes)
     {
         if constexpr (std::is_same_v<T, Music>)
         {
@@ -333,7 +313,7 @@ template<class T> struct Dat64Layout
             ReadSaveRecord(value, bytes); value.SetMusicDisabled(disabled);
         }
         else
-            ReadSaveRecord(value, bytes, owner);
+            ReadSaveRecord(value, bytes);
     }
     static void Write(LegacyByte* bytes, const T& value, std::int64_t sampleNowNs = 0)
     {

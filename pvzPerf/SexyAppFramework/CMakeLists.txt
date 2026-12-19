@@ -120,6 +120,7 @@ set(Lawn__Widget__Widget_Source
     "../Lawn/Widget/CheatDialog.cpp"
     "../Lawn/Widget/ContinueDialog.cpp"
     "../Lawn/Widget/CreditScreen.cpp"
+    "../Lawn/Widget/CreditsPlayback.cpp"
     "../Lawn/Widget/GameButton.cpp"
     "../Lawn/Widget/GameSelector.cpp"
     "../Lawn/Widget/ImitaterDialog.cpp"
@@ -217,9 +218,6 @@ else()
     endif()
 endif()
 
-# P4：reanim attacher 掩码编译期生成（reanimc 重跑更新 MPHF 头 → 联动重生成，
-# 仅 Reanimator.cpp 包含 → 改版只重编一个 obj）。恒跑目标 + 生成器内容比对：
-# 无变化零写盘，ninja 不重编任何 obj
 set_source_files_properties(${PVZ_STATIC_DEFINITION_SOURCES} PROPERTIES GENERATED TRUE)
 if(PVZ_HARMONY OR ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Android")
 add_library(${PROJECT_NAME} SHARED ${ALL_FILES})

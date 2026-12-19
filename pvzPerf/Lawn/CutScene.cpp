@@ -35,9 +35,9 @@ namespace
 {
 // The canonical backdrop spans [-220, 1180]. Extended art retains this core;
 // do not count its side padding again when choosing camera endpoints.
-constexpr int ConstrainSeedChooserCameraX(int theX, int theViewportLeft, int theViewportWidth)
+constexpr float ConstrainSeedChooserCameraX(float theX, int theViewportLeft, int theViewportWidth)
 {
-	return std::clamp(theX, theViewportLeft + theViewportWidth - BOARD_IMAGE_WIDTH_OFFSET,
+	return std::clamp<float>(theX, theViewportLeft + theViewportWidth - BOARD_IMAGE_WIDTH_OFFSET,
 		theViewportLeft + BOARD_OFFSET);
 }
 
@@ -191,8 +191,7 @@ void CutScene::PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY
 
 	if (aPutOnDuckyTube)
 	{
-		//aZombie->ReanimShowTrack("Zombie_duckytube", 0);
-		mApp->ReanimationGet(aZombie->mBodyReanimID)->AssignRenderGroupToTrack(ReanimTrackId::Zombie_duckytube, RENDER_GROUP_NORMAL);
+		mApp->ReanimationGet(aZombie->mBodyReanimID)->ApplyLook(ReanimLook::Tube);
 	}
 	if (mBoard->StageHasRoof())
 	{
@@ -735,7 +734,7 @@ void CutScene::StartLevelIntro()
 	mBoard->mSeedBank->mY = -IMAGE_SEEDBANK->mHeight;
 	mBoard->mMenuButton->mBtnNoDraw = true;
 	mApp->mSeedChooserScreen->mMouseVisible = false;
-	mApp->mSeedChooserScreen->Move(mApp->mScreenBounds.mX, mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y);
+	mApp->mSeedChooserScreen->MovePanel(mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y);
 	mApp->mSeedChooserScreen->mMenuButton->mBtnNoDraw = true;
 	mBoard->mShowShovel = false;
 	mBoard->mSeedBank->mCutSceneDarken = 255;
@@ -1045,7 +1044,7 @@ void CutScene::CancelIntro()
 			Plant* aPlant = nullptr;
 			for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
 			{
-				aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+				aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			}
 			mBoard->mChallenge->mShowBowlingLine = true;
 		}
@@ -1152,13 +1151,14 @@ void CutScene::AddFlowerPots()
 	}
 }
 
-int CutScene::CalcPosition(std::int64_t theStartNs, std::int64_t theEndNs, int thePositionStart, int thePositionEnd)
+float CutScene::CalcPosition(std::int64_t theStartNs, std::int64_t theEndNs, float thePositionStart, float thePositionEnd)
 {
 	return TodAnimateCurveNs(theStartNs, theEndNs, mCutsceneTimeNs, thePositionStart, thePositionEnd, Curves::EaseInOut);
 }
 
 void CutScene::UpdateSeedChooserCamera()
 {
+	mCameraOffsetX = 0;
 	if (mApp->mGameScene != GameScenes::SCENE_LEVEL_INTRO ||
 		mApp->mGameMode == GameMode::GAMEMODE_INTRO)
 		return;
@@ -1171,19 +1171,19 @@ void CutScene::UpdateSeedChooserCamera()
 	}
 
 	const Rect& aBounds = mApp->mScreenBounds;
-	const int aChooserX = ConstrainSeedChooserCameraX(BOARD_WIDTH - BOARD_IMAGE_WIDTH_OFFSET,
+	const float aChooserX = ConstrainSeedChooserCameraX(BOARD_WIDTH - BOARD_IMAGE_WIDTH_OFFSET,
 		aBounds.mX, aBounds.mWidth);
 	const int aStartX = ConstrainSeedChooserCameraX(IsScrolledLeftAtStart() ? BOARD_OFFSET : 0,
 		aBounds.mX, aBounds.mWidth);
-	int aCameraX;
+	float aCameraX;
 	const SeedChooserScreen* aChooser = mApp->mSeedChooserScreen;
 	if (mSeedChoosing && aChooser && aChooser->mChooseState == CHOOSE_VIEW_LAWN)
 	{
 		const auto nowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
 		if (aChooser->mViewLawnReturnTimeNs > 0)
-			aCameraX = TodAnimateCurveNs(0, 1'000'000'000, nowNs-aChooser->mViewLawnReturnTimeNs, 0, aChooserX, Curves::EaseInOut);
+			aCameraX = TodAnimateCurveNs(0, 1'000'000'000, nowNs-aChooser->mViewLawnReturnTimeNs, 0.0f, aChooserX, Curves::EaseInOut);
 		else if (nowNs-aChooser->mViewLawnStartTimeNs <= 1'000'000'000)
-			aCameraX = TodAnimateCurveNs(0, 1'000'000'000, nowNs-aChooser->mViewLawnStartTimeNs, aChooserX, 0, Curves::EaseInOut);
+			aCameraX = TodAnimateCurveNs(0, 1'000'000'000, nowNs-aChooser->mViewLawnStartTimeNs, aChooserX, 0.0f, Curves::EaseInOut);
 		else aCameraX = 0;
 	}
 	else if (mCutsceneTimeNs <= MovieTimeNs(TimePanRightStart + mCrazyDaveTime))
@@ -1202,7 +1202,9 @@ void CutScene::UpdateSeedChooserCamera()
 	// The native backdrop is exactly 600 high, so vertical shake has no margin.
 	if (mBoard->mShakeCounter.Pending(mBoard->mBoardUiTimeNs))
 		aCameraX += TodAnimateCurveNs(120'000'000, 0, mBoard->mShakeCounter.Remaining(mBoard->mBoardUiTimeNs), 0, mBoard->mShakeAmountX, Curves::Bounce);
-	mBoard->Move(ConstrainSeedChooserCameraX(aCameraX, aBounds.mX, aBounds.mWidth), 0);
+	aCameraX = ConstrainSeedChooserCameraX(aCameraX, aBounds.mX, aBounds.mWidth);
+	mBoard->Move(FloatRoundToInt(aCameraX), 0);
+	mCameraOffsetX = aCameraX - mBoard->mX;
 }
 
 //0x43B7D0
@@ -1257,8 +1259,10 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 		// ====================================================================================================
 		if (mCutsceneTimeNs > MovieTimeNs(aTimeSeedChoserSlideOnStart) && mCutsceneTimeNs <= MovieTimeNs(aTimeSeedChoserSlideOnEnd))
 		{
-			aSeedChoser->Move(mApp->mScreenBounds.mX, CalcPosition(MovieTimeNs(aTimeSeedChoserSlideOnStart), MovieTimeNs(aTimeSeedChoserSlideOnEnd), (mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y), 0));
-			aSeedChoser->mMenuButton->mY = CalcPosition(MovieTimeNs(aTimeSeedChoserSlideOnStart), MovieTimeNs(aTimeSeedChoserSlideOnEnd), -50, -10);
+			aSeedChoser->MovePanel(CalcPosition(MovieTimeNs(aTimeSeedChoserSlideOnStart), MovieTimeNs(aTimeSeedChoserSlideOnEnd), (mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y), 0));
+			const float menuY = CalcPosition(MovieTimeNs(aTimeSeedChoserSlideOnStart), MovieTimeNs(aTimeSeedChoserSlideOnEnd), -50, -10);
+			aSeedChoser->mMenuButton->mY = FloatRoundToInt(menuY);
+			aSeedChoser->mMenuOffsetY = menuY - aSeedChoser->mMenuButton->mY;
 			aSeedChoser->mMenuButton->mBtnNoDraw = false;
 		}
 		// ====================================================================================================
@@ -1270,7 +1274,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 		// pose until the chooser is retired instead of leaving its last sample.
 		if (mCutsceneTimeNs > MovieTimeNs(aTimeSeedChoserSlideOffStart))
 		{
-			aSeedChoser->Move(mApp->mScreenBounds.mX, CalcPosition(MovieTimeNs(aTimeSeedChoserSlideOffStart), MovieTimeNs(aTimeSeedChoserSlideOffEnd), 0, (mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y)));
+			aSeedChoser->MovePanel(CalcPosition(MovieTimeNs(aTimeSeedChoserSlideOffStart), MovieTimeNs(aTimeSeedChoserSlideOffEnd), 0, (mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y)));
 			aSeedChoser->mMenuButton->mDisabled = true;
 		}
 	}
@@ -1287,7 +1291,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	int aTimeSeedBankOnEnd = TimeSeedBankOnEnd + aTimePrepareEnd + mCrazyDaveTime;
 	if (!mApp->IsChallengeWithoutSeedBank() && mCutsceneTimeNs > MovieTimeNs(aTimeSeedBankOnStart))
 	{
-		int aSeedBankY = CalcPosition(MovieTimeNs(aTimeSeedBankOnStart), MovieTimeNs(aTimeSeedBankOnEnd), -IMAGE_SEEDBANK->mHeight, 0);
+		const float aSeedBankY = CalcPosition(MovieTimeNs(aTimeSeedBankOnStart), MovieTimeNs(aTimeSeedBankOnEnd), -IMAGE_SEEDBANK->mHeight, 0);
 		mBoard->mSeedBank->mX = SEED_BANK_OFFSET_X;
 		mBoard->mSeedBank->mY = aSeedBankY;
 	}
@@ -1295,7 +1299,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	int aTimeSeedBankRightEnd = TimeSeedBankRightEnd + mCrazyDaveTime;
 	if (mCutsceneTimeNs > MovieTimeNs(aTimeSeedBankRightStart))
 	{
-		int aSeedBankX = CalcPosition(MovieTimeNs(aTimeSeedBankRightStart), MovieTimeNs(aTimeSeedBankRightEnd), SEED_BANK_OFFSET_X, SEED_BANK_OFFSET_X_END);
+		const float aSeedBankX = CalcPosition(MovieTimeNs(aTimeSeedBankRightStart), MovieTimeNs(aTimeSeedBankRightEnd), SEED_BANK_OFFSET_X, SEED_BANK_OFFSET_X_END);
 		int aDarken = TodAnimateCurveNs(MovieTimeNs(aTimeSeedBankRightStart), MovieTimeNs(aTimeSeedBankRightEnd), mCutsceneTimeNs, 255, 128, Curves::EaseOut);
 		mBoard->mSeedBank->mCutSceneDarken = aDarken;
 		mBoard->mSeedBank->mX = aSeedBankX;
@@ -1315,20 +1319,20 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 			mApp->PlayFoley(FoleyType::FOLEY_DIGGER);
 			if (mBoard->mLevel == 1)
 			{
-				mApp->AddReanimation(0, 0, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+				mApp->AddReanimation(0, 0, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 				AddVisualParticle(35, 348, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 			}
 			else if (mBoard->mLevel == 2)
 			{
-				mApp->AddReanimation(0, -102, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
-				mApp->AddReanimation(0, 111, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+				mApp->AddReanimation(0, -102, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+				mApp->AddReanimation(0, 111, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 				AddVisualParticle(35, 246, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 				AddVisualParticle(35, 459, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 			}
 			else if (mBoard->mLevel == 4)
 			{
-				mApp->AddReanimation(-3, -198, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
-				mApp->AddReanimation(-3, 203, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+				mApp->AddReanimation(-3, -198, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+				mApp->AddReanimation(-3, 203, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 				AddVisualParticle(32, 150, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 				AddVisualParticle(32, 511, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 			}
@@ -1419,7 +1423,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	int aTimeReadySetPlant = TimeReadySetPlantStart + mLawnMowerTime + mSodTime + mCrazyDaveTime + mFogTime + mBossTime;
 	if (mReadySetPlantTime > 0 && reached(aTimeReadySetPlant))
 	{
-		mApp->AddReanimation(400, 324, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_READYSETPLANT, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+		mApp->AddReanimation(400, 324, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_READYSETPLANT, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 		mApp->PlaySample(SOUND_READYSETPLANT);
 		if (!mApp->IsFinalBossLevel())
 		{
@@ -1472,8 +1476,9 @@ void CutScene::StartSeedChooser()
 {
 	// Selecting freezes the intro clock immediately, possibly just beyond the
 	// slide interval. Commit its endpoint before handing the widget its input.
-	mApp->mSeedChooserScreen->Move(mApp->mScreenBounds.mX, 0);
+	mApp->mSeedChooserScreen->MovePanel(0);
 	mApp->mSeedChooserScreen->mMenuButton->mY = -10;
+	mApp->mSeedChooserScreen->mMenuOffsetY = 0;
 	mApp->mSeedChooserScreen->mMenuButton->mBtnNoDraw = false;
 	mApp->mSeedChooserScreen->mMouseVisible = true;
 	mSeedChoosing = true;
@@ -1656,7 +1661,7 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 	// Keep that curve, constrained by the backdrop visible at this width.
 	const Rect& aView = mApp->mScreenBounds;
 	mBoard->Move(ZombiesWonLayout::CameraX(
-		CalcPosition(MovieTimeNs(LostTimePanRightStart), MovieTimeNs(LostTimePanRightEnd), 0, BOARD_OFFSET),
+		FloatRoundToInt(CalcPosition(MovieTimeNs(LostTimePanRightStart), MovieTimeNs(LostTimePanRightEnd), 0, BOARD_OFFSET)),
 		aView.mX, aView.mWidth), 0);
 	if (Reanimation* aWon = mApp->ReanimationTryToGet(mZombiesWonReanimID))
 	{
@@ -1676,12 +1681,12 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 		auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade);
 		Reanimation* aReanimation = mApp->AddReanimation(
 			ZombiesWonLayout::CanvasX(aView.mX, aView.mWidth, mBoard->mX),
-			0, aPlacement, ReanimationType::REANIM_ZOMBIES_WON, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+			0, aPlacement, ReanimationType::REANIM_ZOMBIES_WON, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 		aReanimation->ApplyRate(12.0f);
 		aReanimation->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-		aReanimation->GetTrackInstanceByName(ReanimTrackId::fullscreen)->mTrackColor = Color::Black;
+		aReanimation->mTrackInstances[ReanimTracks::ZombiesWon::fullscreen].mTrackColor = Color::Black;
 		mZombiesWonReanimID = mApp->ReanimationGetID(aReanimation);
-		aReanimation->SetFramesForLayer(ReanimTrackId::ZombiesWon);
+		aReanimation->SetFramesForLayer(ReanimActions::ZombiesWon::ZombiesWon);
 		mApp->PlayFoley(FoleyType::FOLEY_SCREAM);
 	}
 
@@ -1698,7 +1703,7 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 	// 食脑动画结束
 	if (reached(LostTimeBrainGraphicEnd))
 	{
-		mApp->ReanimationGet(mZombiesWonReanimID)->SetFramesForLayer(ReanimTrackId::anim_screen);
+		mApp->ReanimationGet(mZombiesWonReanimID)->SetFramesForLayer(ReanimActions::ZombiesWon::anim_screen);
 	}
 
 	// 过场结束，游戏失败
@@ -1768,7 +1773,7 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 		if (mApp->IsFinalBossLevel() && mApp->IsAdventureMode())
 		{
 			Reanimation* aCrazyDaveReanim = mApp->ReanimationTryToGet(mApp->mCrazyDaveReanimID);
-			aCrazyDaveReanim->PlayReanim(ReanimTrackId::anim_grab, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 18.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_grab, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 18.0f);
 
 			mApp->mMusic->FadeOut(50);
 			if (!theJustSkipping)
@@ -2281,7 +2286,7 @@ void CutScene::DrawUpsell(Graphics* g)
 	{
 		Reanimation aReanim;
 		aReanim.ReanimationInitializeType(565, 360, ReanimationType::REANIM_FLOWER_POT, 0);
-		aReanim.SetFramesForLayer(ReanimTrackId::anim_zengarden);
+		aReanim.SetFramesForLayer(ReanimActions::Pot::anim_zengarden);
 		aReanim.mOverlayMatrix.m00 = 1.3f;
 		aReanim.mOverlayMatrix.m11 = 1.3f;
 		aReanim.Draw(g);

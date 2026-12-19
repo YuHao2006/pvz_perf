@@ -15,7 +15,7 @@ static void Check(bool condition) {
 
 static void CheckZombiesWonLayout() {
     static_assert(ReanimRenderSemantics::IsFullscreenTrack(ReanimTrackId::fullscreen));
-    static_assert(!ReanimRenderSemantics::IsFullscreenTrack(ReanimTrackId::fullscreen2));
+    static_assert(!ReanimRenderSemantics::IsFullscreenTrack(ReanimTrackId::None));
     static_assert(!ReanimRenderSemantics::IsFullscreenTrack(ReanimTrackId::ZombiesWon));
     // Retail camera and canvas positions at 800x600.
     Check(ZombiesWonLayout::CameraX(220, 0, 800) == 220);

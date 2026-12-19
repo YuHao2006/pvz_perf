@@ -343,14 +343,12 @@ visit(offsetof(Type, mColorOverride), 80, 16, sizeof(Type::mColorOverride));
 visit(offsetof(Type, mTrackInstances), 96, 8, sizeof(Type::mTrackInstances));
 visit(offsetof(Type, mLoopCount), 104, 4, sizeof(Type::mLoopCount));
 visit(offsetof(Type, mReanimationHolder), 112, 8, sizeof(Type::mReanimationHolder));
-visit(offsetof(Type, mIsAttachment), 120, 1, sizeof(Type::mIsAttachment));
 visit(offsetof(Type, mExtraAdditiveColor), 128, 16, sizeof(Type::mExtraAdditiveColor));
 visit(offsetof(Type, mEnableExtraAdditiveDraw), 144, 1, sizeof(Type::mEnableExtraAdditiveDraw));
 visit(offsetof(Type, mExtraOverlayColor), 148, 16, sizeof(Type::mExtraOverlayColor));
 visit(offsetof(Type, mEnableExtraOverlayDraw), 164, 1, sizeof(Type::mEnableExtraOverlayDraw));
 visit(offsetof(Type, mFilterEffect), 172, 4, sizeof(Type::mFilterEffect));
 visit(offsetof(Type, mActiveMask), 176, 32, sizeof(Type::mActiveMask));
-visit(offsetof(Type, mGroupOccMask), 208, 4, sizeof(Type::mGroupOccMask));
 }
 if constexpr (std::is_same_v<Type, CursorObject>) {
 visit(offsetof(Type, mSeedBankIndex), 48, 4, sizeof(Type::mSeedBankIndex));
@@ -458,7 +456,6 @@ visit(offsetof(Type, mShakeOverride), 64, 4, sizeof(Type::mShakeOverride));
 visit(offsetof(Type, mShakeX), 68, 4, sizeof(Type::mShakeX));
 visit(offsetof(Type, mShakeY), 72, 4, sizeof(Type::mShakeY));
 visit(offsetof(Type, mAttachmentID), 76, 4, sizeof(Type::mAttachmentID));
-visit(offsetof(Type, mRenderGroup), 80, 4, sizeof(Type::mRenderGroup));
 visit(offsetof(Type, mTrackColor), 84, 16, sizeof(Type::mTrackColor));
 visit(offsetof(Type, mIgnoreClipRect), 100, 1, sizeof(Type::mIgnoreClipRect));
 visit(offsetof(Type, mTruncateDisappearingFrames), 101, 1, sizeof(Type::mTruncateDisappearingFrames));

@@ -22,7 +22,6 @@ class PottedPlant;
 class EffectSystem;
 class TodParticleCluster;
 class Reanimation;
-enum class ReanimTimeDomain : std::uint32_t;
 class ReanimatorCache;
 class ProfileMgr;
 class PlayerInfo;
@@ -222,7 +221,7 @@ public:
 	bool							KillAlmanacDialog();
 	int								GetSeedsAvailable();
 	Reanimation*					AddReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType,
-        std::int64_t nowNs, ReanimTimeDomain domain = static_cast<ReanimTimeDomain>(0));
+        std::int64_t nowNs);
 	TodParticleCluster*				AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant = 0);
 	/*inline*/ ParticleClusterID		ParticleGetID(TodParticleCluster* theParticle);
 	/*inline*/ TodParticleCluster*	ParticleGet(ParticleClusterID theParticleID);

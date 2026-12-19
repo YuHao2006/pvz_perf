@@ -166,6 +166,37 @@ def selector_shadow_inputs(sources, cache):
         appearances = appearances.replace('["' + symbol + '"]', '[]')
     if not layers:
         return
+
+    # Shadow images are now in the backdrop. Drop their empty layers from every variant.
+    tracks = list(re.finditer(r'^    Track \{\s*source-name: "([^"]+)";.*?^    \}\n',
+                              definition, re.M | re.S))
+    removed = {i for i, track in enumerate(tracks) if track[1] in {
+        f'SelectorScreen_{name}_shadow' for name in shadows}}
+    for i in sorted(removed, reverse=True):
+        definition = definition[:tracks[i].start()] + definition[tracks[i].end():]
+
+    # DrawRanges indexes the same physical tracks as the variant rows.
+    # Map both ends so the selected view still includes the last sign.
+    def compact_intervals(block):
+        def endpoints(pair):
+            start, end = map(int, pair.groups())
+            if not 0 <= start < end <= len(tracks):
+                raise ValueError('Invalid selector drawing interval')
+            start -= sum(i < start for i in removed)
+            end -= sum(i < end for i in removed)
+            return f'[{start}, {end}]'
+
+        return re.sub(r'\[\s*(\d+)\s*,\s*(\d+)\s*\]', endpoints, block[0])
+
+    definition = re.sub(r'\bDrawRanges\s*\{[^}]*\}', compact_intervals, definition)
+
+    def compact_images(match):
+        images = json.loads(match[1])
+        if len(images) != len(tracks) or any(images[i] for i in removed):
+            raise ValueError('Unexpected selector shadow variant')
+        return 'images: ' + json.dumps([v for i, v in enumerate(images) if i not in removed]) + ';'
+
+    appearances = re.sub(r'images:\s*(\[.*?\]);', compact_images, appearances)
     folder = cache / 'selector-shadows' / digest.hexdigest()
     if not folder.exists():
         from tempfile import TemporaryDirectory
@@ -214,6 +245,9 @@ def sync(library, edition):
                         continue
                     src=Path(here)/filename
                     key=src.relative_to(directory).as_posix()
+                    # Perf declares physical intervals in each DSL. Other editions still use the shared prefix list.
+                    if edition == 'pvz_perf' and key == 'definitions/toolchain/reanim_track_families.txt':
+                        continue
                     # The old 96x33 EditBox variant cannot mask the 90x42 runtime image.
                     if key.lower() == 'runtime/images/editbox_.gif':
                         continue

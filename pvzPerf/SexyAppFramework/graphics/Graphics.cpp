@@ -89,9 +89,7 @@ Graphics::Graphics(Image* theDestImage)
 	mDestImage = theDestImage;
 	mDrawMode = DRAWMODE_NORMAL;
 	mColorizeImages = false;
-	mFastStretch = false;
 	mWriteColoredString = true;
-	mLinearBlend = false;
 
 	mClipRect = mDestImage ? Rect(0,0,mDestImage->mWidth,mDestImage->mHeight) : Rect();
 }
@@ -636,51 +634,28 @@ void Graphics::DrawString(const SexyString& theString, int theX, int theY)
 		mFont->DrawString(this, theX, theY, theString, mColor, mClipRect);
 }
 
-void Graphics::DrawImage(Sexy::Image* theImage, int theX, int theY)
+void Graphics::DrawImage(Sexy::Image* image, float x, float y)
 {
-	if (mScaleX!=1 || mScaleY!=1)
-	{
-		DrawImage(theImage,theX,theY,Rect(0,0,theImage->mWidth,theImage->mHeight));
-		return;
-	}
-
-	theX += mTransX;
-	theY += mTransY;	
-
-	Rect aDestRect = Rect(theX, theY, theImage->mWidth, theImage->mHeight).Intersection(mClipRect);
-	Rect aSrcRect(aDestRect.mX - theX, aDestRect.mY - theY, aDestRect.mWidth, aDestRect.mHeight);
-
-	if ((aSrcRect.mWidth > 0) && (aSrcRect.mHeight > 0))
-		RequireDrawDestination(mDestImage, DrawOperation::Blt)->Blt(theImage, aDestRect.mX, aDestRect.mY, aSrcRect, mColorizeImages ? mColor : Color::White, mDrawMode);
+    DrawImage(image, x, y, Rect(0, 0, image->mWidth, image->mHeight));
 }
 
-void Graphics::DrawImage(Image* theImage, int theX, int theY, const Rect& theSrcRect)
+void Graphics::DrawImage(Image* image, float x, float y, const Rect& source)
 {
-	DBG_ASSERTE(theSrcRect.mX + theSrcRect.mWidth <= theImage->mWidth);	
-	DBG_ASSERTE(theSrcRect.mY + theSrcRect.mHeight <= theImage->mHeight);	
+    DBG_ASSERTE(source.mX + source.mWidth <= image->mWidth);
+    DBG_ASSERTE(source.mY + source.mHeight <= image->mHeight);
+    if (source.mWidth <= 0 || source.mHeight <= 0 ||
+        source.mX + source.mWidth > image->mWidth || source.mY + source.mHeight > image->mHeight)
+        return;
 
-	if ((theSrcRect.mX + theSrcRect.mWidth > theImage->mWidth) ||
-		(theSrcRect.mY + theSrcRect.mHeight > theImage->mHeight))
-		return;	
-
-	theX += mTransX;
-	theY += mTransY;
-
-	if (mScaleX!=1 || mScaleY!=1)
-	{
-		Rect aDestRect(mScaleOrigX+floor((theX-mScaleOrigX)*mScaleX),mScaleOrigY+floor((theY-mScaleOrigY)*mScaleY),ceil(theSrcRect.mWidth*mScaleX),ceil(theSrcRect.mHeight*mScaleY));
-		RequireDrawDestination(mDestImage, DrawOperation::StretchBlt)->StretchBlt(theImage, aDestRect, theSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode, mFastStretch);
-		return;
-	}
-
-	Rect aDestRect = Rect(theX, theY, theSrcRect.mWidth, theSrcRect.mHeight).Intersection(mClipRect);
-	Rect aSrcRect(theSrcRect.mX + aDestRect.mX - theX, theSrcRect.mY + aDestRect.mY - theY, aDestRect.mWidth, aDestRect.mHeight);
-
-	if ((aSrcRect.mWidth > 0) && (aSrcRect.mHeight > 0))
-		RequireDrawDestination(mDestImage, DrawOperation::Blt)->Blt(theImage, aDestRect.mX, aDestRect.mY, aSrcRect, mColorizeImages ? mColor : Color::White, mDrawMode);
+    if (mScaleX != 1 || mScaleY != 1)
+    {
+        DrawImage(image, x, y, PixelSourceToUv(source, image->mWidth, image->mHeight));
+        return;
+    }
+    DrawImageF(image, x, y, source);
 }
 
-void Graphics::DrawImage(Image* image, int x, int y, const TextureRegion& source)
+void Graphics::DrawImage(Image* image, float x, float y, const TextureRegion& source)
 {
 	// Empty sources and explicit empty clips emit no pixels and do not require
 	// a destination. The transformed path forwards local clipping to the GPU.
@@ -690,7 +665,7 @@ void Graphics::DrawImage(Image* image, int x, int y, const TextureRegion& source
 	if (!destination->IsGpuDrawTarget()) throw NonScreenDrawError(DrawOperation::Blt);
 	auto& render=*destination->mRenderOwner;
 	const TextureSource texture{render.CreateImageTexture(image),image->mGpuSamplingFlags};
-	DrawAtlasImage(this,texture,source,float(x),float(y));
+	DrawAtlasImage(this,texture,source,x,y);
 }
 
 void Graphics::DrawImage(Image* image, const Rect& destination, const TextureRegion& source)
@@ -704,12 +679,12 @@ void Graphics::DrawImage(Image* image, const Rect& destination, const TextureReg
 	DrawAtlasImage(this,texture,source,destination,Rect(0,0,source.mWidth,source.mHeight));
 }
 
-void Graphics::DrawImageMirror(Image* theImage, int theX, int theY, bool mirror)
+void Graphics::DrawImageMirror(Image* theImage, float theX, float theY, bool mirror)
 {
 	DrawImageMirror(theImage,theX,theY,Rect(0,0,theImage->mWidth,theImage->mHeight),mirror);
 }
 
-void Graphics::DrawImageMirror(Image* theImage, int theX, int theY, const Rect& theSrcRect, bool mirror)
+void Graphics::DrawImageMirror(Image* theImage, float theX, float theY, const Rect& theSrcRect, bool mirror)
 {
 	if (!mirror)
 	{
@@ -727,16 +702,9 @@ void Graphics::DrawImageMirror(Image* theImage, int theX, int theY, const Rect& 
 		(theSrcRect.mY + theSrcRect.mHeight > theImage->mHeight))
 		return;	
 
-	Rect aDestRect = Rect(theX, theY, theSrcRect.mWidth, theSrcRect.mHeight).Intersection(mClipRect);
-
-	int aTotalClip = theSrcRect.mWidth - aDestRect.mWidth;
-	int aLeftClip = aDestRect.mX - theX;
-	int aRightClip = aTotalClip-aLeftClip;
-
-	Rect aSrcRect(theSrcRect.mX + aRightClip, theSrcRect.mY + aDestRect.mY - theY, aDestRect.mWidth, aDestRect.mHeight);
-
-	if ((aSrcRect.mWidth > 0) && (aSrcRect.mHeight > 0))
-		RequireDrawDestination(mDestImage, DrawOperation::BltMirror)->BltMirror(theImage, aDestRect.mX, aDestRect.mY, aSrcRect, mColorizeImages ? mColor : Color::White, mDrawMode);
+    const FRect destination(theX, theY, theSrcRect.mWidth, theSrcRect.mHeight);
+    RequireDrawDestination(mDestImage, DrawOperation::BltMirror)->StretchBltMirror(
+        theImage, destination, theSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode);
 }
 
 void Graphics::DrawImageMirror(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, bool mirror)
@@ -747,25 +715,25 @@ void Graphics::DrawImageMirror(Image* theImage, const Rect& theDestRect, const R
 		return;
 	}
 
-	Rect aDestRect = Rect(theDestRect.mX + mTransX, theDestRect.mY + mTransY, theDestRect.mWidth, theDestRect.mHeight);
+	FRect aDestRect(theDestRect.mX + mTransX, theDestRect.mY + mTransY, theDestRect.mWidth, theDestRect.mHeight);
 
-	RequireDrawDestination(mDestImage, DrawOperation::StretchBltMirror)->StretchBltMirror(theImage, aDestRect, theSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode, mFastStretch);
+	RequireDrawDestination(mDestImage, DrawOperation::StretchBltMirror)->StretchBltMirror(theImage, aDestRect, theSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode);
 }
 
 
-void Graphics::DrawImage(Image* theImage, int theX, int theY, int theStretchedWidth, int theStretchedHeight)
+void Graphics::DrawImage(Image* theImage, float theX, float theY, int theStretchedWidth, int theStretchedHeight)
 {
-	Rect aDestRect = Rect(theX + mTransX, theY + mTransY, theStretchedWidth, theStretchedHeight);
+	FRect aDestRect(theX + mTransX, theY + mTransY, theStretchedWidth, theStretchedHeight);
 	Rect aSrcRect = Rect(0, 0, theImage->mWidth, theImage->mHeight);
 
-	RequireDrawDestination(mDestImage, DrawOperation::StretchBlt)->StretchBlt(theImage, aDestRect, aSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode, mFastStretch);
+	RequireDrawDestination(mDestImage, DrawOperation::StretchBlt)->StretchBlt(theImage, aDestRect, aSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode);
 }
 
 void Graphics::DrawImage(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect)
 {	
-	Rect aDestRect = Rect(theDestRect.mX + mTransX, theDestRect.mY + mTransY, theDestRect.mWidth, theDestRect.mHeight);
+	FRect aDestRect(theDestRect.mX + mTransX, theDestRect.mY + mTransY, theDestRect.mWidth, theDestRect.mHeight);
 
-	RequireDrawDestination(mDestImage, DrawOperation::StretchBlt)->StretchBlt(theImage, aDestRect, theSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode, mFastStretch);
+	RequireDrawDestination(mDestImage, DrawOperation::StretchBlt)->StretchBlt(theImage, aDestRect, theSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode);
 }
 
 void Graphics::DrawImageF(Image* theImage, float theX, float theY)
@@ -788,22 +756,9 @@ void Graphics::DrawImageF(Image* theImage, float theX, float theY, const Rect& t
 	RequireDrawDestination(mDestImage, DrawOperation::BltF)->BltF(theImage, theX, theY, theSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode);
 }
 
-void Graphics::DrawImageRotated(Image* theImage, int theX, int theY, double theRot, const Rect *theSrcRect)
-{	
-	if (theSrcRect == NULL)
-	{
-		int aRotCenterX = theImage->mWidth / 2;
-		int aRotCenterY = theImage->mHeight / 2;
-
-		DrawImageRotatedF(theImage, theX, theY, theRot, aRotCenterX, aRotCenterY, theSrcRect);
-	}
-	else
-	{
-		int aRotCenterX = theSrcRect->mWidth / 2;
-		int aRotCenterY = theSrcRect->mHeight / 2;
-
-		DrawImageRotatedF(theImage, theX, theY, theRot, aRotCenterX, aRotCenterY, theSrcRect);
-	}
+void Graphics::DrawImageRotated(Image* theImage, float theX, float theY, double theRot, const Rect *theSrcRect)
+{
+    DrawImageRotatedF(theImage, theX, theY, theRot, theSrcRect);
 }
 
 void Graphics::DrawImageRotatedF(Image* theImage, float theX, float theY, double theRot, const Rect *theSrcRect)
@@ -824,7 +779,7 @@ void Graphics::DrawImageRotatedF(Image* theImage, float theX, float theY, double
 	}
 }
 
-void Graphics::DrawImageRotated(Image* theImage, int theX, int theY, double theRot, int theRotCenterX, int theRotCenterY, const Rect *theSrcRect)
+void Graphics::DrawImageRotated(Image* theImage, float theX, float theY, double theRot, float theRotCenterX, float theRotCenterY, const Rect *theSrcRect)
 {
 	DrawImageRotatedF(theImage,theX,theY,theRot,theRotCenterX,theRotCenterY,theSrcRect);
 }
@@ -846,98 +801,43 @@ void Graphics::DrawImageRotatedF(Image* theImage, float theX, float theY, double
 void Graphics::DrawImageMatrix(Image* theImage, const SexyMatrix3 &theMatrix, float x, float y)
 {	
 	Rect aSrcRect(0,0,theImage->mWidth,theImage->mHeight);
-	RequireDrawDestination(mDestImage, DrawOperation::BltMatrix)->BltMatrix(theImage,x+mTransX,y+mTransY,theMatrix,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,aSrcRect,mLinearBlend);
+	RequireDrawDestination(mDestImage, DrawOperation::BltMatrix)->BltMatrix(theImage,x+mTransX,y+mTransY,theMatrix,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,aSrcRect);
 }
 
 void Graphics::DrawImageMatrix(Image* theImage, const SexyMatrix3 &theMatrix, const Rect &theSrcRect, float x, float y)
 {
-	RequireDrawDestination(mDestImage, DrawOperation::BltMatrix)->BltMatrix(theImage,x+mTransX,y+mTransY,theMatrix,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,theSrcRect,mLinearBlend);
-}
-
-void Graphics::DrawImageTransformHelper(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y, bool useFloat)
-{
-	if (theTransform.mComplex || useFloat)
-	{
-		DrawImageMatrix(theImage,theTransform.GetMatrix(),theSrcRect,x,y);
-		return;
-	}
-
-	// Translate into appropriate graphics call
-	float w2 = theSrcRect.mWidth/2.0f;
-	float h2 = theSrcRect.mHeight/2.0f;
-
-	if (theTransform.mHaveRot)
-	{
-		float rx = w2-theTransform.mTransX1;
-		float ry = h2-theTransform.mTransY1;
-		
-		x = x + theTransform.mTransX2 - rx + 0.5f;
-		y = y + theTransform.mTransY2 - ry + 0.5f;
-
-		DrawImageRotated(theImage,x,y,theTransform.mRot,rx,ry,&theSrcRect);
-	}
-	else if (theTransform.mHaveScale)
-	{
-		bool mirror = false;
-		if (theTransform.mScaleX==-1)
-		{
-			if (theTransform.mScaleY==1)
-			{
-				x = x + theTransform.mTransX1 + theTransform.mTransX2 - w2 + 0.5f;
-				y = y + theTransform.mTransY1 + theTransform.mTransY2 - h2 + 0.5f;
-				DrawImageMirror(theImage,x,y,theSrcRect);
-				return;
-			}
-			mirror = true;
-		}
-
-		float sw = w2*theTransform.mScaleX;
-		float sh = h2*theTransform.mScaleY;
-
-		x = x + theTransform.mTransX2 - sw;
-		y = y + theTransform.mTransY2 - sh;
-	
-		Rect aDestRect(x,y,sw*2,sh*2);
-		DrawImageMirror(theImage,aDestRect,theSrcRect,mirror);
-	}
-	else
-	{
-		x = x + theTransform.mTransX1 + theTransform.mTransX2 - w2 + 0.5f;
-		y = y + theTransform.mTransY1 + theTransform.mTransY2 - h2 + 0.5f;
-
-		DrawImage(theImage,x,y,theSrcRect);
-	}
+	RequireDrawDestination(mDestImage, DrawOperation::BltMatrix)->BltMatrix(theImage,x+mTransX,y+mTransY,theMatrix,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,theSrcRect);
 }
 
 void Graphics::DrawImageTransform(Image* theImage, const Transform &theTransform, float x, float y)
 {
-	DrawImageTransformHelper(theImage,theTransform,Rect(0,0,theImage->mWidth,theImage->mHeight),x,y,false);
+	DrawImageMatrix(theImage, theTransform.GetMatrix(), x, y);
 }
 
 void Graphics::DrawImageTransformF(Image* theImage, const Transform &theTransform, float x, float y)
 {
-	DrawImageTransformHelper(theImage,theTransform,Rect(0,0,theImage->mWidth,theImage->mHeight),x,y,true);
+	DrawImageMatrix(theImage, theTransform.GetMatrix(), x, y);
 }
 
 void Graphics::DrawImageTransform(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y)
 {
-	DrawImageTransformHelper(theImage,theTransform,theSrcRect,x,y,false);
+	DrawImageMatrix(theImage, theTransform.GetMatrix(), theSrcRect, x, y);
 }
 
 void Graphics::DrawImageTransformF(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y)
 {
-	DrawImageTransformHelper(theImage,theTransform,theSrcRect,x,y,true);
+	DrawImageMatrix(theImage, theTransform.GetMatrix(), theSrcRect, x, y);
 }
 
 void Graphics::DrawTriangleTex(Image *theTexture, const TriVertex &v1, const TriVertex &v2, const TriVertex &v3)
 {
 	TriVertex v[1][3] = {{v1,v2,v3}};
-	RequireDrawDestination(mDestImage, DrawOperation::BltTrianglesTex)->BltTrianglesTex(theTexture,v,1,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,mTransX,mTransY,mLinearBlend);
+	RequireDrawDestination(mDestImage, DrawOperation::BltTrianglesTex)->BltTrianglesTex(theTexture,v,1,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,mTransX,mTransY);
 }
 
 void Graphics::DrawTrianglesTex(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles)
 {
-	RequireDrawDestination(mDestImage, DrawOperation::BltTrianglesTex)->BltTrianglesTex(theTexture,theVertices,theNumTriangles,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,mTransX,mTransY,mLinearBlend);
+	RequireDrawDestination(mDestImage, DrawOperation::BltTrianglesTex)->BltTrianglesTex(theTexture,theVertices,theNumTriangles,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,mTransX,mTransY);
 }
 
 void Graphics::ClearClipRect()
@@ -967,7 +867,7 @@ void Graphics::ClipRect(const Rect& theRect)
 	ClipRect(theRect.mX, theRect.mY, theRect.mWidth, theRect.mHeight);
 }
 
-void Graphics::Translate(int theTransX, int theTransY)
+void Graphics::Translate(float theTransX, float theTransY)
 {
 	mTransX += theTransX;
 	mTransY += theTransY;

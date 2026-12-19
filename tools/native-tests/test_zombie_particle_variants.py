@@ -104,7 +104,8 @@ class ZombieParticleVariantTests(unittest.TestCase):
         head = source.split("void Zombie::DropHead(", 1)[1].split("\n}\n", 1)[0]
         self.assertLess(head.index("PHASE_ZOMBIE_MOWERED"), head.index("else if (mInPool)"))
         self.assertLess(head.index("PARTICLE_ZOMBIE_NEWSPAPER_HEAD"), head.index("GetZombieHeadParticleVariant"))
-        self.assertEqual(head.count("RENDER_GROUP_HIDDEN);"), 7)
+        for look in ("LostHat", "LostGlasses", "LostChops", "Shaved"):
+            self.assertIn(f"SetBodyAppearance(ReanimLook::{look});", head)
         self.assertIn("aPlacement = DrawPlacement().Shifted(-1);", head)
         mustache = head.split("if (mBoard->mMustacheMode", 1)[1].split("if (mBoard->mFutureMode", 1)[0]
         self.assertNotIn("Rand", mustache)

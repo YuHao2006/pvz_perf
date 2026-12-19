@@ -88,14 +88,99 @@ The build configuration declares `definition_order(reanim ENUM:Definition ...)`
 and `definition_order(particle ENUM:Definition ...)`. These drive the reanimation
 type map and generated `GeneratedDefinitions.h/.cpp`; the build checks the
 runtime catalogs and emits a `static_assert` for every numeric enum value.
-There are 144 runtime reanimation IDs and 106 particle IDs. The two additional
+There are 143 runtime reanimation IDs and 106 particle IDs. The two additional
 authored reanimation roots `Zombie_dancer` and `Zombie_Jackson` have no runtime slots
 and their exclusive atlases are omitted from the runtime package.
 
-Each definition's sampling rows are one dense `TextureRegion[]`, indexed as
-`variant * slots + imageSlot`. Reanimation roots and eight `ReanimData*.cpp`
-shards retain static tracks, transforms, UVs, option transitions and precomputed
-attacher action ranges. The final resource compilation pass runs
+Perf authors animation timelines in the asset library under
+`variants/perf-actions/definitions/reanim/units`. Use `reanimc compile-v2` through
+the resource build. For example, a four-frame component can declare
+
+```text
+    frame-count: 4;
+    Actions {
+        anim_idle { start: 0; end: 1; }
+        anim_walk { start: 1; end: 4; }
+    }
+    RootMotion { start: 1; end: 4; x: [0, 0, 4.5, 9]; }
+```
+
+Frame indices start at zero and exclude the end. Each root X sample corresponds
+to an absolute timeline frame. The root interval selects the rolling action
+for Wall-nut. Other actions sample the same curve over their own intervals.
+Use `RootMotion { x: 0; }` for stationary definitions. They share one read-only
+zero array and have an empty motion interval.
+
+Keep images, captions, child attachment transforms, drawing locators and
+fullscreen layers in `Track` declarations. Variant image rows follow that order.
+Each definition supports up to 128 physical tracks. The two 64-bit activity
+words on an instance are rebuilt from track state on load. Declare each
+playable range in `Actions`, including names shared with drawing layers.
+Use `ReanimActions::Zombie::anim_walk` for a known animation. The generated
+value contains a 16-bit start and a 16-bit count.
+
+Declare runtime selections in `config/assets/definitions/reanim_shared_actions.dsl`.
+For example, the portal group uses two animation definitions.
+
+```text
+action-group Portal {
+    types: [Portal_Circle, Portal_Square];
+    actions: [anim_appear, anim_dissapear, anim_pulse];
+}
+```
+
+Pass the actual animation type to `ReanimActions::Portal::anim_pulse(type)`.
+Use `types: Owners;` to collect every definition providing at least one listed
+action, or `types: All;` for direct indexing across the entire catalog.
+Compact groups share a type-to-slot map. A single owner uses a type comparison.
+Missing actions and out-of-domain types return an empty range. Check `.Valid()`
+before playing an optional action. Rebuild the headers and definitions together.
+
+Drawing layers use `TrackExists` and `ReanimTrackId` for dynamic queries.
+The packed cell at `offset + enum` must belong to the requested type.
+When the parent type is known, use the generated zero-based index directly,
+for example `ReanimTracks::ThreePeater::anim_head1`. Duplicate layer names
+resolve to the first occurrence. All occurrences still participate in drawing.
+
+Select `manual_reanim_drawing(1)` in the Perf build to use authored drawing
+intervals. For example, a two-track shell can declare
+
+```text
+    DrawRanges {
+        Back: [0, 1];
+        Front: [1, 2];
+    }
+    Looks {
+        Cracked { blank: ["rim"]; }
+        Intact { restore: ["rim"]; }
+    }
+```
+
+Each pair names physical track indices with an exclusive end. A layer may
+contain several disjoint intervals in increasing order. The caller controls
+when each layer draws. A pumpkin uses `ReanimRanges::Pumpkin::Back` and
+`ReanimRanges::Pumpkin::Front` on either side of its contents.
+`Draw()` requests all tracks. `DrawRanges()` can share one sampled frame
+across a body, shield and hand.
+
+A look changes all exact occurrences of each listed track name. Use
+`ApplyLook(ReanimLook::LostArm)` for a body that loses an arm. A whole-track
+blank also suppresses drawing the attached child. A blank image slot keeps
+the track available as an attachment anchor. The resource compiler emits the
+named intervals in `ReanimDrawing.h` and the appearance transitions and
+visible intervals in `ReanimLookData.h`. A block supports 256 states. For a
+larger set, declare one physical boundary such as `split: 20;` inside
+`Looks` to give each side its own state byte.
+
+`CreditsChoreography.inl` schedules child animations at named anchors in the
+credits movie. A credits parent with `draw-tag: 1;` keeps the dancing child's
+tongue visible. When reordering tracks, review the intervals, appearance
+axes, bundled save and lineup templates.
+
+Each definition's sampling rows form a dense `TextureRegion[]` indexed by
+`imageRow * slots + imageSlot`. Reanimation roots and eight
+`ReanimData*.cpp` shards retain static tracks, transforms, UVs and texture
+option transitions. The final resource compilation pass runs
 `tools/compile-particle-layout.py` on the ordered particle catalog and PTC1/PTC2
 streams. It generates `ParticleLayout.h` with exclusive ranges and
 `ParticleCurves.inc` with bit-identical curves interned as read-only C++ nodes.
@@ -256,10 +341,11 @@ Reanimation per-track `Image` overrides have been removed.
 ### Reanimation appearance rows
 
 Each reanimation root retains one `ReanimationType`, one static definition and one
-shared set of tracks, transforms, fonts, captions and attacher behavior. Its
-appearance variants supply only image geometry and texture bindings. Instances
-store one `u32 mVariant`; a selection changes that index, without copying behavior
-or replacing per-track pointers.
+shared set of tracks, transforms, fonts and captions. Image variants supply
+geometry and texture bindings. Each instance packs the image selection into
+the low 16 bits of `mVariant` and the two optional appearance selectors into
+bits 16–23 and 24–31. Factored texture axes resolve the image row per track.
+All three selectors share one 32-bit save field.
 
 Authoring `variant-of` declarations provide a replacement-image list for every
 root track and every nonempty original-image use in that track. These authoring
@@ -368,7 +454,7 @@ and writes rectangle rows after shared behavior in the final v6 envelope. Interm
 not shipped as runtime definitions. The compiler's `particle_inheritance.json`
 sidecar maps each variant's canonical compiled path to its immediate parent's
 path; the packer uses this compiler-only mapping to collect every appearance
-under its root. Native storage contains 144 static runtime reanimation roots
+under its root. Native storage contains 143 static runtime reanimation roots
 and 106 particle root slots, each loaded from a single CPU record and GPU record,
 rather than one behavior object per appearance.
 The offline Python stage requires Pillow; the game itself has no Python or
@@ -595,8 +681,8 @@ body starts with six 32-bit words: magic `0x36544449`, track-table hash,
 image hash (zero), font-table hash, FPS float bits, and track count.
 Phase 1 retains each track's ID, frame count, transform stride 32 and text mode,
 then eight floats per frame. Phase 2 stores a `u32` image slot and `u32` font ID
-per frame, plus length-prefixed caption bytes when text mode is 1. The numeric
-attacher tail is unchanged. Six-word source sheet rectangles are not shipped
+per frame, plus length-prefixed caption bytes when text mode is 1. Perf compiles the numeric child-attachment
+tail with zero automatic segments. Six-word source sheet rectangles are not shipped
 in shared reanimation transforms.
 
 After the `IDT6` behavior bytes, the reanimation appearance tail contains:

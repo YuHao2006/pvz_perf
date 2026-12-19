@@ -32,6 +32,14 @@ struct GridItemCursor
     unsigned nextSlot = 0;
 };
 
+// Ascending slot merge across a single damage side and the independent boss list.
+struct ZombieDamageCursor
+{
+    unsigned rows[MAX_GRID_SIZE_Y]{};
+    unsigned boss = 0;
+    unsigned nextSlot = 0;
+};
+
 struct ZombieRowCursor
 {
     unsigned primary = 0;
@@ -288,6 +296,14 @@ public:
     bool mPoolIntroVisual;
     std::optional<BoardTouchState> mTouchState;
     bool mLandscapeHud = false;
+    static constexpr int kUpgradePriceStep = 50;
+    bool mUpgradePricesValid = false;
+    std::array<int, SEEDBANK_MAX> mUpgradePrices{};
+    // Spendable before arrival. Only the settled balance is displayed and capped.
+    int mSunBeingCollected = 0;
+    // Fractional HUD motion only. Saves retain the whole meter width.
+    static constexpr unsigned kMeterUnitsPerStep = 200'000'000;
+    unsigned mProgressMeterRemainder = 0;
     std::array<std::int64_t, SEEDBANK_MAX> mHudFlashStartNs{};
 	LawnApp*						mApp;													//+0x8C
     // Owners are destroyed before the storage referenced by their type states.
@@ -426,7 +442,8 @@ public:
 	virtual ~Board();
 
 	void							DisposeBoard();
-	int								CountSunBeingCollected();
+	int CountSunBeingCollected() const { return mSunBeingCollected; }
+	int AvailableSun() const { return mSunMoney + mSunBeingCollected; }
 	void							DrawGameObjects(Graphics* g);
 	void							ClearCursor();
 	[[nodiscard]] /*inline*/ bool					AreEnemyZombiesOnScreen();
@@ -510,7 +527,7 @@ public:
 	/*inline*/ int					PixelToGridXKeepOnBoard(int theX, int theY);
 	/*inline*/ int					PixelToGridYKeepOnBoard(int theX, int theY);
 	void							UpdateGameObjects(std::uint64_t theLevelDeltaNs);
-	ReanimTimeDomain					AnimationTimeDomain() const;
+	bool					IsBattleClockRunning() const;
 	bool							MouseHitTest(int x, int y, HitResult* theHitResult);
 	void							MouseDownWithPlant(int x, int y, int theClickCount);
 	void							MouseDownWithTool(int x, int y, int theClickCount, CursorType theCursorType);
@@ -534,6 +551,8 @@ public:
 	std::uint64_t					OccupiedPlantCells(int row, int firstCol) const;
 	Plant*							PlantAtSlot(unsigned int theSlot);
 	unsigned int					PlantSlotOf(const Plant* thePlant);
+	Plant* PreviousCellPlant(int row, int col, int layer, unsigned& before);
+	Zombie* NextDamageTarget(int row, int range, ZombieSide side, ZombieDamageCursor& cursor);
 	Plant* FirstCellAnchor(int row, int col, int layer);
 	Plant* NextCellAnchor(const Plant* plant);
     GridItem* NearestLadder(int col, int row);
@@ -595,9 +614,9 @@ public:
 	void							ZombiesWon(Zombie* theZombie = nullptr);
 	void							DrawLevel(Graphics* g);
 	void							DrawShovel(Graphics* g);
-	void							UpdateZombieSpawning();
+	std::optional<int> UpdateZombieSpawning();
 private:
-	void							UpdateZombieWaveScheduler(bool theHugeWaveReady = false);
+	std::optional<int> UpdateZombieWaveScheduler(bool theHugeWaveReady);
 public:
 	void							UpdateSunSpawning();
 	/*inline*/ void					ClearAdvice(AdviceType theHelpIndex);
@@ -625,10 +644,11 @@ public:
 	void							PickZombieWaves();
 	void							StopAllZombieSounds();
 	/*inline*/ bool					HasLevelAwardDropped();
-	void							UpdateProgressMeter(std::uint64_t theDeltaNs);
+	void UpdateProgressMeter(std::uint64_t theDeltaNs, std::optional<int> waveHealth = std::nullopt);
 	void							DrawUIBottom(Graphics* g);
 	void							DrawUITop(Graphics* g);
 	Zombie*							ZombieHitTest(int theMouseX, int theMouseY);
+	Zombie*							FindWhackTarget(int x, int y);
 	void							KillAllPlantsInRadius(int theX, int theY, int theRadius);
 	Plant*							GetPumpkinAt(int theGridX, int theGridY);
 	Plant*							GetFlowerPotAt(int theGridX, int theGridY);
@@ -754,6 +774,7 @@ public:
 	bool							ProgressMeterHasFlags();
 	/*inline*/ bool					IsLastStandFinalStage();
 	/*inline*/ int					GetNumWavesPerFlag();
+	void                            AdjustUpgradePrices(SeedType type, int delta);
 	int								GetCurrentPlantCost(SeedType theSeedType, SeedType theImitaterType);
 	/*inline*/ bool					PlantUsesAcceleratedPricing(SeedType theSeedType);
 	void							FreezeEffectsForCutscene(bool theFreeze);
@@ -798,6 +819,9 @@ class PlantCollisionPass
     // Activation is temporal. The plant cell bucket supplies the spatial lookup.
     std::uint64_t torchActivated[(PLANT_POOL_CAPACITY + 63) / 64]{};
     unsigned displacedRows = 0;
+    // Horizontal bounds relative to each plant's registered column, for this pass only.
+    struct RowBounds { int left = 0; int right = 100; };
+    RowBounds bodyBounds[MAX_GRID_SIZE_Y];
     std::uint16_t nextPlantSlot = 0;
     bool plantsReady = false;
 
@@ -807,15 +831,24 @@ public:
         active = this;
     }
 
-    void TrackPlant(const Plant& plant)
+    void TrackPlant(Plant& plant)
     {
         // A rolling nut is indexed by its centre. Its 80px body fits within
         // the anchor and the two neighbouring cells even at a column crossing.
         const int tolerance = plant.mWidth <= 80 ? 40 : 10;
-        if (static_cast<unsigned>(plant.mRow) < MAX_GRID_SIZE_Y &&
-            static_cast<unsigned>(plant.mPlantCol) < MAX_GRID_SIZE_X &&
-            (std::abs(plant.mX - (LAWN_XMIN + 80.0f * plant.mPlantCol)) > tolerance || plant.mWidth > 120))
+        if (static_cast<unsigned>(plant.mRow) >= MAX_GRID_SIZE_Y ||
+            static_cast<unsigned>(plant.mPlantCol) >= MAX_GRID_SIZE_X)
+            return;
+        const int anchor = LAWN_XMIN + 80 * plant.mPlantCol;
+        if (std::abs(plant.mX - anchor) > tolerance || plant.mWidth > 120)
             displacedRows |= 1u << plant.mRow;
+        if (plant.mX != anchor || plant.mSeedType == SEED_COBCANNON || plant.mWidth > 80)
+        {
+            auto& bounds = bodyBounds[plant.mRow];
+            const auto rect = plant.GetPlantRect();
+            bounds.left = std::min(bounds.left, rect.mX - anchor);
+            bounds.right = std::max(bounds.right, rect.mX + rect.mWidth - anchor);
+        }
     }
 
     void ActivateTorchwood(Plant& plant);
@@ -833,34 +866,10 @@ public:
         return std::clamp((x + 80 - LAWN_XMIN) / 80, 0, MAX_GRID_SIZE_X + 1);
     }
 
-    static std::uint64_t PlantCells(Board& owner, int row, const Rect& attack);
+    static std::uint64_t PlantCells(Board& owner, int row, const Rect& attack, int minOverlap = 0);
 
     static PlantCollisionPass* ForBoard(Board& owner)
     {
         return active && &active->board == &owner ? active : nullptr;
     }
-};
-
-// Destructive cell operations visit covered plants in descending slot order.
-class PlantCellTargets
-{
-    std::uint64_t slots[(PLANT_POOL_CAPACITY + 63) / 64]{};
-    int word = -1;
-
-public:
-    PlantCellTargets(Board& board, int row, int col, int layer);
-    Plant* Next(Board& board);
-};
-
-// Multi-row damage must run in pool order, including bosses exactly once.
-class ZombieAreaTargets
-{
-    std::uint64_t slots[(ZOMBIE_POOL_CAPACITY + 63) / 64]{};
-    ZombieSide side;
-    unsigned word = 0;
-
-public:
-    ZombieAreaTargets(int row, int range, ZombieSide side = ZombieSide::Both);
-    ZombieAreaTargets(Board& board, ZombieSide side);
-    Zombie* Next(Board& board);
 };

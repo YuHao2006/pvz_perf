@@ -307,7 +307,6 @@ void DrawSelectionFrame(Sexy::Graphics& graphics, const Sexy::Rect& bounds, bool
         // wider solid stroke. Reposition the corners; never scale the pixels.
         static constexpr auto first=static_cast<unsigned int>(LandscapeUIAtlas::Sprite::SELECTED_TL);
         graphics.mColorizeImages=false;
-        graphics.mLinearBlend=false;
         for(unsigned int corner=0;corner<4;++corner) {
             const bool right=corner&1,bottom=corner&2;
             const int x=bounds.mX+(right?bounds.mWidth-27:-5);

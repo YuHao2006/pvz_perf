@@ -41,9 +41,7 @@ public:
 	_Font*					mFont;
 	int						mDrawMode;
 	bool					mColorizeImages;
-	bool					mFastStretch;
 	bool					mWriteColoredString;
-	bool					mLinearBlend;
 
 };
 
@@ -70,7 +68,6 @@ protected:
 	void					PFDelete(int i); 
 	void					PFInsert(int i, int y);
 
-	void					DrawImageTransformHelper(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y, bool useFloat);
 
 public:
 	Graphics(const Graphics& theGraphics);
@@ -98,21 +95,21 @@ public:
 	void					PolyFill(const Point *theVertexList, int theNumVertices, bool convex = false);
 	void					PolyFillAA(const Point *theVertexList, int theNumVertices, bool convex = false);
 
-	void					DrawImage(Image* theImage, int theX, int theY);
-	void					DrawImage(Image* theImage, int theX, int theY, const Rect& theSrcRect);
-	void DrawImage(Image* image, int x, int y, const TextureRegion& source);
+	void					DrawImage(Image* theImage, float theX, float theY);
+	void					DrawImage(Image* theImage, float theX, float theY, const Rect& theSrcRect);
+	void DrawImage(Image* image, float x, float y, const TextureRegion& source);
 	void					DrawImage(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect);
 	void DrawImage(Image* image, const Rect& destination, const TextureRegion& source);
-	void					DrawImage(Image* theImage, int theX, int theY, int theStretchedWidth, int theStretchedHeight);
+	void					DrawImage(Image* theImage, float theX, float theY, int theStretchedWidth, int theStretchedHeight);
 	void					DrawImageF(Image* theImage, float theX, float theY);
 	void					DrawImageF(Image* theImage, float theX, float theY, const Rect& theSrcRect);
 
-	void					DrawImageMirror(Image* theImage, int theX, int theY, bool mirror = true);
-	void					DrawImageMirror(Image* theImage, int theX, int theY, const Rect& theSrcRect, bool mirror = true);
+	void					DrawImageMirror(Image* theImage, float theX, float theY, bool mirror = true);
+	void					DrawImageMirror(Image* theImage, float theX, float theY, const Rect& theSrcRect, bool mirror = true);
 	void					DrawImageMirror(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, bool mirror = true);
 
-	void					DrawImageRotated(Image* theImage, int theX, int theY, double theRot, const Rect *theSrcRect = NULL);
-	void					DrawImageRotated(Image* theImage, int theX, int theY, double theRot, int theRotCenterX, int theRotCenterY, const Rect *theSrcRect = NULL);
+	void					DrawImageRotated(Image* theImage, float theX, float theY, double theRot, const Rect *theSrcRect = NULL);
+	void					DrawImageRotated(Image* theImage, float theX, float theY, double theRot, float theRotCenterX, float theRotCenterY, const Rect *theSrcRect = NULL);
 	void					DrawImageRotatedF(Image* theImage, float theX, float theY, double theRot, const Rect *theSrcRect = NULL);
 	void					DrawImageRotatedF(Image* theImage, float theX, float theY, double theRot, float theRotCenterX, float theRotCenterY, const Rect *theSrcRect = NULL);
 
@@ -131,7 +128,7 @@ public:
 	void					SetClipRect(const Rect& theRect);
 	void					ClipRect(int theX, int theY, int theWidth, int theHeight);
 	void					ClipRect(const Rect& theRect);
-	void					Translate(int theTransX, int theTransY);
+	void					Translate(float theTransX, float theTransY);
 	void					TranslateF(float theTransX, float theTransY);
 
 	// In progress: Only affects DrawImage

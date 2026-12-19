@@ -5,6 +5,7 @@
 #include "graphics/Image.h"
 #include "SexyAppBase.h"
 #include "misc/Debug.h"
+#include <cmath>
 
 using namespace Sexy;
 
@@ -169,6 +170,11 @@ Color Widget::GetColor(int theIdx, const Color& theDefaultColor)
 
 void Widget::Resize(int theX, int theY, int theWidth, int theHeight)
 {
+	if (mDrawOffsetX != 0 || mDrawOffsetY != 0)
+	{
+		mDrawOffsetX = mDrawOffsetY = 0;
+		MarkDirty();
+	}
 	if ((mX == theX) && (mY == theY) && (mWidth == theWidth) && (mHeight == theHeight))
 		return;
 
@@ -195,6 +201,20 @@ void Widget::Resize(const Rect& theRect)
 void Widget::Move(int theNewX, int theNewY)
 {
 	Resize(theNewX, theNewY, mWidth, mHeight);
+}
+
+void Widget::MoveF(float x, float y)
+{
+	const int left = static_cast<int>(std::round(x));
+	const int top = static_cast<int>(std::round(y));
+	if (left != mX || top != mY)
+		Move(left, top);
+	const float dx = x - left, dy = y - top;
+	if (mDrawOffsetX == dx && mDrawOffsetY == dy)
+		return;
+	mDrawOffsetX = dx;
+	mDrawOffsetY = dy;
+	MarkDirty();
 }
 
 void Widget::SetDisabled(bool isDisabled)

@@ -1,3 +1,4 @@
+#include "Lawn/Widget/CreditsPlayback.h"
 #include "GameConstants.h"
 #include "Lawn/BoardTouch.h"
 #include "Lawn/LandscapeHud.h"
@@ -80,6 +81,7 @@
 #include "QuitDialogRuntimeChecks.h"
 #include "OpeningFlowRuntimeChecks.h"
 #include "BattleCardRuntimeChecks.h"
+#include "Sexy.TodLib/generated/ReanimSprites.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -257,8 +259,6 @@ void SourceRectangleDraws(SexyAppBase& app)
             graphics.mColor=Color::Black;
             graphics.FillRect(Rect(0,0,targetWidth,targetHeight));
             graphics.Translate(1,2);
-            graphics.mFastStretch=true;
-            graphics.mLinearBlend=false;
             switch (method)
             {
             case Direct: graphics.DrawImage(&source,6,5,region); break;
@@ -275,16 +275,26 @@ void SourceRectangleDraws(SexyAppBase& app)
         render.Flush();
         const auto actual=render.ReadImagePixels(*target);
         // Check the full target, including untouched pixels around every edge.
-        // The oracle is a CPU grid, independent of renderer drawing methods.
+        // Sample the entire source sheet at destination pixel centers. The
+        // surrounding magenta texels contribute at the edges of scaled crops.
         for (int y=0;y<targetHeight;++y)
             for (int x=0;x<targetWidth;++x)
             {
                 unsigned expected=0xff000000u;
                 if (x>=left && x<left+2*scaleX && y>=top && y<top+2*scaleY)
                 {
-                    const int column=(x-left)/scaleX;
-                    const int row=(y-top)/scaleY;
-                    expected=colors[row*2+(mirrored ? 1-column : column)];
+                    const float u = (x - left + 0.5f) / scaleX;
+                    const float sx = region.mX + (mirrored ? 2.0f - u : u) - 0.5f;
+                    const float sy = region.mY + (y - top + 0.5f) / scaleY - 0.5f;
+                    const int col = static_cast<int>(sx), row = static_cast<int>(sy);
+                    for (int shift : {0, 8, 16}) {
+                        const auto sample = [&](int dx, int dy) {
+                            return float((pixels[(row + dy) * 6 + col + dx] >> shift) & 255);
+                        };
+                        const float upper = std::lerp(sample(0,0), sample(1,0), sx - col);
+                        const float lower = std::lerp(sample(0,1), sample(1,1), sx - col);
+                        expected |= unsigned(std::lround(std::lerp(upper, lower, sy - row))) << shift;
+                    }
                 }
                 try { Pixel(actual,y*targetWidth+x,expected); }
                 catch (...)
@@ -313,10 +323,24 @@ void SourceRectangleDraws(SexyAppBase& app)
     TextureSource packedTexture{packed.mTexture,0};
     const TextureRegion packedSheet{1.f/10,2.f/9,7.f/10,7.f/9,6,5};
     const TextureRegion packedView{3.f/10,3.f/9,5.f/10,5.f/9,2,2};
+    for (bool atlas : {false, true}) {
+        {
+            GpuImageDrawScope destination(render,target.get());
+            Graphics g(target.get());
+            g.mColor=Color::Black;
+            g.FillRect(0,0,targetWidth,targetHeight);
+            g.TranslateF(0.5f,0.5f);
+            if (atlas) DrawAtlasImage(&g,packedTexture,packedView,6,5);
+            else g.DrawImage(&source,6,5,region);
+        }
+        render.Flush();
+        // Half a texel on both axes averages red, green, blue and white.
+        Pixel(render.ReadImagePixels(*target),6*targetWidth+7,0xff808080u);
+    }
     std::unique_ptr<Image> expectedTarget(render.CreateRenderImage(targetWidth,targetHeight));
     for (int method=0;method<4;++method)
         for (int style=0;style<4;++style)
-            for (bool fast:{false,true})
+            for (bool alternate:{false,true})
             {
                 const auto draw=[&](Image* output,bool useAtlas) {
                     GpuImageDrawScope destination(render,output);
@@ -325,19 +349,13 @@ void SourceRectangleDraws(SexyAppBase& app)
                     graphics.FillRect(Rect(0,0,targetWidth,targetHeight));
                     graphics.ClipRect(5,7,6,6);
                     graphics.Translate(1,2);
-                    graphics.mFastStretch=fast;
-                    graphics.mLinearBlend=!fast;
                     graphics.mColorizeImages=(style&1)!=0;
                     graphics.mColor=Color(113,197,83,137);
                     graphics.mDrawMode=(style&2) ? Graphics::DRAWMODE_ADDITIVE :
                         Graphics::DRAWMODE_NORMAL;
-                    // Nearest sampling has no unique neighbor exactly at a
-                    // texel boundary when repacking changes the normalized UV
-                    // denominator; this is not a pixel-copy difference. Even
-                    // nearest raster extents avoid ties. Keep the original
-                    // fractional extents for linear filtering.
-                    if (method==1) graphics.SetScale(fast ? 1.75f : 1.5f,
-                        fast ? 2.75f : 2.5f,3.f,2.f);
+                    // Exercise two different fractional extents.
+                    if (method==1) graphics.SetScale(alternate ? 1.75f : 1.5f,
+                        alternate ? 2.75f : 2.5f,3.f,2.f);
                     if (method<=1)
                     {
                         if (useAtlas) DrawAtlasImage(&graphics,packedTexture,packedView,6.f,5.f);
@@ -345,18 +363,14 @@ void SourceRectangleDraws(SexyAppBase& app)
                     }
                     else if (method==2)
                     {
-                        const Rect outputRectangle(3,4,fast ? 8 : 7,8);
+                        const Rect outputRectangle(3,4,alternate ? 8 : 7,8);
                         if (useAtlas)
                             DrawAtlasImage(&graphics,packedTexture,packedSheet,outputRectangle,region);
                         else graphics.DrawImage(&source,outputRectangle,region);
                     }
                     else
                     {
-                        // A half-pixel origin with scale 2 puts nearest samples
-                        // exactly on a texel boundary. Different normalized UV
-                        // denominators may choose either neighbor; keep this
-                        // strict comparison off that tie on every backend.
-                        const float y = fast ? 3.25f : 3.5f;
+                        const float y = alternate ? 3.25f : 3.5f;
                         if (useAtlas)
                             DrawAtlasImageScaled(&graphics,packedTexture,packedView,4.25f,y,1.5f,2.f);
                         else TodDrawImageRectScaledF(&graphics,&source,4.25f,y,region,1.5f,2.f);
@@ -375,7 +389,7 @@ void SourceRectangleDraws(SexyAppBase& app)
                     catch (...)
                     {
                         std::cerr<<"Atlas helper method "<<method<<" style "<<style
-                            <<" fast "<<fast<<" mismatched pixel "<<pixel<<"\n";
+                            <<" alternate "<<alternate<<" mismatched pixel "<<pixel<<"\n";
                         throw;
                     }
                 }
@@ -415,7 +429,6 @@ void NecessaryLocalClipDraws(SexyAppBase& app)
             g.FillRect(0,0,width,height);
             g.mClipRect=clip;
             g.mColor=Color(17,51,85,255);
-            g.mLinearBlend=false;g.mFastStretch=true;
             switch(method)
             {
             case Fill:g.FillRect(origin.mX,origin.mY,4,2);break;
@@ -529,9 +542,10 @@ void AtlasButtonStates(SexyAppBase& app)
         original[state].SetBits(pixels,2,2);
         rectangles[state]=Rect(2+state*4,2,2,2);
         regions[state]=PixelSourceToUv(rectangles[state],22,6);
-        for (int y=0;y<2;++y)
-            for (int x=0;x<2;++x)
-                packedPixels[(2+y)*22+2+state*4+x]=pixels[y*2+x];
+        // Match the one-texel extruded gutter of a loaded UI atlas.
+        for (int y=-1;y<=2;++y)
+            for (int x=-1;x<=2;++x)
+                packedPixels[(2+y)*22+2+state*4+x]=pixels[std::clamp(y,0,1)*2+std::clamp(x,0,1)];
     }
     Image packed(&app);
     packed.SetBits(packedPixels.data(),22,6);
@@ -597,7 +611,6 @@ void AtlasButtonStates(SexyAppBase& app)
             graphics.mColor=Color(11,17,23);
             graphics.FillRect(Rect(0,0,12,10));
             graphics.TranslateF(1.1f,2.3f);
-            graphics.mFastStretch=true;
             if (useAtlas)
                 atlasButton.DrawAtlas(&graphics,texture,glow ? &regions[4] : nullptr);
             else oldButton.Draw(&graphics);
@@ -826,7 +839,8 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     lookup.mReanimationType=ReanimationType::REANIM_GARLIC;
     const int face=lookup.FindTrackIndex(ReanimTrackId::anim_face);
     const int stem=lookup.FindTrackIndex(ReanimTrackId::Garlic_stem1);
-    const int trackCount=std::max(face,stem)+1;
+    // This custom fixture also stands in for the complete boss back arm.
+    const int trackCount=std::max({face+1,stem+1,int(ReanimRanges::Zombie_boss::BackArm[0].end)});
     std::vector<ReanimatorTrack> tracks(trackCount);
     std::vector<ReanimatorSourceTransform> transforms(trackCount);
     for (int t=0;t<trackCount;++t)
@@ -913,6 +927,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     child->mReanimationHolder=effects.mReanimationHolder.get();
     child->mReanimationType=ReanimationType::REANIM_GARLIC;
     child->ReanimationInitialize(0,4,&definition, 0);
+    effects.mReanimationHolder->ReturnToScene(*child);
     auto* attachment=animation.AttachReanimToTrackIndex(face, child, 0, 0, 2);
     Require(attachment && (animation.mActiveMask[face / 64] & (1ull << (face % 64))),
         "A parent outside the animation pool failed to activate its attachment track");
@@ -941,8 +956,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
             Graphics graphics(target.get());
             graphics.mColor=Color::Black;
             graphics.FillRect(Rect(0,0,20,12));
-            graphics.mLinearBlend=false;
-            animation.DrawRenderGroup(&graphics,0);
+            animation.Draw(&graphics);
         }
         render.Flush();
         const auto pixels=render.ReadImagePixels(*target);
@@ -982,7 +996,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
                 Graphics graphics(target.get());
                 graphics.mColor=Color::Black;
                 graphics.FillRect(Rect(0,0,20,12));
-                Require(animation.DrawTrack(&graphics,face,0,&time)==expected,message);
+                Require(animation.DrawTrack(&graphics,face,&time)==expected,message);
             }
             render.Flush();
             const auto pixels=render.ReadImagePixels(*target);
@@ -1033,7 +1047,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
         Graphics graphics(target.get());
         graphics.mColor=Color::Black;
         graphics.FillRect(Rect(0,0,20,12));
-        animation.DrawRenderGroup(&graphics,0);
+        animation.Draw(&graphics);
     }
     render.Flush();
     const auto hidden=render.ReadImagePixels(*target);
@@ -1057,8 +1071,6 @@ void ReanimationAppearancePixels(SexyAppBase& app)
         boss.mShieldType=ShieldType::SHIELDTYPE_NONE;
         boss.mBodyReanimID=static_cast<ReanimationID>(
             effects.mReanimationHolder->mReanimations.DataArrayGetID(child));
-        for (int t=0;t<trackCount;++t)
-            child->mTrackInstances[t].mRenderGroup=RENDER_GROUP_BOSS_BACK_ARM;
         child->mOverlayMatrix.m02=0.1f;
         child->mOverlayMatrix.m12=-0.3f;
         const auto original=child->mOverlayMatrix;
@@ -1081,7 +1093,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
                 Graphics graphics(bossTarget.get());
                 graphics.mColor=Color::Black;
                 graphics.FillRect(Rect(0,0,256,128));
-                child->DrawRenderGroup(&graphics,RENDER_GROUP_BOSS_BACK_ARM);
+                child->Draw(&graphics);
             }
             render.Flush();
             const auto expected=render.ReadImagePixels(*bossTarget);
@@ -1194,7 +1206,7 @@ void ReanimationFullscreenPixels(SexyAppBase& app)
                 }
                 if (!reference)
                 {
-                    Require(animation.DrawTrack(&graphics,fullscreen,0,&time)==(!hidden && !transparent),
+                    Require(animation.DrawTrack(&graphics,fullscreen,&time)==(!hidden && !transparent),
                         "Fullscreen track changed synchronous visibility");
                     Require(graphics.mColor==original,"Fullscreen track did not restore Graphics color");
                 }
@@ -1256,7 +1268,7 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
         for (int frame=0;frame<sharedTracks[face].mTransforms.count;++frame)
         {
             const ReanimatorFrameTime time{0.0f,frame,frame};
-            Require(second.DrawTrack(&graphics,face,0,&time)==(frame>=4),
+            Require(second.DrawTrack(&graphics,face,&time)==(frame>=4),
                 "Garlic cel inheritance hid a visible face frame or exposed a hidden frame");
         }
     }
@@ -1481,6 +1493,16 @@ void CheckAnimationRanges()
         Reanimation animation;
         animation.mReanimationType = static_cast<ReanimationType>(type);
         const auto& tracks = animation.Definition()->mTracks;
+        const auto& root = animation.Definition()->mRootMotion;
+        const int frameCount = tracks.tracks[0].mTransforms.count;
+        Require(root.x && root.start >= 0 && root.end <= frameCount, "Invalid root timeline");
+        if (!animation.HasRootMotion())
+        {
+            animation.mFrameCount = frameCount;
+            Require(std::all_of(root.x, root.x + frameCount, [](float x) { return x == 0; }) &&
+                animation.RootMotion() == 0 && animation.RootMotionClamped(1, 50) == 0,
+                "Stationary definition must have a zero root curve");
+        }
         for (int index = 0; index < tracks.count; ++index)
         {
             const auto id = tracks.tracks[index].mTrackId;
@@ -1488,16 +1510,19 @@ void CheckAnimationRanges()
                 [id](const auto& track) { return track.mTrackId == id; });
             if (first != tracks.tracks + index) continue;
 
-            int start, count, byIndexStart, byIndexCount;
-            animation.GetFramesForLayer(id, start, count);
-            animation.GetFramesForTrackIndex(index, byIndexStart, byIndexCount);
-            Require(animation.FindTrackIndex(id) == index && start == byIndexStart && count == byIndexCount,
-                "Animation lookup disagrees with the first physical track");
+            Require(animation.FindTrackIndex(id) == index, "Wrong first drawable track");
         }
     }
+    constexpr auto sleep = ReanimActions::SunShroom::anim_sleep;
+    constexpr auto blink = ReanimActions::Tanglekelp::anim_blink;
+    static_assert(sleep.start == 17 && sleep.count == 10);
+    static_assert(blink.start == 0 && blink.count == 5);
     Reanimation lookup;
     lookup.mReanimationType = REANIM_ZOMBIE_NEWSPAPER;
-    const int gasp = lookup.FindTrackIndex(ReanimTrackId::anim_gasp);
+    constexpr auto gaspRange = ReanimActions::Zombie_paper::anim_gasp;
+    Require(gaspRange.start == 132 && gaspRange.count == 13 && !lookup.TrackExists(ReanimTrackId::anim_gasp),
+        "Newspaper gasp must use a standalone range");
+    const int gasp = 0;
     ReanimatorSourceTransform keys[2];
     keys[1].mFrame = 0;
     std::vector<ReanimatorTrack> tracks(gasp + 1);
@@ -1509,7 +1534,7 @@ void CheckAnimationRanges()
     Reanimation custom;
     custom.mReanimationType = lookup.mReanimationType;
     custom.ReanimationInitialize(0, 0, &definition, 0);
-    custom.SetFramesForLayer(ReanimTrackId::anim_gasp);
+    custom.SetFramesForLayerIndex(custom.FindTrackIndex(ReanimTrackId::anim_gasp));
     Require(custom.mFrameStart == 1 && custom.mFrameCount == 1,
         "Custom animation used the static playback range");
     std::cout << "PASS animation ranges and duplicate track priority\n";
@@ -1527,10 +1552,10 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     constexpr std::int64_t start=5'123'456'789;
     holder.mVisualTimeNs=900'000'000'000;
     holder.mBattleTimeNs=-800'000'000'000;
-    auto* first=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER,start,ReanimTimeDomain::Visual);
+    auto* first=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER,start);
     holder.mVisualTimeNs=-700'000'000'000;
     holder.mBattleTimeNs=600'000'000'000;
-    auto* second=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER,start,ReanimTimeDomain::Visual);
+    auto* second=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER,start);
     struct RemoveAnimations {
         LawnApp& app;
         ReanimationID first, second;
@@ -1539,7 +1564,7 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     Require((first->mStartTimeNs + first->mFrameAgeNs)==start && (second->mStartTimeNs + second->mFrameAgeNs)==start,
         "Explicit animation creation read a holder clock");
     for (auto* animation:{first,second})
-        animation->PlayReanim(ReanimTrackId::anim_idle,REANIM_LOOP,0,12);
+        animation->PlayReanim(ReanimActions::Common::anim_idle(animation->mReanimationType),REANIM_LOOP,0,12);
     for (const std::int64_t elapsed:{17'123'457LL,321'987'654LL,2'345'678'901LL})
     {
         const auto previous=first->SamplePlayback().phaseNs;
@@ -1576,9 +1601,8 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
         (first->mStartTimeNs + first->mFrameAgeNs)==prepared && (second->mStartTimeNs + second->mFrameAgeNs)==prepared,
         "Seek rebound playback to a holder clock instead of prepared owner time");
     constexpr std::int64_t destination=90'123'456'789;
-    holder.BindAnimationTime(*first,ReanimTimeDomain::Battle,destination);
-    Require(holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(first)]==ReanimTimeDomain::Battle &&
-        (first->mStartTimeNs + first->mFrameAgeNs)==destination && first->SamplePlayback().phaseNs==phase,
+    first->RebaseTime(destination);
+    Require((first->mStartTimeNs + first->mFrameAgeNs)==destination && first->SamplePlayback().phaseNs==phase,
         "Switching clock domains changed the animation phase");
     constexpr std::int64_t delta=123'456'789;
     first->UpdateAt(destination+delta, Sexy::gUpdateIntervalNs);
@@ -1586,7 +1610,7 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     Require(first->SamplePlayback().phaseNs==second->SamplePlayback().phaseNs,
         "Clock switching changed subsequent advancement");
     const auto switchedPhase=first->SamplePlayback().phaseNs;
-    holder.BindAnimationTime(*first,ReanimTimeDomain::Visual,-7'654'321'987);
+    first->RebaseTime(-7'654'321'987);
     Require(first->SamplePlayback().phaseNs==switchedPhase,
         "Switching back to a differently based visual clock changed phase");
     // v5 blend time is an absolute owner-clock deadline, not a per-step
@@ -1612,14 +1636,14 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     Require(blend.mBlendEndTimeNs==0,"Inactive blend revived after backward rebase");
     // Interrupt a reverse blend between keys. The new blend must begin at
     // the displayed pose, including the previous transition still in flight.
-    first->PlayReanim(ReanimTrackId::anim_idle, REANIM_LOOP, 20, -12.0f);
+    first->PlayReanim(ReanimActions::Common::anim_idle(first->mReanimationType), REANIM_LOOP, 20, -12.0f);
     first->Advance(43'000'000);
     const auto switchTime = first->mStartTimeNs + first->mFrameAgeNs;
     const auto tracks = first->Definition()->mTracks.count;
     std::vector<ReanimatorTransform> poses(tracks);
     for (int i = 0; i < tracks; ++i)
         first->GetCurrentTransform(i, &poses[i]);
-    first->PlayReanim(ReanimTrackId::anim_idle, REANIM_PLAY_ONCE_AND_HOLD, 10, 8.0f);
+    first->PlayReanim(ReanimActions::Common::anim_idle(first->mReanimationType), REANIM_PLAY_ONCE_AND_HOLD, 10, 8.0f);
     Require(first->mStartTimeNs == switchTime && first->mFrameAgeNs == 0 && first->mCurrentFrame == 0,
         "Switching from reverse playback moved the owner clock");
     for (int i = 0; i < tracks; ++i)
@@ -1669,7 +1693,7 @@ void BoardlessPlantPreviewRuntime(LawnApp& app)
             Require(preview.mBoard==nullptr && !preview.mIsOnBoard,
                 "Boardless preview unexpectedly acquired a Board");
             auto* body=app.ReanimationGet(preview.mBodyReanimID);
-            Require((body->mStartTimeNs + body->mFrameAgeNs)==start && holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(body)]==ReanimTimeDomain::Visual,
+            Require((body->mStartTimeNs + body->mFrameAgeNs)==start && !holder.IsIndependent(*body),
                 "Boardless preview initialization ignored explicit visual time");
             const auto phase=body->SamplePlayback().phaseNs;
             for (const std::int64_t elapsed:{10'000'000LL,123'456'789LL,987'654'321LL})
@@ -1682,7 +1706,7 @@ void BoardlessPlantPreviewRuntime(LawnApp& app)
                 if (seed==SEED_MAGNETSHROOM)
                     preview.DrawMagnetItems(now,&graphics);
                 Require(preview.mBoard==nullptr && (body->mStartTimeNs + body->mFrameAgeNs)==now &&
-                    holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(body)]==ReanimTimeDomain::Visual,
+                    !holder.IsIndependent(*body),
                     "Boardless preview update/draw did not retain its explicit visual timeline");
             }
             Require(body->SamplePlayback().phaseNs!=phase,
@@ -1772,8 +1796,8 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
     if (!sunflower)
     {
         sunflower=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_SUNFLOWER,
-            clocks.mVisualTimeNs,ReanimTimeDomain::Visual);
-        sunflower->PlayReanim(ReanimTrackId::anim_idle,REANIM_LOOP,0,12);
+            clocks.mVisualTimeNs);
+        sunflower->PlayReanim(ReanimActions::SunFlower::anim_idle,REANIM_LOOP,0,12);
         sunflower->AttachToAnotherReanimation(movie,ReanimTrackId::Words);
     }
     credits.mBlinkCountdown.Arm(credits.mBlinkTimeNs, 0);
@@ -1892,14 +1916,19 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
         movie=credits.PlayReanim(scene.phase==CreditsPhase::CREDITS_END ? 3 : int(scene.phase)+1);
         credits.mCreditsPhase=scene.phase;
         movie->Seek(scene.frame,movie->Definition()->mTracks.tracks->mTransforms.count-1);
-        movie->UpdateAt(clocks.mVisualTimeNs, Sexy::gUpdateIntervalNs);
+        CreditsPlayback::Update(*movie, clocks.mVisualTimeNs, Sexy::gUpdateIntervalNs);
+        auto hideTrack = [&](int index) {
+            auto& track = movie->mTrackInstances[index];
+            track.mTrackColor.mAlpha = 0;
+            AttachmentDie(track.mAttachmentID);
+        };
         credits.mDrawCount=10;
         const bool isolatedDisco=scene.phase==CreditsPhase::CREDITS_MAIN2 && scene.frame==150;
         if(isolatedDisco) {
             // Keep the scene timing/visibility that enables DrawDisco, while
             // removing sprites and attachments that could hide a shape change.
             for(int i=0;i<movie->Definition()->mTracks.count;++i)
-                movie->mTrackInstances[i].mRenderGroup=RENDER_GROUP_HIDDEN;
+                hideTrack(i);
         }
         app.mScreenBounds=Rect(0,0,800,600);
         {
@@ -1965,8 +1994,10 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
             // when both renders make the same composition mistake.
             std::vector<Rect> panels;
             for(int i=0;i<movie->Definition()->mTracks.count;++i) {
-                if(movie->mTrackInstances[i].mRenderGroup!=1) {
-                    movie->mTrackInstances[i].mRenderGroup=RENDER_GROUP_HIDDEN;
+                const auto id = movie->GetTrackId(i);
+                if (id != ReanimTrackId::Background && id != ReanimTrackId::Background2 &&
+                    id != ReanimTrackId::Background3 && id != ReanimTrackId::Background4) {
+                    hideTrack(i);
                     continue;
                 }
                 ReanimatorTransform transform;movie->GetCurrentTransform(i,&transform);
@@ -2116,6 +2147,24 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
         board.mNextSurvivalStageCounter.Remaining(board.mEndSequenceTimeNs)==5'000'000'000LL-30*static_cast<std::int64_t>(step),
         "Survival round-end wait froze battle time/animation or failed to advance its countdown");
     board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);
+    auto* victim = board.AddZombieInRow(ZOMBIE_NORMAL, 0, 0);
+    victim->ApplyBurn(holder.mBattleTimeNs, holder.mVisualTimeNs, holder.mBattleTimeNs);
+    auto remainsId = ReanimationID::REANIMATIONID_NULL;
+    holder.ForEachIndependent([&](unsigned, Reanimation& animation) {
+        if (animation.mReanimationType == REANIM_ZOMBIE_CHARRED)
+            remainsId = app.ReanimationGetID(&animation);
+    });
+    const auto remainsAt = [&](std::int64_t time) {
+        auto* remains = app.ReanimationTryToGet(remainsId);
+        return remains && !remains->mDead && remains->mStartTimeNs + remains->mFrameAgeNs == time;
+    };
+    Require(remainsAt(holder.mVisualTimeNs), "Burn did not start at the visual timestamp");
+    const auto pausedAt = holder.mVisualTimeNs;
+    board.Pause(true);
+    holder.mVisualTimeNs += step;
+    board.Update();
+    Require(remainsAt(pausedAt), "Paused board advanced the charred zombie");
+    board.Pause(false);
     board.mChallenge->mSurvivalStage=1;
     app.mGameScene=SCENE_LEVEL_INTRO;
     board.mDrawCount=0; // Keep the real cutscene from starting the chooser in this hidden fixture.
@@ -2131,14 +2180,22 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
         Require(board.mLevelTimeNs==battleTime &&
             holder.mBattleTimeNs==static_cast<std::int64_t>(battleTime),
             "Survival intro advanced Board time before/during camera movement");
+        Require(remainsAt(holder.mVisualTimeNs), "Charred zombie froze with retained actors during repick");
         Require(body->SamplePlayback().phaseNs==phase,
             "Survival intro advanced retained animation before camera movement");
         Require(plant->mNextLaunchTimeNs==deadline,
             "Survival intro changed the inactive plant attack deadline");
     }
+    board.ProcessDeleteQueue(); // Retire the burned test subject before comparing live row sizes.
+    const auto rowZeroCount = board.ZombieRowRangeSize(0, 0);
+    board.mCutScene->PlaceAZombie(ZOMBIE_NORMAL, 1, 2);
+    board.mCutScene->PlaceAZombie(ZOMBIE_BUNGEE, 2, 2);
+    Require(board.ZombieRowRangeSize(0, 0) == rowZeroCount, "New street previews entered battle row zero");
+    Require(board.RebuildZombieRowBucket() && board.ZombieRowRangeSize(0, 0) == rowZeroCount,
+            "Restored street previews entered battle row zero");
     auto* preview=board.AddZombieInRow(ZOMBIE_NORMAL,2,Zombie::ZOMBIE_WAVE_CUTSCENE);
     auto* previewBody=app.ReanimationGet(preview->mBodyReanimID);
-    Require(holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(previewBody)]==ReanimTimeDomain::Visual &&
+    Require(!holder.IsIndependent(*previewBody) &&
         (previewBody->mStartTimeNs + previewBody->mFrameAgeNs)==holder.mVisualTimeNs,
         "Street preview was created in the battle epoch");
     const auto previewPhase=previewBody->SamplePlayback().phaseNs;
@@ -2170,11 +2227,11 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
         board.Update();
     }
     Require(board.mLevelTimeNs==battleTime, "Repick advanced Board time during camera movement");
-    Require(holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(body)]==ReanimTimeDomain::Battle,
+    Require(!holder.IsIndependent(*body),
         "Repick rebound retained actors to visual time");
     Require(body->SamplePlayback().phaseNs==phase, "Repick advanced retained animation phase");
     Require(plant->mNextLaunchTimeNs==deadline, "Repick changed the plant launch deadline");
-    Require(holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(previewBody)]==ReanimTimeDomain::Visual &&
+    Require(!holder.IsIndependent(*previewBody) &&
         (previewBody->mStartTimeNs + previewBody->mFrameAgeNs)==holder.mVisualTimeNs &&
         previewBody->SamplePlayback().phaseNs!=previewPhase,
         "Street preview did not consume the Board-supplied visual time");
@@ -2216,7 +2273,7 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
     app.mGameScene=SCENE_PLAYING;
     holder.mVisualTimeNs+=step;
     board.Update();
-    Require(board.mLevelTimeNs==battleTime+step && holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(body)]==ReanimTimeDomain::Battle &&
+    Require(board.mLevelTimeNs==battleTime+step && !holder.IsIndependent(*body) &&
         (body->mStartTimeNs + body->mFrameAgeNs)==static_cast<std::int64_t>(board.mLevelTimeNs) &&
         body->SamplePlayback().phaseNs!=phase,
         "Resuming survival did not advance exactly one battle step");
@@ -2537,7 +2594,7 @@ void InitialGraveAppearanceRuntime(TestApp& app, Board& board)
         board.CanPlantAt(grave->mGridX,grave->mGridY,SEED_GRAVEBUSTER)==PlantingReason::PLANTING_OK,
         "Grave appearance changed its planting obstruction");
     const auto savedGrave = SaveRecordMapping::WriteSaveRecord(*grave);
-    SaveRecordMapping::ReadSaveRecord(*grave, savedGrave.data(), nullptr, &board);
+    SaveRecordMapping::ReadSaveRecord(*grave, savedGrave.data(), &board);
     Require(capture()==mature,"Save/reload lost the grave's visible appearance age");
     board.mLevelTimeNs=0;
     grave=board.AddAGraveStone(4,2);
@@ -2724,10 +2781,10 @@ void MinigameBehaviorRuntime(TestApp& app)
     target->mRootBindingGeneration=0;
     Require(shooter->FindTargetZombie(0,WEAPON_PRIMARY)==target,"Speed-mode fixture could not acquire its target");
     auto* body=app.ReanimationGet(shooter->mBodyReanimID);
-    auto* independent=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_SUN,0,ReanimTimeDomain::Battle);
-    auto* child=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_SUN,0,ReanimTimeDomain::Battle);
-    auto* reference=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_SUN,0,ReanimTimeDomain::Battle);
-    reference->mIsAttachment=true;
+    auto* independent=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_SUN,0);
+    auto* child=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_SUN,0);
+    auto* reference=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_SUN,0);
+    clocks.TakeForOwner(*reference);
     for(auto* animation:{independent,child,reference})
     {
         animation->ApplyRate(6);
@@ -2738,22 +2795,29 @@ void MinigameBehaviorRuntime(TestApp& app)
     auto* childParticle=app.AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_POOL_SPARKLY,0);
     Require(child->AttachParticleToTrackIndex(0, childParticle, 0, 0, 2) && (child->mActiveMask[0] & 1),
         "Child particle did not activate its parent track");
-    Require(child->mIsAttachment && childParticle->mIsAttachment &&
-        !std::ranges::binary_search(clocks.BoardDrawSlots(), clocks.mReanimations.DataArrayIndexOf(child)) &&
+    Require(!clocks.IsIndependent(*child) && childParticle->mIsAttachment &&
         !std::ranges::binary_search(app.mEffectSystem->mParticleHolder->BoardDrawSlots(), childParticle->mSlot),
         "Attached effects stayed in the independent board draw lists");
+    auto* charred = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_ZOMBIE_CHARRED_IMP, 0);
+    const auto charredId = app.ReanimationGetID(charred);
     constexpr auto speedStep=37'123'457ULL;
     bool emitted=false;
     for(int i=0;i<20;++i)
     {
         Sexy::ApplySimulationStep(speedStep);clocks.mVisualTimeNs+=speedStep;
         board.Update();
+        if (i == 0)
+        {
+            const auto* remains = app.ReanimationTryToGet(charredId);
+            Require(remains && remains->mStartTimeNs + remains->mFrameAgeNs == clocks.mVisualTimeNs,
+                "Speed mode advanced the charred imp twice");
+        }
         emitted|=board.mProjectiles.Size()>0;
         reference->UpdateAt((i+1)*speedStep, Sexy::gUpdateIntervalNs);
         Require(independent->SamplePlayback().phaseNs==reference->SamplePlayback().phaseNs &&
             child->SamplePlayback().phaseNs==reference->SamplePlayback().phaseNs &&
-            (child->mStartTimeNs + child->mFrameAgeNs)==static_cast<std::int64_t>(board.mLevelTimeNs) &&
-            ParticleCacheMatchesTime(childParticle, static_cast<std::int64_t>(board.mLevelTimeNs)),
+            (child->mStartTimeNs + child->mFrameAgeNs)==clocks.mVisualTimeNs &&
+            ParticleCacheMatchesTime(childParticle, clocks.mVisualTimeNs),
             "Speed mode failed to preserve the independent animation/attachment clock tree");
         Require(board.mLevelTimeNs==(i+1)*2*speedStep && clocks.mBattleTimeNs==board.mLevelTimeNs,
             "Speed mode repeated logic without advancing its actor timestamps");
@@ -2863,7 +2927,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
         {
             board.AddPickup(plant->mX+150,plant->mY,PICKUP_GOLD,PICKUP_MOTION_TOSS);
             plant->mState=STATE_MAGNETSHROOM_SUCKING;
-            plant->PlayBodyReanim(0,ReanimTrackId::anim_attract,REANIM_PLAY_ONCE_AND_HOLD,20,12);
+            plant->PlayBodyReanim(0,ReanimActions::GoldMagnet::anim_attract,REANIM_PLAY_ONCE_AND_HOLD,20,12);
         }
         const auto duration=seed==SEED_COBCANNON?90'000'000'000ULL:seed==SEED_POTATOMINE?20'000'000'000ULL:
             (seed==SEED_GRAVEBUSTER||seed==SEED_GOLD_MAGNET)?8'000'000'000ULL:4'000'000'000ULL;
@@ -2926,7 +2990,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
             // Recreate the persisted zero-countdown/held-terminal combination
             // from the reported checkpoint, independently of zombie updates.
             plant->mState=STATE_COBCANNON_FIRING;plant->mShootingEndTimeNs=0;plant->mStateCountdown.Arm(0, 0);
-            plant->PlayBodyReanim(board.mLevelTimeNs,ReanimTrackId::anim_shooting,REANIM_PLAY_ONCE_AND_HOLD,0,12);
+            plant->PlayBodyReanim(board.mLevelTimeNs,ReanimActions::Plant::anim_shooting(GetPlantDefinition(plant->mSeedType).mReanimationType),REANIM_PLAY_ONCE_AND_HOLD,0,12);
             auto* held=app.ReanimationGet(plant->mBodyReanimID);
             held->Seek(1,1);held->mLoopCount=1;
             const auto projectilesBefore=board.mProjectiles.Size();
@@ -3331,9 +3395,37 @@ void DamageAppearanceRuntime(TestApp& app)
         Require(body->VariantOption(track) == 1 && clusters.mSize == initial + debris, "Duplicate debris");
         plant->ReceiveBite(0, 0, 0, 1, false);
         Require(body->VariantOption(track) == 2 && clusters.mSize == initial + 2 * debris, "Second crack");
-        if (type == SEED_GARLIC)
-            Require(body->GetTrackInstanceByName(ReanimTrackId::Garlic_stem1)->mRenderGroup == RENDER_GROUP_HIDDEN,
+        if (type == SEED_GARLIC) {
+            // Verify the actual BLANK result as well as texture selection.
+            auto& render = *app.mDDInterface->mRenderInterface;
+            auto draw = [&](bool all) {
+                std::unique_ptr<Image> target(render.CreateRenderImage(180,180));
+                {
+                    GpuImageDrawScope destination(render,target.get());
+                    Graphics g(target.get());
+                    g.mColor = Color::Black;
+                    g.FillRect(0,0,180,180);
+                    g.Translate(30,30);
+                    if (all)
+                        body->Draw(&g);
+                    else {
+                        constexpr ReanimRange face[] = {{ReanimTracks::Garlic::anim_face,6}};
+                        body->DrawRanges(&g,face);
+                    }
+                }
+                render.Flush();
+                return render.ReadImagePixels(*target).pixels;
+            };
+            const auto damaged = draw(true);
+            Require(body->ValidAppearance() && damaged == draw(false),
                 "Severely damaged garlic retained its stem");
+            const auto appearance = body->mVariant;
+            body->mVariant = body->ImageVariant();
+            Require(damaged != draw(true), "Garlic fixture did not exercise the stem tracks");
+            body->mVariant = appearance | 0xff000000u;
+            Require(!body->ValidAppearance(), "Invalid appearance selector was accepted");
+            body->mVariant = appearance;
+        }
         auto* fresh = board.NewPlant(col++, 1, type, SEED_NONE);
         fresh->TakeDamage(fresh->mPlantHealth - 1);
         Require(app.ReanimationGet(fresh->mBodyReanimID)->VariantOption(track) == 2 &&
@@ -3488,11 +3580,12 @@ void LightAndSideRuntime(TestApp& app)
         auto* expected = side == ZombieSide::Normal ? enemy : friendly;
         Zombie* cursor = nullptr;
         ZombieRowCursor rowCursor;
-        ZombieAreaTargets targets(0, 1, side);
+        ZombieDamageCursor damage;
         Require(board.ZombieRowRangeSize(0, 1, side) == 1 &&
             board.IterateZombiesInRowRange(0, 1, rowCursor, cursor, side) && cursor == expected &&
             !board.IterateZombiesInRowRange(0, 1, rowCursor, cursor, side) &&
-            targets.Next(board) == expected && !targets.Next(board), "Mixed row leaked into side query");
+            board.NextDamageTarget(0, 1, side, damage) == expected && !board.NextDamageTarget(0, 1, side, damage),
+            "Mixed row leaked into side query");
     }
     app.mBoard = nullptr;
     std::cout << "PASS overlapping lights, bungee, fog offset, fear and side queries\n";
@@ -3801,7 +3894,17 @@ void CollisionIndexRuntime(TestApp& app)
     square->GridItemDie();
     Require(!board.mChallenge->GetOtherPortal(outside), "Pending deletion left a usable portal");
     board.ProcessDeleteQueue();
+    auto* spare = board.AddGridItem(GRIDITEM_CRATER, 3, 1);
+    auto* third = board.AddGridItem(GRIDITEM_PORTAL_SQUARE, 8, 0);
+    Require(board.mChallenge->GetOtherPortal(outside) == third, "Portal missed a new partner");
+    spare->GridItemDie();
+    board.ProcessDeleteQueue();
     auto* replacement = board.AddGridItem(GRIDITEM_PORTAL_SQUARE, 5, 0);
+    Require(board.mChallenge->GetOtherPortal(third) == replacement &&
+        board.mChallenge->GetOtherPortal(replacement) == outside,
+        "Three live gates lost first-other-slot order");
+    third->GridItemDie();
+    board.ProcessDeleteQueue();
     Require(board.mChallenge->GetOtherPortal(outside) == replacement, "Portal slot reuse lost the partner");
     board.MoveGridItem(*replacement, 6, 1);
     Require(!board.OccupiedGridItemColumns(0) && board.mChallenge->GetPortalAt(6, 1) == replacement &&
@@ -3841,7 +3944,7 @@ void CollisionIndexRuntime(TestApp& app)
     Require(gold->IsAGoldMagnetAboutToSuck(0), "Active gold magnet missed after rebuild");
     auto* otherGold = board.NewPlant(0, 1, SEED_GOLD_MAGNET, SEED_NONE);
     Require(otherGold->IsAGoldMagnetAboutToSuck(0), "Second gold magnet ignored the global gate");
-    gold->PlayBodyReanim(0, ReanimTrackId::anim_attract, REANIM_PLAY_ONCE_AND_HOLD, 20, 12);
+    gold->PlayBodyReanim(0, ReanimActions::GoldMagnet::anim_attract, REANIM_PLAY_ONCE_AND_HOLD, 20, 12);
 
     app.ReanimationGet(gold->mBodyReanimID)->SeekRatio(0.51f);
     Require(!otherGold->IsAGoldMagnetAboutToSuck(0), "Second gold magnet stayed blocked after half-cycle");
@@ -3955,9 +4058,10 @@ void CollisionIndexRuntime(TestApp& app)
         !board.NextCellAnchor(upper), "Cannon and right-hand stack shared a draw link");
     Require(board.GetTopPlantAt(5, 3, TOPPLANT_EATING_ORDER) == armor &&
         board.GetTopPlantAt(5, 3, TOPPLANT_ONLY_NORMAL_POSITION) == upper, "Stack priority changed");
-    PlantCellTargets covered(board, 3, 5, PLANT_CELL_NORMAL);
-    Require(covered.Next(board) == upper && covered.Next(board) == right && covered.Next(board) == cob &&
-        !covered.Next(board), "Covered square lost descending damage order");
+    unsigned beforeSlot = PLANT_POOL_CAPACITY;
+    const auto previous = [&] { return board.PreviousCellPlant(3, 5, PLANT_CELL_NORMAL, beforeSlot); };
+    Require(previous() == upper && previous() == right && previous() == cob && !previous(),
+        "Covered square lost descending damage order");
     upper->Die(0, 0, 0);
     Require(board.GetTopPlantAt(5, 3, TOPPLANT_ONLY_NORMAL_POSITION) == right,
         "Pending removal hid the lower plant");
@@ -4317,6 +4421,90 @@ void PlantAttackCatalogRuntime(TestApp& app)
     TorchwoodClipRuntime(app);
     ProjectileRowRuntime(app);
     CollisionIndexRuntime(app);
+    {
+        Board board(&app);
+        app.mBoard = &board;
+        auto* first = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
+        auto* boss = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
+        auto* removed = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+        auto* last = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
+        ZombieDamageCursor cursor;
+        const auto next = [&] { return board.NextDamageTarget(2, 1, ZombieSide::Normal, cursor); };
+        Require(next() == first, "Area damage did not start with the lowest slot");
+        first->SetRow(1);
+        removed->DieNoLoot(0, 0, 0);
+        Require(next() == boss && next() == last && !next(),
+            "Area damage skipped or repeated a slot after a row change or death");
+        app.mBoard = nullptr;
+    }
+    {
+        Board board(&app);
+        app.mBoard = &board;
+        auto* star = board.NewPlant(3, 2, SEED_STARFRUIT, SEED_NONE);
+        auto* target = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+        target->mVelX = 0;
+        const auto box = target->GetHorizontalZombieRect();
+        target->mX += star->mX + 40 - (box.mX + box.mWidth / 2);
+        Require(star->FindStarFruitTarget(0), "Starfruit missed a vertical target");
+        target->StartMindControlled();
+        Require(!star->FindStarFruitTarget(0), "Starfruit fired at a charmed target");
+        auto* dead = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+        dead->mX = target->mX;
+        dead->DieNoLoot(0, 0, 0);
+        Require(!star->FindStarFruitTarget(0), "Starfruit fired at a pending deletion");
+        app.mBoard = nullptr;
+    }
+    {
+        Board board(&app);
+        app.mBoard = &board;
+        auto* shell = board.NewPlant(1, 1, SEED_PUMPKINSHELL, SEED_NONE);
+        auto* tall = board.NewPlant(3, 1, SEED_TALLNUT, SEED_NONE);
+        auto* cannon = board.NewPlant(5, 1, SEED_COBCANNON, SEED_NONE);
+        auto* rolling = board.NewPlant(8, 1, SEED_WALLNUT, SEED_NONE);
+        rolling->mX -= 40;
+        auto* attacker = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+        for (auto* target : {shell, tall, cannon, rolling})
+        {
+            const auto box = target->GetPlantRect();
+            for (int left : {box.mX - 1, box.mX, box.mX + box.mWidth - 20, box.mX + box.mWidth - 19})
+            {
+                attacker->mX = left - attacker->mZombieAttackRect.mX;
+                const Rect shot(left, 0, 20, 1);
+                auto* bite = board.FindAttackPlant(*attacker, ATTACKTYPE_CHEW, false);
+                auto* hit = board.FindProjectilePlant(1, shot, true);
+                PlantCollisionPass pass(board);
+                for (auto* plant : {shell, tall, cannon, rolling})
+                    pass.TrackPlant(*plant);
+                pass.FinishPlants();
+                Require(board.FindAttackPlant(*attacker, ATTACKTYPE_CHEW, false) == bite &&
+                        board.FindProjectilePlant(1, shot, true) == hit, "Column filtering lost a plant at the overlap boundary");
+            }
+        }
+        app.mBoard = nullptr;
+    }
+    {
+        Board board(&app);
+        app.mBoard = &board;
+        auto* rake = board.AddGridItem(GRIDITEM_RAKE, 5, 1);
+        rake->mPosX = board.GridToPixelX(5, 1);
+        rake->mPosY = board.GridToPixelY(5, 1);
+        rake->mGridItemState = GRIDITEM_STATE_RAKE_WAITING;
+        rake->mGridItemReanimID = app.ReanimationGetID(board.CreateRakeReanim(rake->mPosX, rake->mPosY));
+        auto* first = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+        auto* second = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+        first->mX = rake->mPosX + GridItem::RakeWidth + 1 - first->mZombieRect.mX;
+        second->mX = rake->mPosX - 154;
+        second->mZombieRect = Rect(0, 0, 153, 140);
+        board.UpdateGridItems();
+        Require(rake->RakeWaiting(), "Rake triggered across a one-pixel gap");
+        second->mX += 1;
+        board.UpdateGridItems();
+        Require(rake->mGridItemState == GRIDITEM_STATE_RAKE_TRIGGERED && rake->RakeFindZombie() == second,
+            "Rake missed a wide hitbox touching the third column");
+        first->mX -= 1;
+        Require(rake->RakeFindZombie() == first, "Rake retained its trigger instead of selecting the first live slot");
+        app.mBoard = nullptr;
+    }
     IndexCapacityRuntime(app);
     MixedBiteRuntime(app);
     BiteContactRuntime(app);
@@ -4399,6 +4587,55 @@ void CheckCobCannonDriveOver(TestApp& app)
     std::cout << "PASS front pot and cob cannon drive-over thresholds for Zamboni and catapult\n";
 }
 
+void CheckEquipmentAppearanceSave(TestApp& app)
+{
+    Board board(&app);
+    board.InitLevel();
+    board.StartLevel();
+    const auto now = board.mLevelTimeNs;
+    Zombie* door = board.AddZombieInRow(ZOMBIE_DOOR, 0, 0);
+    Zombie* ladder = board.AddZombieInRow(ZOMBIE_LADDER, 0, 0);
+    Zombie* reader = board.AddZombieInRow(ZOMBIE_NEWSPAPER, 0, 0);
+    Require(door && ladder && reader, "Cannot stage the equipment save");
+    Require(!door->mDoorRegripped, "A new door should cover only the rear arm");
+    door->StartEating(now);
+    door->StopEating(now);
+    ladder->DropArm(now, 0);
+    ladder->DetachShield(now);
+    reader->TakeShieldDamage(now, now, now, reader->mShieldHealth, 0);
+    const auto doorID = board.ZombieGetID(door);
+    const auto ladderID = board.ZombieGetID(ladder);
+    const auto readerID = board.ZombieGetID(reader);
+    auto body = [&](Zombie* zombie) { return app.ReanimationGet(zombie->mBodyReanimID); };
+    const auto doorLook = body(door)->mVariant;
+    const auto ladderLook = body(ladder)->mVariant;
+    const auto readerLook = body(reader)->mVariant;
+    Require(door->mDoorRegripped && !ladder->mHasArm && (readerLook >> 16) && (ladderLook >> 16),
+        "The actors must exercise both equipment ordering and BLANK appearances");
+    auto& track = body(reader)->mTrackInstances[0];
+    track.mTrackColor = Color(171, 29, 85, 200);
+    track.mIgnoreClipRect = true;
+    track.mShakeX = 0.75f;
+    const auto blend = track.mBlendEndTimeNs;
+    const auto path = (std::filesystem::current_path() / "equipment-appearance.dat64").string();
+    Require(body(door)->ValidAppearance() && body(ladder)->ValidAppearance() && body(reader)->ValidAppearance(),
+        "Invalid equipment appearance before save");
+    Require(LawnSaveGame(&board, path), "Equipment DAT64 write failed");
+    Require(LawnLoadGame(&board, path), "Equipment DAT64 read failed");
+    door = board.ZombieGet(doorID);
+    ladder = board.ZombieGet(ladderID);
+    reader = board.ZombieGet(readerID);
+    Require(door->mDoorRegripped && door->mShieldType == SHIELDTYPE_DOOR && body(door)->mVariant == doorLook,
+        "A regripped door lost its arm order or appearance on load");
+    Require(!ladder->mHasArm && ladder->mShieldType == SHIELDTYPE_NONE && body(ladder)->mVariant == ladderLook,
+        "Ladder removal restored an absent arm on load");
+    const auto& restored = body(reader)->mTrackInstances[0];
+    Require(reader->mShieldType == SHIELDTYPE_NONE && body(reader)->mVariant == readerLook &&
+        restored.mBlendEndTimeNs == blend && restored.mIgnoreClipRect && restored.mShakeX == 0.75f &&
+        restored.mTrackColor == Color(171, 29, 85, 200), "Paper break lost the pose, tint or track options on load");
+    std::cout << "PASS equipment appearance save: regrip, broken ladder and paper, missing arm, tint and shake\n";
+}
+
 void ZombieBehaviorCatalogRuntime(TestApp& app)
 {
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
@@ -4432,6 +4669,42 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
     app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
     CheckCobCannonGraves(app);
     CheckCobCannonDriveOver(app);
+    CheckEquipmentAppearanceSave(app);
+    // Capture the visible pose before DropHead hides the head tracks.
+    for (const auto type : {ZOMBIE_NORMAL, ZOMBIE_NEWSPAPER, ZOMBIE_PAIL})
+    {
+        Board board(&app);
+        board.mBackground = BACKGROUND_1_DAY;
+        board.mPlantRow[0] = PLANTROW_NORMAL;
+        auto* zombie = board.AddZombieInRow(type, 0, 0);
+        zombie->mX = 433.25f;
+        auto* body = app.ReanimationGet(zombie->mBodyReanimID);
+        if (type == ZOMBIE_NEWSPAPER)
+        {
+            zombie->mZombiePhase = PHASE_NEWSPAPER_MADDENING;
+            zombie->PlayZombieReanim(0, ReanimActions::Zombie_paper::anim_gasp, REANIM_PLAY_ONCE_AND_HOLD, 0, 8.0f);
+        }
+        body->SeekRatio(0.4375f);
+        const auto track = type == ZOMBIE_NEWSPAPER ? ReanimTrackId::anim_head_look :
+                           type == ZOMBIE_PAIL ? ReanimTrackId::anim_bucket : ReanimTrackId::anim_head1;
+        const auto effect = type == ZOMBIE_NEWSPAPER ? PARTICLE_ZOMBIE_NEWSPAPER_HEAD :
+                            type == ZOMBIE_PAIL ? PARTICLE_ZOMBIE_PAIL : PARTICLE_ZOMBIE_HEAD;
+        SexyTransform2D pose;
+        Require(body->IsTrackShowing(track), "Expected a visible head or helmet before detachment");
+        body->GetTrackMatrix(body->FindTrackIndex(track), pose);
+        if (type == ZOMBIE_PAIL)
+            zombie->DropHelm(0, 0);
+        else
+            zombie->DropHead(0, 0);
+        bool matched = false;
+        app.mEffectSystem->mParticleHolder->mParticleClusters.ForEach([&](TodParticleCluster& cluster) {
+            if (cluster.mEffectType != effect || cluster.mDead) return;
+            const auto* emitter = cluster.EmitterRosterEmitterAt(0);
+            matched |= std::abs(emitter->mSystemCenter.x - emitter->mSystemPositionOriginX - (zombie->mX + pose.m02)) < 0.001 &&
+                       std::abs(emitter->mSystemCenter.y - emitter->mSystemPositionOriginY - (zombie->mY + pose.m12)) < 0.001;
+        });
+        Require(matched, "Detached head or helmet did not start at its current track");
+    }
     for(const auto type:{ZOMBIE_GARGANTUAR,ZOMBIE_REDEYE_GARGANTUAR})
     for(const int hz:{100,30,240,0})
     for(const int stun:{0,1,2})
@@ -4445,7 +4718,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         giant->mX=700;giant->mRootBindingGeneration=0;
         giant->mBodyHealth=giant->mBodyMaxHealth/2-100;
         giant->mZombiePhase=PHASE_GARGANTUAR_THROWING;
-        giant->PlayZombieReanim(0,ReanimTrackId::anim_throw,REANIM_PLAY_ONCE_AND_HOLD,0,24.f);
+        giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_throw,REANIM_PLAY_ONCE_AND_HOLD,0,24.f);
         auto* animation=app.ReanimationGet(giant->mBodyReanimID);
         bool armed=false,applied=false,retried=false,finishedFirst=false;
         int imps=0;
@@ -4492,7 +4765,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         giant->mX=float(target->mX);giant->mRootBindingGeneration=0;
         Require(giant->FindPlantTarget(ATTACKTYPE_CHEW)==target,"ICE4 fixture wallnut is outside the real smash target rectangle");
         giant->mZombiePhase=PHASE_GARGANTUAR_SMASHING;
-        giant->PlayZombieReanim(0,ReanimTrackId::anim_smash,REANIM_PLAY_ONCE_AND_HOLD,0,16.f);
+        giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_smash,REANIM_PLAY_ONCE_AND_HOLD,0,16.f);
         auto* animation=app.ReanimationGet(giant->mBodyReanimID);
         bool armed=false,applied=false,retried=false,finishedFirst=false;
         constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
@@ -4943,7 +5216,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         second->mBoss->mFireballRow = 3;
         second->BossHeadSpitContact(0, 0, 0);
         auto* iceball = app.ReanimationGet(second->mBoss->mBossFireBallReanimID);
-        iceball->PlayReanim(ReanimTrackId::anim_role, REANIM_LOOP, 0, 2.0f);
+        iceball->PlayReanim(ReanimActions::Zombie_boss_iceball::anim_role, REANIM_LOOP, 0, 2.0f);
         const auto secondBall = draw();
         const auto iceballId = second->mBoss->mBossFireBallReanimID;
         second->mBoss->mBossFireBallReanimID = REANIMATIONID_NULL;
@@ -4955,7 +5228,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         first->mBoss->mFireballRow = 1;
         first->BossHeadSpitContact(0, 0, 0);
         auto* fireball = app.ReanimationGet(first->mBoss->mBossFireBallReanimID);
-        fireball->PlayReanim(ReanimTrackId::anim_role, REANIM_LOOP, 0, 2.0f);
+        fireball->PlayReanim(ReanimActions::Zombie_boss_fireball::anim_role, REANIM_LOOP, 0, 2.0f);
         const auto bothBalls = draw();
         Require(secondBall != bothBalls, "The first Boss's fireball was lost while the second Boss had a ball");
         second->mBoss->mBossFireBallReanimID = REANIMATIONID_NULL;
@@ -5193,7 +5466,7 @@ void MinigameRulesRuntime(TestApp& app)
                 // Bind movement at the entrance before the real teleport.
                 zombie->mVelocityX.bound=false;
                 update(hz?1'000'000'000ULL/hz:1'234'567ULL);
-                challenge.UpdatePortal(portal);
+                challenge.UpdatePortalCombat();
                 Require(zombie->mRow==exit->mGridY&&zombie->mLastPortalX==exit->mGridX,"Portal did not move the zombie to its paired exit");
                 const auto arrivalX=zombie->mX;
                 Require(arrivalX>600&&arrivalX<760,"Zombie did not remain at the portal exit at the end of its teleport update");
@@ -5203,13 +5476,44 @@ void MinigameRulesRuntime(TestApp& app)
                 Require(std::abs(zombie->mX-arrivalX)<15,"Zombie sampled its old movement origin after teleporting");
                 zombie->DieNoLoot(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
             }
+            // Interleave the two row lists. Removing one entrant must not skip the next slot.
+            constexpr int offsets[] = {-45, 45, 0, 0, 46, -46, 0, 0};
+            std::array<Zombie*, std::size(offsets)> entrants{};
+            for (size_t i = 0; i < entrants.size(); ++i)
+            {
+                auto* zombie = board.AddZombieInRow(ZOMBIE_NORMAL, portal->mGridY, 0);
+                entrants[i] = zombie;
+                if (i % 2)
+                    zombie->StartMindControlled();
+                const auto rect = zombie->GetHorizontalZombieRect();
+                zombie->mX += portal->mGridX * 80 + 25 + offsets[i] - (rect.mX + rect.mWidth / 2);
+                zombie->mRootBindingGeneration = 0;
+            }
+            entrants[6]->mLastPortalX = portal->mGridX;
+            entrants[7]->DieNoLoot(board.mLevelTimeNs, clocks.mVisualTimeNs, board.mLevelTimeNs);
+            challenge.UpdatePortalCombat();
+            for (size_t i = 0; i < entrants.size(); ++i)
+            {
+                Require(entrants[i]->mRow == (i < 4 ? exit->mGridY : portal->mGridY),
+                    "Portal lost a consecutive entrant or moved an excluded slot");
+            }
+            // Put a later gate one column to the right. Both gates accept the midpoint.
+            auto* circle = challenge.GetPortalAt(2, 4);
+            Require(circle != nullptr, "Missing circle gate");
+            board.MoveGridItem(*circle, 3, 0);
+            auto* overlap = board.AddZombieInRow(ZOMBIE_NORMAL, 0, 0);
+            const auto box = overlap->GetHorizontalZombieRect();
+            overlap->mX += 225 - (box.mX + box.mWidth / 2);
+            challenge.UpdatePortalCombat();
+            Require(overlap->mRow == exit->mGridY, "Overlapping gates ignored grid-item slot order");
+            board.MoveGridItem(*circle, 2, 4);
             auto* projectile=board.AddProjectile(portal->mGridX*80+55,
                 board.GridToPixelY(portal->mGridX,0)+20,BoardDrawPlacement::LawnRow(0, BoardDrawPlacement::kProjectile),0,PROJECTILE_PEA);
             const auto projectileRect=projectile->GetProjectileRect();
             projectile->mX+=(portal->mGridX*80+55)-(projectileRect.mX+projectileRect.mWidth/2);
             projectile->mPosX=projectile->mX;
             const float oldY=projectile->mY,oldShadow=projectile->mShadowY;
-            challenge.UpdatePortal(portal);
+            challenge.UpdatePortalCombat();
             Require(projectile->mRow==portal->mGridY,"Portal visited the projectile pool");
             {
                 PlantCollisionPass pass(board);
@@ -5225,7 +5529,7 @@ void MinigameRulesRuntime(TestApp& app)
             auto* mower=board.mLawnMowers.DataArrayAlloc();
             mower->LawnMowerInitialize(0);mower->StartMower();
             mower->mPosX=portal->mGridX*80+25-45;
-            challenge.UpdatePortal(portal);
+            challenge.UpdatePortalCombat();
             Require(mower->mRow==exit->mGridY&&mower->mLastPortalX==exit->mGridX&&
                 mower->mPosY==board.GetPosYBasedOnRow(mower->mPosX+40,mower->mRow)+23,
                 "Portal failed to settle the mower on its destination row");
@@ -5343,6 +5647,45 @@ void MinigameRulesRuntime(TestApp& app)
             HitResult hit;hit.mObjectType=OBJECT_TYPE_NONE;hit.mObject=nullptr;
             challenge.MouseDown(rect.mX+rect.mWidth/2,rect.mY+rect.mHeight/2+20,1,&hit);
             Require(!board.ZombieTryToGet(id)||zombie->mDead||zombie->IsDeadOrDying(),"Hammer hit did not defeat an unarmored zombie");
+            auto* lower = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
+            auto* upper = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+            auto* later = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+            for (auto* target : {lower, upper, later})
+                target->mX = 300;
+            later->StartMindControlled();
+            later->mX += upper->GetZombieRect().mX - later->GetZombieRect().mX;
+            const auto top = upper->GetZombieRect();
+            const int x = top.mX + top.mWidth / 2;
+            Require(board.ZombieHitTest(x, top.mY + 30) == upper, "Hover lost first-slot priority");
+            challenge.MouseDownWhackAZombie(x, top.mY + 105 + 20);
+            Require(lower->IsDeadOrDying() && !later->IsDeadOrDying(), "Hammer ignored the higher drawing layer");
+            challenge.MouseDownWhackAZombie(x, top.mY + 111 + 20);
+            Require(!later->IsDeadOrDying(), "Hammer hit below the trimmed 1073 rectangle");
+            challenge.MouseDownWhackAZombie(x, top.mY + 110 + 20);
+            Require(later->IsDeadOrDying() && !upper->IsDeadOrDying(), "Hammer lost the last slot at the radius boundary");
+            auto* rising = board.AddZombieInRow(ZOMBIE_NORMAL, 0, 0);
+            rising->RiseFromGrave(board.mLevelTimeNs, clocks.mVisualTimeNs, board.mLevelTimeNs, 1, 0);
+            const auto emerging = rising->GetZombieRect();
+            Require(rising->mZombiePhase == PHASE_RISING_FROM_GRAVE && emerging.mHeight < 0,
+                "Missing signed emergence hitbox");
+            // At y=225 rows 2, 1 and 0 can all be hit. The emerging zombie
+            // is the last candidate and its negative height must be retained.
+            Require(board.FindWhackTarget(emerging.mX + 10, 224) == nullptr &&
+                    board.FindWhackTarget(emerging.mX + 10, 225) == rising,
+                "Three-row hammer window lost the emergence boundary");
+            challenge.MouseDownWhackAZombie(emerging.mX + 10, emerging.mY - 1 + 20);
+            Require(rising->IsDeadOrDying(), "Hammer ignored a zombie rising from a grave");
+            auto* giant = board.AddZombieInRow(ZOMBIE_GARGANTUAR, 4, 0);
+            giant->mX = 420;
+            giant->mAltitude = 220;
+            const auto high = giant->GetZombieRect();
+            Require(board.RebuildZombieRowBucket(), "Whack row rebuild failed");
+            Require(board.FindWhackTarget(high.mX + 10, high.mY + 20) == giant,
+                "Hammer clipped an elevated giant to the standing zombie row range");
+            auto* boss = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
+            const auto bossRect = boss->GetZombieRect();
+            Require(board.FindWhackTarget(bossRect.mX + 10, bossRect.mY + 20) == boss,
+                "Hammer omitted the separate boss index");
             break;
         }
         case GAMEMODE_MINIGAME_ZOMBIQUARIUM:
@@ -7019,7 +7362,7 @@ void GardenRulesRuntime(TestApp& app)
                 else {
                     snail->mGridItemState=state;
                     snailAnimation->PlayReanim(state==GRIDITEM_STINKY_TURNING_LEFT||state==GRIDITEM_STINKY_TURNING_RIGHT?
-                        ReanimTrackId::turn:ReanimTrackId::anim_crawl,
+                        ReanimActions::Stinky::turn:ReanimActions::Stinky::anim_crawl,
                         state==GRIDITEM_STINKY_TURNING_LEFT||state==GRIDITEM_STINKY_TURNING_RIGHT?
                             REANIM_PLAY_ONCE_AND_HOLD:REANIM_LOOP,0,6.0f);
                 }
@@ -7175,7 +7518,7 @@ void MessageTimingRuntime(TestApp& app)
         auto* letter=app.ReanimationGet(wave.mTextReanimID[0]);
         board.mLevelTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;wave.Update(board.mLevelTimeNs);
         const auto before=letter->SamplePlayback().phaseNs;
-        Require(before>0&&letter->IsAnimPlaying(ReanimTrackId::anim_enter),"Huge-wave entry animation did not advance");
+        Require(before>0&&letter->IsAnimPlaying(ReanimActions::TextFadeOn::anim_enter),"Huge-wave entry animation did not advance");
         board.mPaused=true;clocks.mVisualTimeNs+=3'000'000'000LL;wave.Update(board.mLevelTimeNs);
         Require(letter->SamplePlayback().phaseNs==before,"Paused advice letters advanced with Visual time");
         board.mPaused=false;board.mLevelTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;wave.Update(board.mLevelTimeNs);
@@ -7183,7 +7526,7 @@ void MessageTimingRuntime(TestApp& app)
         const auto leave=start+7'500'000'000LL-wave.mSlideDurationNs;
         board.mLevelTimeNs=leave-1;wave.Update(board.mLevelTimeNs);
         board.mLevelTimeNs=leave+step-1;wave.Update(board.mLevelTimeNs);
-        Require(letter->IsAnimPlaying(ReanimTrackId::anim_leave),"Huge-wave leave transition lost across a variable step");
+        Require(letter->IsAnimPlaying(ReanimActions::TextFadeOn::anim_leave),"Huge-wave leave transition lost across a variable step");
         board.mLevelTimeNs=start+7'500'000'000LL;wave.Update(board.mLevelTimeNs);
         Require(!wave.IsBeingDisplayed(),"Huge-wave text did not finish");
     }
@@ -7533,6 +7876,10 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
     } restore{app};
     Require(!app.mBoard&&!app.GetDialog(DIALOG_ALMANAC),"Almanac fixture requires an empty application route");
     app.mReanimatorCache->PrebuildCacheFrames();
+    // The focused fixture skips LawnApp's full atlas preload. The foot shadow
+    // belongs to the credits atlas, independent of the zombie preview.
+    ReanimatorEnsureDefinitionLoaded(static_cast<ReanimationType>(ReanimSprites::PlantShadow.definition), false);
+    Require(ReanimSprites::PlantShadow.Texture().mTexture != nullptr, "Missing Almanac shadow atlas");
     bool allPassed=true;
     constexpr std::array<unsigned long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
     for(const bool inLevel:{false,true})
@@ -7569,7 +7916,7 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
                 retained=app.ReanimationGet(first->mBodyReanimID);
             }
             const auto retainedPhase=retained?retained->SamplePlayback().phaseNs:0;
-            const auto retainedBirthDomain=retained?clocks.mTimeDomains[clocks.mReanimations.DataArrayIndexOf(retained)]:ReanimTimeDomain::Visual;
+            const auto retainedIndependent=retained && clocks.IsIndependent(*retained);
             const auto start=clocks.mVisualTimeNs;
             const auto indexPhase=app.ReanimationGet(dialog->mPlant->mBodyReanimID)->SamplePlayback().phaseNs;
             int sequence=0;
@@ -7685,8 +8032,8 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
             if(inLevel) {
                 const auto expected=retained->SamplePlaybackAt(static_cast<std::int64_t>(battle)+7'891'011).phaseNs;
                 Sexy::ApplySimulationStep(7'891'011);app.UpdateFrames();
-                std::cout<<"Almanac resume width="<<width<<" Hz="<<hz<<" birthDomain="<<int(retainedBirthDomain)
-                    <<" domain="<<int(clocks.mTimeDomains[clocks.mReanimations.DataArrayIndexOf(retained)])
+                std::cout<<"Almanac resume width="<<width<<" Hz="<<hz<<" independentAtBirth="<<retainedIndependent
+                    <<" independent="<<clocks.IsIndependent(*retained)
                     <<" battle="<<app.mBoard->mLevelTimeNs<<" expectedPhase="<<expected<<" actualPhase="<<retained->SamplePlayback().phaseNs<<'\n';
                 Require(app.mBoard->mLevelTimeNs==battle+7'891'011&&retained->SamplePlayback().phaseNs==expected,
                     "Closing Almanac did not resume with exactly one battle animation step");
@@ -7741,16 +8088,13 @@ void ActorBirthClockRuntime(TestApp& app)
             board.mIceMinX[row]=1000;board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
         }
         const bool preview=group>=2;
-        const auto domain=preview||scene==SCENE_LEVEL_INTRO?ReanimTimeDomain::Visual:ReanimTimeDomain::Battle;
-        const auto animationNow=domain==ReanimTimeDomain::Visual?holder.mVisualTimeNs:holder.mBattleTimeNs;
+        const auto animationNow=preview?holder.mVisualTimeNs:holder.mBattleTimeNs;
         int animations=0;
         const auto check=[&](ReanimationID id) {
             if(auto* animation=app.ReanimationTryToGet(id)) {
                 ++animations;
-                const auto expectedDomain=animation->mIsAttachment?domain:ReanimTimeDomain::Visual;
-                const auto expectedTime=animation->mIsAttachment?animationNow:holder.mVisualTimeNs;
-                Require(holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(animation)]==expectedDomain&&
-                    (animation->mStartTimeNs + animation->mFrameAgeNs)==expectedTime,"Actor birth left its animation in a different clock until the first update");
+                const auto expectedTime=!holder.IsIndependent(*animation)?animationNow:holder.mVisualTimeNs;
+                Require((animation->mStartTimeNs + animation->mFrameAgeNs)==expectedTime,"Actor birth left its animation in a different clock until the first update");
             }
         };
         try
@@ -7771,14 +8115,14 @@ void ActorBirthClockRuntime(TestApp& app)
                     for(const auto id:{member->mBodyReanimID,member->SpecialHeadID(),
                         member->mMoweredReanimID,member->BossBallID()}) check(id);
             }
-            // Use actual manager dispatch as well as birth metadata for the
+            // Use actual manager dispatch as well as birth timestamps for the
             // two ordinary actors; their first update must consume its age.
             if(body&&((group==0&&type==SEED_PEASHOOTER)||(group==1&&type==ZOMBIE_NORMAL))) {
                 constexpr auto step=7'891'011ULL;
-                // Retained on-board zombies deliberately do not update during
+                // Retained actors keep their battle pose during
                 // the intro. Their street-preview counterparts are group 2.
-                const bool retainedIntroZombie = group==1 && scene==SCENE_LEVEL_INTRO;
-                const auto expected = retainedIntroZombie ? body->SamplePlayback().phaseNs
+                const bool retainedIntro = scene==SCENE_LEVEL_INTRO;
+                const auto expected = retainedIntro ? body->SamplePlayback().phaseNs
                     : body->SamplePlaybackAt(animationNow+step).phaseNs;
                 Sexy::ApplySimulationStep(step);holder.mVisualTimeNs+=step;
                 if(scene==SCENE_PLAYING) board.mLevelTimeNs+=step;
@@ -8333,7 +8677,6 @@ void AtlasTransparentEdges(TestApp& app)
     Require(!decoded,"Atlas retained decoded pixels after upload");
     struct Target{Image* image;~Target(){delete image;}} target{render.CreateRenderImage(769,677)};
     bool passed=true;unsigned changed=0;
-    for(bool linear:{false,true})
     for(float offset:{0.f,.375f})
     {
         SexyMatrix3 transform;transform.LoadIdentity();
@@ -8348,12 +8691,12 @@ void AtlasTransparentEdges(TestApp& app)
                 GpuImageSamplingScope sampling(render,GpuVertex::kIndependentColorFilter);
                 Graphics graphics(target.image);
                 graphics.mColor=Color(35,71,109);graphics.FillRect(0,0,769,677);
-                render.BltTransformed(source,nullptr,Color::White,Graphics::DRAWMODE_NORMAL,region,transform,linear);
+                render.BltTransformed(source,nullptr,Color::White,Graphics::DRAWMODE_NORMAL,region,transform);
             }
             return render.ReadImagePixels(*target.image).pixels;
         };
         const auto original=capture({render.CreateImageTexture(&raw),0});
-        const auto expected=linear ? capture({render.CreateImageTexture(&reference),reference.mGpuSamplingFlags}) : original;
+        const auto expected=capture({render.CreateImageTexture(&reference),reference.mGpuSamplingFlags});
         const auto actual=capture(uploaded);
         int maximum=0;
         for(std::size_t i=0;i<actual.size();++i) {
@@ -8362,15 +8705,15 @@ void AtlasTransparentEdges(TestApp& app)
                 maximum=std::max(maximum,std::abs(int((actual[i]>>shift)&255)-int((expected[i]>>shift)&255)));
         }
         passed&=maximum<=2;
-        std::cout<<"Atlas transparent edges linear="<<linear<<" offset="<<offset<<" maxError="<<maximum<<'\n';
-        if(linear && offset!=0) {
+        std::cout<<"Atlas transparent edges linear offset="<<offset<<" maxError="<<maximum<<'\n';
+        if(offset!=0) {
             Require(ImageLib::WritePNGImage("gravebuster-atlas-raw.png",769,677,original) &&
                 ImageLib::WritePNGImage("gravebuster-atlas-repaired.png",769,677,actual),"Cannot write atlas edge comparison");
         }
     }
     Require(passed,"Atlas upload leaked transparent RGB instead of matching the legacy edge repair");
     Require(changed>0,"Atlas edge fixture did not exercise transparent RGB interpolation");
-    std::cout<<"PASS atlas edge repair: actual Gravebuster PNG, nearest/linear, integral/fractional, legacy shader oracle, upload-discard\n";
+    std::cout<<"PASS atlas edge repair: actual Gravebuster PNG, bilinear, integral/fractional, legacy shader oracle, upload-discard\n";
 }
 
 void HudAndGraveSeamsRuntime(TestApp& app)
@@ -8449,7 +8792,7 @@ void HudAndGraveSeamsRuntime(TestApp& app)
         }
         std::cout<<"Gravebuster seam frame="<<index<<" timeNs="<<board.mLevelTimeNs<<" state="<<int(plant->mState)
             <<" remainingNs="<<plant->mStateCountdown.Remaining(board.mLevelTimeNs)<<" frame="<<app.ReanimationGet(plant->mBodyReanimID)->mCurrentFrame<<'\n';
-        GpuImageDrawScope scope(render,gallery.image);Graphics graphics(gallery.image);graphics.mLinearBlend=true;
+        GpuImageDrawScope scope(render,gallery.image);Graphics graphics(gallery.image);
         graphics.Translate(int(index%8)*160+40-board.GridToPixelX(3,1),int(index/8)*160+50-board.GridToPixelY(3,1));
         grave->DrawGraveStone(&graphics);
         const float x=graphics.mTransX,y=graphics.mTransY;
@@ -9987,6 +10330,11 @@ void LandscapeHudRuntime(TestApp& app)
         auto& manager=*app.mWidgetManager;manager.Resize(app.mScreenBounds,app.mScreenBounds);
         Board board(&app);board.Resize(app.mScreenBounds.mX,0,width,600);
         board.mX=0;board.mY=0;board.mLevel=12;board.mBackground=BACKGROUND_1_DAY;
+        // This isolated HUD fixture skips InitLevel, but DAT64 needs a defined wave list.
+        board.mCurrentWave=0;
+        board.mNumWaves=1;
+        board.mZombiesInWave[0][0]=ZOMBIE_NORMAL;
+        board.mZombiesInWave[0][1]=ZOMBIE_INVALID;
         board.mSunMoney=9990;board.mCutScene->mSeedChoosing=false;
         auto& bank=*board.mSeedBank;bank.mX=0;bank.mY=0;bank.mNumPackets=10;
         Require(board.mLandscapeHud,"Setting did not select the horizontal card layout");
@@ -10101,7 +10449,7 @@ void LandscapeHudRuntime(TestApp& app)
                 GpuImageDrawScope destination(render,target);Graphics g(target);
                 g.mColor=Color::Black;g.FillRect(0,0,81,106);
                 LandscapeHud::DrawPacket(&g,0,0,SEED_PEASHOOTER,SEED_NONE,0,255,false,false);
-                g.mColorizeImages=false;g.mLinearBlend=false;
+                g.mColorizeImages=false;
                 g.DrawImage(&reference,0,53,Rect(0,0,81,53));
             }
             render.Flush();pixels=render.ReadImagePixels(*target);
@@ -10316,8 +10664,9 @@ void LandscapeHudRuntime(TestApp& app)
             Require(ImageLib::WritePNGImage("landscape-chooser-"+std::to_string(width)+".png",width,600,pixels.pixels),"Cannot write horizontal chooser proof");delete target;
         }
         app.mGameScene=SCENE_PLAYING;board.mCutScene->mSeedChoosing=false;
-        const auto save="landscape-ui-"+std::to_string(width)+".dat64";
-        Require(LawnSaveGame(&board,save)&&LawnLoadGame(&board,save),"Horizontal HUD broke the existing DAT64 roundtrip");
+        const auto save=(std::filesystem::current_path()/("landscape-ui-"+std::to_string(width)+".dat64")).string();
+        Require(LawnSaveGame(&board,save),"Could not save the horizontal HUD fixture");
+        Require(LawnLoadGame(&board,save),"Could not restore the horizontal HUD fixture");
         Require(board.mLandscapeHud&&bank.mSeedPackets[9].mY==0,"Loading lost the selected HUD or changed saved card coordinates");
         app.mGameMode=GAMEMODE_MINIGAME_WALLNUT_BOWLING;
         bank.mSeedPackets[0].mX=141;bank.mSeedPackets[0].mOffsetX=25;
@@ -10352,7 +10701,7 @@ void LandscapeHudRuntime(TestApp& app)
         auto& render=*app.mDDInterface->mRenderInterface;
         auto* actual=render.CreateRenderImage(85,31);auto* expected=render.CreateRenderImage(85,31);
         {GpuImageDrawScope destination(render,actual);Graphics g(actual);g.mColor=Color::Black;g.FillRect(0,0,85,31);g.Translate(-app.mScreenBounds.mX,0);slot.mSeedBank->DrawSun(&g);}
-        {GpuImageDrawScope destination(render,expected);Graphics g(expected);g.mColor=Color::Black;g.FillRect(0,0,85,31);g.mLinearBlend=false;
+        {GpuImageDrawScope destination(render,expected);Graphics g(expected);g.mColor=Color::Black;g.FillRect(0,0,85,31);
             DrawAtlasImage(&g,{LandscapeUIAtlas::Texture,0},LandscapeUIAtlas::Images[size_t(LandscapeUIAtlas::Sprite::SUNBANK)],0,0);}
         render.Flush();const auto a=render.ReadImagePixels(*actual),b=render.ReadImagePixels(*expected);
         for(int yy=0;yy<31;++yy)for(int xx=0;xx<25;++xx)Require(a.pixels[yy*85+xx]==b.pixels[yy*85+xx],"Slot machine sunlight did not use the global native frame");
@@ -10420,6 +10769,33 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     app.mReanimatorCache=&cache;
     sounds.allowSilentPlayback=true;
     if(gStepEventsOnly) {
+        {
+            ReanimationHolder holder;
+            holder.InitializeHolder();
+            auto spawn = [&]() {
+                return holder.AllocReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
+            };
+            auto* first = spawn();
+            auto* hidden = spawn();
+            auto* released = spawn();
+            holder.TakeForOwner(*released);
+            std::vector<unsigned> visited;
+            holder.ForEachIndependent([&](unsigned slot, Reanimation& current) {
+                visited.push_back(slot);
+                if (slot != 0) return;
+                holder.TakeForOwner(*hidden);
+                holder.ReturnToScene(*released);
+                holder.mReanimations.DataArrayFree(&current);
+                auto* reused = spawn();
+                Require(reused == first && holder.IsIndependent(*reused),
+                    "Reused animation slot missing from the scene index");
+                for (unsigned i = 3; i <= 64; ++i)
+                    spawn();
+            });
+            Require(visited.size() == 64 && visited.front() == 0 && visited[1] == 2 &&
+                    visited.back() == 64 && std::ranges::is_sorted(visited),
+                "Mutating the scene animation index skipped or repeated an update");
+        }
         {
             auto& holder = *effects.mParticleHolder;
             const auto before = holder.mCustomDefinitions.size();
@@ -10669,7 +11045,12 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     if(gZombieCatalogOnly) {ZombieBehaviorCatalogRuntime(app);return;}
     if(gMinigameRulesOnly) {MinigameBehaviorRuntime(app);MinigameRulesRuntime(app);return;}
     if(gPuzzleRulesOnly) {PuzzleRulesRuntime(app);return;}
-    if(gSurvivalRulesOnly) {SurvivalRulesRuntime(app);return;}
+    if(gSurvivalRulesOnly) {
+        for (const int hz : {100, 240, 480, 1000})
+            SurvivalOwnerClockRuntime(app, hz);
+        SurvivalRulesRuntime(app);
+        return;
+    }
     if(gAdventureRulesOnly) {AdventureRulesRuntime(app);return;}
     if(gHiddenRulesOnly) {HiddenRulesRuntime(app,sounds);return;}
     if(gGardenRulesOnly) {GardenRulesRuntime(app);return;}
@@ -10771,11 +11152,11 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     Sexy::gUpdateIntervalNs=restore.interval;
     PottedGiftPickupRuntime(app,board);
     auto& holder=*effects.mReanimationHolder;
-    auto* background=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, app.mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
-    background->PlayReanim(ReanimTrackId::anim_idle,REANIM_LOOP,0,12);
-    auto* battle=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, app.mEffectSystem->mReanimationHolder->mBattleTimeNs, ReanimTimeDomain::Battle);
-    battle->PlayReanim(ReanimTrackId::anim_idle,REANIM_LOOP,0,12);
-    holder.BindAnimationTime(*battle,ReanimTimeDomain::Battle, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    auto* background=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
+    background->PlayReanim(ReanimActions::Common::anim_idle(background->mReanimationType),REANIM_LOOP,0,12);
+    auto* battle=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    battle->PlayReanim(ReanimActions::Common::anim_idle(battle->mReanimationType),REANIM_LOOP,0,12);
+    holder.TakeForOwner(*battle);
     auto& render=*app.mDDInterface->mRenderInterface;
     Image* target=render.CreateRenderImage(800,600);
     struct FreeTarget { Image* image; ~FreeTarget() { delete image; } } freeTarget{target};
@@ -11169,7 +11550,6 @@ void PoolScenePixels(SexyAppBase& app)
                     g.mColor=Color::Black;
                     g.FillRect(0,0,width,600);
                     g.mTransX=width==1400 ? 230.f : 0.f;
-                    g.mLinearBlend=true;
                     g.DrawImage(night ? IMAGE_BACKGROUND4 : IMAGE_BACKGROUND3,-220,0);
                     if (!legacy) pool.PoolEffectDraw(&g,night);
                     else
@@ -11729,7 +12109,6 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                 {
                     GpuImageDrawScope destination(render,target.get());
                     Graphics graphics(target.get());
-                    if (clipped) graphics.mLinearBlend=false;
                     graphics.mColor=Color::Black;
                     graphics.FillRect(Rect(0,0,256,256));
                     TodTriangleGroup triangles;
@@ -11930,30 +12309,28 @@ void PrecomputedTransparentEdges(TestApp& app)
     Require(std::equal(once.begin(), once.end(), repaired.mPendingDecoded->mBits),
         "Edge repair was not idempotent");
     std::unique_ptr<Image> target(render.CreateRenderImage(73, 61));
-    for (bool linear : {false, true})
-        for (float offset : {0.f, .375f})
-        {
-            const auto capture = [&](Image& source) {
-                {
-                    GpuImageDrawScope destination(render, target.get());
-                    Graphics graphics(target.get());
-                    graphics.mColor = Color(35, 71, 109, 255);
-                    graphics.FillRect(Rect(0, 0, 73, 61));
-                    graphics.mLinearBlend = linear;
-                    TodDrawImageRectScaledF(&graphics, &source, 5.f + offset, 4.f + offset,
-                        Rect(0, 0, width, height), 6.125f, 5.375f);
-                }
-                return render.ReadImagePixels(*target).pixels;
-            };
-            const auto expected = capture(original), actual = capture(repaired);
-            for (unsigned int i = 0; i < actual.size(); ++i)
-                for (unsigned int shift : {0u, 8u, 16u, 24u})
-                    Require(std::abs(int((actual[i] >> shift) & 255) -
-                        int((expected[i] >> shift) & 255)) <= 2,
-                        "Precomputed edge repair differs from shader reference");
-        }
+    for (float offset : {0.f, .375f})
+    {
+        const auto capture = [&](Image& source) {
+            {
+                GpuImageDrawScope destination(render, target.get());
+                Graphics graphics(target.get());
+                graphics.mColor = Color(35, 71, 109, 255);
+                graphics.FillRect(Rect(0, 0, 73, 61));
+                TodDrawImageRectScaledF(&graphics, &source, 5.f + offset, 4.f + offset,
+                    Rect(0, 0, width, height), 6.125f, 5.375f);
+            }
+            return render.ReadImagePixels(*target).pixels;
+        };
+        const auto expected = capture(original), actual = capture(repaired);
+        for (unsigned int i = 0; i < actual.size(); ++i)
+            for (unsigned int shift : {0u, 8u, 16u, 24u})
+                Require(std::abs(int((actual[i] >> shift) & 255) -
+                    int((expected[i] >> shift) & 255)) <= 2,
+                    "Precomputed edge repair differs from shader reference");
+    }
     Require(!repaired.mPendingDecoded, "Repaired image retained loading pixels after upload");
-    std::cout << "PASS precomputed transparent edges: alpha, visible RGB, idempotency, nearest/linear, upload-discard\n";
+    std::cout << "PASS precomputed transparent edges: alpha, visible RGB, idempotency, bilinear, upload-discard\n";
 }
 
 }
@@ -12004,7 +12381,8 @@ int main(int argc, char** argv)
         app.mScaleHDREnabled=false;
         app.mReadFromRegistry=false;
         const bool loadPackageFirst = gBattleCardsOnly || gAwardRulesOnly || gCreditsOnly || gUiRulesOnly ||
-            gAlmanacClockOnly || gGardenRulesOnly || gMinigameRulesOnly || gPuzzleRulesOnly || gAwardLightOnly;
+            gAlmanacClockOnly || gGardenRulesOnly || gMinigameRulesOnly || gPuzzleRulesOnly || gAwardLightOnly ||
+            gZombieCatalogOnly;
         if (loadPackageFirst) {
             Require(gPakInterface && gPakInterface->AddPakFile(argv[1]), "Cannot mount test package");
             app.mResolution = RenderResolution::FromPackage();

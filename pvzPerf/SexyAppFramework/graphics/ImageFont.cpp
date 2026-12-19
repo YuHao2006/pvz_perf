@@ -1778,11 +1778,9 @@ void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, const SexyString& 
 
 	Prepare();
 	const bool colorize = g->mColorizeImages;
-	const bool linear = g->mLinearBlend;
 	const Color color = g->mColor;
 	const int mode = g->mDrawMode;
 	g->mColorizeImages = true;
-	g->mLinearBlend = false; // Keep bitmap glyphs point-sampled.
 
 	const int width = FontLayout::DrawText<false>(*this, theString, theColor, theX, theY, theDrawnAreas,
 		[&](const FontLayout::Layer& layer, Point pos, const TextureRegion& region) {
@@ -1797,7 +1795,6 @@ void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, const SexyString& 
 		*theWidth = width;
 	g->mDrawMode = mode;
 	g->mColor = color;
-	g->mLinearBlend = linear;
 	g->mColorizeImages = colorize;
 }
 

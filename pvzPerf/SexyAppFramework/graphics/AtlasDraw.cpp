@@ -3,12 +3,11 @@
 #include "Image.h"
 #include "RenderInterface.h"
 #include "misc/SexyMatrix.h"
-#include <cmath>
 
 namespace Sexy {
 namespace {
 void DrawRegion(Graphics& graphics, const TextureSource& texture,
-    const TextureRegion& source, const SexyMatrix3& transform, bool linear)
+    const TextureRegion& source, const SexyMatrix3& transform)
 {
     if (source.mWidth <= 0 || source.mHeight <= 0)
         return;
@@ -18,32 +17,24 @@ void DrawRegion(Graphics& graphics, const TextureSource& texture,
     render.SelectDrawSurface(graphics.mDestImage);
     render.BltTransformed(texture, &graphics.mClipRect,
         graphics.mColorizeImages ? graphics.mColor : Color::White,
-        graphics.mDrawMode, source, transform, linear);
+        graphics.mDrawMode, source, transform);
 }
 }
 
 void DrawAtlasImage(Graphics* graphics, const TextureSource& texture,
     const TextureRegion& region, float x, float y)
 {
-    const int translatedX = int(int(x) + graphics->mTransX);
-    const int translatedY = int(int(y) + graphics->mTransY);
-    const bool scaled = graphics->mScaleX != 1 || graphics->mScaleY != 1;
-    const Rect destination = scaled
-        ? Rect(int(graphics->mScaleOrigX + std::floor(
-                (translatedX - graphics->mScaleOrigX) * graphics->mScaleX)),
-            int(graphics->mScaleOrigY + std::floor(
-                (translatedY - graphics->mScaleOrigY) * graphics->mScaleY)),
-            int(std::ceil(region.mWidth * graphics->mScaleX)),
-            int(std::ceil(region.mHeight * graphics->mScaleY)))
-        : Rect(translatedX, translatedY, region.mWidth, region.mHeight);
-    if (destination.mWidth <= 0 || destination.mHeight <= 0 ||
-        region.mWidth <= 0 || region.mHeight <= 0)
+    const float left = x + graphics->mTransX;
+    const float top = y + graphics->mTransY;
+    const float scaleX = graphics->mScaleX;
+    const float scaleY = graphics->mScaleY;
+    if (scaleX <= 0 || scaleY <= 0)
         return;
     SexyTransform2D transform;
-    transform.Scale(float(destination.mWidth) / region.mWidth,
-        float(destination.mHeight) / region.mHeight);
-    transform.Translate(float(destination.mX), float(destination.mY));
-    DrawRegion(*graphics, texture, region, transform, scaled && !graphics->mFastStretch);
+    transform.Scale(scaleX, scaleY);
+    transform.Translate(left + (left - graphics->mScaleOrigX) * (scaleX - 1),
+                        top + (top - graphics->mScaleOrigY) * (scaleY - 1));
+    DrawRegion(*graphics, texture, region, transform);
 }
 
 void DrawAtlasImage(Graphics* graphics, const TextureSource& texture,
@@ -56,9 +47,8 @@ void DrawAtlasImage(Graphics* graphics, const TextureSource& texture,
     SexyTransform2D transform;
     transform.Scale(float(destination.mWidth) / source.mWidth,
         float(destination.mHeight) / source.mHeight);
-    transform.Translate(float(int(destination.mX + graphics->mTransX)),
-        float(int(destination.mY + graphics->mTransY)));
-    DrawRegion(*graphics, texture, source, transform, !graphics->mFastStretch);
+    transform.Translate(destination.mX + graphics->mTransX, destination.mY + graphics->mTransY);
+    DrawRegion(*graphics, texture, source, transform);
 }
 
 void DrawAtlasImageScaled(Graphics* graphics, const TextureSource& texture,
@@ -69,7 +59,6 @@ void DrawAtlasImageScaled(Graphics* graphics, const TextureSource& texture,
     transform.Translate(x + graphics->mTransX, y + graphics->mTransY);
     // TodDrawImageRectScaledF uses floating positions and a matrix with the
     // source center removed by TodBltMatrix; its final origin is top-left.
-    const bool unitScale = scaleX == 1.0f && scaleY == 1.0f;
-    DrawRegion(*graphics, texture, region, transform, unitScale || graphics->mLinearBlend);
+    DrawRegion(*graphics, texture, region, transform);
 }
 }

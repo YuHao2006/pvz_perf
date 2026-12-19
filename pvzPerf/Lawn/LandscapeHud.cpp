@@ -34,11 +34,7 @@ static constexpr PortraitOrigin ZombiePortraits[] = {
 static_assert(std::size(ZombiePortraits)==SEED_ZOMBIE_IMP-SEED_ZOMBIE_NORMAL+1);
 void DrawSprite(Graphics* g, Sprite sprite, float x, float y) {
     const auto& region=LandscapeUIAtlas::Images[static_cast<size_t>(sprite)];
-    g->mLinearBlend=false;
-    if (g->mTransY != static_cast<int>(g->mTransY))
-        DrawAtlasImageScaled(g,{LandscapeUIAtlas::Texture,0},region,x,y,g->mScaleX,g->mScaleY);
-    else
-        DrawAtlasImage(g,{LandscapeUIAtlas::Texture,0},region,x,y);
+    DrawAtlasImage(g,{LandscapeUIAtlas::Texture,0},region,x,y);
 }
 const SexyString& CostText(SeedType seed, SeedType imitater, bool current) {
     struct Entry { int cost=-1; bool plus=false; SexyString text; };
@@ -56,9 +52,12 @@ const SexyString& CostText(SeedType seed, SeedType imitater, bool current) {
 }
 }
 namespace LandscapeHud {
+static float BankSlide(const Board& board) {
+    return std::clamp(board.mSeedBank->mY,-87.0f,0.0f)*85/87;
+}
 Rect BankBounds(const Board& board) {
     // Reuse the existing intro progress, changing its presentation axis only.
-    const int slide=static_cast<int>(std::clamp(board.mSeedBank->mY,-87.0f,0.0f)*85/87);
+    const int slide=static_cast<int>(BankSlide(board));
     return {board.mApp->mScreenBounds.mX-board.mX+slide,-board.mY,SidebarWidth,600};
 }
 Rect PacketBounds(const Board& board,int index) {
@@ -82,10 +81,11 @@ void DrawSilhouette(Graphics* g,int x,int y) {DrawSprite(g,Sprite::SILHOUETTE,x,
 void DrawPacket(Graphics* graphics,float x,float y,SeedType seed,SeedType imitater,
                 float dark,int gray,bool cost,bool currentCost) {
     constexpr int width=CardWidth,height=CardHeight;
-    Graphics g(*graphics);g.mLinearBlend=false;g.mColorizeImages=true;
+    Graphics g(*graphics);g.mColorizeImages=true;
     g.mColor=Color(gray,gray,gray,graphics->mColorizeImages?graphics->mColor.mAlpha:255);
     const auto effective=seed==SEED_IMITATER&&imitater!=SEED_NONE?imitater:seed;
     const int index=static_cast<int>(effective);
+    const auto* price = cost ? &CostText(seed, imitater, currentCost) : nullptr;
     const auto drawFace=[&](Graphics* target) {
         if((index>=0&&index<51)||effective==SEED_LEFTPEATER) {
             const auto first=seed==SEED_IMITATER?Sprite::IMITATER_0:Sprite::NORMAL_0;
@@ -101,18 +101,18 @@ void DrawPacket(Graphics* graphics,float x,float y,SeedType seed,SeedType imitat
                 auto* image=gLawnApp->mReanimatorCache->mZombieImages[Challenge::IZombieSeedTypeToZombieType(effective)];
                 // Native-size portrait crop: no resampling of the cached character image.
                 const auto origin=ZombiePortraits[effective-SEED_ZOMBIE_NORMAL];
-                icon.DrawImage(image,static_cast<int>(x),static_cast<int>(y),Rect(origin.x,origin.y,width,height));
+                icon.DrawImage(image,x,y,Rect(origin.x,origin.y,width,height));
             } else {
                 auto* image=gLawnApp->mReanimatorCache->mPlantImages[effective];
-                icon.DrawImage(image,static_cast<int>(x),static_cast<int>(y),Rect(20,20,width,height));
+                icon.DrawImage(image,x,y,Rect(20,20,width,height));
             }
         }
-        if(cost) {
+        if(price) {
             // Inset inside the frame; the complete card, including price, is re-drawn under the cooldown clip.
             const auto tab=seed==SEED_IMITATER?Sprite::GRAY_TAB:Plant::IsUpgrade(effective)?Sprite::PURPLE_TAB:Sprite::GREEN_TAB;
             const int alpha=target->mColor.mAlpha;
             DrawSprite(target,tab,x+42,y+26);
-            TodDrawString(target,CostText(seed,imitater,currentCost),x+74,y+42,
+            TodDrawString(target,*price,x+74,y+42,
                           FONT_PICO129,Color(0,0,0,alpha),DS_ALIGN_RIGHT);
         }
     };
@@ -127,7 +127,9 @@ void DrawPacket(Graphics* graphics,float x,float y,SeedType seed,SeedType imitat
 }
 void DrawBank(SeedBank& bank,Graphics* graphics) {
     auto& board=*bank.mBoard;
-    Graphics g(*graphics);g.Translate(-bank.mX,-bank.mY);
+    Graphics g(*graphics);
+    const float slide=BankSlide(board);
+    g.TranslateF(-bank.mX + (slide-static_cast<int>(slide)), -bank.mY);
     const auto bounds=BankBounds(board);
     const bool conveyor=board.HasConveyorBeltSeedBank();
     if(conveyor) {
@@ -160,7 +162,9 @@ void DrawBank(SeedBank& bank,Graphics* graphics) {
         const auto& packet=bank.mSeedPackets[i];
         drawCard(i,bounds.mY+33+(packet.mX-91+packet.ConveyorDrawOffset())*Pitch/50.0f);
     } else for(int i=0;i<bank.mNumPackets;++i)drawCard(i,bounds.mY+33+i*Pitch);
-    bank.DrawSun(graphics);
+    Graphics sun(*graphics);
+    sun.mTransX+=slide-static_cast<int>(slide);
+    bank.DrawSun(&sun);
 }
 void DrawShovel(const Board& board,Graphics* graphics) {
     const auto bounds=ShovelBounds(board);Graphics g(*graphics);

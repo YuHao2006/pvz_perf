@@ -6,7 +6,7 @@
 #include <string>
 #include "GameObject.h"
 #include "GameConstants.h"
-#include "Sexy.TodLib/ReanimTrackId.h"
+#include "Sexy.TodLib/ReanimLookup.h"
 
 
 #define MAX_MAGNET_ITEMS 5
@@ -387,6 +387,10 @@ public:
     void                    Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t theLevelDeltaNs);
     void                    Animate(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::uint64_t deltaNs);
     void                    Draw(std::int64_t ownerNowNs, Graphics* g);
+    void                    DrawInCell(std::int64_t ownerNowNs, Graphics* g, Plant* backShell);
+    Plant*                  BackShellForDraw();
+    Plant*                  PumpkinContents();
+    static void             DrawBody(Graphics* g, Reanimation& body);
     void                    MouseDown(int x, int y, int theClickCount);
     void                    DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    Fire(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Zombie* theTargetZombie, int theRow, PlantWeapon thePlantWeapon = PlantWeapon::WEAPON_PRIMARY);
@@ -458,7 +462,7 @@ public:
     void                    UpdateChomper(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    DoBlink(std::int64_t ownerNowNs, std::int64_t animationNowNs);
     void                    UpdateBlink(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::uint64_t deltaNs);
-    void                    PlayBodyReanim(std::int64_t ownerNowNs, ReanimTrackId theTrackId, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate);
+    void                    PlayBodyReanim(std::int64_t ownerNowNs, ReanimAction range, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate);
     void                    UpdateMagnetShroom(std::int64_t ownerNowNs);
     std::uint8_t            MagnetItemMask() const;
     void                    DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g);

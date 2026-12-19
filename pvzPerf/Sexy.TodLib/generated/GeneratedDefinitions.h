@@ -14,7 +14,6 @@ extern ReanimatorDefinition Reanimations[ReanimationCount];
 extern TodParticleDefinition Particles[ParticleCount];
 extern const char* const ParticlePaths[ParticleCount];
 extern ProjectileAtlasDefinition Projectiles;
-extern std::span<AttacherSegmentRT> AttacherSegments[ReanimationCount];
 void LoadReanimationImages(int type);
 void LoadParticleImages();
 void LoadProjectileImages();

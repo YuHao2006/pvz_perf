@@ -1,3 +1,4 @@
+#include "UpdateAttachment.inl"
 #include "TodDebug.h"
 #include "Attachment.h"
 #include "Reanimator.h"
@@ -8,57 +9,9 @@
 //0x404490
 void AttachEffect::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
 {
-	TOD_ASSERT(gEffectSystem);
-
-	for (int i = 0; i < mNumEffects; i++)
-	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
-		bool isEmpty = true;
-		switch (aAttachEffect->mEffectType)
-		{
-		case EffectType::EFFECT_PARTICLE:
-		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->mParticleClusters.Find(aAttachEffect->mEffectID);
-			if (aParticleCluster && !aParticleCluster->mDead)
-			{
-				aParticleCluster->Update(deltaNs, nowNs, nowNs - static_cast<std::int64_t>(deltaNs));
-				isEmpty = false;
-			}
-			break;
-		}
-
-		case EffectType::EFFECT_TRAIL:
-			// Trail 系统已退役：池恒空，此类型不可能再出现。保持与空池一致的
-			// 语义（效果视为已消亡，从附件中移除）。
-			break;
-
-		case EffectType::EFFECT_REANIM:
-		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
-			if (aReanimation && !aReanimation->mDead)
-			{
-				aReanimation->UpdateAt(nowNs, deltaNs);
-				isEmpty = false;
-			}
-			break;
-		}
-
-
-		default:
-			TOD_ASSERT(false);
-			break;
-		}
-
-		if (isEmpty)
-		{
-			const int count = mNumEffects;
-			for (int j = i + 1; j < count; ++j)
-				EffectAt(j - 1) = EffectAt(j);
-			--i;
-			mNumEffects = static_cast<std::uint8_t>(count - 1);
-		}
-	}
-
+    UpdateAttachmentEffects(*this, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
+        child.UpdateAt(now, delta);
+    });
 }
 
 //0x404610
@@ -430,11 +383,11 @@ void AttachEffect::Detach(std::int64_t previousNowNs, std::int64_t nowNs)
 			Reanimation* aReanimation = aReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
-				TOD_ASSERT(aReanimation->mIsAttachment);
-				aReanimation->SetAttachment(false);
+				TOD_ASSERT(!aReanimation->mReanimationHolder->IsIndependent(*aReanimation));
+				aReanimation->mReanimationHolder->ReturnToScene(*aReanimation);
 				// The recipient supplies its current timestamp. Ownership metadata
 				// remains with the effect manager; the animation sees only nowNs.
-				aReanimation->RebaseTime(nowNs);
+				aReanimation->RebaseTime(aReanimation->mReanimationHolder->mVisualTimeNs);
 			}
 			break;
 		}
@@ -849,12 +802,12 @@ AttachEffect* AttachReanim(AttachmentID& theAttachmentID, Reanimation* theReanim
 
 	if (!aAttachEffect)
 	{
-		if (!theReanimation->mIsAttachment)
+		if (theReanimation->mReanimationHolder->IsIndependent(*theReanimation))
 			theReanimation->ReanimationDie();
 		return nullptr;
 	}
-	TOD_ASSERT(!theReanimation->mIsAttachment);
-	theReanimation->SetAttachment(true);
+	TOD_ASSERT(theReanimation->mReanimationHolder->IsIndependent(*theReanimation));
+	theReanimation->mReanimationHolder->TakeForOwner(*theReanimation);
 
 	return aAttachEffect;
 }

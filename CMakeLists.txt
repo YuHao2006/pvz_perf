@@ -631,6 +631,10 @@ if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         add_test(
+            NAME reanim_draw_intervals
+            COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_LIST_DIR}/tools/audit_1073_render_semantics.py" --current-only)
+        add_test(
             NAME legacy_1073_render_semantics_audit
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_LIST_DIR}/tools/audit_1073_render_semantics.py")

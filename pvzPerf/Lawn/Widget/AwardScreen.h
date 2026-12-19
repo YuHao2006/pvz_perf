@@ -14,7 +14,7 @@ public:
 	int mEndAnimTime; //+GOTY @Patoke: 0x08
 	int mDestY; //+GOTY @Patoke: 0x0C
 	int mStartY; //+GOTY @Patoke: 0x10
-	int mY; //+GOTY @Patoke: 0x14
+	float mY; //+GOTY @Patoke: 0x14
 };
 
 class AwardScreen : public Widget

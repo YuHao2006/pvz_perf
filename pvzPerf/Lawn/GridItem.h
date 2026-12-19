@@ -55,6 +55,7 @@ public:
     union
     {
         PotContents mPot;
+        unsigned mPartnerPortalID; // Derived from live grid-item slots, never serialized.
         SnailTrail* mTrail; // Borrowed from the active ZenGarden.
     };
     union
@@ -106,7 +107,13 @@ public:
 	void					UpdateScaryPot();
 	void					UpdatePortal();
 	void					DrawSquirrel(Sexy::Graphics* g);
-	void					UpdateRake();
+    static constexpr int RakeWidth = 63;
+    bool RakeWaiting() const
+    {
+        return mGridItemState == GRIDITEM_STATE_RAKE_ATTRACTING || mGridItemState == GRIDITEM_STATE_RAKE_WAITING;
+    }
+    void TriggerRake();
+    void UpdateRake();
 	Zombie*					RakeFindZombie();
 	void					DrawIZombieBrain(Sexy::Graphics* g);
 	void					UpdateBrain();

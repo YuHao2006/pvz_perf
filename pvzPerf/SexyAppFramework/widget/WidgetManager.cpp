@@ -166,8 +166,6 @@ void WidgetManager::FlushDeferredOverlayWidgets(int theMaxPriority)
 					Graphics g(*mCurG);
 					g.Translate(-mMouseDestRect.mX, -mMouseDestRect.mY);
 					g.Translate(aWidget->mX, aWidget->mY);
-					g.mFastStretch = false;
-					g.mLinearBlend = true;
 
 					aWidget->DrawOverlay(&g, aPriority);
 					mDeferredOverlayWidgets[i].first = NULL;
@@ -407,7 +405,6 @@ void WidgetManager::DrawWidgetsTo(Graphics* g)
 		if (aWidget->mVisible)
 		{
 			Graphics aClipG(*g);
-			aClipG.mFastStretch = true;
 			aClipG.Translate(aWidget->mX, aWidget->mY);
 			aWidget->DrawAll(&aModalFlags, &aClipG);			
 		}
@@ -482,8 +479,6 @@ bool WidgetManager::DrawScreen()
                         mImage->mWidth - pad - mApp->mWidth, mImage->mHeight);
                 }
 				Graphics aClipG(g);
-				aClipG.mFastStretch = false;
-				aClipG.mLinearBlend = true;
 				aClipG.Translate(aWidget->mX, aWidget->mY);				
 				aWidget->DrawAll(&aModalFlags, &aClipG);
 				 

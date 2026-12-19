@@ -58,6 +58,8 @@ public:
     const SeedChooserCardLayout* mCardLayout = nullptr;
     int mCardCount = 0;
     float mCardScrollMinimum = 0;
+    float mMenuOffsetY = 0;
+    void MovePanel(float y);
     void RefreshCardLayout();
     InertialScroll mCardScroll;
     SeedType mTouchSeed = SEED_NONE;

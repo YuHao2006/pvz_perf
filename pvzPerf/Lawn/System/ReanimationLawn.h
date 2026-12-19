@@ -1,6 +1,6 @@
 #pragma once
 #include "ConstEnums.h"
-#include "Sexy.TodLib/ReanimTrackId.h"
+#include "Sexy.TodLib/ReanimLookup.h"
 #include <array>
 namespace Sexy
 {
@@ -50,7 +50,7 @@ public:
     // Includes bounded plant variants and gameplay filters; draw paths require cache hits.
     void                    PrebuildCacheFrames();
     /*inline*/ void         GetPlantImageSize(SeedType theSeedType, int& theOffsetX, int& theOffsetY, int& theWidth, int& theHeight);
-    void                    DrawReanimatorFrame(Graphics* g, float thePosX, float thePosY, ReanimationType theReanimationType, ReanimTrackId theTrackId, DrawVariation theDrawVariation);
+    void                    DrawReanimatorFrame(Graphics* g, float thePosX, float thePosY, ReanimationType theReanimationType, ReanimAction range, DrawVariation theDrawVariation);
     void                    UpdateReanimationForVariation(Reanimation* theReanim, DrawVariation theDrawVariation);
 };
 

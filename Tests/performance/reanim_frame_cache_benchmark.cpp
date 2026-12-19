@@ -49,7 +49,7 @@ struct Scenario {
     Reanimation animation;
     Zombie zombie{};
     OldClock old;
-    const ReanimatorSourceTransform* keys=nullptr;
+    const float* keys=nullptr;
     const char* name;
     float rate;
     int start=0,count=0;
@@ -59,9 +59,10 @@ struct Scenario {
         gReanimatorDefArray = GeneratedDefinitions::Reanimations;
         gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
         animation.mDead=true;
-        animation.GetFramesForLayer(ReanimTrackId::anim_walk,start,count);
-        const auto index=animation.FindTrackIndex(ReanimTrackId::_ground);
-        keys=animation.Definition()->mTracks.tracks[index].mTransforms.mTransforms;
+        const auto walk = ReanimActions::ZombieBody::anim_walk(animation.mReanimationType);
+        start = walk.start;
+        count = walk.count;
+        keys=animation.Definition()->mRootMotion.x;
         Require(keys&&count>1,"Missing authored CPU ground track");
         animation.mFrameStart=start; animation.mFrameCount=count;
         animation.mAnimRate=rate; animation.mLoopType=REANIM_LOOP;
@@ -89,7 +90,7 @@ struct Scenario {
         const auto cycles=now/period,phase=now%period;
         animation.mCurrentFrame=int(phase/q);
         animation.mStartTimeNs=now-phase%q;
-        animation.mRootDisplacement=double(cycles) * (double(keys[start+count-1].mTransX)-keys[start].mTransX) * animation.mRootFrameScale;
+        animation.mRootDisplacement=double(cycles) * (double(keys[start+count-1])-keys[start]) * animation.mRootFrameScale;
         animation.mCycleCrossings=0;
         animation.mFrameAgeNs = (now) - animation.mStartTimeNs;
         old.start=now-phase;old.cycles=cycles;old.lastTime=now;
@@ -121,8 +122,8 @@ double OldRootValue(Scenario& s,long long now) {
     const int before=s.start+int(std::min<unsigned long long>(frame,s.count-1));
     const int after=std::min(before+1,s.start+s.count-1);
     return ReanimClock::RootSampleFloat(s.count,false,s.old.period,p.cycles,
-        s.keys[s.start].mTransX,s.keys[before].mTransX,s.keys[after].mTransX,
-        s.keys[s.start+s.count-1].mTransX,remainder,-1);
+        s.keys[s.start],s.keys[before],s.keys[after],
+        s.keys[s.start+s.count-1],remainder,-1);
 }
 ReanimatorFrameTime OldFrameValue(Scenario& s,long long now) {
     const auto p=OldSample(s.old,now);
@@ -140,7 +141,7 @@ __declspec(noinline) unsigned long long OldRootQuery(Scenario& s,long long now) 
     return std::bit_cast<unsigned int>(float(900+OldRootValue(s,now)));
 }
 __declspec(noinline) unsigned long long NewRootQuery(Scenario& s,long long) {
-    return std::bit_cast<unsigned int>(float(900+s.animation.RootMotion(ReanimTrackId::_ground,-1)));
+    return std::bit_cast<unsigned int>(float(900+s.animation.RootMotion(-1)));
 }
 __declspec(noinline) unsigned long long OldFrameQuery(Scenario& s,long long now) {return FrameBits(OldFrameValue(s,now));}
 __declspec(noinline) unsigned long long NewFrameQuery(Scenario& s,long long) {
@@ -162,7 +163,7 @@ __declspec(noinline) unsigned long long NewUpdateOnly(Scenario& s,long long) {
 __declspec(noinline) unsigned long long NewUpdateBoth(Scenario& s,long long) {
     s.animation.Advance(StepNs);
     ReanimatorFrameTime frame;s.animation.GetFrameTime(&frame);
-    return FrameBits(frame) ^ std::bit_cast<unsigned long long>(s.animation.RootMotion(ReanimTrackId::_ground,-1));
+    return FrameBits(frame) ^ std::bit_cast<unsigned long long>(s.animation.RootMotion(-1));
 }
 int QueriesPerUpdate=1;
 __declspec(noinline) unsigned long long NewUpdateRepeatedQueries(Scenario& s,long long now) {
@@ -216,7 +217,7 @@ void Validate(Scenario& s,FILE* out) {
             s.animation.mCycleCrossings==s.old.cycles-s.old.lastCycles &&
             s.animation.mLastFrameNs==s.old.lastPhase,
             "Integer phase, loop crossings or previous event phase differ");
-        const double a=OldRootValue(s,now),b=s.animation.RootMotion(ReanimTrackId::_ground,-1);
+        const double a=OldRootValue(s,now),b=s.animation.RootMotion(-1);
         rootError=std::max(rootError,std::abs(a-b));
         ReanimatorFrameTime frame;s.animation.GetFrameTime(&frame);const auto old=OldFrameValue(s,now);
         Require(frame.mAnimFrameBeforeInt==old.mAnimFrameBeforeInt&&frame.mAnimFrameAfterInt==old.mAnimFrameAfterInt,

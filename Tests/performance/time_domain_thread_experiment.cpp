@@ -33,7 +33,9 @@ struct Snapshot {
         gReanimatorDefArray = GeneratedDefinitions::Reanimations;
         gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
         tracks.resize(a.Definition()->mTracks.count);a.mTrackInstances=tracks.data();
-        a.GetFramesForLayer(ReanimTrackId::anim_walk,a.mFrameStart,a.mFrameCount);
+        const auto walk = ReanimActions::ZombieBody::anim_walk(a.mReanimationType);
+        a.mFrameStart = walk.start;
+        a.mFrameCount = walk.count;
         a.mAnimRate=12;a.mLoopType=REANIM_LOOP;
         a.mFramePeriodNs=ReanimClock::PeriodFromRate(a.mFrameCount,a.mAnimRate)/(a.mFrameCount-1);
         a.mPeriodNs=a.mFramePeriodNs*(a.mFrameCount-1);

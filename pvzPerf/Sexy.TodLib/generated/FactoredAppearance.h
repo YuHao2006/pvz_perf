@@ -5,18 +5,6 @@ namespace FactoredAppearance {
 struct Axis { std::uint16_t stride, radix; };
 struct Layout { unsigned states; const Axis* tracks; };
 inline constexpr Axis Zombie[] = {
-    {1, 1}, // anim_superlongdeath
-    {1, 1}, // anim_swim
-    {1, 1}, // anim_death2
-    {1, 1}, // anim_death
-    {1, 1}, // anim_walk2
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_idle2
-    {1, 1}, // anim_idle
-    {1, 1}, // anim_eat
-    {1, 1}, // anim_waterdeath
-    {1, 1}, // anim_dance
-    {1, 1}, // _ground
     {1, 1}, // anim_innerarm3
     {1, 1}, // anim_innerarm2
     {1, 1}, // anim_innerarm1
@@ -49,11 +37,6 @@ inline constexpr Axis Zombie[] = {
     {378, 3}, // anim_bucket
 };
 inline constexpr Axis Zombie_backup[] = {
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_armraise
-    {1, 1}, // anim_eat
-    {1, 1}, // anim_death
-    {1, 1}, // _ground
     {1, 1}, // Zombie_disco_innerarm_upper
     {1, 1}, // Zombie_disco_innerarm_lower
     {1, 1}, // Zombie_disco_innerhand
@@ -69,8 +52,6 @@ inline constexpr Axis Zombie_backup[] = {
     {1, 1}, // Zombie_disco_chops
     {1, 2}, // anim_head1
     {1, 1}, // anim_head2
-    {1, 1}, // anim_hair
-    {1, 1}, // anim_earing
     {1, 1}, // Zombie_backup_stash
     {2, 2}, // Zombie_disco_outerarm_upper
     {1, 1}, // Zombie_disco_outerarm_upper
@@ -80,29 +61,6 @@ inline constexpr Axis Zombie_backup[] = {
     {1, 1}, // Zombie_disco_chops
 };
 inline constexpr Axis Zombie_boss[] = {
-    {1, 1}, // anim_enter
-    {1, 1}, // anim_idle
-    {1, 1}, // anim_spawn_5
-    {1, 1}, // anim_spawn_4
-    {1, 1}, // anim_spawn_3
-    {1, 1}, // anim_spawn_2
-    {1, 1}, // anim_spawn_1
-    {1, 1}, // anim_bungee_1_enter
-    {1, 1}, // anim_bungee_1_leave
-    {1, 1}, // anim_stomp_1
-    {1, 1}, // anim_stomp_2
-    {1, 1}, // anim_stomp_3
-    {1, 1}, // anim_stomp_4
-    {1, 1}, // anim_head_enter
-    {1, 1}, // anim_head_idle
-    {1, 1}, // anim_head_attack_1
-    {1, 1}, // anim_head_attack_2
-    {1, 1}, // anim_head_attack_3
-    {1, 1}, // anim_head_attack_4
-    {1, 1}, // anim_head_attack_5
-    {1, 1}, // anim_head_leave
-    {1, 1}, // anim_death
-    {1, 1}, // anim_RV_1
     {1, 1}, // Boss_innerarm_bits
     {1, 1}, // Boss_innerarm_lower
     {1, 1}, // Boss_innerarm_finger4
@@ -154,10 +112,6 @@ inline constexpr Axis Zombie_boss[] = {
     {1, 1}, // Boss_outerarm_upper
 };
 inline constexpr Axis Zombie_catapult[] = {
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_shoot
-    {1, 1}, // anim_idle
-    {1, 1}, // anim_bounce
     {1, 1}, // Zombie_catapult_crank
     {1, 1}, // Zombie_catapult_driver_innerarm_hand
     {1, 1}, // Zombie_catapult_driver_innerarm_lower
@@ -209,15 +163,6 @@ inline constexpr Axis Zombie_charred_gargantuar[] = {
     {2, 2}, // impblink
 };
 inline constexpr Axis Zombie_digger[] = {
-    {1, 1}, // anim_idle
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_eat
-    {1, 1}, // anim_death
-    {1, 1}, // anim_dig
-    {1, 1}, // anim_drill
-    {1, 1}, // anim_landing
-    {1, 1}, // anim_dizzy
-    {1, 1}, // _ground
     {1, 1}, // Zombie_digger_innerarm_lower
     {1, 1}, // Zombie_digger_pickaxe
     {1, 1}, // Zombie_digger_dirt
@@ -242,13 +187,6 @@ inline constexpr Axis Zombie_digger[] = {
     {1, 1}, // Zombie_digger_dig
 };
 inline constexpr Axis Zombie_disco[] = {
-    {1, 1}, // anim_moonwalk
-    {1, 1}, // anim_point
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_armraise
-    {1, 1}, // anim_eat
-    {1, 1}, // anim_death
-    {1, 1}, // _ground
     {1, 1}, // Zombie_disco_innerarm_lowercuff
     {1, 1}, // Zombie_disco_innerhand
     {1, 1}, // Zombie_disco_innerarm_upper
@@ -279,11 +217,6 @@ inline constexpr Axis Zombie_disco[] = {
     {1, 1}, // Zombie_disco_glasses
 };
 inline constexpr Axis Zombie_football[] = {
-    {1, 1}, // anim_death
-    {1, 1}, // anim_eat
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_idle
-    {1, 1}, // _ground
     {1, 2}, // zombie_football_leftarm_upper
     {1, 1}, // zombie_football_leftleg_foot
     {1, 1}, // zombie_football_leftleg_lower
@@ -306,12 +239,6 @@ inline constexpr Axis Zombie_football[] = {
     {1, 1}, // zombie_football_rightarm_hand
 };
 inline constexpr Axis Zombie_gargantuar[] = {
-    {1, 1}, // anim_idle
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_smash
-    {1, 1}, // anim_throw
-    {1, 1}, // anim_death
-    {1, 1}, // _ground
     {1, 1}, // Zombie_gargantuar_innerarm_upper
     {1, 1}, // Zombie_gargantuar_innerarm_lower
     {1, 1}, // Zombie_gargantuar_innerarm_hand
@@ -350,14 +277,6 @@ inline constexpr Axis Zombie_gargantuar[] = {
     {1, 1}, // Zombie_gargantuar_innerarm_thumb
 };
 inline constexpr Axis Zombie_ladder[] = {
-    {1, 1}, // anim_idle
-    {1, 1}, // anim_ladderwalk
-    {1, 1}, // anim_laddereat
-    {1, 1}, // anim_death
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_eat
-    {1, 1}, // anim_placeladder
-    {1, 1}, // _ground
     {1, 1}, // Zombie_ladder_innererarm_hand
     {1, 1}, // Zombie_ladder_innerleg_foot
     {1, 1}, // Zombie_ladder_innerarm_hand
@@ -380,14 +299,6 @@ inline constexpr Axis Zombie_ladder[] = {
     {1, 1}, // Zombie_ladder_innerarm_hand2
 };
 inline constexpr Axis Zombie_paper[] = {
-    {1, 1}, // anim_death
-    {1, 1}, // anim_eat
-    {1, 1}, // anim_eat_nopaper
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_walk_nopaper
-    {1, 1}, // anim_idle
-    {1, 1}, // anim_gasp
-    {1, 1}, // _ground
     {1, 1}, // Zombie_paper_rightarm_upper
     {1, 1}, // Zombie_paper_rightarm_lower
     {1, 1}, // Zombie_paper_hands2
@@ -413,12 +324,6 @@ inline constexpr Axis Zombie_paper[] = {
     {1, 1}, // Zombie_paper_hands
 };
 inline constexpr Axis Zombie_pogo[] = {
-    {1, 1}, // _ground
-    {1, 1}, // anim_pogo
-    {1, 1}, // anim_death
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_idle
-    {1, 1}, // anim_eat
     {1, 1}, // anim_innerarm3
     {1, 1}, // anim_innerarm2
     {1, 1}, // anim_innerarm1
@@ -442,13 +347,6 @@ inline constexpr Axis Zombie_pogo[] = {
     {8, 2}, // Zombie_pogo_stickhands
 };
 inline constexpr Axis Zombie_polevaulter[] = {
-    {1, 1}, // anim_idle
-    {1, 1}, // anim_run
-    {1, 1}, // anim_jump
-    {1, 1}, // anim_walk
-    {1, 1}, // anim_death
-    {1, 1}, // anim_eat
-    {1, 1}, // _ground
     {1, 1}, // Zombie_polevaulter_pole2
     {1, 1}, // Zombie_polevaulter_pole
     {1, 1}, // Zombie_polevaulter_innerhand
@@ -472,9 +370,6 @@ inline constexpr Axis Zombie_polevaulter[] = {
     {1, 1}, // Zombie_polevaulter_outerarm_lower
 };
 inline constexpr Axis Zombie_zamboni[] = {
-    {1, 1}, // anim_drive
-    {1, 1}, // anim_wheelie1
-    {1, 1}, // anim_wheelie2
     {1, 1}, // Zombie_zambonidriver_lowerarm_inner
     {1, 1}, // Zombie_zamboni_4
     {1, 1}, // Zombie_zamboni_3

@@ -1,14 +1,14 @@
-// DAT64 6.2. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
+// DAT64 6.3. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
 // Each template starts with the production serializer's records at column/row zero.
 import catalogGzip from './save-prefab.js';
 import {int,uint,float,putInt,putFloat} from './save-model.js';
 import {makeRecipe} from './save-lineups.js';
 
-const schema = 0x1074c;
+const schema = 0x10750;
 const boardFields = {scene:1516, sun:1536, seed:1780, nextStage:1740};
 const plantFields = {type:4, col:32, imitater:52, asleep:70, body:178, blink:182,
     sleep:186, cluster:190, x:194, y:198, row:211, order:215};
-const plantStride = 219, gridStride = 120, animationStride = 201;
+const plantStride = 219, gridStride = 120, animationStride = 192;
 const decode = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 let catalogPromise;
 async function catalog() {
@@ -40,10 +40,10 @@ function block(bytes) {
     return [word(bytes.length), bytes];
 }
 function requireSave(condition) {
-    if (!condition) throw Error('DAT64 v6.2 存档数据不完整或布局不匹配');
+    if (!condition) throw Error('DAT64 v6.3 存档数据不完整或布局不匹配');
 }
-export function isV62(bytes) {
-    return bytes?.length >= 48 && uint(bytes,8) === 6 && uint(bytes,36) === schema && uint(bytes,40) === 2;
+export function isV63(bytes) {
+    return bytes?.length >= 48 && uint(bytes,8) === 6 && uint(bytes,36) === schema && uint(bytes,40) === 3;
 }
 
 class Pool {
@@ -65,13 +65,13 @@ class Pool {
         this.added.push(record);
         return id;
     }
-    write() {
-        return [word(this.key),word(this.used),word(this.live),...block(join([this.data,...this.added]))];
+    write(tail = new Uint8Array()) {
+        return [word(this.key),word(this.used),word(this.live),...block(join([this.data,...this.added,tail]))];
     }
 }
 
 function readSave(bytes) {
-    requireSave(isV62(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
+    requireSave(isV63(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
         uint(bytes,12) === 48 && uint(bytes,16) === 1073 && uint(bytes,20) === 3 &&
         uint(bytes,24) === bytes.length - 48 && uint(bytes,28) === 0);
     let at = 0;
@@ -87,6 +87,20 @@ function readSave(bytes) {
     const projectiles = pool(), pickups = pool(), mowers = pool(), grid = pool(), particles = pool();
     const emitters = readBlock(), animations = pool(), attachments = pool();
     requireSave(board.length === 2248 && magnets.length >= 4 && emitters.length >= 16);
+    // Only independent animations have a slot in the trailing scene list.
+    const recordsEnd = 2*(animations.used-animations.live) + animationStride*animations.live;
+    const sceneSlots = animations.data.subarray(recordsEnd);
+    animations.data = animations.data.subarray(0,recordsEnd);
+    requireSave(animations.used <= 1024 && sceneSlots.length%2 === 0 && sceneSlots.length <= animations.live*2);
+    let record = 2*(animations.used-animations.live);
+    let previous = -1;
+    for (let i=0; i<sceneSlots.length; i+=2) {
+        const slot = sceneSlots[i] | (sceneSlots[i+1]<<8);
+        while (record<recordsEnd && (uint(animations.data,record)&65535)<slot) record += animationStride;
+        requireSave(slot>previous && slot<animations.used && record<recordsEnd &&
+            (uint(animations.data,record)&65535)===slot && !animations.data[record+188]);
+        previous = slot;
+    }
     for (const [p,stride] of [[zombies,385],[plants,plantStride],[grid,gridStride],[animations,animationStride]]) {
         requireSave(p.data.length === 2*(p.used-p.live) + stride*p.live);
     }
@@ -106,14 +120,14 @@ function readSave(bytes) {
     const end = take(12);
     requireSave(at === bytes.length && uint(end,0) === 8 && uint(end,4) === 0xbba5a9af && uint(end,8) === 0xb4a9abbe);
     return {header,board,waves,zombies,magnets,plants,gifts,projectiles,pickups,mowers,grid,
-        particles,emitters,animations,attachments,tracks,fixed,end};
+        particles,emitters,animations,sceneSlots,attachments,tracks,fixed,end};
 }
 
 function writeSave(doc) {
     const bytes = join([doc.header,...block(doc.board),...block(doc.waves),...doc.zombies.write(),
         ...block(doc.magnets),...doc.plants.write(),...doc.gifts.write(),...doc.projectiles.write(),
         ...doc.pickups.write(),...doc.mowers.write(),...doc.grid.write(),...doc.particles.write(),
-        ...block(doc.emitters),...doc.animations.write(),...doc.attachments.write(),
+        ...block(doc.emitters),...doc.animations.write(doc.sceneSlots),...doc.attachments.write(),
         ...doc.tracks,...doc.fixed.flatMap(block),doc.end]);
     putInt(bytes,24,bytes.length-48);
     return bytes;
@@ -135,10 +149,10 @@ function appendAnimations(doc, animations, attachments, tracks, order, movingID,
         const record = animations.subarray(at,at+animationStride);
         const old = uint(record,0);
         if (old === movingID) {
-            shift(record,108,dx);
-            shift(record,120,dy);
+            shift(record,104,dx);
+            shift(record,116,dy);
         }
-        putInt(record,184,int(record,184)+order);
+        putInt(record,180,int(record,180)+order);
         animationIDs.set(old,doc.animations.append(record));
     }
     // Initial plant attachments contain only reanimation children.
@@ -288,7 +302,7 @@ function configureMusic(music,tune) {
     music[81] = 0;
 }
 
-export async function generateV62(request,profile) {
+export async function generateV63(request,profile) {
     const mode = request.mode ?? 58;
     if (!Number.isInteger(mode) || mode<0 || mode>72 || [34,35,71].includes(mode))
         throw Error('此模式没有关卡存档');
@@ -320,17 +334,17 @@ export async function generateV62(request,profile) {
     configureMusic(doc.fixed[5],endless ? 6 : [1,2,3,4,5,2][recipe.scene]);
     placeLineup(data,doc,recipe);
     const bytes = writeSave(doc);
-    return {bytes,metadata:inspectV62(bytes,mode)};
+    return {bytes,metadata:inspectV63(bytes,mode)};
 }
 
 export async function runCurrentSaveTool({request,bytes,profile}) {
-    if (request.op === 'generate') return generateV62(request,new Uint8Array(profile));
-    if (!isV62(bytes)) return null;
-    const metadata = inspectV62(bytes,request.mode);
+    if (request.op === 'generate') return generateV63(request,new Uint8Array(profile));
+    if (!isV63(bytes)) return null;
+    const metadata = inspectV63(bytes,request.mode);
     return request.op === 'dfu' ? {unchanged:true} : {metadata};
 }
 
-export function inspectV62(bytes,mode=58) {
+export function inspectV63(bytes,mode=58) {
     const {board,plants,grid,mowers,fixed} = readSave(bytes);
     const cells = Array(54).fill(0);
     let healthyPlants = 0, rake = 0;

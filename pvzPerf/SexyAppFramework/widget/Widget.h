@@ -57,6 +57,7 @@ public:
 	virtual void			Resize(int theX, int theY, int theWidth, int theHeight);
 	virtual void			Resize(const Rect& theRect);
 	virtual void			Move(int theNewX, int theNewY);	
+	void                    MoveF(float x, float y);
 	virtual void			Draw(Graphics* g); // Already translated
 	virtual void			DrawOverlay(Graphics* g);
 	virtual void			DrawOverlay(Graphics* g, int thePriority);

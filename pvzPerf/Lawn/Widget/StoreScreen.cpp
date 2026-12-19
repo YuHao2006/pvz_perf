@@ -560,10 +560,9 @@ void StoreScreen::Draw(Graphics* g)
     Graphics centered(*g);
     centered.Translate(mX - previousX, mY - previousY);
     g = &centered;
-    g->mLinearBlend = true;
     mDrawnOnce = true;
 
-    int aStoreSignPosY = TodAnimateCurveNs(500'000'000, 1'100'000'000, mStoreTimeNs, -150, 0, Curves::EaseInOut);
+    const float aStoreSignPosY = TodAnimateCurveNs(500'000'000, 1'100'000'000, mStoreTimeNs, -150.0f, 0.0f, Curves::EaseInOut);
     if (mApp->IsNight())
     {
         g->DrawImage(Sexy::IMAGE_STORE_BACKGROUNDNIGHT,
@@ -933,13 +932,10 @@ void StoreScreen::RemovedFromManager(WidgetManager* theWidgetManager)
         // Restore inactive background poses before exposing the board, even
         // when another modal keeps it paused after this Store is removed.
         auto& holder = *mApp->mEffectSystem->mReanimationHolder;
-        Reanimation* reanimation = nullptr;
-        for (unsigned cursor = 0; holder.mReanimations.IterateNext(cursor, reanimation);)
-        {
-            if (!reanimation->mDead && holder.mTimeDomains[holder.mReanimations.DataArrayIndexOf(reanimation)] == ReanimTimeDomain::Visual &&
-                (reanimation->mStartTimeNs + reanimation->mFrameAgeNs) != holder.mVisualTimeNs)
-                reanimation->RebaseTime(holder.mVisualTimeNs);
-        }
+        holder.ForEachIndependent([&](unsigned, Reanimation& animation) {
+            if (animation.mStartTimeNs + animation.mFrameAgeNs != holder.mVisualTimeNs)
+                animation.RebaseTime(holder.mVisualTimeNs);
+        });
     }
     // Finish only our own child, never a later dialog reusing the same id.
     if (mPurchaseDialog)

@@ -35,7 +35,7 @@ void ReanimatorCache::UpdateReanimationForVariation(Reanimation* theReanim, Draw
 		};
 
 		TOD_ASSERT(aVariationIndex >= 0 && aVariationIndex < LENGTH(MARIGOLD_VARIATIONS));
-		theReanim->GetTrackInstanceByName(ReanimTrackId::Marigold_petals)->mTrackColor = MARIGOLD_VARIATIONS[aVariationIndex];
+		theReanim->mTrackInstances[ReanimTracks::Marigold::Marigold_petals].mTrackColor = MARIGOLD_VARIATIONS[aVariationIndex];
 	}
 	else
 	{
@@ -45,19 +45,19 @@ void ReanimatorCache::UpdateReanimationForVariation(Reanimation* theReanim, Draw
 		    theReanim->mFilterEffect = FilterEffect::FILTER_EFFECT_WASHED_OUT;
 		    break;
 		case DrawVariation::VARIATION_ZEN_GARDEN:
-		    theReanim->SetFramesForLayer(ReanimTrackId::anim_zengarden);
+		    theReanim->SetFramesForLayer(ReanimActions::Pot::anim_zengarden);
 		    break;
 		case DrawVariation::VARIATION_ZEN_GARDEN_WATER:
-		    theReanim->SetFramesForLayer(ReanimTrackId::anim_waterplants);
+		    theReanim->SetFramesForLayer(ReanimActions::Pot::anim_waterplants);
 		    break;
 		case DrawVariation::VARIATION_SPROUT_NO_FLOWER:
-		    theReanim->SetFramesForLayer(ReanimTrackId::anim_idle_noflower);
+		    theReanim->SetFramesForLayer(ReanimActions::ZenGarden_sprout::anim_idle_noflower);
 		    break;
 		case DrawVariation::VARIATION_IMITATER_LESS:
 		    theReanim->mFilterEffect = FilterEffect::FILTER_EFFECT_LESS_WASHED_OUT;
 		    break;
 		case DrawVariation::VARIATION_AQUARIUM:
-		    theReanim->SetFramesForLayer(ReanimTrackId::anim_idle_aquarium);
+		    theReanim->SetFramesForLayer(ReanimActions::Plant::anim_idle_aquarium(theReanim->mReanimationType));
 		    break;
 		default:
 		    TOD_ASSERT(false);
@@ -68,24 +68,24 @@ void ReanimatorCache::UpdateReanimationForVariation(Reanimation* theReanim, Draw
 }
 
 //0x46F100
-void ReanimatorCache::DrawReanimatorFrame(Graphics* g, float thePosX, float thePosY, ReanimationType theReanimationType, ReanimTrackId theTrackId, DrawVariation theDrawVariation)
+void ReanimatorCache::DrawReanimatorFrame(Graphics* g, float thePosX, float thePosY, ReanimationType theReanimationType, ReanimAction range, DrawVariation theDrawVariation)
 {
 	Reanimation aReanim;
 	aReanim.ReanimationInitializeType(thePosX, thePosY, theReanimationType, 0);
 
-	if (theTrackId != ReanimTrackId::None && aReanim.TrackExists(theTrackId))
+	if (range.Valid())
 	{
-		aReanim.SetFramesForLayer(theTrackId);
+		aReanim.SetFramesForLayer(range);
 	}
 	if (theReanimationType == ReanimationType::REANIM_KERNELPULT)
 	{
-		aReanim.AssignRenderGroupToTrack(ReanimTrackId::Cornpult_butter, RENDER_GROUP_HIDDEN);
+		aReanim.ApplyLook(ReanimLook::Kernel);
 	}
 	else if (theReanimationType == ReanimationType::REANIM_SUNFLOWER)
 	{
 		aReanim.Seek(150);
 	}
-	aReanim.AssignRenderGroupToTrack(ReanimTrackId::anim_waterline, RENDER_GROUP_HIDDEN);
+	aReanim.ApplyLook(ReanimLook::Preview);
 
 	if (g->mColorizeImages)
 	{
@@ -202,40 +202,36 @@ Image* ReanimatorCache::MakeCachedMowerFrame(LawnMowerType theMowerType)
 	case LawnMowerType::LAWNMOWER_LAWN: {
 	    aImage = this->MakeBlankRenderImage(90, 100);
 	    Graphics aMemoryGraphics(aImage);
-	    aMemoryGraphics.mLinearBlend = true;
 	    aMemoryGraphics.mScaleX = 0.85f;
 	    aMemoryGraphics.mScaleY = 0.85f;
-	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_LAWNMOWER, ReanimTrackId::anim_normal,
+	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_LAWNMOWER, ReanimActions::LawnMower::anim_normal,
 	                              DrawVariation::VARIATION_NORMAL);
 	    break;
 	}
 	case LawnMowerType::LAWNMOWER_POOL: {
 	    aImage = this->MakeBlankRenderImage(90, 100);
 	    Graphics aMemoryGraphics(aImage);
-	    aMemoryGraphics.mLinearBlend = true;
 	    aMemoryGraphics.mScaleX = 0.8f;
 	    aMemoryGraphics.mScaleY = 0.8f;
-	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 25.0f, ReanimationType::REANIM_POOL_CLEANER, ReanimTrackId::None,
+	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 25.0f, ReanimationType::REANIM_POOL_CLEANER, {},
 	                              DrawVariation::VARIATION_NORMAL);
 	    break;
 	}
 	case LawnMowerType::LAWNMOWER_ROOF: {
 	    aImage = this->MakeBlankRenderImage(90, 100);
 	    Graphics aMemoryGraphics(aImage);
-	    aMemoryGraphics.mLinearBlend = true;
 	    aMemoryGraphics.mScaleX = 0.85f;
 	    aMemoryGraphics.mScaleY = 0.85f;
-	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_ROOF_CLEANER, ReanimTrackId::None,
+	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_ROOF_CLEANER, {},
 	                              DrawVariation::VARIATION_NORMAL);
 	    break;
 	}
 	case LawnMowerType::LAWNMOWER_SUPER_MOWER: {
 	    aImage = this->MakeBlankRenderImage(90, 100);
 	    Graphics aMemoryGraphics(aImage);
-	    aMemoryGraphics.mLinearBlend = true;
 	    aMemoryGraphics.mScaleX = 0.85f;
 	    aMemoryGraphics.mScaleY = 0.85f;
-	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_LAWNMOWER, ReanimTrackId::anim_tricked,
+	    this->DrawReanimatorFrame(&aMemoryGraphics, 10.0f, 0.0f, ReanimationType::REANIM_LAWNMOWER, ReanimActions::LawnMower::anim_tricked,
 	                              DrawVariation::VARIATION_NORMAL);
 	    break;
 	}
@@ -264,7 +260,6 @@ Image* ReanimatorCache::MakeCachedPlantFrame(SeedType theSeedType, DrawVariation
 	GpuImageDrawScope drawing(*mApp->mDDInterface->mRenderInterface,
 		aMemoryImage);
 	Graphics aMemoryGraphics(aMemoryImage);
-	aMemoryGraphics.mLinearBlend = true;
 
 	PlantDefinition& aPlantDef = GetPlantDefinition(theSeedType);
 	//TOD_ASSERT(aPlantDef.mReanimationType != ReanimationType::REANIM_NONE);
@@ -273,39 +268,39 @@ Image* ReanimatorCache::MakeCachedPlantFrame(SeedType theSeedType, DrawVariation
 	{
 		aMemoryGraphics.mScaleX = 0.85f;
 		aMemoryGraphics.mScaleY = 0.85f;
-		DrawReanimatorFrame(&aMemoryGraphics, -(int)(aOffsetX - 12.0f), -(int)(aOffsetY - 12.0f), aPlantDef.mReanimationType, ReanimTrackId::anim_armed, theDrawVariation);
+		DrawReanimatorFrame(&aMemoryGraphics, -(int)(aOffsetX - 12.0f), -(int)(aOffsetY - 12.0f), aPlantDef.mReanimationType, ReanimActions::PotatoMine::anim_armed, theDrawVariation);
 	}
 	else if (theSeedType == SeedType::SEED_INSTANT_COFFEE)
 	{
 		aMemoryGraphics.mScaleX = 0.8f;
 		aMemoryGraphics.mScaleY = 0.8f;
-		DrawReanimatorFrame(&aMemoryGraphics, -(int)(aOffsetX - 12.0f), -(int)(aOffsetY - 12.0f), aPlantDef.mReanimationType, ReanimTrackId::anim_idle, theDrawVariation);
+		DrawReanimatorFrame(&aMemoryGraphics, -(int)(aOffsetX - 12.0f), -(int)(aOffsetY - 12.0f), aPlantDef.mReanimationType, ReanimActions::Common::anim_idle(aPlantDef.mReanimationType), theDrawVariation);
 	}
 	else if (theSeedType == SeedType::SEED_EXPLODE_O_NUT)
 	{
 		aMemoryGraphics.mColorizeImages = true;
 		aMemoryGraphics.mColor = Color(255, 64, 64);
-		DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimTrackId::anim_idle, theDrawVariation);
+		DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimActions::Common::anim_idle(aPlantDef.mReanimationType), theDrawVariation);
 	}
 	else
 	{
-		DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimTrackId::anim_idle, theDrawVariation);
+		DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimActions::Common::anim_idle(aPlantDef.mReanimationType), theDrawVariation);
 
 		if (theSeedType == SeedType::SEED_PEASHOOTER || theSeedType == SeedType::SEED_SNOWPEA || theSeedType == SeedType::SEED_REPEATER ||
 			theSeedType == SeedType::SEED_LEFTPEATER || theSeedType == SeedType::SEED_GATLINGPEA)
 		{
-			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimTrackId::anim_head_idle, theDrawVariation);
+			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimActions::Plant::anim_head_idle(aPlantDef.mReanimationType), theDrawVariation);
 		}
 		else if (theSeedType == SeedType::SEED_SPLITPEA)
 		{
-			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimTrackId::anim_head_idle, theDrawVariation);
-			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimTrackId::anim_splitpea_idle, theDrawVariation);
+			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimActions::Plant::anim_head_idle(aPlantDef.mReanimationType), theDrawVariation);
+			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimActions::SplitPea::anim_splitpea_idle, theDrawVariation);
 		}
 		else if (theSeedType == SeedType::SEED_THREEPEATER)
 		{
-			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimTrackId::anim_head_idle1, theDrawVariation);
-			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimTrackId::anim_head_idle3, theDrawVariation);
-			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimTrackId::anim_head_idle2, theDrawVariation);
+			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimActions::ThreePeater::anim_head_idle1, theDrawVariation);
+			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimActions::ThreePeater::anim_head_idle3, theDrawVariation);
+			DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, ReanimActions::ThreePeater::anim_head_idle2, theDrawVariation);
 		}
 	}
 
@@ -327,7 +322,6 @@ Image* ReanimatorCache::MakeCachedZombieFrame(ZombieType theZombieType)
 	GpuImageDrawScope drawing(*mApp->mDDInterface->mRenderInterface,
 		aMemoryImage);
 	Graphics aMemoryGraphics(aMemoryImage);
-	aMemoryGraphics.mLinearBlend = true;
 
 	ZombieType aUseZombieType = theZombieType;
 	if (theZombieType == ZombieType::ZOMBIE_CACHED_POLEVAULTER_WITH_POLE)
@@ -342,16 +336,14 @@ Image* ReanimatorCache::MakeCachedZombieFrame(ZombieType theZombieType)
 	{
 		Reanimation aReanim;
 		aReanim.ReanimationInitializeType(aPosX, aPosY, aZombieDef.mReanimationType, 0);
-		aReanim.SetFramesForLayer(ReanimTrackId::anim_idle);
-		Zombie::SetupReanimLayers(&aReanim, aUseZombieType);
+		aReanim.SetFramesForLayer(ReanimActions::Zombie::anim_idle);
+		Zombie::SetupBodyAppearance(&aReanim, aUseZombieType);
 
-		if (theZombieType == ZombieType::ZOMBIE_DOOR)
-			aReanim.AssignRenderGroupToTrack(ReanimTrackId::anim_screendoor, RENDER_GROUP_NORMAL);
-		else if (theZombieType == ZombieType::ZOMBIE_FLAG)
+		if (theZombieType == ZombieType::ZOMBIE_FLAG)
 		{
 			Reanimation aReanimFlag;
 			aReanimFlag.ReanimationInitializeType(aPosX, aPosY, ReanimationType::REANIM_FLAG, 0);
-			aReanimFlag.SetFramesForLayer(ReanimTrackId::Zombie_flag);
+			aReanimFlag.SetFramesForLayer(ReanimActions::Zombie_flagpole::Zombie_flag);
 			aReanimFlag.Draw(&aMemoryGraphics);
 		}
 		aReanim.Draw(&aMemoryGraphics);
@@ -360,32 +352,30 @@ Image* ReanimatorCache::MakeCachedZombieFrame(ZombieType theZombieType)
 	{
 		Reanimation aReanim;
 		aReanim.ReanimationInitializeType(-524.0f, -88.0f, aZombieDef.mReanimationType, 0);
-		aReanim.SetFramesForLayer(ReanimTrackId::anim_head_idle);
+		aReanim.SetFramesForLayer(ReanimActions::Zombie_boss::anim_head_idle);
 		Reanimation aReanimDriver;
 		aReanimDriver.ReanimationInitializeType(46.0f, 22.0f, ReanimationType::REANIM_BOSS_DRIVER, 0);
-		aReanimDriver.SetFramesForLayer(ReanimTrackId::anim_idle);
+		aReanimDriver.SetFramesForLayer(ReanimActions::Zombie_Boss_driver::anim_idle);
 
 		aReanim.Draw(&aMemoryGraphics);
 		aReanimDriver.Draw(&aMemoryGraphics);
-		aReanim.AssignRenderGroupToTrack(ReanimTrackId::boss_body1, RENDER_GROUP_HIDDEN);
-		aReanim.AssignRenderGroupToTrack(ReanimTrackId::Boss_neck, RENDER_GROUP_HIDDEN);
-		aReanim.AssignRenderGroupToTrack(ReanimTrackId::Boss_head2, RENDER_GROUP_HIDDEN);
+		aReanim.ApplyLook(ReanimLook::BossPreview);
 		aReanim.Draw(&aMemoryGraphics);
 	}
 	else
 	{
-		ReanimTrackId aTrackName = ReanimTrackId::anim_idle;
+		ReanimAction aTrackName = ReanimActions::Common::anim_idle(aZombieDef.mReanimationType);
 		if (theZombieType == ZombieType::ZOMBIE_POGO)
 		{
-			aTrackName = ReanimTrackId::anim_pogo;
+			aTrackName = ReanimActions::Zombie_pogo::anim_pogo;
 		}
 		else if (theZombieType == ZombieType::ZOMBIE_CACHED_POLEVAULTER_WITH_POLE)
 		{
-			aTrackName = ReanimTrackId::anim_idle;
+			aTrackName = ReanimActions::Common::anim_idle(aZombieDef.mReanimationType);
 		}
 		else if (theZombieType == ZombieType::ZOMBIE_POLEVAULTER)
 		{
-			aTrackName = ReanimTrackId::anim_walk;
+			aTrackName = ReanimActions::ZombieBody::anim_walk(aZombieDef.mReanimationType);
 		}
 		else if (theZombieType == ZombieType::ZOMBIE_GARGANTUAR)
 		{

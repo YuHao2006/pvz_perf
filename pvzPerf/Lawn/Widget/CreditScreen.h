@@ -123,7 +123,7 @@ public:
 	static Reanimation*		FindSubReanim(Reanimation* theReanim, ReanimationType theReanimType);
 	void					DrawFogEffect(Graphics* g, float theTime);
 	void					UpdateBlink(std::uint64_t deltaNs = Sexy::gUpdateIntervalNs);
-	void					TurnOffTongues(Reanimation* theReanim, int aParentTrack);
+	void					TurnOffTongues(Reanimation* theReanim, bool showTongue);
 	void					DrawFinalCredits(Graphics* g);
 	void					DrawOverlay(Graphics* g);
 	void					UpdateMovie(std::uint64_t deltaNs = Sexy::gUpdateIntervalNs);

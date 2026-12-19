@@ -22,13 +22,13 @@ inline void AdvanceRoot(Actor& actor, const Reanimation& animation,
     float signedScale, std::int64_t offsetNs)
 {
     auto& motion = actor.mBowling;
-    const auto root = animation.RootMotion(ReanimTrackId::_ground, signedScale, offsetNs);
+    const auto root = animation.RootMotion(signedScale, offsetNs);
     if (!motion.mRootBindingGeneration ||
         motion.mRootBindingGeneration != animation.mPlaybackGeneration ||
         motion.mRootScale != signedScale)
     {
         motion.mRootOriginX = actor.mX - (offsetNs == 0 ? root :
-            animation.RootMotion(ReanimTrackId::_ground, signedScale));
+            animation.RootMotion(signedScale));
         motion.mRootBindingGeneration = animation.mPlaybackGeneration;
         motion.mRootScale = signedScale;
     }

@@ -37,7 +37,6 @@ uint32_t CombinedImageSamplingFlags()
 }
 }
 
-static constexpr bool gLinearFilter = true;
 static GpuRenderer* gGpuRenderer = NULL;
 static int gGpuCurrentDrawMode = 0;
 static int gGpuSceneWidth = 800;
@@ -391,7 +390,7 @@ GpuTexture* UploadDecodedImage(GpuRenderer& renderer,const ImageLib::Image& imag
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
 static void SubmitNativeTriangles(std::span<const GpuVertex> vertices,
-	GpuTexture* texture,bool linearFilter,int drawMode,const Rect* clipRect)
+	GpuTexture* texture,int drawMode,const Rect* clipRect)
 {
 	const int mode=drawMode<0?gGpuCurrentDrawMode:drawMode;
 	// A deliberately empty clip is a visibility/measurement marker.
@@ -399,7 +398,7 @@ static void SubmitNativeTriangles(std::span<const GpuVertex> vertices,
 	GpuClip nativeClip{};
 	if (clipRect) nativeClip={clipRect->mX,clipRect->mY,clipRect->mWidth,clipRect->mHeight};
 	const auto blend=mode==1?GpuBlend::Additive:mode==2?GpuBlend::Opaque:GpuBlend::Normal;
-	gGpuRenderer->SubmitTriangles(vertices,texture,linearFilter,RenderInterface::sSamplerAddressWrap,
+	gGpuRenderer->SubmitTriangles(vertices,texture,true,RenderInterface::sSamplerAddressWrap,
 		blend,clipRect ? &nativeClip : nullptr);
 }
 
@@ -428,7 +427,7 @@ static void SubmitTextureTriangleBatch(size_t triangleCount,VertexAt vertexAt,
 		vertices=scratch.data();
 	}
 	const uint32_t slot=GpuRenderer::SlotOf(texture)|CombinedImageSamplingFlags();
-	const uint32_t sampler=(gLinearFilter?1u:0u)|(RenderInterface::sSamplerAddressWrap?2u:0u);
+	const uint32_t sampler=1u|(RenderInterface::sSamplerAddressWrap?2u:0u);
 	for(size_t i=0;i<count;++i) {
 		const auto& source=vertexAt(i);
 		const DWORD tint=source.color?source.color:color;
@@ -444,10 +443,10 @@ static void SubmitTextureTriangleBatch(size_t triangleCount,VertexAt vertexAt,
         GpuClip nativeClip{};
         if(clip) nativeClip={clip->mX,clip->mY,clip->mWidth,clip->mHeight};
         gGpuRenderer->SubmitQuads(std::span<const GpuVertex>(vertices,count),texture,
-            gLinearFilter,RenderInterface::sSamplerAddressWrap,blend,clip ? &nativeClip : nullptr);
+            true,RenderInterface::sSamplerAddressWrap,blend,clip ? &nativeClip : nullptr);
     } else
 #endif
-	SubmitNativeTriangles(std::span<const GpuVertex>(vertices,count),texture,gLinearFilter,-1,clip);
+	SubmitNativeTriangles(std::span<const GpuVertex>(vertices,count),texture,-1,clip);
 }
 
 struct SolidPoint { float x, y; };
@@ -464,7 +463,7 @@ static void SubmitSolidTriangles(std::span<const SolidPoint> points, const Color
     const GpuVertex uniform{0, 0, ((tint >> 16) & 0xff) / 255.0f,
         ((tint >> 8) & 0xff) / 255.0f, (tint & 0xff) / 255.0f, ((tint >> 24) & 0xff) / 255.0f,
         0, 0, GpuRenderer::SlotOf(white) | CombinedImageSamplingFlags(),
-        (gLinearFilter ? 1u : 0u) | (RenderInterface::sSamplerAddressWrap ? 2u : 0u)};
+        1u | (RenderInterface::sSamplerAddressWrap ? 2u : 0u)};
     const auto vertex = [&](size_t index) {
         auto result = uniform;
         result.x = points[index].x;
@@ -485,7 +484,7 @@ static void SubmitSolidTriangles(std::span<const SolidPoint> points, const Color
             GpuClip nativeClip{};
             if (clip)
                 nativeClip = {clip->mX, clip->mY, clip->mWidth, clip->mHeight};
-            gGpuRenderer->SubmitQuads(quad, white, gLinearFilter, RenderInterface::sSamplerAddressWrap,
+            gGpuRenderer->SubmitQuads(quad, white, true, RenderInterface::sSamplerAddressWrap,
                 blend, clip ? &nativeClip : nullptr);
             return;
         }
@@ -516,13 +515,13 @@ static void SubmitSolidTriangles(std::span<const SolidPoint> points, const Color
             output[i * 3 + 2] = vertex(i + 2);
         }
     }
-    SubmitNativeTriangles({output, count}, white, gLinearFilter, drawMode, clip);
+    SubmitNativeTriangles({output, count}, white, drawMode, clip);
 }
 
 // Keep UVs scalar across this call. Wasm LTO can otherwise promote a region
 // reference to v128 and pass it through the JS exception wrapper.
 static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0, float u1, float v1,
-	const Color& color, GpuTexture* texture, const Rect* clip, bool linearFilter)
+	const Color& color, GpuTexture* texture, const Rect* clip)
 {
 	if (!gGpuRenderer || (clip && (clip->mWidth <= 0 || clip->mHeight <= 0))) return;
 	// Decode the uniform tint once, preserving the existing packed-color semantics.
@@ -533,7 +532,7 @@ static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0
 		gGpuCurrentDrawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
 	GpuClip nativeClip{};
 	if (clip) nativeClip = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
-	const uint32_t sampler = (linearFilter ? 1u : 0u) | (RenderInterface::sSamplerAddressWrap ? 2u : 0u);
+	const uint32_t sampler = 1u | (RenderInterface::sSamplerAddressWrap ? 2u : 0u);
 	const GpuTexturedQuad quad{points, u0, v0, u1, v1,
 		packed, CombinedImageSamplingFlags(), sampler};
 	gGpuRenderer->SubmitTexturedQuad(quad, texture, blend, clip ? &nativeClip : nullptr);
@@ -543,7 +542,7 @@ static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0
 	const float blue = (packed & 0xff) / 255.0f;
 	const float alpha = ((packed >> 24) & 0xff) / 255.0f;
 	const uint32_t slot = GpuRenderer::SlotOf(texture) | CombinedImageSamplingFlags();
-	const uint32_t sampler = (linearFilter ? 1u : 0u) | (RenderInterface::sSamplerAddressWrap ? 2u : 0u);
+	const uint32_t sampler = 1u | (RenderInterface::sSamplerAddressWrap ? 2u : 0u);
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
 	// Preserve the previous strip/fan diagonal, including non-parallelogram UVs.
 	static constexpr unsigned int order[2][4]{{0,1,2,3},{1,3,0,2}};
@@ -565,16 +564,15 @@ static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0
 	if (clip) nativeClip = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
 	const auto blend = gGpuCurrentDrawMode == 1 ? GpuBlend::Additive :
 		gGpuCurrentDrawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
-	gGpuRenderer->SubmitQuads(vertices,texture,linearFilter,RenderInterface::sSamplerAddressWrap,
+	gGpuRenderer->SubmitQuads(vertices,texture,true,RenderInterface::sSamplerAddressWrap,
 		blend,clip ? &nativeClip : nullptr);
 #else
-	SubmitNativeTriangles(vertices,texture,linearFilter,-1,clip);
+	SubmitNativeTriangles(vertices,texture,-1,clip);
 #endif
 #endif
 }
 
-void TextureSource::Blt(float theX, float theY, const TextureRegion& theSrcRect, const Color& theColor,
-	bool linearFilter) const
+void TextureSource::Blt(float theX, float theY, const TextureRegion& theSrcRect, const Color& theColor) const
 {
 	TextureSamplingScope sampling(mSamplingFlags);
 	if(theSrcRect.mWidth<=0 || theSrcRect.mHeight<=0)
@@ -583,7 +581,7 @@ void TextureSource::Blt(float theX, float theY, const TextureRegion& theSrcRect,
 	const float bottom=theY+theSrcRect.mHeight;
 	const SexyVector2 points[4]{{theX,theY},{theX,bottom},{right,theY},{right,bottom}};
 	SubmitTextureQuad(points,theSrcRect.mU0,theSrcRect.mV0,theSrcRect.mU1,theSrcRect.mV1,
-		theColor,mTexture,nullptr,linearFilter);
+		theColor,mTexture,nullptr);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -606,7 +604,7 @@ void TextureSource::BltTransformed(const SexyMatrix3 &theTrans, const TextureReg
 		point.y+=theY;
 	}
 	SubmitTextureQuad(p,theSrcRect.mU0,theSrcRect.mV0,theSrcRect.mU1,theSrcRect.mV1,
-		theColor,mTexture,theClipRect,gLinearFilter);
+		theColor,mTexture,theClipRect);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -721,7 +719,6 @@ void RenderInterface::CloneUploadedImage(Image* target,const Image& source)
 				struct RestoreCopyState
 				{
 					int mode=gGpuCurrentDrawMode;
-					bool linear=gLinearFilter;
 					bool wrap=RenderInterface::sSamplerAddressWrap;
 					~RestoreCopyState()
 					{
@@ -884,7 +881,7 @@ void RenderInterface::PopTransform()
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-void RenderInterface::Blt(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode, bool linearFilter)
+void RenderInterface::Blt(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode)
 {
 	if (!mTransformStack.empty())
 	{
@@ -901,21 +898,20 @@ void RenderInterface::Blt(Image* theImage, float theX, float theY, const Rect& t
 
 	gGpuCurrentDrawMode = theDrawMode;
 
-	// Image::Blt supplies integer target coordinates and an exact texel crop.
-	// Image::BltF requests linear sampling for floating-point placement.
+	// Both integer and fractional sprite draws default to linear sampling.
 	TextureSource{texture,theImage->mGpuSamplingFlags}.Blt(
-		theX,theY,PixelSourceToUv(theSrcRect,theImage->mWidth,theImage->mHeight),theColor,linearFilter);
+		theX,theY,PixelSourceToUv(theSrcRect,theImage->mWidth,theImage->mHeight),theColor);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-void RenderInterface::BltMirror(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode, bool linearFilter)
+void RenderInterface::BltMirror(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode)
 {
 	SexyTransform2D aTransform;
 	aTransform.Translate(-theSrcRect.mWidth, 0);
 	aTransform.Scale(-1, 1);
 	aTransform.Translate(theX, theY);
-	BltTransformed(theImage, NULL, theColor, theDrawMode, theSrcRect, aTransform, linearFilter);
+	BltTransformed(theImage, NULL, theColor, theDrawMode, theSrcRect, aTransform);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -924,12 +920,12 @@ void RenderInterface::BltClipF(Image* theImage, float theX, float theY, const Re
 {
 	SexyTransform2D aTransform;
 	aTransform.Translate(theX, theY);
-	BltTransformed(theImage, theClipRect, theColor, theDrawMode, theSrcRect, aTransform, true);
+	BltTransformed(theImage, theClipRect, theColor, theDrawMode, theSrcRect, aTransform);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-void RenderInterface::StretchBlt(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, const Rect* theClipRect, const Color &theColor, int theDrawMode, bool fastStretch, bool mirror)
+void RenderInterface::StretchBlt(Image* theImage, const FRect& theDestRect, const Rect& theSrcRect, const Rect* theClipRect, const Color &theColor, int theDrawMode, bool mirror)
 {
 	float xScale = (float)theDestRect.mWidth / theSrcRect.mWidth;
 	float yScale = (float)theDestRect.mHeight / theSrcRect.mHeight;
@@ -944,7 +940,7 @@ void RenderInterface::StretchBlt(Image* theImage, const Rect& theDestRect, const
 		aTransform.Scale(xScale, yScale);
 
 	aTransform.Translate(theDestRect.mX, theDestRect.mY);
-	BltTransformed(theImage, theClipRect, theColor, theDrawMode, theSrcRect, aTransform, !fastStretch);
+	BltTransformed(theImage, theClipRect, theColor, theDrawMode, theSrcRect, aTransform);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -955,14 +951,14 @@ void RenderInterface::BltRotated(Image* theImage, float theX, float theY, const 
 	aTransform.Translate(-theRotCenterX, -theRotCenterY);
 	aTransform.RotateRad(theRot);
 	aTransform.Translate(theX + theRotCenterX, theY + theRotCenterY);
-	BltTransformed(theImage, theClipRect, theColor, theDrawMode, theSrcRect, aTransform, true);
+	BltTransformed(theImage, theClipRect, theColor, theDrawMode, theSrcRect, aTransform);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
 static void BltPreparedSource(RenderInterface& render,const TextureSource& source,
 	const Rect* theClipRect,const Color& theColor,int theDrawMode,const TextureRegion& theSrcRect,
-	const SexyMatrix3& theTransform,bool linearFilter,float theX,float theY,bool center)
+	const SexyMatrix3& theTransform,float theX,float theY,bool center)
 {
 	gGpuCurrentDrawMode = theDrawMode;
 
@@ -991,7 +987,7 @@ static void BltPreparedSource(RenderInterface& render,const TextureSource& sourc
 }
 
 void RenderInterface::BltTransformed(Image* image,const Rect* clip,const Color& color,
-	int drawMode,const Rect& sourceRect,const SexyMatrix3& transform,bool linearFilter,
+	int drawMode,const Rect& sourceRect,const SexyMatrix3& transform,
 	float x,float y,bool center)
 {
 	if (!PreDraw()) return;
@@ -999,15 +995,14 @@ void RenderInterface::BltTransformed(Image* image,const Rect* clip,const Color& 
 	if (!texture) return;
 	BltPreparedSource(*this,TextureSource{texture,image->mGpuSamplingFlags},
 		clip,color,drawMode,PixelSourceToUv(sourceRect,image->mWidth,image->mHeight),
-		transform,linearFilter,x,y,center);
+		transform,x,y,center);
 }
 
 void RenderInterface::BltTransformed(const TextureSource& source,const Rect* clip,
-	const Color& color,int drawMode,const TextureRegion& sourceRect,const SexyMatrix3& transform,
-	bool linearFilter,float x,float y,bool center)
+	const Color& color,int drawMode,const TextureRegion& sourceRect,const SexyMatrix3& transform,float x,float y,bool center)
 {
 	if (!source.mTexture || !PreDraw()) return;
-	BltPreparedSource(*this,source,clip,color,drawMode,sourceRect,transform,linearFilter,x,y,center);
+	BltPreparedSource(*this,source,clip,color,drawMode,sourceRect,transform,x,y,center);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1168,15 +1163,15 @@ void RenderInterface::FillPoly(const Point theVertices[], int theNumVertices, co
     SubmitSolidTriangles<PRIMITIVE_TRIANGLEFAN>({points, count}, theColor, theDrawMode, theClipRect);
 }
 
-void RenderInterface::DrawTriangleTex(const TriVertex &p1, const TriVertex &p2, const TriVertex &p3, const Color &theColor, int theDrawMode, Image *theTexture, bool blend)
+void RenderInterface::DrawTriangleTex(const TriVertex &p1, const TriVertex &p2, const TriVertex &p3, const Color &theColor, int theDrawMode, Image *theTexture)
 {
 	TriVertex aVertices[1][3] = {{p1, p2, p3}};
-	DrawTrianglesTex(aVertices, 1, theColor, theDrawMode, theTexture, 0.0f, 0.0f, blend);
+	DrawTrianglesTex(aVertices, 1, theColor, theDrawMode, theTexture, 0.0f, 0.0f);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-void RenderInterface::DrawTrianglesTex(const TriVertex theVertices[][3], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx, float ty, bool blend)
+void RenderInterface::DrawTrianglesTex(const TriVertex theVertices[][3], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx, float ty)
 {
 	if (!PreDraw())
 		return;
@@ -1194,7 +1189,7 @@ void RenderInterface::DrawTrianglesTex(const TriVertex theVertices[][3], int the
 
 void RenderInterface::DrawTrianglesTexClipped(const TriVertex vertices[][3], int count,
     const Color& color, int drawMode, Image* image, const Rect& clip,
-    float tx, float ty, bool blend)
+    float tx, float ty)
 {
     if (count <= 0 || clip.mWidth <= 0 || clip.mHeight <= 0 || !PreDraw()) return;
     auto* texture = CreateImageTexture(image);
@@ -1220,7 +1215,7 @@ void RenderInterface::DrawPool(Image* image,const GpuPoolParams& params)
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-void RenderInterface::DrawTrianglesTexStrip(const TriVertex theVertices[], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx, float ty, bool blend)
+void RenderInterface::DrawTrianglesTexStrip(const TriVertex theVertices[], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx, float ty)
 {
 	if(theNumTriangles<=0 || !PreDraw()) return;
 	auto* texture=CreateImageTexture(theTexture);
@@ -1233,7 +1228,7 @@ void RenderInterface::DrawTrianglesTexStrip(const TriVertex theVertices[], int t
 }
 
 void RenderInterface::DrawTrianglesTex(std::span<const std::array<TriVertex,3>> theTriangles,
-	const Color& theColor,int theDrawMode,Image* theTexture,float tx,float ty,bool blend)
+	const Color& theColor,int theDrawMode,Image* theTexture,float tx,float ty)
 {
 	if(theTriangles.empty() || !PreDraw()) return;
 	auto* texture=CreateImageTexture(theTexture);
@@ -1244,7 +1239,7 @@ void RenderInterface::DrawTrianglesTex(std::span<const std::array<TriVertex,3>> 
 }
 
 void RenderInterface::DrawTrianglesTex(std::span<const std::array<TriVertex,3>> triangles,
-	const Color& color,int drawMode,const TextureSource& source,float tx,float ty,bool blend,const Rect* clip)
+	const Color& color,int drawMode,const TextureSource& source,float tx,float ty,const Rect* clip)
 {
 	if (triangles.empty() || !source.mTexture || !PreDraw()) return;
 	gGpuCurrentDrawMode=drawMode;
@@ -1254,7 +1249,7 @@ void RenderInterface::DrawTrianglesTex(std::span<const std::array<TriVertex,3>> 
 
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
 void RenderInterface::DrawQuadsTex(std::span<const std::array<TriVertex,4>> quads,
-    const Color& color,int drawMode,const TextureSource& source,float tx,float ty,bool blend,const Rect* clip)
+    const Color& color,int drawMode,const TextureSource& source,float tx,float ty,const Rect* clip)
 {
     if (quads.empty() || !source.mTexture || !PreDraw()) return;
     gGpuCurrentDrawMode=drawMode;

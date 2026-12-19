@@ -227,9 +227,9 @@ void MessageWidget::LayoutReanimText()
 		// The advice owner supplies Board time; paused Visual time must not
 		// advance letters while the message deadline remains frozen.
 		// 创建文字的动画
-		Reanimation* aReanimText = mApp->AddReanimation(aCurPosX, aCurPosY, BoardDrawPlacement::BeforeBackdrop(), mReanimType, static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs), ReanimTimeDomain::Battle);
-		aReanimText->SetAttachment(true);
-		aReanimText->PlayReanim(ReanimTrackId::anim_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0.0f, 0.0f);
+		Reanimation* aReanimText = mApp->AddReanimation(aCurPosX, aCurPosY, BoardDrawPlacement::BeforeBackdrop(), mReanimType, static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs));
+		aReanimText->mReanimationHolder->TakeForOwner(*aReanimText);
+		aReanimText->PlayReanim(ReanimActions::TextFadeOn::anim_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0.0f, 0.0f);
 		mTextReanimID[aPos] = mApp->ReanimationGetID(aReanimText);
 
 		aCurPosX += aFont->CharWidth(mLabel[aPos]);  // 坐标调整至下一个文字的位置
@@ -297,7 +297,7 @@ void MessageWidget::Update(std::int64_t nowNs)
 		{
 			if (previousRemainingNs > mSlideDurationNs && remainingNs <= mSlideDurationNs)
 			{
-				aTextReanim->PlayReanim(ReanimTrackId::anim_leave, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
+				aTextReanim->PlayReanim(ReanimActions::TextFadeOn::anim_leave, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
 			}
 			aTextReanim->ApplyRate(TodAnimateCurveNs(0, 500'000'000,
 				(mSlideDurationNs - remainingNs) * aTextSpeed -
@@ -329,7 +329,7 @@ void MessageWidget::DrawReanimatedText(Graphics* g, _Font* theFont, const Color&
 		}
 
 		ReanimatorTransform aTransform;
-		aTextReanim->GetCurrentTransform(2, &aTransform);
+		aTextReanim->GetCurrentTransform(ReanimTracks::TextFadeOn::locator_text, &aTransform);
 
 		int anAlpha = ClampInt(FloatRoundToInt(theColor.mAlpha * aTransform.mAlpha), 0, 255);
 		if (anAlpha <= 0)

@@ -567,7 +567,6 @@ std::string_view PresentFragmentShader()
     return R"GLSL(#version 130
 uniform sampler2D image;
 uniform ivec2 sourceExtent;
-uniform bool linearFilter;
 in vec2 uv;
 out vec4 outColor;
 void main()

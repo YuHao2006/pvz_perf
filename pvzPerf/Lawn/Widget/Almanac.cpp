@@ -748,7 +748,6 @@ void AlmanacDialog::Draw(Graphics* g)
 	Graphics aPageGraphics(*g);
 	aPageGraphics.Translate(mX - aPreviousX, 0);
 	g = &aPageGraphics;
-	g->mLinearBlend = true;
 	switch (mOpenPage)
 	{
 	case AlmanacPage::ALMANAC_PAGE_INDEX:	DrawIndex(g);	break;

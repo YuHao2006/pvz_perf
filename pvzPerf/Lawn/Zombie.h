@@ -1,4 +1,5 @@
 #pragma once
+#include "Sexy.TodLib/generated/ReanimDrawing.h"
 #include <span>
 #include <stdexcept>
 #include <algorithm>
@@ -6,7 +7,7 @@
 #include "GameObject.h"
 #include "Motion.h"
 #include "GameConstants.h"
-#include "Sexy.TodLib/ReanimTrackId.h"
+#include "Sexy.TodLib/ReanimLookup.h"
 
 #define MAX_ZOMBIE_FOLLOWERS 4
 #define NUM_BOBSLED_FOLLOWERS 3
@@ -35,14 +36,6 @@ enum class ZombieEffectPlacement : std::uint8_t
 
 constexpr const int ZOMBIE_START_RANDOM_OFFSET = 40;
 constexpr const int BUNGEE_ZOMBIE_HEIGHT = 3000;
-constexpr const int RENDER_GROUP_SHIELD = 1;
-constexpr const int RENDER_GROUP_ARMS = 2;
-constexpr const int RENDER_GROUP_OVER_SHIELD = 3;
-constexpr const int RENDER_GROUP_BOSS_BACK_LEG = 4;
-constexpr const int RENDER_GROUP_BOSS_FRONT_LEG = 5;
-constexpr const int RENDER_GROUP_BOSS_BACK_ARM = 6;
-constexpr const int RENDER_GROUP_BOSS_FIREBALL_ADDITIVE = 7;
-constexpr const int RENDER_GROUP_BOSS_FIREBALL_TOP = 8;
 constexpr const int ZOMBIE_LIMP_SPEED_FACTOR = 2;
 constexpr const int POGO_BOUNCE_TIME = 80;
 constexpr const int DOLPHIN_JUMP_TIME = 120;
@@ -87,9 +80,6 @@ enum ZombieParts
 class ZombieDrawPosition
 {
 public:
-    int                             mHeadX;
-    int                             mHeadY;
-    int                             mArmY;
     float                           mBodyY;
     float                           mImageOffsetX;
     float                           mImageOffsetY;
@@ -195,6 +185,7 @@ public:
         ZomBossState* mBoss;
         ReanimationID mSpecialHeadID; // 1051 +0x144: flag animation or Zombotany head.
         bool mFlatTires;
+        bool mDoorRegripped; // After the first bite the regripped arm moves behind the screen door.
     };
 
     Sexy::Deadline                                mPhaseCounter;                              //+0x68
@@ -283,6 +274,8 @@ public:
         }
         else if (type == ZOMBIE_BUNGEE)
             mBungee = {-1, PlantID::PLANTID_NULL, false, BungeeDrawPhase::Grave};
+        else if (type == ZOMBIE_DOOR)
+            mDoorRegripped = false;
         else if (HasExtraHead(type))
             mSpecialHeadID = REANIMATIONID_NULL;
         else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT)
@@ -424,7 +417,7 @@ public:
 
         return 0;
     }
-    void                            DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos, int theBaseRenderGroup);
+    void                            DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos, std::span<const ReanimRange> part = {});
     void                            UpdatePlaying(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     bool                            NeedsMoreBackupDancers();
     void                            ConvertToNormalZombie(std::int64_t ownerNowNs);
@@ -432,7 +425,7 @@ public:
     void                            StartEating(std::int64_t ownerNowNs);
     void                            StopEating(std::int64_t ownerNowNs);
     void                            UpdateAnimSpeed(std::int64_t ownerNowNs);
-    /*inline*/ void                 ReanimShowRange(const ReanimTrackIdRange& theTrackRange, int theRenderGroup);
+    void SetBodyAppearance(ReanimLook appearance);
     void                            PlayDeathAnim(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, unsigned int theDamageFlags);
     void                            UpdateDeath(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            DrawShadow(Graphics* g);
@@ -442,13 +435,12 @@ public:
     int                             TakeShieldDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theDamage, unsigned int theDamageFlags);
     int                             TakeHelmDamage(std::int64_t ownerNowNs, int theDamage, unsigned int theDamageFlags);
     void                            TakeBodyDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theDamage, unsigned int theDamageFlags);
-    void                            AttachShield();
     void                            DetachShield(std::int64_t ownerNowNs);
     void                            UpdateReanim(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
+    void                            GetHeadPosition(float& x, float& y);
     void                            GetTrackPosition(ReanimTrackId theTrackId, float& thePosX, float& thePosY);
     void                            LoadPlainZombieReanim();
     void                            ShowDoorArms(bool theShow);
-    /*inline*/ void                 ReanimShowTrack(ReanimTrackId theTrackId, int theRenderGroup);
     /*inline*/ void                 PlayZombieAppearSound();
     void                            StartMindControlled();
     bool                            IsFlying();
@@ -466,20 +458,19 @@ public:
     bool                            ZombieNotWalking(std::int64_t ownerNowNs);
     [[nodiscard]] Zombie*                         FindZombieTarget();
     [[nodiscard]] Zombie*                         FindBiteTargetInRow();
-    /*inline*/ void                 PlayZombieReanim(std::int64_t ownerNowNs, ReanimTrackId theTrackId, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate);
+    /*inline*/ void                 PlayZombieReanim(std::int64_t ownerNowNs, ReanimAction range, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate);
     void                            UpdateZombieBackupDancer(std::int64_t ownerNowNs);
     ZombiePhase                     GetDancerPhase(std::int64_t ownerNowNs);
     bool                            IsMovingAtChilledSpeed(std::int64_t ownerNowNs);
     void                            StartWalkAnim(std::int64_t ownerNowNs, int theBlendTime);
     Reanimation*                    AddAttachedReanim(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int thePosX, int thePosY, ReanimationType theReanimType);
     void                            DragUnder(std::int64_t ownerNowNs);
-    static /*inline*/ void          SetupDoorArms(Reanimation* aReanim, bool theShow);
-    static void                     SetupReanimLayers(Reanimation* aReanim, ZombieType theZombieType);
+    static void                     SetupBodyAppearance(Reanimation* aReanim, ZombieType theZombieType);
     /*inline*/ bool                 IsOnBoard();
     int                             LegacyPlacementOrder() const;
     BoardDrawPlacement              DrawPlacement() const;
     void                            RestoreLegacyPlacementOrder(int theOrder);
-    void                            DrawButter(Graphics* g, const ZombieDrawPosition& theDrawPos);
+    void                            DrawButter(Graphics* g);
     bool                            IsImmobilizied(std::int64_t ownerNowNs);
     void                            ApplyButter(std::int64_t ownerNowNs);
     float                           ZombieTargetLeadX(std::int64_t ownerNowNs, float theTime);

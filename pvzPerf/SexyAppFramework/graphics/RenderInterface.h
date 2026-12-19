@@ -116,33 +116,33 @@ public:
 	GpuTexture* CreateImageTexture(Image *theImage);
 	void CloneUploadedImage(Image* target,const Image& source);
 	void					SetCurTexture(Image *theImage);
-	void					Blt(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode, bool linearFilter = false);
+	void					Blt(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode);
 	void					BltClipF(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Rect *theClipRect, const Color& theColor, int theDrawMode);
-	void					BltMirror(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode, bool linearFilter = false);
-	void					StretchBlt(Image* theImage,  const Rect& theDestRect, const Rect& theSrcRect, const Rect* theClipRect, const Color &theColor, int theDrawMode, bool fastStretch, bool mirror = false);
+	void					BltMirror(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode);
+	void					StretchBlt(Image* theImage,  const FRect& theDestRect, const Rect& theSrcRect, const Rect* theClipRect, const Color &theColor, int theDrawMode, bool mirror = false);
 	void					BltRotated(Image* theImage, float theX, float theY, const Rect* theClipRect, const Color& theColor, int theDrawMode, double theRot, float theRotCenterX, float theRotCenterY, const Rect& theSrcRect);
-	void					BltTransformed(Image* theImage, const Rect* theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, const SexyMatrix3 &theTransform, bool linearFilter, float theX = 0, float theY = 0, bool center = false);
+	void					BltTransformed(Image* theImage, const Rect* theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, const SexyMatrix3 &theTransform, float theX = 0, float theY = 0, bool center = false);
 	void BltTransformed(const TextureSource& source, const Rect* clip, const Color& color,
-		int drawMode, const TextureRegion& sourceRect, const SexyMatrix3& transform, bool linearFilter,
+		int drawMode, const TextureRegion& sourceRect, const SexyMatrix3& transform,
 		float x = 0, float y = 0, bool center = false);
 	void					DrawLine(double theStartX, double theStartY, double theEndX, double theEndY, const Color& theColor, int theDrawMode);
 	void					FillRect(const Rect& theRect, const Color& theColor, int theDrawMode);
     void FillScanLinesWithCoverage(const Span* spans,int spanCount,const Color& color,int drawMode,
         const BYTE* coverage,int coverX,int coverY,int coverWidth,int coverHeight);
 	void					DrawTriangle(const TriVertex &p1, const TriVertex &p2, const TriVertex &p3, const Color &theColor, int theDrawMode);
-	void					DrawTriangleTex(const TriVertex &p1, const TriVertex &p2, const TriVertex &p3, const Color &theColor, int theDrawMode, Image *theTexture, bool blend = true);
-	void					DrawTrianglesTex(const TriVertex theVertices[][3], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx = 0, float ty = 0, bool blend = true);
+	void					DrawTriangleTex(const TriVertex &p1, const TriVertex &p2, const TriVertex &p3, const Color &theColor, int theDrawMode, Image *theTexture);
+	void					DrawTrianglesTex(const TriVertex theVertices[][3], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx = 0, float ty = 0);
 	void DrawTrianglesTexClipped(const TriVertex vertices[][3], int count,
 		const Color& color, int drawMode, Image* image, const Rect& clip,
-		float tx = 0, float ty = 0, bool blend = true);
-	void DrawTrianglesTex(std::span<const std::array<TriVertex,3>> theTriangles, const Color& theColor, int theDrawMode, Image* theTexture, float tx = 0, float ty = 0, bool blend = true);
+		float tx = 0, float ty = 0);
+	void DrawTrianglesTex(std::span<const std::array<TriVertex,3>> theTriangles, const Color& theColor, int theDrawMode, Image* theTexture, float tx = 0, float ty = 0);
 	void DrawTrianglesTex(std::span<const std::array<TriVertex,3>> triangles,
 		const Color& color, int drawMode, const TextureSource& source,
-		float tx = 0, float ty = 0, bool blend = true, const Rect* clip = nullptr);
-	void					DrawTrianglesTexStrip(const TriVertex theVertices[], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx = 0, float ty = 0, bool blend = true);
+		float tx = 0, float ty = 0, const Rect* clip = nullptr);
+	void					DrawTrianglesTexStrip(const TriVertex theVertices[], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx = 0, float ty = 0);
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
     void DrawQuadsTex(std::span<const std::array<TriVertex,4>> quads,const Color& color,
-        int drawMode,const TextureSource& source,float tx=0,float ty=0,bool blend=true,const Rect* clip=nullptr);
+        int drawMode,const TextureSource& source,float tx=0,float ty=0,const Rect* clip=nullptr);
 #endif
 	void					FillPoly(const Point theVertices[], int theNumVertices, const Rect *theClipRect, const Color &theColor, int theDrawMode, int tx, int ty);
 

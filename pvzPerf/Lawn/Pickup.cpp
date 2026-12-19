@@ -139,7 +139,7 @@ void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, Pick
     {
         float aPosX = mWidth * 0.5f;
         float aPosY = mHeight * 0.5f;
-        Reanimation* aSunReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? ReanimTimeDomain::Battle : ReanimTimeDomain::Visual));
+        Reanimation* aSunReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aSunReanim->mOverlayMatrix.m02 = mX + aPosX;
         aSunReanim->mOverlayMatrix.m12 = mY + aPosY;
         aSunReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -153,7 +153,7 @@ void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, Pick
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? ReanimTimeDomain::Battle : ReanimTimeDomain::Visual));
+        Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -168,7 +168,7 @@ void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, Pick
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? ReanimTimeDomain::Battle : ReanimTimeDomain::Visual));
+        Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -183,7 +183,7 @@ void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, Pick
 
         float aPosX = -3.0f;
         float aPosY = 4.0f;
-        Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? ReanimTimeDomain::Battle : ReanimTimeDomain::Visual));
+        Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -1098,12 +1098,15 @@ void Pickup::TryAutoCollectAfterLevelAward()
 void Pickup::Collect()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    if (mDead || (HasGift(mType) && mIsBeingCollected))
+    if (mDead || (mIsBeingCollected && (HasGift(mType) || IsSun())))
         return;
 
     if (!HasGift(mType) && mType != PICKUP_USABLE_SEED_PACKET)
         mOrigin = {mX, mY};
     mIsBeingCollected = true;
+    const int sunValue = GetSunValue();
+    if (sunValue && mBoard)
+        mBoard->mSunBeingCollected += sunValue;
 
     bool aIsEndlessAward = false;
     if ((mApp->IsEndlessIZombie(mApp->mGameMode) || mApp->IsEndlessScaryPotter(mApp->mGameMode)) && IsLevelAward())
@@ -1322,14 +1325,15 @@ void Pickup::Collect()
     mDisappearStartTimeNs = INT64_MAX;
     mFadeEndTimeNs = 0;
 
-    if (IsSun() && mBoard && !mBoard->HasConveyorBeltSeedBank())
+    if (sunValue && mBoard && !mBoard->HasConveyorBeltSeedBank())
     {
+        const int available = mBoard->AvailableSun();
         for (int i = 0; i < mBoard->mSeedBank->mNumPackets; i++)
         {
             SeedPacket* aSeedPacket = &mBoard->mSeedBank->mSeedPackets[i];
             int aCost = mBoard->GetCurrentPlantCost(aSeedPacket->mPacketType, aSeedPacket->mImitaterType);
-            int aSunProfit = mBoard->mSunMoney + mBoard->CountSunBeingCollected() - aCost;
-            if (aSunProfit >= 0 && aSunProfit < GetSunValue())
+            int aSunProfit = available - aCost;
+            if (aSunProfit >= 0 && aSunProfit < sunValue)
             {
                 aSeedPacket->FlashIfReady();
             }
@@ -1469,6 +1473,8 @@ void Pickup::Die()
 {
     TOD_ASSERT(!mBoard || mBoard->mCursorObject->mPickupID != (PickupID)mBoard->mPickups.DataArrayGetID(this));
 
+    if (!mDead && mIsBeingCollected && mBoard && IsSun())
+        mBoard->mSunBeingCollected -= GetSunValue();
     mDead = true;
     if (mBoard)
         mBoard->SetPickupDrawSlot(*this, false);

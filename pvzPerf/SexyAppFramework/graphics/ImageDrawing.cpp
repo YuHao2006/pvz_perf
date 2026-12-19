@@ -101,16 +101,16 @@ void Image::BltF(Image* theImage, float theX, float theY, const Rect& theSrcRect
 	if (IsGpuDrawTarget())
 	{
 		mRenderOwner->SelectDrawSurface(this);
-		FRect aClipRect(theClipRect.mX, theClipRect.mY, theClipRect.mWidth, theClipRect.mHeight);
-		FRect aDestRect(theX, theY, (float)theSrcRect.mWidth, (float)theSrcRect.mHeight);
-		FRect anIntersect = aDestRect.Intersection(aClipRect);
-		if (anIntersect.mWidth != aDestRect.mWidth || anIntersect.mHeight != aDestRect.mHeight)
-		{
-			if (anIntersect.mWidth != 0 && anIntersect.mHeight != 0)
-				mRenderOwner->BltClipF(theImage, theX, theY, theSrcRect, &theClipRect, theColor, theDrawMode);
-		}
+		const float right = theX + theSrcRect.mWidth, bottom = theY + theSrcRect.mHeight;
+		const int clipRight = theClipRect.mX + theClipRect.mWidth;
+		const int clipBottom = theClipRect.mY + theClipRect.mHeight;
+		if (theClipRect.mWidth <= 0 || theClipRect.mHeight <= 0 ||
+			theX >= clipRight || theY >= clipBottom || right <= theClipRect.mX || bottom <= theClipRect.mY)
+			return;
+		if (theX < theClipRect.mX || theY < theClipRect.mY || right > clipRight || bottom > clipBottom)
+			mRenderOwner->BltClipF(theImage, theX, theY, theSrcRect, &theClipRect, theColor, theDrawMode);
 		else
-			mRenderOwner->Blt(theImage, theX, theY, theSrcRect, theColor, theDrawMode, true);
+			mRenderOwner->Blt(theImage, theX, theY, theSrcRect, theColor, theDrawMode);
 		return;
 	}
 	FailNonScreen(DrawOperation::BltF);
@@ -127,34 +127,34 @@ void Image::BltRotated(Image* theImage, float theX, float theY, const Rect &theS
 	FailNonScreen(DrawOperation::BltRotated);
 }
 
-void Image::StretchBlt(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, bool fastStretch)
+void Image::StretchBlt(Image* theImage, const FRect& theDestRect, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode)
 {
 	if (IsGpuDrawTarget())
 	{
 		mRenderOwner->SelectDrawSurface(this);
-		mRenderOwner->StretchBlt(theImage, theDestRect, theSrcRect, &theClipRect, theColor, theDrawMode, fastStretch);
+		mRenderOwner->StretchBlt(theImage, theDestRect, theSrcRect, &theClipRect, theColor, theDrawMode);
 		return;
 	}
 	FailNonScreen(DrawOperation::StretchBlt);
 }
 
-void Image::BltMatrix(Image* theImage, float x, float y, const SexyMatrix3 &theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, bool blend)
+void Image::BltMatrix(Image* theImage, float x, float y, const SexyMatrix3 &theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect)
 {
 	if (IsGpuDrawTarget())
 	{
 		mRenderOwner->SelectDrawSurface(this);
-		mRenderOwner->BltTransformed(theImage, &theClipRect, theColor, theDrawMode, theSrcRect, theMatrix, blend, x, y, true);
+		mRenderOwner->BltTransformed(theImage, &theClipRect, theColor, theDrawMode, theSrcRect, theMatrix, x, y, true);
 		return;
 	}
 	FailNonScreen(DrawOperation::BltMatrix);
 }
 
-void Image::BltTrianglesTex(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color &theColor, int theDrawMode, float tx, float ty, bool blend)
+void Image::BltTrianglesTex(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color &theColor, int theDrawMode, float tx, float ty)
 {
 	if (IsGpuDrawTarget())
 	{
 		mRenderOwner->SelectDrawSurface(this);
-		mRenderOwner->DrawTrianglesTexClipped(theVertices, theNumTriangles, theColor, theDrawMode, theTexture, theClipRect, tx, ty, blend);
+		mRenderOwner->DrawTrianglesTexClipped(theVertices, theNumTriangles, theColor, theDrawMode, theTexture, theClipRect, tx, ty);
 		return;
 	}
 	FailNonScreen(DrawOperation::BltTrianglesTex);
@@ -171,12 +171,12 @@ void Image::BltMirror(Image* theImage, int theX, int theY, const Rect& theSrcRec
 	FailNonScreen(DrawOperation::BltMirror);
 }
 
-void Image::StretchBltMirror(Image* theImage, const Rect& theDestRectOrig, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, bool fastStretch)
+void Image::StretchBltMirror(Image* theImage, const FRect& theDestRectOrig, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode)
 {
 	if (IsGpuDrawTarget())
 	{
 		mRenderOwner->SelectDrawSurface(this);
-		mRenderOwner->StretchBlt(theImage, theDestRectOrig, theSrcRect, &theClipRect, theColor, theDrawMode, fastStretch, true);
+		mRenderOwner->StretchBlt(theImage, theDestRectOrig, theSrcRect, &theClipRect, theColor, theDrawMode, true);
 		return;
 	}
 	FailNonScreen(DrawOperation::StretchBltMirror);

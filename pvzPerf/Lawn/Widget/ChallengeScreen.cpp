@@ -581,7 +581,6 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
 void ChallengeScreen::Draw(Graphics* g)
 {
     mBackButton->mX = mApp->mScreenBounds.mX + 18;
-	g->mLinearBlend = true;
 	TodDrawChallengeBackground(g, mApp->mScreenBounds);
 
 	SexyString aTitleString = 

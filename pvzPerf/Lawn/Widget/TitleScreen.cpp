@@ -58,7 +58,6 @@ TitleScreen::~TitleScreen()
 //0x48D730
 void TitleScreen::Draw(Graphics* g)
 {
-	g->mLinearBlend = true;
 
 	if (mTitleState == TitleState::TITLESTATE_WAITING_FOR_FIRST_DRAW)
 	{
@@ -111,19 +110,19 @@ void TitleScreen::Draw(Graphics* g)
 		return;
 	}
 
-	int aLogoY;
+	float aLogoY;
 	if (mTitleStateCounter.Remaining(mTitleTimeNs) > Sexy::TicksToNs(60))
 	{
-		aLogoY = TodAnimateCurveNs(1'000'000'000, 600'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), -150, 10, Curves::EaseIn);
+		aLogoY = TodAnimateCurveNs(1'000'000'000, 600'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), -150.0f, 10.0f, Curves::EaseIn);
 	}
 	else
 	{
-		aLogoY = TodAnimateCurveNs(600'000'000, 500'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), 10, 15, Curves::Bounce);
+		aLogoY = TodAnimateCurveNs(600'000'000, 500'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), 10.0f, 15.0f, Curves::Bounce);
 	}
 	g->DrawImage(IMAGE_PVZ_LOGO, mWidth / 2 - IMAGE_PVZ_LOGO->mWidth / 2, aLogoY);
 
 	int aGrassX = mStartButton->mX;
-	int aGrassY = mStartButton->mY - 17;
+	const float aGrassY = mStartButton->mY + mStartButton->mDrawOffsetY - 17;
 	g->DrawImage(IMAGE_LOADBAR_DIRT, aGrassX, aGrassY + 18);
 
 	if (mCurBarWidth >= mTotalBarWidth)
@@ -240,16 +239,16 @@ void TitleScreen::Update()
 
 	float aLoadingPercent = (aCurrentProgress - mBarStartProgress) / (1 - mBarStartProgress);
 
-	int aButtonY;
+	float aButtonY;
 	if (mTitleStateCounter.Remaining(mTitleTimeNs) > Sexy::TicksToNs(10))
 	{
-		aButtonY = TodAnimateCurveNs(600'000'000, 100'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), 650, 534, Curves::EaseIn);
+		aButtonY = TodAnimateCurveNs(600'000'000, 100'000'000, mTitleStateCounter.Remaining(mTitleTimeNs), 650.0f, 534.0f, Curves::EaseIn);
 	}
 	else
 	{
-		aButtonY = TodAnimateCurveNs(100'000'000, 0, mTitleStateCounter.Remaining(mTitleTimeNs), 534, 529, Curves::Bounce);
+		aButtonY = TodAnimateCurveNs(100'000'000, 0, mTitleStateCounter.Remaining(mTitleTimeNs), 534.0f, 529.0f, Curves::Bounce);
 	}
-	mStartButton->Resize(mStartButton->mX, aButtonY, mTotalBarWidth, mStartButton->mHeight);
+	mStartButton->MoveF(mStartButton->mX, aButtonY);
 
 	if (mTitleStateCounter.Pending(mTitleTimeNs))
 	{
@@ -377,7 +376,7 @@ void TitleScreen::Update()
 			}
 			float aPosX = aTriggerPoint[i] + 225.0f;
 			float aPosY = 511.0f;
-			Reanimation* aSproutReanim = mApp->AddReanimation(aPosX, aPosY, BoardDrawPlacement::BeforeBackdrop(), aReanimType, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
+			Reanimation* aSproutReanim = mApp->AddReanimation(aPosX, aPosY, BoardDrawPlacement::BeforeBackdrop(), aReanimType, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 			aSproutReanim->ApplyRate(18.0f);
 			aSproutReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 

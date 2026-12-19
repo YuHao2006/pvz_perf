@@ -117,7 +117,7 @@ public:
     virtual void                KeyDown(KeyCode theKey);
     virtual void                KeyChar(char theChar);
     virtual void                MouseDown(int x, int y, int theClickCount);
-    void                        TrackButton(DialogButton* theButton, ReanimTrackId theTrackId, float theOffsetX, float theOffsetY);
+    void                        TrackButton(DialogButton* theButton, int aTrackIndex, float theOffsetX, float theOffsetY);
     void                        SyncButtons();
     void                        AddTrophySparkle();
     void                        ClickedAdventure();

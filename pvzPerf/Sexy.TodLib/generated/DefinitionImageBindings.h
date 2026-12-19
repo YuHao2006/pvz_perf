@@ -430,7 +430,7 @@ inline constexpr std::array<Extent, 161> Extents{{
     {"compiled/atlases/projectile_splat.atlas.png", 45u, 63u},
     {"compiled/atlases/projectiles.atlas.png", 221u, 140u},
     {"compiled/atlases/puff_spores.atlas.png", 57u, 29u},
-    {"compiled/atlases/rain_splash.atlas.png", 163u, 30u},
+    {"compiled/atlases/rain_splash.atlas.png", 89u, 32u},
     {"compiled/atlases/rising_dirt.atlas.png", 75u, 212u},
     {"compiled/atlases/screen_flash.atlas.png", 478u, 258u},
     {"compiled/atlases/selector_clouds.atlas.png", 1856u, 1533u},

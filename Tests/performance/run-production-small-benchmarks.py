@@ -74,7 +74,7 @@ def main():
             "damage_range", "flower_pot_height", "seed_cost_tail", "store_priced_items"
         } if kind != "structure" else {
             "tracks_scan_0pct", "tracks_mask_0pct", "tracks_scan_5pct", "tracks_mask_5pct",
-            "groups_all_18", "groups_occupied", "zombies_actual_pool_1024", "zombies_actual_row_171",
+            "door_scan", "door_intervals", "zombies_actual_pool_1024", "zombies_actual_row_171",
             "plants_actual_pool_48", "plants_actual_bucket_48"
         }
         if kind == "retail":

@@ -50,7 +50,7 @@ Image* RenderInterface::CreateRenderImage(int, int) { throw std::runtime_error("
 GpuTexture* RenderInterface::CreateImageTexture(Image*) { throw std::runtime_error("unexpected upload"); }
 void RenderInterface::SelectDrawSurface(Image*) { throw std::runtime_error("unexpected draw surface"); }
 void RenderInterface::FillRect(const Rect&, const Color&, int) { throw std::runtime_error("unexpected rendering"); }
-void RenderInterface::StretchBlt(Image*, const Rect&, const Rect&, const Rect*, const Color&, int, bool, bool)
+void RenderInterface::StretchBlt(Image*, const FRect&, const Rect&, const Rect*, const Color&, int, bool)
 {
     throw std::runtime_error("unexpected rendering");
 }

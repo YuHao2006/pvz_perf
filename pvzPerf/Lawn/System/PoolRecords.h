@@ -20,7 +20,7 @@ template<class T> inline constexpr size_t PoolRecordBytes = 0;
 template<> inline constexpr size_t PoolRecordBytes<TodParticle> = 76;
 template<> inline constexpr size_t PoolRecordBytes<TodParticleEmitter> = 98;
 template<> inline constexpr size_t PoolRecordBytes<TodParticleCluster> = 20;
-template<> inline constexpr size_t PoolRecordBytes<Reanimation> = 197;
+template<> inline constexpr size_t PoolRecordBytes<Reanimation> = 188;
 template<> inline constexpr size_t PoolRecordBytes<Projectile> = 105;
 template<> inline constexpr size_t PoolRecordBytes<LawnMower> = 62;
 template<> inline constexpr size_t PoolRecordBytes<Plant> = 215;
@@ -83,8 +83,7 @@ public:
 
 template<bool Reading, class T>
 void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nullptr,
-    Plant::MagnetPool* detachedMagnets = nullptr, std::int64_t sampleTime = 0,
-    ReanimationHolder* owner = nullptr)
+    Plant::MagnetPool* detachedMagnets = nullptr, std::int64_t sampleTime = 0)
 {
     using Type = std::remove_const_t<T>;
     // These clocks may belong to a visual timeline that restarts on load.
@@ -170,28 +169,24 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
     }
     else if constexpr (std::is_same_v<Type, Reanimation>)
     {
-        auto domain = ReanimTimeDomain::Visual;
         int order = 0;
         if constexpr (!Reading)
-        {
             order = value.LegacyPlacementOrder();
-            if (owner) domain = owner->mTimeDomains[owner->mReanimations.DataArrayIndexOf(&value)];
-        }
         fields(value.mReanimationType, value.mVariant, value.mStartTimeNs, value.mFramePeriodNs,
             value.mPeriodNs, value.mCycleCrossings, value.mLastFrameNs, value.mRootDisplacement,
             value.mFrameAgeNs, value.mCurrentFrame, value.mAnimRate, value.mPlaybackGeneration,
             value.mLoopType, value.mFrameStart, value.mFrameCount, value.mFrameBasePose, value.mLoopCount,
             value.mOverlayMatrix, value.mColorOverride, value.mExtraAdditiveColor, value.mExtraOverlayColor,
-            order, value.mFilterEffect, value.mDead, value.mIsAttachment,
-            value.mEnableExtraAdditiveDraw, value.mEnableExtraOverlayDraw, value.mHasLastFrame, domain);
+            order, value.mFilterEffect, value.mDead,
+            value.mEnableExtraAdditiveDraw, value.mEnableExtraOverlayDraw, value.mHasLastFrame);
         if constexpr (Reading)
         {
             const bool full = value.mLoopType == REANIM_LOOP_FULL_LAST_FRAME ||
                 value.mLoopType == REANIM_PLAY_ONCE_FULL_LAST_FRAME ||
                 value.mLoopType == REANIM_PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD;
-            if (value.mFrameCount < 0 || value.mFramePeriodNs <= 0 || value.mPeriodNs <= 0 ||
-                value.mPeriodNs % value.mFramePeriodNs || static_cast<unsigned>(domain) > 1)
-                throw std::runtime_error("Invalid animation duration or domain");
+            if (value.mFramePeriodNs <= 0 || value.mPeriodNs <= 0 ||
+                value.mPeriodNs % value.mFramePeriodNs)
+                throw std::runtime_error("Invalid animation duration");
             const int intervals = std::max(1, full ? value.mFrameCount : value.mFrameCount - 1);
             if (value.mPeriodNs / value.mFramePeriodNs != intervals ||
                 value.mCurrentFrame < 0 || value.mCurrentFrame > intervals ||
@@ -201,7 +196,6 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 throw std::runtime_error("Invalid saved animation cursor");
             value.mRootFrameScale = full ? 1.0 : double(value.mFrameCount) / intervals;
             value.SetBoardDrawOrder(order);
-            if (owner) owner->mTimeDomains[owner->mReanimations.DataArrayIndexOf(&value)] = domain;
         }
     }
     else if constexpr (std::is_same_v<Type, LawnMower>)
@@ -402,6 +396,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             if (type == ZOMBIE_BUNGEE)
                 payload(value.mBungee.mTargetCol, value.mBungee.mTargetPlantID,
                     value.mBungee.mHitUmbrella, value.mBungee.mBungeeDrawPhase);
+            else if (type == ZOMBIE_DOOR) payload(value.mDoorRegripped);
             else if (Zombie::HasExtraHead(type)) payload(value.mSpecialHeadID);
             else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT) payload(value.mFlatTires);
             else if (type == ZOMBIE_DANCER || type == ZOMBIE_BOBSLED) payload(value.mFollowerZombieID);
@@ -420,6 +415,15 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 value.mIceTrapEndTimeNs, value.mYuckyFaceStartTimeNs, value.mShotFlashEndTimeNs,
                 value.mShieldFlashEndTimeNs, value.mShieldRecoilEndTimeNs,
                 value.mRootOriginX, value.mRootBindingGeneration, value.mRootScale);
+            if constexpr (Reading)
+            {
+                // Equipment intervals and the door's union member belong to a specific zombie.
+                if (value.mShieldType != SHIELDTYPE_NONE &&
+                    !(type == ZOMBIE_DOOR && value.mShieldType == SHIELDTYPE_DOOR) &&
+                    !(type == ZOMBIE_NEWSPAPER && value.mShieldType == SHIELDTYPE_NEWSPAPER) &&
+                    !(type == ZOMBIE_LADDER && value.mShieldType == SHIELDTYPE_LADDER))
+                    throw std::runtime_error("Invalid shield for zombie type");
+            }
             for (auto* motion : {&value.mVelocityX, &value.mVelocityY, &value.mAltitudeMotion})
                 fields(motion->origin, motion->startTimeNs, motion->rate, motion->bound);
         }

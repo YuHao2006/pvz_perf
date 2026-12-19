@@ -562,6 +562,7 @@ void WidgetContainer::DrawAll(ModalFlags* theFlags, Graphics* g)
 
 	AutoModalFlags anAutoModalFlags(theFlags, mWidgetFlagsMod);
 	
+	g->TranslateF(mDrawOffsetX, mDrawOffsetY);
 	if ((mClip) && (theFlags->GetFlags() & WIDGETFLAGS_CLIP))
 		g->ClipRect(0, 0, mWidth, mHeight);
 

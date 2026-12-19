@@ -243,8 +243,18 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
 	if (bytes.size() < freeBytes)
 		return false;
 	if constexpr (!std::is_same_v<T, AttachEffect>)
-		if (bytes.size() != freeBytes + live * (4 + Dat64Layout<T>::Size()))
+	{
+		const size_t recordsEnd = freeBytes + live * (4 + Dat64Layout<T>::Size());
+		if (bytes.size() < recordsEnd) return false;
+		if constexpr (std::is_same_v<T, Reanimation>)
+		{
+			const size_t tail = bytes.size() - recordsEnd;
+			if (tail % sizeof(std::uint16_t) || tail / sizeof(std::uint16_t) > live)
+				return false;
+		}
+		else if (bytes.size() != recordsEnd)
 			return false;
+	}
 
 	// Ordinary arrays must partition the used range into free and live slots.
 	std::vector<bool> seen(freeBytes ? used : 0);
@@ -327,11 +337,27 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
 			bytes = bytes.subspan(Dat64Layout<T>::Size());
 		}
 	}
+	// The remaining bytes of the animation pool are the ordered scene slots.
+	// The free stack and records above already partition [0, used).
+	if constexpr (std::is_same_v<T, Reanimation>)
+	{
+		unsigned first = 0;
+		while (!bytes.empty())
+		{
+			std::uint16_t slot;
+			std::memcpy(&slot, bytes.data(), sizeof(slot));
+			if (slot < first || slot >= used || (freeBytes && seen[slot]))
+				return false;
+			first = slot + 1;
+			bytes = bytes.subspan(sizeof(slot));
+		}
+	}
 	return bytes.empty();
 }
 
 template<class T, unsigned Capacity, unsigned MaxRun, PoolTrimPolicy Policy>
-void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun, Policy>& pool, unsigned live, std::span<const std::int64_t> particleTimes)
+void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun, Policy>& pool, unsigned live, std::span<const std::int64_t> particleTimes,
+    std::span<const std::uint16_t> sceneSlots)
 {
 	const size_t freeBytes = FreeStackBytes<T>(pool.AllocationEnd(), live);
 	size_t length = freeBytes;
@@ -350,6 +376,8 @@ void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun, Policy>&
 	}
 	else
 		length += live * (4 + Dat64Layout<T>::Size());
+	if constexpr (std::is_same_v<T, Reanimation>)
+		length += sceneSlots.size_bytes();
 
 	auto bytes = SyncRecordBlock(context, length);
 	if (context.mFailed)
@@ -378,6 +406,14 @@ void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun, Policy>&
 			out += Dat64Layout<T>::Size();
 		}
 	}
+	if constexpr (std::is_same_v<T, Reanimation>)
+	{
+		if (!sceneSlots.empty())
+		{
+			std::memcpy(out, sceneSlots.data(), sceneSlots.size_bytes());
+			out += sceneSlots.size_bytes();
+		}
+	}
 	TOD_ASSERT(out == bytes.data() + length);
 }
 
@@ -403,7 +439,10 @@ void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun,
 	context.SyncUint(live);
 	if (!context.mReading)
 	{
-		WritePool(context, pool, live, particleTimes);
+		std::span<const std::uint16_t> sceneSlots;
+		if constexpr (std::is_same_v<T, Reanimation>)
+			sceneSlots = board->mApp->mEffectSystem->mReanimationHolder->IndependentSlots();
+		WritePool(context, pool, live, particleTimes, sceneSlots);
 		return;
 	}
 
@@ -466,14 +505,26 @@ void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun,
 				std::memcpy(&id, in, 4);
 				in += 4;
 				T* item = pool.DataArrayPrepareItemForLoad(id & DATA_ARRAY_INDEX_MASK, id);
-				if constexpr (std::is_same_v<T, Reanimation>)
-					Dat64Layout<T>::Read(*item, in, gEffectSystem ? gEffectSystem->mReanimationHolder.get() : nullptr);
-                else if constexpr (std::is_same_v<T, Zombie> || std::is_same_v<T, Plant> ||
+				if constexpr (std::is_same_v<T, Zombie> || std::is_same_v<T, Plant> ||
                                    std::is_same_v<T, Pickup> || std::is_same_v<T, GridItem>)
-                    ReadSaveRecord(*item, in, nullptr, board);
+                    ReadSaveRecord(*item, in, board);
 				else
 					Dat64Layout<T>::Read(*item, in);
 				in += Dat64Layout<T>::Size();
+			}
+			if constexpr (std::is_same_v<T, Reanimation>)
+			{
+				auto& holder = *board->mApp->mEffectSystem->mReanimationHolder;
+				const auto* end = context.mBuffer.GetDataPtr() + context.mBuffer.mReadBitPos / 8;
+				while (in < end)
+				{
+					std::uint16_t slot;
+					std::memcpy(&slot, in, sizeof(slot));
+					in += sizeof(slot);
+					if (pool[slot].mDead)
+						throw std::runtime_error("Dead animation in scene index");
+					holder.ReturnToScene(pool[slot]);
+				}
 			}
 		}
 		catch (...)
@@ -484,11 +535,11 @@ void SyncDat64DataArray(SaveGameContext& context, DataArray<T, Capacity, MaxRun,
 	}
 }
 
-// One mask byte per track. The six groups follow in mask order. A default
+// One mask byte per track. The five fields follow in mask order. A default
 // track needs no payload, including its default blend pose and white color.
 enum TrackField : unsigned
 {
-	Blend = 1, Shake = 2, Attached = 4, Group = 8, Tint = 16, Options = 32
+	Blend = 1, Shake = 2, Attached = 4, Tint = 8, Options = 16
 };
 
 unsigned TrackMask(const ReanimatorTrackInstance& track)
@@ -500,7 +551,6 @@ unsigned TrackMask(const ReanimatorTrackInstance& track)
 		std::bit_cast<unsigned>(track.mShakeY))
 		mask |= Shake;
 	if (track.mAttachmentID != ATTACHMENTID_NULL) mask |= Attached;
-	if (track.mRenderGroup != RENDER_GROUP_NORMAL) mask |= Group;
 	if (track.mTrackColor != Color::White) mask |= Tint;
 	if (track.mIgnoreClipRect || !track.mTruncateDisappearingFrames ||
 		track.mIgnoreColorOverride || track.mIgnoreExtraAdditiveColor)
@@ -511,7 +561,7 @@ unsigned TrackMask(const ReanimatorTrackInstance& track)
 size_t TrackBytes(unsigned mask)
 {
 	return ((mask & Blend) ? 48 : 0) + ((mask & Shake) ? 12 : 0) +
-		((mask & Attached) ? 4 : 0) + ((mask & Group) ? 4 : 0) +
+		((mask & Attached) ? 4 : 0) +
 		((mask & Tint) ? 16 : 0) + ((mask & Options) ? 1 : 0);
 }
 
@@ -544,7 +594,6 @@ bool SyncTrackFields(ReanimatorTrackInstance& track, unsigned mask, LegacyByte*&
 		field(track.mShakeY);
 	}
 	if (mask & Attached) field(track.mAttachmentID);
-	if (mask & Group) field(track.mRenderGroup);
 	if (mask & Tint) field(track.mTrackColor);
 	if (mask & Options)
 	{
@@ -575,7 +624,7 @@ void SyncDat64TrackInstances(SaveGameContext& context, ReanimatorTrackInstance* 
 	{
 		if (!context.mReading)
 			masks[i] = static_cast<LegacyByte>(TrackMask(tracks[i]));
-		if (masks[i] > 63)
+		if (masks[i] > (Blend | Shake | Attached | Tint | Options))
 		{
 			context.mFailed = true;
 			return;
@@ -786,14 +835,17 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 		ReanimatorEnsureDefinitionLoaded(theReanimation->mReanimationType, true);
 	auto* aDefinition = &gReanimatorDefArray[type];
 	if ((!theContext.mReading && theReanimation->Definition() != aDefinition) ||
-		theReanimation->mVariant >= Reanimation::AppearanceStateCount(theReanimation->mReanimationType, *aDefinition))
+		!theReanimation->ValidAppearance())
 	{
 		theContext.mFailed = true;
 		return;
 	}
 
 	const int aTrackCount = aDefinition->mTracks.count;
-	if (aTrackCount < 0 || static_cast<size_t>(aTrackCount) >
+	if (aTrackCount < 0 ||
+        theReanimation->mFrameStart + theReanimation->mFrameCount >
+            (aTrackCount ? aDefinition->mTracks.tracks[0].mTransforms.count : 0) ||
+        static_cast<size_t>(aTrackCount) >
 		static_cast<size_t>(INT_MAX) / sizeof(ReanimatorTrackInstance))
 	{
 		theContext.mFailed = true;
@@ -939,7 +991,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         if (theContext.mReading)
         {
             theBoard->mPlants.DataArrayFreeAll();
-            theBoard->mPickups.DataArrayFreeAll();
+            theBoard->ClearPickups();
         }
         auto& magnets = theBoard->mMagnetItems;
         if (theContext.mReading)
@@ -981,7 +1033,10 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
             }
         }
         else WriteEmitterBlocks(theContext, holder, particleTimes);
-		SyncDat64DataArray(theContext, theBoard->mApp->mEffectSystem->mReanimationHolder->mReanimations);
+		auto& animations = *theBoard->mApp->mEffectSystem->mReanimationHolder;
+		if (theContext.mReading)
+			animations.ClearIndexes();
+		SyncDat64DataArray(theContext, animations.mReanimations, {}, theBoard);
 		SyncDat64DataArray(theContext, theBoard->mApp->mEffectSystem->mAttachmentHolder->mAttachments);
         for (auto& boss : theBoard->mZomBossStates)
             if (boss.boardSlotInUse)
@@ -1130,11 +1185,11 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 		return; // A failed partial read must still leave owner pointers repaired.
 	auto& aHolder = *theBoard->mApp->mEffectSystem->mReanimationHolder;
 	aHolder.mBattleTimeNs = static_cast<std::int64_t>(theBoard->mLevelTimeNs);
-	Reanimation* aReanimation = nullptr;
-	for (unsigned cursor = 0; aHolder.mReanimations.IterateNext(cursor, aReanimation);)
-		if (aReanimation->Definition() && aReanimation->mReanimationHolder == &aHolder)
-			aReanimation->RebaseTime(aHolder.mTimeDomains[aHolder.mReanimations.DataArrayIndexOf(aReanimation)] == ReanimTimeDomain::Battle
-				? aHolder.mBattleTimeNs : aHolder.mVisualTimeNs);
+	// Battle owners resume at the saved level timestamp. Only independent
+	// animations must move to the new process's visual clock.
+	aHolder.ForEachIndependent([&](unsigned, Reanimation& animation) {
+		animation.RebaseTime(aHolder.mVisualTimeNs);
+	});
 }
 
 namespace
@@ -1358,12 +1413,12 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
     // Restored effects already belong to the saved Board clock, including
     // loading into the Continue/chooser UI. Never replay the first-new intro.
     theBoard->mPoolIntroVisual = false;
+    theBoard->mProgressMeterRemainder = 0;
 	theBoard->RebuildPlantCellBucket();  // 格桶为派生索引不进存档，装载验收后重建
 	if (!theBoard->RebuildZombieRowBucket())
 		return false;
     theBoard->RebuildPickupDrawOrder();
     theBoard->mApp->mEffectSystem->mParticleHolder->RebuildBoardDrawSlots();
-    theBoard->mApp->mEffectSystem->mReanimationHolder->RebuildBoardDrawSlots();
     theBoard->RebuildGridItemCells();
 	// 关卡放行门（与 LawnApp::StartPlaying 同语义，2026-10-09 用户规格
 	// "加载界面卡住不放行，首绘路径不得存在"）：存档恢复是另一条进玩游

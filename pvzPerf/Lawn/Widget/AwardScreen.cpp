@@ -334,7 +334,6 @@ void AwardScreen::Draw(Graphics* g)
 	aGraphics.mTransX += mX - anOldX;
 	aGraphics.mTransY += mY - anOldY;
 	g = &aGraphics;
-	g->mLinearBlend = true;
 
 	int aLevel = mApp->mPlayerInfo->mLevel;
 	if (!mShowingAchievements && !IsPaperNote() && mAwardType != AWARD_ACHIEVEMENTONLY)
@@ -478,7 +477,7 @@ void AwardScreen::Update()
 				mAchievementItems[i].mY = TodAnimateCurveNs(
 					std::int64_t(mAchievementItems[i].mStartAnimTime) * 10'000'000,
 					std::int64_t(mAchievementItems[i].mEndAnimTime) * 10'000'000,
-					mWidgetTimeNs, mAchievementItems[i].mStartY, mAchievementItems[i].mDestY, Curves::EaseInOut);
+					mWidgetTimeNs, float(mAchievementItems[i].mStartY), float(mAchievementItems[i].mDestY), Curves::EaseInOut);
 			}
 
 			if (!mAchievementItems.empty() && mAchievementItems[mAchievementItems.size() - 1].mY == mAchievementItems[mAchievementItems.size() - 1].mDestY) {
@@ -663,13 +662,15 @@ void AwardScreen::DrawAchievements(Graphics* g) {
 
 		const TextureRegion& aIcon=AchievementsAtlas::Icons[mAchievementItems[i].mId];
 		const Rect aSrcRect(0,0,aIcon.mWidth,aIcon.mHeight);
-		Rect aDestRect = Rect(220, mAchievementItems[i].mY + 10, 70, 70);
-		Rect aTextRect = Rect(300, mAchievementItems[i].mY + 20, 300, 60);
+		Graphics item(*g);
+		item.mTransY += mAchievementItems[i].mY;
+		Rect aDestRect(220, 10, 70, 70);
+		Rect aTextRect(300, 20, 300, 60);
 
-		DrawAtlasImage(g,aTexture,aIcon,aDestRect,aSrcRect);
+		DrawAtlasImage(&item,aTexture,aIcon,aDestRect,aSrcRect);
 
-		TodDrawString(g, aAchievementName, 450, mAchievementItems[i].mY + 25, FONT_DWARVENTODCRAFT15, Color(224, 187, 98), DS_ALIGN_CENTER);
-		TodDrawStringWrapped(g, aAchievementDesc, aTextRect, FONT_DWARVENTODCRAFT12, Color(255, 255, 255), DS_ALIGN_CENTER_VERTICAL_MIDDLE);
+		TodDrawString(&item, aAchievementName, 450, 25, FONT_DWARVENTODCRAFT15, Color(224, 187, 98), DS_ALIGN_CENTER);
+		TodDrawStringWrapped(&item, aAchievementDesc, aTextRect, FONT_DWARVENTODCRAFT12, Color(255, 255, 255), DS_ALIGN_CENTER_VERTICAL_MIDDLE);
 	}
 }
 

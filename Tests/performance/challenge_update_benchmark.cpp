@@ -140,9 +140,9 @@ void BeforeChallenge::UpdateBefore(std::uint64_t theLevelDeltaNs)
 	}
 
 	Reanimation* aReanim = mApp->ReanimationTryToGet(mReanimChallenge);
-	if (aReanim && aReanim->mIsAttachment)
+	if (aReanim && !aReanim->mReanimationHolder->IsIndependent(*aReanim))
 	{
-		aReanim->UpdateAt((mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+		aReanim->UpdateAt(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 	}
 }
 

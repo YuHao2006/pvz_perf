@@ -23,16 +23,19 @@ public:
 	WidgetContainer*		mParent;
 
 	bool					mUpdateIteratorModified;
+	bool					mDirty;
+	bool					mHasAlpha;
+	bool					mClip;
 	WidgetList::iterator	mUpdateIterator;
 	std::uint64_t			mLastManagerPass;
 	std::int64_t			mWidgetTimeNs;
-	bool					mDirty;
+	// Hit testing stays on the integer layout. Children inherit this draw-only offset.
+	float                   mDrawOffsetX = 0;
+	float                   mDrawOffsetY = 0;
 	int						mX;
 	int						mY;
 	int						mWidth;
 	int						mHeight;
-	bool					mHasAlpha;
-	bool					mClip;
 	FlagsMod				mWidgetFlagsMod;
 	int						mPriority;
 	int						mZOrder;

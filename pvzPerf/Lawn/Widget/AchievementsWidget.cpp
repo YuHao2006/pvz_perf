@@ -1,5 +1,6 @@
 // @Patoke: implement file
 #include "AchievementsWidget.h"
+#include <algorithm>
 #include "Lawn/Board.h"
 #include "GameButton.h"
 #include "GameSelector.h"
@@ -69,7 +70,7 @@ AchievementsWidget::AchievementsWidget(LawnApp* theApp) {
 	mScrollValue = 0;
 	mDefaultScrollValue = 3000.0f;
 	mScrollDecay = 10000.0f;
-	mScrollRemainderY = 0.0f;
+
 	mDidPressMoreButton = false;
 	const TextureRegion& aRock=AchievementsAtlas::Images[static_cast<unsigned>(AchievementSprite::ACHEESEMENTS_MORE_ROCK)];
 	mMoreRockRect = Rect(710,470,aRock.mWidth-25,aRock.mHeight-50);
@@ -84,32 +85,18 @@ AchievementsWidget::~AchievementsWidget() {
 void AchievementsWidget::Update() {
     if(mTouchScroll.pressed || mTouchScroll.velocity!=0) {
         mTouchScroll.Advance(ScrollTimeNs(),2*mApp->mHeight+50-mHeight,static_cast<float>(mApp->mHeight));
-        Move(mX,FloatRoundToInt(mTouchScroll.position));MarkDirty();return;
+        MoveF(mX, mTouchScroll.position);
+        MarkDirty();
+        return;
     }
 	if (mScrollValue <= 0)
 		return;
 
 	const float aSeconds = static_cast<float>(Sexy::gUpdateIntervalNs) * 1.0e-9f;
 	mScrollValue = std::max(0.0f, std::min(mScrollValue, mDefaultScrollValue) - mScrollDecay * aSeconds);
-	const float aDisplacement = mScrollRemainderY + mScrollValue * mScrollDirection * aSeconds;
-	const int aPixels = FloatRoundToInt(aDisplacement);
-	mScrollRemainderY = aDisplacement - aPixels;
-	int aNewY = mY + aPixels;
-	if (aNewY >= mApp->mHeight)
-	{
-		aNewY = mApp->mHeight;
-		mScrollRemainderY = 0.0f;
-	}
-
-	int aMaxScroll = 2 * mApp->mHeight + 50 - mHeight;
-	if (aNewY <= aMaxScroll)
-	{
-		aNewY = aMaxScroll;
-		mScrollRemainderY = 0.0f;
-	}
-
-	// Mouse events and hit rectangles are already in this widget's local frame.
-	Move(mX, aNewY);
+	const float nextY = mY + mDrawOffsetY + mScrollValue * mScrollDirection * aSeconds;
+	const float minY = 2 * mApp->mHeight + 50 - mHeight;
+	MoveF(mX, std::clamp(nextY, minY, float(mApp->mHeight)));
 }
 
 // GOTY @Patoke: 0x401160
@@ -240,7 +227,7 @@ void AchievementsWidget::MouseUp(int x, int y, int theClickCount) {
 		mScrollValue = 0;
 		mDidPressMoreButton = false;
 		Move(mX, mApp->mHeight);
-		mScrollRemainderY = 0.0f;
+
 		mApp->mGameSelector->SlideTo(-mX, 0);
 		mApp->mGameSelector->mWidgetManager->SetFocus(mApp->mGameSelector);
 		return;
@@ -280,7 +267,7 @@ const void* AchievementsWidget::TouchHitTest(int,int) { return this; }
 void AchievementsWidget::TouchBegan(const TouchEvent& event) {
     if(mTouchScroll.pressed)return;
     const auto origin=GetAbsPos();
-    mScrollValue=0;mScrollRemainderY=0;mTouchScroll.position=static_cast<float>(mY);
+    mScrollValue=0;mTouchScroll.position=mY + mDrawOffsetY;
     mTouchPressX=event.x;mTouchPressY=event.y;
     mTouchScroll.Begin(event.id,event.x+origin.mX,event.y+origin.mY,ScrollTimeNs());
     MouseDown(event.x,event.y,1);
@@ -290,7 +277,8 @@ void AchievementsWidget::TouchMoved(const TouchEvent& event) {
     const auto origin=GetAbsPos();
     mTouchScroll.Move(event.id,event.x+origin.mX,event.y+origin.mY,ScrollTimeNs(),
                       2*mApp->mHeight+50-mHeight,static_cast<float>(mApp->mHeight));
-    Move(mX,FloatRoundToInt(mTouchScroll.position));MarkDirty();
+    MoveF(mX, mTouchScroll.position);
+    MarkDirty();
 }
 void AchievementsWidget::TouchEnded(const TouchEvent& event) {
     if(!mTouchScroll.pressed || mTouchScroll.touchId!=event.id)return;

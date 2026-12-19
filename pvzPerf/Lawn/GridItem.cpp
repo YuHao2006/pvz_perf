@@ -22,7 +22,9 @@ using namespace Sexy;
 void GridItem::ResetTypeState(GridItemType type)
 {
     mGridItemType = type;
-    if (type == GRIDITEM_STINKY)
+    if (type == GRIDITEM_PORTAL_CIRCLE || type == GRIDITEM_PORTAL_SQUARE)
+        mPartnerPortalID = 0;
+    else if (type == GRIDITEM_STINKY)
     {
         if (!mApp || !mApp->mZenGarden)
             throw std::logic_error("Missing garden for Stinky");
@@ -492,8 +494,8 @@ void GridItem::OpenPortal()
             aXPos -= 4.0f;
             aReanimType = ReanimationType::REANIM_PORTAL_SQUARE;
         }
-        aPortalReanim = mApp->AddReanimation(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
-        aPortalReanim->SetAttachment(true);
+        aPortalReanim = mApp->AddReanimation(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+        aPortalReanim->mReanimationHolder->TakeForOwner(*aPortalReanim);
         mGridItemReanimID = mApp->ReanimationGetID(aPortalReanim);
     }
     else
@@ -509,7 +511,7 @@ void GridItem::OpenPortal()
         mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     }
 
-    aPortalReanim->PlayReanim(ReanimTrackId::anim_appear, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
+    aPortalReanim->PlayReanim(ReanimActions::Portal::anim_appear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
     mApp->PlayFoley(FoleyType::FOLEY_PORTAL);
 }
 
@@ -520,7 +522,7 @@ void GridItem::ClosePortal()
     if (aPortalReanim)
     {
         // 1073 0045167B passes "anim_dissapear"; this is a live closing track.
-        aPortalReanim->PlayReanim(ReanimTrackId::anim_dissapear, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
+        aPortalReanim->PlayReanim(ReanimActions::Portal::anim_dissapear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
     }
 
     TodParticleCluster* aPortalParticle = mApp->ParticleTryToGet(mGridItemParticleID);
@@ -552,7 +554,7 @@ void GridItem::UpdatePortal()
     }
     else if (aPortalReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aPortalReanim->mLoopCount > 0)
     {
-        aPortalReanim->PlayReanim(ReanimTrackId::anim_pulse, ReanimLoopType::REANIM_LOOP, 0, 12.0f);
+        aPortalReanim->PlayReanim(ReanimActions::Portal::anim_pulse(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_LOOP, 0, 12.0f);
 
         ParticleEffect aEffect = ParticleEffect::PARTICLE_PORTAL_CIRCLE;
         float aXPos = mGridX * 80.0f + 13.0f;
@@ -591,8 +593,8 @@ void GridItem::UpdateScaryPot()
         (revealed || mTransparencyTimeNs > static_cast<std::int64_t>(mBoard->mLevelTimeNs)))
     {
         auto* sun = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
-            ReanimationType::REANIM_SUN, mBoard->mLevelTimeNs, ReanimTimeDomain::Battle);
-        sun->SetAttachment(true);
+            ReanimationType::REANIM_SUN, mBoard->mLevelTimeNs);
+        sun->mReanimationHolder->TakeForOwner(*sun);
         sun->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         sun->ApplyRate(6.0f);
         sun->mOverlayMatrix.m00 = 0.5f;
@@ -614,14 +616,9 @@ void GridItem::Update()
     Reanimation* aGridItemReanim = mApp->ReanimationTryToGet(mGridItemReanimID);
     if (aGridItemReanim)
     {
-        // Stinky owns visual time across garden visits. Other grid items follow
-        // their Board when its intro transitions into battle simulation.
-        const auto domain = mGridItemType == GridItemType::GRIDITEM_STINKY
-            ? ReanimTimeDomain::Visual : mBoard->AnimationTimeDomain();
-        const auto nowNs = domain == ReanimTimeDomain::Battle
-            ? static_cast<std::int64_t>(mBoard->mLevelTimeNs)
-            : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        mApp->mEffectSystem->mReanimationHolder->BindAnimationTime(*aGridItemReanim, domain, nowNs);
+        const auto nowNs = mGridItemType == GridItemType::GRIDITEM_STINKY
+            ? mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs
+            : static_cast<std::int64_t>(mBoard->mLevelTimeNs);
         aGridItemReanim->UpdateAt(nowNs, Sexy::gUpdateIntervalNs);
     }
 
@@ -646,7 +643,7 @@ void GridItem::Update()
 //0x44E6A0
 Zombie* GridItem::RakeFindZombie()
 {
-    Rect aRakeRect(mPosX, mPosY, 63, 80);
+    Rect aRakeRect(mPosX, mPosY, RakeWidth, 80);
 
     // The rake ignores bosses and selects the earliest eligible pool slot.
     for (auto& zombie : mBoard->mZombies.Indexed(mBoard->NormalZombieSlotsInRow(mGridY)))
@@ -660,20 +657,17 @@ Zombie* GridItem::RakeFindZombie()
 }
 
 //0x44E780
+void GridItem::TriggerRake()
+{
+    mApp->ReanimationGet(mGridItemReanimID)->ApplyRate(20.0f);
+    mStateEndTimeNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs) + 2'000'000'000;
+    mGridItemState = GRIDITEM_STATE_RAKE_TRIGGERED;
+    mApp->PlayFoley(FOLEY_SWING);
+}
+
 void GridItem::UpdateRake()
 {
-    if (mGridItemState == GridItemState::GRIDITEM_STATE_RAKE_ATTRACTING || mGridItemState == GridItemState::GRIDITEM_STATE_RAKE_WAITING)
-    {
-        if (RakeFindZombie())
-        {
-            Reanimation* aRakeReanim = mApp->ReanimationGet(mGridItemReanimID);
-            aRakeReanim->ApplyRate(20.0f);
-            mStateEndTimeNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs)+2'000'000'000;
-            mGridItemState = GridItemState::GRIDITEM_STATE_RAKE_TRIGGERED;
-            mApp->PlayFoley(FoleyType::FOLEY_SWING);
-        }
-    }
-    else if (mGridItemState == GridItemState::GRIDITEM_STATE_RAKE_TRIGGERED)
+    if (mGridItemState == GridItemState::GRIDITEM_STATE_RAKE_TRIGGERED)
     {
         Reanimation* aRakeReanim = mApp->ReanimationGet(mGridItemReanimID);
         if (aRakeReanim && aRakeReanim->ShouldTriggerTimedEvent(0.8f))
@@ -681,7 +675,7 @@ void GridItem::UpdateRake()
             Zombie* aZombie = RakeFindZombie();
             if (aZombie)
             {
-                aZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), 1800, 0U);
+                aZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs), 1800, 0U);
                 mApp->PlayFoley(FoleyType::FOLEY_BONK);
             }
         }

@@ -58,7 +58,6 @@ public:
 	float		mScrollValue;             // Pixels per second.
 	float		mScrollDecay;             // Pixels per second squared.
 	float		mDefaultScrollValue;      // Maximum pixels per second.
-	float		mScrollRemainderY;        // Subpixel displacement for the integer widget position.
 	bool		mDidPressMoreButton;		//+GOTY @Patoke: 0xBC
 
 	AchievementsWidget(LawnApp* theApp);

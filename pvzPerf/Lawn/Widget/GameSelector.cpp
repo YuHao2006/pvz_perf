@@ -343,28 +343,20 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mTrophyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mShowStartButton = false;
 
-	Reanimation* aSelectorReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
-	aSelectorReanim->PlayReanim(ReanimTrackId::anim_open, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 30.0f);
-	aSelectorReanim->AssignRenderGroupToRange(ReanimTrackRanges::flower, RENDER_GROUP_HIDDEN);
-	aSelectorReanim->AssignRenderGroupToRange(ReanimTrackRanges::leaf, RENDER_GROUP_HIDDEN);
-	aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_BG, 1);
+	Reanimation* aSelectorReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_open, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 30.0f);
+	aSelectorReanim->ApplyLook(ReanimLook::Selector);
 	mSelectorReanimID = mApp->ReanimationGetID(aSelectorReanim);
-	// Adventure and StartAdventure share one shadow image (verified identical
-	// pixels). Keep a single shadow track always visible, like the other
-	// three tombstone buttons, and permanently hide the duplicate so the two
-	// semi-transparent shadows do not stack darker.
-	aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_StartAdventure_shadow, RENDER_GROUP_HIDDEN);
 	mSelectorState = SelectorAnimState::SELECTOR_OPEN;
-	int aFrameStart, aFrameCount;
-	aSelectorReanim->GetFramesForLayer(ReanimTrackId::anim_sign, aFrameStart, aFrameCount);
-	aSelectorReanim->mFrameBasePose = aFrameStart + aFrameCount - 1;
+	constexpr auto sign = ReanimActions::SelectorScreen::anim_sign;
+	aSelectorReanim->mFrameBasePose = sign.start + sign.count - 1;
 
 	for (int i = 0; i < 6; i++)
 	{
-		Reanimation* aCloudReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
-		static constexpr ReanimTrackId aCloudLayers[] = {
-			ReanimTrackId::anim_cloud1, ReanimTrackId::anim_cloud2, ReanimTrackId::anim_cloud4,
-			ReanimTrackId::anim_cloud5, ReanimTrackId::anim_cloud6, ReanimTrackId::anim_cloud7};
+		Reanimation* aCloudReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		static constexpr ReanimAction aCloudLayers[] = {
+			ReanimActions::SelectorScreen::anim_cloud1, ReanimActions::SelectorScreen::anim_cloud2, ReanimActions::SelectorScreen::anim_cloud4,
+			ReanimActions::SelectorScreen::anim_cloud5, ReanimActions::SelectorScreen::anim_cloud6, ReanimActions::SelectorScreen::anim_cloud7};
 		aCloudReanim->PlayReanim(aCloudLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
 		mCloudReanimID[i] = mApp->ReanimationGetID(aCloudReanim);
 		const int start = RandRangeInt(-6000, 2000);
@@ -381,18 +373,18 @@ GameSelector::GameSelector(LawnApp* theApp)
 
 	for (int i = 0; i < 3; i++)
 	{
-		Reanimation* aFlowerReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
-		static constexpr ReanimTrackId aFlowerLayers[] = {
-			ReanimTrackId::anim_flower1, ReanimTrackId::anim_flower2, ReanimTrackId::anim_flower3};
+		Reanimation* aFlowerReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		static constexpr ReanimAction aFlowerLayers[] = {
+			ReanimActions::SelectorScreen::anim_flower1, ReanimActions::SelectorScreen::anim_flower2, ReanimActions::SelectorScreen::anim_flower3};
 		aFlowerReanim->PlayReanim(aFlowerLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
 		aFlowerReanim->ApplyRate(0.0f);
-		aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTrackId::SelectorScreen_BG_Right, 4);
-		aFlowerReanim->SetAttachment(false);
+		aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, 4);
+		aFlowerReanim->mReanimationHolder->ReturnToScene(*aFlowerReanim);
 		mFlowerReanimID[i] = mApp->ReanimationGetID(aFlowerReanim);
 	}
 
-	Reanimation* aLeafReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
-	aLeafReanim->PlayReanim(ReanimTrackId::anim_grass, ReanimLoopType::REANIM_LOOP, 0, 6.0f);
+	Reanimation* aLeafReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	aLeafReanim->PlayReanim(ReanimActions::SelectorScreen::anim_grass, ReanimLoopType::REANIM_LOOP, 0, 6.0f);
 	aLeafReanim->ApplyRate(0.0f);
 	mLeafReanimID = mApp->ReanimationGetID(aLeafReanim);
 	mLeafCounter.Arm(mWidgetTimeNs, 50);
@@ -485,19 +477,19 @@ void GameSelector::SyncButtons()
 	Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
 	if (aAlmanacAvailable)
 	{
-		aSelectorReanim->AssignRenderGroupToRange(ReanimTrackRanges::almanac_key_shadow, RENDER_GROUP_NORMAL);
+		aSelectorReanim->ApplyLook(ReanimLook::KeyShadow);
 		if (aStoreOpen)
-			aSelectorReanim->SetVariantOption(ReanimTrackId::almanac_key_shadow, 0);
+			aSelectorReanim->SetVariantOptionAt(ReanimTracks::SelectorScreen::almanac_key_shadow, 0);
 		else
-			aSelectorReanim->SetVariantOption(ReanimTrackId::almanac_key_shadow, ReanimOptions::SelectorScreen::almanac_key_shadow::SELECTORSCREEN_ALMANAC_SHADOW);
+			aSelectorReanim->SetVariantOptionAt(ReanimTracks::SelectorScreen::almanac_key_shadow, ReanimOptions::SelectorScreen::almanac_key_shadow::SELECTORSCREEN_ALMANAC_SHADOW);
 	}
 	else if (aStoreOpen)
 	{
-		aSelectorReanim->AssignRenderGroupToRange(ReanimTrackRanges::almanac_key_shadow, RENDER_GROUP_NORMAL);
-		aSelectorReanim->SetVariantOption(ReanimTrackId::almanac_key_shadow, ReanimOptions::SelectorScreen::almanac_key_shadow::SELECTORSCREEN_KEY_SHADOW);
+		aSelectorReanim->ApplyLook(ReanimLook::KeyShadow);
+		aSelectorReanim->SetVariantOptionAt(ReanimTracks::SelectorScreen::almanac_key_shadow, ReanimOptions::SelectorScreen::almanac_key_shadow::SELECTORSCREEN_KEY_SHADOW);
 	}
 	else
-		aSelectorReanim->AssignRenderGroupToRange(ReanimTrackRanges::almanac_key_shadow, RENDER_GROUP_HIDDEN);
+		aSelectorReanim->ApplyLook(ReanimLook::NoKeyShadow);
 
 	mZenGardenButton->mDisabled = !aZenGardenOpen;
 	mZenGardenButton->mVisible = aZenGardenOpen;
@@ -540,9 +532,9 @@ void GameSelector::SyncButtons()
 		mSurvivalButton->SetColor(ButtonWidget::COLOR_BKG, Color::White);
 	}
 
-	ReanimatorTrackInstance* aMinigameTrack = aSelectorReanim->GetTrackInstanceByName(ReanimTrackId::SelectorScreen_Survival_button);
-	ReanimatorTrackInstance* aPuzzleTrack = aSelectorReanim->GetTrackInstanceByName(ReanimTrackId::SelectorScreen_Challenges_button);
-	ReanimatorTrackInstance* aSurvivalTrack = aSelectorReanim->GetTrackInstanceByName(ReanimTrackId::SelectorScreen_ZenGarden_button);
+	ReanimatorTrackInstance* aMinigameTrack = &aSelectorReanim->mTrackInstances[ReanimTracks::SelectorScreen::SelectorScreen_Survival_button];
+	ReanimatorTrackInstance* aPuzzleTrack = &aSelectorReanim->mTrackInstances[ReanimTracks::SelectorScreen::SelectorScreen_Challenges_button];
+	ReanimatorTrackInstance* aSurvivalTrack = &aSelectorReanim->mTrackInstances[ReanimTracks::SelectorScreen::SelectorScreen_ZenGarden_button];
 	aMinigameTrack->mTrackColor = mMinigameButton->GetColor(ButtonWidget::COLOR_BKG);
 	aPuzzleTrack->mTrackColor = mPuzzleButton->GetColor(ButtonWidget::COLOR_BKG);
 	aSurvivalTrack->mTrackColor = mSurvivalButton->GetColor(ButtonWidget::COLOR_BKG);
@@ -551,16 +543,14 @@ void GameSelector::SyncButtons()
 	{
 		// The Adventure/StartAdventure shadow tracks use the same image and are
 		// never touched; only swap which button track is visible.
-		aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_Adventure_button, RENDER_GROUP_HIDDEN);
-		aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_StartAdventure_button, RENDER_GROUP_NORMAL);
+		aSelectorReanim->ApplyLook(ReanimLook::StartButton);
 		mAdventureButton->mNormalSprite = &ReanimSprites::StartAdventure;
 		mAdventureButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_HIGHLIGHT;
 		mAdventureButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_HIGHLIGHT;
 	}
 	else
 	{
-		aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_StartAdventure_button, RENDER_GROUP_HIDDEN);
-		aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_Adventure_button, RENDER_GROUP_NORMAL);
+		aSelectorReanim->ApplyLook(ReanimLook::ContinueButton);
 		mAdventureButton->mNormalSprite = nullptr;
 		mAdventureButton->mOverImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_HIGHLIGHT;
 		mAdventureButton->mDownImage = Sexy::IMAGE_REANIM_SELECTORSCREEN_ADVENTURE_HIGHLIGHT;
@@ -662,11 +652,10 @@ void GameSelector::Draw(Graphics* g)
 		return;
 
     Graphics sky(*g);
-    sky.Translate(-mX, 0);
+    sky.TranslateF(-mX - mDrawOffsetX, 0);
     sky.ClipRect(-int(SELECTOR_LEFT_ART_EXTENSION), 0,
         BOARD_WIDTH + int(SELECTOR_LEFT_ART_EXTENSION * 2), BOARD_HEIGHT);
-    sky.mLinearBlend = true;
-    mApp->ReanimationGet(mSelectorReanimID)->DrawRenderGroup(&sky, 1);
+    mApp->ReanimationGet(mSelectorReanimID)->DrawRanges(&sky, ReanimRanges::SelectorScreen::Sky);
     for (auto cloud : mCloudReanimID)
         mApp->ReanimationGet(cloud)->Draw(&sky);
 
@@ -693,16 +682,15 @@ void GameSelector::Draw(Graphics* g)
 
 	// @Patoke: decided to manually inline these methods as i cannot be arsed to figure out what the name of the 2 functions called in here are
 	// GOTY @Patoke: 0x44FD20
-	g->mLinearBlend = true;
 	const float aMenuTransX = g->mTransX;
 	g->mTransX = aMenuTransX + 800;
 
-	aSelectorReanim->DrawRenderGroup(g, RENDER_GROUP_NORMAL);
+	aSelectorReanim->DrawRanges(g, ReanimRanges::SelectorScreen::Menu);
 
 	g->mTransX = aMenuTransX;
 	if (mSelectorState == SelectorAnimState::SELECTOR_OPEN)
 	{
-		int aBGIdx = aSelectorReanim->FindTrackIndex(ReanimTrackId::SelectorScreen_BG_Right);
+		int aBGIdx = ReanimTracks::SelectorScreen::SelectorScreen_BG_Right;
 		ReanimatorTransform aTransform;
 		aSelectorReanim->GetCurrentTransform(aBGIdx, &aTransform);
 		float aFractionalOffsetX = fmod(aTransform.mTransX, 1.0f);
@@ -729,7 +717,7 @@ void GameSelector::Draw(Graphics* g)
 	{
 		SexyString aWelcomeStr = mApp->mPlayerInfo->mName + ('!');
 
-		int aSignIdx = aSelectorReanim->FindTrackIndex(ReanimTrackId::woodsign1);
+		int aSignIdx = ReanimTracks::SelectorScreen::woodsign1;
 		SexyTransform2D aOverlayMatrix;
 		aSelectorReanim->GetAttachmentOverlayMatrix(aSignIdx, aOverlayMatrix);
 		float aStringWidth = Sexy::FONT_BRIANNETOD16->StringWidth(aWelcomeStr);
@@ -756,7 +744,6 @@ void GameSelector::DrawOverlay(Graphics* g)
     if (menu.mClipRect.mWidth <= 0 || menu.mClipRect.mHeight <= 0)
         return;
     g = &menu;
-	g->mLinearBlend = true;
 	if (mApp->mPlayerInfo == nullptr)
 		return;
 
@@ -775,7 +762,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 		}
 
 		Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
-		int aRightIdx = aSelectorReanim->FindTrackIndex(ReanimTrackId::SelectorScreen_BG_Right);
+		int aRightIdx = ReanimTracks::SelectorScreen::SelectorScreen_BG_Right;
 		ReanimatorTransform aTransform;
 		aSelectorReanim->GetCurrentTransform(aRightIdx, &aTransform);
 		float aTransAreaX = aTransform.mTransX + aOffsetX;
@@ -862,7 +849,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 	// @Minerscale: Trophy needs to draw in the DrawOverlay
 	Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
 
-	int aLeftIdx = aSelectorReanim->FindTrackIndex(ReanimTrackId::SelectorScreen_BG_Left);
+	int aLeftIdx = ReanimTracks::SelectorScreen::SelectorScreen_BG_Left;
 	ReanimatorTransform aTransformLeft;
 	aSelectorReanim->GetCurrentTransform(aLeftIdx, &aTransformLeft);
     aTransformLeft.mTransX += SELECTOR_LEFT_ART_EXTENSION;
@@ -938,9 +925,9 @@ void GameSelector::Update()
 	UpdateTooltip();
 
 	if (mSlideCounter.Pending(previousNs)) {
-		int aNewX = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(previousNs), mStartX, mDestX, Curves::EaseInOut);
-		int aNewY = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(previousNs), mStartY, mDestY, Curves::EaseInOut);
-		Move(aNewX, aNewY);
+		const float aNewX = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(previousNs), float(mStartX), float(mDestX), Curves::EaseInOut);
+		const float aNewY = TodAnimateCurveNs(750'000'000, 0, mSlideCounter.Remaining(previousNs), float(mStartY), float(mDestY), Curves::EaseInOut);
+		MoveF(aNewX, aNewY);
 
         if (mSlideCounter.Due(mWidgetTimeNs)) {
             Move(mDestX, mDestY);
@@ -1012,11 +999,7 @@ void GameSelector::Update()
 			mWidgetManager->RehupMouse();
 		if (aSelectorReanim->mLoopCount > 0)
 		{
-			aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_Adventure_button, RENDER_GROUP_HIDDEN);
-			aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_StartAdventure_button, RENDER_GROUP_HIDDEN);
-			aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_Survival_button, RENDER_GROUP_HIDDEN);
-			aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_Challenges_button, RENDER_GROUP_HIDDEN);
-			aSelectorReanim->AssignRenderGroupToTrack(ReanimTrackId::SelectorScreen_ZenGarden_button, RENDER_GROUP_HIDDEN);
+			aSelectorReanim->ApplyLook(ReanimLook::MenuTransition);
 			mAdventureButton->mBtnNoDraw = false;
 			mMinigameButton->mBtnNoDraw = false;
 			mPuzzleButton->mBtnNoDraw = false;
@@ -1049,7 +1032,7 @@ void GameSelector::Update()
 			}
 			else
 			{
-				aSelectorReanim->PlayReanim(ReanimTrackId::anim_sign, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 30.0f);
+				aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_sign, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 30.0f);
 				mSelectorState = SelectorAnimState::SELECTOR_IDLE;
 			}
 
@@ -1077,7 +1060,7 @@ void GameSelector::Update()
 	case SelectorAnimState::SELECTOR_NEW_USER:
 		if (mApp->GetDialog(Dialogs::DIALOG_CREATEUSER) == nullptr)
 		{
-			aSelectorReanim->PlayReanim(ReanimTrackId::anim_sign, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 30.0f);
+			aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_sign, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 30.0f);
 			mSelectorState = SelectorAnimState::SELECTOR_SHOW_SIGN;
 		}
 		break;
@@ -1109,7 +1092,7 @@ void GameSelector::Update()
 
 	Reanimation* aLeafReanim = mApp->ReanimationGet(mLeafReanimID);
 	aLeafReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
-	int aLeafTrackIndex = aSelectorReanim->FindTrackIndex(ReanimTrackId::SelectorScreen_BG_Right);
+	int aLeafTrackIndex = ReanimTracks::SelectorScreen::SelectorScreen_BG_Right;
 	ReanimatorTransform aLeafTransform;
 	aSelectorReanim->GetCurrentTransform(aLeafTrackIndex, &aLeafTransform);
 	aLeafReanim->mOverlayMatrix.m02 = aLeafTransform.mTransX - 71.0f;
@@ -1117,7 +1100,7 @@ void GameSelector::Update()
 	if (mLeafCounter.Due(mWidgetTimeNs))
 	{
 		float aRate = RandRangeFloat(3.0f, 12.0f);
-		aLeafReanim->PlayReanim(ReanimTrackId::anim_grass, ReanimLoopType::REANIM_LOOP, 20, aRate);
+		aLeafReanim->PlayReanim(ReanimActions::SelectorScreen::anim_grass, ReanimLoopType::REANIM_LOOP, 20, aRate);
 		mLeafCounter.Arm(mWidgetTimeNs, RandRangeInt(200, 400));
 	}
 
@@ -1127,29 +1110,28 @@ void GameSelector::Update()
 	if (aHandReanim)
 		aHandReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
 
-	TrackButton(mAdventureButton, mShowStartButton ? ReanimTrackId::SelectorScreen_StartAdventure_button : ReanimTrackId::SelectorScreen_Adventure_button, SELECTOR_MAIN_PAGE_X, 0.0f);
-	TrackButton(mMinigameButton, ReanimTrackId::SelectorScreen_Survival_button, SELECTOR_MAIN_PAGE_X, 0.0f);
-	TrackButton(mPuzzleButton, ReanimTrackId::SelectorScreen_Challenges_button, SELECTOR_MAIN_PAGE_X, 0.0f);
-	TrackButton(mSurvivalButton, ReanimTrackId::SelectorScreen_ZenGarden_button, SELECTOR_MAIN_PAGE_X, 0.0f);
-	TrackButton(mZenGardenButton, ReanimTrackId::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 100.0f, 360.0f);
-	TrackButton(mOptionsButton, ReanimTrackId::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 494.0f, 434.0f);
-	TrackButton(mQuitButton, ReanimTrackId::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 644.0f, 469.0f);
-	TrackButton(mHelpButton, ReanimTrackId::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 576.0f, 458.0f);
-	TrackButton(mAlmanacButton, ReanimTrackId::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 256.0f, 387.0f);
-	TrackButton(mStoreButton, ReanimTrackId::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 334.0f, 441.0f);
-	TrackButton(mChangeUserButton, ReanimTrackId::woodsign2, SELECTOR_MAIN_PAGE_X + 24.0f, 10.0f);
-	TrackButton(mAchievementsButton, ReanimTrackId::SelectorScreen_BG_Left,
+	TrackButton(mAdventureButton, mShowStartButton ? ReanimTracks::SelectorScreen::SelectorScreen_StartAdventure_button : ReanimTracks::SelectorScreen::SelectorScreen_Adventure_button, SELECTOR_MAIN_PAGE_X, 0.0f);
+	TrackButton(mMinigameButton, ReanimTracks::SelectorScreen::SelectorScreen_Survival_button, SELECTOR_MAIN_PAGE_X, 0.0f);
+	TrackButton(mPuzzleButton, ReanimTracks::SelectorScreen::SelectorScreen_Challenges_button, SELECTOR_MAIN_PAGE_X, 0.0f);
+	TrackButton(mSurvivalButton, ReanimTracks::SelectorScreen::SelectorScreen_ZenGarden_button, SELECTOR_MAIN_PAGE_X, 0.0f);
+	TrackButton(mZenGardenButton, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 100.0f, 360.0f);
+	TrackButton(mOptionsButton, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 494.0f, 434.0f);
+	TrackButton(mQuitButton, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 644.0f, 469.0f);
+	TrackButton(mHelpButton, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 576.0f, 458.0f);
+	TrackButton(mAlmanacButton, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 256.0f, 387.0f);
+	TrackButton(mStoreButton, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, SELECTOR_MAIN_PAGE_X + 334.0f, 441.0f);
+	TrackButton(mChangeUserButton, ReanimTracks::SelectorScreen::woodsign2, SELECTOR_MAIN_PAGE_X + 24.0f, 10.0f);
+	TrackButton(mAchievementsButton, ReanimTracks::SelectorScreen::SelectorScreen_BG_Left,
         SELECTOR_MAIN_PAGE_X + SELECTOR_LEFT_ART_EXTENSION + 20.0f, 480.0f);
-	aSelectorReanim->SetVariantOption(ReanimTrackId::woodsign2, (mChangeUserButton->mIsOver || mChangeUserButton->mIsDown)
+	aSelectorReanim->SetVariantOptionAt(ReanimTracks::SelectorScreen::woodsign2, (mChangeUserButton->mIsOver || mChangeUserButton->mIsDown)
 		? ReanimOptions::SelectorScreen::woodsign2::SELECTORSCREEN_WOODSIGN2_PRESS : 0);
 }
 
 //0x44BB20
 // GOTY @Patoke: 0x44EA40
-void GameSelector::TrackButton(DialogButton* theButton, ReanimTrackId theTrackId, float theOffsetX, float theOffsetY)
+void GameSelector::TrackButton(DialogButton* theButton, int aTrackIndex, float theOffsetX, float theOffsetY)
 {
 	Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
-	int aTrackIndex = aSelectorReanim->FindTrackIndex(theTrackId);
 	ReanimatorTransform aTransform;
 	aSelectorReanim->GetCurrentTransform(aTrackIndex, &aTransform);
 	
@@ -1390,13 +1372,13 @@ void GameSelector::ClickedAdventure()
 	mZenGardenButton->SetDisabled(true);
 	mAchievementsButton->SetDisabled(true);
 
-	Reanimation* aHandReanim = mApp->AddReanimation(-70.0f, 10.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_HAND, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
+	Reanimation* aHandReanim = mApp->AddReanimation(-70.0f, 10.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_HAND, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	aHandReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 	mHandReanimID = mApp->ReanimationGetID(aHandReanim);
 	mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
-	for (int i = 0; i < aHandReanim->Definition()->mTracks.count; i++)
-		if (ReanimTrackRanges::rock.Contains(aHandReanim->GetTrackId(i)))
-			aHandReanim->mTrackInstances[i].mIgnoreClipRect = true;
+    for (const auto rocks : ReanimRanges::Zombie_hand::Rocks)
+        for (int i = rocks.begin; i < rocks.end; ++i)
+            aHandReanim->mTrackInstances[i].mIgnoreClipRect = true;
 }
 
 //0x44C890

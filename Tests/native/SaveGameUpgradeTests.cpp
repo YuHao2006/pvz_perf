@@ -166,7 +166,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     {
         for (int type = 0; type < static_cast<int>(ReanimationType::NUM_REANIMS); ++type)
             Require(app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ReanimationType>(type),
-                app.mEffectSystem->mReanimationHolder->mBattleTimeNs, ReanimTimeDomain::Battle) != nullptr,
+                app.mEffectSystem->mReanimationHolder->mBattleTimeNs) != nullptr,
                 "Cannot create the all-definition compatibility probe");
         std::cout << "Fixture: all reanimation roots included in compatibility save" << std::endl;
     }
@@ -203,7 +203,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             Require(reanimation->mReanimationType >= 0 &&
                 reanimation->mReanimationType < ReanimationType::NUM_REANIMS &&
                 reanimation->Definition() == &gReanimatorDefArray[reanimation->mReanimationType] &&
-                reanimation->mVariant < reanimation->AppearanceStateCount(),
+                reanimation->ValidAppearance(),
                 "Loaded reanimation root/variant identity is inconsistent");
             snapshot.emplace_back(static_cast<int>(reanimation->mReanimationType), reanimation->mVariant);
         }
@@ -215,7 +215,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     holder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
     Reanimation* advanced = nullptr;
     for (unsigned poolCursor = 0; holder->mReanimations.IterateNext(poolCursor, advanced); )
-        holder->BindAnimationTime(*advanced, ReanimTimeDomain::Battle, holder->mBattleTimeNs);
+        holder->TakeForOwner(*advanced);
     advanced = nullptr;
     for (unsigned poolCursor = 0; holder->mReanimations.IterateNext(poolCursor, advanced); )
         if (advanced->mLoopType == ReanimLoopType::REANIM_LOOP && !advanced->mDead)
@@ -228,25 +228,25 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Reanimation* visualProbe = nullptr;
     for (float rate : {13.3072289f, -6.65361445f, 0.0f})
     {
-        auto* probe = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs, ReanimTimeDomain::Battle);
-        holder->BindAnimationTime(*probe, ReanimTimeDomain::Battle, holder->mBattleTimeNs);
+        auto* probe = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+        holder->TakeForOwner(*probe);
         probe->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         probe->ApplyRate(rate);
         probe->SeekRatio(0.3372819f);
         if (!visualProbe)
         {
             visualProbe = probe;
-            holder->BindAnimationTime(*visualProbe, ReanimTimeDomain::Visual, holder->mVisualTimeNs);
+            { holder->ReturnToScene(*visualProbe); visualProbe->RebaseTime(holder->mVisualTimeNs); }
         }
         if (rate == 0)
-            holder->BindAnimationTime(*probe, ReanimTimeDomain::Visual, holder->mVisualTimeNs);
+            { holder->ReturnToScene(*probe); probe->RebaseTime(holder->mVisualTimeNs); }
     }
     board.mLevelTimeNs += 123'456'789;
     holder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
     holder->mVisualTimeNs += 123'456'789;
     advanced = nullptr;
     for (unsigned poolCursor = 0; holder->mReanimations.IterateNext(poolCursor, advanced); )
-        advanced->UpdateAt(holder->mTimeDomains[holder->mReanimations.DataArrayIndexOf(advanced)] == ReanimTimeDomain::Battle
+        advanced->UpdateAt(!holder->IsIndependent(*advanced)
             ? holder->mBattleTimeNs : holder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
     particle = nullptr;
     unsigned particleCursor = 0;
@@ -301,9 +301,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     rootProbe->mX = 712.349243f;
     rootProbe->mY = 251.125f;
     rootProbe->mScaleZombie = 1.3372819f;
-    auto* rootAnimation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, app.mEffectSystem->mReanimationHolder->mBattleTimeNs, ReanimTimeDomain::Battle);
-    holder->BindAnimationTime(*rootAnimation, ReanimTimeDomain::Battle, holder->mBattleTimeNs);
-    rootAnimation->PlayReanim(ReanimTrackId::anim_walk, ReanimLoopType::REANIM_LOOP, 0, 13.3072289f);
+    auto* rootAnimation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    holder->TakeForOwner(*rootAnimation);
+    rootAnimation->PlayReanim(ReanimActions::ZombieBody::anim_walk(rootAnimation->mReanimationType), ReanimLoopType::REANIM_LOOP, 0, 13.3072289f);
     Require(rootAnimation->mPeriodNs > 2'000'003 && rootAnimation->mFramePeriodNs > 5'123'457,
         "Root save probe clip cannot straddle one cycle boundary with a small step");
     rootAnimation->Seek(rootAnimation->mPeriodNs - 2'000'003, rootAnimation->mPeriodNs);
@@ -490,12 +490,12 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         for (unsigned poolCursor = 0; app.mEffectSystem->mReanimationHolder->mReanimations.IterateNext(poolCursor, animation); )
         {
             const auto position = animation->SamplePlayback();
-            const auto domain = holder->mTimeDomains[holder->mReanimations.DataArrayIndexOf(animation)];
+            const auto independent = holder->IsIndependent(*animation);
             const auto now = animation->mStartTimeNs + animation->mFrameAgeNs;
             // Absolute timestamps can change between sessions. Preserve the
             // pose relative to its last supplied timestamp, even if its owner's
             // current clock has advanced without updating this animation.
-            append(domain,
+            append(independent,
                 animation->mStartTimeNs - now,
                 animation->mCurrentFrame, animation->mFramePeriodNs, animation->mPeriodNs,
                 animation->mCycleCrossings, std::bit_cast<std::uint32_t>(animation->mAnimRate),

@@ -233,11 +233,11 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
         Reanimation* aPotReanim = mApp->ReanimationGet(aPot->mBodyReanimID);
         if (Plant::IsAquatic(aSeedType))
         {
-            aPotReanim->SetFramesForLayer(ReanimTrackId::anim_waterplants);
+            aPotReanim->SetFramesForLayer(ReanimActions::Pot::anim_waterplants);
         }
         else
         {
-            aPotReanim->SetFramesForLayer(ReanimTrackId::anim_zengarden);
+            aPotReanim->SetFramesForLayer(ReanimActions::Pot::anim_zengarden);
         }
     }
 
@@ -253,20 +253,20 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
         {
             if (aPottedPlant->mSeedType != SeedType::SEED_MARIGOLD)
             {
-                aPlantReanim->SetFramesForLayer(ReanimTrackId::anim_idle_noflower);
+                aPlantReanim->SetFramesForLayer(ReanimActions::ZenGarden_sprout::anim_idle_noflower);
             }
         }
         else if ((aSeedType == SeedType::SEED_TANGLEKELP || aSeedType == SeedType::SEED_SEASHROOM) && mGardenType == GardenType::GARDEN_AQUARIUM)
         {
-            aPlantReanim->SetFramesForLayer(ReanimTrackId::anim_idle_aquarium);
+            aPlantReanim->SetFramesForLayer(ReanimActions::Plant::anim_idle_aquarium(aPlantReanim->mReanimationType));
         }
         else if (aPottedPlant->mDrawVariation != DrawVariation::VARIATION_NORMAL)
         {
             mApp->mReanimatorCache->UpdateReanimationForVariation(aPlantReanim, aPottedPlant->mDrawVariation);
         }
 
-        aPlant->UpdateReanim(static_cast<std::int64_t>(mBoard->mLevelTimeNs), (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-        aPlantReanim->UpdateAt((mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), Sexy::gUpdateIntervalNs);
+        aPlant->UpdateReanim(static_cast<std::int64_t>(mBoard->mLevelTimeNs), static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+        aPlantReanim->UpdateAt(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs);
     }
 
     PlantSetLaunchCounter(aPlant);
@@ -277,11 +277,11 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
 //0x51D5C0
 void ZenGarden::RemovePottedPlant(Plant* thePlant)
 {
-    thePlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+    thePlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     Plant* aPot = mBoard->GetTopPlantAt(thePlant->mPlantCol, thePlant->mRow, PlantPriority::TOPPLANT_ONLY_UNDER_PLANT);
     if (aPot)
     {
-        aPot->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        aPot->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     }
 }
 
@@ -527,7 +527,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
 
     mApp->CrazyDaveTalkMessage(std::move(aMessageText), GetDaveDialogueMetadata(1700));
     Reanimation* aCrazyDaveReanim = mApp->ReanimationGet(mApp->mCrazyDaveReanimID);
-    aCrazyDaveReanim->PlayReanim(ReanimTrackId::anim_blahblah, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
+    aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_blahblah, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
 
 	const PlantID aPlantID = static_cast<PlantID>(
 		mBoard->mPlants.DataArrayGetID(thePlant));
@@ -785,11 +785,11 @@ void ZenGarden::UpdatePlantEffectState(Plant* thePlant)
             thePlant->mState == PlantState::STATE_ZEN_GARDEN_NEEDY ||
             thePlant->mState == PlantState::STATE_ZEN_GARDEN_HAPPY)
         {
-            aPotReanim->SetVariantOption(ReanimTrackId::Pot_top, ReanimOptions::Pot::Pot_top::POT_TOP_DARK);
+            aPotReanim->SetVariantOptionAt(ReanimTracks::Pot::Pot_top, ReanimOptions::Pot::Pot_top::POT_TOP_DARK);
         }
         else
         {
-            aPotReanim->SetVariantOption(ReanimTrackId::Pot_top, 0);
+            aPotReanim->SetVariantOptionAt(ReanimTracks::Pot::Pot_top, 0);
         }
     }
     if (aOriginalState == PlantState::STATE_ZEN_GARDEN_HAPPY)
@@ -799,12 +799,12 @@ void ZenGarden::UpdatePlantEffectState(Plant* thePlant)
 
     if (thePlant->mState == PlantState::STATE_ZEN_GARDEN_HAPPY)
     {
-        thePlant->SetSleeping(static_cast<std::int64_t>(mBoard->mLevelTimeNs), (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), false);
+        thePlant->SetSleeping(static_cast<std::int64_t>(mBoard->mLevelTimeNs), static_cast<std::int64_t>(mBoard->mLevelTimeNs), false);
         AddHappyEffect(thePlant);
     }
     else if (Plant::IsNocturnal(thePlant->mSeedType) && !mBoard->StageIsNight())
     {
-        thePlant->SetSleeping(static_cast<std::int64_t>(mBoard->mLevelTimeNs), (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), true);
+        thePlant->SetSleeping(static_cast<std::int64_t>(mBoard->mLevelTimeNs), static_cast<std::int64_t>(mBoard->mLevelTimeNs), true);
     }
 }
 
@@ -1048,16 +1048,18 @@ void ZenGarden::MouseDownWithFeedingTool(int x, int y, CursorType theCursorType)
             {
                 aZenTool->mPosX = x;
                 aZenTool->mPosY = y;
-                Reanimation* aWateringCanReanim = mApp->AddReanimation(x, y, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_WATERINGCAN, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
-                aWateringCanReanim->PlayReanim(ReanimTrackId::anim_water_area, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 8.0f * kGardenGridAnimationRateScale);
+                Reanimation* aWateringCanReanim = mApp->AddReanimation(x, y, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_WATERINGCAN, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+                aWateringCanReanim->PlayReanim(ReanimActions::ZenGarden_wateringcan::anim_water_area, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 8.0f * kGardenGridAnimationRateScale);
+                aWateringCanReanim->mReanimationHolder->TakeForOwner(*aWateringCanReanim);
                 aZenTool->mGridItemReanimID = mApp->ReanimationGetID(aWateringCanReanim);
                 aZenTool->mGridItemState = GridItemState::GRIDITEM_STATE_ZEN_TOOL_GOLD_WATERING_CAN;
                 mApp->PlayFoley(FoleyType::FOLEY_WATERING);
             }
             else
             {
-                Reanimation* aWateringCanReanim = mApp->AddReanimation((aPlantToFeed->mX) + 32, (aPlantToFeed->mY), BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_WATERINGCAN, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
-                aWateringCanReanim->PlayReanim(ReanimTrackId::anim_water, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, aWateringCanReanim->mAnimRate * kGardenGridAnimationRateScale);
+                Reanimation* aWateringCanReanim = mApp->AddReanimation((aPlantToFeed->mX) + 32, (aPlantToFeed->mY), BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_WATERINGCAN, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+                aWateringCanReanim->PlayReanim(ReanimActions::ZenGarden_wateringcan::anim_water, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, aWateringCanReanim->mAnimRate * kGardenGridAnimationRateScale);
+                aWateringCanReanim->mReanimationHolder->TakeForOwner(*aWateringCanReanim);
                 aZenTool->mGridItemReanimID = mApp->ReanimationGetID(aWateringCanReanim);
                 // 1073 00529848: normal animation must feed only the target pot.
                 aZenTool->mGridItemState = GridItemState::GRIDITEM_STATE_ZEN_TOOL_WATERING_CAN;
@@ -1092,10 +1094,11 @@ void ZenGarden::MouseDownWithFeedingTool(int x, int y, CursorType theCursorType)
             if ((unsigned)aToolIndex < sizeof(kZenToolRows) / sizeof(kZenToolRows[0]))
             {
                 const auto& aRow = kZenToolRows[aToolIndex];
-                Reanimation* aToolReanim = mApp->AddReanimation((aPlantToFeed->mX) + aRow.mOffX, (aPlantToFeed->mY) + aRow.mOffY, BoardDrawPlacement::BeforeBackdrop(), aRow.mReanimType, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+                Reanimation* aToolReanim = mApp->AddReanimation((aPlantToFeed->mX) + aRow.mOffX, (aPlantToFeed->mY) + aRow.mOffY, BoardDrawPlacement::BeforeBackdrop(), aRow.mReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
                 aToolReanim->ApplyRate((aRow.mAnimRate != 0.0f ?
                     aRow.mAnimRate : aToolReanim->mAnimRate) * kGardenGridAnimationRateScale);
                 aToolReanim->ChangeLoopType(aRow.mLoopType);
+                aToolReanim->mReanimationHolder->TakeForOwner(*aToolReanim);
                 aZenTool->mGridItemReanimID = mApp->ReanimationGetID(aToolReanim);
                 aZenTool->mGridItemState = aRow.mToolState;
                 mApp->PlayFoley(aRow.mFoley);
@@ -1249,7 +1252,7 @@ void ZenGarden::MovePlant(Plant* thePlant, int theGridX, int theGridY)
     TOD_ASSERT(mBoard->GetTopPlantAt(theGridX, theGridY, PlantPriority::TOPPLANT_ANY) == nullptr);
 
     //bool aIsSleeping = thePlant->mIsAsleep; // unused
-    thePlant->SetSleeping(static_cast<std::int64_t>(mBoard->mLevelTimeNs), (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), false);
+    thePlant->SetSleeping(static_cast<std::int64_t>(mBoard->mLevelTimeNs), static_cast<std::int64_t>(mBoard->mLevelTimeNs), false);
     Plant* aTopPlantAtGrid = mBoard->GetTopPlantAt(thePlant->mPlantCol, thePlant->mRow, PlantPriority::TOPPLANT_ONLY_UNDER_PLANT);
     if (aTopPlantAtGrid)
     {
@@ -1415,9 +1418,10 @@ void ZenGarden::AddStinky()
     aStinky->mGoalY = aStinky->mPosY;
     // Stinky belongs to the garden's visual timeline, which survives board re-entry.
     const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    Reanimation* aReanimStinky = mApp->AddReanimation(aStinky->mPosX, aStinky->mPosY, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_STINKY, visualNowNs, ReanimTimeDomain::Visual);
+    Reanimation* aReanimStinky = mApp->AddReanimation(aStinky->mPosX, aStinky->mPosY, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_STINKY, visualNowNs);
     aReanimStinky->mOverlayMatrix.m00 = 0.8f;
     aReanimStinky->mOverlayMatrix.m11 = 0.8f;
+    aReanimStinky->mReanimationHolder->TakeForOwner(*aReanimStinky);
     aStinky->mGridItemReanimID = mApp->ReanimationGetID(aReanimStinky);
 
     if (pickInitialGoal)
@@ -1429,7 +1433,7 @@ void ZenGarden::AddStinky()
 
     if (ShouldStinkyBeAwake())
     {
-        aReanimStinky->PlayReanim(ReanimTrackId::anim_crawl, ReanimLoopType::REANIM_LOOP, 0, 6.0f * kGardenGridAnimationRateScale);
+        aReanimStinky->PlayReanim(ReanimActions::Stinky::anim_crawl, ReanimLoopType::REANIM_LOOP, 0, 6.0f * kGardenGridAnimationRateScale);
         aStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_WALKING_LEFT;
     }
     else
@@ -1531,14 +1535,14 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
     {
         Reanimation* aStinyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
         theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_TURNING_LEFT;
-        aStinyReanim->PlayReanim(ReanimTrackId::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
+        aStinyReanim->PlayReanim(ReanimActions::Stinky::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
         mSnailTrail.count = 0;
     }
     else if (theStinky->mGoalX > theStinky->mPosX && theStinky->mGridItemState == GridItemState::GRIDITEM_STINKY_WALKING_LEFT)
     {
         Reanimation* aStinyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
         theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_TURNING_RIGHT;
-        aStinyReanim->PlayReanim(ReanimTrackId::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
+        aStinyReanim->PlayReanim(ReanimActions::Stinky::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
         mSnailTrail.count = 0;
     }
 }
@@ -1547,10 +1551,10 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
 void ZenGarden::StinkyWakeUp(GridItem* theStinky)
 {
     Reanimation* aStinkyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
-    aStinkyReanim->PlayReanim(ReanimTrackId::anim_out, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 6.0f * kGardenGridAnimationRateScale);
+    aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_out, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 6.0f * kGardenGridAnimationRateScale);
     theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_WAKING_UP;
 
-    Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->GetTrackInstanceByName(ReanimTrackId::shell)->mAttachmentID);
+    Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->mTrackInstances[ReanimTracks::Stinky::shell].mAttachmentID);
     aSleepingReanim->ReanimationDie();
 
     gLawnApp->mPlayerInfo->mHasWokenStinky = TRUE;
@@ -1560,7 +1564,7 @@ void ZenGarden::StinkyWakeUp(GridItem* theStinky)
 void ZenGarden::StinkyStartFallingAsleep(GridItem* theStinky)
 {
     Reanimation* aStinkyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
-    aStinkyReanim->PlayReanim(ReanimTrackId::anim_in, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 6.0f * kGardenGridAnimationRateScale);
+    aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_in, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 6.0f * kGardenGridAnimationRateScale);
     theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_FALLING_ASLEEP;
 }
 
@@ -1568,10 +1572,10 @@ void ZenGarden::StinkyStartFallingAsleep(GridItem* theStinky)
 void ZenGarden::StinkyFinishFallingAsleep(GridItem* theStinky, int theBlendTime)
 {
     Reanimation* aStinkyReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
-    aStinkyReanim->PlayReanim(ReanimTrackId::anim_out, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, theBlendTime, 0.0f);
+    aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_out, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, theBlendTime, 0.0f);
     aStinkyReanim->ApplyRate(0.0f);
 
-    Reanimation* aSleepingReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, ReanimTimeDomain::Visual);
+    Reanimation* aSleepingReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
     aSleepingReanim->ApplyRate(3.0f * kGardenGridAnimationRateScale);
     aSleepingReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
     aStinkyReanim->AttachReanimToTrack(ReanimTrackId::shell, aSleepingReanim, 34.0f, 39.0f, 1);
@@ -1647,7 +1651,6 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
 
 	const long long aNow = mFrameTime;
     const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    mApp->mEffectSystem->mReanimationHolder->BindAnimationTime(*aStinkyReanim, ReanimTimeDomain::Visual, visualNowNs);
     // Consume this visit's supplied visual instant before changing rates or
     // sampling root motion; GridItem's later track update keeps this interval.
     aStinkyReanim->PrepareTimeAt(visualNowNs);
@@ -1673,16 +1676,16 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
 
     if (theStinky->mGridItemState == GridItemState::GRIDITEM_STINKY_SLEEPING)
     {
-        Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->GetTrackInstanceByName(ReanimTrackId::shell)->mAttachmentID);
+        Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->mTrackInstances[ReanimTracks::Stinky::shell].mAttachmentID);
         TOD_ASSERT(aSleepingReanim);
 
         if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_CHOCOLATE)
         {
-            aSleepingReanim->AssignRenderGroupToRange(ReanimTrackRanges::z, RENDER_GROUP_HIDDEN);
+            aSleepingReanim->ApplyLook(ReanimLook::Awake);
         }
         else
         {
-            aSleepingReanim->AssignRenderGroupToRange(ReanimTrackRanges::z, RENDER_GROUP_NORMAL);
+            aSleepingReanim->ApplyLook(ReanimLook::Asleep);
         }
 
         if (ShouldStinkyBeAwake())
@@ -1699,7 +1702,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
         if (aStinkyReanim->mLoopCount > 0)
         {
             theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_WALKING_LEFT;
-            aStinkyReanim->PlayReanim(ReanimTrackId::anim_crawl, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
+            aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_crawl, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
             StinkyPickGoal(theStinky);
         }
         if(theStinky->mStateEndTimeNs==oldDeadline && oldDeadline!=0)
@@ -1729,7 +1732,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
             {
                 Reanimation* aReanim = mApp->ReanimationGet(theStinky->mGridItemReanimID);
                 theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_TURNING_LEFT;
-                aReanim->PlayReanim(ReanimTrackId::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
+                aReanim->PlayReanim(ReanimActions::Stinky::turn, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 6.0f * kGardenGridAnimationRateScale);
                 mSnailTrail.count = 0;
                 theStinky->mGoalX = theStinky->mPosX;
                 theStinky->mGoalY = theStinky->mPosY;
@@ -1755,14 +1758,14 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
     {
         if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_CHOCOLATE && !IsStinkyHighOnChocolate())
         {
-            if (!aStinkyReanim->IsAnimPlaying(ReanimTrackId::anim_idle))
+            if (!aStinkyReanim->IsAnimPlaying(ReanimActions::Stinky::anim_idle))
             {
-                aStinkyReanim->PlayReanim(ReanimTrackId::anim_idle, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
+                aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_idle, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
             }
         }
-        else if (!aStinkyReanim->IsAnimPlaying(ReanimTrackId::anim_crawl))
+        else if (!aStinkyReanim->IsAnimPlaying(ReanimActions::Stinky::anim_crawl))
         {
-            aStinkyReanim->PlayReanim(ReanimTrackId::anim_crawl, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
+            aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_crawl, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
         }
     }
 
@@ -1781,9 +1784,9 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
             // at its nominal rate. Keep that walking speed while sampling the
             // faster pose; the chocolate floor remains 50 pixels per second.
             return (aStinkyHighOnChocolate ?
-                aStinkyReanim->RootMotionClamped(ReanimTrackId::_ground, 15.0f,
+                aStinkyReanim->RootMotionClamped(15.0f,
                     50.0f * kGardenGridAnimationRateScale, offset) :
-                aStinkyReanim->RootMotion(ReanimTrackId::_ground, 15.0f, offset)) /
+                aStinkyReanim->RootMotion(15.0f, offset)) /
                 kGardenGridAnimationRateScale;
         };
         const auto rootNow = rootAt(0);
@@ -1861,7 +1864,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
         if (aStinkyReanim->mLoopCount > 0)
         {
             theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_WALKING_LEFT;
-            aStinkyReanim->PlayReanim(ReanimTrackId::anim_crawl, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
+            aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_crawl, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
         }
     }
     else if (theStinky->mGridItemState == GridItemState::GRIDITEM_STINKY_TURNING_RIGHT)
@@ -1869,7 +1872,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
         if (aStinkyReanim->mLoopCount > 0)
         {
             theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_WALKING_RIGHT;
-            aStinkyReanim->PlayReanim(ReanimTrackId::anim_crawl, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
+            aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_crawl, ReanimLoopType::REANIM_LOOP, 10, 6.0f * kGardenGridAnimationRateScale);
         }
     }
 

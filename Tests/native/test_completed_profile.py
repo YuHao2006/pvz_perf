@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class CompletedProfileTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        namespace = runpy.run_path(str(ROOT / "tools/package-test-saves.py"))
+        namespace = runpy.run_path(str(ROOT / "tools/endless_checkpoint.py"))
         cls.profile = namespace["completed_profile"]()
         cls.records = struct.unpack_from("<100i", cls.profile, 24)
 

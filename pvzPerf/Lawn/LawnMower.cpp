@@ -45,23 +45,23 @@ void LawnMower::LawnMowerInitialize(int theRow)
         aReanimType = ReanimationType::REANIM_LAWNMOWER;
     }
 
-    Reanimation* aMowerReanim = mApp->AddReanimation(0.0f, 18.0f, BoardDrawPlacement::BeforeBackdrop(), aReanimType, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+    Reanimation* aMowerReanim = mApp->AddReanimation(0.0f, 18.0f, BoardDrawPlacement::BeforeBackdrop(), aReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     aMowerReanim->ApplyRate(0.0f);
     aMowerReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    aMowerReanim->SetAttachment(true);
+    aMowerReanim->mReanimationHolder->TakeForOwner(*aMowerReanim);
     aMowerReanim->mOverlayMatrix.m00 = 0.85f;
     aMowerReanim->mOverlayMatrix.m11 = 0.85f;
     mReanimID = mApp->ReanimationGetID(aMowerReanim);
 
     if (mMowerType == LawnMowerType::LAWNMOWER_LAWN)
     {
-        aMowerReanim->SetFramesForLayer(ReanimTrackId::anim_normal);
+        aMowerReanim->SetFramesForLayer(ReanimActions::LawnMower::anim_normal);
     }
     else if (mMowerType == LawnMowerType::LAWNMOWER_POOL)
     {
         aMowerReanim->mOverlayMatrix.m00 = 0.8f;
         aMowerReanim->mOverlayMatrix.m11 = 0.8f;
-        aMowerReanim->SetFramesForLayer(ReanimTrackId::anim_land);
+        aMowerReanim->SetFramesForLayer(ReanimActions::PoolCleaner::anim_land);
         aMowerReanim->SetTruncateDisappearingFramesAll( false);
     }
 
@@ -91,11 +91,7 @@ void LawnMower::UpdatePool()
             Reanimation* aSplashReanim = this->mApp->AddReanimation(
                 this->mPosX + 0.0f, this->mPosY + 25.0f,
                 BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
-                ReanimationType::REANIM_SPLASH,
-                (this->mBoard && this->mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle
-                     ? static_cast<std::int64_t>(this->mBoard->mLevelTimeNs)
-                     : this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs),
-                (this->mBoard ? this->mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+                ReanimationType::REANIM_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
             aSplashReanim->mOverlayMatrix.m00 = 1.2f;
             aSplashReanim->mOverlayMatrix.m11 = 0.8f;
             this->mApp->AddTodParticle(
@@ -114,7 +110,7 @@ void LawnMower::UpdatePool()
         {
             this->mAltitude = 0.0f;
             this->mMowerHeight = MowerHeight::MOWER_HEIGHT_IN_POOL;
-            aMowerReanim->PlayReanim(ReanimTrackId::anim_water, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
+            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_water, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
         }
         break;
     }
@@ -126,11 +122,7 @@ void LawnMower::UpdatePool()
             Reanimation* aSplashReanim = this->mApp->AddReanimation(
                 this->mPosX + 0.0f, this->mPosY + 25.0f,
                 BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
-                ReanimationType::REANIM_SPLASH,
-                (this->mBoard && this->mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle
-                     ? static_cast<std::int64_t>(this->mBoard->mLevelTimeNs)
-                     : this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs),
-                (this->mBoard ? this->mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+                ReanimationType::REANIM_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
             aSplashReanim->mOverlayMatrix.m00 = 1.2f;
             aSplashReanim->mOverlayMatrix.m11 = 0.8f;
             this->mApp->AddTodParticle(
@@ -138,7 +130,7 @@ void LawnMower::UpdatePool()
                 BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
                 ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(this->mBoard->mLevelTimeNs));
             this->mApp->PlayFoley(FoleyType::FOLEY_PLANT_WATER);
-            aMowerReanim->PlayReanim(ReanimTrackId::anim_land, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
+            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_land, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
         }
         break;
     }
@@ -159,7 +151,7 @@ void LawnMower::UpdatePool()
 
     if (mMowerHeight == MowerHeight::MOWER_HEIGHT_IN_POOL && aMowerReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aMowerReanim->mLoopCount > 0)
     {
-        aMowerReanim->PlayReanim(ReanimTrackId::anim_water, ReanimLoopType::REANIM_LOOP, 10, 35.0f);
+        aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_water, ReanimLoopType::REANIM_LOOP, 10, 35.0f);
     }
 }
 
@@ -182,20 +174,20 @@ void LawnMower::MowZombie(Zombie* theZombie)
         if (mMowerHeight == MowerHeight::MOWER_HEIGHT_IN_POOL)
         {
             Reanimation* aMowerReanim = mApp->ReanimationGet(mReanimID);
-            aMowerReanim->PlayReanim(ReanimTrackId::anim_suck, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 35.0f);
+            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_suck, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 35.0f);
         }
         else
         {
             Reanimation* aMowerReanim = mApp->ReanimationGet(mReanimID);
-            aMowerReanim->PlayReanim(ReanimTrackId::anim_landsuck, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 35.0f);
+            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_landsuck, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 35.0f);
         }
 
-        theZombie->DieWithLoot(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        theZombie->DieWithLoot(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     }
     else
     {
         mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
-        theZombie->MowDown(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        theZombie->MowDown(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     }
 }
 
@@ -207,14 +199,8 @@ Rect LawnMower::GetLawnMowerAttackRect()
 //0x4586E0
 void LawnMower::Update()
 {
-    const auto domain = mBoard->AnimationTimeDomain();
-    const auto nowNs = domain == ReanimTimeDomain::Battle
-        ? static_cast<std::int64_t>(mBoard->mLevelTimeNs)
-        : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto nowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
     auto* reanim = mApp->ReanimationGet(mReanimID);
-    // Selection and battle have different clock origins. Rebase before collision
-    // handling can start playback or otherwise mutate this owned animation.
-    mApp->mEffectSystem->mReanimationHolder->BindAnimationTime(*reanim, domain, nowNs);
     reanim->PrepareTimeAt(nowNs);
     if (mMowerState == LawnMowerState::MOWER_SQUISHED)
     {
@@ -292,7 +278,7 @@ void LawnMower::Update()
     }
     if (mMowerType == LawnMowerType::LAWNMOWER_LAWN && mBoard->mPlantRow[mRow] == PlantRowType::PLANTROW_POOL && mPosX > 50.0f)
     {
-        Reanimation* aSplashReanim = mApp->AddReanimation(mPosX, mPosY + 25.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ReanimationType::REANIM_SPLASH, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+        Reanimation* aSplashReanim = mApp->AddReanimation(mPosX, mPosY + 25.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ReanimationType::REANIM_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
         aSplashReanim->mOverlayMatrix.m00 = 1.2f;
         aSplashReanim->mOverlayMatrix.m11 = 0.8f;
         mApp->AddTodParticle(mPosX + 50.0f, mPosY + 67.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
@@ -462,6 +448,6 @@ void LawnMower::EnableSuperMower(bool theEnable) // Is theEnable being unused a 
     (void)theEnable;
     if (mMowerType == LawnMowerType::LAWNMOWER_LAWN)
     {
-        mApp->ReanimationGet(mReanimID)->SetFramesForLayer(ReanimTrackId::anim_tricked);
+        mApp->ReanimationGet(mReanimID)->SetFramesForLayer(ReanimActions::LawnMower::anim_tricked);
     }
 }

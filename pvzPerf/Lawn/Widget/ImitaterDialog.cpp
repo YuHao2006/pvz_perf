@@ -110,9 +110,11 @@ void ImitaterDialog::GetSeedPosition(int theIndex, int& x, int& y)
 void ImitaterDialog::Draw(Graphics* g)
 {
 	LawnDialog::Draw(g);
-	g->mLinearBlend = true;
     Graphics list(*g);
-    if(mLandscapePicker)list.ClipRect(mCardViewport);
+    if(mLandscapePicker) {
+        list.ClipRect(mCardViewport);
+        list.mTransY += mCardScroll.position - FloatRoundToInt(mCardScroll.position);
+    }
     auto* cards=mLandscapePicker?&list:g;
 	for (SeedType aSeedType = (SeedType)0; aSeedType < SeedType::SEED_GATLINGPEA; aSeedType = (SeedType)(aSeedType + 1))
 	{

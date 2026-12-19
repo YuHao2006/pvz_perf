@@ -568,7 +568,7 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 		(mProjectileType == PROJECTILE_WINTERMELON ? 1u << DAMAGE_FREEZE : 0u);
 	const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
 	const auto visual = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-	const auto animationNow = mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? now : visual;
+	const auto animationNow = now;
 	visit([&](Zombie* target) {
 		if (hit(target))
 			target->TakeDamage(now, visual, animationNow, target == theZombie ? directDamage : splashDamage, flags);
@@ -684,7 +684,7 @@ void Projectile::UpdateLobMotion()
 			else if (aUmbrellaPlant->mState != PlantState::STATE_UMBRELLA_TRIGGERED)
 			{
 				mApp->PlayFoley(FoleyType::FOLEY_UMBRELLA);
-				aUmbrellaPlant->DoSpecial(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+				aUmbrellaPlant->DoSpecial(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			}
 		}
 		else
@@ -892,7 +892,7 @@ void Projectile::DoImpact(Zombie* theZombie)
 	else if (theZombie)
 	{
 		const unsigned int aDamageFlags = GetNonSplashDamageFlags();
-		theZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), GetProjectileDef().mDamage, aDamageFlags);
+		theZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs), GetProjectileDef().mDamage, aDamageFlags);
 	}
 
 	float aLastPosX = mPosX - Sexy::UpdateDelta(mVelX);
@@ -968,7 +968,7 @@ void Projectile::DoImpact(Zombie* theZombie)
 	{
 		if (IsSplashDamage(theZombie))
 		{
-			Reanimation* aFireReanim = mApp->AddReanimation(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, (mBoard && mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), (mBoard ? mBoard->AnimationTimeDomain() : ReanimTimeDomain::Visual));
+			Reanimation* aFireReanim = mApp->AddReanimation(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 			aFireReanim->Seek(250);
 			aFireReanim->ApplyRate(24.0f);
 			aFireReanim->mOverlayMatrix.m00 = 0.7f;
@@ -1150,7 +1150,7 @@ void Projectile::Draw(Graphics* g)
 			auto& aRender = *g->mDestImage->mRenderOwner;
 			aRender.SelectDrawSurface(g->mDestImage);
 			aRender.BltTransformed(aTexture, &g->mClipRect, aColor, g->mDrawMode,
-				aSrcRect, aTransform, !g->mFastStretch, 0.0f, 0.0f, true);
+				aSrcRect, aTransform, 0.0f, 0.0f, true);
 		}
 		else
 		{
@@ -1253,7 +1253,7 @@ void Projectile::DrawShadow(Graphics* g)
 		auto& aRender = *g->mDestImage->mRenderOwner;
 		aRender.SelectDrawSurface(g->mDestImage);
 		aRender.BltTransformed(aTexture, &g->mClipRect, aColor, g->mDrawMode,
-			aSource, aTransform, true, 0.0f, 0.0f, true);
+			aSource, aTransform, 0.0f, 0.0f, true);
 	}
 	else
 		TodBltMatrix(g, aTexture, aTransform, g->mClipRect, aColor, g->mDrawMode, aSource);
@@ -1291,7 +1291,7 @@ void Projectile::ConvertToFireball(int theGridX)
 
 	float aOffsetX = -25.0f;
 	float aOffsetY = -25.0f;
-	Reanimation* aFirePeaReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(mBoard->mLevelTimeNs), ReanimTimeDomain::Battle);
+	Reanimation* aFirePeaReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 	if (mMotionType == ProjectileMotion::MOTION_BACKWARDS)
 	{
 		aFirePeaReanim->mOverlayMatrix.m00 = -1.0f;

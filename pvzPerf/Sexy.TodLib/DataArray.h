@@ -550,6 +550,24 @@ public:
 		return PackedID(anIndex);
 	}
 
+	// Read a live, strictly increasing index. A callback can delete its slot
+	// or insert earlier slots, so only resume by position if it still matches.
+	template<class Index, class Visitor>
+	void ForEachIndexed(const Index& slots, Visitor&& visit)
+	{
+		unsigned pos = 0;
+		while (pos < slots.size())
+		{
+			const unsigned slot = slots[pos];
+			TOD_ASSERT(slot < mMaxSize && mGeneration[slot]);
+			visit(slot, mBlock[slot]);
+			if (pos < slots.size() && slots[pos] == slot)
+				++pos;
+			else
+				pos = static_cast<unsigned>(std::upper_bound(slots.begin(), slots.end(), slot) - slots.begin());
+		}
+	}
+
 	// Borrow an ordered list of allocated slot numbers. Keep the list and its
 	// slots valid throughout traversal. Dead objects are visible until freed.
 	template<std::ranges::viewable_range Slots = std::span<const std::uint16_t>>

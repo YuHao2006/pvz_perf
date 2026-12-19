@@ -100,15 +100,15 @@ public:
 	void BltF(Image* image, float x, float y, const Rect& source, const Rect& clip, const Color& color, int drawMode);
 	void BltRotated(Image* image, float x, float y, const Rect& source, const Rect& clip,
 		const Color& color, int drawMode, double angle, float centerX, float centerY);
-	void StretchBlt(Image* image, const Rect& target, const Rect& source, const Rect& clip,
-		const Color& color, int drawMode, bool fastStretch);
+	void StretchBlt(Image* image, const FRect& target, const Rect& source, const Rect& clip,
+		const Color& color, int drawMode);
 	void BltMatrix(Image* image, float x, float y, const SexyMatrix3& matrix, const Rect& clip,
-		const Color& color, int drawMode, const Rect& source, bool blend);
+		const Color& color, int drawMode, const Rect& source);
 	void BltTrianglesTex(Image* image, const TriVertex vertices[][3], int count, const Rect& clip,
-		const Color& color, int drawMode, float tx, float ty, bool blend);
+		const Color& color, int drawMode, float tx, float ty);
 	void BltMirror(Image* image, int x, int y, const Rect& source, const Color& color, int drawMode);
-	void StretchBltMirror(Image* image, const Rect& target, const Rect& source, const Rect& clip,
-		const Color& color, int drawMode, bool fastStretch);
+	void StretchBltMirror(Image* image, const FRect& target, const Rect& source, const Rect& clip,
+		const Color& color, int drawMode);
 	void FillScanLinesWithCoverage(Span* spans, int count, const Color& color, int drawMode,
 		const BYTE* coverage, int x, int y, int width, int height);
 };

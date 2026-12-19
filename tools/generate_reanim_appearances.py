@@ -200,6 +200,8 @@ def main():
             header.append("}; }")
             actions.extend({"track": track, "option": digit} for digit in range(len(options)))
             stride *= len(options)
+            if stride > 1 << 16:
+                raise ValueError(f"{root}: texture variants exceed the low 16 bits of the appearance key")
         header.append("}")
         if root.casefold() in type_map:
             definitions.append((type_map[root.casefold()], len(tracks), stride, axis_offset, len(root_axes)))

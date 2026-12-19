@@ -375,9 +375,9 @@ float RandRangeFloat(float theMin, float theMax)
 }
 
 //0x511CE0
-void TodDrawString(Graphics* g, const SexyString& theText, int thePosX, int thePosY, _Font* theFont, const Color& theColor, DrawStringJustification theJustification)
+void TodDrawString(Graphics* g, const SexyString& theText, float thePosX, float thePosY, _Font* theFont, const Color& theColor, DrawStringJustification theJustification)
 {
-	int aPosX = thePosX;
+	float aPosX = thePosX;
 	if (theJustification == DrawStringJustification::DS_ALIGN_RIGHT || theJustification == DrawStringJustification::DS_ALIGN_RIGHT_VERTICAL_MIDDLE)
 	{
 		aPosX -= theFont->StringWidth(theText);
@@ -387,14 +387,21 @@ void TodDrawString(Graphics* g, const SexyString& theText, int thePosX, int theP
 		aPosX -= theFont->StringWidth(theText) / 2;
 	}
 
-	theFont->DrawString(g, aPosX, thePosY, theText, theColor, g->mClipRect);
+	const int x = static_cast<int>(aPosX), y = static_cast<int>(thePosY);
+	if (aPosX == x && thePosY == y)
+	{
+		theFont->DrawString(g, x, y, theText, theColor, g->mClipRect);
+		return;
+	}
+	Graphics text(*g);
+	text.TranslateF(aPosX - x, thePosY - y);
+	theFont->DrawString(&text, x, y, theText, theColor, text.mClipRect);
 }
 
 //0x511D90
-void TodDrawImageRectScaled(Graphics* g, Image* theImage, int thePosX, int thePosY, const Rect& theSrcRect, float theScaleX, float theScaleY)
+void TodDrawImageRectScaled(Graphics* g, Image* theImage, float thePosX, float thePosY, const Rect& theSrcRect, float theScaleX, float theScaleY)
 {
-	Rect aDestRect(thePosX, thePosY, FloatRoundToInt(theSrcRect.mWidth * theScaleX), FloatRoundToInt(theSrcRect.mHeight * theScaleY));
-	g->DrawImage(theImage, aDestRect, theSrcRect);
+	TodDrawImageRectScaledF(g, theImage, thePosX, thePosY, theSrcRect, theScaleX, theScaleY);
 }
 
 //0x511E50
@@ -509,7 +516,7 @@ void TodBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform,
 	gTodTriangleDrawAdditive = theDrawMode == Graphics::DRAWMODE_ADDITIVE;
 	try {
 		render.BltTransformed(theImage, effectiveClip, theColor, theDrawMode, theSrcRect,
-			theTransform, g->mLinearBlend, 0.0f, 0.0f, true);
+			theTransform, 0.0f, 0.0f, true);
 	} catch (...) {
 		gTodTriangleDrawAdditive = false;
 		throw;
@@ -531,7 +538,7 @@ void TodBltMatrix(Graphics* g, const TextureSource& texture, const SexyMatrix3& 
 	gTodTriangleDrawAdditive = drawMode == Graphics::DRAWMODE_ADDITIVE;
 	try {
 		render.BltTransformed(texture, effectiveClip, color, drawMode, source,
-			transform, g->mLinearBlend, 0.0f, 0.0f, true);
+			transform, 0.0f, 0.0f, true);
 	} catch (...) {
 		gTodTriangleDrawAdditive = false;
 		throw;

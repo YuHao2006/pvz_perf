@@ -386,9 +386,9 @@ void ReanimationWidget::AddReanimation(float x, float y, ReanimationType theRean
         std::chrono::steady_clock::now().time_since_epoch()).count();
     mReanim = mApp->mEffectSystem->mReanimationHolder->AllocReanimation(x, y, BoardDrawPlacement::BeforeBackdrop(), theReanimationType, aNowNs);
     mReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    mReanim->SetAttachment(true);
-    if (mReanim->TrackExists(ReanimTrackId::anim_idle))
-        mReanim->SetFramesForLayer(ReanimTrackId::anim_idle);
+    mReanim->mReanimationHolder->TakeForOwner(*mReanim);
+    if (ReanimActions::Common::anim_idle(mReanim->mReanimationType).Valid())
+        mReanim->SetFramesForLayer(ReanimActions::Common::anim_idle(mReanim->mReanimationType));
 
     Resize(x, y, 10, 10);
 }

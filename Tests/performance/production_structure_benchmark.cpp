@@ -55,27 +55,21 @@ template<class F> void Measure(const char* name, int count, F function)
 // The downstream work is identical in both selection algorithms and observable
 // under LTCG. This is a selection benchmark, not complete attachment simulation.
 __declspec(noinline) void AttachmentHook(unsigned int) { callbacks = callbacks + 1; }
-__declspec(noinline) void AttacherHook(unsigned int) { callbacks = callbacks + 1; }
 constexpr int Reanims = 250, Tracks = 30;
 ReanimatorTrackInstance tracks[Reanims][Tracks];
 unsigned long long active[Reanims];
-unsigned int groups[Reanims];
-constexpr unsigned long long Attachers = (1ULL << 3) | (1ULL << 7);
 void SeedTracks(bool populated)
 {
     for (int r = 0; r < Reanims; ++r) {
         active[r] = 0;
-        groups[r] = 0;
         for (int t = 0; t < Tracks; ++t) {
             auto& track = tracks[r][t];
             track.mBlendEndTimeNs = 0;
             track.mBlendDurationNs = 0;
             track.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
             track.mShakeOverride = 0;
-            track.mRenderGroup = t < 25 ? 0 : 2 + 2 * ((t - 25) % 3);
             track.mBlendTransform.mTransX = static_cast<float>(r + t);
             track.mBlendTransform.mTransY = static_cast<float>(r - t);
-            groups[r] |= 1U << track.mRenderGroup;
             if (populated && ((r * 31 + t * 7) % 1000) < 50) {
                 track.mAttachmentID = static_cast<AttachmentID>(0x10000 | t);
                 active[r] |= 1ULL << t;
@@ -90,7 +84,6 @@ unsigned long long Visit(int r, unsigned int t)
     if (track.mBlendEndTimeNs > 0) ++result;
     if (track.mShakeOverride != 0) { track.mShakeX = 1; ++result; }
     if (track.mAttachmentID != AttachmentID::ATTACHMENTID_NULL) { AttachmentHook(static_cast<unsigned int>(track.mAttachmentID)); ++result; }
-    if (t == 3 || t == 7) AttacherHook(t);
     return result;
 }
 __declspec(noinline) unsigned long long ScanTracks()
@@ -103,7 +96,7 @@ __declspec(noinline) unsigned long long MaskTracks()
 {
     unsigned long long result = 0;
     for (int r = 0; r < Reanims; ++r) {
-        auto mask = active[r] | Attachers;
+        auto mask = active[r];
         while (mask) { const unsigned int t = static_cast<unsigned int>(std::countr_zero(mask)); mask &= mask - 1; result += Visit(r, t); }
     }
     return result;
@@ -114,22 +107,31 @@ unsigned long long ColdMarker(const ReanimatorTrackInstance& track)
     std::memcpy(&bits, &track.mBlendTransform.mTransX, sizeof(bits));
     return bits + track.mBlendDurationNs;
 }
-__declspec(noinline) unsigned long long AllGroups()
+// The same screen-door draw in physical source order, then the door and hand.
+__declspec(noinline) unsigned long long ScanDoor()
 {
     unsigned long long result = 0;
-    for (int r = 0; r < Reanims; ++r) for (int group = 0; group < 18; ++group)
-        for (int t = 0; t < Tracks; ++t) if (tracks[r][t].mRenderGroup == group) result += ColdMarker(tracks[r][t]);
+    for (const auto& row : tracks) {
+        for (int i = 0; i < Tracks; ++i)
+            if (i != 20 && i != 22)
+                result = result * 31 + ColdMarker(row[i]);
+        result = result * 31 + ColdMarker(row[20]);
+        result = result * 31 + ColdMarker(row[22]);
+    }
     return result;
 }
-__declspec(noinline) unsigned long long OccupiedGroups()
+__declspec(noinline) unsigned long long DrawDoorIntervals()
 {
     unsigned long long result = 0;
-    for (int r = 0; r < Reanims; ++r) {
-        auto mask = groups[r];
-        while (mask) {
-            const unsigned int group = static_cast<unsigned int>(std::countr_zero(mask)); mask &= mask - 1;
-            for (int t = 0; t < Tracks; ++t) if (static_cast<unsigned int>(tracks[r][t].mRenderGroup) == group) result += ColdMarker(tracks[r][t]);
-        }
+    for (const auto& row : tracks) {
+        const auto draw = [&](const auto& ranges) {
+            for (const auto range : ranges)
+                for (unsigned i = range.begin; i < range.end; ++i)
+                    result = result * 31 + ColdMarker(row[i]);
+        };
+        draw(ReanimRanges::Zombie::BehindDoor);
+        draw(ReanimRanges::Zombie::Door);
+        draw(ReanimRanges::Zombie::Hand);
     }
     return result;
 }
@@ -172,9 +174,9 @@ int main()
             Measure(populated ? "tracks_scan_5pct" : "tracks_scan_0pct", 2000, ScanTracks);
             Measure(populated ? "tracks_mask_5pct" : "tracks_mask_0pct", 2000, MaskTracks);
         }
-        Require(AllGroups() == OccupiedGroups(), "Render-group selection changes selected records");
-        Measure("groups_all_18", 2000, AllGroups);
-        Measure("groups_occupied", 2000, OccupiedGroups);
+        Require(ScanDoor() == DrawDoorIntervals(), "Door intervals changed the draw order");
+        Measure("door_scan", 2000, ScanDoor);
+        Measure("door_intervals", 2000, DrawDoorIntervals);
         LawnApp app;
         gLawnApp = &app;
         PlayerInfo profile;

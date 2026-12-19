@@ -45,8 +45,8 @@
     },
     {
       "path": "pvz-resource-build.exe",
-      "bytes": 2687488,
-      "sha256": "6465df5485deee521c0c2fc3ea63b8165b9a1ce3aacd22e256b4ae191bdf5a3c"
+      "bytes": 2702336,
+      "sha256": "49202331e4fa2302abbe69c034c974fc40bf2c473260bb38ca6be630fc21cbd2"
     },
     {
       "path": "re2.dll",
@@ -60,8 +60,8 @@
     },
     {
       "path": "reanimc.exe",
-      "bytes": 848896,
-      "sha256": "b4175298e769a9d991c8ce4da52fdc68b17c736e6ad7dd543f90ba861d098b7a"
+      "bytes": 934400,
+      "sha256": "3582c3a2b986d0dc03c70e99d507fde7f875f5112bae064c021b567d2ceae461"
     },
     {
       "path": "third-party-notices/libjpeg-turbo.txt",

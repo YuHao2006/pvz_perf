@@ -524,7 +524,6 @@ void CutScene::PlaceStreetZombies()
 		return;
 
 	// 以下统计出怪列表中各种可预览的僵尸的数量
-	// int aZombieValueTotal = 0;
 	int aTotalZombieCount = 0;
 	int aZombieTypeCount[(int)ZombieType::NUM_ZOMBIE_TYPES] = { 0 };
 	TOD_ASSERT(mBoard->mNumWaves <= MAX_ZOMBIE_WAVES);
@@ -538,9 +537,6 @@ void CutScene::PlaceStreetZombies()
 			{
 				break;
 			}
-
-			// aZombieValueTotal += GetZombieDefinition(aZombieType).mZombieValue;
-			// (void)aZombieValueTotal; // Unused
 
 			if (aZombieType == ZombieType::ZOMBIE_FLAG)
 			{

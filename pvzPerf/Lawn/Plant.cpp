@@ -1885,7 +1885,7 @@ void Plant::DoSquashDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
     // 行段路径（2026-10-04 全量转换）：Boss‖mRow 候选集，apply-all 与序无关
     for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRow(mRow, rowCursor, aZombie, ZombieSide::Normal); )
     {
-        if ((aZombie->mRow == mRow || ((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0)) && aZombie->EffectedByDamage(aDamageRangeFlags))
+        if (aZombie->EffectedByDamage(aDamageRangeFlags))
         {
             Rect aZombieRect = aZombie->GetHorizontalZombieRect();
             if (GetRectOverlap(aAttackRect, aZombieRect) > (aZombie->mZombieType == ZombieType::ZOMBIE_FOOTBALL ? -20 : 0))
@@ -2857,7 +2857,8 @@ void Plant::UpdateGoldMagnetShroom(std::int64_t ownerNowNs, std::int64_t visualN
             mStateCountdown.Arm(ownerNowNs, RandRangeInt(200, 300));
         }
     }
-    else if (!IsAGoldMagnetAboutToSuck(ownerNowNs) && Sexy::UpdateChance(50) && HasGoldMagnetTarget(visualNowNs))
+    else if (Sexy::gWholeLegacyTicks > 0 && !IsAGoldMagnetAboutToSuck(ownerNowNs) &&
+             Sexy::UpdateChance(50) && HasGoldMagnetTarget(visualNowNs))
     {
         mBoard->mCoinBankFadeCount.Arm(mBoard->mBoardUiTimeNs, 1000);
         mState = PlantState::STATE_MAGNETSHROOM_SUCKING;
@@ -4847,7 +4848,7 @@ void Plant::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int6
     // 行段路径（2026-10-04 全量转换）：Boss‖theRow 候选集，apply-all 与序无关
     for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRow(theRow, rowCursor, aZombie, ZombieSide::Normal); )
     {
-        if ((((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0) || aZombie->mRow == theRow) && aZombie->EffectedByDamage(aDamageRangeFlags))
+        if (aZombie->EffectedByDamage(aDamageRangeFlags))
         {
             aZombie->RemoveColdEffects(ownerNowNs);
             aZombie->ApplyBurn(ownerNowNs, visualNowNs, animationNowNs);

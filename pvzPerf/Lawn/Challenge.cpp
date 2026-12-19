@@ -3054,20 +3054,7 @@ void Challenge::WhackAZombiePlaceGraves(int theGraveCount)
 	for (int i = 0; i < theGraveCount; i++)
 	{
 		TodWeightedGridArray* aPick = TodPickFromWeightedGridArray(aPicks, aPickCount);
-
-		// 格桶链枚举（2026-10-03 第二批）：原为全池扫 mPlantCol==aPick->mX
-		// && mRow==aPick->mY 同格全层全株 Die（墓碑压植物）——改该格
-		// 4 层链全成员（KillAllPlantsNearDoom 同款；含影子株=原池可见集；
-		// 原不过滤 NotOnGround，链枚举也不过滤；先收集格内槽号再执行 Die）。
-		for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-		{
-			PlantCellTargets targets(*mBoard, aPick->mY, aPick->mX, aLayer);
-			while (auto* aPlant = targets.Next(*mBoard))
-			{
-				aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-			}
-		}
-
+		mBoard->ClearPlantsForGrave(aPick->mX, aPick->mY);
 		mBoard->AddAGraveStone(aPick->mX, aPick->mY);
 		aPick->mWeight = 0;
 	}
@@ -3235,19 +3222,7 @@ ZombieSpawningUpdateResult Challenge::UpdateZombieSpawning()
 //0x426620
 void Challenge::GraveDangerSpawnGraveAt(int theGridX, int theGridY)
 {
-	// 格桶链枚举（2026-10-03 第二批）：原为全池扫 mPlantCol==theGridX
-	// && mRow==theGridY 同格全层全株 Die（墓碑让位）——改该格 4 层链
-	// 全成员（KillAllPlantsNearDoom 同款；含影子株=原池可见集；原不过滤
-	// NotOnGround，链枚举也不过滤；先收集格内槽号再执行 Die）。
-	for (int aLayer = 0; aLayer < PLANT_CELL_COUNT; aLayer++)
-	{
-		PlantCellTargets targets(*mBoard, theGridY, theGridX, aLayer);
-		while (auto* aPlant = targets.Next(*mBoard))
-		{
-			aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (mBoard->AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-		}
-	}
-
+	mBoard->ClearPlantsForGrave(theGridX, theGridY);
 	mBoard->mEnableGraveStones = true;
 	GridItem* aGraveStone = mBoard->AddAGraveStone(theGridX, theGridY);
 	if (aGraveStone)

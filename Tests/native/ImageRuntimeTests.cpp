@@ -4329,6 +4329,33 @@ void PlantAttackCatalogRuntime(TestApp& app)
     std::cout<<"PASS complete Plant primary-behavior catalog: all "<<NUM_SEED_TYPES<<" SeedType values, four schedules each\n";
 }
 
+void CheckCobCannonGraves(TestApp& app)
+{
+    for (bool whack : {false, true})
+    for (int col : {7, 8})
+    {
+        Board board(&app);
+        board.mLevel = 11;
+        board.mBackground = BACKGROUND_2_NIGHT;
+        constexpr int row = 2;
+        board.mPlantRow[row] = PLANTROW_NORMAL;
+        auto* cannon = board.NewPlant(7, row, SEED_COBCANNON, SEED_NONE);
+        auto* shell = board.NewPlant(col, row, SEED_PUMPKINSHELL, SEED_NONE);
+        for (int x = 0; x < MAX_GRID_SIZE_X; ++x)
+            for (int y = 0; y < MAX_GRID_SIZE_Y; ++y)
+                board.mGridSquareType[x][y] = GRIDSQUARE_DIRT;
+        board.mGridSquareType[col][row] = GRIDSQUARE_GRASS;
+
+        if (whack)
+            board.mChallenge->WhackAZombiePlaceGraves(1);
+        else
+            board.mChallenge->GraveDangerSpawnRandomGrave();
+        Require(board.GetGraveStoneAt(col, row) && shell->mDead && cannon->mDead == (col == 7),
+                "Grave must clear the shell and only a cannon anchored in the selected column");
+    }
+    std::cout << "PASS grave placement on both cannon halves in both placement paths\n";
+}
+
 void CheckCobCannonDriveOver(TestApp& app)
 {
     for (auto vehicle : {ZOMBIE_ZAMBONI, ZOMBIE_CATAPULT})
@@ -4403,6 +4430,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
     profile.mLevel=31;profile.mFinishedAdventure=1;
     app.mPlayerInfo=&profile;app.mZenGarden=&garden;
     app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
+    CheckCobCannonGraves(app);
     CheckCobCannonDriveOver(app);
     for(const auto type:{ZOMBIE_GARGANTUAR,ZOMBIE_REDEYE_GARGANTUAR})
     for(const int hz:{100,30,240,0})

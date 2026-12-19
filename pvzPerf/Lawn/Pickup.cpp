@@ -1480,13 +1480,12 @@ struct PickupHitBounds {
     float left, top, right, bottom;
 };
 
-PickupHitBounds HitBounds(const Pickup& pickup)
+PickupHitBounds HitBounds(const Pickup& pickup, bool whack)
 {
     const auto type = pickup.mType;
     const int offsetY = type == PICKUP_PRESENT_PLANT || type == PICKUP_AWARD_PRESENT ||
         type == PICKUP_PRESENT_MINIGAMES || type == PICKUP_PRESENT_PUZZLE_MODE ||
         type == PICKUP_PRESENT_SURVIVAL_MODE ? -20 : 0;
-    const bool whack = pickup.mApp->IsWhackAZombieLevel();
     const int margin = whack || type == PICKUP_SUN ? 15 : 0;
     return {pickup.mX - margin, pickup.mY + offsetY - margin,
         pickup.mX + pickup.mWidth + margin,
@@ -1497,39 +1496,29 @@ PickupHitBounds HitBounds(const Pickup& pickup)
 //0x432E20
 bool Pickup::MouseHitTest(int theX, int theY, HitResult* theHitResult)
 {
-    const auto bounds = HitBounds(*this);
-
-    bool aCanHitPickup = true;
+    *theHitResult = {nullptr, GameObjectType::OBJECT_TYPE_NONE};
     if (mDead || mIsBeingCollected)
-    {
-        aCanHitPickup = false;
-    }
-    if (mType == PickupType::PICKUP_USABLE_SEED_PACKET && mBoard)
-    {
-        if (mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL && !mApp->IsWhackAZombieLevel())
-        {
-            aCanHitPickup = false;
-        }
-    }
+        return false;
 
-    if (aCanHitPickup &&
-        theX >= bounds.left && theX < bounds.right &&
+    const bool whack = mApp->IsWhackAZombieLevel();
+    if (mType == PickupType::PICKUP_USABLE_SEED_PACKET && mBoard &&
+        mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL && !whack)
+        return false;
+
+    const auto bounds = HitBounds(*this, whack);
+    if (theX >= bounds.left && theX < bounds.right &&
         theY >= bounds.top && theY < bounds.bottom)
     {
-        theHitResult->mObject = this;
-        theHitResult->mObjectType = GameObjectType::OBJECT_TYPE_PICKUP;
+        *theHitResult = {this, GameObjectType::OBJECT_TYPE_PICKUP};
         return true;
     }
-
-    theHitResult->mObject = nullptr;
-    theHitResult->mObjectType = GameObjectType::OBJECT_TYPE_NONE;
     return false;
 }
 
 bool Pickup::TouchHitTest(int fromX, int fromY, int toX, int toY)
 {
     if (mDead || mIsBeingCollected || (!IsSun() && !IsMoney() && !IsLevelAward())) return false;
-    const auto bounds = HitBounds(*this);
+    const auto bounds = HitBounds(*this, mApp->IsWhackAZombieLevel());
     if (std::max(fromX, toX) < bounds.left || std::min(fromX, toX) >= bounds.right ||
         std::max(fromY, toY) < bounds.top || std::min(fromY, toY) >= bounds.bottom)
         return false;

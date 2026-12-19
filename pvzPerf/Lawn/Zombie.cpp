@@ -2527,7 +2527,7 @@ void Zombie::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
     Zombie* aZombie = nullptr;
     for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRow(theRow, rowCursor, aZombie, ZombieSide::Normal); )
     {
-        if ((((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0) || aZombie->mRow == theRow) && aZombie->EffectedByDamage(127))
+        if (aZombie->EffectedByDamage(127))
         {
             aZombie->RemoveColdEffects(ownerNowNs);
             aZombie->ApplyBurn(ownerNowNs, visualNowNs, animationNowNs);
@@ -2747,7 +2747,7 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
                 // 行段路径（2026-10-04 全量转换）：Boss‖mRow 候选集，apply-all 与序无关
                 for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRow(mRow, rowCursor, aZombie, ZombieSide::Normal); )
                 {
-                    if ((aZombie->mRow == mRow || ((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0)) && aZombie->EffectedByDamage(13U))
+                    if (aZombie->EffectedByDamage(13U))
                     {
                         Rect aZombieRect = aZombie->GetHorizontalZombieRect();
                         if (GetRectOverlap(aAttackRect, aZombieRect) > (aZombie->mZombieType == ZombieType::ZOMBIE_FOOTBALL ? -20 : 0))
@@ -6947,18 +6947,14 @@ bool Zombie::IsMovingAtChilledSpeed(std::int64_t ownerNowNs)
 void Zombie::SetAnimRate(std::int64_t ownerNowNs, float theAnimRate)
 {
     mOriginalAnimRate = theAnimRate;
-    ApplyAnimRate(ownerNowNs, theAnimRate);
+    if (auto* body = mApp->ReanimationTryToGet(mBodyReanimID))
+        ApplyAnimRate(*body, ownerNowNs, theAnimRate);
 }
 
 //0x52EFF0
-void Zombie::ApplyAnimRate(std::int64_t ownerNowNs, float theAnimRate)
+void Zombie::ApplyAnimRate(Reanimation& body, std::int64_t ownerNowNs, float theAnimRate)
 {
-    Reanimation* aBodyReanim = mApp->ReanimationTryToGet(mBodyReanimID);
-    if (aBodyReanim)
-    {
-
-        aBodyReanim->ApplyRate(IsMovingAtChilledSpeed(ownerNowNs) ? theAnimRate * 0.5f : theAnimRate);
-    }
+    body.ApplyRate(IsMovingAtChilledSpeed(ownerNowNs) ? theAnimRate * 0.5f : theAnimRate);
 }
 
 //0x52F050
@@ -6975,13 +6971,13 @@ void Zombie::UpdateAnimSpeed(std::int64_t ownerNowNs)
 
     if (IsImmobilizied(ownerNowNs) || (mYuckyFace && aStatusNowNs-mYuckyFaceStartTimeNs < 1'700'000'000))
     {
-        ApplyAnimRate(ownerNowNs, 0.0f);
+        ApplyAnimRate(*aBodyReanim, ownerNowNs, 0.0f);
         return;
     }
 
     if (mZombiePhase == ZombiePhase::PHASE_SNORKEL_UP_TO_EAT || mZombiePhase == ZombiePhase::PHASE_SNORKEL_DOWN_FROM_EAT || IsDeadOrDying())
     {
-        ApplyAnimRate(ownerNowNs, mOriginalAnimRate);
+        ApplyAnimRate(*aBodyReanim, ownerNowNs, mOriginalAnimRate);
         return;
     }
 
@@ -6991,11 +6987,11 @@ void Zombie::UpdateAnimSpeed(std::int64_t ownerNowNs)
             mZombieType == ZombieType::ZOMBIE_DIGGER || mZombieType == ZombieType::ZOMBIE_JACK_IN_THE_BOX || mZombieType == ZombieType::ZOMBIE_SNORKEL ||
             mZombieType == ZombieType::ZOMBIE_YETI)
         {
-            ApplyAnimRate(ownerNowNs, 20.0f);
+            ApplyAnimRate(*aBodyReanim, ownerNowNs, 20.0f);
         }
         else
         {
-            ApplyAnimRate(ownerNowNs, 36.0f);
+            ApplyAnimRate(*aBodyReanim, ownerNowNs, 36.0f);
         }
     }
     else
@@ -7003,21 +6999,28 @@ void Zombie::UpdateAnimSpeed(std::int64_t ownerNowNs)
         if (ZombieNotWalking(ownerNowNs) || IsBobsledTeamWithSled() || mZombieType == ZombieType::ZOMBIE_CATAPULT ||
             mZombiePhase == ZombiePhase::PHASE_DOLPHIN_RIDING || mZombiePhase == ZombiePhase::PHASE_SNORKEL_WALKING_IN_POOL)
         {
-            ApplyAnimRate(ownerNowNs, mOriginalAnimRate);
+            ApplyAnimRate(*aBodyReanim, ownerNowNs, mOriginalAnimRate);
         }
-        else if (aBodyReanim->TrackExists(ReanimTrackId::_ground))
+        else
         {
-            ReanimatorTrack* aTrack = &aBodyReanim->Definition()->mTracks.tracks[aBodyReanim->FindTrackIndex(ReanimTrackId::_ground)];
-            if (!aTrack->mTransforms.mTransforms)
+            const auto type = static_cast<unsigned>(aBodyReanim->mReanimationType);
+            if (type >= gReanimGroundTrackIndices.size())
+                return;
+            const int groundIndex = gReanimGroundTrackIndices[type];
+            const auto* definition = aBodyReanim->Definition();
+            if (groundIndex < 0 || !definition || groundIndex >= definition->mTracks.count)
+                return;
+            const auto* frames = definition->mTracks.tracks[groundIndex].mTransforms.mTransforms;
+            if (!frames)
                 throw std::logic_error("Zombie::UpdateAnimSpeed requires CPU _ground keyframes");
             const double aDistance = static_cast<double>(
-                aTrack->mTransforms.mTransforms[aBodyReanim->mFrameStart + aBodyReanim->mFrameCount - 1].mTransX) -
-                static_cast<double>(aTrack->mTransforms.mTransforms[aBodyReanim->mFrameStart].mTransX);
+                frames[aBodyReanim->mFrameStart + aBodyReanim->mFrameCount - 1].mTransX) -
+                static_cast<double>(frames[aBodyReanim->mFrameStart].mTransX);
             if (aDistance >= 1e-6f)
             {
                 float aOneOverSpeed = static_cast<float>(aBodyReanim->mFrameCount / aDistance);
                 float aAnimRate = mVelX * aOneOverSpeed * 47.0f / mScaleZombie;
-                ApplyAnimRate(ownerNowNs, aAnimRate);
+                ApplyAnimRate(*aBodyReanim, ownerNowNs, aAnimRate);
             }
         }
     }

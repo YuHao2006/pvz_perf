@@ -6587,23 +6587,7 @@ void Board::SpawnZombiesFromPool()
 	if (mIceTrapCounter.Pending(mFieldTimeNs))
 		return;
 
-	int aCount, aZombiePoints;
-	if (mLevel == 21 || mLevel == 22 || mLevel == 31 || mLevel == 32)
-	{
-		aCount = 2;
-		aZombiePoints = 3;
-	}
-	else if (mLevel == 23 || mLevel == 24 || mLevel == 25 || mLevel == 33 || mLevel == 34 || mLevel == 35)
-	{
-		aCount = 3;
-		aZombiePoints = 5;
-	}
-	else
-	{
-		aCount = 3;
-		aZombiePoints = 7;
-	}
-
+	const int aCount = (mLevel == 21 || mLevel == 22 || mLevel == 31 || mLevel == 32) ? 2 : 3;
 	int aGridArrayCount = 0;
 	TodWeightedGridArray aGridArray[MAX_POOL_GRID_SIZE];
 	for (int aGridX = 5; aGridX < MAX_GRID_SIZE_X; aGridX++)
@@ -6618,10 +6602,6 @@ void Board::SpawnZombiesFromPool()
 		}
 	}
 
-	if (aGridArrayCount < 0)
-	{
-		aGridArrayCount = 0;
-	}
 	for (int i = 0; i < aCount; i++)
 	{
 		TodWeightedGridArray* aGrid = TodPickFromWeightedGridArray(aGridArray, aGridArrayCount);
@@ -6635,11 +6615,6 @@ void Board::SpawnZombiesFromPool()
 		}
 
 		aZombie->RiseFromGrave(static_cast<std::int64_t>(mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), aGrid->mX, aGrid->mY);
-		aZombiePoints -= GetZombieDefinition(aZombieType).mZombieValue;
-		if (aZombiePoints < 1)
-		{
-			aZombiePoints = 1;
-		}
 	}
 }
 
@@ -6680,42 +6655,13 @@ void Board::SpawnZombiesFromSky()
 	if (mIceTrapCounter.Pending(mFieldTimeNs))
 		return;
 
-	int aCount, aZombiePoints;
-	if (mLevel == 41 || mLevel == 42)
-	{
-		aCount = 2;
-		aZombiePoints = 3;
-	}
-	else if (mLevel == 43 || mLevel == 44 || mLevel == 45)
-	{
-		aCount = 3;
-		aZombiePoints = 5;
-	}
-	else
-	{
-		aCount = 3;
-		aZombiePoints = 7;
-	}
-
 	BungeeDropGrid aBungeeDropGrid;
 	SetupBungeeDrop(&aBungeeDropGrid);
-	if (aCount > aBungeeDropGrid.mGridArrayCount)
-	{
-		aCount = aBungeeDropGrid.mGridArrayCount;
-	}
-
-	if (aBungeeDropGrid.mGridArrayCount == 0 || aCount <= 0)
-		return;
-
+	const int aCount = std::min((mLevel == 41 || mLevel == 42) ? 2 : 3, aBungeeDropGrid.mGridArrayCount);
 	for (int i = 0; i < aCount; i++)
 	{
 		ZombieType aZombieType = PickGraveRisingZombieType();
 		BungeeDropZombie(&aBungeeDropGrid, aZombieType);
-		aZombiePoints -= GetZombieDefinition(aZombieType).mZombieValue;
-		if (aZombiePoints < 1)
-		{
-			aZombiePoints = 1;
-		}
 	}
 }
 
@@ -6735,7 +6681,6 @@ void Board::SpawnZombiesFromGraves()
 		return;
 	}
 
-//	int aZombiePoints = GetGraveStonesCount();
 	GridItem* aGridItem = nullptr;
 	for (GridItemCursor gridCursor; IterateGridItems(gridCursor, aGridItem); )
 	{
@@ -6756,13 +6701,6 @@ void Board::SpawnZombiesFromGraves()
 		}
 
 		aZombie->RiseFromGrave(static_cast<std::int64_t>(mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), aGridItem->mGridX, aGridItem->mGridY);
-		/*
-		aZombiePoints -= GetZombieDefinition(aZombieType).mZombieValue;
-		if (aZombieType < 1)
-		{
-			aZombiePoints = 1;
-		}
-		*/
 	}
 }
 
@@ -12238,6 +12176,22 @@ public:
     }
 };
 
+void Board::ClearPlantsForGrave(int col, int row)
+{
+    // Both halves affect placement odds, but only plants anchored here die.
+    const auto cells = OccupiedPlantCells(row, col) & ~OccupiedPlantCells(row, col + 1);
+    if (!cells)
+        return;
+
+    PlantAreaTargets targets;
+    targets.AddRow(row, cells);
+    const auto battleNow = static_cast<std::int64_t>(mLevelTimeNs);
+    const auto visualNow = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto animationNow = AnimationTimeDomain() == ReanimTimeDomain::Battle ? battleNow : visualNow;
+    while (auto* plant = targets.Next(*this))
+        plant->Die(battleNow, visualNow, animationNow);
+}
+
 void Board::SquishPlantArea(int row, int firstCol, int lastCol, std::int64_t now,
                             std::int64_t visual, std::int64_t animation)
 {
@@ -12606,34 +12560,24 @@ void Board::UpdateGridItems()
 // GOTY @Patoke: 0x420670
 int Board::KillAllZombiesInRadius(int theRow, int theX, int theY, int theRadius, int theRowRange, bool theBurn, int theDamageRangeFlags)
 {
-	Zombie* aZombie = nullptr;
-	int aKilledZombies = 0; // @Patoke: implemented this
+	int aKilledZombies = 0;
+	// The row index supplies only in-range rows plus bosses. Test the full
+	// hit box for every candidate, including bosses outside those rows.
 	ZombieAreaTargets targets(theRow, theRowRange, DamageSide(theDamageRangeFlags));
-	while ((aZombie = targets.Next(*this)) != nullptr)
+	while (auto* zombie = targets.Next(*this))
 	{
-		if (aZombie->EffectedByDamage(theDamageRangeFlags))
-		{
-			Rect aZombieRect = aZombie->GetZombieRect();
-			int aRowDist = aZombie->mRow - theRow;
-			if (((ZombieFlagsOf(aZombie->mZombieType) & ZombieFlags::Boss) != 0))
-			{
-				aRowDist = 0;
-			}
+		if (!zombie->EffectedByDamage(theDamageRangeFlags) ||
+			!GetCircleRectOverlap(theX, theY, theRadius, zombie->GetZombieRect()))
+			continue;
 
-			if (aRowDist <= theRowRange && aRowDist >= -theRowRange && GetCircleRectOverlap(theX, theY, theRadius, aZombieRect))
-			{
-				if (theBurn)
-				{
-					aZombie->ApplyBurn(static_cast<std::int64_t>(mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
-				}
-				else
-				{
-					aZombie->TakeDamage(static_cast<std::int64_t>(mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, (AnimationTimeDomain() == ReanimTimeDomain::Battle ? static_cast<std::int64_t>(mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), 1800, 18U);
-				}
-
-				aKilledZombies++;
-			}
-		}
+		const auto battleNow = static_cast<std::int64_t>(mLevelTimeNs);
+		const auto visualNow = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+		const auto animationNow = AnimationTimeDomain() == ReanimTimeDomain::Battle ? battleNow : visualNow;
+		if (theBurn)
+			zombie->ApplyBurn(battleNow, visualNow, animationNow);
+		else
+			zombie->TakeDamage(battleNow, visualNow, animationNow, 1800, 18U);
+		++aKilledZombies;
 	}
 
 	int aGridX = PixelToGridXKeepOnBoard(theX, theY);

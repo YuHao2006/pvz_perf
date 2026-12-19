@@ -537,6 +537,7 @@ public:
 	Plant* FirstCellAnchor(int row, int col, int layer);
 	Plant* NextCellAnchor(const Plant* plant);
     GridItem* NearestLadder(int col, int row);
+    void ClearPlantsForGrave(int col, int row);
     void SquishPlantArea(int row, int firstCol, int lastCol, std::int64_t now, std::int64_t visual, std::int64_t animation);
 	void							RegisterPlantCellBucket(Plant* thePlant);
 	void							UnregisterPlantCellBucket(Plant* thePlant, int theRow, int theOldCol);

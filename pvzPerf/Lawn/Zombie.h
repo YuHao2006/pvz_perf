@@ -498,7 +498,7 @@ public:
     void                            UpdateZombieSnorkel(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            ReanimIgnoreClipRect(ReanimTrackId theTrackId, bool theIgnoreClipRect);
     void                            SetAnimRate(std::int64_t ownerNowNs, float theAnimRate);
-    void                            ApplyAnimRate(std::int64_t ownerNowNs, float theAnimRate);
+    void                            ApplyAnimRate(Reanimation& body, std::int64_t ownerNowNs, float theAnimRate);
     /*inline*/ bool                 IsDeadOrDying();
     void                            DrawDancerReanim(std::int64_t ownerNowNs, Graphics* g);
     void                            DrawBungeeReanim(std::int64_t ownerNowNs, Graphics* g);

@@ -186,6 +186,13 @@ def bake_page(art, original, regions):
         tile = art.image(key, base)
         if base.getbbox() and not tile.getbbox():
             raise ValueError(f"Visible 1x frame has an empty 4x master: {key}")
+        if key.startswith("reanim/rain_splash") and base.getbbox():
+            # HD exports fill the canvas, losing the margins that animate splash growth.
+            left, top, right, bottom = (v * 4 for v in base.getchannel("A").getbbox())
+            splash = tile.crop(tile.getchannel("A").getbbox())
+            tile = Image.new("RGBA", tile.size)
+            tile.paste(splash.resize((right - left, bottom - top), Image.Resampling.BICUBIC),
+                       (left, top))
         # Filter each tile in isolation, then apply the material opacity limit.
         small = downsample_1200p(tile)
         if key == "reanim/rain_circle.png" or key.startswith("reanim/rain_splash"):

@@ -19,7 +19,7 @@ body.playing header,body.playing footer{display:none}body.playing main{padding:0
  --safe-bottom:max(env(safe-area-inset-bottom,0px),var(--toy-bottom,0px));
  --safe-left:max(env(safe-area-inset-left,0px),var(--toy-left,0px));
 }
-body:not(.portrait-game){
+body:not(.portrait-game):not(.toy-host.playing){
  padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 body dialog:modal{

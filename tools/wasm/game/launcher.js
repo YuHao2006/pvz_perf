@@ -93,6 +93,7 @@ void import('./runtime-selection.js').then(({highResolutionLink})=>{
 });
 if(typeof webConfig?.bypassBilibiliChecks!=='boolean')throw Error('缺少有效的 web-config.js 配置');
 const fixedMobileRate=mobileUA&&!webConfig.bypassBilibiliChecks;
+document.body.classList.toggle('toy-host',!webConfig.bypassBilibiliChecks);
 let fpsTimer=0;
 if(!fixedMobileRate)import('./frame-rate.js').then(({createFrameRateObserver})=>{
  Module.pvzObserveFrame=createFrameRateObserver(rate=>{
@@ -161,7 +162,6 @@ function viewportFor(width,height,mode,minimumWidth=800){
  return {width:logicalWidth,height:600,cssWidth,cssHeight:cssWidth/ratio};
 }
 let measuredCanvas=null;
-let toyContainerState=null;
 function measureView(){
  const visual=window.visualViewport;
  return visual?.width>0&&visual.height>0
@@ -172,12 +172,11 @@ function fitPortraitStage(view){
  const style=getComputedStyle(stage);
  const positive=value=>Number.isFinite(value)&&value>0?value:0;
  const insets=edges=>edges.map(edge=>positive(parseFloat(style.getPropertyValue('--system-safe-'+edge))));
- const toy=toyContainerState?.safeArea;
  const fitInsets=(edges,extent)=>{
+  // In Toy the launcher and dialogs respect the safe area. Gameplay fills the host view.
+  if(!webConfig.bypassBilibiliChecks)return [0,0];
   const system=insets(edges);
-  const combined=edges.map((edge,i)=>Math.max(system[i],positive(toy?.[edge])));
   // An inset pair that consumes more than half the view cannot be used for the game.
-  if(combined[0]+combined[1]<=extent/2)return combined;
   if(system[0]+system[1]<=extent/2)return system;
   return [0,0];
  };
@@ -346,7 +345,6 @@ if(!webConfig.bypassBilibiliChecks)import('./rewards.js').then(async m=>{
  const toy=await m.provideBilibiliToy();
  let notified=false;
  const apply=state=>{
-  toyContainerState=state;
   for(const edge of ['top','right','bottom','left']){
    const value=state?.safeArea?.[edge];
    document.documentElement.style.setProperty('--toy-'+edge,(Number.isFinite(value)&&value>0?value:0)+'px');

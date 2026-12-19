@@ -7801,6 +7801,42 @@ void AwardRulesRuntime(TestApp& app)
     } restore{app};
     Require(!app.mBoard&&!app.mAwardScreen&&!app.mCreditScreen&&!app.mChallengeScreen,"Award fixture requires an empty application route");
     app.mReanimatorCache->PrebuildCacheFrames();
+    const auto checkGoodMorning = [&](GameMode mode, BackgroundType background, SeedType seed, SeedType copy, bool expected) {
+        app.mGameMode = mode;
+        PlayerInfo profile;
+        ZenGarden garden;
+        profile.mLevel = 2;
+        profile.mFinishedAdventure = 1;
+        app.mPlayerInfo = &profile;
+        app.mZenGarden = &garden;
+        app.mGameScene = SCENE_PLAYING;
+        Board board(&app);
+        app.mBoard = &board;
+        board.mLevel = 2;
+        board.mBackground = background;
+        auto* fume = board.AddPlant(1, 1, SEED_FUMESHROOM, SEED_NONE);
+        fume->Die(0, 0, 0);
+        board.AddPlant(1, 1, SEED_GLOOMSHROOM, SEED_NONE);
+        if (copy == SEED_INSTANT_COFFEE)
+            board.AddPlant(1, 1, seed, copy);
+        else
+        {
+            board.AddPlant(1, 1, SEED_INSTANT_COFFEE, SEED_NONE);
+            board.AddPlant(2, 1, seed, copy);
+        }
+        board.CheckForPostGameAchievements();
+        app.mBoard = nullptr;
+        app.mPlayerInfo = nullptr;
+        app.mZenGarden = nullptr;
+        Require(profile.mEarnedAchievements[GoodMorning] == expected, "Good Morning eligibility mismatch");
+    };
+    checkGoodMorning(GAMEMODE_ADVENTURE, BACKGROUND_1_DAY, SEED_SUNSHROOM, SEED_NONE, true);
+    checkGoodMorning(GAMEMODE_ADVENTURE, BACKGROUND_2_NIGHT, SEED_SUNSHROOM, SEED_NONE, false);
+    checkGoodMorning(GAMEMODE_ADVENTURE, BACKGROUND_1_DAY, SEED_SUNFLOWER, SEED_NONE, false);
+    checkGoodMorning(GAMEMODE_SURVIVAL_NORMAL_STAGE_1, BACKGROUND_1_DAY, SEED_IMITATER, SEED_SUNSHROOM, true);
+    checkGoodMorning(GAMEMODE_ADVENTURE, BACKGROUND_1_DAY, SEED_IMITATER, SEED_INSTANT_COFFEE, true);
+    checkGoodMorning(GAMEMODE_ADVENTURE, BACKGROUND_1_DAY, SEED_IMITATER, SEED_SUNFLOWER, false);
+
     bool allPassed=true;
     constexpr std::array<unsigned long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
     auto& render=*app.mDDInterface->mRenderInterface;

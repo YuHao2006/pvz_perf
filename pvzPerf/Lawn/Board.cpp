@@ -2708,31 +2708,29 @@ Plant* Board::AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedTyp
 	}
 	mMaxSunPlants = std::max(mMaxSunPlants, sunPlants);
 
-	// @Patoke: implemented
-	if (theSeedType == SeedType::SEED_PEASHOOTER ||
-		theSeedType == SeedType::SEED_SNOWPEA ||
-		theSeedType == SeedType::SEED_REPEATER ||
-		theSeedType == SeedType::SEED_THREEPEATER ||
-		theSeedType == SeedType::SEED_SPLITPEA ||
-		theSeedType == SeedType::SEED_GATLINGPEA)
+	// 1073 0x40FADF records the copied seed even before the imitater transforms.
+	const auto plantedSeed = theSeedType == SEED_IMITATER ? theImitaterType : theSeedType;
+	if (plantedSeed == SeedType::SEED_PEASHOOTER ||
+		plantedSeed == SeedType::SEED_SNOWPEA ||
+		plantedSeed == SeedType::SEED_REPEATER ||
+		plantedSeed == SeedType::SEED_THREEPEATER ||
+		plantedSeed == SeedType::SEED_SPLITPEA ||
+		plantedSeed == SeedType::SEED_GATLINGPEA)
 	{
 		mPeaShooterUsed = true;
 	}
-	if (theSeedType == SeedType::SEED_CABBAGEPULT ||
-		theSeedType == SeedType::SEED_KERNELPULT ||
-		theSeedType == SeedType::SEED_MELONPULT ||
-		theSeedType == SeedType::SEED_WINTERMELON)
+	if (plantedSeed == SeedType::SEED_CABBAGEPULT ||
+		plantedSeed == SeedType::SEED_KERNELPULT ||
+		plantedSeed == SeedType::SEED_MELONPULT ||
+		plantedSeed == SeedType::SEED_WINTERMELON)
 	{
 		mCatapultPlantsUsed = true;
 	}
 
-	bool aIsFungi = Plant::IsFungus(theSeedType);
-	if (!Plant::IsFlying(theSeedType) && !aIsFungi) {
-		mMushroomAndCoffeeBeansOnly = false;
-	}
-	if (aIsFungi) {
+	if (Plant::IsFungus(plantedSeed))
 		mMushroomsUsed = true;
-	}
+	else if (plantedSeed != SEED_INSTANT_COFFEE)
+		mMushroomAndCoffeeBeansOnly = false;
 
 	return aPlant;
 }

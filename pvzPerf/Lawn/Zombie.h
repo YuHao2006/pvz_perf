@@ -573,6 +573,9 @@ public:
     void                            SetupReanimForLostHead();
     void                            SetupReanimForLostArm(std::int64_t ownerNowNs, unsigned int theDamageFlags);
     static /*inline*/ bool			IsZombotany(ZombieType theZombieType);
+
+private:
+    void                            RollMovementSpeed();
 };
 
 class ZombieDefinition

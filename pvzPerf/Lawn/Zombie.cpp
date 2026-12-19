@@ -26,6 +26,7 @@
 #include "Sexy.TodLib/EffectSystem.h"
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <stdexcept>
 
 static ZombieDefinition gZombieDefs[NUM_ZOMBIE_TYPES] = {  //0x69DA80
@@ -284,7 +285,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     {
         { mX += (40.0f); mRootBindingGeneration = 0; }
     }
-    PickRandomSpeed(ownerNowNs);
+    RollMovementSpeed();
     mBodyHealth = 270;
 
     const ZombieDefinition& aZombieDef = GetZombieDefinition(mZombieType);
@@ -1075,6 +1076,12 @@ void Zombie::BungeeDropZombie(std::int64_t ownerNowNs, Zombie* theDroppedZombie,
 // GOTY @Patoke: 0x535110
 void Zombie::PickRandomSpeed(std::int64_t ownerNowNs)
 {
+    RollMovementSpeed();
+    UpdateAnimSpeed(ownerNowNs);
+}
+
+void Zombie::RollMovementSpeed()
+{
     // GOTY 1073 gives a surfaced snorkel zombie a deterministic post-eating
     // pool speed.  It does not apply this branch to dolphin riders.
     if (mZombiePhase == ZombiePhase::PHASE_SNORKEL_WALKING_IN_POOL)
@@ -1135,8 +1142,6 @@ void Zombie::PickRandomSpeed(std::int64_t ownerNowNs)
             mSpriteFramePeriodNs = 15 * 10'000'000LL;
         }
     }
-
-    UpdateAnimSpeed(ownerNowNs);
 }
 
 //0x524C70
@@ -6779,6 +6784,26 @@ void Zombie::ApplyAnimRate(Reanimation& body, std::int64_t ownerNowNs, float the
     body.ApplyRate(IsMovingAtChilledSpeed(ownerNowNs) ? theAnimRate * 0.5f : theAnimRate);
 }
 
+static bool UsesFixedWalkRate(Zombie& zombie, std::int64_t now)
+{
+    return zombie.ZombieNotWalking(now) || zombie.IsBobsledTeamWithSled() ||
+        zombie.mZombieType == ZOMBIE_CATAPULT || zombie.mZombiePhase == PHASE_DOLPHIN_RIDING ||
+        zombie.mZombiePhase == PHASE_SNORKEL_WALKING_IN_POOL;
+}
+
+static std::optional<float> WalkRate(const Zombie& zombie, const Reanimation& body, int start, int count)
+{
+    const auto* definition = body.Definition();
+    if (!definition || !definition->mRootMotion.end || count <= 0)
+        return std::nullopt;
+    const auto* x = definition->mRootMotion.x;
+    const double distance = double(x[start + count - 1]) - x[start];
+    if (!(distance >= 1e-6f))
+        return std::nullopt;
+    const float framesPerPixel = static_cast<float>(count / distance);
+    return zombie.mVelX * framesPerPixel * 47.0f / zombie.mScaleZombie;
+}
+
 //0x52F050
 void Zombie::UpdateAnimSpeed(std::int64_t ownerNowNs)
 {
@@ -6818,24 +6843,14 @@ void Zombie::UpdateAnimSpeed(std::int64_t ownerNowNs)
     }
     else
     {
-        if (ZombieNotWalking(ownerNowNs) || IsBobsledTeamWithSled() || mZombieType == ZombieType::ZOMBIE_CATAPULT ||
-            mZombiePhase == ZombiePhase::PHASE_DOLPHIN_RIDING || mZombiePhase == ZombiePhase::PHASE_SNORKEL_WALKING_IN_POOL)
+        if (UsesFixedWalkRate(*this, ownerNowNs))
         {
             ApplyAnimRate(*aBodyReanim, ownerNowNs, mOriginalAnimRate);
         }
         else
         {
-            if (!aBodyReanim->HasRootMotion())
-                return;
-            const auto* x = aBodyReanim->Definition()->mRootMotion.x;
-            const int start = aBodyReanim->mFrameStart;
-            const double aDistance = double(x[start + aBodyReanim->mFrameCount - 1]) - x[start];
-            if (aDistance >= 1e-6f)
-            {
-                float aOneOverSpeed = static_cast<float>(aBodyReanim->mFrameCount / aDistance);
-                float aAnimRate = mVelX * aOneOverSpeed * 47.0f / mScaleZombie;
-                ApplyAnimRate(*aBodyReanim, ownerNowNs, aAnimRate);
-            }
+            if (const auto rate = WalkRate(*this, *aBodyReanim, aBodyReanim->mFrameStart, aBodyReanim->mFrameCount))
+                ApplyAnimRate(*aBodyReanim, ownerNowNs, *rate);
         }
     }
 }
@@ -6896,47 +6911,52 @@ void Zombie::StartWalkAnim(std::int64_t ownerNowNs, int theBlendTime)
     if (aBodyReanim == nullptr)
         return;
 
-    PickRandomSpeed(ownerNowNs);
-    if (mZombiePhase == ZombiePhase::PHASE_LADDER_CARRYING)
-    {
-        PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_ladder::anim_ladderwalk, ReanimLoopType::REANIM_LOOP, theBlendTime, 0.0f);
-    }
-    else if (mZombiePhase == ZombiePhase::PHASE_NEWSPAPER_MAD)
-    {
-        PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_paper::anim_walk_nopaper, ReanimLoopType::REANIM_LOOP, theBlendTime, 0.0f);
-    }
-    else if (const auto swim = ReanimActions::ZombieBody::anim_swim(aBodyReanim->mReanimationType);
-        mInPool && mZombieHeight != ZombieHeight::HEIGHT_IN_TO_POOL
-             && mZombieHeight != ZombieHeight::HEIGHT_OUT_OF_POOL && swim.Valid())
-    {
-        PlayZombieReanim(ownerNowNs, swim, ReanimLoopType::REANIM_LOOP, theBlendTime, 0.0f);
-    }
-    else if ((mZombieType == ZombieType::ZOMBIE_NORMAL || mZombieType == ZombieType::ZOMBIE_TRAFFIC_CONE || mZombieType == ZombieType::ZOMBIE_PAIL) && mBoard->mDanceMode)
-    {
-        PlayZombieReanim(ownerNowNs, ReanimActions::Zombie::anim_dance, ReanimLoopType::REANIM_LOOP, theBlendTime, 0.0f);
-    }
+    RollMovementSpeed();
+    const auto type = aBodyReanim->mReanimationType;
+    ReanimAction action{};
+    if (mZombiePhase == PHASE_LADDER_CARRYING)
+        action = ReanimActions::Zombie_ladder::anim_ladderwalk;
+    else if (mZombiePhase == PHASE_NEWSPAPER_MAD)
+        action = ReanimActions::Zombie_paper::anim_walk_nopaper;
+    else if (const auto swim = ReanimActions::ZombieBody::anim_swim(type);
+        mInPool && mZombieHeight != HEIGHT_IN_TO_POOL && mZombieHeight != HEIGHT_OUT_OF_POOL && swim.Valid())
+        action = swim;
+    else if ((mZombieType == ZOMBIE_NORMAL || mZombieType == ZOMBIE_TRAFFIC_CONE || mZombieType == ZOMBIE_PAIL) && mBoard->mDanceMode)
+        action = ReanimActions::Zombie::anim_dance;
     else
     {
-        int aWalkAnimVariant = Rand(2);
-        if (mZombieType == ZombieType::ZOMBIE_PEA_HEAD)
+        // Consume the original roll even for zombies with only one walk.
+        const bool alternate = Rand(2) == 0 || mZombieType == ZOMBIE_PEA_HEAD || mZombieType == ZOMBIE_FLAG;
+        if (type == REANIM_LADDER)
+            action = ReanimActions::Zombie_ladder::anim_walk;
+        else
         {
-            aWalkAnimVariant = 0;
-        }
-        if (mZombieType == ZombieType::ZOMBIE_FLAG)
-        {
-            aWalkAnimVariant = 0;
-        }
-
-        if (const auto walk2 = ReanimActions::BasicZombie::anim_walk2(aBodyReanim->mReanimationType);
-            aWalkAnimVariant == 0 && walk2.Valid())
-        {
-            PlayZombieReanim(ownerNowNs, walk2, ReanimLoopType::REANIM_LOOP, theBlendTime, 0.0f);
-        }
-        else if (const auto walk = ReanimActions::ZombieBody::anim_walk(aBodyReanim->mReanimationType); walk.Valid())
-        {
-            PlayZombieReanim(ownerNowNs, walk, ReanimLoopType::REANIM_LOOP, theBlendTime, 0.0f);
+            if (alternate)
+                action = ReanimActions::BasicZombie::anim_walk2(type);
+            if (!action.Valid())
+                action = ReanimActions::ZombieBody::anim_walk(type);
         }
     }
+
+    // A forward restart discards the old phase. Bind the new period directly
+    // when its root motion determines the final rate. Blends sample the old pose.
+    if (!theBlendTime && action.Valid() && aBodyReanim->mAnimRate > 0 && IsOnBoard() &&
+        !mYuckyFace && !IsDeadOrDying() && mZombiePhase != PHASE_SNORKEL_UP_TO_EAT &&
+        mZombiePhase != PHASE_SNORKEL_DOWN_FROM_EAT && !UsesFixedWalkRate(*this, ownerNowNs))
+    {
+        float rate = WalkRate(*this, *aBodyReanim, action.start, action.count).value_or(0.0f);
+        if (rate > 0)
+        {
+            if (IsMovingAtChilledSpeed(ownerNowNs))
+                rate *= 0.5f;
+            aBodyReanim->PlayReanim(action, REANIM_LOOP, 0, rate);
+            return;
+        }
+    }
+
+    UpdateAnimSpeed(ownerNowNs);
+    if (action.Valid())
+        PlayZombieReanim(ownerNowNs, action, REANIM_LOOP, theBlendTime, 0.0f);
 }
 
 //0x52F440
@@ -6946,15 +6966,13 @@ void Zombie::StopEating(std::int64_t ownerNowNs)
         return;
 
     mIsEating = false;
-    Reanimation* aBodyReanim = mApp->ReanimationTryToGet(mBodyReanimID);
-
     if (mZombiePhase == ZombiePhase::PHASE_DIGGER_TUNNELING)
         return;
 
-    if (aBodyReanim && mZombieType != ZombieType::ZOMBIE_SNORKEL)
-    {
+    if (mZombieType != ZombieType::ZOMBIE_SNORKEL)
         StartWalkAnim(ownerNowNs, 20);
-    }
+    else
+        UpdateAnimSpeed(ownerNowNs);
 
     if (mShieldType == ShieldType::SHIELDTYPE_DOOR)
     {
@@ -6962,8 +6980,6 @@ void Zombie::StopEating(std::int64_t ownerNowNs)
         mDoorRegripped = true;
         ShowDoorArms(true);
     }
-
-    UpdateAnimSpeed(ownerNowNs);
 }
 
 //0x52F4C0

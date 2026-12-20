@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import struct
 import sys
@@ -44,32 +45,24 @@ def generate(project, gold, out, manifest_path):
     stream = b"".join(struct.pack("<I", ident) + name.encode("ascii") + b"\0"
                       for name, ident in identifiers.items())
     table_crc = zlib.crc32(stream)
-    header_path = project / "pvzPerf/Sexy.TodLib/generated/ParticleEmitterName.h"
+    header_path = project / "pvzPerf/Sexy.TodLib/generated/ParticleEmitters.h"
     header_bytes = header_path.read_bytes()  # One read: an independent benchmark snapshot.
     header = header_bytes.decode("utf-8")
-    enum_body = re.search(r"enum class ParticleEmitterName[^\{]*\{(.*?)\};", header, re.S).group(1)
-    enum_items = [(name, int(value)) for name, value in
-                  re.findall(r"\b([a-zA-Z_][a-zA-Z_0-9]*)\s*=\s*(\d+)", enum_body)]
-    enum_ids = dict(enum_items)
-    expected_enum = {"unnamed": 0, **{re.sub(r"[^a-zA-Z_0-9]", "_", n): i
-                                     for n, i in identifiers.items()}, "top": 113}
-    if enum_ids != expected_enum:
-        raise ValueError("Generated enum and folded golden names disagree")
+    if int(re.search(r"kParticleEmitterNameCount\s*=\s*(\d+)", header).group(1)) != len(names):
+        raise ValueError("Generated emitter name count disagrees with golden corpus")
     if int(re.search(r"kParticleEmitterNameTableHash\s*=\s*(\d+)", header).group(1)) != table_crc:
         raise ValueError("Generated emitter-name table hash disagrees with golden corpus")
-    if not re.search(r"return\s+id\s*>=\s*mBegin\s*&&\s*id\s*<\s*mEnd", header):
-        raise ValueError("Expected half-open mBegin/mEnd Contains contract")
+
+    # Reproduce the old family benchmark solely from the historical corpus.
+    enum_items = [("unnamed", 0)]
+    enum_items.extend((re.sub(r"[^a-zA-Z_0-9]", "_", n), i) for n, i in identifiers.items())
+    enum_items.append(("top", len(names) + 1))
+    prefixes = {os.path.commonprefix((a, b)) for a, b in zip(names, names[1:])}
     ranges = []
-    all_range = None
-    for name, lo, hi in re.findall(
-            r"ParticleEmitterNameRange\s+(\w+)\s*\{ParticleEmitterName::(\w+),\s*ParticleEmitterName::(\w+)\}",
-            header):
-        if name == "All":
-            all_range = (enum_ids[lo], enum_ids[hi])
-        else:
-            ranges.append((name, enum_ids[lo], enum_ids[hi]))
-    if all_range != (0, 113) or not ranges:
-        raise ValueError("Expected All=[0,113) and generated prefix families")
+    for prefix in sorted(prefixes):
+        if len(prefix) >= 3:
+            matches = [i for name, i in identifiers.items() if name.startswith(prefix)]
+            ranges.append((prefix, matches[0], matches[-1] + 1))
 
     # Oracle masks use raw name semantics, independently of ID predicates in C++.
     exact_masks, family_masks = [], []

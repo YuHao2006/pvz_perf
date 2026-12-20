@@ -2774,7 +2774,7 @@ void Zombie::DiggerLoseAxe(std::int64_t ownerNowNs)
         mPhaseCounter.Arm(ImmobilizedUntil(ownerNowNs), 200);
         SetAnimRate(ownerNowNs, 0.0f);
         UpdateAnimSpeed(ownerNowNs);
-        AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_DIGGER_TUNNEL);
+        AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_DIGGER_TUNNEL);
         StopZombieSound();
     }
 
@@ -2798,7 +2798,7 @@ void Zombie::UpdateZombieDigger(std::int64_t ownerNowNs, std::int64_t visualNowN
 
             this->mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
             this->mApp->PlayFoley(FoleyType::FOLEY_WAKEUP);
-            AttachmentDetachCrossFadeParticleType(this->mAttachmentID, ParticleEffect::PARTICLE_DIGGER_TUNNEL);
+            AttachmentParticleTypeDie(this->mAttachmentID, ParticleEffect::PARTICLE_DIGGER_TUNNEL);
             this->StopZombieSound();
 
             this->mApp->AddTodParticle((this->mX) + 60.0f, (this->mY) + 118.0f, this->DrawPlacement().Shifted(1),
@@ -3492,27 +3492,25 @@ void Zombie::OverrideParticleScale(TodParticleCluster* aParticle)
 {
     if (aParticle)
     {
-        aParticle->OverrideScale(ParticleEmitterRanges::All, mScaleZombie);
+        aParticle->OverrideScale(mScaleZombie);
     }
 }
 
 //0x529810
 // GOTY @Patoke: 0x539F60
-void Zombie::OverrideParticleColor(std::int64_t ownerNowNs, TodParticleCluster* aParticle)
+void Zombie::ApplyParticleAppearance(std::int64_t ownerNowNs, TodParticleCluster* group)
 {
-    const auto aStatusNowNs = ownerNowNs;
-
-    if (aParticle)
+    if (!group)
+        return;
+    const bool tint = mMindControlled || mChilledEndTimeNs > ownerNowNs || mIceTrapEndTimeNs > ownerNowNs;
+    const Color color = mMindControlled ? ZOMBIE_MINDCONTROLLED_COLOR : Color(75, 75, 255, 255);
+    for (auto& emitter : group->Emitters())
     {
-        if (mMindControlled)
+        emitter.mScaleOverride = mScaleZombie;
+        if (tint)
         {
-            aParticle->OverrideColor(ParticleEmitterRanges::All, ZOMBIE_MINDCONTROLLED_COLOR);
-            aParticle->OverrideExtraAdditiveDraw(ParticleEmitterRanges::All, true);
-        }
-        else if (mChilledEndTimeNs > aStatusNowNs || mIceTrapEndTimeNs > aStatusNowNs)
-        {
-            aParticle->OverrideColor(ParticleEmitterRanges::All, Color(75, 75, 255, 255));
-            aParticle->OverrideExtraAdditiveDraw(ParticleEmitterRanges::All, true);
+            emitter.mColorOverride = color;
+            emitter.mExtraAdditiveDrawOverride = true;
         }
     }
 }
@@ -3531,8 +3529,7 @@ void Zombie::DropFlag(std::int64_t ownerNowNs)
     float aFlagPosX, aFlagPosY;
     GetTrackPosition(ReanimTrackId::Zombie_flaghand, aFlagPosX, aFlagPosY);
     TodParticleCluster* aParticle = mApp->AddTodParticle(aFlagPosX + 6.0f, aFlagPosY - 45.0f, DrawPlacement().Shifted(1), ParticleEffect::PARTICLE_ZOMBIE_FLAG, ownerNowNs);
-    OverrideParticleColor(ownerNowNs, aParticle);
-    OverrideParticleScale(aParticle);
+    ApplyParticleAppearance(ownerNowNs, aParticle);
 }
 
 //0x529970
@@ -3682,8 +3679,7 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
 
     const std::uint32_t aVariant = GetZombieHeadParticleVariant(aEffect, mZombieType);
     TodParticleCluster* aParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement, aEffect, ownerNowNs, aVariant);
-    OverrideParticleColor(ownerNowNs, aParticle);
-    OverrideParticleScale(aParticle);
+    ApplyParticleAppearance(ownerNowNs, aParticle);
     if (aParticle)
     {
         if (mZombieType == ZombieType::ZOMBIE_DANCER)
@@ -3715,8 +3711,7 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
         }
         TodParticleCluster* aMustacheParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement,
             ParticleEffect::PARTICLE_ZOMBIE_MUSTACHE, ownerNowNs, static_cast<std::uint32_t>(aMustacheVariant));
-        OverrideParticleColor(ownerNowNs, aMustacheParticle);
-        OverrideParticleScale(aMustacheParticle);
+        ApplyParticleAppearance(ownerNowNs, aMustacheParticle);
     }
     if (mBoard->mFutureMode && aBodyReanim && aBodyReanim->mReanimationType == ReanimationType::REANIM_ZOMBIE)
     {
@@ -3731,11 +3726,10 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
         if (aFrame != -1)
         {
             TodParticleCluster* aSunglassParticle = mApp->AddTodParticle(aPosX, aPosY, aPlacement, ParticleEffect::PARTICLE_ZOMBIE_SUNGLASS, ownerNowNs);
-            OverrideParticleColor(ownerNowNs, aSunglassParticle);
-            OverrideParticleScale(aSunglassParticle);
+            ApplyParticleAppearance(ownerNowNs, aSunglassParticle);
             if (aSunglassParticle)
             {
-                aSunglassParticle->OverrideFrame(ParticleEmitterRanges::All, aFrame);
+                aSunglassParticle->OverrideFrame(aFrame);
             }
         }
     }
@@ -3909,8 +3903,7 @@ void Zombie::SetupReanimForLostArm(std::int64_t ownerNowNs, unsigned int theDama
 
         const std::uint32_t aVariant = GetZombieArmParticleVariant(aEffect, mZombieType);
         TodParticleCluster* aParticle = mApp->AddTodParticle(aPosX, aPosY, DrawPlacement().Shifted(1), aEffect, ownerNowNs, aVariant);
-        OverrideParticleColor(ownerNowNs, aParticle);
-        OverrideParticleScale(aParticle);
+        ApplyParticleAppearance(ownerNowNs, aParticle);
     }
 }
 
@@ -8943,7 +8936,7 @@ void Zombie::ApplyBurn(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
         SetImmobilization(StatusChangeBase(ownerNowNs), mIceTrapEndTimeNs, 0);
     }
 
-    AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_ZAMBONI_SMOKE);
+    AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_ZAMBONI_SMOKE);
     BungeeDropPlant(ownerNowNs, visualNowNs, animationNowNs);
 
     if (mZombiePhase == ZombiePhase::PHASE_ZOMBIE_DYING ||
@@ -9848,7 +9841,7 @@ void Zombie::UpdateZombieChimney()
 //0x534780
 void Zombie::WalkIntoHouse(std::int64_t ownerNowNs)
 {
-    AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_ZAMBONI_SMOKE);
+    AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_ZAMBONI_SMOKE);
     const auto visualNow = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     for (const auto id : {mBodyReanimID, SpecialHeadID(), BossBallID()})
         if (auto* animation = mApp->ReanimationTryToGet(id))

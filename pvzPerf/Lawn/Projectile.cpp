@@ -18,6 +18,7 @@
 #include "ProjectileResources.h"
 #include "Sexy.TodLib/DefinitionImageRegion.h"
 #include "Sexy.TodLib/generated/GeneratedDefinitions.h"
+#include "Sexy.TodLib/generated/ParticleEmitters.h"
 #include "graphics/RenderInterface.h"
 #include "graphics/TextureSource.h"
 
@@ -1268,8 +1269,13 @@ void Projectile::Die()
 
 	if (mProjectileType == ProjectileType::PROJECTILE_PUFF || mProjectileType == ProjectileType::PROJECTILE_SNOWPEA)
 	{
-		AttachmentCrossFade(mAttachmentID, ParticleEmitterName::fadeout, mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-		AttachmentDetach(mAttachmentID, std::max(mCreationTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs) - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)), static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		const auto now = mBoard ? ProjectileNow(*this) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+		using namespace ParticleEmitters;
+		constexpr ParticleFade puff{PuffShroomTrail::unnamed.slot, PuffShroomTrail::fadeout.definition};
+		constexpr ParticleFade snow{SnowPeaTrail::unnamed.slot, SnowPeaTrail::fadeout.definition};
+		const auto previous = std::max(mCreationTimeNs,
+			ReanimClock::Subtract(now, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)));
+		AttachmentDetach(mAttachmentID, previous, now, mProjectileType == PROJECTILE_PUFF ? puff : snow);
 	}
 	else
 	{

@@ -79,46 +79,6 @@ void AttachEffect::RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs)
     }
 }
 
-//0x404780
-void AttachEffect::OverrideColor(const Color& theColor)
-{
-	TOD_ASSERT(gEffectSystem);
-
-	for (int i = 0; i < mNumEffects; i++)
-	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
-		switch (aAttachEffect->mEffectType)
-		{
-		case EffectType::EFFECT_PARTICLE:
-		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->mParticleClusters.Find(aAttachEffect->mEffectID);
-			if (aParticleCluster)
-			{
-				aParticleCluster->OverrideColor(ParticleEmitterName::unnamed, theColor);
-			}
-			break;
-		}
-
-		case EffectType::EFFECT_REANIM:
-		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
-			if (aReanimation)
-			{
-				aReanimation->mColorOverride = theColor;
-			}
-			break;
-		}
-
-		case EffectType::EFFECT_TRAIL:
-		case EffectType::EFFECT_OTHER:
-			break;
-
-		default:
-			break;
-	}
-	}
-}
-
 //0x404890
 void AttachEffect::PropogateColor(const Color& theColor, bool theEnableAdditiveColor, const Color& theAdditiveColor, bool theEnableOverlayColor, const Color& theOverlayColor)
 {
@@ -139,8 +99,11 @@ void AttachEffect::PropogateColor(const Color& theColor, bool theEnableAdditiveC
 			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->mParticleClusters.Find(aAttachEffect->mEffectID);
 			if (aParticleCluster)
 			{
-				aParticleCluster->OverrideColor(ParticleEmitterRanges::All, theColor);
-				aParticleCluster->OverrideExtraAdditiveDraw(ParticleEmitterRanges::All, theEnableAdditiveColor);
+				for (auto& emitter : aParticleCluster->Emitters())
+				{
+					emitter.mColorOverride = theColor;
+					emitter.mExtraAdditiveDrawOverride = theEnableAdditiveColor;
+				}
 			}
 			break;
 		}
@@ -167,84 +130,6 @@ void AttachEffect::PropogateColor(const Color& theColor, bool theEnableAdditiveC
 		default:
 			break;
 	}
-	}
-}
-
-//0x404A40
-void AttachEffect::OverrideScale(float theScale)
-{
-	TOD_ASSERT(gEffectSystem);
-
-	for (int i = 0; i < mNumEffects; i++)
-	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
-		switch (aAttachEffect->mEffectType)
-		{
-		case EffectType::EFFECT_PARTICLE:
-		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->mParticleClusters.Find(aAttachEffect->mEffectID);
-			if (aParticleCluster)
-			{
-				aParticleCluster->OverrideScale(ParticleEmitterRanges::All, theScale);
-			}
-			break;
-		}
-
-		case EffectType::EFFECT_REANIM:
-		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
-			if (aReanimation)
-			{
-				aReanimation->mOverlayMatrix.m00 = theScale;
-				aReanimation->mOverlayMatrix.m11 = theScale;
-			}
-			break;
-		}
-
-		case EffectType::EFFECT_TRAIL:
-		case EffectType::EFFECT_OTHER:
-			break;
-
-		default:
-			break;
-	}
-	}
-}
-
-//0x404B20
-void AttachEffect::CrossFade(ParticleEmitterName theName, std::int64_t nowNs)
-{
-	TOD_ASSERT(gEffectSystem);
-
-	for (int i = 0; i < mNumEffects; i++)
-	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
-		if (aAttachEffect->mEffectType == EffectType::EFFECT_PARTICLE)
-		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->mParticleClusters.Find(aAttachEffect->mEffectID);
-			if (aParticleCluster)
-			{
-				aParticleCluster->CrossFade(theName, nowNs);
-			}
-		}
-	}
-}
-
-void AttachEffect::CrossFade(ParticleEmitterNameRange theRange, std::int64_t nowNs)
-{
-	TOD_ASSERT(gEffectSystem);
-
-	for (int i = 0; i < mNumEffects; i++)
-	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
-		if (aAttachEffect->mEffectType == EffectType::EFFECT_PARTICLE)
-		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->mParticleClusters.Find(aAttachEffect->mEffectID);
-			if (aParticleCluster)
-			{
-				aParticleCluster->CrossFade(theRange, nowNs);
-			}
-		}
 	}
 }
 
@@ -349,7 +234,7 @@ void AttachEffect::Draw(Graphics* g, bool theParentHidden, std::int64_t nowNs)
 }
 
 //0x404E80
-void AttachEffect::Detach(std::int64_t previousNowNs, std::int64_t nowNs)
+void AttachEffect::Detach(std::int64_t previousNowNs, std::int64_t nowNs, ParticleFade fade)
 {
 	TOD_ASSERT(gEffectSystem);
 
@@ -368,6 +253,8 @@ void AttachEffect::Detach(std::int64_t previousNowNs, std::int64_t nowNs)
 			if (aParticleCluster)
 			{
 				TOD_ASSERT(aParticleCluster->mIsAttachment);
+				if (fade.sourceSlot >= 0)
+					aParticleCluster->FadeEmitterTo(fade.sourceSlot, fade.targetDefinition, nowNs);
 				aParticleCluster->RebaseClock(previousNowNs,nowNs);
 				aParticleCluster->SetAttachment(false);
 			}
@@ -515,32 +402,6 @@ void AttachmentUpdateAndMoveAt(AttachmentID& theAttachmentID, float theX, float 
 	}
 }
 
-void AttachmentOverrideColor(AttachmentID& theAttachmentID, const Color& theColor)
-{
-	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
-		return;
-
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	if (aAttachment)
-	{
-		aAttachment->OverrideColor(theColor);
-	}
-}
-
-void AttachmentOverrideScale(AttachmentID& theAttachmentID, float theScale)
-{
-	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
-		return;
-
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	if (aAttachment)
-	{
-		aAttachment->OverrideScale(theScale);
-	}
-}
-
 //0x405270
 void AttachmentReanimTypeDie(AttachmentID& theAttachmentID, ReanimationType theReanimType)
 {
@@ -564,69 +425,33 @@ void AttachmentReanimTypeDie(AttachmentID& theAttachmentID, ReanimationType theR
 	}
 }
 
-namespace
-{
-	template <typename DetachParticle>
-	void AttachmentDetachParticleType(AttachmentID& theAttachmentID, ParticleEffect theParticleEffect, DetachParticle theDetachParticle)
-	{
-		AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-		if (aAttachment == nullptr)
-		{
-			return;
-		}
-
-		TOD_ASSERT(theParticleEffect >= 0 && theParticleEffect < gParticleDefCount);
-		TodParticleDefinition* aDefinition = &gParticleDefArray[(int)theParticleEffect];
-
-		for (int i = 0; i < aAttachment->mNumEffects; i++)
-		{
-			AttachEffect* aAttachEffect = &aAttachment->EffectAt(i);
-			if (aAttachEffect->mEffectType == EffectType::EFFECT_PARTICLE)
-			{
-				TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->mParticleClusters.Find(aAttachEffect->mEffectID);
-				if (aParticleCluster && aParticleCluster->Definition() == aDefinition)
-				{
-					theDetachParticle(aParticleCluster);
-					aAttachEffect->mEffectID = 0U;
-					// Retire a sole child immediately so a same-tick replacement
-					// can reserve its own capacity before the next update.
-					if (aAttachment->mNumEffects == 1)
-					{
-						aAttachment->mNumEffects = 0;
-						theAttachmentID = ATTACHMENTID_NULL;
-						return;
-					}
-				}
-			}
-		}
-	}
-}
-
 //0x405300
-void AttachmentDetachCrossFadeParticleType(AttachmentID& theAttachmentID, ParticleEffect theParticleEffect)
+void AttachmentParticleTypeDie(AttachmentID& id, ParticleEffect type)
 {
-	AttachmentDetachParticleType(theAttachmentID, theParticleEffect, [](TodParticleCluster* theParticleCluster)
-	{
-		theParticleCluster->ParticleClusterDie();
-	});
-}
+    auto* attachment = FindFirstAttachment(id);
+    if (!attachment)
+        return;
 
-void AttachmentDetachCrossFadeParticleType(AttachmentID& theAttachmentID, ParticleEffect theParticleEffect, ParticleEmitterName theName, std::int64_t nowNs)
-{
-	AttachmentDetachParticleType(theAttachmentID, theParticleEffect, [theName, nowNs](TodParticleCluster* theParticleCluster)
-	{
-		theParticleCluster->SetAttachment(false);
-		theParticleCluster->CrossFade(theName, nowNs);
-	});
-}
-
-void AttachmentDetachCrossFadeParticleType(AttachmentID& theAttachmentID, ParticleEffect theParticleEffect, ParticleEmitterNameRange theRange, std::int64_t nowNs)
-{
-	AttachmentDetachParticleType(theAttachmentID, theParticleEffect, [theRange, nowNs](TodParticleCluster* theParticleCluster)
-	{
-		theParticleCluster->SetAttachment(false);
-		theParticleCluster->CrossFade(theRange, nowNs);
-	});
+    TOD_ASSERT(type >= 0 && type < gParticleDefCount);
+    const auto* definition = &gParticleDefArray[type];
+    for (int i = 0; i < attachment->mNumEffects; ++i)
+    {
+        auto& effect = attachment->EffectAt(i);
+        if (effect.mEffectType != EFFECT_PARTICLE)
+            continue;
+        auto* group = gEffectSystem->mParticleHolder->mParticleClusters.Find(effect.mEffectID);
+        if (!group || group->Definition() != definition)
+            continue;
+        group->ParticleClusterDie();
+        effect.mEffectID = 0;
+        if (attachment->mNumEffects == 1)
+        {
+            // Let a same-tick replacement reserve its own capacity.
+            attachment->mNumEffects = 0;
+            id = ATTACHMENTID_NULL;
+            return;
+        }
+    }
 }
 
 void AttachmentPropogateColor(AttachmentID& theAttachmentID, const Color& theColor, bool theEnableAdditiveColor, const Color& theAdditiveColor, bool theEnableOverlayColor, const Color& theOverlayColor)
@@ -639,32 +464,6 @@ void AttachmentPropogateColor(AttachmentID& theAttachmentID, const Color& theCol
 	if (aAttachment)
 	{
 		aAttachment->PropogateColor(theColor, theEnableAdditiveColor, theAdditiveColor, theEnableOverlayColor, theOverlayColor);
-	}
-}
-
-void AttachmentCrossFade(AttachmentID& theAttachmentID, ParticleEmitterName theName, std::int64_t nowNs)
-{
-	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
-		return;
-
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	if (aAttachment)
-	{
-		aAttachment->CrossFade(theName, nowNs);
-	}
-}
-
-void AttachmentCrossFade(AttachmentID& theAttachmentID, ParticleEmitterNameRange theRange, std::int64_t nowNs)
-{
-	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
-		return;
-
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	if (aAttachment)
-	{
-		aAttachment->CrossFade(theRange, nowNs);
 	}
 }
 
@@ -698,7 +497,7 @@ void AttachmentDie(AttachmentID& theAttachmentID)
 }
 
 //0x405430
-void AttachmentDetach(AttachmentID& theAttachmentID, std::int64_t previousNowNs, std::int64_t nowNs)
+void AttachmentDetach(AttachmentID& theAttachmentID, std::int64_t previousNowNs, std::int64_t nowNs, ParticleFade fade)
 {
 	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
 		return;
@@ -708,7 +507,7 @@ void AttachmentDetach(AttachmentID& theAttachmentID, std::int64_t previousNowNs,
 	theAttachmentID = AttachmentID::ATTACHMENTID_NULL;
 	if (aAttachment)
 	{
-		aAttachment->Detach(previousNowNs, nowNs);
+		aAttachment->Detach(previousNowNs, nowNs, fade);
 	}
 }
 

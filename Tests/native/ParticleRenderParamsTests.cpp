@@ -5,6 +5,7 @@
 #include "Sexy.TodLib/TodCommon.h"
 #include "Sexy.TodLib/Definition.h"
 #include "Sexy.TodLib/TodParticle.h"
+#include "Sexy.TodLib/generated/ParticleEmitters.h"
 #include "ParticleDrawReference.h"
 #include "Sexy.TodLib/generated/GeneratedDefinitions.h"
 #include <array>
@@ -133,12 +134,13 @@ void PoolSparklyBirthPositions(TodParticleHolder& holder)
 void PowieCloudBirthParameters(TodParticleCluster& system)
 {
     system.mRandomState = 0x504f5749u;
+    constexpr std::array clouds{ParticleEmitters::Powie::powiesmallclouds, ParticleEmitters::Powie::powiebigclouds};
     for (int index = 0; index < 2; ++index)
     {
         auto* emitter = system.EmitterRosterEmitterAt(index);
         const auto& d = *emitter->EmitterDefinition();
-        Require(d.mNameId == (index == 0 ? ParticleEmitterName::powiesmallclouds :
-            ParticleEmitterName::powiebigclouds), "Powie cloud emitter order changed");
+        Require(clouds[index].slot == index && emitter->mDefinitionIndex == system.EmitterIndex(clouds[index].definition),
+            "Powie cloud emitter order changed");
         // These are authored expectations from the original Powie.xml, not
         // values inferred from the current generated definition. Native dump
         // order differs from member order for launch and system-color tracks.
@@ -207,14 +209,10 @@ void ParticleRenderParamsChecks()
     auto* system = holder.AllocParticleClusterFromDef(320.f, 240.f, BoardDrawPlacement::BeforeBackdrop(),
         &definition, ParticleEffect::PARTICLE_POWIE, 0);
     Require(system != nullptr, "Powie particle system allocation failed");
-    TodParticleEmitter* word = nullptr;
-    for (int i = 0; i < system->EmitterRosterCount(); ++i)
-    {
-        auto* emitter = system->EmitterRosterEmitterAt(i);
-        if (emitter->EmitterDefinition()->mNameId == ParticleEmitterName::powieword)
-            word = emitter;
-    }
-    Require(word && word->ParticleRosterCount() == 1, "PowieWord must spawn its visible particle");
+    constexpr auto binding = ParticleEmitters::Powie::powieword;
+    auto* word = system->EmitterRosterEmitterAt(binding.slot);
+    Require(word && word->mDefinitionIndex == system->EmitterIndex(binding.definition) &&
+        word->ParticleRosterCount() == 1, "PowieWord must spawn its visible particle");
     auto* wordParticle = word->ParticleRosterParticleAt(0);
     for (const int age : {0, 25, 49})
     {

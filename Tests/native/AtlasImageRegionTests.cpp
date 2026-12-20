@@ -106,9 +106,7 @@ concept HasImageOverrideApi =
     } || requires(T& value) {
         value.mImageOverride;
     } || requires(T& value, Sexy::Image* image) {
-        value.OverrideImage(ParticleEmitterName::unnamed,image);
-    } || requires(T& value, Sexy::Image* image) {
-        value.OverrideImage(ParticleEmitterRanges::All,image);
+        value.OverrideImage(0u,image);
     } || requires(T& value, Sexy::Image* image) {
         value.OverrideImage(nullptr,image);
     } || requires(T& value, Sexy::Image* image) {

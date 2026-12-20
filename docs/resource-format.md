@@ -1,6 +1,6 @@
 # Static definitions, CPU particles and NRSC4 resources
 
-This page describes the current runtime resource contract and the retained offline interchange formats. Reanimation and projectile behavior is generated as static C++ data. Particles load complete PTC1/PTC2 CPU records. Each animation instance selects an appearance from shared immutable geometry. Reanimation and particle evaluation and drawing preparation run on the CPU. The runtime package omits the retired GRU1/PGP1 GPU animation records.
+This page describes the current runtime resource contract and the retained offline interchange formats. Reanimation and projectile behavior is generated as static C++ data. Particles load complete PTC1–PTC4 CPU records. Each animation instance selects an appearance from shared immutable geometry. Reanimation and particle evaluation and drawing preparation run on the CPU. The runtime package omits the retired GRU1/PGP1 GPU animation records.
 
 ## Runtime sampling contract
 
@@ -198,7 +198,7 @@ Each definition's sampling rows form a dense `TextureRegion[]` indexed by
 `imageRow * slots + imageSlot`. Reanimation roots and eight
 `ReanimData*.cpp` shards retain static tracks, transforms, UVs and texture
 option transitions. The final resource compilation pass runs
-`tools/compile-particle-layout.py` on the ordered particle catalog and PTC1/PTC2
+`tools/compile-particle-layout.py` on the ordered particle catalog and PTC1–PTC4
 streams. It generates `ParticleLayout.h` with exclusive ranges and
 `ParticleCurves.inc` with bit-identical curves interned as read-only C++ nodes.
 The loader fills shared emitter and field arrays, verifies each curve against
@@ -206,20 +206,39 @@ the package, and binds per-root UVs and textures. The current 106 roots use
 211 emitters, 260 fields and 806 distinct stored nodes for 5,328 node occurrences.
 A standalone record loaded outside the catalog owns its allocations.
 
-DAT64 v6.2 uses the low 15 bits of a uint16 for the global definition index.
+With `local_particle_emitters(1)`, `ParticleEmitters.h` gives each root
+compile-time bindings shared by its variants. Use `.definition` for an
+emitter declaration and `.slot` for its live position at birth. Both start
+at zero. An emitter with an active `CrossFadeDuration` has `.slot == -1`.
+It takes a live slot only when the transition starts. Repeated names resolve
+to their first declaration. Anonymous emitters are `unnamed`, `unnamed_2`,
+and so on in declaration order.
+
+For example, `ParticleEmitters::AwardPickupArrow::unnamed.slot` selects
+the arrow at slot 1, leaving the glow at slot 0 alone. Snow peas pass
+`SnowPeaTrail::unnamed.slot` and `SnowPeaTrail::fadeout.definition` to the
+detach operation. `OnDuration` already carries the local target definition.
+Use `cluster.Emitters()` to visit the initialized prefix once for whole-cluster
+operations. A span taken before appending a fade target excludes that target.
+
+The loader validates the name count, hash and numeric IDs in the package.
+Emitter selection at runtime uses the caller's bindings. Rebuild the headers
+and game together when editing emitter order, names or fade tracks.
+
+DAT64 v6.3 uses the low 15 bits of a uint16 for the global definition index.
 The high bit selects a temporary local definition that cannot be saved.
 Crossfade links between live emitters remain group-local. Build all platforms
 of a release with the same generated catalog and layout.
 
 ## Compiled particle CPU records
 
-Particle roots contain all CPU simulation and drawing tracks. PTC1/PTC2 is an explicit little-endian stream, without native pointers or copied C++ aggregates. Appearance rows share the root's emitter, field and track arrays.
+Particle roots contain all CPU simulation and drawing tracks. PTC1–PTC4 is an explicit little-endian stream, without native pointers or copied C++ aggregates. Appearance rows share the root's emitter, field and track arrays.
 
 Each `compiled/particle-runtime/<root>.compiled` contains:
 
 | Section | Layout |
 | --- | --- |
-| Header | six u32: `PTC1` (`0x31435450`) or `PTC2` (`0x32435450`), emitter-name count, emitter-name registry hash, emitter count, variant count, slots per variant |
+| Header | six u32, starting with the four-byte PTC1–PTC4 tag, emitter-name count including slot zero, emitter-name registry hash, emitter count, variant count, slots per variant |
 | Emitter header | nine words: u32 region offset/count; i32 image frames, animated, flags; u32 emitter type, name ID, duration-target index, render-track mask. Target `0xffffffff` means none |
 | Emitter tracks and fields | 22 system tracks, particle-field array, system-field array, then 16 particle tracks in `TodEmitterDefinition` declaration order |
 | Track | u32 node count followed by `{f64 time; f32 low,high; u32 curve,distribution}` nodes, 24 bytes each |
@@ -234,6 +253,11 @@ directly for all resolutions. The crop ledger in `config/assets/definitions/pack
 lists canvas width, canvas height, left, top, packed width and packed height.
 The asset library supplies reviewed masters and edition-specific files under
 `variants/pvz_perf/source-art/packed-masters/{1x,4x}`.
+
+PTC3 stores two packed dimensions and two float offsets after the canvas
+dimensions. PTC4 stores `left, top, width, height` as four i32 values and
+`localX, localY` as two floats immediately after the UVs. The same emitter
+selection rules apply to all four formats.
 
 Defaults are filled offline. Authored time fractions are converted to double
 once during compilation, preserving values such as `1/3` without decimal
@@ -260,7 +284,7 @@ that image. The default row uses the root name, and generated reanimation appear
 `<Root>_V<index>` with an eight-digit decimal index. Explicit groups instead use
 `compiled/atlases/<group>.atlas.png`. These paths are literal calls generated
 in `GeneratedDefinitionLoading.cpp` for reanimations or length-prefixed strings
-inside PTC1/PTC2 for particles.
+inside PTC1–PTC4 for particles.
 Loading code assigns the definition's texture bindings directly.
 An image-free row has no PNG and uses empty UV regions. With `direct_reanim_atlas(1)`, each reanimation definition binds its atlas
 once in `mTexture`. Only definitions spanning multiple atlas paths use the
@@ -444,7 +468,7 @@ are not shipped. The source image name is an offline label, not a runtime
 image identity.
 
 The runtime loads one root's emitters, fields, tracks and flat UV-region rows
-from PTC1/PTC2 and binds its textures for all appearances. Each system stores only
+from PTC1–PTC4 and binds its textures for all appearances. Each system stores only
 `mEffectType` and `mVariant`. An emitter's
 offset/count selects the same range within every row. Loading does not recurse
 through parent definitions, and update/drawing do not follow an inheritance

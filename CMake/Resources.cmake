@@ -72,7 +72,7 @@ set(PVZ_RESOURCE_CONTRACT_HEADERS
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/GeneratedDefinitionStorage.h"
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/NumericResourceBindings.h"
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ResourceLoadBindings.inc"
-    "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ParticleEmitterName.h"
+    "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ParticleEmitters.h"
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ReanimVariantId.h"
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ParticleVariantId.h"
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/LawnStrings.h"
@@ -97,7 +97,7 @@ add_custom_command(
         ${PVZ_STATIC_DEFINITION_SOURCES}
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/NumericResourceBindings.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ResourceLoadBindings.inc"
-        "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ParticleEmitterName.h"
+        "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ParticleEmitters.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ReanimVariantId.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/ParticleVariantId.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/LawnStrings.h"

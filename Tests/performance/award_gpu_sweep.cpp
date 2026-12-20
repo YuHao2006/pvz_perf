@@ -9,6 +9,7 @@
 #include "SexyAppFramework/imagelib/ImageLib.h"
 #include "SexyAppFramework/paklib/PakInterface.h"
 #include "Sexy.TodLib/TodParticle.h"
+#include "Sexy.TodLib/generated/ParticleEmitters.h"
 #include "Sexy.TodLib/TodCommon.h"
 #include "Sexy.TodLib/Definition.h"
 #include <algorithm>
@@ -47,9 +48,10 @@ struct HiddenWindow {
 enum Mode { Full,NoGlow,NoRays,None };
 constexpr const char* Names[]{"full","no_glow","no_rays","no_award"};
 bool Selected(TodParticleEmitter* emitter,int mode) {
-    const auto name=emitter->EmitterDefinition()->mNameId;
-    return mode!=None && !(mode==NoGlow && name==ParticleEmitterName::awardglow) &&
-        !(mode==NoRays && name>=ParticleEmitterName::awardray1 && name<=ParticleEmitterName::awardray8);
+    using namespace ParticleEmitters::Award;
+    const auto local = emitter->mDefinitionIndex - emitter->mParticleCluster->EmitterIndex(0);
+    return mode != None && !(mode == NoGlow && local == awardglow.definition) &&
+        !(mode == NoRays && local >= awardray8.definition && local <= awardray1.definition);
 }
 void DrawAward(TodParticleCluster& system,Graphics& graphics,int mode,bool manual,std::int64_t nowNs) {
     if(!manual && mode==Full) { system.Draw(&graphics,nowNs);return; }
@@ -86,7 +88,7 @@ Coverage Measure(TodParticleCluster& system,int mode,std::ostream& emitterLog,in
             largestScale=std::max(largestScale,params.mParticleScale);
         }
         total.drawn+=row.drawn;total.quadArea+=row.quadArea;total.clippedAabbArea+=row.clippedAabbArea;
-        emitterLog<<second<<','<<Names[mode]<<','<<int(emitter->EmitterDefinition()->mNameId)<<','<<row.active<<','
+        emitterLog<<second<<','<<Names[mode]<<','<<(emitter->mDefinitionIndex - system.EmitterIndex(0))<<','<<row.active<<','
             <<row.drawn<<','<<sourceWidth<<','<<sourceHeight<<','<<largestScale<<','<<row.quadArea<<','
             <<row.clippedAabbArea<<'\n';
     }
@@ -131,7 +133,7 @@ void Run(TestApp& app,const char* pak,const std::filesystem::path& output,int sa
     std::ofstream raw(output/"raw.csv"),summary(output/"summary.csv"),emitters(output/"emitters.csv"),meta(output/"metadata.txt");
     raw<<"second,mode,board_fade,iteration,gpu_us,draws\n";
     summary<<"second,mode,board_fade,active_particles,drawn_particles,quad_area,clipped_aabb_area,gpu_median_us,gpu_p95_us,draws\n";
-    emitters<<"second,mode,emitter_name_id,active,drawn,source_width,source_height,max_scale,quad_area,clipped_aabb_area\n";
+    emitters<<"second,mode,emitter_index,active,drawn,source_width,source_height,max_scale,quad_area,clipped_aabb_area\n";
     meta<<"device="<<properties.deviceName<<"\ndriver="<<properties.driverVersion<<"\ncanvas="<<Width<<'x'<<Height
         <<"\nformat=BGRA8_UNORM main scene (HDR disabled)\nclock=CPU 10ms steps; identical frozen state for all ablations"
         <<"\ncoverage=unclipped quad sum and sum of viewport-clipped rotated AABB areas; overlap counted repeatedly"

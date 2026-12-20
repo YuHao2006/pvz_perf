@@ -368,7 +368,7 @@ public:
     Plant*                          IsStandingOnSpikeweed();
     void                            CheckForZombieStep(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            CountExpectedMowers() { ; }
-    /*inline*/ void                 OverrideParticleColor(std::int64_t ownerNowNs, TodParticleCluster* aParticle);
+    /*inline*/ void                 ApplyParticleAppearance(std::int64_t ownerNowNs, TodParticleCluster* aParticle);
     /*inline*/ void                 OverrideParticleScale(TodParticleCluster* aParticle);
     void                            PoolSplash(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, bool theInToPoolSound);
     void                            UpdateZombieFlyer(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, bool theAltitudeAlreadyAdvanced = false);

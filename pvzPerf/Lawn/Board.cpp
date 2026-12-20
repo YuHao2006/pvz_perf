@@ -7467,7 +7467,7 @@ void Board::UpdateIce()
 			}
 
 			int anAlpha = ClampInt(mIceTimer[aRow].Ticks(mFieldTimeNs) / 10, 0, 255);
-			aParticleIce->OverrideColor(ParticleEmitterRanges::All, Color(255, 255, 255, anAlpha));
+			aParticleIce->OverrideColor(Color(255, 255, 255, anAlpha));
 		}
 	}
 }

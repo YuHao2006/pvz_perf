@@ -2,7 +2,6 @@
 #include "misc/SimulationTime.h"
 #include "ParticleClock.h"
 
-#include "generated/ParticleEmitterName.h"
 #include "generated/ParticleLayout.h"
 #include <cstddef>
 #include <array>
@@ -147,7 +146,6 @@ public:
     int                         mAnimated;
     int                         mParticleFlags;
     EmitterType                 mEmitterType;
-    ParticleEmitterName         mNameId = ParticleEmitterName::unnamed;
     FloatParameterTrack         mSystemDuration;
     FloatParameterTrack         mCrossFadeDuration;
     FloatParameterTrack         mSpawnRate;
@@ -203,11 +201,6 @@ public:
 // ----------------------------------------------------------------------------------------------------
 // 粒子系统的定义数据，是粒子系统中各个粒子发射器的定义数据的集合。
 // ====================================================================================================
-// 发射器选择 = 语料级 ParticleEmitterName 枚举（generated/ParticleEmitterName.h，
-// 字典序、unnamed=0、尾部 top 哨兵）。Override* 双重载：精确 id / IDT 段
-// [lo,hi) 左闭右开（All = [unnamed, top)）。2026-10-09 用户设计，
-// 镜像 reanim 轨道名模式，运行时零字符串。
-
 namespace ParticleLayout
 {
     // Catalog IDs occupy the low half. Unregistered definitions use local
@@ -233,16 +226,11 @@ class TodParticleDefinition
 {
 public:
     Sexy::GpuTexture**          mTextures = nullptr;
-    std::uint32_t               mVariantCount = 0;
+    std::uint16_t               mVariantCount = 0;
+    std::uint16_t               mEmitterDefCount = 0;
     std::uint32_t               mImageRectCount = 0;
     const ParticleRegion*       mImageRects = nullptr;
     TodEmitterDefinition*       mEmitterDefs = nullptr;
-    int                         mEmitterDefCount = 0;
-    std::array<int, static_cast<std::size_t>(ParticleEmitterName::top)> mEmitterIndexByName = [] {
-        std::array<int, static_cast<std::size_t>(ParticleEmitterName::top)> indices{};
-        indices.fill(-1);
-        return indices;
-    }();
 };
 
 // Reuse a particle's first authored sprite for direct UI draws.
@@ -549,9 +537,10 @@ public:
     }
     static unsigned                 EmitterCapacity(const TodParticleDefinition& definition, ParticleEffect type);
     std::span<TodParticleEmitter> EmitterBlock() const;
+    // The initialized prefix, excluding reserved slots and any later appends.
+    std::span<TodParticleEmitter> Emitters() const;
     int                             EmitterRosterCount() const { return mEmitterCount; }
     TodParticleEmitter*				EmitterRosterEmitterAt(int theIndex) const;
-    ParticleEmitterID				EmitterRosterIDAt(int theIndex) const;
     TodParticleEmitter*             AppendEmitter();
 
     void							TodParticleInitializeFromDef(float theX, float theY, BoardDrawPlacement thePlacement, TodParticleDefinition* theDefinition, ParticleEffect theEffectType, std::int64_t nowNs, std::uint32_t theVariant = 0);
@@ -560,16 +549,10 @@ public:
     void                            RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs);
     void							Draw(Graphics* g, std::int64_t nowNs);
     void							SystemMove(float theX, float theY);
-    void							OverrideColor(ParticleEmitterName theName, const Color& theColor);
-    void							OverrideColor(ParticleEmitterNameRange theRange, const Color& theColor);
-    void							OverrideExtraAdditiveDraw(ParticleEmitterName theName, bool theEnableExtraAdditiveDraw);
-    void							OverrideExtraAdditiveDraw(ParticleEmitterNameRange theRange, bool theEnableExtraAdditiveDraw);
-    void							OverrideFrame(ParticleEmitterName theName, int theFrame);
-    void							OverrideFrame(ParticleEmitterNameRange theRange, int theFrame);
-    void							OverrideScale(ParticleEmitterName theName, float theScale);
-    void							OverrideScale(ParticleEmitterNameRange theRange, float theScale);
-    void							CrossFade(ParticleEmitterName theName, std::int64_t nowNs);
-    void							CrossFade(ParticleEmitterNameRange theRange, std::int64_t nowNs);
+    void                            OverrideColor(const Color& color);
+    void                            OverrideFrame(int frame);
+    void                            OverrideScale(float scale);
+    void                            FadeEmitterTo(int sourceSlot, unsigned targetDefinition, std::int64_t nowNs);
 };
 
 class TodParticleEmitter
@@ -598,7 +581,7 @@ public:
     std::uint16_t                   mSystemPositionBound; // Historical saves bind from their saved center before advancing.
 	Sexy::Color						mColorOverride;
 	float							mScaleOverride;
-	ParticleEmitterID				mCrossFadeEmitterID; // One-based system-local ordinal at runtime, full ID on disk.
+	ParticleEmitterID				mCrossFadeEmitterID; // One-based live slot within the cluster. Zero means no fade.
 	int								mFrameOverride;
     std::uint32_t mInterpolationSeed = 0;
 	bool							mDead;
@@ -642,11 +625,9 @@ public:
 	bool							UpdateParticle(TodParticle* theParticle, std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousAgeNs);
 	TodParticle*					SpawnParticle(int theIndex, int theSpawnCount, std::int64_t nowNs);
 	bool							CrossFadeParticle(TodParticle* theParticle, TodParticleEmitter* theToEmitter, std::int64_t nowNs);
-	void							CrossFadeEmitter(TodParticleEmitter* theToEmitter, std::int64_t nowNs);
+	void							CrossFadeEmitter(int targetSlot, std::int64_t nowNs);
 
-	// OnDuration uses the compiled target definition index.
-	bool							CrossFadeParticleOnDuration(TodParticle* theParticle, std::int64_t nowNs);
-	// 按发射器 def 直取交叉淡入（分配实例 + 入表 + CrossFadeParticle）。
+	// OnDuration supplies a definition index, before a live slot exists.
 	bool							CrossFadeParticleToDef(TodParticle* theParticle, std::int64_t nowNs, int definitionIndex);
 	void							DeleteAll();
 	void							UpdateParticleField(TodParticle* theParticle, const ParticleInterpolation& samples, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs);

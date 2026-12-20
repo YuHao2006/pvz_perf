@@ -114,6 +114,7 @@ public:
     void                    ScorePickup();
     void                    UpdateCollected();
     Color                   GetColor();
+    void                    ApplyAttachmentAppearance(const Color& color);
     /*inline*/ bool         IsMoney();
     /*inline*/ bool         IsSun();
     inline float            GetSunScale()

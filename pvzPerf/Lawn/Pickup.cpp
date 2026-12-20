@@ -1,6 +1,7 @@
 #include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "Sexy.TodLib/generated/SceneAtlasData.h"
 #include "Sexy.TodLib/TodParticle.h"
+#include "Sexy.TodLib/generated/ParticleEmitters.h"
 #include "Pickup.h"
 #include "LandscapeHud.h"
 #include "Sexy.TodLib/ReanimClock.h"
@@ -779,12 +780,56 @@ void Pickup::Update()
 
         AttachmentUpdateAndMoveAt(mAttachmentID, mX + aOffsetX, mY + aOffsetY,
             mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
-        AttachmentOverrideColor(mAttachmentID, GetColor());
-        AttachmentOverrideScale(mAttachmentID, mScale);
+        // Moving coins use the sprite. Hide the attached animation until landing.
+        const bool hideCoin = (!mHitGround || mIsBeingCollected) &&
+            (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD);
+        ApplyAttachmentAppearance(hideCoin ? Color(0, 0, 0, 0) : GetColor());
+    }
+}
 
-        if ((!mHitGround || mIsBeingCollected) && (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD))
+void Pickup::ApplyAttachmentAppearance(const Color& color)
+{
+    auto* attachment = FindFirstAttachment(mAttachmentID);
+    if (!attachment)
+        return;
+
+    const float scale = mScale;
+    auto& effects = *mApp->mEffectSystem;
+    for (int i = 0; i < attachment->mNumEffects; ++i)
+    {
+        const auto& effect = attachment->EffectAt(i);
+        if (effect.mEffectType == EFFECT_REANIM)
         {
-            AttachmentOverrideColor(mAttachmentID, Color(0, 0, 0, 0));  // 运动中的金币和银币使用贴图，故以此法隐藏附件的动画
+            auto* animation = effects.mReanimationHolder->mReanimations.DataArrayTryToGet(effect.mEffectID);
+            if (!animation)
+                continue;
+            animation->mColorOverride = color;
+            animation->mOverlayMatrix.m00 = scale;
+            animation->mOverlayMatrix.m11 = scale;
+        }
+        else if (effect.mEffectType == EFFECT_PARTICLE)
+        {
+            auto* group = effects.mParticleHolder->mParticleClusters.Find(effect.mEffectID);
+            if (!group)
+                continue;
+            const auto emitters = group->Emitters();
+            for (auto& emitter : emitters)
+                emitter.mScaleOverride = scale;
+
+            // The arrow inherits tint. Glows and the light burst on collection keep their own colors.
+            constexpr int cardArrow = ParticleEmitters::SeedPacket::unnamed.slot;
+            constexpr int rewardArrow = ParticleEmitters::AwardPickupArrow::unnamed.slot;
+            constexpr int coinArrow = ParticleEmitters::CoinPickupArrow::unnamed.slot;
+            int arrowSlot;
+            switch (group->mEffectType)
+            {
+            case PARTICLE_SEED_PACKET:        arrowSlot = cardArrow; break;
+            case PARTICLE_AWARD_PICKUP_ARROW: arrowSlot = rewardArrow; break;
+            case PARTICLE_COIN_PICKUP_ARROW:  arrowSlot = coinArrow; break;
+            default: continue;
+            }
+            if (static_cast<unsigned>(arrowSlot) < emitters.size())
+                emitters[arrowSlot].mColorOverride = color;
         }
     }
 }
@@ -1134,7 +1179,7 @@ void Pickup::Collect()
         mFadeEndTimeNs = 0;
         if (aIsEndlessAward)
         {
-            AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
+            AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
             mBoard->FadeOutLevel();
         }
 
@@ -1150,7 +1195,7 @@ void Pickup::Collect()
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
 
-        AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
+        AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
         mApp->mPlayerInfo->mHasUnlockedMinigames = 1;
 
         return;
@@ -1164,7 +1209,7 @@ void Pickup::Collect()
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
 
-        AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
+        AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
         mApp->mPlayerInfo->mHasUnlockedPuzzleMode = 1;
 
         return;
@@ -1178,7 +1223,7 @@ void Pickup::Collect()
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
 
-        AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
+        AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
         mApp->mPlayerInfo->mHasUnlockedSurvivalMode = 1;
 
         return;
@@ -1206,7 +1251,7 @@ void Pickup::Collect()
 
         if (aIsEndlessAward)
         {
-            AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
+            AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
             mBoard->FadeOutLevel();
         }
 
@@ -1282,9 +1327,9 @@ void Pickup::Collect()
         TOD_ASSERT(mBoard);
 
         mBoard->FadeOutLevel();
-        AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_SEED_PACKET);
-        AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
-        AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_COIN_PICKUP_ARROW);
+        AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_SEED_PACKET);
+        AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
+        AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_COIN_PICKUP_ARROW);
 
         if (mType == PickupType::PICKUP_NOTE)
         {
@@ -1345,7 +1390,7 @@ void Pickup::Collect()
         }
     }
 
-    AttachmentDetachCrossFadeParticleType(mAttachmentID, ParticleEffect::PARTICLE_COIN_PICKUP_ARROW);
+    AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_COIN_PICKUP_ARROW);
     if (mApp->IsFirstTimeAdventureMode() && mBoard && mBoard->mLevel == 11 && (mType == PickupType::PICKUP_GOLD || mType == PickupType::PICKUP_SILVER))
     {
         mBoard->DisplayAdvice(gStr.ADVICE_CLICKED_ON_COIN, MessageStyle::MESSAGE_STYLE_HINT_FAST, AdviceType::ADVICE_CLICKED_ON_COIN);

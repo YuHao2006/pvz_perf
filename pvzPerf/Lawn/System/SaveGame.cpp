@@ -671,8 +671,8 @@ static void WriteEmitterBlocks(SaveGameContext& context, TodParticleHolder& hold
     size_t length = 16 + 2 * (index.mMaxUsedCount - index.mSize);
     index.ForEach([&](const TodParticleCluster& group) {
         length += ClusterHeaderBytes + group.mEmitterCount * EmitterBytes;
-        for (int i = 0; i < group.mEmitterCount; ++i)
-            length += 4 * group.EmitterRosterEmitterAt(i)->ParticleRosterCount();
+        for (const auto& emitter : group.Emitters())
+            length += 4 * emitter.ParticleRosterCount();
     });
     auto block = SyncRecordBlock(context, length);
     if (context.mFailed) return;
@@ -689,9 +689,8 @@ static void WriteEmitterBlocks(SaveGameContext& context, TodParticleHolder& hold
         const auto count = static_cast<std::uint16_t>(group.mEmitterCount);
         write(index.ID(&group), id, capacity, count);
         TransferPoolRecord(write.Payload(PoolRecordBytes<TodParticleCluster>), group);
-        for (int i = 0; i < count; ++i)
+        for (const auto& emitter : group.Emitters())
         {
-            const auto& emitter = *group.EmitterRosterEmitterAt(i);
             if (!ParticleLayout::Contains(group.mEffectType, emitter.mDefinitionIndex))
                 throw std::logic_error("Emitter definition outside owner range");
             TransferPoolRecord(write.Payload(PoolRecordBytes<TodParticleEmitter>), emitter,
@@ -1086,16 +1085,15 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         for (unsigned poolCursor = 0; holder.mParticleClusters.IterateNext(poolCursor, system); )
         {
             const auto now = samples[system->mSlot];
-            for (int i = 0; i < system->EmitterRosterCount(); ++i)
+            for (auto& emitter : system->Emitters())
             {
-                auto* emitter = system->EmitterRosterEmitterAt(i);
-                emitter->mBirthTimeNs = ReanimClock::Add(now, emitter->mBirthTimeNs);
-                if (emitter->mCrossFadeEndTimeNs != 0)
-                    emitter->mCrossFadeEndTimeNs = ReanimClock::Add(now, emitter->mCrossFadeEndTimeNs);
-                RefreshParticleLifeFraction(*emitter, now);
+                emitter.mBirthTimeNs = ReanimClock::Add(now, emitter.mBirthTimeNs);
+                if (emitter.mCrossFadeEndTimeNs != 0)
+                    emitter.mCrossFadeEndTimeNs = ReanimClock::Add(now, emitter.mCrossFadeEndTimeNs);
+                RefreshParticleLifeFraction(emitter, now);
                 std::array<ParticleID, MAX_PARTICLES_PER_EMITTER> ids;
-                emitter->CollectParticleIDs(ids.data());
-                for (int j = 0; j < emitter->ParticleRosterCount(); ++j)
+                emitter.CollectParticleIDs(ids.data());
+                for (int j = 0; j < emitter.ParticleRosterCount(); ++j)
                 {
                     auto* particle = holder.mParticles.DataArrayGet(ids[j]);
                     particle->mBirthTimeNs = ReanimClock::Add(now, particle->mBirthTimeNs);

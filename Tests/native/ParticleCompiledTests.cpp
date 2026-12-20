@@ -1,6 +1,7 @@
 #include "Sexy.TodLib/TodParticle.h"
 #include "Sexy.TodLib/ParticleDefinitionCompiled.h"
 #include "Sexy.TodLib/generated/GeneratedDefinitions.h"
+#include "Sexy.TodLib/generated/ParticleEmitters.h"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -98,14 +99,15 @@ int main(int argc, char** argv)
             return 0;
         }
         std::vector<unsigned char> valid;
-        for (unsigned word : {0x31435450u, unsigned(ParticleEmitterName::top),
-             kParticleEmitterNameTableHash, 1u, 1u, 1u,
+        for (unsigned word : {0x31435450u, ParticleEmitterWire::kParticleEmitterNameCount + 1,
+             ParticleEmitterWire::kParticleEmitterNameTableHash, 1u, 1u, 1u,
              0u, 1u, 1u, 0u, 0u, 0u, 1u, 0xffffffffu, 0u}) Word(valid, word);
         // One exact double node; other tracks deliberately empty.
         Word(valid, 1);
         Append(valid, 1.0 / 3); Append(valid, 2.f); Append(valid, 3.f);
         Word(valid, 1); Word(valid, 6);
         for (int i = 0; i < 21 + 2 + 16; ++i) Word(valid, 0);
+        const auto atlasOffset = valid.size();
         Word(valid, 16); Word(valid, 16); Word(valid, 14);
         for (char ch : std::string("test.atlas.png")) valid.push_back(ch);
         for (float value : {.125f, .125f, .625f, .625f}) Append(valid, value);
@@ -123,7 +125,6 @@ int main(int argc, char** argv)
             if (loaded)
             {
                 Require(definition.mEmitterDefCount == 1 && definition.mVariantCount == 1 &&
-                    definition.mEmitterIndexByName[1] == 0 &&
                     definition.mEmitterDefs[0].mSystemDuration.mNodes[0].mTime == 1.0 / 3 &&
                     definition.mImageRects[0].mWidth == 8 && bindings == 1);
                 TodParticleFreeCompiledDefinition(definition);
@@ -138,7 +139,13 @@ int main(int argc, char** argv)
         invalid.push_back(0);
         run(invalid, false); // Includes rollback after an atlas has already bound.
         invalid = valid;
-        invalid[256] = 0; // Embedded NUL in the atlas path.
+        invalid[24 + 3 * 4] = 2; // Invalid animation flag.
+        run(invalid, false);
+        invalid = valid;
+        invalid[24 + 6 * 4 + 3] = 0xff; // Invalid wire name.
+        run(invalid, false);
+        invalid = valid;
+        invalid[atlasOffset + 12] = 0; // Embedded NUL in the atlas path.
         run(invalid, false);
         std::filesystem::remove(path);
         std::cout << "Compiled particle validation and rollback passed\n";

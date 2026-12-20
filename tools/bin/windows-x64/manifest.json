@@ -45,8 +45,8 @@
     },
     {
       "path": "pvz-resource-build.exe",
-      "bytes": 2722304,
-      "sha256": "ec906e74c4a6feb31b63c052a5ee44bcbfda8fa709f29015033f63734643a6f7"
+      "bytes": 2722816,
+      "sha256": "911f458e206f494a6c83d85b2b550a7d6e41bf4b67aca9c47e8865f3b2870e3e"
     },
     {
       "path": "re2.dll",
@@ -60,8 +60,8 @@
     },
     {
       "path": "reanimc.exe",
-      "bytes": 934400,
-      "sha256": "3582c3a2b986d0dc03c70e99d507fde7f875f5112bae064c021b567d2ceae461"
+      "bytes": 939008,
+      "sha256": "729afe1fb7efb97f81925518e38e1e9886ed0fa9eb5681e52312ed7f56f009d5"
     },
     {
       "path": "third-party-notices/libjpeg-turbo.txt",
@@ -135,6 +135,7 @@
     }
   ],
   "source_commit": "753819cb73467e4cd2db56831664b7ccf3d46ebf",
-  "resource_builder_source_commit": "c104c2ea238a734d45990edf89d506e8cdfa0576",
+  "resource_builder_source_commit": "5dfa59d68299c17f8221a9ac8e7f68f4e4571e5a",
+  "resource_compiler_source_commit": "5dfa59d68299c17f8221a9ac8e7f68f4e4571e5a",
   "dfu_windows_baseline": "Windows 7; MSVC 14.44; static CRT; checked for known Win8+ hard imports"
 }

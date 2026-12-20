@@ -363,7 +363,7 @@ struct StaticSnapshot
         for (const auto& definition : Definitions::Particles)
         {
             append(definition.mVariantCount); append(definition.mImageRectCount);
-            append(definition.mEmitterDefCount); append(definition.mEmitterIndexByName);
+            append(definition.mEmitterDefCount);
             for (std::size_t i = 0; i < std::size_t(definition.mVariantCount) * definition.mImageRectCount; ++i)
                 append(definition.mImageRects[i]);
             for (int index = 0; index < definition.mEmitterDefCount; ++index)
@@ -372,7 +372,7 @@ struct StaticSnapshot
                 append(emitter.mImageRectOffset); append(emitter.mImageRectCount);
                 append(emitter.mImageFrames); append(emitter.mAnimated);
                 append(emitter.mParticleFlags); append(emitter.mEmitterType);
-                append(emitter.mNameId); append(emitter.mOnDurationEmitterIndex);
+                append(emitter.mOnDurationEmitterIndex);
                 for (const auto member : Tracks) track(emitter.*member);
                 for (const auto& fields : {emitter.mParticleFields, emitter.mSystemFields})
                 {

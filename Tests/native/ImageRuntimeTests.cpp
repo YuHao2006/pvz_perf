@@ -11044,6 +11044,32 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         effects.ProcessDeleteQueue();
         Require(!effects.mParticleHolder->mData->mAwardLightBuffer, "Reward teardown retained its buffer");
         std::cout << "PASS real award collection, attached light draw, board fade completion and release\n";
+
+        // Check both orders of arrow and glow, plus an arrow alone and a burst without arrows.
+        struct PickupCase { ParticleEffect effect; int count; int arrow; };
+        for (auto test : {PickupCase{PARTICLE_SEED_PACKET, 2, 0}, PickupCase{PARTICLE_AWARD_PICKUP_ARROW, 2, 1},
+                          PickupCase{PARTICLE_COIN_PICKUP_ARROW, 1, 0}, PickupCase{PARTICLE_SEED_PACKET_PICKUP, 13, -1}})
+        {
+            auto* group = effects.mParticleHolder->AllocParticleCluster(0, 0,
+                BoardDrawPlacement::BeforeBackdrop(), test.effect, 0);
+            Pickup owner;
+            Require(group && group->EmitterRosterCount() == test.count &&
+                AttachParticle(owner.mAttachmentID, group, 0, 0, 1), "Cannot create pickup emitter fixture");
+            const Color tint(23, 196, 221, 214);
+            owner.mScale = 1.25f;
+            owner.ApplyAttachmentAppearance(tint);
+            const auto emitters = group->Emitters();
+            for (int i = 0; i < test.count; ++i)
+                Require(emitters[i].mColorOverride == (i == test.arrow ? tint : Color::White) &&
+                    emitters[i].mScaleOverride == owner.mScale, "Incorrect arrow tint or glow scale");
+            AttachmentPropogateColor(owner.mAttachmentID, Color::Black, true, Color::White, false, Color::White);
+            for (const auto& emitter : emitters)
+                Require(emitter.mColorOverride == Color::Black && emitter.mExtraAdditiveDrawOverride,
+                    "Track tint and additive mode must reach every emitter");
+            AttachmentDie(owner.mAttachmentID);
+            effects.ProcessDeleteQueue();
+        }
+        std::cout << "PASS all four pickup groups: direct arrow tint, scale and propagated attachment color\n";
         return;
     }
 #endif
@@ -12284,14 +12310,14 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             Require(first!=last,"Sunglasses source frames do not distinguish frame selection");
             Require(std::any_of(last.begin(),last.end(),[](auto p){return (p&0xFFFFFFu)!=0;}),
                 "Particle reference draw produced no visible pixels");
-            system->OverrideFrame(ParticleEmitterRanges::All,3);
+            system->OverrideFrame(3);
             Require(emitter->mFrameOverride==3 && draw(false,0)==last,
                 "Public sunglasses override selected the wrong atlas rectangle");
-            system->OverrideFrame(ParticleEmitterRanges::All,999);
+            system->OverrideFrame(999);
             Require(draw(false,0)==last,"Particle frame upper clamp changed");
-            system->OverrideFrame(ParticleEmitterRanges::All,-2);
+            system->OverrideFrame(-2);
             Require(draw(false,0)==first,"Particle frame lower clamp changed");
-            system->OverrideFrame(ParticleEmitterRanges::All,-1);
+            system->OverrideFrame(-1);
             particle.mImageFrame=3;
             Require(draw(false,0)==last,"Particle fixed random frame was not retained");
             const int animated=glasses.mAnimated;

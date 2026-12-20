@@ -113,7 +113,7 @@ class ZombieParticleVariantTests(unittest.TestCase):
             self.assertIn(f"aMustacheOption == ReanimOptions::Zombie::Zombie_mustache::ZOMBIE_MUSTACHE{style}", mustache)
             self.assertIn(f"ParticleVariants::ZombieMustache::ZombieMustache{style}", mustache)
         self.assertIn("auto aMustacheVariant = ParticleVariants::ZombieMustache::Default;", mustache)
-        self.assertIn("aSunglassParticle->OverrideFrame(ParticleEmitterRanges::All, aFrame);", head)
+        self.assertIn("aSunglassParticle->OverrideFrame(aFrame);", head)
         arm = source.split("void Zombie::SetupReanimForLostArm(", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("!mInPool && !TestBit(theDamageFlags, DamageFlags::DAMAGE_DOESNT_LEAVE_BODY)", arm)
         self.assertIn("aBodyReanim->SetVariantOption(", arm)

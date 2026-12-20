@@ -4,6 +4,7 @@ compact_ui(1)
 direct_reanim_atlas(1)
 manual_reanim_drawing(1)
 frame_major_reanim(2)
+local_particle_emitters(1)
 bake_sprite_pivots(1)
 
 sources(reanim "reanim/units/*.dsl")

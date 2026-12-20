@@ -520,7 +520,7 @@ void TestExplicitParticleTime()
     target->TodEmitterInitialize(100, 200, scene.system, now, 1);
     Require(target->mBirthTimeNs == now,
         "crossfade emitter did not use the explicit birth timestamp");
-    scene.Emitter()->CrossFadeEmitter(target, now);
+    scene.Emitter()->CrossFadeEmitter(1, now);
     Require(scene.Emitter()->mCrossFadeEndTimeNs == now + 250'000'000 &&
         target->ParticleRosterCount() == 1 &&
         target->ParticleRosterParticleAt(0)->mAnimationBirthTimeNs == now,
@@ -568,6 +568,41 @@ void TestEmission()
         "endpoint emission birth received full outer dt");
 }
 
+void TestExplicitFadeOut()
+{
+    Scene scene(-1, false, 0, true);
+    auto& cluster = *scene.system;
+    auto* particle = scene.Spawn();
+    Require(particle && cluster.Emitters().size() == 1, "reserved fade slot must start inactive");
+    constexpr std::int64_t now = 40'000'000;
+    cluster.FadeEmitterTo(1, 1, now);
+    cluster.FadeEmitterTo(0, 2, now);
+    cluster.FadeEmitterTo(0, 0, now);
+    Require(cluster.Emitters().size() == 1 && !scene.Emitter()->mCrossFadeEmitterID,
+        "invalid slots or non-fade definitions must be ignored");
+    cluster.FadeEmitterTo(0, 1, now);
+    Require(cluster.Emitters().size() == 2, "exactly one fade target expected");
+    const auto& target = cluster.Emitters()[1];
+    Require(target.EmitterDefinition() == &scene.definitions[1] && target.mBirthTimeNs == now &&
+        target.ParticleRosterCount() == 1, "incorrect explicit fade target or birth time");
+    cluster.OverrideScale(1.25f);
+    cluster.OverrideFrame(3);
+    for (const auto& emitter : cluster.Emitters())
+        Require(emitter.mScaleOverride == 1.25f && emitter.mFrameOverride == 3,
+            "whole-cluster override missed a live emitter");
+
+    // A deferred definition can precede its source. Live slots then differ from both declaration indices.
+    Scene reversed(-1, false, 0, true);
+    std::swap(reversed.definitions[0], reversed.definitions[1]);
+    auto* reordered = reversed.holder.AllocParticleClusterFromDef(0, 0, BoardDrawPlacement::BeforeBackdrop(),
+        &reversed.definition, ParticleEffect::PARTICLE_NONE, 0);
+    Require(reordered && reordered->Emitters().size() == 1 &&
+        reordered->Emitters()[0].EmitterDefinition() == &reversed.definitions[1], "wrong initial slot");
+    reordered->FadeEmitterTo(0, 0, now);
+    Require(reordered->Emitters().size() == 2 && reordered->Emitters()[0].mCrossFadeEmitterID == 2 &&
+        reordered->Emitters()[1].EmitterDefinition() == &reversed.definitions[0], "wrong deferred slot");
+}
+
 void TestCrossfade()
 {
     Scene scene(-1, false, 0, true);
@@ -601,7 +636,7 @@ void TestCrossfade()
     targetDef.mCrossFadeDuration = {&fade, 1};
     auto* targetEmitter = existing.system->AppendEmitter();
     targetEmitter->TodEmitterInitialize(100, 200, existing.system, OwnerTime(existing.system), 1);
-    existing.Emitter()->CrossFadeEmitter(targetEmitter, OwnerTime(existing.system));
+    existing.Emitter()->CrossFadeEmitter(1, OwnerTime(existing.system));
     StepSystem(existing.system, 20'000'000, ReanimClock::Add(OwnerTime(existing.system), static_cast<std::int64_t>(20'000'000)));
     Require(existing.Emitter()->mCrossFadeEndTimeNs - OwnerTime(existing.system) == 80'000'000,
         "crossfade countdown did not use actual ns");
@@ -822,7 +857,7 @@ void TestPendingBatchDeletion()
         "expected one shared source run");
     ParticleID ids[6];
     source->CollectParticleIDs(ids);
-    source->CrossFadeEmitter(target, 0);
+    source->CrossFadeEmitter(0, 0);
     Require(target->ParticleRosterCount() == 6, "split during crossfade lost particles");
     for (int i = 0; i < 6; ++i)
         Require(target->ParticleRosterParticleAt(i)->mCrossFadeParticleID == ids[5 - i], "fade order changed");
@@ -1087,6 +1122,7 @@ int main()
         TestLifetimesAndTracks();
         TestExplicitParticleTime();
         TestEmission();
+        TestExplicitFadeOut();
         TestCrossfade();
         TestSystemPositionDeltas();
         TestContinuation();

@@ -1,6 +1,7 @@
 #include "ParticleDefinitionCompiled.h"
 #include "TodParticle.h"
 #include "generated/GeneratedDefinitions.h"
+#include "generated/ParticleEmitters.h"
 #include <array>
 #include <cstring>
 #include <span>
@@ -187,8 +188,8 @@ void TodParticleLoadCompiledDefinition(TodParticleDefinition& definition, const 
         const bool bakedPivots = localOrigin || format == 0x33435450;
         const bool trimmedFormat = bakedPivots || format == 0x32435450;
         reader.require((trimmedFormat || format == 0x31435450) &&
-            reader.word() == unsigned(ParticleEmitterName::top) &&
-            reader.word() == kParticleEmitterNameTableHash);
+            reader.word() == ParticleEmitterWire::kParticleEmitterNameCount + 1 &&
+            reader.word() == ParticleEmitterWire::kParticleEmitterNameTableHash);
         const unsigned emitters = reader.word(), variants = reader.word(), slots = reader.word();
         reader.require(emitters <= 1000 && variants > 0 && variants <= 4096 &&
             slots <= 100000 && std::uint64_t(variants) * slots <= reader.remaining / (trimmedFormat ? 40 : 24));
@@ -205,9 +206,9 @@ void TodParticleLoadCompiledDefinition(TodParticleDefinition& definition, const 
         }
         else
             definition.mEmitterDefs = new TodEmitterDefinition[emitters]{};
-        definition.mEmitterDefCount = int(emitters);
+        definition.mEmitterDefCount = static_cast<std::uint16_t>(emitters);
         definition.mTextures = new Sexy::GpuTexture*[variants]{};
-        definition.mVariantCount = variants;
+        definition.mVariantCount = static_cast<std::uint16_t>(variants);
         auto* rectangles = new ParticleRegion[std::size_t(variants) * slots]{};
         definition.mImageRects = rectangles;
         definition.mImageRectCount = slots;
@@ -225,15 +226,13 @@ void TodParticleLoadCompiledDefinition(TodParticleDefinition& definition, const 
             emitter.mRenderTrackMask = reader.word();
             reader.require(emitter.mImageRectOffset == nextSlot && emitter.mImageRectCount >= 0 &&
                 unsigned(emitter.mImageRectCount) <= slots - nextSlot && emitter.mImageFrames > 0 &&
-                (emitter.mAnimated == 0 || emitter.mAnimated == 1) &&
+                unsigned(emitter.mAnimated) <= 1 &&
                 emitter.mParticleFlags >= 0 && emitter.mParticleFlags < (1 << 12) &&
-                type <= 4 && name < unsigned(ParticleEmitterName::top) &&
+                type <= 4 && name <= ParticleEmitterWire::kParticleEmitterNameCount &&
                 (duration == 0xffffffff || duration < emitters));
             nextSlot += unsigned(emitter.mImageRectCount);
             emitter.mEmitterType = static_cast<EmitterType>(type);
-            emitter.mNameId = static_cast<ParticleEmitterName>(name);
             emitter.mOnDurationEmitterIndex = duration == 0xffffffff ? -1 : int(duration);
-            if (definition.mEmitterIndexByName[name] < 0) definition.mEmitterIndexByName[name] = int(i);
             for (auto member : systemTracks) reader.track(emitter.*member);
             reader.track(emitter.mSystemRed);
             reader.track(emitter.mSystemGreen);

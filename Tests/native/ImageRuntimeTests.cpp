@@ -1525,6 +1525,26 @@ void CheckAnimationRanges()
     custom.SetFramesForLayerIndex(custom.FindTrackIndex(ReanimTrackId::anim_gasp));
     Require(custom.mFrameStart == 1 && custom.mFrameCount == 1,
         "Custom animation used the static playback range");
+    // A valid range for another definition can address past this two-frame
+    // timeline. Reject it before changing the current pose or starting a blend.
+    const auto generation = custom.mPlaybackGeneration;
+    const auto rate = custom.mAnimRate;
+    try
+    {
+        custom.PlayReanim(gaspRange, REANIM_PLAY_ONCE_AND_HOLD, 20, 5.0f);
+        Require(false, "Out-of-range action accepted");
+    }
+    catch (const std::out_of_range&) {}
+    Require(custom.mPlaybackGeneration == generation && custom.mAnimRate == rate &&
+        custom.mFrameStart == 1 && custom.mFrameCount == 1 && !custom.mTrackInstances[0].mBlendEndTimeNs,
+        "Rejected action changed live playback");
+    try
+    {
+        custom.SetBasePoseFromAnim({2, 1});
+        Require(false, "Out-of-range attachment base accepted");
+    }
+    catch (const std::out_of_range&) {}
+    Require(custom.mFrameBasePose == -1, "Rejected base pose changed the attachment basis");
     std::cout << "PASS animation ranges and duplicate track priority\n";
 }
 

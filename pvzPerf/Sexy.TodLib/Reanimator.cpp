@@ -368,8 +368,15 @@ void ReanimationPreload(ReanimationType theReanimationType)
 void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefinition* theDefinition, std::int64_t nowNs)
 {
 	TOD_ASSERT(mTrackInstances == nullptr);
-    if (static_cast<unsigned>(theDefinition->mTracks.count) > kReanimActiveMaskCapacityBits)
+    if (!theDefinition)
+        throw std::invalid_argument("Missing animation definition");
+    const auto& timeline = theDefinition->mTracks;
+    if (static_cast<unsigned>(timeline.count) > kReanimActiveMaskCapacityBits)
         throw std::length_error("Animation exceeds active track capacity");
+    if (timeline.count && (!timeline.tracks || !timeline.frames || timeline.frameCount <= 0))
+        throw std::invalid_argument("Missing animation frame data");
+    if (timeline.count && timeline.frameCount > UINT16_MAX)
+        throw std::length_error("Animation exceeds 65535 frames");
 	mDead = false;
 	mOverlayMatrix.m02 = theX;
 	mOverlayMatrix.m12 = theY;
@@ -383,24 +390,18 @@ void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefini
 	mLastFrameNs = 0;
 	mHasLastFrame = false;
 
-	if (theDefinition->mTracks.count != 0)
-	{
-        const int frameCount = theDefinition->mTracks.frameCount;
-        if (!theDefinition->mTracks.frames || frameCount <= 0)
-            throw std::invalid_argument("Missing animation frame data");
-        if (static_cast<unsigned>(frameCount) > UINT16_MAX)
-            throw std::length_error("Animation exceeds 65535 frames");
-        mFrameCount = static_cast<std::uint16_t>(frameCount);
+    if (timeline.count)
+    {
+        mFrameCount = static_cast<std::uint16_t>(timeline.frameCount);
         // Copy the initialized prefix in one pass, including the default
         // blend pose, white tint and disappearing-frame policy.
         static const std::array<ReanimatorTrackInstance, kReanimActiveMaskCapacityBits> defaults{};
-        const int count = theDefinition->mTracks.count;
-        const int bytes = count * sizeof(ReanimatorTrackInstance);
+        const int bytes = timeline.count * sizeof(ReanimatorTrackInstance);
         mTrackInstances = static_cast<ReanimatorTrackInstance*>(FindGlobalAllocator(bytes)->Alloc(bytes));
-        std::uninitialized_copy_n(defaults.begin(), count, mTrackInstances);
-	}
-	else
-		mFrameCount = 0;
+        std::uninitialized_copy_n(defaults.begin(), timeline.count, mTrackInstances);
+    }
+    else
+        mFrameCount = 0;
 	ConfigureFramePeriod(*this, ReanimClock::PeriodFromRate(mFrameCount, mAnimRate == 0 ? 12.0f : mAnimRate));
 	mStartTimeNs = nowNs;
     mFrameAgeNs = 0;
@@ -1457,8 +1458,18 @@ void Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, int i
 	RebaseTime(theAttachReanim->mStartTimeNs + theAttachReanim->mFrameAgeNs);
 }
 
+static void ValidateActionRange(const Reanimation& animation, ReanimAction range)
+{
+    if (!range.Valid())
+        throw std::logic_error("Missing animation range");
+    const auto* definition = animation.Definition();
+    if (!definition || range.start + range.count > definition->mTracks.frameCount)
+        throw std::out_of_range("Action exceeds animation timeline");
+}
+
 void Reanimation::SetBasePoseFromAnim(ReanimAction range)
 {
+    ValidateActionRange(*this, range);
     mFrameBasePose = range.start;
 }
 
@@ -1561,7 +1572,7 @@ void Reanimation::GetFramesForTrackIndex(int theTrackIndex, int& theFrameStart, 
 //0x473280
 void Reanimation::SetFramesForLayer(ReanimAction range)
 {
-    if (!range.Valid()) throw std::logic_error("Missing animation range");
+    ValidateActionRange(*this, range);
     SetFrameRange(range.start, range.count);
 }
 
@@ -2017,16 +2028,16 @@ bool Reanimation::ShouldTriggerTimedEvent(float theEventTime)
 // GOTY @Patoke: 0x478310
 void Reanimation::PlayReanim(ReanimAction range, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate)
 {
+    // Validate before starting a blend or mutating the current playback.
+    ValidateActionRange(*this, range);
+    if (!std::isfinite(theAnimRate))
+        throw std::overflow_error("nonfinite animation rate");
 	if (theBlendTime > 0)  // 当需要补间过渡时，开始混合
 		StartBlend(theBlendTime);
     // The new layer restarts playback. Only a paused animation needs to
     // carry its old period through a change of loop type.
     if (theAnimRate != 0)
-    {
-        if (!std::isfinite(theAnimRate))
-            throw std::overflow_error("nonfinite animation rate");
         mAnimRate = theAnimRate;
-    }
     if (mAnimRate == 0)
         ChangeLoopType(theLoopType);
     else if (mLoopType != theLoopType)
@@ -2035,7 +2046,7 @@ void Reanimation::PlayReanim(ReanimAction range, ReanimLoopType theLoopType, int
         ++mPlaybackGeneration;
     }
 	mLoopCount = 0;
-	SetFramesForLayer(range);
+    SetFrameRange(range.start, range.count);
 }
 
 bool Reanimation::IsAnimPlaying(ReanimAction range)

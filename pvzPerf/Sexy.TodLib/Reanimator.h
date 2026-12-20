@@ -303,17 +303,17 @@ class ReanimatorTrackInstance
 {
 public:
     long long                       mBlendEndTimeNs;
+    long long                       mBlendDurationNs;
+    ReanimatorBlendTransform        mBlendTransform;
+    float                           mShakeOverride;
     float                           mShakeX;
     float                           mShakeY;
-    Color                           mTrackColor;
     AttachmentID                    mAttachmentID;
+    Color                           mTrackColor;
     bool                            mIgnoreClipRect;
     bool                            mTruncateDisappearingFrames;
     bool                            mIgnoreColorOverride;
     bool                            mIgnoreExtraAdditiveColor;
-    long long                       mBlendDurationNs;
-    ReanimatorBlendTransform        mBlendTransform;
-    float                           mShakeOverride;
 
     ReanimatorTrackInstance();
 };

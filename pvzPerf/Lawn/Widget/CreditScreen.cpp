@@ -1331,15 +1331,11 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
             aTrackWordsUndead2->mTrackColor = Color::Black;
             aTrackWordsUndead3->mTrackColor = Color::Black;
 
-            ReanimatorTrackInstance* aTrackWordsShake = &aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::ShakyText];
-            if ((static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) > aFrameFactor * 112.0f)
-            {
-                aTrackWordsShake->mShakeOverride = 2.0f;
-            }
-            else
-            {
-                aTrackWordsShake->mShakeOverride = 0.0f;
-            }
+            const double phase = double(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs;
+            const float shake = phase > aFrameFactor * 112.0f ? 2.0f : 0.0f;
+            const auto& text = aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::ShakyText];
+            if (text.mShakeOverride != shake)
+                aUndeadReanim->SetShakeOverride(ReanimTrackId::ShakyText, shake);
         }
 
         if ((aCreditsReanim->TimedEventCount(120, aFrameCount) != 0))

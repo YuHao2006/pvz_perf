@@ -2058,6 +2058,31 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
     }
     Require(extendedScenes>=3,"Credits backgrounds/effects are still confined to the original 800x600 frame");
     std::cout<<"PASS Credits full viewport: background extensions, isolated montage frames, full-window closing iris with unchanged circular opening, centered offsets, pool/disco and window-left Replay\n";
+
+    // The cue changes after child updates, so movement starts on the next tick.
+    for (const auto phase : {CreditsPhase::CREDITS_MAIN2, CreditsPhase::CREDITS_MAIN3})
+    {
+        app.mEffectSystem->EffectSystemFreeAll();
+        movie = credits.PlayReanim(int(phase) + 1);
+        credits.mCreditsPhase = phase;
+        credits.mCreditsPaused = false;
+        movie->Seek(91, movie->Definition()->mTracks.frameCount - 1);
+        bool atRest = false, moved = false;
+        for (int tick = 0; tick < 48; ++tick)
+        {
+            credits.UpdateMovie(100'000'000);
+            if (auto* child = credits.FindSubReanim(movie, REANIM_CREDITS_WEARETHEUNDEAD))
+            {
+                const auto& text = child->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::ShakyText];
+                if (text.mShakeOverride == 0)
+                    atRest = true;
+                else if (text.mShakeX != 0 || text.mShakeY != 0)
+                    moved = true;
+            }
+            app.mEffectSystem->ProcessDeleteQueue();
+        }
+        Require(atRest && moved, "Credits text never transitioned from rest to shake");
+    }
 }
 
 void PottedGiftPickupRuntime(TestApp& app, Board& board)

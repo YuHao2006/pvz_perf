@@ -319,7 +319,10 @@ inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	if (!definition.mTextures[variant])
 		throw std::logic_error("particle appearance atlas is not uploaded");
 	TextureSource source{definition.mTextures[variant],0};
-	const int aCelWidth = aRegion.mWidth, aCelHeight = aRegion.mHeight;
+	// Evaluate the original logical cel first. The packed sprite may omit
+	// asymmetric margins, which must not move its rotation center.
+	const int aCelWidth = FloatRoundToInt(2 * (aRegion.mLeft - aRegion.mLocalX));
+	const int aCelHeight = FloatRoundToInt(2 * (aRegion.mTop - aRegion.mLocalY));
 	Rect aSrcRect(0, 0, aCelWidth, aCelHeight);
 	const auto aParticleTime = ParticleTime(theParticle, nowNs);
 	float aClipTop = FloatTrackEvaluate(render.mClipTop, aParticleTime,
@@ -344,14 +347,6 @@ inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	TOD_ASSERT(aSrcRect.mY == FloatRoundToInt(aClipTop * aCelHeight));
 	TOD_ASSERT(aSrcRect.mX >= 0 && aSrcRect.mX < 10000);
 	TOD_ASSERT(aSrcRect.mY >= 0 && aSrcRect.mY < 10000);
-	const float aUSpan = aRegion.mU1 - aRegion.mU0;
-	const float aVSpan = aRegion.mV1 - aRegion.mV0;
-	const TextureRegion aSourceRegion{
-		aRegion.mU0 + aUSpan * (float(aSrcRect.mX) / aCelWidth),
-		aRegion.mV0 + aVSpan * (float(aSrcRect.mY) / aCelHeight),
-		aRegion.mU0 + aUSpan * (float(aSrcRect.mX + aSrcRect.mWidth) / aCelWidth),
-		aRegion.mV0 + aVSpan * (float(aSrcRect.mY + aSrcRect.mHeight) / aCelHeight),
-		aSrcRect.mWidth, aSrcRect.mHeight};
 
 	if (TestBit(aEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_ALIGN_TO_PIXELS))  // 坐标对齐至整数像素点
 	{
@@ -374,6 +369,21 @@ inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	}
 	else
 	{
+		const Rect packed(aRegion.mLeft, aRegion.mTop, aRegion.mWidth, aRegion.mHeight);
+		const auto visible = packed.Intersection(aSrcRect);
+		if (visible.mWidth <= 0 || visible.mHeight <= 0)
+			return;
+		const float localX = visible.mX - aSrcRect.mX - aSrcRect.mWidth * 0.5f;
+		const float localY = visible.mY - aSrcRect.mY - aSrcRect.mHeight * 0.5f;
+		const auto u = [&](int x) {
+			return aRegion.mU0 + (aRegion.mU1 - aRegion.mU0) * (float(x - packed.mX) / packed.mWidth);
+		};
+		const auto v = [&](int y) {
+			return aRegion.mV0 + (aRegion.mV1 - aRegion.mV0) * (float(y - packed.mY) / packed.mHeight);
+		};
+		const TextureRegion aSourceRegion{
+			u(visible.mX), v(visible.mY), u(visible.mX + visible.mWidth), v(visible.mY + visible.mHeight),
+			visible.mWidth, visible.mHeight};
 		SexyMatrix3 aTransform;
 		TodScaleRotateTransformMatrix(
 			aTransform, 
@@ -383,9 +393,9 @@ inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 			theParams->mParticleScale, 
 			theParams->mParticleStretch * theParams->mParticleScale
 		);
-		theTriangleGroup->AddTriangle(g, source, aTransform, g->mClipRect, theColor, aDrawMode, aSourceRegion);
+		theTriangleGroup->AddTriangle(g, source, aTransform, g->mClipRect, theColor, aDrawMode, aSourceRegion, localX, localY);
 		if (aEmitter->mExtraAdditiveDrawOverride)
-			theTriangleGroup->AddTriangle(g, source, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aSourceRegion);
+			theTriangleGroup->AddTriangle(g, source, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aSourceRegion, localX, localY);
 	}
 }
 } // namespace ParticleDrawReference

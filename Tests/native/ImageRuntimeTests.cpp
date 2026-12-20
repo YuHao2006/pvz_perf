@@ -12027,7 +12027,7 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
         auto& fire=gParticleDefArray[fireEffect];
         const auto emitterCount=fire.mEmitterDefCount;
         const auto rectangleCount=fire.mImageRectCount;
-        const std::vector<TextureRegion> originalRectangles(fire.mImageRects,
+        const std::vector<ParticleRegion> originalRectangles(fire.mImageRects,
             fire.mImageRects+fire.mVariantCount*fire.mImageRectCount);
         const auto& duration=fire.mEmitterDefs[0].mParticleDuration;
         const std::vector<FloatParameterTrackNode> originalDurationNodes(duration.mNodes,
@@ -12043,7 +12043,8 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                 for (int f=0;f<emitter.mImageRectCount;++f)
                 {
                     const auto& rect=fire.mImageRects[v*fire.mImageRectCount+emitter.mImageRectOffset+f];
-                    Require(rect.mWidth==(v==0 ? 112 : 87) && rect.mHeight==(v==0 ? 74 : 46),
+                    Require(2 * (rect.mLeft - rect.mLocalX) == (v==0 ? 112 : 87) &&
+                        2 * (rect.mTop - rect.mLocalY) == (v==0 ? 74 : 46),
                         "Fire/ice variant lost its own source frame dimensions");
                 }
             }
@@ -12055,33 +12056,54 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
         Require(noImage.mImageRectCount==0 && noImage.mImageFrames==1,
             "No-image emitter lost its logical frame count");
 
-        // Preserve the pixel rectangles from the pre-UV fixture as an independent
-        // oracle. Reference rendering below decodes the packed PNGs and uses the
-        // ordinary Image pixel-rectangle path, never the generated UV endpoints.
-        const Rect fireRectangles[]{
-            {2,2,112,74},{118,2,112,74},{2,80,112,74},{118,80,112,74},
-            {2,80,112,74},{118,80,112,74}};
-        const Rect iceRectangles[]{
-            {2,2,87,46},{2,52,87,46},{2,102,87,46},{2,152,87,46},
-            {2,102,87,46},{2,152,87,46}};
-        const Rect glassesRectangles[]{
-            {2,2,61,48},{67,2,61,48},{2,54,61,48},{67,54,61,48}};
-        const Rect snowRectangles[]{{2,202,20,20},{26,202,20,20},{50,202,20,20}};
+        // Independently checked against the 600p source frames. The source
+        // margins locate each trimmed sprite on its logical canvas.
+        struct PackedFrame { Rect pixels; int left, top; };
+        const PackedFrame fireRectangles[]{
+            {{1,74,106,67},0,3}, {{1,1,105,71},0,1}, {{1,143,39,21},33,26},
+            {{42,143,17,14},44,29}, {{1,143,39,21},33,26}, {{42,143,17,14},44,29}};
+        const PackedFrame iceRectangles[]{
+            {{1,1,87,46},0,0}, {{1,49,70,35},9,5}, {{1,86,23,24},32,11},
+            {{73,49,15,16},36,15}, {{1,86,23,24},32,11}, {{73,49,15,16},36,15}};
+        const PackedFrame glassesRectangles[]{
+            {{1,1,61,29},0,9}, {{1,32,61,29},0,9}, {{1,63,61,29},0,9}, {{1,94,61,29},0,9}};
+        const PackedFrame snowRectangles[]{
+            {{26,86,20,20},0,0}, {{48,86,20,20},0,0}, {{70,86,19,20},1,0}};
         Image fireAtlas(&app),iceAtlas(&app),glassesAtlas(&app);
         Image* referenceAtlases[]{&fireAtlas,&iceAtlas,&glassesAtlas};
         const char* referencePaths[]{"compiled/atlases/fireball_burst.atlas.png",
             "compiled/atlases/ice_trail.atlas.png",
             "compiled/particles/zombiefutureglasses.atlas.png"};
-        const int referenceWidths[]{232,91,130},referenceHeights[]{156,224,104};
+        const int referenceWidths[]{108,90,63},referenceHeights[]{165,111,124};
+        const std::span<const PackedFrame> frames[]{fireRectangles,iceRectangles,glassesRectangles};
         for (int atlas=0;atlas<3;++atlas)
         {
             ImageLib::Image* decoded=ImageLib::GetImage(referencePaths[atlas],false);
             struct FreeDecoded { ImageLib::Image* image; ~FreeDecoded() { delete image; } } cleanup{decoded};
             Require(decoded && decoded->mBits && decoded->mWidth==referenceWidths[atlas] &&
                 decoded->mHeight==referenceHeights[atlas],"Particle pixel oracle PNG dimensions changed");
+            // Reconstruct each sprite's 600p one-pixel gutter from the known
+            // source rectangles, independently of the generated border table.
+            for (const auto& frame : frames[atlas])
+            {
+                const auto& rect=frame.pixels;
+                const int right=rect.mX+rect.mWidth-1, bottom=rect.mY+rect.mHeight-1;
+                for (int y=rect.mY-1;y<=bottom+1;++y)
+                    for (int x=rect.mX-1;x<=right+1;++x)
+                    {
+                        const int srcY=std::clamp(y,rect.mY,bottom);
+                        const int srcX=std::clamp(x,rect.mX,right);
+                        decoded->mBits[y*decoded->mWidth+x]=decoded->mBits[srcY*decoded->mWidth+srcX];
+                    }
+            }
+            ImageLib::FixTransparentEdges(*decoded);
             referenceAtlases[atlas]->SetBits(decoded->mBits,decoded->mWidth,decoded->mHeight);
         }
-        const auto checkUV=[](const TextureRegion& actual,const Rect& pixel,int width,int height) {
+        const auto checkUV=[&](const ParticleRegion& actual,const PackedFrame& frame,int atlas) {
+            const auto& pixel=frame.pixels;
+            const int width=referenceWidths[atlas],height=referenceHeights[atlas];
+            Require(actual.mLeft==frame.left && actual.mTop==frame.top,
+                "Particle crop moved relative to its logical canvas");
             const auto closeUV=[](float left,float right) { return std::abs(left-right)<0.000001f; };
             Require(actual.mWidth==pixel.mWidth && actual.mHeight==pixel.mHeight &&
                 closeUV(actual.mU0,float(pixel.mX)/width) &&
@@ -12092,13 +12114,13 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
         };
         for (unsigned f=0;f<6;++f)
         {
-            checkUV(fire.mImageRects[f],fireRectangles[f],232,156);
-            checkUV(fire.mImageRects[6+f],iceRectangles[f],91,224);
+            checkUV(fire.mImageRects[f],fireRectangles[f],0);
+            checkUV(fire.mImageRects[6+f],iceRectangles[f],1);
         }
         for (unsigned f=0;f<4;++f)
-            checkUV(gParticleDefArray[glassesEffect].mImageRects[f],glassesRectangles[f],130,104);
+            checkUV(gParticleDefArray[glassesEffect].mImageRects[f],glassesRectangles[f],2);
         for (unsigned f=0;f<3;++f)
-            checkUV(gParticleDefArray[trailEffect].mImageRects[f],snowRectangles[f],91,224);
+            checkUV(gParticleDefArray[trailEffect].mImageRects[f],snowRectangles[f],1);
 
         {
             TodParticleDefinition emptyDefinition;
@@ -12135,6 +12157,9 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             auto* emitter=system->EmitterRosterEmitterAt(0);
             auto& render=*app.mDDInterface->mRenderInterface;
             std::unique_ptr<Image> target(render.CreateRenderImage(256,256));
+            // The interpolation cache is indexed by the real particle slot.
+            const auto sampleID=holder.mParticles.DataArrayAllocContiguous(1);
+            auto& particle=*holder.mParticles.DataArrayGet(sampleID);
             const auto drawAppearance=[&](TodParticleCluster* selected,bool reference) {
                 {
                     GpuImageDrawScope destination(render,target.get());
@@ -12147,16 +12172,16 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                     {
                         const auto v=selected->mVariant;
                         SexyMatrix3 transform;
-                        TodScaleRotateTransformMatrix(transform,128,128,0,1,1);
+                        // Fire frame zero is cropped to 106x67 at (0,3) inside 112x74.
+                        TodScaleRotateTransformMatrix(transform,v==0 ? 125.f : 128.f,v==0 ? 127.5f : 128.f,0,1,1);
                         const int mode=TestBit(selectedEmitter->EmitterDefinition()->mParticleFlags,
                             ParticleFlags::PARTICLE_ADDITIVE) ? Graphics::DRAWMODE_ADDITIVE :
                             Graphics::DRAWMODE_NORMAL;
                         triangles.AddTriangle(&graphics,referenceAtlases[v],transform,graphics.mClipRect,
-                            Color::White,mode,v==0 ? fireRectangles[0] : iceRectangles[0]);
+                            Color::White,mode,v==0 ? fireRectangles[0].pixels : iceRectangles[0].pixels);
                     }
                     else
                     {
-                        TodParticle particle{};
                         particle.mParticleEmitter=selectedEmitter;
                         selectedEmitter->mFrameOverride=0;
                         ParticleDrawReference::ParticleRenderParams values{};
@@ -12195,7 +12220,6 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             Require(std::all_of(noImagePixels.begin(),noImagePixels.end(),
                 [](auto pixel){ return pixel==0xff000000u; }),
                 "No-image or zero-emitter particle wrote pixels");
-            TodParticle particle{};
             particle.mParticleEmitter=emitter;
             particle.mImageFrame=0;
             const auto draw=[&](bool reference, int frame, bool clipped=false) {
@@ -12209,10 +12233,10 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                     {
                         SexyMatrix3 transform;
                         TodScaleRotateTransformMatrix(transform,
-                            clipped ? 143.25f : 128.f,clipped ? 134.f : 128.f,0,1,1);
+                            clipped ? 143.25f : 128.f,clipped ? 135.5f : 127.5f,0,1,1);
                         triangles.AddTriangle(&graphics,&glassesAtlas,transform,graphics.mClipRect,
                             Color::White,Graphics::DRAWMODE_NORMAL,
-                            clipped ? Rect(82,60,38,30) : glassesRectangles[frame]);
+                            clipped ? Rect(16,94,38,27) : glassesRectangles[frame].pixels);
                     }
                     else
                     {
@@ -12251,7 +12275,8 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             // 61x48 logical geometry: left=.25 rounds to 15 source pixels,
             // left+right=.375 removes 23; top=.125 removes 6, and
             // top+bottom=.375 removes 18. Position keeps the original float
-            // shifts (15.25,6), independently of rounded source coordinates.
+            // shifts (15.25,6). The packed sprite covers y=[9,38), so
+            // the requested y=[6,36) exposes 27 rows centered at 135.5.
             TodEmitterDefinition cropped=glasses;
             auto croppedRender = ParticleDrawReference::RenderData(glasses);
             FloatParameterTrackNode clipNodes[]{
@@ -12266,6 +12291,7 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             particle.mImageFrame=3;
             Require(draw(false,0,true)==draw(true,3,true),
                 "Particle UV crop changed rounded pixels or logical center shifts");
+            holder.mParticles.DataArrayFreeContiguous(sampleID);
         }
         ParticleDrawReference::ClearRenderDefinitions();
         TodParticleFreeDefinitions();
@@ -12279,9 +12305,10 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
         const auto& reloaded=gParticleDefArray[fireEffect];
         Require(reloaded.mEmitterDefCount==emitterCount && reloaded.mImageRectCount==rectangleCount &&
             std::equal(originalRectangles.begin(),originalRectangles.end(),reloaded.mImageRects,
-                [](const TextureRegion& a,const TextureRegion& b) {
+                [](const ParticleRegion& a,const ParticleRegion& b) {
                     return a.mU0==b.mU0 && a.mV0==b.mV0 && a.mU1==b.mU1 && a.mV1==b.mV1 &&
-                        a.mWidth==b.mWidth && a.mHeight==b.mHeight;
+                        a.mWidth==b.mWidth && a.mHeight==b.mHeight && a.mLeft==b.mLeft &&
+                        a.mTop==b.mTop && a.mLocalX==b.mLocalX && a.mLocalY==b.mLocalY;
                 }) &&
             reloaded.mEmitterDefs[0].mParticleDuration.mCountNodes==int(originalDurationNodes.size()) &&
             std::equal(originalDurationNodes.begin(),originalDurationNodes.end(),

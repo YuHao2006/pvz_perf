@@ -196,6 +196,57 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
     if(!testedChain || !testedFallback)
         throw std::runtime_error("CPU particle crossfade/source fallback coverage was empty");
     if (!cases || !visibleCases) throw std::runtime_error("CPU particle pixel coverage was empty");
+
+    // DancerRise fades fine dirt at 92% and clumps at 97%. Sample the same
+    // cluster twice, comparing the batch path with standalone particle draws.
+    auto* rise = holder.AllocParticleCluster(128, 128, BoardDrawPlacement::BeforeBackdrop(),
+        ParticleEffect::PARTICLE_DANCER_RISE, 0);
+    constexpr std::int64_t start = 1'900'000'000;
+    constexpr std::int64_t step = 60'000'000;
+    if (!rise || rise->EmitterRosterCount() != 2)
+        throw std::runtime_error("Missing DancerRise emitters");
+    rise->Update(start, start, 0);
+    for (int i = 0; i < 2; ++i)
+        if (!rise->EmitterRosterEmitterAt(0)->SpawnParticle(i, 2, start))
+            throw std::runtime_error("Missing DancerRise dust");
+
+    const auto drawRise = [&](std::int64_t now, bool batch) {
+        {
+            GpuImageDrawScope destination(render, target);
+            Graphics graphics(target);
+            graphics.mColor = Color::Black;
+            graphics.FillRect(Rect(0, 0, 256, 256));
+            if (batch)
+            {
+                rise->Draw(&graphics, now);
+            }
+            else
+            {
+                for (auto& emitter : rise->Emitters())
+                {
+                    TodTriangleGroup triangles;
+                    for (int i = emitter.ParticleRosterCount(); i-- > 0;)
+                        emitter.DrawParticle(&graphics, emitter.ParticleRosterParticleAt(i), &triangles, now);
+                    triangles.DrawGroup(&graphics);
+                }
+            }
+        }
+        render.Flush();
+        return render.ReadImagePixels(*target).pixels;
+    };
+    for (const auto now : {start, start + step})
+    {
+        if (now != start)
+            rise->Update(step, now, start);
+        if (rise->EmitterRosterEmitterAt(0)->ParticleRosterCount() < 2 ||
+            !rise->EmitterRosterEmitterAt(1)->ParticleRosterCount())
+            throw std::runtime_error("Expected both DancerRise emitters to be visible");
+        const auto expected = drawRise(now, false);
+        if (drawRise(now, true) != expected)
+            throw std::runtime_error("Batched particles used another emitter's color or an earlier sample");
+    }
+    holder.mParticleClusters.Free(rise);
+
     std::cout << "PASS production CPU particle drawing: " << cases << " authored emitter/variant/clip cases, "
         << visibleCases << " visible, CPU oracle only in test code\n";
 }

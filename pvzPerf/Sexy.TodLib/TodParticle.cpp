@@ -1220,23 +1220,63 @@ float CrossFadeLerp(float theFrom, float theTo, bool theFromIsSet, bool theToIsS
         return theFrom;
     return theFrom + (theTo - theFrom) * theFraction;
 }
-}
 
-bool TodParticleEmitter::GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theParams, std::int64_t nowNs)
+// 同一发射器各批粒子共用当前寿命比例和系统轨道随机样本。
+struct EmitterColors
 {
-	return GetRenderParamsDepth(theParticle, theParams, 0, nowNs);
+	float red, green, blue, alpha, brightness;
+};
+
+EmitterColors SampleEmitterColors(const TodParticleEmitter& emitter, const TodEmitterDefinition& def)
+{
+	const auto& holder = *emitter.mParticleCluster->mParticleHolder;
+	const auto slot = holder.mEmitters.DataArrayIndexOf(&emitter);
+	const auto& data = *holder.mData;
+	const float time = emitter.mSystemDurationNs > 0 ? static_cast<float>(data.mEmitterLifeFractions[slot]) : 0.0f;
+	const auto& samples = data.mInterpolation->mEmitters[slot].mTracks;
+	return {
+		FloatTrackEvaluate(def.mSystemRed, time, samples[TRACK_SYSTEM_RED]),
+		FloatTrackEvaluate(def.mSystemGreen, time, samples[TRACK_SYSTEM_GREEN]),
+		FloatTrackEvaluate(def.mSystemBlue, time, samples[TRACK_SYSTEM_BLUE]),
+		FloatTrackEvaluate(def.mSystemAlpha, time, samples[TRACK_SYSTEM_ALPHA]),
+		FloatTrackEvaluate(def.mSystemBrightness, time, samples[TRACK_SYSTEM_BRIGHTNESS])
+	};
 }
 
-// 链式交叉混合求值带深度护栏：环/超长链（雾天无尽的连环 crossfade）在
-// GPU 提交路径有显式环检测，CPU 递归版必须同等防护——否则 SIGSEGV 栈溢出
-// 直杀进程（nubia 实机无尽进板即闪退、无 fatal 日志）。
-bool TodParticleEmitter::GetRenderParamsDepth(TodParticle* theParticle, ParticleRenderParams* theParams, int theDepth, std::int64_t nowNs)
+void SetChannelFlags(const TodParticleEmitter* aEmitter, const TodEmitterDefinition* aDef,
+	ParticleRenderParams* theParams)
+{
+	// 颜色。系统轨道、粒子轨道和覆写任一有定义即认为该通道已设定。
+	theParams->mRedIsSet = FloatTrackIsSet(aDef->mSystemRed) || FloatTrackIsSet(aDef->mParticleRed) ||
+		aEmitter->mColorOverride.mRed != 255.0f;
+	theParams->mGreenIsSet = FloatTrackIsSet(aDef->mSystemGreen) || FloatTrackIsSet(aDef->mParticleGreen) ||
+		aEmitter->mColorOverride.mGreen != 255.0f;
+	theParams->mBlueIsSet = FloatTrackIsSet(aDef->mSystemBlue) || FloatTrackIsSet(aDef->mParticleBlue) ||
+		aEmitter->mColorOverride.mBlue != 255.0f;
+	theParams->mAlphaIsSet = FloatTrackIsSet(aDef->mSystemAlpha) || FloatTrackIsSet(aDef->mParticleAlpha) ||
+		aEmitter->mColorOverride.mAlpha != 255.0f;
+	// 缩放/拉伸
+	theParams->mParticleScaleIsSet = FloatTrackIsSet(aDef->mParticleScale) || aEmitter->mScaleOverride != 1.0f;
+	theParams->mParticleStretchIsSet = FloatTrackIsSet(aDef->mParticleStretch);
+	// 旋转角度（随机初始角/对齐发射角也算已设定）
+	theParams->mSpinPositionIsSet = FloatTrackIsSet(aDef->mParticleSpinSpeed) ||
+		FloatTrackIsSet(aDef->mParticleSpinAngle) ||
+		TestBit(aDef->mParticleFlags, (int)ParticleFlags::PARTICLE_RANDOM_LAUNCH_SPIN) ||
+		TestBit(aDef->mParticleFlags, (int)ParticleFlags::PARTICLE_ALIGN_LAUNCH_SPIN);
+	// 位置
+	theParams->mPositionIsSet = aDef->mParticleFields.count > 0 ||
+		FloatTrackIsSet(aDef->mEmitterRadius) || FloatTrackIsSet(aDef->mEmitterOffsetX) ||
+		FloatTrackIsSet(aDef->mEmitterOffsetY) || FloatTrackIsSet(aDef->mEmitterBoxX) ||
+		FloatTrackIsSet(aDef->mEmitterBoxY);
+}
+
+bool EvaluateParticleParams(TodParticle* theParticle, ParticleRenderParams* theParams, int theDepth,
+	std::int64_t nowNs, const EmitterColors* sharedColors)
 {
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
 	TodEmitterDefinition* aDef = aEmitter->EmitterDefinition();
 
-	// 快路：def 无任何已设渲染轨且覆写全默认——直给标准渲染参数，
-	// 跳过下方 20 次轨道求值（无色无缩放的粒子 def 大多命中）
+	// 无渲染轨且覆写全默认时，直接使用标准渲染参数。
 	if (aDef->mRenderTrackMask == 0 &&
 		aEmitter->mColorOverride.mRed == 255 && aEmitter->mColorOverride.mGreen == 255 &&
 		aEmitter->mColorOverride.mBlue == 255 && aEmitter->mColorOverride.mAlpha == 255 &&
@@ -1260,57 +1300,29 @@ bool TodParticleEmitter::GetRenderParamsDepth(TodParticle* theParticle, Particle
 		return true;
 	}
 
-	// 颜色。系统轨道、粒子轨道和覆写任一有定义即认为该通道已设定。
-	theParams->mRedIsSet = FloatTrackIsSet(aDef->mSystemRed) || FloatTrackIsSet(aDef->mParticleRed) ||
-		aEmitter->mColorOverride.mRed != 255.0f;
-	theParams->mGreenIsSet = FloatTrackIsSet(aDef->mSystemGreen) || FloatTrackIsSet(aDef->mParticleGreen) ||
-		aEmitter->mColorOverride.mGreen != 255.0f;
-	theParams->mBlueIsSet = FloatTrackIsSet(aDef->mSystemBlue) || FloatTrackIsSet(aDef->mParticleBlue) ||
-		aEmitter->mColorOverride.mBlue != 255.0f;
-	theParams->mAlphaIsSet = FloatTrackIsSet(aDef->mSystemAlpha) || FloatTrackIsSet(aDef->mParticleAlpha) ||
-		aEmitter->mColorOverride.mAlpha != 255.0f;
-	// 缩放/拉伸
-	theParams->mParticleScaleIsSet = FloatTrackIsSet(aDef->mParticleScale) || aEmitter->mScaleOverride != 1.0f;
-	theParams->mParticleStretchIsSet = FloatTrackIsSet(aDef->mParticleStretch);
-	// 旋转角度（随机初始角/对齐发射角也算已设定）
-	theParams->mSpinPositionIsSet = FloatTrackIsSet(aDef->mParticleSpinSpeed) ||
-		FloatTrackIsSet(aDef->mParticleSpinAngle) ||
-		TestBit(aDef->mParticleFlags, (int)ParticleFlags::PARTICLE_RANDOM_LAUNCH_SPIN) ||
-		TestBit(aDef->mParticleFlags, (int)ParticleFlags::PARTICLE_ALIGN_LAUNCH_SPIN);
-	// 位置
-	theParams->mPositionIsSet = aDef->mParticleFields.count > 0 ||
-		FloatTrackIsSet(aDef->mEmitterRadius) || FloatTrackIsSet(aDef->mEmitterOffsetX) ||
-		FloatTrackIsSet(aDef->mEmitterOffsetY) || FloatTrackIsSet(aDef->mEmitterBoxX) ||
-		FloatTrackIsSet(aDef->mEmitterBoxY);
+	// 普通批量绘制只消费数值。交叉混合和单独查询还需要区分哪些通道有定义。
+	if (!sharedColors || theParticle->mCrossFadeParticleID)
+		SetChannelFlags(aEmitter, aDef, theParams);
 
+	const auto colors = sharedColors ? *sharedColors : SampleEmitterColors(*aEmitter, *aDef);
 	const auto& aHolder = *aEmitter->mParticleCluster->mParticleHolder;
 	const auto& aData = *aHolder.mData;
-	const float aSystemTime = (aEmitter->mSystemDurationNs > 0 ? static_cast<float>(aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(aEmitter)]) : 0.0f);
 	const float aParticleTime = (theParticle->mParticleDurationNs > 0 ? static_cast<float>(aData.mParticleLifeFractions[aHolder.mParticles.DataArrayIndexOf(theParticle)]) : 0.0f);
-	const auto systemEvaluate = [&systemSamples = aEmitter->Interpolation(), aSystemTime](const FloatParameterTrack& track,
-		ParticleClusterTracks index) {
-		return FloatTrackEvaluate(track, aSystemTime, systemSamples.mTracks[int(index)]);
-	};
 	const auto particleEvaluate = [&samples = theParticle->Interpolation(), aParticleTime](const FloatParameterTrack& track,
 		ParticleTracks index) {
 		return FloatTrackEvaluate(track, aParticleTime, samples.mTracks[int(index)]);
 	};
 
 	// 实际颜色 = 粒子颜色 * 系统颜色 * 覆写颜色 * 亮度
-	const float aBrightness = particleEvaluate(aDef->mParticleBrightness, ParticleTracks::TRACK_PARTICLE_BRIGHTNESS) *
-		systemEvaluate(aDef->mSystemBrightness, ParticleClusterTracks::TRACK_SYSTEM_BRIGHTNESS);
+	const float aBrightness = particleEvaluate(aDef->mParticleBrightness, ParticleTracks::TRACK_PARTICLE_BRIGHTNESS) * colors.brightness;
 	theParams->mRed = particleEvaluate(aDef->mParticleRed, ParticleTracks::TRACK_PARTICLE_RED) *
-		systemEvaluate(aDef->mSystemRed, ParticleClusterTracks::TRACK_SYSTEM_RED) *
-		aEmitter->mColorOverride.mRed * aBrightness;
+		colors.red * aEmitter->mColorOverride.mRed * aBrightness;
 	theParams->mGreen = particleEvaluate(aDef->mParticleGreen, ParticleTracks::TRACK_PARTICLE_GREEN) *
-		systemEvaluate(aDef->mSystemGreen, ParticleClusterTracks::TRACK_SYSTEM_GREEN) *
-		aEmitter->mColorOverride.mGreen * aBrightness;
+		colors.green * aEmitter->mColorOverride.mGreen * aBrightness;
 	theParams->mBlue = particleEvaluate(aDef->mParticleBlue, ParticleTracks::TRACK_PARTICLE_BLUE) *
-		systemEvaluate(aDef->mSystemBlue, ParticleClusterTracks::TRACK_SYSTEM_BLUE) *
-		aEmitter->mColorOverride.mBlue * aBrightness;
+		colors.blue * aEmitter->mColorOverride.mBlue * aBrightness;
 	theParams->mAlpha = particleEvaluate(aDef->mParticleAlpha, ParticleTracks::TRACK_PARTICLE_ALPHA) *
-		systemEvaluate(aDef->mSystemAlpha, ParticleClusterTracks::TRACK_SYSTEM_ALPHA) *
-		aEmitter->mColorOverride.mAlpha * aBrightness;
+		colors.alpha * aEmitter->mColorOverride.mAlpha * aBrightness;
 	theParams->mPosX = theParticle->mPosition.x;
 	theParams->mPosY = theParticle->mPosition.y;
 	theParams->mParticleScale = particleEvaluate(aDef->mParticleScale, ParticleTracks::TRACK_PARTICLE_SCALE) *
@@ -1321,11 +1333,13 @@ bool TodParticleEmitter::GetRenderParamsDepth(TodParticle* theParticle, Particle
 	// 交叉混合：把源粒子的渲染参数按比例混入（源→本粒子方向）
 	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(
 		(unsigned int)theParticle->mCrossFadeParticleID);
+	// 限制连环交叉混合的递归深度，避免雾天无尽的长链或环耗尽栈空间。
 	if (theDepth < 32 && aCrossFadeParticle != nullptr &&
 		aCrossFadeParticle->mCrossFadeDurationNs > 0)
 	{
 		ParticleRenderParams aCrossFadeParams;
-		if (GetRenderParamsDepth(aCrossFadeParticle, &aCrossFadeParams, theDepth + 1, nowNs))
+		// 淡出的源粒子可能属于另一个发射器，按它自己的曲线和寿命取样。
+		if (EvaluateParticleParams(aCrossFadeParticle, &aCrossFadeParams, theDepth + 1, nowNs, nullptr))
 		{
 			float aFraction = aCrossFadeParticle->mCrossFadeDurationNs > 1
 				? static_cast<float>(double(ParticleLifeAgeAt(nowNs, theParticle->mBirthTimeNs, theParticle->mParticleDurationNs)) / double(aCrossFadeParticle->mCrossFadeDurationNs - 1))
@@ -1354,6 +1368,17 @@ bool TodParticleEmitter::GetRenderParamsDepth(TodParticle* theParticle, Particle
 		}
 	}
 	return true;
+}
+}
+
+bool TodParticleEmitter::GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theParams, std::int64_t nowNs)
+{
+	return GetRenderParamsDepth(theParticle, theParams, 0, nowNs);
+}
+
+bool TodParticleEmitter::GetRenderParamsDepth(TodParticle* theParticle, ParticleRenderParams* theParams, int theDepth, std::int64_t nowNs)
+{
+	return EvaluateParticleParams(theParticle, theParams, theDepth, nowNs, nullptr);
 }
 
 static void ClipParticle(const ParticleRegion& sprite, TextureRegion& aRegion, float& localX, float& localY,
@@ -1485,13 +1510,14 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	}
 }
 
-void TodParticleEmitter::DrawParticle(Graphics* g, TodParticle* theParticle, TodTriangleGroup* theTriangleGroup, std::int64_t nowNs, float targetScale)
+static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, TodTriangleGroup* theTriangleGroup,
+	std::int64_t nowNs, float targetScale, const EmitterColors* sharedColors)
 {
 	if (theParticle->mCrossFadeDurationNs > 0)  // 交叉混合的源粒子不直接绘制
 		return;
 
-	ParticleRenderParams aParams;
-	if (GetRenderParams(theParticle, &aParams, nowNs))
+	ParticleRenderParams aParams{};
+	if (EvaluateParticleParams(theParticle, &aParams, 0, nowNs, sharedColors))
 	{
 		Color aColor(
 			ClampInt(FloatRoundToInt(aParams.mRed), 0, 255),
@@ -1504,15 +1530,21 @@ void TodParticleEmitter::DrawParticle(Graphics* g, TodParticle* theParticle, Tod
 			aParams.mPosY += g->mTransY;
 
 			TodParticle* aParticle;
-			if (EmitterDefinition()->mImageRectCount)  // 有贴图时渲染本粒子
+			auto* emitter = theParticle->mParticleEmitter;
+			if (emitter->EmitterDefinition()->mImageRectCount)  // 有贴图时渲染本粒子
 				aParticle = theParticle;
 			else  // 无贴图时取交叉混合来源的图像
-				aParticle = mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(
+				aParticle = emitter->mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(
 					(unsigned int)theParticle->mCrossFadeParticleID);
 			if (aParticle != nullptr)
 				RenderParticle(g, aParticle, aColor, &aParams, theTriangleGroup, nowNs, targetScale);
 		}
 	}
+}
+
+void TodParticleEmitter::DrawParticle(Graphics* g, TodParticle* theParticle, TodTriangleGroup* theTriangleGroup, std::int64_t nowNs, float targetScale)
+{
+	DrawSampledParticle(g, theParticle, theTriangleGroup, nowNs, targetScale, nullptr);
 }
 
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_WEBGPU) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_OPENGL)
@@ -1590,7 +1622,10 @@ void TodParticleCluster::Draw(Graphics* g, std::int64_t nowNs)
 //0x5183A0
 void TodParticleEmitter::Draw(Graphics* g, std::int64_t nowNs, float targetScale)
 {
-	if (!mParticleCount || TestBit(EmitterDefinition()->mParticleFlags, PARTICLE_SOFTWARE_ONLY))
+	if (!mParticleCount)
+		return;
+	const auto& definition = *EmitterDefinition();
+	if (TestBit(definition.mParticleFlags, PARTICLE_SOFTWARE_ONLY))
 		return;
 
 	// Borrow the buffer only for this submission. A nested draw gets a separate
@@ -1608,10 +1643,11 @@ void TodParticleEmitter::Draw(Graphics* g, std::int64_t nowNs, float targetScale
 	}
 
 	// Reverse both batches and members to preserve newest-first blending.
+	const auto colors = SampleEmitterColors(*this, definition);
 	auto& slots = holder.mParticles;
 	for (auto first = mLastBatch; first != NO_PARTICLE_SLOT; first = slots[first].mPrevBatch)
 		for (auto& particle : slots.RunAt(first, slots[first].mBatchSize) | std::views::reverse)
-			DrawParticle(g, &particle, group.get(), nowNs, targetScale);
+			DrawSampledParticle(g, &particle, group.get(), nowNs, targetScale, &colors);
 	group->DrawGroup(g);
 	group->mTexture = {};
 	holder.mData->mDrawGroup = std::move(group);

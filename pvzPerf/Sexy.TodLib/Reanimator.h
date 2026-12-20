@@ -79,27 +79,19 @@ struct ReanimatorRootMotion {
     int end = 0;              // Exclusive. Empty interval denotes the shared zero curve.
 };
 
-// Repeated poses share all their numeric keys. An empty interval can
-// still have children attached to hidden tracks.
-struct ReanimatorFrameRow
-{
-    std::uint16_t keyRow;
-    ReanimRange visible;
-};
-static_assert(sizeof(ReanimatorFrameRow) == 4);
-
+// Repeated poses share the numeric row. Text and root motion use the source frame.
 struct ReanimatorTrackArray
 {
     ReanimatorTrack* tracks = nullptr;
     int count = 0;
     int frameCount = 0;
     const ReanimatorSourceTransform* frames = nullptr;
-    const ReanimatorFrameRow* rows = nullptr; // Custom timelines can supply dense frames directly.
+    const std::uint16_t* rows = nullptr; // Custom timelines can supply dense frames directly.
 
     const ReanimatorSourceTransform* Frame(int frame) const noexcept
     {
         TOD_ASSERT(frame >= 0 && frame < frameCount);
-        const int row = rows ? rows[frame].keyRow : frame;
+        const int row = rows ? rows[frame] : frame;
         return frames + row * count;
     }
 };

@@ -149,11 +149,10 @@ Use the original frame number for root motion, actions and the optional
 `tracks[track].mText[frame]` caption. The credits screen can change fonts
 without affecting any shared pose.
 
-Each source frame also carries a half-open interval enclosing its nonnegative
-cells. A negative cell can still position an attached child. The renderer
-therefore intersects the interval with the requested draw ranges only when
-the animation has no active track effects. Custom definitions can supply
-dense frame-major keys with a null row table.
+Each source frame maps to a 16-bit numeric row index. A negative cell may
+still position an attached child. The renderer visits every track selected
+by the caller and the current appearance, including hidden parents.
+Custom definitions can supply dense frame-major keys with a null row table.
 
 Root motion is emitted as a separate definition-level curve with its own
 source-frame range. It does not occupy a visual track, a frame-major key row,

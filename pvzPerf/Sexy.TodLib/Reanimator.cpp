@@ -1325,15 +1325,8 @@ void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, c
     const DrawContext context(*this, frame);
     if (!context.definition)
         return;
-    const auto& tracks = context.definition->mTracks;
-    ReanimRange bounds{0, static_cast<std::uint8_t>(tracks.count)};
-    // A hidden parent can have a visible child. Keep all authored ranges
-    // whenever a track has an attachment or a shake override.
-    if (tracks.rows && !HasActiveTrackEffects())
-        bounds = tracks.rows[frame.mAnimFrameBeforeInt].visible;
     const auto draw = [&](int begin, int end) {
-        end = std::min<int>(end, bounds.end);
-        for (int track = std::max<int>(begin, bounds.begin); track < end; ++track)
+        for (int track = begin; track < end; ++track)
         {
             const bool drawn = context.before[track].mFrame >= 0 && DrawSampledTrack(g, track, context);
             auto& attachment = mTrackInstances[track].mAttachmentID;

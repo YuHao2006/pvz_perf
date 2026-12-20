@@ -332,14 +332,11 @@ struct StaticSnapshot
             for (int f = 0; f < timeline.frameCount; ++f)
             {
                 const auto row = timeline.rows[f];
-                Require(row.keyRow <= storedRows && row.visible.begin <= row.visible.end &&
-                    row.visible.end <= timeline.count, "Invalid reanimation frame row");
-                if (row.keyRow == storedRows)
+                Require(row <= storedRows, "Invalid reanimation frame row");
+                if (row == storedRows)
                     ++storedRows;
-                const auto* keys = timeline.Frame(f);
-                for (int t = 0; t < timeline.count; ++t)
-                    Require(keys[t].mFrame < 0 || (t >= row.visible.begin && t < row.visible.end),
-                        "A drawable key lies outside its frame interval");
+                Require(timeline.Frame(f) == timeline.frames + row * timeline.count,
+                    "Reanimation frame did not select the stored key row");
             }
             Add(timeline.frames, std::size_t(timeline.count) * storedRows, "reanimation keys");
             frameCount += std::size_t(timeline.count) * timeline.frameCount;

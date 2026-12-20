@@ -1141,8 +1141,8 @@ void Projectile::Draw(Graphics* g)
 		{
 			SexyTransform2D aTransform;
 			TodScaleRotateTransformMatrix(aTransform,
-				(int)g->mTransX + aSrcRect.mWidth * 0.5f,
-				(int)g->mTransY + aSrcRect.mHeight * 0.5f,
+				g->mTransX + aSrcRect.mWidth * 0.5f,
+				g->mTransY + aSrcRect.mHeight * 0.5f,
 				0.0f, aMirror ? -1.0f : 1.0f, 1.0f);
 			const Color& aColor = g->mColorizeImages ? g->mColor : Color::White;
 			if (!g->mDestImage || !g->mDestImage->IsGpuDrawTarget())

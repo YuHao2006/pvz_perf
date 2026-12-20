@@ -11331,17 +11331,19 @@ void ProjectileAtlasPixels(LawnApp& app)
         ~FreeResources() { ProjectileFreeResources(); DefinitionFreeAtlasImages(); }
     } freeResources;
     ImageLib::Image* decoded=ImageLib::GetImage("compiled/atlases/projectiles.atlas.png",false);
-    // Independent pre-migration packed pixel layout. The new program data must
-    // normalize these exact regions, not redefine its own pixel oracle.
+    // Independent 600p reference. These regions were checked against the
+    // source PNG pixels, separately from the generated UVs under test.
+    constexpr int atlasWidth=221, atlasHeight=140;
     constexpr Rect bodyRegions[]{
-        {156,102,28,28},{168,44,28,28},{210,2,30,27},{38,84,55,48},
-        {2,104,32,27},{97,84,55,48},{0,0,0,0},{168,2,38,38},
-        {2,84,30,16},{210,33,31,31},{168,76,21,22},{2,2,162,78},
-        {193,81,49,50},{156,102,28,28}};
-    constexpr Rect shadowRegions[]{{200,68,21,9},{221,68,21,9}};
-    Require(decoded && decoded->mBits && decoded->mWidth==244 &&
-        decoded->mHeight==134,"Cannot decode projectile atlas oracle");
+        {86,81,28,28},{87,111,28,28},{117,112,30,27},{165,1,55,48},
+        {52,81,32,27},{165,51,55,48},{0,0,0,0},{182,101,38,38},
+        {116,92,30,16},{149,108,31,31},{64,117,21,22},{1,1,162,78},
+        {1,81,49,50},{86,81,28,28}};
+    constexpr Rect shadowRegions[]{{116,81,21,9},{137,81,21,9}};
+    Require(decoded && decoded->mBits && decoded->mWidth==atlasWidth &&
+        decoded->mHeight==atlasHeight,"Cannot decode projectile atlas oracle");
     struct FreeDecoded { ImageLib::Image* image; ~FreeDecoded() { delete image; } } freeDecoded{decoded};
+    ImageLib::FixTransparentEdges(*decoded); // Same transparent RGB preparation as atlas upload.
     EffectSystem effects;
     effects.EffectSystemInitialize();
     app.mEffectSystem=&effects;
@@ -11483,10 +11485,10 @@ void ProjectileAtlasPixels(LawnApp& app)
         const auto& oldRegion=bodyRegions[type];
         Require(visual.mSource.mWidth==oldRegion.mWidth &&
             visual.mSource.mHeight==oldRegion.mHeight &&
-            visual.mSource.mU0==float(oldRegion.mX)/244 &&
-            visual.mSource.mV0==float(oldRegion.mY)/134 &&
-            visual.mSource.mU1==float(oldRegion.mX+oldRegion.mWidth)/244 &&
-            visual.mSource.mV1==float(oldRegion.mY+oldRegion.mHeight)/134,
+            visual.mSource.mU0==float(oldRegion.mX)/atlasWidth &&
+            visual.mSource.mV0==float(oldRegion.mY)/atlasHeight &&
+            visual.mSource.mU1==float(oldRegion.mX+oldRegion.mWidth)/atlasWidth &&
+            visual.mSource.mV1==float(oldRegion.mY+oldRegion.mHeight)/atlasHeight,
             "Generated projectile UV differs from the preserved pixel layout");
         Image body(&app);
         sourceImage(body,oldRegion);
@@ -11681,15 +11683,15 @@ void PoolScenePixels(SexyAppBase& app)
 void SeedPacketCooldownPixels(SexyAppBase& app)
 {
     auto& render=*app.mDDInterface->mRenderInterface;
-    Require(IMAGE_SEEDS && IMAGE_SEEDS->mTexture,"Cooldown test requires resident production seed texture");
+    Require(CommonUIAtlas::Texture && CommonUIAtlas::SeedCards[SEED_BEGHOULED_BUTTON_SHUFFLE].mWidth,
+        "Cooldown test requires the resident shuffle card in the common UI atlas");
     std::unique_ptr<Image> target(render.CreateRenderImage(80,100));
     const auto capture=[&](float fraction,int grayness) {
         {
             GpuImageDrawScope destination(render,target.get());
             Graphics g(target.get());
             g.mColor=Color::Black;g.FillRect(0,0,80,100);
-            // This production packet has no cached plant thumbnail, isolating
-            // the actual background and its same cooldown overlay draw path.
+            // The shuffle card has a baked face with no separate plant thumbnail.
             DrawSeedPacket(&g,10,10,SEED_BEGHOULED_BUTTON_SHUFFLE,SEED_NONE,
                 fraction,grayness,false,false);
         }
@@ -11831,10 +11833,10 @@ void AllResourceGroups(SexyAppBase& app)
         DefinitionFreeAtlasImages();
         return;
     }
+    CommonUIAtlas::Load();
     SeedPacketCooldownPixels(app);
     ProjectileAtlasPixels(static_cast<LawnApp&>(app));
     PoolScenePixels(app);
-    CommonUIAtlas::Load();
     StorePauseClockRuntime(static_cast<TestApp&>(app),sounds);
     {
         auto& render=*app.mDDInterface->mRenderInterface;

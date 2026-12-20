@@ -1140,9 +1140,10 @@ void TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 		throw std::overflow_error("particle emitter lifetime exceeds clock range");
 	const auto previousAgeNs = ParticleLifeAgeAt(previousNowNs, mBirthTimeNs, mSystemDurationNs);
 	const bool loops = TestBit(emitterDef->mParticleFlags, (unsigned int)ParticleFlags::PARTICLE_CLUSTER_LOOPS);
+	const bool crossFading = mCrossFadeEmitterID != ParticleEmitterID::PARTICLEEMITTERID_NULL;
 	auto spawnDelta = loops ? deltaNs : std::min<std::uint64_t>(deltaNs,
 		previousAgeNs >= mSystemDurationNs ? 0 : ReanimClock::Subtract(mSystemDurationNs, previousAgeNs));
-	if (mCrossFadeEmitterID != ParticleEmitterID::PARTICLEEMITTERID_NULL)
+	if (crossFading)
 		spawnDelta = std::min<std::uint64_t>(spawnDelta,
 			std::max<std::int64_t>(0, ReanimClock::Subtract(mCrossFadeEndTimeNs, previousNowNs)));
 	auto ageNs = ReanimClock::Subtract(nowNs, mBirthTimeNs);
@@ -1164,7 +1165,7 @@ void TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 
 	if (mCrossFadeEndTimeNs != 0 && nowNs >= mCrossFadeEndTimeNs)
 		aDie = true;
-	if (mCrossFadeEmitterID != ParticleEmitterID::PARTICLEEMITTERID_NULL)
+	if (crossFading)
 	{
 		TodParticleEmitter* aCrossFadeEmitter = mParticleCluster->EmitterRosterEmitterAt(int(mCrossFadeEmitterID) - 1);
 		if (nowNs >= mCrossFadeEndTimeNs || aCrossFadeEmitter == nullptr || aCrossFadeEmitter->mDead)
@@ -1192,7 +1193,9 @@ void TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 			break;
 		}
 	}
-	if (spawnDelta != 0) UpdateSpawning(spawnDelta, nowNs);
+	// 到期后普通新粒子会在下方立即清除。交叉淡出的最后一段仍可能给目标发射器生成粒子。
+	if (spawnDelta != 0 && (!aDie || crossFading))
+		UpdateSpawning(spawnDelta, nowNs);
 
 	if (aDie)
 	{

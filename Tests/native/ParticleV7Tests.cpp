@@ -853,6 +853,35 @@ void TestParticleBatches()
     Require(pool.Size() == 6 && emitter->mFirstBatch != emitter->mLastBatch, "random lifetimes must stay independent");
 }
 
+void TestMinimumActiveAtExpiry()
+{
+    // Match PlantingPool: the entire batch expires with its emitter.
+    for (const auto overshoot : {0, 1'000'000})
+    {
+        Scene scene;
+        auto* emitter = scene.Emitter();
+        FloatParameterTrackNode minimum{0.0, 16, 16, 1, 1};
+        scene.emitter.mSpawnMinActive = {&minimum, 1};
+        scene.emitter.mParticleDuration = scene.emitter.mSystemDuration;
+        emitter->UpdateSpawning(0, 0);
+        const auto duration = emitter->mSystemDurationNs;
+        Require(emitter->ParticleRosterCount() == 16, "minimum-active birth");
+
+        StepSystem(scene.system, duration, duration);
+        Require(!emitter->mDead && emitter->ParticleRosterCount() == 16 && emitter->mParticlesSpawned == 32,
+            "a looping emitter must refill on wrap");
+
+        scene.emitter.mParticleFlags = 0;
+        const auto nextKey = scene.holder.mParticles.NextKey();
+        const auto random = scene.system->mRandomState;
+        StepSystem(scene.system, duration + overshoot, 2 * duration + overshoot);
+        Require(scene.system->mDead && !scene.holder.mParticles.Size() && !scene.data.mLiveParticles,
+            "expired batch still alive");
+        Require(emitter->mParticlesSpawned == 32 && scene.holder.mParticles.NextKey() == nextKey &&
+            scene.system->mRandomState == random, "expired emitter refilled before cleanup");
+    }
+}
+
 void TestPendingBatchDeletion()
 {
     // Place the target first so its expiry deletes the source's pending tail
@@ -1144,6 +1173,7 @@ int main()
         TestLifeFractionRefresh();
         TestLifeFractionSideTableOwnership();
         TestParticleBatches();
+        TestMinimumActiveAtExpiry();
         TestPendingBatchDeletion();
         TestParticleCapacity();
         TestEmitterSlotOrder();

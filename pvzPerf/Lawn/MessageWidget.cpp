@@ -40,7 +40,9 @@ void CopyMessageLabel(SexyChar (&theDestination)[MAX_MESSAGE_LENGTH], const Sexy
 		std::abort();
 	}
 
-	std::memcpy(theDestination, theLabel.c_str(), theLabel.size() + 1);
+	// DAT64 stores the whole buffer, including the tail of a shorter replacement.
+	std::memcpy(theDestination, theLabel.data(), theLabel.size());
+	std::fill(theDestination + theLabel.size(), std::end(theDestination), SexyChar{});
 }
 }
 
@@ -54,14 +56,12 @@ SexyString gLabelStr;
 }
 
 //(0x4081F1)
-MessageWidget::MessageWidget(LawnApp* theApp)
+MessageWidget::MessageWidget(LawnApp* theApp) : mLabel{}, mLabelNext{}
 {
 	mApp = theApp;
 	mEndTimeNs = 0;
 	mDisplayDurationNs = 0;
-	mLabel[0] = ('\0');
 	mMessageStyle = MessageStyle::MESSAGE_STYLE_OFF;
-	mLabelNext[0] = ('\0');
 	mMessageStyleNext = MessageStyle::MESSAGE_STYLE_OFF;
 	mSlideDurationNs = 1'000'000'000LL;
 	mReanimType = ReanimationType::REANIM_NONE;

@@ -2183,25 +2183,32 @@ bool ParticleCacheMatchesTime(TodParticleCluster* system, std::int64_t now)
 void SurvivalOwnerClockRuntime(TestApp& app, int hz)
 {
     auto& holder=*app.mEffectSystem->mReanimationHolder;
+    // Burning a real zombie also rolls loot, even in a clock-only scenario.
+    ZenGarden garden;
+    garden.mApp=&app;
     struct Restore {
         TestApp& app;
         Board* board;
+        ZenGarden* garden;
         GameMode mode;
         GameScenes scene;
         std::int64_t visual, battle;
         std::uint64_t interval=Sexy::gUpdateIntervalNs;
         double ticks=Sexy::gUpdateTicks, steps=Sexy::gStepsPerLegacyTick;
         ~Restore() {
-            app.mBoard=board; app.mGameMode=mode; app.mGameScene=scene;
+            app.mBoard=board; app.mZenGarden=garden; app.mGameMode=mode; app.mGameScene=scene;
             auto& holder=*app.mEffectSystem->mReanimationHolder;
             holder.mVisualTimeNs=visual; holder.mBattleTimeNs=battle;
             Sexy::gUpdateIntervalNs=interval; Sexy::gUpdateTicks=ticks; Sexy::gStepsPerLegacyTick=steps;
         }
-    } restore{app,app.mBoard,app.mGameMode,app.mGameScene,holder.mVisualTimeNs,holder.mBattleTimeNs};
+    } restore{app,app.mBoard,app.mZenGarden,app.mGameMode,app.mGameScene,holder.mVisualTimeNs,holder.mBattleTimeNs};
+    app.mZenGarden=&garden;
     app.mGameMode=GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
     app.mGameScene=SCENE_PLAYING;
     Board board(&app);
     app.mBoard=&board;
+    for (const auto& cloud : board.mChallenge->mCloudsCounter)
+        Require(cloud.mEndNs == 0, "A fresh survival save inherited a Wisdom Tree cloud deadline");
     board.mLevelTimeNs=123'456'000'000;
     holder.mBattleTimeNs=static_cast<std::int64_t>(board.mLevelTimeNs);
     holder.mVisualTimeNs=987'654'000'000;
@@ -11223,6 +11230,10 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         Require(!advice.IsBeingDisplayed() && advice.mMessageStyle==MessageStyle::MESSAGE_STYLE_OFF,
             "Opening title could not expire entirely inside the intro at time zero");
         advice.SetLabel("Stay",MessageStyle::MESSAGE_STYLE_HINT_STAY);
+        const auto empty = [](SexyChar c) { return c == 0; };
+        Require(std::all_of(advice.mLabel + 4, std::end(advice.mLabel), empty) &&
+            std::all_of(std::begin(advice.mLabelNext), std::end(advice.mLabelNext), empty),
+            "Saved advice buffers contain bytes from a previous title");
         advice.Update(0);
         Require(advice.mEndTimeNs==INT64_MAX,
             "Inactive battle clock consumed an indefinite advice message");

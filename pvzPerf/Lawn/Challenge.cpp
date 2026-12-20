@@ -294,7 +294,7 @@ static constexpr SeedType gArtChallengeStarFruit[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_
 };
 
 //0x41F1B0
-Challenge::Challenge()
+Challenge::Challenge() : mCloudsCounter{}
 {
 	mApp = (LawnApp*)gSexyAppBase;
 	mBoard = mApp->mBoard;

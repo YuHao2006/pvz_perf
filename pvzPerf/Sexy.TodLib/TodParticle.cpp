@@ -654,12 +654,9 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 		if (aLaunchSpeed == 0.0f || type == FIELD_POSITION || type == FIELD_SHAKE || type == FIELD_MAX_VELOCITY)
 			UpdateParticleField(aParticle, samples, &field, life, i, 0, -1, initialAgeNs);
 	}
-	if (emitterDef->mParticleSpinAngle.mCountNodes)
-	{
-		const double angle = FloatTrackEvaluate(emitterDef->mParticleSpinAngle, life,
-			samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
-		aParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(angle));
-	}
+	const double angle = FloatTrackEvaluate(emitterDef->mParticleSpinAngle, life,
+		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
+	aParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(angle));
 }
 
 //0x516820
@@ -872,16 +869,15 @@ bool TodParticleEmitter::UpdateParticle(TodParticle* theParticle, std::uint64_t 
 		UpdateParticleField(theParticle, samples, &emitterDef->mParticleFields.Fields[i], aParticleTime, i, deltaNs, previousAgeNs, ageNs);
 	const float aSpinSpeed = FloatTrackEvaluate(emitterDef->mParticleSpinSpeed, aParticleTime,
 		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_SPEED]) * 0.01;
-	double angle = aSpinSpeed * static_cast<double>(deltaNs) / ParticleSourceIntervalNs;
-	if (!FloatTrackIsConstantZero(emitterDef->mParticleSpinAngle))
-	{
-		const auto interp = samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE];
-		angle += FloatTrackEvaluate(emitterDef->mParticleSpinAngle, aParticleTime, interp);
-		angle -= FloatTrackEvaluateFromLastTime(emitterDef->mParticleSpinAngle,
-			LifeFraction(previousAgeNs, durationNs), interp);
-	}
+	const float aSpinAngle = FloatTrackEvaluate(emitterDef->mParticleSpinAngle, aParticleTime,
+		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
+	const auto previousSpinAngle = [&] {
+		return FloatTrackEvaluateFromLastTime(emitterDef->mParticleSpinAngle,
+			LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
+	};
 	theParticle->mPosition += theParticle->mVelocity * static_cast<float>(static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
-	theParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(angle) + theParticle->mSpinVelocity * static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
+	theParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(aSpinSpeed * static_cast<double>(deltaNs) / ParticleSourceIntervalNs +
+		aSpinAngle - previousSpinAngle()) + theParticle->mSpinVelocity * static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
 
 	if (FloatTrackIsSet(emitterDef->mAnimationRate))  // 如果定义了动画速率
 	{

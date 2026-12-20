@@ -1010,42 +1010,39 @@ bool TodLoadNextResource()
 	return gSexyAppBase->mResourceManager->TodLoadNextResource();
 }
 
-TodAllocator gGlobalAllocators[MAX_GLOBAL_ALLOCATORS];  //0x6A7B68
-int gNumGlobalAllocators = 0;  //[0x6A9EFC]
+static TodAllocator gGlobalAllocators[MAX_GLOBAL_ALLOCATORS];
 
 //0x513570
 TodAllocator* FindGlobalAllocator(int theSize)
 {
-	if (gNumGlobalAllocators < 0 || gNumGlobalAllocators > MAX_GLOBAL_ALLOCATORS)
-		throw std::logic_error("TodAllocator: invalid global registry count");
-	for (int i = 0; i < gNumGlobalAllocators; i++)
+	// An 88-byte track occupies 11 eight-byte units. With 128 buckets each
+	// track count starts in a distinct bucket. Other block sizes probe forward.
+	const unsigned start = static_cast<unsigned>(theSize) / 8;
+	for (unsigned probe = 0; probe < MAX_GLOBAL_ALLOCATORS; ++probe)
 	{
-		if (gGlobalAllocators[i].mItemSize == theSize)
+		auto& pool = gGlobalAllocators[(start + probe) % MAX_GLOBAL_ALLOCATORS];
+		if (!pool.mItemSize)
 		{
-			return &gGlobalAllocators[i];
+			TodAllocator candidate;
+			candidate.Initialize(16, theSize);
+			candidate.Grow();
+			pool = candidate;
+			return &pool;
 		}
+		if (pool.mItemSize == theSize)
+			return &pool;
 	}
-
-	if (gNumGlobalAllocators == MAX_GLOBAL_ALLOCATORS)
-		throw std::length_error("TodAllocator: global allocator registry is full");
-	TodAllocator aCandidate;
-	aCandidate.Initialize(16, theSize);
-	aCandidate.Grow(); // 1073 prepares the first block before returning a new pool.
-	TodAllocator* pAllocator = &gGlobalAllocators[gNumGlobalAllocators];
-	*pAllocator = aCandidate;
-	++gNumGlobalAllocators;
-	return pAllocator;
+	throw std::length_error("TodAllocator: global allocator registry is full");
 }
 
 //0x513600
 void FreeGlobalAllocators()
 {
-	for (int i = 0; i < gNumGlobalAllocators; i++)
+	for (auto& pool : gGlobalAllocators)
 	{
-		gGlobalAllocators[i].FreeAll();
+		pool.FreeAll();
+		pool = {};
 	}
-
-	gNumGlobalAllocators = 0;
 }
 
 //0x513660

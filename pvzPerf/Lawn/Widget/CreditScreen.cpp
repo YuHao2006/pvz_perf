@@ -507,51 +507,28 @@ void CreditScreen::PreLoadCredits()
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_SUNSHROOM, true);
     ReanimationPreload(ReanimationType::REANIM_SUNSHROOM);
 
-    ReanimatorDefinition* aMain2Def = &gReanimatorDefArray[(int)ReanimationType::REANIM_CREDITS_MAIN2];
-    for (int aTrackIndex = 0; aTrackIndex < aMain2Def->mTracks.count; aTrackIndex++)
+    // MAIN2 and MAIN3 each have their own Words tracks. Their leading
+    // captions use the black font even when a specific cell has no text.
+    for (const auto type : {REANIM_CREDITS_MAIN2, REANIM_CREDITS_MAIN3})
     {
-        ReanimatorTrack* aTrack = &aMain2Def->mTracks.tracks[aTrackIndex];
-        if (!aTrack->mTransforms.mTransforms) continue; // GPU-only image tracks have no CPU font data.
-        for (int aTransIndex = 0; aTransIndex < aTrack->mTransforms.count; aTransIndex++)
+        const auto& timeline = gReanimatorDefArray[type].mTracks;
+        for (int i = 0; i < timeline.count; ++i)
         {
-            ReanimatorSourceTransform& aTrans = aTrack->mTransforms.mTransforms[aTransIndex];
-            if (aTransIndex < 124 && (ReanimatorTrackIdAt(ReanimationType::REANIM_CREDITS_MAIN2, aTrackIndex) == static_cast<std::uint32_t>(ReanimTrackId::Words) ||
-                                      ReanimatorTrackIdAt(ReanimationType::REANIM_CREDITS_MAIN2, aTrackIndex) == static_cast<std::uint32_t>(ReanimTrackId::Words2)))
-            {
-                aTrans.mFont = FONT_BRIANNETOD32BLACK;
-            }
+            const auto& track = timeline.tracks[i];
+            if (!track.mText || (track.mTrackId != ReanimTrackId::Words && track.mTrackId != ReanimTrackId::Words2))
+                continue;
+            for (int f = 0; f < std::min(124, timeline.frameCount); ++f)
+                track.mText[f].mFont = FONT_BRIANNETOD32BLACK;
         }
     }
-    ReanimatorDefinition* aMain3Def = &gReanimatorDefArray[(int)ReanimationType::REANIM_CREDITS_MAIN3];
-    for (int aTrackIndex = 0; aTrackIndex < aMain3Def->mTracks.count; aTrackIndex++)
+    const auto& undead = gReanimatorDefArray[REANIM_CREDITS_WEARETHEUNDEAD].mTracks;
+    for (int i = 0; i < undead.count; ++i)
     {
-        ReanimatorTrack* aTrack = &aMain3Def->mTracks.tracks[aTrackIndex];
-        if (!aTrack->mTransforms.mTransforms) continue;
-        for (int aTransIndex = 0; aTransIndex < aTrack->mTransforms.count; aTransIndex++)
-        {
-            ReanimatorSourceTransform& aTrans = aTrack->mTransforms.mTransforms[aTransIndex];
-            // 1073 00437CE6..00437D83 tests MAIN3's own Words/Words2 tracks.
-            // MAIN2 has only 25 tracks; MAIN3's text is at indices 60/61.
-            if (aTransIndex < 124 && (ReanimatorTrackIdAt(ReanimationType::REANIM_CREDITS_MAIN3, aTrackIndex) == static_cast<std::uint32_t>(ReanimTrackId::Words) ||
-                                      ReanimatorTrackIdAt(ReanimationType::REANIM_CREDITS_MAIN3, aTrackIndex) == static_cast<std::uint32_t>(ReanimTrackId::Words2)))
-            {
-                aTrans.mFont = FONT_BRIANNETOD32BLACK;
-            }
-        }
-    }
-    ReanimatorDefinition* aUndeadDef = &gReanimatorDefArray[(int)ReanimationType::REANIM_CREDITS_WEARETHEUNDEAD];
-    for (int aTrackIndex = 0; aTrackIndex < aUndeadDef->mTracks.count; aTrackIndex++)
-    {
-        ReanimatorTrack* aTrack = &aUndeadDef->mTracks.tracks[aTrackIndex];
-        if (!aTrack->mTransforms.mTransforms) continue;
-        for (int aTransIndex = 0; aTransIndex < aTrack->mTransforms.count; aTransIndex++)
-        {
-            ReanimatorSourceTransform& aTrans = aTrack->mTransforms.mTransforms[aTransIndex];
-            if (aTrans.mFont)
-            {
-                aTrans.mFont = FONT_BRIANNETOD32BLACK;
-            }
-        }
+        auto* text = undead.tracks[i].mText;
+        if (text)
+            for (int f = 0; f < undead.frameCount; ++f)
+                if (text[f].mFont)
+                    text[f].mFont = FONT_BRIANNETOD32BLACK;
     }
 }
 
@@ -559,7 +536,7 @@ void CreditScreen::PreLoadCredits()
 void CreditScreen::GetTiming(CreditsTiming** theBeforeTiming, CreditsTiming** theAfterTiming, float* theFraction)
 {
     Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
-    float aFrameCount = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) - 1.0f;
+    float aFrameCount = aCreditsReanim->Definition()->mTracks.frameCount * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) - 1.0f;
     if (mCreditsPhase == CreditsPhase::CREDITS_MAIN1)
     {
         aFrameCount += 2.0f;
@@ -739,7 +716,7 @@ void CreditScreen::DrawFogEffect(Graphics* g, float theTime)
             // 本格浓雾纵坐标 = 行 * 85 + 200
             float aPosY = y * 85 + 200.0f;
             // 开始计算周期变化的颜色，aAnimTime 为 MV 动画播放至当前时刻需要的时间（秒数）
-            float aAnimTime = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) / (aCreditsReanim->mAnimRate * SECONDS_PER_UPDATE);
+            float aAnimTime = aCreditsReanim->Definition()->mTracks.frameCount * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) / (aCreditsReanim->mAnimRate * SECONDS_PER_UPDATE);
             float aTime = aAnimTime * PI * 2;
             // 与行、列有关的初始相位
             float aPhaseX = 6 * PI * x / 14;
@@ -855,7 +832,7 @@ void CreditScreen::Draw(Graphics* destination)
     Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
     const double aPlaybackPhase = static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) /
         aCreditsReanim->mPeriodNs;
-    int aFrameCount = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count - 1;
+    int aFrameCount = aCreditsReanim->Definition()->mTracks.frameCount - 1;
     float aFrameFactor = 1.0f / aFrameCount;
     int aBackground1Index = aCreditsReanim->FindTrackIndex(ReanimTrackId::Background);
     ReanimatorTransform aTransformBackground1;
@@ -1043,7 +1020,7 @@ void CreditScreen::Draw(Graphics* destination)
         g->ClipRect(48, 0, BOARD_WIDTH, BOARD_HEIGHT);
     if (aDrawDiscoLights)
     {
-        float aDiscoTime = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count * aPlaybackPhase / (aCreditsReanim->mAnimRate);
+        float aDiscoTime = aCreditsReanim->Definition()->mTracks.frameCount * aPlaybackPhase / (aCreditsReanim->mAnimRate);
         DrawDisco(g, 600.0f, 450.0f, aDiscoTime);
         DrawDisco(g, 200.0f, 450.0f, aDiscoTime);
     }
@@ -1126,7 +1103,7 @@ void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
     {
         if (mCreditsPhase == CreditsPhase::CREDITS_MAIN3)
         {
-            int aFrameCount = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count - 1;
+            int aFrameCount = aCreditsReanim->Definition()->mTracks.frameCount - 1;
             float aFrameFactor = 1.0f / aFrameCount;
             if ((static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) > aFrameFactor * 200.0f)
             {
@@ -1184,7 +1161,7 @@ void CreditScreen::Update()
     {
         Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
         int aDurationSinceStart = mTimerSinceStart.GetDuration();
-        int aDurationReanimation = (aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) / (aCreditsReanim->mAnimRate)) * 1000.0f;
+        int aDurationReanimation = (aCreditsReanim->Definition()->mTracks.frameCount * (static_cast<double>(aCreditsReanim->SamplePlayback().phaseNs) / aCreditsReanim->mPeriodNs) / (aCreditsReanim->mAnimRate)) * 1000.0f;
         if (mCreditsPhase == CreditsPhase::CREDITS_MAIN2)
         {
             aDurationReanimation += 57142;
@@ -1246,7 +1223,7 @@ void CreditScreen::StopPoolSparkles()
 void CreditScreen::UpdatePoolSparkles(Reanimation& movie, std::uint64_t deltaNs, std::int64_t nowNs)
 {
     const double phase = static_cast<double>(movie.SamplePlayback().phaseNs) / movie.mPeriodNs;
-    const float factor = 1.0f / (movie.Definition()->mTracks.tracks->mTransforms.count - 1);
+    const float factor = 1.0f / (movie.Definition()->mTracks.frameCount - 1);
     const auto visible = [&](ReanimTrackId track) {
         ReanimatorTransform transform;
         movie.GetCurrentTransform(movie.FindTrackIndex(track), &transform);
@@ -1294,7 +1271,7 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     visualNowNs = ReanimClock::Add(visualNowNs, static_cast<std::int64_t>(deltaNs));
 
     Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
-    const int aFrameCount = aCreditsReanim->Definition()->mTracks.tracks->mTransforms.count - 1;
+    const int aFrameCount = aCreditsReanim->Definition()->mTracks.frameCount - 1;
     float aFrameFactor = 1.0f / aFrameCount;
 
     CreditsPlayback::Update(*aCreditsReanim, visualNowNs, deltaNs);
@@ -1666,7 +1643,7 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
         aReanim = PlayReanim((int)thePhase + 1);
     }
 
-    float aFrameFactor = 1.0f / (aReanim->Definition()->mTracks.tracks->mTransforms.count - 1);
+    float aFrameFactor = 1.0f / (aReanim->Definition()->mTracks.frameCount - 1);
     int aMusicOffset = theFrame * 12142.0f;
     int aJumpMilliseconds = theFrame * 1000.0f / 7.0f;
 
@@ -1764,7 +1741,7 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
     }
     else
     {
-        aReanim->Seek(theFrame, aReanim->Definition()->mTracks.tracks->mTransforms.count - 1);
+        aReanim->Seek(theFrame, aReanim->Definition()->mTracks.frameCount - 1);
     }
 
     mCreditsPhase = thePhase;

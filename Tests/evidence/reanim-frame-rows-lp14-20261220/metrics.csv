@@ -1,0 +1,12 @@
+metric,before,after,unit,change
+board_draw_fixed,990.30,543.65,us,-45.2%
+update_plain,28.56,16.38,ns,-42.7%
+update_attached,308.02,216.25,ns,-29.8%
+update_blending,158.18,28.92,ns,-81.8%
+blend_start,380.56,191.67,ns,-49.6%
+real_mixed_100hz,1340.55,873.60,us,-34.6%
+real_mixed_240hz,1262.20,821.75,us,-35.5%
+web_update,49.60,37.20,ns,-31.7%
+web_blend_update,136.41,37.20,ns,-72.7%
+web_blend_start,173.61,130.21,ns,-33.3%
+web_draw_96,200.00,100.00,us,-50.0%

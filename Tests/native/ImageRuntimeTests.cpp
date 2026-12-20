@@ -843,16 +843,6 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     const int trackCount=std::max({face+1,stem+1,int(ReanimRanges::Zombie_boss::BackArm[0].end)});
     std::vector<ReanimatorTrack> tracks(trackCount);
     std::vector<ReanimatorSourceTransform> transforms(trackCount);
-    for (int t=0;t<trackCount;++t)
-    {
-        auto& transform=transforms[t];
-        transform.mTransX=transform.mTransY=0;
-        transform.mSkewX=transform.mSkewY=0;
-        transform.mScaleX=transform.mScaleY=1;
-        transform.mFrame=-1;
-        transform.mAlpha=1;
-        tracks[t].mTransforms={&transform,1};
-    }
     tracks[face].mTrackId=ReanimTrackId::anim_face;
     tracks[stem].mTrackId=ReanimTrackId::Garlic_stem1;
     transforms[face].mTransX=4.5f;
@@ -905,7 +895,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
         options[v*trackCount+stem]=v>>1;
     }
     ReanimatorDefinition definition;
-    definition.mTracks={tracks.data(),trackCount};
+    definition.mTracks={tracks.data(),trackCount,1,transforms.data()};
     definition.mVariantCount=4;
     definition.mImageSlotCount=3;
     definition.mVariantActionCount=4;
@@ -1003,39 +993,38 @@ void ReanimationAppearancePixels(SexyAppBase& app)
             Require(pixels.pixels.size()==240,"Metadata fixture changed target size");
         };
         transforms[face].mImageSlot=0;
-        transforms[face].mFont=nullptr; transforms[face].mText=nullptr;
+        ReanimatorFrameText label;
+        tracks[face].mText=&label;
         check(false,"Control track incorrectly reports visible");
-        transforms[face].mText="attacher__Garlic";
+        label.mText="attacher__Garlic";
         check(false,"Attacher metadata incorrectly draws as text");
-        transforms[face].mFont=&font; transforms[face].mText=nullptr;
+        label.mFont=&font; label.mText=nullptr;
         check(false,"Font without text incorrectly reports visible");
-        transforms[face].mText="A";
+        label.mText="A";
         check(true,"Font/text track was rejected by metadata fast path");
-        transforms[face].mText="";
+        label.mText="";
         check(true,"Empty but non-null text changed visibility");
-        transforms[face].mText="A"; transforms[face].mAlpha=0;
+        label.mText="A"; transforms[face].mAlpha=0;
         check(false,"Zero-alpha text incorrectly reports visible");
         transforms[face].mAlpha=1; transforms[face].mFrame=-1;
         check(false,"Hidden text incorrectly reports visible");
+        tracks[face].mText=nullptr;
         transforms[face]=original;
         animation.SelectVariant(1);
         check(true,"Blank appearance incorrectly hides attachment parent");
         transforms[face].mAlpha=0;
         check(false,"Zero-alpha blank appearance incorrectly reports visible");
         transforms[face]=original;
-        std::vector<std::array<ReanimatorSourceTransform,2>> fade(trackCount);
-        for (int t=0;t<trackCount;++t)
-        {
-            fade[t]={transforms[t],transforms[t]};
-            tracks[t].mTransforms={fade[t].data(),2};
-        }
-        fade[face][1].mFrame=-1;
+        auto fade=transforms;
+        fade.insert(fade.end(),transforms.begin(),transforms.end());
+        fade[trackCount+face].mFrame=-1;
+        definition.mTracks={tracks.data(),trackCount,2,fade.data()};
         time={.5f,0,1};
         animation.mTrackInstances[face].mTruncateDisappearingFrames=true;
         check(false,"Disappearing truncated track incorrectly reports visible");
         animation.mTrackInstances[face].mTruncateDisappearingFrames=false;
         check(true,"Nontruncated disappearing track lost its visible frame");
-        for (int t=0;t<trackCount;++t) tracks[t].mTransforms={&transforms[t],1};
+        definition.mTracks={tracks.data(),trackCount,1,transforms.data()};
         animation.SelectVariant(originalVariant);
         animation.mTrackInstances[face].mTruncateDisappearingFrames=originalTruncation;
     }
@@ -1155,7 +1144,6 @@ void ReanimationFullscreenPixels(SexyAppBase& app)
         transforms[t].mScaleX=transforms[t].mScaleY=1;
         transforms[t].mAlpha=0.5f;
         transforms[t].mFrame=-1;
-        tracks[t].mTransforms={&transforms[t],1};
     }
     auto& transform=transforms[fullscreen];
     transform.mFrame=0;
@@ -1164,7 +1152,7 @@ void ReanimationFullscreenPixels(SexyAppBase& app)
     transform.mScaleX=-17; transform.mScaleY=23;
     ReanimRegion empty{};
     ReanimatorDefinition definition;
-    definition.mTracks={tracks.data(),int(tracks.size())};
+    definition.mTracks={tracks.data(),int(tracks.size()),1,transforms.data()};
     definition.mImageRects=&empty;
     Reanimation animation;
     animation.mReanimationType=lookup.mReanimationType;
@@ -1237,10 +1225,11 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
         const auto* stem = std::find_if(tracks.tracks, tracks.tracks + tracks.count,
             [stemId](const auto& track) { return track.mTrackId == stemId; });
         Require(stem != tracks.tracks + tracks.count, "Merged stem track missing");
-        const auto& frames = stem->mTransforms;
-        Require(frames.count > 0 && frames.count == tracks.tracks[0].mTransforms.count &&
-            std::any_of(frames.mTransforms, frames.mTransforms + frames.count,
-                [](const auto& frame) { return frame.mFrame >= 0; }),
+        bool visible=false;
+        const auto index=stem-tracks.tracks;
+        for (int f=0;f<tracks.frameCount;++f)
+            visible |= tracks.Frame(f)[index].mFrame >= 0;
+        Require(visible,
             "Merged stem never becomes visible");
     }
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_GARLIC,false);
@@ -1249,23 +1238,24 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
     second.ReanimationInitializeType(0,0,ReanimationType::REANIM_GARLIC, 0);
     Require(first.Definition()==second.Definition() && first.Definition()->mVariantCount==3,
         "Garlic appearances duplicated shared animation definitions");
-    const auto* sharedTracks=first.Definition()->mTracks.tracks;
+    const auto& timeline=first.Definition()->mTracks;
+    const auto* sharedTracks=timeline.tracks;
     for (int track=0;track<first.Definition()->mTracks.count;++track)
-        for (int frame=0;frame<sharedTracks[track].mTransforms.count;++frame)
-            Require(sharedTracks[track].mTransforms.mTransforms[frame].mFrame!=-10000.0f,
+        for (int frame=0;frame<timeline.frameCount;++frame)
+            Require(timeline.Frame(frame)[track].mFrame!=-10000.0f,
                 "Loaded Garlic retained an unresolved cel placeholder");
     const int face=second.FindTrackIndex(ReanimTrackId::anim_face);
     const int blink=second.FindTrackIndex(ReanimTrackId::Garlic_blink);
-    const auto* blinkFrames=sharedTracks[blink].mTransforms.mTransforms;
-    Require(blinkFrames[0].mFrame==-1 && blinkFrames[1].mFrame==0 &&
-        blinkFrames[2].mFrame==0 && blinkFrames[4].mFrame==-1 && blinkFrames[5].mFrame==-1,
+    const auto blinkFrame=[&](int f) { return timeline.Frame(f)[blink].mFrame; };
+    Require(blinkFrame(0)==-1 && blinkFrame(1)==0 &&
+        blinkFrame(2)==0 && blinkFrame(4)==-1 && blinkFrame(5)==-1,
         "Cel inheritance changed Garlic's explicit or inherited hidden frames");
     auto& render=*app.mDDInterface->mRenderInterface;
     std::unique_ptr<Image> target(render.CreateRenderImage(128,128));
     {
         GpuImageDrawScope destination(render,target.get());
         Graphics graphics(target.get());
-        for (int frame=0;frame<sharedTracks[face].mTransforms.count;++frame)
+        for (int frame=0;frame<timeline.frameCount;++frame)
         {
             const ReanimatorFrameTime time{0.0f,frame,frame};
             Require(second.DrawTrack(&graphics,face,&time)==(frame>=4),
@@ -1494,7 +1484,7 @@ void CheckAnimationRanges()
         animation.mReanimationType = static_cast<ReanimationType>(type);
         const auto& tracks = animation.Definition()->mTracks;
         const auto& root = animation.Definition()->mRootMotion;
-        const int frameCount = tracks.tracks[0].mTransforms.count;
+        const int frameCount = tracks.frameCount;
         Require(root.x && root.start >= 0 && root.end <= frameCount, "Invalid root timeline");
         if (!animation.HasRootMotion())
         {
@@ -1526,11 +1516,9 @@ void CheckAnimationRanges()
     ReanimatorSourceTransform keys[2];
     keys[1].mFrame = 0;
     std::vector<ReanimatorTrack> tracks(gasp + 1);
-    for (auto& track : tracks)
-        track.mTransforms = {keys, 2};
     tracks[gasp].mTrackId = ReanimTrackId::anim_gasp;
     ReanimatorDefinition definition;
-    definition.mTracks = {tracks.data(), gasp + 1};
+    definition.mTracks = {tracks.data(), gasp + 1, 2, keys};
     Reanimation custom;
     custom.mReanimationType = lookup.mReanimationType;
     custom.ReanimationInitialize(0, 0, &definition, 0);
@@ -1540,9 +1528,56 @@ void CheckAnimationRanges()
     std::cout << "PASS animation ranges and duplicate track priority\n";
 }
 
+void CheckInterruptedBlendDeadlines()
+{
+    constexpr std::int64_t start = 1'000'000'000;
+    constexpr std::int64_t tick = 10'000'000;
+    for (bool hiddenExpiresFirst : {false, true})
+    {
+        ReanimatorTrack tracks[2];
+        ReanimatorSourceTransform keys[4];
+        for (auto& key : keys)
+            key.mFrame = 0;
+        keys[2].mFrame = -1;
+        ReanimatorDefinition definition;
+        definition.mTracks = {tracks, 2, 2, keys};
+        Reanimation animation;
+        animation.ReanimationInitialize(0, 0, &definition, start);
+        animation.ChangeLoopType(REANIM_PLAY_ONCE_AND_HOLD);
+        animation.StartBlend(hiddenExpiresFirst ? 5 : 30);
+        animation.UpdateAt(start + tick, tick);
+        animation.Seek(1000);
+        animation.StartBlend(hiddenExpiresFirst ? 29 : 4);
+
+        // The second blend replaces only track 1. The hidden track keeps
+        // its own deadline, including across a clock change and reload.
+        auto& early = animation.mTrackInstances[hiddenExpiresFirst ? 0 : 1];
+        auto& late = animation.mTrackInstances[hiddenExpiresFirst ? 1 : 0];
+        Require(early.mBlendEndTimeNs == start + 5 * tick && late.mBlendEndTimeNs == start + 30 * tick,
+            "An interrupted blend replaced a hidden track");
+        animation.RebaseTime(2 * start + tick);
+        animation.UpdateAt(2 * start + 5 * tick, 4 * tick);
+        Require(!early.mBlendEndTimeNs && late.mBlendEndTimeNs == 2 * start + 30 * tick,
+            "The first blend deadline did not expire independently");
+        animation.RebuildTrackActivityMasks();
+        animation.UpdateAt(2 * start + 30 * tick, 25 * tick);
+        Require(!late.mBlendEndTimeNs, "Rebuilding activity lost the remaining blend deadline");
+
+        animation.Seek(0);
+        animation.mFrameBasePose = 1;
+        SexyTransform2D before, after;
+        animation.GetAttachmentOverlayMatrix(1, before);
+        keys[3].mTransX = 20;
+        animation.GetAttachmentOverlayMatrix(1, after);
+        Require(std::abs(before.m02 - after.m02 - 20.0f) < 0.001f,
+            "Attachment reused stale data from an edited final-frame base pose");
+    }
+}
+
 void ExplicitReanimationOwnerTime(LawnApp& app)
 {
     CheckAnimationRanges();
+    CheckInterruptedBlendDeadlines();
     auto& holder=*app.mEffectSystem->mReanimationHolder;
     struct RestoreClocks {
         ReanimationHolder& holder;
@@ -1854,7 +1889,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
     {
         movie=credits.PlayReanim(shot.first==CreditsPhase::CREDITS_MAIN1?1:2);
         credits.mCreditsPhase=shot.first;credits.mCreditsPaused=false;
-        movie->Seek(shot.second,movie->Definition()->mTracks.tracks->mTransforms.count-1);
+        movie->Seek(shot.second,movie->Definition()->mTracks.frameCount-1);
         for(int step=0;step<3;++step)credits.UpdateMovie(100'000'000);
         auto* sparkle=app.ParticleTryToGet(credits.mPoolSparklyParticleID);
         Require(sparkle&&!sparkle->mDead&&sparkle->mIsAttachment,
@@ -1892,9 +1927,9 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
             "Changing Credits shot retained its pool sparkle system");
     }
     movie=credits.PlayReanim(1);credits.mCreditsPhase=CreditsPhase::CREDITS_MAIN1;
-    movie->Seek(230,movie->Definition()->mTracks.tracks->mTransforms.count-1);credits.UpdateMovie(100'000'000);
+    movie->Seek(230,movie->Definition()->mTracks.frameCount-1);credits.UpdateMovie(100'000'000);
     const auto retiredPool=credits.mPoolSparklyParticleID;
-    movie->Seek(280,movie->Definition()->mTracks.tracks->mTransforms.count-1);credits.UpdateMovie(10'000'000);
+    movie->Seek(280,movie->Definition()->mTracks.frameCount-1);credits.UpdateMovie(10'000'000);
     Require(credits.mPoolSparklyParticleID==ParticleClusterID::PARTICLECLUSTERID_NULL&&
         (!app.ParticleTryToGet(retiredPool)||app.ParticleTryToGet(retiredPool)->mDead),
         "Leaving Credits water shot retained its pool sparkles");
@@ -1915,7 +1950,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
         app.mEffectSystem->EffectSystemFreeAll();
         movie=credits.PlayReanim(scene.phase==CreditsPhase::CREDITS_END ? 3 : int(scene.phase)+1);
         credits.mCreditsPhase=scene.phase;
-        movie->Seek(scene.frame,movie->Definition()->mTracks.tracks->mTransforms.count-1);
+        movie->Seek(scene.frame,movie->Definition()->mTracks.frameCount-1);
         CreditsPlayback::Update(*movie, clocks.mVisualTimeNs, Sexy::gUpdateIntervalNs);
         auto hideTrack = [&](int index) {
             auto& track = movie->mTrackInstances[index];

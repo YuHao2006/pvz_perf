@@ -24,7 +24,6 @@ class Reanimation;
 class AttachEffect;
 class TodParticleCluster;
 class ReanimatorTransform;
-class ReanimatorSourceTransform;
 class ReanimatorDefinition;
 namespace Sexy
 {
@@ -41,25 +40,37 @@ namespace Sexy
 constexpr const float DEFAULT_FIELD_PLACEHOLDER = -10000.0f;
 constexpr const double SECONDS_PER_UPDATE = 0.01f;
 
-struct ReanimatorTransformArray {
-    ReanimatorSourceTransform* mTransforms;
-    int count;
-    // Shared by all instances. Zero count means the range must be read from the keys.
-    std::uint16_t mFirstFrame = 0;
-    std::uint16_t mFrameCount = 0;
+// One immutable 32-byte key per (frame, track). Font bindings live only on
+// tracks with text so that the common image path can read two compact rows.
+class ReanimatorSourceTransform
+{
+public:
+    float mTransX = 0;
+    float mTransY = 0;
+    float mSkewX = 0;
+    float mSkewY = 0;
+    float mScaleX = 1;
+    float mScaleY = 1;
+    std::int16_t mFrame = -1;
+    std::uint16_t mImageSlot = 0;
+    float mAlpha = 1;
+};
+static_assert(sizeof(ReanimatorSourceTransform) == 32);
+
+struct ReanimatorFrameText
+{
+    _Font* mFont = nullptr;
+    const char* mText = nullptr;
 };
 
 class ReanimatorTrack
 {
 public:
-    ReanimTrackId                   mTrackId = ReanimTrackId::None;
-    std::uint16_t                   mDrawTag = 0;
-    ReanimatorTransformArray        mTransforms{nullptr, 0};
-
-    constexpr ReanimatorTrack() = default;
-    constexpr ReanimatorTrack(ReanimTrackId id, ReanimatorTransformArray keys, std::uint16_t tag = 0)
-        : mTrackId(id), mDrawTag(tag), mTransforms(keys) {}
-
+    ReanimTrackId mTrackId = ReanimTrackId::None;
+    std::uint16_t mDrawTag = 0;
+    std::uint16_t mFirstFrame = 0;
+    std::uint16_t mFrameCount = 0;
+    ReanimatorFrameText* mText = nullptr;
 };
 
 struct ReanimatorRootMotion {
@@ -68,9 +79,29 @@ struct ReanimatorRootMotion {
     int end = 0;              // Exclusive. Empty interval denotes the shared zero curve.
 };
 
-struct ReanimatorTrackArray {
-    ReanimatorTrack* tracks;
-    int count;
+// Repeated poses share all their numeric keys. An empty interval can
+// still have children attached to hidden tracks.
+struct ReanimatorFrameRow
+{
+    std::uint16_t keyRow;
+    ReanimRange visible;
+};
+static_assert(sizeof(ReanimatorFrameRow) == 4);
+
+struct ReanimatorTrackArray
+{
+    ReanimatorTrack* tracks = nullptr;
+    int count = 0;
+    int frameCount = 0;
+    const ReanimatorSourceTransform* frames = nullptr;
+    const ReanimatorFrameRow* rows = nullptr; // Custom timelines can supply dense frames directly.
+
+    const ReanimatorSourceTransform* Frame(int frame) const noexcept
+    {
+        TOD_ASSERT(frame >= 0 && frame < frameCount);
+        const int row = rows ? rows[frame].keyRow : frame;
+        return frames + row * count;
+    }
 };
 
 // ====================================================================================================
@@ -81,7 +112,7 @@ struct ReanimatorTrackArray {
 class ReanimatorDefinition
 {
 public:
-    ReanimatorTrackArray            mTracks{nullptr, 0};
+    ReanimatorTrackArray            mTracks;
     float                           mFPS = 12.0f;
     // Zero for ordinary definitions; shared image slots form a compact tail.
     std::uint32_t                   mExternalImageSlotBegin = 0;
@@ -238,22 +269,6 @@ public:
     int                             mAnimFrameAfterInt;             //+0x8：后一个整数帧
 };
 
-class ReanimatorSourceTransform
-{
-public:
-    float mTransX = 0;
-    float mTransY = 0;
-    float mSkewX = 0;
-    float mSkewY = 0;
-    float mScaleX = 1;
-    float mScaleY = 1;
-    std::int32_t mFrame = -1;
-    float mAlpha = 1;
-    std::uint32_t mImageSlot = 0;
-    _Font* mFont = nullptr;
-    const char* mText = nullptr;
-};
-
 class ReanimatorTransform
 {
 public:
@@ -288,17 +303,17 @@ class ReanimatorTrackInstance
 {
 public:
     long long                       mBlendEndTimeNs;
-    long long                       mBlendDurationNs;
-    ReanimatorBlendTransform        mBlendTransform;
-    float                           mShakeOverride;
     float                           mShakeX;
     float                           mShakeY;
-    AttachmentID                    mAttachmentID;
     Color                           mTrackColor;
+    AttachmentID                    mAttachmentID;
     bool                            mIgnoreClipRect;
     bool                            mTruncateDisappearingFrames;
     bool                            mIgnoreColorOverride;
     bool                            mIgnoreExtraAdditiveColor;
+    long long                       mBlendDurationNs;
+    ReanimatorBlendTransform        mBlendTransform;
+    float                           mShakeOverride;
 
     ReanimatorTrackInstance();
 };
@@ -316,7 +331,7 @@ struct ReanimPlaybackPosition
     std::int64_t phaseNs;
 };
 
-// Only blend, shake and live attachments participate in updates.
+// Shake and attachments participate in per-track updates.
 static constexpr int kReanimActiveMaskCapacityBits = 128;
 static constexpr int kReanimActiveMaskWords = kReanimActiveMaskCapacityBits / 64;
 
@@ -363,7 +378,7 @@ public:
     Color                           mExtraOverlayColor;
     int                             mDrawPosition;
     FilterEffect                    mFilterEffect;
-    // Derived from track effects. UpdateAt clears stale bits.
+    // Only attachments and shake need per-update work.
     uint64_t                        mActiveMask[kReanimActiveMaskWords];
     ReanimationDrawPhase            mBoardDrawPhase;
     std::uint8_t                    mBoardDrawRowOrScreenPass;
@@ -373,12 +388,22 @@ public:
     bool                            mHasLastFrame;
     unsigned char                   mPendingTiming : 2; // bit 0: prepared pose; bit 1: pending child interval
     unsigned char                   mHasCustomDefinition : 1 = false;
+    // Earliest pending blend, track index + 1. Zero means idle. Rebuilt after loading.
+    std::uint8_t                    mNextBlendTrack = 0;
+
+private:
+    bool HasActiveTrackEffects() const noexcept
+    {
+        static_assert(kReanimActiveMaskWords == 2);
+        return (mActiveMask[0] | mActiveMask[1]) != 0;
+    }
+    void RefreshBlendDeadline(std::int64_t beforeNs, std::int64_t deltaNs = 0);
 
 public:
     Reanimation();
     ~Reanimation();
 
-    // 掩码重建：按轨道字段现值精确重算两掩码（存档读回后 / 夹具直写字段后）
+    // Rebuild derived activity after loading or directly editing a track.
     void                            RebuildTrackActivityMasks();
 
     void                            SetBoardDrawOrder(int theLegacyOrder);

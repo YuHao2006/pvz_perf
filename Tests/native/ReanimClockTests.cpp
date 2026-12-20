@@ -260,6 +260,33 @@ int main()
         "forward interval must include previous boundary");
     Check(ReanimClock::EventCount(period / 2 + 1, 0, period / 2, 0, period, period / 2) == 0,
         "reverse interval must exclude current boundary");
+    // A held final frame can be represented by period while a loop uses 0.
+    // Enumerate absolute event times independently of the cycle arithmetic.
+    for (I duration = 1; duration <= 9; ++duration)
+    for (I from = 0; from <= duration; ++from)
+    for (I to = 0; to <= duration; ++to)
+    for (I laps = -2; laps <= 2; ++laps)
+    for (I mark = 0; mark <= duration; ++mark)
+    {
+        const I end = laps * duration + to;
+        I hits = 0;
+        for (I cycle = -3; cycle <= 3; ++cycle)
+        {
+            const I event = cycle * duration + mark;
+            hits += from <= event && event < end;
+            hits -= end < event && event <= from;
+        }
+        Check(ReanimClock::EventCount(from, 0, to, laps, duration, mark) == hits,
+            "forward or reverse event at a held endpoint changed");
+    }
+    constexpr auto unit = ReanimClock::EventScale;
+    constexpr auto limit = (INT64_MAX - (unit - 1)) / unit;
+    for (I duration : {limit, limit + 1, I(INT64_MAX)})
+    {
+        Check(ReanimClock::CeilMulDiv(unit, duration, unit) == duration &&
+            ReanimClock::CeilMulDiv(unit / 2, duration, unit) == duration / 2 + duration % 2,
+            "animation event rounding changed at the wide multiply boundary");
+    }
     const auto endpointReverse = Sample(period, 0, period, -1, period);
     Check(endpointReverse.phase == 0 && endpointReverse.cycles == 0,
         "reverse playback from held end did not normalize an exact whole period");

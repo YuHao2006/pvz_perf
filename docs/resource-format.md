@@ -142,6 +142,24 @@ When the parent type is known, use the generated zero-based index directly,
 for example `ReanimTracks::ThreePeater::anim_head1`. Duplicate layer names
 resolve to the first occurrence. All occurrences still participate in drawing.
 
+With `frame_major_reanim(1)`, read a numeric key as
+`definition.mTracks.Frame(frame)[track]`. Each immutable row holds one
+32-byte key per physical track. Identical numeric rows can share storage.
+Use the original frame number for root motion, actions and the optional
+`tracks[track].mText[frame]` caption. The credits screen can change fonts
+without affecting any shared pose.
+
+Each source frame also carries a half-open interval enclosing its nonnegative
+cells. A negative cell can still position an attached child. The renderer
+therefore intersects the interval with the requested draw ranges only when
+the animation has no active track effects. Custom definitions can supply
+dense frame-major keys with a null row table.
+
+Root motion is emitted as a separate definition-level curve with its own
+source-frame range. It does not occupy a visual track, a frame-major key row,
+or a text side array. Root-motion consumers continue to address the absolute
+source frame directly.
+
 Select `manual_reanim_drawing(1)` in the Perf build to use authored drawing
 intervals. For example, a two-track shell can declare
 

@@ -258,15 +258,15 @@ struct StaticSnapshot
         const unsigned char* address;
         std::vector<unsigned char> bytes;
         std::string label;
-        bool transforms;
+        bool captions;
         std::vector<unsigned char> Read() const
         {
             std::vector<unsigned char> result(address, address + bytes.size());
-            if (transforms)
+            if (captions)
                 for (std::size_t offset = 0; offset < result.size();
-                    offset += sizeof(ReanimatorTransform))
-                    std::memset(result.data() + offset + offsetof(ReanimatorTransform, mFont),
-                        0, sizeof(ReanimatorTransform::mFont));
+                    offset += sizeof(ReanimatorFrameText))
+                    std::memset(result.data() + offset + offsetof(ReanimatorFrameText, mFont),
+                        0, sizeof(ReanimatorFrameText::mFont));
             return result;
         }
     };
@@ -275,12 +275,12 @@ struct StaticSnapshot
     mutable std::vector<unsigned char> particleValues;
 
     template<class T>
-    void Add(const T* pointer, std::size_t count, const std::string& label, bool transforms = false)
+    void Add(const T* pointer, std::size_t count, const std::string& label, bool captions = false)
     {
         if (!count) return;
         Require(pointer != nullptr, "Null static backing: " + label);
         Block block{reinterpret_cast<const unsigned char*>(pointer),
-            std::vector<unsigned char>(count * sizeof(T)), label, transforms};
+            std::vector<unsigned char>(count * sizeof(T)), label, captions};
         block.bytes = block.Read();
         blocks.push_back(std::move(block));
     }
@@ -326,12 +326,26 @@ struct StaticSnapshot
                 "variant action counts");
             Add(definition.mVariantOptions, definition.mVariantCount * definition.mTracks.count,
                 "variant options");
-            for (int track = 0; track < definition.mTracks.count; ++track)
+            const auto& timeline = definition.mTracks;
+            Add(timeline.rows, timeline.frameCount, "reanimation row indices");
+            int storedRows = 0;
+            for (int f = 0; f < timeline.frameCount; ++f)
             {
-                const auto& transforms = definition.mTracks.tracks[track].mTransforms;
-                Add(transforms.mTransforms, transforms.count, "reanimation transforms", true);
-                frameCount += transforms.count;
+                const auto row = timeline.rows[f];
+                Require(row.keyRow <= storedRows && row.visible.begin <= row.visible.end &&
+                    row.visible.end <= timeline.count, "Invalid reanimation frame row");
+                if (row.keyRow == storedRows)
+                    ++storedRows;
+                const auto* keys = timeline.Frame(f);
+                for (int t = 0; t < timeline.count; ++t)
+                    Require(keys[t].mFrame < 0 || (t >= row.visible.begin && t < row.visible.end),
+                        "A drawable key lies outside its frame interval");
             }
+            Add(timeline.frames, std::size_t(timeline.count) * storedRows, "reanimation keys");
+            frameCount += std::size_t(timeline.count) * timeline.frameCount;
+            for (int track = 0; track < timeline.count; ++track)
+                if (const auto* text = timeline.tracks[track].mText)
+                    Add(text, timeline.frameCount, "reanimation captions", true);
         }
         Require(frameCount > 10000, "Snapshot did not cover the reanimation catalog");
     }
@@ -437,8 +451,8 @@ void CheckParticleTextures(bool loaded)
 
 void CheckReanimationTextures(bool loaded)
 {
-    static_assert(sizeof(void*)!=8 || sizeof(ReanimatorDefinition)==104,
-        "The named root curve adds one pointer and two frame bounds");
+    static_assert(sizeof(void*) != 8 || sizeof(ReanimatorDefinition) == 120,
+        "One key table and one row index per definition, including the named root curve");
     for (const auto& definition : Definitions::Reanimations)
     {
         CheckTextures(definition, loaded);
@@ -502,8 +516,9 @@ std::size_t FontBindingCount()
     std::size_t count = 0;
     for (const auto& definition : Definitions::Reanimations)
         for (int t = 0; t < definition.mTracks.count; ++t)
-            for (int f = 0; f < definition.mTracks.tracks[t].mTransforms.count; ++f)
-                count += definition.mTracks.tracks[t].mTransforms.mTransforms[f].mFont != nullptr;
+            if (const auto* text = definition.mTracks.tracks[t].mText)
+                for (int f = 0; f < definition.mTracks.frameCount; ++f)
+                    count += text[f].mFont != nullptr;
     return count;
 }
 

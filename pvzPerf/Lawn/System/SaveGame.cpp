@@ -843,8 +843,10 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 
 	const int aTrackCount = aDefinition->mTracks.count;
 	if (aTrackCount < 0 ||
+        theReanimation->mFrameBasePose < NO_BASE_POSE ||
+        theReanimation->mFrameBasePose >= aDefinition->mTracks.frameCount ||
         theReanimation->mFrameStart + theReanimation->mFrameCount >
-            (aTrackCount ? aDefinition->mTracks.tracks[0].mTransforms.count : 0) ||
+            (aTrackCount ? aDefinition->mTracks.frameCount : 0) ||
         static_cast<size_t>(aTrackCount) >
 		static_cast<size_t>(INT_MAX) / sizeof(ReanimatorTrackInstance))
 	{

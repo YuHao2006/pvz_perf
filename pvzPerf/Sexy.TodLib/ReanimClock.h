@@ -108,10 +108,17 @@ inline std::int64_t PeriodFromRate(int frameCount, float rate)
     return static_cast<std::int64_t>(duration);
 }
 
+constexpr std::int64_t EventScale = 1'000'000;
+
 inline std::int64_t CeilMulDiv(std::int64_t a, std::int64_t b, std::int64_t denominator)
 {
     if (a < 0 || b < 0 || denominator <= 0)
         throw std::overflow_error("invalid animation event ratio");
+    // Bound the product and the rounding bias together. Keep the wide
+    // operation for very long periods and arbitrary rational cue points.
+    constexpr auto maxPeriod = (INT64_MAX - (EventScale - 1)) / EventScale;
+    if (denominator == EventScale && a <= EventScale && b <= maxPeriod)
+        return (a * b + (EventScale - 1)) / EventScale;
     std::uint64_t remainder;
     auto result = MulDiv(a, b, denominator, &remainder);
     if (result > std::uint64_t(INT64_MAX) - (remainder != 0))
@@ -206,10 +213,26 @@ inline std::int64_t StartTimeAt(std::int64_t nowNs, std::int64_t phase,
 inline std::int64_t EventCount(std::int64_t previousPhase, std::int64_t previousCycles,
     std::int64_t phase, std::int64_t cycles, std::int64_t period, std::int64_t threshold)
 {
+    const auto delta = Subtract(cycles, previousCycles);
+    const bool forward = delta > 0 || (delta == 0 && phase >= previousPhase);
+    if (previousPhase >= 0 && previousPhase <= period && phase >= 0 && phase <= period &&
+        threshold >= 0 && threshold <= period)
+    {
+        // Complete cycles are already counted. At either end only one
+        // event can remain. Treat 0 and period as the same boundary, using
+        // [previous,current) forward and (current,previous] in reverse.
+        if (forward)
+        {
+            const auto mark = threshold == period ? 0 : threshold;
+            return Add(delta, int(phase > mark) - int(previousPhase > mark));
+        }
+        const auto mark = threshold == 0 ? period : threshold;
+        return Add(delta, int(phase >= mark) - int(previousPhase >= mark));
+    }
+
     const auto floorDiv = [period](std::int64_t n) { auto q = n / period; return q - (n % period < 0); };
     const auto ceilDiv = [period](std::int64_t n) { auto q = n / period; return q + (n % period > 0); };
-    const auto delta = Subtract(cycles, previousCycles);
-    if (delta > 0 || (delta == 0 && phase >= previousPhase))
+    if (forward)
         return Add(delta, ceilDiv(phase - threshold) - ceilDiv(previousPhase - threshold));
     return Add(delta, floorDiv(phase - threshold) - floorDiv(previousPhase - threshold));
 }

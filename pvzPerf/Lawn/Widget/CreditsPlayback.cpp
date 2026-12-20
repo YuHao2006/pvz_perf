@@ -23,16 +23,16 @@ struct Cue
 // Match the walking cycle to the length of this authored stretch of the path.
 static void SyncWalk(Reanimation& movie, int track, Reanimation& child, const Cue& cue)
 {
-    const auto& path = movie.Definition()->mTracks.tracks[track].mTransforms;
+    const auto& timeline = movie.Definition()->mTracks;
     const int first = std::max<int>(cue.walkStart, movie.mFrameStart);
     const int end = std::min<int>(cue.walkEnd, movie.mFrameStart + movie.mFrameCount);
-    if (first < 0 || end <= first || end > path.count || !movie.mAnimRate)
+    if (first < 0 || end <= first || end > timeline.frameCount || !movie.mAnimRate)
     {
         child.ApplyRate(0);
         return;
     }
     const double seconds = (end - 1 - first) / double(movie.mAnimRate);
-    const double distance = double(path.mTransforms[first].mTransX) - path.mTransforms[end - 1].mTransX;
+    const double distance = double(timeline.Frame(first)[track].mTransX) - timeline.Frame(end - 1)[track].mTransX;
     const auto* root = child.Definition()->mRootMotion.x;
     const double start = root[child.mFrameStart];
     const double stride = root[child.mFrameStart + child.mFrameCount - 1] - start;

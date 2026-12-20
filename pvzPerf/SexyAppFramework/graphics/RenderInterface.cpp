@@ -591,6 +591,25 @@ void TextureSource::BltTransformed(const SexyMatrix3 &theTrans, const TextureReg
 	TextureSamplingScope sampling(mSamplingFlags);
 	if(theSrcRect.mWidth<=0 || theSrcRect.mHeight<=0)
 		return;
+	// Reanimation supplies the center in the matrix. Opposite corners
+	// share the same two transformed half-axes with opposite signs.
+	if (center && theX == 0 && theY == 0)
+	{
+		const float halfWidth = theSrcRect.mWidth * 0.5f;
+		const float halfHeight = theSrcRect.mHeight * 0.5f;
+		const SexyVector2 horizontal(theTrans.m00 * halfWidth, theTrans.m10 * halfWidth);
+		const SexyVector2 vertical(theTrans.m01 * halfHeight, theTrans.m11 * halfHeight);
+		const SexyVector2 origin(theTrans.m02, theTrans.m12);
+		const SexyVector2 points[4] = {
+			{-horizontal.x - vertical.x + origin.x, -horizontal.y - vertical.y + origin.y},
+			{-horizontal.x + vertical.x + origin.x, -horizontal.y + vertical.y + origin.y},
+			{ horizontal.x - vertical.x + origin.x,  horizontal.y - vertical.y + origin.y},
+			{ horizontal.x + vertical.x + origin.x,  horizontal.y + vertical.y + origin.y}
+		};
+		SubmitTextureQuad(points, theSrcRect.mU0, theSrcRect.mV0, theSrcRect.mU1, theSrcRect.mV1,
+			theColor, mTexture, theClipRect);
+		return;
+	}
 	const float x=center ? -theSrcRect.mWidth/2.0f : 0.0f;
 	const float y=center ? -theSrcRect.mHeight/2.0f : 0.0f;
 	SexyVector2 p[4] = {

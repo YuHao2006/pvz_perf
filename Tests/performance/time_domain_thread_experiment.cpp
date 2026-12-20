@@ -63,7 +63,7 @@ struct Domain {
             ReanimatorFrameTime time;a.GetFrameTime(&time);
             for(int track=0;track<a.Definition()->mTracks.count;++track) {
                 if(VisibleOnly) {
-                    const auto& before=a.Definition()->mTracks.tracks[track].mTransforms.mTransforms[time.mAnimFrameBeforeInt];
+                    const auto& before=a.Definition()->mTracks.Frame(time.mAnimFrameBeforeInt)[track];
                     if(before.mFrame<0 || before.mImageSlot==0)continue;
                 }
                 ReanimatorTransform transform;

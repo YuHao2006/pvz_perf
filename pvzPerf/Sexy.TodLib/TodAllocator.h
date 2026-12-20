@@ -24,5 +24,3 @@ struct TodAllocator
 	bool                IsPointerFromAllocator(void* theItem);
 	bool                IsPointerOnFreeList(void* theItem);
 };
-extern int gNumGlobalAllocators;
-extern TodAllocator gGlobalAllocators[MAX_GLOBAL_ALLOCATORS];

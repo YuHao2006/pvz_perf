@@ -515,15 +515,17 @@ TodParticle* TodParticleEmitter::SpawnBatch(unsigned count, int index, int total
 void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex, int theSpawnCount, std::int64_t nowNs)
 {
 	auto* const emitterDef = EmitterDefinition();
-    aParticle->mParticleEmitter = this;
-    SampleInterpolation(aParticle->Interpolation(), emitterDef->mParticleFields.count, mParticleCluster->mRandomState);
+	aParticle->mParticleEmitter = this;
+	const auto& aHolder = *mParticleCluster->mParticleHolder;
+	auto& aData = *aHolder.mData;
+	const auto slot = aHolder.mParticles.DataArrayIndexOf(aParticle);
+	auto& samples = aData.mInterpolation->mParticles[slot];
+	SampleInterpolation(samples, emitterDef->mParticleFields.count, mParticleCluster->mRandomState);
 
 	float aParticleDurationInterp = RandomFloat(1.0f);
 	float aLaunchSpeedInterp = RandomFloat(1.0f);
 	float aEmitterOffsetXInterp = RandomFloat(1.0f);
 	float aEmitterOffsetYInterp = RandomFloat(1.0f);
-	const auto& aHolder = *mParticleCluster->mParticleHolder;
-	const auto& aData = *aHolder.mData;
 	const double aSystemTime = aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(this)];
 	aParticle->mParticleDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(emitterDef->mParticleDuration, aSystemTime, aParticleDurationInterp));
 	aParticle->mParticleDurationNs = std::max(ParticleSourceIntervalNs, aParticle->mParticleDurationNs);
@@ -640,12 +642,31 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 	aParticle->mCrossFadeDurationNs = 0;
 	aParticle->mCrossFadeParticleID = ParticleID::PARTICLEID_NULL;
 
-	// Initialize authored POSITION/SHAKE/angle offsets at birth without giving
-	// the newly created particle a hidden physics or lifetime update.
-	UpdateParticle(aParticle, 0, nowNs, -1);
+	// Position, shake and velocity limits can affect a particle even at age zero.
+	// Leave time integration to the first nonzero update.
+	const double life = LifeFraction(initialAgeNs, aParticle->mParticleDurationNs);
+	aData.mParticleLifeFractions[slot] = life;
+	for (int i = 0; i < emitterDef->mParticleFields.count; ++i)
+	{
+		auto& field = emitterDef->mParticleFields.Fields[i];
+		const auto type = field.mFieldType;
+		// At rest the original field operations also determine the sign of zero velocity.
+		if (aLaunchSpeed == 0.0f || type == FIELD_POSITION || type == FIELD_SHAKE || type == FIELD_MAX_VELOCITY)
+			UpdateParticleField(aParticle, samples, &field, life, i, 0, -1, initialAgeNs);
+	}
+	if (emitterDef->mParticleSpinAngle.mCountNodes)
+	{
+		const double angle = FloatTrackEvaluate(emitterDef->mParticleSpinAngle, life,
+			samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
+		aParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(angle));
+	}
 }
 
 //0x516820
+// MSVC stops inlining the per-field loop body once birth also calls it.
+#ifdef _MSC_VER
+__forceinline
+#endif
 void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, const ParticleInterpolation& samples, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs)
 {
 	TOD_ASSERT(theFieldIndex < MAX_PARTICLE_FIELDS);
@@ -851,15 +872,16 @@ bool TodParticleEmitter::UpdateParticle(TodParticle* theParticle, std::uint64_t 
 		UpdateParticleField(theParticle, samples, &emitterDef->mParticleFields.Fields[i], aParticleTime, i, deltaNs, previousAgeNs, ageNs);
 	const float aSpinSpeed = FloatTrackEvaluate(emitterDef->mParticleSpinSpeed, aParticleTime,
 		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_SPEED]) * 0.01;
-	const float aSpinAngle = FloatTrackEvaluate(emitterDef->mParticleSpinAngle, aParticleTime,
-		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
-	const auto previousSpinAngle = [&] {
-		return FloatTrackEvaluateFromLastTime(emitterDef->mParticleSpinAngle,
-			LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
-	};
+	double angle = aSpinSpeed * static_cast<double>(deltaNs) / ParticleSourceIntervalNs;
+	if (!FloatTrackIsConstantZero(emitterDef->mParticleSpinAngle))
+	{
+		const auto interp = samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE];
+		angle += FloatTrackEvaluate(emitterDef->mParticleSpinAngle, aParticleTime, interp);
+		angle -= FloatTrackEvaluateFromLastTime(emitterDef->mParticleSpinAngle,
+			LifeFraction(previousAgeNs, durationNs), interp);
+	}
 	theParticle->mPosition += theParticle->mVelocity * static_cast<float>(static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
-	theParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(aSpinSpeed * static_cast<double>(deltaNs) / ParticleSourceIntervalNs +
-		aSpinAngle - previousSpinAngle()) + theParticle->mSpinVelocity * static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
+	theParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(angle) + theParticle->mSpinVelocity * static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
 
 	if (FloatTrackIsSet(emitterDef->mAnimationRate))  // 如果定义了动画速率
 	{

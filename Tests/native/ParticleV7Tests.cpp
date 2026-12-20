@@ -332,7 +332,12 @@ void TestActualDelta()
 
     Scene acceleration;
     Field(acceleration, FIELD_ACCELERATION, 8, -4);
+    acceleration.values[7].mLow = acceleration.values[7].mHigh = -135.f;
     auto* a = acceleration.Spawn();
+    // Zero launch speed produces two negative zeroes for this angle. The birth
+    // acceleration adds +0 on X and -0 on Y, which is observable in DAT64.
+    Require(!std::signbit(a->mVelocity.x) && std::signbit(a->mVelocity.y),
+        "stationary particle birth lost the signs of zero velocity");
     a->mVelocity = {0, 0};
     StepSystem(acceleration.system, 2'500'000, ReanimClock::Add(OwnerTime(acceleration.system), static_cast<std::int64_t>(2'500'000)));
     Near(a->mVelocity.x, 0.02f, "acceleration did not scale with dt");
@@ -473,7 +478,16 @@ void TestLifetimesAndTracks()
 
     Scene random;
     random.emitter.mParticleFlags |= 1 << static_cast<int>(ParticleFlags::PARTICLE_RANDOM_START_TIME);
+    random.emitter.mLaunchSpeed = {random.values + 6, 1};
+    random.values[7].mLow = random.values[7].mHigh = 90.f;
+    random.emitter.mParticleSpinAngle = {offsets, 2};
+    Field(random, FIELD_MAX_VELOCITY, 0.125f, 0.125f);
     auto* r = random.Spawn();
+    const double life = double(OwnerTime(random.system) - r->mBirthTimeNs) / r->mParticleDurationNs;
+    Require(random.data.mParticleLifeFractions[random.holder.mParticles.DataArrayIndexOf(r)] == life,
+        "random initial age missing from the birth sample");
+    Near(r->mVelocity.x, 0.125f, "birth velocity limit was skipped");
+    Near(r->mSpinPosition, float((3 + 10 * life) * 0.017453292), "birth spin ignored random initial age");
     Require(ParticleLifeAgeAt(OwnerTime(r->mParticleEmitter->mParticleCluster), r->mBirthTimeNs, r->mParticleDurationNs) >= 0 &&
         ParticleLifeAgeAt(OwnerTime(r->mParticleEmitter->mParticleCluster), r->mBirthTimeNs, r->mParticleDurationNs) < r->mParticleDurationNs &&
         ParticleLifeAgeAt(OwnerTime(r->mParticleEmitter->mParticleCluster), r->mBirthTimeNs, r->mParticleDurationNs) % 10'000'000 != 0,

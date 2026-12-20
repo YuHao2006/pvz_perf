@@ -1122,10 +1122,13 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 	aColor.mAlpha = aImageAlpha;
 	const ReanimRegion* aImageRect = nullptr;
     unsigned appearanceRow = 0;
+    unsigned regionIndex = 0;
 	if (aHasImage)
 	{
         appearanceRow = TextureRow(context.axes, context.image, theTrackIndex);
-		aImageRect = &definition->mImageRects[std::size_t(appearanceRow) * definition->mImageSlotCount + aSlot];
+        regionIndex = aSlot + appearanceRow;
+        TOD_ASSERT(regionIndex < definition->mImageRegionCount);
+        aImageRect = &definition->mImageRects[regionIndex];
 		// Blank appearances keep attachments visible, but fully transparent
 		// tracks above still report hidden. Neither case needs a matrix.
 		if (aImageRect->mWidth == 0 || aImageRect->mHeight == 0)
@@ -1196,12 +1199,11 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 	{
 		const TextureRegion& aSrcRect = *aImageRect;
 		auto* aTexture = definition->AtlasForRow(appearanceRow);
-        const auto external = definition->mExternalImageSlotBegin;
-        if (external && aSlot >= external)
+        const auto external = definition->mExternalRegionBegin;
+        if (external && regionIndex >= external)
         {
-            const auto count = definition->mImageSlotCount - external;
             const auto id = GeneratedDefinitions::ExternalTextureIds[definition->mExternalBindingOffset +
-                std::size_t(appearanceRow) * count + aSlot - external];
+                (regionIndex - external)];
             if (id)
                 aTexture = GeneratedDefinitions::ExternalTextures[id - 1];
         }

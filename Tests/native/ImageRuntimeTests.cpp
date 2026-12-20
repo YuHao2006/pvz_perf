@@ -852,7 +852,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     transforms[stem].mTransX=10.5f;
     transforms[stem].mTransY=4.5f;
     transforms[stem].mFrame=0;
-    transforms[stem].mImageSlot=2;
+    transforms[stem].mImageSlot=5;
 
     Image base(&app),alternate(&app);
     std::array<unsigned,12*8> basePixels;
@@ -876,11 +876,14 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     render.CreateImageTexture(&base);
     render.CreateImageTexture(&alternate);
     GpuTexture* textures[]{base.mTexture,base.mTexture,alternate.mTexture,alternate.mTexture};
-    ReanimRegion rectangles[]{
-        {},{2.f/12,2.f/8,4.f/12,4.f/8,2,2},{6.f/12,2.f/8,8.f/12,4.f/8,2,2},
-        {},{},                                  {6.f/12,2.f/8,8.f/12,4.f/8,2,2},
-        {},{2.f/16,2.f/10,4.f/16,4.f/10,2,2},{{7.f/16,5.f/10,11.f/16,7.f/10,4,2},1,1,2,2},
-        {},{},                                  {{7.f/16,5.f/10,11.f/16,7.f/10,4,2},1,1,2,2}};
+    const ReanimRegion red{2.f/12,2.f/8,4.f/12,4.f/8,2,2};
+    const ReanimRegion alternateRed{2.f/16,2.f/10,4.f/16,4.f/10,2,2};
+    const ReanimRegion blue{6.f/12,2.f/8,8.f/12,4.f/8,2,2};
+    const ReanimRegion green{{7.f/16,5.f/10,11.f/16,7.f/10,4,2},1,1,2,2};
+    const ReanimRegion rectangles[]{
+        {}, // No image.
+        red, {}, alternateRed, {},
+        blue, blue, green, green};
     std::array<std::uint32_t,16> transitions;
     std::vector<std::uint32_t> starts(trackCount),counts(trackCount),options(4*trackCount);
     starts[face]=0;counts[face]=2;
@@ -897,7 +900,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     ReanimatorDefinition definition;
     definition.mTracks={tracks.data(),trackCount,1,transforms.data()};
     definition.mVariantCount=4;
-    definition.mImageSlotCount=3;
+    definition.mImageRegionCount=std::size(rectangles);
     definition.mVariantActionCount=4;
     definition.mVariantTextures=textures;
     definition.mSplitAtlas=true;
@@ -964,6 +967,33 @@ void ReanimationAppearancePixels(SexyAppBase& app)
                 if (x>=10 && x<12 && y>=8 && y<10) expected=0xff0000ffu;
                 Pixel(pixels,y*20+x,expected);
             }
+    }
+    // A single track changes pictures across keys. Mid-frame appearance changes
+    // must use the preceding key's region run and the selected texture page.
+    {
+        auto sequence=transforms;
+        sequence.insert(sequence.end(),transforms.begin(),transforms.end());
+        sequence[trackCount+face].mImageSlot=transforms[stem].mImageSlot;
+        definition.mTracks={tracks.data(),trackCount,2,sequence.data()};
+        for (unsigned v=0;v<4;++v)
+        {
+            animation.SelectVariant(v);
+            const ReanimatorFrameTime first{0.75f,0,1}, second{0,1,1};
+            {
+                GpuImageDrawScope destination(render,target.get());
+                Graphics graphics(target.get());
+                graphics.mColor=Color::Black;
+                graphics.FillRect(Rect(0,0,20,12));
+                animation.DrawTrack(&graphics,face,&first);
+                graphics.Translate(8,0);
+                animation.DrawTrack(&graphics,face,&second);
+            }
+            render.Flush();
+            const auto pixels=render.ReadImagePixels(*target);
+            Pixel(pixels,5*20+5,(v&1) ? 0xff000000u : 0xffff0000u);
+            Pixel(pixels,5*20+13,(v&2) ? 0xff00ff00u : 0xff0000ffu);
+        }
+        definition.mTracks={tracks.data(),trackCount,1,transforms.data()};
     }
     // DrawTrack visibility: explicit synchronous visibility for metadata tracks,
     // incomplete text and a real bitmap-font text track, including blank rows.

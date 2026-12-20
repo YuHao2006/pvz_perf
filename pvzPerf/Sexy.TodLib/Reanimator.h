@@ -52,7 +52,7 @@ public:
     float mScaleX = 1;
     float mScaleY = 1;
     std::int16_t mFrame = -1;
-    std::uint16_t mImageSlot = 0;
+    std::uint16_t mImageSlot = 0; // Base of this key's appearance regions. Zero has no sprite.
     float mAlpha = 1;
 };
 static_assert(sizeof(ReanimatorSourceTransform) == 32);
@@ -106,19 +106,19 @@ class ReanimatorDefinition
 public:
     ReanimatorTrackArray            mTracks;
     float                           mFPS = 12.0f;
-    // Zero for ordinary definitions; shared image slots form a compact tail.
-    std::uint32_t                   mExternalImageSlotBegin = 0;
+    // Zero for ordinary definitions. External bindings parallel the region table's tail.
+    std::uint32_t                   mExternalRegionBegin = 0;
     union {
         Sexy::GpuTexture*           mTexture = nullptr;
         Sexy::GpuTexture**          mVariantTextures; // Only for variants on separate pages.
     };
     std::uint32_t                   mVariantCount = 0;
-    std::uint32_t                   mImageSlotCount = 0;
+    std::uint32_t                   mImageRegionCount = 0;
     std::uint32_t                   mVariantActionCount = 0;
     // Offset into the global external-only binding IDs, never an owned atlas.
     std::uint32_t                   mExternalBindingOffset : 31 = 0;
     std::uint32_t                   mSplitAtlas : 1 = 0;
-    // Static definition data [physical row][image slot]. Row zero supplies geometry.
+    // One contiguous run per distinct image choice set. Its first region supplies attachment geometry.
     const ReanimRegion*             mImageRects = nullptr;
     std::uint32_t*                  mVariantTransitions = nullptr;
     std::uint32_t*                  mVariantActionStarts = nullptr;

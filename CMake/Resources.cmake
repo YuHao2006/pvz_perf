@@ -63,6 +63,7 @@ list(FILTER PVZ_RESOURCE_INPUTS EXCLUDE REGEX "/Reanim(TrackId|Lookup)\\.h$")
 # already-clean object after the resource producer changes that physical file.
 set(PVZ_RESOURCE_CONTRACT_HEADERS
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/DefinitionImageBindings.h"
+    "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/FactoredAppearance.h"
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/SceneAtlasData.h"
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/SceneAtlasBindings.h"
     "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/GeneratedDefinitions.h"
@@ -85,6 +86,7 @@ add_custom_command(
     BYPRODUCTS
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/AtlasBorders.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/DefinitionImageBindings.h"
+        "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/FactoredAppearance.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/SceneAtlasData.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/AlmanacTitleLayers.h"
         "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/generated/SceneAtlasBindings.h"

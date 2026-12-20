@@ -10,6 +10,7 @@
 #include "Sexy.TodLib/TodCommon.h"
 #include "Sexy.TodLib/DefinitionImageRegion.h"
 #include "Sexy.TodLib/generated/GeneratedDefinitions.h"
+#include "Sexy.TodLib/generated/FactoredAppearance.h"
 #include "Sexy.TodLib/generated/SceneAtlasData.h"
 #include "Sexy.TodLib/generated/ReanimSprites.h"
 #include "Sexy.TodLib/generated/AtlasBorders.h"
@@ -316,7 +317,7 @@ struct StaticSnapshot
                 Add(bytes + end, sizeof(definition) - end, "reanimation root after texture");
             }
             Add(definition.mTracks.tracks, definition.mTracks.count, "reanimation tracks");
-            Add(definition.mImageRects, definition.mVariantCount * definition.mImageSlotCount,
+            Add(definition.mImageRects, definition.mImageRegionCount,
                 "reanimation rectangles");
             Add(definition.mVariantTransitions, definition.mVariantCount * definition.mVariantActionCount,
                 "variant transitions");
@@ -403,62 +404,83 @@ struct StaticSnapshot
     }
 };
 
-template<class Definition>
-void CheckTextures(const Definition& definition, bool loaded)
-{
-    for (unsigned variant = 0; variant < definition.mVariantCount; ++variant)
-    {
-        const auto count=[](const auto& value) {
-            if constexpr (requires { value.mImageSlotCount; }) return value.mImageSlotCount;
-            else return value.mImageRectCount;
-        }(definition);
-        bool hasImage=false;
-        for (unsigned slot=0;slot<count;++slot) {
-            if constexpr (requires { definition.mExternalImageSlotBegin; }) {
-                const auto first = definition.mExternalImageSlotBegin;
-                if (first && slot >= first) {
-                    const auto binding = definition.mExternalBindingOffset + variant*(count-first) + slot-first;
-                    Require(binding < Definitions::ExternalBindingCount, "Missing external slot");
-                    const auto id = Definitions::ExternalTextureIds[binding];
-                    if (id) {
-                        Require(id <= Definitions::ExternalTextureCount, "Invalid external texture ID");
-                        const auto* image = Definitions::ExternalTextures[id-1];
-                        Require((image != nullptr) == loaded, "External image binding lifetime mismatch");
-                        continue;
-                    }
-                }
-            }
-            hasImage |= definition.mImageRects[variant*count+slot].mWidth > 0;
-        }
-        const auto texture = [&] {
-            if constexpr (requires { definition.AtlasForRow(variant); })
-                return definition.AtlasForRow(variant);
-            else
-                return definition.mTextures[variant];
-        }();
-        Require(loaded ? (!hasImage || texture) : !texture,"Definition GPU slots disagree with their loading state");
-
-    }
-}
-
 void CheckParticleTextures(bool loaded)
 {
-    for (const auto& definition : Definitions::Particles) CheckTextures(definition, loaded);
+    for (const auto& definition : Definitions::Particles)
+        for (unsigned variant = 0; variant < definition.mVariantCount; ++variant)
+        {
+            const auto count = definition.mImageRectCount;
+            bool hasImage = false;
+            for (unsigned slot = 0; slot < count; ++slot)
+                hasImage |= definition.mImageRects[variant * count + slot].mWidth > 0;
+            const auto* texture = definition.mTextures[variant];
+            Require(loaded ? (!hasImage || texture) : !texture, "Particle texture lifetime mismatch");
+        }
+}
+
+void CheckReanimationTexture(unsigned type, bool loaded)
+{
+    const auto& definition = Definitions::Reanimations[type];
+    const auto& timeline = definition.mTracks;
+    const auto* axes = FactoredAppearance::Get(type).tracks;
+    const auto count = definition.mImageRegionCount;
+    Require(count && !definition.mImageRects[0].mWidth && !definition.mImageRects[0].mHeight,
+        "Missing null reanimation region");
+    const auto first = definition.mExternalRegionBegin;
+    if (first)
+        Require(first < count && definition.mExternalBindingOffset + count - first <= Definitions::ExternalBindingCount,
+            "External binding range exceeds the global ID table");
+
+    // Validate all references including images carried through invisible keys.
+    std::vector<unsigned> widths(count);
+    for (int f = 0; f < timeline.frameCount; ++f)
+    {
+        const auto* row = timeline.Frame(f);
+        for (int track = 0; track < timeline.count; ++track)
+        {
+            const unsigned base = row[track].mImageSlot;
+            if (!base) continue;
+            const unsigned width = axes ? axes[track].radix : definition.mVariantCount;
+            Require(width && base < count && width <= count - base && width <= definition.mVariantCount &&
+                    (!widths[base] || widths[base] == width), "Invalid frame appearance run");
+            widths[base] = width;
+        }
+    }
+    std::vector<bool> hasImage(definition.mVariantCount);
+    for (unsigned base = 1; base < count; base += widths[base])
+    {
+        Require(widths[base] && definition.mImageRects[base].mWidth > 0, "Missing base image");
+        for (unsigned v = 0; v < widths[base]; ++v)
+        {
+            const unsigned region = base + v;
+            Require(!v || (!widths[region] && region != first), "Overlapping frame appearance runs");
+            if (first && region >= first)
+            {
+                const auto id = Definitions::ExternalTextureIds[definition.mExternalBindingOffset + region - first];
+                if (id)
+                {
+                    Require(id <= Definitions::ExternalTextureCount, "Invalid external texture ID");
+                    Require((Definitions::ExternalTextures[id-1] != nullptr) == loaded,
+                        "External image binding lifetime mismatch");
+                    continue;
+                }
+            }
+            if (definition.mImageRects[region].mWidth > 0) hasImage[v] = true;
+        }
+    }
+    for (unsigned v = 0; v < definition.mVariantCount; ++v)
+    {
+        const auto* texture = definition.AtlasForRow(v);
+        Require(loaded ? (!hasImage[v] || texture) : !texture, "Reanimation texture lifetime mismatch");
+    }
 }
 
 void CheckReanimationTextures(bool loaded)
 {
     static_assert(sizeof(void*) != 8 || sizeof(ReanimatorDefinition) == 120,
         "One key table and one row index per definition, including the named root curve");
-    for (const auto& definition : Definitions::Reanimations)
-    {
-        CheckTextures(definition, loaded);
-        if(definition.mExternalImageSlotBegin) {
-            const auto count=definition.mImageSlotCount-definition.mExternalImageSlotBegin;
-            Require(definition.mExternalBindingOffset+count*definition.mVariantCount<=Definitions::ExternalBindingCount,
-                "External binding range exceeds the global ID table");
-        }
-    }
+    for (unsigned type = 0; type < Definitions::ReanimationCount; ++type)
+        CheckReanimationTexture(type, loaded);
     for(unsigned id=0;id<Definitions::ExternalTextureCount;++id)
         Require(loaded?Definitions::ExternalTextures[id]!=nullptr:Definitions::ExternalTextures[id]==nullptr,
             "Global external texture table did not follow resource release/reload");
@@ -584,8 +606,8 @@ void LoadAll(TestApp& app)
     }
     for (const unsigned index : {120u,121u,122u,137u}) {
         const auto& definition = Definitions::Reanimations[index];
-        Require(definition.mExternalImageSlotBegin &&
-                definition.mImageSlotCount - definition.mExternalImageSlotBegin >= 2,
+        Require(definition.mExternalRegionBegin &&
+                definition.mImageRegionCount - definition.mExternalRegionBegin >= 2,
                 "Credits lost its external maps");
     }
     const auto tasks = app.mCompletedLoadingThreadTasks.load();
@@ -648,8 +670,8 @@ void LoadAll(TestApp& app)
             ReanimSprites::StartAdventure, ReanimSprites::SodRollCap, ReanimSprites::Stinky,
             ReanimSprites::Wallnut}) {
         const auto& owner = Definitions::Reanimations[sprite.definition];
-        Require(sprite.slot < owner.mImageSlotCount &&
-            (!owner.mExternalImageSlotBegin || sprite.slot < owner.mExternalImageSlotBegin),
+        Require(sprite.slot < owner.mImageRegionCount &&
+            (!owner.mExternalRegionBegin || sprite.slot < owner.mExternalRegionBegin),
             "Exported sprite points outside the owned atlas");
         const auto& region = sprite.Region();
         std::unique_ptr<Image> target(render.CreateRenderImage(region.mWidth, region.mHeight));
@@ -1187,7 +1209,7 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
     CheckParticleTextures(false);
     Require(!Definitions::Projectiles.mTexture, "Cancelled projectile assignment was republished");
     auto& reanimation = Definitions::Reanimations[reanimationIndex];
-    CheckTextures(reanimation, true);
+    CheckReanimationTexture(reanimationIndex, true);
     Sample(app, reanimation.AtlasForRow(0), sharedSample);
     TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
     CheckParticleTextures(true);

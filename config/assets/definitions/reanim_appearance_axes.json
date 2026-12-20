@@ -1,0 +1,74 @@
+{
+  "Zombie": {
+    "anim_head1": 7,
+    "Zombie_mustache": 3,
+    "anim_screendoor": 3,
+    "Zombie_outerarm_upper": 2,
+    "anim_cone": 3,
+    "anim_bucket": 3
+  },
+  "Zombie_backup": {
+    "anim_head1": 2,
+    "Zombie_disco_outerarm_upper": 2
+  },
+  "Zombie_boss": {
+    "Boss_innerleg_foot": 2,
+    "Boss_outerleg_foot": 2,
+    "Boss_mouthglow_red": 2,
+    "Boss_jaw": 3,
+    "Boss_eyeglow_red": 2,
+    "Boss_head": 3,
+    "Boss_outerarm_thumb2": 3,
+    "Boss_outerarm_hand": 3
+  },
+  "Zombie_catapult": {
+    "Zombie_catapult_pole": 5,
+    "Zombie_catapult_siding": 2
+  },
+  "Zombie_charred_gargantuar": {
+    "imphead": 2,
+    "impblink": 2
+  },
+  "Zombie_digger": {
+    "Zombie_digger_outerarm_upper": 2,
+    "Zombie_digger_hardhat": 3
+  },
+  "Zombie_disco": {
+    "anim_head1": 2,
+    "Zombie_disco_outerarm_upper": 2
+  },
+  "Zombie_football": {
+    "zombie_football_leftarm_upper": 2,
+    "zombie_football_helmet": 3
+  },
+  "Zombie_gargantuar": {
+    "Zombie_gargantuar_outerleg_foot": 2,
+    "Zombie_gargantua_body1": 3,
+    "anim_head1": 4,
+    "Zombie_gargantuar_telephonepole": 3,
+    "Zombie_gargantuar_outerarm_lower": 2
+  },
+  "Zombie_ladder": {
+    "Zombie_ladder_1": 3,
+    "Zombie_ladder_outerarm_upper": 2
+  },
+  "Zombie_paper": {
+    "Zombie_paper_leftarm_upper": 2,
+    "anim_head1": 3,
+    "Zombie_paper_paper": 3
+  },
+  "Zombie_pogo": {
+    "Zombie_pogo_stick2": 2,
+    "Zombie_outerarm_upper": 2,
+    "Zombie_pogo_stick": 2,
+    "Zombie_pogo_stickhands": 2
+  },
+  "Zombie_polevaulter": {
+    "anim_head1": 2,
+    "Zombie_polevaulter_outerarm_upper": 2
+  },
+  "Zombie_zamboni": {
+    "Zombie_zamboni_2": 3,
+    "Zombie_zamboni_1": 3
+  }
+}

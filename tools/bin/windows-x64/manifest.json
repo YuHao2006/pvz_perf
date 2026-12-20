@@ -45,8 +45,8 @@
     },
     {
       "path": "pvz-resource-build.exe",
-      "bytes": 2709504,
-      "sha256": "c9eccc6450a6d1ddba526fc01b90f469b85f93e58e8afbb00da7e479b413fd5e"
+      "bytes": 2722304,
+      "sha256": "ec906e74c4a6feb31b63c052a5ee44bcbfda8fa709f29015033f63734643a6f7"
     },
     {
       "path": "re2.dll",
@@ -135,6 +135,6 @@
     }
   ],
   "source_commit": "753819cb73467e4cd2db56831664b7ccf3d46ebf",
-  "resource_builder_source_commit": "349c9e7732a22f4a2da87eb5a66fffc403b942a0",
+  "resource_builder_source_commit": "c104c2ea238a734d45990edf89d506e8cdfa0576",
   "dfu_windows_baseline": "Windows 7; MSVC 14.44; static CRT; checked for known Win8+ hard imports"
 }

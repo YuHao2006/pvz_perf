@@ -1,6 +1,6 @@
 # Static definitions, CPU particles and NRSC4 resources
 
-This page describes the current runtime resource contract and the retained offline interchange formats. Reanimation and projectile behavior is generated as static C++ data; particles load complete PTC1/PTC2 CPU records. Definitions share behavior and select an appearance row with its atlas pointer and final UVs. Reanimation/particle evaluation and drawing preparation run on the CPU; there are no GRU1/PGP1 GPU animation records in the runtime package.
+This page describes the current runtime resource contract and the retained offline interchange formats. Reanimation and projectile behavior is generated as static C++ data. Particles load complete PTC1/PTC2 CPU records. Each animation instance selects an appearance from shared immutable geometry. Reanimation and particle evaluation and drawing preparation run on the CPU. The runtime package omits the retired GRU1/PGP1 GPU animation records.
 
 ## Runtime sampling contract
 
@@ -20,7 +20,7 @@ runtime atlas draws submit those UVs directly. `TextureSource` contains only a
 borrowed `GpuTexture* mTexture` and sampling flags. It contains neither dimensions
 nor an owning image pointer.
 
-Reanimation/particle appearance rows, projectile/shadow visuals and scene views use this same region aggregate. Definition appearance dimension
+Reanimation regions, particle appearance rows, projectile/shadow visuals and scene views use this same region aggregate. Definition appearance dimension
 arrays, projectile atlas-size members and public scene Width/Height
 constants are removed. Generated loaders pass expected PNG dimensions as literals
 for validation, without storing another sampling extent in runtime definitions.
@@ -142,7 +142,7 @@ When the parent type is known, use the generated zero-based index directly,
 for example `ReanimTracks::ThreePeater::anim_head1`. Duplicate layer names
 resolve to the first occurrence. All occurrences still participate in drawing.
 
-With `frame_major_reanim(1)`, read a numeric key as
+With `frame_major_reanim(2)`, read a numeric key as
 `definition.mTracks.Frame(frame)[track]`. Each immutable row holds one
 32-byte key per physical track. Identical numeric rows can share storage.
 Use the original frame number for root motion, actions and the optional
@@ -265,17 +265,18 @@ Loading code assigns the definition's texture bindings directly.
 An image-free row has no PNG and uses empty UV regions. With `direct_reanim_atlas(1)`, each reanimation definition binds its atlas
 once in `mTexture`. Only definitions spanning multiple atlas paths use the
 `mVariantTextures` array. Particle definitions use `mTextures` by appearance.
-Both keep a flat `mImageRects` table indexed by appearance and image slot.
+Particles keep their rectangles in appearance rows. Reanimations store the
+choices for each image together in a flat `mImageRects` table.
 `reanim_sprite(alias root track_symbol)` exports a default-appearance sprite
-to ordinary drawing code. The compiler resolves its slot after external slots
-have moved to the end of the row. The generated handle reads the animation's
+to ordinary drawing code. The compiler resolves its slot after packing the
+region table and its external tail. The generated handle reads the animation's
 current atlas and UVs on each draw, including after a release and reload.
 Load the owning animation before its first use, as the title screen does for
 `SodRoll`. Keep full-size level backgrounds in the resource manager and bind
 them with `shared-image` in the Credits animation definitions.
 A particle emitter
-stores an offset/count into each appearance row, while a shared reanimation
-transform stores one slot index. No image or atlas
+stores an offset/count into each appearance row, while a reanimation key
+stores the first region index for its image. No image or atlas
 wrapper lies on the drawing path. A path-indexed loading registry
 decodes each live path once. The renderer owns the shared GPU texture pointers
 and their diagnostic dimensions. Definitions are registered only at their final addresses. The
@@ -321,13 +322,13 @@ live texture objects and retains destroyed/replaced versions and feedback
 snapshots until queued draws are issued by Flush; destruction does not force
 an extra Flush. Other backend resource representations are unchanged.
 
-Reanimation transforms contain a `u32 mImageSlot`, rather than a rectangle or
-image pointer. The definition's flat table resolves `(instance.mVariant,
-transform.mImageSlot)` to a final 24-byte UV/logical-size region. The offline packer
-resolves inherited source sheets and discrete cells into those slots; runtime
-transforms carry no rows or columns. The original frame value remains for
-visibility and animation behavior. Particle source definitions instead contain
-ordered independent images:
+Each 32-byte `ReanimatorSourceTransform` stores a 16-bit `mImageSlot`.
+The compiler resolves the inherited image and discrete cell into this base
+index. A nonzero base plus the track's selected option addresses a 36-byte
+`ReanimRegion` with UVs, logical size, pivot and original canvas size.
+The temporary interpolated `ReanimatorTransform` carries the same base
+in a 32-bit field. The original cell value still controls visibility and animation behavior.
+Particle definitions contain ordered independent images:
 
 ```text
 Emitter {
@@ -355,7 +356,7 @@ available to other consumers. Each independent frame participates in packing;
 frames need not be adjacent, equal-sized, or ordered spatially in the atlas.
 Reanimation per-track `Image` overrides have been removed.
 
-### Reanimation appearance rows
+### Reanimation appearance regions
 
 Each reanimation root retains one `ReanimationType`, one static definition and one
 shared set of tracks, transforms, fonts and captions. Image variants supply
@@ -372,22 +373,32 @@ Compilation further distinguishes runtime slots by
 `(track, original image, original cell)` so the shared transform behavior
 contains only one numeric slot per frame. Reusing the original source image
 retains its original cell; replacing it uses the full replacement image.
-`none` produces an all-zero sampling region. It skips that sprite without hiding
+`none` produces a zero-sized sampling region. It skips that sprite without hiding
 attachments on the same track.
 
-Row zero is the ordinary appearance. Slot zero is all zero in every row; every
-other slot in row zero is valid geometry. Other rows may blank individual slots.
-The definition references a flat static `[variant][slot]` UV-region array and one texture
-binding per row. Related rows share textures only when the build configuration
-explicitly groups them, for example with a `Root_V*` member pattern. Authoring
-appearance identities do not create extra runtime types or independent compiled
-definitions.
+Index zero is reserved for keys without a sprite. For a sprite key, the renderer reads
+`mImageRects[key.mImageSlot + option]` and binds `AtlasForRow(option)`.
+The first region in each range supplies the original attachment geometry.
+The compiler shares ranges with identical regions and external texture IDs.
+Sharing is local to a definition, so an option always retains its atlas binding.
+Repeated keys and separate tracks can reference the same range. For example,
+the three spark tracks of Torchwood share one region.
+`mImageRegionCount` counts the entire table, including index zero. Ranges
+using an external texture form a tail starting at `mExternalRegionBegin`.
+The texture ID table uses the same order as that tail.
+
+For example, a flame track using pictures A, B, C, A can declare a second
+appearance with the replacements A2, B2, C2 in first-use order. The compiler
+pairs A with A2, B with B2 and C with C2. Both occurrences of A use the same
+base. Changing the appearance changes the next draw, including between two
+keyframes. Interpolation uses the preceding key's image until the next key.
 
 The 14 multi-axis zombie families use the same factored layout as HD.
-The generator writes each track's stride and radix to `FactoredAppearance.h`.
-For a given logical state, the physical row of a track is
-`(mVariant / stride) % radix`. Fixed tracks use row zero. The texture binding
-and the image rectangle must use the same row. These families represent
+The authoring tool writes the per-track choice counts to
+`config/assets/definitions/reanim_appearance_axes.json`. The resource builder
+uses this catalog both to size the region ranges and to generate
+`FactoredAppearance.h`. A track uses `(ImageVariant() / stride) % radix`
+as its option. Fixed tracks need one region. These families represent
 2,661 logical states with 44 physical rows.
 
 Use `AppearanceStateCount()` for selection and save validation. The definition's

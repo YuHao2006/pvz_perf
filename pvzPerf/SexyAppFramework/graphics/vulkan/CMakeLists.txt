@@ -150,19 +150,20 @@ elseif(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Android")
     target_compile_options(sexy_vulkan_effects PRIVATE -Wno-missing-field-initializers)
 endif()
 
-# Authoring parsers/DXC are available only in the explicitly offline asset tool.
+# Only the offline compiler and its tests need the authoring API and DXC.
 if(TARGET Microsoft::DirectXShaderCompiler)
-add_executable(compile_numeric_scale EXCLUDE_FROM_ALL
-    "${CMAKE_SOURCE_DIR}/tools/compile-numeric-scale.cpp"
-    ../../effect/ScaleEffectCompiler.cpp)
-target_compile_definitions(compile_numeric_scale PRIVATE SEXY_SCALE_EFFECT_AUTHORING=1)
-target_compile_features(compile_numeric_scale PRIVATE cxx_std_23)
-target_include_directories(compile_numeric_scale PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../effect")
-target_link_libraries(compile_numeric_scale PRIVATE Vulkan::Vulkan Microsoft::DirectXShaderCompiler)
+add_library(sexy_scale_authoring STATIC EXCLUDE_FROM_ALL ../../effect/ScaleEffectCompiler.cpp)
+target_compile_definitions(sexy_scale_authoring PUBLIC SEXY_SCALE_EFFECT_AUTHORING=1)
+target_compile_features(sexy_scale_authoring PUBLIC cxx_std_23)
+target_include_directories(sexy_scale_authoring PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../../effect")
+target_link_libraries(sexy_scale_authoring PUBLIC Vulkan::Vulkan Microsoft::DirectXShaderCompiler)
+add_executable(compile_numeric_scale EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/tools/compile-numeric-scale.cpp")
+target_link_libraries(compile_numeric_scale PRIVATE sexy_scale_authoring)
 add_custom_command(TARGET compile_numeric_scale POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
         "$<TARGET_FILE:Microsoft::DirectXShaderCompiler>" "$<TARGET_FILE_DIR:compile_numeric_scale>")
 if(MSVC)
+    target_compile_options(sexy_scale_authoring PRIVATE /W4 /utf-8 /permissive-)
     target_compile_options(compile_numeric_scale PRIVATE /W4 /utf-8 /permissive-)
 endif()
 
@@ -203,22 +204,23 @@ if(BUILD_TESTING AND NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
     target_link_libraries(sexy_vulkan_device_selection_tests PRIVATE Vulkan::Headers)
     add_test(NAME sexy_vulkan_device_selection COMMAND sexy_vulkan_device_selection_tests)
     set_tests_properties(sexy_vulkan_device_selection PROPERTIES TIMEOUT 10)
-    add_executable(sexy_vulkan_scale_compile_tests tests/scale_compile_tests.cpp)
-    target_link_libraries(sexy_vulkan_scale_compile_tests PRIVATE sexy_vulkan_effects)
-    target_compile_definitions(sexy_vulkan_scale_compile_tests PRIVATE
-        PVZ_EFFECTS_DIR="${PVZ_TEST_EFFECTS_DIR}")
-    if(TARGET Microsoft::DirectXShaderCompiler)
+    if(TARGET sexy_scale_authoring)
+        add_executable(sexy_vulkan_scale_compile_tests
+            tests/scale_compile_tests.cpp ../../effect/ScaleEffectSizing.cpp)
+        target_link_libraries(sexy_vulkan_scale_compile_tests PRIVATE sexy_scale_authoring)
+        target_compile_definitions(sexy_vulkan_scale_compile_tests PRIVATE
+            PVZ_EFFECTS_DIR="${PVZ_TEST_EFFECTS_DIR}")
         add_custom_command(TARGET sexy_vulkan_scale_compile_tests POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "$<TARGET_FILE:Microsoft::DirectXShaderCompiler>"
                 "$<TARGET_FILE_DIR:sexy_vulkan_scale_compile_tests>")
+        add_test(NAME sexy_vulkan_scale_compile COMMAND sexy_vulkan_scale_compile_tests)
+        set_tests_properties(sexy_vulkan_scale_compile PROPERTIES TIMEOUT 180)
     endif()
-    add_test(NAME sexy_vulkan_scale_compile COMMAND sexy_vulkan_scale_compile_tests)
-    set_tests_properties(sexy_vulkan_scale_compile PROPERTIES TIMEOUT 180)
-    if(WIN32)
+    if(WIN32 AND TARGET sexy_scale_authoring)
         add_executable(sexy_scale_unicode_tests
             "${CMAKE_SOURCE_DIR}/tools/native-tests/scale_effect_unicode_tests.cpp")
-        target_link_libraries(sexy_scale_unicode_tests PRIVATE sexy_vulkan_effects)
+        target_link_libraries(sexy_scale_unicode_tests PRIVATE sexy_scale_authoring)
         if(MSVC)
             target_compile_options(sexy_scale_unicode_tests PRIVATE /utf-8)
             target_link_options(sexy_scale_unicode_tests PRIVATE
@@ -236,7 +238,6 @@ if(BUILD_TESTING AND NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
 endif()
 
 if(BUILD_TESTING AND WIN32)
-    add_library(sexy_scale_authoring ALIAS sexy_vulkan_effects)
     if(WIN32 AND NOT PVZ_WINDOWS_PLATFORM STREQUAL "WIN7")
         add_executable(sexy_vulkan_hdr_observer_tests tests/hdr_observer_tests.cpp)
         target_link_libraries(sexy_vulkan_hdr_observer_tests PRIVATE sexy_vulkan ole32)

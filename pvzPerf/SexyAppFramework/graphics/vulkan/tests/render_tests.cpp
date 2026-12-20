@@ -378,12 +378,13 @@ void UploadEdges(Sexy::VulkanRenderer& renderer,VulkanContext& window) {
     Require(renderer.BeginScene(),"Cannot restore pending upload frame");
     Require(!renderer.GetTextureUploadState().pending && !renderer.GetResourceCounts().retiredTextures,
         "Restore did not complete uploads before retiring images");
+    Require(renderer.GetTextureUploadState().stagingCapacity==uint64_t(w)*h*4,
+        "The upload burst dropped its staging arena before the idle frame");
     renderer.EndSceneAndPresent();
     Require(renderer.ReadScenePixels()==pixels,"Upload/retirement changed the retained canvas");
     Require(renderer.BeginScene(),"Cannot begin idle frame after texture uploads");
-    const auto retainedCapacity = renderer.GetTextureUploadState().stagingCapacity;
-    Require(retainedCapacity==uint64_t(w)*h*4,
-        "Idle frame discarded reusable upload buffers");
+    Require(renderer.GetTextureUploadState().stagingCapacity==0,
+        "An idle display frame retained the oversized upload arena");
     renderer.EndSceneAndPresent();
     auto* resumed=renderer.CreateTexture(1,1,&cyan,4);
     Require(renderer.BeginScene(),"Cannot resume uploads after an idle display frame");
@@ -391,8 +392,8 @@ void UploadEdges(Sexy::VulkanRenderer& renderer,VulkanContext& window) {
     renderer.DestroyTexture(resumed);
     renderer.EndSceneAndPresent();
     Pixel(renderer.ReadScenePixels(),194,80,cyan);
-    Require(renderer.GetTextureUploadState().stagingCapacity==retainedCapacity,
-        "Resumed uploads changed the retained staging capacity");
+    Require(renderer.GetTextureUploadState().stagingCapacity==4*1024*1024,
+        "The first small upload after idle did not restore the default arena");
     auto* unused=renderer.CreateTexture(1,1,&cyan,4);
     renderer.DestroyTexture(unused); // Leave an unsubmitted host snapshot for renderer teardown.
     Require(renderer.GetTextureUploadState().pending==1,"Unused upload was unexpectedly submitted");

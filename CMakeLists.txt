@@ -440,8 +440,10 @@ if(BUILD_TESTING AND PVZ_BUILD_LEGACY_GAME)
         ENVIRONMENT "PVZ_TEST_CXX=${CMAKE_CXX_COMPILER}")
     add_test(NAME projectile_compiler
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tools/native-tests/test_projectile_compiler.py")
-    set_tests_properties(projectile_compiler PROPERTIES
-        ENVIRONMENT "PVZ_RESOURCE_COMPILER=$<TARGET_FILE:reanimc>")
+    if(TARGET reanimc)
+        set_tests_properties(projectile_compiler PROPERTIES
+            ENVIRONMENT "PVZ_RESOURCE_COMPILER=$<TARGET_FILE:reanimc>")
+    endif()
     add_test(NAME particle_native_track_names
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_SOURCE_DIR}/tools/native-tests/test_particle_native_track_names.py")
 endif()

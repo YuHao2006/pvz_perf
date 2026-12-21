@@ -8,6 +8,9 @@
 #include "Sexy.TodLib/Reanimator.h"
 #include "Sexy.TodLib/EffectSystem.h"
 #include "widget/WidgetManager.h"
+#include <chrono>
+
+using namespace std::chrono_literals;
 
 //0x438640
 CursorObject::CursorObject()
@@ -40,7 +43,7 @@ Reanimation& CursorObject::EnsureHammerAnimation()
     Reanimation* animation = mApp->AddReanimation(-25.0f, 16.0f, BoardDrawPlacement::BeforeBackdrop(),
         ReanimationType::REANIM_HAMMER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
     animation->mReanimationHolder->TakeForOwner(*animation);
-    animation->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24.0f);
+    animation->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
     animation->Seek(1000);
     mReanimCursorID = mApp->ReanimationGetID(animation);
     return *animation;

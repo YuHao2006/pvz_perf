@@ -125,7 +125,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
         Board board(&app);initialize(board);
         auto* boss=board.AddZombieInRow(ZOMBIE_BOSS,2,0);
         boss->mZombiePhase=PHASE_ZOMBIE_DYING;
-        boss->PlayZombieReanim(0,ReanimActions::Zombie_boss::anim_death,REANIM_PLAY_ONCE_AND_HOLD,0,14.0f);
+        boss->PlayZombieReanim(0,ReanimActions::Zombie_boss::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);
         auto* animation=app.ReanimationGet(boss->mBodyReanimID);animation->SeekRatio(.09f);
         const auto delta=static_cast<std::uint64_t>(std::ceil(.63*animation->mPeriodNs));
         Sexy::ApplySimulationStep(delta);board.mLevelTimeNs=delta;

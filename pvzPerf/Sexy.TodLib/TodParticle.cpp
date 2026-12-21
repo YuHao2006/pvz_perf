@@ -1498,6 +1498,30 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	}
 	else
 	{
+        if (!aRegion.mWidth || !aRegion.mHeight) return;
+        const TextureSource aSource{aAtlas, Sexy::RenderInterface::sImageSamplingFlags};
+#if defined(PVZ_VULKAN_RECTANGLES)
+        if (g->mDestImage && g->mDestImage == gSexyAppBase->mDDInterface->mScreenImage &&
+            g->mDestImage->mRenderOwner->mTransformStack.empty())
+        {
+            const auto* clip = g->mClipRect == Rect(0,0,BOARD_WIDTH,BOARD_HEIGHT) ? nullptr : &g->mClipRect;
+            auto& render = *g->mDestImage->mRenderOwner;
+            GpuRectangle rectangle;
+            // Particle spin uses the opposite sign and radians. Both local axes rotate together.
+            const float angle = -theParams->mSpinPosition * 57.295779513f;
+            rectangle.before = {theParams->mPosX * targetScale, theParams->mPosY * targetScale,
+                angle,angle,theParams->mParticleScale * targetScale,
+                theParams->mParticleStretch * theParams->mParticleScale * targetScale};
+            rectangle.after = rectangle.before;
+            rectangle.region = aRegion;
+            rectangle.left = localX;
+            rectangle.top = localY;
+            render.DrawRectangle(rectangle,aSource,clip,theColor,aDrawMode,false);
+            if (aEmitter->mExtraAdditiveDrawOverride)
+                render.DrawRectangle(rectangle,aSource,clip,theColor,Graphics::DRAWMODE_ADDITIVE,false);
+            return;
+        }
+#endif
 		SexyMatrix3 aTransform;
 		TodScaleRotateTransformMatrix(aTransform,
 			theParams->mPosX * targetScale,
@@ -1505,8 +1529,6 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 			theParams->mSpinPosition,
 			theParams->mParticleScale * targetScale,
 			theParams->mParticleStretch * theParams->mParticleScale * targetScale);
-		if (!aRegion.mWidth || !aRegion.mHeight) return;
-        const TextureSource aSource{aAtlas, Sexy::RenderInterface::sImageSamplingFlags};
 		theTriangleGroup->AddTriangle(g, aSource, aTransform, g->mClipRect, theColor, aDrawMode, aRegion, localX, localY);
 		if (aEmitter->mExtraAdditiveDrawOverride)
 			theTriangleGroup->AddTriangle(g, aSource, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aRegion, localX, localY);

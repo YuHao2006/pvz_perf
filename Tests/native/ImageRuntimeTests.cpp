@@ -108,6 +108,8 @@
 #include <string_view>
 #include <vector>
 
+using namespace std::chrono_literals;
+
 // The normal application entry point defines this callback. This executable
 // links the same runtime objects with a separate, hidden test entry point.
 bool FixtureCloseRequest() { return false; }
@@ -879,7 +881,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     const ReanimRegion red{2.f/12,2.f/8,4.f/12,4.f/8,2,2};
     const ReanimRegion alternateRed{2.f/16,2.f/10,4.f/16,4.f/10,2,2};
     const ReanimRegion blue{6.f/12,2.f/8,8.f/12,4.f/8,2,2};
-    const ReanimRegion green{{7.f/16,5.f/10,11.f/16,7.f/10,4,2},1,1,2,2};
+    constexpr ReanimRegion green{{7.f/16,5.f/10,11.f/16,7.f/10,4,2},-1.0f,0.0f};
     const ReanimRegion rectangles[]{
         {}, // No image.
         red, {}, alternateRed, {},
@@ -1561,7 +1563,7 @@ void CheckAnimationRanges()
     const auto rate = custom.mAnimRate;
     try
     {
-        custom.PlayReanim(gaspRange, REANIM_PLAY_ONCE_AND_HOLD, 20, 5.0f);
+        custom.PlayReanim(gaspRange, REANIM_PLAY_ONCE_AND_HOLD, 200ms, 5.0f);
         Require(false, "Out-of-range action accepted");
     }
     catch (const std::out_of_range&) {}
@@ -1594,10 +1596,10 @@ void CheckInterruptedBlendDeadlines()
         Reanimation animation;
         animation.ReanimationInitialize(0, 0, &definition, start);
         animation.ChangeLoopType(REANIM_PLAY_ONCE_AND_HOLD);
-        animation.StartBlend(hiddenExpiresFirst ? 5 : 30);
+        animation.StartBlend(hiddenExpiresFirst ? 50ms : 300ms);
         animation.UpdateAt(start + tick, tick);
         animation.Seek(1000);
-        animation.StartBlend(hiddenExpiresFirst ? 29 : 4);
+        animation.StartBlend(hiddenExpiresFirst ? 290ms : 40ms);
 
         // The second blend replaces only track 1. The hidden track keeps
         // its own deadline, including across a clock change and reload.
@@ -1621,6 +1623,17 @@ void CheckInterruptedBlendDeadlines()
         animation.GetAttachmentOverlayMatrix(1, after);
         Require(std::abs(before.m02 - after.m02 - 20.0f) < 0.001f,
             "Attachment reused stale data from an edited final-frame base pose");
+
+        constexpr auto duration = 1ms + 7ns;
+        const auto now = animation.mStartTimeNs + animation.mFrameAgeNs;
+        animation.PlayReanim({0, 2}, REANIM_LOOP, duration, 12.0f);
+        const auto& precise = animation.mTrackInstances[1];
+        Require(precise.mBlendDurationNs == 1'000'007 && precise.mBlendEndTimeNs == now + 1'000'007,
+            "Animation blend lost sub-millisecond precision");
+        animation.UpdateAt(now + 1'000'006, 1'000'006);
+        Require(precise.mBlendEndTimeNs != 0, "Animation blend ended one nanosecond early");
+        animation.UpdateAt(now + 1'000'007, 1);
+        Require(!precise.mBlendEndTimeNs, "Animation blend did not end at its deadline");
     }
 }
 
@@ -1649,7 +1662,7 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     Require((first->mStartTimeNs + first->mFrameAgeNs)==start && (second->mStartTimeNs + second->mFrameAgeNs)==start,
         "Explicit animation creation read a holder clock");
     for (auto* animation:{first,second})
-        animation->PlayReanim(ReanimActions::Common::anim_idle(animation->mReanimationType),REANIM_LOOP,0,12);
+        animation->PlayReanim(ReanimActions::Common::anim_idle(animation->mReanimationType),REANIM_LOOP,0ms,12);
     for (const std::int64_t elapsed:{17'123'457LL,321'987'654LL,2'345'678'901LL})
     {
         const auto previous=first->SamplePlayback().phaseNs;
@@ -1700,7 +1713,7 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
         "Switching back to a differently based visual clock changed phase");
     // v5 blend time is an absolute owner-clock deadline, not a per-step
     // counter. Repeated draws/updates at one time cannot consume it twice.
-    first->StartBlend(25);
+    first->StartBlend(250ms);
     int blendTrack=-1;
     for(int i=0;i<first->Definition()->mTracks.count;++i)
         if(first->mTrackInstances[i].mBlendEndTimeNs!=0){blendTrack=i;break;}
@@ -1721,14 +1734,14 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     Require(blend.mBlendEndTimeNs==0,"Inactive blend revived after backward rebase");
     // Interrupt a reverse blend between keys. The new blend must begin at
     // the displayed pose, including the previous transition still in flight.
-    first->PlayReanim(ReanimActions::Common::anim_idle(first->mReanimationType), REANIM_LOOP, 20, -12.0f);
+    first->PlayReanim(ReanimActions::Common::anim_idle(first->mReanimationType), REANIM_LOOP, 200ms, -12.0f);
     first->Advance(43'000'000);
     const auto switchTime = first->mStartTimeNs + first->mFrameAgeNs;
     const auto tracks = first->Definition()->mTracks.count;
     std::vector<ReanimatorTransform> poses(tracks);
     for (int i = 0; i < tracks; ++i)
         first->GetCurrentTransform(i, &poses[i]);
-    first->PlayReanim(ReanimActions::Common::anim_idle(first->mReanimationType), REANIM_PLAY_ONCE_AND_HOLD, 10, 8.0f);
+    first->PlayReanim(ReanimActions::Common::anim_idle(first->mReanimationType), REANIM_PLAY_ONCE_AND_HOLD, 100ms, 8.0f);
     Require(first->mStartTimeNs == switchTime && first->mFrameAgeNs == 0 && first->mCurrentFrame == 0,
         "Switching from reverse playback moved the owner clock");
     for (int i = 0; i < tracks; ++i)
@@ -1882,7 +1895,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
     {
         sunflower=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_SUNFLOWER,
             clocks.mVisualTimeNs);
-        sunflower->PlayReanim(ReanimActions::SunFlower::anim_idle,REANIM_LOOP,0,12);
+        sunflower->PlayReanim(ReanimActions::SunFlower::anim_idle,REANIM_LOOP,0ms,12);
         sunflower->AttachToAnotherReanimation(movie,ReanimTrackId::Words);
     }
     credits.mBlinkCountdown.Arm(credits.mBlinkTimeNs, 0);
@@ -3044,7 +3057,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
         {
             board.AddPickup(plant->mX+150,plant->mY,PICKUP_GOLD,PICKUP_MOTION_TOSS);
             plant->mState=STATE_MAGNETSHROOM_SUCKING;
-            plant->PlayBodyReanim(0,ReanimActions::GoldMagnet::anim_attract,REANIM_PLAY_ONCE_AND_HOLD,20,12);
+            plant->PlayBodyReanim(0,ReanimActions::GoldMagnet::anim_attract,REANIM_PLAY_ONCE_AND_HOLD,200ms,12);
         }
         const auto duration=seed==SEED_COBCANNON?90'000'000'000ULL:seed==SEED_POTATOMINE?20'000'000'000ULL:
             (seed==SEED_GRAVEBUSTER||seed==SEED_GOLD_MAGNET)?8'000'000'000ULL:4'000'000'000ULL;
@@ -3107,7 +3120,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
             // Recreate the persisted zero-countdown/held-terminal combination
             // from the reported checkpoint, independently of zombie updates.
             plant->mState=STATE_COBCANNON_FIRING;plant->mShootingEndTimeNs=0;plant->mStateCountdown.Arm(0, 0);
-            plant->PlayBodyReanim(board.mLevelTimeNs,ReanimActions::Plant::anim_shooting(GetPlantDefinition(plant->mSeedType).mReanimationType),REANIM_PLAY_ONCE_AND_HOLD,0,12);
+            plant->PlayBodyReanim(board.mLevelTimeNs,ReanimActions::Plant::anim_shooting(GetPlantDefinition(plant->mSeedType).mReanimationType),REANIM_PLAY_ONCE_AND_HOLD,0ms,12);
             auto* held=app.ReanimationGet(plant->mBodyReanimID);
             held->Seek(1,1);held->mLoopCount=1;
             const auto projectilesBefore=board.mProjectiles.Size();
@@ -4061,7 +4074,7 @@ void CollisionIndexRuntime(TestApp& app)
     Require(gold->IsAGoldMagnetAboutToSuck(0), "Active gold magnet missed after rebuild");
     auto* otherGold = board.NewPlant(0, 1, SEED_GOLD_MAGNET, SEED_NONE);
     Require(otherGold->IsAGoldMagnetAboutToSuck(0), "Second gold magnet ignored the global gate");
-    gold->PlayBodyReanim(0, ReanimActions::GoldMagnet::anim_attract, REANIM_PLAY_ONCE_AND_HOLD, 20, 12);
+    gold->PlayBodyReanim(0, ReanimActions::GoldMagnet::anim_attract, REANIM_PLAY_ONCE_AND_HOLD, 200ms, 12);
 
     app.ReanimationGet(gold->mBodyReanimID)->SeekRatio(0.51f);
     Require(!otherGold->IsAGoldMagnetAboutToSuck(0), "Second gold magnet stayed blocked after half-cycle");
@@ -4799,7 +4812,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         if (type == ZOMBIE_NEWSPAPER)
         {
             zombie->mZombiePhase = PHASE_NEWSPAPER_MADDENING;
-            zombie->PlayZombieReanim(0, ReanimActions::Zombie_paper::anim_gasp, REANIM_PLAY_ONCE_AND_HOLD, 0, 8.0f);
+            zombie->PlayZombieReanim(0, ReanimActions::Zombie_paper::anim_gasp, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 8.0f);
         }
         body->SeekRatio(0.4375f);
         const auto track = type == ZOMBIE_NEWSPAPER ? ReanimTrackId::anim_head_look :
@@ -4835,7 +4848,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         giant->mX=700;giant->mRootBindingGeneration=0;
         giant->mBodyHealth=giant->mBodyMaxHealth/2-100;
         giant->mZombiePhase=PHASE_GARGANTUAR_THROWING;
-        giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_throw,REANIM_PLAY_ONCE_AND_HOLD,0,24.f);
+        giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_throw,REANIM_PLAY_ONCE_AND_HOLD,0ms,24.f);
         auto* animation=app.ReanimationGet(giant->mBodyReanimID);
         bool armed=false,applied=false,retried=false,finishedFirst=false;
         int imps=0;
@@ -4882,7 +4895,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         giant->mX=float(target->mX);giant->mRootBindingGeneration=0;
         Require(giant->FindPlantTarget(ATTACKTYPE_CHEW)==target,"ICE4 fixture wallnut is outside the real smash target rectangle");
         giant->mZombiePhase=PHASE_GARGANTUAR_SMASHING;
-        giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_smash,REANIM_PLAY_ONCE_AND_HOLD,0,16.f);
+        giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_smash,REANIM_PLAY_ONCE_AND_HOLD,0ms,16.f);
         auto* animation=app.ReanimationGet(giant->mBodyReanimID);
         bool armed=false,applied=false,retried=false,finishedFirst=false;
         constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
@@ -5333,7 +5346,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         second->mBoss->mFireballRow = 3;
         second->BossHeadSpitContact(0, 0, 0);
         auto* iceball = app.ReanimationGet(second->mBoss->mBossFireBallReanimID);
-        iceball->PlayReanim(ReanimActions::Zombie_boss_iceball::anim_role, REANIM_LOOP, 0, 2.0f);
+        iceball->PlayReanim(ReanimActions::Zombie_boss_iceball::anim_role, REANIM_LOOP, 0ms, 2.0f);
         const auto secondBall = draw();
         const auto iceballId = second->mBoss->mBossFireBallReanimID;
         second->mBoss->mBossFireBallReanimID = REANIMATIONID_NULL;
@@ -5345,7 +5358,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         first->mBoss->mFireballRow = 1;
         first->BossHeadSpitContact(0, 0, 0);
         auto* fireball = app.ReanimationGet(first->mBoss->mBossFireBallReanimID);
-        fireball->PlayReanim(ReanimActions::Zombie_boss_fireball::anim_role, REANIM_LOOP, 0, 2.0f);
+        fireball->PlayReanim(ReanimActions::Zombie_boss_fireball::anim_role, REANIM_LOOP, 0ms, 2.0f);
         const auto bothBalls = draw();
         Require(secondBall != bothBalls, "The first Boss's fireball was lost while the second Boss had a ball");
         second->mBoss->mBossFireBallReanimID = REANIMATIONID_NULL;
@@ -7475,13 +7488,13 @@ void GardenRulesRuntime(TestApp& app)
                 Plant* highlighted=nullptr;for (unsigned poolCursor = 0; board.mPlants.IterateLive(poolCursor, highlighted); ) highlighted->mHighlighted=false;
                 snail->mPosX=400;snail->mPosY=300;snail->mGoalX=450;snail->mGoalY=300;
                 snail->mTrail->count=0;
-                if(state==GRIDITEM_STINKY_SLEEPING) garden.StinkyFinishFallingAsleep(snail,0);
+                if(state==GRIDITEM_STINKY_SLEEPING) garden.StinkyFinishFallingAsleep(snail,0ms);
                 else {
                     snail->mGridItemState=state;
                     snailAnimation->PlayReanim(state==GRIDITEM_STINKY_TURNING_LEFT||state==GRIDITEM_STINKY_TURNING_RIGHT?
                         ReanimActions::Stinky::turn:ReanimActions::Stinky::anim_crawl,
                         state==GRIDITEM_STINKY_TURNING_LEFT||state==GRIDITEM_STINKY_TURNING_RIGHT?
-                            REANIM_PLAY_ONCE_AND_HOLD:REANIM_LOOP,0,6.0f);
+                            REANIM_PLAY_ONCE_AND_HOLD:REANIM_LOOP,0ms,6.0f);
                 }
                 snail->mHighlighted=true;
                 const int beforeChocolate=profile.mPurchases[STORE_ITEM_CHOCOLATE];
@@ -11300,9 +11313,9 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     PottedGiftPickupRuntime(app,board);
     auto& holder=*effects.mReanimationHolder;
     auto* background=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
-    background->PlayReanim(ReanimActions::Common::anim_idle(background->mReanimationType),REANIM_LOOP,0,12);
+    background->PlayReanim(ReanimActions::Common::anim_idle(background->mReanimationType),REANIM_LOOP,0ms,12);
     auto* battle=app.AddReanimation(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
-    battle->PlayReanim(ReanimActions::Common::anim_idle(battle->mReanimationType),REANIM_LOOP,0,12);
+    battle->PlayReanim(ReanimActions::Common::anim_idle(battle->mReanimationType),REANIM_LOOP,0ms,12);
     holder.TakeForOwner(*battle);
     auto& render=*app.mDDInterface->mRenderInterface;
     Image* target=render.CreateRenderImage(800,600);

@@ -348,8 +348,16 @@ an extra Flush. Other backend resource representations are unchanged.
 
 Each 32-byte `ReanimatorSourceTransform` stores a 16-bit `mImageSlot`.
 The compiler resolves the inherited image and discrete cell into this base
-index. A nonzero base plus the track's selected option addresses a 36-byte
-`ReanimRegion` with UVs, logical size, pivot and original canvas size.
+index. A nonzero base plus the track's selected option addresses a 32-byte
+`ReanimRegion` with UVs, trimmed logical size and two signed floating-point
+offsets from the authored origin to the top-left corner. With
+`bake_sprite_pivots(2)`, generated constexpr arrays call
+`CropReanimRegion(canvas, left, top, right, bottom)`. The four signed
+margins may include half pixels. The resulting logical dimensions must be
+integral. UVs already describe the packed tile and pass through unchanged.
+Named sprites carry their original canvas as a constexpr value. Dynamic
+track positioning and Credits clipping use `CanvasFor` with the base slot.
+Only cropped base slots need a generated canvas override.
 The temporary interpolated `ReanimatorTransform` carries the same base
 in a 32-bit field. The original cell value still controls visibility and animation behavior.
 Particle definitions contain ordered independent images:

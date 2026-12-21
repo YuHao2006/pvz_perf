@@ -161,7 +161,7 @@ inline void CheckStepActorEvents(LawnApp& app)
             zombie->mZombieAttackRect=Rect(0,0,80,120);
             zombie->mZombiePhase=type==ZOMBIE_POLEVAULTER?PHASE_POLEVAULTER_IN_VAULT:PHASE_DOLPHIN_IN_JUMP;
             zombie->PlayZombieReanim(0,type==ZOMBIE_POLEVAULTER?ReanimActions::Zombie_polevaulter::anim_jump:ReanimActions::Zombie_dolphinrider::anim_dolphinjump,
-                REANIM_PLAY_ONCE_AND_HOLD,0,24.0f);
+                REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},24.0f);
             if(blocked)require(zombie->FindPlantTarget(ATTACKTYPE_VAULT)==target,
                 "Large-step jump fixture failed to align its Tall-nut target");
             auto* animation=app.ReanimationGet(zombie->mBodyReanimID);
@@ -195,7 +195,7 @@ inline void CheckStepActorEvents(LawnApp& app)
         Board board(&app);initialize(board);
         auto* giant=board.AddZombieInRow(ZOMBIE_GARGANTUAR,2,0);
         giant->mZombiePhase=PHASE_ZOMBIE_DYING;
-        giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_death,REANIM_PLAY_ONCE_AND_HOLD,0,14.0f);
+        giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);
         auto* animation=app.ReanimationGet(giant->mBodyReanimID);
         const auto now=interval(board,*animation,.88f,.995f);
         giant->UpdateDeath(now,now,now);

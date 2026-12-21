@@ -1,5 +1,6 @@
 #pragma once
 #include "Sexy.TodLib/generated/ReanimDrawing.h"
+#include <chrono>
 #include <span>
 #include <stdexcept>
 #include <algorithm>
@@ -458,11 +459,11 @@ public:
     bool                            ZombieNotWalking(std::int64_t ownerNowNs);
     [[nodiscard]] Zombie*                         FindZombieTarget();
     [[nodiscard]] Zombie*                         FindBiteTargetInRow();
-    /*inline*/ void                 PlayZombieReanim(std::int64_t ownerNowNs, ReanimAction range, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate);
+    /*inline*/ void                 PlayZombieReanim(std::int64_t ownerNowNs, ReanimAction range, ReanimLoopType theLoopType, std::chrono::nanoseconds blendDuration, float theAnimRate);
     void                            UpdateZombieBackupDancer(std::int64_t ownerNowNs);
     ZombiePhase                     GetDancerPhase(std::int64_t ownerNowNs);
     bool                            IsMovingAtChilledSpeed(std::int64_t ownerNowNs);
-    void                            StartWalkAnim(std::int64_t ownerNowNs, int theBlendTime);
+    void                            StartWalkAnim(std::int64_t ownerNowNs, std::chrono::nanoseconds blendDuration);
     Reanimation*                    AddAttachedReanim(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int thePosX, int thePosY, ReanimationType theReanimType);
     void                            DragUnder(std::int64_t ownerNowNs);
     static void                     SetupBodyAppearance(Reanimation* aReanim, ZombieType theZombieType);

@@ -9,6 +9,9 @@
 #include "System/ReanimationLawn.h"
 #include "Sexy.TodLib/TodFoley.h"
 #include "Sexy.TodLib/Reanimator.h"
+#include <chrono>
+
+using namespace std::chrono_literals;
 
 //0x458000
 void LawnMower::LawnMowerInitialize(int theRow)
@@ -110,7 +113,7 @@ void LawnMower::UpdatePool()
         {
             this->mAltitude = 0.0f;
             this->mMowerHeight = MowerHeight::MOWER_HEIGHT_IN_POOL;
-            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_water, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
+            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_water, ReanimLoopType::REANIM_LOOP, 0ms, 0.0f);
         }
         break;
     }
@@ -130,7 +133,7 @@ void LawnMower::UpdatePool()
                 BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
                 ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(this->mBoard->mLevelTimeNs));
             this->mApp->PlayFoley(FoleyType::FOLEY_PLANT_WATER);
-            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_land, ReanimLoopType::REANIM_LOOP, 0, 0.0f);
+            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_land, ReanimLoopType::REANIM_LOOP, 0ms, 0.0f);
         }
         break;
     }
@@ -151,7 +154,7 @@ void LawnMower::UpdatePool()
 
     if (mMowerHeight == MowerHeight::MOWER_HEIGHT_IN_POOL && aMowerReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aMowerReanim->mLoopCount > 0)
     {
-        aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_water, ReanimLoopType::REANIM_LOOP, 10, 35.0f);
+        aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_water, ReanimLoopType::REANIM_LOOP, 100ms, 35.0f);
     }
 }
 
@@ -174,12 +177,12 @@ void LawnMower::MowZombie(Zombie* theZombie)
         if (mMowerHeight == MowerHeight::MOWER_HEIGHT_IN_POOL)
         {
             Reanimation* aMowerReanim = mApp->ReanimationGet(mReanimID);
-            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_suck, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 35.0f);
+            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_suck, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 100ms, 35.0f);
         }
         else
         {
             Reanimation* aMowerReanim = mApp->ReanimationGet(mReanimID);
-            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_landsuck, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 10, 35.0f);
+            aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_landsuck, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 100ms, 35.0f);
         }
 
         theZombie->DieWithLoot(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));

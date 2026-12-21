@@ -483,8 +483,8 @@ NewLawnButton* MakeNewButton(int theId, ButtonListener* theListener, const SexyS
 	aButton->mLabel = theText;
 
 	aButton->mNormalSprite = normalSprite;
-    aButton->mWidth = normalSprite ? normalSprite->Region().mCanvasWidth : theImageNormal->mWidth;
-	aButton->mHeight = normalSprite ? normalSprite->Region().mCanvasHeight : theImageNormal->mHeight;
+    aButton->mWidth = normalSprite ? normalSprite->canvas.width : theImageNormal->mWidth;
+	aButton->mHeight = normalSprite ? normalSprite->canvas.height : theImageNormal->mHeight;
 	aButton->mButtonImage = theImageNormal;
 	aButton->mDownImage = theImageDown;
 	aButton->mOverImage = theImageOver;

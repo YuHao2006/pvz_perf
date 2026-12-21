@@ -525,7 +525,7 @@ void TodBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform,
 }
 
 void TodBltMatrix(Graphics* g, const TextureSource& texture, const SexyMatrix3& transform,
-	const Rect& clip, const Color& color, int drawMode, const TextureRegion& source)
+	const Rect& clip, const Color& color, int drawMode, const TextureRegion& source, bool center)
 {
 	if (clip.mWidth <= 0 || clip.mHeight <= 0) return;
 	if (!g->mDestImage || !g->mDestImage->IsGpuDrawTarget())
@@ -538,7 +538,7 @@ void TodBltMatrix(Graphics* g, const TextureSource& texture, const SexyMatrix3& 
 	gTodTriangleDrawAdditive = drawMode == Graphics::DRAWMODE_ADDITIVE;
 	try {
 		render.BltTransformed(texture, effectiveClip, color, drawMode, source,
-			transform, 0.0f, 0.0f, true);
+			transform, 0.0f, 0.0f, center);
 	} catch (...) {
 		gTodTriangleDrawAdditive = false;
 		throw;

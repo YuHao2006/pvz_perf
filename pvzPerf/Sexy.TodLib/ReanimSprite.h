@@ -2,13 +2,30 @@
 
 #include "graphics/TextureSource.h"
 #include "graphics/TextureRegion.h"
-#include <cstdint>
 
-// The compiler resolves each appearance against the base slot before drawing.
+// Signed distances from the authored origin to the trimmed top-left corner.
 struct ReanimRegion : Sexy::TextureRegion {
-    float mCenterX = mWidth * 0.5f, mCenterY = mHeight * 0.5f;
-    std::uint16_t mCanvasWidth = static_cast<std::uint16_t>(mWidth);
-    std::uint16_t mCanvasHeight = static_cast<std::uint16_t>(mHeight);
+    float mOffsetX = 0, mOffsetY = 0;
+};
+
+// UVs already address the trimmed atlas tile. Margins are signed logical
+// distances on the base canvas, including any variant alignment.
+constexpr ReanimRegion CropReanimRegion(Sexy::TextureRegion canvas,
+    float left, float top, float right, float bottom)
+{
+    const float width = canvas.mWidth - left - right;
+    const float height = canvas.mHeight - top - bottom;
+    if (width < 0 || height < 0 || width != int(width) || height != int(height))
+        throw "Reanim crop must yield nonnegative integral dimensions";
+    canvas.mWidth = int(width);
+    canvas.mHeight = int(height);
+    return {canvas, left, top};
+}
+
+struct ReanimCanvas {
+    int width, height;
+    constexpr float CenterX() const { return width * 0.5f; }
+    constexpr float CenterY() const { return height * 0.5f; }
 };
 
 namespace Sexy { class Graphics; }
@@ -17,11 +34,14 @@ namespace Sexy { class Graphics; }
 struct ReanimSprite {
     unsigned definition;
     unsigned slot;
-    std::uint16_t left = 0, top = 0;
+    ReanimCanvas canvas;
 
     const ReanimRegion& Region() const;
     Sexy::TextureSource Texture() const;
     void Draw(Sexy::Graphics* g, int x, int y) const;
     void DrawScaled(Sexy::Graphics* g, float x, float y, float sx, float sy) const;
-    void DrawCenterScaled(Sexy::Graphics* g, float x, float y, float sx, float sy) const;
+    void DrawCenterScaled(Sexy::Graphics* g, float x, float y, float sx, float sy) const
+    {
+        DrawScaled(g, x + canvas.CenterX() * (1 - sx), y + canvas.CenterY() * (1 - sy), sx, sy);
+    }
 };

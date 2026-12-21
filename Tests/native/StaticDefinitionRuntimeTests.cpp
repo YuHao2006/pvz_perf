@@ -20,6 +20,7 @@
 #include "SexyAppFramework/imagelib/ImageLib.h"
 #include "LawnApp.h"
 #include "Resources.h"
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -38,6 +39,8 @@
 #include <random>
 #include <limits>
 #include "ActorFloatRuntimeChecks.h"
+
+using namespace std::chrono_literals;
 
 // Replace only the real game's entry point; all application/rendering objects
 // and generated definition objects come from the existing production build.
@@ -854,7 +857,7 @@ void ReanimationIntegerPlayback()
     using I = std::int64_t;
     const auto initialize = [](Reanimation& animation, ReanimLoopType loop, float rate, I nowNs = 0) {
         animation.ReanimationInitializeType(0, 0, ReanimationType::REANIM_STINKY, nowNs);
-        animation.PlayReanim(ReanimActions::Stinky::anim_crawl, loop, 0, rate);
+        animation.PlayReanim(ReanimActions::Stinky::anim_crawl, loop, 0ms, rate);
         animation.Seek(337);
     };
     for (const auto rate : {8.0f, -8.0f, 13.3072289f})
@@ -864,7 +867,7 @@ void ReanimationIntegerPlayback()
         animation.Advance(17'123'457);
         const auto now = animation.mStartTimeNs + animation.mFrameAgeNs;
         Require(animation.mFrameAgeNs != 0, "Action switch fixture needs an in-frame remainder");
-        animation.PlayReanim(ReanimActions::Stinky::anim_crawl, REANIM_PLAY_ONCE_AND_HOLD, 0, rate);
+        animation.PlayReanim(ReanimActions::Stinky::anim_crawl, REANIM_PLAY_ONCE_AND_HOLD, 0ms, rate);
         const auto phase = animation.SamplePlayback().phaseNs;
         Require(animation.mStartTimeNs + animation.mFrameAgeNs == now,
             "Action switch added the previous keyframe remainder to the owner timestamp");

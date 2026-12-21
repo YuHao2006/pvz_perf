@@ -2,6 +2,9 @@
 #include "ImageReadback.h"
 
 #include "GpuBackend.h"
+#if defined(PVZ_VULKAN_RECTANGLES)
+#include "GpuRectangle.h"
+#endif
 #include "TextureSource.h"
 
 #include "Common.h"
@@ -86,6 +89,10 @@ public:
 	void					PopTransform();
 	
 	bool					PreDraw();
+#if defined(PVZ_VULKAN_RECTANGLES)
+    void DrawRectangle(GpuRectangle& rectangle, const TextureSource& source, const Rect* clip,
+                       const Color& color, int drawMode, bool alternateDiagonal);
+#endif
     void ResizeScene(int width, int height);
 	[[nodiscard("caller owns the returned Image")]]
 	Image* CreateRenderImage(int width, int height);

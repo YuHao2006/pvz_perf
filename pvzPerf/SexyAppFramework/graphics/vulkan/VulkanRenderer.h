@@ -1,6 +1,9 @@
 #pragma once
 
 #include "VulkanContext.h"
+#if !defined(PVZ_VULKAN_LEGACY) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT) && !defined(PVZ_VULKAN_SEPARATE_BLEND_TEST)
+#define PVZ_VULKAN_RECTANGLES 1
+#endif
 #include "VulkanHdr.h"
 #include "VulkanViewport.h"
 #include "VulkanScalePipeline.h"
@@ -21,6 +24,7 @@ using VulkanVertex = GpuVertex;
 using VulkanBlend = GpuBlend;
 struct VulkanTexture;
 struct GpuTexturedQuad;
+struct GpuRectangle;
 using VulkanFontGlyph = GpuFontGlyph;
 using VulkanImageOperation = GpuImageOperation;
 using VulkanImageProcessing = GpuImageProcessing;
@@ -166,6 +170,9 @@ public:
 
 #if !defined(PVZ_VULKAN_LEGACY) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
     void SubmitTexturedQuad(const GpuTexturedQuad&, VulkanTexture*, VulkanBlend, const VulkanClip*);
+#endif
+#if defined(PVZ_VULKAN_RECTANGLES)
+    void SubmitRectangle(const GpuRectangle&, VulkanTexture*, VulkanBlend, const VulkanClip*);
 #endif
     void SubmitPool(VulkanTexture* texture, const GpuPoolParams& params);
     void SavePipelineCache();

@@ -1,6 +1,7 @@
 #pragma once
 #include "GameConstants.h"
 #include "GridItem.h"
+#include <chrono>
 #include <time.h>
 #include <span>
 #include <cstdint>
@@ -107,7 +108,7 @@ public:
     static SeedType         PickRandomSeedType();
     void                    StinkyWakeUp(GridItem* theStinky);
     void                    StinkyStartFallingAsleep(GridItem* theStinky);
-    void                    StinkyFinishFallingAsleep(GridItem* theStinky, int theBlendTime);
+    void                    StinkyFinishFallingAsleep(GridItem* theStinky, std::chrono::nanoseconds blendDuration);
     void                    AdvanceCrazyDaveDialog();
     void                    LeaveGarden();
     bool                    CanDropChocolate();

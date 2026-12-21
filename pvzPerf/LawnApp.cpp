@@ -66,6 +66,8 @@
 #include "widget/Dialog.h"
 #include "SexyAppFramework/resource.h"
 
+using namespace std::chrono_literals;
+
 bool gIsPartnerBuild = false; // GOTY @Patoke: 0x729659
 static bool gSlowMo = false;  //0x6A9EAA
 static bool gFastMo = false;  //0x6A9EAB
@@ -2723,7 +2725,7 @@ void LawnApp::CrazyDaveEnter()
 	aCrazyDaveReanim->mReanimationHolder->TakeForOwner(*aCrazyDaveReanim);
 	aCrazyDaveReanim->SetBasePoseFromAnim(ReanimActions::CrazyDave::anim_idle_handing);
 	mCrazyDaveReanimID = ReanimationGetID(aCrazyDaveReanim);
-	aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24.0f);
+	aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 
 	mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_ENTERING;
 	mCrazyDaveMessageIndex = -1;
@@ -2766,7 +2768,7 @@ void LawnApp::CrazyDaveLeave()
 			CrazyDaveDoneHanding();
 		}
 
-		aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_leave, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 24.0f);
+		aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_leave, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 24.0f);
 		aCrazyDaveReanim->SetVariantOptionAt(ReanimTracks::CrazyDave::Dave_mouths, 0);
 
 		mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_LEAVING;
@@ -2831,7 +2833,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 	{
 		if (doHanding)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 50, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
 			if (doSound)
 			{
@@ -2853,7 +2855,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		}
 		else if (theMetadata.talkAction == DaveTalkAction::Shake)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_crazy, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 50, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_crazy, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 500ms, 12.0f);
 
 			if (doSound)
 			{
@@ -2864,7 +2866,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		}
 		else if (theMetadata.talkAction == DaveTalkAction::Scream)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_smalltalk, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 50, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_smalltalk, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 500ms, 12.0f);
 
 			if (doSound)
 			{
@@ -2875,7 +2877,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		}
 		else if (theMetadata.talkAction == DaveTalkAction::Scream2)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_mediumtalk, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 50, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_mediumtalk, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 500ms, 12.0f);
 
 			if (doSound)
 			{
@@ -2886,10 +2888,10 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		}
 		else if (theMetadata.showItem == DaveShowItem::Wallnut)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 50, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
 			Reanimation* aWallnutReanim = AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, mEffectSystem->mReanimationHolder->mVisualTimeNs);
-			aWallnutReanim->PlayReanim(ReanimActions::Wallnut::anim_idle, ReanimLoopType::REANIM_LOOP, 0, 12.0f);
+			aWallnutReanim->PlayReanim(ReanimActions::Wallnut::anim_idle, ReanimLoopType::REANIM_LOOP, 0ms, 12.0f);
 
 			AttachEffect* aAttachEffect = aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aWallnutReanim, 100.0f, 393.0f, 2);
 			if (aAttachEffect)
@@ -2909,10 +2911,10 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		}
 		else if (theMetadata.showItem == DaveShowItem::Hammer)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 50, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
 			Reanimation* aHammerReanim = AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_HAMMER, mEffectSystem->mReanimationHolder->mVisualTimeNs);
-			aHammerReanim->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24.0f);
+			aHammerReanim->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aHammerReanim->Seek(1000);
 
 			AttachEffect* aAttachEffect = aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aHammerReanim, 62.0f, 445.0f, 2);
@@ -2933,10 +2935,10 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		}
 		else if (theMetadata.showItem == DaveShowItem::Fertilizer)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 50, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
 			Reanimation* aFertilizerReanim = AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, mEffectSystem->mReanimationHolder->mVisualTimeNs);
-			aFertilizerReanim->PlayReanim(ReanimActions::ZenGarden_fertilizer::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24.0f);
+			aFertilizerReanim->PlayReanim(ReanimActions::ZenGarden_fertilizer::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aFertilizerReanim->ApplyRate(0.0f);
 
 			aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aFertilizerReanim, 102.0f, 412.0f, 2);
@@ -2951,10 +2953,10 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		}
 		else if (theMetadata.showItem == DaveShowItem::TreeFood)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 50, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
 			Reanimation* aTreeFoodReanim = AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_TREEOFWISDOM_TREEFOOD, mEffectSystem->mReanimationHolder->mVisualTimeNs);
-			aTreeFoodReanim->PlayReanim(ReanimActions::TreeFood::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24.0f);
+			aTreeFoodReanim->PlayReanim(ReanimActions::TreeFood::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aTreeFoodReanim->ApplyRate(0.0f);
 
 			aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aTreeFoodReanim, 102.0f, 412.0f, 2);
@@ -2969,10 +2971,10 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		}
 		else if (theMetadata.showItem == DaveShowItem::Moneybag)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 50, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
 			Reanimation* aMoneyBagReanim = AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, mEffectSystem->mReanimationHolder->mVisualTimeNs);
-			aMoneyBagReanim->PlayReanim(ReanimActions::ZenGarden_fertilizer::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24.0f);
+			aMoneyBagReanim->PlayReanim(ReanimActions::ZenGarden_fertilizer::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aMoneyBagReanim->ApplyRate(0.0f);
 			aMoneyBagReanim->SetVariantOption(ReanimTrackId::bag, ReanimOptions::ZenGarden_fertilizer::bag::MONEYBAG);
 
@@ -2995,7 +2997,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 			const auto aWordsCount = UiTextVisibleLength(theMessage);
 			if (aWordsCount < 23)
 			{
-				aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_smalltalk, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 50, 12.0f);
+				aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_smalltalk, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 500ms, 12.0f);
 
 				if (doSound)
 				{
@@ -3006,7 +3008,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 			}
 			else if (aWordsCount < 52)
 			{
-				aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_mediumtalk, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 50, 12.0f);
+				aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_mediumtalk, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 500ms, 12.0f);
 
 				if (doSound)
 				{
@@ -3017,7 +3019,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 			}
 			else
 			{
-				aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_blahblah, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 50, 12.0f);
+				aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_blahblah, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 500ms, 12.0f);
 
 				if (doSound)
 				{
@@ -3045,12 +3047,12 @@ void LawnApp::CrazyDaveStopTalking()
 	aCrazyDaveReanim->SetVariantOptionAt(ReanimTracks::CrazyDave::Dave_mouths, 0);
 	if (mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_HANDING_TALKING && !aDoneHanding)
 	{
-		aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_idle_handing, ReanimLoopType::REANIM_LOOP, 20, 12.0f);
+		aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_idle_handing, ReanimLoopType::REANIM_LOOP, 200ms, 12.0f);
 		mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_HANDING_IDLING;
 	}
 	else if (mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_TALKING || mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_HANDING_TALKING)
 	{
-		aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_idle, ReanimLoopType::REANIM_LOOP, 20, 12.0f);
+		aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_idle, ReanimLoopType::REANIM_LOOP, 200ms, 12.0f);
 		mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_IDLING;
 	}
 
@@ -3071,7 +3073,7 @@ void LawnApp::UpdateCrazyDave()
 	{
 		if (aCrazyDaveReanim->mLoopCount > 0)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_idle, ReanimLoopType::REANIM_LOOP, 20, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_idle, ReanimLoopType::REANIM_LOOP, 200ms, 12.0f);
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_IDLING;
 		}
 	}
@@ -3079,7 +3081,7 @@ void LawnApp::UpdateCrazyDave()
 	{
 		if (aCrazyDaveReanim->mLoopCount > 0)
 		{
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_idle_handing, ReanimLoopType::REANIM_LOOP, 20, 12.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_idle_handing, ReanimLoopType::REANIM_LOOP, 200ms, 12.0f);
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_HANDING_IDLING;
 		}
 	}

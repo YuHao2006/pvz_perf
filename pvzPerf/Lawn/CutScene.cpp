@@ -29,7 +29,10 @@
 #include "widget/WidgetManager.h"
 #include "widget/WidgetLifetimeHold.h"
 #include "misc/FrameTiming.h"
+#include <chrono>
 #include <algorithm>
+
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -1773,7 +1776,7 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 		if (mApp->IsFinalBossLevel() && mApp->IsAdventureMode())
 		{
 			Reanimation* aCrazyDaveReanim = mApp->ReanimationTryToGet(mApp->mCrazyDaveReanimID);
-			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_grab, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 18.0f);
+			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_grab, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 18.0f);
 
 			mApp->mMusic->FadeOut(50);
 			if (!theJustSkipping)

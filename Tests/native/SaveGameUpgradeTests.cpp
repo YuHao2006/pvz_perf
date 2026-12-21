@@ -20,6 +20,7 @@
 #include "SexyAppFramework/misc/ResourceManager.h"
 #include "SexyAppFramework/paklib/PakInterface.h"
 #include "SexyAppFramework/sound/DummyMusicInterface.h"
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -33,6 +34,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+using namespace std::chrono_literals;
 
 bool FixtureCloseRequest() { return false; }
 bool (*gAppCloseRequest)() = FixtureCloseRequest;
@@ -303,7 +306,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     rootProbe->mScaleZombie = 1.3372819f;
     auto* rootAnimation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
     holder->TakeForOwner(*rootAnimation);
-    rootAnimation->PlayReanim(ReanimActions::ZombieBody::anim_walk(rootAnimation->mReanimationType), ReanimLoopType::REANIM_LOOP, 0, 13.3072289f);
+    rootAnimation->PlayReanim(ReanimActions::ZombieBody::anim_walk(rootAnimation->mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 13.3072289f);
     Require(rootAnimation->mPeriodNs > 2'000'003 && rootAnimation->mFramePeriodNs > 5'123'457,
         "Root save probe clip cannot straddle one cycle boundary with a small step");
     rootAnimation->Seek(rootAnimation->mPeriodNs - 2'000'003, rootAnimation->mPeriodNs);

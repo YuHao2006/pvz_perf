@@ -1,5 +1,6 @@
 #pragma once
 #include "generated/ReanimDrawing.h"
+#include <chrono>
 #include <span>
 #include <vector>
 #include "misc/SimulationTime.h"
@@ -448,7 +449,7 @@ public:
     void                            SetRootMotionRange();
     bool                            IsActionShowing(ReanimAction id);
     bool                            TrackExists(ReanimTrackId theTrackId);
-    void                            StartBlend(int theBlendTime);
+    void                            StartBlend(std::chrono::nanoseconds blendDuration);
     /*inline*/ void                 SetShakeOverride(ReanimTrackId theTrackId, float theShakeAmount);
     static std::uint32_t            AppearanceStateCount(ReanimationType type, const ReanimatorDefinition& definition);
     std::uint32_t                   AppearanceStateCount() const;
@@ -459,6 +460,7 @@ public:
     void                            ApplyLook(ReanimLook look);
     bool                            ValidAppearance() const;
     std::uint32_t                   ImageVariant() const { return mVariant & 0xffffu; }
+    ReanimCanvas                    TrackCanvas(unsigned imageSlot) const;
     void                            GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix);
     void                            PropogateColorToAttachments();
     bool                            ShouldTriggerTimedEvent(float theEventTime);
@@ -467,7 +469,7 @@ public:
     bool                            IsTrackShowing(ReanimTrackId theTrackId);
     void                            SetTruncateDisappearingFrames(ReanimTrackId theTrackId, bool theTruncateDisappearingFrames);
     void                            SetTruncateDisappearingFramesAll(bool theTruncateDisappearingFrames);  // 全轨道（原 nullptr 重载）
-    /*inline*/ void                 PlayReanim(ReanimAction range, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate);
+    /*inline*/ void                 PlayReanim(ReanimAction range, ReanimLoopType theLoopType, std::chrono::nanoseconds blendDuration, float theAnimRate);
     void                            ReanimationDelete();
     ReanimatorTrackInstance*        GetTrackInstanceByName(ReanimTrackId theTrackId);
     void                            GetFramesForTrackIndex(int theTrackIndex, int& theFrameStart, int& theFrameCount);

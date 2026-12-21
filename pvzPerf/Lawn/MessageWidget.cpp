@@ -1,4 +1,5 @@
 #include "ReanimClock.h"
+#include <chrono>
 #include <limits>
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "Board.h"
@@ -14,6 +15,8 @@
 #include "Sexy.TodLib/TodStringFile.h"
 #include <cstdlib>
 #include <cstring>
+
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -229,7 +232,7 @@ void MessageWidget::LayoutReanimText()
 		// 创建文字的动画
 		Reanimation* aReanimText = mApp->AddReanimation(aCurPosX, aCurPosY, BoardDrawPlacement::BeforeBackdrop(), mReanimType, static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs));
 		aReanimText->mReanimationHolder->TakeForOwner(*aReanimText);
-		aReanimText->PlayReanim(ReanimActions::TextFadeOn::anim_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0.0f, 0.0f);
+		aReanimText->PlayReanim(ReanimActions::TextFadeOn::anim_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
 		mTextReanimID[aPos] = mApp->ReanimationGetID(aReanimText);
 
 		aCurPosX += aFont->CharWidth(mLabel[aPos]);  // 坐标调整至下一个文字的位置
@@ -297,7 +300,7 @@ void MessageWidget::Update(std::int64_t nowNs)
 		{
 			if (previousRemainingNs > mSlideDurationNs && remainingNs <= mSlideDurationNs)
 			{
-				aTextReanim->PlayReanim(ReanimActions::TextFadeOn::anim_leave, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
+				aTextReanim->PlayReanim(ReanimActions::TextFadeOn::anim_leave, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
 			}
 			aTextReanim->ApplyRate(TodAnimateCurveNs(0, 500'000'000,
 				(mSlideDurationNs - remainingNs) * aTextSpeed -

@@ -37,6 +37,8 @@
 #include <stdexcept>
 #include "paklib/PakInterface.h"
 
+using namespace std::chrono_literals;
+
 const ReanimRegion& ReanimSprite::Region() const
 {
     return GeneratedDefinitions::Reanimations[definition].mImageRects[slot];
@@ -50,20 +52,13 @@ TextureSource ReanimSprite::Texture() const
 void ReanimSprite::Draw(Graphics* g, int x, int y) const
 {
     const auto& r = Region();
-    DrawAtlasImage(g, Texture(), r, x + left, y + top);
+    DrawAtlasImage(g, Texture(), r, x + r.mOffsetX, y + r.mOffsetY);
 }
 
 void ReanimSprite::DrawScaled(Graphics* g, float x, float y, float sx, float sy) const
 {
     const auto& r = Region();
-    DrawAtlasImageScaled(g, Texture(), r, x + left * sx, y + top * sy, sx, sy);
-}
-
-void ReanimSprite::DrawCenterScaled(Graphics* g, float x, float y, float sx, float sy) const
-{
-    const auto& canvas = Region();
-    DrawScaled(g, x + canvas.mCanvasWidth * (1 - sx) * 0.5f,
-        y + canvas.mCanvasHeight * (1 - sy) * 0.5f, sx, sy);
+    DrawAtlasImageScaled(g, Texture(), r, x + r.mOffsetX * sx, y + r.mOffsetY * sy, sx, sy);
 }
 
 static bool ReanimFullLast(ReanimLoopType loop);
@@ -1100,8 +1095,20 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
             return false;
     }
     ReanimatorTransform aTransform;
-    InterpolatePose(aTransform, aBefore, aAfter, theFrameTime->mFraction);
-    ApplyActiveBlend(aTransform, *aTrackInstance, mStartTimeNs + mFrameAgeNs);
+    const auto now = mStartTimeNs + mFrameAgeNs;
+#if defined(PVZ_VULKAN_RECTANGLES)
+    const bool instance = aHasImage && g->mDestImage &&
+        g->mDestImage == gSexyAppBase->mDDInterface->mScreenImage &&
+        g->mDestImage->mRenderOwner->mTransformStack.empty();
+    const bool blending = aTrackInstance->mBlendEndTimeNs && aTrackInstance->mBlendEndTimeNs > now;
+    if (instance && !blending)
+        aTransform.mAlpha = FloatLerp(aBefore.mAlpha,aAfter.mAlpha,theFrameTime->mFraction);
+    else
+#endif
+    {
+        InterpolatePose(aTransform, aBefore, aAfter, theFrameTime->mFraction);
+        ApplyActiveBlend(aTransform, *aTrackInstance, now);
+    }
 
 	Color aColor = aTrackInstance->mTrackColor;
 	if (!aTrackInstance->mIgnoreColorOverride)  // 除非轨道无视动画的覆写颜色
@@ -1154,16 +1161,16 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 		aClipRect = Rect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);  // 裁剪矩形重置为屏幕矩形
 	}
 
-    float centerX, centerY;
+    float offsetX, offsetY;
     if (aHasImage)
 	{
-        centerX = aImageRect->mCenterX;
-        centerY = aImageRect->mCenterY;
+        offsetX = aImageRect->mOffsetX;
+        offsetY = aImageRect->mOffsetY;
 	}
 	else if (text)  // 如果存在字体且文本不为空
 	{
-        centerX = -text->mFont->StringWidth(text->mText) * 0.5f;
-        centerY = text->mFont->mAscent;
+        offsetX = -text->mFont->StringWidth(text->mText) * 0.5f;
+        offsetY = text->mFont->mAscent;
 	}
 	else
 	{
@@ -1178,22 +1185,27 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 		return true;
 	}
 
-    SexyMatrix3 local;
-    MatrixFromTransform(aTransform, local);
-    const float tx = local.m00 * centerX + local.m01 * centerY + local.m02;
-    const float ty = local.m10 * centerX + local.m11 * centerY + local.m12;
-    const auto& overlay = mOverlayMatrix;
     SexyMatrix3 aMatrix;
-    aMatrix.m00 = overlay.m00 * local.m00 + overlay.m01 * local.m10;
-    aMatrix.m01 = overlay.m00 * local.m01 + overlay.m01 * local.m11;
-    aMatrix.m02 = overlay.m00 * tx + overlay.m01 * ty + overlay.m02;
-    aMatrix.m10 = overlay.m10 * local.m00 + overlay.m11 * local.m10;
-    aMatrix.m11 = overlay.m10 * local.m01 + overlay.m11 * local.m11;
-    aMatrix.m12 = overlay.m10 * tx + overlay.m11 * ty + overlay.m12;
-    aMatrix.m20 = overlay.m20 * local.m00 + overlay.m21 * local.m10;
-    aMatrix.m21 = overlay.m20 * local.m01 + overlay.m21 * local.m11;
-    aMatrix.m22 = overlay.m20 * tx + overlay.m21 * ty + overlay.m22;
-	SexyMatrix3Translation(aMatrix, aTrackInstance->mShakeX + g->mTransX - 0.5f, aTrackInstance->mShakeY + g->mTransY - 0.5f);  // 轨道震动及 g 的影响
+#if defined(PVZ_VULKAN_RECTANGLES)
+    if (!instance)
+#endif
+    {
+        SexyMatrix3 local;
+        MatrixFromTransform(aTransform, local);
+        const float tx = local.m00 * offsetX + local.m01 * offsetY + local.m02;
+        const float ty = local.m10 * offsetX + local.m11 * offsetY + local.m12;
+        const auto& overlay = mOverlayMatrix;
+        aMatrix.m00 = overlay.m00 * local.m00 + overlay.m01 * local.m10;
+        aMatrix.m01 = overlay.m00 * local.m01 + overlay.m01 * local.m11;
+        aMatrix.m02 = overlay.m00 * tx + overlay.m01 * ty + overlay.m02;
+        aMatrix.m10 = overlay.m10 * local.m00 + overlay.m11 * local.m10;
+        aMatrix.m11 = overlay.m10 * local.m01 + overlay.m11 * local.m11;
+        aMatrix.m12 = overlay.m10 * tx + overlay.m11 * ty + overlay.m12;
+        aMatrix.m20 = overlay.m20 * local.m00 + overlay.m21 * local.m10;
+        aMatrix.m21 = overlay.m20 * local.m01 + overlay.m21 * local.m11;
+        aMatrix.m22 = overlay.m20 * tx + overlay.m21 * ty + overlay.m22;
+        SexyMatrix3Translation(aMatrix, aTrackInstance->mShakeX + g->mTransX - 0.5f, aTrackInstance->mShakeY + g->mTransY - 0.5f);  // 轨道震动及 g 的影响
+    }
 
 	if (aHasImage)
 	{
@@ -1220,17 +1232,45 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 			source.mSamplingFlags = (source.mSamplingFlags & ~0x30000000u) |
 				filterFlags[static_cast<int>(mFilterEffect) + 1];
 		}
-		TodBltMatrix(g, source, aMatrix, aClipRect, aColor, g->mDrawMode, aSrcRect);
-		if (mEnableExtraAdditiveDraw)
-		{
-			TodBltMatrix(g, source, aMatrix, aClipRect, aExtraAdditiveColor, Graphics::DRAWMODE_ADDITIVE, aSrcRect);
-		}
-		if (mEnableExtraOverlayDraw)
-		{
-			source.mSamplingFlags = (source.mSamplingFlags & ~0x30000000u) |
-				std::uint32_t(GpuImageColorFilter::White);
-			TodBltMatrix(g, source, aMatrix, aClipRect, aExtraOverlayColor, Graphics::DRAWMODE_NORMAL, aSrcRect);
-		}
+#if defined(PVZ_VULKAN_RECTANGLES)
+        GpuRectangle rectangle;
+        if (instance)
+        {
+            const auto pose = [](const auto& key) -> RectanglePose {
+                return {key.mTransX,key.mTransY,key.mSkewX,key.mSkewY,key.mScaleX,key.mScaleY};
+            };
+            // Interrupted blends carry a sampled pose, including half-turn angle corrections.
+            rectangle.before = blending ? pose(aTransform) : pose(aBefore);
+            rectangle.after = blending ? rectangle.before : pose(aAfter);
+            rectangle.fraction = blending ? 0.0f : theFrameTime->mFraction;
+            const auto& m = mOverlayMatrix;
+            rectangle.parent = {m.m00,m.m01,m.m02,aTrackInstance->mShakeX + g->mTransX - 0.5f,
+                                m.m10,m.m11,m.m12,aTrackInstance->mShakeY + g->mTransY - 0.5f};
+            rectangle.region = aSrcRect;
+            rectangle.left = offsetX;
+            rectangle.top = offsetY;
+        }
+#endif
+        const auto drawImage = [&](const Color& tint, int mode) {
+#if defined(PVZ_VULKAN_RECTANGLES)
+            if (instance)
+            {
+                const Rect* clip = aClipRect == Rect(0,0,BOARD_WIDTH,BOARD_HEIGHT) ? nullptr : &aClipRect;
+                g->mDestImage->mRenderOwner->DrawRectangle(rectangle,source,clip,tint,mode,clip != nullptr);
+                return;
+            }
+#endif
+            TodBltMatrix(g,source,aMatrix,aClipRect,tint,mode,aSrcRect,false);
+        };
+        drawImage(aColor,g->mDrawMode);
+        if (mEnableExtraAdditiveDraw)
+            drawImage(aExtraAdditiveColor,Graphics::DRAWMODE_ADDITIVE);
+        if (mEnableExtraOverlayDraw)
+        {
+            source.mSamplingFlags = (source.mSamplingFlags & ~0x30000000u) |
+                std::uint32_t(GpuImageColorFilter::White);
+            drawImage(aExtraOverlayColor,Graphics::DRAWMODE_NORMAL);
+        }
 	}
 	else if (text)  // 如果不存在图像但存在文本
 	{
@@ -1246,6 +1286,14 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 	return true;
 }
 
+ReanimCanvas Reanimation::TrackCanvas(unsigned imageSlot) const
+{
+    const auto& region = Definition()->mImageRects[imageSlot];
+    if (mHasCustomDefinition)
+        return {region.mWidth, region.mHeight};
+    return GeneratedDefinitions::CanvasFor(static_cast<unsigned>(mReanimationType), imageSlot, region);
+}
+
 //0x472C00
 void Reanimation::GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix)
 {
@@ -1253,14 +1301,12 @@ void Reanimation::GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix)
 	ReanimatorTransform aTransform;
 	GetCurrentTransform(theTrackIndex, &aTransform);
 	int aImageFrame = FloatRoundToInt(aTransform.mFrame);
-	const auto* aRegion = &Definition()->mImageRects[aTransform.mImageSlot];
+	const auto canvas = TrackCanvas(aTransform.mImageSlot);
 
 	theMatrix.LoadIdentity();
-	if (aRegion->mCanvasWidth != 0 && aImageFrame >= 0)
+	if (canvas.width != 0 && aImageFrame >= 0)
 	{
-		int aCelWidth = aRegion->mCanvasWidth;
-		int aCelHeight = aRegion->mCanvasHeight;
-		SexyMatrix3Translation(theMatrix, aCelWidth * 0.5f, aCelHeight * 0.5f);  // 将矩阵变换的坐标设定在贴图的中心位置
+		SexyMatrix3Translation(theMatrix, canvas.CenterX(), canvas.CenterY());
 	}
 	else if (aTransform.mFont != nullptr && aTransform.mText != nullptr)
 		SexyMatrix3Translation(theMatrix, 0.0f, aTransform.mFont->mAscent);
@@ -1625,7 +1671,7 @@ bool Reanimation::TrackExists(ReanimTrackId theTrackId)
 }
 
 //0x473310
-void Reanimation::StartBlend(int theBlendTime)
+void Reanimation::StartBlend(std::chrono::nanoseconds blendDuration)
 {
     const auto& tracks = Definition()->mTracks;
     if (!tracks.count)
@@ -1633,7 +1679,7 @@ void Reanimation::StartBlend(int theBlendTime)
 
     ReanimatorFrameTime time;
     GetFrameTime(&time);
-    const auto duration = std::max(0, theBlendTime) * 10'000'000LL;
+    const auto duration = std::max<std::int64_t>(0, blendDuration.count());
     const auto end = duration ? ReanimClock::Add(mStartTimeNs + mFrameAgeNs, duration) : 0;
     std::int64_t next = 0;
     mNextBlendTrack = 0;
@@ -2021,14 +2067,14 @@ bool Reanimation::ShouldTriggerTimedEvent(float theEventTime)
 }
 //0x473BF0
 // GOTY @Patoke: 0x478310
-void Reanimation::PlayReanim(ReanimAction range, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate)
+void Reanimation::PlayReanim(ReanimAction range, ReanimLoopType theLoopType, std::chrono::nanoseconds blendDuration, float theAnimRate)
 {
     // Validate before starting a blend or mutating the current playback.
     ValidateActionRange(*this, range);
     if (!std::isfinite(theAnimRate))
         throw std::overflow_error("nonfinite animation rate");
-	if (theBlendTime > 0)  // 当需要补间过渡时，开始混合
-		StartBlend(theBlendTime);
+	if (blendDuration > 0ns)  // 当需要补间过渡时，开始混合
+		StartBlend(blendDuration);
     // The new layer restarts playback. Only a paused animation needs to
     // carry its old period through a change of loop type.
     if (theAnimRate != 0)

@@ -36,7 +36,10 @@
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "widget/WidgetManager.h"
 #include "Widget/AchievementsWidget.h"
+#include <chrono>
 #include <stdexcept>
+
+using namespace std::chrono_literals;
 
 int gZombieWaves[NUM_LEVELS] = {  //0x6A34E8
 	4,  6,  8,  10, 8,  10, 20, 10, 20, 20,
@@ -1359,7 +1362,7 @@ int MouseDownChallengeSlotMachine(Challenge& c, int, int, int, HitResult& hit)
 	{
 		for (int i = 0; i < 3; ++i)
 			board.mSeedBank->mSeedPackets[i].SlotMachineStart();
-		c.mApp->ReanimationGet(c.mReanimChallenge)->PlayReanim(ReanimActions::SlotMachine::anim_pull, REANIM_PLAY_ONCE_AND_HOLD, 0, 36.0f);
+		c.mApp->ReanimationGet(c.mReanimChallenge)->PlayReanim(ReanimActions::SlotMachine::anim_pull, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 36.0f);
 		c.mChallengeState = STATECHALLENGE_SLOT_MACHINE_ROLLING;
 		board.SetTutorialState(TUTORIAL_SLOT_MACHINE_COMPLETED);
 		board.ClearAdvice(ADVICE_NONE);
@@ -2233,7 +2236,7 @@ void Challenge::UpdateSlotMachine()
 	}
 	else if (mBoard->mSeedBank->mSeedPackets[0].mSlotMachineEndTimeNs == 0)
 	{
-		mApp->ReanimationGet(mReanimChallenge)->PlayReanim(ReanimActions::SlotMachine::anim_return, REANIM_PLAY_ONCE_AND_HOLD, 0, 24.0f);
+		mApp->ReanimationGet(mReanimChallenge)->PlayReanim(ReanimActions::SlotMachine::anim_return, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 		mChallengeState = STATECHALLENGE_NORMAL;
 
 		SeedType aPacket1 = mBoard->mSeedBank->mSeedPackets[0].mPacketType;
@@ -4434,7 +4437,7 @@ void Challenge::ScaryPotterMalletPot(GridItem* theScaryPot)
 	Reanimation* aMalletReanim = mApp->AddReanimation(aXPos, aYPos,
 		BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), REANIM_HAMMER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	// 1073 0042C432 selects the real anim_open_pot track, not a missing-name fallback.
-	aMalletReanim->PlayReanim(ReanimActions::Hammer::anim_open_pot, REANIM_PLAY_ONCE_AND_HOLD, 0, 40.0f);
+	aMalletReanim->PlayReanim(ReanimActions::Hammer::anim_open_pot, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 40.0f);
 	mReanimChallenge = mApp->ReanimationGetID(aMalletReanim);
 	mChallengeState = STATECHALLENGE_SCARY_POTTER_MALLETING;
 	mApp->PlayFoley(FOLEY_SWING);
@@ -4741,7 +4744,7 @@ void Challenge::IZombieSetupPlant(Plant* thePlant)
 
 	if (thePlant->mSeedType == SEED_POTATOMINE)
 	{
-		thePlant->PlayBodyReanim(static_cast<std::int64_t>(mBoard->mLevelTimeNs), ReanimActions::PotatoMine::anim_armed, REANIM_LOOP, 0, 0);
+		thePlant->PlayBodyReanim(static_cast<std::int64_t>(mBoard->mLevelTimeNs), ReanimActions::PotatoMine::anim_armed, REANIM_LOOP, 0ms, 0);
 		thePlant->mState = STATE_POTATO_ARMED;
 	}
 
@@ -5764,7 +5767,7 @@ void Challenge::TreeOfWisdomInit()
 	mReanimChallenge = mApp->ReanimationGetID(aReanimTree);
 
 	int aTreeSize = ClampInt(TreeOfWisdomGetSize(), 1, 50);
-	aReanimTree->PlayReanim(aGrowLayers[aTreeSize - 1], REANIM_PLAY_ONCE_AND_HOLD, 0, 18.0f);
+	aReanimTree->PlayReanim(aGrowLayers[aTreeSize - 1], REANIM_PLAY_ONCE_AND_HOLD, 0ms, 18.0f);
 	// The original clamped size cannot enter its size-zero introduction branch.
 	// Returning to the garden displays the completed tree; food plays growth.
 	aReanimTree->Seek(990);
@@ -5776,7 +5779,7 @@ void Challenge::TreeOfWisdomInit()
 			ReanimActions::TreeOfWisdomClouds::Cloud4, ReanimActions::TreeOfWisdomClouds::Cloud5, ReanimActions::TreeOfWisdomClouds::Cloud6};
 		Reanimation* aReanimCloud = mApp->AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM_CLOUDS, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		aReanimCloud->mReanimationHolder->TakeForOwner(*aReanimCloud);
-		aReanimCloud->PlayReanim(aCloudLayers[i], REANIM_PLAY_ONCE_AND_HOLD, 0, 0);
+		aReanimCloud->PlayReanim(aCloudLayers[i], REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0);
 		mReanimClouds[i] = mApp->ReanimationGetID(aReanimCloud);
 
 		int aCloudCounter = RandRangeInt(-6000, 2000);
@@ -5806,7 +5809,7 @@ void Challenge::TreeOfWisdomGrow()
 	aTree->PrepareTimeAt(nowNs);
 	mApp->mPlayerInfo->mChallengeRecords[mApp->GetCurrentChallengeIndex()]++;
 	int aTreeSize = TreeOfWisdomGetSize();
-	aTree->PlayReanim(aGrowLayers[ClampInt(aTreeSize, 1, 51) - 1], REANIM_PLAY_ONCE_AND_HOLD, 0, 8.0f);
+	aTree->PlayReanim(aGrowLayers[ClampInt(aTreeSize, 1, 51) - 1], REANIM_PLAY_ONCE_AND_HOLD, 0ms, 8.0f);
 	mApp->PlayFoley(FOLEY_PLANTGROW);
 
 	if (aTreeSize > 1)

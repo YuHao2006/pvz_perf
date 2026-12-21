@@ -16,7 +16,9 @@
 #include "widget/WidgetManager.h"
 #include "graphics/AtlasDraw.h"
 #include "Sexy.TodLib/generated/SceneAtlasData.h"
+#include <chrono>
 
+using namespace std::chrono_literals;
 using namespace Sexy;
 
 void GridItem::ResetTypeState(GridItemType type)
@@ -511,7 +513,7 @@ void GridItem::OpenPortal()
         mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     }
 
-    aPortalReanim->PlayReanim(ReanimActions::Portal::anim_appear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
+    aPortalReanim->PlayReanim(ReanimActions::Portal::anim_appear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 12.0f);
     mApp->PlayFoley(FoleyType::FOLEY_PORTAL);
 }
 
@@ -522,7 +524,7 @@ void GridItem::ClosePortal()
     if (aPortalReanim)
     {
         // 1073 0045167B passes "anim_dissapear"; this is a live closing track.
-        aPortalReanim->PlayReanim(ReanimActions::Portal::anim_dissapear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
+        aPortalReanim->PlayReanim(ReanimActions::Portal::anim_dissapear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 12.0f);
     }
 
     TodParticleCluster* aPortalParticle = mApp->ParticleTryToGet(mGridItemParticleID);
@@ -554,7 +556,7 @@ void GridItem::UpdatePortal()
     }
     else if (aPortalReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aPortalReanim->mLoopCount > 0)
     {
-        aPortalReanim->PlayReanim(ReanimActions::Portal::anim_pulse(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_LOOP, 0, 12.0f);
+        aPortalReanim->PlayReanim(ReanimActions::Portal::anim_pulse(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 12.0f);
 
         ParticleEffect aEffect = ParticleEffect::PARTICLE_PORTAL_CIRCLE;
         float aXPos = mGridX * 80.0f + 13.0f;

@@ -520,6 +520,25 @@ static void SubmitSolidTriangles(std::span<const SolidPoint> points, const Color
 
 // Keep UVs scalar across this call. Wasm LTO can otherwise promote a region
 // reference to v128 and pass it through the JS exception wrapper.
+#if defined(PVZ_VULKAN_RECTANGLES)
+void RenderInterface::DrawRectangle(GpuRectangle& rectangle, const TextureSource& source,
+    const Rect* clip, const Color& color, int drawMode, bool alternateDiagonal)
+{
+    if (clip && (clip->mWidth <= 0 || clip->mHeight <= 0)) return;
+    if (mDrawSurface) SelectDrawSurface(nullptr);
+    if (!PreDraw()) return;
+    TextureSamplingScope sampling(source.mSamplingFlags);
+    const auto blend = drawMode == Graphics::DRAWMODE_ADDITIVE ? GpuBlend::Additive :
+        drawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
+    GpuClip scissor{};
+    if (clip) scissor = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
+    rectangle.tint = RGBA_MAKE(color.mRed,color.mGreen,color.mBlue,color.mAlpha);
+    rectangle.texture = CombinedImageSamplingFlags() |
+        GpuRectangle::Sampling(sSamplerAddressWrap ? 3u : 1u, alternateDiagonal);
+    mRenderer->SubmitRectangle(rectangle,source.mTexture,blend,clip ? &scissor : nullptr);
+}
+#endif
+
 static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0, float u1, float v1,
 	const Color& color, GpuTexture* texture, const Rect* clip)
 {
@@ -591,8 +610,22 @@ void TextureSource::BltTransformed(const SexyMatrix3 &theTrans, const TextureReg
 	TextureSamplingScope sampling(mSamplingFlags);
 	if(theSrcRect.mWidth<=0 || theSrcRect.mHeight<=0)
 		return;
-	// Reanimation supplies the center in the matrix. Opposite corners
-	// share the same two transformed half-axes with opposite signs.
+	// For a top-left anchor the translation already gives the first vertex.
+	if (!center && theX == 0 && theY == 0)
+	{
+		const SexyVector2 origin(theTrans.m02, theTrans.m12);
+		const SexyVector2 horizontal(theTrans.m00 * theSrcRect.mWidth, theTrans.m10 * theSrcRect.mWidth);
+		const SexyVector2 vertical(theTrans.m01 * theSrcRect.mHeight, theTrans.m11 * theSrcRect.mHeight);
+		const SexyVector2 points[4] = {
+			origin,
+			{vertical.x + origin.x, vertical.y + origin.y},
+			{horizontal.x + origin.x, horizontal.y + origin.y},
+			{horizontal.x + vertical.x + origin.x, horizontal.y + vertical.y + origin.y}
+		};
+		SubmitTextureQuad(points, theSrcRect.mU0, theSrcRect.mV0, theSrcRect.mU1, theSrcRect.mV1,
+			theColor, mTexture, theClipRect);
+		return;
+	}
 	if (center && theX == 0 && theY == 0)
 	{
 		const float halfWidth = theSrcRect.mWidth * 0.5f;

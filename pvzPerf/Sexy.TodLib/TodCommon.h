@@ -175,7 +175,7 @@ void					TodDrawImageRectScaled(Graphics* g, Image* theImage, float thePosX, flo
 void					TodDrawImageRectScaledF(Graphics* g, Image* theImage, float thePosX, float thePosY, const Rect& theSrcRect, float theScaleX, float theScaleY);
 void					TodDrawImageRectCenterScaledF(Graphics* g, Image* theImage, float thePosX, float thePosY, const Rect& theSrcRect, float theScaleX, float theScaleY);
 void					TodBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect);
-void					TodBltMatrix(Graphics* g, const TextureSource& texture, const SexyMatrix3& transform, const Rect& clip, const Color& color, int drawMode, const TextureRegion& source);
+void					TodBltMatrix(Graphics* g, const TextureSource& texture, const SexyMatrix3& transform, const Rect& clip, const Color& color, int drawMode, const TextureRegion& source, bool center = true);
 void					TodMarkImageForSanding(Image* theImage);
 void					FixPixelsOnAlphaEdgeForBlending(Image* theImage);
 
@@ -196,7 +196,7 @@ inline int				ClampInt(int theNum, int theMin, int theMax)				{ return theNum <=
 inline float			ClampFloat(float theNum, float theMin, float theMax)		{ return theNum <= theMin ? theMin : theNum >= theMax ? theMax : theNum; }
 inline float			Distance2D(float x1, float y1, float x2, float y2)			{ return sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)); }
 inline float			FloatLerp(float theStart, float theEnd, float theFactor)	{ return theStart + theFactor * (theEnd - theStart); }
-inline int				FloatRoundToInt(float theFloatValue)						{ return theFloatValue > 0 ? theFloatValue + 0.5f : theFloatValue - 0.5f; }
+constexpr int			FloatRoundToInt(float theFloatValue)						{ return theFloatValue > 0 ? theFloatValue + 0.5f : theFloatValue - 0.5f; }
 inline bool				FloatApproxEqual(float theFloatVal1, float theFloatVal2)	{ return fabs(theFloatVal1 - theFloatVal2) < FLT_EPSILON; }
 
 Color					GetFlashingColor(uint32_t theCounter, int theFlashTime);

@@ -28,6 +28,7 @@
 #include "Lawn/SlotMachineMotion.h"
 #include "Lawn/System/SaveRecordMapping.h"
 #include "SexyAppFramework/misc/ResourceManager.h"
+#include <chrono>
 #include <array>
 #include <bit>
 #include <ctime>
@@ -229,7 +230,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
         auto* ordinaryAnim = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_STINKY,
             static_cast<std::int64_t>(reentered.mLevelTimeNs));
         clocks.TakeForOwner(*ordinaryAnim);
-        ordinaryAnim->PlayReanim(ReanimActions::Stinky::anim_crawl, REANIM_LOOP, 0, 6.0f);
+        ordinaryAnim->PlayReanim(ReanimActions::Stinky::anim_crawl, REANIM_LOOP, std::chrono::milliseconds{0}, 6.0f);
         ordinaryAnim->SeekRatio(0.25f);
         const auto ordinaryPhase = ordinaryAnim->SamplePlayback().phaseNs;
         ordinary.mGridItemReanimID = app.ReanimationGetID(ordinaryAnim);
@@ -842,7 +843,7 @@ inline std::array<std::uint64_t, 6> Walking(LawnApp& app, Board& board, int freq
     zombie.mBlowingAway = additionalMotion;
     auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, static_cast<std::int64_t>(board.mLevelTimeNs));
     app.mEffectSystem->mReanimationHolder->TakeForOwner(*animation);
-    animation->PlayReanim(ReanimActions::ZombieBody::anim_walk(animation->mReanimationType), ReanimLoopType::REANIM_LOOP, 0, 13.3072289f);
+    animation->PlayReanim(ReanimActions::ZombieBody::anim_walk(animation->mReanimationType), ReanimLoopType::REANIM_LOOP, std::chrono::milliseconds{0}, 13.3072289f);
     animation->SeekRatio(0.3372819f);
     zombie.mBodyReanimID = app.ReanimationGetID(animation);
     const auto initialRoot = animation->RootMotion(-zombie.mScaleZombie);
@@ -890,7 +891,7 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
             zombie.mVelX = .67f;
             auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_POLEVAULTER, static_cast<std::int64_t>(board.mLevelTimeNs));
             app.mEffectSystem->mReanimationHolder->TakeForOwner(*animation);
-            animation->PlayReanim(ReanimActions::Zombie_polevaulter::anim_run, ReanimLoopType::REANIM_LOOP, 0, 12);
+            animation->PlayReanim(ReanimActions::Zombie_polevaulter::anim_run, ReanimLoopType::REANIM_LOOP, std::chrono::milliseconds{0}, 12);
             zombie.mBodyReanimID = app.ReanimationGetID(animation);
             if (priorWalking)
             {
@@ -910,7 +911,7 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
             zombie.mZombiePhase = ZombiePhase::PHASE_POLEVAULTER_IN_VAULT;
             zombie.mVelX = 0;
             animation->PlayReanim(ReanimActions::Zombie_polevaulter::anim_jump,
-                ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 24);
+                ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, std::chrono::milliseconds{0}, 24);
             Sexy::gUpdateIntervalNs = 1'000'000'000 / frequency;
             animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
             zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
@@ -1233,7 +1234,7 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
             zombie.mShieldHealth = zombie.mShieldMaxHealth = 100;
             body->PlayReanim(sample.zombie == ZOMBIE_POGO ? ReanimActions::Zombie_pogo::anim_pogo :
                 sample.zombie == ZOMBIE_LADDER ? ReanimActions::Zombie_ladder::anim_ladderwalk :
-                ReanimActions::ZombieBody::anim_walk(body->mReanimationType), REANIM_LOOP, 0, 12.0f);
+                ReanimActions::ZombieBody::anim_walk(body->mReanimationType), REANIM_LOOP, std::chrono::milliseconds{0}, 12.0f);
             body->SeekRatio(0.3372819f);
             body->mOverlayMatrix.LoadIdentity();
             body->mOverlayMatrix.m00 = scale;

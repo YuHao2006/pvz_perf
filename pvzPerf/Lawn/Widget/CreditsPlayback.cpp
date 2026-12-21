@@ -1,11 +1,14 @@
 #include "CreditsPlayback.h"
 #include "Sexy.TodLib/UpdateAttachment.inl"
+#include <chrono>
 #include <array>
 #include <bit>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <cfloat>
+
+using namespace std::chrono_literals;
 
 namespace CreditsPlayback
 {
@@ -92,7 +95,7 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
         {
             if (!child->IsAnimPlaying(cue.action))
             {
-                child->StartBlend(20);
+                child->StartBlend(200ms);
                 child->SetFramesForLayer(cue.action);
             }
             if (cue.walkEnd && child->mAnimRate == 12.0f && child->HasRootMotion())

@@ -1,6 +1,7 @@
 #pragma once
 #include "misc/SimulationTime.h"
 
+#include <chrono>
 #include <span>
 #include "Sexy.TodLib/DataArray.h"
 #include <string>
@@ -462,7 +463,7 @@ public:
     void                    UpdateChomper(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    DoBlink(std::int64_t ownerNowNs, std::int64_t animationNowNs);
     void                    UpdateBlink(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::uint64_t deltaNs);
-    void                    PlayBodyReanim(std::int64_t ownerNowNs, ReanimAction range, ReanimLoopType theLoopType, int theBlendTime, float theAnimRate);
+    void                    PlayBodyReanim(std::int64_t ownerNowNs, ReanimAction range, ReanimLoopType theLoopType, std::chrono::nanoseconds blendDuration, float theAnimRate);
     void                    UpdateMagnetShroom(std::int64_t ownerNowNs);
     std::uint8_t            MagnetItemMask() const;
     void                    DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g);

@@ -28,6 +28,9 @@
 #include "LawnDialog.h"
 #include "Sexy.TodLib/TodStringFile.h"
 #include "widget/WidgetLifetimeHold.h"
+#include <chrono>
+
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -344,7 +347,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mShowStartButton = false;
 
 	Reanimation* aSelectorReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-	aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_open, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 30.0f);
+	aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_open, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 30.0f);
 	aSelectorReanim->ApplyLook(ReanimLook::Selector);
 	mSelectorReanimID = mApp->ReanimationGetID(aSelectorReanim);
 	mSelectorState = SelectorAnimState::SELECTOR_OPEN;
@@ -357,7 +360,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 		static constexpr ReanimAction aCloudLayers[] = {
 			ReanimActions::SelectorScreen::anim_cloud1, ReanimActions::SelectorScreen::anim_cloud2, ReanimActions::SelectorScreen::anim_cloud4,
 			ReanimActions::SelectorScreen::anim_cloud5, ReanimActions::SelectorScreen::anim_cloud6, ReanimActions::SelectorScreen::anim_cloud7};
-		aCloudReanim->PlayReanim(aCloudLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
+		aCloudReanim->PlayReanim(aCloudLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
 		mCloudReanimID[i] = mApp->ReanimationGetID(aCloudReanim);
 		const int start = RandRangeInt(-6000, 2000);
 		mCloudCounter[i].Arm(mWidgetTimeNs, start);
@@ -376,7 +379,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 		Reanimation* aFlowerReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 		static constexpr ReanimAction aFlowerLayers[] = {
 			ReanimActions::SelectorScreen::anim_flower1, ReanimActions::SelectorScreen::anim_flower2, ReanimActions::SelectorScreen::anim_flower3};
-		aFlowerReanim->PlayReanim(aFlowerLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 0.0f);
+		aFlowerReanim->PlayReanim(aFlowerLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
 		aFlowerReanim->ApplyRate(0.0f);
 		aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, 4);
 		aFlowerReanim->mReanimationHolder->ReturnToScene(*aFlowerReanim);
@@ -384,7 +387,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 	}
 
 	Reanimation* aLeafReanim = mApp->AddReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-	aLeafReanim->PlayReanim(ReanimActions::SelectorScreen::anim_grass, ReanimLoopType::REANIM_LOOP, 0, 6.0f);
+	aLeafReanim->PlayReanim(ReanimActions::SelectorScreen::anim_grass, ReanimLoopType::REANIM_LOOP, 0ms, 6.0f);
 	aLeafReanim->ApplyRate(0.0f);
 	mLeafReanimID = mApp->ReanimationGetID(aLeafReanim);
 	mLeafCounter.Arm(mWidgetTimeNs, 50);
@@ -1032,7 +1035,7 @@ void GameSelector::Update()
 			}
 			else
 			{
-				aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_sign, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 30.0f);
+				aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_sign, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 30.0f);
 				mSelectorState = SelectorAnimState::SELECTOR_IDLE;
 			}
 
@@ -1060,7 +1063,7 @@ void GameSelector::Update()
 	case SelectorAnimState::SELECTOR_NEW_USER:
 		if (mApp->GetDialog(Dialogs::DIALOG_CREATEUSER) == nullptr)
 		{
-			aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_sign, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 30.0f);
+			aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_sign, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 30.0f);
 			mSelectorState = SelectorAnimState::SELECTOR_SHOW_SIGN;
 		}
 		break;
@@ -1100,7 +1103,7 @@ void GameSelector::Update()
 	if (mLeafCounter.Due(mWidgetTimeNs))
 	{
 		float aRate = RandRangeFloat(3.0f, 12.0f);
-		aLeafReanim->PlayReanim(ReanimActions::SelectorScreen::anim_grass, ReanimLoopType::REANIM_LOOP, 20, aRate);
+		aLeafReanim->PlayReanim(ReanimActions::SelectorScreen::anim_grass, ReanimLoopType::REANIM_LOOP, 200ms, aRate);
 		mLeafCounter.Arm(mWidgetTimeNs, RandRangeInt(200, 400));
 	}
 

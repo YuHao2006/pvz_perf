@@ -21,6 +21,13 @@ struct RenderResolution {
         return pixels;
     }
 
+    // Only for surfaces whose compositor stretches the buffer to the full view.
+    constexpr std::pair<int, int> OutputPixels(int width, int rows) const {
+        if (width <= 0 || height <= 0 || rows <= height) return {width, rows};
+        const auto scaled = (std::int64_t(width) * height + rows / 2) / rows;
+        return {scaled > 0 ? int(scaled) : 1, height};
+    }
+
     constexpr std::pair<int, int> ScenePixels(int logicalWidth, int logicalHeight) const {
         const auto pixels = [this](int dimension) {
             const auto extent = (static_cast<long long>(dimension) * height + 300) / 600;

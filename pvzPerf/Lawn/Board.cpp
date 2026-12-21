@@ -70,9 +70,7 @@ Board::Board(LawnApp* theApp)
 {
     mPoolIntroVisual = true;
 	mApp = theApp;
-    mLandscapeHud = theApp->mLandscapeUIActive && theApp->mGameMode != GAMEMODE_MINIGAME_SLOT_MACHINE &&
-        theApp->mGameMode != GAMEMODE_LIMBO_ZEN_GARDEN && theApp->mGameMode != GAMEMODE_TREE_OF_WISDOM;
-    mHudFlashStartNs.fill(-1);
+    mLandscapeHud = LandscapeHud::Enabled(*theApp);
 	mApp->mBoard = this;
 
 	mZombies.DataArrayInitialize(ZOMBIE_POOL_CAPACITY, DataArrayKind::Zombies);
@@ -8620,8 +8618,16 @@ void Board::DrawGameObjects(Graphics* g)
 		LawnMower* aMower = nullptr;
 		for (unsigned cursor = 0; mLawnMowers.IterateLive(cursor, aMower);)
 		{
+			const auto slot = mLawnMowers.DataArrayIndexOf(aMower);
+			// The intro moves a READY mower. Spare mowers use ROLLING_IN during play.
+			if (mLandscapeHud && (aMower->mMowerState == MOWER_ROLLING_IN ||
+				(aMower->mMowerState == MOWER_READY && mApp->mGameScene == SCENE_LEVEL_INTRO)))
+			{
+				collectBoundary(ForegroundSource::LawnMower, {BoardBoundaryPass::BeforeBottomUi, 0}, slot);
+				continue;
+			}
 			const auto aRow = static_cast<unsigned>(aMower->mRow);
-			collectPostFlight(ForegroundSource::LawnMower, {aRow, PostFlightDrawPosition::kMower}, mLawnMowers.DataArrayIndexOf(aMower));
+			collectPostFlight(ForegroundSource::LawnMower, {aRow, PostFlightDrawPosition::kMower}, slot);
 		}
 	}
 	{
@@ -9887,7 +9893,6 @@ void Board::DrawZenButtons(Graphics* g)
 //0x418B70
 void Board::DrawShovel(Graphics* g)
 {
-    if (mLandscapeHud) { if (mShowShovel) LandscapeHud::DrawShovel(*this,g); return; }
 	if (mApp->mGameMode != GameMode::GAMEMODE_LIMBO_ZEN_GARDEN && mApp->mGameMode != GameMode::GAMEMODE_TREE_OF_WISDOM)
 	{
 		if (mShowShovel)
@@ -10358,7 +10363,7 @@ void Board::DrawUICoinBank(Graphics* g)
 	if (mCoinBankFadeCount.Due(mBoardUiTimeNs))
 		return;
 
-	int aPosX = 57 + mApp->mScreenBounds.mX;
+	int aPosX = 57 + mApp->mScreenBounds.mX + (mLandscapeHud ? LandscapeHud::CoinBankShift : 0);
 	int aPosY = 599 - Sexy::IMAGE_COINBANK->mHeight;
 	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || mApp->mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)
 	{

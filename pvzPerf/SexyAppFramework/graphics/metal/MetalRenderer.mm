@@ -193,8 +193,6 @@ struct MetalRenderer::Impl {
     struct DrawState {
         GpuBlend blend;
         std::array<NSUInteger, 4> scissor;
-        bool coverage;
-        bool quads;
         const void* directTexture = nullptr;
 
         bool operator==(const DrawState&) const = default;
@@ -501,12 +499,12 @@ struct MetalRenderer::Impl {
         const auto& box = state.scissor;
         const MTLScissorRect scissor{box[0], box[1], box[2], box[3]};
         const MetalSceneConstants constants{float(passDrawingWidth), float(passDrawingHeight),
-            passGenerated ? 1u : 0u, state.coverage ? 1u : 0u};
+            passGenerated ? 1u : 0u, 0u};
         id<MTLBuffer> stream = frames[frameIndex].vertices;
         if (!hasEncodedDraw || encodedDraw.blend != state.blend)
             [targetPass setRenderPipelineState:pipelines[passGenerated ? 1 : 0][size_t(state.blend)]];
         [targetPass setVertexBuffer:stream offset:pendingDraw.firstVertex * sizeof(GpuVertex) atIndex:0];
-        if (!hasEncodedDraw || encodedDraw.coverage != state.coverage) {
+        if (!hasEncodedDraw) {
             [targetPass setVertexBytes:&constants length:sizeof(constants) atIndex:1];
             [targetPass setFragmentBytes:&constants length:sizeof(constants) atIndex:1];
         }
@@ -516,12 +514,8 @@ struct MetalRenderer::Impl {
             [targetPass setScissorRect:scissor];
         encodedDraw = state;
         hasEncodedDraw = true;
-        if (state.quads) {
-            [targetPass drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:pendingDraw.vertexCount / 4 * 6
-                indexType:MTLIndexTypeUInt16 indexBuffer:quadIndices indexBufferOffset:0];
-        } else {
-            [targetPass drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:pendingDraw.vertexCount];
-        }
+        [targetPass drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:pendingDraw.vertexCount / 4 * 6
+            indexType:MTLIndexTypeUInt16 indexBuffer:quadIndices indexBufferOffset:0];
         pendingDraw.vertexCount = 0;
     }
 
@@ -705,12 +699,12 @@ struct MetalRenderer::Impl {
     }
     template<bool DirectQuad = false>
     void Draw(std::span<const GpuVertex> vertices, MetalTexture* texture,
-        GpuBlend blend, const GpuClip* clip, bool coverage, bool quads = false,
+        GpuBlend blend, const GpuClip* clip,
         const GpuTexturedQuad* quad = nullptr) {
         if (!sceneOpen) throw std::logic_error("Metal draw requires an open scene");
         Require(texture);
         const size_t vertexCount = DirectQuad ? 4 : vertices.size();
-        if (vertexCount % (quads ? 4 : 3) || size_t(blend) >= 3)
+        if (vertexCount % 4 || size_t(blend) >= 3)
             throw std::invalid_argument("Invalid Metal triangle list or blend");
         if (!vertexCount) return;
         auto* target = Output();
@@ -803,12 +797,12 @@ struct MetalRenderer::Impl {
             bottom = bottom * target->height / target->drawingHeight;
         }
         DrawState state{blend, {NSUInteger(left), NSUInteger(top),
-            NSUInteger(right - left), NSUInteger(bottom - top)}, coverage, quads};
+            NSUInteger(right - left), NSUInteger(bottom - top)}};
         if (directTextures && DirectQuad) {
             state.directTexture = (__bridge const void*)directBinding[0].image->resource;
             QueueDraw(state, firstVertex, vertexCount);
         } else if (directTextures) {
-            const size_t primitiveSize = quads ? 4 : 3;
+            constexpr size_t primitiveSize = 4;
             for (size_t first = 0; first < vertices.size();) {
                 const auto slot = vertices[first].slot & (SlotCount - 1);
                 size_t end = first;
@@ -873,7 +867,7 @@ struct MetalRenderer::Impl {
         Finish(true);
         const MTLPixelFormat format = texture->resource.pixelFormat;
         const size_t bytes = format == MTLPixelFormatRGBA32Float ? 16 :
-            format == MTLPixelFormatRGBA16Float ? 8 : format == MTLPixelFormatR8Unorm ? 1 : 4;
+            format == MTLPixelFormatRGBA16Float ? 8 : 4;
         const size_t row = (size_t(texture->width) * bytes + 255) & ~size_t(255);
         id<MTLBuffer> buffer = [device newBufferWithLength:row * size_t(texture->height)
             options:MTLResourceStorageModeShared];
@@ -918,8 +912,6 @@ struct MetalRenderer::Impl {
                     const float scale = texture->generated ? (alpha > 0 ? 1.0f / alpha : 0) : 1;
                     r = quantize(f[0] * scale); g = quantize(f[1] * scale);
                     b = quantize(f[2] * scale); a = quantize(alpha);
-                } else if (format == MTLPixelFormatR8Unorm) {
-                    r = g = b = line[x]; a = 255;
                 } else {
                     const auto* p = line + size_t(x) * 4;
                     r = p[format == MTLPixelFormatBGRA8Unorm ? 2 : 0]; g = p[1];
@@ -1036,15 +1028,6 @@ MetalTexture* MetalRenderer::CreateTextureStatic(int w, int h, const void* bytes
     s.Upload(texture, bytes, pitch, 4);
     return texture;
 }
-MetalTexture* MetalRenderer::CreateCoverageMask(int w, int h, std::span<const uint8_t> data, int pitch) {
-    auto& s = *impl_;
-    s.Dimensions(w, h);
-    if (pitch < w || data.size() < uint64_t(h - 1) * uint64_t(pitch) + uint64_t(w))
-        throw std::invalid_argument("Invalid Metal coverage upload");
-    auto* texture = s.Own(s.Image(w, h, MTLPixelFormatR8Unorm, false, false), true);
-    s.Upload(texture, data.data(), pitch, 1);
-    return texture;
-}
 MetalTexture* MetalRenderer::CreateRenderImage(int w, int h, int pixelScale) {
     if ((pixelScale != 1 && pixelScale != 2 && pixelScale != 4) || w <= 0 || h <= 0 ||
         unsigned(w)>MaxImageDimension2D()/pixelScale || unsigned(h)>MaxImageDimension2D()/pixelScale)
@@ -1079,8 +1062,7 @@ MetalTexture* MetalRenderer::CopyTextureRegion(MetalTexture* source, int x, int 
     auto& s = *impl_;
     s.Require(source);
     s.Dimensions(w, h);
-    if (x < 0 || y < 0 || x >= source->width || y >= source->height ||
-        source->resource.pixelFormat == MTLPixelFormatR8Unorm)
+    if (x < 0 || y < 0 || x >= source->width || y >= source->height)
         throw std::invalid_argument("Invalid Metal image copy region");
     auto* target = s.Own(s.Image(w, h, source->resource.pixelFormat, source->generated, true), true);
     target->opaque = source->opaque;
@@ -1253,24 +1235,13 @@ bool MetalRenderer::BeginScene() {
     s.sceneOpen = true;
     return true;
 }
-void MetalRenderer::SubmitTriangles(std::span<const GpuVertex> vertices, MetalTexture* texture,
-    bool, bool, GpuBlend blend, const GpuClip* clip) {
-    impl_->Draw(vertices, texture, blend, clip, false);
-}
 void MetalRenderer::SubmitQuads(std::span<const GpuVertex> vertices, MetalTexture* texture,
     bool, bool, GpuBlend blend, const GpuClip* clip) {
-    impl_->Draw(vertices, texture, blend, clip, false, true);
+    impl_->Draw(vertices, texture, blend, clip);
 }
 void MetalRenderer::SubmitTexturedQuad(const GpuTexturedQuad& quad, MetalTexture* texture,
                                       GpuBlend blend, const GpuClip* clip) {
-    impl_->Draw<true>({}, texture, blend, clip, false, true, &quad);
-}
-void MetalRenderer::SubmitCoverageTriangles(std::span<const GpuVertex> vertices,
-    MetalTexture* mask, GpuBlend blend, const GpuClip* clip) {
-    impl_->Require(mask);
-    if (mask->resource.pixelFormat != MTLPixelFormatR8Unorm)
-        throw std::invalid_argument("Metal coverage draw requires an R8 mask");
-    impl_->Draw(vertices, mask, blend, clip, true);
+    impl_->Draw<true>({}, texture, blend, clip, &quad);
 }
 void MetalRenderer::SubmitPool(MetalTexture* texture, const GpuPoolParams& p) {
     auto& s = *impl_;
@@ -1280,6 +1251,8 @@ void MetalRenderer::SubmitPool(MetalTexture* texture, const GpuPoolParams& p) {
         throw std::invalid_argument("Invalid Metal pool draw parameters");
     s.Begin();
     auto* target = s.Output();
+    const auto clip = p.Scissor(target->drawingWidth, target->drawingHeight, target->width, target->height);
+    if (clip.width <= 0 || clip.height <= 0) return;
     auto* source = texture;
     if (source == target) {
         s.Snapshot(target, true);
@@ -1297,7 +1270,6 @@ void MetalRenderer::SubmitPool(MetalTexture* texture, const GpuPoolParams& p) {
         GpuVertex::kColorFilterMask | GpuVertex::kAlphaEdgeFilter;
     const MetalPoolConstants constants{
         p.width, p.height, p.transX, p.transY, p.time1, p.time2, p.time3, p.time5,
-        float(p.clip.x), float(p.clip.y), float(p.clip.width), float(p.clip.height),
         p.layer, p.night, source->slot | (p.samplingFlags & filters) |
             (source->generated ? Generated : 0u) |
             (source->opaque ? GpuVertex::kOpaqueInput : 0u), p.sampler};
@@ -1306,7 +1278,7 @@ void MetalRenderer::SubmitPool(MetalTexture* texture, const GpuPoolParams& p) {
     [encoder setVertexBytes:&scene length:sizeof(scene) atIndex:1];
     [encoder setVertexBytes:&constants length:sizeof(constants) atIndex:3];
     [encoder setFragmentBytes:&scene length:sizeof(scene) atIndex:1];
-    const MTLScissorRect scissor{0, 0, NSUInteger(target->width), NSUInteger(target->height)};
+    const MTLScissorRect scissor{NSUInteger(clip.x), NSUInteger(clip.y), NSUInteger(clip.width), NSUInteger(clip.height)};
     [encoder setScissorRect:scissor];
     [encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:GpuPoolIndices.size()
         indexType:MTLIndexTypeUInt16 indexBuffer:s.poolIndices indexBufferOffset:0];

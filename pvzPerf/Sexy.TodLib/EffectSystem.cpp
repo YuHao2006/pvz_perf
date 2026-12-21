@@ -213,49 +213,35 @@ void SWHelper::SWDrawTriangle(bool textured, bool talpha, bool mod_argb, bool gl
 }
 
 //0x4461B0
-TodTriangleGroup::TodTriangleGroup()
+TodQuadGroup::TodQuadGroup()
 {
 	mDrawMode = Graphics::DRAWMODE_NORMAL;
 }
 
 //0x4461F0
-void TodTriangleGroup::DrawGroup(Graphics* g)
+void TodQuadGroup::DrawGroup(Graphics* g)
 {
     // The legacy full-board rectangle means no local clip, including when the
     // drawable canvas is wider than the original board.
     const Rect* clip = mClipRect == Rect(0, 0, BOARD_WIDTH, BOARD_HEIGHT) ? nullptr : &mClipRect;
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
     if (mTexture.mTexture && !mQuadArray.empty()) {
         if (!g->mDestImage || !g->mDestImage->IsGpuDrawTarget())
-            throw NonScreenDrawError(DrawOperation::BltTrianglesTex);
+            throw NonScreenDrawError(DrawOperation::BltQuadsTex);
         auto& render=*g->mDestImage->mRenderOwner;
         render.SelectDrawSurface(g->mDestImage);
         render.DrawQuadsTex(mQuadArray,Color::White,mDrawMode,mTexture,0,0,clip);
         mQuadArray.clear();
         gTodTriangleDrawAdditive=false;
     }
-#endif
-
-	if (mTexture.mTexture && !mVertArray.empty())
-	{
-		if (!g->mDestImage || !g->mDestImage->IsGpuDrawTarget())
-			throw NonScreenDrawError(DrawOperation::BltTrianglesTex);
-		auto* image=g->mDestImage;
-		auto& render=*image->mRenderOwner;
-		render.SelectDrawSurface(image);
-		render.DrawTrianglesTex(mVertArray,Color::White,mDrawMode,mTexture,0.0f,0.0f,clip);
-		mVertArray.clear();
-		gTodTriangleDrawAdditive = false;
-	}
 }
 
 //0x446300
-void TodTriangleGroup::AddTriangle(Graphics* g, Image* theImage, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect)
+void TodQuadGroup::AddQuad(Graphics* g, Image* theImage, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect)
 {
 	if (theClipRect.mWidth <= 0 || theClipRect.mHeight <= 0) return;
 	TOD_ASSERT(theImage != nullptr);
 	if (!g->mDestImage || !g->mDestImage->IsGpuDrawTarget())
-		throw NonScreenDrawError(DrawOperation::BltTrianglesTex);
+		throw NonScreenDrawError(DrawOperation::BltQuadsTex);
 	auto& render=*g->mDestImage->mRenderOwner;
 	auto* gpuTexture=render.CreateImageTexture(theImage);
 	if (!gpuTexture) return;
@@ -266,25 +252,21 @@ void TodTriangleGroup::AddTriangle(Graphics* g, Image* theImage, const SexyMatri
 		float(theSrcRect.mX + theSrcRect.mWidth) / theImage->mWidth,
 		float(theSrcRect.mY + theSrcRect.mHeight) / theImage->mHeight,
 		theSrcRect.mWidth, theSrcRect.mHeight};
-	AddTriangle(g, texture, theMatrix, theClipRect, theColor, theDrawMode, source);
+	AddQuad(g, texture, theMatrix, theClipRect, theColor, theDrawMode, source);
 }
 
-void TodTriangleGroup::AddTriangle(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect)
+void TodQuadGroup::AddQuad(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect)
 {
-	AddTriangle(g, texture, theMatrix, theClipRect, theColor, theDrawMode, theSrcRect,
+	AddQuad(g, texture, theMatrix, theClipRect, theColor, theDrawMode, theSrcRect,
 		-theSrcRect.mWidth * 0.5f, -theSrcRect.mHeight * 0.5f);
 }
 
-void TodTriangleGroup::AddTriangle(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect, float x, float y)
+void TodQuadGroup::AddQuad(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect, float x, float y)
 {
 	if (theClipRect.mWidth <= 0 || theClipRect.mHeight <= 0) return;
 	TOD_ASSERT(texture.mTexture != nullptr);
 
-	if ((!mVertArray.empty()
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
-        || !mQuadArray.empty()
-#endif
-    ) && (mDrawMode != theDrawMode || !(mClipRect == theClipRect) ||
+	if (!mQuadArray.empty() && (mDrawMode != theDrawMode || !(mClipRect == theClipRect) ||
 		mTexture.mTexture != texture.mTexture || mTexture.mSamplingFlags != texture.mSamplingFlags))
 		DrawGroup(g);
 	mTexture = texture;
@@ -319,18 +301,8 @@ void TodTriangleGroup::AddTriangle(Graphics* g, const TextureSource& texture, co
 
 	// Keep uncut topology and pixel/UV coordinates. The batch's local clip is
 	// applied by GPU scissor; changing it flushes the preceding batch in order.
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
-	if (!mVertArray.empty()) DrawGroup(g);
 	mQuadArray.push_back({TriVertex{tp[0].x,tp[0].y,aTexX1,aTexY1,aTexColor},
 		TriVertex{tp[1].x,tp[1].y,aTexX1,aTexY2,aTexColor},
 		TriVertex{tp[2].x,tp[2].y,aTexX2,aTexY1,aTexColor},
 		TriVertex{tp[3].x,tp[3].y,aTexX2,aTexY2,aTexColor}});
-#else
-	mVertArray.push_back({TriVertex{tp[0].x,tp[0].y,aTexX1,aTexY1,aTexColor},
-		TriVertex{tp[1].x,tp[1].y,aTexX1,aTexY2,aTexColor},
-		TriVertex{tp[2].x,tp[2].y,aTexX2,aTexY1,aTexColor}});
-	mVertArray.push_back({TriVertex{tp[2].x,tp[2].y,aTexX2,aTexY1,aTexColor},
-		TriVertex{tp[1].x,tp[1].y,aTexX1,aTexY2,aTexColor},
-		TriVertex{tp[3].x,tp[3].y,aTexX2,aTexY2,aTexColor}});
-#endif
 }

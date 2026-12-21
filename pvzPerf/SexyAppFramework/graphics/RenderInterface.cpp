@@ -42,14 +42,6 @@ static int gGpuCurrentDrawMode = 0;
 static int gGpuSceneWidth = 800;
 static int gGpuSceneHeight = 600;
 
-// Framework-local topology for solid primitive submission.
-enum PrimitiveType
-{
-	PRIMITIVE_TRIANGLELIST = 0,
-	PRIMITIVE_TRIANGLESTRIP = 1,
-	PRIMITIVE_TRIANGLEFAN = 2
-};
-
 namespace
 {
 #define RGBA_MAKE(r, g, b, a) (((DWORD)(a) << 24) | ((DWORD)(r) << 16) | ((DWORD)(g) << 8) | (DWORD)(b))
@@ -389,7 +381,7 @@ GpuTexture* UploadDecodedImage(GpuRenderer& renderer,const ImageLib::Image& imag
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-static void SubmitNativeTriangles(std::span<const GpuVertex> vertices,
+static void SubmitNativeQuads(std::span<const GpuVertex> vertices,
 	GpuTexture* texture,int drawMode,const Rect* clipRect)
 {
 	const int mode=drawMode<0?gGpuCurrentDrawMode:drawMode;
@@ -398,7 +390,7 @@ static void SubmitNativeTriangles(std::span<const GpuVertex> vertices,
 	GpuClip nativeClip{};
 	if (clipRect) nativeClip={clipRect->mX,clipRect->mY,clipRect->mWidth,clipRect->mHeight};
 	const auto blend=mode==1?GpuBlend::Additive:mode==2?GpuBlend::Opaque:GpuBlend::Normal;
-	gGpuRenderer->SubmitTriangles(vertices,texture,true,RenderInterface::sSamplerAddressWrap,
+	gGpuRenderer->SubmitQuads(vertices,texture,true,RenderInterface::sSamplerAddressWrap,
 		blend,clipRect ? &nativeClip : nullptr);
 }
 
@@ -410,49 +402,9 @@ static std::vector<GpuVertex>& VertexScratch()
     return vertices;
 }
 
-template<bool Quads = false, class VertexAt>
-static void SubmitTextureTriangleBatch(size_t triangleCount,VertexAt vertexAt,
-	const TextureSource& data,DWORD color,float tx,float ty,const Rect* clip=nullptr)
-{
-	if(!triangleCount) return;
-	GpuTexture* texture=data.mTexture;
-	TextureSamplingScope sampling(data.mSamplingFlags);
-	const size_t count=triangleCount*(Quads ? 4 : 3);
-	GpuVertex local[192];
-	auto* vertices=local;
-	if(count>std::size(local)) {
-		// SubmitTriangles copies this span into its owned mapped stream before returning.
-		auto& scratch = VertexScratch();
-		scratch.resize(count);
-		vertices=scratch.data();
-	}
-	const uint32_t slot=GpuRenderer::SlotOf(texture)|CombinedImageSamplingFlags();
-	const uint32_t sampler=1u|(RenderInterface::sSamplerAddressWrap?2u:0u);
-	for(size_t i=0;i<count;++i) {
-		const auto& source=vertexAt(i);
-		const DWORD tint=source.color?source.color:color;
-		vertices[i]={source.x+tx,source.y+ty,
-			((tint>>16)&0xff)/255.0f,((tint>>8)&0xff)/255.0f,
-			(tint&0xff)/255.0f,((tint>>24)&0xff)/255.0f,
-			source.u,source.v,slot,sampler};
-	}
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
-    if constexpr (Quads) {
-        const auto blend=gGpuCurrentDrawMode==1 ? GpuBlend::Additive :
-            gGpuCurrentDrawMode==2 ? GpuBlend::Opaque : GpuBlend::Normal;
-        GpuClip nativeClip{};
-        if(clip) nativeClip={clip->mX,clip->mY,clip->mWidth,clip->mHeight};
-        gGpuRenderer->SubmitQuads(std::span<const GpuVertex>(vertices,count),texture,
-            true,RenderInterface::sSamplerAddressWrap,blend,clip ? &nativeClip : nullptr);
-    } else
-#endif
-	SubmitNativeTriangles(std::span<const GpuVertex>(vertices,count),texture,-1,clip);
-}
-
 struct SolidPoint { float x, y; };
 
-template<PrimitiveType Type>
-static void SubmitSolidTriangles(std::span<const SolidPoint> points, const Color& color,
+static void SubmitSolidQuads(std::span<const SolidPoint> points, const Color& color,
     int drawMode, const Rect* clip = nullptr)
 {
     if (!gGpuRenderer || points.size() < 3 || (clip && (clip->mWidth <= 0 || clip->mHeight <= 0)))
@@ -471,51 +423,23 @@ static void SubmitSolidTriangles(std::span<const SolidPoint> points, const Color
         return result;
     };
 
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU)
-    if constexpr (Type != PRIMITIVE_TRIANGLELIST)
-    {
-        if (points.size() == 4)
-        {
-            constexpr size_t order[] = {Type == PRIMITIVE_TRIANGLEFAN ? 1u : 0u,
-                Type == PRIMITIVE_TRIANGLEFAN ? 2u : 1u, Type == PRIMITIVE_TRIANGLEFAN ? 0u : 2u, 3};
-            const GpuVertex quad[] = {vertex(order[0]), vertex(order[1]), vertex(order[2]), vertex(order[3])};
-            const int mode = drawMode < 0 ? gGpuCurrentDrawMode : drawMode;
-            const auto blend = mode == 1 ? GpuBlend::Additive : mode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
-            GpuClip nativeClip{};
-            if (clip)
-                nativeClip = {clip->mX, clip->mY, clip->mWidth, clip->mHeight};
-            gGpuRenderer->SubmitQuads(quad, white, true, RenderInterface::sSamplerAddressWrap,
-                blend, clip ? &nativeClip : nullptr);
-            return;
-        }
+    // A fan shares its origin and the middle vertex of each pair of triangles.
+    // Repeat the last corner for a final unpaired triangle.
+    if (points.size() == 4) {
+        const GpuVertex quad[] = {vertex(1), vertex(2), vertex(0), vertex(3)};
+        SubmitNativeQuads(quad, white, drawMode, clip);
+        return;
     }
-#endif
-
-    GpuVertex local[192];
-    auto* output = local;
-    const size_t count = Type == PRIMITIVE_TRIANGLELIST ? points.size() : (points.size() - 2) * 3;
-    if (count > std::size(local))
-    {
-        // Submission copies the vertex span before returning.
-        auto& scratch = VertexScratch();
-        scratch.resize(count);
-        output = scratch.data();
+    auto& output = VertexScratch();
+    output.clear();
+    output.reserve((points.size() - 1) / 2 * 4);
+    for (size_t i = 1; i + 1 < points.size(); i += 2) {
+        output.push_back(vertex(i));
+        output.push_back(vertex(i + 1));
+        output.push_back(vertex(0));
+        output.push_back(vertex(std::min(i + 2, points.size() - 1)));
     }
-    if constexpr (Type == PRIMITIVE_TRIANGLELIST)
-    {
-        for (size_t i = 0; i < count; ++i)
-            output[i] = vertex(i);
-    }
-    else
-    {
-        for (size_t i = 0; i + 2 < points.size(); ++i)
-        {
-            output[i * 3] = vertex(Type == PRIMITIVE_TRIANGLEFAN ? 0 : i);
-            output[i * 3 + 1] = vertex(i + 1);
-            output[i * 3 + 2] = vertex(i + 2);
-        }
-    }
-    SubmitNativeTriangles({output, count}, white, drawMode, clip);
+    SubmitNativeQuads(output, white, drawMode, clip);
 }
 
 // Keep UVs scalar across this call. Wasm LTO can otherwise promote a region
@@ -562,14 +486,9 @@ static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0
 	const float alpha = ((packed >> 24) & 0xff) / 255.0f;
 	const uint32_t slot = GpuRenderer::SlotOf(texture) | CombinedImageSamplingFlags();
 	const uint32_t sampler = 1u | (RenderInterface::sSamplerAddressWrap ? 2u : 0u);
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
 	// Preserve the previous strip/fan diagonal, including non-parallelogram UVs.
 	static constexpr unsigned int order[2][4]{{0,1,2,3},{1,3,0,2}};
 	GpuVertex vertices[4];
-#else
-	static constexpr unsigned int order[2][6]{{0,1,2,1,2,3},{0,1,3,0,3,2}};
-	GpuVertex vertices[6];
-#endif
 	const auto& indices = order[clip != nullptr];
 	for (size_t i = 0; i < std::size(vertices); ++i)
 	{
@@ -578,16 +497,12 @@ static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0
 			(index & 2) ? u1 : u0, (index & 1) ? v1 : v0,
 			slot, sampler};
 	}
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
 	GpuClip nativeClip{};
 	if (clip) nativeClip = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
 	const auto blend = gGpuCurrentDrawMode == 1 ? GpuBlend::Additive :
 		gGpuCurrentDrawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
 	gGpuRenderer->SubmitQuads(vertices,texture,true,RenderInterface::sSamplerAddressWrap,
 		blend,clip ? &nativeClip : nullptr);
-#else
-	SubmitNativeTriangles(vertices,texture,-1,clip);
-#endif
 #endif
 }
 
@@ -657,23 +572,6 @@ void TextureSource::BltTransformed(const SexyMatrix3 &theTrans, const TextureReg
 	}
 	SubmitTextureQuad(p,theSrcRect.mU0,theSrcRect.mV0,theSrcRect.mU1,theSrcRect.mV1,
 		theColor,mTexture,theClipRect);
-}
-
-///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
-void TextureSource::BltTriangles(const TriVertex theVertices[][3], int theNumTriangles, DWORD theColor, float tx, float ty) const
-{
-	if(theNumTriangles<=0) return;
-	SubmitTextureTriangleBatch(size_t(theNumTriangles),
-		[&](size_t i)->const TriVertex& {return theVertices[i/3][i%3];},
-		*this,theColor,tx,ty);
-}
-
-void TextureSource::BltTriangles(std::span<const std::array<TriVertex,3>> theTriangles, DWORD theColor, float tx, float ty,const Rect* clip) const
-{
-	SubmitTextureTriangleBatch(theTriangles.size(),
-		[&](size_t i)->const TriVertex& {return theTriangles[i/3][i%3];},
-		*this,theColor,tx,ty,clip);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1087,7 +985,7 @@ void RenderInterface::DrawLine(double theStartX, double theStartY, double theEnd
 		y2 = theEndY;
 	}
 
-	// Rasterize the one-pixel line as a native triangle-list quad.
+	// The four corners form a parallelogram, including for diagonal lines.
 	float aDx = x2 - x1;
 	float aDy = y2 - y1;
 	float aLen = sqrtf(aDx*aDx + aDy*aDy);
@@ -1097,8 +995,8 @@ void RenderInterface::DrawLine(double theStartX, double theStartY, double theEnd
 	float aPy = aDx / aLen * 0.5f;
 
     const SolidPoint points[] = {{x1 + aPx, y1 + aPy}, {x2 + aPx, y2 + aPy},
-        {x2 - aPx, y2 - aPy}, {x1 + aPx, y1 + aPy}, {x2 - aPx, y2 - aPy}, {x1 - aPx, y1 - aPy}};
-    SubmitSolidTriangles<PRIMITIVE_TRIANGLELIST>(points, theColor, theDrawMode);
+        {x2 - aPx, y2 - aPy}, {x1 - aPx, y1 - aPy}};
+    SubmitSolidQuads(points, theColor, theDrawMode);
 }
 
 void RenderInterface::FillRect(const Rect& theRect, const Color& theColor, int theDrawMode)
@@ -1112,7 +1010,7 @@ void RenderInterface::FillRect(const Rect& theRect, const Color& theColor, int t
     const float y = theRect.mY;
     const float right = x + theRect.mWidth;
     const float bottom = y + theRect.mHeight;
-    SolidPoint points[] = {{x, y}, {x, bottom}, {right, y}, {right, bottom}};
+    SolidPoint points[] = {{x, y}, {x, bottom}, {right, bottom}, {right, y}};
     if (!mTransformStack.empty())
     {
         const auto& transform = mTransformStack.back();
@@ -1122,71 +1020,7 @@ void RenderInterface::FillRect(const Rect& theRect, const Color& theColor, int t
             point = {transformed.x, transformed.y};
         }
     }
-    SubmitSolidTriangles<PRIMITIVE_TRIANGLESTRIP>(points, theColor, theDrawMode);
-}
-
-void RenderInterface::FillScanLinesWithCoverage(const Span* spans,int spanCount,const Color& color,int drawMode,
-    const BYTE* coverage,int coverX,int coverY,int coverWidth,int coverHeight)
-{
-    if(spanCount<0 || (spanCount && (!spans || !coverage || coverWidth<=0 || coverHeight<=0)))
-        throw std::invalid_argument("Invalid screen coverage input");
-    if(!spanCount) return;
-    // Validate before recording anything; do not turn an invalid span into a
-    // clipped success or read beyond the caller's coverage rectangle.
-    bool hasPixels=false;
-    for(int i=0;i<spanCount;++i) {
-        const auto& span=spans[i];
-        if(span.mWidth<0) throw std::invalid_argument("Negative screen coverage span width");
-        if(!span.mWidth) continue;
-        const int64_t x=int64_t(span.mX)-coverX,y=int64_t(span.mY)-coverY;
-        if(x<0 || y<0 || y>=coverHeight || x+span.mWidth>coverWidth)
-            throw std::invalid_argument("Screen coverage span exceeds mask bounds");
-        hasPixels=true;
-    }
-    if(!hasPixels || !PreDraw()) return;
-    RequireImageDimensions(mRenderer,coverWidth,coverHeight);
-    gGpuCurrentDrawMode = drawMode;
-    auto* mask=mRenderer->CreateCoverageMask(coverWidth,coverHeight,
-        std::span<const uint8_t>(coverage,size_t(coverWidth)*coverHeight),coverWidth);
-    // bindless 槽位逐顶点携带：蒙版槽必须写进顶点（零初始化的 slot=0 是
-    // 场景纹理——覆盖度会采到场景自身，cdd454d4 bindless 迁移漏改此路径
-    // 的回归，Scenes 冒烟 ProbeCoverage 定罪）。采样器恒 0=nearest/clamp。
-    const uint32_t maskSlot=GpuRenderer::SlotOf(mask);
-    // Retire the mask on both success and propagated draw failure. This does
-    // not wait or read pixels back; the renderer retains submitted references.
-    try
-    {
-    auto& vertices = VertexScratch();
-    vertices.clear();
-    vertices.reserve(size_t(spanCount)*6);
-    const auto blend=drawMode==1?GpuBlend::Additive:drawMode==2?GpuBlend::Opaque:GpuBlend::Normal;
-    const float r=color.mRed/255.0f,g=color.mGreen/255.0f,b=color.mBlue/255.0f,a=color.mAlpha/255.0f;
-    for(int i=0;i<spanCount;++i) {
-        const auto& span=spans[i];
-        if(!span.mWidth) continue;
-        const float x=float(span.mX),y=float(span.mY),right=float(int64_t(span.mX)+span.mWidth);
-        SexyVector2 points[]={{x,y},{right,y},{right,y+1},{x,y+1}};
-        if(!mTransformStack.empty()) for(auto& point:points) point=mTransformStack.back()*point;
-        const float u1=float(int64_t(span.mX)-coverX)/coverWidth;
-        const float u2=float(int64_t(span.mX)-coverX+span.mWidth)/coverWidth;
-        const float v1=float(int64_t(span.mY)-coverY)/coverHeight,v2=v1+1.0f/coverHeight;
-        const float u[]={u1,u2,u2,u1},v[]={v1,v1,v2,v2};
-        for(const int n:{0,1,2,0,2,3}) vertices.push_back({points[n].x,points[n].y,r,g,b,a,u[n],v[n],maskSlot,0});
-    }
-    mRenderer->SubmitCoverageTriangles(vertices,mask,blend);
-    }
-    catch (...) { mRenderer->DestroyTexture(mask); throw; }
-    mRenderer->DestroyTexture(mask);
-}
-
-void RenderInterface::DrawTriangle(const TriVertex& p1, const TriVertex& p2, const TriVertex& p3,
-    const Color& theColor, int theDrawMode)
-{
-    if (!PreDraw())
-        return;
-    gGpuCurrentDrawMode = theDrawMode;
-    const SolidPoint points[] = {{p1.x, p1.y}, {p2.x, p2.y}, {p3.x, p3.y}};
-    SubmitSolidTriangles<PRIMITIVE_TRIANGLELIST>(points, theColor, theDrawMode);
+    SubmitSolidQuads(points, theColor, theDrawMode);
 }
 
 void RenderInterface::FillPoly(const Point theVertices[], int theNumVertices, const Rect* theClipRect,
@@ -1212,45 +1046,7 @@ void RenderInterface::FillPoly(const Point theVertices[], int theNumVertices, co
         const auto result = transform ? *transform * point : point;
         points[i] = {result.x, result.y};
     }
-    SubmitSolidTriangles<PRIMITIVE_TRIANGLEFAN>({points, count}, theColor, theDrawMode, theClipRect);
-}
-
-void RenderInterface::DrawTriangleTex(const TriVertex &p1, const TriVertex &p2, const TriVertex &p3, const Color &theColor, int theDrawMode, Image *theTexture)
-{
-	TriVertex aVertices[1][3] = {{p1, p2, p3}};
-	DrawTrianglesTex(aVertices, 1, theColor, theDrawMode, theTexture, 0.0f, 0.0f);
-}
-
-///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
-void RenderInterface::DrawTrianglesTex(const TriVertex theVertices[][3], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx, float ty)
-{
-	if (!PreDraw())
-		return;
-
-	auto* texture = CreateImageTexture(theTexture);
-	if (!texture)
-		return;
-
-	gGpuCurrentDrawMode = theDrawMode;
-	DWORD aColor = RGBA_MAKE(theColor.mRed, theColor.mGreen, theColor.mBlue, theColor.mAlpha);
-
-	TextureSource{texture,theTexture->mGpuSamplingFlags}.BltTriangles(
-		theVertices,theNumTriangles,aColor,tx,ty);
-}
-
-void RenderInterface::DrawTrianglesTexClipped(const TriVertex vertices[][3], int count,
-    const Color& color, int drawMode, Image* image, const Rect& clip,
-    float tx, float ty)
-{
-    if (count <= 0 || clip.mWidth <= 0 || clip.mHeight <= 0 || !PreDraw()) return;
-    auto* texture = CreateImageTexture(image);
-    if (!texture) return;
-    gGpuCurrentDrawMode = drawMode;
-    SubmitTextureTriangleBatch(size_t(count),
-        [&](size_t i)->const TriVertex& { return vertices[i/3][i%3]; },
-        TextureSource{texture,image->mGpuSamplingFlags},
-        RGBA_MAKE(color.mRed,color.mGreen,color.mBlue,color.mAlpha),tx,ty,&clip);
+    SubmitSolidQuads({points, count}, theColor, theDrawMode, theClipRect);
 }
 
 void RenderInterface::DrawPool(Image* image,const GpuPoolParams& params)
@@ -1267,52 +1063,29 @@ void RenderInterface::DrawPool(Image* image,const GpuPoolParams& params)
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-void RenderInterface::DrawTrianglesTexStrip(const TriVertex theVertices[], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx, float ty)
-{
-	if(theNumTriangles<=0 || !PreDraw()) return;
-	auto* texture=CreateImageTexture(theTexture);
-	if(!texture) return;
-	gGpuCurrentDrawMode = theDrawMode;
-	const DWORD color=RGBA_MAKE(theColor.mRed,theColor.mGreen,theColor.mBlue,theColor.mAlpha);
-	SubmitTextureTriangleBatch(size_t(theNumTriangles),
-		[&](size_t i)->const TriVertex& {return theVertices[i/3+i%3];},
-		TextureSource{texture,theTexture->mGpuSamplingFlags},color,tx,ty);
-}
-
-void RenderInterface::DrawTrianglesTex(std::span<const std::array<TriVertex,3>> theTriangles,
-	const Color& theColor,int theDrawMode,Image* theTexture,float tx,float ty)
-{
-	if(theTriangles.empty() || !PreDraw()) return;
-	auto* texture=CreateImageTexture(theTexture);
-	if(!texture) return;
-	gGpuCurrentDrawMode = theDrawMode;
-	TextureSource{texture,theTexture->mGpuSamplingFlags}.BltTriangles(theTriangles,
-		RGBA_MAKE(theColor.mRed,theColor.mGreen,theColor.mBlue,theColor.mAlpha),tx,ty);
-}
-
-void RenderInterface::DrawTrianglesTex(std::span<const std::array<TriVertex,3>> triangles,
-	const Color& color,int drawMode,const TextureSource& source,float tx,float ty,const Rect* clip)
-{
-	if (triangles.empty() || !source.mTexture || !PreDraw()) return;
-	gGpuCurrentDrawMode=drawMode;
-	source.BltTriangles(triangles,
-		RGBA_MAKE(color.mRed,color.mGreen,color.mBlue,color.mAlpha),tx,ty,clip);
-}
-
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
 void RenderInterface::DrawQuadsTex(std::span<const std::array<TriVertex,4>> quads,
     const Color& color,int drawMode,const TextureSource& source,float tx,float ty,const Rect* clip)
 {
     if (quads.empty() || !source.mTexture || !PreDraw()) return;
     gGpuCurrentDrawMode=drawMode;
-    SubmitTextureTriangleBatch<true>(quads.size(),
-        [&](size_t i)->const TriVertex& {return quads[i/4][i%4];},source,
-        RGBA_MAKE(color.mRed,color.mGreen,color.mBlue,color.mAlpha),tx,ty,clip);
+    TextureSamplingScope sampling(source.mSamplingFlags);
+    const auto slot = GpuRenderer::SlotOf(source.mTexture) | CombinedImageSamplingFlags();
+    const unsigned sampler = 1u | (sSamplerAddressWrap ? 2u : 0u);
+    const DWORD fallback = color.ToInt();
+    auto& vertices = VertexScratch();
+    vertices.resize(quads.size() * 4);
+    auto* output = vertices.data();
+    for (const auto& quad : quads) {
+        for (const auto& v : quad) {
+            const DWORD tint = v.color ? v.color : fallback;
+            *output++ = {v.x + tx, v.y + ty, ((tint >> 16) & 255) / 255.f,
+                ((tint >> 8) & 255) / 255.f, (tint & 255) / 255.f, (tint >> 24) / 255.f,
+                v.u, v.v, slot, sampler};
+        }
+    }
+    SubmitNativeQuads(vertices, source.mTexture, drawMode, clip);
 }
-#endif
 
-///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
 void RenderInterface::Flush()
 {
 	if (mRenderer != NULL)

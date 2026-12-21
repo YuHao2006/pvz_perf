@@ -240,8 +240,8 @@ void RunTests(VulkanContext& window) {
         auto* texture=renderer.CreateTexture(2,2,bgra,8);
         const auto slot=VulkanRenderer::SlotOf(texture);
         const VulkanVertex quad[]={
-            {0,0,1,1,1,1,0,0,slot,0},{2,0,1,1,1,1,1,0,slot,0},{2,2,1,1,1,1,1,1,slot,0},
-            {0,0,1,1,1,1,0,0,slot,0},{2,2,1,1,1,1,1,1,slot,0},{0,2,1,1,1,1,0,1,slot,0}
+            {0,0,1,1,1,1,0,0,slot,0},{0,2,1,1,1,1,0,1,slot,0},
+            {2,0,1,1,1,1,1,0,slot,0},{2,2,1,1,1,1,1,1,slot,0}
         };
         for(unsigned frame=0;frame<12;++frame) {
             const bool enabled=frame%3!=0,fullscreen=frame%3==2;
@@ -251,7 +251,7 @@ void RunTests(VulkanContext& window) {
                 renderer.ResizePresent();
             }
             Require(renderer.BeginScene(),"renderer scale frame unavailable");
-            renderer.SubmitTriangles(quad,texture,false,false,VulkanBlend::Opaque);
+            renderer.SubmitQuads(quad,texture,false,false,VulkanBlend::Opaque);
             renderer.EndSceneAndPresent();
             Require(renderer.ReadScenePixels()==std::vector<uint32_t>(bgra,bgra+4),"scale mutated source canvas");
             if(enabled) {

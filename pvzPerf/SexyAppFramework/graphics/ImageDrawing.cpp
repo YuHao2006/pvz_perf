@@ -149,17 +149,6 @@ void Image::BltMatrix(Image* theImage, float x, float y, const SexyMatrix3 &theM
 	FailNonScreen(DrawOperation::BltMatrix);
 }
 
-void Image::BltTrianglesTex(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color &theColor, int theDrawMode, float tx, float ty)
-{
-	if (IsGpuDrawTarget())
-	{
-		mRenderOwner->SelectDrawSurface(this);
-		mRenderOwner->DrawTrianglesTexClipped(theVertices, theNumTriangles, theColor, theDrawMode, theTexture, theClipRect, tx, ty);
-		return;
-	}
-	FailNonScreen(DrawOperation::BltTrianglesTex);
-}
-
 void Image::BltMirror(Image* theImage, int theX, int theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode)
 {
 	if (IsGpuDrawTarget())
@@ -180,15 +169,4 @@ void Image::StretchBltMirror(Image* theImage, const FRect& theDestRectOrig, cons
 		return;
 	}
 	FailNonScreen(DrawOperation::StretchBltMirror);
-}
-
-void Image::FillScanLinesWithCoverage(Span* theSpans, int theSpanCount, const Color& theColor, int theDrawMode, const BYTE* theCoverage, int theCoverX, int theCoverY, int theCoverWidth, int theCoverHeight)
-{
-	if (IsGpuDrawTarget())
-	{
-		mRenderOwner->SelectDrawSurface(this);
-		mRenderOwner->FillScanLinesWithCoverage(theSpans, theSpanCount, theColor, theDrawMode, theCoverage, theCoverX, theCoverY, theCoverWidth, theCoverHeight);
-		return;
-	}
-	FailNonScreen(DrawOperation::FillScanLinesWithCoverage);
 }

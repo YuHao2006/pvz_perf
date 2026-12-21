@@ -73,8 +73,7 @@ void PoolEffect::PoolEffectDraw(Sexy::Graphics* g, bool theIsNight)
         throw std::runtime_error("PoolEffect: drawing requires a GPU destination");
     auto& render=*aDestImage->mRenderOwner;
     render.SelectDrawSurface(aDestImage);
-    // Keep the bounded 1073 phase. Vulkan evaluates the wave mesh on the CPU;
-    // the draw parameters retain the existing phase and clock behavior.
+    // Keep the bounded 1073 phase for all renderers.
     const double phase=static_cast<double>(static_cast<unsigned long long>(mSampleTimeNs - mBirthTimeNs) % 1'584'000'000'000ull)*2*PI;
     Sexy::GpuPoolParams params{};
     params.width=float(IMAGE_POOL->mWidth);

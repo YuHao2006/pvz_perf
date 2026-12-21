@@ -181,9 +181,9 @@ void MathProbe(VulkanContext& window,bool linear=false) {
 }
 std::vector<uint32_t> DrawSolid(Sexy::VulkanRenderer& renderer) {
     Require(renderer.BeginScene(),"Hidden WSI acquire failed");
-    const Sexy::VulkanVertex quad[]={{0,0,1,.5f,0,1,0,0},{800,0,1,.5f,0,1,1,0},{800,600,1,.5f,0,1,1,1},
-        {0,0,1,.5f,0,1,0,0},{800,600,1,.5f,0,1,1,1},{0,600,1,.5f,0,1,0,1}};
-    renderer.SubmitTriangles(quad,renderer.whiteTexture,false,false,Sexy::VulkanBlend::Opaque);
+    const Sexy::VulkanVertex quad[]={{0,0,1,.5f,0,1,0,0},{0,600,1,.5f,0,1,0,1},
+        {800,0,1,.5f,0,1,1,0},{800,600,1,.5f,0,1,1,1}};
+    renderer.SubmitQuads(quad,renderer.whiteTexture,false,false,Sexy::VulkanBlend::Opaque);
     renderer.EndSceneAndPresent();
     return renderer.ReadScenePixels();
 }

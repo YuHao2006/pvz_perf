@@ -24,7 +24,7 @@ void SexyAppBase::MakeWindow()
     config.title = mTitle;
     config.width = GameViewport::MaximumWidth;
     config.height = mHeight;
-    config.minimumWidth = mLandscapeUI ? 890 : 800;
+    config.minimumWidth = mLandscapeUI ? Sexy::GameViewport::LandscapeMinimumWidth : 800;
     config.minimumHeight = 600;
     config.visible = false;
     config.callback = QueueNativeWindowEvent;
@@ -40,6 +40,7 @@ void SexyAppBase::MakeWindow()
     mHWnd = mNativeWindow.get(); // NativeWindowHandle, never a Win32 HWND.
 #endif
     VulkanInitConfig init{};
+    init.resolution = mResolution;
     init.appInfo.pApplicationName = "pvz_perf";
     init.enableValidation = std::getenv("PVZ_VULKAN_VALIDATION") != nullptr;
     VkSwapchainCreateInfoKHR swapchain{

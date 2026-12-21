@@ -135,10 +135,6 @@ public:
     // GPU render images cannot be replaced by this host-upload API.
     VulkanTexture* ReplaceTexture(VulkanTexture* previous, int width, int height,
         const void* bgra, int rowPitch, bool opaque = false);
-    // Lossless byte coverage, not a recompressed game image. Source is copied
-    // before return; the same frame-fence retirement applies as for BGRA images.
-    VulkanTexture* CreateCoverageMask(int width, int height,
-        std::span<const uint8_t> coverage, int rowPitch);
     // The selected render image must be deselected before destruction.
     void DestroyTexture(VulkanTexture* texture);
     VulkanTexture* const& whiteTexture;
@@ -160,11 +156,11 @@ public:
     // A selected render image begins a WSI-independent batch, even minimized.
     // Only main-scene batches return false for minimized/out-of-date WSI.
     bool BeginScene();
-    void SubmitTriangles(std::span<const VulkanVertex> vertices, VulkanTexture* texture,
-                         bool linear, bool wrap, VulkanBlend blend,
-                         const VulkanClip* clip = nullptr);
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+    void SubmitBenchmarkTriangles(std::span<const VulkanVertex> vertices, VulkanTexture* texture,
+                                  bool linear, bool wrap, VulkanBlend blend, const VulkanClip* clip = nullptr);
+#endif
     // Four vertices per rectangle, with triangles (0,1,2) and (1,2,3).
-    // Native uint16 indexed runs also accept ordinary triangles without reordering.
     void SubmitQuads(std::span<const VulkanVertex> vertices,VulkanTexture* texture,
         bool linear,bool wrap,VulkanBlend blend,const VulkanClip* clip = nullptr);
 
@@ -176,10 +172,6 @@ public:
 #endif
     void SubmitPool(VulkanTexture* texture, const GpuPoolParams& params);
     void SavePipelineCache();
-    // Nearest/clamp mask sampling, integer byte coverage -> alpha in the GPU,
-    // with the same native blending and clipping as ordinary primitives.
-    void SubmitCoverageTriangles(std::span<const VulkanVertex> vertices, VulkanTexture* mask,
-        VulkanBlend blend, const VulkanClip* clip = nullptr);
     // Image-only batches submit/wait GPU work without presenting or readback.
     // Main frames present once, even if their last selected target is an image.
     void EndSceneAndPresent();

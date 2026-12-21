@@ -51,13 +51,9 @@ public:
 };
 auto Quad(float x, float y, float width, float height, uint32_t slot,
           float alpha = 1.0f) {
-    return std::array<GpuVertex, 6>{{
-        {x,y,1,1,1,alpha,0,0,slot,0},
-        {x+width,y,1,1,1,alpha,1,0,slot,0},
-        {x+width,y+height,1,1,1,alpha,1,1,slot,0},
-        {x,y,1,1,1,alpha,0,0,slot,0},
-        {x+width,y+height,1,1,1,alpha,1,1,slot,0},
-        {x,y+height,1,1,1,alpha,0,1,slot,0}
+    return std::array<GpuVertex, 4>{{
+        {x,y,1,1,1,alpha,0,0,slot,0}, {x,y+height,1,1,1,alpha,0,1,slot,0},
+        {x+width,y,1,1,1,alpha,1,0,slot,0}, {x+width,y+height,1,1,1,alpha,1,1,slot,0}
     }};
 }
 void Pixel(const std::vector<uint32_t>& pixels, int x, int y, uint32_t expected) {
@@ -89,9 +85,9 @@ void UploadAndBindless(D3d12Renderer& renderer) {
     const auto blueQuad = Quad(30, 20, 10, 10, D3d12Renderer::SlotOf(blueImage));
     std::vector<GpuVertex> batch(vertices.begin(), vertices.end());
     batch.insert(batch.end(), blueQuad.begin(), blueQuad.end());
-    renderer.SubmitTriangles(batch, redImage, false, false, GpuBlend::Opaque);
+    renderer.SubmitQuads(batch, redImage, false, false, GpuBlend::Opaque);
     auto imageQuad = Quad(50, 20, 3, 5, D3d12Renderer::SlotOf(npot));
-    renderer.SubmitTriangles(imageQuad, npot, false, false, GpuBlend::Opaque);
+    renderer.SubmitQuads(imageQuad, npot, false, false, GpuBlend::Opaque);
     batch.clear();
     renderer.DestroyTexture(redImage);
     renderer.DestroyTexture(blueImage);
@@ -106,39 +102,13 @@ void UploadAndBindless(D3d12Renderer& renderer) {
     std::cout << "npot-pitched-upload=PASS bindless-mixed-slots=PASS "
                  "destroy-before-submit=PASS\n";
 }
-void Coverage(D3d12Renderer& renderer) {
-    std::array<uint8_t, 256> ramp{};
-    for (unsigned i = 0; i < ramp.size(); ++i) ramp[i] = uint8_t(i);
-    auto* mask = renderer.CreateCoverageMask(256, 1, ramp, 256);
-    ramp.fill(0);
-    Require(renderer.BeginScene(), "Cannot begin coverage scene");
-    auto black = Quad(0, 100, 256, 256, D3d12Renderer::SlotOf(renderer.whiteTexture));
-    for (auto& vertex : black) vertex.r = vertex.g = vertex.b = 0;
-    renderer.SubmitTriangles(black, renderer.whiteTexture, false, false, GpuBlend::Opaque);
-    std::vector<GpuVertex> rows;
-    for (unsigned alpha = 0; alpha < 256; ++alpha) {
-        const auto quad = Quad(0, float(100+alpha), 256, 1,
-            D3d12Renderer::SlotOf(mask), float(alpha)/255);
-        rows.insert(rows.end(), quad.begin(), quad.end());
-    }
-    renderer.SubmitCoverageTriangles(rows, mask, GpuBlend::Normal);
-    renderer.DestroyTexture(mask);
-    renderer.EndSceneAndPresent();
-    const auto pixels = renderer.ReadScenePixels();
-    for (unsigned alpha = 0; alpha < 256; ++alpha)
-        for (unsigned cover = 0; cover < 256; ++cover) {
-            const auto value = ((cover+1)*alpha)>>8;
-            Pixel(pixels, int(cover), 100+int(alpha), 0xff000000u | value*0x010101u);
-        }
-    std::cout << "coverage-exact-65536=PASS\n";
-}
 void MixedSprites(D3d12Renderer& renderer) {
     const uint32_t pixel = 0x8073c92b;
     auto* texture = renderer.CreateTexture(1, 1, &pixel, 4);
     Require(renderer.BeginScene(), "Cannot begin mixed sprite scene");
     auto background = Quad(0, 0, 800, 96, D3d12Renderer::SlotOf(renderer.whiteTexture));
     for (auto& vertex : background) { vertex.r = 0.13f; vertex.g = 0.27f; vertex.b = 0.41f; }
-    renderer.SubmitTriangles(background, renderer.whiteTexture, false, false, GpuBlend::Opaque);
+    renderer.SubmitQuads(background, renderer.whiteTexture, false, false, GpuBlend::Opaque);
     // The independent-filter flag with no filter and a straight input selects
     // the general shader with identical sampling semantics. Paint matching
     // columns through both paths, alternating normal/additive at every draw.
@@ -148,7 +118,7 @@ void MixedSprites(D3d12Renderer& renderer) {
                 auto vertices = Quad(float(alpha + pass * 400), 0, 1, 96,
                     D3d12Renderer::SlotOf(texture) |
                     (pass ? GpuVertex::kIndependentColorFilter : 0), float(alpha) / 255);
-                renderer.SubmitTriangles(vertices, texture, false, false,
+                renderer.SubmitQuads(vertices, texture, false, false,
                     (alpha + layer) % 2 ? GpuBlend::Additive : GpuBlend::Normal);
             }
         }
@@ -178,26 +148,21 @@ void IndexedGeometry(D3d12Renderer& renderer) {
     std::vector<GpuVertex> quads;
     quads.reserve(20000 * 4);
     for (unsigned int i = 0; i < 20000; ++i) {
-        for (const auto corner : {0, 1, 5, 2}) {
-            auto vertex = square[corner];
+        for (auto vertex : square) {
             vertex.r = i == 19999 ? 0.0f : 1.0f;
             vertex.g = 0; vertex.b = i == 19999 ? 1.0f : 0.0f;
             quads.push_back(vertex);
         }
     }
     renderer.SubmitQuads(quads, renderer.whiteTexture, false, false, GpuBlend::Opaque);
-    // Mix an existing quad prefix, triangles, then another quad in one run.
-    auto triangle = Quad(300, 10, 8, 8, slot);
-    renderer.SubmitTriangles(triangle, renderer.whiteTexture, false, false, GpuBlend::Opaque);
-    const auto last = Quad(320, 10, 8, 8, slot);
-    const std::array<GpuVertex, 4> strip{last[0], last[1], last[5], last[2]};
-    renderer.SubmitQuads(strip, renderer.whiteTexture, false, false, GpuBlend::Opaque);
+    for (float x : {300.f, 320.f})
+        renderer.SubmitQuads(Quad(x,10,8,8,slot),renderer.whiteTexture,false,false,GpuBlend::Opaque);
     renderer.EndSceneAndPresent();
     const auto pixels = renderer.ReadScenePixels();
     Pixel(pixels, 284, 14, 0xff0000ff);
     Pixel(pixels, 304, 14, 0xffffffff);
     Pixel(pixels, 324, 14, 0xffffffff);
-    std::cout << "indexed-quads-80000-vertices-mixed-prefix-and-split=PASS\n";
+    std::cout << "indexed-quads-80000-vertices-and-split=PASS\n";
 }
 void ImageFactories(D3d12Renderer& renderer) {
     const uint32_t sourcePixel = 0x80402010;
@@ -229,7 +194,7 @@ void ImageFactories(D3d12Renderer& renderer) {
     auto* target = renderer.CreateRenderImage(3, 5);
     renderer.SetRenderImage(target);
     Require(renderer.BeginScene(), "Cannot begin offscreen scene");
-    renderer.SubmitTriangles(Quad(0,0,3,5,D3d12Renderer::SlotOf(blue)),
+    renderer.SubmitQuads(Quad(0,0,3,5,D3d12Renderer::SlotOf(blue)),
         blue, false, false, GpuBlend::Opaque);
     renderer.EndSceneAndPresent();
     renderer.SetRenderImage(nullptr);
@@ -309,7 +274,7 @@ void StaticSlots(D3d12Renderer& renderer) {
         images.push_back(image);
     }
     Require(renderer.BeginScene(), "Cannot begin static slot scene");
-    renderer.SubmitTriangles(Quad(700,500,1,1,D3d12Renderer::SlotOf(images.back())),
+    renderer.SubmitQuads(Quad(700,500,1,1,D3d12Renderer::SlotOf(images.back())),
         images.back(),false,false,GpuBlend::Opaque);
     for (auto* image : images) renderer.DestroyTexture(image);
     renderer.EndSceneAndPresent();
@@ -327,18 +292,18 @@ void PoolDraw(D3d12Renderer& renderer) {
         for (uint32_t layer = 0; layer < 3; ++layer) {
             for (uint32_t night = 0; night < 2; ++night) {
                 Require(renderer.BeginScene(), "Cannot begin pool scene");
-                renderer.SubmitTriangles(Quad(2, 2, 5, 5, D3d12Renderer::SlotOf(before)),
+                renderer.SubmitQuads(Quad(2, 2, 5, 5, D3d12Renderer::SlotOf(before)),
                     before, false, false, GpuBlend::Opaque);
                 const GpuPoolParams p{720, 150, -10, -20, 0.2f, 1.1f, 0.3f, 1.7f,
                     {0, 0, 800, 600}, layer, night, 0, layer == 2 ? 3u : 1u, GpuBlend::Opaque};
                 renderer.SubmitPool(source, p);
-                renderer.SubmitTriangles(Quad(12, 2, 5, 5, D3d12Renderer::SlotOf(after)),
+                renderer.SubmitQuads(Quad(12, 2, 5, 5, D3d12Renderer::SlotOf(after)),
                     after, false, false, GpuBlend::Opaque);
                 renderer.EndSceneAndPresent();
                 if (offscreen) {
                     renderer.SetRenderImage(nullptr);
                     Require(renderer.BeginScene(), "Cannot present pool image");
-                    renderer.SubmitTriangles(Quad(0, 0, 800, 600, D3d12Renderer::SlotOf(output)),
+                    renderer.SubmitQuads(Quad(0, 0, 800, 600, D3d12Renderer::SlotOf(output)),
                         output, false, false, GpuBlend::Opaque);
                     renderer.EndSceneAndPresent();
                     renderer.SetRenderImage(output);
@@ -396,7 +361,7 @@ void ResizeCanvas(D3d12Renderer& renderer, ScaleEffectRuntimeDesc& effect) {
             "Canvas resize changed resident image contents");
         Require(renderer.BeginScene(), "Cannot draw a resized canvas");
         const auto quad = Quad(0, 0, float(width), 600, slot);
-        renderer.SubmitTriangles(quad, source, false, false, GpuBlend::Opaque);
+        renderer.SubmitQuads(quad, source, false, false, GpuBlend::Opaque);
         renderer.EndSceneAndPresent();
         const auto pixels = renderer.ReadScenePixels();
         Require(pixels.size() == size_t(width) * 600 &&
@@ -468,10 +433,16 @@ int main(int argc, char** argv) {
         try {
             Sexy::D3d12Renderer renderer(context, 800, 600, PVZ_D3D12_SHADER_DIRECTORY);
             renderer.PrepareLoadingPipelines();
+            RECT frame{0, 0, 1200, 900};
+            Require(AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE) &&
+                    SetWindowPos(window.hwnd, nullptr, 0, 0, frame.right - frame.left,
+                        frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE),
+                    "Resize hidden presentation window");
+            Require(renderer.ResizePresent() && context.width == 800 && context.height == 600,
+                    "Large DXGI surface should use canvas pixels");
             UploadAndBindless(renderer);
             MixedSprites(renderer);
             IndexedGeometry(renderer);
-            Coverage(renderer);
             ImageFactories(renderer);
             PoolDraw(renderer);
             SourceScale(renderer, scaleEffect);

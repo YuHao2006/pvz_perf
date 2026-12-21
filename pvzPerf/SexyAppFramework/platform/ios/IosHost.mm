@@ -123,12 +123,8 @@ void MacWindow::RefreshGeometry(){
     auto* view=impl_->view;auto* layer=(CAMetalLayer*)view.layer;
     CGFloat scale=view.window.screen.scale ?: UIScreen.mainScreen.scale;
     int w=(int)view.bounds.size.width,h=(int)view.bounds.size.height;
-    int dw=(int)llround(view.bounds.size.width*scale),dh=(int)llround(view.bounds.size.height*scale);
-    const int limit=impl_->config.iosDrawableHeightLimit;
-    if(limit>0&&dh>limit) {
-        dw=std::max(1,int(std::llround(double(dw)*limit/dh)));
-        dh=limit;
-    }
+    const auto [dw, dh] = impl_->config.resolution.OutputPixels(
+        int(llround(view.bounds.size.width*scale)), int(llround(view.bounds.size.height*scale)));
     if(w==Width&&h==Height&&dw==DrawableWidth&&dh==DrawableHeight)return;
     Width=w;Height=h;DrawableWidth=dw;DrawableHeight=dh;layer.contentsScale=scale;layer.drawableSize=CGSizeMake(dw,dh);
     MacWindowEvent e{};e.kind=MacEventKind::Resize;Emit(e);

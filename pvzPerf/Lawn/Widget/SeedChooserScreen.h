@@ -37,7 +37,7 @@ public:
 
 struct SeedChooserCardLayout {
     Rect viewport;
-    int originX, originY, columns, pitchX, pitchY, cardWidth, cardHeight;
+    int originX, originY, columns, pitchX, pitchY;
 };
 
 class SeedChooserScreen : public Widget
@@ -60,7 +60,9 @@ public:
     float mCardScrollMinimum = 0;
     float mMenuOffsetY = 0;
     void MovePanel(float y);
+    Rect CardViewport() const;
     void RefreshCardLayout();
+    void RefreshHudLayout();
     InertialScroll mCardScroll;
     SeedType mTouchSeed = SEED_NONE;
     void ScrollCardsTo(float position);

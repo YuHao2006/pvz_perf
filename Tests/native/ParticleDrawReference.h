@@ -289,7 +289,7 @@ inline bool GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theP
 }
 
 //0x517E20
-inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& theColor, ParticleRenderParams* theParams, TodTriangleGroup* theTriangleGroup, std::int64_t nowNs)
+inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& theColor, ParticleRenderParams* theParams, TodQuadGroup* theQuadGroup, std::int64_t nowNs)
 {
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
 	TodEmitterDefinition* aEmitterDef = aEmitter->EmitterDefinition();
@@ -358,7 +358,7 @@ inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 		aDrawMode = Graphics::DRAWMODE_ADDITIVE;
 	if (TestBit(aEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_FULLSCREEN))  // 全屏模式
 	{
-		theTriangleGroup->DrawGroup(g);
+		theQuadGroup->DrawGroup(g);
 		Color anOldColor = g->mColor;
 		int anOldDrawMode = g->mDrawMode;
 		g->mColor = theColor;
@@ -393,9 +393,9 @@ inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 			theParams->mParticleScale, 
 			theParams->mParticleStretch * theParams->mParticleScale
 		);
-		theTriangleGroup->AddTriangle(g, source, aTransform, g->mClipRect, theColor, aDrawMode, aSourceRegion, localX, localY);
+		theQuadGroup->AddQuad(g, source, aTransform, g->mClipRect, theColor, aDrawMode, aSourceRegion, localX, localY);
 		if (aEmitter->mExtraAdditiveDrawOverride)
-			theTriangleGroup->AddTriangle(g, source, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aSourceRegion, localX, localY);
+			theQuadGroup->AddQuad(g, source, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aSourceRegion, localX, localY);
 	}
 }
 } // namespace ParticleDrawReference

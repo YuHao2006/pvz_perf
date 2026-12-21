@@ -305,7 +305,6 @@ struct StaticSnapshot
         Add(AchievementsAtlas::Images,AchievementsAtlas::Count,"achievement scene rectangles");
         Add(CommonUIAtlas::Images,CommonUIAtlas::Count,"common UI scene rectangles");
         Add(DesktopUIAtlas::Images,DesktopUIAtlas::Count,"desktop UI scene rectangles");
-        Add(LandscapeUIAtlas::Images,LandscapeUIAtlas::Count,"landscape UI scene rectangles");
         for (const auto& definition : Definitions::Reanimations)
         {
             // Direct bindings change on upload and release. CheckReanimationTextures
@@ -501,8 +500,7 @@ void CheckSceneTextures(TestApp& app,bool loaded)
         {AlmanacAtlas::Texture,AlmanacAtlas::Images,AlmanacAtlas::Count},
         {AchievementsAtlas::Texture,AchievementsAtlas::Images,AchievementsAtlas::Count},
         {CommonUIAtlas::Texture,CommonUIAtlas::Images,CommonUIAtlas::Count},
-        {DesktopUIAtlas::Texture,DesktopUIAtlas::Images,DesktopUIAtlas::Count},
-        {LandscapeUIAtlas::Texture,LandscapeUIAtlas::Images,LandscapeUIAtlas::Count}};
+        {DesktopUIAtlas::Texture,DesktopUIAtlas::Images,DesktopUIAtlas::Count}};
     std::set<GpuTexture*> textures;
     std::size_t rectangles=0;
     for (const auto& scene:scenes)
@@ -529,8 +527,8 @@ void CheckSceneTextures(TestApp& app,bool loaded)
                 "Scene atlas retained an ordinary image wrapper instead of a direct GPU pointer");
         }
     }
-    Require(rectangles==MagnetAtlas::Count+AlmanacAtlas::Count+AchievementsAtlas::Count+CommonUIAtlas::Count+DesktopUIAtlas::Count+LandscapeUIAtlas::Count,"Scene fixture must cover all authored UI views");
-    Require(!loaded || textures.size()==6,"Scene fixture omitted a GPU atlas");
+    Require(rectangles==MagnetAtlas::Count+AlmanacAtlas::Count+AchievementsAtlas::Count+CommonUIAtlas::Count+DesktopUIAtlas::Count,"Scene fixture must cover all authored UI views");
+    Require(!loaded || textures.size()==std::size(scenes),"Scene fixture omitted a GPU atlas");
 }
 
 std::size_t FontBindingCount()
@@ -575,8 +573,7 @@ void LoadAll(TestApp& app)
         Require(app.mResourceManager->LoadResources(group),
             "Cannot load shared Credits background resource dependencies");
     DefinitionPublishImageResources();
-    LoadSceneAtlases(false);
-    LandscapeUIAtlas::Load();
+    LoadSceneAtlases();
     // Exercise the consuming upload boundary with every real scene PNG.
     // Definition loading uses this same Image*& contract; it must clear the
     // decode owner immediately, even while the GPU atlas remains drawable.
@@ -615,8 +612,8 @@ void LoadAll(TestApp& app)
     }
     const auto tasks = app.mCompletedLoadingThreadTasks.load();
     const auto projectile = Definitions::Projectiles.mTexture;
-    const std::array<GpuTexture*,6> scenes{
-        MagnetAtlas::Texture,AlmanacAtlas::Texture,AchievementsAtlas::Texture,CommonUIAtlas::Texture,DesktopUIAtlas::Texture,LandscapeUIAtlas::Texture};
+    const std::array<GpuTexture*,5> scenes{
+        MagnetAtlas::Texture,AlmanacAtlas::Texture,AchievementsAtlas::Texture,CommonUIAtlas::Texture,DesktopUIAtlas::Texture};
     CheckSceneTextures(app,true);
     std::vector<GpuTexture*> textures;
     for (const auto& definition : Definitions::Reanimations) {
@@ -632,8 +629,7 @@ void LoadAll(TestApp& app)
     TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
     ReanimatorLoadAllDefinitionData();
     Definitions::LoadAllImages();
-    LoadSceneAtlases(false);
-    LandscapeUIAtlas::Load();
+    LoadSceneAtlases();
     std::vector<GpuTexture*> repeated;
     for (const auto& definition : Definitions::Reanimations) {
         for (unsigned row = 0; row < definition.mVariantCount; ++row)
@@ -646,8 +642,8 @@ void LoadAll(TestApp& app)
             definition.mTextures + definition.mVariantCount);
     Require(repeated == textures && Definitions::Projectiles.mTexture == projectile &&
         app.mCompletedLoadingThreadTasks == tasks, "Repeated bulk load changed live handles or progress");
-    Require(scenes==std::array<GpuTexture*,6>{MagnetAtlas::Texture,AlmanacAtlas::Texture,
-        AchievementsAtlas::Texture,CommonUIAtlas::Texture,DesktopUIAtlas::Texture,LandscapeUIAtlas::Texture},"Repeated scene load replaced live GPU pointers");
+    Require(scenes==std::array<GpuTexture*,5>{MagnetAtlas::Texture,AlmanacAtlas::Texture,
+        AchievementsAtlas::Texture,CommonUIAtlas::Texture,DesktopUIAtlas::Texture},"Repeated scene load replaced live GPU pointers");
     CheckSceneTextures(app,true);
     Require(gReanimatorDefArray == Definitions::Reanimations &&
         gParticleDefArray == Definitions::Particles && gParticleDefCount == 106 &&
@@ -711,11 +707,10 @@ void LoadAll(TestApp& app)
         draw(AchievementsAtlas::Texture,AchievementsAtlas::Images,AchievementsAtlas::Count);
         draw(CommonUIAtlas::Texture,CommonUIAtlas::Images,CommonUIAtlas::Count);
         draw(DesktopUIAtlas::Texture,DesktopUIAtlas::Images,DesktopUIAtlas::Count);
-        draw(LandscapeUIAtlas::Texture,LandscapeUIAtlas::Images,LandscapeUIAtlas::Count);
     }
     render.Flush();
     const auto scenePixels=render.ReadImagePixels(*sceneTarget);
-    Require(drawn==MagnetAtlas::Count+AlmanacAtlas::Count+AchievementsAtlas::Count+CommonUIAtlas::Count+DesktopUIAtlas::Count+LandscapeUIAtlas::Count && std::any_of(scenePixels.pixels.begin(),scenePixels.pixels.end(),
+    Require(drawn==MagnetAtlas::Count+AlmanacAtlas::Count+AchievementsAtlas::Count+CommonUIAtlas::Count+DesktopUIAtlas::Count && std::any_of(scenePixels.pixels.begin(),scenePixels.pixels.end(),
         [](unsigned pixel) { return pixel!=0xff000000u; }),
         "Real scene consumers failed to draw the complete scene view catalog");
 }

@@ -1,5 +1,6 @@
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "Lawn/Board.h"
+#include "Lawn/LandscapeHud.h"
 #include "GameButton.h"
 #include "Lawn/Cutscene.h"
 #include "Almanac.h"
@@ -199,7 +200,7 @@ void NewOptionsDialog::Draw(Sexy::Graphics* g)
 
     TodDrawString(g, ("Music"), 186, 140 + aMusicOffset, FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
     TodDrawString(g, ("Sound FX"), 186, 167 + aSfxOffset, FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
-    TodDrawString(g, "Landscape UI (Restart)", 274, 197 + (mFromGameSelector ? 15 : 0), FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
+    TodDrawString(g, "Landscape UI", 274, 197 + (mFromGameSelector ? 15 : 0), FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
     if (mFullscreenCheckbox->mVisible)
         TodDrawString(g, gStr.OPTIONS_DISPLAY_MODE, 274, 229 + aFullScreenOffset, FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
 }
@@ -231,7 +232,7 @@ void NewOptionsDialog::CheckboxChecked(int theId, bool checked)
     switch (theId)
     {
     case NewOptionsDialog::NewOptionsDialog_Landscape:
-        mApp->mLandscapeUI = checked;
+        LandscapeHud::SetPreference(*mApp, checked);
 #ifdef __EMSCRIPTEN__
         EM_ASM({ Module.pvzSetLandscapePreference?.(Boolean($0)); }, checked);
 #endif

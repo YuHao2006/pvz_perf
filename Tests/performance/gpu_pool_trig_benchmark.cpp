@@ -138,7 +138,7 @@ struct StaticVertex { Sexy::GpuVertex draw; float xPhase,yPhase; };
 static_assert(sizeof(StaticVertex)==48);
 struct Pipeline {
     GLuint program{},vao{},vbo{},ebo{};
-    GLint extent{},image{},premultiplied{},coverage{},wave{};
+    GLint extent{},image{},premultiplied{},wave{};
     bool indexed=false,cpu=false;
 };
 struct Benchmark {
@@ -186,7 +186,6 @@ struct Benchmark {
             p.extent=GL::glGetUniformLocation(p.program,"targetExtent");
             p.image=GL::glGetUniformLocation(p.program,"image");
             p.premultiplied=GL::glGetUniformLocation(p.program,"premultipliedOutput");
-            p.coverage=GL::glGetUniformLocation(p.program,"coverageInput");
             p.wave=GL::glGetUniformLocation(p.program,"waveTime");
             GL::glGenVertexArrays(1,&p.vao); GL::glBindVertexArray(p.vao);
             GL::glGenBuffers(1,&p.vbo); GL::glBindBuffer(GL_ARRAY_BUFFER,p.vbo);
@@ -240,7 +239,7 @@ struct Benchmark {
         const auto& p=paths[path];
         GL::glUseProgram(p.program); GL::glBindVertexArray(p.vao);
         GL::glUniform2f(p.extent,float(TargetW),float(TargetH));
-        GL::glUniform1i(p.image,0); GL::glUniform1i(p.premultiplied,0); GL::glUniform1i(p.coverage,0);
+        GL::glUniform1i(p.image,0); GL::glUniform1i(p.premultiplied,0);
         if (p.cpu) {
             GL::glBindBuffer(GL_ARRAY_BUFFER,p.vbo);
             GL::glBufferData(GL_ARRAY_BUFFER,dynamic.size()*sizeof(Sexy::GpuVertex),

@@ -245,6 +245,10 @@ def sync(library, edition):
                         continue
                     src=Path(here)/filename
                     key=src.relative_to(directory).as_posix()
+                    # Other editions still consume the shared landscape artwork.
+                    if edition == 'pvz_perf' and (key == 'definitions/ui/LandscapeUI.atlas.dsl' or
+                                                  key.startswith('runtime/images/landscape_ui/')):
+                        continue
                     # Perf declares physical intervals in each DSL. Other editions still use the shared prefix list.
                     if edition == 'pvz_perf' and key == 'definitions/toolchain/reanim_track_families.txt':
                         continue

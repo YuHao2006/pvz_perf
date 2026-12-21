@@ -103,7 +103,7 @@ void Submit(Fixture& f,const std::array<VulkanVertex,4>& quad,VulkanTexture* tex
     if (f.quads) f.renderer->SubmitQuads(quad,texture,true,false,blend,nullptr);
     else {
         const std::array<VulkanVertex,6> triangles{quad[0],quad[1],quad[2],quad[1],quad[2],quad[3]};
-        f.renderer->SubmitTriangles(triangles,texture,true,false,blend,nullptr);
+        f.renderer->SubmitBenchmarkTriangles(triangles,texture,true,false,blend,nullptr);
     }
 }
 Fixture MakeFixture(VulkanContext& context, bool candidate, bool indexed, bool filters) {
@@ -221,7 +221,7 @@ Sample Draw(Fixture& fixture, VulkanContext& context, const Scenario& scenario,
             r.SubmitQuads(q,source,true,false,blend,&clip);
             if ((i+1)%scenario.mixedGroup==0 || i+1==scenario.sprites) {
                 ++fixture.hostCalls;
-                r.SubmitTriangles(std::span<const VulkanVertex>(q.data(),3),source,true,false,blend,&clip);
+                r.SubmitBenchmarkTriangles(std::span<const VulkanVertex>(q.data(),3),source,true,false,blend,&clip);
             }
         } else Submit(fixture,q,source,blend);
     }
@@ -247,7 +247,7 @@ void IndexBoundaries(Fixture& reference,Fixture& actual,VulkanContext& context) 
             Require(r.BeginScene(),"Boundary scene failed");
             Submit(f,Quad(r.whiteTexture,0,0,1333,600,0,0,0,1),r.whiteTexture,VulkanBlend::Opaque);
             const auto triangle=Quad(r.whiteTexture,2,2,2,2,1,0,0,1);
-            if (test[1]) r.SubmitTriangles(std::span<const VulkanVertex>(triangle.data(),3),
+            if (test[1]) r.SubmitBenchmarkTriangles(std::span<const VulkanVertex>(triangle.data(),3),
                 r.whiteTexture,false,false,VulkanBlend::Normal,nullptr);
             std::vector<VulkanVertex> vertices;
             for(unsigned int i=0;i<test[0];++i) {
@@ -256,8 +256,8 @@ void IndexBoundaries(Fixture& reference,Fixture& actual,VulkanContext& context) 
                 else for(unsigned int v:{0u,1u,2u,1u,2u,3u})vertices.push_back(q[v]);
             }
             if(f.quads)r.SubmitQuads(vertices,r.whiteTexture,false,false,VulkanBlend::Normal,nullptr);
-            else r.SubmitTriangles(vertices,r.whiteTexture,false,false,VulkanBlend::Normal,nullptr);
-            r.SubmitTriangles(std::span<const VulkanVertex>(triangle.data(),3),
+            else r.SubmitBenchmarkTriangles(vertices,r.whiteTexture,false,false,VulkanBlend::Normal,nullptr);
+            r.SubmitBenchmarkTriangles(std::span<const VulkanVertex>(triangle.data(),3),
                 r.whiteTexture,false,false,VulkanBlend::Normal,nullptr);
             r.EndSceneAndPresent();context.WaitForFrame();return r.ReadScenePixels();
         };

@@ -71,20 +71,19 @@ public:
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != FALSE, "SetWindowPos");
     }
 };
-using QuadVertices = std::array<GpuVertex, 6>;
+using QuadVertices = std::array<GpuVertex, 4>;
 QuadVertices Quad(OpenGLTexture* texture, float x, float y, float w, float h,
     float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1)
 {
     const auto slot = OpenGLRenderer::SlotOf(texture);
-    return {{{x,y,1,1,1,1,u0,v0,slot,0}, {x+w,y,1,1,1,1,u1,v0,slot,0},
-        {x+w,y+h,1,1,1,1,u1,v1,slot,0}, {x,y,1,1,1,1,u0,v0,slot,0},
-        {x+w,y+h,1,1,1,1,u1,v1,slot,0}, {x,y+h,1,1,1,1,u0,v1,slot,0}}};
+    return {{{x,y,1,1,1,1,u0,v0,slot,0}, {x,y+h,1,1,1,1,u0,v1,slot,0},
+        {x+w,y,1,1,1,1,u1,v0,slot,0}, {x+w,y+h,1,1,1,1,u1,v1,slot,0}}};
 }
 void Draw(OpenGLRenderer& r, OpenGLTexture* t, QuadVertices q,
     bool linear = false, bool wrap = false, GpuBlend blend = GpuBlend::Opaque)
 {
     for (auto& v : q) v.sampler = (linear ? 1u : 0u) | (wrap ? 2u : 0u);
-    r.SubmitTriangles(q, t, linear, wrap, blend);
+    r.SubmitQuads(q, t, linear, wrap, blend);
 }
 void Pixel(const std::vector<unsigned int>& pixels, int width, int x, int y,
     unsigned int expected, int tolerance = 0)
@@ -202,7 +201,7 @@ void IndependentTextureSampling(OpenGLRenderer& r)
         auto q = Quad(textures[i],float(i*2),0,2,2);
         mixed.insert(mixed.end(),q.begin(),q.end());
     }
-    r.SubmitTriangles(mixed,textures.front(),false,false,GpuBlend::Opaque);
+    r.SubmitQuads(mixed,textures.front(),false,false,GpuBlend::Opaque);
     for (int image=0; image<2; ++image) for (int mode=0; mode<4; ++mode)
         Draw(r,image?b:a,Quad(image?b:a,float(mode*64),float(8+image*64),64,48,
             -1.25f,-0.75f,2.25f,1.75f),mode&1,mode&2);
@@ -359,7 +358,7 @@ void PrecompiledAtlasRegions(OpenGLRenderer& r)
             }
             vertices.insert(vertices.end(),q.begin(),q.end());
         }
-        r.SubmitTriangles(vertices,useAtlas?texture:standalone.front(),
+        r.SubmitQuads(vertices,useAtlas?texture:standalone.front(),
             (sampler&1U)!=0,(sampler&2U)!=0,GpuBlend::Opaque);
         Require(r.GetResourceCounts().queuedBatches==(useAtlas?1u:3u),
             "Precompiled regions did not share exactly one GPU storage batch");
@@ -571,7 +570,7 @@ void FrameBenchmark(OpenGLContext& context, const std::filesystem::path& shaders
     while (draws < 600) {
         if (serial) glFinish(); // Old ownership boundary, test-only A/B control.
         if (!r.BeginScene()) { ++deferred; Sleep(0); continue; }
-        r.SubmitTriangles(vertices, r.whiteTexture, false, false, GpuBlend::Normal);
+        r.SubmitQuads(vertices, r.whiteTexture, false, false, GpuBlend::Normal);
         r.EndSceneAndPresent(); ++draws;
     }
     context.WaitIdle();
@@ -582,12 +581,11 @@ void FrameBenchmark(OpenGLContext& context, const std::filesystem::path& shaders
 }
 std::array<GpuVertex,4> NativeQuad(OpenGLTexture* texture,float x,float y,float size)
 {
-    const auto triangles=Quad(texture,x,y,size,size);
-    return {triangles[0],triangles[5],triangles[1],triangles[2]};
+    return Quad(texture,x,y,size,size);
 }
 void IndexedQuadChecks(OpenGLContext& context,const std::filesystem::path& shaders)
 {
-    const auto capture=[&](bool quads,bool general) {
+    const auto capture=[&](bool singleBatch,bool general) {
         OpenGLRenderer r(context,SceneW,SceneH,shaders,nullptr);
         const unsigned int pixel=0x8050c080U;
         auto* image=r.CreateTexture(1,1,&pixel,4,false);
@@ -602,16 +600,11 @@ void IndexedQuadChecks(OpenGLContext& context,const std::filesystem::path& shade
             for(auto& v:q){v.a=0.625f;v.r=0.75f;}
             if(general)for(auto& v:q)v.slot|=GpuVertex::kIndependentColorFilter;
             const auto blend=(draw&1U)?GpuBlend::Additive:GpuBlend::Normal;
-            if(quads)r.SubmitQuads(q,image,false,false,blend);
-            else {
-                std::array<GpuVertex,6> t{q[0],q[1],q[2],q[2],q[1],q[3]};
-                r.SubmitTriangles(t,image,false,false,blend);
-            }
+            r.SubmitQuads(q,image,false,false,blend);
         }
         Require(r.GetResourceCounts().queuedBatches==(general?4U:1U),
             "Mixed normal/additive program did not merge eligible draws");
-        // Cross the 65536-vertex index limit and return to an arbitrary triangle
-        // draw. Visible sentinels straddle the index chunk boundary.
+        // Compare a single submission spanning two index windows with explicit splits.
         std::vector<GpuVertex> large;
         large.reserve(16386*4);
         for(unsigned int i=0;i<16386;++i) {
@@ -620,24 +613,17 @@ void IndexedQuadChecks(OpenGLContext& context,const std::filesystem::path& shade
             // A quad's first vertex owns flat metadata, as for both Vulkan triangles.
             q[1].slot=q[2].slot=q[3].slot=4095;
             q[1].sampler=q[2].sampler=q[3].sampler=3;
-            if(quads)large.insert(large.end(),q.begin(),q.end());
-            else {
-                for(auto& v:q){v.slot=q[0].slot;v.sampler=q[0].sampler;}
-                const std::array<GpuVertex,6> t{q[0],q[1],q[2],q[2],q[1],q[3]};
-                large.insert(large.end(),t.begin(),t.end());
-            }
+            large.insert(large.end(),q.begin(),q.end());
         }
-        if(quads)r.SubmitQuads(large,image,false,false,GpuBlend::Opaque);
-        else r.SubmitTriangles(large,image,false,false,GpuBlend::Opaque);
-        auto tail=Quad(image,240,180,16,16);
-        r.SubmitTriangles(tail,image,false,false,GpuBlend::Opaque);
-        auto unaligned=NativeQuad(image,210,180,8);
-        if(quads)r.SubmitQuads(unaligned,image,false,false,GpuBlend::Opaque);
-        else {
-            const std::array<GpuVertex,6> t{unaligned[0],unaligned[1],unaligned[2],
-                unaligned[2],unaligned[1],unaligned[3]};
-            r.SubmitTriangles(t,image,false,false,GpuBlend::Opaque);
+        if (singleBatch) {
+            r.SubmitQuads(large,image,false,false,GpuBlend::Opaque);
+        } else {
+            const std::span<const GpuVertex> vertices(large);
+            r.SubmitQuads(vertices.first(65536),image,false,false,GpuBlend::Opaque);
+            r.SubmitQuads(vertices.subspan(65536),image,false,false,GpuBlend::Opaque);
         }
+        Draw(r,image,Quad(image,240,180,16,16));
+        Draw(r,image,Quad(image,210,180,8,8));
         r.EndSceneAndPresent();
         const auto result=r.ReadScenePixels();
         Pixel(result,SceneW,81,101,pixel);
@@ -649,13 +635,13 @@ void IndexedQuadChecks(OpenGLContext& context,const std::filesystem::path& shade
         r.DestroyTexture(image);
         return result;
     };
-    const auto triangles=capture(false,false);
-    Require(capture(true,false)==triangles,
-        "16-bit quad chunks differ from explicit triangles");
+    const auto split=capture(false,false);
+    Require(capture(true,false)==split,
+        "16-bit quad chunks differ from explicit splits");
     const auto reference=capture(false,true);
-    for(size_t i=0;i<triangles.size();++i)
+    for(size_t i=0;i<split.size();++i)
         for(unsigned int shift=0;shift<32;shift+=8)
-            Require(std::abs(int((triangles[i]>>shift)&255)-
+            Require(std::abs(int((split[i]>>shift)&255)-
                 int((reference[i]>>shift)&255))<=1,
                 "Dual-source painter order or independent destination alpha differs from separate blend modes");
 }
@@ -893,7 +879,7 @@ void IndependentTextureBlendAndClipOrder(OpenGLRenderer& r)
             const float v=0.5f/GroupedImages::Heights[layer.image];
             auto q=Quad(texture,0,0,32,32,u,v,u,v);
             for(auto& vertex:q) vertex.a=0.5f;
-            r.SubmitTriangles(q,texture,false,false,layer.blend,&layer.clip);
+            r.SubmitQuads(q,texture,false,false,layer.blend,&layer.clip);
             if(verifyBatches)
                 Require(r.GetResourceCounts().queuedBatches==i+1,
                     "Blend/clip changes were merged or earlier batches were reordered");
@@ -955,7 +941,7 @@ void OrderAndVersions(OpenGLRenderer& r)
         for (auto& v : q) v.a=0.5f;
         mixed.insert(mixed.end(),q.begin(),q.end());
     }
-    r.SubmitTriangles(mixed,a,false,false,GpuBlend::Normal);
+    r.SubmitQuads(mixed,a,false,false,GpuBlend::Normal);
     Draw(r,a,Quad(a,10,0,1,1));
     a = r.ReplaceTexture(a,1,1,&green,4);
     Draw(r,a,Quad(a,11,0,1,1));
@@ -977,7 +963,7 @@ void OrderAndVersions(OpenGLRenderer& r)
     Pixel(p,SceneW,10,0,red); Pixel(p,SceneW,11,0,green);
     Pixel(p,SceneW,12,0,blue); Pixel(p,SceneW,13,0,green);
 }
-void FlagsAndCoverage(OpenGLRenderer& r)
+void SlotFlags(OpenGLRenderer& r)
 {
     const unsigned int source=0x00402010u;
     auto* t = r.CreateTexture(1,1,&source,4);
@@ -989,27 +975,11 @@ void FlagsAndCoverage(OpenGLRenderer& r)
     for (auto& v : q) v.slot |= GpuVertex::kOpaqueInput |
         GpuVertex::kIndependentColorFilter | 0x10000000u;
     Draw(r,t,q,true,true);
-    std::array<unsigned char,256> ramp{};
-    for (unsigned int i=0; i<256; ++i) ramp[i]=static_cast<unsigned char>(i);
-    auto* mask = r.CreateCoverageMask(256,1,ramp,256);
-    ramp.fill(0);
-    auto black = Quad(r.whiteTexture,0,8,256,256);
-    for (auto& v : black) v.r=v.g=v.b=0;
-    Draw(r,r.whiteTexture,black);
-    std::vector<GpuVertex> rows;
-    for (int alpha=0; alpha<256; ++alpha) {
-        auto row = Quad(mask,0,float(8+alpha),256,1);
-        for (auto& v : row) v.a=float(alpha)/255;
-        rows.insert(rows.end(),row.begin(),row.end());
-    }
-    r.SubmitCoverageTriangles(rows,mask,GpuBlend::Normal);
-    r.DestroyTexture(t); r.DestroyTexture(mask);
+    r.DestroyTexture(t);
     r.EndSceneAndPresent();
     const auto p = r.ReadScenePixels();
     Pixel(p,SceneW,0,0,0xff402010u);
     Pixel(p,SceneW,1,0,0xffffffffu);
-    for (unsigned int alpha=0; alpha<256; ++alpha) for (unsigned int cover=0; cover<256; ++cover)
-        Pixel(p,SceneW,int(cover),8+int(alpha),0xff000000u|(((cover+1)*alpha)>>8)*0x010101u);
 }
 void FloatAndSelfSample(OpenGLRenderer& r)
 {
@@ -1341,6 +1311,12 @@ void Retained(OpenGLRenderer& r, OpenGLContext& context, Window& window)
     r.EndSceneAndPresent();
     const auto before=r.ReadScenePixels();
     const auto generation=context.swapchainGeneration;
+#if defined(PVZ_TEST_D3D9)
+    window.Resize(1200,900);
+    Require(r.ResizePresent() && context.width == 800 && context.height == 600,
+            "Large D3D9 surface should use package resolution");
+    Require(r.PresentRetainedScene() && r.ReadScenePixels() == before, "Large surface lost retained scene");
+#endif
     window.Resize(427,311);
     Require(r.ResizePresent(), "ResizePresent did not resize hidden surface");
     Require(context.width==427 && context.height==311 &&
@@ -1446,7 +1422,7 @@ int main(int argc, char** argv)
         rendererTest("independent-replace-destroy-static-slot-reuse",IndependentTextureVersions);
         rendererTest("independent-transparent-blend-clip-painter-order",IndependentTextureBlendAndClipOrder);
         rendererTest("primitive-order-replace-destroy-recorded-versions",OrderAndVersions);
-        rendererTest("slot-flags-coverage-65536",FlagsAndCoverage);
+        rendererTest("slot-flags",SlotFlags);
         rendererTest("RGBA16F-self-sample-snapshot",FloatAndSelfSample);
         rendererTest("RGBA16F-normal-additive-no-clamp",FloatBlending);
         rendererTest("copy-zero-fill-compose-process",ImageFactories);

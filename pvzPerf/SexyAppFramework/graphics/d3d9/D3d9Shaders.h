@@ -35,7 +35,7 @@ enum PixelConstant : unsigned {
     SourceTexture = 1,    // (1/physicalWidth, 1/physicalHeight, 0, 0)
     SourceFlags = 2,      // image/font only: (generated/premultiplied, opaque, alphaEdge, filterKind)
     Sampling = 3,         // scene uses only w=targetPremult; present uses x=linear
-    Modes = 4,            // (coverageInput, fontForceWhite, composeColorOnly, tintAllLE255)
+    Modes = 4,            // (unused, fontForceWhite, composeColorOnly, tintAllLE255)
     Rectangle = 5,        // (sourceOffsetX, sourceOffsetY, outputWidth, outputHeight)
     AlphaRect = 6,        // (0, 0, originalMaskWidth, originalMaskHeight)
     AlphaTexture = 7,     // (1/physicalWidth, 1/physicalHeight, 0, 0)
@@ -89,7 +89,7 @@ static_assert(offsetof(Vertex, rect) == 32 && offsetof(Vertex, flags) == 48);
 // on EVERY vertex of each triangle; scenePS rounds them floor(value+0.5).
 // Scene batches share texture storage/blend/clip, not flags.
 // SourceTexture is the source texture's inverse extent. Scene uniforms
-// Sampling.w=targetPremult and Modes.x=coverage remain per batch.
+// Sampling.w=targetPremult remains per batch.
 // CPU validates repeat coordinates per axis, including all triangle vertices:
 // abs(floor(uv*logicalExtent))+3*logicalExtent+2 <= 16777216.
 // This keeps corrected integer modulo products float-exact even for negative

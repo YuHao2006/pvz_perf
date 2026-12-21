@@ -134,6 +134,8 @@ struct D3d12Context::Impl {
     bool surfaceDrawable = false;
     bool recording = false;
     bool presentActive = false;
+    D3D12_RESOURCE_STATES presentState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    const D3d12Context& context;
     std::uint32_t& width;
     std::uint32_t& height;
     UINT currentBuffer = 0;
@@ -166,7 +168,7 @@ struct D3d12Context::Impl {
     Impl(D3d12Context& owner, NativeWindowHandle window, bool validation)
         : hwnd(window), hdr(owner.hdr), tearingSupported(owner.tearingSupported),
           tearingEnabled(owner.tearingEnabled), surfaceSuspended(owner.surfaceSuspended),
-          width(owner.width), height(owner.height),
+          context(owner), width(owner.width), height(owner.height),
           swapchainGeneration(owner.swapchainGeneration), shaderModel(owner.shaderModel),
           adapterDescription(owner.adapterDescription), frameIndex(owner.frameIndex) {
         if (!hwnd || !IsWindow(hwnd))
@@ -369,6 +371,11 @@ struct D3d12Context::Impl {
         surfaceDrawable = DrawableSize(drawableWidth, drawableHeight);
         if (!surfaceDrawable)
             return false;
+        if (!context.customScale) {
+            const auto [w, h] = context.resolution.OutputPixels(drawableWidth, drawableHeight);
+            drawableWidth = w;
+            drawableHeight = h;
+        }
         if (swapchain && width == drawableWidth && height == drawableHeight)
             return false;
         if (recording)
@@ -474,7 +481,7 @@ struct D3d12Context::Impl {
         commandList->ResourceBarrier(1, &barrier);
     }
 
-    ID3D12Resource* BeginPresent() {
+    ID3D12Resource* BeginPresent(bool copy) {
         if (!recording)
             throw std::logic_error("BeginPresent requires BeginCommands");
         if (presentActive)
@@ -485,7 +492,8 @@ struct D3d12Context::Impl {
         if (!surfaceDrawable || !swapchain || !width || !height)
             return nullptr;
         currentBuffer = swapchain->GetCurrentBackBufferIndex();
-        TransitionBackBuffer(D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+        presentState = copy ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_RENDER_TARGET;
+        TransitionBackBuffer(D3D12_RESOURCE_STATE_PRESENT, presentState);
         presentActive = true;
         return backBuffers[currentBuffer].Get();
     }
@@ -516,7 +524,7 @@ struct D3d12Context::Impl {
             throw std::logic_error("Present requires BeginCommands");
         const bool presenting = presentActive;
         if (presenting) {
-            TransitionBackBuffer(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+            TransitionBackBuffer(presentState, D3D12_RESOURCE_STATE_PRESENT);
             presentActive = false;
         }
         Submit();
@@ -544,7 +552,7 @@ D3d12Context::~D3d12Context() = default;
 
 ID3D12GraphicsCommandList* D3d12Context::BeginCommands(bool wait) { return impl_->BeginCommands(wait); }
 void D3d12Context::SubmitAndWait() { impl_->SubmitAndWait(); }
-ID3D12Resource* D3d12Context::BeginPresent() { return impl_->BeginPresent(); }
+ID3D12Resource* D3d12Context::BeginPresent(bool copy) { return impl_->BeginPresent(copy); }
 ID3D12Resource* D3d12Context::BackBuffer() const noexcept { return impl_->BackBuffer(); }
 std::uint64_t D3d12Context::BackBufferRtv() const noexcept { return impl_->BackBufferRtv().ptr; }
 void D3d12Context::Present() { impl_->Present(); }

@@ -448,8 +448,8 @@ void NecessaryLocalClipDraws(SexyAppBase& app)
                 else if(method==MatrixTexture)
                     TodBltMatrix(&g,texture,matrix,clip,Color::White,g.mDrawMode,uv);
                 else {
-                    TodTriangleGroup triangles;
-                    triangles.AddTriangle(&g,texture,matrix,clip,Color::White,g.mDrawMode,uv);
+                    TodQuadGroup triangles;
+                    triangles.AddQuad(&g,texture,matrix,clip,Color::White,g.mDrawMode,uv);
                     triangles.DrawGroup(&g);
                 }
                 break;
@@ -7975,7 +7975,7 @@ void StandardDialogBakingRuntime(TestApp& app)
 
 void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
 {
-    LoadSceneAtlases(false);
+    LoadSceneAtlases();
     struct FreeAlmanacUI {~FreeAlmanacUI(){FreeSceneAtlases();}} freeAlmanacUI;
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
     struct Restore {
@@ -10389,7 +10389,7 @@ void ConveyorSelectionRuntime(TestApp& app)
             packet.mOffsetX=offset;
             app.mGameMode=GAMEMODE_MINIGAME_COLUMN;
             const auto bankBounds=LandscapeHud::BankBounds(board);
-            const Rect clip=landscape?Rect(bankBounds.mX,bankBounds.mY+33,81,480):
+            const Rect clip=landscape?Rect(bankBounds.mX+70,bankBounds.mY+8,66,567):
                 Rect(app.mScreenBounds.mX-board.mX+90,bank.mY-board.mY,501,BOARD_HEIGHT);
             const Rect screenClip(clip.mX+board.mX-app.mScreenBounds.mX,clip.mY+board.mY,clip.mWidth,clip.mHeight);
             const auto pixels=draw();
@@ -10506,7 +10506,7 @@ void LandscapeHudRuntime(TestApp& app)
         board.mLandscapeHud=true;board.SetTutorialState(TUTORIAL_OFF);board.TutorialArrowRemove();
 
         const auto sun=LandscapeHud::SunBounds(board);
-        Require(sun.mX==app.mScreenBounds.mX&&sun.mY==0&&sun.mWidth==85&&sun.mHeight==31,
+        Require(sun.mX==app.mScreenBounds.mX&&sun.mY==0&&sun.mWidth==IMAGE_SUNBANK->mWidth&&sun.mHeight==IMAGE_SUNBANK->mHeight,
             "Native sunlight frame is not at the top left");
         for(int i=0;i<10;++i) {
             auto& packet=bank.mSeedPackets[i];packet.mX=board.GetSeedPacketPositionX(i);packet.mY=0;
@@ -10522,8 +10522,8 @@ void LandscapeHudRuntime(TestApp& app)
         for(const int count:{0,1,6,7,8,9,10}) {
             bank.mNumPackets=count;
             const auto after=LandscapeHud::ShovelBounds(board);
-            Require(after.mY==33+count*48&&after.mX==app.mScreenBounds.mX,
-                "Shovel did not follow the actual horizontal card bank");
+            Require(after.mY==sun.mHeight&&after.mX==app.mScreenBounds.mX,
+                "Shovel moved away from the sunlight counter");
         }
         bank.mNumPackets=10;
         manager.AddWidget(&board);
@@ -10546,86 +10546,97 @@ void LandscapeHudRuntime(TestApp& app)
         board.ClearCursor();board.RefreshSeedPacketFromCursor();
         auto& render=*app.mDDInterface->mRenderInterface;
         Image* target=render.CreateRenderImage(width,600);
+        const auto drawLawn = [&](Graphics& g) {
+            board.DrawBackdrop(&g);
+            if (width >= GameViewport::LandscapeMinimumWidth) {
+                LawnMower mower{};
+                mower.mBoard = &board;
+                mower.mApp = &app;
+                mower.mPosX = -21;
+                mower.mVisible = true;
+                mower.mMowerState = MOWER_READY;
+                mower.mMowerType = LAWNMOWER_LAWN;
+                for (int row=0; row<5; ++row) {
+                    mower.mRow = row;
+                    mower.mPosY = board.GetPosYBasedOnRow(mower.mPosX+40,row)+23;
+                    mower.Draw(&g);
+                }
+            }
+        };
         const Sexy::GameViewport canvas{width,600,app.mScreenBounds.mX};
         board.mX=canvas.left-canvas.WithinWorld(-220,1180).left;
         {
             GpuImageDrawScope destination(render,target);Graphics g(target);
             g.mColor=Color(50,110,45);g.FillRect(0,0,width,600);g.Translate(board.mX-app.mScreenBounds.mX,0);
-            board.DrawBackdrop(&g);
-            LandscapeHud::DrawBank(bank,&g);LandscapeHud::DrawShovel(board,&g);
-            LandscapeHud::DrawPacket(&g,120,130,SEED_PEASHOOTER,SEED_NONE,0.25f,255,true,true);
-            LandscapeHud::DrawPacket(&g,220,130,SEED_SUNFLOWER,SEED_NONE,0.5f,255,true,true);
-            LandscapeHud::DrawPacket(&g,320,130,SEED_WALLNUT,SEED_NONE,0.75f,255,true,true);
-            LandscapeHud::DrawPacket(&g,420,130,SEED_IMITATER,SEED_PEASHOOTER,0,255,true,true);
+            drawLawn(g);
+            LandscapeHud::DrawBank(bank,&g);board.DrawShovel(&g);
+            board.mCoinBankFadeCount.Arm(board.mBoardUiTimeNs, 1000);
+            board.DrawUICoinBank(&g);
         }
+        const auto bounds = LandscapeHud::BankBounds(board);
+        Require(bounds.mHeight == 583 && bounds.mWidth <= 57 + LandscapeHud::CoinBankShift && LandscapeHud::CoinBankShift == 200,
+            "Coin bank overlaps the last row of cards");
         render.Flush();auto pixels=render.ReadImagePixels(*target);
         Require((pixels.pixels[590*width+1]&0x00ffffff)!=0,"Native backdrop left an unexpected black strip inside the 21:9 canvas");
         board.mX=0;
         Require(ImageLib::WritePNGImage("landscape-hud-"+std::to_string(width)+".png",width,600,pixels.pixels),"Cannot write horizontal HUD proof");
         delete target;
-        if(width==800) {
-            for(int seed=SEED_ZOMBIE_NORMAL;seed<=SEED_ZOMBIE_IMP;++seed) {
-                auto* cached=app.mReanimatorCache->mZombieImages[Challenge::IZombieSeedTypeToZombieType(static_cast<SeedType>(seed))];
-                const auto sourcePixels=render.ReadImagePixels(*cached);
-                Require(ImageLib::WritePNGImage("iz-native-source-"+std::to_string(seed)+".png",cached->mWidth,cached->mHeight,sourcePixels.pixels),"Cannot write native IZ portrait source");
+        if (width == GameViewport::LandscapeMinimumWidth) {
+            // Exercise the real boundary and row passes while the mower straddles the bank.
+            for (int row=0; row<MAX_GRID_SIZE_Y; ++row) {
+                board.mPlantRow[row] = row==5 ? PLANTROW_DIRT : PLANTROW_NORMAL;
+                board.mIceMinX[row] = 1000;
+                board.mIceTimer[row].Arm(board.mFieldTimeNs,0);
+                board.mIceParticleID[row] = PARTICLECLUSTERID_NULL;
             }
-            const auto nativePath=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"assets/runtime/images/landscape_ui/cards.png";
-            auto* decoded=ImageLib::GetImage(nativePath.string(),false);
-            Require(decoded&&decoded->mWidth==324&&decoded->mHeight==689,"Native 81x53 source sheet was replaced by a resized image");
-            ImageLib::FixTransparentEdges(*decoded);
-            Image reference;reference.SetBits(decoded->mBits,decoded->mWidth,decoded->mHeight);delete decoded;
-            target=render.CreateRenderImage(81,106);
-            {
-                GpuImageDrawScope destination(render,target);Graphics g(target);
-                g.mColor=Color::Black;g.FillRect(0,0,81,106);
-                LandscapeHud::DrawPacket(&g,0,0,SEED_PEASHOOTER,SEED_NONE,0,255,false,false);
-                g.mColorizeImages=false;
-                g.DrawImage(&reference,0,53,Rect(0,0,81,53));
-            }
-            render.Flush();pixels=render.ReadImagePixels(*target);
-            for(int y=0;y<53;++y)for(int x=0;x<81;++x)
-                Require(pixels.pixels[y*81+x]==pixels.pixels[(y+53)*81+x],"Native card was resampled instead of drawing one source pixel to one target pixel");
-            delete target;
-            target=render.CreateRenderImage(600,220);
-            {
-                GpuImageDrawScope destination(render,target);Graphics g(target);
-                g.mColor=Color(50,110,45);g.FillRect(0,0,600,220);
-                for(int i=SEED_ZOMBIE_NORMAL;i<=SEED_ZOMBIE_IMP;++i) {
-                    const int slot=i-SEED_ZOMBIE_NORMAL;
-                    LandscapeHud::DrawPacket(&g,(slot%6)*100,(slot/6)*70,static_cast<SeedType>(i),SEED_NONE,0,255,true,true);
+            board.mCutScene->mPreloaded = true;
+            board.mTimeStopEnd.mEndNs = 0;
+            board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs,-1);
+            auto* mower = board.mLawnMowers.DataArrayAlloc();
+            mower->LawnMowerInitialize(2);
+            mower->mPosX = -80;
+            const auto drawEntry = [&](bool visible) {
+                mower->mVisible = visible;
+                std::unique_ptr<Image> image(render.CreateRenderImage(width,600));
+                {
+                    GpuImageDrawScope destination(render,image.get());
+                    Graphics g(image.get());
+                    g.Translate(-app.mScreenBounds.mX,0);
+                    board.DrawGameObjects(&g);
                 }
+                render.Flush();
+                return render.ReadImagePixels(*image);
+            };
+            for (const auto scene : {SCENE_LEVEL_INTRO, SCENE_PLAYING}) {
+                app.mGameScene = scene;
+                mower->mMowerState = scene==SCENE_LEVEL_INTRO ? MOWER_READY : MOWER_ROLLING_IN;
+                const auto hidden = drawEntry(false);
+                const auto entering = drawEntry(true);
+                Require(entering.pixels!=hidden.pixels,"Entry mower was not drawn");
+                for (int y=200;y<400;++y)
+                    for (int x=78;x<134;++x)
+                        Require(entering.pixels[y*width+x]==hidden.pixels[y*width+x],
+                            "Entering mower covered the landscape card bank");
+                if (scene==SCENE_PLAYING)
+                    Require(ImageLib::WritePNGImage("mower-entry.png",width,600,entering.pixels),"Cannot write mower proof");
             }
-            render.Flush();pixels=render.ReadImagePixels(*target);
-            Require(ImageLib::WritePNGImage("landscape-iz-cards.png",600,220,pixels.pixels),"Cannot write IZ card proof");delete target;
-            target=render.CreateRenderImage(81,159);
-            {
-                GpuImageDrawScope destination(render,target);Graphics g(target);
-                g.mColor=Color::Black;g.FillRect(0,0,81,159);
-                LandscapeHud::DrawPacket(&g,0,0,SEED_PEASHOOTER,SEED_NONE,0,255,true,true);
-                LandscapeHud::DrawPacket(&g,0,53,SEED_PEASHOOTER,SEED_NONE,1,255,true,true);
-                LandscapeHud::DrawPacket(&g,0,106,SEED_PEASHOOTER,SEED_NONE,0.5f,255,true,true);
-            }
-            render.Flush();pixels=render.ReadImagePixels(*target);
-            for(int y=0;y<53;++y)for(int x=0;x<81;++x) {
-                const auto expected=pixels.pixels[(y+(x<40?0:53))*81+x];
-                Require(pixels.pixels[(y+106)*81+x]==expected,"Cooldown did not uncover the left side before the right side");
-            }
-            delete target;
+            mower->Die();
+            board.ProcessDeleteQueue();
         }
         if(width==1333||width==1400) {
             std::vector<unsigned int> referenceHud;
             for(const int camera:{0,-46,-80}) {
                 board.Move(camera,0);board.RefreshHudLayout();
                 const auto packet=LandscapeHud::PacketBounds(board,0);
-                Require(packet.mX+board.mX==app.mScreenBounds.mX,"Native bank anchor inherited the world camera");
+                Require(packet.mX+board.mX==app.mScreenBounds.mX+78,"Native bank anchor inherited the world camera");
                 const auto shovelRect=board.GetShovelButtonRect();
-                Require(shovelRect.mX+board.mX==app.mScreenBounds.mX&&shovelRect.mY==LandscapeHud::PacketBounds(board,bank.mNumPackets-1).mY+48,"Shovel did not occupy the same left column");
+                Require(shovelRect.mX+board.mX==app.mScreenBounds.mX&&shovelRect.mY==sun.mHeight,"Shovel did not occupy the same left column");
                 Require(board.mMenuButton->mX+board.mX+board.mMenuButton->mWidth==app.mScreenBounds.mX+width-2,"Menu moved away from the window edge");
                 HitResult cameraHit;
                 Require(bank.MouseHitTest(packet.mX+40,packet.mY+20,&cameraHit)&&cameraHit.mObject==&bank.mSeedPackets[0],"Camera-independent card hit failed");
                 target=render.CreateRenderImage(width,600);
                 {GpuImageDrawScope destination(render,target);Graphics g(target);g.mColor=Color::Black;g.FillRect(0,0,width,600);g.Translate(board.mX-app.mScreenBounds.mX,0);
-                    LandscapeHud::DrawBank(bank,&g);LandscapeHud::DrawShovel(board,&g);board.DrawTopRightUI(&g);}
+                    LandscapeHud::DrawBank(bank,&g);board.DrawShovel(&g);board.DrawTopRightUI(&g);}
                 render.Flush();pixels=render.ReadImagePixels(*target);delete target;
                 if(referenceHud.empty())referenceHud=pixels.pixels;
                 else Require(referenceHud==pixels.pixels,"World camera shifted actual bank/shovel/menu pixels");
@@ -10634,16 +10645,20 @@ void LandscapeHudRuntime(TestApp& app)
         }
         if(width==1333) {
             board.mCursorObject->mCursorType=CURSOR_TYPE_PLANT_FROM_BANK;board.mCursorObject->mSeedBankIndex=0;
-            target=render.CreateRenderImage(81,53);
-            {GpuImageDrawScope destination(render,target);Graphics g(target);g.mColor=Color::Black;g.FillRect(0,0,81,53);
+            target=render.CreateRenderImage(50,70);
+            {GpuImageDrawScope destination(render,target);Graphics g(target);g.mColor=Color::Black;g.FillRect(0,0,50,70);
                 const auto rect=LandscapeHud::PacketBounds(board,0);g.Translate(-rect.mX,-rect.mY);board.DrawTouchSelection(&g);}
             render.Flush();pixels=render.ReadImagePixels(*target);
-            Require((pixels.pixels[3*81+7]&0x00ffffff)==0x00f97202&&
-                (pixels.pixels[6*81+7]&0x00ffffff)==0x00ffff5c&&
-                (pixels.pixels[24*81+40]&0x00ffffff)==0&&
-                (pixels.pixels[49*81+7]&0x00ffffff)==0x00f97202,
-                "Native WP selection lost its original colors, clear center or full card-height bottom edge");
-            Require(ImageLib::WritePNGImage("landscape-selection-frame.png",81,53,pixels.pixels),"Cannot write selection frame proof");delete target;board.ClearCursor();
+            const auto blueCorner = [&](int top) {
+                for (int y=top; y<top+15; ++y) for (int x=0; x<18; ++x) {
+                    const auto pixel=pixels.pixels[y*50+x];
+                    if ((pixel&255)>128 && (pixel&255)>((pixel>>16)&255)) return true;
+                }
+                return false;
+            };
+            Require(blueCorner(0) && blueCorner(55) && (pixels.pixels[34*50+25]&0x00ffffff)==0,
+                "Selected portrait card did not use the PC frame");
+            Require(ImageLib::WritePNGImage("landscape-selection-frame.png",50,70,pixels.pixels),"Cannot write selection frame proof");delete target;board.ClearCursor();
         }
         if(width==900||width==1333||width==1400) {
             const auto savedInterval=Sexy::gUpdateIntervalNs,savedPhase=Sexy::gLegacyTickPhaseNs;
@@ -10669,7 +10684,7 @@ void LandscapeHudRuntime(TestApp& app)
             sun->mIsBeingCollected=true;sun->mDisappearStartTimeNs=INT64_MAX;
             const auto destination=LandscapeHud::SunBounds(board);
             sun->UpdateCollected();
-            Require(std::abs(sun->mX-(350.0f+(destination.mX+8-350.0f)/21.0f))<0.001f&&
+            Require(std::abs(sun->mX-(350.0f+(destination.mX+15-350.0f)/21.0f))<0.001f&&
                 std::abs(sun->mY-(250.0f+(destination.mY-250.0f)/21.0f))<0.001f,"Collected sun moved toward a different coordinate space than its HUD");
             auto* collecting=render.CreateRenderImage(width,600);auto* ordinary=render.CreateRenderImage(width,600);
             const auto drawSun=[&](Image* image,bool collected){
@@ -10692,48 +10707,62 @@ void LandscapeHudRuntime(TestApp& app)
             // Match the PC stage, whose queue is raised above Dave during
             // opening dialogue. Landscape geometry must not move cards/tools
             // into TOP_UI, where Dave would paint over the shovel afterwards.
-            Require((pixels.pixels[53*width+40]&0x00ffffff)==0x00ff00ff,"Landscape cards still bypassed the PC bottom UI stage");
+            Require((pixels.pixels[53*width+108]&0x00ffffff)==0x00ff00ff,"Landscape cards still bypassed the PC bottom UI stage");
             {GpuImageDrawScope destination(render,target);Graphics g(target);g.Translate(-app.mScreenBounds.mX,0);board.DrawUIBottom(&g);}
             render.Flush();pixels=render.ReadImagePixels(*target);
-            Require((pixels.pixels[53*width+40]&0x00ffffff)!=0x00ff00ff,"Landscape cards were missing from the PC bottom UI stage");delete target;
+            Require((pixels.pixels[53*width+108]&0x00ffffff)!=0x00ff00ff,"Landscape cards were missing from the PC bottom UI stage");delete target;
         }
         {
             SeedChooserScreen chooser;
             int x,y;chooser.GetSeedPositionInChooser(6,x,y);
-            Require(x==292&&y==110,"Four-column Free chooser grid is misaligned");
-            chooser.GetSeedPositionInChooser(4,x,y);Require(x==122&&y==110,"Free chooser did not wrap its fourth column");
+            const int firstRow = chooser.Has7Rows() ? 123 : 128;
+            Require(x==490 && y==firstRow, "Desktop chooser columns are misaligned");
+            chooser.GetSeedPositionInChooser(8,x,y);
+            Require(x==172 && y==firstRow+chooser.mCardLayout->pitchY,"Desktop chooser did not wrap after eight cards");
             chooser.GetSeedPositionInBank(9,x,y);
-            Require(x==0&&y==465,"Chooser flight endpoint disagrees with the tenth bank card");
-            Require(chooser.mStartButton->mWidth==101&&chooser.mImitaterButton->mWidth==81,
-                "Free button art/hit size was not configured");
+            Require(x==20&&y==505,"Chooser flight endpoint disagrees with the tenth bank card");
+            Require(chooser.mStartButton->mWidth==156&&chooser.mImitaterButton->mWidth==50,
+                "Desktop button art/hit size was not configured");
             app.mSeedChooserScreen=&chooser;
             struct ClearChooser {TestApp& app;~ClearChooser(){app.mSeedChooserScreen=nullptr;}} clearChooser{app};
+            {
+                NewOptionsDialog options(&app, false);
+                const int selected = chooser.mSeedsInBank;
+                for (bool landscape : {false, true}) {
+                    options.mLandscapeCheckbox->SetChecked(landscape, true);
+                    Require(board.mLandscapeHud == landscape && app.mLandscapeUIActive == landscape,
+                        "Options did not switch the current board layout");
+                    Require(chooser.mSeedsInBank == selected, "HUD switch changed the card selection");
+                    for (int i = 0; i < NUM_SEEDS_IN_CHOOSER; ++i) {
+                        const auto& seed = chooser.mChosenSeeds[i];
+                        if (seed.mSeedState == SEED_IN_BANK)
+                            chooser.GetSeedPositionInBank(seed.mSeedIndexInBank, x, y);
+                        else if (seed.mSeedState == SEED_IN_CHOOSER)
+                            chooser.GetSeedPositionInChooser(i, x, y);
+                        else continue;
+                        Require(seed.mX == x && seed.mY == y, "HUD switch left a card at its old position");
+                    }
+                }
+            }
             board.mCutScene->StartLevelIntro();
             Require(chooser.mY==600,"Horizontal chooser leaked into the opening before sliding on");
             chooser.Move(app.mScreenBounds.mX,0);chooser.mMouseVisible=true;
             board.mCutScene->mPreloaded=true;board.mCutScene->mSeedChoosing=true;
             {
-                const auto beforeImitater=chooser.mSeedsInBank;
                 ImitaterDialog picker;
-                Require(picker.mLandscapePicker,"Imitater retained the desktop card layout");
                 int px,py;picker.GetSeedPosition(4,px,py);
                 Require(picker.SeedHitTest(px+40,py+20)==static_cast<SeedType>(4),"Imitater horizontal card hit target disagrees with its layout");
-                picker.MouseWheel(-1);
-                int sx,sy;picker.GetSeedPosition(4,sx,sy);
-                Require(sx==px&&sy==py-55,"Imitater wheel did not scroll one native card row");
-                picker.TouchBegan({1300,px+40,py+20});
-                picker.TouchMoved({1300,px+40,py-80});picker.TouchEnded({1300,px+40,py-80});
-                Require(picker.mCardScroll.position < -55,"Imitater touch drag did not move the card list");
-                Require(chooser.mSeedsInBank==beforeImitater,"Imitater drag accidentally selected a card");
+                picker.GetSeedPosition(39,px,py);
+                Require(py+70<=picker.mHeight && picker.SeedHitTest(px+25,py+35)==static_cast<SeedType>(39),
+                    "Last imitater card is not accessible in the desktop grid");
                 target=render.CreateRenderImage(picker.mWidth,picker.mHeight);
                 {GpuImageDrawScope destination(render,target);Graphics g(target);g.mColor=Color::Black;g.FillRect(0,0,picker.mWidth,picker.mHeight);picker.Draw(&g);}
                 render.Flush();pixels=render.ReadImagePixels(*target);
                 auto* frame=render.CreateRenderImage(picker.mWidth,picker.mHeight);
                 {GpuImageDrawScope destination(render,frame);Graphics g(frame);g.mColor=Color::Black;g.FillRect(0,0,picker.mWidth,picker.mHeight);picker.LawnDialog::Draw(&g);}
                 render.Flush();const auto framePixels=render.ReadImagePixels(*frame);
-                const auto bottomHeight=CommonUIAtlas::Images[size_t(CommonUIAtlas::Sprite::DIALOG_BOTTOMLEFT)].mHeight;
                 for(int yy=0;yy<picker.mHeight;++yy) {
-                    if(yy>=130&&yy<picker.mHeight-bottomHeight)continue;
+                    if(yy>=112&&yy<112+5*71)continue;
                     for(int xx=0;xx<picker.mWidth;++xx)
                         Require(pixels.pixels[yy*picker.mWidth+xx]==framePixels.pixels[yy*picker.mWidth+xx],("Imitater card/frame pixel mismatch at "+std::to_string(xx)+","+std::to_string(yy)).c_str());
                 }
@@ -10747,12 +10776,12 @@ void LandscapeHudRuntime(TestApp& app)
                 auto* modal=new ImitaterDialog();app.AddDialog(modal);manager.SetFocus(modal);
                 const auto before=chooser.mCardScroll.position;
                 manager.MouseWheel(-1);
-                Require(modal->mCardScroll.position==-55&&chooser.mCardScroll.position==before,"Modal wheel scrolled the wrong card list");
+                Require(chooser.mCardScroll.position==before,"Modal wheel scrolled the wrong card list");
                 Require(app.KillDialog(modal->mId),"Cannot close the actual imitater modal");
                 app.ProcessSafeDeleteList();
                 Require(manager.mFocusWidget==&chooser,"Closing imitater stole wheel focus from the chooser");
                 manager.MouseWheel(-1);
-                Require(chooser.mCardScroll.position==before-55,"Chooser wheel did not recover after closing imitater");
+                Require(chooser.mCardScroll.position==before,"Chooser wheel did not recover after closing imitater");
                 chooser.ScrollCardsTo(0);
                 if(width==800)for(const bool horizontal:{true,false})for(const auto id:{DIALOG_NEWOPTIONS,DIALOG_ALMANAC,DIALOG_STORE}) {
                     board.mLandscapeHud=horizontal;chooser.RefreshCardLayout();chooser.ScrollCardsTo(0);
@@ -10765,22 +10794,21 @@ void LandscapeHudRuntime(TestApp& app)
                     app.ProcessSafeDeleteList();
                     Require(manager.mFocusWidget==&chooser,"Menu/Almanac/Store returned wheel focus to Board instead of chooser");
                     manager.MouseWheel(-1);
-                    Require(chooser.mCardScroll.position==(horizontal?-55:0),"Chooser wheel failed after Menu/Almanac/Store close");
+                    Require(chooser.mCardScroll.position==0,"Chooser wheel failed after Menu/Almanac/Store close");
                     chooser.ScrollCardsTo(0);
                 }
                 board.mLandscapeHud=true;chooser.RefreshCardLayout();chooser.ScrollCardsTo(0);
             }
             const auto count=chooser.mSeedsInBank;
             chooser.MouseWheel(-1);
-            Require(chooser.mCardScroll.position==-55,"Mouse wheel did not scroll one chooser row");
-            chooser.GetSeedPositionInChooser(4,x,y);Require(y==55,"Scrolled row did not move into the first visible row");
+            Require(chooser.mCardScroll.position==0,"Fully visible PC grid should not scroll");
             chooser.TouchBegan({1200,200,250});
             chooser.TouchMoved({1200,200,150});chooser.TouchEnded({1200,200,150});
-            Require(chooser.mCardScroll.position<=-150 && chooser.mSeedsInBank==count,
+            Require(chooser.mCardScroll.position==0 && chooser.mSeedsInBank==count,
                 "Chooser drag selected a card or failed to scroll");
             chooser.ScrollCardsTo(0);
             chooser.mCardScroll.Cancel();
-            Require(chooser.mImitaterButton->mX==500 && chooser.mImitaterButton->mY==81,
+            Require(chooser.mImitaterButton->mX==614 && chooser.mImitaterButton->mY==515,
                 "Imitater did not remain in its separate right-side addon");
             target=render.CreateRenderImage(width,600);
             {
@@ -10791,6 +10819,8 @@ void LandscapeHudRuntime(TestApp& app)
             }
             render.Flush();pixels=render.ReadImagePixels(*target);
             Require(std::count_if(pixels.pixels.begin(),pixels.pixels.end(),[](unsigned int p){return (p&0x00ffffff)!=0x00326e2d;})>100000,"Horizontal chooser was not actually rendered");
+            Require(chooser.mAlmanacButton->mX >= chooser.mImitaterButton->mX + SEED_PACKET_WIDTH + 16,
+                "Almanac overlaps the imitater addon");
             Require(ImageLib::WritePNGImage("landscape-chooser-"+std::to_string(width)+".png",width,600,pixels.pixels),"Cannot write horizontal chooser proof");delete target;
         }
         app.mGameScene=SCENE_PLAYING;board.mCutScene->mSeedChoosing=false;
@@ -10799,27 +10829,58 @@ void LandscapeHudRuntime(TestApp& app)
         Require(LawnLoadGame(&board,save),"Could not restore the horizontal HUD fixture");
         Require(board.mLandscapeHud&&bank.mSeedPackets[9].mY==0,"Loading lost the selected HUD or changed saved card coordinates");
         app.mGameMode=GAMEMODE_MINIGAME_WALLNUT_BOWLING;
+        // StartLevelIntro placed the bank off screen. Check the settled layout.
+        board.Move(0,0);bank.mX=0;bank.mY=0;
         bank.mSeedPackets[0].mX=141;bank.mSeedPackets[0].mOffsetX=25;
         const auto beltCard=LandscapeHud::PacketBounds(board,0);
-        Require(beltCard.mY==33+75*48/50,"Conveyor canonical X/offset did not map to the vertical belt");
+        Require(beltCard.mY==8+FloatRoundToInt(75.f*71/51),"Conveyor canonical X/offset did not map to the vertical belt");
         bank.mNumPackets=1;
-        Require(LandscapeHud::ShovelBounds(board).mY==513,
+        Require(LandscapeHud::ShovelBounds(board).mY==sun.mHeight,
             "Conveyor shovel moved inside the reserved belt when cards were removed");
         bank.mNumPackets=10;
         HitResult hit;Require(bank.MouseHitTest(beltCard.mX+40,beltCard.mY+20,&hit),"Vertical conveyor card is not clickable");
         for(int i=0;i<10;++i) {
+            bank.mSeedPackets[i].SetPacketType(static_cast<SeedType>(i), SEED_NONE);
+            bank.mSeedPackets[i].mActive=true;
             bank.mSeedPackets[i].mX=board.GetSeedPacketPositionX(i);bank.mSeedPackets[i].mOffsetX=0;
             const auto slot=LandscapeHud::PacketBounds(board,i);
-            Require(slot.mY==33+i*48&&slot.mHeight==48&&slot.mY+slot.mHeight<=513,"Ten conveyor cards did not fit one 480-pixel frame");
+            HitResult beltHit;
+            Require(bank.MouseHitTest(slot.mX+49,slot.mY+35,&beltHit) && beltHit.mObject==&bank.mSeedPackets[i],
+                "Conveyor card hit area did not follow the left roller");
+            Require(slot.mX==app.mScreenBounds.mX-board.mX+(i<8?78:20) &&
+                slot.mY==8+(i<8?i:i-2)*71 && slot.mWidth==50 && slot.mHeight==70,
+                "Vertical conveyor did not fill the inner eight before the outer two");
         }
-        board.Move(0,0);bank.mX=0;bank.mY=0; // Render in the settled board frame, not the intro camera.
         target=render.CreateRenderImage(width,600);
         {GpuImageDrawScope destination(render,target);Graphics g(target);g.mColor=Color(50,110,45);g.FillRect(0,0,width,600);g.Translate(-app.mScreenBounds.mX,0);
-            LandscapeHud::DrawBank(bank,&g);LandscapeHud::DrawShovel(board,&g);}
+            drawLawn(g);}
+        render.Flush();
+        const auto bareLawn = render.ReadImagePixels(*target);
+        {GpuImageDrawScope destination(render,target);Graphics g(target);g.Translate(-app.mScreenBounds.mX,0);
+            drawLawn(g);
+            LandscapeHud::DrawBank(bank,&g);board.DrawShovel(&g);board.DrawUICoinBank(&g);}
         render.Flush();pixels=render.ReadImagePixels(*target);
-        Require((pixels.pixels[55*width+40]&0x00ffffff)!=0x00326e2d,"Compact conveyor rendered no visible card pixels");
-        Require((pixels.pixels[15*width+40]&0x00ffffff)!=0x00326e2d,"Conveyor did not retain the global sunlight header");
+        Require(pixels.pixels[55*width+110]!=bareLawn.pixels[55*width+110],"Conveyor card missing");
+        for (int y=0; y<sun.mHeight; ++y)
+            Require(std::equal(pixels.pixels.begin()+y*width,pixels.pixels.begin()+y*width+70,
+                bareLawn.pixels.begin()+y*width),"Conveyor unexpectedly drew the sun counter");
         Require(ImageLib::WritePNGImage("landscape-conveyor-"+std::to_string(width)+".png",width,600,pixels.pixels),"Cannot write compact conveyor proof");delete target;
+        for (int index : {7, 9}) {
+            auto& moving = bank.mSeedPackets[index];
+            moving.mOffsetX = 25;
+            const auto slot = LandscapeHud::PacketBounds(board, index);
+            const int bottom = LandscapeHud::BankBounds(board).mY + 575;
+            HitResult hit;
+            Require(bank.MouseHitTest(slot.mX+25, bottom-1, &hit) && hit.mObject == &moving &&
+                !bank.MouseHitTest(slot.mX+25, bottom, &hit), "Conveyor input crossed the lower end plate");
+            moving.mOffsetX = 0;
+        }
+        const auto ninth = bank.mSeedPackets[8].mPacketType;
+        const auto tenth = bank.mSeedPackets[9].mPacketType;
+        bank.RemoveSeed(3);
+        Require(bank.GetNumSeedsOnConveyorBelt()==9 && bank.mSeedPackets[7].mPacketType==ninth &&
+            bank.mSeedPackets[8].mPacketType==tenth && LandscapeHud::PacketBounds(board,7).mY==576 &&
+            LandscapeHud::PacketBounds(board,8).mY==505, "Conveyor overflow did not refill the inner lane");
         app.mGameMode=GAMEMODE_ADVENTURE;
         app.mBoard=nullptr;
         std::cout<<"PASS landscape HUD width="<<width<<": ten cards, teaching cooldown, sun-independent cooldown pixels, touch selection/cancel, conveyor, chooser, DAT64\n";
@@ -10829,13 +10890,13 @@ void LandscapeHudRuntime(TestApp& app)
         Board slot(&app);slot.mSeedBank->mX=slot.mSeedBank->mY=0;slot.mSunMoney=50;
         Require(!slot.mLandscapeHud&&app.mLandscapeUIActive,"Slot machine changed card layout instead of only using the global sunlight UI");
         auto& render=*app.mDDInterface->mRenderInterface;
-        auto* actual=render.CreateRenderImage(85,31);auto* expected=render.CreateRenderImage(85,31);
-        {GpuImageDrawScope destination(render,actual);Graphics g(actual);g.mColor=Color::Black;g.FillRect(0,0,85,31);g.Translate(-app.mScreenBounds.mX,0);slot.mSeedBank->DrawSun(&g);}
-        {GpuImageDrawScope destination(render,expected);Graphics g(expected);g.mColor=Color::Black;g.FillRect(0,0,85,31);
-            DrawAtlasImage(&g,{LandscapeUIAtlas::Texture,0},LandscapeUIAtlas::Images[size_t(LandscapeUIAtlas::Sprite::SUNBANK)],0,0);}
+        auto* actual=render.CreateRenderImage(78,87);auto* expected=render.CreateRenderImage(78,87);
+        {GpuImageDrawScope destination(render,actual);Graphics g(actual);g.mColor=Color::Black;g.FillRect(0,0,78,87);
+            g.Translate(slot.mX-app.mScreenBounds.mX,slot.mY);slot.mSeedBank->DrawSun(&g);}
+        {GpuImageDrawScope destination(render,expected);Graphics g(expected);g.mColor=Color::Black;g.FillRect(0,0,78,87);
+            g.DrawImage(IMAGE_SUNBANK,0,0);}
         render.Flush();const auto a=render.ReadImagePixels(*actual),b=render.ReadImagePixels(*expected);
-        for(int yy=0;yy<31;++yy)for(int xx=0;xx<25;++xx)Require(a.pixels[yy*85+xx]==b.pixels[yy*85+xx],"Slot machine sunlight did not use the global native frame");
-        Require(ImageLib::WritePNGImage("landscape-slot-sun.png",85,31,a.pixels),"Cannot write slot sun proof");
+        Require(std::equal(a.pixels.begin(),a.pixels.begin()+78*55,b.pixels.begin()),"Slot machine lost the PC sun panel");
         delete actual;delete expected;app.mBoard=nullptr;
     }
     for(auto mode:{GAMEMODE_MINIGAME_SLOT_MACHINE,GAMEMODE_LIMBO_ZEN_GARDEN,GAMEMODE_TREE_OF_WISDOM}) {
@@ -10945,7 +11006,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         return;
     }
     if(gBattleCardsOnly) {
-        cache.PrebuildCacheFrames();LoadSceneAtlases(false);LandscapeUIAtlas::Load();
+        cache.PrebuildCacheFrames();LoadSceneAtlases();
         CheckBattleCards(app,[](LawnApp& a){static_cast<TestApp&>(a).ProcessSafeDeleteList();});
         FreeSceneAtlases();return;
     }
@@ -11172,18 +11233,11 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         if(gLandscapeOnly) {
             // Exercise both startup choices with the real production loader.
             CommonUIAtlas::Free();
-            LoadSceneAtlases(false);
-            Require(CommonUIAtlas::Texture && DesktopUIAtlas::Texture && !LandscapeUIAtlas::Texture,
-                "Desktop startup loaded the wrong UI atlases");
-            FreeSceneAtlases();
-            LoadSceneAtlases(true);
-            Require(CommonUIAtlas::Texture && LandscapeUIAtlas::Texture && !DesktopUIAtlas::Texture,
-                "Landscape startup loaded the wrong UI atlases");
-            // The layout corpus also exercises classic fallback scenes.
-            DesktopUIAtlas::Load();
+            LoadSceneAtlases();
+            Require(CommonUIAtlas::Texture && DesktopUIAtlas::Texture, "Shared PC HUD textures missing");
             LandscapeHudRuntime(app);
             FreeSceneAtlases();
-            Require(!CommonUIAtlas::Texture && !DesktopUIAtlas::Texture && !LandscapeUIAtlas::Texture,
+            Require(!CommonUIAtlas::Texture && !DesktopUIAtlas::Texture,
                 "UI release retained a texture binding");
             return;
         }
@@ -11726,16 +11780,18 @@ void PoolScenePixels(SexyAppBase& app)
                             p.transX=p.transY=0;
                             p.clip={g.mClipRect.mX,g.mClipRect.mY,g.mClipRect.mWidth,g.mClipRect.mHeight};
                             const auto vertices=PoolGpuChecks::LegacyVertices(p,0);
-                            TriVertex triangles[150][3]{};
+                            std::array<std::array<TriVertex,4>,75> quads{};
                             for (unsigned i=0;i<vertices.size();++i)
                             {
                                 const auto& v=vertices[i];
-                                auto& out=triangles[i/3][i%3];
+                                auto& out=quads[i/4][i%4];
                                 out.x=v.x;out.y=v.y;out.u=v.u;out.v=v.v;
                                 out.color=(unsigned(std::lround(v.a*255))<<24)|0xffffffu;
                             }
                             render.sSamplerAddressWrap=layer==2;
-                            g.DrawTrianglesTex(pool.mCausticImage,triangles,150);
+                            const TextureSource texture{render.CreateImageTexture(pool.mCausticImage),
+                                pool.mCausticImage->mGpuSamplingFlags};
+                            render.DrawQuadsTex(quads,Color::White,g.mDrawMode,texture,g.mTransX,g.mTransY,&g.mClipRect);
                         }
                         render.sSamplerAddressWrap=false;
                     }
@@ -12235,7 +12291,7 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                     Graphics graphics(target.get());
                     graphics.mColor=Color::Black;
                     graphics.FillRect(Rect(0,0,256,256));
-                    TodTriangleGroup triangles;
+                    TodQuadGroup triangles;
                     auto* selectedEmitter=selected->EmitterRosterEmitterAt(0);
                     if (reference)
                     {
@@ -12246,7 +12302,7 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                         const int mode=TestBit(selectedEmitter->EmitterDefinition()->mParticleFlags,
                             ParticleFlags::PARTICLE_ADDITIVE) ? Graphics::DRAWMODE_ADDITIVE :
                             Graphics::DRAWMODE_NORMAL;
-                        triangles.AddTriangle(&graphics,referenceAtlases[v],transform,graphics.mClipRect,
+                        triangles.AddQuad(&graphics,referenceAtlases[v],transform,graphics.mClipRect,
                             Color::White,mode,v==0 ? fireRectangles[0].pixels : iceRectangles[0].pixels);
                     }
                     else
@@ -12279,7 +12335,7 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                 TodParticle noImageParticle{};
                 noImageParticle.mParticleEmitter=&noImageEmitter;
                 ParticleDrawReference::ParticleRenderParams values{};
-                TodTriangleGroup triangles;
+                TodQuadGroup triangles;
                 ParticleDrawReference::RenderParticle(&graphics,&noImageParticle,Color::White,&values,&triangles,0);
                 empty->Draw(&graphics,0);
                 triangles.DrawGroup(&graphics);
@@ -12297,13 +12353,13 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                     Graphics graphics(target.get());
                     graphics.mColor=Color::Black;
                     graphics.FillRect(Rect(0,0,256,256));
-                    TodTriangleGroup triangles;
+                    TodQuadGroup triangles;
                     if (reference)
                     {
                         SexyMatrix3 transform;
                         TodScaleRotateTransformMatrix(transform,
                             clipped ? 143.25f : 128.f,clipped ? 135.5f : 127.5f,0,1,1);
-                        triangles.AddTriangle(&graphics,&glassesAtlas,transform,graphics.mClipRect,
+                        triangles.AddQuad(&graphics,&glassesAtlas,transform,graphics.mClipRect,
                             Color::White,Graphics::DRAWMODE_NORMAL,
                             clipped ? Rect(16,94,38,27) : glassesRectangles[frame].pixels);
                     }

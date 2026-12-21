@@ -301,7 +301,7 @@ class TodParticleCluster;
 class TodParticleEmitter;
 class TodParticle;
 
-class TodTriangleGroup;
+class TodQuadGroup;
 
 // CPU 绘制路径的求值结果（v2.0 同款）：颜色/缩放/拉伸/旋转/位置一次性算好，
 // *IsSet 标记交叉混合时哪些通道参与插值。
@@ -413,7 +413,7 @@ public:
 private:
 	friend class TodParticleEmitter;
 	friend class TodParticleHolder;
-	std::unique_ptr<TodTriangleGroup> mDrawGroup;
+	std::unique_ptr<TodQuadGroup> mDrawGroup;
 	std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y + 2> mBoardDrawSlots;
 
 public:
@@ -617,7 +617,7 @@ public:
 	void							Draw(Graphics* g, std::int64_t nowNs, float targetScale = 1.0f);
 	void							SystemMove(float theX, float theY);
 	// CPU 绘制：三角形组内逐粒求值攒批。
-	void							DrawParticle(Graphics* g, TodParticle* theParticle, TodTriangleGroup* theTriangleGroup, std::int64_t nowNs, float targetScale = 1.0f);
+	void							DrawParticle(Graphics* g, TodParticle* theParticle, TodQuadGroup* theQuadGroup, std::int64_t nowNs, float targetScale = 1.0f);
 	static bool						GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theParams, std::int64_t nowNs);
 	static bool						GetRenderParamsDepth(TodParticle* theParticle, ParticleRenderParams* theParams, int theDepth, std::int64_t nowNs);
 	void							UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowNs);

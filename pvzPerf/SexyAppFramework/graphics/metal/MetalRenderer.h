@@ -35,8 +35,6 @@ public:
         int rowPitch, bool opaque, uint32_t staticSlot);
     void ReserveStaticTextureSlots(uint32_t count);
     void BindStaticTexture(MetalTexture* texture, uint32_t staticSlot);
-    MetalTexture* CreateCoverageMask(int width, int height,
-        std::span<const uint8_t> coverage, int rowPitch);
     MetalTexture* CreateRenderImage(int width, int height, int pixelScale=1);
     void SetRenderImage(MetalTexture* image);
     MetalTexture* CopyTexture(MetalTexture* source);
@@ -59,13 +57,9 @@ public:
     bool HasCausticsCompute() const;
     bool BeginScene();
     const bool& sceneOpen;
-    void SubmitTriangles(std::span<const GpuVertex> vertices, MetalTexture* texture,
-        bool linear, bool wrap, GpuBlend blend, const GpuClip* clip = nullptr);
     void SubmitQuads(std::span<const GpuVertex> vertices, MetalTexture* texture,
         bool linear, bool wrap, GpuBlend blend, const GpuClip* clip = nullptr);
     void SubmitTexturedQuad(const GpuTexturedQuad&, MetalTexture*, GpuBlend, const GpuClip*);
-    void SubmitCoverageTriangles(std::span<const GpuVertex> vertices,
-        MetalTexture* mask, GpuBlend blend, const GpuClip* clip = nullptr);
     void SubmitPool(MetalTexture* texture, const GpuPoolParams& params);
     void EndSceneAndPresent();
     bool PresentRetainedScene();

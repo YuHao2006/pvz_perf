@@ -2,12 +2,9 @@
 #include "Common.h"
 #include "GpuBackend.h"
 #include "Color.h"
-#include "TriVertex.h"
 #include "misc/Rect.h"
 #include "TextureRegion.h"
-#include <array>
 #include <cstdint>
-#include <span>
 
 namespace Sexy
 {
@@ -22,9 +19,5 @@ struct TextureSource
 	void Blt(float x, float y, const TextureRegion& source, const Color& color) const;
 	void BltTransformed(const SexyMatrix3& transform, const TextureRegion& source, const Color& color,
 		const Rect* clip = nullptr, float x = 0, float y = 0, bool center = false) const;
-	void BltTriangles(const TriVertex vertices[][3], int count, DWORD color,
-		float tx = 0, float ty = 0) const;
-	void BltTriangles(std::span<const std::array<TriVertex,3>> triangles, DWORD color,
-		float tx = 0, float ty = 0, const Rect* clip = nullptr) const;
 };
 }

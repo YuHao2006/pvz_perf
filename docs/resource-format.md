@@ -847,9 +847,8 @@ texture bindings do not by themselves establish a Vulkan performance gain.
 
 ## Whole-sheet scene atlases
 
-`pvz-resource-build` compiles the Magnet, Almanac, Achievements, AchievementStrips, DesktopUI
-and LandscapeUI DSLs plus a built-in CommonUI source list. CommonUI contains
-shared controls; DesktopUI and LandscapeUI contain layout-specific images.
+`pvz-resource-build` compiles the Magnet, Almanac, Achievements, AchievementStrips and DesktopUI
+DSLs plus a built-in CommonUI source list. Both layouts share the same controls and card artwork.
 The generated manifest is authoritative for view and full-sheet counts.
 
 The packing unit is always the entire decoded source sheet at its original
@@ -862,10 +861,10 @@ The existing author's alpha composition policy is preserved before packing.
 
 Generated `SceneAtlasData.h/.cpp` defines the global namespaces `MagnetAtlas`,
 `AlmanacAtlas`, `AchievementsAtlas`, `CommonUIAtlas`, `DesktopUIAtlas` and
-`LandscapeUIAtlas`. Each has one
+`AchievementStripsAtlas`. Each has one
 `Sexy::GpuTexture* Texture`, a module-local `Sprite` enum, static `TextureRegion`
 `Images` arrays and `Load()` / `Free()` functions.
-`LoadSceneAtlases(bool landscapeUI)` loads common modules plus one layout;
+`LoadSceneAtlases()` loads all scene modules.
 `FreeSceneAtlases()` safely clears all modules. Public atlas Width/Height
 constants are removed. The load
 functions bind the final GPU field through `DefinitionBindAtlasPath`; freeing
@@ -880,7 +879,7 @@ assuming that icon entries occupy consecutive enum values.
 
 Scene source selection uses `sources(scene "ui/*.atlas.dsl")`; atlas members use
 `scene:Magnet`, `scene:Almanac`, `scene:Achievements`, `scene:CommonUI`,
-`scene:DesktopUI` and `scene:LandscapeUI`. CommonUI uses the built-in source list. These use the existing exact solver, native incumbent, geometry
+`scene:DesktopUI` and `scene:AchievementStrips`. CommonUI uses the built-in source list. These use the existing exact solver, native incumbent, geometry
 cache, no-rotation rule, one-pixel spacing and 60-second budget per unit. Reports
 retain proof status and gap; a bounded feasible result is not a proof of optimality.
 `SceneAtlasBindings.h` stores offline extent and full-sheet RGBA verification

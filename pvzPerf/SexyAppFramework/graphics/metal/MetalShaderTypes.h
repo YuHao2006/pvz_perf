@@ -21,7 +21,7 @@ struct MetalSceneConstants
     float sceneWidth;
     float sceneHeight;
     unsigned int premultipliedOutput;
-    unsigned int coverageInput;
+    unsigned int padding;
 };
 
 struct MetalPoolVertex
@@ -33,11 +33,10 @@ struct MetalPoolConstants
 {
     float width, height, transX, transY;
     float time1, time2, time3, time5;
-    float clipX, clipY, clipWidth, clipHeight;
     unsigned int layer, night, slot, samplerIndex;
 };
 static_assert(sizeof(MetalPoolVertex) == 16, "Pool vertex stride");
-static_assert(sizeof(MetalPoolConstants) == 64, "Pool constants size");
+static_assert(sizeof(MetalPoolConstants) == 48, "Pool constants size");
 
 // pvz_color_kernel: buffer(0), source texture(0), RGBA8Unorm target texture(1).
 // operation == 0 copies; otherwise tint. Low sourceSlot bits are ignored.
@@ -110,7 +109,7 @@ static_assert(offsetof(MetalGpuVertex, position) == 0 &&
     offsetof(MetalGpuVertex, samplerIndex) == 36, "Vertex field offsets");
 static_assert(offsetof(MetalSceneConstants, sceneHeight) == 4 &&
     offsetof(MetalSceneConstants, premultipliedOutput) == 8 &&
-    offsetof(MetalSceneConstants, coverageInput) == 12, "Scene field offsets");
+    offsetof(MetalSceneConstants, padding) == 12, "Scene field offsets");
 static_assert(offsetof(MetalColorConstants, tint) == 16 &&
     offsetof(MetalColorConstants, operation) == 32 &&
     offsetof(MetalColorConstants, sourceWidth) == 36 &&

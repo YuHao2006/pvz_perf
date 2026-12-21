@@ -1833,7 +1833,7 @@ void LawnApp::LoadingThreadProc()
 	// The loading-screen atlases were bound earlier in Init.
 	ReanimatorLoadAllDefinitionData();
 	ProjectileLoadResources();
-	LoadSceneAtlases(mLandscapeUIActive);
+	LoadSceneAtlases();
 
 
 	static constexpr ResourceGroupId groups[] = { ResourceGroupId::LoadingFonts, ResourceGroupId::LoadingImages, ResourceGroupId::LoadingSounds };

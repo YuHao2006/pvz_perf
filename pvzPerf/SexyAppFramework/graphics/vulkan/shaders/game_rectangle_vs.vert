@@ -5,14 +5,11 @@ layout(location=1) out vec2 uv;
 layout(location=2) flat out uint slot;
 layout(location=3) flat out uint samplerIndex;
 
-layout(location=0) in uvec4 firstPose;
-layout(location=1) in uvec4 scaleAndPosition;
-layout(location=2) in uvec4 secondPose;
-layout(location=3) in uvec4 parentX;
-layout(location=4) in uvec4 parentY;
-layout(location=5) in uvec4 material;
-layout(location=6) in uvec4 coordinates;
-layout(location=7) in uvec4 sizeAndOrigin;
+layout(location=0) in uvec4 positionAndSkew;
+layout(location=1) in uvec4 scaleAndMaterial;
+layout(location=2) in uvec4 parentAxes;
+layout(location=3) in uvec4 coordinates;
+layout(location=4) in uvec4 sizeAndOrigin;
 
 // Match the animation shader approximation after reducing to [-pi, pi].
 float sine(float x) {
@@ -28,12 +25,9 @@ vec2 sinCos(float angle) {
 }
 
 void main() {
-    float t = uintBitsToFloat(material.w);
-    vec4 a = uintBitsToFloat(firstPose);
-    vec4 middle = uintBitsToFloat(scaleAndPosition);
-    vec4 last = uintBitsToFloat(secondPose);
-    precise vec4 pose = a + t * (vec4(middle.zw, last.xy) - a);
-    precise vec2 scale = middle.xy + t * (last.zw - middle.xy);
+    vec4 pose = uintBitsToFloat(positionAndSkew);
+    vec2 scale = uintBitsToFloat(scaleAndMaterial.xy);
+    uint textureFlags = scaleAndMaterial.w;
     precise vec2 xx = sinCos(-pose.z * 0.017453292);
     precise vec2 yy = sinCos(-pose.w * 0.017453292);
     precise vec2 axisX = vec2(xx.y, -xx.x) * scale.x;
@@ -41,20 +35,18 @@ void main() {
 
     // Preserve the original strip diagonal for clipped sprites.
     uint corner = uint(gl_VertexIndex) & 3u;
-    uint mask = 0u - ((material.y >> 14u) & 1u);
+    uint mask = 0u - ((textureFlags >> 14u) & 1u);
     uint alternate = ((corner & 1u) << 1u) + 1u - (corner >> 1u);
     corner = (corner & ~mask) | (alternate & mask);
     uvec2 side = uvec2(corner >> 1u, corner & 1u);
     precise vec2 local = uintBitsToFloat(sizeAndOrigin.zw) + vec2(sizeAndOrigin.xy * side);
-    precise vec2 point = axisX * local.x + axisY * local.y + pose.xy;
-    vec4 mx = uintBitsToFloat(parentX);
-    vec4 my = uintBitsToFloat(parentY);
-    precise vec2 pos = vec2(mx.x,my.x) * point.x + vec2(mx.y,my.y) * point.y
-                      + vec2(mx.z,my.z) + vec2(mx.w,my.w);
+    precise vec2 point = axisX * local.x + axisY * local.y;
+    vec4 parent = uintBitsToFloat(parentAxes);
+    precise vec2 pos = parent.xz * point.x + parent.yw * point.y + pose.xy;
     gl_Position = vec4(pos / screen.extent * 2.0 - 1.0, 0, 1);
     vec4 bounds = uintBitsToFloat(coordinates);
     uv = mix(bounds.xy, bounds.zw, bvec2(side));
-    color = unpackUnorm4x8(material.x).bgra;
-    slot = material.y & ~0x7000u;
-    samplerIndex = (material.y >> 12u) & 3u;
+    color = unpackUnorm4x8(scaleAndMaterial.z).bgra;
+    slot = textureFlags & ~0x7000u;
+    samplerIndex = (textureFlags >> 12u) & 3u;
 }

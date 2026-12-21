@@ -1,6 +1,6 @@
 // Native port of vulkan/shaders/game_vs.hlsl and game_ps.frag.
 // b0, space0: 4 root DWORDs (byte offsets 0, 4, 8, 12):
-// float sceneWidth, float sceneHeight, uint premultipliedOutput, uint coverageInput.
+// float sceneWidth, float sceneHeight, uint premultipliedOutput.
 // t0..t4095, space0: Texture2D<float4> SRVs. Slot bits 0..11 select the SRV.
 // s0..s3, space0: nearest/clamp, linear/clamp, nearest/repeat, linear/repeat.
 // Slot flags: bit 26 opaque alpha, bit 27 edge RGB sanding, bits 28..29
@@ -11,7 +11,6 @@ cbuffer SceneConstants : register(b0, space0)
     float sceneWidth : packoffset(c0.x);
     float sceneHeight : packoffset(c0.y);
     uint premultipliedOutput : packoffset(c0.z);
-    uint coverageInput : packoffset(c0.w);
 };
 
 Texture2D<float4> images[4096] : register(t0, space0);
@@ -234,14 +233,7 @@ float4 PSMain(VertexOut input) : SV_Target0
     if ((slot & 0x04000000u) != 0u)
         source.a = 1.0;
 
-    if (coverageInput != 0u)
-    {
-        const uint cover = uint(round(clamp(source.r, 0.0, 1.0) * 255.0));
-        const uint alpha = uint(round(clamp(input.color.a, 0.0, 1.0) * 255.0));
-        source = float4(input.color.rgb, float(((cover + 1u) * alpha) >> 8u) / 255.0);
-        return premultipliedOutput != 0u ? float4(source.rgb * source.a, source.a) : source;
-    }
-    else if (premultipliedOutput != 0u)
+    if (premultipliedOutput != 0u)
     {
         const bool generated = (slot & 0x80000000u) != 0u;
         const bool linearFiltering = (samplerIndex & 1u) != 0u;
@@ -291,7 +283,7 @@ float4 PSMain(VertexOut input) : SV_Target0
     }
 }
 
-// Ordinary straight-alpha images have no generated-image, coverage or filter
+// Ordinary straight-alpha images have no generated-image or filter
 // work. Loading already repairs decoded transparent edges where requested.
 float4 SpritePS(VertexOut input) : SV_Target0
 {

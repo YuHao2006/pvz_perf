@@ -25,7 +25,6 @@ struct D3d9Renderer::Impl {
         size_t first = 0, count = 0;
         GpuBlend blend{};
         GpuClip clip{};
-        bool coverage = false;
     };
     D3d9Context& context;
     IDirect3DDevice9Ex* device;
@@ -78,7 +77,7 @@ struct D3d9Renderer::Impl {
     void Target(IDirect3DSurface9*, int, int);
     void InitializeStates();
     void Flush();
-    void Submit(std::span<const GpuVertex>, D3d9Texture*, GpuBlend, const GpuClip*, bool);
+    void Submit(std::span<const GpuVertex>, D3d9Texture*, GpuBlend, const GpuClip*);
     void Source(Constants&, const D3d9Texture*, unsigned int sampler = 0) const;
     void SetConstants(const Constants&);
     void Projection(int, int, int pixelScale=1);

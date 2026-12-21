@@ -88,11 +88,7 @@ struct D3d12Renderer::Impl {
         UINT first = 0, count = 0;
         GpuBlend blend = GpuBlend::Normal;
         D3D12_RECT scissor{};
-        bool coverage = false;
         bool simple = false;
-        enum Geometry { Triangles, Quads, Mixed } geometry = Triangles;
-        Page* indices = nullptr;
-        UINT firstIndex = 0, indexCount = 0;
     };
     struct Kernel {
         ComPtr<ID3D12RootSignature> root;
@@ -126,10 +122,10 @@ struct D3d12Renderer::Impl {
     ID3D12GraphicsCommandList* commands = nullptr;
     bool sceneOpen = false;
     bool imageOnly = false, sceneInitialized = false, inFlight = false;
-    std::vector<std::unique_ptr<Page>> staging, vertices, indices;
+    std::vector<std::unique_ptr<Page>> staging, vertices;
     struct FrameResources {
         ComPtr<ID3D12DescriptorHeap> heap;
-        std::vector<std::unique_ptr<Page>> staging, vertices, indices;
+        std::vector<std::unique_ptr<Page>> staging, vertices;
         std::vector<std::unique_ptr<D3d12Texture>> retired;
         std::array<bool, TextureSlots> dirty{};
         std::vector<UINT> changed;
@@ -296,7 +292,7 @@ struct D3d12Renderer::Impl {
         params[2].ShaderVisibility = game ? D3D12_SHADER_VISIBILITY_PIXEL :
             D3D12_SHADER_VISIBILITY_ALL;
         params[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[3].Constants = {1, 0, 16};
+        params[3].Constants = {1, 0, 12};
         params[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
         std::array<D3D12_STATIC_SAMPLER_DESC, 4> samplers{};
         for (UINT i = 0; i < samplers.size(); ++i) {
@@ -378,14 +374,13 @@ struct D3d12Renderer::Impl {
     }
 
     void InitGraphics() {
-        constexpr UINT staticIndexCount = 65536 + 65536 / 4 * 6;
+        constexpr UINT staticIndexCount = 65536 / 4 * 6;
         staticIndices = Buffer(staticIndexCount * sizeof(unsigned short), D3D12_HEAP_TYPE_UPLOAD);
         unsigned short* pattern = nullptr;
         const D3D12_RANGE noRead{0, 0};
         Check(staticIndices->Map(0, &noRead, reinterpret_cast<void**>(&pattern)),
             "Map immutable primitive indices", device);
-        for (UINT i = 0; i < 65536; ++i) pattern[i] = static_cast<unsigned short>(i);
-        auto* quads = pattern + 65536;
+        auto* quads = pattern;
         for (UINT i = 0; i < 65536; i += 4) {
             const unsigned short quad[]{static_cast<unsigned short>(i), static_cast<unsigned short>(i + 1),
                 static_cast<unsigned short>(i + 2), static_cast<unsigned short>(i + 1),
@@ -539,7 +534,7 @@ struct D3d12Renderer::Impl {
         gameBound = hasScissor = hasConstants = false;
     }
     void SwapFrame(FrameResources& frame) {
-        staging.swap(frame.staging); vertices.swap(frame.vertices); indices.swap(frame.indices);
+        staging.swap(frame.staging); vertices.swap(frame.vertices);
         retired.swap(frame.retired);
         std::swap(temporary, frame.temporary); std::swap(inFlight, frame.inFlight);
     }
@@ -552,6 +547,7 @@ struct D3d12Renderer::Impl {
     }
     bool Begin(bool wait = true) {
         if (commands) return true;
+        context.customScale = ActiveScale() != nullptr;
         commands = context.BeginCommands(wait);
         if (!commands) return false;
         const auto nextFrame = context.frameIndex;
@@ -713,7 +709,6 @@ struct D3d12Renderer::Impl {
             if (mode) mode->sampledOutput->sampled = false;
         for (auto& page : staging) page->used = 0;
         for (auto& page : vertices) page->used = 0;
-        for (auto& page : indices) page->used = 0;
         temporary = TextureSlots;
         InvalidateDrawState();
     }
@@ -839,7 +834,7 @@ struct D3d12Renderer::Impl {
         const std::array<UINT, 4> constants{
             std::bit_cast<UINT>(float(target->drawingWidth)),
             std::bit_cast<UINT>(float(target->drawingHeight)),
-            target->generated ? 1u : 0u, run.coverage ? 1u : 0u};
+            target->generated ? 1u : 0u, 0u};
         if (!hasConstants || boundConstants != constants) {
             commands->SetGraphicsRoot32BitConstants(0, 4, constants.data(), 0);
             boundConstants = constants;
@@ -863,73 +858,44 @@ struct D3d12Renderer::Impl {
             commands->IASetVertexBuffers(0, 1, &view);
             boundVertex = run.page;
         }
-        const auto indexBuffer = run.indices ? run.indices->resource.Get() : staticIndices.Get();
+        const auto indexBuffer = staticIndices.Get();
         if (boundIndex != indexBuffer) {
             D3D12_INDEX_BUFFER_VIEW indexView{indexBuffer->GetGPUVirtualAddress(),
-                run.indices ? UINT(run.indices->size) : UINT((65536 + 65536 / 4 * 6) * sizeof(unsigned short)),
+                UINT((65536 / 4 * 6) * sizeof(unsigned short)),
                 DXGI_FORMAT_R16_UINT};
             commands->IASetIndexBuffer(&indexView);
             boundIndex = indexBuffer;
         }
-        commands->DrawIndexedInstanced(run.indexCount, 1,
-            run.indices ? run.firstIndex : run.geometry == Run::Quads ? 65536u : 0u,
-            INT(run.first), 0);
+        commands->DrawIndexedInstanced(run.count / 4 * 6, 1, 0, INT(run.first), 0);
         run.count = 0;
     }
 
     // Indices are local to a run, capped at the full uint16 address range.
-    // Pure runs use immutable patterns. Only a mixed run writes an index stream.
-    template<bool Quads>
     void Append(Page* page, UINT first, UINT count, GpuBlend blend,
-        D3D12_RECT scissor, bool coverage, bool simple) {
-        constexpr UINT primitive = Quads ? 4 : 3;
-        constexpr auto geometry = Quads ? Run::Quads : Run::Triangles;
+        D3D12_RECT scissor, bool simple) {
         while (count) {
             if (!run.count) {
                 run = {};
                 run.page = page; run.first = first; run.blend = blend;
-                run.scissor = scissor; run.coverage = coverage; run.simple = simple;
-                run.geometry = geometry;
+                run.scissor = scissor; run.simple = simple;
             }
-            UINT chunk = std::min(count, 65536u - run.count);
-            chunk -= chunk % primitive;
-            if (!chunk) { Flush(); continue; }
-            auto write = [](unsigned short* output, UINT base, UINT vertices, bool quads) {
-                if (quads) for (UINT i = 0; i < vertices; i += 4) {
-                    const auto a = base + i;
-                    const unsigned short quad[]{static_cast<unsigned short>(a), static_cast<unsigned short>(a+1),
-                        static_cast<unsigned short>(a+2), static_cast<unsigned short>(a+1),
-                        static_cast<unsigned short>(a+2), static_cast<unsigned short>(a+3)};
-                    std::memcpy(output, quad, sizeof(quad)); output += 6;
-                } else for (UINT i = 0; i < vertices; ++i) output[i] = static_cast<unsigned short>(base + i);
-            };
-            if (run.geometry != geometry && run.geometry != Run::Mixed) {
-                run.indices = Allocate(indices, 65536 * 3, sizeof(unsigned short));
-                run.firstIndex = UINT(run.indices->used / sizeof(unsigned short));
-                write(reinterpret_cast<unsigned short*>(run.indices->mapped + run.indices->used),
-                    0, run.count, run.geometry == Run::Quads);
-                run.indices->used += run.indexCount * sizeof(unsigned short);
-                run.geometry = Run::Mixed;
+            if (run.count == 65536u) {
+                Flush();
+                continue;
             }
-            const UINT indexCount = Quads ? chunk / 4 * 6 : chunk;
-            if (run.geometry == Run::Mixed) {
-                write(reinterpret_cast<unsigned short*>(run.indices->mapped + run.indices->used),
-                    run.count, chunk, Quads);
-                run.indices->used += indexCount * sizeof(unsigned short);
-            }
-            run.count += chunk; run.indexCount += indexCount;
+            const UINT chunk = std::min(count, 65536u - run.count);
+            run.count += chunk;
             first += chunk; count -= chunk;
         }
     }
 
-    template<bool Quads = false>
     void Draw(std::span<const GpuVertex> input, D3d12Texture* texture,
-        GpuBlend blend, const GpuClip* clip, bool coverage) {
+        GpuBlend blend, const GpuClip* clip) {
         if (!sceneOpen) throw std::logic_error("D3D12 draw outside a scene");
         Require(texture);
-        if (size_t(blend) >= 3 || input.size() % (Quads ? 4 : 3) ||
+        if (size_t(blend) >= 3 || input.size() % 4 ||
             input.size_bytes() > UINT_MAX - sizeof(GpuVertex))
-            throw std::invalid_argument("Invalid D3D12 triangle list/blend");
+            throw std::invalid_argument("Invalid D3D12 quad list/blend");
         if (input.empty()) return;
         auto* target = Output();
         D3D12_RECT scissor{0, 0, target->drawingWidth, target->drawingHeight};
@@ -949,7 +915,7 @@ struct D3d12Renderer::Impl {
         auto& sources = drawSources;
         sources.clear();
         sources.reserve(input.size());
-        bool simple = !coverage && !target->generated;
+        bool simple = !target->generated;
         for (const auto& vertex : input) {
             if ((vertex.slot & ~valid) || vertex.sampler > 3 ||
                 !owners[vertex.slot & 4095])
@@ -982,7 +948,7 @@ struct D3d12Renderer::Impl {
         // The additive decision is carried per vertex, preserving paint order.
         const auto batchBlend = simple && blend != GpuBlend::Opaque ? GpuBlend::Normal : blend;
         if (run.count && (run.page != page || run.first + run.count != first ||
-            run.blend != batchBlend || run.coverage != coverage || run.simple != simple ||
+            run.blend != batchBlend || run.simple != simple ||
             std::memcmp(&run.scissor, &scissor, sizeof(scissor)) ||
             uint64_t(run.count) + input.size() > UINT_MAX))
             Flush();
@@ -1001,7 +967,7 @@ struct D3d12Renderer::Impl {
             copied[i].slot = sourceFlags | (input[i].slot & keep) | blendFlag;
         }
         page->used += input.size_bytes();
-        Append<Quads>(page, first, UINT(input.size()), batchBlend, scissor, coverage, simple);
+        Append(page, first, UINT(input.size()), batchBlend, scissor, simple);
     }
 
     // Upload primitives keep their existing calls; only the loading overload creates.
@@ -1096,13 +1062,23 @@ struct D3d12Renderer::Impl {
             if (!mode->warm) throw std::logic_error("D3D12 scale chain has not completed warm-up");
             RecordScale(*mode);
             source = mode->sampledOutput.get();
-        } else Transition(scene.get(), SampleState);
-        if (!context.BeginPresent()) return false;
+        }
+        const auto rect = Rectangle(int(context.width), int(context.height));
+        const bool copy = !context.hdr && source == scene.get() &&
+            rect.width == source->width && rect.height == source->height &&
+            context.width == UINT(rect.width) && context.height == UINT(rect.height);
+        auto* buffer = context.BeginPresent(copy);
+        if (!buffer) return false;
+        if (copy) {
+            Transition(source, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            commands->CopyResource(buffer, source->resource.Get());
+            return true;
+        }
+        Transition(source, SampleState);
         const D3D12_CPU_DESCRIPTOR_HANDLE rtv{SIZE_T(context.BackBufferRtv())};
         static constexpr float black[]{0, 0, 0, 1};
         commands->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
         commands->ClearRenderTargetView(rtv, black, 0, nullptr);
-        const auto rect = Rectangle(int(context.width), int(context.height));
         const float x = float(rect.x), y = float(rect.y);
         const float w = float(rect.width), h = float(rect.height);
         const UINT slot = source->slot;
@@ -1318,18 +1294,6 @@ D3d12Texture* D3d12Renderer::CreateTextureStatic(int width, int height, const vo
     s.Upload(texture, bgra, rowPitch, 4);
     return texture;
 }
-D3d12Texture* D3d12Renderer::CreateCoverageMask(int width, int height,
-    std::span<const uint8_t> coverage, int rowPitch) {
-    auto& s = *impl_;
-    s.Dimensions(width, height);
-    if (rowPitch < width || coverage.size() <
-        uint64_t(height - 1) * uint64_t(rowPitch) + uint64_t(width))
-        throw std::invalid_argument("Invalid D3D12 coverage source");
-    auto* texture = s.Own(s.Image(width, height, DXGI_FORMAT_R8_UNORM,
-        false, false, true), true);
-    s.Upload(texture, coverage.data(), rowPitch, 1);
-    return texture;
-}
 D3d12Texture* D3d12Renderer::CreateRenderImage(int width, int height, int pixelScale) {
     if((pixelScale!=1 && pixelScale!=2 && pixelScale!=4) || width<=0 || height<=0 ||
         unsigned(width)>MaxImageDimension2D()/pixelScale || unsigned(height)>MaxImageDimension2D()/pixelScale)
@@ -1378,8 +1342,7 @@ D3d12Texture* D3d12Renderer::CopyTextureRegion(D3d12Texture* source,
     if (s.inFlight) s.Begin();
     s.Require(source);
     s.Dimensions(width, height);
-    if (x < 0 || y < 0 || x >= source->width || y >= source->height ||
-        source->format == DXGI_FORMAT_R8_UNORM)
+    if (x < 0 || y < 0 || x >= source->width || y >= source->height)
         throw std::invalid_argument("Invalid D3D12 color image copy region");
     auto* target = s.Own(s.Image(width, height, source->format, true,
         source->generated, true), true);
@@ -1551,25 +1514,11 @@ bool D3d12Renderer::BeginScene() {
     else s.InitializeScene();
     return true;
 }
-void D3d12Renderer::SubmitTriangles(std::span<const GpuVertex> vertices,
-    D3d12Texture* texture, bool linear, bool wrap, GpuBlend blend, const GpuClip* clip) {
-    // Sampling is encoded independently for each vertex in the shared contract.
-    (void)linear;
-    (void)wrap;
-    impl_->Draw(vertices, texture, blend, clip, false);
-}
 void D3d12Renderer::SubmitQuads(std::span<const GpuVertex> vertices,
     D3d12Texture* texture, bool linear, bool wrap, GpuBlend blend, const GpuClip* clip) {
     (void)linear;
     (void)wrap;
-    impl_->Draw<true>(vertices, texture, blend, clip, false);
-}
-void D3d12Renderer::SubmitCoverageTriangles(std::span<const GpuVertex> vertices,
-    D3d12Texture* mask, GpuBlend blend, const GpuClip* clip) {
-    impl_->Require(mask);
-    if (mask->format != DXGI_FORMAT_R8_UNORM)
-        throw std::invalid_argument("D3D12 coverage draw requires an R8 mask");
-    impl_->Draw(vertices, mask, blend, clip, true);
+    impl_->Draw(vertices, texture, blend, clip);
 }
 void D3d12Renderer::SubmitPool(D3d12Texture* texture, const GpuPoolParams& p) {
     auto& s = *impl_;
@@ -1580,6 +1529,8 @@ void D3d12Renderer::SubmitPool(D3d12Texture* texture, const GpuPoolParams& p) {
         throw std::invalid_argument("Invalid D3D12 pool draw parameters");
     s.Flush();
     auto* target = s.Output();
+    const auto clip = p.Scissor(target->drawingWidth, target->drawingHeight, target->width, target->height);
+    if (clip.width <= 0 || clip.height <= 0) return;
     auto* source = texture;
     if (source == target) {
         s.Snapshot(target, true);
@@ -1598,17 +1549,15 @@ void D3d12Renderer::SubmitPool(D3d12Texture* texture, const GpuPoolParams& p) {
     s.commands->SetGraphicsRoot32BitConstants(0, 4, scene.data(), 0);
     constexpr UINT filters = GpuVertex::kIndependentColorFilter |
         GpuVertex::kColorFilterMask | GpuVertex::kAlphaEdgeFilter;
-    const std::array<UINT, 16> constants{
+    const std::array<UINT, 12> constants{
         std::bit_cast<UINT>(p.width), std::bit_cast<UINT>(p.height),
         std::bit_cast<UINT>(p.transX), std::bit_cast<UINT>(p.transY),
         std::bit_cast<UINT>(p.time1), std::bit_cast<UINT>(p.time2),
         std::bit_cast<UINT>(p.time3), std::bit_cast<UINT>(p.time5),
-        std::bit_cast<UINT>(float(p.clip.x)), std::bit_cast<UINT>(float(p.clip.y)),
-        std::bit_cast<UINT>(float(p.clip.width)), std::bit_cast<UINT>(float(p.clip.height)),
         p.layer, p.night, source->slot | (p.samplingFlags & filters) |
             (source->generated ? 0x80000000u : 0u) |
             (source->opaque ? GpuVertex::kOpaqueInput : 0u), p.sampler};
-    s.commands->SetGraphicsRoot32BitConstants(3, 16, constants.data(), 0);
+    s.commands->SetGraphicsRoot32BitConstants(3, 12, constants.data(), 0);
     s.commands->SetPipelineState((target->generated ? s.poolImagePipelines :
         s.poolScenePipelines).at(size_t(p.blend)).Get());
     const D3D12_VERTEX_BUFFER_VIEW vertices{s.poolVertices->GetGPUVirtualAddress(),
@@ -1618,7 +1567,7 @@ void D3d12Renderer::SubmitPool(D3d12Texture* texture, const GpuPoolParams& p) {
     s.commands->IASetVertexBuffers(0, 1, &vertices);
     s.commands->IASetIndexBuffer(&indices);
     s.commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    const D3D12_RECT scissor{0, 0, target->width, target->height};
+    const D3D12_RECT scissor{clip.x, clip.y, clip.x + clip.width, clip.y + clip.height};
     s.commands->RSSetScissorRects(1, &scissor);
     s.commands->DrawIndexedInstanced(UINT(GpuPoolIndices.size()), 1, 0, 0, 0);
     s.InvalidateDrawState();
@@ -1649,6 +1598,7 @@ bool D3d12Renderer::ResizePresent() {
     auto& s = *impl_;
     if (s.sceneOpen) throw std::logic_error("Resize requires a closed D3D12 scene");
     s.Drain();
+    s.context.customScale = s.ActiveScale() != nullptr;
     s.context.RecreateSwapchain();
     return s.context.BackBuffer() != nullptr;
 }

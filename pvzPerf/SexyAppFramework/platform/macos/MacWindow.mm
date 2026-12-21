@@ -119,6 +119,7 @@ unsigned GameKey(unsigned short code)
 
 namespace Sexy {
 struct MacWindow::Impl {
+    RenderResolution resolution;
     NSWindow* __strong window = nil;
     PVZMetalView* __strong view = nil;
     CAMetalLayer* __strong layer = nil;
@@ -367,6 +368,7 @@ MacWindow::MacWindow(const MacWindowConfig& config) : impl_(std::make_unique<Imp
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        impl_->resolution = config.resolution;
         impl_->context = config.callbackContext;
         impl_->callback = config.callback;
         impl_->delegate = [PVZWindowDelegate new];
@@ -451,8 +453,10 @@ void MacWindow::RefreshGeometry()
     const auto pixels = [impl_->view convertRectToBacking:bounds];
     Width = static_cast<int>(std::lround(bounds.size.width));
     Height = static_cast<int>(std::lround(bounds.size.height));
-    DrawableWidth = static_cast<int>(std::lround(pixels.size.width));
-    DrawableHeight = static_cast<int>(std::lround(pixels.size.height));
+    const auto [dw, dh] = impl_->resolution.OutputPixels(
+        int(std::lround(pixels.size.width)), int(std::lround(pixels.size.height)));
+    DrawableWidth = dw;
+    DrawableHeight = dh;
     impl_->layer.contentsScale = impl_->window.backingScaleFactor;
     impl_->layer.drawableSize = CGSizeMake(DrawableWidth, DrawableHeight);
     MacWindowEvent queued{};

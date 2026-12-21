@@ -33,16 +33,33 @@
 
 namespace
 {
-static constexpr SeedChooserCardLayout kClassicCards = {{22,128,424,365},22,128,8,53,73,50,70};
-static constexpr SeedChooserCardLayout kExpandedClassicCards = {{22,123,424,420},22,123,8,53,70,50,70};
-static constexpr SeedChooserCardLayout kLandscapeCards = {{118,53,347,450},122,55,4,85,55,81,53};
+static constexpr SeedChooserCardLayout kClassicCards = {{22,128,424,365},22,128,8,53,73};
+static constexpr SeedChooserCardLayout kExpandedClassicCards = {{22,123,424,420},22,123,8,53,70};
+int ChooserOffset(const Board& board)
+{
+    return board.mLandscapeHud ? LandscapeHud::SidebarWidth : 0;
+}
+void PositionChooserButtons(SeedChooserScreen& chooser)
+{
+    const int offset = ChooserOffset(*chooser.mBoard);
+    chooser.mStartButton->mX = 154 + offset;
+    chooser.mRandomButton->mX = 332 + offset;
+    chooser.mViewLawnButton->mX = 22 + offset;
+    chooser.mImitaterButton->mX = 464 + offset;
+}
+
 void RefreshChooserHudLayout(SeedChooserScreen& theChooser)
 {
 	const Rect& aBounds = theChooser.mApp->mScreenBounds;
 	if (theChooser.mX != aBounds.mX)
 		theChooser.MoveF(aBounds.mX, theChooser.mY + theChooser.mDrawOffsetY);
-	theChooser.mAlmanacButton->mX = theChooser.mBoard->mLandscapeHud ? 114 : SeedChooserLayout::RightButtonX(560, aBounds.mWidth);
-	theChooser.mStoreButton->mX = theChooser.mBoard->mLandscapeHud ? 346 : SeedChooserLayout::RightButtonX(680, aBounds.mWidth);
+    const int almanacX = SeedChooserLayout::RightButtonX(560, aBounds.mWidth);
+    const bool stackButtons = theChooser.mBoard->mLandscapeHud &&
+        almanacX < theChooser.mImitaterButton->mX + SEED_PACKET_WIDTH + 16;
+    theChooser.mStoreButton->mX = SeedChooserLayout::RightButtonX(680, aBounds.mWidth);
+    theChooser.mAlmanacButton->mX = stackButtons ? theChooser.mStoreButton->mX : almanacX;
+    theChooser.mAlmanacButton->mY = theChooser.mStoreButton->mY -
+        (stackButtons ? theChooser.mAlmanacButton->mHeight + 4 : 0);
 	theChooser.mMenuButton->mX = 681 + aBounds.mX + aBounds.mWidth - BOARD_WIDTH;
 	theChooser.mMouseInsets.mLeft = std::min(0, aBounds.mX - theChooser.mX);
 	theChooser.mMouseInsets.mRight = std::min(0,
@@ -131,7 +148,6 @@ SeedChooserScreen::SeedChooserScreen()
 	mStartButton->mDisabledRegion = CommonUIAtlas::Images[size_t(CommonUIAtlas::Sprite::SEEDCHOOSER_BUTTON_DISABLED)];
 	mStartButton->SetFont(Sexy::FONT_DWARVENTODCRAFT18YELLOW);
 	mStartButton->mColors[GameButton::COLOR_LABEL_HILITE] = Color::White;
-	mStartButton->mX = 154;
 	mStartButton->mY = 545;
 	mStartButton->mWidth = 156;
 	mStartButton->mHeight = 42;
@@ -155,7 +171,6 @@ SeedChooserScreen::SeedChooserScreen()
 	mRandomButton->SetFont(Sexy::FONT_BRIANNETOD12);
 	mRandomButton->mColors[0] = Color(255, 240, 0);
 	mRandomButton->mColors[1] = Color(200, 200, 255);
-	mRandomButton->mX = 332;
 	mRandomButton->mY = 546;
 	mRandomButton->mWidth = 100;
 	mRandomButton->mHeight = 30;
@@ -180,7 +195,6 @@ SeedChooserScreen::SeedChooserScreen()
 	mViewLawnButton->SetFont(Sexy::FONT_BRIANNETOD12);
 	mViewLawnButton->mColors[0] = aBtnColor;
 	mViewLawnButton->mColors[1] = aBtnColor;
-	mViewLawnButton->mX = 22;
 	mViewLawnButton->mY = 561;
 	mViewLawnButton->mWidth = aImageWidth;
 	mViewLawnButton->mHeight = aImageHeight;
@@ -223,7 +237,6 @@ SeedChooserScreen::SeedChooserScreen()
 	mStoreButton->mTextOffsetY = 1;
 
 	mImitaterButton = new GameButton(SeedChooserScreen::SeedChooserScreen_Imitater);
-	mImitaterButton->mX = 464;
 	mImitaterButton->mY = 515;
 	mImitaterButton->mWidth = SEED_PACKET_WIDTH;
 	mImitaterButton->mHeight = SEED_PACKET_HEIGHT;
@@ -240,7 +253,7 @@ SeedChooserScreen::SeedChooserScreen()
 		mStoreButton->mDisabled = true;
 	}
 
-	if(mBoard->mLandscapeHud) LandscapeHud::ConfigureChooser(*this);
+    PositionChooserButtons(*this);
 	DBG_ASSERT(mApp->GetSeedsAvailable() < NUM_SEED_TYPES);
 	memset(mChosenSeeds, 0, sizeof(mChosenSeeds));
 	for (SeedType aSeedType = SEED_PEASHOOTER; aSeedType < NUM_SEEDS_IN_CHOOSER; aSeedType = (SeedType)(aSeedType + 1))
@@ -374,7 +387,7 @@ void SeedChooserScreen::GetSeedPositionInChooser(int theIndex, int& x, int& y)
 {
     if(theIndex==SEED_IMITATER) {x=mImitaterButton->mX;y=mImitaterButton->mY;return;}
     const auto& layout=*mCardLayout;
-    x=layout.originX+(theIndex%layout.columns)*layout.pitchX;
+    x=ChooserOffset(*mBoard)+layout.originX+(theIndex%layout.columns)*layout.pitchX;
     y=layout.originY+(theIndex/layout.columns)*layout.pitchY+FloatRoundToInt(mCardScroll.position);
 }
 
@@ -444,18 +457,18 @@ void SeedChooserScreen::Draw(Graphics* g)
 	if (!mBoard->ChooseSeedsOnCurrentLevel() || (mBoard->mCutScene && mBoard->mCutScene->IsBeforePreloading()))
 		return;
 
-    const auto drawPacket=mBoard->mLandscapeHud ? &LandscapeHud::DrawPacket : &DrawSeedPacket;
-    const TextureSource chooserButtons{mBoard->mLandscapeHud ? LandscapeUIAtlas::Texture : CommonUIAtlas::Texture,0};
-    if(mBoard->mLandscapeHud) LandscapeHud::DrawChooserBackground(g);
-    else {
-        Sexy::DrawAtlasImage(g,{DesktopUIAtlas::Texture,0},DesktopUIAtlas::Images[size_t(DesktopUIAtlas::Sprite::SEEDCHOOSER_BACKGROUND)],0,87);
-        if(mApp->SeedTypeAvailable(SEED_IMITATER))Sexy::DrawAtlasImage(g,{DesktopUIAtlas::Texture,0},DesktopUIAtlas::Images[size_t(DesktopUIAtlas::Sprite::SEEDCHOOSER_IMITATERADDON)],459,503);
-        TodDrawString(g,gStr.CHOOSE_YOUR_PLANTS,229,110,FONT_DWARVENTODCRAFT18YELLOW,Color::White,DS_ALIGN_CENTER);
-    }
+    const int offset = ChooserOffset(*mBoard);
+    const TextureSource chooserButtons{CommonUIAtlas::Texture,0};
+    const TextureSource panel{DesktopUIAtlas::Texture,0};
+    const auto& images = DesktopUIAtlas::Images;
+    Sexy::DrawAtlasImage(g,panel,images[size_t(DesktopUIAtlas::Sprite::SEEDCHOOSER_BACKGROUND)],offset,87);
+    if (mApp->SeedTypeAvailable(SEED_IMITATER))
+        Sexy::DrawAtlasImage(g,panel,images[size_t(DesktopUIAtlas::Sprite::SEEDCHOOSER_IMITATERADDON)],459+offset,503);
+    TodDrawString(g,gStr.CHOOSE_YOUR_PLANTS,229+offset,110,FONT_DWARVENTODCRAFT18YELLOW,Color::White,DS_ALIGN_CENTER);
 
 	Graphics listGraphics(*g);
     const bool clippedList=mBoard->mLandscapeHud||mCardScroll.position!=0;
-    if(clippedList)listGraphics.ClipRect(mCardLayout->viewport);
+    if(clippedList)listGraphics.ClipRect(CardViewport());
     listGraphics.mTransY += mCardScroll.position - FloatRoundToInt(mCardScroll.position);
     Graphics bankGraphics(*g);
     bankGraphics.mTransY -= mDrawOffsetY;
@@ -475,13 +488,12 @@ void SeedChooserScreen::Draw(Graphics* g)
 			ChosenSeed& aChosenSeed = mChosenSeeds[aSeedShadow];
 			if (aChosenSeed.mSeedState != SEED_IN_CHOOSER)
 			{
-				drawPacket(list, x, y, aSeedShadow, SEED_NONE, 0, 55, true, false);
+				DrawSeedPacket(list, x, y, aSeedShadow, SEED_NONE, 0, 55, true, false);
 			}
 		}
 		else
 		{
-			if(mBoard->mLandscapeHud) LandscapeHud::DrawSilhouette(list,x,y);
-            else Sexy::DrawAtlasImage(list,{DesktopUIAtlas::Texture,0},DesktopUIAtlas::Images[size_t(DesktopUIAtlas::Sprite::SEEDPACKETSILHOUETTE)],x,y);
+			Sexy::DrawAtlasImage(list,panel,images[size_t(DesktopUIAtlas::Sprite::SEEDPACKETSILHOUETTE)],x,y);
 		}
 	}
 
@@ -493,8 +505,8 @@ void SeedChooserScreen::Draw(Graphics* g)
 			int x, y;
 			GetSeedPositionInBank(anIndex, x, y);
 			x = SeedChooserLayout::RebaseX(x, mApp->mScreenBounds.mX, mX);
-			if(mBoard->mLandscapeHud) LandscapeHud::DrawSilhouette(&bankGraphics,x,y-mY);
-            else Sexy::DrawAtlasImage(&bankGraphics,{DesktopUIAtlas::Texture,0},DesktopUIAtlas::Images[size_t(DesktopUIAtlas::Sprite::SEEDPACKETSILHOUETTE)],x,y);
+			Sexy::DrawAtlasImage(&bankGraphics,panel,images[size_t(DesktopUIAtlas::Sprite::SEEDPACKETSILHOUETTE)],
+                x, mBoard->mLandscapeHud ? y-mY : y);
 		}
 	}
 
@@ -516,26 +528,11 @@ void SeedChooserScreen::Draw(Graphics* g)
 			{
 				aPosY -= mY;
 			}
-			if(mBoard->mLandscapeHud && aSeedState==SEED_IN_BANK)
-                LandscapeHud::DrawPacket(&bankGraphics,aPosX,aPosY,aChosenSeed.mSeedType,aChosenSeed.mImitaterType,0,aGrayed?115:255,true,false);
-            else drawPacket(aSeedState==SEED_IN_CHOOSER?list:&bankGraphics, aPosX, aPosY, aChosenSeed.mSeedType, aChosenSeed.mImitaterType, 0, aGrayed ? 115 : 255, true, false);
+			DrawSeedPacket(aSeedState==SEED_IN_CHOOSER?list:&bankGraphics, aPosX, aPosY, aChosenSeed.mSeedType, aChosenSeed.mImitaterType, 0, aGrayed ? 115 : 255, true, false);
 		}
 	}
 
-	if(mBoard->mLandscapeHud) {
-        if(!mImitaterButton->mBtnNoDraw) LandscapeHud::DrawImitaterAddon(g);
-        // Landscape has no separate disabled artwork: tint the selected packet.
-        const auto savedColor = g->mColor;
-        const bool savedColorize = g->mColorizeImages;
-        if (mImitaterButton->mDisabled) {
-            g->mColorizeImages = true;
-            g->mColor = Color(115, 115, 115);
-        }
-        mImitaterButton->DrawAtlas(g,chooserButtons);
-        g->mColor = savedColor;
-        g->mColorizeImages = savedColorize;
-    }
-    else if (!mImitaterButton->mBtnNoDraw)
+	if (!mImitaterButton->mBtnNoDraw)
     {
         // Reuse the same card base and prebuilt plant portrait as other seeds.
         // The button remains responsible for input; no reanim is evaluated here.
@@ -553,12 +550,12 @@ void SeedChooserScreen::Draw(Graphics* g)
 			const auto pos = ChosenSeedPosition(*this, aChosenSeed);
 			Graphics flying(*g);
 			flying.TranslateF(static_cast<float>(pos.mX), static_cast<float>(pos.mY));
-			drawPacket(&flying, 0, 0, aChosenSeed.mSeedType, aChosenSeed.mImitaterType, 0, 255, true, false);
+			DrawSeedPacket(&flying, 0, 0, aChosenSeed.mSeedType, aChosenSeed.mImitaterType, 0, 255, true, false);
 		}
 	}
 
 	mStartButton->DrawAtlas(g, chooserButtons,
-		mBoard->mLandscapeHud?nullptr:&CommonUIAtlas::Images[size_t(CommonUIAtlas::Sprite::SEEDCHOOSER_BUTTON_GLOW)]);
+		&CommonUIAtlas::Images[size_t(CommonUIAtlas::Sprite::SEEDCHOOSER_BUTTON_GLOW)]);
 	mRandomButton->Draw(g);
 	mViewLawnButton->DrawAtlas(g, chooserButtons);
 	mAlmanacButton->DrawAtlas(g, chooserButtons);
@@ -977,11 +974,9 @@ SeedType SeedChooserScreen::SeedHitTest(int x, int y)
 			ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
 			if (!mApp->SeedTypeAvailable(aSeedType) || aChosenSeed.mSeedState == SEED_PACKET_HIDDEN) continue;
 			if((mBoard->mLandscapeHud||mCardScroll.position!=0) && aChosenSeed.mSeedState==SEED_IN_CHOOSER &&
-               !mCardLayout->viewport.Contains(x,y)) continue;
-            const int width=mCardLayout->cardWidth;
-            const int height=mCardLayout->cardHeight;
+               !CardViewport().Contains(x,y)) continue;
             const auto pos = ChosenSeedPosition(*this, aChosenSeed);
-            if (Rect(FloatRoundToInt(pos.mX), FloatRoundToInt(pos.mY), width, height).Contains(x, y)) return aSeedType;
+            if (Rect(FloatRoundToInt(pos.mX), FloatRoundToInt(pos.mY), SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT).Contains(x, y)) return aSeedType;
 		}
 	}
 	return SEED_NONE;
@@ -1013,9 +1008,9 @@ void SeedChooserScreen::ClickedSeedInBank(ChosenSeed& theChosenSeed)
 {
     if(mBoard->mLandscapeHud && theChosenSeed.mSeedType!=SEED_IMITATER) {
         int x,y;GetSeedPositionInChooser(theChosenSeed.mSeedType,x,y);
-        const auto viewport=LandscapeHud::ChooserViewport();
+        const auto viewport=CardViewport();
         if(y<viewport.mY)ScrollCardsTo(mCardScroll.position+viewport.mY-y);
-        else if(y+53>viewport.mY+viewport.mHeight)ScrollCardsTo(mCardScroll.position+viewport.mY+viewport.mHeight-y-53);
+        else if(y+SEED_PACKET_HEIGHT>viewport.mY+viewport.mHeight)ScrollCardsTo(mCardScroll.position+viewport.mY+viewport.mHeight-y-SEED_PACKET_HEIGHT);
         mCardScroll.Cancel();
     }
 	for (int anIndex = theChosenSeed.mSeedIndexInBank + 1; anIndex < mBoard->mSeedBank->mNumPackets; anIndex++)
@@ -1162,10 +1157,10 @@ void SeedChooserScreen::ShowToolTip()
 					GetSeedPositionInChooser(aSeedType, aSeedX, aSeedY);
 				}
 
-				mToolTip->mX = ClampInt(((mBoard->mLandscapeHud ? 81 : SEED_PACKET_WIDTH) - mToolTip->mWidth) / 2 + aSeedX,
+				mToolTip->mX = ClampInt((SEED_PACKET_WIDTH - mToolTip->mWidth) / 2 + aSeedX,
 					mApp->mScreenBounds.mX - mX,
 					mApp->mScreenBounds.mX + mApp->mScreenBounds.mWidth - mX - mToolTip->mWidth);
-				mToolTip->mY = aSeedY + (mBoard->mLandscapeHud ? 53 : 70);
+				mToolTip->mY = aSeedY + SEED_PACKET_HEIGHT;
 				mToolTip->mVisible = true;
 				mToolTipSeed = aSeedType;
 			}
@@ -1400,10 +1395,28 @@ void SeedChooserScreen::UpdateAfterPurchase()
 	UpdateImitaterButton();
 }
 
+Rect SeedChooserScreen::CardViewport() const
+{
+    auto viewport = mCardLayout->viewport;
+    viewport.mX += ChooserOffset(*mBoard);
+    return viewport;
+}
+
+void SeedChooserScreen::RefreshHudLayout()
+{
+    // Settle cards against the old endpoints before relocating the two panels.
+    for (int i = 0; i < NUM_SEEDS_IN_CHOOSER; ++i)
+        LandFlyingSeed(mChosenSeeds[i]);
+    PositionChooserButtons(*this);
+    UpdateAfterPurchase();
+    RefreshChooserHudLayout(*this);
+    MarkDirty();
+}
+
 void SeedChooserScreen::RefreshCardLayout()
 {
     const bool expanded=Has7Rows();
-    mCardLayout=mBoard->mLandscapeHud?&kLandscapeCards:expanded?&kExpandedClassicCards:&kClassicCards;
+    mCardLayout=expanded?&kExpandedClassicCards:&kClassicCards;
     mCardCount=expanded?NUM_SEEDS_IN_CHOOSER-1:std::min(40,NUM_SEEDS_IN_CHOOSER-1);
     mCardScrollMinimum=static_cast<float>(std::min(0,mCardLayout->viewport.mHeight-
         ((mCardCount+mCardLayout->columns-1)/mCardLayout->columns)*mCardLayout->pitchY));
@@ -1446,7 +1459,7 @@ void SeedChooserScreen::TouchBegan(const TouchEvent& event)
 {
     if(mCardScroll.pressed)return;
     if(mBoard->mLandscapeHud && mChooseState==CHOOSE_NORMAL &&
-       LandscapeHud::ChooserViewport().Contains(event.x,event.y)) {
+       CardViewport().Contains(event.x,event.y)) {
         mTouchSeed=SeedHitTest(event.x,event.y);
         mCardScroll.Begin(event.id,event.x+mX,event.y+mY,ScrollTimeNs());
         return; // Select only after distinguishing a tap from a scroll.

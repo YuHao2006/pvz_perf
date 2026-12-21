@@ -1210,7 +1210,7 @@ void TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 
 //0x518210
 // 粒子轨道求值、三角函数和插值全部在 CPU 完成；
-// GPU 只绘制 TodTriangleGroup 合批后的三角形。
+// GPU 只绘制 TodQuadGroup 合批后的四边形。
 
 namespace
 {
@@ -1439,7 +1439,7 @@ static void ClipParticle(const ParticleRegion& sprite, TextureRegion& aRegion, f
 // 求值完成的粒子 → 一个变换后的贴图三角形（v2.0 RenderParticle 语义，
 // 图源从 Image cel 网格改为编译图集的逐帧 TextureRegion）。
 static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& theColor,
-	ParticleRenderParams* theParams, TodTriangleGroup* theTriangleGroup, std::int64_t nowNs, float targetScale)
+	ParticleRenderParams* theParams, TodQuadGroup* theQuadGroup, std::int64_t nowNs, float targetScale)
 {
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
 	TodEmitterDefinition* aEmitterDef = aEmitter->EmitterDefinition();
@@ -1488,7 +1488,7 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	if (TestBit(aEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_FULLSCREEN))
 	{
 		// 全屏粒子先冲刷攒批再整屏填色（覆盖渲染目标，不随世界宽）
-		theTriangleGroup->DrawGroup(g);
+		theQuadGroup->DrawGroup(g);
 		Color anOldColor = g->mColor;
 		int anOldDrawMode = g->mDrawMode;
 		g->mColor = theColor;
@@ -1509,10 +1509,9 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
             GpuRectangle rectangle;
             // Particle spin uses the opposite sign and radians. Both local axes rotate together.
             const float angle = -theParams->mSpinPosition * 57.295779513f;
-            rectangle.before = {theParams->mPosX * targetScale, theParams->mPosY * targetScale,
-                angle,angle,theParams->mParticleScale * targetScale,
+            rectangle.pose = {theParams->mPosX * targetScale, theParams->mPosY * targetScale,
+                angle, angle, theParams->mParticleScale * targetScale,
                 theParams->mParticleStretch * theParams->mParticleScale * targetScale};
-            rectangle.after = rectangle.before;
             rectangle.region = aRegion;
             rectangle.left = localX;
             rectangle.top = localY;
@@ -1529,13 +1528,13 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 			theParams->mSpinPosition,
 			theParams->mParticleScale * targetScale,
 			theParams->mParticleStretch * theParams->mParticleScale * targetScale);
-		theTriangleGroup->AddTriangle(g, aSource, aTransform, g->mClipRect, theColor, aDrawMode, aRegion, localX, localY);
+		theQuadGroup->AddQuad(g, aSource, aTransform, g->mClipRect, theColor, aDrawMode, aRegion, localX, localY);
 		if (aEmitter->mExtraAdditiveDrawOverride)
-			theTriangleGroup->AddTriangle(g, aSource, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aRegion, localX, localY);
+			theQuadGroup->AddQuad(g, aSource, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aRegion, localX, localY);
 	}
 }
 
-static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, TodTriangleGroup* theTriangleGroup,
+static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, TodQuadGroup* theQuadGroup,
 	std::int64_t nowNs, float targetScale, const EmitterColors* sharedColors)
 {
 	if (theParticle->mCrossFadeDurationNs > 0)  // 交叉混合的源粒子不直接绘制
@@ -1562,14 +1561,14 @@ static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, TodTriang
 				aParticle = emitter->mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(
 					(unsigned int)theParticle->mCrossFadeParticleID);
 			if (aParticle != nullptr)
-				RenderParticle(g, aParticle, aColor, &aParams, theTriangleGroup, nowNs, targetScale);
+				RenderParticle(g, aParticle, aColor, &aParams, theQuadGroup, nowNs, targetScale);
 		}
 	}
 }
 
-void TodParticleEmitter::DrawParticle(Graphics* g, TodParticle* theParticle, TodTriangleGroup* theTriangleGroup, std::int64_t nowNs, float targetScale)
+void TodParticleEmitter::DrawParticle(Graphics* g, TodParticle* theParticle, TodQuadGroup* theQuadGroup, std::int64_t nowNs, float targetScale)
 {
-	DrawSampledParticle(g, theParticle, theTriangleGroup, nowNs, targetScale, nullptr);
+	DrawSampledParticle(g, theParticle, theQuadGroup, nowNs, targetScale, nullptr);
 }
 
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_WEBGPU) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_OPENGL)
@@ -1659,12 +1658,8 @@ void TodParticleEmitter::Draw(Graphics* g, std::int64_t nowNs, float targetScale
 	auto group = std::move(holder.mData->mDrawGroup);
 	if (!group)
 	{
-		group = std::make_unique<TodTriangleGroup>();
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU)
+		group = std::make_unique<TodQuadGroup>();
 		group->mQuadArray.reserve(MAX_PARTICLES_PER_EMITTER);
-#else
-		group->mVertArray.reserve(2 * MAX_PARTICLES_PER_EMITTER);
-#endif
 	}
 
 	// Reverse both batches and members to preserve newest-first blending.

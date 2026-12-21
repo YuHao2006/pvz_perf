@@ -91,6 +91,12 @@ public:
     };
     // Zero-size/minimized surfaces defer without acquiring or destroying assets.
     bool RecreateSwapchain();
+    void SetCustomScale(bool enabled) {
+        if (customScale_ != enabled) {
+            customScale_ = enabled;
+            swapchainDirty_ = true;
+        }
+    }
     // Application notification only: retains the existing suspension/rebuild
     // state without performing any window action or GPU operation.
     void NotifySurfaceSuspended(bool suspended);
@@ -100,7 +106,9 @@ public:
     FrameContext BeginCommands();
     void BeginPresentPass(VkClearColorValue clearColor);
     void WaitForFrame();
-    void EndFrame();
+    // Same-size SDR presentation can bypass the fullscreen draw on Android.
+    bool canTransferScene = false;
+    void EndFrame(VkImage sceneToTransfer = VK_NULL_HANDLE);
     void AbortFrame() noexcept;
     unsigned long long submittedSerial = 0;
     unsigned long long completedSerial = 0;
@@ -138,6 +146,9 @@ private:
     bool frameLoopFailed_ = false;
     bool presentPassActive_ = false;
     bool swapchainDirty_ = false;
+    bool customScale_ = false;
+    bool stretched_ = false;
+    bool stretchFailed_ = false;
     bool surfaceSuspended_ = false;
     bool timedPresent_ = false;
     uint32_t presentId_ = 0;

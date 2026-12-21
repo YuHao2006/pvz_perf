@@ -1,16 +1,29 @@
 #!/bin/sh
 set -eu
 
+fail() {
+  printf '%s\n' "$1" >&2
+  if [ "${PVZ_DESKTOP_LAUNCH:-}" = 1 ]; then
+    if command -v zenity >/dev/null; then
+      zenity --error --title=pvz_perf --text="$1"
+    elif command -v kdialog >/dev/null; then
+      kdialog --title pvz_perf --error "$1"
+    elif command -v notify-send >/dev/null; then
+      notify-send pvz_perf "$1"
+    fi
+  fi
+  exit 1
+}
+
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 case $(uname -m) in
   x86_64) arch=x64 ;;
   aarch64|arm64) arch=arm64 ;;
-  *) printf '%s\n' 'Unsupported CPU architecture.' >&2; exit 1 ;;
+  *) fail 'Unsupported CPU architecture.' ;;
 esac
 
-if [ ! -r "$root/main.pak64" ]; then
-  printf '%s\n' 'Place the matching main.pak64 next to play.sh.' >&2
-  exit 1
+if [ ! -f "$root/main.pak64" ] || [ ! -r "$root/main.pak64" ]; then
+  fail 'Place the matching main.pak64 next to play.sh.'
 fi
 libdir="$root/lib/$arch"
 export PVZ_BASS_LIBRARY="$libdir/libbass.so"
@@ -32,14 +45,12 @@ if [ -z "$backend" ]; then
   done
 fi
 if [ -z "$backend" ]; then
-  printf 'No compatible renderer could start on %s.\n' "$arch" >&2
-  exit 1
+  fail "No compatible renderer could start on $arch."
 fi
 
 engine="$root/bin/$arch/$backend"
 if [ ! -x "$engine/pvz_perf" ]; then
-  printf 'Renderer %s is unavailable on %s.\n' "$backend" "$arch" >&2
-  exit 1
+  fail "Renderer $backend is unavailable on $arch."
 fi
 export PVZ_RESOURCE_ARCHIVE="$root/main.pak64"
 cd "$engine"

@@ -14,6 +14,11 @@
 #endif
 #include "platform/SurfacePlatform.h"
 
+#if defined(VK_EXT_swapchain_maintenance1) && !defined(PVZ_VULKAN_LEGACY) && \
+    (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(PVZ_HARMONY)))
+#define PVZ_DESKTOP_PRESENT_SCALING
+#endif
+
 // 宏在预处理器阶段做文本替换，namespace 对它无效——习惯上放在 include 之后
 #define VK_CHECK(expr) \
     do { if (const VkResult result_ = (expr); result_ != VK_SUCCESS) \
@@ -25,6 +30,29 @@ namespace {
     // ---- 进程级内部状态：static = 进程级共享存储，应用不可见。对外共享
     // 的进程级句柄（physicalDevice/device/队列族/队列）是类的 public
     // static 成员，声明在头文件，不在这里。 ----
+#ifdef PVZ_DESKTOP_PRESENT_SCALING
+    static bool surfaceMaintenance = false;
+    static PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR queryScaling = nullptr;
+
+    bool SupportsStretch(VkPhysicalDevice gpu, VkSurfaceKHR surface,
+                         VkPresentModeKHR mode, VkExtent2D extent) {
+        VkSurfacePresentModeEXT requested{VK_STRUCTURE_TYPE_SURFACE_PRESENT_MODE_EXT};
+        requested.presentMode = mode;
+        VkPhysicalDeviceSurfaceInfo2KHR info{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR};
+        info.surface = surface;
+        info.pNext = &requested;
+        VkSurfacePresentScalingCapabilitiesEXT scaling{
+            VK_STRUCTURE_TYPE_SURFACE_PRESENT_SCALING_CAPABILITIES_EXT};
+        VkSurfaceCapabilities2KHR caps{VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR};
+        caps.pNext = &scaling;
+        if (queryScaling(gpu, &info, &caps) != VK_SUCCESS) return false;
+        return (scaling.supportedPresentScaling & VK_PRESENT_SCALING_STRETCH_BIT_EXT) &&
+            extent.width >= scaling.minScaledImageExtent.width &&
+            extent.height >= scaling.minScaledImageExtent.height &&
+            extent.width <= scaling.maxScaledImageExtent.width &&
+            extent.height <= scaling.maxScaledImageExtent.height;
+    }
+#endif
     static bool appInitialized = false;
     static int contextCount = 0;
     static VulkanInitConfig initConfigSnapshot{};  // init 的配置快照（首窗口选卡要用）
@@ -86,6 +114,23 @@ namespace {
         }
         extensions.insert(extensions.end(), config.extraExtensions.begin(),
                           config.extraExtensions.end());
+#ifdef PVZ_DESKTOP_PRESENT_SCALING
+        const auto available = EnumerateVulkan<VkExtensionProperties>(
+            "vkEnumerateInstanceExtensionProperties", [](uint32_t* count, VkExtensionProperties* values) {
+                return vkEnumerateInstanceExtensionProperties(nullptr, count, values);
+            });
+        auto supports = [&](const char* name) {
+            return std::any_of(available.begin(), available.end(), [&](const auto& e) {
+                return std::strcmp(e.extensionName, name) == 0;
+            });
+        };
+        surfaceMaintenance = supports(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) &&
+                             supports(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+        if (surfaceMaintenance) {
+            extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+            extensions.push_back(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+        }
+#endif
         return CreateInstanceImpl(config, extensions, layerNames);
     }
 
@@ -296,6 +341,25 @@ namespace {
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
         v13.synchronization2 = VK_TRUE;
         v12.pNext = &v13;
+#ifdef PVZ_DESKTOP_PRESENT_SCALING
+        queryScaling = nullptr;
+        VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT maintenance{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT};
+        if (surfaceMaintenance && DeviceExtensionsSupported(physicalDevice,
+                {VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME})) {
+            VkPhysicalDeviceFeatures2 supported{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+            supported.pNext = &maintenance;
+            vkGetPhysicalDeviceFeatures2(physicalDevice, &supported);
+            if (maintenance.swapchainMaintenance1) {
+                queryScaling = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR>(
+                    vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceSurfaceCapabilities2KHR"));
+                if (queryScaling) {
+                    extensions.push_back(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+                    v13.pNext = &maintenance;
+                }
+            }
+        }
+#endif
 #endif
 
         VkDeviceCreateInfo createInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
@@ -420,8 +484,35 @@ void VulkanContext::CreateSwapchain(const VkSurfaceCapabilitiesKHR& caps, VkExte
 
     // Extent and capabilities are one validated snapshot, queried before
     // dismantling the old resources. Window configuration is not a fallback.
+    canTransferScene = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) &&
+                       swapchainFormat == VK_FORMAT_B8G8R8A8_UNORM;
+    if ((caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) &&
+        swapchainFormat == VK_FORMAT_R8G8B8A8_UNORM) {
+        // A raw BGRA -> RGBA copy would exchange red and blue.
+        VkFormatProperties src{}, dst{};
+        vkGetPhysicalDeviceFormatProperties(physicalDevice,VK_FORMAT_B8G8R8A8_UNORM,&src);
+        vkGetPhysicalDeviceFormatProperties(physicalDevice,swapchainFormat,&dst);
+        canTransferScene = (src.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT) &&
+                           (dst.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT);
+    }
+    if (canTransferScene) scInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     scInfo.imageExtent = extent;
-    swapchainExtent = extent;
+    stretched_ = false;
+#ifdef PVZ_DESKTOP_PRESENT_SCALING
+    VkSwapchainPresentScalingCreateInfoEXT scaling{
+        VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_SCALING_CREATE_INFO_EXT};
+    if (queryScaling && !customScale_ && !stretchFailed_ && extent.height > uint32_t(resolution.height)) {
+        const auto [w, h] = resolution.OutputPixels(extent.width, extent.height);
+        const VkExtent2D capped{uint32_t(w), uint32_t(h)};
+        if (SupportsStretch(physicalDevice, surface, chosenMode, capped)) {
+            scaling.scalingBehavior = VK_PRESENT_SCALING_STRETCH_BIT_EXT;
+            scaling.pNext = scInfo.pNext;
+            scInfo.pNext = &scaling;
+            scInfo.imageExtent = capped;
+            stretched_ = true;
+        }
+    }
+#endif
     drawableExtentAtCreate = QueryDrawableExtent();
 
     // 图像数 = 最小值 + 1：避免 CPU 等待 GPU 释放图像；上限再钳一次
@@ -474,7 +565,18 @@ void VulkanContext::CreateSwapchain(const VkSurfaceCapabilitiesKHR& caps, VkExte
             throw std::runtime_error("Vulkan surface advertises no supported composite alpha mode");
     }
 
-    VK_CHECK(vkCreateSwapchainKHR(device, &scInfo, nullptr, &swapchain));
+    VkResult created = vkCreateSwapchainKHR(device, &scInfo, nullptr, &swapchain);
+    if (stretched_ && created != VK_SUCCESS && created != VK_ERROR_DEVICE_LOST &&
+        created != VK_ERROR_SURFACE_LOST_KHR) {
+        // A driver can advertise stretching but reject it for this window.
+        stretchFailed_ = true;
+        stretched_ = false;
+        scInfo.pNext = swapchainConfig_.pNext;
+        scInfo.imageExtent = extent;
+        created = vkCreateSwapchainKHR(device, &scInfo, nullptr, &swapchain);
+    }
+    VK_CHECK(created);
+    swapchainExtent = scInfo.imageExtent;
 
     // 实际图像数量可能与 minImageCount+1 不同，再查一次拿真值
     swapchainImages = EnumerateVulkan<VkImage>(
@@ -834,6 +936,7 @@ VulkanContext::FrameContext VulkanContext::BeginCommands() {
         return {};
     }
     if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
+        if (stretched_) stretchFailed_ = true;
         swapchainDirty_=true;     // Next frame rebuilds only when the surface is drawable.
         return {};                // valid=false
     }
@@ -889,28 +992,59 @@ void VulkanContext::BeginPresentPass(VkClearColorValue clearColor) {
     presentPassActive_ = true;
 }
 
-void VulkanContext::EndFrame() {
+void VulkanContext::EndFrame(VkImage sceneToTransfer) {
     auto& resource = frameResources_[frameResourceIndex_];
     if (!frameActive_)
         return;                   // 交换链过期那帧没活可干；重复调用也安全
-    if (!presentPassActive_)
-        throw std::logic_error("A frame must have a presentation pass before submit");
+    if (sceneToTransfer ? (presentPassActive_ || !canTransferScene) : !presentPassActive_)
+        throw std::logic_error("Invalid presentation path");
 
-    vkCmdEndRenderPass(resource.cmd);
-    presentPassActive_ = false;
-    // Make the final layout transition an explicit release before signaling
-    // renderFinished. The presentation engine reads the whole swapchain image.
+    const auto stage = sceneToTransfer ? VK_PIPELINE_STAGE_2_TRANSFER_BIT : VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkImageMemoryBarrier2 release{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
-    release.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-    release.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    release.srcStageMask = stage;
+    release.srcAccessMask = sceneToTransfer ? VK_ACCESS_2_TRANSFER_WRITE_BIT : VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
     release.dstStageMask = VK_PIPELINE_STAGE_2_NONE;
-    release.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    release.oldLayout = sceneToTransfer ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     release.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     release.srcQueueFamilyIndex = release.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     release.image = swapchainImages[currentImageIndex_];
     release.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     VkDependencyInfo dependency{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
     dependency.imageMemoryBarrierCount = 1;
+    if (sceneToTransfer) {
+        auto acquire = release;
+        acquire.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        acquire.newLayout = release.oldLayout;
+        acquire.srcAccessMask = VK_ACCESS_2_NONE;
+        acquire.dstStageMask = stage;
+        acquire.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        dependency.pImageMemoryBarriers = &acquire;
+        VulkanContext::pipelineBarrier2(resource.cmd, &dependency);
+
+        const VkImageSubresourceLayers layer{VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+        if (swapchainFormat == VK_FORMAT_B8G8R8A8_UNORM) {
+            const VkImageCopy copy{layer,{},layer,{},{swapchainExtent.width,swapchainExtent.height,1}};
+            vkCmdCopyImage(resource.cmd,sceneToTransfer,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           release.image,release.oldLayout,1,&copy);
+        } else {
+            const VkOffset3D end{int32_t(swapchainExtent.width),int32_t(swapchainExtent.height),1};
+            const VkImageBlit blit{layer,{{},end},layer,{{},end}};
+            vkCmdBlitImage(resource.cmd,sceneToTransfer,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           release.image,release.oldLayout,1,&blit,VK_FILTER_NEAREST);
+        }
+        auto restore = release;
+        restore.image = sceneToTransfer;
+        restore.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+        restore.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        restore.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
+        restore.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        restore.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        dependency.pImageMemoryBarriers = &restore;
+        VulkanContext::pipelineBarrier2(resource.cmd, &dependency);
+    } else {
+        vkCmdEndRenderPass(resource.cmd);
+        presentPassActive_ = false;
+    }
     dependency.pImageMemoryBarriers = &release;
     VulkanContext::pipelineBarrier2(resource.cmd, &dependency);
     VK_CHECK(vkEndCommandBuffer(resource.cmd));
@@ -919,7 +1053,7 @@ void VulkanContext::EndFrame() {
     // 呈现信号量（每图一份，防 MAILBOX 下呈现引擎还占用旧信号量）
     VkSemaphoreSubmitInfo wait{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     wait.semaphore = resource.acquired;
-    wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+    wait.stageMask = stage;
     VkSemaphoreSubmitInfo signal{VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO};
     signal.semaphore = renderFinished_[currentImageIndex_];
     // Include the explicit present-layout release, not only color writes.
@@ -967,9 +1101,10 @@ void VulkanContext::EndFrame() {
     // 仅 OUT_OF_DATE 触发重建；SUBOPTIMAL 在安卓强制 IDENTITY（合成器旋转）
     // 形态下每次 present 都返回，当作正常状态——标脏即逐帧重建风暴，
     // 且 VK_CHECK 拒收 SUBOPTIMAL 会直接致命（"result failed: 1000001003"）。
-    if (result == VK_ERROR_OUT_OF_DATE_KHR)
+    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+        if (stretched_) stretchFailed_ = true;
         swapchainDirty_ = true;
-    else if (result != VK_SUBOPTIMAL_KHR)
+    } else if (result != VK_SUBOPTIMAL_KHR)
         VK_CHECK(result);
     frameResourceIndex_ = (frameResourceIndex_ + 1) % kFramesInFlight;
 }

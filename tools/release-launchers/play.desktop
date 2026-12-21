@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=pvz_perf
+Exec=/bin/sh -c "PVZ_DESKTOP_LAUNCH=1 exec /bin/sh \\"\\$(dirname -- \\"\\$1\\")/play.sh\\"" play %k
+Terminal=false
+Icon=applications-games
+Categories=Game;

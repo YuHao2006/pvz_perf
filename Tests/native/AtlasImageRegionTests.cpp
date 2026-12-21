@@ -31,12 +31,6 @@ concept RendererBlitsImage = requires(Sexy::RenderInterface& render, T* image,
 };
 
 template<class T>
-concept RendererDrawsTexturedTriangle = requires(Sexy::RenderInterface& render, T* image,
-                                                 const Sexy::TriVertex& vertex, const Sexy::Color& color) {
-    render.DrawTriangleTex(vertex, vertex, vertex, color, 0, image);
-};
-
-template<class T>
 concept RendererUploadsImage = requires(Sexy::RenderInterface& render, T* image) {
     render.CreateImageTexture(image);
 };
@@ -172,8 +166,6 @@ static_assert(GraphicsDrawsImage<Sexy::Image>);
 static_assert(!GraphicsDrawsImage<Sexy::GpuTexture>);
 static_assert(!RendererBlitsImage<Sexy::MemoryImage>);
 static_assert(RendererBlitsImage<Sexy::Image>);
-static_assert(!RendererDrawsTexturedTriangle<Sexy::MemoryImage>);
-static_assert(RendererDrawsTexturedTriangle<Sexy::Image>);
 static_assert(!RendererUploadsImage<Sexy::MemoryImage>);
 static_assert(RendererUploadsImage<Sexy::Image>);
 

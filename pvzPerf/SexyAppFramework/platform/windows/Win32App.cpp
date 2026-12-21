@@ -77,7 +77,7 @@ RECT ClientRect(HWND window) {
     return rect;
 }
 int MinimumClientWidth(const SexyAppBase& app) {
-    return app.mLandscapeUI ? 890 : 800;
+    return app.mLandscapeUI ? Sexy::GameViewport::LandscapeMinimumWidth : 800;
 }
 Point LogicalMouse(SexyAppBase& app,double x,double y) {
     int sx=0,sy=0;
@@ -133,6 +133,7 @@ void SexyAppBase::MakeWindow() {
                                                  std::max(MinimumClientWidth(*this), maxWidth));
         nativeStartupViewport.height = std::clamp(requestedHeight, 600, std::max(600, maxHeight));
     }
+    nativeStartupViewport.width = std::max(nativeStartupViewport.width, MinimumClientWidth(*this));
     RECT bounds{0,0,nativeStartupViewport.width,nativeStartupViewport.height};
     if(!NativeWindowsWindowApi::AdjustClientRect(bounds,style,exStyle,nullptr))
         WindowFailure("AdjustClientRect");
@@ -152,6 +153,7 @@ void SexyAppBase::MakeWindow() {
         getenv("PVZ_VULKAN_VALIDATION")!=nullptr,mScaleHDREnabled);
 #else
     VulkanInitConfig init{};
+    init.resolution = mResolution;
     init.appInfo.pApplicationName="pvz_perf";
     init.enableValidation=getenv("PVZ_VULKAN_VALIDATION")!=nullptr;
     // 不再要求 shaderFloat64：字体内核已是纯整数实现，fp64 是 NVIDIA 有而

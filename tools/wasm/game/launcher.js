@@ -3,6 +3,7 @@ const form=document.getElementById('launch-form'),fps=document.getElementById('t
 const autoFps=document.getElementById('auto-fps'),aspect=document.getElementById('aspect');
 const showFps=document.getElementById('show-fps'),unlockAll=document.getElementById('unlock-all-levels');
 let unlockAuthorized=false;
+const landscapeMinimumWidth=1000;
 const landscape=document.getElementById('landscape-ui'),volume=document.getElementById('sfx-volume');
 const canvas=document.getElementById('canvas');
 const musicVolume=document.getElementById('music-volume'),launchFullscreen=document.getElementById('launch-fullscreen');
@@ -198,7 +199,7 @@ function fitCanvas(){
  if(rotate)fitPortraitStage(viewport);
  const bounds=stage.getBoundingClientRect();if(bounds.width<1||bounds.height<1)return;
  const p=preferences(),w=stage.clientWidth,h=playing?stage.clientHeight:Math.max(1,innerHeight-document.querySelector('header').offsetHeight-document.querySelector('footer').offsetHeight);
- const view=viewportFor(mobile&&!playing?Math.max(w,h):w,mobile&&!playing?Math.min(w,h):h,p.aspect,running&&Module.pvzLandscapeActive?890:800);
+ const view=viewportFor(mobile&&!playing?Math.max(w,h):w,mobile&&!playing?Math.min(w,h):h,p.aspect,running&&Module.pvzLandscapeActive?landscapeMinimumWidth:800);
  canvas.style.width=`${view.cssWidth}px`;canvas.style.height=`${view.cssHeight}px`;
  const box=canvas.getBoundingClientRect();
  const displayWidth=(rotate?box.height:box.width)||view.cssWidth;
@@ -286,7 +287,7 @@ async function measureRefreshRate(){
 function loadNativeSettings(){try{return JSON.parse(Module.FS.readFile(saveRoot+'/settings.json',{encoding:'utf8'}))||{}}catch{return {}}}
 async function saveSettings(p){
  const settings={...loadNativeSettings(),targetFps:p.autoDetectFrameRate?refreshRate:p.targetFps,
-  autoDetectFrameRate:p.autoDetectFrameRate,landscapeUI:p.landscapeUI&&Module.pvzViewport.width>=890,
+  autoDetectFrameRate:p.autoDetectFrameRate,landscapeUI:p.landscapeUI&&Module.pvzViewport.width>=landscapeMinimumWidth,
   unlockAllLevels:p.unlockAllLevels,sfxVolume:p.sfxVolume,musicVolume:p.musicVolume,muted:p.muted,screenMode:p.fullscreen?'fullscreen':'windowed',customScale:0,hdr:false};
  Module.pvzLandscapeActive=settings.landscapeUI;
  Module.FS.writeFile(saveRoot+'/settings.json',JSON.stringify(settings,null,2)+'\n');
@@ -427,6 +428,8 @@ canvas.addEventListener('webglcontextcreationerror',event=>{Module.pvzWebGLCreat
 canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();showError('WebGL 图形上下文丢失，浏览器已停止绘制。请重新加载。')});
 var Module={canvas,pvzSetLandscapePreference(enabled){
  landscape.checked=enabled;
+ Module.pvzLandscapeActive=enabled;
+ scheduleResize();
  try{localStorage.setItem(storageKey,JSON.stringify(preferences()))}catch{}
 },locateFile:name=>webAsset(name),pvzRefreshRate:60,pvzMobileInput:mobileInput,
  pvzStartupPhase:setStartupPhase,

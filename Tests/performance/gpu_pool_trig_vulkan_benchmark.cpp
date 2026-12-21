@@ -53,7 +53,6 @@ void main() {
     Replace(fragment,"#version 130","#version 450");
     Replace(fragment,"uniform sampler2D image;","layout(set=0,binding=0) uniform sampler2D image;");
     Replace(fragment,"uniform bool premultipliedOutput;","const bool premultipliedOutput=false;");
-    Replace(fragment,"uniform bool coverageInput;","const bool coverageInput=false;");
     Replace(fragment,"in vec4 color;","layout(location=0) in vec4 color;");
     Replace(fragment,"in vec2 uv;","layout(location=1) in vec2 uv;");
     Replace(fragment,"flat in uint slot;","layout(location=2) flat in uint slot;");

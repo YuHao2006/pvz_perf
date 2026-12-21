@@ -26,7 +26,7 @@ struct GLTexture {
 };
 struct GLRenderer::Impl {
     enum Uniform : unsigned int {
-        uTargetExtent, uImage, uPremultipliedOutput, uCoverageInput,
+        uTargetExtent, uImage, uPremultipliedOutput,
         uSourceImage, uAlphaImage, uSourceRect, uAlphaRect, uSourceSlot,
         uOperation, uRectangle, uTint, uPackedColor, uCausticU0, uCausticU1, uCausticV1, uColorOnly,
         uSamplingFlags, uForceWhite, uXRanges, uYRanges, uXTaps, uYTaps,
@@ -40,10 +40,8 @@ struct GLRenderer::Impl {
         size_t first, count;
         GpuBlend blend;
         GpuClip clip;
-        bool coverage;
         bool sprite;
         bool mixed;
-        bool quads;
         unsigned int sampler;
     };
     GLContext& context;
@@ -59,7 +57,7 @@ struct GLRenderer::Impl {
     const bool frameSync;
     unsigned int sceneProgram = 0, spriteProgram = 0, mixedSpriteProgram = 0, imageProgram = 0, fontProgram = 0, presentProgram = 0;
     unsigned int poolProgram = 0, poolVao = 0, poolVertices = 0, poolIndices = 0;
-    std::array<int, 12> poolUniforms{};
+    std::array<int, 10> poolUniforms{};
     UniformLocations sceneUniforms{}, spriteUniforms{}, mixedSpriteUniforms{}, imageUniforms{}, fontUniforms{}, presentUniforms{};
     bool open = false, mainFrame = false, initialized = false, sceneInitialized = false;
     GLTexture* white = nullptr;
@@ -88,7 +86,7 @@ struct GLRenderer::Impl {
     void Flush();
     template<bool DirectQuad = false>
     void Submit(std::span<const GpuVertex> input, GLTexture* source,
-        GpuBlend blend, const GpuClip* clip, bool coverage, bool quads = false, const GpuTexturedQuad* quad = nullptr);
+        GpuBlend blend, const GpuClip* clip, const GpuTexturedQuad* quad = nullptr);
     unsigned int Program(std::string_view vertex, std::string_view fragment, bool mixed = false);
     void VertexBase(size_t first);
     void ImagePass(GLTexture* target, GLTexture* source, GLTexture* alpha,

@@ -59,14 +59,13 @@ struct Window {
     }
     ~Window() { if (handle) DestroyWindow(handle); }
 };
-std::array<GpuVertex, 6> Quad(Texture* texture, float x, float y, float w, float h,
+std::array<GpuVertex, 4> Quad(Texture* texture, float x, float y, float w, float h,
     unsigned int sampler = 0, unsigned int flags = 0)
 {
     const unsigned int slot = Renderer::SlotOf(texture) | flags;
     constexpr float u0 = -0.9375f, v0 = -0.8125f, u1 = 1.8125f, v1 = 1.9375f;
-    return {{{x,y,1,1,1,1,u0,v0,slot,sampler}, {x+w,y,1,1,1,1,u1,v0,slot,sampler},
-        {x+w,y+h,1,1,1,1,u1,v1,slot,sampler}, {x,y,1,1,1,1,u0,v0,slot,sampler},
-        {x+w,y+h,1,1,1,1,u1,v1,slot,sampler}, {x,y+h,1,1,1,1,u0,v1,slot,sampler}}};
+    return {{{x,y,1,1,1,1,u0,v0,slot,sampler}, {x,y+h,1,1,1,1,u0,v1,slot,sampler},
+        {x+w,y,1,1,1,1,u1,v0,slot,sampler}, {x+w,y+h,1,1,1,1,u1,v1,slot,sampler}}};
 }
 std::vector<unsigned int> Pattern(int width, int height)
 {
@@ -109,14 +108,14 @@ void Benchmark(Renderer& renderer, Context& context, bool standalone)
     auto* target = renderer.CreateRenderImage(Width, Height);
     renderer.SetRenderImage(target);
     std::vector<GpuVertex> vertices;
-    vertices.reserve(1024 * 6);
+    vertices.reserve(1024 * 4);
     for (unsigned int i = 0; i < 1024; ++i) {
         auto q = Quad(textures[i % textures.size()], float((i*7)%Width), float((i*11)%Height), 8, 8, i%4);
         vertices.insert(vertices.end(), q.begin(), q.end());
     }
     for (int frame = 0; frame < 10; ++frame) {
         renderer.BeginScene();
-        renderer.SubmitTriangles(vertices, textures.front(), false, false, GpuBlend::Normal);
+        renderer.SubmitQuads(vertices, textures.front(), false, false, GpuBlend::Normal);
         renderer.EndSceneAndPresent();
         Wait(context);
     }
@@ -129,7 +128,7 @@ void Benchmark(Renderer& renderer, Context& context, bool standalone)
     for (int frame = 0; frame < 90 || double(Qpc()-begin)/frequency.QuadPart < 3.0; ++frame) {
         const auto start = Qpc();
         renderer.BeginScene();
-        renderer.SubmitTriangles(vertices, textures.front(), false, false, GpuBlend::Normal);
+        renderer.SubmitQuads(vertices, textures.front(), false, false, GpuBlend::Normal);
         submits.push_back(double(Qpc()-start)*1000/frequency.QuadPart);
         renderer.EndSceneAndPresent();
         Wait(context);
@@ -195,7 +194,7 @@ int main(int argc, char** argv)
             for (unsigned int sampling = 0; sampling < 4; ++sampling) {
                 const auto q = Quad(source, float(sampling*64), float(filter*48), 64,48,
                     sampling, (filter<<28) | GpuVertex::kAlphaEdgeFilter);
-                renderer.SubmitTriangles(q,source,false,false,GpuBlend::Normal);
+                renderer.SubmitQuads(q,source,false,false,GpuBlend::Normal);
             }
         renderer.EndSceneAndPresent(); record(renderer.ReadScenePixels());
         auto* generated = renderer.CreateRenderImage(Width,Height);
@@ -204,20 +203,20 @@ int main(int argc, char** argv)
             for (unsigned int sampling = 0; sampling < 4; ++sampling) {
                 const auto q = Quad(source, float(sampling*64), float(independent*64),64,64,sampling,
                     independent ? GpuVertex::kIndependentColorFilter : 0);
-                renderer.SubmitTriangles(q,source,false,false,GpuBlend::Normal);
+                renderer.SubmitQuads(q,source,false,false,GpuBlend::Normal);
             }
         renderer.EndSceneAndPresent(); renderer.SetRenderImage(nullptr);
         record(renderer.ReadTexturePixels(generated).pixels);
         Require(renderer.BeginScene(),"Generated image composite scene unavailable");
         auto background=Quad(renderer.whiteTexture,0,0,Width,Height);
         for(auto& vertex:background) vertex.r=vertex.g=vertex.b=0;
-        renderer.SubmitTriangles(background,renderer.whiteTexture,false,false,GpuBlend::Opaque);
+        renderer.SubmitQuads(background,renderer.whiteTexture,false,false,GpuBlend::Opaque);
         auto displayed=Quad(generated,0,0,Width,Height);
         for(size_t i=0;i<displayed.size();++i) {
             displayed[i].u=(i==1 || i==2 || i==4)?1.0f:0.0f;
             displayed[i].v=(i==2 || i==4 || i==5)?1.0f:0.0f;
         }
-        renderer.SubmitTriangles(displayed,generated,false,false,GpuBlend::Normal);
+        renderer.SubmitQuads(displayed,generated,false,false,GpuBlend::Normal);
         renderer.EndSceneAndPresent(); record(renderer.ReadScenePixels());
         const std::array<GpuFontGlyph,4> glyphs{{
             {1,1,5,7,0,0,17,19}, {0,0,7,9,20,0,3,4},

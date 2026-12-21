@@ -93,7 +93,6 @@ public:
 	void					DrawLine(int theStartX, int theStartY, int theEndX, int theEndY);
 	void					DrawLineAA(int theStartX, int theStartY, int theEndX, int theEndY);
 	void					PolyFill(const Point *theVertexList, int theNumVertices, bool convex = false);
-	void					PolyFillAA(const Point *theVertexList, int theNumVertices, bool convex = false);
 
 	void					DrawImage(Image* theImage, float theX, float theY);
 	void					DrawImage(Image* theImage, float theX, float theY, const Rect& theSrcRect);
@@ -119,8 +118,6 @@ public:
 	void					DrawImageTransform(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x = 0, float y = 0);
 	void					DrawImageTransformF(Image* theImage, const Transform &theTransform, float x = 0, float y = 0);
 	void					DrawImageTransformF(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x = 0, float y = 0);
-	void					DrawTriangleTex(Image *theTexture, const TriVertex &v1, const TriVertex &v2, const TriVertex &v3);
-	void					DrawTrianglesTex(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles);
 
 
 	void					ClearClipRect();

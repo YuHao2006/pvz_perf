@@ -11,3 +11,4 @@ tools/bin/web/** binary
 pvzPerf/SexyAppFramework/platform/web/stb_vorbis.c -text
 tools/release-launchers/play.cmd text eol=crlf
 tools/release-launchers/play.sh text eol=lf
+tools/release-launchers/play.desktop text eol=lf

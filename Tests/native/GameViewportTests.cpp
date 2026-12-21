@@ -406,20 +406,20 @@ int main() {
     }
     for (const int height : {600, 900, 1200}) {
         auto limits=WindowTrackLimits::FromScaleOutputHeight(height);
-        limits.minimumWidth=int((890LL*height+300)/600);
+        limits.minimumWidth=int((1000LL*height+300)/600);
         Check(limits.ConstrainWidth(1)==limits.minimumWidth);
         Check(limits.ConstrainWidth(limits.minimumWidth)==limits.minimumWidth);
         const auto view=SelectGameViewport(limits.minimumWidth,height,true);
-        Check(view.width==890 && view.left==-90);
+        Check(view.width==1000 && view.left==-200);
     }
     Check(!SelectLandscapeUI(false,false,1920,1080));
     Check(!SelectLandscapeUI(true,true,800,600));
-    Check(!SelectLandscapeUI(true,true,889,600));
-    Check(SelectLandscapeUI(true,true,890,600));
-    Check(!SelectLandscapeUI(true,true,1779,1200));
-    Check(SelectLandscapeUI(true,true,1780,1200));
-    Check(SelectLandscapeUI(true,true,3200,2136));
-    Check(SelectLandscapeUI(true,true,1500,1000));
+    Check(!SelectLandscapeUI(true,true,999,600));
+    Check(SelectLandscapeUI(true,true,1000,600));
+    Check(!SelectLandscapeUI(true,true,1999,1200));
+    Check(SelectLandscapeUI(true,true,2000,1200));
+    Check(!SelectLandscapeUI(true,true,3200,2136));
+    Check(!SelectLandscapeUI(true,true,1500,1000));
     Check(SelectLandscapeUI(true,true,2400,1080));
     Check(!SelectLandscapeUI(true,true,0,0));
     Check(SelectLandscapeUI(true,false,800,600));
@@ -441,14 +441,16 @@ int main() {
             const auto view=SelectGameViewport(width,600,horizontal);
             Check(view.width==width);
             const int left=-view.left,right=width-800-left;
-            if(width<=900)Check(horizontal?(left==width-800&&right==0):(right==width-800&&left==0));
-            else if(width<=1000)Check(horizontal?(left==100&&right==width-900):(right==100&&left==width-900));
+            if(horizontal && width<=1000)Check(left==width-800 && right==0);
+            else if(horizontal && width<=1200)Check(left==200 && right==width-1000);
+            else if(width<=900)Check(right==width-800 && left==0);
+            else if(width<=1000)Check(right==100 && left==width-900);
             else if(width<=1240)Check(right==left||right==left+1);
             else Check(left==220&&right==width-1020);
         }
     }
-    const auto nativeMinimum=FitSceneToSurface(890,600,800,600);
-    Check(nativeMinimum.width==800&&nativeMinimum.height==539&&nativeMinimum.y==30);
+    const auto nativeMinimum=FitSceneToSurface(1000,600,800,600);
+    Check(nativeMinimum.width==800&&nativeMinimum.height==480&&nativeMinimum.y==60);
     bool rejected = false;
     try { (void)GameViewport::Fit(0, 600); }
     catch (const std::invalid_argument&) { rejected = true; }

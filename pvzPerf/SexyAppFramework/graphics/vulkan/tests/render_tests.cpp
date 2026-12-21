@@ -1,4 +1,5 @@
 #include "VulkanRenderer.h"
+#include "SexyAppFramework/graphics/GpuRectangle.h"
 #include "../../../../../Tests/native/AlphaComposeGpuChecks.h"
 #include "../../../../../Tests/native/PoolGpuChecks.h"
 #include "TestWin32Window.h"
@@ -40,19 +41,13 @@ template<class Vertices>
 void SubmitImage(Sexy::VulkanRenderer& renderer,Vertices vertices,Sexy::VulkanTexture* texture,
     bool linear,bool wrap,Sexy::VulkanBlend blend,const Sexy::VulkanClip* clip=nullptr) {
     EncodeSource(vertices,texture,linear,wrap);
-    renderer.SubmitTriangles(vertices,texture,linear,wrap,blend,clip);
-}
-template<class Vertices>
-void SubmitCoverage(Sexy::VulkanRenderer& renderer,Vertices vertices,Sexy::VulkanTexture* mask,
-    Sexy::VulkanBlend blend,const Sexy::VulkanClip* clip=nullptr) {
-    EncodeSource(vertices,mask,false,false);
-    renderer.SubmitCoverageTriangles(vertices,mask,blend,clip);
+    renderer.SubmitQuads(vertices,texture,linear,wrap,blend,clip);
 }
 auto Quad(float x, float y, float w, float h, float r=1, float g=1, float b=1, float a=1,
           float u1=0, float v1=0, float u2=1, float v2=1) {
-    return std::array<Sexy::VulkanVertex, 6>{{
-        {x,y,r,g,b,a,u1,v1},{x+w,y,r,g,b,a,u2,v1},{x+w,y+h,r,g,b,a,u2,v2},
-        {x,y,r,g,b,a,u1,v1},{x+w,y+h,r,g,b,a,u2,v2},{x,y+h,r,g,b,a,u1,v2}}};
+    return std::array<Sexy::VulkanVertex, 4>{{
+        {x,y,r,g,b,a,u1,v1},{x,y+h,r,g,b,a,u1,v2},
+        {x+w,y,r,g,b,a,u2,v1},{x+w,y+h,r,g,b,a,u2,v2}}};
 }
 void Pixel(const std::vector<uint32_t>& pixels, int x, int y, uint32_t expected, int tolerance=0) {
     const uint32_t actual = pixels.at(size_t(y)*800+x);
@@ -134,7 +129,7 @@ void MixedBlendPixels(Sexy::VulkanRenderer& renderer) {
             // With no filter alias this bit is mathematically inert, but keeps
             // the reference on the original separate-blend scene pipeline.
             if (reference) for (auto& vertex:vertices) vertex.slot|=GpuVertex::kIndependentColorFilter;
-            renderer.SubmitTriangles(vertices,texture,false,false,mode,nullptr);
+            renderer.SubmitQuads(vertices,texture,false,false,mode,nullptr);
         }
     }
     renderer.DestroyTexture(translucent);renderer.DestroyTexture(opaque);
@@ -147,59 +142,6 @@ void MixedBlendPixels(Sexy::VulkanRenderer& renderer) {
             "Mixed normal/additive draws changed alpha accumulation");
     }
     std::cout<<"PASS mixed normal/additive: ordering, opaque input and transparent destination alpha\n";
-}
-void CoveragePixels(Sexy::VulkanRenderer& renderer) {
-    using namespace Sexy;
-    Require(renderer.BeginScene(),"Cannot test GPU byte coverage");
-    SubmitImage(renderer,Quad(0,100,256,256,0,0,0),renderer.whiteTexture,false,false,VulkanBlend::Opaque);
-    std::array<uint8_t,256> ramp{};
-    for(unsigned i=0;i<ramp.size();++i) ramp[i]=uint8_t(i);
-    auto* mask=renderer.CreateCoverageMask(256,1,ramp,256);
-    ramp.fill(0);
-    std::vector<VulkanVertex> rows;
-    for(int alpha=0;alpha<256;++alpha) {
-        const auto row=Quad(0,float(100+alpha),256,1,1,1,1,alpha/255.0f);
-        rows.insert(rows.end(),row.begin(),row.end());
-    }
-    SubmitCoverage(renderer,rows,mask,VulkanBlend::Normal);
-    renderer.DestroyTexture(mask); // Its queued upload/draw must both survive.
-    renderer.EndSceneAndPresent();
-    auto pixels=renderer.ReadScenePixels();
-    for(unsigned alpha=0;alpha<256;++alpha) for(unsigned cover=0;cover<256;++cover) {
-        const auto value=((cover+1)*alpha)>>8;
-        Pixel(pixels,int(cover),100+int(alpha),0xff000000u|value*0x010101u);
-    }
-
-    Require(renderer.BeginScene(),"Cannot test odd R8 pitch/alignment and pipeline state");
-    SubmitImage(renderer,Quad(298,99,7,6,0,0,32/255.0f),renderer.whiteTexture,false,false,VulkanBlend::Opaque);
-    std::array<uint8_t,15> bytes{0,64,255,237,238,128,192,32,237,238,255,0,127,237,238};
-    mask=renderer.CreateCoverageMask(3,3,bytes,5);
-    const uint32_t magenta=0xffff00ff;
-    auto* image=renderer.CreateTexture(1,1,&magenta,4); // Must start after aligned 9-byte mask.
-    bytes.fill(0);
-    const VulkanClip clip{300,101,2,2};
-    SubmitCoverage(renderer,Quad(299,100,3,3),mask,VulkanBlend::Additive,&clip);
-    SubmitImage(renderer,Quad(310,100,1,1),image,false,false,VulkanBlend::Opaque);
-    SubmitCoverage(renderer,Quad(311,100,3,3),mask,VulkanBlend::Normal);
-    bool rejected=false;
-    try {SubmitCoverage(renderer,Quad(0,0,1,1),renderer.whiteTexture,VulkanBlend::Normal);}
-    catch(const std::invalid_argument&) {rejected=true;}
-    Require(rejected,"Coverage draw accepted a non-mask texture");
-    renderer.DestroyTexture(mask);renderer.DestroyTexture(image);
-    renderer.EndSceneAndPresent();
-    pixels=renderer.ReadScenePixels();
-    Pixel(pixels,300,101,0xffc0c0e0);Pixel(pixels,301,101,0xff202040);
-    Pixel(pixels,300,102,0xff000020);Pixel(pixels,301,102,0xff7f7f9f);
-    Pixel(pixels,299,101,0xff000020);Pixel(pixels,310,100,magenta);Pixel(pixels,313,100,0xffffffff);
-    rejected=false;
-    try {renderer.CreateCoverageMask(3,3,std::span<const uint8_t>(bytes.data(),8),3);}
-    catch(const std::invalid_argument&) {rejected=true;}
-    Require(rejected,"Coverage upload accepted a short source buffer");
-    Require(renderer.BeginScene(),"Cannot retire coverage mask resources");
-    renderer.EndSceneAndPresent();
-    Require(renderer.GetResourceCounts().textures==1 && !renderer.GetResourceCounts().retiredTextures,
-        "Coverage drawing leaked transient mask resources");
-    std::cout<<"PASS GPU coverage: all 65536 byte/alpha pairs exact, odd R8 pitch+BGRA alignment, source snapshot, clip/additive/pipeline switching, retirement\n";
 }
 void DynamicUpdates(Sexy::VulkanRenderer& renderer,VulkanContext& window) {
     using namespace Sexy;
@@ -466,7 +408,7 @@ void RawFilterAliasEdges(Sexy::VulkanRenderer& renderer) {
         auto reference=Quad(0,0,4,1);
         EncodeSource(reference,source,false,false);
         for (auto& vertex:reference) vertex.slot|=filter<<28u;
-        renderer.SubmitTriangles(reference,source,false,false,VulkanBlend::Opaque);
+        renderer.SubmitQuads(reference,source,false,false,VulkanBlend::Opaque);
         renderer.SetRenderImage(nullptr); // Completes the image-only batch.
 
         for (bool linear:{false,true}) {
@@ -476,7 +418,7 @@ void RawFilterAliasEdges(Sexy::VulkanRenderer& renderer) {
             auto alias=Quad(0,0,64,16);
             EncodeSource(alias,source,linear,false);
             for (auto& vertex:alias) vertex.slot|=filter<<28u;
-            renderer.SubmitTriangles(alias,source,linear,false,VulkanBlend::Normal);
+            renderer.SubmitQuads(alias,source,linear,false,VulkanBlend::Normal);
             SubmitImage(renderer,Quad(80,0,64,16),cached,linear,false,VulkanBlend::Normal);
             renderer.EndSceneAndPresent();
             const auto actual=renderer.ReadScenePixels();
@@ -513,7 +455,7 @@ void HdrFilterBlackBoundary(Sexy::VulkanRenderer& renderer) {
         auto geometry=Quad(0,0,1,1);
         EncodeSource(geometry,source,false,false);
         for(auto& vertex:geometry) vertex.slot|=test.filter<<28u;
-        renderer.SubmitTriangles(geometry,source,false,false,VulkanBlend::Opaque);
+        renderer.SubmitQuads(geometry,source,false,false,VulkanBlend::Opaque);
         renderer.EndSceneAndPresent();
         Pixel(renderer.ReadScenePixels(),0,0,0xff000000u);
         renderer.DestroyTexture(source);
@@ -724,6 +666,54 @@ void SingleFrameFontSnapshots(Sexy::VulkanRenderer& renderer,VulkanContext& wind
         "old/new pixels and image-only/main stream alternation\n";
 }
 
+#if defined(PVZ_VULKAN_RECTANGLES)
+void RectangleInstances(Sexy::VulkanRenderer& renderer) {
+    using namespace Sexy;
+    const uint32_t texels[]{0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff};
+    auto* texture = renderer.CreateTexture(2, 2, texels, 8);
+    Require(renderer.BeginScene(), "Cannot begin rectangle instance test");
+
+    // A non-parallelogram must stay on the per-corner vertex path.
+    auto background = Quad(0,0,160,96,0,0,0);
+    background[3].x -= 12;
+    SubmitImage(renderer, background, renderer.whiteTexture, false, false, VulkanBlend::Opaque);
+
+    // The two rotations cancel. The signed crop puts the image at (28,20),
+    // with a final scale of (4,3). Translation must be applied exactly once.
+    GpuRectangle rotated;
+    rotated.pose = {32, 26, 90, 90, 2, 3};
+    rotated.tint = 0xff804020;
+    rotated.texture = GpuRectangle::Sampling(0, true);
+    rotated.xx = 0;
+    rotated.xy = 2;
+    rotated.yx = -1;
+    rotated.yy = 0;
+    rotated.region = {0, 0, 1, 1, 4, 4};
+    rotated.left = -1;
+    rotated.top = -2;
+    const VulkanClip clip{29, 20, 32, 12};
+    renderer.SubmitRectangle(rotated, texture, VulkanBlend::Opaque, &clip);
+
+    GpuRectangle adjacent;
+    adjacent.pose.x = 52;
+    adjacent.pose.y = 20;
+    adjacent.region = {0.5f, 0, 1, 0.5f, 12, 12};
+    renderer.SubmitRectangle(adjacent, texture, VulkanBlend::Opaque, &clip);
+    renderer.EndSceneAndPresent();
+    const auto pixels = renderer.ReadScenePixels();
+    renderer.DestroyTexture(texture);
+    Pixel(pixels, 28, 21, 0xff000000);
+    Pixel(pixels, 29, 21, 0xff800000);
+    Pixel(pixels, 39, 21, 0xff004000);
+    Pixel(pixels, 29, 29, 0xff000020);
+    Pixel(pixels, 43, 31, 0xff804020);
+    Pixel(pixels, 44, 31, 0xff000000);
+    Pixel(pixels, 60, 30, 0xff00ff00);
+    Pixel(pixels, 61, 30, 0xff000000);
+    std::cout << "PASS rectangle instances: stride, parent axes, crop, tint, UV and clip\n";
+}
+#endif
+
 void Run() {
     using namespace Sexy;
     for(const auto& rect:std::array<VulkanClip,7>{{
@@ -797,6 +787,9 @@ void Run() {
     TwoFrameReuseAndRetirement(renderer,window,native);
     SingleFrameStaticSlots(renderer,window);
     SingleFrameFontSnapshots(renderer,window);
+#if defined(PVZ_VULKAN_RECTANGLES)
+    RectangleInstances(renderer);
+#endif
     // A mode transaction can update more than one geometry/format property.
     // Setters must not do intermediate device-idle/WSI rebuilds.
     const auto generation=window.swapchainGeneration;
@@ -856,18 +849,18 @@ void Run() {
     // Fill the fixed frame buffer exactly. A further draw must fail without
     // allocating storage, corrupting earlier geometry, or submitting a partial draw.
     Require(renderer.BeginScene(), "Cannot start fixed-capacity scene");
-    const auto submitQuad = [&](const auto& triangles) {
-        std::array<VulkanVertex,4> vertices{triangles[0],triangles[5],triangles[1],triangles[2]};
-        EncodeSource(vertices,white,false,false);
-        renderer.SubmitQuads(vertices,white,false,false,VulkanBlend::Opaque,nullptr);
+    const auto submitQuad = [&](auto vertices) {
+        SubmitImage(renderer,vertices,white,false,false,VulkanBlend::Opaque);
     };
     submitQuad(Quad(402,400,1,1,1,0,0));
     const auto fixedBufferCount = renderer.GetResourceCounts().vertexBuffers;
     const auto tinyQuad = Quad(400,400,1,1,1,1,0);
     for (int i=0;i<16379;++i) submitQuad(tinyQuad);
     submitQuad(Quad(403,400,1,1,0,1,0));
-    SubmitImage(renderer,tinyQuad,white,false,false,VulkanBlend::Opaque);
-    // 65530 scene vertices plus the six-vertex final present quad fill 65536.
+    // A raw quad costs two compact instances. The legacy path reserves room for presentation.
+    auto rawQuad = tinyQuad;
+    rawQuad[3].x -= 0.25f;
+    submitQuad(rawQuad);
     std::array<VulkanVertex,8> extraQuads{};
     EncodeSource(extraQuads,white,false,false);
     bool capacityRejected = false;
@@ -884,6 +877,28 @@ void Run() {
     Pixel(pixels,200,10,0xffff0000);
     CanvasHash(pixels,"fixed-frame-capacity");
 
+#if defined(PVZ_VULKAN_RECTANGLES)
+    Require(renderer.BeginScene(), "Cannot start full rectangle scene");
+    for (unsigned i = 0; i < 16383; ++i) submitQuad(tinyQuad);
+    submitQuad(Quad(404,400,1,1,0,1,1));
+    capacityRejected = false;
+    try { submitQuad(tinyQuad); }
+    catch (const std::overflow_error&) { capacityRejected = true; }
+    Require(capacityRejected, "Accepted a 16385th rectangle");
+    renderer.EndSceneAndPresent();
+    pixels = renderer.ReadScenePixels();
+    Pixel(pixels,404,400,0xff00ffff);
+
+    Require(renderer.BeginScene(), "Cannot start raw geometry limit test");
+    std::vector<VulkanVertex> raw(32772);
+    raw[0].x = 1;
+    capacityRejected = false;
+    try { SubmitImage(renderer,raw,white,false,false,VulkanBlend::Opaque); }
+    catch (const std::overflow_error&) { capacityRejected = true; }
+    Require(capacityRejected, "Raw vertices overran the compact scene buffer");
+    renderer.EndSceneAndPresent();
+#endif
+
     Require(renderer.BeginScene(),"Cannot reuse fixed frame buffer after exhaustion");
     std::vector<VulkanVertex> oversized(65540);
     EncodeSource(oversized,white,false,false);
@@ -897,8 +912,24 @@ void Run() {
     Pixel(pixels,403,400,0xff0000ff);
     std::cout << "PASS fixed frame geometry: exact 65536-vertex boundary, cumulative/single overflow rejection, retained pixels and frame reuse\n";
 
+    native.Resize(1200,900);
+    Require(renderer.ResizePresent(), "Large surface resize failed");
+    const auto large = window.swapchainExtent;
+    Require((large.width == 800 && large.height == 600) ||
+            (large.width == 1200 && large.height == 900), "Unexpected stretched or native extent");
+    const auto largeGeneration = window.swapchainGeneration;
+    for (int i = 0; i < 4; ++i) {
+        window.WaitForFrame();
+        Require(renderer.PresentRetainedScene(), "Large surface lost retained scene");
+    }
+    Require(window.swapchainGeneration == largeGeneration, "Large surface rebuilt every frame");
+    Require(renderer.ReadScenePixels() == pixels, "Large surface changed retained scene");
+    std::cout << "PASS large output 1200x900 buffer=" << large.width << "x" << large.height << "\n";
+
     native.Resize(640,360);
     renderer.ResizePresent();
+    Require(window.swapchainExtent.width == 640 && window.swapchainExtent.height == 360,
+            "Small window must use native surface pixels");
     Require(renderer.PresentRetainedScene(), "Cannot present retained scene after resize");
     pixels = renderer.ReadScenePixels();
     Pixel(pixels,200,10,0xffff0000);
@@ -958,7 +989,6 @@ void Run() {
     std::cout << "PASS: repeated texture/descriptor allocation and deferred destruction\n";
     AlphaComposeGpuChecks::Verify(renderer);
     std::cout << "PASS final-mask transparent-edge repair: exact layered and solid-color pixels\n";
-    CoveragePixels(renderer);
     RawFilterAliasEdges(renderer);
         HdrFilterBlackBoundary(renderer);
     DynamicUpdates(renderer,window);

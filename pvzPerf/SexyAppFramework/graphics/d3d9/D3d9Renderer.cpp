@@ -279,12 +279,10 @@ void D3d9Renderer::Impl::Flush()
         const size_t limit = std::max(1U, context.caps.maxPrimitiveCount);
         for (const auto& batch : batches) {
             const bool textureChanged = !previous || previous->image != batch.image;
-            if(!previous || previous->width != batch.width || previous->height != batch.height ||
-                previous->coverage != batch.coverage) {
+            if(!previous || previous->width != batch.width || previous->height != batch.height) {
                 std::array<S::Float4,4> constants{};
                 constants[0] = {1.0f / float(batch.width), 1.0f / float(batch.height), 0, 0};
                 constants[S::Sampling-S::SourceTexture].w = float(target->render);
-                constants[S::Modes-S::SourceTexture].x = float(batch.coverage);
                 Check(device->SetPixelShaderConstantF(S::SourceTexture,
                     reinterpret_cast<const float*>(constants.data()),static_cast<UINT>(constants.size())),
                     "Set D3D9 scene constants");
@@ -322,9 +320,9 @@ void D3d9Renderer::Impl::Snapshot(D3d9Texture& copy, D3d9Texture* image)
         copy.surface.value, nullptr, D3DTEXF_NONE), "Snapshot D3D9 texture");
 }
 void D3d9Renderer::Impl::Submit(std::span<const GpuVertex> input, D3d9Texture*,
-    GpuBlend blend, const GpuClip* requested, bool coverage)
+    GpuBlend blend, const GpuClip* requested)
 {
-    if (!open || input.size() % 3) throw std::logic_error("D3D9 submission requires an open triangle scene");
+    if (!open || input.size() % 4) throw std::logic_error("D3D9 submission requires an open quad scene");
     auto* target = selected ? selected : scene;
     GpuClip clip = requested ? *requested : GpuClip{0, 0, target->drawingWidth, target->drawingHeight};
     const auto right = std::clamp<long long>(static_cast<long long>(clip.x) + std::max(0, clip.width), 0, target->drawingWidth);
@@ -336,7 +334,7 @@ void D3d9Renderer::Impl::Submit(std::span<const GpuVertex> input, D3d9Texture*,
     clip.x*=target->pixelScale; clip.y*=target->pixelScale;
     clip.width*=target->pixelScale; clip.height*=target->pixelScale;
     D3d9Texture* feedback = nullptr;
-    for (size_t index = 0; index < input.size(); index += 3) {
+    for (size_t index = 0; index < input.size(); index += 4) {
         const auto& firstVertex = input[index];
         auto* image = slots[firstVertex.slot & 4095];
         if (!image) throw std::logic_error("D3D9 draw references an unbound logical texture");
@@ -353,7 +351,7 @@ void D3d9Renderer::Impl::Submit(std::span<const GpuVertex> input, D3d9Texture*,
         }
         const auto first = vertices.size();
         const auto flags = firstVertex.slot;
-        const auto sampler = coverage ? 0U : firstVertex.sampler;
+        const auto sampler = firstVertex.sampler;
         const unsigned int packed =
             unsigned(bool(flags & 0x80000000U)) * S::Generated +
             unsigned(bool(flags & GpuVertex::kOpaqueInput)) * S::Opaque +
@@ -361,7 +359,7 @@ void D3d9Renderer::Impl::Submit(std::span<const GpuVertex> input, D3d9Texture*,
             ((flags >> 28) & 3) * S::FilterKindUnit +
             unsigned(bool(flags & GpuVertex::kIndependentColorFilter)) * S::Independent +
             (sampler & 1) * S::Linear + ((sampler >> 1) & 1) * S::Repeat;
-        for (size_t corner = 0; corner < 3; ++corner) {
+        for (size_t corner = 0; corner < 4; ++corner) {
             const auto& v = input[index + corner];
             const auto coordinate = [&](float uv, int extent) {
                 if (!std::isfinite(uv))
@@ -375,15 +373,15 @@ void D3d9Renderer::Impl::Submit(std::span<const GpuVertex> input, D3d9Texture*,
             };
             coordinate(v.u, image->width); coordinate(v.v, image->height);
         }
-        for (size_t corner = 0; corner < 3; ++corner) {
+        for (const auto corner : {0u, 1u, 2u, 1u, 2u, 3u}) {
             const auto& v = input[index + corner];
             vertices.push_back({v.x, v.y, v.r, v.g, v.b, v.a, v.u, v.v,
                 {0, 0, float(image->width), float(image->height)}, float(packed)});
         }
         if (!batches.empty() && batches.back().image == texture->image.value && batches.back().blend == blend &&
-            batches.back().coverage == coverage && Same(batches.back().clip, clip)) batches.back().count += 3;
+            Same(batches.back().clip, clip)) batches.back().count += 6;
         else batches.push_back({texture->image.value, texture->width, texture->height,
-            first, 3, blend, clip, coverage});
+            first, 6, blend, clip});
     }
 }
 D3d9Renderer::D3d9Renderer(D3d9Context& context, int w, int h,
@@ -505,19 +503,6 @@ D3d9Texture* D3d9Renderer::ReplaceTexture(D3d9Texture* old, int w, int h,
     DestroyTexture(old);
     return image;
 }
-D3d9Texture* D3d9Renderer::CreateCoverageMask(int w, int h, std::span<const unsigned char> coverage, int pitch)
-{
-    impl_->Dimensions(w, h);
-    if (pitch < w || coverage.size() < size_t(pitch) * (h - 1) + w)
-        throw std::invalid_argument("Incomplete D3D9 coverage mask");
-    std::vector<unsigned int> pixels(size_t(w) * h);
-    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
-        pixels[size_t(y) * w + x] = 0xff000000U | (unsigned(coverage[size_t(y) * pitch + x]) << 16);
-    auto* image = impl_->Allocate(w, h, D3DFMT_A8R8G8B8, true);
-    try { impl_->Upload(image, pixels.data(), w * 4); }
-    catch (...) { DestroyTexture(image); throw; }
-    return image;
-}
 D3d9Texture* D3d9Renderer::CreateRenderImage(int w, int h, int pixelScale)
 {
     if((pixelScale!=1 && pixelScale!=2 && pixelScale!=4) || w<=0 || h<=0 ||
@@ -592,8 +577,11 @@ bool D3d9Renderer::BeginScene()
     } catch (...) { s.open = false; throw; }
     return true;
 }
-void D3d9Renderer::SubmitTriangles(std::span<const GpuVertex> input, D3d9Texture* source,
-    bool, bool, GpuBlend blend, const GpuClip* clip) { impl_->Submit(input, source, blend, clip, false); }
+void D3d9Renderer::SubmitQuads(std::span<const GpuVertex> input, D3d9Texture* source,
+    bool, bool, GpuBlend blend, const GpuClip* clip)
+{
+    impl_->Submit(input, source, blend, clip);
+}
 void D3d9Renderer::SubmitPool(D3d9Texture* texture,const GpuPoolParams& params)
 {
     auto& s=*impl_;
@@ -604,6 +592,8 @@ void D3d9Renderer::SubmitPool(D3d9Texture* texture,const GpuPoolParams& params)
         throw std::invalid_argument("Invalid D3D9 pool layer/sampler/blend");
     s.Flush();
     auto* target=s.selected ? s.selected : s.scene;
+    const auto clip = params.Scissor(target->drawingWidth, target->drawingHeight, target->width, target->height);
+    if (clip.width <= 0 || clip.height <= 0) return;
     D3d9Texture feedback;
     if (texture==target) {
         s.Snapshot(feedback,texture);
@@ -627,18 +617,18 @@ void D3d9Renderer::SubmitPool(D3d9Texture* texture,const GpuPoolParams& params)
     const S::Float4 constants[]{
         {params.width,params.height,params.transX,params.transY},
         {params.time1,params.time2,params.time3,params.time5},
-        {float(params.clip.x),float(params.clip.y),float(double(params.clip.x)+params.clip.width),
-            float(double(params.clip.y)+params.clip.height)},
         {float(params.layer),float(params.night),float(texture->width),float(texture->height)},
         {float(packed),0,0,0}};
-    Check(d->SetVertexShaderConstantF(1,&constants[0].x,5),"Set D3D9 pool constants");
+    Check(d->SetVertexShaderConstantF(1,&constants[0].x,4),"Set D3D9 pool constants");
     std::array<S::Float4,4> pixel{};
     pixel[0]={1.0f/texture->width,1.0f/texture->height,0,0};
     pixel[S::Sampling-S::SourceTexture].w=float(target->render);
     Check(d->SetPixelShaderConstantF(S::SourceTexture,&pixel[0].x,UINT(pixel.size())),
         "Set D3D9 pool pixel constants");
     Check(d->SetTexture(0,feedback.image ? feedback.image.value : texture->image.value),"Bind D3D9 pool texture");
-    Check(d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE),"Use pool vertex clip alpha");
+    const RECT scissor{clip.x, clip.y, clip.x + clip.width, clip.y + clip.height};
+    Check(d->SetRenderState(D3DRS_SCISSORTESTENABLE,TRUE),"Enable D3D9 pool scissor");
+    Check(d->SetScissorRect(&scissor),"Set D3D9 pool scissor");
     Check(d->SetRenderState(D3DRS_ALPHABLENDENABLE,params.blend!=GpuBlend::Opaque),"Set D3D9 pool blending");
     Check(d->SetRenderState(D3DRS_SRCBLEND,target->render ? D3DBLEND_ONE : D3DBLEND_SRCALPHA),
         "Set D3D9 pool source blend");
@@ -650,8 +640,6 @@ void D3d9Renderer::SubmitPool(D3d9Texture* texture,const GpuPoolParams& params)
     Check(drawn,"Draw D3D9 indexed pool"); Check(ended,"End D3D9 pool draw");
     // BindTarget/Flush and image passes restore their declaration/stream/shaders.
 }
-void D3d9Renderer::SubmitCoverageTriangles(std::span<const GpuVertex> input, D3d9Texture* source,
-    GpuBlend blend, const GpuClip* clip) { impl_->Submit(input, source, blend, clip, true); }
 void D3d9Renderer::Impl::Quad(int w, int h)
 {
     const Vertex quad[]{
@@ -671,15 +659,20 @@ bool D3d9Renderer::Impl::Present()
 {
     if (!context.BeginPresent()) return false;
     Target(context.backBuffer, context.width, context.height);
-    Check(device->Clear(0, nullptr, D3DCLEAR_TARGET, 0xff000000, 1, 0), "Clear D3D9 letterbox");
     const auto rect = FitSceneToSurface(width, height, context.width, context.height);
-    D3DVIEWPORT9 viewport{DWORD(rect.x), DWORD(rect.y), DWORD(rect.width), DWORD(rect.height), 0, 1};
-    Check(device->SetViewport(&viewport), "Set D3D9 presentation viewport");
-    Check(device->SetVertexShader(imageVS.value), "Bind D3D9 presentation vertex shader");
-    Check(device->SetPixelShader(presentPS.value), "Bind D3D9 presentation pixel shader");
-    Constants c{}; Source(c, scene, 1); c[S::Presentation] = {0, 0, 0, 0}; SetConstants(c);
-    Check(device->SetTexture(S::SourceImage, scene->image.value), "Bind retained D3D9 scene");
-    Quad(rect.width, rect.height);
+    const bool exact = rect.width == scene->width && rect.height == scene->height &&
+                       context.width == unsigned(rect.width) && context.height == unsigned(rect.height);
+    // Some D3D9 drivers cannot copy A8R8G8B8 to X8R8G8B8.
+    if (!exact || FAILED(device->StretchRect(scene->surface.value, nullptr, context.backBuffer, nullptr, D3DTEXF_NONE))) {
+        Check(device->Clear(0, nullptr, D3DCLEAR_TARGET, 0xff000000, 1, 0), "Clear D3D9 letterbox");
+        D3DVIEWPORT9 viewport{DWORD(rect.x), DWORD(rect.y), DWORD(rect.width), DWORD(rect.height), 0, 1};
+        Check(device->SetViewport(&viewport), "Set D3D9 presentation viewport");
+        Check(device->SetVertexShader(imageVS.value), "Bind D3D9 presentation vertex shader");
+        Check(device->SetPixelShader(presentPS.value), "Bind D3D9 presentation pixel shader");
+        Constants c{}; Source(c, scene, 1); c[S::Presentation] = {0, 0, 0, 0}; SetConstants(c);
+        Check(device->SetTexture(S::SourceImage, scene->image.value), "Bind retained D3D9 scene");
+        Quad(rect.width, rect.height);
+    }
     // Present flushes this query with the commands it protects. A zero-flag
     // poll on the next reuse never forces a driver flush or waits on the CPU.
     auto& frame = frames[activeFrame];

@@ -78,7 +78,7 @@ elseif(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Android")
 endif()
 
 set(PVZ_NATIVE_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders/$<CONFIG>")
-foreach(stage IN ITEMS vs rectangle_vs pool_vs ps sprite_ps sprite_mixed_ps hdr_linear_ps coverage_ps caustic_cs font_cs alpha_cs color_cs)
+foreach(stage IN ITEMS vs rectangle_vs pool_vs ps sprite_ps sprite_mixed_ps hdr_linear_ps caustic_cs font_cs alpha_cs color_cs)
     if(stage STREQUAL "rectangle_vs")
         set(shaderStage vertex)
         set(shaderSource "${CMAKE_CURRENT_SOURCE_DIR}/shaders/game_rectangle_vs.vert")
@@ -87,7 +87,7 @@ foreach(stage IN ITEMS vs rectangle_vs pool_vs ps sprite_ps sprite_mixed_ps hdr_
         set(shaderStage vertex)
         set(shaderSource "${CMAKE_CURRENT_SOURCE_DIR}/shaders/game_${stage}.hlsl")
         set(shaderLanguage -x hlsl)
-    elseif(stage STREQUAL "ps" OR stage STREQUAL "sprite_ps" OR stage STREQUAL "sprite_mixed_ps" OR stage STREQUAL "coverage_ps")
+    elseif(stage STREQUAL "ps" OR stage STREQUAL "sprite_ps" OR stage STREQUAL "sprite_mixed_ps")
         # GLSL：bindless 数组采样需要 nonuniformEXT 装饰，glslc 的 HLSL 前端
         # 没有 NonUniformResourceIndex 内建
         set(shaderStage fragment)

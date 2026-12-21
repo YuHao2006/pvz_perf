@@ -1,11 +1,11 @@
 #pragma once
 #include "GpuTypes.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
 namespace Sexy {
-// One immutable source grid is shared by all three pool layers. Vulkan uses
-// it to evaluate final vertices on the CPU; legacy backend shaders use the grid.
+// Static grid shared by the three pool layers and the CPU mesh reference.
 struct GpuPoolVertex {
     float x, y, phaseX, phaseY;
 };
@@ -39,5 +39,17 @@ struct GpuPoolParams {
     std::uint32_t layer, night;
     std::uint32_t samplingFlags, sampler;
     GpuBlend blend;
+
+    GpuClip Scissor(int logicalWidth, int logicalHeight, int widthPx, int heightPx) const
+    {
+        const auto scale = [](std::int64_t edge, int extent, int pixels) {
+            return int(std::clamp<std::int64_t>(edge, 0, extent) * pixels / extent);
+        };
+        const int left = scale(clip.x, logicalWidth, widthPx);
+        const int top = scale(clip.y, logicalHeight, heightPx);
+        const int right = scale(std::int64_t(clip.x) + clip.width, logicalWidth, widthPx);
+        const int bottom = scale(std::int64_t(clip.y) + clip.height, logicalHeight, heightPx);
+        return {left, top, right - left, bottom - top};
+    }
 };
 }

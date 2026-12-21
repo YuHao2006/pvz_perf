@@ -31,8 +31,7 @@ class GpuImageCpuAccess final : public std::exception {};
 enum class DrawOperation : uint8_t
 {
 	FillRect, DrawLine, DrawLineAA, PolyFill3D, Blt, BltF, BltRotated,
-	StretchBlt, BltMatrix, BltTrianglesTex, BltMirror, StretchBltMirror,
-	FillScanLinesWithCoverage
+	StretchBlt, BltMatrix, BltQuadsTex, BltMirror, StretchBltMirror
 };
 class NonScreenDrawError final : public std::exception
 {
@@ -104,13 +103,10 @@ public:
 		const Color& color, int drawMode);
 	void BltMatrix(Image* image, float x, float y, const SexyMatrix3& matrix, const Rect& clip,
 		const Color& color, int drawMode, const Rect& source);
-	void BltTrianglesTex(Image* image, const TriVertex vertices[][3], int count, const Rect& clip,
-		const Color& color, int drawMode, float tx, float ty);
+
 	void BltMirror(Image* image, int x, int y, const Rect& source, const Color& color, int drawMode);
 	void StretchBltMirror(Image* image, const FRect& target, const Rect& source, const Rect& clip,
 		const Color& color, int drawMode);
-	void FillScanLinesWithCoverage(Span* spans, int count, const Color& color, int drawMode,
-		const BYTE* coverage, int x, int y, int width, int height);
 };
 
 }

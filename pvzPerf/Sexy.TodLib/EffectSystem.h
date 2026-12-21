@@ -21,22 +21,19 @@ public:
     unsigned int               color;
 };
 
-class TodTriangleGroup
+class TodQuadGroup
 {
 public:
     TextureSource               mTexture;
-    std::vector<std::array<TriVertex,3>> mVertArray;
-#if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12) || defined(PVZ_GPU_METAL) || (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU))
     std::vector<std::array<TriVertex,4>> mQuadArray;
-#endif
     int                         mDrawMode;
     Rect                        mClipRect{};
 
-    TodTriangleGroup();
+    TodQuadGroup();
     void                        DrawGroup(Graphics* g);
-    void                        AddTriangle(Graphics* g, Image* theImage, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect);
-    void                        AddTriangle(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect);
-    void                        AddTriangle(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect, float localX, float localY);
+    void                        AddQuad(Graphics* g, Image* theImage, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect);
+    void                        AddQuad(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect);
+    void                        AddQuad(Graphics* g, const TextureSource& texture, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const TextureRegion& theSrcRect, float localX, float localY);
 };
 
 extern bool gTodTriangleDrawAdditive;  //0x6A9EF5

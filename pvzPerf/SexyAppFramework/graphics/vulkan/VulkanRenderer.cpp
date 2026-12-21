@@ -80,7 +80,14 @@ VkRect2D ScaleSceneScissor(VkRect2D rect, int width, int height, int pixelWidth,
 
 }
 
-constexpr VkDeviceSize kFrameVertexBytes = VkDeviceSize{kFrameVertexCapacity} * sizeof(VulkanVertex);
+#if defined(PVZ_VULKAN_RECTANGLES)
+constexpr VkDeviceSize kSceneVertexBytes = VkDeviceSize{kFrameVertexCapacity / 4} * sizeof(GpuRectangle);
+// A full scene must still be presentable through the HDR and downsample pipelines.
+constexpr VkDeviceSize kPresentBytes = 4 * sizeof(VulkanVertex);
+#else
+constexpr VkDeviceSize kSceneVertexBytes = VkDeviceSize{kFrameVertexCapacity} * sizeof(VulkanVertex);
+constexpr VkDeviceSize kPresentBytes = 0;
+#endif
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
 struct PackedColorVertex {
     float x,y;
@@ -120,10 +127,15 @@ struct Buffer {
     VkDeviceMemory memory = VK_NULL_HANDLE;
     VkDeviceSize size = 0, used = 0;
     void* mapped = nullptr;
-    ~Buffer() {
+    ~Buffer() { Reset(); }
+    void Reset() {
         if (mapped) vkUnmapMemory(VulkanContext::device, memory);
         if (buffer) vkDestroyBuffer(VulkanContext::device, buffer, nullptr);
         if (memory) vkFreeMemory(VulkanContext::device, memory, nullptr);
+        mapped = nullptr;
+        buffer = VK_NULL_HANDLE;
+        memory = VK_NULL_HANDLE;
+        size = used = 0;
     }
     void Create(VkDeviceSize bytes, VkBufferUsageFlags usage, bool host = true) {
         size = bytes;
@@ -162,15 +174,21 @@ struct Buffer {
 
 struct DrawStream {
     Buffer vertices;
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
     Buffer indices;
+#endif
     // Capacity is measured in logical vertices even when four share one instance.
     unsigned vertexCount = 0;
     DrawStream();
 };
 
 DrawStream::DrawStream() {
-    vertices.Create(kFrameVertexBytes,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
-    indices.Create(VkDeviceSize{kFrameVertexCapacity / 4} * 6 * sizeof(unsigned short),VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    vertices.Create(kSceneVertexBytes + kPresentBytes,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+    // Instanced rectangles use static indices. Only raw vertices can form mixed runs.
+    constexpr auto maxRawVertices = kSceneVertexBytes / sizeof(VulkanVertex);
+    indices.Create(maxRawVertices / 4 * 6 * sizeof(unsigned short),VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+#endif
 }
 
 void Barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout,
@@ -391,9 +409,9 @@ struct VulkanRenderer::Impl {
     std::array<VkPipeline,3> rectanglePipelines{}, simpleRectanglePipelines{};
     VkPipeline mixedRectanglePipeline = VK_NULL_HANDLE;
 #endif
-    std::array<VkPipeline, 3> coveragePipelines{};
-    std::array<VkPipeline, 3> imagePipelines{}, imageCoveragePipelines{};
+    std::array<VkPipeline, 3> imagePipelines{};
     VkPipeline presentPipeline = VK_NULL_HANDLE;
+    VkPipeline downsamplePipeline = VK_NULL_HANDLE;
     VkShaderModule vertexShader = VK_NULL_HANDLE, fragmentShader = VK_NULL_HANDLE;
     VkShaderModule spriteFragmentShader = VK_NULL_HANDLE;
     VkShaderModule mixedSpriteFragmentShader = VK_NULL_HANDLE;
@@ -401,8 +419,13 @@ struct VulkanRenderer::Impl {
     VkShaderModule poolVertexShader = VK_NULL_HANDLE;
     VkPipelineLayout poolLayout = VK_NULL_HANDLE;
     std::array<VkPipeline,3> poolPipelines{}, poolImagePipelines{};
-    VkBuffer poolIndexBuffer = VK_NULL_HANDLE;
-    VkDeviceMemory poolIndexMemory = VK_NULL_HANDLE;
+    Buffer poolVertices, poolIndices;
+    struct PoolPush {
+        float extent[2], geometry[2], translation[2], padding[2];
+        float time[4];
+        uint32_t meta[4];
+    };
+    static_assert(sizeof(PoolPush) == 64);
     std::string poolShaderPath;
     std::optional<VulkanHdrParams> hdr;
     std::array<VkSampler, 4> samplers{};
@@ -632,11 +655,10 @@ struct VulkanRenderer::Impl {
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT) || defined(PVZ_VULKAN_SEPARATE_BLEND_TEST)
         if (separateBlendExperimentShader) vkDestroyShaderModule(device,separateBlendExperimentShader,nullptr);
 #endif
-        for (auto pipeline : coveragePipelines) if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
         for (auto pipeline : imagePipelines) if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
-        for (auto pipeline : imageCoveragePipelines) if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
         ReleasePool();
         if (presentPipeline) vkDestroyPipeline(device, presentPipeline, nullptr);
+        if (downsamplePipeline) vkDestroyPipeline(device, downsamplePipeline, nullptr);
         if (pipelineLayout) vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
         if (scenePass) vkDestroyRenderPass(device, scenePass, nullptr);
         if (imagePass) vkDestroyRenderPass(device, imagePass, nullptr);
@@ -875,7 +897,11 @@ struct VulkanRenderer::Impl {
         // WSI has waited for old work and rebuilt its render pass.
         if (presentPipeline) vkDestroyPipeline(device, presentPipeline, nullptr);
         presentPipeline = VK_NULL_HANDLE;
+        if (downsamplePipeline) vkDestroyPipeline(device, std::exchange(downsamplePipeline,VK_NULL_HANDLE), nullptr);
         presentPipeline = Pipeline(window.renderPass,VulkanBlend::Opaque,hdr ? hdrFragmentShader : fragmentShader);
+        if (!hdr)
+            downsamplePipeline = Pipeline(window.renderPass,VulkanBlend::Opaque,fragmentShader,
+                                          false,false,false,VK_NULL_HANDLE,true);
         presentFormat = window.swapchainFormat;
     }
 
@@ -888,8 +914,7 @@ struct VulkanRenderer::Impl {
         image->height = image->drawingHeight = h;
         image->opaque = opaque;
         image->format = format;
-        image->texelBytes = format==VK_FORMAT_R8_UNORM?1:
-            format==VK_FORMAT_R32G32B32A32_SFLOAT?16:
+        image->texelBytes = format==VK_FORMAT_R32G32B32A32_SFLOAT?16:
             format==VK_FORMAT_R16G16B16A16_SFLOAT?8:4;
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         info.imageType = VK_IMAGE_TYPE_2D;
@@ -1052,19 +1077,17 @@ struct VulkanRenderer::Impl {
         const auto imageWidth=texture->width,imageHeight=texture->height;
         const VkDeviceSize rowBytes=VkDeviceSize(imageWidth)*texture->texelBytes;
         const VkDeviceSize bytes=rowBytes*imageHeight;
-        // Odd-sized R8 masks must not misalign the next BGRA8 image copy.
-        const VkDeviceSize reserved=(bytes+3)&~VkDeviceSize(3);
         VkDeviceSize offset;
         if (texture->pendingUpload!=SIZE_MAX) {
             // No draw can refer to the superseded version: ReplaceTexture uses
             // a distinct image once that version is recorded in this frame.
             offset=pendingUploads[texture->pendingUpload].offset;
         } else {
-            ReserveTextureUpload(reserved);
+            ReserveTextureUpload(bytes);
             offset=stagingRing[stagingIndex]->used;
             pendingUploads.push_back({texture,offset,stagingIndex});
             texture->pendingUpload=pendingUploads.size()-1;
-            stagingRing[stagingIndex]->used+=reserved;
+            stagingRing[stagingIndex]->used+=bytes;
         }
         auto* destination=static_cast<std::byte*>(stagingRing[stagingIndex]->mapped)+offset;
         if (VkDeviceSize(pitch)==rowBytes) std::memcpy(destination,pixels,size_t(bytes));
@@ -1074,27 +1097,26 @@ struct VulkanRenderer::Impl {
     }
 
     VkPipeline Pipeline(VkRenderPass pass, VulkanBlend blend, VkShaderModule pixelShader = VK_NULL_HANDLE,
-        bool premultiplied = false, bool coverage = false, bool pool = false,
-        bool dualSource = false, VkShaderModule instanceShader = VK_NULL_HANDLE) {
+        bool premultiplied = false, bool pool = false,
+        bool dualSource = false, VkShaderModule instanceShader = VK_NULL_HANDLE, bool fourTaps = false) {
         const bool presenting = pass == window.renderPass && pixelShader == fragmentShader;
-        const VkBool32 specializations[] = {premultiplied ? VK_TRUE : VK_FALSE,
-            coverage ? VK_TRUE : VK_FALSE, presenting ? VK_TRUE : VK_FALSE};
+        const uint32_t specializations[] = {premultiplied ? VK_TRUE : VK_FALSE,
+            fourTaps ? 2u : 1u};
         static constexpr VkSpecializationMapEntry entries[] = {
-            {0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)},
-            {2, 2 * sizeof(VkBool32), sizeof(VkBool32)}};
-        const VkSpecializationInfo specialization{presenting ? 3u : 2u, entries, sizeof(specializations), specializations};
+            {0, 0, sizeof(VkBool32)}, {2, sizeof(VkBool32), sizeof(uint32_t)}};
+        const VkSpecializationInfo specialization{presenting ? 2u : 1u, entries, sizeof(specializations), specializations};
         VkPipelineShaderStageCreateInfo shaders[] = {
             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
                 VK_SHADER_STAGE_VERTEX_BIT, pool ? poolVertexShader : vertexShader, "main", nullptr},
             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
                 VK_SHADER_STAGE_FRAGMENT_BIT, pixelShader ? pixelShader : fragmentShader, "main",
-                premultiplied || coverage || presenting ? &specialization : nullptr},{}};
+                premultiplied || presenting ? &specialization : nullptr},{}};
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT) || defined(PVZ_VULKAN_SEPARATE_BLEND_TEST)
         if (pixelShader && pixelShader == separateBlendExperimentShader)
             shaders[1].pSpecializationInfo = nullptr;
 #endif
         VkVertexInputBindingDescription binding{0,
-            pool ? uint32_t(sizeof(PoolMeshVertex)) : vertexStride, VK_VERTEX_INPUT_RATE_VERTEX};
+            pool ? uint32_t(sizeof(GpuPoolVertex)) : vertexStride, VK_VERTEX_INPUT_RATE_VERTEX};
         VkVertexInputAttributeDescription attributes[] = {
             {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(VulkanVertex, x)},
             {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(VulkanVertex, r)},
@@ -1111,20 +1133,20 @@ struct VulkanRenderer::Impl {
         }
 #endif
         static constexpr VkVertexInputAttributeDescription poolAttributes[] = {
-            {0,0,VK_FORMAT_R32G32_SFLOAT,offsetof(PoolMeshVertex,x)},
-            {1,0,VK_FORMAT_R32G32_SFLOAT,offsetof(PoolMeshVertex,u)},
-            {2,0,VK_FORMAT_R32_SFLOAT,offsetof(PoolMeshVertex,alpha)}};
+            {0,0,VK_FORMAT_R32G32_SFLOAT,offsetof(GpuPoolVertex,x)},
+            {1,0,VK_FORMAT_R32G32_SFLOAT,offsetof(GpuPoolVertex,phaseX)}};
         VkPipelineVertexInputStateCreateInfo input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
         input.vertexBindingDescriptionCount = 1;
         input.pVertexBindingDescriptions = &binding;
-        input.vertexAttributeDescriptionCount = pool ? 3 : 5;
+        input.vertexAttributeDescriptionCount = pool ? 2 : 5;
         input.pVertexAttributeDescriptions = pool ? poolAttributes : attributes;
-        std::array<VkVertexInputAttributeDescription,8> rectangleAttributes;
+        constexpr uint32_t attributeBytes = 4 * sizeof(uint32_t);
+        std::array<VkVertexInputAttributeDescription, sizeof(GpuRectangle) / attributeBytes> rectangleAttributes;
         if (instanceShader) {
             shaders[0].module = instanceShader;
             binding = {0, sizeof(GpuRectangle), VK_VERTEX_INPUT_RATE_INSTANCE};
             for (uint32_t i = 0; i < rectangleAttributes.size(); ++i)
-                rectangleAttributes[i] = {i,0,VK_FORMAT_R32G32B32A32_UINT,i*16};
+                rectangleAttributes[i] = {i, 0, VK_FORMAT_R32G32B32A32_UINT, i * attributeBytes};
             input.vertexAttributeDescriptionCount = uint32_t(rectangleAttributes.size());
             input.pVertexAttributeDescriptions = rectangleAttributes.data();
         }
@@ -1193,7 +1215,7 @@ struct VulkanRenderer::Impl {
     std::unique_ptr<VulkanTexture> RenderImage(int w, int h);
     void SnapshotRenderImage(VulkanTexture* image, bool force = false);
     void BeginTargetPass();
-    void EndTargetPass();
+    void EndTargetPass(bool transfer = false);
     struct LoadingPipelines {};
     // Upload primitives keep their existing calls; only this tag permits creation.
     void InitImageKernel(ImageKernel& kernel) const;
@@ -1201,7 +1223,7 @@ struct VulkanRenderer::Impl {
     void InitAlphaKernel() const;
     void InitAlphaKernel(LoadingPipelines);
     void FinishImageBatch();
-    template<bool Quads = false, bool DirectQuad = false>
+    template<bool Quads = false, bool DirectQuad = false, bool Present = false>
     void Draw(std::span<const VulkanVertex>, VulkanTexture*,
               VkPipeline, const VulkanClip*, int viewportWidth, int viewportHeight, const GpuTexturedQuad* quad = nullptr,
               VulkanBlend spriteBlend = VulkanBlend::Normal, const GpuRectangle* rectangle = nullptr
@@ -1217,12 +1239,18 @@ struct VulkanRenderer::Impl {
     // P5 游程合并（2026-10-05）：连续同状态（流连续+管线/描述符/剪刀/视口未变）
     // 的提交延迟 BindVertexBuffers+Draw 合一——图元顺序逐字保持（三角列表同序
     // 合批=帧缓冲混合序列等价），任何状态变化/换流/帧尾先冲刷旧游程
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
     enum class RunGeometry { Triangles, Quads, Mixed };
+#endif
     struct PendingRun {
         DrawStream* stream = nullptr;
-        VkDeviceSize offset = 0, indexOffset = 0;
-        unsigned int count = 0, indexCount = 0;
+        VkDeviceSize offset = 0;
+        unsigned int count = 0;
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+        VkDeviceSize indexOffset = 0;
+        unsigned int indexCount = 0;
         RunGeometry geometry = RunGeometry::Triangles;
+#endif
         bool instanced = false;
     };
     PendingRun pendingRun;
@@ -1231,11 +1259,17 @@ struct VulkanRenderer::Impl {
 
 void VulkanRenderer::Impl::Initialize(const std::string& vsPath, const std::string& psPath) {
     static_assert(sizeof(unsigned short)==2);
-    // Immutable tables cover every possible local uint16 vertex address.
-    staticIndices.Create((65536u+98304u)*sizeof(unsigned short),VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
-    auto* table=static_cast<unsigned short*>(staticIndices.mapped);
-    for (unsigned int i=0;i<65536;++i) table[i]=static_cast<unsigned short>(i);
-    auto* quad=table+65536;
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+    constexpr unsigned int triangleIndices = kFrameVertexCapacity;
+#else
+    constexpr unsigned int triangleIndices = 0;
+#endif
+    staticIndices.Create((triangleIndices + kFrameVertexCapacity / 4 * 6) * sizeof(unsigned short),
+                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    auto* quad = static_cast<unsigned short*>(staticIndices.mapped);
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+    for (unsigned int i=0; i<triangleIndices; ++i) *quad++ = static_cast<unsigned short>(i);
+#endif
     for (unsigned int i=0;i<65536;i+=4)
         for (unsigned int corner : {0u,1u,2u,1u,2u,3u}) *quad++=static_cast<unsigned short>(i+corner);
     staticIndices.FlushHostWritesForHarmonyEmulator();
@@ -1479,7 +1513,7 @@ void VulkanRenderer::Impl::Initialize(const std::string& vsPath, const std::stri
 #endif
         )
         mixedSpritePipeline = Pipeline(scenePass,VulkanBlend::Normal,mixedSpriteFragmentShader,
-            false,false,false,true);
+            false,false,true);
 #endif
     for (unsigned i = 0; i < spritePipelines.size(); ++i)
         if (!mixedSpritePipeline || i == unsigned(VulkanBlend::Opaque)) {
@@ -1494,16 +1528,14 @@ void VulkanRenderer::Impl::Initialize(const std::string& vsPath, const std::stri
     createShader((std::filesystem::path(vsPath).parent_path()/"game_rectangle_vs.spv").string(),rectangleShader);
     if (mixedSpritePipeline)
         mixedRectanglePipeline = Pipeline(scenePass,VulkanBlend::Normal,mixedSpriteFragmentShader,
-            false,false,false,true,rectangleShader);
+            false,false,true,rectangleShader);
     for (unsigned i = 0; i < rectanglePipelines.size(); ++i) {
         const auto blend = static_cast<VulkanBlend>(i);
-        rectanglePipelines[i] = Pipeline(scenePass,blend,fragmentShader,false,false,false,false,rectangleShader);
+        rectanglePipelines[i] = Pipeline(scenePass,blend,fragmentShader,false,false,false,rectangleShader);
         if (!mixedRectanglePipeline || blend == VulkanBlend::Opaque)
-            simpleRectanglePipelines[i] = Pipeline(scenePass,blend,spriteFragmentShader,false,false,false,false,rectangleShader);
+            simpleRectanglePipelines[i] = Pipeline(scenePass,blend,spriteFragmentShader,false,false,false,rectangleShader);
     }
 #endif
-    for (unsigned i = 0; i < coveragePipelines.size(); ++i)
-        coveragePipelines[i] = Pipeline(scenePass,static_cast<VulkanBlend>(i),fragmentShader,false,true);
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
     if (solidFillExperiment)
         solidExperimentPipeline=Pipeline(scenePass,VulkanBlend::Normal,solidExperimentShader,true);
@@ -1576,14 +1608,9 @@ void VulkanRenderer::Impl::InitImagePass() {
     try {
         for (size_t i = 0; i < imagePipelines.size(); ++i) {
             imagePipelines[i] = Pipeline(imagePass, static_cast<VulkanBlend>(i), fragmentShader, true);
-            imageCoveragePipelines[i] = Pipeline(imagePass, static_cast<VulkanBlend>(i), fragmentShader, true, true);
         }
     } catch (...) {
         for (auto& pipeline : imagePipelines) {
-            if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
-            pipeline = VK_NULL_HANDLE;
-        }
-        for (auto& pipeline : imageCoveragePipelines) {
             if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
             pipeline = VK_NULL_HANDLE;
         }
@@ -1713,17 +1740,18 @@ void VulkanRenderer::Impl::BeginTargetPass() {
     drawState = {};
 }
 
-void VulkanRenderer::Impl::EndTargetPass() {
+void VulkanRenderer::Impl::EndTargetPass(bool transfer) {
     if (!targetPassOpen) throw std::logic_error("No GPU target pass to end");
     FlushPendingRun(frame.cmd);
     vkCmdEndRenderPass(frame.cmd);
     VulkanTexture* target = renderImage ? renderImage : scene.get();
-    Barrier(frame.cmd, target->image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, target->sampledLayout,
+    const auto nextLayout = transfer ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : target->sampledLayout;
+    Barrier(frame.cmd, target->image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, nextLayout,
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT);
-    target->layout = target->sampledLayout;
+    target->layout = nextLayout;
     targetPassOpen = false;
     drawState = {};
 }
@@ -1745,7 +1773,6 @@ void VulkanRenderer::Impl::FinishImageBatch() {
 #endif
     if (const auto* stream=drawStreams[frame.resourceIndex]) {
         if (stream->vertices.used) stream->vertices.FlushHostWritesForHarmonyEmulator();
-        if (stream->indices.used) stream->indices.FlushHostWritesForHarmonyEmulator();
     }
     VK_REQUIRE(vkEndCommandBuffer(imageCommand));
     VK_REQUIRE(vkResetFences(device, 1, &imageFence));
@@ -1802,23 +1829,23 @@ VulkanRenderer::VulkanRenderer(VulkanContext& window, int width, int height,
 }
 VulkanRenderer::~VulkanRenderer() = default;
 void VulkanRenderer::Impl::ReleasePool() {
+    poolVertices.Reset();
+    poolIndices.Reset();
     for (auto& pipeline : poolPipelines)
         if (pipeline) vkDestroyPipeline(device,std::exchange(pipeline,VK_NULL_HANDLE),nullptr);
     for (auto& pipeline : poolImagePipelines)
         if (pipeline) vkDestroyPipeline(device,std::exchange(pipeline,VK_NULL_HANDLE),nullptr);
     if (poolLayout) vkDestroyPipelineLayout(device,std::exchange(poolLayout,VK_NULL_HANDLE),nullptr);
     if (poolVertexShader) vkDestroyShaderModule(device,std::exchange(poolVertexShader,VK_NULL_HANDLE),nullptr);
-    if (poolIndexBuffer) vkDestroyBuffer(device,std::exchange(poolIndexBuffer,VK_NULL_HANDLE),nullptr);
-    if (poolIndexMemory) vkFreeMemory(device,std::exchange(poolIndexMemory,VK_NULL_HANDLE),nullptr);
 }
 void VulkanRenderer::Impl::InitPool() {
-    if (poolIndexBuffer) return;
+    if (poolIndices.buffer) return;
     try {
         const auto words = ReadShader(poolShaderPath);
         VkShaderModuleCreateInfo shader{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         shader.codeSize=words.size()*sizeof(uint32_t); shader.pCode=words.data();
         VK_REQUIRE(vkCreateShaderModule(device,&shader,nullptr,&poolVertexShader));
-        const VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT,0,16};
+        const VkPushConstantRange push{VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(PoolPush)};
         const VkDescriptorSetLayout sets[]{imageLayout,samplerLayout};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layout.setLayoutCount=2; layout.pSetLayouts=sets;
@@ -1826,20 +1853,13 @@ void VulkanRenderer::Impl::InitPool() {
         VK_REQUIRE(vkCreatePipelineLayout(device,&layout,nullptr,&poolLayout));
         InitImagePass();
         for (unsigned i=0;i<3;++i) {
-            poolPipelines[i]=Pipeline(scenePass,static_cast<VulkanBlend>(i),fragmentShader,false,false,true);
-            poolImagePipelines[i]=Pipeline(imagePass,static_cast<VulkanBlend>(i),fragmentShader,true,false,true);
+            poolPipelines[i]=Pipeline(scenePass,static_cast<VulkanBlend>(i),fragmentShader,false,true);
+            poolImagePipelines[i]=Pipeline(imagePass,static_cast<VulkanBlend>(i),fragmentShader,true,true);
         }
-        const auto upload=[&](const auto& data,VkBufferUsageFlags usage,
-                              VkBuffer& buffer,VkDeviceMemory& memory) {
-            Buffer staging;
-            staging.Create(sizeof(data),usage);
-            std::memcpy(staging.mapped,data.data(),sizeof(data));
-            vkUnmapMemory(device,staging.memory);
-            staging.mapped=nullptr;
-            buffer=std::exchange(staging.buffer,VK_NULL_HANDLE);
-            memory=std::exchange(staging.memory,VK_NULL_HANDLE);
-        };
-        upload(GpuPoolIndices,VK_BUFFER_USAGE_INDEX_BUFFER_BIT,poolIndexBuffer,poolIndexMemory);
+        poolVertices.Create(sizeof(GpuPoolVertices), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        std::memcpy(poolVertices.mapped, GpuPoolVertices.data(), sizeof(GpuPoolVertices));
+        poolIndices.Create(sizeof(GpuPoolIndices), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+        std::memcpy(poolIndices.mapped, GpuPoolIndices.data(), sizeof(GpuPoolIndices));
     } catch (...) {
         ReleasePool();
         throw;
@@ -2401,20 +2421,6 @@ VulkanTexture* VulkanRenderer::ReplaceTexture(VulkanTexture* previous, int width
     return next;
 }
 
-VulkanTexture* VulkanRenderer::CreateCoverageMask(int width,int height,
-    std::span<const uint8_t> coverage,int pitch) {
-    if(width<=0 || height<=0 || pitch<width ||
-        coverage.size()<uint64_t(height-1)*uint64_t(pitch)+uint64_t(width))
-        throw std::invalid_argument("Invalid R8 coverage mask source");
-    auto& s=*impl_;
-    auto texture=s.Image(width,height,VK_IMAGE_USAGE_TRANSFER_DST_BIT,false,VK_FORMAT_R8_UNORM);
-    auto* handle=texture.get();
-    const auto position=s.textures.emplace(handle,std::move(texture)).first;
-    try {s.QueueTextureUpload(handle,coverage.data(),pitch);}
-    catch (...) {s.textures.erase(position);throw;}
-    return handle;
-}
-
 void VulkanRenderer::DestroyTexture(VulkanTexture* texture) {
     if (!texture) return;
     auto& s = *impl_;
@@ -2523,6 +2529,7 @@ bool VulkanRenderer::BeginScene() try {
         s.frame = {s.imageCommand, 0, {uint32_t(batchTarget->width), uint32_t(batchTarget->height)}, true};
         s.imageOnly = true;
     } else {
+        s.window.SetCustomScale(s.ActiveScale() != nullptr);
         s.frame = s.window.BeginCommands();
         if (!s.frame.valid) return false;
         s.imageOnly = false;
@@ -2536,7 +2543,9 @@ bool VulkanRenderer::BeginScene() try {
     s.ReapRetired();
     if (auto* stream = s.drawStreams[s.frame.resourceIndex]) {
         stream->vertices.used = 0;
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
         stream->indices.used = 0;
+#endif
         stream->vertexCount = 0;
     }
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
@@ -2594,9 +2603,14 @@ template<class Point>
 GpuRectangle ImageRectangle(const Point& origin, const Point& vertical, const Point& horizontal,
                             float u0, float v0, float u1, float v1, uint32_t tint, uint32_t sampling) {
     GpuRectangle result;
-    result.parent = {horizontal.x-origin.x, vertical.x-origin.x, origin.x, 0,
-                     horizontal.y-origin.y, vertical.y-origin.y, origin.y, 0};
-    result.region = {u0,v0,u1,v1,1,1};
+    // Map the unit square onto the supplied parallelogram.
+    result.pose.x = origin.x;
+    result.pose.y = origin.y;
+    result.xx = horizontal.x - origin.x;
+    result.xy = vertical.x - origin.x;
+    result.yx = horizontal.y - origin.y;
+    result.yy = vertical.y - origin.y;
+    result.region = {u0, v0, u1, v1, 1, 1};
     result.tint = tint;
     result.texture = sampling;
     return result;
@@ -2612,7 +2626,7 @@ GpuRectangle ImageRectangle(const VulkanVertex* v) {
 }
 #endif
 
-template<bool Quads, bool DirectQuad>
+template<bool Quads, bool DirectQuad, bool Present>
 void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTexture* texture,
     VkPipeline pipeline, const VulkanClip* clip, int vw, int vh, const GpuTexturedQuad* quad, VulkanBlend spriteBlend, const GpuRectangle* rectangle
 ) {
@@ -2657,7 +2671,7 @@ void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTe
     if (right <= left || bottom <= top) { return; }
     // 提交热路径单遍化（2026-10-11 回归定罪）：此前 校验/lastDraw 盖章/
     // memcpy/slot 解析 共四遍逐顶点循环，SubmitImplDraw 1.26→3.46µs/次。
-    // 反馈检测按次——两个提交入口（SubmitTriangles/SubmitCoverageTriangles）
+    // 反馈检测按次进行。
     // 每次调用只携带一个纹理，其顶点 slot 下标恒等于该纹理槽位。
     if (texture == renderImage) {
         // Feedback reads observe the complete pre-draw image, never an image
@@ -2680,7 +2694,7 @@ void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTe
     if (!stream) stream = new DrawStream;
     bool instanced = false;
 #if defined(PVZ_VULKAN_RECTANGLES)
-    if constexpr (Quads) {
+    if constexpr (Quads && !Present) {
         if (!renderImage) {
             if constexpr (DirectQuad)
                 instanced = rectangle || IsParallelogram(quad->points);
@@ -2690,9 +2704,13 @@ void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTe
         }
     }
 #endif
-    if (vertexCount > kFrameVertexCapacity - stream->vertexCount ||
-        bytes > stream->vertices.size - stream->vertices.used)
-        throw std::overflow_error("Vulkan frame vertex capacity exceeded (65536 vertices)");
+    constexpr bool reservedPresent = Present && kPresentBytes != 0;
+    if constexpr (reservedPresent) {
+        if (bytes > kPresentBytes) throw std::overflow_error("Vulkan presentation capacity exceeded");
+    } else if (vertexCount > kFrameVertexCapacity - stream->vertexCount ||
+               bytes > kSceneVertexBytes - stream->vertices.used) {
+        throw std::overflow_error("Vulkan frame geometry capacity exceeded");
+    }
     auto offset = stream->vertices.used;
     auto* copiedVertices = reinterpret_cast<VulkanVertex*>(static_cast<std::byte*>(stream->vertices.mapped) + offset);
 #ifndef NDEBUG
@@ -2802,7 +2820,7 @@ void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTe
         }
     }
     stream->vertices.used += bytes;
-    stream->vertexCount += static_cast<unsigned>(vertexCount);
+    if constexpr (!reservedPresent) stream->vertexCount += static_cast<unsigned>(vertexCount);
     // Classify the whole submitted span; never route mixed/filter/font draws
     // through the straight sprite shader. Keep adjacent eligible spans batched.
     uint32_t simpleFeatures = kSlotMask | VulkanVertex::kOpaqueInput | kMixedAdditive;
@@ -2862,16 +2880,13 @@ void VulkanRenderer::Impl::AppendRun(DrawStream* stream, VkDeviceSize offset, ui
 #endif
     , bool fullViewportQuad, bool instanced
 ) {
-    constexpr unsigned int maxIndexedVertices = 1u << 16;
     if constexpr (SingleQuad) {
         // Direct quads use the pass's bindless descriptors. Other graphics
         // recorders and target changes reset drawState before this can match.
         if (fullViewportQuad && targetPassOpen && drawState.fullViewportScissor &&
             drawState.pipeline == pipeline && drawState.width == vw && drawState.height == vh &&
-            pendingRun.count != 0 && pendingRun.geometry == RunGeometry::Quads &&
-            pendingRun.count <= maxIndexedVertices - 4) {
+            pendingRun.count != 0) {
             pendingRun.count += 4;
-            pendingRun.indexCount += 6;
             return;
         }
     }
@@ -2932,29 +2947,25 @@ void VulkanRenderer::Impl::AppendRun(DrawStream* stream, VkDeviceSize offset, ui
         drawState.fullViewportScissor = scissor.offset.x == 0 && scissor.offset.y == 0 &&
             scissor.extent.width == static_cast<uint32_t>(vw) && scissor.extent.height == static_cast<uint32_t>(vh);
     }
-    // All ordinary geometry uses one uint16 index stream. Mixed triangles and
-    // quads keep their paint order in one run; no topology-change draw break.
-    if constexpr (SingleQuad) {
-        static_assert(Quads);
-        // Pure quad runs use the static index table, so appending needs no index writes.
-        if (pendingRun.count != 0 && pendingRun.geometry == RunGeometry::Quads &&
-            pendingRun.count <= maxIndexedVertices - 4) {
-            pendingRun.count += 4;
-            pendingRun.indexCount += 6;
-            return;
-        }
-    }
+#if !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+    // The whole frame fits in one uint16 window. The pipeline determines
+    // whether this run uses 4 vertices per quad or one rectangle instance.
+    static_assert(Quads);
+    if (!pendingRun.count)
+        pendingRun = {stream, offset, count, instanced};
+    else
+        pendingRun.count += count;
+#else
+    constexpr unsigned int maxIndexedVertices = 1u << 16;
     constexpr unsigned int primitiveVertices=Quads ? 4u : 3u;
     while (count) {
         if (!pendingRun.count)
-            pendingRun={stream,offset,stream->indices.used,0,0,Quads ? RunGeometry::Quads : RunGeometry::Triangles,instanced};
+            pendingRun={stream,offset,0,stream->indices.used,0,Quads ? RunGeometry::Quads : RunGeometry::Triangles,instanced};
         unsigned int limit=maxIndexedVertices;
-#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
         if (wideIndexExperiment) {
             if constexpr (!Quads) throw std::logic_error("32-bit comparison accepts explicit quads only");
             limit=262144;
         }
-#endif
         unsigned int chunk=std::min(count,limit-pendingRun.count);
         chunk-=chunk%primitiveVertices;
         if (!chunk) { FlushPendingRun(cmd); continue; }
@@ -2966,13 +2977,11 @@ void VulkanRenderer::Impl::AppendRun(DrawStream* stream, VkDeviceSize offset, ui
             const auto prefixBytes=VkDeviceSize(pendingRun.indexCount)*sizeof(unsigned short);
             if (prefixBytes>stream->indices.size-stream->indices.used)
                 throw std::logic_error("Index prefix capacity exceeded");
-#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
             if (!generateIndexPrefixExperiment) {
                 const auto* prefix=static_cast<const unsigned short*>(staticIndices.mapped)+
                     (pendingRun.geometry==RunGeometry::Quads ? 65536 : 0);
                 std::memcpy(static_cast<std::byte*>(stream->indices.mapped)+stream->indices.used,prefix,size_t(prefixBytes));
             } else
-#endif
             {
                 // Mapped upload storage is write-only in the frame hot path.
                 // Generate this tiny pattern rather than reading the GPU table.
@@ -3012,13 +3021,10 @@ void VulkanRenderer::Impl::AppendRun(DrawStream* stream, VkDeviceSize offset, ui
             stream->indices.used+=indexBytes;
         }
         pendingRun.count+=chunk; pendingRun.indexCount+=indexCount;
-#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
         offset+=VkDeviceSize(instancedExperiment ? chunk/4 : chunk)*vertexStride;
-#else
-        offset += instanced ? VkDeviceSize(chunk/4)*sizeof(GpuRectangle) : VkDeviceSize(chunk)*vertexStride;
-#endif
         count-=chunk;
     }
+#endif
 }
 
 void VulkanRenderer::Impl::FlushPendingRun(VkCommandBuffer cmd) {
@@ -3036,16 +3042,22 @@ void VulkanRenderer::Impl::FlushPendingRun(VkCommandBuffer cmd) {
         drawState.vertexBase = base;
         drawState.vertexBuffer = pendingRun.stream->vertices.buffer;
     }
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+    const auto indexCount=pendingRun.indexCount;
     auto indexBuffer=pendingRun.geometry==RunGeometry::Mixed ? pendingRun.stream->indices.buffer : staticIndices.buffer;
     auto firstIndex=pendingRun.geometry==RunGeometry::Mixed ?
         static_cast<uint32_t>(pendingRun.indexOffset/sizeof(unsigned short)) :
         pendingRun.geometry==RunGeometry::Quads ? 65536u : 0u;
     auto indexType=VK_INDEX_TYPE_UINT16;
-#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
     if (wideIndexExperiment) {
         if (pendingRun.geometry!=RunGeometry::Quads) throw std::logic_error("Mixed 32-bit fixture unsupported");
         indexBuffer=wideQuadIndices.buffer;firstIndex=0;indexType=VK_INDEX_TYPE_UINT32;
     }
+#else
+    const auto indexBuffer = staticIndices.buffer;
+    constexpr auto indexType = VK_INDEX_TYPE_UINT16;
+    constexpr unsigned firstIndex = 0;
+    const auto indexCount = pendingRun.count / 4 * 6;
 #endif
     if (drawState.indexBuffer!=indexBuffer) {
         vkCmdBindIndexBuffer(cmd,indexBuffer,0,indexType);
@@ -3064,7 +3076,7 @@ void VulkanRenderer::Impl::FlushPendingRun(VkCommandBuffer cmd) {
         vkCmdDrawIndexed(cmd,6,pendingRun.count/4,firstIndex,0,
             static_cast<uint32_t>(pendingRun.offset/sizeof(GpuRectangle)));
     else
-        vkCmdDrawIndexed(cmd,pendingRun.indexCount,1,firstIndex,
+        vkCmdDrawIndexed(cmd,indexCount,1,firstIndex,
             static_cast<int32_t>(pendingRun.offset/vertexStride),0);
     pendingRun.count = 0;
 }
@@ -3090,7 +3102,8 @@ void VulkanRenderer::Impl::SavePipelineCache() {
 
 void VulkanRenderer::SavePipelineCache() { impl_->SavePipelineCache(); }
 
-void VulkanRenderer::SubmitTriangles(std::span<const VulkanVertex> vertices, VulkanTexture* texture,
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+void VulkanRenderer::SubmitBenchmarkTriangles(std::span<const VulkanVertex> vertices, VulkanTexture* texture,
     bool linear, bool wrap, VulkanBlend blend, const VulkanClip* clip) {
     (void)linear; (void)wrap;  // 采样器随顶点携带（RenderInterface 填充），不再是绑定状态
     auto& s = *impl_;
@@ -3101,6 +3114,7 @@ void VulkanRenderer::SubmitTriangles(std::span<const VulkanVertex> vertices, Vul
     );
 }
 
+#endif
 void VulkanRenderer::SubmitQuads(std::span<const VulkanVertex> vertices,VulkanTexture* texture,
     bool linear,bool wrap,VulkanBlend blend,const VulkanClip* clip) {
     (void)linear; (void)wrap;
@@ -3173,7 +3187,7 @@ void VulkanRenderer::SubmitBenchmarkSprite(const VulkanSpriteInstance& sprite,Vu
 void VulkanRenderer::SubmitPool(VulkanTexture* texture,const GpuPoolParams& p) {
     auto& s=*impl_;
     if (!s.frame.valid) throw std::logic_error("Pool drawing requires an open scene");
-    if (!s.poolIndexBuffer) throw std::logic_error("Prepare pool pipelines while loading");
+    if (!s.poolIndices.buffer) throw std::logic_error("Prepare pool pipelines while loading");
     if (!texture || !s.textures.contains(texture) || p.layer>=3 || p.sampler>=4)
         throw std::invalid_argument("Invalid pool texture, layer or sampler");
     auto* output=s.renderImage ? s.renderImage : s.scene.get();
@@ -3209,46 +3223,18 @@ void VulkanRenderer::SubmitPool(VulkanTexture* texture,const GpuPoolParams& p) {
     const VkDescriptorSet sets[]{s.textureArray,s.samplerSet};
 #endif
     vkCmdBindDescriptorSets(s.frame.cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,s.poolLayout,0,2,sets,0,nullptr);
-    std::array<PoolMeshVertex,96> vertices;
-    BuildPoolMesh(p,vertices);
-    // Append each draw's mesh to the fixed frame buffer. Never overwrite a
-    // previous layer/credits draw while its command buffer still references it.
-    static_assert(sizeof(vertices)%sizeof(VulkanVertex)==0);
-    auto*& stream = s.drawStreams[s.frame.resourceIndex];
-    if (!stream) stream = new DrawStream;
-    constexpr unsigned meshCost = sizeof(vertices)/sizeof(VulkanVertex);
-    if (meshCost > kFrameVertexCapacity - stream->vertexCount ||
-        sizeof(vertices) > stream->vertices.size - stream->vertices.used)
-        throw std::overflow_error("Vulkan frame vertex capacity exceeded (65536 vertices)");
-    const VkDeviceSize offset = stream->vertices.used;
-    std::memcpy(static_cast<std::byte*>(stream->vertices.mapped)+offset,vertices.data(),sizeof(vertices));
-    stream->vertices.used += sizeof(vertices);
-    stream->vertexCount += meshCost;
-    vkCmdBindVertexBuffers(s.frame.cmd,0,1,&stream->vertices.buffer,&offset);
-    vkCmdBindIndexBuffer(s.frame.cmd,s.poolIndexBuffer,0,VK_INDEX_TYPE_UINT16);
-    struct PoolPush {
-        float extent[2];
-        unsigned int slot, sampler;
-    };
-    static_assert(sizeof(PoolPush)==16);
-    const PoolPush push{{float(logicalWidth),float(logicalHeight)},SlotOf(texture)|p.samplingFlags,p.sampler};
+    constexpr VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(s.frame.cmd,0,1,&s.poolVertices.buffer,&offset);
+    vkCmdBindIndexBuffer(s.frame.cmd,s.poolIndices.buffer,0,VK_INDEX_TYPE_UINT16);
+    const Impl::PoolPush push{
+        {float(logicalWidth),float(logicalHeight)}, {p.width,p.height}, {p.transX,p.transY}, {},
+        {p.time1,p.time2,p.time3,p.time5},
+        {p.layer,p.night,SlotOf(texture)|p.samplingFlags,p.sampler}};
     vkCmdPushConstants(s.frame.cmd,s.poolLayout,VK_SHADER_STAGE_VERTEX_BIT,0,sizeof(push),&push);
     vkCmdDrawIndexed(s.frame.cmd,uint32_t(GpuPoolIndices.size()),1,0,0,0);
     // A dedicated layout/vertex format was bound; ordinary draws restore their
     // own state without adding a branch to their vertex processing.
     s.drawState={};
-}
-
-void VulkanRenderer::SubmitCoverageTriangles(std::span<const VulkanVertex> vertices,VulkanTexture* mask,
-    VulkanBlend blend,const VulkanClip* clip) {
-    auto& s=*impl_;
-    if(!mask || !s.textures.contains(mask) || mask->format!=VK_FORMAT_R8_UNORM)
-        throw std::invalid_argument("Coverage drawing requires a live R8 mask");
-    auto* output = s.renderImage ? s.renderImage : s.scene.get();
-    const auto& pipelines = s.renderImage ? s.imageCoveragePipelines : s.coveragePipelines;
-    s.Draw(vertices,mask,pipelines.at(static_cast<size_t>(blend)),clip,
-        s.renderImage?output->drawingWidth:s.width,s.renderImage?output->drawingHeight:s.height
-    );
 }
 
 void VulkanRenderer::EndSceneAndPresent() try {
@@ -3260,60 +3246,67 @@ void VulkanRenderer::EndSceneAndPresent() try {
         s.FinishImageBatch();
         return;
     }
-    s.EndTargetPass();
     auto* scale = s.ActiveScale();
+    const auto rect = PresentRect(int(s.frame.extent.width),int(s.frame.extent.height));
+    const bool transfer = s.window.canTransferScene && !scale && !s.hdr &&
+        rect.x == 0 && rect.y == 0 && rect.width == s.scene->width && rect.height == s.scene->height &&
+        rect.width == int(s.frame.extent.width) && rect.height == int(s.frame.extent.height);
+    s.EndTargetPass(transfer);
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
     benchmarkSceneDraws = benchmarkDrawCalls;
     benchmarkSceneTriangles = benchmarkTriangles;
     if (benchmarkQueries)
         vkCmdWriteTimestamp(s.frame.cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,benchmarkQueries,1);
 #endif
-    VulkanTexture* presentImage = s.scene.get();
-    if (scale) {
-        if (!scale->warm) throw std::logic_error("Activating a scale chain before GPU warm-up");
-        scale->pipeline->Record(s.frame.cmd,s.scene->layout,
-            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
-        presentImage = scale->sampledOutput.get();
+    if (!transfer) {
+        VulkanTexture* presentImage = s.scene.get();
+        if (scale) {
+            if (!scale->warm) throw std::logic_error("Activating a scale chain before GPU warm-up");
+            scale->pipeline->Record(s.frame.cmd,s.scene->layout,
+                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
+            presentImage = scale->sampledOutput.get();
+        }
+        s.scene->layout = s.scene->sampledLayout;
+        s.window.BeginPresentPass({{0, 0, 0, 1}});
+        // Scale records through a different owner and BeginPresentPass sets the
+        // window viewport/scissor (and optionally a graphics pipeline). Re-establish
+        // all state before presenting, including when surface == logical canvas.
+        s.drawState = {};
+        s.upscalePresentation = rect.width > presentImage->width || rect.height > presentImage->height;
+        std::array<VkClearRect,4> borders{};
+        unsigned int borderCount=0;
+        for(const auto& border:PresentBorderRects(rect,int(s.frame.extent.width),int(s.frame.extent.height)))
+            if(border.width>0 && border.height>0)
+                borders[borderCount++]={{{border.x,border.y},
+                    {static_cast<unsigned int>(border.width),static_cast<unsigned int>(border.height)}},0,1};
+        if(borderCount) {
+            VkClearAttachment black{};
+            black.aspectMask=VK_IMAGE_ASPECT_COLOR_BIT;
+            black.clearValue.color={{0,0,0,1}};
+            vkCmdClearAttachments(s.frame.cmd,1,&black,borderCount,borders.data());
+        }
+        const float w = float(rect.width), h = float(rect.height);
+        const float x = float(rect.x), y = float(rect.y);
+        const VulkanVertex vertices[] = {
+            {x+w,y,1,1,1,1,1,0,presentImage->slot,1}, {x+w,y+h,1,1,1,1,1,1,presentImage->slot,1},
+            {x,y,1,1,1,1,0,0,presentImage->slot,1}, {x,y+h,1,1,1,1,0,1,presentImage->slot,1}};
+        if (s.hdr) {
+            const float push[]={float(s.frame.extent.width),float(s.frame.extent.height),0,0,
+                s.hdr->paperWhiteNits,s.hdr->peakNits,s.hdr->reinhardPaperNits,s.hdr->strength};
+            vkCmdPushConstants(s.frame.cmd,s.pipelineLayout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(push),push);
+        }
+        // Select once per presentation, preserving the original 2.01 threshold.
+        const bool fourTaps = !s.hdr && presentImage->height > rect.height * 2.01f;
+        s.Draw<true, false, true>(vertices, presentImage, fourTaps ? s.downsamplePipeline : s.presentPipeline, nullptr, s.frame.extent.width, s.frame.extent.height
+        );
+        s.FlushPendingRun(s.frame.cmd);  // P5：present 四边形入令后冲刷
     }
-    s.scene->layout = s.scene->sampledLayout;
-    s.window.BeginPresentPass({{0, 0, 0, 1}});
-    // Scale records through a different owner and BeginPresentPass sets the
-    // window viewport/scissor (and optionally a graphics pipeline). Re-establish
-    // all state before presenting, including when surface == logical canvas.
-    s.drawState = {};
-    const auto rect = PresentRect(int(s.frame.extent.width),int(s.frame.extent.height));
-    s.upscalePresentation = rect.width > presentImage->width || rect.height > presentImage->height;
-    std::array<VkClearRect,4> borders{};
-    unsigned int borderCount=0;
-    for(const auto& border:PresentBorderRects(rect,int(s.frame.extent.width),int(s.frame.extent.height)))
-        if(border.width>0 && border.height>0)
-            borders[borderCount++]={{{border.x,border.y},
-                {static_cast<unsigned int>(border.width),static_cast<unsigned int>(border.height)}},0,1};
-    if(borderCount) {
-        VkClearAttachment black{};
-        black.aspectMask=VK_IMAGE_ASPECT_COLOR_BIT;
-        black.clearValue.color={{0,0,0,1}};
-        vkCmdClearAttachments(s.frame.cmd,1,&black,borderCount,borders.data());
-    }
-    const float w = float(rect.width), h = float(rect.height);
-    const float x = float(rect.x), y = float(rect.y);
-    const VulkanVertex vertices[] = {
-        {x,y,1,1,1,1,0,0,presentImage->slot,1}, {x+w,y,1,1,1,1,1,0,presentImage->slot,1}, {x+w,y+h,1,1,1,1,1,1,presentImage->slot,1},
-        {x,y,1,1,1,1,0,0,presentImage->slot,1}, {x+w,y+h,1,1,1,1,1,1,presentImage->slot,1}, {x,y+h,1,1,1,1,0,1,presentImage->slot,1}};
-    if (s.hdr) {
-        const float push[]={float(s.frame.extent.width),float(s.frame.extent.height),0,0,
-            s.hdr->paperWhiteNits,s.hdr->peakNits,s.hdr->reinhardPaperNits,s.hdr->strength};
-        vkCmdPushConstants(s.frame.cmd,s.pipelineLayout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(push),push);
-    }
-    s.Draw(vertices, presentImage, s.presentPipeline, nullptr, s.frame.extent.width, s.frame.extent.height
-    );
-    s.FlushPendingRun(s.frame.cmd);  // P5：present 四边形入令后冲刷
     s.FlushTextureUploads(); // Includes textures first encountered during this scene.
     if (const auto* stream=s.drawStreams[s.frame.resourceIndex]) {
         if (stream->vertices.used) stream->vertices.FlushHostWritesForHarmonyEmulator();
-        if (stream->indices.used) stream->indices.FlushHostWritesForHarmonyEmulator();
     }
-    s.window.EndFrame();
+    s.window.EndFrame(transfer ? s.scene->image : VK_NULL_HANDLE);
+    s.scene->layout = s.scene->sampledLayout;
     s.frame = {};
     s.sceneInitialized = true;
 } catch (...) {
@@ -3338,6 +3331,7 @@ bool VulkanRenderer::PresentRetainedScene() {
 bool VulkanRenderer::ResizePresent() {
     auto& s = *impl_;
     if (s.frame.valid) throw std::logic_error("Resize during game drawing");
+    s.window.SetCustomScale(s.ActiveScale() != nullptr);
     if (!s.window.RecreateSwapchain()) return false;
     s.RefreshPresentPipeline();
     return true;
@@ -3638,15 +3632,28 @@ std::string VulkanRenderer::MemorySnapshotJson() const {
     for(const auto& chunk:s.texturePool.chunks){poolReserved+=TextureMemoryPool::kChunkBytes;for(const auto& b:chunk.blocks)if(!b.free)poolUsed+=b.size;}
     std::unordered_set<VkBuffer> seenBuffers;
     const auto buffer=[&](VkBuffer b) {if(b&&seenBuffers.insert(b).second){VkMemoryRequirements req{};vkGetBufferMemoryRequirements(s.device,b,&req);buffers+=req.size;}};
-    buffer(s.staticIndices.buffer);buffer(s.poolIndexBuffer);
-    for(auto* stream:s.drawStreams)if(stream){buffer(stream->vertices.buffer);buffer(stream->indices.buffer);}
+    buffer(s.staticIndices.buffer);buffer(s.poolVertices.buffer);buffer(s.poolIndices.buffer);
+    for (auto* stream : s.drawStreams) if (stream) {
+        buffer(stream->vertices.buffer);
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+        buffer(stream->indices.buffer);
+#endif
+    }
     for(const auto& b:s.stagingRing)if(b)buffer(b->buffer);
     if(s.reanimScratch)buffer(s.reanimScratch->buffer);
     for(const auto& [key,t]:s.textures)if(t->computeMetadata)buffer(t->computeMetadata->buffer);
     for(const auto& t:s.retired)if(t->computeMetadata)buffer(t->computeMetadata->buffer);
     uint64_t stagingBytes=0,geometryBytes=0;
     for(const auto& b:s.stagingRing)if(b){VkMemoryRequirements r{};vkGetBufferMemoryRequirements(s.device,b->buffer,&r);stagingBytes+=r.size;}
-    for(auto* stream:s.drawStreams)if(stream)for(auto b:{stream->vertices.buffer,stream->indices.buffer})if(b){VkMemoryRequirements r{};vkGetBufferMemoryRequirements(s.device,b,&r);geometryBytes+=r.size;}
+    for (auto* stream : s.drawStreams) if (stream) {
+        VkMemoryRequirements requirements{};
+        vkGetBufferMemoryRequirements(s.device,stream->vertices.buffer,&requirements);
+        geometryBytes += requirements.size;
+#if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+        vkGetBufferMemoryRequirements(s.device,stream->indices.buffer,&requirements);
+        geometryBytes += requirements.size;
+#endif
+    }
     std::ostringstream o;
     o<<"{\"sampled_bytes\":"<<sampled<<",\"sampled_count\":"<<sampledCount
      <<",\"generated_bytes\":"<<generated<<",\"generated_count\":"<<generatedCount

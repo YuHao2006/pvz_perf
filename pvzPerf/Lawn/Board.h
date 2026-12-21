@@ -304,7 +304,6 @@ public:
     // Fractional HUD motion only. Saves retain the whole meter width.
     static constexpr unsigned kMeterUnitsPerStep = 200'000'000;
     unsigned mProgressMeterRemainder = 0;
-    std::array<std::int64_t, SEEDBANK_MAX> mHudFlashStartNs{};
 	LawnApp*						mApp;													//+0x8C
     // Owners are destroyed before the storage referenced by their type states.
     std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> mZomBossStates{};

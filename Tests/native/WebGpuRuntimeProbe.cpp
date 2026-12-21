@@ -101,20 +101,6 @@ int main()
         renderer.RenderFontAtlas(font, source, std::span(&glyph, 1), 0, false);
         values = renderer.ReadTextureFloats(font);
         Check(values[0] > .98f && values[1] < .002f && values[3] > .99f, "font weighted generation");
-        const std::array<unsigned char, 4> coverage{0, 64, 128, 255};
-        auto *coverageTexture = renderer.CreateCoverageMask(2, 2, coverage, 2);
-        auto *coverageTarget = renderer.CreateRenderImage(2, 2);
-        renderer.SetRenderImage(coverageTarget);
-        Check(renderer.BeginScene(), "begin coverage");
-        renderer.SubmitCoverageTriangles(
-            std::array<Sexy::GpuVertex, 6>{Quad(coverageTexture, 2, 2)[0], Quad(coverageTexture, 2, 2)[1],
-                                           Quad(coverageTexture, 2, 2)[2], Quad(coverageTexture, 2, 2)[2],
-                                           Quad(coverageTexture, 2, 2)[1], Quad(coverageTexture, 2, 2)[3]},
-            coverageTexture, Sexy::GpuBlend::Normal);
-        renderer.EndSceneAndPresent();
-        renderer.SetRenderImage(nullptr);
-        values = renderer.ReadTextureFloats(coverageTarget);
-        Check(values[3] == 0 && std::abs(values[7] - 64 / 255.0f) < .002f && values[15] > .99f, "coverage sampling");
         // A full 16-bit stream plus one quad must submit and reuse storage, not overflow or grow pages.
         renderer.SetRenderImage(target);
         Check(renderer.BeginScene(), "begin full stream");

@@ -5,7 +5,7 @@
 不通过资源 SymbolId 查图。
 
 当前作者文件位于 `assets/definitions/ui/`：Magnet、Almanac、Achievements、AchievementStrips、
-DesktopUI 和 LandscapeUI 各有 `.atlas.dsl`。CommonUI 的共用按钮、对话框和蓝色选择框
+DesktopUI 使用 `.atlas.dsl`。CommonUI 的共用按钮、对话框和蓝色选择框
 由 `pvz-resource-build` 的显式源表描述。旧 FixedUI 已拆分，不是当前生成接口。
 
 | 模块 | 用途 |
@@ -13,11 +13,9 @@ DesktopUI 和 LandscapeUI 各有 `.atlas.dsl`。CommonUI 的共用按钮、对�
 | Magnet、Almanac、Achievements | 磁铁物件、图鉴、成就 |
 | AchievementStrips | 成就页九张横幅。三张全宽，六张按两档母图共同可见范围对称裁边 |
 | CommonUI | 两种布局共用 |
-| DesktopUI | 电脑布局专用 |
-| LandscapeUI | 横板布局专用 |
+| DesktopUI | 两种布局共用的 PC 选卡面板与卡槽剪影 |
 
-view 数量与完整源 sheet 数量不同；数量以当前生成清单为准。两种专用图集均打包，
-但运行时只加载启动时选定的一种，CommonUI 共同加载。
+view 数量与完整源 sheet 数量不同；数量以当前生成清单为准。两种布局均加载 DesktopUI 和 CommonUI。
 
 ## 整张源图与局部矩形
 
@@ -46,7 +44,7 @@ view 数量与完整源 sheet 数量不同；数量以当前生成清单为准�
 ## 基本语法
 
 每个文件只声明一个 `export atlas`，模块名与编译器支持的模块对应，例如 `Magnet`、`Almanac`、
-`Achievements`、`DesktopUI` 或 `LandscapeUI`。模块之间不能重复声明，同一模块内的 sprite 名称必须唯一。
+`Achievements`、`AchievementStrips` 或 `DesktopUI`。模块之间不能重复声明，同一模块内的 sprite 名称必须唯一。
 字段以分号结束；支持 `//`、`#` 和 `/* ... */` 注释。
 
 ```text
@@ -122,7 +120,6 @@ atlas(almanac_ui scene:Almanac)
 atlas(achievements_ui scene:Achievements)
 atlas(common_ui scene:CommonUI)
 atlas(desktop_ui scene:DesktopUI)
-atlas(landscape_ui scene:LandscapeUI)
 ```
 
 CommonUI 使用生成器中的显式源表，不新增作者文件。
@@ -133,14 +130,14 @@ CommonUI 使用生成器中的显式源表，不新增作者文件。
 
 `SceneAtlasData.h/.cpp` 在 `Sexy.TodLib/generated/` 下生成，提供
 `MagnetAtlas`、`AlmanacAtlas`、`AchievementsAtlas`、`CommonUIAtlas`、
-`DesktopUIAtlas`、`LandscapeUIAtlas` 六个全局 namespace：
+`DesktopUIAtlas`、`AchievementStripsAtlas` 六个全局 namespace：
 
 - 每模块一个 `Sexy::GpuTexture* Texture`，不再公开图集 `Width`、`Height`。
 - 模块内 `Sprite`、`Count` 和 `extern const Sexy::TextureRegion Images[Count]`。
 - 只有包含非 1 缩放的模块生成 `Scales`，当前为 Magnet。
 - Achievements 另外生成按数字顺序排列的 `IconCount` 和 `Icons`。
 - `Load()` 通过 `DefinitionBindAtlasPath` 绑定最终指针；`Free()` 解绑。
-  `LoadSceneAtlases(bool landscapeUI)` 加载公共模块和选定布局；
+  `LoadSceneAtlases()` 加载全部场景模块；
   `FreeSceneAtlases()` 逆序清理，未加载模块的空指针也可安全清理。
 
 `TextureSource` 仅借用 GPU 指针和采样 flags，不保存图集尺寸。

@@ -28,7 +28,6 @@ public:
     D3d9Texture* ReplaceTexture(D3d9Texture*, int, int, const void*, int, bool opaque = false);
     void ReserveStaticTextureSlots(unsigned int);
     void BindStaticTexture(D3d9Texture*, unsigned int);
-    D3d9Texture* CreateCoverageMask(int, int, std::span<const unsigned char>, int);
     D3d9Texture* CreateRenderImage(int width, int height, int pixelScale=1);
     void SetRenderImage(D3d9Texture*);
     D3d9Texture* CopyTexture(D3d9Texture* source);
@@ -49,11 +48,9 @@ public:
     bool HasCausticsCompute() const;
     bool BeginScene();
     const bool& sceneOpen;
-    void SubmitTriangles(std::span<const GpuVertex>, D3d9Texture*, bool, bool,
+    void SubmitQuads(std::span<const GpuVertex>, D3d9Texture*, bool, bool,
         GpuBlend, const GpuClip* clip = nullptr);
     void SubmitPool(D3d9Texture*, const GpuPoolParams&);
-    void SubmitCoverageTriangles(std::span<const GpuVertex>, D3d9Texture*,
-        GpuBlend, const GpuClip* clip = nullptr);
     void EndSceneAndPresent();
     bool PresentRetainedScene();
     bool ResizePresent();

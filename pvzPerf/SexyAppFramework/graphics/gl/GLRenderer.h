@@ -33,8 +33,6 @@ public:
         const void* bgra, int pitch, bool opaque = false);
     void ReserveStaticTextureSlots(unsigned int count);
     void BindStaticTexture(GLTexture* texture, unsigned int slot);
-    GLTexture* CreateCoverageMask(int width, int height,
-        std::span<const unsigned char> coverage, int pitch);
     GLTexture* CreateRenderImage(int width, int height, int pixelScale=1);
     void SetRenderImage(GLTexture* texture);
     GLTexture* CopyTexture(GLTexture* source);
@@ -57,14 +55,10 @@ public:
     bool HasCausticsCompute() const;
     bool BeginScene();
     const bool& sceneOpen;
-    void SubmitTriangles(std::span<const GpuVertex> vertices, GLTexture* texture,
-        bool linear, bool wrap, GpuBlend blend, const GpuClip* clip = nullptr);
     void SubmitQuads(std::span<const GpuVertex> vertices, GLTexture* texture,
         bool linear, bool wrap, GpuBlend blend, const GpuClip* clip = nullptr);
     void SubmitTexturedQuad(const GpuTexturedQuad&, GLTexture*, GpuBlend, const GpuClip*);
     void SubmitPool(GLTexture* texture, const GpuPoolParams& params);
-    void SubmitCoverageTriangles(std::span<const GpuVertex> vertices, GLTexture* texture,
-        GpuBlend blend, const GpuClip* clip = nullptr);
     void EndSceneAndPresent();
     bool PresentRetainedScene();
     bool ResizePresent();

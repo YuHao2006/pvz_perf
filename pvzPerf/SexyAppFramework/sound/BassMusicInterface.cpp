@@ -587,9 +587,9 @@ void Sexy::NativeMusicPlayback::SetGain(float value)
 
 void Sexy::NativeMusicPlayback::SetMasterGain(float value)
 {
-#if defined(_WIN32)
-    gBass->BASS_SetConfig(BASS_CONFIG_GVOL_MUSIC, static_cast<unsigned int>(value * 10000.0f));
-#endif
-    gBass->BASS_SetConfig(BASS_CONFIG_GVOL_STREAM, static_cast<unsigned int>(value * 10000.0f));
+    // BASS controls tracker modules (MO3) and streams (OGG) separately.
+    const auto gain = static_cast<unsigned int>(value * 10000.0f);
+    gBass->BASS_SetConfig(BASS_CONFIG_GVOL_MUSIC, gain);
+    gBass->BASS_SetConfig(BASS_CONFIG_GVOL_STREAM, gain);
 }
 #endif

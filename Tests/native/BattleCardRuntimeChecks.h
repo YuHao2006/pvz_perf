@@ -43,12 +43,9 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                         const auto effective = seed == SEED_IMITATER ? imitater : seed;
                         const float dark = packet.mActive ? 0.0f : 0.37f;
                         const int gray = packet.mActive && b.Met(effective) ? 255 : 128;
-                        if (landscape)
-                            LandscapeHud::DrawPacket(&g, 0, 0, seed, imitater, dark, gray, !conveyor, true);
-                        else {
-                            g.ClipRect(packet.mOffsetX, 0, SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT);
-                            DrawSeedPacket(&g, packet.mOffsetX, 0, seed, imitater, dark, gray, !conveyor, true);
-                        }
+                        const int x = landscape ? 0 : packet.mOffsetX;
+                        g.ClipRect(x, 0, SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT);
+                        DrawSeedPacket(&g, x, 0, seed, imitater, dark, gray, !conveyor, true);
                     } else {
                         packet.Draw(&g);
                     }

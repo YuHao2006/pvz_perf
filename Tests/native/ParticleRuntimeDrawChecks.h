@@ -48,14 +48,14 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     auto* source = &particle;
                     if (!source->mParticleEmitter->EmitterDefinition()->mImageRectCount)
                         source = holder.mParticles.DataArrayTryToGet(source->mCrossFadeParticleID);
-                    TodTriangleGroup triangles;
+                    TodQuadGroup triangles;
                     if (source && color.mAlpha > 0)
                         ParticleDrawReference::RenderParticle(&graphics, source, color, &params, &triangles, 0);
                     triangles.DrawGroup(&graphics);
                 }
                 else
                 {
-                    TodTriangleGroup triangles;
+                    TodQuadGroup triangles;
                     particle.mParticleEmitter->DrawParticle(&graphics, &particle, &triangles,
                         0);
                     triangles.DrawGroup(&graphics);
@@ -224,7 +224,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
             {
                 for (auto& emitter : rise->Emitters())
                 {
-                    TodTriangleGroup triangles;
+                    TodQuadGroup triangles;
                     for (int i = emitter.ParticleRosterCount(); i-- > 0;)
                         emitter.DrawParticle(&graphics, emitter.ParticleRosterParticleAt(i), &triangles, now);
                     triangles.DrawGroup(&graphics);

@@ -52,8 +52,6 @@ public:
     // count is the highest static symbol (0 is the reserved sentinel).
     void ReserveStaticTextureSlots(uint32_t count);
     void BindStaticTexture(D3d12Texture* texture, uint32_t staticSlot);
-    D3d12Texture* CreateCoverageMask(int width, int height,
-        std::span<const uint8_t> coverage, int rowPitch);
 
     // GPU-cleared RGBA16F, with premultiplied storage. The handle stays stable
     // when a write snapshots pixels previously sampled in the current frame.
@@ -85,13 +83,9 @@ public:
     // Selecting an image permits a batch while the window is suspended.
     bool BeginScene();
     const bool& sceneOpen;
-    void SubmitTriangles(std::span<const GpuVertex> vertices, D3d12Texture* texture,
-        bool linear, bool wrap, GpuBlend blend, const GpuClip* clip = nullptr);
-    // Four-corner strips; mixed triangles/quads retain submission order.
+    // Four-corner strips in submission order.
     void SubmitQuads(std::span<const GpuVertex> vertices, D3d12Texture* texture,
         bool linear, bool wrap, GpuBlend blend, const GpuClip* clip = nullptr);
-    void SubmitCoverageTriangles(std::span<const GpuVertex> vertices,
-        D3d12Texture* mask, GpuBlend blend, const GpuClip* clip = nullptr);
     void SubmitPool(D3d12Texture* texture, const GpuPoolParams& params);
     void EndSceneAndPresent();
     bool PresentRetainedScene();

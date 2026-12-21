@@ -613,9 +613,9 @@ void Pickup::UpdateCollected()
     {
         aDestX = 15;
         aDestY = 0;
-        if (mBoard && mApp->mLandscapeUIActive) {
+        if (mBoard && mBoard->mLandscapeHud) {
             const auto sun=LandscapeHud::SunBounds(*mBoard);
-            aDestX=sun.mX+8;aDestY=sun.mY;
+            aDestX=sun.mX+15;aDestY=sun.mY;
         } else if(mBoard) {
             aDestX+=mApp->mScreenBounds.mX-mBoard->mX;
             aDestY-=mBoard->mY;
@@ -875,7 +875,7 @@ void Pickup::Draw(Graphics* g)
         ~RestoreTranslation() { mGraphics->mTransX = mTransX; }
     } aRestoreTranslation{g, g->mTransX};
 
-    if (mIsBeingCollected && mApp->mScreenBounds.mX != 0 &&
+    if (mIsBeingCollected &&
         mApp->mDialogMap.find((int)Dialogs::DIALOG_STORE) == mApp->mDialogMap.end())
     {
         // Sun movement already targets the actual HUD in Board coordinates.
@@ -883,7 +883,9 @@ void Pickup::Draw(Graphics* g)
         const bool aOrdinaryMoney = IsMoney() &&
             mApp->mGameMode != GameMode::GAMEMODE_LIMBO_ZEN_GARDEN &&
             mApp->mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_OFF;
-        if (aOrdinaryMoney)
+        const int bankOffset = mApp->mScreenBounds.mX +
+            (mBoard && mBoard->mLandscapeHud ? LandscapeHud::CoinBankShift : 0);
+        if (aOrdinaryMoney && bankOffset != 0)
         {
             const float aFlightX = 39.0f - mOrigin.x;
             const float aFlightY = 558.0f - mOrigin.y;
@@ -892,7 +894,7 @@ void Pickup::Draw(Graphics* g)
             const float aProgress = aFlightLengthSquared > 0.0f ?
                 ClampFloat(((mX - mOrigin.x) * aFlightX +
                     (mY - mOrigin.y) * aFlightY) / aFlightLengthSquared, 0.0f, 1.0f) : 1.0f;
-            g->TranslateF(mApp->mScreenBounds.mX * aProgress, 0.0f);
+            g->TranslateF(bankOffset * aProgress, 0.0f);
         }
     }
 

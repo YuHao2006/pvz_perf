@@ -300,22 +300,8 @@ void DrawTouchGuides(Board& board, const BoardTouchContact& contact, const Sexy:
     }
 }
 
-void DrawSelectionFrame(Sexy::Graphics& graphics, const Sexy::Rect& bounds, bool native = false)
+void DrawSelectionFrame(Sexy::Graphics& graphics, const Sexy::Rect& bounds)
 {
-    if(native) {
-        // WP's native yellow/orange corner art supplies contrast without a
-        // wider solid stroke. Reposition the corners; never scale the pixels.
-        static constexpr auto first=static_cast<unsigned int>(LandscapeUIAtlas::Sprite::SELECTED_TL);
-        graphics.mColorizeImages=false;
-        for(unsigned int corner=0;corner<4;++corner) {
-            const bool right=corner&1,bottom=corner&2;
-            const int x=bounds.mX+(right?bounds.mWidth-27:-5);
-            const int y=bounds.mY+(bottom?bounds.mHeight-28:-2);
-            Sexy::DrawAtlasImage(&graphics,{LandscapeUIAtlas::Texture,0},
-                LandscapeUIAtlas::Images[first+corner],x,y);
-        }
-        return;
-    }
     // Original TV image: four 42x36 corners in a 104x144 image. Draw each
     // corner at half size on the classic HUD.
     static constexpr auto first = static_cast<unsigned int>(CommonUIAtlas::Sprite::TOUCH_FRAME_TL);
@@ -740,9 +726,6 @@ void Board::DrawTouchSelection(Sexy::Graphics* g)
         bounds = mLandscapeHud ? LandscapeHud::PacketBounds(*this,cursor.mSeedBankIndex) :
             Sexy::Rect(mApp->mScreenBounds.mX - mX + mSeedBank->mX + packet.mX + packet.mOffsetX,
             mSeedBank->mY + packet.mY - mY, packet.mWidth, packet.mHeight);
-        // Hit/slot pitch is 48, but the authored card face is 53 pixels high.
-        // Frame the full artwork so the bottom corners clear the price label.
-        if (mLandscapeHud) bounds.mHeight=53;
         conveyor=HasConveyorBeltSeedBank();
     }
     else return;
@@ -754,12 +737,12 @@ void Board::DrawTouchSelection(Sexy::Graphics* g)
         if (mLandscapeHud)
         {
             const auto bank=LandscapeHud::BankBounds(*this);
-            local.ClipRect(bank.mX,bank.mY+33,81,480);
+            local.ClipRect(LandscapeHud::ConveyorClip(bank, cursor.mSeedBankIndex));
         }
         else local.ClipRect(mApp->mScreenBounds.mX-mX+mSeedBank->mX+90,
             mSeedBank->mY-mY,501,BOARD_HEIGHT);
     }
-    DrawSelectionFrame(local, bounds, mLandscapeHud);
+    DrawSelectionFrame(local, bounds);
 }
 
 void Board::DrawFieldCardSelection(Sexy::Graphics* g, const Pickup& pickup)

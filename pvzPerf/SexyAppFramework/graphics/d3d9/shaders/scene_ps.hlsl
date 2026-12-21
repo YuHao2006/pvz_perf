@@ -143,30 +143,22 @@ float4 scenePS(float2 uv : TEXCOORD0, float4 rect : TEXCOORD1,
     bool hasFilter = data.flags.w != 0.0 || sandStraight;
     bool filtered = false;
     bool straightResult = false;
-    if (modes.x == 0.0) {
-        if (premultipliedOutput) {
-            if (hasFilter) {
-                filtered = true;
-                straightResult = independent;
-            } else if (independent && generated) {
-                filtered = true;
-                straightResult = true;
-            } else if (!independent && !generated && linearSampling) {
-                filtered = true;
-            }
-        } else if (hasFilter) {
+    if (premultipliedOutput) {
+        if (hasFilter) {
             filtered = true;
-            straightResult = !generated && !filteredPremult;
+            straightResult = independent;
+        } else if (independent && generated) {
+            filtered = true;
+            straightResult = true;
+        } else if (!independent && !generated && linearSampling) {
+            filtered = true;
         }
+    } else if (hasFilter) {
+        filtered = true;
+        straightResult = !generated && !filteredPremult;
     }
     float4 source = sampleSource(uv, filtered, straightResult, data);
     if (!filtered && data.flags.y != 0.0) source.a = 1.0;
-    if (modes.x != 0.0) {
-        float cover = toBytes(source).r;
-        float alpha = toBytes(color).a;
-        source = float4(color.rgb, floor((cover + 1.0) * alpha / 256.0) / 255.0);
-        return premultipliedOutput ? float4(source.rgb * source.a, source.a) : source;
-    }
     if (premultipliedOutput) {
         if (independent || (!filtered && !generated)) source.rgb *= source.a;
         return float4(source.rgb * color.rgb * color.a, source.a * color.a);

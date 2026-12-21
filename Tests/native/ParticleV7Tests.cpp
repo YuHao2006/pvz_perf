@@ -80,9 +80,15 @@ void TodScaleRotateTransformMatrix(Sexy::SexyMatrix3&, float, float, float, floa
 {
     throw std::runtime_error("unexpected rendering");
 }
-TodTriangleGroup::TodTriangleGroup() {}
-void TodTriangleGroup::DrawGroup(Sexy::Graphics*) { throw std::runtime_error("unexpected rendering"); }
-void TodTriangleGroup::AddTriangle(Sexy::Graphics*, const Sexy::TextureSource&,
+#if defined(PVZ_VULKAN_RECTANGLES)
+void Sexy::RenderInterface::DrawRectangle(GpuRectangle&, const TextureSource&, const Rect*, const Color&, int, bool)
+{
+    throw std::runtime_error("unexpected rendering");
+}
+#endif
+TodQuadGroup::TodQuadGroup() {}
+void TodQuadGroup::DrawGroup(Sexy::Graphics*) { throw std::runtime_error("unexpected rendering"); }
+void TodQuadGroup::AddQuad(Sexy::Graphics*, const Sexy::TextureSource&,
     const Sexy::SexyMatrix3&, const Sexy::Rect&, const Sexy::Color&, int, const Sexy::TextureRegion&, float, float)
 {
     throw std::runtime_error("unexpected rendering");

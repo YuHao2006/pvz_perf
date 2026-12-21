@@ -35,7 +35,6 @@ class WebGPURenderer final
                                   bool opaque = false);
     void ReserveStaticTextureSlots(unsigned int count);
     void BindStaticTexture(WebGPUTexture *texture, unsigned int slot);
-    WebGPUTexture *CreateCoverageMask(int width, int height, std::span<const unsigned char> coverage, int pitch);
     WebGPUTexture *CreateRenderImage(int width, int height, int pixelScale=1);
     void SetRenderImage(WebGPUTexture *texture);
     WebGPUTexture* CopyTexture(WebGPUTexture* source);
@@ -57,14 +56,10 @@ class WebGPURenderer final
     bool HasCausticsCompute() const;
     bool BeginScene();
     const bool &sceneOpen;
-    void SubmitTriangles(std::span<const GpuVertex> vertices, WebGPUTexture *texture, bool linear, bool wrap,
-                         GpuBlend blend, const GpuClip *clip = nullptr);
     void SubmitQuads(std::span<const GpuVertex> vertices, WebGPUTexture *texture, bool linear, bool wrap,
                      GpuBlend blend, const GpuClip *clip = nullptr);
     void SubmitTexturedQuad(const GpuTexturedQuad&, WebGPUTexture*, GpuBlend, const GpuClip*);
     void SubmitPool(WebGPUTexture *texture, const GpuPoolParams &params);
-    void SubmitCoverageTriangles(std::span<const GpuVertex> vertices, WebGPUTexture *texture, GpuBlend blend,
-                                 const GpuClip *clip = nullptr);
     void EndSceneAndPresent();
     bool PresentRetainedScene();
     bool ResizePresent();

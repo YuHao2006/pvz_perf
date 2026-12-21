@@ -3,17 +3,16 @@
 #include <array>
 namespace SceneAtlasBindings {
 struct Extent { const char* image; unsigned width,height; };
-inline constexpr std::array<Extent, 7> Extents{{
+inline constexpr std::array<Extent, 6> Extents{{
     {"compiled/atlases/magnet_items.atlas.png", 213u, 587u},
     {"compiled/atlases/almanac_ui.atlas.png", 1515u, 1084u},
     {"compiled/atlases/achievements_ui.atlas.png", 629u, 214u},
     {"compiled/atlases/achievement_strips.atlas.png", 1402u, 1362u},
     {"compiled/atlases/desktop_ui.atlas.png", 535u, 515u},
-    {"compiled/atlases/landscape_ui.atlas.png", 1120u, 734u},
     {"compiled/atlases/common_ui.atlas.png", 539u, 786u},
 }};
 struct Sheet { const char* image; const char* source; unsigned x,y,width,height; const char* rgbaSha256; };
-inline constexpr std::array<Sheet, 143> Sheets{{
+inline constexpr std::array<Sheet, 113> Sheets{{
     {"compiled/atlases/magnet_items.atlas.png", "scene:particles/zombiepogo", 1u, 1u, 132u, 86u, "f1e0c81d6be207adbcd80ec25f95057df85d0a05d68d8720ad13788677d8f20b"},
     {"compiled/atlases/magnet_items.atlas.png", "scene:reanim/coin_gold_dollar", 79u, 138u, 45u, 45u, "6969fcb0dc86e13dbe928d3f2ba03d34c75e79b6fa75a7be6d981c3670a9740f"},
     {"compiled/atlases/magnet_items.atlas.png", "scene:reanim/coin_silver_dollar", 79u, 185u, 43u, 40u, "b040386f52173dc6e1267c254595b7b0350a3ae4645f0b43c0d37b3e303762ce"},
@@ -94,36 +93,6 @@ inline constexpr std::array<Sheet, 143> Sheets{{
     {"compiled/atlases/desktop_ui.atlas.png", "scene:images/seedchooser_background", 1u, 1u, 465u, 513u, "35332ba368a8207a69a241510595870f850160f4821d7ce60dad07328f1ef871"},
     {"compiled/atlases/desktop_ui.atlas.png", "scene:images/seedchooser_imitateraddon", 468u, 1u, 66u, 93u, "28a010bf56187fae563a88ac2825ecfeae778f1298e24e3fe390bea813f2edb5"},
     {"compiled/atlases/desktop_ui.atlas.png", "scene:images/seedpacketsilhouette", 468u, 96u, 50u, 70u, "d82939749c2d7b18be9a4290dff2b7a0876517133bcdc8ab54a8106931acd3b6"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/almanac.png", 1u, 692u, 123u, 38u, "96ca87a5cb9bd68f45c411daf298725adfc5e0b8e5d665b968d64862b9d1fe29"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/almanac_down.png", 126u, 692u, 123u, 38u, "a899264815a7cf1d72a3f80d5c81f0b2d271372f9e5802d4efe93eaeb84625b5"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/belt.png", 1036u, 483u, 83u, 165u, "ae2d5f984ba2c4682a69af8eb43e35786ec8f27665509d6960f11ac3cb7d0116"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/belt_backdrop.png", 1026u, 1u, 93u, 480u, "0bdf874ff5f8318d73c4cfadd918db217a5917682ac3fdb848f2568ca1fabdf8"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/cards.png", 1u, 1u, 324u, 689u, "f9e5622e81deff6a683d87f96d7998a48ddfbede956eae801495a872674cf2a5"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/chooser_bottom.png", 653u, 505u, 371u, 24u, "51b9ab4a8d582736ab4abe4697a3e251befd5c3b2b492b4d2ab022b71ec08c05"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/chooser_middle_tiled.png", 653u, 1u, 371u, 456u, "451e1502ea9e0bfea9b3f3b4fe4c88316bef4efb8725a2efceb100d87de1e929"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/chooser_top.png", 653u, 459u, 371u, 44u, "5b3ecd2b47db0a68fd6607459757643a1eb8cf3ef907dd718ffcd82f54f4a5ba"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/flash.png", 738u, 680u, 81u, 53u, "c2aa7fce750fb15f337f8e263f20b1034037985be4c435f2efbb988436a06831"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/gray_tab.png", 1086u, 650u, 33u, 20u, "9b418bf4932616db5468e61d58d57fd7bdc5c1096e8fac174b3e92c68425aae7"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/green_tab.png", 1051u, 650u, 33u, 20u, "d998bea6c1cd51f883c241f0d58d7ca2cc551b468f4ddd2e98b775202bcb0abd"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/imitater.png", 327u, 1u, 324u, 689u, "188f16b0337febd56acc966dedbca38968f1999f71698f4b8d66684108dc094e"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/imitater_addon.png", 653u, 531u, 107u, 84u, "957cae44949e13baf7f537d7d2755cc6955dfec9c007b4fcdff48753ba3d51f5"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/play.png", 653u, 617u, 101u, 54u, "1c62d4f37f4fe1dfaf2692c293a9125ada6326f26c3d2d286cf885be5da7a940"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/play_disabled.png", 924u, 679u, 101u, 54u, "c1649512e99bb3075b365569d46c76bac0bac2982835acb00faab3d043fcca4b"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/play_down.png", 821u, 679u, 101u, 54u, "871ebdf1e416a73b0d496c6116ea43cf15ee02e553e3e4e858c81d2e34dc87a4"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/purple_tab.png", 501u, 692u, 33u, 20u, "18f8f189701b310451f19c8a260130655fa7c2fed32a62ae9309a332443ce05c"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/selected_packet.png", 1027u, 673u, 92u, 60u, "9740fde075422afbc5c9939de36a943ac9517ebcc26d8eefad3cecb30201c89e"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/shop.png", 251u, 692u, 123u, 38u, "96ca87a5cb9bd68f45c411daf298725adfc5e0b8e5d665b968d64862b9d1fe29"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/shop_down.png", 376u, 692u, 123u, 38u, "a899264815a7cf1d72a3f80d5c81f0b2d271372f9e5802d4efe93eaeb84625b5"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/shovel.png", 843u, 641u, 78u, 30u, "b4655ffca3f2f52f4b65699ba02306d131916825a3e39e2ac4a89b40ab45c402"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/shovelbank.png", 569u, 692u, 84u, 41u, "6bc391e3fe9cfe3537ec96a94ad5c36bafef2cdabc4dfea61cac06e5ba1d33b7"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/silhouette.png", 928u, 586u, 83u, 51u, "4108dffec238fc4793ae6189b6df0ae2413c9939f7091256c016a37fa1dcbeb0"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/special_aquarium.png", 655u, 680u, 81u, 53u, "8870ca9a76f0cf5e8a3b80ca30a1bb62e77137979d066b6fa16a9ef629704b27"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/special_crater.png", 762u, 531u, 81u, 53u, "3895eca65e85193898db09883d43754446e0f5843bbc0071bd344a0a08a688b7"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/special_diamond.png", 845u, 531u, 81u, 53u, "babaaab942459a80daf6a0edd5568f5dbb6c71c9655cba6ef81b90efd3e69e03"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/special_shuffle.png", 928u, 531u, 81u, 53u, "792e49da06be1285e934798c7a976df5d33e48267ad35372d2a136af2eddec59"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/special_sun.png", 762u, 586u, 81u, 53u, "3e7c8a875d096dae0e48c6cd80199420a219d5e3690968cd8f2a596c20ec0975"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/special_trophy.png", 845u, 586u, 81u, 53u, "e7259dc98f3aab4773bae8817d243f2adb296f3825b8ed04a1951cbd2b7e1f48"},
-    {"compiled/atlases/landscape_ui.atlas.png", "scene:images/landscape_ui/sunbank.png", 756u, 641u, 85u, 31u, "7a957f2bb43346755ffdffb51076ac15b28594041a35b4e92e5e8cfae29c933e"},
     {"compiled/atlases/common_ui.atlas.png", "scene:images/button_down_left", 284u, 571u, 36u, 46u, "ec85dc6a2e965127005bce1ed49d6e2617c5990839f6537bcbc930c52a652583"},
     {"compiled/atlases/common_ui.atlas.png", "scene:images/button_down_middle", 232u, 643u, 46u, 46u, "09664fee2b58a045d9f1f6ca22180ce2dce32f5582150e3cabe727eb1d71d921"},
     {"compiled/atlases/common_ui.atlas.png", "scene:images/button_down_right", 345u, 616u, 35u, 46u, "a569e2ad4c4cab5b13da15186335b083b0445acb2bb561e8ea2233b3957ab66e"},

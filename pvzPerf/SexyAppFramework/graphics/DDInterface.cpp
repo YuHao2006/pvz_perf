@@ -187,7 +187,8 @@ int DDInterface::Init(NativeWindowHandle theWindow, bool isWindowed)
 #endif
     mApp->mLandscapeUIActive=SelectLandscapeUI(mApp->mLandscapeUI,mobile,client.width,client.height);
     auto viewport = GameViewport::Fit(client.width,client.height);
-    if(mApp->mLandscapeUIActive && viewport.width<890)viewport=GameViewport::Fit(890,600);
+    if (mApp->mLandscapeUIActive && viewport.width < GameViewport::LandscapeMinimumWidth)
+        viewport = GameViewport::Fit(GameViewport::LandscapeMinimumWidth, 600);
     mWidth = viewport.width;
     mHeight = viewport.height;
     mAspect = Ratio(mWidth, mHeight);
@@ -248,7 +249,8 @@ int DDInterface::ResizePreparedPresent()
     if(mApp->mPhysMinimized || width<=0 || height<=0) return RESULT_DEFERRED;
     if (!mRenderInterface->ResizePresent(width,height)) return RESULT_DEFERRED;
     auto viewport = GameViewport::Fit(width,height);
-    if(mApp->mLandscapeUIActive && viewport.width<890)viewport=GameViewport::Fit(890,600);
+    if (mApp->mLandscapeUIActive && viewport.width < GameViewport::LandscapeMinimumWidth)
+        viewport = GameViewport::Fit(GameViewport::LandscapeMinimumWidth, 600);
     if (viewport.width != mWidth || viewport.height != mHeight) {
         mRenderInterface->ResizeScene(viewport.width, viewport.height);
         mWidth = viewport.width;

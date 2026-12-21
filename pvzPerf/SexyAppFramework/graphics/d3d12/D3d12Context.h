@@ -19,6 +19,7 @@ namespace Sexy {
 class D3d12Context {
 public:
     RenderResolution resolution;
+    bool customScale = false;
     D3d12Context(NativeWindowHandle hwnd, bool validation, bool hdr = false);
     ~D3d12Context();
     D3d12Context(const D3d12Context&) = delete;
@@ -35,7 +36,7 @@ public:
     void SubmitAndWait();
     // Requires BeginCommands(). Transitions PRESENT -> RENDER_TARGET; nullptr
     // means presentation is suspended. No viewport, RTV binding, or clear is set.
-    ID3D12Resource* BeginPresent();
+    ID3D12Resource* BeginPresent(bool copy = false);
     ID3D12Resource* BackBuffer() const noexcept;
     std::uint64_t BackBufferRtv() const noexcept;
     // Transitions back, closes, executes, signals its fence, then presents

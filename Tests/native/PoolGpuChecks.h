@@ -52,19 +52,19 @@ inline GpuPoolParams Parameters(std::uint32_t counter, std::uint32_t layer,
     return p;
 }
 
-inline std::array<GpuVertex, 450> LegacyVertices(
+inline std::array<GpuVertex, 300> LegacyVertices(
     const GpuPoolParams& p, std::uint32_t slot, bool destinationClip = true)
 {
     // Intentionally independent of GpuPoolVertices/GpuPoolIndices: an incorrect
     // shared grid, winding, edge classification or phase must fail this oracle.
     constexpr double pi = 3.141592653589793;
-    constexpr int dx[]{0, 0, 1, 0, 1, 1};
-    constexpr int dy[]{0, 1, 1, 0, 1, 0};
-    std::array<GpuVertex, 450> vertices{};
+    constexpr int dx[]{0, 1, 0, 1};
+    constexpr int dy[]{1, 1, 0, 0};
+    std::array<GpuVertex, 300> vertices{};
     int next = 0;
     for (int x = 0; x < 15; ++x)
         for (int y = 0; y < 5; ++y)
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 4; ++i)
             {
                 const int ix = x + dx[i], iy = y + dy[i];
                 const float baseU = ix / 15.0f, baseV = iy / 5.0f;
@@ -131,11 +131,10 @@ void Rectangle(Renderer& renderer, Texture* texture, float x, float y,
         return GpuVertex{px, py, tint[0], tint[1], tint[2], tint[3],
             u, v, slot, sampler};
     };
-    const std::array<GpuVertex, 6> vertices{
-        vertex(x, y, 0, 0), vertex(x + w, y, 1, 0),
-        vertex(x + w, y + h, 1, 1), vertex(x, y, 0, 0),
-        vertex(x + w, y + h, 1, 1), vertex(x, y + h, 0, 1)};
-    renderer.SubmitTriangles(vertices, texture, linear, false, blend);
+    const std::array<GpuVertex, 4> vertices{
+        vertex(x + w, y, 1, 0), vertex(x + w, y + h, 1, 1),
+        vertex(x, y, 0, 0), vertex(x, y + h, 0, 1)};
+    renderer.SubmitQuads(vertices, texture, linear, false, blend);
 }
 
 template<class Renderer, class Texture>
@@ -149,7 +148,7 @@ void Pool(Renderer& renderer, Texture* texture, const GpuPoolParams& p, bool gpu
         for (auto& vertex : vertices) { vertex.u += offsetU; vertex.v += offsetV; }
         // Legacy backends fade through vertex alpha; Vulkan now crops in the
         // translated destination space, using the independent triangle scissor.
-        renderer.SubmitTriangles(vertices, texture, (p.sampler & 1u) != 0,
+        renderer.SubmitQuads(vertices, texture, (p.sampler & 1u) != 0,
             (p.sampler & 2u) != 0, p.blend, destinationClip ? &p.clip : nullptr);
     }
 }

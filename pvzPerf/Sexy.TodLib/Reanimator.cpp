@@ -1095,20 +1095,8 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
             return false;
     }
     ReanimatorTransform aTransform;
-    const auto now = mStartTimeNs + mFrameAgeNs;
-#if defined(PVZ_VULKAN_RECTANGLES)
-    const bool instance = aHasImage && g->mDestImage &&
-        g->mDestImage == gSexyAppBase->mDDInterface->mScreenImage &&
-        g->mDestImage->mRenderOwner->mTransformStack.empty();
-    const bool blending = aTrackInstance->mBlendEndTimeNs && aTrackInstance->mBlendEndTimeNs > now;
-    if (instance && !blending)
-        aTransform.mAlpha = FloatLerp(aBefore.mAlpha,aAfter.mAlpha,theFrameTime->mFraction);
-    else
-#endif
-    {
-        InterpolatePose(aTransform, aBefore, aAfter, theFrameTime->mFraction);
-        ApplyActiveBlend(aTransform, *aTrackInstance, now);
-    }
+    InterpolatePose(aTransform, aBefore, aAfter, theFrameTime->mFraction);
+    ApplyActiveBlend(aTransform, *aTrackInstance, mStartTimeNs + mFrameAgeNs);
 
 	Color aColor = aTrackInstance->mTrackColor;
 	if (!aTrackInstance->mIgnoreColorOverride)  // 除非轨道无视动画的覆写颜色
@@ -1185,8 +1173,14 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 		return true;
 	}
 
+    const auto& overlay = mOverlayMatrix;
+    const float drawOffsetX = aTrackInstance->mShakeX + g->mTransX - 0.5f;
+    const float drawOffsetY = aTrackInstance->mShakeY + g->mTransY - 0.5f;
     SexyMatrix3 aMatrix;
 #if defined(PVZ_VULKAN_RECTANGLES)
+    const bool instance = aHasImage && g->mDestImage &&
+        g->mDestImage == gSexyAppBase->mDDInterface->mScreenImage &&
+        g->mDestImage->mRenderOwner->mTransformStack.empty();
     if (!instance)
 #endif
     {
@@ -1194,7 +1188,6 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
         MatrixFromTransform(aTransform, local);
         const float tx = local.m00 * offsetX + local.m01 * offsetY + local.m02;
         const float ty = local.m10 * offsetX + local.m11 * offsetY + local.m12;
-        const auto& overlay = mOverlayMatrix;
         aMatrix.m00 = overlay.m00 * local.m00 + overlay.m01 * local.m10;
         aMatrix.m01 = overlay.m00 * local.m01 + overlay.m01 * local.m11;
         aMatrix.m02 = overlay.m00 * tx + overlay.m01 * ty + overlay.m02;
@@ -1204,7 +1197,7 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
         aMatrix.m20 = overlay.m20 * local.m00 + overlay.m21 * local.m10;
         aMatrix.m21 = overlay.m20 * local.m01 + overlay.m21 * local.m11;
         aMatrix.m22 = overlay.m20 * tx + overlay.m21 * ty + overlay.m22;
-        SexyMatrix3Translation(aMatrix, aTrackInstance->mShakeX + g->mTransX - 0.5f, aTrackInstance->mShakeY + g->mTransY - 0.5f);  // 轨道震动及 g 的影响
+        SexyMatrix3Translation(aMatrix, drawOffsetX, drawOffsetY);  // 轨道震动及 g 的影响
     }
 
 	if (aHasImage)
@@ -1236,16 +1229,15 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
         GpuRectangle rectangle;
         if (instance)
         {
-            const auto pose = [](const auto& key) -> RectanglePose {
-                return {key.mTransX,key.mTransY,key.mSkewX,key.mSkewY,key.mScaleX,key.mScaleY};
-            };
-            // Interrupted blends carry a sampled pose, including half-turn angle corrections.
-            rectangle.before = blending ? pose(aTransform) : pose(aBefore);
-            rectangle.after = blending ? rectangle.before : pose(aAfter);
-            rectangle.fraction = blending ? 0.0f : theFrameTime->mFraction;
-            const auto& m = mOverlayMatrix;
-            rectangle.parent = {m.m00,m.m01,m.m02,aTrackInstance->mShakeX + g->mTransX - 0.5f,
-                                m.m10,m.m11,m.m12,aTrackInstance->mShakeY + g->mTransY - 0.5f};
+            // Fold the track translation into screen space. Crop offsets stay
+            // local so they rotate and scale around the authored origin.
+            const float x = overlay.m00 * aTransform.mTransX + overlay.m01 * aTransform.mTransY + overlay.m02 + drawOffsetX;
+            const float y = overlay.m10 * aTransform.mTransX + overlay.m11 * aTransform.mTransY + overlay.m12 + drawOffsetY;
+            rectangle.pose = {x, y, aTransform.mSkewX, aTransform.mSkewY, aTransform.mScaleX, aTransform.mScaleY};
+            rectangle.xx = overlay.m00;
+            rectangle.xy = overlay.m01;
+            rectangle.yx = overlay.m10;
+            rectangle.yy = overlay.m11;
             rectangle.region = aSrcRect;
             rectangle.left = offsetX;
             rectangle.top = offsetY;

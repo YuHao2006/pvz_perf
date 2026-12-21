@@ -96,8 +96,8 @@ bool D3d9Context::RecreateSwapchain()
         throw std::runtime_error("Cannot read Direct3D9 window extent");
     if (surfaceSuspended || IsIconic(impl_->window) || bounds.right <= 0 || bounds.bottom <= 0)
         return false;
-    const unsigned int w = bounds.right, h = bounds.bottom;
-    if (impl_->swapchain && width == w && height == h &&
+    const auto [w, h] = resolution.OutputPixels(bounds.right, bounds.bottom);
+    if (impl_->swapchain && width == unsigned(w) && height == unsigned(h) &&
         impl_->intervalImmediate == tearingEnabled) return true;
     D3DPRESENT_PARAMETERS parameters{};
     parameters.BackBufferWidth = w; parameters.BackBufferHeight = h;

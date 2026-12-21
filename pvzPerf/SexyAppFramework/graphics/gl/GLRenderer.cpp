@@ -59,7 +59,7 @@ void GLRenderer::Impl::AllocateStorage(GLTexture& texture, int w, int h, unsigne
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     glTexImage2D(GL_TEXTURE_2D, 0, format, w, h, 0,
-        format == GL_R8 ? GL_RED : GL_RGBA,
+        GL_RGBA,
         (format == GL_RGBA16F || format == GL_RGBA32F) ? GL_FLOAT : GL_UNSIGNED_BYTE, nullptr);
     GL3::CheckError("Allocate OpenGL image");
 }
@@ -91,7 +91,7 @@ GLTexture* GLRenderer::Impl::Allocate(int w, int h, unsigned int format,
 void GLRenderer::Impl::Upload(GLTexture* texture, const void* data, int pitch,
     unsigned int format)
 {
-    const int bytes = format == GL_RED ? 1 : 4;
+    const int bytes = 4;
     if (!data || pitch < static_cast<long long>(texture->width) * bytes)
         throw std::invalid_argument("Invalid OpenGL texture upload");
 #if !defined(PVZ_GPU_WEBGL)
@@ -244,7 +244,6 @@ void GLRenderer::Impl::Flush()
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
         vertices.data(), GL_STREAM_DRAW);
     glActiveTexture(GL_TEXTURE0);
-    int sceneCoverage=-1;
     unsigned int currentProgram=0;
     unsigned int configuredPrograms=0;
     size_t vertexBase = 0;
@@ -290,26 +289,18 @@ void GLRenderer::Impl::Flush()
                     GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             }
         }
-        if(!batch.sprite && sceneCoverage!=int(batch.coverage)){
-            glUniform1i(sceneUniforms[uCoverageInput],batch.coverage);
-            sceneCoverage=int(batch.coverage);
-        }
-        if (batch.quads) {
-            for (size_t offset = 0; offset < batch.count;) {
-                const size_t first = batch.first + offset;
-                if (first - vertexBase >= QuadIndexWindowVertices) {
-                    VertexBase(first);
-                    vertexBase = first;
-                }
-                const size_t relative = first - vertexBase;
-                const size_t count = std::min(QuadIndexWindowVertices - relative, batch.count - offset);
-                const size_t indexOffset = relative / 4 * 6 * sizeof(unsigned short);
-                glDrawElements(GL_TRIANGLES, static_cast<int>(count / 4 * 6), GL_UNSIGNED_SHORT,
-                    reinterpret_cast<const void*>(indexOffset));
-                offset += count;
+        for (size_t offset = 0; offset < batch.count;) {
+            const size_t first = batch.first + offset;
+            if (first - vertexBase >= QuadIndexWindowVertices) {
+                VertexBase(first);
+                vertexBase = first;
             }
-        } else {
-            glDrawArrays(GL_TRIANGLES, static_cast<int>(batch.first - vertexBase), static_cast<int>(batch.count));
+            const size_t relative = first - vertexBase;
+            const size_t count = std::min(QuadIndexWindowVertices - relative, batch.count - offset);
+            const size_t indexOffset = relative / 4 * 6 * sizeof(unsigned short);
+            glDrawElements(GL_TRIANGLES, static_cast<int>(count / 4 * 6), GL_UNSIGNED_SHORT,
+                reinterpret_cast<const void*>(indexOffset));
+            offset += count;
         }
         previousBatch=&batch;
     }
@@ -342,9 +333,9 @@ void GLRenderer::Impl::Snapshot(const GLTexture& original, GLTexture& result)
 }
 template<bool DirectQuad>
 void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* source,
-    GpuBlend blend, const GpuClip* requested, bool coverage, bool quads, const GpuTexturedQuad* quad)
+    GpuBlend blend, const GpuClip* requested, const GpuTexturedQuad* quad)
 {
-    const size_t primitiveSize=quads?4:3;
+    constexpr size_t primitiveSize = 4;
     const size_t inputCount = DirectQuad ? 4 : input.size();
     if (!open || inputCount % primitiveSize)
         throw std::logic_error("OpenGL submission requires an open scene and complete primitive list");
@@ -383,12 +374,12 @@ void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* sourc
         constexpr unsigned int complexSampling = 0x80000000U |
             GpuVertex::kIndependentColorFilter | GpuVertex::kColorFilterMask |
             GpuVertex::kAlphaEdgeFilter;
-        const bool sprite=!coverage && !target->render && !image->render &&
+        const bool sprite=!target->render && !image->render &&
             (sourceSlot&complexSampling)==0;
         const bool mixed=GLPlatform::MixedSprites && sprite && blend!=GpuBlend::Opaque;
         const GpuBlend batchBlend=mixed?GpuBlend::Normal:blend;
-        const auto triangleSampler=coverage?0:(DirectQuad ? quad->sampler : input[index].sampler);
-        const unsigned int sampler=sprite?triangleSampler:0;
+        const auto quadSampler=DirectQuad ? quad->sampler : input[index].sampler;
+        const unsigned int sampler=sprite?quadSampler:0;
         // Resolve texture/sampling and batch identity once for an adjacent run,
         // rather than repeating all bookkeeping for both triangles of every quad.
         // Only provoking metadata controls a triangle; UV and color stay per vertex.
@@ -396,12 +387,8 @@ void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* sourc
         size_t end=index+primitiveSize;
         if constexpr (!DirectQuad)
             while(end<inputCount && input[end].slot==sourceSlot &&
-                  (coverage || input[end].sampler==triangleSampler)) end+=primitiveSize;
+                  input[end].sampler==quadSampler) end+=primitiveSize;
         const size_t count=end-index;
-        // Align quad runs to the fixed index pattern even after plain triangles.
-        // The pad is outside every batch's draw range.
-        if (quads && vertices.size() % 4 != 0)
-            vertices.resize((vertices.size() + 3) & ~size_t(3));
         const size_t first=vertices.size();
         if constexpr (DirectQuad) {
             if (vertices.capacity() - first < 4)
@@ -415,23 +402,21 @@ void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* sourc
             // vertices' metadata is unobserved; preserve their position/color/UV.
             for(size_t offset=0;offset<count;offset+=primitiveSize) {
                 output[offset+2].slot=slot;
-                output[offset+2].sampler=triangleSampler;
-                if(quads) {
-                    output[offset+3].slot=slot;
-                    output[offset+3].sampler=triangleSampler;
-                }
+                output[offset+2].sampler=quadSampler;
+                output[offset+3].slot=slot;
+                output[offset+3].sampler=quadSampler;
             }
         }
         const auto sameClip = [](const GpuClip& a, const GpuClip& b) {
             return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
         };
         if (!batches.empty() && batches.back().texture == native &&
-            batches.back().blend == batchBlend && batches.back().coverage == coverage &&
+            batches.back().blend == batchBlend &&
             batches.back().sprite == sprite && batches.back().mixed == mixed &&
-            batches.back().quads == quads && batches.back().sampler == sampler &&
+            batches.back().sampler == sampler &&
             sameClip(batches.back().clip, clip))
             batches.back().count += count;
-        else batches.push_back({native, first, count, batchBlend, clip, coverage, sprite, mixed, quads, sampler});
+        else batches.push_back({native, first, count, batchBlend, clip, sprite, mixed, sampler});
         index=end;
     }
 }
@@ -464,7 +449,7 @@ void GLRenderer::PrepareLoadingPipelines()
     s.imageProgram = s.Program(QuadVertexShader(), ImageFragmentShader());
     s.fontProgram = s.Program(QuadVertexShader(), FontFragmentShader());
     s.presentProgram = s.Program(QuadVertexShader(), PresentFragmentShader());
-    static constexpr std::array names{"targetExtent","image","premultipliedOutput","coverageInput",
+    static constexpr std::array names{"targetExtent","image","premultipliedOutput",
         "sourceImage","alphaImage","sourceRect","alphaRect","sourceSlot",
         "operation","rectangle","tint","packedColor","causticU0","causticU1","causticV1","colorOnly",
         "samplingFlags","forceWhite","xRanges","yRanges","xTaps","yTaps",
@@ -479,8 +464,8 @@ void GLRenderer::PrepareLoadingPipelines()
     cache(s.imageProgram,s.imageUniforms);
     cache(s.fontProgram,s.fontUniforms);cache(s.presentProgram,s.presentUniforms);
     s.poolProgram = s.Program(PoolVertexShader(), SceneFragmentShader());
-    static constexpr std::array poolNames{"targetExtent","image","premultipliedOutput","coverageInput",
-        "poolSize","poolTranslation","waveTime","poolClip","poolLayer","poolNight","poolSlot","poolSampler"};
+    static constexpr std::array poolNames{"targetExtent","image","premultipliedOutput",
+        "poolSize","poolTranslation","waveTime","poolLayer","poolNight","poolSlot","poolSampler"};
     for (size_t i=0;i<poolNames.size();++i)
         s.poolUniforms[i]=glGetUniformLocation(s.poolProgram,poolNames[i]);
     glGenVertexArrays(1,&s.poolVao); glBindVertexArray(s.poolVao);
@@ -564,16 +549,6 @@ GLTexture* GLRenderer::ReplaceTexture(GLTexture* old, int w, int h,
     DestroyTexture(old);
     return next;
 }
-GLTexture* GLRenderer::CreateCoverageMask(int w, int h,
-    std::span<const unsigned char> coverage, int pitch)
-{
-    if (pitch < w || coverage.size() < size_t(pitch) * (h - 1) + w)
-        throw std::invalid_argument("Incomplete OpenGL coverage mask");
-    auto* image = impl_->Allocate(w, h, GL_R8, true);
-    try { impl_->Upload(image, coverage.data(), pitch, GL_RED); }
-    catch (...) { DestroyTexture(image); throw; }
-    return image;
-}
 GLTexture* GLRenderer::CreateRenderImage(int w, int h, int pixelScale)
 {
     if((pixelScale!=1 && pixelScale!=2 && pixelScale!=4) || w<=0 || h<=0 ||
@@ -649,20 +624,15 @@ bool GLRenderer::BeginScene()
     s.BindTarget();
     return true;
 }
-void GLRenderer::SubmitTriangles(std::span<const GpuVertex> vertices,
-    GLTexture* texture, bool, bool, GpuBlend blend, const GpuClip* clip)
-{
-    impl_->Submit(vertices, texture, blend, clip, false);
-}
 void GLRenderer::SubmitQuads(std::span<const GpuVertex> vertices,
     GLTexture* texture, bool, bool, GpuBlend blend, const GpuClip* clip)
 {
-    impl_->Submit(vertices,texture,blend,clip,false,true);
+    impl_->Submit(vertices,texture,blend,clip);
 }
 void GLRenderer::SubmitTexturedQuad(const GpuTexturedQuad& quad, GLTexture* texture,
     GpuBlend blend, const GpuClip* clip)
 {
-    impl_->Submit<true>({},texture,blend,clip,false,true,&quad);
+    impl_->Submit<true>({},texture,blend,clip,&quad);
 }
 void GLRenderer::SubmitPool(GLTexture* texture,const GpuPoolParams& params)
 {
@@ -674,6 +644,9 @@ void GLRenderer::SubmitPool(GLTexture* texture,const GpuPoolParams& params)
         throw std::invalid_argument("Invalid OpenGL pool layer/sampler/blend");
     s.Flush();
     auto* target=s.selected ? s.selected : s.scene;
+    const auto clip = params.Scissor(s.selected ? target->drawingWidth : s.width,
+        s.selected ? target->drawingHeight : s.height, target->width, target->height);
+    if (clip.width <= 0 || clip.height <= 0) return;
     GLTexture feedback;
     if (texture==target) {
         s.Snapshot(*texture,feedback);
@@ -682,18 +655,17 @@ void GLRenderer::SubmitPool(GLTexture* texture,const GpuPoolParams& params)
     glBindVertexArray(s.poolVao); glUseProgram(s.poolProgram);
     const auto& u=s.poolUniforms;
     glUniform2f(u[0],float(s.selected?target->drawingWidth:s.width),float(s.selected?target->drawingHeight:s.height));
-    glUniform1i(u[1],0); glUniform1i(u[2],target->render); glUniform1i(u[3],0);
-    glUniform2f(u[4],params.width,params.height);
-    glUniform2f(u[5],params.transX,params.transY);
-    glUniform4f(u[6],params.time1,params.time2,params.time3,params.time5);
-    glUniform4f(u[7],float(params.clip.x),float(params.clip.y),
-        float(double(params.clip.x)+params.clip.width),float(double(params.clip.y)+params.clip.height));
-    glUniform1ui(u[8],params.layer); glUniform1ui(u[9],params.night);
-    glUniform1ui(u[10],texture->slot|texture->flags|params.samplingFlags);
-    glUniform1ui(u[11],params.sampler);
+    glUniform1i(u[1],0); glUniform1i(u[2],target->render);
+    glUniform2f(u[3],params.width,params.height);
+    glUniform2f(u[4],params.transX,params.transY);
+    glUniform4f(u[5],params.time1,params.time2,params.time3,params.time5);
+    glUniform1ui(u[6],params.layer); glUniform1ui(u[7],params.night);
+    glUniform1ui(u[8],texture->slot|texture->flags|params.samplingFlags);
+    glUniform1ui(u[9],params.sampler);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D,feedback.image ? feedback.image : texture->image);
-    glDisable(GL_SCISSOR_TEST);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(clip.x, clip.y, clip.width, clip.height);
     if (params.blend==GpuBlend::Opaque) glDisable(GL_BLEND);
     else {
         glEnable(GL_BLEND);
@@ -703,11 +675,6 @@ void GLRenderer::SubmitPool(GLTexture* texture,const GpuPoolParams& params)
     glDrawElements(GL_TRIANGLES,450,GL_UNSIGNED_SHORT,nullptr);
     // Every regular flush/image pass rebinds its own VAO, program and target.
     s.Check("Draw OpenGL pool");
-}
-void GLRenderer::SubmitCoverageTriangles(std::span<const GpuVertex> vertices,
-    GLTexture* texture, GpuBlend blend, const GpuClip* clip)
-{
-    impl_->Submit(vertices, texture, blend, clip, true);
 }
 void GLRenderer::Impl::Quad()
 {

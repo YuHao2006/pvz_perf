@@ -38,7 +38,6 @@ atlas(achievement_strips scene:AchievementStrips)
 # Common UI is always loaded; exactly one layout atlas is selected at startup.
 atlas(common_ui scene:CommonUI)
 atlas(desktop_ui scene:DesktopUI)
-atlas(landscape_ui scene:LandscapeUI)
 
 # Match the native HD MaxRects pass on the shared 600p pixel grid.
 # Preserve the same normalized rectangles at 2x and 4x.

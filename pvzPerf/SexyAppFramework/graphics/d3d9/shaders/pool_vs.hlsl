@@ -1,9 +1,8 @@
 float4 projection : register(c0);
 float4 poolGeometry : register(c1); // width,height,transX,transY
 float4 waveTime : register(c2);
-float4 poolClip : register(c3); // left,top,right,bottom before translation
-float4 poolLayer : register(c4); // layer,night,textureWidth,textureHeight
-float4 poolFlags : register(c5); // packed scene flags
+float4 poolLayer : register(c3); // layer,night,textureWidth,textureHeight
+float4 poolFlags : register(c4); // packed scene flags
 struct Input { float2 grid : POSITION0; float2 phase : TEXCOORD0; };
 struct Output {
     float4 position : POSITION0;
@@ -49,9 +48,6 @@ Output poolVS(Input input)
     if (poolLayer.x>1.5)
         alpha=(x==0 || x==15 || y==0) ? 32.0/255 :
             poolLayer.y!=0 ? 48.0/255 : x<=7 ? 192.0/255 : 128.0/255;
-    int2 clippedPosition=(int2)position;
-    if (clippedPosition.x<poolClip.x || clippedPosition.y<poolClip.y ||
-        clippedPosition.x>=poolClip.z || clippedPosition.y>=poolClip.w) alpha=0;
     output.color=float4(1,1,1,alpha);
     output.rect=float4(0,0,poolLayer.zw);
     output.flags=poolFlags.x;

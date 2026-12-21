@@ -22,10 +22,10 @@ layout(location = 3) flat in uint samplerIndex;
 
 layout(location = 0) out vec4 outColor;
 
-// One compiled module serves the scene, generated-image and coverage pipelines.
+// One compiled module serves the scene and generated-image pipelines.
 layout(constant_id = 0) const bool premultipliedOutput = false;
-layout(constant_id = 1) const bool coverageInput = false;
-layout(constant_id = 2) const bool presenting = false;
+// 0: normal draw, 1: one bilinear tap, 2: four bilinear taps.
+layout(constant_id = 2) const uint presentMode = 0u;
 
 highp vec4 sceneTap(uint index, highp vec2 point)
 {
@@ -35,10 +35,8 @@ highp vec4 sceneTap(uint index, highp vec2 point)
 // At 4:1 each bilinear sample averages one quadrant of the 4x4 footprint.
 highp vec4 sampleScene(uint index, highp vec2 center)
 {
-    highp vec2 footprint = fwidth(center);
-    if (footprint.y * float(textureSize(sampler2D(images[nonuniformEXT(index)], samplers[nonuniformEXT(samplerIndex)]), 0).y) <= 2.01)
-        return sceneTap(index, center);
-    highp vec2 d = footprint * 0.25;
+    if (presentMode == 1u) return sceneTap(index, center);
+    highp vec2 d = fwidth(center) * 0.25;
     return 0.25 * (sceneTap(index, center - d) + sceneTap(index, center + d) +
                    sceneTap(index, center + vec2(d.x, -d.y)) +
                    sceneTap(index, center + vec2(-d.x, d.y)));
@@ -152,7 +150,7 @@ vec4 filterSource(uint descriptorIndex, bool straightResult)
 void main()
 {
     const uint descriptorIndex = slot & 0xfffu;
-    if (presenting) {
+    if (presentMode != 0u) {
         outColor = sampleScene(descriptorIndex, uv);
         return;
     }
@@ -161,12 +159,7 @@ void main()
     vec4 source = texture(sampler2D(images[nonuniformEXT(descriptorIndex)],
                                    samplers[nonuniformEXT(samplerIndex)]), uv);
     if ((slot & 0x04000000u) != 0u) source.a = 1.0;
-    if (coverageInput) {
-        const uint cover = uint(round(clamp(source.r, 0.0, 1.0) * 255.0));
-        const uint alpha = uint(round(clamp(color.a, 0.0, 1.0) * 255.0));
-        source = vec4(color.rgb, float(((cover + 1u) * alpha) >> 8u) / 255.0);
-        outColor = premultipliedOutput ? vec4(source.rgb * source.a, source.a) : source;
-    } else if (premultipliedOutput) {
+    if (premultipliedOutput) {
         const bool generated = (slot & 0x80000000u) != 0u;
         const bool linear = (samplerIndex & 1u) != 0u;
         const bool independent = (slot & 0x40000000u) != 0u;

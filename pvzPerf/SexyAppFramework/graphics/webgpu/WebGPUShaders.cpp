@@ -89,14 +89,6 @@ fn sampleFiltered(in: Vertex, straight: bool) -> vec4f {
                      texel(base+vec2i(1,1),in.flags,in.sampling,straight),weight.x);
     return mix(top,bottom,weight.y);
 }
-@fragment fn coverage(in: Vertex) -> @location(0) vec4f {
-    let source=textureSample(image,imageSampler,in.uv);
-    let cover=u32(round(clamp(source.r,0.0,1.0)*255.0));
-    let alpha=u32(round(clamp(in.color.a,0.0,1.0)*255.0));
-    let a=f32(((cover+1u)*alpha)>>8u)/255.0;
-    if(premultipliedOutput){return vec4f(in.color.rgb*a,a);}
-    return vec4f(in.color.rgb,a);
-}
 @fragment fn scene(in: Vertex) -> @location(0) vec4f {
     // Vulkan samples ordinary/generated images through the hardware unit once.
     var source=textureSample(image,imageSampler,in.uv);

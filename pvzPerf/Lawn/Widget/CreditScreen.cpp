@@ -623,50 +623,22 @@ Reanimation* CreditScreen::PlayReanim(int aIndex)
 //0x434F20
 static void DrawDisco(Graphics* g, float aCenterX, float aCenterY, float theTime)
 {
-    float x1 = cos(theTime) * 600.0f;
-    float y1 = sin(theTime) * 200.0f;
-    float x2 = cos(theTime + PI / 2) * 600.0f;
-    float y2 = sin(theTime + PI / 2) * 200.0f;
-    float x3 = cos(theTime + PI) * 600.0f;
-    float y3 = sin(theTime + PI) * 200.0f;
-    float x4 = cos(theTime + PI + PI / 2) * 600.0f;
-    float y4 = sin(theTime + PI + PI / 2) * 200.0f;
+    // Opposite corners are negatives about the centre. Use the two edge
+    // vectors as matrix columns so the lights follow the normal sprite path.
+    auto* image = IMAGE_REANIM_CREDITS_DISCOLIGHTS;
+    const float cosine = std::cos(theTime);
+    const float sine = std::sin(theTime);
+    SexyMatrix3 transform;
+    transform.LoadIdentity();
+    transform.m00 = -600.0f * (sine + cosine) / image->mWidth;
+    transform.m10 =  200.0f * (cosine - sine) / image->mWidth;
+    transform.m01 =  600.0f * (sine - cosine) / image->mHeight;
+    transform.m11 = -200.0f * (sine + cosine) / image->mHeight;
 
-    TriVertex aVerts[2][3];
-    int aColor = Color(255, 255, 255, 128).ToInt();
-    aVerts[0][0].x = x1 + aCenterX;
-    aVerts[0][0].y = y1 + aCenterY;
-    aVerts[0][0].u = 0.0;
-    aVerts[0][0].v = 0.0;
-    aVerts[0][0].color = aColor;
-    aVerts[0][1].x = x2 + aCenterX;
-    aVerts[0][1].y = y2 + aCenterY;
-    aVerts[0][1].u = 1.0;
-    aVerts[0][1].v = 0.0;
-    aVerts[0][1].color = aColor;
-    aVerts[0][2].x = x4 + aCenterX;
-    aVerts[0][2].y = y4 + aCenterY;
-    aVerts[0][2].u = 0.0;
-    aVerts[0][2].v = 1.0;
-    aVerts[0][2].color = aColor;
-    aVerts[1][0].x = x4 + aCenterX;
-    aVerts[1][0].y = y4 + aCenterY;
-    aVerts[1][0].u = 0.0;
-    aVerts[1][0].v = 1.0;
-    aVerts[1][0].color = aColor;
-    aVerts[1][1].x = x2 + aCenterX;
-    aVerts[1][1].y = y2 + aCenterY;
-    aVerts[1][1].u = 1.0;
-    aVerts[1][1].v = 0.0;
-    aVerts[1][1].color = aColor;
-    aVerts[1][2].x = x3 + aCenterX;
-    aVerts[1][2].y = y3 + aCenterY;
-    aVerts[1][2].u = 1.0;
-    aVerts[1][2].v = 1.0;
-    aVerts[1][2].color = aColor;
-
-    // Use the same destination translation and clip as the movie's sprites.
-    g->DrawTrianglesTex(IMAGE_REANIM_CREDITS_DISCOLIGHTS, aVerts, 2);
+    Graphics lights(*g);
+    lights.mColorizeImages = true;
+    lights.mColor = Color(255, 255, 255, 128);
+    lights.DrawImageMatrix(image, transform, aCenterX, aCenterY);
 }
 
 // The authored iris has opaque black edges, but its image is only 801x801.

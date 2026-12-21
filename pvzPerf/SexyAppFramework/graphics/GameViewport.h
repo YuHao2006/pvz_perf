@@ -12,6 +12,8 @@ bool SelectLandscapeUI(bool requested, bool mobile, int clientWidth, int clientH
 // Odd widths give the spare pixel to the right margin. Menus extend 300
 // pixels on each side; battle views stay inside their original backdrop.
 struct GameViewport {
+    // 150 px of HUD, plus clearance for the parked mower and its shadow.
+    static constexpr int LandscapeMinimumWidth = 1000;
     static constexpr int MaximumLeftExpansion = 220;
     static constexpr int MaximumRightExpansion = 380;
     static constexpr int MaximumWidth = 800 + MaximumLeftExpansion + MaximumRightExpansion;
@@ -35,7 +37,7 @@ struct GameViewport {
     }
 };
 
-// UI-specific expansion: first 100 px on the preferred side, next 100 on the other.
+// Battle views reserve space on the HUD side before expanding the opposite edge.
 GameViewport SelectGameViewport(int clientWidth, int clientHeight, bool landscape);
 
 // Use the prepared output height, never a size inferred from a resize proposal.

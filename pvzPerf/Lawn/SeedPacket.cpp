@@ -97,18 +97,13 @@ void SeedPacket::FlashIfReady()
 {
 	if (!CanPickUp() || mApp->mEasyPlantingCheat)
 		return;
-    if (mBoard->mLandscapeHud) {
-        if (mIndex >= 0 && mIndex < SEEDBANK_MAX) mBoard->mHudFlashStartNs[mIndex]=static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+    if (!mBoard->HasConveyorBeltSeedBank()) {
+        const auto position = mBoard->mLandscapeHud ? LandscapeHud::PacketBounds(*mBoard, mIndex)
+            : Rect(mX + mBoard->mSeedBank->mX, mY + mBoard->mSeedBank->mY, mWidth, mHeight);
+        mApp->AddTodParticle(position.mX, position.mY, BoardDrawPlacement::BeforeGround(1),
+            ParticleEffect::PARTICLE_SEED_PACKET_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     }
-	else if (!mBoard->HasConveyorBeltSeedBank())
-	{
-		auto aPlacement = BoardDrawPlacement::BeforeGround(1);
-		mApp->AddTodParticle(mX + mBoard->mSeedBank->mX, mY + mBoard->mSeedBank->mY, aPlacement, ParticleEffect::PARTICLE_SEED_PACKET_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-	}
-	
-	// Flash rendering differs by HUD; cooldown completion must advance the same
-	// tutorial state for both. Returning from the landscape flash branch leaves
-	// level 1-2 in REFRESH_SUNFLOWER, so later planting never checks the sun count.
+
 	if (mBoard->mTutorialState == TutorialState::TUTORIAL_LEVEL_1_REFRESH_PEASHOOTER)
 	{
 		mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER);
@@ -617,7 +612,9 @@ void SeedPacket::Draw(Graphics* g)
 
         Graphics card(*g);
         if (mBoard->mLandscapeHud)
-            LandscapeHud::DrawPacket(&card, 0, 0, mPacketType, mImitaterType, aPercentDark, aGrayness, aDrawCost, true);
+        {
+            DrawSeedPacket(&card, 0, 0, mPacketType, mImitaterType, aPercentDark, aGrayness, aDrawCost, true);
+        }
         else
         {
             const float offset = ConveyorDrawOffset();
@@ -946,16 +943,17 @@ void SeedBank::Draw(Graphics* g)
 
 void SeedBank::DrawSun(Graphics* graphics)
 {
-    if(!mApp->mLandscapeUIActive&&mBoard->HasConveyorBeltSeedBank())return;
+    if (mBoard->HasConveyorBeltSeedBank()) return;
     Graphics g(*graphics);
     int labelX=34,labelY=78;
-    if(mApp->mLandscapeUIActive) {
+    if(mBoard->mLandscapeHud) {
         g.TranslateF(-mX,-mY);
         const auto bounds=LandscapeHud::SunBounds(*mBoard);
         g.mColorizeImages=false;
-        DrawAtlasImage(&g,{LandscapeUIAtlas::Texture,0},
-            LandscapeUIAtlas::Images[size_t(LandscapeUIAtlas::Sprite::SUNBANK)],bounds.mX,bounds.mY);
-        labelX=bounds.mX+53;labelY=bounds.mY+23;
+        // Use the joined left end of the desktop bank, including its divider.
+        g.DrawImage(IMAGE_SEEDBANK,bounds.mX,bounds.mY,Rect(0,0,bounds.mWidth,bounds.mHeight));
+        labelX += bounds.mX;
+        labelY += bounds.mY;
     } else {
         g.Translate(mApp->mScreenBounds.mX-mBoard->mX,-mBoard->mY);
         if(mApp->IsSlotMachineLevel())g.DrawImage(IMAGE_SUNBANK,0,0);
@@ -975,22 +973,26 @@ bool SeedBank::MouseHitTest(int x, int y, HitResult* theHitResult)
 {
     if (mBoard->mLandscapeHud) {
         theHitResult->mObject=nullptr;theHitResult->mObjectType=OBJECT_TYPE_NONE;
-        if (!LandscapeHud::BankBounds(*mBoard).Contains(x,y)) return false;
+        const auto bank = LandscapeHud::BankBounds(*mBoard);
+        if (!bank.Contains(x,y)) return false;
         for(int i=0;i<mNumPackets;++i) {
             auto& packet=mSeedPackets[i];
             if(packet.mPacketType!=SEED_NONE && packet.mSlotMachineEndTimeNs==0 &&
-               LandscapeHud::PacketBounds(*mBoard,i).Contains(x,y)) {
+               LandscapeHud::PacketBounds(*mBoard,i).Contains(x,y) &&
+               (!mBoard->HasConveyorBeltSeedBank() || LandscapeHud::ConveyorClip(bank,i).Contains(x,y))) {
                 theHitResult->mObject=&packet;theHitResult->mObjectType=OBJECT_TYPE_SEEDPACKET;return true;
             }
         }
         return false;
     }
 	x -= mApp->mScreenBounds.mX-mBoard->mX;
-	if (x - mX <= mWidth - 5 && mNumPackets > 0)
+	const int localX = x - mX;
+    const bool inside = mBoard->HasConveyorBeltSeedBank() ? localX >= 90 && localX < 591 : localX <= mWidth - 5;
+    if (inside && mNumPackets > 0)
 	{
 		for (SeedPacket& aSeedPacket : mSeedPackets)
 		{
-			if (aSeedPacket.MouseHitTest(x - mX, y + mBoard->mY - mY, theHitResult))
+			if (aSeedPacket.MouseHitTest(localX, y + mBoard->mY - mY, theHitResult))
 			{
 				return true;
 			}

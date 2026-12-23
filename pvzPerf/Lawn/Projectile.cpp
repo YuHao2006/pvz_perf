@@ -98,7 +98,7 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 	mMotionType = ProjectileMotion::MOTION_STRAIGHT;
 	mRow = theRow;
 	mDamageRangeFlags = 0;
-	mDead = false;
+
 	mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
 	mOnHighGround = mBoard->mGridSquareType[aGridX][theRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND;
 	// GOTY 1.2.0.1073 only raises the projectile shadow on the left roof slope.
@@ -165,7 +165,7 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		}
 		if (aRow.mTrail != ParticleEffect::PARTICLE_NONE)
 		{
-			TodParticleCluster* aParticle = mApp->AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			TodParticleCluster* aParticle = mApp->AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(mBoard->mLevelTimeNs), 0, ParticleOwner::Object);
 			AttachParticle(mAttachmentID, aParticle, aRow.mTrailOffX, aRow.mTrailOffY, 1);
 		}
 	}
@@ -272,7 +272,7 @@ void Projectile::CheckPortals()
 
 void Projectile::TouchTorchwood(int col, const Rect& attack)
 {
-	if (mDead || (mProjectileType != PROJECTILE_PEA && mProjectileType != PROJECTILE_SNOWPEA) ||
+	if (IsDead() || (mProjectileType != PROJECTILE_PEA && mProjectileType != PROJECTILE_SNOWPEA) ||
 		mHitTorchwoodGridX == col)
 		return;
 	const Rect shot = GetProjectileRect();
@@ -310,7 +310,8 @@ Zombie* Projectile::FindCollisionTarget()
 	const bool ignoreDigger = mProjectileType == PROJECTILE_STAR && ProjectileAge(*this) < 25 && mVelX >= 0.0f;
 	const auto consider = [&](Zombie& zombie)
 	{
-		if (aBestZombie && zombie.mX >= aMinX)
+		if (aBestZombie && (zombie.mX > aMinX ||
+			(zombie.mX == aMinX && mBoard->ZombieSlotOf(&zombie) > mBoard->ZombieSlotOf(aBestZombie))))
 			return;
 		if (ignoreDigger && zombie.mZombieType == ZOMBIE_DIGGER)
 			return;
@@ -318,42 +319,67 @@ Zombie* Projectile::FindCollisionTarget()
 			return;
 		const Rect hit = zombie.GetHorizontalZombieRect();
 		if (hit.mX <= right && hit.mX + hit.mWidth >= aProjectileRect.mX &&
-			zombie.EffectedByDamage(mDamageRangeFlags))
+			zombie.EffectedByDamage(mDamageRangeFlags, hit.mX))
 		{
 			aBestZombie = &zombie;
 			aMinX = static_cast<int>(zombie.mX);
 		}
 	};
 
-	std::span<const uint16_t> slots;
-	if (mBoard->TryGetTargetRow(mRow, slots, TestBit(mDamageRangeFlags, (int)DamageRangeFlags::DAMAGES_ONLY_MINDCONTROLLED)))
+	if (static_cast<unsigned>(mRow) >= MAX_GRID_SIZE_Y)
+		return nullptr;
+	const bool charmed = DamageSide(mDamageRangeFlags) == ZombieSide::Charmed;
+	for (const auto slot : mBoard->ZombieSlotsInRow(mRow, charmed))
 	{
-		for (auto& zombie : mBoard->mZombies.Indexed(slots))
-		{
-			if (zombie.MayOverlapX(aProjectileRect.mX, right))
-				consider(zombie);
-		}
+		auto& zombie = mBoard->mZombies[slot];
+		if (zombie.MayOverlapX(aProjectileRect.mX, right))
+			consider(zombie);
 	}
-	else
+	for (const auto slot : mBoard->BossZombieSlots())
 	{
-		Zombie* zombie = nullptr;
-		for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRow(mRow, rowCursor, zombie, DamageSide(mDamageRangeFlags)); )
-			if (zombie->MayOverlapX(aProjectileRect.mX, right))
-				consider(*zombie);
+		auto& boss = mBoard->mZombies[slot];
+		if (boss.MayOverlapX(aProjectileRect.mX, right))
+			consider(boss);
 	}
 	return aBestZombie;
+}
+
+namespace
+{
+bool OutsideBoard(const Projectile& shot)
+{
+    return shot.mPosX > WIDE_BOARD_WIDTH || shot.mPosX + shot.mWidth < 0.0f;
+}
+
+// Valid for one motion step only. Steering moves the projectile, not its target.
+struct HomingTarget
+{
+    Zombie* zombie;
+    Rect bounds;
+
+    explicit HomingTarget(const Projectile& shot)
+        : zombie(shot.mBoard->ZombieTryToGet(shot.mTargetZombieID))
+    {
+        if (zombie && zombie->EffectedByDamage(static_cast<unsigned>(shot.mDamageRangeFlags)))
+            bounds = zombie->GetZombieRect();
+        else
+            zombie = nullptr;
+    }
+
+    void CheckImpact(Projectile& shot) const
+    {
+        // UpdateMotion commits mX/mY later. Only the vertical test uses the new position.
+        if (zombie && GetRectOverlap(shot.GetProjectileRect(), bounds) >= 0 &&
+            shot.mPosY > bounds.mY && shot.mPosY < bounds.mY + bounds.mHeight)
+            shot.DoImpact(zombie);
+    }
+};
 }
 
 //0x46CE80
 void Projectile::CheckForCollision()
 {
-	if (mMotionType == ProjectileMotion::MOTION_PUFF && ProjectileAge(*this) >= 75)
-	{
-		Die();
-		return;
-	}
-
-	if (mPosX > WIDE_BOARD_WIDTH || mPosX + mWidth < 0.0f)
+	if ((mMotionType == ProjectileMotion::MOTION_PUFF && ProjectileAge(*this) >= 75) || OutsideBoard(*this))
 	{
 		Die();
 		return;
@@ -361,16 +387,7 @@ void Projectile::CheckForCollision()
 
 	if (mMotionType == ProjectileMotion::MOTION_HOMING)
 	{
-		Zombie* aZombie = mBoard->ZombieTryToGet(mTargetZombieID);
-		if (aZombie && aZombie->EffectedByDamage((unsigned int)mDamageRangeFlags))
-		{
-			Rect aProjectileRect = GetProjectileRect();
-			Rect aZombieRect = aZombie->GetZombieRect();
-			if (GetRectOverlap(aProjectileRect, aZombieRect) >= 0 && mPosY > aZombieRect.mY&& mPosY < aZombieRect.mY + aZombieRect.mHeight)
-			{
-				DoImpact(aZombie);
-			}
-		}
+		HomingTarget(*this).CheckImpact(*this);
 		return;
 	}
 
@@ -513,41 +530,27 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 			return false;
 		const Rect box = target->GetHorizontalZombieRect();
 		return box.mX <= right && box.mX + box.mWidth >= splash.mX &&
-			target->EffectedByDamage(mDamageRangeFlags);
+			target->EffectedByDamage(mDamageRangeFlags, box.mX);
 	};
 
 	// Damage can change a later target's eligibility, but dead slots remain
 	// indexed until ProcessDeleteQueue. Reuse row spans, not hit results.
 	std::span<const uint16_t> rows[3];
-	int rowCount = 0;
-	int candidates = 0;
-	bool directRows = true;
+	const auto bosses = mBoard->BossZombieSlots();
+	int candidates = static_cast<int>(bosses.size());
 	for (int row = firstRow; row <= lastRow; ++row)
 	{
-		if (!mBoard->TryGetTargetRow(row, rows[rowCount], side == ZombieSide::Charmed))
-		{
-			// A boss is indexed separately and must follow the regular rows.
-			directRows = false;
-			candidates = mBoard->ZombieRowRangeSize(firstRow, lastRow, side);
-			break;
-		}
-		candidates += static_cast<int>(rows[rowCount].size());
-		++rowCount;
+		const auto slots = mBoard->ZombieSlotsInRow(row, side == ZombieSide::Charmed);
+		rows[row - firstRow] = slots;
+		candidates += static_cast<int>(slots.size());
 	}
 	const auto visit = [&](auto apply)
 	{
-		if (directRows)
-		{
-			for (int row = 0; row < rowCount; ++row)
-				for (auto& zombie : mBoard->mZombies.Indexed(rows[row]))
-					apply(&zombie);
-		}
-		else
-		{
-			Zombie* target = nullptr;
-			for (ZombieRowCursor rowCursor; mBoard->IterateZombiesInRowRange(firstRow, lastRow, rowCursor, target, side); )
-				apply(target);
-		}
+		for (int row = firstRow; row <= lastRow; ++row)
+			for (const auto slot : rows[row - firstRow])
+				apply(&mBoard->mZombies[slot]);
+		for (const auto slot : bosses)
+			apply(&mBoard->mZombies[slot]);
 	};
 
 	const int directDamage = GetProjectileDef().mDamage;
@@ -714,6 +717,46 @@ void Projectile::UpdateLobMotion()
 	}
 }
 
+namespace
+{
+void ApplyHighGravity(Projectile& shot)
+{
+    if (shot.mApp->mGameMode == GAMEMODE_LIMBO_HIGH_GRAVITY)
+    {
+        shot.mVelZ += Sexy::UpdateDelta(shot.mMotionType == MOTION_FLOAT_OVER ? 0.004f : 0.2f);
+        shot.mPosY += Sexy::UpdateDelta(shot.mVelZ);
+    }
+}
+
+void UpdateHomingMotion(Projectile& shot)
+{
+    const HomingTarget target(shot);
+    if (target.zombie)
+    {
+        const Rect& rect = target.bounds;
+        const SexyVector2 center(rect.mX + rect.mWidth / 2, rect.mY + rect.mHeight / 2);
+        const SexyVector2 origin(shot.mPosX + shot.mWidth / 2, shot.mPosY + shot.mHeight / 2);
+        const SexyVector2 toTarget = (center - origin).Normalize();
+        SexyVector2 motion(shot.mVelX, shot.mVelY);
+        motion += toTarget * Sexy::UpdateDelta(0.001f * static_cast<float>(ProjectileAge(shot)));
+        motion = motion.Normalize() * 2.0f;
+        shot.mVelX = motion.x;
+        shot.mVelY = motion.y;
+        shot.mRotation = -atan2(shot.mVelY, shot.mVelX);
+    }
+
+    shot.mPosY += Sexy::UpdateDelta(shot.mVelY);
+    shot.mPosX += Sexy::UpdateDelta(shot.mVelX);
+    shot.mShadowY += Sexy::UpdateDelta(shot.mVelY);
+    shot.mRow = shot.mBoard->PixelToGridYKeepOnBoard(shot.mPosX, shot.mPosY);
+    ApplyHighGravity(shot);
+    if (OutsideBoard(shot))
+        shot.Die();
+    else
+        target.CheckImpact(shot);
+}
+}
+
 //0x46D890
 void Projectile::UpdateNormalMotion()
 {
@@ -763,39 +806,16 @@ void Projectile::UpdateNormalMotion()
         this->mPosX += Sexy::UpdateDelta(0.4f);
         break;
     }
-    case ProjectileMotion::MOTION_HOMING: {
-        Zombie* aZombie = this->mBoard->ZombieTryToGet(this->mTargetZombieID);
-        if (aZombie && aZombie->EffectedByDamage((unsigned int)this->mDamageRangeFlags))
-        {
-            Rect aZombieRect = aZombie->GetZombieRect();
-            SexyVector2 aTargetCenter(aZombieRect.mX + aZombieRect.mWidth / 2, aZombieRect.mY + aZombieRect.mHeight / 2);
-            SexyVector2 aProjectileCenter(this->mPosX + this->mWidth / 2, this->mPosY + this->mHeight / 2);
-            const SexyVector2 toTarget = (aTargetCenter - aProjectileCenter).Normalize();
-            SexyVector2 motion(this->mVelX, this->mVelY);
-            motion += toTarget * Sexy::UpdateDelta(0.001f * static_cast<float>(ProjectileAge(*this)));
-            motion = motion.Normalize() * 2.0f;
-            this->mVelX = motion.x;
-            this->mVelY = motion.y;
-            this->mRotation = -atan2(this->mVelY, this->mVelX);
-        }
-
-        this->mPosY += Sexy::UpdateDelta(this->mVelY);
-        this->mPosX += Sexy::UpdateDelta(this->mVelX);
-        this->mShadowY += Sexy::UpdateDelta(this->mVelY);
-        this->mRow = this->mBoard->PixelToGridYKeepOnBoard(this->mPosX, this->mPosY);
-        break;
-    }
+    case ProjectileMotion::MOTION_HOMING:
+        UpdateHomingMotion(*this);
+        CheckForHighGround();
+        return;
     default:
         mPosX += Sexy::UpdateDelta(mVelX);
         break;
     }
 
-	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY)
-	{
-		mVelZ += Sexy::UpdateDelta(mMotionType == ProjectileMotion::MOTION_FLOAT_OVER ? 0.004f : 0.2f);
-		mPosY += Sexy::UpdateDelta(mVelZ);
-	}
-
+	ApplyHighGravity(*this);
 	CheckForCollision();
 	CheckForHighGround();
 }
@@ -969,7 +989,8 @@ void Projectile::DoImpact(Zombie* theZombie)
 	{
 		if (IsSplashDamage(theZombie))
 		{
-			Reanimation* aFireReanim = mApp->AddReanimation(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			Reanimation* aFireReanim = mApp->NewReanimationPtr(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			aFireReanim->mReanimationHolder->InsertIndependent(mApp->ReanimationGetID(aFireReanim));
 			aFireReanim->Seek(250);
 			aFireReanim->ApplyRate(24.0f);
 			aFireReanim->mOverlayMatrix.m00 = 0.7f;
@@ -1110,7 +1131,7 @@ void Projectile::Update()
 		static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs);
 
     if (mApp->mGameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT && mMotionType == MOTION_STRAIGHT &&
-        !mDead && !mBoard->mPaused && mApp->mGameScene == SCENE_PLAYING)
+        !IsDead() && !mBoard->mPaused && mApp->mGameScene == SCENE_PLAYING)
     {
         CheckPortals();
     }
@@ -1263,7 +1284,8 @@ void Projectile::DrawShadow(Graphics* g)
 //0x46EB20
 void Projectile::Die()
 {
-	mDead = true;
+	if (mBoard)
+		mBoard->mPendingProjectiles.Push(mBoard->mProjectiles, mBoard->mProjectiles.TryGetID(this));
 	if (mAttachmentID == AttachmentID::ATTACHMENTID_NULL)
 		return;
 
@@ -1297,7 +1319,7 @@ void Projectile::ConvertToFireball(int theGridX)
 
 	float aOffsetX = -25.0f;
 	float aOffsetY = -25.0f;
-	Reanimation* aFirePeaReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Reanimation* aFirePeaReanim = mApp->NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 	if (mMotionType == ProjectileMotion::MOTION_BACKWARDS)
 	{
 		aFirePeaReanim->mOverlayMatrix.m00 = -1.0f;

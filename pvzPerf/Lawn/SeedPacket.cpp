@@ -1,4 +1,5 @@
 #include "ReanimClock.h"
+#include <array>
 #include "Sexy.TodLib/EffectSystem.h"
 #include "Sexy.TodLib/Reanimator.h"
 #include "Board.h"
@@ -26,8 +27,8 @@ SeedPacket::SeedPacket()
 	mImitaterType = SeedType::SEED_NONE;
 	mIndex = -1;
 	mSlotMachiningNextSeed = SeedType::SEED_NONE;
-	mWidth = 50;
-	mHeight = 70;
+	mWidth = SEED_PACKET_WIDTH;
+	mHeight = SEED_PACKET_HEIGHT;
 	mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
 	mCooldownDurationNs = 0;
 	mRefreshing = false;
@@ -525,7 +526,64 @@ float SeedPacket::ConveyorDrawOffset() const
     return mOffsetX - static_cast<float>(elapsed) / period;
 }
 
-void SeedPacket::Draw(Graphics* g)
+bool UpgradeBases::Met(Board& board, int slot, SeedType seed)
+{
+    if (Plant::UpgradeBase(seed) == SEED_NONE)
+        return true;
+    const auto& bank = *board.mSeedBank;
+    if (static_cast<unsigned>(slot) >= static_cast<unsigned>(bank.mNumPackets))
+        return board.Met(seed);
+
+    if (!scanned)
+    {
+        struct Request
+        {
+            SeedType base;
+            SeedType upgrade;
+            int slot;
+        };
+        std::array<Request, SEEDBANK_MAX> pending;
+        int count = 0;
+        for (int i = 0; i < bank.mNumPackets; ++i)
+        {
+            const auto upgrade = bank.mSeedPackets[i].EffectiveSeed();
+            const auto base = Plant::UpgradeBase(upgrade);
+            if (base != SEED_NONE)
+                pending[count++] = {base, upgrade, i};
+        }
+
+        Plant* plant = nullptr;
+        for (unsigned poolSlot = 0; poolSlot < board.mPlants.AllocationEnd(); ++poolSlot)
+        {
+            if (!board.mPlants.IsAllocated(poolSlot))
+                continue;
+            if (!count) break;
+            plant = &board.mPlants[poolSlot];
+            if (board.IsPlantDeadAt(poolSlot)) continue;
+            // Visit every matching slot. Two upgrades can share a base but
+            // impose different placement rules on that same plant.
+            for (int i = count - 1; i >= 0; --i)
+            {
+                const auto& request = pending[i];
+                if (plant->mSeedType != request.base)
+                    continue;
+                if (request.upgrade == SEED_CATTAIL &&
+                    board.GetTopPlantAt(plant->mPlantCol, plant->mRow, TOPPLANT_ONLY_NORMAL_POSITION))
+                    continue;
+                if (request.upgrade == SEED_COBCANNON &&
+                    !board.IsValidCobCannonSpot(plant->mPlantCol, plant->mRow))
+                    continue;
+
+                found[request.slot] = true;
+                pending[i] = pending[--count];
+            }
+        }
+        scanned = true;
+    }
+    return found[slot];
+}
+
+void SeedPacket::Draw(Graphics* g, UpgradeBases* bases)
 {
 	float aPercentDark = 0.0f;
 	const auto selected = [&](const CursorObject* cursor) {
@@ -558,11 +616,7 @@ void SeedPacket::Draw(Graphics* g)
 	}
 	else
 	{
-		SeedType aUseSeedType = mPacketType;
-		if (mPacketType == SeedType::SEED_IMITATER && mImitaterType != SeedType::SEED_NONE)
-		{
-			aUseSeedType = mImitaterType;
-		}
+		const SeedType aUseSeedType = EffectiveSeed();
 
 		bool aDrawCost = true;
 		if (mBoard->HasConveyorBeltSeedBank() || mApp->IsSlotMachineLevel())
@@ -605,7 +659,8 @@ void SeedPacket::Draw(Graphics* g)
 			// Cooldown has one appearance, independent of the current sun balance.
 			aGrayness = 128;
 		}
-		else if ((aDrawCost && !mBoard->CanTakeSunMoney(mBoard->GetCurrentPlantCost(mPacketType, mImitaterType))) || !mBoard->Met(aUseSeedType))
+		else if ((aDrawCost && !mBoard->CanTakeSunMoney(mBoard->GetCurrentPlantCost(mPacketType, mImitaterType))) ||
+			!(bases ? bases->Met(*mBoard, mIndex, aUseSeedType) : mBoard->Met(aUseSeedType)))
 		{
 			aGrayness = 128;
 		}
@@ -634,11 +689,7 @@ bool SeedPacket::CanPickUp()
 		return false;
 	}
 
-	SeedType aUseSeedType = mPacketType;
-	if (mPacketType == SeedType::SEED_IMITATER && mImitaterType != SeedType::SEED_NONE)
-	{
-		aUseSeedType = mImitaterType;
-	}
+	const SeedType aUseSeedType = EffectiveSeed();
 
 	if (mApp->IsSlotMachineLevel())
 	{
@@ -709,11 +760,7 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 		return;
 	}
 
-	SeedType aUseSeedType = mPacketType;
-	if (mPacketType == SeedType::SEED_IMITATER && mImitaterType != SeedType::SEED_NONE)
-	{
-		aUseSeedType = mImitaterType;
-	}
+	const SeedType aUseSeedType = EffectiveSeed();
 
 	if (!mApp->mEasyPlantingCheat)
 	{
@@ -921,13 +968,14 @@ void SeedBank::Draw(Graphics* g)
 		g->DrawImage(IMAGE_SEEDBANK, IMAGE_SEEDBANK->mWidth - 12, 0, theSrcRect);
 	}
 
+	UpgradeBases bases;
 	for (int i = 0; i < mNumPackets; i++)
 	{
 		SeedPacket* aSeedPacket = &mSeedPackets[i];
 		const float aParentTransX = g->mTransX, aParentTransY = g->mTransY;
 		if (aSeedPacket->mPacketType != SeedType::SEED_NONE && aSeedPacket->BeginDraw(g))
 		{
-			aSeedPacket->Draw(g);
+			aSeedPacket->Draw(g, &bases);
 			aSeedPacket->EndDraw(g, aParentTransX, aParentTransY);
 		}
 	}
@@ -971,37 +1019,50 @@ void SeedBank::DrawSun(Graphics* graphics)
 //0x489970
 bool SeedBank::MouseHitTest(int x, int y, HitResult* theHitResult)
 {
-    if (mBoard->mLandscapeHud) {
-        theHitResult->mObject=nullptr;theHitResult->mObjectType=OBJECT_TYPE_NONE;
-        const auto bank = LandscapeHud::BankBounds(*mBoard);
-        if (!bank.Contains(x,y)) return false;
-        for(int i=0;i<mNumPackets;++i) {
-            auto& packet=mSeedPackets[i];
-            if(packet.mPacketType!=SEED_NONE && packet.mSlotMachineEndTimeNs==0 &&
-               LandscapeHud::PacketBounds(*mBoard,i).Contains(x,y) &&
-               (!mBoard->HasConveyorBeltSeedBank() || LandscapeHud::ConveyorClip(bank,i).Contains(x,y))) {
-                theHitResult->mObject=&packet;theHitResult->mObjectType=OBJECT_TYPE_SEEDPACKET;return true;
+    theHitResult->mObject = nullptr;
+    theHitResult->mObjectType = OBJECT_TYPE_NONE;
+    if (mNumPackets <= 0)
+        return false;
+
+    if (mBoard->mLandscapeHud)
+    {
+        const auto bounds = LandscapeHud::BankBounds(*mBoard);
+        if (!bounds.Contains(x, y))
+            return false;
+
+        const bool conveyor = mBoard->HasConveyorBeltSeedBank();
+        for (int i = 0; i < mNumPackets; ++i)
+        {
+            auto& packet = mSeedPackets[i];
+            if (packet.mPacketType == SEED_NONE || packet.mSlotMachineEndTimeNs != 0)
+                continue;
+            if (conveyor && !LandscapeHud::ConveyorClip(bounds, i).Contains(x, y))
+                continue;
+            if (LandscapeHud::PacketBounds(*this, bounds, i, conveyor).Contains(x, y))
+            {
+                theHitResult->mObject = &packet;
+                theHitResult->mObjectType = OBJECT_TYPE_SEEDPACKET;
+                return true;
             }
         }
         return false;
     }
-	x -= mApp->mScreenBounds.mX-mBoard->mX;
-	const int localX = x - mX;
-    const bool inside = mBoard->HasConveyorBeltSeedBank() ? localX >= 90 && localX < 591 : localX <= mWidth - 5;
-    if (inside && mNumPackets > 0)
-	{
-		for (SeedPacket& aSeedPacket : mSeedPackets)
-		{
-			if (aSeedPacket.MouseHitTest(localX, y + mBoard->mY - mY, theHitResult))
-			{
-				return true;
-			}
-		}
-	}
 
-	theHitResult->mObject = nullptr;
-	theHitResult->mObjectType = GameObjectType::OBJECT_TYPE_NONE;
-	return false;
+    // Desktop packets share a row, including during the intro slide and conveyor motion.
+    const int localY = static_cast<int>(y + mBoard->mY - mY);
+    const auto& first = mSeedPackets[0];
+    if (localY < first.mY || localY >= first.mY + first.mHeight)
+        return false;
+
+    x -= mApp->mScreenBounds.mX - mBoard->mX;
+    const int localX = x - mX;
+    const bool inside = mBoard->HasConveyorBeltSeedBank() ? localX >= 90 && localX < 591 : localX <= mWidth - 5;
+    if (!inside)
+        return false;
+    for (auto& packet : mSeedPackets)
+        if (packet.MouseHitTest(localX, localY, theHitResult))
+            return true;
+    return false;
 }
 
 //0x489A20

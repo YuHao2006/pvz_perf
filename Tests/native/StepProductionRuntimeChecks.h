@@ -54,7 +54,12 @@ inline void CheckStepProductionEvents(LawnApp& app)
     };
     const auto coinCounts=[](Board& board) {
         std::array<int,3> result{};Pickup* coin=nullptr;
-        for (unsigned poolCursor = 0; board.mPickups.IterateLive(poolCursor, coin); ) {
+        for (unsigned poolSlot = 0; poolSlot < board.mPickups.AllocationEnd(); ++poolSlot)
+        {
+            if (!board.mPickups.IsAllocated(poolSlot))
+                continue;
+            coin = &board.mPickups[poolSlot];
+            if (coin->IsDead()) continue;
             ++result[0];result[1]+=coin->mType==PICKUP_SMALLSUN;result[2]+=coin->mType==PICKUP_SUN;
         }
         return result;
@@ -78,7 +83,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
             const bool effect=seed==SEED_DOOMSHROOM
                 ?board.GetCraterAt(3,2)!=nullptr:target->mIceTrapEndTimeNs>static_cast<std::int64_t>(board.mLevelTimeNs);
             require(effect==(suppressed==0),"Auto-removal swallowed an earlier special, or revived a suppressed special");
-            require(plant->mDead,"Expired special plant was retained after its removal point");
+            require(plant->IsDead(),"Expired special plant was retained after its removal point");
         }
         app.mEffectSystem->ProcessDeleteQueue();
     }
@@ -132,8 +137,11 @@ inline void CheckStepProductionEvents(LawnApp& app)
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=delta;animation->PrepareTimeAt(delta);
         const auto explosions=[&] {
             int count=0;TodParticleCluster* system=nullptr;
-            for (unsigned poolCursor = 0; app.mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(poolCursor, system); )
-                count+=!system->mDead&&system->mEffectType==PARTICLE_BOSS_EXPLOSION;
+            for (const auto poolSlot : app.mEffectSystem->mParticleHolder->mClusterSlots)
+            {
+                system = &app.mEffectSystem->mParticleHolder->mEmitters[poolSlot].mGroup;
+                count+=!system->IsDead()&&system->mEffectType==PARTICLE_BOSS_EXPLOSION;
+            }
             return count;
         };
         const int before=explosions();boss->UpdateDeath(delta,delta,delta);

@@ -35,7 +35,7 @@ public:
 	/*inline*/ void			Dispose();
 	virtual void			Draw(Graphics*);
 	virtual void			Update();
-	void					AddReanimation(float x, float y, ReanimationType theReanimationType);
+	void					SetAnimation(float x, float y, ReanimationType theReanimationType);
 };
 
 class LawnDialog : public Dialog

@@ -190,11 +190,14 @@ template<class T> size_t NativeTimeOffset(const Dat64TimeSchema::Field& field)
 inline constexpr size_t WaveOffset = 1888 - 528;
 inline constexpr size_t WaveBytes = sizeof(Board::mZombiesInWave);
 static_assert(WaveBytes == 20000);
+// Keep the legacy time-field coordinates. v6.4 omits the peak counter just before the draw clocks.
+inline constexpr size_t BoardDrawClockOffset = 22584 - 528;
+inline constexpr size_t RemovedBoardBytes = sizeof(std::uint32_t);
 
 template<class T> constexpr size_t RecordSize()
 {
     if constexpr (PoolRecordBytes<T>) return PoolRecordBytes<T>;
-    else if constexpr (std::is_same_v<T, Board>) return SaveV2Size<T>() - WaveBytes;
+    else if constexpr (std::is_same_v<T, Board>) return SaveV2Size<T>() - WaveBytes - RemovedBoardBytes;
     else return SaveV2Size<T>();
 }
 
@@ -202,7 +205,10 @@ template<class T> size_t RecordOffset(size_t offset)
 {
     const auto wire = Dat64TimeSchema::V2Offset(offset, SaveTimeFields<T>());
     if constexpr (std::is_same_v<T, Board>)
+    {
+        if (offset >= BoardDrawClockOffset) return wire - WaveBytes - RemovedBoardBytes;
         if (offset >= WaveOffset + WaveBytes) return wire - WaveBytes;
+    }
     return wire;
 }
 

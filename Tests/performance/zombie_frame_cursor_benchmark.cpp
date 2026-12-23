@@ -42,7 +42,6 @@ struct Scenario {
 
         gReanimatorDefArray = GeneratedDefinitions::Reanimations;
         gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
-        animation.mDead = true;
         const auto walk = ReanimActions::ZombieBody::anim_walk(animation.mReanimationType);
         start = walk.start;
         count = walk.count;

@@ -63,7 +63,8 @@ inline void Check(LawnApp& app, Board& board)
     const auto oldTime = board.mLevelTimeNs;
     const auto oldIceX = std::to_array(board.mIceMinX);
     const auto oldIceTimer = std::to_array(board.mIceTimer);
-    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_ZAMBONI, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    auto* animation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_ZAMBONI, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    animation->mReanimationHolder->InsertIndependent(app.ReanimationGetID(animation));
     const auto animationId = app.ReanimationGetID(animation);
     struct Restore
     {

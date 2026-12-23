@@ -50,7 +50,7 @@ GridItem::GridItem()
     mGridX = 0;
     mGridY = 0;
     mStateEndTimeNs = 0;
-    mDead = false;
+
     mGridItemReanimID = ReanimationID::REANIMATIONID_NULL;
     mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     mHighlighted = false;
@@ -61,7 +61,8 @@ GridItem::GridItem()
 //0x44D000
 void GridItem::GridItemDie()
 {
-    mDead = true;
+    if (mBoard)
+        mBoard->mPendingGridItems.Push(mBoard->mGridItems, mBoard->mGridItems.TryGetID(this));
     
     Reanimation* aGridItemReanim = mApp->ReanimationTryToGet(mGridItemReanimID);
     if (aGridItemReanim)
@@ -496,8 +497,7 @@ void GridItem::OpenPortal()
             aXPos -= 4.0f;
             aReanimType = ReanimationType::REANIM_PORTAL_SQUARE;
         }
-        aPortalReanim = mApp->AddReanimation(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-        aPortalReanim->mReanimationHolder->TakeForOwner(*aPortalReanim);
+        aPortalReanim = mApp->NewReanimationPtr(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
         mGridItemReanimID = mApp->ReanimationGetID(aPortalReanim);
     }
     else
@@ -594,14 +594,16 @@ void GridItem::UpdateScaryPot()
     if (mPot.type == SCARYPOT_SUN && mGridItemReanimID == REANIMATIONID_NULL &&
         (revealed || mTransparencyTimeNs > static_cast<std::int64_t>(mBoard->mLevelTimeNs)))
     {
-        auto* sun = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
+        const auto id = mApp->NewReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
             ReanimationType::REANIM_SUN, mBoard->mLevelTimeNs);
-        sun->mReanimationHolder->TakeForOwner(*sun);
+        if (id == REANIMATIONID_INVALID)
+            return;
+        auto* sun = mApp->ReanimationGet(id);
         sun->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         sun->ApplyRate(6.0f);
         sun->mOverlayMatrix.m00 = 0.5f;
         sun->mOverlayMatrix.m11 = 0.5f;
-        mGridItemReanimID = mApp->ReanimationGetID(sun);
+        mGridItemReanimID = id;
     }
 }
 
@@ -648,11 +650,14 @@ Zombie* GridItem::RakeFindZombie()
     Rect aRakeRect(mPosX, mPosY, RakeWidth, 80);
 
     // The rake ignores bosses and selects the earliest eligible pool slot.
-    for (auto& zombie : mBoard->mZombies.Indexed(mBoard->NormalZombieSlotsInRow(mGridY)))
+    for (const auto poolSlot : mBoard->NormalZombieSlotsInRow(mGridY))
     {
-        if (zombie.MayOverlapX(aRakeRect.mX, aRakeRect.mX + aRakeRect.mWidth) &&
-            !zombie.IsDeadOrDying() && !zombie.IsBobsledTeamWithSled() &&
-            GetRectOverlap(aRakeRect, zombie.GetHorizontalZombieRect()) >= 0 && zombie.EffectedByDamage(1U))
+        auto& zombie = mBoard->mZombies[poolSlot];
+        if (!zombie.MayOverlapX(aRakeRect.mX, aRakeRect.mX + aRakeRect.mWidth) ||
+            zombie.IsDeadOrDying() || zombie.IsBobsledTeamWithSled())
+            continue;
+        const auto hit = zombie.GetHorizontalZombieRect();
+        if (GetRectOverlap(aRakeRect, hit) >= 0 && zombie.EffectedByDamage(1U, hit.mX))
             return &zombie;
     }
     return nullptr;

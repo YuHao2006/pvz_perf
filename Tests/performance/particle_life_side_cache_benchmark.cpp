@@ -176,27 +176,25 @@ int main() {
         if(!SetProcessAffinityMask(GetCurrentProcess(),0x4000))throw std::runtime_error("LP14 affinity failed");
         LawnApp app; gLawnApp=&app; app.mReadFromRegistry=false;
         TodParticleData data;data.Initialize();TodParticleHolder holder(&data);
-        auto* system=holder.mParticleClusters.Allocate(1);system->mParticleHolder=&holder;
 
         TodEmitterDefinition emitterDefinition{};
         FloatParameterTrackNode nodes[]{{0,1,1,1,1},{1,.25f,.25f,1,1}};
         const FloatParameterTrack animated{nodes,2};
         constexpr unsigned Count=512, Rounds=5, Repeats=256;
         std::array<TodParticle*,Count> particles;
-        const unsigned emitterId=holder.mEmitters.DataArrayAllocContiguous(1);
-        auto* emitter=holder.mEmitters.DataArrayGet(emitterId);
-        emitter->mParticleCluster=system;
-        TodParticleDefinition definition;
-        definition.mEmitterDefs=&emitterDefinition;
-        definition.mEmitterDefCount=1;
-        holder.mCustomDefinitions.emplace_back(system->mSlot,&definition);
-        system->mHasCustomDefinition=true;
-        emitter->mDefinitionIndex=system->EmitterIndex(0);
+        TodParticleDefinition definition{};
+        definition.mEmitterDefs = &emitterDefinition;
+        definition.mEmitterDefCount = 1;
+        definition.mVariantCount = 1;
+        auto* system = holder.AllocParticleClusterFromDef(0, 0, BoardDrawPlacement::BeforeBackdrop(),
+            &definition, PARTICLE_NONE, 0, 0, ParticleOwner::Object);
+        if (!system) throw std::runtime_error("Cannot allocate the benchmark emitter");
+        auto* emitter = system->EmitterRosterEmitterAt(0);
         emitter->mSystemDurationNs=1'000'000'000;emitter->mBirthTimeNs=0;
         emitter->mScaleOverride=1;emitter->mColorOverride=Color::White;
         RefreshParticleLifeFraction(*emitter,SampleTimeNs);
         for(unsigned i=0;i<Count;++i) {
-            auto* p=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));particles[i]=p;p->mParticleEmitter=emitter;
+            auto* p=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAlloc(1));particles[i]=p;p->mParticleEmitter=emitter;
             p->mParticleDurationNs=900'000'000+i*10'003;p->mBirthTimeNs=-static_cast<long long>(i*3'017);
             p->mPosition={float(i%29),float(i%17)};p->mSpinPosition=float(i%11)*.01f;
             RefreshParticleLifeFraction(*p,SampleTimeNs);
@@ -227,9 +225,8 @@ int main() {
                     double(end.QuadPart-begin.QuadPart)*1e9/frequency.QuadPart/queries,sum);
             }
         }
-        holder.mEmitters.DataArrayFreeContiguous(emitterId);
-        for(auto* p:particles)holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(p));
-        holder.mParticleClusters.Free(system);
+        for(auto* p:particles)holder.mParticles.DataArrayFree(holder.mParticles.DataArrayGetID(p));
+        holder.FreeParticleCluster(system);
         return 0;
     }catch(const std::exception& error){std::fprintf(stderr,"FAIL: %s\n",error.what());return 1;}
 }

@@ -135,19 +135,28 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                     auto& holder = *app.mEffectSystem->mReanimationHolder;
                     std::vector<std::pair<unsigned, bool>> owners;
                     Reanimation* animation = nullptr;
-                    for (unsigned cursor = 0; holder.mReanimations.IterateLive(cursor, animation);)
+                    for (unsigned poolSlot = 0; poolSlot < holder.mReanimations.AllocationEnd(); ++poolSlot)
+                    {
+                        if (!holder.mReanimations.IsAllocated(poolSlot))
+                            continue;
+                        animation = &holder.mReanimations[poolSlot];
+                        if (animation->IsDead()) continue;
                         owners.emplace_back(holder.mReanimations.DataArrayGetID(animation),
                             holder.IsIndependent(*animation));
+                    }
                     return owners;
                 };
-                app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN,
+                const auto sunId = app.NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN,
                     app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
-                const auto charredId = app.ReanimationGetID(app.AddReanimation(0, 0,
-                    BoardDrawPlacement::BeforeBackdrop(), REANIM_ZOMBIE_CHARRED_GARGANTUAR, app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+                const auto charredId = app.NewReanimation(0, 0,
+                    BoardDrawPlacement::BeforeBackdrop(), REANIM_ZOMBIE_CHARRED_GARGANTUAR, app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
                 // The board keeps a control ID, while the scene advances the flame.
-                const auto flameId = app.ReanimationGetID(app.AddReanimation(0, 0,
+                const auto flameId = app.NewReanimation(0, 0,
                     BoardDrawPlacement::BeforeBackdrop(), REANIM_JALAPENO_FIRE,
-                    app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+                    app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
+                auto& animations = *app.mEffectSystem->mReanimationHolder;
+                require(animations.InsertIndependent(sunId) && animations.InsertIndependent(charredId) &&
+                        animations.InsertIndependent(flameId), "Cannot insert independent save probes");
                 b.mFwooshID[0][0] = flameId;
                 const auto beforeLoad = animationOwners();
                 require(LawnSaveGame(&b, save), "Could not save in-flight sun");
@@ -163,9 +172,15 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                 require(animationOwners() == beforeLoad, "Load changed animation ownership");
                 std::filesystem::remove(save);
                 Pickup* pending = nullptr;
-                for (unsigned cursor = 0; b.mPickups.IterateLive(cursor, pending);)
+                for (unsigned poolSlot = 0; poolSlot < b.mPickups.AllocationEnd(); ++poolSlot)
+                {
+                    if (!b.mPickups.IsAllocated(poolSlot))
+                        continue;
+                    pending = &b.mPickups[poolSlot];
+                    if (pending->IsDead()) continue;
                     if (pending->mIsBeingCollected && pending->IsSun())
                         pending->ScorePickup();
+                }
                 require(b.mSunMoney == 0 && b.AvailableSun() == 0, "Loaded sun settled twice");
                 checkPrice(SEED_WINTERMELON);
                 b.InitSurvivalStage();

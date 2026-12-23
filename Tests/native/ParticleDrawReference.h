@@ -37,10 +37,12 @@ struct ScopedDefinition
         local.mEmitterDefs = &definition;
         local.mEmitterDefCount = 1;
         group.mParticleHolder = &owner;
-        group.mSlot = UINT16_MAX;
+        constexpr std::uint16_t fixtureSlot = PARTICLE_EMITTER_CAPACITY;
+        static_assert(fixtureSlot < 4096);
+        group.mSlot = fixtureSlot;
         group.mHasCustomDefinition = true;
         group.mVariant = original ? original->mVariant : 0;
-        owner.mCustomDefinitions.emplace_back(group.mSlot, &local);
+        owner.mCustomDefinitions.emplace_back(fixtureSlot, &local);
         emitter.mParticleCluster = &group;
         emitter.mDefinitionIndex = group.EmitterIndex(0);
     }

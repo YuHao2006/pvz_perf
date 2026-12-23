@@ -83,8 +83,8 @@ void Pickup::ResetTypeState(PickupType type)
 {
     if (HasGift(mType))
     {
-        if (auto* gift = GiftPlant())
-            mBoard->mGiftPlants.DataArrayFree(gift);
+        if (mBoard)
+            mBoard->mGiftPlants.DataArrayFree(mGiftID);
         mType = PICKUP_NONE;
     }
     if (HasGift(type))
@@ -92,10 +92,9 @@ void Pickup::ResetTypeState(PickupType type)
         if (!mBoard)
             throw std::length_error("No free garden gift slot");
         auto& pool = mBoard->mGiftPlants;
-        auto* gift = pool.DataArrayAlloc();
-        if (!gift)
+        mGiftID = pool.DataArrayAlloc();
+        if (!mGiftID)
             throw std::length_error("No free garden gift slot");
-        mGiftID = pool.DataArrayGetID(gift);
     }
     else if (type == PICKUP_USABLE_SEED_PACKET)
         mCard = {SEED_NONE, 0};
@@ -118,7 +117,7 @@ void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, Pick
 	mY = theY;
 	ResetTypeState(thePickupType);
 	mCollectionDistance = 0.0f;
-	mDead = false;
+
 	mWidth = 60;
 	mHeight = 60;
 	mDisappearStartTimeNs = INT64_MAX;
@@ -140,7 +139,7 @@ void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, Pick
     {
         float aPosX = mWidth * 0.5f;
         float aPosY = mHeight * 0.5f;
-        Reanimation* aSunReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aSunReanim = mApp->NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aSunReanim->mOverlayMatrix.m02 = mX + aPosX;
         aSunReanim->mOverlayMatrix.m12 = mY + aPosY;
         aSunReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -154,7 +153,7 @@ void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, Pick
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aCoinReanim = mApp->NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -169,7 +168,7 @@ void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, Pick
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aCoinReanim = mApp->NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -184,7 +183,7 @@ void Pickup::PickupInitialize(int theX, int theY, PickupType thePickupType, Pick
 
         float aPosX = -3.0f;
         float aPosY = 4.0f;
-        Reanimation* aCoinReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aCoinReanim = mApp->NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -430,7 +429,7 @@ void Pickup::ScorePickup()
     }
 }
 
-void Pickup::UpdateFade()
+bool Pickup::UpdateFade()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
     if (mApp->IsEndlessIZombie(mApp->mGameMode) || mApp->IsEndlessScaryPotter(mApp->mGameMode) || mType == PickupType::PICKUP_NOTE || !IsLevelAward())
@@ -438,10 +437,12 @@ void Pickup::UpdateFade()
         if (nowNs >= mFadeEndTimeNs)
         {
             Die();
+            return false;
         }
     }
     else if(mFadeEndTimeNs!=0)
         mFadeEndTimeNs=ReanimClock::Add(mFadeEndTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
+    return true;
 }
 
 //0x430AC0
@@ -550,7 +551,7 @@ void Pickup::UpdateFall()
                 aEffect = ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW;
             }
 
-            TodParticleCluster* aParticle = mApp->AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            TodParticleCluster* aParticle = mApp->AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), 0, ParticleOwner::Object);
             AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
             mHasBouncyArrow = true;
         }
@@ -600,10 +601,10 @@ void Pickup::UpdateFall()
 
 //0x430E40
 // GOTY @Patoke: 0x433BD0
-void Pickup::UpdateCollected()
+bool Pickup::UpdateCollected()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    if (Sexy::gUpdateIntervalNs == 0) return;
+    if (Sexy::gUpdateIntervalNs == 0) return true;
     const bool disappearActive=mType==PickupType::PICKUP_AWARD_PRESENT || mType==PickupType::PICKUP_PRESENT_PLANT ||
         mType==PickupType::PICKUP_USABLE_SEED_PACKET || IsLevelAward();
     if(!disappearActive && mDisappearStartTimeNs!=INT64_MAX)
@@ -650,7 +651,7 @@ void Pickup::UpdateCollected()
             mFadeEndTimeNs = ReanimClock::Add(nowNs,150'000'000);
         }
 
-        return;
+        return true;
     }
     else if (!IsLevelAward())
     {
@@ -660,7 +661,7 @@ void Pickup::UpdateCollected()
             mDisappearStartTimeNs=ReanimClock::Subtract(nowNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
         }
 
-        return;
+        return true;
     }
     else
     {
@@ -678,7 +679,7 @@ void Pickup::UpdateCollected()
             mOrigin.x, static_cast<float>(aDestX), Curves::EaseOut);
         mY = TodAnimateCurveNs(0, 3'500'000'000LL, ReanimClock::Subtract(nowNs,mDisappearStartTimeNs),
             mOrigin.y, static_cast<float>(aDestY), Curves::EaseOut);
-        return;
+        return true;
     }
 
     const float deltaX = static_cast<float>(aDestX) - mX;
@@ -722,6 +723,7 @@ void Pickup::UpdateCollected()
             else if (mBoard->mHelpIndex != AdviceType::ADVICE_UNLOCKED_MODE || !mBoard->mAdvice->IsBeingDisplayed())
             {
                 Die();
+                return false;
             }
         }
     }
@@ -733,88 +735,52 @@ void Pickup::UpdateCollected()
             aScoringDistance = 12.0f;
         }
 
-        if (mCollectionDistance < aScoringDistance)
-        {
+        const bool scored = mCollectionDistance < aScoringDistance;
+        if (scored)
             ScorePickup();
-        }
 
         mScale = ClampFloat(mCollectionDistance * 0.05f, 0.5f, 1.0f);
         mScale *= GetSunScale();
+        return !scored;
     }
+    return true;
 }
 
-//0x431500
-void Pickup::Update()
+// Direct tint changes leave positions alone. During an update, resolve each
+// surviving child once for both its position and appearance.
+static void ApplyPickupAttachments(EffectSystem& effects, const AttachEffect& attachment,
+    float scale, const Color& color, const SexyVector2* origin)
 {
-    const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    if (mApp->mGameScene != GameScenes::SCENE_PLAYING && mApp->mGameScene != GameScenes::SCENE_AWARD && mBoard && !mBoard->mCutScene->ShouldRunUpsellBoard())
+    for (int i = 0; i < attachment.mNumEffects; ++i)
     {
-        if(mFadeEndTimeNs!=0) mFadeEndTimeNs=ReanimClock::Add(mFadeEndTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
-        if(mDisappearStartTimeNs!=INT64_MAX) mDisappearStartTimeNs=ReanimClock::Add(mDisappearStartTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
-        return;
-    }
-
-    if (mFadeEndTimeNs != 0)
-    {
-        if(mDisappearStartTimeNs!=INT64_MAX) mDisappearStartTimeNs=ReanimClock::Add(mDisappearStartTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
-        UpdateFade();
-    }
-    else if (!mIsBeingCollected)
-    {
-        UpdateFall();
-    }
-    else
-    {
-        UpdateCollected();
-    }
-
-    if (mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
-    {
-        float aOffsetX = 0.0f;
-        float aOffsetY = 0.0f;
-        if (mType == PickupType::PICKUP_DIAMOND)
-        {
-            aOffsetX = 18.0f - 18.0f * mScale;
-            aOffsetY = 13.0f - 13.0f * mScale;
-        }
-
-        AttachmentUpdateAndMoveAt(mAttachmentID, mX + aOffsetX, mY + aOffsetY,
-            mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
-        // Moving coins use the sprite. Hide the attached animation until landing.
-        const bool hideCoin = (!mHitGround || mIsBeingCollected) &&
-            (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD);
-        ApplyAttachmentAppearance(hideCoin ? Color(0, 0, 0, 0) : GetColor());
-    }
-}
-
-void Pickup::ApplyAttachmentAppearance(const Color& color)
-{
-    auto* attachment = FindFirstAttachment(mAttachmentID);
-    if (!attachment)
-        return;
-
-    const float scale = mScale;
-    auto& effects = *mApp->mEffectSystem;
-    for (int i = 0; i < attachment->mNumEffects; ++i)
-    {
-        const auto& effect = attachment->EffectAt(i);
+        const auto& effect = attachment.EffectAt(i);
+        const auto position = origin ? effect.mOffset * (*origin) : SexyVector2{};
         if (effect.mEffectType == EFFECT_REANIM)
         {
             auto* animation = effects.mReanimationHolder->mReanimations.DataArrayTryToGet(effect.mEffectID);
             if (!animation)
                 continue;
+            if (origin)
+            {
+                animation->mOverlayMatrix.m02 = position.x;
+                animation->mOverlayMatrix.m12 = position.y;
+            }
             animation->mColorOverride = color;
             animation->mOverlayMatrix.m00 = scale;
             animation->mOverlayMatrix.m11 = scale;
         }
         else if (effect.mEffectType == EFFECT_PARTICLE)
         {
-            auto* group = effects.mParticleHolder->mParticleClusters.Find(effect.mEffectID);
+            auto* group = effects.mParticleHolder->FindCluster(effect.mEffectID);
             if (!group)
                 continue;
             const auto emitters = group->Emitters();
             for (auto& emitter : emitters)
+            {
+                if (origin)
+                    emitter.SystemMove(position.x, position.y);
                 emitter.mScaleOverride = scale;
+            }
 
             // The arrow inherits tint. Glows and the light burst on collection keep their own colors.
             constexpr int cardArrow = ParticleEmitters::SeedPacket::unnamed.slot;
@@ -832,6 +798,66 @@ void Pickup::ApplyAttachmentAppearance(const Color& color)
                 emitters[arrowSlot].mColorOverride = color;
         }
     }
+}
+
+//0x431500
+bool Pickup::Update()
+{
+    auto& effects = *mApp->mEffectSystem;
+    const auto nowNs = effects.mReanimationHolder->mVisualTimeNs;
+    if (mApp->mGameScene != GameScenes::SCENE_PLAYING && mApp->mGameScene != GameScenes::SCENE_AWARD && mBoard && !mBoard->mCutScene->ShouldRunUpsellBoard())
+    {
+        if(mFadeEndTimeNs!=0) mFadeEndTimeNs=ReanimClock::Add(mFadeEndTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
+        if(mDisappearStartTimeNs!=INT64_MAX) mDisappearStartTimeNs=ReanimClock::Add(mDisappearStartTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
+        return true;
+    }
+
+    if (mFadeEndTimeNs != 0)
+    {
+        if(mDisappearStartTimeNs!=INT64_MAX) mDisappearStartTimeNs=ReanimClock::Add(mDisappearStartTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
+        if (!UpdateFade()) return false;
+    }
+    else if (!mIsBeingCollected)
+    {
+        UpdateFall();
+    }
+    else if (!UpdateCollected())
+    {
+        return false;
+    }
+
+    if (mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
+    {
+        float aOffsetX = 0.0f;
+        float aOffsetY = 0.0f;
+        if (mType == PickupType::PICKUP_DIAMOND)
+        {
+            aOffsetX = 18.0f - 18.0f * mScale;
+            aOffsetY = 13.0f - 13.0f * mScale;
+        }
+
+        auto* attachment = effects.mAttachmentHolder->mAttachments.DataArrayTryToGet(mAttachmentID);
+        if (!attachment)
+        {
+            mAttachmentID = ATTACHMENTID_NULL;
+            return true;
+        }
+
+        const SexyVector2 origin(mX + aOffsetX, mY + aOffsetY);
+        // UpdateAt can remove expired effects and compact the attachment run.
+        attachment->UpdateAt(mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : nowNs, Sexy::gUpdateIntervalNs);
+        // Moving coins use the sprite. Hide the attached animation until landing.
+        const bool hideCoin = (!mHitGround || mIsBeingCollected) &&
+            (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD);
+        ApplyPickupAttachments(effects, *attachment, mScale, hideCoin ? Color(0, 0, 0, 0) : GetColor(), &origin);
+    }
+    return true;
+}
+
+void Pickup::ApplyAttachmentAppearance(const Color& color)
+{
+    if (auto* attachment = FindFirstAttachment(mAttachmentID))
+        ApplyPickupAttachments(*mApp->mEffectSystem, *attachment, mScale, color, nullptr);
 }
 
 //0x4316F0
@@ -1145,7 +1171,7 @@ void Pickup::TryAutoCollectAfterLevelAward()
 void Pickup::Collect()
 {
     const auto nowNs=mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    if (mDead || (mIsBeingCollected && (HasGift(mType) || IsSun())))
+    if (IsDead() || (mIsBeingCollected && (HasGift(mType) || IsSun())))
         return;
 
     if (!HasGift(mType) && mType != PICKUP_USABLE_SEED_PACKET)
@@ -1342,7 +1368,7 @@ void Pickup::Collect()
         {
             float aParticleOffsetX = mWidth / 2;
             float aParticleOffsetY = mHeight / 2;
-            TodParticleCluster* aParticle = mApp->AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, PickupPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            TodParticleCluster* aParticle = mApp->AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, PickupPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs), 0, ParticleOwner::Object);
             AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
         }
 
@@ -1486,7 +1512,7 @@ void Pickup::DroppedUsableSeed()
 void Pickup::MouseDown(int x, int y, int theClickCount)
 {
     (void)x;(void)y;
-    if (mBoard == nullptr || mBoard->mPaused || mApp->mGameScene != GameScenes::SCENE_PLAYING || mDead)
+    if (mBoard == nullptr || mBoard->mPaused || mApp->mGameScene != GameScenes::SCENE_PLAYING || IsDead())
     {
         return;
     }
@@ -1503,28 +1529,44 @@ void Pickup::MouseDown(int x, int y, int theClickCount)
     }
 }
 
+// Menu rewards can share the board without occupying a pool slot.
+static PickupID PickupPoolID(const Pickup& pickup)
+{
+    if (pickup.mBoard)
+    {
+        const auto& pool = pickup.mBoard->mPickups;
+        if (const auto slot = pool.TryIndexOf(&pickup))
+            return static_cast<PickupID>(pool.PackedID(*slot));
+    }
+    return PICKUPID_NULL;
+}
+
 void Pickup::SetDrawPhase(PickupDrawPhase thePhase)
 {
     if (mDrawPhase == thePhase)
         return;
-    if (mBoard)
-        mBoard->SetPickupDrawSlot(*this, false);
+    const auto id = PickupPoolID(*this);
+    if (id)
+        mBoard->SetPickupDrawSlot(id, false);
     mDrawPhase = thePhase;
-    if (mBoard)
-        mBoard->SetPickupDrawSlot(*this, true);
+    if (id)
+        mBoard->SetPickupDrawSlot(id, true);
 }
 
 //0x432DD0
 // GOTY @Patoke: 0x435B20
 void Pickup::Die()
 {
-    TOD_ASSERT(!mBoard || mBoard->mCursorObject->mPickupID != (PickupID)mBoard->mPickups.DataArrayGetID(this));
+    const auto id = PickupPoolID(*this);
+    TOD_ASSERT(!id || mBoard->mCursorObject->mPickupID != id);
 
-    if (!mDead && mIsBeingCollected && mBoard && IsSun())
+    if (!IsDead() && mIsBeingCollected && mBoard && IsSun())
         mBoard->mSunBeingCollected -= GetSunValue();
-    mDead = true;
-    if (mBoard)
-        mBoard->SetPickupDrawSlot(*this, false);
+    if (id)
+    {
+        mBoard->mPendingPickups.Push(mBoard->mPickups, id);
+        mBoard->SetPickupDrawSlot(id, false);
+    }
     AttachmentDie(mAttachmentID);
 }
 
@@ -1550,7 +1592,7 @@ PickupHitBounds HitBounds(const Pickup& pickup, bool whack)
 bool Pickup::MouseHitTest(int theX, int theY, HitResult* theHitResult)
 {
     *theHitResult = {nullptr, GameObjectType::OBJECT_TYPE_NONE};
-    if (mDead || mIsBeingCollected)
+    if (IsDead() || mIsBeingCollected)
         return false;
 
     const bool whack = mApp->IsWhackAZombieLevel();
@@ -1570,7 +1612,7 @@ bool Pickup::MouseHitTest(int theX, int theY, HitResult* theHitResult)
 
 bool Pickup::TouchHitTest(int fromX, int fromY, int toX, int toY)
 {
-    if (mDead || mIsBeingCollected || (!IsSun() && !IsMoney() && !IsLevelAward())) return false;
+    if (IsDead() || mIsBeingCollected || (!IsSun() && !IsMoney() && !IsLevelAward())) return false;
     const auto bounds = HitBounds(*this, mApp->IsWhackAZombieLevel());
     if (std::max(fromX, toX) < bounds.left || std::min(fromX, toX) >= bounds.right ||
         std::max(fromY, toY) < bounds.top || std::min(fromY, toY) >= bounds.bottom)

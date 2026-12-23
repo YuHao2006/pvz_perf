@@ -233,7 +233,7 @@ void ParticleRenderParamsChecks()
         {
             auto& emitterDefinition = effect.mEmitterDefs[i];
             if (ParticleDrawReference::RenderData(emitterDefinition).mRenderTrackMask != 0) continue;
-            const unsigned emitterId = holder.mEmitters.DataArrayAllocContiguous(1);
+            const unsigned emitterId = holder.mClusterSlots.record(holder.mEmitters.DataArrayAlloc(1));
             auto& emitter = *holder.mEmitters.DataArrayGet(emitterId);
             TodParticleCluster catalog;
             catalog.mEffectType = static_cast<ParticleEffect>(&effect - GeneratedDefinitions::Particles);
@@ -246,7 +246,7 @@ void ParticleRenderParamsChecks()
             RefreshParticleLifeFraction(emitter, 0);
             emitter.mBirthTimeNs = 0 - (std::int64_t(37) * 10'000'000);
             RefreshParticleLifeFraction(emitter, 0);
-            auto& particle = *holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
+            auto& particle = *holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAlloc(1));
             particle.mParticleEmitter = &emitter;
             particle.mParticleDurationNs = std::int64_t(100) * 10'000'000;
             RefreshParticleLifeFraction(particle, 0);
@@ -255,8 +255,8 @@ void ParticleRenderParamsChecks()
             particle.mPosition = SexyVector2(123.25f, 234.75f);
             particle.mSpinPosition = 0.37f;
             CompareDefaultRender(emitter, particle);
-            holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(&particle));
-            holder.mEmitters.DataArrayFreeContiguous(emitterId);
+            holder.mParticles.DataArrayFree(holder.mParticles.DataArrayGetID(&particle));
+            FreeIndexed(holder.mEmitters, holder.mClusterSlots, emitterId);
             ++checked;
         }
     Require(checked != 0, "No default-render emitter coverage");

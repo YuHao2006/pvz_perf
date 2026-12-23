@@ -48,7 +48,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     };
     const auto addMowers=[&](Board& board,int count) {
         for(int row=0;row<count;++row) {
-            auto* mower=board.mLawnMowers.DataArrayAlloc();mower->LawnMowerInitialize(row);
+            auto* mower=board.mLawnMowers.DataArrayTryToGet(board.mLawnMowers.DataArrayAlloc());mower->LawnMowerInitialize(row);
             mower->mPosX=-21;
         }
     };
@@ -113,9 +113,9 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
         board.mIceTimer[0].Arm(board.mFieldTimeNs, 100);board.mIceMinX[0]=200;
         Sexy::ApplySimulationStep(1'000'000);board.mFieldTimeNs += Sexy::gUpdateIntervalNs; board.UpdateIce();
         auto* particle=app.ParticleTryToGet(board.mIceParticleID[0]);
-        require(particle&&!particle->mDead,"Ice fixture failed to create its real sparkle particle");
+        require(particle&&!particle->IsDead(),"Ice fixture failed to create its real sparkle particle");
         Sexy::ApplySimulationStep(2'000'000'000);board.mFieldTimeNs += Sexy::gUpdateIntervalNs; board.UpdateIce();
-        require(board.mIceTimer[0].Remaining(board.mFieldTimeNs)==0&&board.mIceMinX[0]==BOARD_ICE_START&&particle->mDead,
+        require(board.mIceTimer[0].Remaining(board.mFieldTimeNs)==0&&board.mIceMinX[0]==BOARD_ICE_START&&particle->IsDead(),
             "Ice expiry failed to retire its live sparkle particle");
     }
     app.mBoard=nullptr;app.mEffectSystem->ProcessDeleteQueue();

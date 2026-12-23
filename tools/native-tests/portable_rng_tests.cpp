@@ -20,6 +20,23 @@ int main() {
             }
             ++checked;
         }
+        // Both loot ranges must consume exactly one 31-bit draw, including at block boundaries.
+        for (unsigned int range : {30000u, 150000u}) {
+            for (unsigned int n = 0; n < 10000; ++n) {
+                const auto value = actual.Next(range);
+                const auto oracle = (static_cast<unsigned int>(expected()) & 0x7fffffffu) % range;
+                if (value != oracle) {
+                    std::fprintf(stderr, "Loot RNG mismatch: seed=%u range=%u sample=%u actual=%u expected=%u\n",
+                        seed, range, n, value, oracle);
+                    return 1;
+                }
+                ++checked;
+            }
+            if (actual.Next() != (expected() & 0x7fffffffu)) {
+                std::fputs("Loot draw changed the following RNG value\n", stderr);
+                return 1;
+            }
+        }
         std::array<unsigned int, 624> state{};
         int index = 0;
         actual.GetState(state.data(), index);

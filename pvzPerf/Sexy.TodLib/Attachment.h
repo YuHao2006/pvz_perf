@@ -1,6 +1,7 @@
 #pragma once
 #include "ConstEnums.h"
-#include "DataArray.h"
+#include "OrderedSlotIndex.h"
+#include "PendingReleases.h"
 #include "TodCommon.h"
 #include "misc/SexyMatrix.h"
 
@@ -78,6 +79,8 @@ AttachEffect*               CreateEffectAttachment(AttachmentID& theAttachmentID
 class AttachmentHolder
 {
 public:
+    PendingReleases<ATTACH_EFFECT_CAPACITY> mPendingAttachments;
+    OrderedSlotIndex<ATTACH_EFFECT_CAPACITY> mAttachmentSlots;
     AttachmentPool mAttachments;
     void InitializeHolder();
     void FreeAll();

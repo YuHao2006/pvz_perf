@@ -1005,7 +1005,6 @@ void ReanimationIntegerPlayback()
         const auto wire = SaveRecordMapping::WriteSaveRecord(paused);
         Reanimation restored;
         SaveRecordMapping::ReadSaveRecord(restored, wire.data());
-        restored.mDead = true;
         restored.mTrackInstances = nullptr; // The record reader does not own source instance storage.
         restored.RebaseTime(clock.mVisualTimeNs + 987'654'321);
         const auto actual = restored.SamplePlayback();
@@ -1017,7 +1016,7 @@ void ReanimationIntegerPlayback()
     Reanimation held;
     initialize(held, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 12.0f);
     held.Advance(90'000'000'000);
-    Require(held.SamplePlayback().phaseNs == held.mPeriodNs && held.mLoopCount == 1 && !held.mDead,
+    Require(held.SamplePlayback().phaseNs == held.mPeriodNs && held.mLoopCount == 1 && !held.IsDead(),
         "Production hold failed to clamp at end");
     Reanimation synchronized;
     initialize(synchronized, ReanimLoopType::REANIM_LOOP, 6.0f);

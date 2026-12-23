@@ -49,7 +49,7 @@ struct Layer
 // Each path reuses its own storage. The ordinary path holds the font lock.
 // The matrix path runs on the render thread.
 template<bool Matrix, class Draw>
-int DrawText(ImageFont& font, const SexyString& text, const Color& tint, int x, int y,
+int DrawText(ImageFont& font, std::string_view text, const Color& tint, int x, int y,
              RectList* areas, Draw draw)
 {
     if (text.empty() || font.mActiveLayerList.empty())

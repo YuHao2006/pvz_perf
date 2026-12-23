@@ -219,7 +219,7 @@ std::vector<std::uint64_t> Snapshot(const Scene& scene)
     auto number = [&](float n) { integer(std::bit_cast<std::uint32_t>(n)); };
     auto vector = [&](const SexyVector2& n) { number(n.x); number(n.y); };
     integer(scene.system->mRandomState);
-    integer(scene.system->mDead);
+    integer(scene.system->IsDead());
     integer(scene.system->EmitterRosterCount());
     for (int e = 0; e < scene.system->EmitterRosterCount(); ++e)
     {
@@ -786,24 +786,31 @@ void TestBoardDrawSlots()
     Require(holder.NutCrumbDrawSlots(2).empty() && holder.NutCrumbDrawSlots(4).size() == 1,
         "crumb relocation left a stale row entry");
 
-    scene.system->SetAttachment(true);
+    const auto createCrumb = [&](ParticleOwner owner) {
+        holder.FreeParticleCluster(scene.system);
+        scene.system = holder.AllocParticleClusterFromDef(100, 200,
+            BoardDrawPlacement::LawnRow(4, BoardDrawPlacement::kProjectile),
+            &scene.definition, PARTICLE_WALLNUT_EAT_SMALL, 0, 0, owner);
+        Require(scene.system && scene.system->mSlot == slot, "Crumb did not reuse its slot");
+    };
+    createCrumb(ParticleOwner::Object);
     Require(holder.BoardDrawSlots().empty() && holder.NutCrumbDrawSlots(4).empty(),
         "attached crumb still draws through Board");
-    scene.system->SetAttachment(false);
+    scene.system->ReturnToScene();
     Require(holder.NutCrumbDrawSlots(4).size() == 1, "detached crumb was not returned to its row");
-    scene.system->SetCutsceneAttachment();
+    createCrumb(ParticleOwner::Cutscene);
     holder.RebuildBoardDrawSlots();
     Require(holder.BoardDrawSlots().size() == 1 && holder.NutCrumbDrawSlots(4).empty(),
         "cutscene attachment must remain in the ordinary Board list after rebuild");
 
-    auto id = holder.mParticleClusters.ID(scene.system);
-    Require(holder.mParticleClusters.Find(id) == scene.system, "Group ID does not resolve to its leader");
+    auto id = scene.system->ID();
+    Require(holder.FindCluster(id) == scene.system, "Group ID does not resolve to its leader");
     scene.system->ParticleClusterDie();
     Require(holder.BoardDrawSlots().empty(), "dead particle still draws through Board");
-    holder.mParticleClusters.Free(scene.system);
+    holder.FreeParticleCluster(scene.system);
     scene.system = holder.AllocParticleClusterFromDef(100, 200, BoardDrawPlacement::BeforeBackdrop(),
         &scene.definition, PARTICLE_NONE, 0);
-    Require(!holder.mParticleClusters.Find(id), "Recycled group retained its stale ID");
+    Require(!holder.FindCluster(id), "Recycled group retained its stale ID");
     Require(holder.BoardDrawSlots().size() == 1 && holder.BoardDrawSlots().front() == slot,
         "recycled particle did not regain its drawing entry");
 }
@@ -822,9 +829,9 @@ void TestParticleBatches()
     ParticleID ids[9]{};
     emitter->CollectParticleIDs(ids);
     Require(emitter->mParticleCount == 6 && emitter->mFirstBatch == emitter->mLastBatch &&
-        pool.DataArrayRun(ids[0]).size() == 8 && scene.data.mLiveParticles == 6 &&
+        pool.DataArrayRun(ids[0]).size() == 6 && scene.data.mLiveParticles == 6 &&
         scene.data.mPeakParticleSlots == 8, "six particles should occupy one eight-slot run");
-    Require(!pool.DataArrayTryToGet(ids[0] + 6) && !pool.DataArrayFreeContiguous(ids[2]),
+    Require(!pool.DataArrayTryToGet(ids[0] + 6) && !pool.DataArrayFree(ids[2]),
         "padding visible or interior particle owns the run");
     for (int i = 0; i < 3; ++i)
         Require(scene.Spawn() != nullptr, "single particle after burst");
@@ -847,7 +854,7 @@ void TestParticleBatches()
     }
     std::reverse(ids, ids + 6);
     emitter->RestoreBatches({ids, 6});
-    Require(pool.Size() == 8 && pool.DataArrayRun(ids[5]).size() == 8 &&
+    Require(pool.Size() == 8 && pool.DataArrayRun(ids[5]).size() == 6 &&
         emitter->ParticleRosterIDAt(5) == ids[0], "rejoin published prefix on load");
     emitter->DeleteAll();
     burst();
@@ -881,7 +888,7 @@ void TestMinimumActiveAtExpiry()
         const auto nextKey = scene.holder.mParticles.NextKey();
         const auto random = scene.system->mRandomState;
         StepSystem(scene.system, duration + overshoot, 2 * duration + overshoot);
-        Require(scene.system->mDead && !scene.holder.mParticles.Size() && !scene.data.mLiveParticles,
+        Require(scene.system->IsDead() && !scene.holder.mParticles.Size() && !scene.data.mLiveParticles,
             "expired batch still alive");
         Require(emitter->mParticlesSpawned == 32 && scene.holder.mParticles.NextKey() == nextKey &&
             scene.system->mRandomState == random, "expired emitter refilled before cleanup");
@@ -956,7 +963,7 @@ void TestParticleCapacity()
     Require(last->SpawnParticle(0, 1, 0) && last->ParticleRosterIDAt(31) == surviving,
             "Growing a roster reordered live particles");
     cluster->Update(1, 1, 0);
-    holder.mParticleClusters.Free(cluster);
+    holder.FreeParticleCluster(cluster);
     Require(!holder.mParticles.Size() &&
             scene.data.mPeakParticles == PARTICLE_POOL_CAPACITY, "Particle teardown or peak lost");
 }
@@ -965,8 +972,7 @@ void TestEmitterSlotOrder()
 {
     Scene scene;
     auto& pool = scene.holder.mEmitters;
-    auto& systems = scene.holder.mParticleClusters;
-    systems.Free(scene.system);
+    scene.holder.FreeParticleCluster(scene.system);
     TodEmitterDefinition defs[MAX_EMITTERS_PER_CLUSTER];
     for (auto& def : defs)
         def = scene.emitter;
@@ -982,30 +988,68 @@ void TestEmitterSlotOrder()
         Require(system && system->mEmitterCount == count, "Emitter count changed");
         auto slots = system->EmitterBlock();
         const unsigned capacity = std::bit_ceil(count);
-        Require(pool.Size() == capacity && slots.size() == capacity,
+        Require(pool.Size() == capacity && slots.size() == count,
                 "Emitters must share one power-of-two block");
         for (unsigned i = 0; i < count; ++i)
             Require(system->EmitterRosterEmitterAt(i) == &slots[i] &&
                     system->EmitterRosterEmitterAt(i)->EmitterDefinition() == &defs[i], "Emitter order changed");
         for (unsigned i = count; i < capacity; ++i)
-            Require(system->AppendEmitter() == &slots[i], "Cannot use reserved slot");
+        {
+            auto* appended = system->AppendEmitter();
+            Require(appended && system->EmitterBlock().size() == i + 1 &&
+                appended == &system->EmitterBlock()[i], "Cannot construct reserved slot");
+        }
         Require(!system->AppendEmitter() && pool.Size() == capacity, "Full block grew");
-        systems.Free(system);
+        scene.holder.FreeParticleCluster(system);
         Require(!pool.Size(), "Emitter block leaked");
     }
 
     unsigned ids[PARTICLE_EMITTER_CAPACITY];
     for (auto& id : ids)
-        id = pool.DataArrayAllocContiguous(1);
+        id = pool.DataArrayAlloc(1);
     for (unsigned i = 0; i < PARTICLE_EMITTER_CAPACITY; i += 2)
-        Require(pool.DataArrayFreeContiguous(ids[i]), "Cannot scatter slots");
-    Require(!create(4) && !systems.mSize && pool.Size() == PARTICLE_EMITTER_CAPACITY / 2,
+        Require(pool.DataArrayFree(ids[i]), "Cannot scatter slots");
+    Require(!create(4) && pool.Size() == PARTICLE_EMITTER_CAPACITY / 2,
             "Fragmented pool must reject a split allocation");
     for (unsigned i = 1; i < PARTICLE_EMITTER_CAPACITY; i += 2)
-        Require(pool.DataArrayFreeContiguous(ids[i]), "Freed another owner's slot");
+        Require(pool.DataArrayFree(ids[i]), "Freed another owner's slot");
     auto* system = create(4);
     Require(system && pool.Size() == 4, "Cannot reuse coalesced space");
-    systems.Free(system);
+
+    // Keep two equal-layer groups alive while replacing another block.
+    auto* middle = create(4);
+    auto* last = create(4);
+    Require(middle && last, "Could not allocate peer blocks");
+    const auto firstID = system->ID(), lastID = last->ID();
+    const auto drawOrder = [&] {
+        std::vector<ParticleClusterID> ids;
+        for (auto slot : scene.holder.BoardDrawSlots())
+            ids.push_back(pool[slot].mGroup.ID());
+        return ids;
+    };
+    const auto initial = drawOrder();
+    Require(initial.size() == 3 && firstID == pool.DataArrayGetID(system->EmitterRosterEmitterAt(0)),
+        "Cluster must use the published emitter head ID");
+    system->EmitterRosterEmitterAt(0)->mDead = true;
+    auto expected = initial;
+    for (std::int64_t frame = 1; frame <= 256; ++frame)
+    {
+        const auto retired = middle->ID();
+        scene.holder.FreeParticleCluster(middle);
+        middle = create(4);
+        Require(middle && middle->mSlot == (retired & DATA_ARRAY_INDEX_MASK) &&
+            !scene.holder.FindCluster(retired), "Reused head accepted a stale ID");
+        std::replace(expected.begin(), expected.end(), retired, middle->ID());
+        scene.holder.ForEachCluster([&](TodParticleCluster& group) {
+            group.Update(10'000'000, frame * 10'000'000, (frame - 1) * 10'000'000);
+        });
+        Require(drawOrder() == expected && scene.holder.FindCluster(firstID) == system &&
+            scene.holder.FindCluster(lastID) == last, "Replacing a peer moved a surviving group");
+    }
+    scene.holder.RebuildBoardDrawSlots();
+    Require(drawOrder() == expected, "Rebuilding the draw list changed layer order");
+    scene.holder.ClearParticleClusters();
+    Require(!pool.Size() && scene.holder.BoardDrawSlots().empty(), "Clearing skipped a dead emitter head");
 }
 
 void TestLifeFractionSideTableOwnership()
@@ -1041,7 +1085,7 @@ void TestLifeFractionSideTableOwnership()
         "recycled particle slot retained old life cache");
     const auto emitterSlot=ah.mEmitters.DataArrayIndexOf(first.Emitter());
     first.system->ParticleClusterDie();
-    ah.mParticleClusters.Free(first.system);
+    ah.FreeParticleCluster(first.system);
     first.system=ah.AllocParticleClusterFromDef(100,200,BoardDrawPlacement::BeforeBackdrop(),&first.definition,ParticleEffect::PARTICLE_NONE, 0);
     Require(ah.mEmitters.DataArrayIndexOf(first.Emitter())==emitterSlot &&
         ah.mData->mEmitterLifeFractions[emitterSlot]==0,

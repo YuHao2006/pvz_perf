@@ -18,6 +18,14 @@ class LawnDialog;
 class StoreScreen : public Dialog
 {
 private:
+    struct GardenStock
+    {
+        bool full;
+        int today;
+    };
+    bool IsItemSoldOut(StoreItem item, std::optional<GardenStock>& stock);
+    void DrawItem(Graphics* g, int position, StoreItem item, std::optional<GardenStock>& stock);
+
     enum
     {
         StoreScreen_Back = 100,

@@ -13,11 +13,11 @@ public:
     virtual ~ImitaterDialog();
 
     SeedType                SeedHitTest(int x, int y);
-    void                    UpdateCursor();
+    void                    UpdateCursor(SeedType seed);
     virtual void            Update();
     /*inline*/ void         GetSeedPosition(int theIndex, int& x, int& y);
     virtual void            Draw(Graphics* g);
-    void                    ShowToolTip();
+    void                    ShowToolTip(SeedType seed);
     virtual void            MouseDown(int x, int y, int theClickCount);
     virtual void            MouseUp(int, int, int);
 };

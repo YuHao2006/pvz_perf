@@ -35,7 +35,6 @@ struct Scenario {
 
         gReanimatorDefArray = GeneratedDefinitions::Reanimations;
         gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
-        animation.mDead = true; // Borrow definition only; no instance tracks/attachments to destroy.
         const auto walk = ReanimActions::ZombieBody::anim_walk(animation.mReanimationType);
         start = walk.start;
         count = walk.count;

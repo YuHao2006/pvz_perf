@@ -12,6 +12,11 @@ class NewLawnButton;
 class ChallengeScreen : public Widget, public ButtonListener
 {
 private:
+    struct Progress;
+    int MoreTrophiesNeeded(int index, Progress& progress);
+    int AccomplishmentsNeeded(int index, Progress& progress);
+    void DrawButton(Graphics* g, int index, Progress& progress);
+
     enum
     {
         ChallengeScreen_Back = 100,

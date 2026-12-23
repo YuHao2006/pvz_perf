@@ -1,4 +1,5 @@
 #pragma once
+#include <string_view>
 #include "Common.h"
 #include "misc/Rect.h"
 #include "Color.h"
@@ -28,11 +29,11 @@ public:
 
 	int				GetDescent() { return mHeight - mAscent; }
 	int				GetLineSpacing() { return mHeight + mLineSpacingOffset; }
-	virtual int				StringWidth(const SexyString& theString);
+	virtual int				StringWidth(std::string_view theString);
 	virtual int				CharWidth(SexyChar theChar);
 	virtual int				CharWidthKern(SexyChar theChar, SexyChar thePrevChar);
 
-	virtual void			DrawString(Graphics* g, int theX, int theY, const SexyString& theString, const Color& theColor, const Rect& theClipRect);
+	virtual void			DrawString(Graphics* g, int theX, int theY, std::string_view theString, const Color& theColor, const Rect& theClipRect);
 
 	virtual _Font*			Duplicate() = 0;
 };

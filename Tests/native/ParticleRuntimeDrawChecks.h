@@ -101,7 +101,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
             auto& emitterDefinition = definition.mEmitterDefs[e];
             if (!emitterDefinition.mImageRectCount ||
                 TestBit(emitterDefinition.mParticleFlags,PARTICLE_SOFTWARE_ONLY)) continue;
-            const unsigned emitterId = holder.mEmitters.DataArrayAllocContiguous(1);
+            const unsigned emitterId = holder.mClusterSlots.record(holder.mEmitters.DataArrayAlloc(1));
             auto& emitter = *holder.mEmitters.DataArrayGet(emitterId);
             emitter.mParticleCluster = &system; emitter.mDefinitionIndex = system.EmitterIndex(e);
             emitter.mSystemDurationNs = 1'000'000'000;
@@ -112,7 +112,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
             emitter.mFrameOverride = -1;
             for (std::size_t i = 0; i < std::size(emitter.Interpolation().mTracks); ++i)
                 emitter.Interpolation().mTracks[i] = float((i*7+3)%31)/31;
-            auto& particle = *holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
+            auto& particle = *holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAlloc(1));
             particle.mParticleEmitter = &emitter;
             particle.mPosition = {128.25f,127.75f}; particle.mSpinPosition = .37f;
             particle.mParticleDurationNs = 1'000'000'000;
@@ -131,8 +131,8 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 if (cases%13 == 0) compare(particle,name+" clipped",true);
                 if (cases%47 == 0) compare(particle,name+" overlay",true,true);
             }
-            holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(&particle));
-            holder.mEmitters.DataArrayFreeContiguous(emitterId);
+            holder.mParticles.DataArrayFree(holder.mParticles.DataArrayGetID(&particle));
+            FreeIndexed(holder.mEmitters, holder.mClusterSlots, emitterId);
         }
     }
     bool testedChain=false, testedFallback=false;
@@ -154,7 +154,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 TodParticleCluster system;
                 struct Unbind { TodParticleCluster& system; ~Unbind() { system.mParticleHolder=nullptr; } } unbind{system};
                 system.mEffectType = static_cast<ParticleEffect>(d);system.mParticleHolder=&holder;
-                const unsigned run = holder.mEmitters.DataArrayAllocContiguous(4);
+                const unsigned run = holder.mClusterSlots.record(holder.mEmitters.DataArrayAlloc(4));
                 TodParticleEmitter* emitters[3];
                 for (unsigned i = 0; i < 3; ++i)
                     emitters[i] = &holder.mEmitters[(run & DATA_ARRAY_INDEX_MASK) + i];
@@ -167,9 +167,9 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     emitter.mColorOverride=Color::White;emitter.mScaleOverride=1;emitter.mFrameOverride=-1;
                     std::fill_n(emitter.Interpolation().mTracks,ParticleClusterTracks::NUM_SYSTEM_TRACKS,.37f);
                 }
-                auto& rootParticle=*holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
-                auto* middle=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
-                auto* older=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAllocContiguous(1));
+                auto& rootParticle=*holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAlloc(1));
+                auto* middle=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAlloc(1));
+                auto* older=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAlloc(1));
                 TodParticle* particles[]{&rootParticle,middle,older};
                 for(int i=0;i<3;++i)
                 {
@@ -186,10 +186,10 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 rootParticle.mCrossFadeParticleID=static_cast<ParticleID>(holder.mParticles.DataArrayGetID(middle));
                 middle->mCrossFadeParticleID=static_cast<ParticleID>(holder.mParticles.DataArrayGetID(older));
                 compare(rootParticle,"chain "+std::to_string(d)+(fallback?" source-frame fallback":""),true);
-                holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(&rootParticle));
-                holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(middle));
-                holder.mParticles.DataArrayFreeContiguous(holder.mParticles.DataArrayGetID(older));
-                holder.mEmitters.DataArrayFreeContiguous(run);
+                holder.mParticles.DataArrayFree(holder.mParticles.DataArrayGetID(&rootParticle));
+                holder.mParticles.DataArrayFree(holder.mParticles.DataArrayGetID(middle));
+                holder.mParticles.DataArrayFree(holder.mParticles.DataArrayGetID(older));
+                FreeIndexed(holder.mEmitters, holder.mClusterSlots, run);
                 if(fallback)testedFallback=true;else testedChain=true;
             }
     }
@@ -245,7 +245,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
         if (drawRise(now, true) != expected)
             throw std::runtime_error("Batched particles used another emitter's color or an earlier sample");
     }
-    holder.mParticleClusters.Free(rise);
+    holder.FreeParticleCluster(rise);
 
     std::cout << "PASS production CPU particle drawing: " << cases << " authored emitter/variant/clip cases, "
         << visibleCases << " visible, CPU oracle only in test code\n";

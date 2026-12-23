@@ -40,9 +40,8 @@ struct Snapshot {
         a.mFramePeriodNs=ReanimClock::PeriodFromRate(a.mFrameCount,a.mAnimRate)/(a.mFrameCount-1);
         a.mPeriodNs=a.mFramePeriodNs*(a.mFrameCount-1);
         a.mRootFrameScale=double(a.mFrameCount)/(a.mFrameCount-1);
-        a.mDead=false;
     }
-    ~Snapshot(){animation.mTrackInstances=nullptr;animation.mDead=true;}
+    ~Snapshot(){animation.mTrackInstances=nullptr;}
 };
 struct Domain {
     std::vector<std::unique_ptr<Snapshot>> objects;

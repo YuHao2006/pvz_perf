@@ -1,9 +1,11 @@
 #pragma once
 #include "GameConstants.h"
+#include "misc/Point.h"
 #include "GridItem.h"
 #include <chrono>
 #include <time.h>
 #include <span>
+#include <optional>
 #include <cstdint>
 
 
@@ -65,6 +67,7 @@ public:
     /*inline*/ PottedPlant* GetPottedPlantInWheelbarrow();
     void                    RemovePottedPlant(Plant* thePlant);
     std::span<const SpecialGridPlacement> GetSpecialGridPlacements();
+    Sexy::Point                     PixelToGrid(int theX, int theY);
     int                     PixelToGridX(int theX, int theY);
     int                     PixelToGridY(int theX, int theY);
     int                     GridToPixelX(int theGridX, int theGridY);
@@ -73,7 +76,7 @@ public:
     bool                    MouseDownZenGarden(int x, int y, int theClickCount, HitResult* theHitResult);
     void                    PlantFulfillNeed(Plant* thePlant);
     void                    PlantWatered(Plant* thePlant);
-    PottedPlantNeed         GetPlantsNeed(PottedPlant* thePottedPlant);
+    PottedPlantNeed         GetPlantsNeed(PottedPlant* thePottedPlant, std::optional<bool> fulfilledToday = std::nullopt);
     void                    MouseDownWithFeedingTool(int x, int y, CursorType theCursorType);
     static void             DrawPlantOverlay(Graphics* g, PottedPlantNeed theNeed);
     PottedPlant*            PottedPlantFromIndex(intptr_t thePottedPlantIndex);
@@ -81,12 +84,12 @@ public:
     void                    PottedPlantUpdate(Plant* thePlant);
     void                    AddHappyEffect(Plant* thePlant);
     void                    RemoveHappyEffect(Plant* thePlant);
-    void                    PlantUpdateProduction(Plant* thePlant);
+    void                    PlantUpdateProduction(Plant* thePlant, PottedPlant* potted);
     bool                    CanDropPottedPlantLoot();
     void                    ShowTutorialArrowOnWateringCan();
     bool                    PlantsNeedWater();
     void                    ZenGardenStart();
-    void                    UpdatePlantEffectState(Plant* thePlant);
+    void                    UpdatePlantEffectState(Plant* thePlant, PottedPlant* potted, bool fulfilledToday);
     bool                    CanUseGameObject(GameObjectType);
     void                    ZenToolUpdate(GridItem* theZenTool);
     void                    DoFeedingTool(int x, int y, GridItemState theToolType);
@@ -115,13 +118,13 @@ public:
     void                    FeedChocolateToPlant(Plant* thePlant);
     bool                    PlantHighOnChocolate(PottedPlant* thePottedPlant);
     bool                    PlantCanHaveChocolate(Plant* thePlant);
-    void                    SetPlantAnimSpeed(Plant* thePlant);
+    void                    SetPlantAnimSpeed(Plant* thePlant, bool chocolate);
     void                    UpdateStinkyMotionTrail(GridItem* theStinky, bool theStinkyHighOnChocolate);
     void                    ResetStinkyTimers();
 	void                    RefreshTimeCache();
     void                    UpdatePlantNeeds();
     void                    RefreshPlantNeeds(PottedPlant* thePottedPlant);
-    void                    PlantSetLaunchCounter(Plant* thePlant);
+    void                    PlantSetLaunchCounter(Plant* thePlant, std::int64_t ageNs);
     /*inline*/ bool         IsStinkyHighOnChocolate();
     void                    StinkyAnimRateUpdate(GridItem* theStinky);
     /*inline*/ bool         PlantCanBeWatered(Plant* thePlant);

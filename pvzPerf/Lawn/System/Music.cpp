@@ -602,7 +602,7 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 	else
 		return;
 
-	int aPackedOrderMain = GetMusicOrder(mCurMusicFileMain);
+	const auto previousDrumsState = mMusicDrumsState;
 	const auto burstRemainingNs = std::max<std::int64_t>(0, ReanimClock::Subtract(mBurstEndTimeNs, nowNs));
 
 	float aFadeTrackVolume = 0.0f;
@@ -611,7 +611,7 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 	switch (mMusicBurstState)
 	{
 		case MusicBurstState::MUSIC_BURST_OFF:
-			if (mApp->mBoard->CountZombiesOnScreen() >= 10 || mBurstOverride == 1)
+			if (mBurstOverride == 1 || mApp->mBoard->CountZombiesOnScreen() >= 10)
 				StartBurst();
 			break;
 		case MusicBurstState::MUSIC_BURST_STARTING:
@@ -621,7 +621,6 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 				if (burstRemainingNs <= 1'000'000'000 && mMusicDrumsState == MusicDrumsState::MUSIC_DRUMS_OFF)
 				{
 					mMusicDrumsState = MusicDrumsState::MUSIC_DRUMS_ON_QUEUED;
-					mQueuedDrumTrackPackedOrder = aPackedOrderMain;
 				}
 				else if (burstRemainingNs == 0)
 				{
@@ -634,7 +633,6 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 				if (mMusicDrumsState == MusicDrumsState::MUSIC_DRUMS_OFF)
 				{
 					mMusicDrumsState = MusicDrumsState::MUSIC_DRUMS_ON_QUEUED;
-					mQueuedDrumTrackPackedOrder = aPackedOrderMain;
 					mBurstEndTimeNs = ReanimClock::Add(nowNs, 4000000000LL);
 				}
 				else if (mMusicDrumsState == MusicDrumsState::MUSIC_DRUMS_ON_QUEUED)
@@ -654,14 +652,13 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 			aFadeTrackVolume = 1.0f;
 			if (aBurstScheme == 2)
 				aMainTrackVolume = 0.0f;
-			if (burstRemainingNs == 0 && ((mApp->mBoard->CountZombiesOnScreen() < 4 && mBurstOverride == -1) || mBurstOverride == 2))
+			if (burstRemainingNs == 0 && (mBurstOverride == 2 || (mBurstOverride == -1 && mApp->mBoard->CountZombiesOnScreen() < 4)))
 			{
 				if (aBurstScheme == 1)
 				{
 					mMusicBurstState = MusicBurstState::MUSIC_BURST_FINISHING;
 					mBurstEndTimeNs = ReanimClock::Add(nowNs, 8000000000LL);
 					mMusicDrumsState = MusicDrumsState::MUSIC_DRUMS_OFF_QUEUED;
-					mQueuedDrumTrackPackedOrder = aPackedOrderMain;
 				}
 				else if (aBurstScheme == 2)
 				{
@@ -684,26 +681,21 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 
 	int aDrumsJumpOrder = -1;
 	int aOrderMain = 0, aOrderDrum = 0;
-	if (aBurstScheme == 1)
+	if (mMusicDrumsState == MusicDrumsState::MUSIC_DRUMS_ON_QUEUED ||
+		mMusicDrumsState == MusicDrumsState::MUSIC_DRUMS_OFF_QUEUED)
 	{
-		aOrderMain = HIWORD(aPackedOrderMain) / 128;
-		aOrderDrum = HIWORD(mQueuedDrumTrackPackedOrder) / 128;
-	}
-	else if (aBurstScheme == 2)
-	{
-		aOrderMain = LOWORD(aPackedOrderMain);
-		aOrderDrum = LOWORD(mQueuedDrumTrackPackedOrder);
-		if (HIWORD(aPackedOrderMain) > 252)
-			aOrderMain++;
-		if (HIWORD(mQueuedDrumTrackPackedOrder) > 252)
-			aOrderDrum++;
+		const auto order = GetMusicOrder(mCurMusicFileMain);
+		if (mMusicDrumsState != previousDrumsState)
+			mQueuedDrumTrackPackedOrder = order;
+		const auto beat = [aBurstScheme](unsigned int packed) -> int {
+			if (aBurstScheme == 1)
+				return HIWORD(packed) / 128;
+			return LOWORD(packed) + (HIWORD(packed) > 252);
+		};
+		aOrderMain = beat(order);
+		aOrderDrum = beat(mQueuedDrumTrackPackedOrder);
 	}
 
-	// The burst transition above can start the night layer's eight-second
-	// release in this very update. Read its deadline after that transition;
-	// the expired previous deadline would immediately mute the climax while
-	// the calm layer is still silent, leaving several seconds with no music.
-	const auto drumsRemainingNs = std::max<std::int64_t>(0, ReanimClock::Subtract(mDrumsEndTimeNs, nowNs));
 	switch (mMusicDrumsState)
 	{
 		case MusicDrumsState::MUSIC_DRUMS_ON_QUEUED:
@@ -726,7 +718,9 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 				mDrumsEndTimeNs = ReanimClock::Add(nowNs, 500000000LL);
 			}
 			break;
-		case MusicDrumsState::MUSIC_DRUMS_FADING:
+		case MusicDrumsState::MUSIC_DRUMS_FADING: {
+			// The night burst may have started this fade in the current update.
+			const auto drumsRemainingNs = std::max<std::int64_t>(0, ReanimClock::Subtract(mDrumsEndTimeNs, nowNs));
 			if (aBurstScheme == 2)
 				aDrumsVolume = TodAnimateCurveNs(8'000'000'000LL, 0, drumsRemainingNs, 1.0f, 0.0f, Curves::Linear);
 			else
@@ -734,6 +728,7 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 			if (drumsRemainingNs == 0)
 				mMusicDrumsState = MusicDrumsState::MUSIC_DRUMS_OFF;
 			break;
+		}
 		case MusicDrumsState::MUSIC_DRUMS_OFF:
 			break;
 	}

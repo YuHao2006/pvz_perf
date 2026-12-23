@@ -54,42 +54,31 @@ void EffectSystem::EffectSystemDispose()
 //0x4455E0
 void EffectSystem::EffectSystemFreeAll()
 {
-	mParticleHolder->mParticleClusters.Clear();
-	mParticleHolder->mEmitters.DataArrayFreeAll();
+	mParticleHolder->ClearParticleClusters();
+	ClearIndexed(mParticleHolder->mEmitters, mParticleHolder->mClusterSlots);
 	mParticleHolder->mParticles.DataArrayFreeAll();
 
 	mReanimationHolder->mReanimations.DataArrayFreeAll();
+	mReanimationHolder->mPendingReanimations.Clear();
 	mReanimationHolder->ClearIndexes();
-	mAttachmentHolder->mAttachments.DataArrayFreeAll();
+	ClearIndexed(mAttachmentHolder->mAttachments, mAttachmentHolder->mAttachmentSlots);
+	mAttachmentHolder->mPendingAttachments.Clear();
 }
 
 //0x445680
 void EffectSystem::ProcessDeleteQueue()
 {
-	auto& clusters = mParticleHolder->mParticleClusters;
-	clusters.ForEach([&](TodParticleCluster& group) {
-		if (group.mDead)
-			clusters.Free(&group);
-	});
-
-	Reanimation* aReanim = nullptr;
-	for (unsigned cursor = 0; mReanimationHolder->mReanimations.IterateNext(cursor, aReanim);)
-		if (aReanim->mDead)
-			mReanimationHolder->mReanimations.DataArrayFree(aReanim);
-
-	auto& pool = mAttachmentHolder->mAttachments;
-	AttachEffect* aAttachment = nullptr;
-	for (unsigned cursor = 0; pool.IterateNext(cursor, aAttachment);)
-		if (!aAttachment->mNumEffects)
-			pool.DataArrayFreeContiguous(pool.DataArrayGetID(aAttachment));
+	mParticleHolder->FreePendingClusters();
+	mReanimationHolder->mPendingReanimations.Drain(mReanimationHolder->mReanimations);
+	mAttachmentHolder->mPendingAttachments.DrainIndexed(mAttachmentHolder->mAttachments, mAttachmentHolder->mAttachmentSlots);
 }
 
 //0x445890
 void EffectSystem::UpdateAt(std::int64_t visualNowNs, std::int64_t battleNowNs,
     std::int64_t poolNowNs, std::uint64_t visualDeltaNs, std::uint64_t battleDeltaNs, std::uint64_t poolDeltaNs)
 {
-    mParticleHolder->mParticleClusters.ForEach([&](TodParticleCluster& particle) {
-        if (!particle.mIsAttachment)
+    mParticleHolder->ForEachCluster([&](TodParticleCluster& particle) {
+        if (!particle.mIsAttachment && !particle.IsDead())
         {
             const bool pool = particle.mEffectType == PARTICLE_POOL_SPARKLY;
             const auto now = pool ? poolNowNs : battleNowNs;
@@ -104,8 +93,8 @@ void EffectSystem::UpdateAt(std::int64_t visualNowNs, std::int64_t battleNowNs,
 
 void EffectSystem::RebaseIndependentBattleEffects(std::int64_t previousNowNs, std::int64_t battleNowNs)
 {
-    mParticleHolder->mParticleClusters.ForEach([&](TodParticleCluster& particle) {
-        if (!particle.mIsAttachment)
+    mParticleHolder->ForEachCluster([&](TodParticleCluster& particle) {
+        if (!particle.mIsAttachment && !particle.IsDead())
             particle.RebaseClock(previousNowNs, battleNowNs);
     });
 }

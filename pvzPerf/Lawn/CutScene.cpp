@@ -1045,8 +1045,12 @@ void CutScene::CancelIntro()
 		if (mBoard->mLevel == 5)
 		{
 			Plant* aPlant = nullptr;
-			for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
+			for (unsigned poolSlot = 0; poolSlot < mBoard->mPlants.AllocationEnd(); ++poolSlot)
 			{
+				if (!mBoard->mPlants.IsAllocated(poolSlot))
+					continue;
+				aPlant = &mBoard->mPlants[poolSlot];
+				if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 				aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			}
 			mBoard->mChallenge->mShowBowlingLine = true;
@@ -1252,7 +1256,8 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	// ====================================================================================================
 	// ▲ 选卡界面动态的更新
 	// ====================================================================================================
-	if (mBoard->ChooseSeedsOnCurrentLevel())
+	const bool chooseSeeds = mBoard->ChooseSeedsOnCurrentLevel();
+	if (chooseSeeds)
 	{
 		int aTimeSeedChoserSlideOnStart = TimeSeedChoserSlideOnStart + mCrazyDaveTime;
 		int aTimeSeedChoserSlideOnEnd = TimeSeedChoserSlideOnEnd + mCrazyDaveTime;
@@ -1286,7 +1291,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	// ▲ 卡槽动态的更新
 	// ====================================================================================================
 	int aTimePrepareEnd = 0;
-	if (!mBoard->ChooseSeedsOnCurrentLevel())
+	if (!chooseSeeds)
 	{
 		aTimePrepareEnd = mBossTime + mFogTime + mSodTime - TimeSeedChoserSlideOnStart + TimePanLeftEnd;
 	}
@@ -1322,20 +1327,25 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 			mApp->PlayFoley(FoleyType::FOLEY_DIGGER);
 			if (mBoard->mLevel == 1)
 			{
-				mApp->AddReanimation(0, 0, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
+				    mApp->NewReanimation(0, 0, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 				AddVisualParticle(35, 348, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 			}
 			else if (mBoard->mLevel == 2)
 			{
-				mApp->AddReanimation(0, -102, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-				mApp->AddReanimation(0, 111, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
+				    mApp->NewReanimation(0, -102, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
+				    mApp->NewReanimation(0, 111, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 				AddVisualParticle(35, 246, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 				AddVisualParticle(35, 459, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 			}
 			else if (mBoard->mLevel == 4)
 			{
-				mApp->AddReanimation(-3, -198, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-				mApp->AddReanimation(-3, 203, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
+				    mApp->NewReanimation(-3, -198, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
+				    mApp->NewReanimation(-3, 203, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 				AddVisualParticle(32, 150, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 				AddVisualParticle(32, 511, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 			}
@@ -1426,7 +1436,8 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	int aTimeReadySetPlant = TimeReadySetPlantStart + mLawnMowerTime + mSodTime + mCrazyDaveTime + mFogTime + mBossTime;
 	if (mReadySetPlantTime > 0 && reached(aTimeReadySetPlant))
 	{
-		mApp->AddReanimation(400, 324, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_READYSETPLANT, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
+		    mApp->NewReanimation(400, 324, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_READYSETPLANT, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 		mApp->PlaySample(SOUND_READYSETPLANT);
 		if (!mApp->IsFinalBossLevel())
 		{
@@ -1504,11 +1515,9 @@ bool CutScene::IsShowingCrazyDave()
 TodParticleCluster* CutScene::AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect)
 {
     auto* particle=mApp->AddTodParticle(x,y,thePlacement,effect,
-        mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-    if (particle) {
-        particle->SetCutsceneAttachment(); // UpdateVisualParticles owns its update.
+        mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, 0, ParticleOwner::Cutscene);
+    if (particle)
         mVisualParticleIDs.push_back(mApp->ParticleGetID(particle));
-    }
     return particle;
 }
 
@@ -1516,7 +1525,7 @@ void CutScene::UpdateVisualParticles(std::int64_t nowNs, std::uint64_t clockDelt
 {
     for (auto it=mVisualParticleIDs.begin();it!=mVisualParticleIDs.end();) {
         auto* particle=mApp->ParticleTryToGet(*it);
-        if (!particle || particle->mDead) { it=mVisualParticleIDs.erase(it); continue; }
+        if (!particle || particle->IsDead()) { it=mVisualParticleIDs.erase(it); continue; }
         particle->Update(simulate ? clockDeltaNs : 0, nowNs, nowNs-static_cast<std::int64_t>(clockDeltaNs));
         ++it;
     }
@@ -1588,6 +1597,7 @@ void CutScene::Update()
 		return;
 	}
 	const int aTimeStart = TimeIntroEnd + mLawnMowerTime + mSodTime + mCrazyDaveTime + mFogTime + mBossTime + mReadySetPlantTime;
+	const bool chooseSeeds = mBoard->ChooseSeedsOnCurrentLevel();
 	const int aChooserTime = TimeSeedChoserSlideOnEnd + mCrazyDaveTime;
 	{
 		mCutsceneTimeNs = Sexy::Deadline::Add(previousNs, Sexy::gUpdateIntervalNs);
@@ -1601,12 +1611,12 @@ void CutScene::Update()
 		};
 		if (mCrazyDaveTime > 0 && mCrazyDaveDialogStart != -1)
 			stopAt(TimeEarlyDaveEnterEnd);
-		if (mBoard->ChooseSeedsOnCurrentLevel())
+		if (chooseSeeds)
 			stopAt(aChooserTime);
 		if (mCutsceneTimeNs > MovieTimeNs(aTimeStart))
 			mCutsceneTimeNs = MovieTimeNs(aTimeStart);
 	}
-	const bool aChooserReached = mBoard->ChooseSeedsOnCurrentLevel() && Sexy::CrossedTimeNs(previousNs, mCutsceneTimeNs, MovieTimeNs(aChooserTime));
+	const bool aChooserReached = chooseSeeds && Sexy::CrossedTimeNs(previousNs, mCutsceneTimeNs, MovieTimeNs(aChooserTime));
 	AnimateBoard(previousNs);
 	if (mApp->mCrazyDaveMessageIndex != -1 || IsInShovelTutorial())
 	{
@@ -1682,13 +1692,14 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZOMBIES_WON, true);
 		auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade);
-		Reanimation* aReanimation = mApp->AddReanimation(
+		Reanimation* aReanimation = mApp->NewReanimationPtr(
 			ZombiesWonLayout::CanvasX(aView.mX, aView.mWidth, mBoard->mX),
 			0, aPlacement, ReanimationType::REANIM_ZOMBIES_WON, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 		aReanimation->ApplyRate(12.0f);
 		aReanimation->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 		aReanimation->mTrackInstances[ReanimTracks::ZombiesWon::fullscreen].mTrackColor = Color::Black;
 		mZombiesWonReanimID = mApp->ReanimationGetID(aReanimation);
+		aReanimation->mReanimationHolder->InsertIndependent(mZombiesWonReanimID);
 		aReanimation->SetFramesForLayer(ReanimActions::ZombiesWon::ZombiesWon);
 		mApp->PlayFoley(FoleyType::FOLEY_SCREAM);
 	}
@@ -1928,24 +1939,35 @@ void CutScene::ClearUpsellBoard()
 	}
 
 	mBoard->mZombies.DataArrayFreeAll();
+	mBoard->mPendingZombies.Clear();
 	mBoard->RebuildZombieRowBucket();  // 行段桶：池清空后桶必须同步清（intro 案：街头预览僵尸
 	                                   // 清池后留幽灵条目，演示僵尸同号槽注册被陈旧 mSlotIdx 拒，
 	                                   // 死亡摘除错位搬移 → 续走死循环，shadow 对拍 bucket=9 pool=4 定罪）
 	mBoard->mPlants.DataArrayFreeAll();
+	mBoard->mPendingPlants.Clear();
 	mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
 	mBoard->ClearPickups();
 	mBoard->mProjectiles.DataArrayFreeAll();
+	mBoard->mPendingProjectiles.Clear();
 	mBoard->ClearGridItems();
 	mBoard->mLawnMowers.DataArrayFreeAll();
+	mBoard->mPendingLawnMowers.Clear();
 
 	TodParticleCluster* aParticle = nullptr;
-	for (unsigned poolCursor = 0; mBoard->IterateParticles(poolCursor, aParticle); )
+	for (const auto poolSlot : mApp->mEffectSystem->mParticleHolder->mClusterSlots)
 	{
+		aParticle = &mApp->mEffectSystem->mParticleHolder->mEmitters[poolSlot].mGroup;
+		if (aParticle->IsDead()) continue;
 		aParticle->ParticleClusterDie();
 	}
+	auto& animations = *mApp->mEffectSystem->mReanimationHolder;
 	Reanimation* aReanim = nullptr;
-	for (unsigned poolCursor = 0; mBoard->IterateReanimations(poolCursor, aReanim); )
+	for (unsigned poolSlot = 0; poolSlot < animations.mReanimations.AllocationEnd(); ++poolSlot)
 	{
+		if (!animations.mReanimations.IsAllocated(poolSlot))
+			continue;
+		aReanim = &animations.mReanimations[poolSlot];
+		if (animations.IsDeadAt(poolSlot)) continue;
 		// 1073 preserves the animation type, not just the app's two Dave IDs.
 		if (aReanim->mReanimationType != ReanimationType::REANIM_CRAZY_DAVE)
 			aReanim->ReanimationDie();
@@ -2294,7 +2316,6 @@ void CutScene::DrawUpsell(Graphics* g)
 		aReanim.mOverlayMatrix.m11 = 1.3f;
 		aReanim.Draw(g);
 		mBoard->mMenuButton->Draw(g);
-		aReanim.ReanimationDie();
 	}
 
 	if (mUpsellChallengeScreen)

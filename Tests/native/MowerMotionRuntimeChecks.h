@@ -60,8 +60,9 @@ struct MowerFixture
         mower.mMowerType = type;
         mower.mMowerHeight = MowerHeight::MOWER_HEIGHT_LAND;
         mower.mChompEndTimeNs = chomp ? static_cast<std::int64_t>(board.mLevelTimeNs)+std::int64_t(chomp)*10'000'000 : 0;
-        auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), type == LawnMowerType::LAWNMOWER_POOL ?
+        auto* animation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), type == LawnMowerType::LAWNMOWER_POOL ?
             ReanimationType::REANIM_POOL_CLEANER : ReanimationType::REANIM_LAWNMOWER, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+        animation->mReanimationHolder->InsertIndependent(app.ReanimationGetID(animation));
         animation->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         mower.mReanimID = app.ReanimationGetID(animation);
     }
@@ -97,7 +98,7 @@ inline void Travel(LawnApp& app, Board& board,
     Schedule(frequency, 423'456'789, update);
     mower.mPosX = expected = -1500.125f;
     Schedule(frequency, 864'197'532, update);
-    Require(!mower.mDead, "Mower fixture unexpectedly died");
+    Require(!mower.IsDead(), "Mower fixture unexpectedly died");
 }
 
 inline void Source100Hz(LawnApp& app, Board& board, LawnMowerType type, int chomp)
@@ -199,7 +200,7 @@ inline void Brain(LawnApp& app, Board& board)
         const auto second = Bits(brain->mPosY);
         brain->mPosY = 499.9375f;
         Schedule(frequency, 5'000'000, [&] { board.mChallenge->ZombiquariumUpdate(); });
-        Require(brain->mDead, "Zombiquarium brain did not expire at the bottom");
+        Require(brain->IsDead(), "Zombiquarium brain did not expire at the bottom");
         board.ClearGridItems();
         return std::array{first, second};
     };

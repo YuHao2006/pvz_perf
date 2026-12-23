@@ -17,18 +17,25 @@ float CheckedPosition(double value);
 void AdvanceVelocity(float& position, float rate, std::uint64_t deltaNs, std::int64_t nowNs,
     TimedLinearMotion& motion);
 
+float AdvanceRootVelocity(double root, float rate, std::uint64_t deltaNs, std::int64_t nowNs,
+    TimedLinearMotion& motion);
+
 template<class Actor>
 inline void AdvanceRoot(Actor& actor, const Reanimation& animation,
-    float signedScale, std::int64_t offsetNs)
+    float signedScale, std::int64_t offsetNs, const ReanimatorRootMotion* track = nullptr)
 {
     auto& motion = actor.mBowling;
-    const auto root = animation.RootMotion(signedScale, offsetNs);
+    if (!track)
+        track = animation.RootTrack();
+    const auto sample = [&](std::int64_t offset) {
+        return track ? animation.SampleRootMotion(*track, signedScale, offset) : 0.0;
+    };
+    const auto root = sample(offsetNs);
     if (!motion.mRootBindingGeneration ||
         motion.mRootBindingGeneration != animation.mPlaybackGeneration ||
         motion.mRootScale != signedScale)
     {
-        motion.mRootOriginX = actor.mX - (offsetNs == 0 ? root :
-            animation.RootMotion(signedScale));
+        motion.mRootOriginX = actor.mX - (offsetNs == 0 ? root : sample(0));
         motion.mRootBindingGeneration = animation.mPlaybackGeneration;
         motion.mRootScale = signedScale;
     }

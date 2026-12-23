@@ -7,6 +7,7 @@
 #include <chrono>
 #include <deque>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include "TodDebug.h"
@@ -177,25 +178,27 @@ int TodPickFromSmoothArray(TodSmoothArray* theArray, int theCount)
 	}
 	TOD_ASSERT(aTotalWeight > 0.0f);
 
-	float aNormalizeFactor = 1.0f / aTotalWeight;
+	// The lawn fits on the stack. Keep the general picker usable with longer arrays.
+	float rowTotals[MAX_GRID_SIZE_Y];
+	std::unique_ptr<float[]> extra;
+	if (theCount > MAX_GRID_SIZE_Y)
+		extra = std::make_unique_for_overwrite<float[]>(theCount);
+	float* const cumulative = extra ? extra.get() : rowTotals;
+
+	const float aNormalizeFactor = 1.0f / aTotalWeight;
 	float aTotalAdjustedWeight = 0.0f;
-	for (int j = 0; j < theCount; j++)
+	for (int j = 0; j < theCount; ++j)
 	{
-		aTotalAdjustedWeight += TodCalcSmoothWeight(theArray[j].mWeight * aNormalizeFactor, theArray[j].mLastPicked, theArray[j].mSecondLastPicked);
+		const auto& entry = theArray[j];
+		aTotalAdjustedWeight += TodCalcSmoothWeight(entry.mWeight * aNormalizeFactor, entry.mLastPicked, entry.mSecondLastPicked);
+		cumulative[j] = aTotalAdjustedWeight;
 	}
 	TOD_ASSERT(aTotalAdjustedWeight > 0.0f);
 
-	float aRandWeight = Rand(aTotalAdjustedWeight);
-	float aAccumulatedWeight = 0.0f;
-	int k;
-	for (k = 0; k < theCount - 1; k++)
-	{
-		aAccumulatedWeight += TodCalcSmoothWeight(theArray[k].mWeight * aNormalizeFactor, theArray[k].mLastPicked, theArray[k].mSecondLastPicked);
-		if (aRandWeight <= aAccumulatedWeight)
-		{
-			break;
-		}
-	}
+	const float aRandWeight = Rand(aTotalAdjustedWeight);
+	int k = 0;
+	while (k < theCount - 1 && aRandWeight > cumulative[k])
+		++k;
 
 	TodUpdateSmoothArrayPick(theArray, theCount, k);
 	return theArray[k].mItem;

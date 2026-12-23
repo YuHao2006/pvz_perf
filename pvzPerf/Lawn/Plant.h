@@ -140,6 +140,16 @@ class Zombie;
 class Reanimation;
 class TodParticleCluster;
 
+// Resolved for one plant update pass. A fresh pass starts with no upgrade selected.
+struct PlantHighlight
+{
+    SeedType upgrade = SEED_NONE;
+    SeedType base = SEED_NONE;
+    PlantID glovePlantID = PLANTID_NULL;
+
+    explicit PlantHighlight(Board& board);
+};
+
 class Plant : public GameObject
 {
     BoardDrawPlacement mDrawPlacement{BoardDrawPlacement::Stage::Screen, static_cast<std::uint8_t>(ScreenDrawPass::LawnTop), 1};
@@ -177,7 +187,7 @@ public:
     PlantState              mState;                         //+0x3C
     int                     mPlantHealth;                   //+0x40
 
-    bool                    mDead;                          //+0x141
+    bool IsDead() const;
     bool                    mSquished;                      //+0x142
     bool                    mIsAsleep;                      //+0x143
     bool                    mIsOnBoard;                     //+0x144
@@ -293,7 +303,7 @@ public:
     {
         if (mMagnet.runID)
         {
-            mMagnet.pool->DataArrayFreeContiguous(mMagnet.runID);
+            mMagnet.pool->DataArrayFree(mMagnet.runID);
             mMagnet.runID = 0;
         }
     }
@@ -346,8 +356,8 @@ public:
         if (!pool.DataArrayRun(mMagnet.runID).empty())
             return true;
         if (!pool.IsInitialized())
-            pool.DataArrayInitialize(MagnetCapacity, DataArrayKind::MagnetItems);
-        const auto id = pool.DataArrayAllocContiguous<ReserveGoldBlock>(mSeedType == SEED_GOLD_MAGNET ? MagnetRunSize : 1);
+            pool.DataArrayInitialize(DataArrayKind::MagnetItems);
+        const auto id = pool.DataArrayAlloc<ReserveGoldBlock>(mSeedType == SEED_GOLD_MAGNET ? MAX_MAGNET_ITEMS : 1);
         if (!id)
             return false;
         mMagnet.runID = id;
@@ -385,7 +395,7 @@ public:
     Plant& operator=(const Plant&) = delete;
 
     void                    PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, MagnetPool* magnetPool = nullptr);
-    void                    Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t theLevelDeltaNs);
+    void                    Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t theLevelDeltaNs, const PlantHighlight* highlight = nullptr);
     void                    Animate(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::uint64_t deltaNs);
     void                    Draw(std::int64_t ownerNowNs, Graphics* g);
     void                    DrawInCell(std::int64_t ownerNowNs, Graphics* g, Plant* backShell);
@@ -409,7 +419,7 @@ public:
     void                    LaunchThreepeater(std::int64_t ownerNowNs);
     static int              GetCost(SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
     static SexyString       GetNameString(SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
-    static SexyString       GetToolTip(SeedType theSeedType);
+    static const SexyString& GetToolTip(SeedType theSeedType);
     static int              GetRefreshTime(SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
     static /*inline*/ bool  IsNocturnal(SeedType theSeedtype);
     static /*inline*/ bool  IsFungus(SeedType theSeedType);
@@ -491,7 +501,22 @@ public:
     void                    StarFruitFire();
     void                    UpdateTanglekelp(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     Reanimation*            AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animationNowNs, Reanimation* theReanimBody);
-    void                    UpdateReanimColor(std::int64_t ownerNowNs);
+    void                    UpdateReanimColor(std::int64_t ownerNowNs, const PlantHighlight* highlight = nullptr);
+    static constexpr SeedType UpgradeBase(SeedType upgrade)
+    {
+        switch (upgrade)
+        {
+        case SEED_GATLINGPEA:    return SEED_REPEATER;
+        case SEED_WINTERMELON:   return SEED_MELONPULT;
+        case SEED_TWINSUNFLOWER: return SEED_SUNFLOWER;
+        case SEED_SPIKEROCK:     return SEED_SPIKEWEED;
+        case SEED_GOLD_MAGNET:   return SEED_MAGNETSHROOM;
+        case SEED_GLOOMSHROOM:   return SEED_FUMESHROOM;
+        case SEED_COBCANNON:     return SEED_KERNELPULT;
+        case SEED_CATTAIL:       return SEED_LILYPAD;
+        default:                 return SEED_NONE;
+        }
+    }
     bool                    IsUpgradableTo(SeedType theUpgradedType);
     bool                    IsPartOfUpgradableTo(SeedType theUpgradedType);
     void                    UpdateCobCannon(std::int64_t ownerNowNs);
@@ -505,7 +530,7 @@ public:
     void                    SpikeweedAttack(std::int64_t ownerNowNs);
     void                    ImitaterMorph(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateImitater(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
-    void                    UpdateReanim(std::int64_t ownerNowNs, std::int64_t animationNowNs);
+    void                    UpdateReanim(std::int64_t ownerNowNs, std::int64_t animationNowNs, const PlantHighlight* highlight = nullptr);
     void                    SpikeRockTakeDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     bool                    IsSpiky();
     static /*inline*/ void  PreloadPlantResources(SeedType theSeedType);

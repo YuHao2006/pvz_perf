@@ -1,9 +1,13 @@
 #pragma once
+
 #include "misc/SimulationTime.h"
 #include "misc/Rect.h"
-#include <vector>
-
 #include "SexyAppFramework/Common.h"
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string_view>
+
 namespace Sexy
 {
     class Graphics;
@@ -12,34 +16,23 @@ namespace Sexy
 class ToolTipWidget
 {
 public:
-    SexyString			mTitle;                 //+0x0
-    SexyString			mLabel;                 //+0x1C
-    SexyString			mWarningText;           //+0x28
-    int                 mX;                     //+0x54
-    int                 mY;                     //+0x58
-    int                 mWidth;                 //+0x5C
-    int                 mHeight;                //+0x60
-    bool                mVisible;               //+0x64
-    bool                mCenter;                //+0x65
-    bool                mWarningDark = false;
-    int                 mMinLeft;               //+0x68
-    int                 mMaxBottom;             //+0x6C
-    int                 mGetsLinesWidth;        //+0x70
-    Sexy::Deadline      mWarningFlash{};
-    // C++23 第一批·条目7：CalculateSize 算好缓存、Draw 直接复用的行数组（非 1073 布局）
-    std::vector<SexyString> mLines;
+    int mX = 0;
+    int mY = 0;
+    int mWidth = 0;
+    int mHeight = 0;
+    int mMinLeft = 0;
+    int mMaxBottom;
+    bool mVisible = false;
+    bool mCenter = false;
+    bool mWarningDark = false;
 
-public:
     ToolTipWidget();
 
-    void                Draw(Sexy::Graphics* g);
+    void Draw(Sexy::Graphics* g);
     // Explicit bounds share the caller's graphics coordinate frame.
-    void                Draw(Sexy::Graphics* g, const Sexy::Rect& theLocalBounds);
-    void                SetLabel(const SexyString& theLabel);
-    void                SetTitle(const SexyString& theTitle);
-    void                SetWarningText(const SexyString& theWarningText);
-    void                CalculateSize();
-    void                GetLines(std::vector<SexyString>& theLines);
+    void Draw(Sexy::Graphics* g, const Sexy::Rect& theLocalBounds);
+    void Show(std::string_view label, std::string_view title = {}, std::string_view warning = {});
+    void Hide();
     void FlashWarning(std::int64_t now)
     {
         mWarningFlash.Arm(now, 70);
@@ -57,5 +50,24 @@ public:
     }
 
 private:
-    void                DrawAt(Sexy::Graphics* g, int x, int y);
+    template<class Index>
+    struct Line
+    {
+        Index mStart;
+        Index mLength;
+        int mOffsetX;
+    };
+
+    using ShortLine = Line<std::uint16_t>;
+    using WideLine = Line<std::size_t>;
+    static_assert(sizeof(ShortLine) == 8);
+
+    std::uint32_t mLineCount = 0;
+    Sexy::Deadline mWarningFlash{};
+    SexyString mText;
+    // Rows 0 and 1 always describe the title and warning, even when empty.
+    std::array<ShortLine, 8> mLines{};
+    std::unique_ptr<WideLine[]> mLongLines;
+
+    void DrawAt(Sexy::Graphics* g, int x, int y);
 };

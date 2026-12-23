@@ -64,7 +64,7 @@ public:
     PickupMotion            mPickupMotion;
     PickupDrawPhase         mDrawPhase = PickupDrawPhase::Bank;
     bool                    mVisible : 1 = true;
-    bool                    mDead : 1 = false;
+    bool IsDead() const;
     bool                    mIsBeingCollected : 1 = false;
     bool                    mNeedsBouncyArrow : 1 = false;
     bool                    mHasBouncyArrow : 1 = false;
@@ -85,7 +85,8 @@ public:
     bool                    MouseHitTest(int theX, int theY, HitResult* theHitResult);
     bool                    TouchHitTest(int fromX, int fromY, int toX, int toY);
     void                    Die();
-    void                    Update();
+    // False when this update finished the pickup. Inline owners can now destroy it.
+    bool                    Update();
     void                    Draw(Graphics* g);
     void                    Collect();
     inline int              GetSunValue()
@@ -109,10 +110,10 @@ public:
         return (unsigned)thePickupType < sizeof(kCoinValueRows) / sizeof(kCoinValueRows[0]) ?
             kCoinValueRows[(int)thePickupType] : 0;
     }
-    void                    UpdateFade();
+    bool                    UpdateFade();
     void                    UpdateFall();
     void                    ScorePickup();
-    void                    UpdateCollected();
+    bool                    UpdateCollected();
     Color                   GetColor();
     void                    ApplyAttachmentAppearance(const Color& color);
     /*inline*/ bool         IsMoney();

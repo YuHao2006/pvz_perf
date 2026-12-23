@@ -1,14 +1,14 @@
-// DAT64 6.3. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
+// DAT64 6.6. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
 // Each template starts with the production serializer's records at column/row zero.
 import catalogGzip from './save-prefab.js';
 import {int,uint,float,putInt,putFloat} from './save-model.js';
 import {makeRecipe} from './save-lineups.js';
 
-const schema = 0x10750;
+const schema = 0x10753;
 const boardFields = {scene:1516, sun:1536, seed:1780, nextStage:1740};
-const plantFields = {type:4, col:32, imitater:52, asleep:70, body:178, blink:182,
-    sleep:186, cluster:190, x:194, y:198, row:211, order:215};
-const plantStride = 219, gridStride = 120, animationStride = 192;
+const plantFields = {type:4, col:32, imitater:52, asleep:69, body:177, blink:181,
+    sleep:185, cluster:189, x:193, y:197, row:210, order:214};
+const plantStride = 218, gridStride = 119, animationStride = 191, zombieStride = 384;
 const decode = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 let catalogPromise;
 async function catalog() {
@@ -40,10 +40,10 @@ function block(bytes) {
     return [word(bytes.length), bytes];
 }
 function requireSave(condition) {
-    if (!condition) throw Error('DAT64 v6.3 存档数据不完整或布局不匹配');
+    if (!condition) throw Error('DAT64 v6.6 存档数据不完整或布局不匹配');
 }
-export function isV63(bytes) {
-    return bytes?.length >= 48 && uint(bytes,8) === 6 && uint(bytes,36) === schema && uint(bytes,40) === 3;
+export function isV66(bytes) {
+    return bytes?.length >= 48 && uint(bytes,8) === 6 && uint(bytes,36) === schema && uint(bytes,40) === 6;
 }
 
 class Pool {
@@ -70,8 +70,30 @@ class Pool {
     }
 }
 
+// A run starts with the head ID, capacity, initialized count and 19 bytes of state.
+const runHeaderBytes = 25, emitterBytes = 100;
+function emitterEnd(bytes) {
+    requireSave(bytes.length >= 4 && uint(bytes,0) > 0 && uint(bytes,0) <= 65535);
+    let end = 0, at = 4;
+    while (at < bytes.length) {
+        requireSave(at + runHeaderBytes <= bytes.length);
+        const id = uint(bytes,at), first = id & 65535, capacity = bytes[at+4], count = bytes[at+5];
+        requireSave((id >>> 16) && first >= end && capacity > 0 && capacity <= 64 &&
+            !(capacity & (capacity-1)) && first % capacity === 0 && count <= capacity && first+capacity <= 1024);
+        end = first + capacity;
+        at += runHeaderBytes;
+        for (let i=0; i<count; ++i) {
+            requireSave(at + emitterBytes <= bytes.length);
+            const particles = bytes[at+98] | (bytes[at+99]<<8);
+            at += emitterBytes + 4*particles;
+        }
+    }
+    requireSave(at === bytes.length);
+    return end;
+}
+
 function readSave(bytes) {
-    requireSave(isV63(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
+    requireSave(isV66(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
         uint(bytes,12) === 48 && uint(bytes,16) === 1073 && uint(bytes,20) === 3 &&
         uint(bytes,24) === bytes.length - 48 && uint(bytes,28) === 0);
     let at = 0;
@@ -86,7 +108,7 @@ function readSave(bytes) {
     const zombies = pool(), magnets = readBlock(), plants = pool(), gifts = pool();
     const projectiles = pool(), pickups = pool(), mowers = pool(), grid = pool(), particles = pool();
     const emitters = readBlock(), animations = pool(), attachments = pool();
-    requireSave(board.length === 2248 && magnets.length >= 4 && emitters.length >= 16);
+    requireSave(board.length === 2244 && magnets.length >= 4);
     // Only independent animations have a slot in the trailing scene list.
     const recordsEnd = 2*(animations.used-animations.live) + animationStride*animations.live;
     const sceneSlots = animations.data.subarray(recordsEnd);
@@ -98,16 +120,16 @@ function readSave(bytes) {
         const slot = sceneSlots[i] | (sceneSlots[i+1]<<8);
         while (record<recordsEnd && (uint(animations.data,record)&65535)<slot) record += animationStride;
         requireSave(slot>previous && slot<animations.used && record<recordsEnd &&
-            (uint(animations.data,record)&65535)===slot && !animations.data[record+188]);
+            (uint(animations.data,record)&65535)===slot);
         previous = slot;
     }
-    for (const [p,stride] of [[zombies,385],[plants,plantStride],[grid,gridStride],[animations,animationStride]]) {
+    for (const [p,stride] of [[zombies,zombieStride],[plants,plantStride],[grid,gridStride],[animations,animationStride]]) {
         requireSave(p.data.length === 2*(p.used-p.live) + stride*p.live);
     }
     const trackStart = at;
     // Boss records precede the per-animation track streams.
     for (let i=0; i<zombies.live; i++) {
-        const offset = 2*(zombies.used-zombies.live) + i*385;
+        const offset = 2*(zombies.used-zombies.live) + i*zombieStride;
         if (int(zombies.data,offset+4) === 25) requireSave(readBlock().length === 65);
     }
     for (let i=0; i<animations.live; i++) {
@@ -120,7 +142,7 @@ function readSave(bytes) {
     const end = take(12);
     requireSave(at === bytes.length && uint(end,0) === 8 && uint(end,4) === 0xbba5a9af && uint(end,8) === 0xb4a9abbe);
     return {header,board,waves,zombies,magnets,plants,gifts,projectiles,pickups,mowers,grid,
-        particles,emitters,animations,sceneSlots,attachments,tracks,fixed,end};
+        particles,emitters,emitterEnd:emitterEnd(emitters),animations,sceneSlots,attachments,tracks,fixed,end};
 }
 
 function writeSave(doc) {
@@ -193,22 +215,22 @@ function appendLight(doc,particles,cluster,dx,dy,order) {
         shift(particle,52,dy);
         ids.set(uint(particle,0),doc.particles.append(particle));
     }
-    const header = doc.emitters;
-    const slot = uint(header,4);
-    const id = uint(header,0)*65536 + slot;
-    requireSave(slot < 512 && cluster[8] === 2 && cluster[10] === 2);
+    const first = Math.ceil(doc.emitterEnd/2)*2;
+    const key = uint(doc.emitters,0);
+    const id = key*65536 + first;
+    requireSave(first+2 <= 1024 && cluster[4] === 2 && cluster[5] === 2);
     putInt(cluster,0,id);
-    putInt(cluster,4,uint(header,12)*65536+slot*2);
-    putInt(cluster,24,int(cluster,24)+order);
-    for (let at=32; at<cluster.length;) {
+    putInt(cluster,18,int(cluster,18)+order);
+    for (let at=runHeaderBytes; at<cluster.length;) {
         shift(cluster,at+56,dx);
         shift(cluster,at+60,dy);
         const count = cluster[at+98] | cluster[at+99]<<8;
-        at += 100;
+        at += emitterBytes;
         for (let j=0; j<count; j++,at+=4) relink(cluster,at,ids);
     }
-    for (const offset of [0,4,8,12]) putInt(header,offset,uint(header,offset)+1);
-    doc.emitters = join([header,cluster]);
+    putInt(doc.emitters,0,key % 65535 + 1);
+    doc.emitterEnd = first+2;
+    doc.emitters = join([doc.emitters,cluster]);
     return id;
 }
 
@@ -302,7 +324,7 @@ function configureMusic(music,tune) {
     music[81] = 0;
 }
 
-export async function generateV63(request,profile) {
+export async function generateV66(request,profile) {
     const mode = request.mode ?? 58;
     if (!Number.isInteger(mode) || mode<0 || mode>72 || [34,35,71].includes(mode))
         throw Error('此模式没有关卡存档');
@@ -334,24 +356,24 @@ export async function generateV63(request,profile) {
     configureMusic(doc.fixed[5],endless ? 6 : [1,2,3,4,5,2][recipe.scene]);
     placeLineup(data,doc,recipe);
     const bytes = writeSave(doc);
-    return {bytes,metadata:inspectV63(bytes,mode)};
+    return {bytes,metadata:inspectV66(bytes,mode)};
 }
 
 export async function runCurrentSaveTool({request,bytes,profile}) {
-    if (request.op === 'generate') return generateV63(request,new Uint8Array(profile));
-    if (!isV63(bytes)) return null;
-    const metadata = inspectV63(bytes,request.mode);
+    if (request.op === 'generate') return generateV66(request,new Uint8Array(profile));
+    if (!isV66(bytes)) return null;
+    const metadata = inspectV66(bytes,request.mode);
     return request.op === 'dfu' ? {unchanged:true} : {metadata};
 }
 
-export function inspectV63(bytes,mode=58) {
+export function inspectV66(bytes,mode=58) {
     const {board,plants,grid,mowers,fixed} = readSave(bytes);
     const cells = Array(54).fill(0);
     let healthyPlants = 0, rake = 0;
     const f = plantFields;
     for (let i=2*(plants.used-plants.live); i<plants.data.length; i+=plantStride) {
         const p = plants.data.subarray(i,i+plantStride);
-        if (p[68] || p[69] || int(p,40)<=0) continue;
+        if (p[68] || int(p,40)<=0) continue;
         const col = int(p,f.col), row = int(p,f.row), at = row*9+col;
         if (col<0 || col>=9 || row<0 || row>=6) continue;
         healthyPlants++;

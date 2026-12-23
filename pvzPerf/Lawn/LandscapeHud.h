@@ -15,6 +15,7 @@ void SetPreference(LawnApp& app, bool requested);
 Sexy::Rect BankBounds(const Board& board);
 Sexy::Rect ConveyorClip(const Sexy::Rect& bank, int index);
 Sexy::Rect PacketBounds(const Board& board, int index);
+Sexy::Rect PacketBounds(const SeedBank& bank, const Sexy::Rect& bounds, int index, bool conveyor);
 Sexy::Rect SunBounds(const Board& board);
 Sexy::Rect ShovelBounds(const Board& board);
 void DrawBank(SeedBank& bank, Sexy::Graphics* graphics);

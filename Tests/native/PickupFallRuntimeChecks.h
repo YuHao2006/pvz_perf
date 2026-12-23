@@ -53,7 +53,7 @@ inline void Initialize(Pickup& pickup, LawnApp& app, Board& board, PickupMotion 
     pickup.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
     pickup.mNeedsBouncyArrow = pickup.mHasBouncyArrow = false;
     pickup.mHitGround = false;
-    pickup.mIsBeingCollected = pickup.mDead = false;
+    pickup.mIsBeingCollected = false;
     pickup.mDisappearStartTimeNs=INT64_MAX;pickup.mBirthTimeNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;pickup.mFadeEndTimeNs=0;
     pickup.mCollectionDistance = 0;
     PottedPlant discarded;

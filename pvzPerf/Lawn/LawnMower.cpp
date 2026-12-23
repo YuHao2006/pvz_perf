@@ -21,7 +21,7 @@ void LawnMower::LawnMowerInitialize(int theRow)
     mPosX = -160.0f;
     mBoard = mApp->mBoard;
     mPosY = mBoard->GetPosYBasedOnRow(mPosX + 40.0f, theRow) + 23.0f;
-    mDead = false;
+
     mMowerState = LawnMowerState::MOWER_READY;
     mVisible = true;
     mChompEndTimeNs = 0;
@@ -48,10 +48,9 @@ void LawnMower::LawnMowerInitialize(int theRow)
         aReanimType = ReanimationType::REANIM_LAWNMOWER;
     }
 
-    Reanimation* aMowerReanim = mApp->AddReanimation(0.0f, 18.0f, BoardDrawPlacement::BeforeBackdrop(), aReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+    Reanimation* aMowerReanim = mApp->NewReanimationPtr(0.0f, 18.0f, BoardDrawPlacement::BeforeBackdrop(), aReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     aMowerReanim->ApplyRate(0.0f);
     aMowerReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    aMowerReanim->mReanimationHolder->TakeForOwner(*aMowerReanim);
     aMowerReanim->mOverlayMatrix.m00 = 0.85f;
     aMowerReanim->mOverlayMatrix.m11 = 0.85f;
     mReanimID = mApp->ReanimationGetID(aMowerReanim);
@@ -91,10 +90,11 @@ void LawnMower::UpdatePool()
         (void)aMowerReanim;
         if (isPoolRange)
         {
-            Reanimation* aSplashReanim = this->mApp->AddReanimation(
+            Reanimation* aSplashReanim = this->mApp->NewReanimationPtr(
                 this->mPosX + 0.0f, this->mPosY + 25.0f,
                 BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
                 ReanimationType::REANIM_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+            aSplashReanim->mReanimationHolder->InsertIndependent(mApp->ReanimationGetID(aSplashReanim));
             aSplashReanim->mOverlayMatrix.m00 = 1.2f;
             aSplashReanim->mOverlayMatrix.m11 = 0.8f;
             this->mApp->AddTodParticle(
@@ -122,10 +122,11 @@ void LawnMower::UpdatePool()
         {
             this->mAltitude = -28.0f;
             this->mMowerHeight = MowerHeight::MOWER_HEIGHT_UP_TO_LAND;
-            Reanimation* aSplashReanim = this->mApp->AddReanimation(
+            Reanimation* aSplashReanim = this->mApp->NewReanimationPtr(
                 this->mPosX + 0.0f, this->mPosY + 25.0f,
                 BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
                 ReanimationType::REANIM_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+            aSplashReanim->mReanimationHolder->InsertIndependent(mApp->ReanimationGetID(aSplashReanim));
             aSplashReanim->mOverlayMatrix.m00 = 1.2f;
             aSplashReanim->mOverlayMatrix.m11 = 0.8f;
             this->mApp->AddTodParticle(
@@ -232,8 +233,9 @@ void LawnMower::Update()
 
     Rect aAttackRect = GetLawnMowerAttackRect();
     // Mowers exclude bosses. Mowed slots are removed at the delete barrier.
-    for (auto& zombie : mBoard->mZombies.Indexed(mBoard->NormalZombieSlotsInRow(mRow)))
+    for (const auto poolSlot : mBoard->NormalZombieSlotsInRow(mRow))
     {
+        auto& zombie = mBoard->mZombies[poolSlot];
         if (!zombie.MayOverlapX(aAttackRect.mX, aAttackRect.mX + aAttackRect.mWidth))
             continue;
         if (zombie.mZombiePhase != ZombiePhase::PHASE_ZOMBIE_MOWERED &&
@@ -281,7 +283,8 @@ void LawnMower::Update()
     }
     if (mMowerType == LawnMowerType::LAWNMOWER_LAWN && mBoard->mPlantRow[mRow] == PlantRowType::PLANTROW_POOL && mPosX > 50.0f)
     {
-        Reanimation* aSplashReanim = mApp->AddReanimation(mPosX, mPosY + 25.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ReanimationType::REANIM_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        Reanimation* aSplashReanim = mApp->NewReanimationPtr(mPosX, mPosY + 25.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ReanimationType::REANIM_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        aSplashReanim->mReanimationHolder->InsertIndependent(mApp->ReanimationGetID(aSplashReanim));
         aSplashReanim->mOverlayMatrix.m00 = 1.2f;
         aSplashReanim->mOverlayMatrix.m11 = 0.8f;
         mApp->AddTodParticle(mPosX + 50.0f, mPosY + 67.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
@@ -395,11 +398,15 @@ void LawnMower::Draw(Graphics* g)
 //0x458D10
 void LawnMower::Die()
 {
-    mDead = true;
+    if (mBoard)
+        mBoard->mPendingLawnMowers.Push(mBoard->mLawnMowers, mBoard->mLawnMowers.TryGetID(this));
     mApp->RemoveReanimation(mReanimID);
     if (mBoard->mBonusLawnMowersRemaining > 0 && !mBoard->HasLevelAwardDropped())
     {
-        LawnMower* aLawnMower = mBoard->mLawnMowers.DataArrayAlloc();
+        const auto id = mBoard->mLawnMowers.DataArrayAlloc();
+        LawnMower* aLawnMower = mBoard->mLawnMowers.DataArrayTryToGet(id);
+        if (!aLawnMower)
+            return;
         aLawnMower->LawnMowerInitialize(mRow);
         aLawnMower->mMowerState = LawnMowerState::MOWER_ROLLING_IN;
         mBoard->mBonusLawnMowersRemaining--;

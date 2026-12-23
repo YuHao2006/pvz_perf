@@ -19,14 +19,14 @@ namespace SaveRecordMapping
 template<class T> inline constexpr size_t PoolRecordBytes = 0;
 template<> inline constexpr size_t PoolRecordBytes<TodParticle> = 76;
 template<> inline constexpr size_t PoolRecordBytes<TodParticleEmitter> = 98;
-template<> inline constexpr size_t PoolRecordBytes<TodParticleCluster> = 20;
-template<> inline constexpr size_t PoolRecordBytes<Reanimation> = 188;
-template<> inline constexpr size_t PoolRecordBytes<Projectile> = 105;
-template<> inline constexpr size_t PoolRecordBytes<LawnMower> = 62;
-template<> inline constexpr size_t PoolRecordBytes<Plant> = 215;
-template<> inline constexpr size_t PoolRecordBytes<Pickup> = 99;
-template<> inline constexpr size_t PoolRecordBytes<GridItem> = 116;
-template<> inline constexpr size_t PoolRecordBytes<Zombie> = 381;
+template<> inline constexpr size_t PoolRecordBytes<TodParticleCluster> = 19;
+template<> inline constexpr size_t PoolRecordBytes<Reanimation> = 187;
+template<> inline constexpr size_t PoolRecordBytes<Projectile> = 104;
+template<> inline constexpr size_t PoolRecordBytes<LawnMower> = 61;
+template<> inline constexpr size_t PoolRecordBytes<Plant> = 214;
+template<> inline constexpr size_t PoolRecordBytes<Pickup> = 98;
+template<> inline constexpr size_t PoolRecordBytes<GridItem> = 115;
+template<> inline constexpr size_t PoolRecordBytes<Zombie> = 380;
 template<> inline constexpr size_t PoolRecordBytes<PottedPlant> = 80;
 template<> inline constexpr size_t PoolRecordBytes<Zombie::ZomBossState> = 65;
 
@@ -160,7 +160,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             cutscene = value.mDrawAsCutsceneParticle;
         }
         fields(value.mEffectType, value.mVariant, value.mRandomState, order,
-            value.mDead, value.mIsAttachment, value.mDontUpdate, cutscene);
+            value.mIsAttachment, value.mDontUpdate, cutscene);
         if constexpr (Reading)
         {
             value.mDrawAsCutsceneParticle = cutscene;
@@ -177,7 +177,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             value.mFrameAgeNs, value.mCurrentFrame, value.mAnimRate, value.mPlaybackGeneration,
             value.mLoopType, value.mFrameStart, value.mFrameCount, value.mFrameBasePose, value.mLoopCount,
             value.mOverlayMatrix, value.mColorOverride, value.mExtraAdditiveColor, value.mExtraOverlayColor,
-            order, value.mFilterEffect, value.mDead,
+            order, value.mFilterEffect,
             value.mEnableExtraAdditiveDraw, value.mEnableExtraOverlayDraw, value.mHasLastFrame);
         if constexpr (Reading)
         {
@@ -201,7 +201,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
     else if constexpr (std::is_same_v<Type, LawnMower>)
     {
         fields(value.mPosX, value.mPosY, value.mRow, value.mReanimID, value.mMowerState,
-            value.mDead, value.mVisible, value.mMowerType, value.mAltitude, value.mMowerHeight,
+            value.mVisible, value.mMowerType, value.mAltitude, value.mMowerHeight,
             value.mLastPortalX);
         clock(value.mChompEndTimeNs, offsetof(LawnMower, mChompEndTimeNs));
         clock(value.mRollingInStartTimeNs, offsetof(LawnMower, mRollingInStartTimeNs));
@@ -233,7 +233,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             value.mGridX, value.mGridY, value.mPosX, value.mPosY, value.mGoalX, value.mGoalY,
             value.mGridItemReanimID, value.mGridItemParticleID, value.mRootReanimID,
             value.mRootGeneration, value.mRootDirection, value.mRootLastOutputX,
-            value.mRootChocolate, value.mDead, value.mHighlighted, value.mTransparencyIncreasing);
+            value.mRootChocolate, value.mHighlighted, value.mTransparencyIncreasing);
     }
     else
     {
@@ -253,7 +253,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 {
                     auto* pool = board ? &board->mMagnetItems : detachedMagnets;
                     if (!pool) throw std::runtime_error("Missing magnet pool");
-                    if (id && pool->DataArrayRun(id).size() != std::bit_ceil(Plant::MagnetItemCount(type)))
+                    if (id && pool->DataArrayRun(id).size() != Plant::MagnetItemCount(type))
                         throw std::runtime_error("Invalid magnet run");
                     value.ClearTypeState();
                     std::construct_at(&value.mMagnet, Plant::MagnetState{pool, 0, id});
@@ -277,7 +277,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 throw std::runtime_error("Invalid saved bowling arrival");
             fields(value.mPlantCol, value.mState, value.mPlantHealth, value.mPlantMaxHealth,
                 value.mOnBungeeState, value.mImitaterType, value.mPottedPlantIndex,
-                value.mShakeOffsetX, value.mShakeOffsetY, value.mDead, value.mSquished,
+                value.mShakeOffsetX, value.mShakeOffsetY, value.mSquished,
                 value.mIsAsleep, value.mIsOnBoard, value.mHighlighted, value.mLaunchClockActive,
                 value.mStateCountdown.mEndNs, value.mDisappearEndTimeNs, value.mSpecialEndTimeNs,
                 value.mShootingEndTimeNs, value.mNextLaunchTimeNs, value.mLaunchWindowStartNs,
@@ -322,13 +322,12 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             clock(value.mBirthTimeNs, offsetof(Pickup, mBirthTimeNs));
             clock(value.mDisappearStartTimeNs, offsetof(Pickup, mDisappearStartTimeNs));
             unsigned motion = 0, width = 0, height = 0;
-            bool dead = false, collecting = false, needsArrow = false, hasArrow = false, landed = false, visible = true;
+            bool collecting = false, needsArrow = false, hasArrow = false, landed = false, visible = true;
             if constexpr (!Reading)
             {
                 motion = value.mPickupMotion;
                 width = value.mWidth;
                 height = value.mHeight;
-                dead = value.mDead;
                 collecting = value.mIsBeingCollected;
                 needsArrow = value.mNeedsBouncyArrow;
                 hasArrow = value.mHasBouncyArrow;
@@ -339,7 +338,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             int row = -1;
             fields(value.mX, value.mY, value.mVelX, value.mVelY, value.mScale, value.mGroundY,
                 motion, value.mAttachmentID, value.mCollectionDistance, value.mDrawPhase,
-                dead, collecting, needsArrow, hasArrow, landed,
+                collecting, needsArrow, hasArrow, landed,
                 translationX, translationY, width, height, visible, row);
             if constexpr (Reading)
             {
@@ -348,7 +347,6 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 value.mPickupMotion = static_cast<PickupMotion>(motion);
                 value.mWidth = static_cast<std::uint16_t>(width);
                 value.mHeight = static_cast<std::uint16_t>(height);
-                value.mDead = dead;
                 value.mIsBeingCollected = collecting;
                 value.mNeedsBouncyArrow = needsArrow;
                 value.mHasBouncyArrow = hasArrow;
@@ -361,7 +359,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             fields(value.mCreationTimeNs, value.mPosX, value.mPosY, value.mPosZ, value.mVelX,
                 value.mVelY, value.mVelZ, value.mAccZ, value.mShadowY, value.mRotation, value.mRotationSpeed,
                 value.mMotionType, value.mProjectileType, value.mDamageRangeFlags, value.mAttachmentID,
-                value.mLastPortalX, value.mFirstTorchSlot, value.mDead, value.mOnHighGround);
+                value.mLastPortalX, value.mFirstTorchSlot, value.mOnHighGround);
             auto payload = fields.Payload(8);
             if (value.mProjectileType == PROJECTILE_COBBIG)
             {
@@ -400,7 +398,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             else if (Zombie::HasExtraHead(type)) payload(value.mSpecialHeadID);
             else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT) payload(value.mFlatTires);
             else if (type == ZOMBIE_DANCER || type == ZOMBIE_BOBSLED) payload(value.mFollowerZombieID);
-            fields(value.mZombiePhase, value.mZombieRect, value.mZombieAttackRect, value.mDead,
+            fields(value.mZombiePhase, value.mZombieRect, value.mZombieAttackRect,
                 value.mMindControlled, value.mIsEating, value.mHasHead, value.mHasArm, value.mHasObject,
                 value.mInPool, value.mOnHighGround, value.mBlowingAway, value.mYuckyFace,
                 value.mVariant, value.mDroppedLoot, value.mPlayingSong, value.mZombieHeight,
@@ -449,14 +447,15 @@ using MagnetPool = Plant::MagnetPool;
 constexpr unsigned GoldBlock = 0x80;
 
 template<class Fn>
-void VisitMagnetRuns(MagnetPool& pool, Fn visit)
+void VisitMagnetRuns(MagnetPool& pool, const auto& heads, Fn visit)
 {
     MagnetItem* head = nullptr;
-    for (unsigned cursor = 0; pool.IterateNext(cursor, head);)
+    for (const auto poolSlot : heads)
     {
+        head = &pool[poolSlot];
         const unsigned id = pool.DataArrayGetID(head);
         const auto run = pool.DataArrayRun(id);
-        const bool gold = run.size() == Plant::MagnetRunSize;
+        const bool gold = run.size() == MAX_MAGNET_ITEMS;
         const unsigned count = gold ? MAX_MAGNET_ITEMS : 1;
         unsigned mask = 0;
         for (unsigned i = 0; i < count; ++i)
@@ -466,21 +465,21 @@ void VisitMagnetRuns(MagnetPool& pool, Fn visit)
     }
 }
 
-inline size_t MagnetBlockSize(MagnetPool& pool)
+inline size_t MagnetBlockSize(MagnetPool& pool, const auto& heads)
 {
     size_t size = sizeof(unsigned);
-    VisitMagnetRuns(pool, [&](unsigned, bool, unsigned mask, auto) {
+    VisitMagnetRuns(pool, heads, [&](unsigned, bool, unsigned mask, auto) {
         size += 5 + std::popcount(mask) * sizeof(MagnetItem);
     });
     return size;
 }
 
-inline void WriteMagnetBlock(MagnetPool& pool, std::span<unsigned char> bytes)
+inline void WriteMagnetBlock(MagnetPool& pool, const auto& heads, std::span<unsigned char> bytes)
 {
     PoolFields<false> write(bytes.data(), bytes.size());
     const unsigned next = pool.IsInitialized() ? pool.NextKey() : 1001U;
     write(next);
-    VisitMagnetRuns(pool, [&](unsigned id, bool gold, unsigned mask, auto run) {
+    VisitMagnetRuns(pool, heads, [&](unsigned id, bool gold, unsigned mask, auto run) {
         const auto tag = static_cast<unsigned char>(mask | (gold ? GoldBlock : 0));
         write(id, tag);
         for (; mask; mask &= mask - 1)
@@ -519,7 +518,7 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
     {
         pool->DataArrayFreeAll();
         if (!pool->IsInitialized() && (!bytes.empty() || next != 1001U))
-            pool->DataArrayInitialize(Plant::MagnetCapacity, DataArrayKind::MagnetItems);
+            pool->DataArrayInitialize(DataArrayKind::MagnetItems);
         if (pool->IsInitialized()) pool->RestoreNextKey(next);
     }
     unsigned previousEnd = 0;
@@ -543,7 +542,7 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
             owners->gold[slot] = gold;
             ++owners->outstanding;
         }
-        if (pool && !pool->DataArrayRestoreContiguous(id, capacity)) return false;
+        if (pool && !pool->DataArrayRestoreContiguous(id, gold ? MAX_MAGNET_ITEMS : 1)) return false;
         for (; mask; mask &= mask - 1)
         {
             if (bytes.size() < sizeof(MagnetItem)) return false;

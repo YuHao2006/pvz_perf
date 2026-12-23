@@ -1624,5 +1624,8 @@ enum ParticleID        : unsigned int { PARTICLEID_NULL };
 enum ParticleEmitterID : unsigned int { PARTICLEEMITTERID_NULL };
 enum ParticleClusterID  : unsigned int { PARTICLECLUSTERID_NULL };
 enum PlantID           : unsigned int { PLANTID_NULL };
-enum ReanimationID     : unsigned int { REANIMATIONID_NULL };
+enum ReanimationID     : unsigned int { REANIMATIONID_NULL, REANIMATIONID_INVALID = ~0u };
+
+// Cutscenes advance their own particles while the board still draws them.
+enum class ParticleOwner { Scene, Object, Cutscene };
 enum ZombieID          : unsigned int { ZOMBIEID_NULL };

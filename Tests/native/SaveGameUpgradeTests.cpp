@@ -168,19 +168,20 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     if (std::getenv("PVZ_SAVE_ALL_REANIMS"))
     {
         for (int type = 0; type < static_cast<int>(ReanimationType::NUM_REANIMS); ++type)
-            Require(app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ReanimationType>(type),
-                app.mEffectSystem->mReanimationHolder->mBattleTimeNs) != nullptr,
+            Require(app.NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ReanimationType>(type),
+                app.mEffectSystem->mReanimationHolder->mBattleTimeNs) != REANIMATIONID_INVALID,
                 "Cannot create the all-definition compatibility probe");
         std::cout << "Fixture: all reanimation roots included in compatibility save" << std::endl;
     }
     Require(!board.mPoolIntroVisual, "Loaded board restarted the first-entry Visual water clock");
     Require(app.mGameScene == GameScenes::SCENE_PLAYING, "Save load did not publish the playing scene");
-    auto& systems = app.mEffectSystem->mParticleHolder->mParticleClusters;
+    auto& particles = *app.mEffectSystem->mParticleHolder;
     TodParticleCluster* particle = nullptr;
     unsigned variants = 0;
     std::vector<std::pair<int, std::uint32_t>> particleAppearances;
-    for (unsigned poolCursor = 0; systems.IterateNext(poolCursor, particle); )
+    for (const auto poolSlot : particles.mClusterSlots)
     {
+        particle = &particles.mEmitters[poolSlot].mGroup;
         Require(particle->Definition() == &gParticleDefArray[particle->mEffectType],
             "Loaded particle identity does not bind its definition");
         Require(particle->mVariant < particle->Definition()->mVariantCount,
@@ -201,8 +202,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     const auto appearanceSnapshot = [&] {
         std::vector<std::pair<int, std::uint32_t>> snapshot;
         Reanimation* reanimation = nullptr;
-        for (unsigned poolCursor = 0; app.mEffectSystem->mReanimationHolder->mReanimations.IterateNext(poolCursor, reanimation); )
+        for (unsigned poolSlot = 0; poolSlot < app.mEffectSystem->mReanimationHolder->mReanimations.AllocationEnd(); ++poolSlot)
         {
+            if (!app.mEffectSystem->mReanimationHolder->mReanimations.IsAllocated(poolSlot))
+                continue;
+            reanimation = &app.mEffectSystem->mReanimationHolder->mReanimations[poolSlot];
             Require(reanimation->mReanimationType >= 0 &&
                 reanimation->mReanimationType < ReanimationType::NUM_REANIMS &&
                 reanimation->Definition() == &gReanimatorDefArray[reanimation->mReanimationType] &&
@@ -216,50 +220,63 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     // migration state. Definition identity and existing world positions remain.
     auto& holder = app.mEffectSystem->mReanimationHolder;
     holder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
+    holder->ClearIndexes();
     Reanimation* advanced = nullptr;
-    for (unsigned poolCursor = 0; holder->mReanimations.IterateNext(poolCursor, advanced); )
-        holder->TakeForOwner(*advanced);
-    advanced = nullptr;
-    for (unsigned poolCursor = 0; holder->mReanimations.IterateNext(poolCursor, advanced); )
-        if (advanced->mLoopType == ReanimLoopType::REANIM_LOOP && !advanced->mDead)
+    for (unsigned poolSlot = 0; poolSlot < holder->mReanimations.AllocationEnd(); ++poolSlot)
+    {
+        if (!holder->mReanimations.IsAllocated(poolSlot))
+            continue;
+        advanced = &holder->mReanimations[poolSlot];
+        if (advanced->mLoopType == ReanimLoopType::REANIM_LOOP && !advanced->IsDead())
         {
             advanced->ApplyRate(13.3072289f);
             break;
         }
+    }
     // Explicit forward, reverse and paused probes exercise real absolute-clock
     // records; the visual probe also crosses a session clock rebase on reload.
     Reanimation* visualProbe = nullptr;
     for (float rate : {13.3072289f, -6.65361445f, 0.0f})
     {
-        auto* probe = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
-        holder->TakeForOwner(*probe);
+        auto* probe = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
         probe->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         probe->ApplyRate(rate);
         probe->SeekRatio(0.3372819f);
         if (!visualProbe)
         {
             visualProbe = probe;
-            { holder->ReturnToScene(*visualProbe); visualProbe->RebaseTime(holder->mVisualTimeNs); }
+            { holder->InsertIndependent(app.ReanimationGetID(visualProbe)); visualProbe->RebaseTime(holder->mVisualTimeNs); }
         }
         if (rate == 0)
-            { holder->ReturnToScene(*probe); probe->RebaseTime(holder->mVisualTimeNs); }
+            { holder->InsertIndependent(app.ReanimationGetID(probe)); probe->RebaseTime(holder->mVisualTimeNs); }
     }
     board.mLevelTimeNs += 123'456'789;
     holder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
     holder->mVisualTimeNs += 123'456'789;
     advanced = nullptr;
-    for (unsigned poolCursor = 0; holder->mReanimations.IterateNext(poolCursor, advanced); )
+    for (unsigned poolSlot = 0; poolSlot < holder->mReanimations.AllocationEnd(); ++poolSlot)
+    {
+        if (!holder->mReanimations.IsAllocated(poolSlot))
+            continue;
+        advanced = &holder->mReanimations[poolSlot];
         advanced->UpdateAt(!holder->IsIndependent(*advanced)
             ? holder->mBattleTimeNs : holder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+    }
     particle = nullptr;
-    unsigned particleCursor = 0;
-    if (systems.IterateNext(particleCursor, particle))
+    if (particles.mClusterSlots.size())
     {
+        particle = &particles.mEmitters[particles.mClusterSlots[0]].mGroup;
         particle->mRandomState = 0x173ABC29U;
     }
     Plant* coordinateProbe = nullptr;
-    unsigned coordinateProbeCursor = 0;
-    if (board.mPlants.IterateNext(coordinateProbeCursor, coordinateProbe))
+    for (unsigned slot = 0; slot < board.mPlants.AllocationEnd(); ++slot)
+    {
+        if (!board.mPlants.IsAllocated(slot))
+            continue;
+        coordinateProbe = &board.mPlants[slot];
+        break;
+    }
+    if (coordinateProbe)
     {
         coordinateProbe->mX = 123.456789f;
         coordinateProbe->mY = -0.000123456789f;
@@ -276,7 +293,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     }
     // Keep a real pool object with nonzero velocity-segment state so the
     // production writer/reader checks its double origin and integer clock too.
-    auto* motionProbe = board.mZombies.DataArrayAlloc();
+    auto* motionProbe = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
     motionProbe->mApp = &app;
     motionProbe->mBoard = &board;
     motionProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
@@ -293,7 +310,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     AdvanceVelocity(motionProbe->mY, 0.000123456789f, 987'654'321, static_cast<std::int64_t>(board.mLevelTimeNs), motionProbe->mVelocityY);
     // A separate live root walker exercises nonzero v4 root-cycle state. Keep
     // the existing linear probe above: these are independent persistence paths.
-    auto* rootProbe = board.mZombies.DataArrayAlloc();
+    auto* rootProbe = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
     rootProbe->mApp = &app;
     rootProbe->mBoard = &board;
     rootProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
@@ -304,8 +321,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     rootProbe->mX = 712.349243f;
     rootProbe->mY = 251.125f;
     rootProbe->mScaleZombie = 1.3372819f;
-    auto* rootAnimation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
-    holder->TakeForOwner(*rootAnimation);
+    auto* rootAnimation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
     rootAnimation->PlayReanim(ReanimActions::ZombieBody::anim_walk(rootAnimation->mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 13.3072289f);
     Require(rootAnimation->mPeriodNs > 2'000'003 && rootAnimation->mFramePeriodNs > 5'123'457,
         "Root save probe clip cannot straddle one cycle boundary with a small step");
@@ -352,7 +368,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         }
         shot->mDamageRangeFlags = 1 << int(DamageRangeFlags::DAMAGES_GROUND);
         shot->UpdateMotion();
-        Require(!shot->mDead, "Projectile save probe unexpectedly impacted during setup");
+        Require(!shot->IsDead(), "Projectile save probe unexpectedly impacted during setup");
         projectileProbeIds.push_back(board.mProjectiles.DataArrayGetID(shot));
     }
     const auto projectileState = [](const Projectile& shot) {
@@ -362,7 +378,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             bits(shot.mPosX), bits(shot.mPosY), bits(shot.mPosZ),
             bits(shot.mVelX), bits(shot.mVelY), bits(shot.mVelZ), bits(shot.mAccZ),
             bits(shot.mRotation), bits(shot.mRotationSpeed), bits(shot.mShadowY),
-            bits(shot.mX), bits(shot.mY), shot.mRow, shot.mDead};
+            bits(shot.mX), bits(shot.mY), shot.mRow, shot.IsDead()};
     };
     // A real rooted definition keeps this probe saveable by the normal loader.
     // The ordinary discrete state must survive save/load and continue identically.
@@ -456,24 +472,32 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Require(positionBound,"System-position save probe had no live emitter");
     particleAppearances.clear();
     particle=nullptr;
-    for (unsigned poolCursor = 0; systems.IterateNext(poolCursor, particle); )
+    for (const auto poolSlot : particles.mClusterSlots)
+    {
+        particle = &particles.mEmitters[poolSlot].mGroup;
         particleAppearances.emplace_back(static_cast<int>(particle->mEffectType),particle->mVariant);
+    }
     variants=static_cast<unsigned>(particleAppearances.size());
     // The fixture owns its synthetic continuation clocks, just as a real
     // component supplies time to particles. No processed timestamp lives in a system.
     std::vector<std::int64_t> particleTimes;
     const auto resetParticleTimes = [&] {
-        particleTimes.assign(PARTICLE_CLUSTER_CAPACITY, static_cast<std::int64_t>(board.mLevelTimeNs));
+        particleTimes.assign(PARTICLE_EMITTER_CAPACITY, static_cast<std::int64_t>(board.mLevelTimeNs));
         Reanimation* animation = nullptr;
-        for (unsigned poolCursor = 0; holder->mReanimations.IterateNext(poolCursor, animation); )
+        for (unsigned poolSlot = 0; poolSlot < holder->mReanimations.AllocationEnd(); ++poolSlot)
+        {
+            if (!holder->mReanimations.IsAllocated(poolSlot))
+                continue;
+            animation = &holder->mReanimations[poolSlot];
             if (animation->Definition() && animation->mTrackInstances)
                 for (int track = 0; track < animation->Definition()->mTracks.count; ++track)
                     if (auto* attached = app.mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
                         static_cast<unsigned int>(animation->mTrackInstances[track].mAttachmentID)))
                         for (int i = 0; i < attached->mNumEffects; ++i)
                             if (attached->EffectAt(i).mEffectType == EFFECT_PARTICLE)
-                                if (auto* system = systems.Find(attached->EffectAt(i).mEffectID))
+                                if (auto* system = particles.FindCluster(attached->EffectAt(i).mEffectID))
                                     particleTimes[system->mSlot] = animation->mStartTimeNs + animation->mFrameAgeNs;
+        }
     };
     resetParticleTimes();
     const auto exactSnapshot = [&] {
@@ -490,8 +514,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             (state.push_back(bits(values)), ...);
         };
         Reanimation* animation = nullptr;
-        for (unsigned poolCursor = 0; app.mEffectSystem->mReanimationHolder->mReanimations.IterateNext(poolCursor, animation); )
+        for (unsigned poolSlot = 0; poolSlot < app.mEffectSystem->mReanimationHolder->mReanimations.AllocationEnd(); ++poolSlot)
         {
+            if (!app.mEffectSystem->mReanimationHolder->mReanimations.IsAllocated(poolSlot))
+                continue;
+            animation = &app.mEffectSystem->mReanimationHolder->mReanimations[poolSlot];
             const auto position = animation->SamplePlayback();
             const auto independent = holder->IsIndependent(*animation);
             const auto now = animation->mStartTimeNs + animation->mFrameAgeNs;
@@ -507,8 +534,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
                 animation->mPlaybackGeneration);
         }
         Plant* plant = nullptr;
-        for (unsigned poolCursor = 0; board.mPlants.IterateNext(poolCursor, plant); )
+        for (unsigned poolSlot = 0; poolSlot < board.mPlants.AllocationEnd(); ++poolSlot)
         {
+            if (!board.mPlants.IsAllocated(poolSlot))
+                continue;
+            plant = &board.mPlants[poolSlot];
             const auto bowling = plant->IsBowlingNut() ? plant->mBowling : Plant::BowlingState{};
             append(plant->mX, plant->mY, bowling.mRootOriginX,
                 bowling.mRootBindingGeneration, bowling.mRootScale, bowling.arrivalTimeNs,
@@ -518,14 +548,20 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
                 plant->mWakeUpEndTimeNs==0?0:std::max<std::int64_t>(0,ReanimClock::Subtract(plant->mWakeUpEndTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs))));
         }
         Projectile* shot = nullptr;
-        for (unsigned poolCursor = 0; board.mProjectiles.IterateNext(poolCursor, shot); )
+        for (unsigned poolSlot = 0; poolSlot < board.mProjectiles.AllocationEnd(); ++poolSlot)
         {
+            if (!board.mProjectiles.IsAllocated(poolSlot))
+                continue;
+            shot = &board.mProjectiles[poolSlot];
             const auto fields = projectileState(*shot);
             state.insert(state.end(), fields.begin(), fields.end());
         }
         Zombie* zombie = nullptr;
-        for (unsigned poolCursor = 0; board.mZombies.IterateNext(poolCursor, zombie); )
+        for (unsigned poolSlot = 0; poolSlot < board.mZombies.AllocationEnd(); ++poolSlot)
         {
+            if (!board.mZombies.IsAllocated(poolSlot))
+                continue;
+            zombie = &board.mZombies[poolSlot];
             append(zombie->mX, zombie->mY, zombie->mRootOriginX,
                 zombie->mRootBindingGeneration, zombie->mRootScale,
                 ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs),zombie->mBirthTimeNs),
@@ -542,8 +578,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             }
         }
         TodParticleCluster* system = nullptr;
-        for (unsigned poolCursor = 0; systems.IterateNext(poolCursor, system); )
+        for (const auto poolSlot : particles.mClusterSlots)
         {
+            system = &particles.mEmitters[poolSlot].mGroup;
             append(system->mRandomState);
             for (int e = 0; e < system->EmitterRosterCount(); ++e)
             {
@@ -574,13 +611,18 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     const auto beforeSave = appearanceSnapshot();
     const auto nondefault = std::count_if(beforeSave.begin(), beforeSave.end(),
         [](const auto& entry) { return entry.second != 0; });
-    // The traversal bound excludes tail holes, but the free stack must retain them.
+    // The free stack must retain tail holes in their original reuse order.
     const auto& plants = board.mPlants;
     const auto plantFrontier = plants.AllocationEnd();
-    const auto plantEnd = plants.ScanEnd();
     const auto nextPlantKey = plants.NextKey();
     const std::vector<unsigned short> freePlants(plants.FreeSlots().begin(), plants.FreeSlots().end());
-    const auto clusterFrontier = systems.mMaxUsedCount;
+    const auto clusterOrder = [&] {
+        std::vector<ParticleClusterID> ids;
+        for (auto slot : particles.BoardDrawSlots())
+            ids.push_back(particles.mEmitters[slot].mGroup.ID());
+        return ids;
+    };
+    const auto savedOrder = clusterOrder();
     const std::string roundtrip = std::string(save) + ".runtime-roundtrip.dat64";
     Require(LawnSaveGame(&board, roundtrip), "Production v4 save writer failed");
     std::ifstream saved(roundtrip, std::ios::binary);
@@ -590,8 +632,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     saved.close();
     const auto continueParticles = [&] {
         TodParticleCluster* system = nullptr;
-        for (unsigned poolCursor = 0; systems.IterateNext(poolCursor, system); )
+        for (const auto poolSlot : particles.mClusterSlots)
         {
+            system = &particles.mEmitters[poolSlot].mGroup;
             auto& now = particleTimes[system->mSlot];
             const auto previous = now;
             now += 17'123'457;
@@ -664,7 +707,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         Projectile shot = *board.mProjectiles.DataArrayGet(id);
         shot.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
         shot.UpdateMotion();
-        Require(!shot.mDead, "Projectile continuation probe unexpectedly impacted");
+        Require(!shot.IsDead(), "Projectile continuation probe unexpectedly impacted");
         continuedProjectiles.push_back(projectileState(shot));
     }
     board.mLevelTimeNs = savedBoardTime;
@@ -676,16 +719,22 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         board.mEffectTimeNs == 9'876'543'210,
         "Raw level-clock load overwrote its adjacent effect counter with a removed previous sample");
     resetParticleTimes();
-    Require(plants.AllocationEnd() == plantFrontier && plants.ScanEnd() == plantEnd &&
+    Require(plants.AllocationEnd() == plantFrontier &&
         plants.NextKey() == nextPlantKey && std::ranges::equal(plants.FreeSlots(), freePlants),
-        "Plant allocation order or traversal bound changed after reload");
-    Require(systems.mMaxUsedCount == clusterFrontier, "Particle cluster allocation frontier changed");
+        "Plant allocation order changed after reload");
+    Require(clusterOrder() == savedOrder, "Reload changed particle head IDs or draw order");
     Require(exactSnapshot() == exactBefore, "Native v4 reload changed exact time, motion or random state");
     if (coordinateProbe)
     {
         Plant* restoredProbe = nullptr;
-        unsigned restoredProbeCursor = 0;
-        Require(board.mPlants.IterateNext(restoredProbeCursor, restoredProbe) && restoredProbe &&
+        for (unsigned slot = 0; slot < board.mPlants.AllocationEnd(); ++slot)
+        {
+            if (!board.mPlants.IsAllocated(slot))
+                continue;
+            restoredProbe = &board.mPlants[slot];
+            break;
+        }
+        Require(restoredProbe && restoredProbe &&
             restoredProbe->mNextLaunchTimeNs -
                 static_cast<std::int64_t>(board.mLevelTimeNs) == 217'123'456,
             "Native reload rounded the exact future launch deadline through legacy ticks");
@@ -693,8 +742,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Require(appearanceSnapshot() == beforeSave, "Reanimation appearance changed through native save/reload");
     std::vector<std::pair<int, std::uint32_t>> particlesAfterReload;
     particle = nullptr;
-    for (unsigned poolCursor = 0; app.mEffectSystem->mParticleHolder->mParticleClusters.IterateNext(poolCursor, particle); )
+    for (const auto poolSlot : app.mEffectSystem->mParticleHolder->mClusterSlots)
+    {
+        particle = &app.mEffectSystem->mParticleHolder->mEmitters[poolSlot].mGroup;
         particlesAfterReload.emplace_back(static_cast<int>(particle->mEffectType), particle->mVariant);
+    }
     Require(particlesAfterReload == particleAppearances,
         "Particle base/appearance changed through native save/reload");
     const auto reloadedParticleState = continueParticles();

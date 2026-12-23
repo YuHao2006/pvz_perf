@@ -36,6 +36,9 @@ void CheckEditableHeader()
           std::array{6U, 0U, 0x10748U},
           std::array{6U, 1U, 0x1074BU},
           std::array{6U, 2U, 0x1074CU},
+          std::array{6U, 3U, 0x10750U},
+          std::array{6U, 4U, 0x10751U},
+          std::array{6U, 5U, 0x10752U},
           std::array{DAT64_VERSION, DAT64_MINOR_VERSION, DAT64_SCHEMA_ID}})
     {
         const bool current = version == DAT64_VERSION && minor == DAT64_MINOR_VERSION &&

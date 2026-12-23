@@ -58,7 +58,6 @@ struct Scenario {
 
         gReanimatorDefArray = GeneratedDefinitions::Reanimations;
         gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
-        animation.mDead=true;
         const auto walk = ReanimActions::ZombieBody::anim_walk(animation.mReanimationType);
         start = walk.start;
         count = walk.count;
@@ -72,9 +71,7 @@ struct Scenario {
         animation.mRootFrameScale=double(count)/(count-1);
         Reset();
     }
-    ~Scenario(){animation.mDead=true;}
     void Reset() {
-        animation.mDead=false;
         animation.mCurrentFrame=0; animation.mStartTimeNs=0;
         animation.mRootDisplacement=0; animation.mCycleCrossings=0; animation.mFrameAgeNs = (0) - animation.mStartTimeNs;
         animation.mLastFrameNs=0;

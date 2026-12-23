@@ -24,7 +24,7 @@ struct Cue
 };
 
 // Match the walking cycle to the length of this authored stretch of the path.
-static void SyncWalk(Reanimation& movie, int track, Reanimation& child, const Cue& cue)
+static void SyncWalk(Reanimation& movie, int track, Reanimation& child, const Cue& cue, const ReanimatorRootMotion& motion)
 {
     const auto& timeline = movie.Definition()->mTracks;
     const int first = std::max<int>(cue.walkStart, movie.mFrameStart);
@@ -36,7 +36,7 @@ static void SyncWalk(Reanimation& movie, int track, Reanimation& child, const Cu
     }
     const double seconds = (end - 1 - first) / double(movie.mAnimRate);
     const double distance = double(timeline.Frame(first)[track].mTransX) - timeline.Frame(end - 1)[track].mTransX;
-    const auto* root = child.Definition()->mRootMotion.x;
+    const auto* root = motion.x;
     const double start = root[child.mFrameStart];
     const double stride = root[child.mFrameStart + child.mFrameCount - 1] - start;
     if (FloatApproxEqual(seconds, 0.0f) || stride < FLT_EPSILON || distance < FLT_EPSILON)
@@ -82,8 +82,10 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
         if (!child || child->mReanimationType != cue.type)
         {
             AttachmentDie(instance.mAttachmentID);
-            child = movie.mReanimationHolder->AllocReanimation(0, 0,
+            const auto childID = movie.mReanimationHolder->TryAllocReanimation(0, 0,
                 BoardDrawPlacement::BeforeBackdrop(), cue.type, now);
+            child = movie.mReanimationHolder->mReanimations.DataArrayTryToGet(childID);
+            if (!child) return;
             child->ChangeLoopType(cue.loop);
             child->ApplyRate(cue.rate);
             if (!movie.AttachReanimToTrackIndex(track, child, 0, 0, 1))
@@ -98,8 +100,9 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
                 child->StartBlend(200ms);
                 child->SetFramesForLayer(cue.action);
             }
-            if (cue.walkEnd && child->mAnimRate == 12.0f && child->HasRootMotion())
-                SyncWalk(movie, track, *child, cue);
+            const auto* motion = cue.walkEnd && child->mAnimRate == 12.0f ? child->RootTrack() : nullptr;
+            if (motion)
+                SyncWalk(movie, track, *child, cue, *motion);
             else
                 child->ApplyRate(cue.rate);
             child->ChangeLoopType(cue.loop);

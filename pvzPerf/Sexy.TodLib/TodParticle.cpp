@@ -247,17 +247,14 @@ TodParticleDefinition* TodParticleCluster::CustomDefinition() const noexcept
 
 std::span<TodParticleEmitter> TodParticleCluster::EmitterBlock() const
 {
-    auto& pool = mParticleHolder->mEmitters;
-    const unsigned head = mParticleHolder->mParticleClusters.Head(mSlot);
-    return pool.DataArrayRun(pool.PackedID(head));
+    return mParticleHolder->mEmitters.DataArrayRun(ID());
 }
 
 std::span<TodParticleEmitter> TodParticleCluster::Emitters() const
 {
     if (!mEmitterCount)
         return {};
-    const unsigned head = mParticleHolder->mParticleClusters.Head(mSlot);
-    return mParticleHolder->mEmitters.RunAt(head, mEmitterCount);
+    return mParticleHolder->mEmitters.RunAt(mSlot, mEmitterCount);
 }
 
 void TodParticleCluster::SetBoardDrawOrder(int theLegacyOrder)
@@ -304,17 +301,11 @@ void TodParticleCluster::SetBoardDrawPlacement(BoardDrawPlacement thePlacement)
 		mParticleHolder->RefreshBoardDrawSlot(*this);
 }
 
-void TodParticleCluster::SetAttachment(bool theAttached)
+void TodParticleCluster::ReturnToScene()
 {
-	mIsAttachment = theAttached;
-	if (mParticleHolder)
-		mParticleHolder->RefreshBoardDrawSlot(*this);
-}
-
-void TodParticleCluster::SetCutsceneAttachment()
-{
-	mDrawAsCutsceneParticle = true;
-	SetAttachment(true);
+	mIsAttachment = false;
+	mDrawAsCutsceneParticle = false;
+	mParticleHolder->RefreshBoardDrawSlot(*this);
 }
 
 int TodParticleCluster::LegacyPlacementOrder() const
@@ -358,7 +349,7 @@ unsigned TodParticleCluster::EmitterCapacity(const TodParticleDefinition& defini
 			FloatTrackIsSet(target.mCrossFadeDuration))
 			return 1;
 	}
-	return std::bit_ceil(static_cast<unsigned>(std::clamp(count, 1, MAX_EMITTERS_PER_CLUSTER)));
+	return static_cast<unsigned>(std::clamp(count, 1, MAX_EMITTERS_PER_CLUSTER));
 }
 
 //0x515E90 : (edx = theEffectType, *theDefinition, ecx = theRenderOrder, theY, theX, *this)
@@ -368,7 +359,7 @@ void TodParticleCluster::TodParticleInitializeFromDef(float theX, float theY, Bo
 	mEffectType = theEffectType;
     if (Definition() != theDefinition)
     {
-        mParticleHolder->mCustomDefinitions.emplace_back(mSlot, theDefinition);
+        mParticleHolder->mCustomDefinitions.emplace_back(static_cast<std::uint16_t>(mSlot), theDefinition);
         mHasCustomDefinition = true;
     }
 	mVariant = theVariant;
@@ -458,12 +449,18 @@ void TodParticleEmitter::TodEmitterInitialize(float theX, float theY, TodParticl
     SampleInterpolation(Interpolation(), emitterDef->mSystemFields.count, theSystem->mRandomState);
 
 	// Birth samples offsets and minimum-active births without advancing time.
-	SampleSystemPosition(0.0);
-	UpdateSpawning(0, nowNs);
+	SampleSystemPosition(0.0, *emitterDef);
+	UpdateSpawning(0, nowNs, *emitterDef);
 }
 
 //0x5160C0
 void TodParticleCluster::ParticleClusterDie()
+{
+    StopEmitters();
+    MarkDead();
+}
+
+void TodParticleCluster::StopEmitters()
 {
     if (mParticleHolder)
     {
@@ -476,35 +473,67 @@ void TodParticleCluster::ParticleClusterDie()
     if (mEffectType == ParticleEffect::PARTICLE_SEED_PACKET_PICKUP && mParticleHolder)
         mParticleHolder->mData->mAwardLightBuffer.reset();
 #endif
-	mDead = true;
-	if (mParticleHolder)
-		mParticleHolder->RefreshBoardDrawSlot(*this);
 }
 
+void TodParticleCluster::MarkDead()
+{
+    if (mParticleHolder && mParticleHolder->mPendingClusters.Push(mParticleHolder->mEmitters, ID()))
+        mParticleHolder->RefreshBoardDrawSlot(*this);
+}
+
+
+// One step per contiguous run. Crossfades split runs before changing individual lifetimes.
+struct TodParticleEmitter::ParticleStep
+{
+	std::int64_t previousAge;
+	std::int64_t age;
+	double previousFraction;
+	double fraction;
+
+	// Avoid a separate sampling call per run, including single-particle runs.
+#ifdef _MSC_VER
+	__forceinline
+#endif
+	static ParticleStep Sample(TodParticle& particle, const TodEmitterDefinition& definition,
+		std::int64_t nowNs, std::int64_t previousAge)
+	{
+		const auto duration = particle.mParticleDurationNs;
+		auto age = ReanimClock::Subtract(nowNs, particle.mBirthTimeNs);
+		if (age >= duration && TestBit(definition.mParticleFlags, PARTICLE_PARTICLE_LOOPS))
+		{
+			// Looping particles always occupy individual runs.
+			age %= duration;
+			particle.mBirthTimeNs = ReanimClock::Subtract(nowNs, age);
+		}
+		return {previousAge, std::min(age, duration), LifeFraction(previousAge, duration), LifeFraction(age, duration)};
+	}
+};
 
 //0x516160
 TodParticle* TodParticleEmitter::SpawnParticle(int theIndex, int theSpawnCount, std::int64_t nowNs)
 {
-	return SpawnBatch(1, theIndex, theSpawnCount, nowNs);
+	return SpawnBatch(1, theIndex, theSpawnCount, nowNs, *EmitterDefinition());
 }
 
-TodParticle* TodParticleEmitter::SpawnBatch(unsigned count, int index, int total, std::int64_t nowNs)
+TodParticle* TodParticleEmitter::SpawnBatch(unsigned count, int index, int total, std::int64_t nowNs, const TodEmitterDefinition& definition)
 {
 	if (!count || count > MAX_PARTICLES_PER_EMITTER - mParticleCount)
 		return nullptr;
 	auto& pool = mParticleCluster->mParticleHolder->mParticles;
-	const auto id = pool.DataArrayAllocContiguous(std::bit_ceil(count), count);
+	const auto id = pool.DataArrayAlloc(count, count);
 	if (!id)
 		return nullptr;
 	const unsigned first = id & DATA_ARRAY_INDEX_MASK;
 	try
 	{
+		const auto& holder = *mParticleCluster->mParticleHolder;
+		const double systemTime = holder.mData->mEmitterLifeFractions[holder.mEmitters.DataArrayIndexOf(this)];
 		for (unsigned i = 0; i < count; ++i)
-			InitializeParticle(&pool[first + i], index + static_cast<int>(i), total, nowNs);
+			InitializeParticle(first + i, index + static_cast<int>(i), total, nowNs, definition, systemTime);
 	}
 	catch (...)
 	{
-		pool.DataArrayFreeContiguous(id);
+		pool.DataArrayFree(id);
 		throw;
 	}
 	AppendBatch(first, count);
@@ -512,59 +541,58 @@ TodParticle* TodParticleEmitter::SpawnBatch(unsigned count, int index, int total
 	return &pool[first];
 }
 
-void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex, int theSpawnCount, std::int64_t nowNs)
+void TodParticleEmitter::InitializeParticle(unsigned slot, int theIndex, int theSpawnCount, std::int64_t nowNs,
+	const TodEmitterDefinition& definition, double aSystemTime)
 {
-	auto* const emitterDef = EmitterDefinition();
-	aParticle->mParticleEmitter = this;
 	const auto& aHolder = *mParticleCluster->mParticleHolder;
 	auto& aData = *aHolder.mData;
-	const auto slot = aHolder.mParticles.DataArrayIndexOf(aParticle);
+	auto* aParticle = &aHolder.mParticles[slot];
+	aParticle->mParticleEmitter = this;
 	auto& samples = aData.mInterpolation->mParticles[slot];
-	SampleInterpolation(samples, emitterDef->mParticleFields.count, mParticleCluster->mRandomState);
+	SampleInterpolation(samples, definition.mParticleFields.count, mParticleCluster->mRandomState);
 
 	float aParticleDurationInterp = RandomFloat(1.0f);
 	float aLaunchSpeedInterp = RandomFloat(1.0f);
 	float aEmitterOffsetXInterp = RandomFloat(1.0f);
 	float aEmitterOffsetYInterp = RandomFloat(1.0f);
-	const double aSystemTime = aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(this)];
-	aParticle->mParticleDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(emitterDef->mParticleDuration, aSystemTime, aParticleDurationInterp));
+	aParticle->mParticleDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(definition.mParticleDuration, aSystemTime, aParticleDurationInterp));
 	aParticle->mParticleDurationNs = std::max(ParticleSourceIntervalNs, aParticle->mParticleDurationNs);
 	std::int64_t initialAgeNs = 0;
 	aParticle->mRandomSeed = NextParticleRandom(mParticleCluster->mRandomState);
-	if (TestBit(emitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_RANDOM_START_TIME))
+	if (TestBit(definition.mParticleFlags, (int)ParticleFlags::PARTICLE_RANDOM_START_TIME))
 		initialAgeNs = static_cast<std::int64_t>(ReanimClock::MulDiv(
 			NextParticleRandom(mParticleCluster->mRandomState), aParticle->mParticleDurationNs,
 			UINT64_C(1) << 32));
 	aParticle->mBirthTimeNs = ReanimClock::Subtract(nowNs, initialAgeNs);
 	aParticle->mAnimationBirthTimeNs = nowNs;
-	float aLaunchSpeed = FloatTrackEvaluate(emitterDef->mLaunchSpeed, aSystemTime, aLaunchSpeedInterp) * 0.01f;
+	float aLaunchSpeed = FloatTrackEvaluate(definition.mLaunchSpeed, aSystemTime, aLaunchSpeedInterp) * 0.01f;
 	float aLaunchAngleInterp = RandomFloat(1.0f);
 
 	float aLaunchAngle;
-	if (emitterDef->mEmitterType == EmitterType::EMITTER_CIRCLE_PATH)
+	if (definition.mEmitterType == EmitterType::EMITTER_CIRCLE_PATH)
 	{
 		// 发射角度 = 根据路径定义计算的圆周上的基础角度 + 根据发射角度定义计算的额外偏移的角度
-		aLaunchAngle = FloatTrackEvaluate(emitterDef->mEmitterPath, aSystemTime, Interpolation().mTracks[ParticleClusterTracks::TRACK_EMITTER_PATH]) * 2 * PI;
-		aLaunchAngle += DEG_TO_RAD(FloatTrackEvaluate(emitterDef->mLaunchAngle, aSystemTime, aLaunchAngleInterp));
+		aLaunchAngle = FloatTrackEvaluate(definition.mEmitterPath, aSystemTime, Interpolation().mTracks[ParticleClusterTracks::TRACK_EMITTER_PATH]) * 2 * PI;
+		aLaunchAngle += DEG_TO_RAD(FloatTrackEvaluate(definition.mLaunchAngle, aSystemTime, aLaunchAngleInterp));
 	}
-	else if (emitterDef->mEmitterType == EmitterType::EMITTER_CIRCLE_EVEN_SPACING)
+	else if (definition.mEmitterType == EmitterType::EMITTER_CIRCLE_EVEN_SPACING)
 		// 基础发射角度要使 theSpawnCount 个粒子平均布满圆周
-		aLaunchAngle = 2 * PI * theIndex / theSpawnCount + DEG_TO_RAD(FloatTrackEvaluate(emitterDef->mLaunchAngle, aSystemTime, aLaunchAngleInterp));
-	else if (FloatTrackIsConstantZero(emitterDef->mLaunchAngle))
+		aLaunchAngle = 2 * PI * theIndex / theSpawnCount + DEG_TO_RAD(FloatTrackEvaluate(definition.mLaunchAngle, aSystemTime, aLaunchAngleInterp));
+	else if (FloatTrackIsConstantZero(definition.mLaunchAngle))
 		// 未定义的轨道，发射角度直接取 [0, 2π] 的随机值
 		aLaunchAngle = RandomFloat((float)(2 * PI));
 	else
 		// 其他情况下，根据发射角度的定义值计算
-		aLaunchAngle = DEG_TO_RAD(FloatTrackEvaluate(emitterDef->mLaunchAngle, aSystemTime, aLaunchAngleInterp));
+		aLaunchAngle = DEG_TO_RAD(FloatTrackEvaluate(definition.mLaunchAngle, aSystemTime, aLaunchAngleInterp));
 
 	float aPosX, aPosY;
-	switch (emitterDef->mEmitterType)
+	switch (definition.mEmitterType)
 	{
 	case EmitterType::EMITTER_CIRCLE:
 	case EmitterType::EMITTER_CIRCLE_PATH:
 	case EmitterType::EMITTER_CIRCLE_EVEN_SPACING: {
 	    float aEmitterRadiusInterp = RandomFloat(1.0f);
-	    float aRadius = FloatTrackEvaluate(emitterDef->mEmitterRadius, aSystemTime, aEmitterRadiusInterp);
+	    float aRadius = FloatTrackEvaluate(definition.mEmitterRadius, aSystemTime, aEmitterRadiusInterp);
 	    // ★ 以竖直向下的方向为 0 角度
 	    aPosX = sin(aLaunchAngle) * aRadius;
 	    aPosY = cos(aLaunchAngle) * aRadius;
@@ -573,17 +601,17 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 	case EmitterType::EMITTER_BOX: {
 	    float aEmitterBoxXInterp = RandomFloat(1.0f);
 	    float aEmitterBoxYInterp = RandomFloat(1.0f);
-	    aPosX = FloatTrackEvaluate(emitterDef->mEmitterBoxX, aSystemTime, aEmitterBoxXInterp);
-	    aPosY = FloatTrackEvaluate(emitterDef->mEmitterBoxY, aSystemTime, aEmitterBoxYInterp);
+	    aPosX = FloatTrackEvaluate(definition.mEmitterBoxX, aSystemTime, aEmitterBoxXInterp);
+	    aPosY = FloatTrackEvaluate(definition.mEmitterBoxY, aSystemTime, aEmitterBoxYInterp);
 	    break;
 	}
 	case EmitterType::EMITTER_BOX_PATH: {
 	    float aEmitterPathPosition =
-	        FloatTrackEvaluate(emitterDef->mEmitterPath, aSystemTime, Interpolation().mTracks[ParticleClusterTracks::TRACK_EMITTER_PATH]);
-	    float aMinX = FloatTrackEvaluate(emitterDef->mEmitterBoxX, aSystemTime, 0.0f);
-	    float aMaxX = FloatTrackEvaluate(emitterDef->mEmitterBoxX, aSystemTime, 1.0f);
-	    float aMinY = FloatTrackEvaluate(emitterDef->mEmitterBoxY, aSystemTime, 0.0f);
-	    float aMaxY = FloatTrackEvaluate(emitterDef->mEmitterBoxY, aSystemTime, 1.0f);
+	        FloatTrackEvaluate(definition.mEmitterPath, aSystemTime, Interpolation().mTracks[ParticleClusterTracks::TRACK_EMITTER_PATH]);
+	    float aMinX = FloatTrackEvaluate(definition.mEmitterBoxX, aSystemTime, 0.0f);
+	    float aMaxX = FloatTrackEvaluate(definition.mEmitterBoxX, aSystemTime, 1.0f);
+	    float aMinY = FloatTrackEvaluate(definition.mEmitterBoxY, aSystemTime, 0.0f);
+	    float aMaxY = FloatTrackEvaluate(definition.mEmitterBoxY, aSystemTime, 1.0f);
 	    float aDistanceX = aMaxX - aMinX;                                                            // 路径矩形的横向宽度
 	    float aDistanceY = aMaxY - aMinY;                                                            // 路径矩形的纵向高度
 	    float aPathPos = aEmitterPathPosition * (aDistanceY + aDistanceX + aDistanceY + aDistanceX); // 发射点位于矩形边上的位置
@@ -617,24 +645,24 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 	}
 	float aEmitterSkewXInterp = RandomFloat(1.0f);
 	float aEmitterSkewYInterp = RandomFloat(1.0f);
-	float aSkewX = FloatTrackEvaluate(emitterDef->mEmitterSkewX, aSystemTime, aEmitterSkewXInterp);
-	float aSkewY = FloatTrackEvaluate(emitterDef->mEmitterSkewY, aSystemTime, aEmitterSkewYInterp);
+	float aSkewX = FloatTrackEvaluate(definition.mEmitterSkewX, aSystemTime, aEmitterSkewXInterp);
+	float aSkewY = FloatTrackEvaluate(definition.mEmitterSkewY, aSystemTime, aEmitterSkewYInterp);
 	aParticle->mPosition.x = mSystemCenter.x + aPosX + aPosY * aSkewX;  // 横向（左右）倾斜的幅度受纵坐标影响
 	aParticle->mPosition.y = mSystemCenter.y + aPosY + aPosX * aSkewY;  // 纵向（上下）倾斜的幅度受横坐标影响
 	aParticle->mVelocity.x = sin(aLaunchAngle) * aLaunchSpeed;
 	aParticle->mVelocity.y = cos(aLaunchAngle) * aLaunchSpeed;
-	aParticle->mPosition.x += FloatTrackEvaluate(emitterDef->mEmitterOffsetX, aSystemTime, aEmitterOffsetXInterp);  // 横坐标加上横向偏移值
-	aParticle->mPosition.y += FloatTrackEvaluate(emitterDef->mEmitterOffsetY, aSystemTime, aEmitterOffsetYInterp);  // 纵坐标加上纵向偏移值
+	aParticle->mPosition.x += FloatTrackEvaluate(definition.mEmitterOffsetX, aSystemTime, aEmitterOffsetXInterp);  // 横坐标加上横向偏移值
+	aParticle->mPosition.y += FloatTrackEvaluate(definition.mEmitterOffsetY, aSystemTime, aEmitterOffsetYInterp);  // 纵坐标加上纵向偏移值
 	
 	aParticle->mAnimationSampleIntegral = 0;
-	if (emitterDef->mAnimated || FloatTrackIsSet(emitterDef->mAnimationRate))
+	if (definition.mAnimated || FloatTrackIsSet(definition.mAnimationRate))
 		aParticle->mImageFrame = 0;  // 如果定义了粒子动态或动画速率，则粒子的当前帧将在后续根据粒子时间值或动画循环率实时计算，此处先初始化为 0
 	else
-		aParticle->mImageFrame = RandomInt(emitterDef->mImageFrames);  // 对于帧固定的粒子，在贴图的所有帧中随机取得一帧，后续一般不再变化
+		aParticle->mImageFrame = RandomInt(definition.mImageFrames);  // 对于帧固定的粒子，在贴图的所有帧中随机取得一帧，后续一般不再变化
 
-	if (TestBit(emitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_RANDOM_LAUNCH_SPIN))
+	if (TestBit(definition.mParticleFlags, (int)ParticleFlags::PARTICLE_RANDOM_LAUNCH_SPIN))
 		aParticle->mSpinPosition = RandomFloat((float)(2 * PI));  // 在 [0, 2π] 之间随机取得一个初始旋转角度
-	else if (TestBit(emitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_ALIGN_LAUNCH_SPIN))
+	else if (TestBit(definition.mParticleFlags, (int)ParticleFlags::PARTICLE_ALIGN_LAUNCH_SPIN))
 		aParticle->mSpinPosition = aLaunchAngle;  // 粒子旋转角度对齐发射角度
 	else
 		aParticle->mSpinPosition = 0.0f;  // 默认无初始旋转
@@ -646,15 +674,16 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 	// Leave time integration to the first nonzero update.
 	const double life = LifeFraction(initialAgeNs, aParticle->mParticleDurationNs);
 	aData.mParticleLifeFractions[slot] = life;
-	for (int i = 0; i < emitterDef->mParticleFields.count; ++i)
+	const ParticleStep initial{-1, initialAgeNs, -1.0, life};
+	for (int i = 0; i < definition.mParticleFields.count; ++i)
 	{
-		auto& field = emitterDef->mParticleFields.Fields[i];
+		auto& field = definition.mParticleFields.Fields[i];
 		const auto type = field.mFieldType;
 		// At rest the original field operations also determine the sign of zero velocity.
 		if (aLaunchSpeed == 0.0f || type == FIELD_POSITION || type == FIELD_SHAKE || type == FIELD_MAX_VELOCITY)
-			UpdateParticleField(aParticle, samples, &field, life, i, 0, -1, initialAgeNs);
+			ApplyParticleField(aParticle, samples, definition, field, i, 0, initial);
 	}
-	const double angle = FloatTrackEvaluate(emitterDef->mParticleSpinAngle, life,
+	const double angle = FloatTrackEvaluate(definition.mParticleSpinAngle, life,
 		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
 	aParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(angle));
 }
@@ -664,15 +693,17 @@ void TodParticleEmitter::InitializeParticle(TodParticle* aParticle, int theIndex
 #ifdef _MSC_VER
 __forceinline
 #endif
-void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, const ParticleInterpolation& samples, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs)
+void TodParticleEmitter::ApplyParticleField(TodParticle* theParticle, const ParticleInterpolation& samples,
+	const TodEmitterDefinition& definition, const ParticleField& field, int theFieldIndex,
+	std::uint64_t deltaNs, const ParticleStep& step)
 {
 	TOD_ASSERT(theFieldIndex < MAX_PARTICLE_FIELDS);
 	float aInterpX = samples.mFields[theFieldIndex][0];
 	float aInterpY = samples.mFields[theFieldIndex][1];
-	float x = FloatTrackEvaluate(theParticleField->mX, theParticleTimeValue, aInterpX);
-	float y = FloatTrackEvaluate(theParticleField->mY, theParticleTimeValue, aInterpY);
+	float x = FloatTrackEvaluate(field.mX, step.fraction, aInterpX);
+	float y = FloatTrackEvaluate(field.mY, step.fraction, aInterpY);
 
-	switch (theParticleField->mFieldType)
+	switch (field.mFieldType)
 	{
 	case ParticleFieldType::FIELD_INVALID:
 
@@ -714,10 +745,8 @@ void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, const Par
 	}
 	case ParticleFieldType::FIELD_POSITION: {
 	    // 定位场
-	    float aLastX = FloatTrackEvaluateFromLastTime(theParticleField->mX,
-	                                                  LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), aInterpX);
-	    float aLastY = FloatTrackEvaluateFromLastTime(theParticleField->mY,
-	                                                  LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), aInterpY);
+	    float aLastX = FloatTrackEvaluateFromLastTime(field.mX, step.previousFraction, aInterpX);
+	    float aLastY = FloatTrackEvaluateFromLastTime(field.mY, step.previousFraction, aInterpY);
 	    theParticle->mPosition.x += x - aLastX;
 	    theParticle->mPosition.y += y - aLastY;
 	    break;
@@ -727,9 +756,9 @@ void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, const Par
 	    {
 	        theParticle->mPosition.y = this->mSystemCenter.y + y; // 将坐标重置至地面
 	        float aCollisionReflect =
-	            FloatTrackEvaluate(this->EmitterDefinition()->mCollisionReflect, theParticleTimeValue,
+	            FloatTrackEvaluate(definition.mCollisionReflect, step.fraction,
 	                               samples.mTracks[ParticleTracks::TRACK_PARTICLE_COLLISION_REFLECT]);
-	        float aCollisionSpin = FloatTrackEvaluate(this->EmitterDefinition()->mCollisionSpin, theParticleTimeValue,
+	        float aCollisionSpin = FloatTrackEvaluate(definition.mCollisionSpin, step.fraction,
 	                                                  samples.mTracks[ParticleTracks::TRACK_PARTICLE_COLLISION_SPIN]) /
 	                               1000.0f;
 	        theParticle->mSpinVelocity = theParticle->mVelocity.y * aCollisionSpin;
@@ -740,15 +769,13 @@ void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, const Par
 	}
 	case ParticleFieldType::FIELD_SHAKE: {
 	    // 震动
-	    float aLastX = FloatTrackEvaluateFromLastTime(theParticleField->mX,
-	                                                  LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), aInterpX);
-	    float aLastY = FloatTrackEvaluateFromLastTime(theParticleField->mY,
-	                                                  LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), aInterpY);
+	    float aLastX = FloatTrackEvaluateFromLastTime(field.mX, step.previousFraction, aInterpX);
+	    float aLastY = FloatTrackEvaluateFromLastTime(field.mY, step.previousFraction, aInterpY);
 	    // 先恢复上一次震动效果的影响
-	    theParticle->mPosition.x -= aLastX * ShakeSample(theParticle->mRandomSeed, previousAgeNs, 0);
-	    theParticle->mPosition.y -= aLastY * ShakeSample(theParticle->mRandomSeed, previousAgeNs, 1);
-	    theParticle->mPosition.x += x * ShakeSample(theParticle->mRandomSeed, ageNs, 0);
-	    theParticle->mPosition.y += y * ShakeSample(theParticle->mRandomSeed, ageNs, 1);
+	    theParticle->mPosition.x -= aLastX * ShakeSample(theParticle->mRandomSeed, step.previousAge, 0);
+	    theParticle->mPosition.y -= aLastY * ShakeSample(theParticle->mRandomSeed, step.previousAge, 1);
+	    theParticle->mPosition.x += x * ShakeSample(theParticle->mRandomSeed, step.age, 0);
+	    theParticle->mPosition.y += y * ShakeSample(theParticle->mRandomSeed, step.age, 1);
 	    break;
 	}
 	case ParticleFieldType::FIELD_CIRCLE: {
@@ -776,22 +803,32 @@ void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, const Par
 
 }
 
+void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, const ParticleInterpolation& samples, ParticleField* theParticleField, double theParticleTimeValue, int theFieldIndex, std::uint64_t deltaNs, std::int64_t previousAgeNs, std::int64_t ageNs)
+{
+	const ParticleStep step{previousAgeNs, ageNs, LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), theParticleTimeValue};
+	ApplyParticleField(theParticle, samples, *EmitterDefinition(), *theParticleField, theFieldIndex, deltaNs, step);
+}
+
 //0x516D70
 void TodParticleEmitter::SampleSystemPosition(double theTimeValue)
 {
-	auto* const emitterDef = EmitterDefinition();
+	SampleSystemPosition(theTimeValue, *EmitterDefinition());
+}
+
+void TodParticleEmitter::SampleSystemPosition(double theTimeValue, const TodEmitterDefinition& definition)
+{
 	// 原版增量（2026-10-27 恢复）：位置场曲线按当前时间采样，与上次采样
 	// 求差加进系统中心（v2.0 UpdateSystemPositionField 语义）。绝对值+
 	// 双精度锚点重建已退役；mSystemPositionOrigin* 转用作"上次采样值"
 	//（字段沿用，存档布局不变），mSystemPositionBound 即"已取基线"标志。
-	if (emitterDef->mSystemFields.count == 0)
+	if (definition.mSystemFields.count == 0)
 		return;
     const auto& samples = Interpolation();
 	double x = 0, y = 0;
-	for (int i = 0; i < emitterDef->mSystemFields.count; ++i)
+	for (int i = 0; i < definition.mSystemFields.count; ++i)
 	{
 		TOD_ASSERT(i < MAX_PARTICLE_FIELDS);
-		const auto& field = emitterDef->mSystemFields.Fields[i];
+		const auto& field = definition.mSystemFields.Fields[i];
 		TOD_ASSERT(field.mFieldType == ParticleFieldType::FIELD_SYSTEM_POSITION);
 		x += FloatTrackEvaluate(field.mX, theTimeValue, samples.mFields[i][0]);
 		y += FloatTrackEvaluate(field.mY, theTimeValue, samples.mFields[i][1]);
@@ -836,58 +873,50 @@ bool TodParticleEmitter::UpdateParticle(TodParticle* theParticle, std::uint64_t 
 
 bool TodParticleEmitter::UpdateParticle(TodParticle* theParticle, std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousAgeNs)
 {
-	auto* const emitterDef = EmitterDefinition();
 	if (deltaNs > INT64_MAX) throw std::overflow_error("particle lifetime interval exceeds clock range");
-	const auto durationNs = theParticle->mParticleDurationNs;
-	auto ageNs = ReanimClock::Subtract(nowNs, theParticle->mBirthTimeNs);
-	if (ageNs >= durationNs && TestBit(emitterDef->mParticleFlags, PARTICLE_PARTICLE_LOOPS))
-	{
-		ageNs %= durationNs;
-		theParticle->mBirthTimeNs = ReanimClock::Subtract(nowNs, ageNs);
-	}
+	const auto& definition = *EmitterDefinition();
+	const auto slot = mParticleCluster->mParticleHolder->mParticles.DataArrayIndexOf(theParticle);
+	const auto step = ParticleStep::Sample(*theParticle, definition, nowNs, previousAgeNs);
+	return UpdateParticleAt(*theParticle, slot, definition, step, deltaNs, nowNs);
+}
 
+bool TodParticleEmitter::UpdateParticleAt(TodParticle& particle, unsigned slot, const TodEmitterDefinition& definition,
+	const ParticleStep& step, std::uint64_t deltaNs, std::int64_t nowNs)
+{
 	// Publish the final sample before a duration callback can start a fade.
 	const auto& holder = *mParticleCluster->mParticleHolder;
-	const double aParticleTime = LifeFraction(ageNs, durationNs);
-	const auto slot = holder.mParticles.DataArrayIndexOf(theParticle);
-    const auto& samples = holder.mData->mInterpolation->mParticles[slot];
-    holder.mData->mParticleLifeFractions[slot] = aParticleTime;
-	if (ageNs >= durationNs)
-	{
-		if (theParticle->mCrossFadeDurationNs <= 0 &&
-			!CrossFadeParticleToDef(theParticle, nowNs, emitterDef->mOnDurationEmitterIndex))
-			return false;
-		ageNs = durationNs;
-	}
-	if (theParticle->mCrossFadeParticleID != ParticleID::PARTICLEID_NULL &&
-		mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(theParticle->mCrossFadeParticleID) == nullptr)
+	holder.mData->mParticleLifeFractions[slot] = step.fraction;
+	if (step.age >= particle.mParticleDurationNs && particle.mCrossFadeDurationNs <= 0 &&
+		!CrossFadeParticleToDef(&particle, nowNs, definition.mOnDurationEmitterIndex))
+		return false;
+	if (particle.mCrossFadeParticleID != ParticleID::PARTICLEID_NULL &&
+		holder.mParticles.DataArrayTryToGet(particle.mCrossFadeParticleID) == nullptr)
 		return false;  // 当粒子不存在交叉混合时，可以删除粒子
 
-	const int aParticleFieldCount = emitterDef->mParticleFields.count;  // 装载后 def 只读，场数外提免逐场重载
+	const auto& samples = holder.mData->mInterpolation->mParticles[slot];
+	const int aParticleFieldCount = definition.mParticleFields.count;  // 装载后 def 只读，场数外提免逐场重载
 	// 所有力场、位移和旋转统一按当前逻辑步长逐帧累加。
 	for (int i = 0; i < aParticleFieldCount; ++i)
-		UpdateParticleField(theParticle, samples, &emitterDef->mParticleFields.Fields[i], aParticleTime, i, deltaNs, previousAgeNs, ageNs);
-	const float aSpinSpeed = FloatTrackEvaluate(emitterDef->mParticleSpinSpeed, aParticleTime,
+		ApplyParticleField(&particle, samples, definition, definition.mParticleFields.Fields[i], i, deltaNs, step);
+	const float aSpinSpeed = FloatTrackEvaluate(definition.mParticleSpinSpeed, step.fraction,
 		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_SPEED]) * 0.01;
-	const float aSpinAngle = FloatTrackEvaluate(emitterDef->mParticleSpinAngle, aParticleTime,
+	const float aSpinAngle = FloatTrackEvaluate(definition.mParticleSpinAngle, step.fraction,
 		samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
-	const auto previousSpinAngle = [&] {
-		return FloatTrackEvaluateFromLastTime(emitterDef->mParticleSpinAngle,
-			LifeFraction(previousAgeNs, theParticle->mParticleDurationNs), samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
-	};
-	theParticle->mPosition += theParticle->mVelocity * static_cast<float>(static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
-	theParticle->mSpinPosition += static_cast<float>(DEG_TO_RAD(aSpinSpeed * static_cast<double>(deltaNs) / ParticleSourceIntervalNs +
-		aSpinAngle - previousSpinAngle()) + theParticle->mSpinVelocity * static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
+	const auto previousSpinAngle = FloatTrackEvaluateFromLastTime(definition.mParticleSpinAngle,
+		step.previousFraction, samples.mTracks[ParticleTracks::TRACK_PARTICLE_SPIN_ANGLE]);
+	particle.mPosition += particle.mVelocity * static_cast<float>(static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
+	particle.mSpinPosition += static_cast<float>(DEG_TO_RAD(aSpinSpeed * static_cast<double>(deltaNs) / ParticleSourceIntervalNs +
+		aSpinAngle - previousSpinAngle) + particle.mSpinVelocity * static_cast<double>(deltaNs) / ParticleSourceIntervalNs);
 
-	if (FloatTrackIsSet(emitterDef->mAnimationRate))  // 如果定义了动画速率
+	if (FloatTrackIsSet(definition.mAnimationRate))  // 如果定义了动画速率
 	{
-		if (!TodParticleConstantAnimationRate(emitterDef->mAnimationRate))
+		if (!TodParticleConstantAnimationRate(definition.mAnimationRate))
 		{
-			const auto increment = SampleClockIncrement(FloatTrackEvaluate(emitterDef->mAnimationRate,
-				aParticleTime, samples.mTracks[ParticleTracks::TRACK_PARTICLE_ANIMATION_RATE]),
+			const auto increment = SampleClockIncrement(FloatTrackEvaluate(definition.mAnimationRate,
+				step.fraction, samples.mTracks[ParticleTracks::TRACK_PARTICLE_ANIMATION_RATE]),
 				deltaNs) % ParticleCycle;
-			theParticle->mAnimationSampleIntegral = (theParticle->mAnimationSampleIntegral + increment) % ParticleCycle;
-			if (theParticle->mAnimationSampleIntegral < 0) theParticle->mAnimationSampleIntegral += ParticleCycle;
+			particle.mAnimationSampleIntegral = (particle.mAnimationSampleIntegral + increment) % ParticleCycle;
+			if (particle.mAnimationSampleIntegral < 0) particle.mAnimationSampleIntegral += ParticleCycle;
 		}
 	}
 
@@ -912,16 +941,24 @@ static bool CanBatchParticles(const TodEmitterDefinition& def)
 //0x517160
 void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowNs)
 {
+	UpdateSpawning(deltaNs, nowNs, *EmitterDefinition());
+}
+
+void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowNs, const TodEmitterDefinition& definition)
+{
 	TodParticleEmitter* aCrossFadeEmitter = mCrossFadeEmitterID ? mParticleCluster->EmitterRosterEmitterAt(int(mCrossFadeEmitterID) - 1) : nullptr;
 	TodParticleEmitter* aSpawningEmitter = !aCrossFadeEmitter ? this : aCrossFadeEmitter;  // 各项数据的计算均以此“主发射器”为准
+	// A fade uses the target's spawn policy, but births still belong to this emitter.
+	const auto& spawnDef = aCrossFadeEmitter ? *aCrossFadeEmitter->EmitterDefinition() : definition;
 	const auto& aHolder = *aSpawningEmitter->mParticleCluster->mParticleHolder;
 	const auto& aData = *aHolder.mData;
-	const double aSystemTime = aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(aSpawningEmitter)];
-	const auto systemEvaluate = [&systemSamples = aSpawningEmitter->Interpolation(), aSystemTime](const FloatParameterTrack& track, ParticleClusterTracks index) {
+	const auto slot = aHolder.mEmitters.DataArrayIndexOf(aSpawningEmitter);
+	const double aSystemTime = aData.mEmitterLifeFractions[slot];
+	const auto systemEvaluate = [&systemSamples = aData.mInterpolation->mEmitters[slot], aSystemTime](const FloatParameterTrack& track, ParticleClusterTracks index) {
 		return FloatTrackEvaluate(track, aSystemTime, systemSamples.mTracks[int(index)]);
 	};
 	const auto rate = systemEvaluate(
-		aSpawningEmitter->EmitterDefinition()->mSpawnRate, ParticleClusterTracks::TRACK_SPAWN_RATE);
+		spawnDef.mSpawnRate, ParticleClusterTracks::TRACK_SPAWN_RATE);
 	// 发射计数累加制（2026-10-27 恢复）：当前速率采样 × 本步时长，定点
 	// 余数累加（mSpawnRemainder 即"上次发射以来的相位"）。恒定速率的
 	// 解析积分（ConstantRateIntegral 对 elapsed 求曲线原函数）已移除。
@@ -949,15 +986,15 @@ void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowN
 	}
 	int aSpawnCount = static_cast<int>(std::clamp<std::int64_t>(count, 0, MAX_PARTICLE_SPAWNS_PER_UPDATE));
 
-	int aSpawnMinActive = (int)systemEvaluate(aSpawningEmitter->EmitterDefinition()->mSpawnMinActive, ParticleClusterTracks::TRACK_SPAWN_MIN_ACTIVE);
+	int aSpawnMinActive = (int)systemEvaluate(spawnDef.mSpawnMinActive, ParticleClusterTracks::TRACK_SPAWN_MIN_ACTIVE);
 	if (aSpawnMinActive >= 0 && aSpawnCount < aSpawnMinActive - ParticleRosterCount())
 		aSpawnCount = aSpawnMinActive - ParticleRosterCount();  // 至少确保将粒子数量增加至 aSpawnMinActive 个
-	int aSpawnMaxActive = (int)systemEvaluate(aSpawningEmitter->EmitterDefinition()->mSpawnMaxActive, ParticleClusterTracks::TRACK_SPAWN_MAX_ACTIVE);
+	int aSpawnMaxActive = (int)systemEvaluate(spawnDef.mSpawnMaxActive, ParticleClusterTracks::TRACK_SPAWN_MAX_ACTIVE);
 	if (aSpawnMaxActive >= 0 && aSpawnCount > aSpawnMaxActive - ParticleRosterCount())
 		aSpawnCount = aSpawnMaxActive - ParticleRosterCount();  // 至多保证粒子数量不会超过 aSpawnMaxActive 个
-	if (FloatTrackIsSet(aSpawningEmitter->EmitterDefinition()->mSpawnMaxLaunched))
+	if (FloatTrackIsSet(spawnDef.mSpawnMaxLaunched))
 	{
-		int aSpawnMaxLaunched = systemEvaluate(aSpawningEmitter->EmitterDefinition()->mSpawnMaxLaunched, ParticleClusterTracks::TRACK_SPAWN_MAX_LAUNCHED);
+		int aSpawnMaxLaunched = systemEvaluate(spawnDef.mSpawnMaxLaunched, ParticleClusterTracks::TRACK_SPAWN_MAX_LAUNCHED);
 		if (aSpawnCount > aSpawnMaxLaunched - mParticlesSpawned)
 			aSpawnCount = aSpawnMaxLaunched - mParticlesSpawned;  // 确保发射数量不超过发射器总共能发射的最大数量
 	}
@@ -966,14 +1003,14 @@ void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowN
 		return;
 	const auto available = MAX_PARTICLES_PER_EMITTER - mParticleCount;
 	const unsigned countToSpawn = std::min(static_cast<unsigned>(aSpawnCount), available);
-	if (countToSpawn > 1 && !aCrossFadeEmitter && CanBatchParticles(*EmitterDefinition()) &&
-		SpawnBatch(countToSpawn, 0, aSpawnCount, nowNs))
+	if (countToSpawn > 1 && !aCrossFadeEmitter && CanBatchParticles(definition) &&
+		SpawnBatch(countToSpawn, 0, aSpawnCount, nowNs, definition))
 		return;
 
 	// Fragmentation may leave enough singles but no suitable buddy block.
 	for (unsigned i = 0; i < countToSpawn; ++i)
 	{
-		TodParticle* aParticle = SpawnParticle(i, aSpawnCount, nowNs);
+		TodParticle* aParticle = SpawnBatch(1, i, aSpawnCount, nowNs, definition);
 		if (!aParticle)
 			break;
 		if (aCrossFadeEmitter)
@@ -1057,12 +1094,8 @@ void TodParticleCluster::Update(std::uint64_t deltaNs, std::int64_t nowNs, std::
         if (!emitter.mDead || (emitter.ParticleRosterCount() && FloatTrackIsSet(emitter.EmitterDefinition()->mCrossFadeDuration)))
             aEmitterAlive = true;
     }
-	if (!aEmitterAlive)
-	{
-		mDead = true;
-		if (mParticleHolder)
-			mParticleHolder->RefreshBoardDrawSlot(*this);
-	}
+    if (!aEmitterAlive)
+        MarkDead();
 }
 
 //0x5173E0
@@ -1075,14 +1108,15 @@ bool TodParticleEmitter::CrossFadeParticle(TodParticle* theParticle, TodParticle
 		TodTrace("We don't support cross fading more than one at a time\n");
 		return false;
 	}
-	if (!FloatTrackIsSet(theToEmitter->EmitterDefinition()->mCrossFadeDuration))  // 目标发射器未设定交叉混合时长轨道
+	const auto& targetDef = *theToEmitter->EmitterDefinition();
+	if (!FloatTrackIsSet(targetDef.mCrossFadeDuration))  // 目标发射器未设定交叉混合时长轨道
 	{
 		TodTrace("Can't cross fade to emitter that doesn't have CrossFadeDuration");
 		return false;
 	}
 	TOD_ASSERT(theToEmitter != this);  // 不能交叉混合至自身
 
-	TodParticle* aToParticle = theToEmitter->SpawnParticle(0, 1, nowNs);
+	TodParticle* aToParticle = theToEmitter->SpawnBatch(1, 0, 1, nowNs, targetDef);
 	if (aToParticle == nullptr)
 		return false;
 	// The source now has an individual lifetime and may be deleted by its target.
@@ -1092,11 +1126,11 @@ bool TodParticleEmitter::CrossFadeParticle(TodParticle* theParticle, TodParticle
 	else
 	{
 		float aCrossFadeDurationInterp = RandomFloat(1.0f);
-		theParticle->mCrossFadeDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(theToEmitter->EmitterDefinition()->mCrossFadeDuration,
+		theParticle->mCrossFadeDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(targetDef.mCrossFadeDuration,
 			aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(this)], aCrossFadeDurationInterp));
 		theParticle->mCrossFadeDurationNs = std::max(ParticleSourceIntervalNs, theParticle->mCrossFadeDurationNs);
 	}
-	if (!FloatTrackIsSet(theToEmitter->EmitterDefinition()->mParticleDuration))  // 如果目标发射器未定义粒子持续时间
+	if (!FloatTrackIsSet(targetDef.mParticleDuration))  // 如果目标发射器未定义粒子持续时间
 	{
 		aToParticle->mParticleDurationNs = theParticle->mCrossFadeDurationNs;  // 目标粒子的持续时间等于交叉混合的时间
 		RefreshParticleLifeFraction(*aToParticle, nowNs);
@@ -1130,19 +1164,23 @@ void TodParticleEmitter::Update(std::uint64_t deltaNs, std::int64_t nowNs, std::
 
 void TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousNowNs)
 {
-	auto* const emitterDef = EmitterDefinition();
-	const auto& aHolder = *mParticleCluster->mParticleHolder;
-	const auto& aData = *aHolder.mData;
 	if (mDead || deltaNs == 0)
 		return;
-
 	if (deltaNs > INT64_MAX)
 		throw std::overflow_error("particle emitter lifetime exceeds clock range");
-	const auto previousAgeNs = ParticleLifeAgeAt(previousNowNs, mBirthTimeNs, mSystemDurationNs);
-	const bool loops = TestBit(emitterDef->mParticleFlags, (unsigned int)ParticleFlags::PARTICLE_CLUSTER_LOOPS);
+
+	const auto& definition = *EmitterDefinition();
+	const auto& aHolder = *mParticleCluster->mParticleHolder;
+	const auto& aData = *aHolder.mData;
+	const bool loops = TestBit(definition.mParticleFlags, PARTICLE_CLUSTER_LOOPS);
 	const bool crossFading = mCrossFadeEmitterID != ParticleEmitterID::PARTICLEEMITTERID_NULL;
-	auto spawnDelta = loops ? deltaNs : std::min<std::uint64_t>(deltaNs,
-		previousAgeNs >= mSystemDurationNs ? 0 : ReanimClock::Subtract(mSystemDurationNs, previousAgeNs));
+	auto spawnDelta = deltaNs;
+	if (!loops)
+	{
+		const auto previousAgeNs = ParticleLifeAgeAt(previousNowNs, mBirthTimeNs, mSystemDurationNs);
+		spawnDelta = std::min<std::uint64_t>(deltaNs,
+			previousAgeNs >= mSystemDurationNs ? 0 : ReanimClock::Subtract(mSystemDurationNs, previousAgeNs));
+	}
 	if (crossFading)
 		spawnDelta = std::min<std::uint64_t>(spawnDelta,
 			std::max<std::int64_t>(0, ReanimClock::Subtract(mCrossFadeEndTimeNs, previousNowNs)));
@@ -1151,16 +1189,13 @@ void TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 	if (ageNs >= mSystemDurationNs)  // 发射器的生命周期结束时
 	{
 		if (loops)
-			{
+		{
 			ageNs %= mSystemDurationNs;
 			mBirthTimeNs = ReanimClock::Subtract(nowNs, ageNs);
 			RefreshParticleLifeFraction(*this, nowNs);
 		}
 		else
-		{
-			ageNs = mSystemDurationNs;
 			aDie = true;
-		}
 	}
 
 	if (mCrossFadeEndTimeNs != 0 && nowNs >= mCrossFadeEndTimeNs)
@@ -1172,17 +1207,22 @@ void TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 			aDie = true;
 	}
 
-	SampleSystemPosition(emitterDef->mSystemFields.count ? aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(this)] : 0.0);
+	if (definition.mSystemFields.count)
+		SampleSystemPosition(aData.mEmitterLifeFractions[aHolder.mEmitters.DataArrayIndexOf(this)], definition);
 	auto& slots = aHolder.mParticles;
 	while (mUpdateBatch != NO_PARTICLE_SLOT)
 	{
 		const auto first = mUpdateBatch;
 		auto& head = slots[first];
 		mUpdateBatch = head.mPrevBatch;
+		// SpawnBatch and RestoreBatches group only equal births and durations.
+		const auto previousAge = ParticleLifeAgeAt(previousNowNs, head.mBirthTimeNs, head.mParticleDurationNs);
+		const auto step = ParticleStep::Sample(head, definition, nowNs, previousAge);
+		unsigned slot = first + head.mBatchSize;
 		for (auto& particle : slots.RunAt(first, head.mBatchSize) | std::views::reverse)
 		{
-			const auto age = ParticleLifeAgeAt(previousNowNs, particle.mBirthTimeNs, particle.mParticleDurationNs);
-			if (UpdateParticle(&particle, deltaNs, nowNs, age))
+			--slot;
+			if (UpdateParticleAt(particle, slot, definition, step, deltaNs, nowNs))
 				continue;
 
 			// Multi-particle runs share an expiry and have no crossfade dependencies.
@@ -1195,7 +1235,7 @@ void TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 	}
 	// 到期后普通新粒子会在下方立即清除。交叉淡出的最后一段仍可能给目标发射器生成粒子。
 	if (spawnDelta != 0 && (!aDie || crossFading))
-		UpdateSpawning(spawnDelta, nowNs);
+		UpdateSpawning(spawnDelta, nowNs, definition);
 
 	if (aDie)
 	{
@@ -1274,10 +1314,9 @@ void SetChannelFlags(const TodParticleEmitter* aEmitter, const TodEmitterDefinit
 }
 
 bool EvaluateParticleParams(TodParticle* theParticle, ParticleRenderParams* theParams, int theDepth,
-	std::int64_t nowNs, const EmitterColors* sharedColors)
+	std::int64_t nowNs, const TodEmitterDefinition* aDef, const EmitterColors* sharedColors)
 {
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
-	TodEmitterDefinition* aDef = aEmitter->EmitterDefinition();
 
 	// 无渲染轨且覆写全默认时，直接使用标准渲染参数。
 	if (aDef->mRenderTrackMask == 0 &&
@@ -1308,10 +1347,11 @@ bool EvaluateParticleParams(TodParticle* theParticle, ParticleRenderParams* theP
 		SetChannelFlags(aEmitter, aDef, theParams);
 
 	const auto colors = sharedColors ? *sharedColors : SampleEmitterColors(*aEmitter, *aDef);
-	const auto& aHolder = *aEmitter->mParticleCluster->mParticleHolder;
+	auto& aHolder = *aEmitter->mParticleCluster->mParticleHolder;
 	const auto& aData = *aHolder.mData;
-	const float aParticleTime = (theParticle->mParticleDurationNs > 0 ? static_cast<float>(aData.mParticleLifeFractions[aHolder.mParticles.DataArrayIndexOf(theParticle)]) : 0.0f);
-	const auto particleEvaluate = [&samples = theParticle->Interpolation(), aParticleTime](const FloatParameterTrack& track,
+	const auto slot = aHolder.mParticles.DataArrayIndexOf(theParticle);
+	const float aParticleTime = theParticle->mParticleDurationNs > 0 ? static_cast<float>(aData.mParticleLifeFractions[slot]) : 0.0f;
+	const auto particleEvaluate = [&samples = aData.mInterpolation->mParticles[slot], aParticleTime](const FloatParameterTrack& track,
 		ParticleTracks index) {
 		return FloatTrackEvaluate(track, aParticleTime, samples.mTracks[int(index)]);
 	};
@@ -1334,15 +1374,16 @@ bool EvaluateParticleParams(TodParticle* theParticle, ParticleRenderParams* theP
 	theParams->mSpinPosition = theParticle->mSpinPosition;
 
 	// 交叉混合：把源粒子的渲染参数按比例混入（源→本粒子方向）
-	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(
-		(unsigned int)theParticle->mCrossFadeParticleID);
 	// 限制连环交叉混合的递归深度，避免雾天无尽的长链或环耗尽栈空间。
-	if (theDepth < 32 && aCrossFadeParticle != nullptr &&
-		aCrossFadeParticle->mCrossFadeDurationNs > 0)
+	if (theDepth >= 32 || theParticle->mCrossFadeParticleID == ParticleID::PARTICLEID_NULL)
+		return true;
+	auto* aCrossFadeParticle = aHolder.mParticles.DataArrayTryToGet(theParticle->mCrossFadeParticleID);
+	if (aCrossFadeParticle && aCrossFadeParticle->mCrossFadeDurationNs > 0)
 	{
 		ParticleRenderParams aCrossFadeParams;
 		// 淡出的源粒子可能属于另一个发射器，按它自己的曲线和寿命取样。
-		if (EvaluateParticleParams(aCrossFadeParticle, &aCrossFadeParams, theDepth + 1, nowNs, nullptr))
+		const auto* sourceDef = aCrossFadeParticle->mParticleEmitter->EmitterDefinition();
+		if (EvaluateParticleParams(aCrossFadeParticle, &aCrossFadeParams, theDepth + 1, nowNs, sourceDef, nullptr))
 		{
 			float aFraction = aCrossFadeParticle->mCrossFadeDurationNs > 1
 				? static_cast<float>(double(ParticleLifeAgeAt(nowNs, theParticle->mBirthTimeNs, theParticle->mParticleDurationNs)) / double(aCrossFadeParticle->mCrossFadeDurationNs - 1))
@@ -1381,13 +1422,14 @@ bool TodParticleEmitter::GetRenderParams(TodParticle* theParticle, ParticleRende
 
 bool TodParticleEmitter::GetRenderParamsDepth(TodParticle* theParticle, ParticleRenderParams* theParams, int theDepth, std::int64_t nowNs)
 {
-	return EvaluateParticleParams(theParticle, theParams, theDepth, nowNs, nullptr);
+	return EvaluateParticleParams(theParticle, theParams, theDepth, nowNs,
+		theParticle->mParticleEmitter->EmitterDefinition(), nullptr);
 }
 
 static void ClipParticle(const ParticleRegion& sprite, TextureRegion& aRegion, float& localX, float& localY,
-	TodParticle* theParticle, const TodEmitterDefinition* aEmitterDef, float aParticleTime, ParticleRenderParams* theParams)
+	const ParticleInterpolation& samples, const TodEmitterDefinition* aEmitterDef, float aParticleTime, ParticleRenderParams* theParams)
 {
-	const auto particleEvaluate = [&samples = theParticle->Interpolation(), aParticleTime](const FloatParameterTrack& track,
+	const auto particleEvaluate = [&samples, aParticleTime](const FloatParameterTrack& track,
 		ParticleTracks index) {
 		return FloatTrackEvaluate(track, aParticleTime, samples.mTracks[int(index)]);
 	};
@@ -1438,20 +1480,23 @@ static void ClipParticle(const ParticleRegion& sprite, TextureRegion& aRegion, f
 
 // 求值完成的粒子 → 一个变换后的贴图三角形（v2.0 RenderParticle 语义，
 // 图源从 Image cel 网格改为编译图集的逐帧 TextureRegion）。
-static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& theColor,
-	ParticleRenderParams* theParams, TodQuadGroup* theQuadGroup, std::int64_t nowNs, float targetScale)
+static void RenderParticle(Graphics* g, TodParticle* theParticle, const TodEmitterDefinition* aEmitterDef,
+	const Color& theColor, ParticleRenderParams* theParams, TodQuadGroup* theQuadGroup, std::int64_t nowNs, float targetScale)
 {
+	if (!aEmitterDef->mImageRectCount) return;
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
-	TodEmitterDefinition* aEmitterDef = aEmitter->EmitterDefinition();
 	auto& aSystem = *aEmitter->mParticleCluster;
 	TodParticleDefinition& aDefinition = *aSystem.Definition();
-	if (!aEmitterDef->mImageRectCount) return;
 	auto* const aAtlas = aDefinition.mTextures[aSystem.mVariant];
 	if (!aAtlas) return;
 
 	const auto& aHolder = *aSystem.mParticleHolder;
 	const auto& aData = *aHolder.mData;
-	const auto aParticleTime = (theParticle->mParticleDurationNs > 0 ? static_cast<float>(aData.mParticleLifeFractions[aHolder.mParticles.DataArrayIndexOf(theParticle)]) : 0.0f);
+	const bool needsClip = aEmitterDef->mClipTop.mCountNodes || aEmitterDef->mClipBottom.mCountNodes ||
+		aEmitterDef->mClipLeft.mCountNodes || aEmitterDef->mClipRight.mCountNodes;
+	const bool sampleLife = needsClip || (aEmitter->mFrameOverride == -1 && aEmitterDef->mAnimated);
+	const auto slot = sampleLife ? aHolder.mParticles.DataArrayIndexOf(theParticle) : 0;
+	const float life = sampleLife && theParticle->mParticleDurationNs > 0 ? static_cast<float>(aData.mParticleLifeFractions[slot]) : 0.0f;
 	int aFrame = aEmitter->mFrameOverride;
 	if (aFrame == -1)
 	{
@@ -1463,7 +1508,7 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 			aFrame = ClampInt(int(aPhaseFraction * aEmitterDef->mImageFrames), 0, aEmitterDef->mImageFrames - 1);
 		}
 		else if (aEmitterDef->mAnimated)
-			aFrame = ClampInt(int(aParticleTime * aEmitterDef->mImageFrames), 0, aEmitterDef->mImageFrames - 1);
+			aFrame = ClampInt(int(life * aEmitterDef->mImageFrames), 0, aEmitterDef->mImageFrames - 1);
 		else
 			aFrame = theParticle->mImageFrame;
 	}
@@ -1473,9 +1518,8 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	if (!sprite.mWidth || !sprite.mHeight) return;
 	float localX = sprite.mLocalX, localY = sprite.mLocalY;
 	TextureRegion aRegion = sprite;
-	if (aEmitterDef->mClipTop.mCountNodes || aEmitterDef->mClipBottom.mCountNodes ||
-		aEmitterDef->mClipLeft.mCountNodes || aEmitterDef->mClipRight.mCountNodes)
-		ClipParticle(sprite, aRegion, localX, localY, theParticle, aEmitterDef, aParticleTime, theParams);
+	if (needsClip)
+		ClipParticle(sprite, aRegion, localX, localY, aData.mInterpolation->mParticles[slot], aEmitterDef, life, theParams);
 
 	if (TestBit(aEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_ALIGN_TO_PIXELS))
 	{
@@ -1535,13 +1579,13 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 }
 
 static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, TodQuadGroup* theQuadGroup,
-	std::int64_t nowNs, float targetScale, const EmitterColors* sharedColors)
+	std::int64_t nowNs, float targetScale, const TodEmitterDefinition* definition, const EmitterColors* sharedColors)
 {
 	if (theParticle->mCrossFadeDurationNs > 0)  // 交叉混合的源粒子不直接绘制
 		return;
 
 	ParticleRenderParams aParams{};
-	if (EvaluateParticleParams(theParticle, &aParams, 0, nowNs, sharedColors))
+	if (EvaluateParticleParams(theParticle, &aParams, 0, nowNs, definition, sharedColors))
 	{
 		Color aColor(
 			ClampInt(FloatRoundToInt(aParams.mRed), 0, 255),
@@ -1553,22 +1597,23 @@ static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, TodQuadGr
 			aParams.mPosX += g->mTransX;
 			aParams.mPosY += g->mTransY;
 
-			TodParticle* aParticle;
-			auto* emitter = theParticle->mParticleEmitter;
-			if (emitter->EmitterDefinition()->mImageRectCount)  // 有贴图时渲染本粒子
-				aParticle = theParticle;
-			else  // 无贴图时取交叉混合来源的图像
-				aParticle = emitter->mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(
-					(unsigned int)theParticle->mCrossFadeParticleID);
-			if (aParticle != nullptr)
-				RenderParticle(g, aParticle, aColor, &aParams, theQuadGroup, nowNs, targetScale);
+			if (!definition->mImageRectCount)
+			{
+				// A textureless fade target draws the source's sprite with the blended parameters.
+				auto& pool = theParticle->mParticleEmitter->mParticleCluster->mParticleHolder->mParticles;
+				theParticle = pool.DataArrayTryToGet(theParticle->mCrossFadeParticleID);
+				if (!theParticle)
+					return;
+				definition = theParticle->mParticleEmitter->EmitterDefinition();
+			}
+			RenderParticle(g, theParticle, definition, aColor, &aParams, theQuadGroup, nowNs, targetScale);
 		}
 	}
 }
 
 void TodParticleEmitter::DrawParticle(Graphics* g, TodParticle* theParticle, TodQuadGroup* theQuadGroup, std::int64_t nowNs, float targetScale)
 {
-	DrawSampledParticle(g, theParticle, theQuadGroup, nowNs, targetScale, nullptr);
+	DrawSampledParticle(g, theParticle, theQuadGroup, nowNs, targetScale, theParticle->mParticleEmitter->EmitterDefinition(), nullptr);
 }
 
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_WEBGPU) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_OPENGL)
@@ -1667,7 +1712,7 @@ void TodParticleEmitter::Draw(Graphics* g, std::int64_t nowNs, float targetScale
 	auto& slots = holder.mParticles;
 	for (auto first = mLastBatch; first != NO_PARTICLE_SLOT; first = slots[first].mPrevBatch)
 		for (auto& particle : slots.RunAt(first, slots[first].mBatchSize) | std::views::reverse)
-			DrawSampledParticle(g, &particle, group.get(), nowNs, targetScale, &colors);
+			DrawSampledParticle(g, &particle, group.get(), nowNs, targetScale, &definition, &colors);
 	group->DrawGroup(g);
 	group->mTexture = {};
 	holder.mData->mDrawGroup = std::move(group);
@@ -1781,123 +1826,45 @@ void TodParticleCluster::FadeEmitterTo(int sourceSlot, unsigned targetDefinition
         return;
 
     // Initial slots omit deferred emitters. The target gets a live slot on demand.
-    auto slots = EmitterBlock();
-    if (mEmitterCount >= slots.size())
+    const int targetSlot = mEmitterCount;
+    auto* target = AppendEmitter();
+    if (!target)
         return;
-    auto& source = slots[sourceSlot];
-    const int targetSlot = mEmitterCount++;
-    slots[targetSlot].TodEmitterInitialize(source.mSystemCenter.x, source.mSystemCenter.y, this,
+    auto& source = *EmitterRosterEmitterAt(sourceSlot);
+    target->TodEmitterInitialize(source.mSystemCenter.x, source.mSystemCenter.y, this,
         nowNs, targetDefinition);
     source.CrossFadeEmitter(targetSlot, nowNs);
 }
 
-// Logical slots preserve same-layer draw order and the generation in old saves.
-// Only the emitter pool owns objects. Vacant entries double as the free chain.
-TodParticleCluster& ParticleClusterIndex::Bind(unsigned id, unsigned block)
+void TodParticleHolder::FreeParticleCluster(TodParticleCluster* cluster)
 {
-    const unsigned slot = id & DATA_ARRAY_INDEX_MASK;
-    mEntries[slot] = {static_cast<std::uint16_t>(block & DATA_ARRAY_INDEX_MASK), 0,
-                      static_cast<std::uint16_t>(id >> DATA_ARRAY_KEY_SHIFT)};
-    mActive[slot / 64] |= 1ULL << (slot % 64);
-    ++mSize;
-    auto& group = At(slot);
-    group.mSlot = static_cast<std::uint16_t>(slot);
-    return group;
+    cluster->MarkDead();
+    ReleaseClusterResources(*cluster);
+    FreeIndexed(mEmitters, mClusterSlots, cluster->ID());
 }
 
-TodParticleCluster* ParticleClusterIndex::Allocate(unsigned capacity)
+void TodParticleHolder::ReleaseClusterResources(TodParticleCluster& cluster)
 {
-    if (mSize >= PARTICLE_CLUSTER_CAPACITY)
-        return nullptr;
-    const unsigned block = mPool.DataArrayAllocContiguous(capacity);
-    if (!block)
-        return nullptr;
-    unsigned slot = mFreeHead;
-    if (slot == NoFreeSlot)
-        slot = mMaxUsedCount++;
-    else
-        mFreeHead = mEntries[slot].headOrNext;
-    const unsigned id = (mNextKey << DATA_ARRAY_KEY_SHIFT) | slot;
-    if (++mNextKey == DATA_ARRAY_MAX_SIZE)
-        mNextKey = 1;
-    return &Bind(id, block);
-}
-
-bool ParticleClusterIndex::IterateNext(unsigned& cursor, TodParticleCluster*& cluster) const
-{
-    const unsigned slot = cursor;
-    if (slot >= mMaxUsedCount)
-        return false;
-    unsigned word = slot / 64;
-    auto mask = mActive[word] & (~0ULL << (slot % 64));
-    while (!mask)
+    if (cluster.mEmitterCount)
+        cluster.StopEmitters();
+    if (cluster.mHasCustomDefinition)
     {
-        if (++word * 64 >= mMaxUsedCount)
-            return false;
-        mask = mActive[word];
-    }
-    cursor = word * 64 + std::countr_zero(mask) + 1;
-    cluster = &At(cursor - 1);
-    return true;
-}
-
-void ParticleClusterIndex::Free(TodParticleCluster* cluster)
-{
-    const unsigned slot = cluster->mSlot;
-    const unsigned first = Head(slot);
-    if (!cluster->mDead || cluster->mEmitterCount)
-        cluster->ParticleClusterDie();
-    if (cluster->mHasCustomDefinition)
-    {
-        auto& custom = cluster->mParticleHolder->mCustomDefinitions;
-        if (!custom.empty())
-            std::erase_if(custom, [slot](const auto& entry) { return entry.first == slot; });
-    }
-    mEntries[slot] = {mFreeHead, 0, 0};
-    mFreeHead = static_cast<std::uint16_t>(slot);
-    mActive[slot / 64] &= ~(1ULL << (slot % 64));
-    --mSize;
-    mPool.DataArrayFreeContiguous(mPool.PackedID(first));
-}
-
-void ParticleClusterIndex::Reset()
-{
-    mActive.fill(0);
-    mEntries.fill({});
-    mSize = mMaxUsedCount = 0;
-    mFreeHead = NoFreeSlot;
-    mNextKey = 1001;
-}
-
-void ParticleClusterIndex::Clear()
-{
-    ForEach([this](TodParticleCluster& group) { Free(&group); });
-    mFreeHead = NoFreeSlot;
-    mMaxUsedCount = 0;
-}
-
-void ParticleClusterIndex::RestoreOrder(unsigned used, unsigned nextKey, std::span<const unsigned short> freeSlots)
-{
-    Clear();
-    mMaxUsedCount = used;
-    mNextKey = nextKey;
-    for (const auto slot : freeSlots)
-    {
-        mEntries[slot] = {mFreeHead, 0, 0};
-        mFreeHead = slot;
+        auto& custom = cluster.mParticleHolder->mCustomDefinitions;
+        const auto slot = cluster.mSlot;
+        std::erase_if(custom, [slot](const auto& entry) { return entry.first == slot; });
     }
 }
 
-void ParticleClusterIndex::CopyFreeSlots(std::span<unsigned short> freeSlots) const
+void TodParticleHolder::FreePendingClusters()
 {
-    unsigned slot = mFreeHead;
-    for (auto i = freeSlots.size(); i > 0; --i)
-    {
-        freeSlots[i - 1] = static_cast<unsigned short>(slot);
-        slot = mEntries[slot].headOrNext;
-    }
+    mPendingClusters.DrainIndexed(mEmitters, mClusterSlots, [this](TodParticleEmitter* head) { ReleaseClusterResources(head->mGroup); });
 }
 
+void TodParticleHolder::ClearParticleClusters()
+{
+    ForEachCluster([this](TodParticleCluster& group) { FreeParticleCluster(&group); });
+    mPendingClusters.Clear();
+}
 
 TodParticleData::TodParticleData() = default;
 
@@ -1908,8 +1875,7 @@ TodParticleData::~TodParticleData()
 }
 
 TodParticleHolder::TodParticleHolder(TodParticleData* theData)
-	: mParticleClusters(theData->mParticleClusters),
-	  mEmitters(theData->mEmitters), mParticles(theData->mParticles), mData(theData)
+	: mEmitters(theData->mEmitters), mParticles(theData->mParticles), mData(theData)
 {
 }
 
@@ -1917,16 +1883,18 @@ TodParticleEmitter* TodParticleCluster::EmitterRosterEmitterAt(int index) const
 {
     if (static_cast<unsigned>(index) >= mEmitterCount)
         return nullptr;
-    const unsigned head = mParticleHolder->mParticleClusters.Head(mSlot);
-    return &mParticleHolder->mEmitters[head + index];
+    return &mParticleHolder->mEmitters[mSlot + index];
 }
 
 TodParticleEmitter* TodParticleCluster::AppendEmitter()
 {
     auto slots = EmitterBlock();
-    if (mEmitterCount >= slots.size())
-        return nullptr;
-    return &slots[mEmitterCount++];
+    if (mEmitterCount < slots.size())
+        return &slots[mEmitterCount++];
+    auto* emitter = mParticleHolder->mEmitters.ConstructReservedMember(ID());
+    if (emitter)
+        ++mEmitterCount;
+    return emitter;
 }
 
 void TodParticleEmitter::RestoreBatches(std::span<const ParticleID> newestFirst)
@@ -2031,7 +1999,7 @@ void TodParticleEmitter::ReleaseBatch(unsigned first)
 		mLastBatch = head.mPrevBatch;
 	mParticleCount -= head.mBatchSize;
 	holder.mData->mLiveParticles -= head.mBatchSize;
-	pool.DataArrayFreeContiguous(pool.PackedID(first));
+	pool.DataArrayFree(pool.PackedID(first));
 }
 
 void TodParticleEmitter::CollectParticleIDs(ParticleID* output) const
@@ -2073,17 +2041,14 @@ void TodParticleData::Initialize()
     mInterpolation = std::make_unique<InterpolationTables>();
 	mParticleLifeFractions.fill(0);
 	mEmitterLifeFractions.fill(0);
-	mEmitters.DataArrayInitialize(PARTICLE_EMITTER_CAPACITY, DataArrayKind::ParticleEmitters);
+	mEmitters.DataArrayInitialize(DataArrayKind::ParticleEmitters);
 	mLiveParticles = mPeakParticles = mPeakParticleSlots = 0;
-	mParticles.DataArrayInitialize(PARTICLE_POOL_CAPACITY, DataArrayKind::Particles);
+	mParticles.DataArrayInitialize(DataArrayKind::Particles);
 }
 
 //0x5189A0
 void TodParticleData::Dispose()
 {
-	// Dispose owns all three resources. The borrowed holder may already
-	// have gone out of scope, so drop the index without calling through it.
-	mParticleClusters.Reset();
 	for (auto& slots : mBoardDrawSlots)
 		slots.clear();
 	mAwardLightBuffer.reset();
@@ -2106,13 +2071,12 @@ std::span<const std::uint16_t> TodParticleHolder::NutCrumbDrawSlots(unsigned the
 	return mData->mBoardDrawSlots[theRow + 1];
 }
 
-void TodParticleHolder::RefreshBoardDrawSlot(const TodParticleCluster& theSystem)
+void TodParticleHolder::RefreshBoardDrawSlot(TodParticleCluster& theSystem)
 {
 	const auto aSlot = theSystem.mSlot;
-	auto& entry = mParticleClusters.mEntries[aSlot];
-	const auto aPreviousGroup = entry.drawGroup;
+	const auto aPreviousGroup = theSystem.mBoardDrawGroup;
 	std::uint8_t aGroup = 0;
-	if (!theSystem.mDead && (!theSystem.mIsAttachment || theSystem.mDrawAsCutsceneParticle))
+	if (!theSystem.IsDead() && (!theSystem.mIsAttachment || theSystem.mDrawAsCutsceneParticle))
 	{
 		aGroup = 1;
 		if (!theSystem.mIsAttachment && theSystem.mBoardDrawPhase == ParticleDrawPhase::NutCrumbs &&
@@ -2131,15 +2095,15 @@ void TodParticleHolder::RefreshBoardDrawSlot(const TodParticleCluster& theSystem
 		auto& aSlots = mData->mBoardDrawSlots[aPreviousGroup - 1];
 		aSlots.erase(std::lower_bound(aSlots.begin(), aSlots.end(), aSlot));
 	}
-	entry.drawGroup = aGroup;
+	theSystem.mBoardDrawGroup = aGroup;
 }
 
 void TodParticleHolder::RebuildBoardDrawSlots()
 {
 	for (auto& aSlots : mData->mBoardDrawSlots)
 		aSlots.clear();
-	mParticleClusters.ForEach([this](TodParticleCluster& group) {
-		mParticleClusters.mEntries[group.mSlot].drawGroup = 0;
+	ForEachCluster([this](TodParticleCluster& group) {
+		group.mBoardDrawGroup = 0;
 		RefreshBoardDrawSlot(group);
 	});
 }
@@ -2147,34 +2111,39 @@ void TodParticleHolder::RebuildBoardDrawSlots()
 bool TodParticleHolder::IsOverLoaded()
 {
 	// Retain the original 900/1024 soft limit for effects flagged as expendable.
-	return mParticleClusters.mSize > PARTICLE_CLUSTER_CAPACITY * 900 / 1024 ||
-		mEmitters.Size() > PARTICLE_EMITTER_CAPACITY * 900 / 1024 ||
+	return mEmitters.Size() > PARTICLE_EMITTER_CAPACITY * 900 / 1024 ||
 		mData->mLiveParticles > PARTICLE_POOL_CAPACITY * 900 / 1024;
 }
 
-TodParticleCluster* TodParticleHolder::AllocParticleClusterFromDef(float theX, float theY, BoardDrawPlacement thePlacement, TodParticleDefinition* theDefinition, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant)
+TodParticleCluster* TodParticleHolder::AllocParticleClusterFromDef(float theX, float theY, BoardDrawPlacement thePlacement, TodParticleDefinition* theDefinition, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant, ParticleOwner owner)
 {
 	if (!theDefinition || theVariant>=theDefinition->mVariantCount)
 		throw std::out_of_range("particle appearance variant out of range");
-	auto* cluster = mParticleClusters.Allocate(TodParticleCluster::EmitterCapacity(*theDefinition, theParticleEffect));
-	if (!cluster)
+	const auto count = TodParticleCluster::EmitterCapacity(*theDefinition, theParticleEffect);
+	const auto id = mClusterSlots.record(mEmitters.DataArrayAlloc(count));
+	if (!id)
 		return nullptr;
+	const auto first = id & DATA_ARRAY_INDEX_MASK;
+	auto* cluster = &mEmitters[first].mGroup;
+	cluster->mSlot = first;
 	cluster->mParticleHolder = this;
+	cluster->mIsAttachment = owner != ParticleOwner::Scene;
+	cluster->mDrawAsCutsceneParticle = owner == ParticleOwner::Cutscene;
 	try
 	{
 		cluster->TodParticleInitializeFromDef(theX, theY, thePlacement, theDefinition, theParticleEffect, nowNs, theVariant);
 	}
 	catch (...)
 	{
-		mParticleClusters.Free(cluster);
+		FreeParticleCluster(cluster);
 		throw;
 	}
 	return cluster;
 }
 
 //0x518A70
-TodParticleCluster* TodParticleHolder::AllocParticleCluster(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant)
+TodParticleCluster* TodParticleHolder::AllocParticleCluster(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant, ParticleOwner owner)
 {
 	TOD_ASSERT((int)theParticleEffect >= 0 && (int)theParticleEffect < gParticleDefCount);
-	return AllocParticleClusterFromDef(theX, theY, thePlacement, &gParticleDefArray[(int)theParticleEffect], theParticleEffect, nowNs, theVariant);
+	return AllocParticleClusterFromDef(theX, theY, thePlacement, &gParticleDefArray[(int)theParticleEffect], theParticleEffect, nowNs, theVariant, owner);
 }

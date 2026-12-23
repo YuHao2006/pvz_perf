@@ -100,7 +100,7 @@ public:
 	int                     mCreditsContentHeight;
     ParticleClusterID        mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     void                    StopPoolSparkles();
-    void                    UpdatePoolSparkles(Reanimation& movie, std::uint64_t deltaNs, std::int64_t nowNs);
+    void                    UpdatePoolSparkles(Reanimation& movie, double phase, float factor, std::uint64_t deltaNs, std::int64_t nowNs);
     void                    DrawPoolSparkles(Graphics* g);
 	int                     DrawCreditsContent(Graphics* g, int theY, bool theDraw);
 
@@ -119,7 +119,7 @@ public:
 	virtual void			ButtonMouseMove(int, int, int){}
 	Reanimation*			PlayReanim(int aIndex);
 	void					JumpToFrame(CreditsPhase thePhase, float theFrame);
-	void					GetTiming(CreditsTiming** theBeforeTiming, CreditsTiming** theAfterTiming, float* theFraction);
+	void					GetTiming(float frame, CreditsTiming** theBeforeTiming, CreditsTiming** theAfterTiming, float* theFraction);
 	static Reanimation*		FindSubReanim(Reanimation* theReanim, ReanimationType theReanimType);
 	void					DrawFogEffect(Graphics* g, float theTime);
 	void					UpdateBlink(std::uint64_t deltaNs = Sexy::gUpdateIntervalNs);

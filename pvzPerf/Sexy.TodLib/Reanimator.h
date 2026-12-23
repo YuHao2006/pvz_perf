@@ -4,7 +4,8 @@
 #include <span>
 #include <vector>
 #include "misc/SimulationTime.h"
-#include "DataArray.h"
+#include "OrderedSlotIndex.h"
+#include "PendingReleases.h"
 #include "TodCommon.h"
 #include "FilterEffect.h"
 #include "misc/SexyMatrix.h"
@@ -179,46 +180,14 @@ class ReanimationHolder
 {
 public:
     static constexpr unsigned Capacity = 1024;
+    PendingReleases<Capacity> mPendingReanimations;
     DataArray<Reanimation, Capacity>          mReanimations;
     std::int64_t                    mVisualTimeNs = 0;
     std::int64_t                    mBattleTimeNs = 0;
 
 private:
-    class SlotIndex
-    {
-        std::array<std::uint16_t, Capacity> mSlots{};
-        unsigned mCount = 0;
-
-    public:
-        auto begin() const { return mSlots.begin(); }
-        auto end() const { return begin() + mCount; }
-        unsigned size() const { return mCount; }
-        unsigned operator[](unsigned pos) const { return mSlots[pos]; }
-        void clear() { mCount = 0; }
-        bool contains(unsigned slot) const { return std::binary_search(begin(), end(), slot); }
-
-        void set(unsigned slot, bool present)
-        {
-            auto last = mSlots.begin() + mCount;
-            auto pos = std::lower_bound(mSlots.begin(), last, slot);
-            if (pos != last && *pos == slot)
-            {
-                if (!present)
-                {
-                    std::move(pos + 1, last, pos);
-                    --mCount;
-                }
-            }
-            else if (present)
-            {
-                TOD_ASSERT(mCount < Capacity && slot < Capacity);
-                std::move_backward(pos, last, last + 1);
-                *pos = static_cast<std::uint16_t>(slot);
-                ++mCount;
-            }
-        }
-    };
-    SlotIndex mIndependentSlots;
+    friend class Reanimation;
+    OrderedSlotIndex<Capacity> mIndependentSlots;
 
 public:
     ReanimationHolder() { ; }
@@ -239,13 +208,18 @@ public:
     template<class Visitor>
     void ForEachIndependent(Visitor&& visit)
     {
-        mReanimations.ForEachIndexed(mIndependentSlots, visit);
+        for (unsigned pos = 0; pos < mIndependentSlots.size(); )
+        {
+            const auto slot = mIndependentSlots[pos];
+            visit(slot, mReanimations[slot]);
+            pos = mIndependentSlots.after(pos, slot);
+        }
     }
 
+    bool IsDeadAt(unsigned slot) const noexcept;
     bool IsIndependent(const Reanimation& animation) const;
-    void TakeForOwner(const Reanimation& animation);
-    void ReturnToScene(const Reanimation& animation);
-    Reanimation*                    AllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs);
+    bool InsertIndependent(ReanimationID id);
+    ReanimationID                   TryAllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs);
 
 };
 
@@ -318,6 +292,16 @@ struct ReanimFramePosition
     std::int64_t ageNs;
 };
 
+// One processed step. Re-sample after changing the animation or its playback rate.
+struct ReanimEventInterval
+{
+    const Reanimation& animation;
+    std::int64_t currentNs;
+
+    std::int64_t Count(std::int64_t numerator, std::int64_t denominator) const;
+    bool Crossed(float fraction) const;
+};
+
 struct ReanimPlaybackPosition
 {
     std::int64_t cycles; // Temporary wraps relative to the cached keyframe.
@@ -375,7 +359,7 @@ public:
     uint64_t                        mActiveMask[kReanimActiveMaskWords];
     ReanimationDrawPhase            mBoardDrawPhase;
     std::uint8_t                    mBoardDrawRowOrScreenPass;
-    bool                            mDead;
+    bool IsDead() const;
     bool                            mEnableExtraAdditiveDraw;
     bool                            mEnableExtraOverlayDraw;
     bool                            mHasLastFrame;
@@ -420,7 +404,9 @@ public:
     void                            SeekRatio(float phase);
     void                            SynchronizePhase(const Reanimation& source);
     double                          RootMotion(float scale = 1.0f, std::int64_t offsetNs = 0) const;
+    double                          SampleRootMotion(const ReanimatorRootMotion& track, float scale, std::int64_t offsetNs = 0) const;
     double                          RootMotionClamped(float scale, float minimumVelocityPixelsPerSecond, std::int64_t offsetNs = 0) const;
+    ReanimEventInterval             EventsThisStep() const;
     std::int64_t                    TimedEventCount(std::int64_t numerator, std::int64_t denominator = 1000) const;
     void                            Draw(Graphics* g);
     void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges);
@@ -441,11 +427,12 @@ public:
     void                            SetFramesForLayerIndex(int theTrackIndex);
     static void                     MatrixFromTransform(const ReanimatorTransform& theTransform, SexyMatrix3& theMatrix);
     void                            SetVariantOptionAt(int track, std::uint32_t option);
-    bool HasRootMotion() const
+    const ReanimatorRootMotion* RootTrack() const
     {
         const auto* definition = Definition();
-        return definition && definition->mRootMotion.end != 0;
+        return definition && definition->mRootMotion.end != 0 ? &definition->mRootMotion : nullptr;
     }
+    bool HasRootMotion() const { return RootTrack() != nullptr; }
     void                            SetRootMotionRange();
     bool                            IsActionShowing(ReanimAction id);
     bool                            TrackExists(ReanimTrackId theTrackId);
@@ -481,9 +468,17 @@ private:
     struct DrawContext;
     bool                            DrawSampledTrack(Graphics* g, int index, const DrawContext& context);
     void                            SetFrameRange(int start, int count);
+    void                            MarkDead();
     void                            ConsumeTimeAt(std::int64_t nowNs);
     unsigned                        LookIndex(unsigned block) const { return (mVariant >> (16 + 8 * block)) & 255u; }
 };
+
+inline bool ReanimationHolder::IsDeadAt(unsigned slot) const noexcept
+{
+    TOD_ASSERT(mReanimations.IsAllocated(slot));
+    return mPendingReanimations.ContainsSlot(mReanimations, slot);
+}
+
 
 void                                ReanimationPreload(ReanimationType theReanimationType);
 

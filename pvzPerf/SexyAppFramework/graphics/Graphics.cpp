@@ -435,7 +435,7 @@ void Graphics::DrawLineAA(int theStartX, int theStartY, int theEndX, int theEndY
 	RequireDrawDestination(mDestImage, DrawOperation::DrawLineAA)->DrawLineAA(aStartX, aStartY, aEndX, aEndY, mColor, mDrawMode);
 }
 
-void Graphics::DrawString(const SexyString& theString, int theX, int theY)
+void Graphics::DrawString(std::string_view theString, int theX, int theY)
 {
 	if (mClipRect.mWidth <= 0 || mClipRect.mHeight <= 0) return;
 	if (mFont != NULL)
@@ -684,7 +684,7 @@ void Graphics::SetScale(float theScaleX, float theScaleY, float theOrigX, float 
 	mScaleOrigY = theOrigY + mTransY;
 }
 
-int Graphics::StringWidth(const SexyString& theString)
+int Graphics::StringWidth(std::string_view theString)
 {
 	return mFont->StringWidth(theString);
 }

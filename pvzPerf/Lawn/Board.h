@@ -1,8 +1,10 @@
 #pragma once
 #include "GameConstants.h"
+#include "misc/Point.h"
 #include "misc/SimulationTime.h"
 #include "ConstEnums.h"
-#include "Sexy.TodLib/DataArray.h"
+#include "Sexy.TodLib/OrderedSlotIndex.h"
+#include "Sexy.TodLib/PendingReleases.h"
 #include "Sexy.TodLib/TodCommon.h"
 #include "widget/Widget.h"
 #include "widget/ButtonListener.h"
@@ -24,30 +26,14 @@ using namespace Sexy;
 
 enum class ZombieSide { Normal, Charmed, Both };
 
-// Caller-owned positions into the sorted slot lists. The next slot number
-// lets a scan resume if a callback removes or reuses an earlier entry.
-struct GridItemCursor
-{
-    unsigned position = 0;
-    unsigned nextSlot = 0;
-};
-
-// Ascending slot merge across a single damage side and the independent boss list.
-struct ZombieDamageCursor
-{
-    unsigned rows[MAX_GRID_SIZE_Y]{};
-    unsigned boss = 0;
-    unsigned nextSlot = 0;
-};
-
+// Read each row one side at a time, then visit the boss list once.
 struct ZombieRowCursor
 {
     unsigned primary = 0;
-    unsigned charmed = 0;
-    unsigned boss = 0;
     unsigned nextSlot = 0;
     int rowOffset = 0;
-    // Only the current single-side range segment is borrowed. Both arrays
+    bool visitingCharmed = false;
+    // Only the current segment is borrowed. Both arrays
     // have fixed storage; the count can change between hits.
     const uint16_t* slots = nullptr;
     const uint16_t* count = nullptr;
@@ -243,7 +229,7 @@ class Board : public Widget, public ButtonListener
     std::array<std::array<OrderedDrawCache<ScreenForegroundDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, kScreenDrawPassCount> mScreenForegroundDraws;
     std::array<unsigned, kScreenDrawPassCount> mScreenForegroundSources{};
     std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mPickupDrawSlots;
-    void SetPickupDrawSlot(const Pickup& thePickup, bool thePresent);
+    void SetPickupDrawSlot(PickupID id, bool thePresent);
     // Higher phases win, then higher slots. The predicate must not change draw order.
     Pickup* TopPickupMatching(auto matches)
     {
@@ -252,9 +238,10 @@ class Board : public Widget, public ButtonListener
 
         for (const auto& slots : mPickupDrawSlots | std::views::reverse)
         {
-            for (auto& pickup : mPickups.Indexed(slots | std::views::reverse))
+            for (const auto poolSlot : slots | std::views::reverse)
             {
-                if (!pickup.mDead && matches(pickup))
+                auto& pickup = mPickups[poolSlot];
+                if (!IsPickupDeadAt(poolSlot) && matches(pickup))
                     return &pickup;
             }
         }
@@ -276,13 +263,10 @@ class Board : public Widget, public ButtonListener
     std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> mGridItemCellHeads{};
     std::array<std::int16_t, GRID_ITEM_POOL_CAPACITY> mGridItemCellNext{};
     std::array<std::uint16_t, MAX_GRID_SIZE_Y> mGridItemColumns{};
-    // Only the first mGridItems.Size() slots are live, in ascending order including off-lawn items.
-    static_assert(GRID_ITEM_POOL_CAPACITY <= UINT8_MAX);
-    std::array<std::uint8_t, GRID_ITEM_POOL_CAPACITY> mOccupiedGridItemSlots{};
     void ResetGridItemIndexes();
-    void AddOccupiedGridItemSlot(unsigned theSlot);
+    void UnregisterGridItem(GridItem* theItem);
     GridItem* FindGridItemInCell(GridItemType theType, int theGridX, int theGridY);
-    void SetGridItemCell(const GridItem& theItem, bool thePresent);
+    void SetGridItemCell(unsigned id, bool thePresent);
     std::vector<std::uint16_t> mDelayedDrawOverflow;
     std::vector<std::uint16_t> mOffLawnCarrierOverflow;
 
@@ -298,6 +282,9 @@ public:
     bool mLandscapeHud = false;
     static constexpr int kUpgradePriceStep = 50;
     bool mUpgradePricesValid = false;
+    // Derived from the combat pool. Rebuilt alongside the row index on load.
+    static_assert(ZOMBIE_POOL_CAPACITY <= UINT16_MAX);
+    std::uint16_t mZombiesOnScreen = 0;
     std::array<int, SEEDBANK_MAX> mUpgradePrices{};
     // Spendable before arrival. Only the settled balance is displayed and capped.
     int mSunBeingCollected = 0;
@@ -308,6 +295,13 @@ public:
     // Owners are destroyed before the storage referenced by their type states.
     std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> mZomBossStates{};
     Plant::MagnetPool mMagnetItems;
+    PendingReleases<ZOMBIE_POOL_CAPACITY> mPendingZombies;
+    PendingReleases<PLANT_POOL_CAPACITY> mPendingPlants;
+    PendingReleases<PICKUP_POOL_CAPACITY> mPendingPickups;
+    PendingReleases<PROJECTILE_POOL_CAPACITY> mPendingProjectiles;
+    PendingReleases<LAWNMOWER_POOL_CAPACITY> mPendingLawnMowers;
+    PendingReleases<GRID_ITEM_POOL_CAPACITY> mPendingGridItems;
+
     DataArray<PottedPlant, GARDEN_GIFT_CAPACITY> mGiftPlants;
 	DataArray<Zombie, ZOMBIE_POOL_CAPACITY>				mZombies;												//+0x90
 	DataArray<Plant, PLANT_POOL_CAPACITY>				mPlants;												//+0xAC
@@ -315,6 +309,44 @@ public:
 	DataArray<Pickup, PICKUP_POOL_CAPACITY>					mPickups;													//+0xE4
 	DataArray<LawnMower, LAWNMOWER_POOL_CAPACITY>			mLawnMowers;											//+0x100
 	DataArray<GridItem, GRID_ITEM_POOL_CAPACITY>				mGridItems;												//+0x11C
+
+    // For slots from this board's pool or its live indexes. Stored references still use IDs.
+    bool IsZombieDeadAt(unsigned slot) const noexcept
+    {
+        TOD_ASSERT(mZombies.IsAllocated(slot));
+        return mPendingZombies.ContainsSlot(mZombies, slot);
+    }
+
+    bool IsPlantDeadAt(unsigned slot) const noexcept
+    {
+        TOD_ASSERT(mPlants.IsAllocated(slot));
+        return mPendingPlants.ContainsSlot(mPlants, slot);
+    }
+
+    bool IsPickupDeadAt(unsigned slot) const noexcept
+    {
+        TOD_ASSERT(mPickups.IsAllocated(slot));
+        return mPendingPickups.ContainsSlot(mPickups, slot);
+    }
+
+    bool IsProjectileDeadAt(unsigned slot) const noexcept
+    {
+        TOD_ASSERT(mProjectiles.IsAllocated(slot));
+        return mPendingProjectiles.ContainsSlot(mProjectiles, slot);
+    }
+
+    bool IsLawnMowerDeadAt(unsigned slot) const noexcept
+    {
+        TOD_ASSERT(mLawnMowers.IsAllocated(slot));
+        return mPendingLawnMowers.ContainsSlot(mLawnMowers, slot);
+    }
+
+    bool IsGridItemDeadAt(unsigned slot) const noexcept
+    {
+        TOD_ASSERT(mGridItems.IsAllocated(slot));
+        return mPendingGridItems.ContainsSlot(mGridItems, slot);
+    }
+
 	CursorObject*					mCursorObject;											//+0x138
 	CursorPreview*					mCursorPreview;											//+0x13C
 	MessageWidget*					mAdvice;												//+0x140
@@ -419,7 +451,6 @@ public:
 	int								mTriggeredLawnMowers;									//+0x576C
 	std::int64_t								mPlayTimeActiveNs;									//+0x5770
 	std::int64_t								mPlayTimeInactiveNs;									//+0x5774
-	int								mMaxSunPlants;											//+0x5778
 	std::uint64_t							mStartDrawTimeNs;											//+0x577C
 	std::uint64_t							mIntervalDrawTimeNs;										//+0x5780
 	int								mIntervalDrawCountStart;								//+0x5784
@@ -477,6 +508,14 @@ public:
     void UpdateTouchCursors();
     void DrawTouchCursors(Sexy::Graphics* g);
     void DrawTouchPreviews(Sexy::Graphics* g);
+    const CursorObject& SelectionCursor() const
+    {
+        const auto* selected = mTouchState ? mTouchState->selection : nullptr;
+        if (selected && !selected->cannon && selected->cursor->mCursorType != CURSOR_TYPE_HAMMER &&
+            selected->cursor->mCursorType != CURSOR_TYPE_NORMAL)
+            return *selected->cursor;
+        return *mCursorObject;
+    }
     void DrawTouchSelection(Sexy::Graphics* g);
     void DrawCardHud(Graphics* g);
     void UpdateScreenShake();
@@ -510,6 +549,7 @@ public:
 	/*inline*/ bool					NeedSaveGame();
 	/*inline*/ bool					RowCanHaveZombies(int theRow);
 	void							ProcessDeleteQueue();
+	void FreePendingGridItems();
 	bool							ChooseSeedsOnCurrentLevel();
 	int								GetNumSeedsInBank();
 	/*inline*/ bool					StageIsNight();
@@ -519,6 +559,7 @@ public:
 	/*inline*/ bool					StageIsDayWithoutPool();
 	/*inline*/ bool					StageIsDayWithPool();
 	bool							StageHasGraveStones();
+	Sexy::Point								PixelToGrid(int theX, int theY);
 	int								PixelToGridX(int theX, int theY);
 	int								PixelToGridY(int theX, int theY);
 	/*inline*/ int					GridToPixelX(int theGridX, int theGridY);
@@ -551,13 +592,13 @@ public:
 	Plant*							PlantAtSlot(unsigned int theSlot);
 	unsigned int					PlantSlotOf(const Plant* thePlant);
 	Plant* PreviousCellPlant(int row, int col, int layer, unsigned& before);
-	Zombie* NextDamageTarget(int row, int range, ZombieSide side, ZombieDamageCursor& cursor);
+	Zombie* NextDamageTarget(int row, int range, ZombieSide side, ZombieRowCursor& cursor);
 	Plant* FirstCellAnchor(int row, int col, int layer);
 	Plant* NextCellAnchor(const Plant* plant);
     GridItem* NearestLadder(int col, int row);
     void ClearPlantsForGrave(int col, int row);
     void SquishPlantArea(int row, int firstCol, int lastCol, std::int64_t now, std::int64_t visual, std::int64_t animation);
-	void							RegisterPlantCellBucket(Plant* thePlant);
+	void							RegisterPlantCellBucket(PlantID id);
 	void							UnregisterPlantCellBucket(Plant* thePlant, int theRow, int theOldCol);
 	void							MovePlantCellBucket(Plant* thePlant, int theOldRow, int theOldCol);
 	void							RebuildPlantCellBucket();
@@ -574,7 +615,8 @@ public:
 	bool HasCharmedTarget(int row) const;
 	bool TryGetTargetRow(int row, std::span<const uint16_t>& slots, bool targetCharmed) const;
 	// Direct plant and rake queries exclude charmed zombies and bosses.
-	std::span<const uint16_t>        NormalZombieSlotsInRow(int row) const;
+	std::span<const uint16_t>        ZombieSlotsInRow(int row, bool charmed) const;
+	std::span<const uint16_t>        NormalZombieSlotsInRow(int row) const { return ZombieSlotsInRow(row, false); }
 	std::span<const uint16_t>        BossZombieSlots() const;
 	bool                            HasZombieNearScaredyShroom(int row, int x, int y);
 	// 多行区间（行主序 rLo..rHi 各行段 + 尾吐全部侧 Boss；行过滤交循环体
@@ -597,11 +639,12 @@ private:
 	void UpdateCursor(PointerQuery& query);
 	void UpdateToolTip(PointerQuery& query);
 	void UpdatePointerHighlights(PointerQuery& query);
+	void HighlightPlantsForMouse(PointerQuery& query);
 
 	bool ResumeZombieRowRange(int first, int last, ZombieRowCursor& cursor, Zombie*& zombie, ZombieSide side);
 public:
 	int                             ZombieRowRangeSize(int first, int last, ZombieSide side = ZombieSide::Both) const;
-	bool							RegisterZombieRowBucket(Zombie* theZombie);
+	bool							RegisterZombieRowBucket(ZombieID id);
 	void							RemoveZombieRowBucket(Zombie* theZombie);
 	void							MoveZombieRowBucket(Zombie* theZombie, int theOldRow);
 	bool							RebuildZombieRowBucket();
@@ -635,9 +678,7 @@ public:
 	void							UpdateIce();
 	/*inline*/ bool					CanAddBobSled();
 	int								CountUntriggerLawnMowers();
-	bool							IterateParticles(unsigned& cursor, TodParticleCluster*& theParticle);
-	bool							IterateReanimations(unsigned& cursor, Reanimation*& theReanimation);
-	bool							IterateGridItems(GridItemCursor& cursor, GridItem*& theGridItem);
+
 	/*inline*/ Zombie*				AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave);
 	/*inline*/ bool					IsPoolSquare(int theGridX, int theGridY);
 	void							PickZombieWaves();
@@ -675,6 +716,7 @@ public:
 	float							GetPosYBasedOnRow(float thePosX, int theRow);
 	void							NextWaveComing();
     int                             CollectBungeeTargets(std::array<std::uint16_t, MAX_GRID_SIZE_Y>& theTargetColumns);
+	Sexy::Point					PlantingPixelToGrid(int theX, int theY, SeedType theSeedType);
 	/*inline*/ int					PlantingPixelToGridX(int theX, int theY, SeedType theSeedType);
 	/*inline*/ int					PlantingPixelToGridY(int theX, int theY, SeedType theSeedType);
 	[[nodiscard]] Plant*							FindUmbrellaPlant(int theGridX, int theGridY);
@@ -684,7 +726,6 @@ public:
 	Plant*							SpecialPlantHitTest(int x, int y);
 	void							UpdateMousePosition();
     void UpdatePointerHighlights(int x, int y);
-	/*inline*/ Plant*				ToolHitTestHelper(HitResult* theHitResult);
 	/*inline*/ Plant*				ToolHitTest(int theX, int theY);
 	bool							CanAddGraveStoneAt(int theGridX, int theGridY);
 	void							UpdateGridItems();
@@ -694,6 +735,7 @@ public:
 	void							UpdateCursor();
 	void							UpdateTutorial();
 	SeedType						GetSeedTypeInCursor();
+	SeedType						GetSeedTypeInCursor(const CursorObject& cursor);
 	/*inline*/ int					CountPlantByType(SeedType theSeedType);
 	bool							HasValidCobCannonSpot();
 	// 基座检查：紫卡（升级种子段 40..47）要求基础植物在场，kUpgradeBasisReqs 表
@@ -725,11 +767,13 @@ public:
 	/*inline*/ void					PutInMissingZombies(int theWaveNumber, ZombiePicker* theZombiePicker);
 	Rect							GetShovelButtonRect();
 	void							GetZenButtonRect(GameObjectType theObjectType, Rect& theRect);
+	GameObjectType                  ZenToolAt(int x, int y);
 	Plant*							NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
 	void							DoPlantingEffects(int theGridX, int theGridY, Plant* thePlant);
 	bool							IsFinalSurvivalStage();
 	void							SurvivalSaveScore();
-	int								CountZombiesOnScreen();
+	int								CountZombiesOnScreen() const { return mZombiesOnScreen; }
+	void                            ExcludeFromScreenCount(Zombie& zombie);
 	int								GetLiveGargantuarCount(); // @Patoke: implemented
 	/*inline*/ int					GetNumWavesPerSurvivalStage();
 	int								GetLevelRandSeed();
@@ -741,7 +785,6 @@ public:
 	/*inline*/ GridItem*			AddACrater(int theGridX, int theGridY);
 	void							InitLawnMowers();
 	/*inline*/ bool					IsPlantInCursor();
-	void							HighlightPlantsForMouse(int theMouseX, int theMouseY);
 	void							InvalidateLightCoverage(SeedType seed);
 	/*inline*/ void					RemoveParticleByType(ParticleEffect theEffectType);
 	/*inline*/ GridItem*			GetScaryPotAt(int theGridX, int theGridY);
@@ -872,3 +915,33 @@ public:
         return active && &active->board == &owner ? active : nullptr;
     }
 };
+
+inline bool Plant::IsDead() const
+{
+    return mBoard && mBoard->mPendingPlants.Contains(mBoard->mPlants, this);
+}
+
+inline bool Zombie::IsDead() const
+{
+    return mBoard && mBoard->mPendingZombies.Contains(mBoard->mZombies, this);
+}
+
+inline bool Pickup::IsDead() const
+{
+    return mBoard && mBoard->mPendingPickups.Contains(mBoard->mPickups, this);
+}
+
+inline bool Projectile::IsDead() const
+{
+    return mBoard && mBoard->mPendingProjectiles.Contains(mBoard->mProjectiles, this);
+}
+
+inline bool LawnMower::IsDead() const
+{
+    return mBoard && mBoard->mPendingLawnMowers.Contains(mBoard->mLawnMowers, this);
+}
+
+inline bool GridItem::IsDead() const
+{
+    return mBoard && mBoard->mPendingGridItems.Contains(mBoard->mGridItems, this);
+}

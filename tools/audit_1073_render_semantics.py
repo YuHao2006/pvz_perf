@@ -151,13 +151,13 @@ def audit_draw_ranges(audit: Audit) -> None:
 
     izombie_update = function_body(sources["challenge"], "Challenge::IZombieUpdate")
     audit.require(
-        ordered(izombie_update, "mBoard->mPickups.IterateLive(poolCursor, aSunPickup)",
-                "aSunPickup->IsSun()", "aSunMoney += aSunPickup->GetSunValue()"),
+        ordered(izombie_update, "poolSlot < mBoard->mPickups.AllocationEnd()", "!mBoard->mPickups.IsAllocated(poolSlot)", "pickup = &mBoard->mPickups[poolSlot]", "mBoard->IsPickupDeadAt(poolSlot)",
+                "pickup->IsSun()", "sun += pickup->GetSunValue()"),
         "I, Zombie loss detection must count live pickups at their exact sun value",
     )
     reanim = sources["reanim"]
     draw = function_body(reanim, "Reanimation::Draw")
-    audit.require(ordered(draw, "mDead", "definition->mTracks.count", "DrawRanges("),
+    audit.require(ordered(draw, "IsDead()", "definition->mTracks.count", "DrawRanges("),
                   "Generic drawing must submit the full live track interval")
     audit.require(ordered(reanim, "void Reanimation::DrawRanges", "DrawSampledTrack(g, track, context)",
                           "AttachmentDraw(attachment, g, !drawn"),
@@ -295,7 +295,7 @@ def audit_portable_fix_parity(audit: Audit) -> None:
         read("Lawn/Board.cpp"), "Board::GetLiveGargantuarCount"
     )
     audit.require(
-        "!aZombie->mDead && aZombie->mHasHead" in gargantuar_count,
+        ordered(gargantuar_count, "poolSlot < mZombies.AllocationEnd()", "!mZombies.IsAllocated(poolSlot)", "giant = &mZombies[poolSlot]", "IsZombieDeadAt(poolSlot)", "giant->mHasHead", "!giant->IsDeadOrDying()"),
         "live Gargantuar counting no longer applies GOTY 1073's !mDead test",
     )
     audit.require(

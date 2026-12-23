@@ -171,7 +171,8 @@ void LawnDialog::RemovedFromManager(WidgetManager* theWidgetManager)
 
     if (mReanimation->mReanim)
     {
-        mApp->mEffectSystem->mReanimationHolder->mReanimations.DataArrayFree(mReanimation->mReanim);
+        auto& animations = mApp->mEffectSystem->mReanimationHolder->mReanimations;
+        animations.DataArrayFree(animations.TryGetID(mReanimation->mReanim));
         mReanimation->mReanim = nullptr;
     }
 }
@@ -370,13 +371,14 @@ void ReanimationWidget::Dispose()
 {
     if (mReanim)
     {
-        mApp->mEffectSystem->mReanimationHolder->mReanimations.DataArrayFree(mReanim);
+        auto& animations = mApp->mEffectSystem->mReanimationHolder->mReanimations;
+        animations.DataArrayFree(animations.TryGetID(mReanim));
         mReanim = nullptr;
     }
 }
 
 //0x457A80
-void ReanimationWidget::AddReanimation(float x, float y, ReanimationType theReanimationType)
+void ReanimationWidget::SetAnimation(float x, float y, ReanimationType theReanimationType)
 {
     TOD_ASSERT(mReanim == nullptr);
     
@@ -384,9 +386,8 @@ void ReanimationWidget::AddReanimation(float x, float y, ReanimationType theRean
     mPosY = y;
     const auto aNowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
-    mReanim = mApp->mEffectSystem->mReanimationHolder->AllocReanimation(x, y, BoardDrawPlacement::BeforeBackdrop(), theReanimationType, aNowNs);
+    mReanim = mApp->NewReanimationPtr(x, y, BoardDrawPlacement::BeforeBackdrop(), theReanimationType, aNowNs);
     mReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    mReanim->mReanimationHolder->TakeForOwner(*mReanim);
     if (ReanimActions::Common::anim_idle(mReanim->mReanimationType).Valid())
         mReanim->SetFramesForLayer(ReanimActions::Common::anim_idle(mReanim->mReanimationType));
 

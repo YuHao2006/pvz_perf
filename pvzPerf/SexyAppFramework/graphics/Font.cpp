@@ -23,7 +23,7 @@ _Font::~_Font()
 {
 }
 
-int _Font::StringWidth(const SexyString&)
+int _Font::StringWidth(std::string_view)
 {
 	return 0;
 }
@@ -31,8 +31,7 @@ int _Font::StringWidth(const SexyString&)
 
 int _Font::CharWidth(SexyChar theChar)
 {
-	SexyString aString(1, theChar);
-	return StringWidth(aString);
+	return StringWidth(std::string_view(&theChar, 1));
 }
 
 int _Font::CharWidthKern(SexyChar theChar, SexyChar)
@@ -40,5 +39,5 @@ int _Font::CharWidthKern(SexyChar theChar, SexyChar)
 	return CharWidth(theChar);
 }
 
-void _Font::DrawString(Graphics*, int, int, const SexyString&, const Color&, const Rect&){}
+void _Font::DrawString(Graphics*, int, int, std::string_view, const Color&, const Rect&){}
 

@@ -92,7 +92,12 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
     TouchCollection result;
     if (!Interactive(board)) return result;
     Pickup* pickup = nullptr;
-    for (unsigned poolCursor = 0; board.mPickups.IterateLive(poolCursor, pickup); )
+    for (unsigned poolSlot = 0; poolSlot < board.mPickups.AllocationEnd(); ++poolSlot)
+    {
+        if (!board.mPickups.IsAllocated(poolSlot))
+            continue;
+        pickup = &board.mPickups[poolSlot];
+        if (board.IsPickupDeadAt(poolSlot)) continue;
         if (pickup->TouchHitTest(fromX, fromY, toX, toY))
         {
             const bool award = pickup->IsLevelAward();
@@ -108,6 +113,7 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
                 return result;
             }
         }
+    }
     return result;
 }
 
@@ -150,17 +156,7 @@ bool GardenMode(const Board& board)
 
 GameObjectType GardenControlAt(Board& board, int x, int y)
 {
-    if (!GardenMode(board)) return OBJECT_TYPE_NONE;
-    for (int index = OBJECT_TYPE_WATERING_CAN; index <= OBJECT_TYPE_NEXT_GARDEN; ++index)
-    {
-        const auto tool = static_cast<GameObjectType>(index);
-        if (!board.CanUseGameObject(tool) || (tool == OBJECT_TYPE_TREE_FOOD &&
-            !board.mChallenge->TreeOfWisdomCanFeed())) continue;
-        Sexy::Rect bounds = board.GetShovelButtonRect();
-        board.GetZenButtonRect(tool, bounds);
-        if (bounds.Contains(x, y)) return tool;
-    }
-    return OBJECT_TYPE_NONE;
+    return GardenMode(board) ? board.ZenToolAt(x, y) : OBJECT_TYPE_NONE;
 }
 
 bool IsSelectedControl(Board& board, int x, int y)
@@ -179,7 +175,7 @@ bool IsSelectedControl(Board& board, int x, int y)
     if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP)
     {
         const auto* pickup = board.mPickups.DataArrayTryToGet(cursor.mPickupID);
-        return pickup && !pickup->mDead && FieldCardContains(*pickup, x, y);
+        return pickup && !pickup->IsDead() && FieldCardContains(*pickup, x, y);
     }
     if (cursor.mCursorType != CURSOR_TYPE_PLANT_FROM_BANK) return false;
     HitResult hit;
@@ -194,9 +190,9 @@ Plant* ReadyCannonAt(Board& board, int x, int y)
     if (selected && selected->cursor->mCursorType != CURSOR_TYPE_NORMAL && !selected->cannon)
         return nullptr;
     // The existing cell table registers both halves of a cob cannon.
-    auto* plant = board.GetTopPlantAt(board.PixelToGridX(x, y), board.PixelToGridY(x, y),
-        TOPPLANT_ONLY_NORMAL_POSITION);
-    return plant && !plant->mDead && plant->mSeedType == SEED_COBCANNON &&
+    const auto [col, row] = board.PixelToGrid(x, y);
+    auto* plant = board.GetTopPlantAt(col, row, TOPPLANT_ONLY_NORMAL_POSITION);
+    return plant && !plant->IsDead() && plant->mSeedType == SEED_COBCANNON &&
         plant->mState == STATE_COBCANNON_READY ? plant : nullptr;
 }
 
@@ -218,14 +214,14 @@ void ValidateSelection(Board& board)
     if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP)
     {
         const auto* pickup = board.mPickups.DataArrayTryToGet(cursor.mPickupID);
-        if (!pickup || pickup->mDead) board.ClearCursor();
+        if (!pickup || pickup->IsDead()) board.ClearCursor();
     }
     else if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE ||
         cursor.mCursorType == CURSOR_TYPE_COBCANNON_TARGET)
     {
         const auto* plant = board.mPlants.DataArrayTryToGet(cursor.mCursorType ==
             CURSOR_TYPE_PLANT_FROM_GLOVE ? cursor.mGlovePlantID : cursor.mCobCannonPlantID);
-        if (!plant || plant->mDead || (cursor.mCursorType == CURSOR_TYPE_COBCANNON_TARGET &&
+        if (!plant || plant->IsDead() || (cursor.mCursorType == CURSOR_TYPE_COBCANNON_TARGET &&
             plant->mState != STATE_COBCANNON_READY)) board.ClearCursor();
     }
 }
@@ -494,7 +490,10 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
                 if (!selectsCard && !selectsShovel && !boardButton && Interactive(*this) && mApp->IsScaryPotterLevel() &&
                     mChallenge->mChallengeState != STATECHALLENGE_SCARY_POTTER_MALLETING &&
                     event.x >= LAWN_XMIN && event.y >= LAWN_YMIN)
-                    pot = GetGridItemAt(GRIDITEM_SCARY_POT, PixelToGridX(event.x, event.y), PixelToGridY(event.x, event.y));
+                {
+                    const auto [col, row] = PixelToGrid(event.x, event.y);
+                    pot = GetGridItemAt(GRIDITEM_SCARY_POT, col, row);
+                }
                 if (pot)
                 {
                     HitResult hit;
@@ -587,13 +586,13 @@ void Board::TouchEnded(const Sexy::TouchEvent& event)
             }
             else if (!contact->fieldCardPress && contact->toggleSelectionOnRelease && IsSelectedControl(*this, event.x, event.y))
                 RefreshSeedPacketFromCursor();
-            else if (GardenMode(*this) && GardenControlAt(*this, event.x, event.y) != OBJECT_TYPE_NONE)
+            else if (const auto tool = GardenControlAt(*this, event.x, event.y); tool != OBJECT_TYPE_NONE)
             {
                 // Releasing on a toolbar is selection only, never a tool use.
                 // A carried plant can still be put into the wheelbarrow by dragging.
                 if (mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN &&
                     mCursorObject->mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE &&
-                    GardenControlAt(*this, event.x, event.y) == OBJECT_TYPE_WHEELBARROW)
+                    tool == OBJECT_TYPE_WHEELBARROW)
                 {
                     HitResult hit{};
                     hit.mObjectType = OBJECT_TYPE_WHEELBARROW;
@@ -609,8 +608,7 @@ void Board::TouchEnded(const Sexy::TouchEvent& event)
                     mApp->mEasyPlantingCheat || HasConveyorBeltSeedBank() || CanTakeSunMoney(cost))
                 {
                     const auto seed = GetSeedTypeInCursor();
-                    const int col = PlantingPixelToGridX(event.x, event.y, seed);
-                    const int row = PlantingPixelToGridY(event.x, event.y, seed);
+                    const auto [col, row] = PlantingPixelToGrid(event.x, event.y, seed);
                     if (col >= 0 && col < MAX_GRID_SIZE_X && row >= 0 && row < MAX_GRID_SIZE_Y)
                         MouseDownWithPlant(event.x, event.y, 1);
                 }
@@ -704,11 +702,7 @@ void Board::DrawTouchPreviews(Sexy::Graphics* g)
 void Board::DrawTouchSelection(Sexy::Graphics* g)
 {
     if (!Interactive(*this)) return;
-    const auto& cursor = mTouchState && mTouchState->selection &&
-        !mTouchState->selection->cannon &&
-        mTouchState->selection->cursor->mCursorType != CURSOR_TYPE_HAMMER &&
-        mTouchState->selection->cursor->mCursorType != CURSOR_TYPE_NORMAL ?
-        *mTouchState->selection->cursor : *mCursorObject;
+    const auto& cursor = SelectionCursor();
     Sexy::Rect bounds;
     bool conveyor=false;
     const auto gardenTool = GardenMode(*this) ? SelectedGardenTool(cursor.mCursorType) : OBJECT_TYPE_NONE;
@@ -748,13 +742,9 @@ void Board::DrawTouchSelection(Sexy::Graphics* g)
 void Board::DrawFieldCardSelection(Sexy::Graphics* g, const Pickup& pickup)
 {
     if (!Interactive(*this)) return;
-    const auto& cursor = mTouchState && mTouchState->selection &&
-        !mTouchState->selection->cannon &&
-        mTouchState->selection->cursor->mCursorType != CURSOR_TYPE_HAMMER &&
-        mTouchState->selection->cursor->mCursorType != CURSOR_TYPE_NORMAL ?
-        *mTouchState->selection->cursor : *mCursorObject;
+    const auto& cursor = SelectionCursor();
     if (cursor.mCursorType != CURSOR_TYPE_PLANT_FROM_PICKUP ||
-        mPickups.DataArrayTryToGet(cursor.mPickupID) != &pickup || pickup.mDead)
+        mPickups.DataArrayTryToGet(cursor.mPickupID) != &pickup || pickup.IsDead())
         return;
     // Keep the frame in its source card's painter order, not the top UI pass.
     Sexy::Graphics local(*g);

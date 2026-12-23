@@ -1,6 +1,7 @@
 #pragma once
 #include "Sexy.TodLib/generated/ReanimDrawing.h"
 #include <chrono>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <algorithm>
@@ -132,7 +133,7 @@ public:
     Rect                            mZombieRect;                                //+0x8C
     Rect                            mZombieAttackRect;                          //+0x9C
 
-    bool                            mDead;                                      //+0xEC
+    bool IsDead() const;
     bool                            mGrabbedByKelp = false; // Derived from the live kelp, omitted from saves.
     bool                            mMindControlled;                            //+0xB8
     bool                            mIsEating;                                  //+0x51
@@ -290,7 +291,7 @@ public:
     }
 
 public:
-    double RootPosition(const Reanimation& animation, float signedScale);
+    double RootPosition(const Reanimation& animation, float signedScale, const ReanimatorRootMotion* track = nullptr);
     // Pool value-initialization must clear reused state before animation setup.
     Zombie() = default;
     ~Zombie();
@@ -326,7 +327,7 @@ public:
     void                            ApplyChill(std::int64_t ownerNowNs, bool theIsIceTrap);
     void                            UpdateZombieBungee(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            BungeeLanding(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
-    bool                            EffectedByDamage(unsigned int theDamageRangeFlags);
+    bool                            EffectedByDamage(unsigned int theDamageRangeFlags, std::optional<int> hitboxLeft = std::nullopt);
     void                            PickRandomSpeed(std::int64_t ownerNowNs);
     void                            UpdateZombiePolevaulter(std::int64_t ownerNowNs);
     void                            UpdateZombieDolphinRider(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
@@ -390,20 +391,20 @@ public:
     void                            UpdateYuckyFace(std::int64_t ownerNowNs);
     void                            DrawIceTrap(Graphics* g, const ZombieDrawPosition& theDrawPos, bool theFront);
     void                            HitIceTrap(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
-    inline int                             GetHelmDamageIndex()
+    int GetHelmDamageIndex(int health) const
     {
-        if (mHelmHealth < mHelmMaxHealth / 3)
-        {
+        if (health < mHelmMaxHealth / 3)
             return 2;
-        }
-
-        if (mHelmHealth < mHelmMaxHealth * 2 / 3)
-        {
+        if (health < mHelmMaxHealth * 2 / 3)
             return 1;
-        }
-
         return 0;
     }
+
+    int GetHelmDamageIndex() const
+    {
+        return GetHelmDamageIndex(mHelmHealth);
+    }
+
     inline int                             GetShieldDamageIndex()
     {
         if (mShieldHealth < mShieldMaxHealth / 3)

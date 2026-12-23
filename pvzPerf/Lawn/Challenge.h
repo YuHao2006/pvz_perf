@@ -5,6 +5,7 @@
 #include "Sexy.TodLib/FilterEffect.h"
 #include "graphics/Graphics.h"
 #include <array>
+#include <optional>
 
 #define BEGHOULED_MAX_GRIDSIZEX 8
 #define BEGHOULED_MAX_GRIDSIZEY 5
@@ -107,7 +108,7 @@ public:
     void                    BeghouledRemoveMatches(BeghouledBoardState* theBoardState);
     void                    Update(std::uint64_t theLevelDeltaNs);
     void                    UpdateBeghouled();
-    int                    UpdateBeghouledPlant(Plant* thePlant);
+    void                   UpdateBeghouledPlant(Plant* thePlant, std::optional<float>& maxStep);
     void                    BeghouledFallIntoSquare(int theGridX, int theGridY, BeghouledBoardState* theBoardState);
     void                    BeghouledMakePlantsFall(BeghouledBoardState* theBoardState);
     void                    ZombieAtePlant(/*Zombie* theZombie,*/ Plant* thePlant);
@@ -149,7 +150,16 @@ public:
     GridItem*               GetOtherPortal(GridItem* thePortal);
     void                    UpdatePortal(GridItem* thePortal);
     float                   PortalCombatRowSpawnWeight(int theGridY);
-    int                    CanTargetZombieWithPortals(Plant* thePlant, Zombie* theZombie);
+    // Local to one plant query. Extend the route only when a target misses the known segments.
+    struct PortalTargetPath
+    {
+        struct Segment { int row, left, right; };
+        std::array<Segment, 3> segments;
+        std::size_t count = 0;
+        GridItem* entrance = nullptr;
+    };
+    int                     CanTargetZombieWithPortals(Plant* thePlant, Zombie* theZombie);
+    bool                    CanTargetZombieWithPortals(const Plant& plant, const Zombie& zombie, PortalTargetPath& path);
     GridItem*               GetPortalToRight(int theGridX, int theGridY);
     GridItem*               GetPortalAt(int theGridX, int theGridY);
     void                    MoveAPortal();

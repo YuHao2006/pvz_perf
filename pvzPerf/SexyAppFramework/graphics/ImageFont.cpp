@@ -1678,7 +1678,7 @@ void ImageFont::GenerateActiveFontLayers()
 	}
 }
 
-int ImageFont::StringWidth(const SexyString& theString)
+int ImageFont::StringWidth(std::string_view theString)
 {
 	int aWidth = 0;
 	SexyChar aPrevChar = 0;
@@ -1764,7 +1764,7 @@ int ImageFont::CharWidth(SexyChar theChar)
 }
 
 CritSect gRenderCritSec;
-void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, const SexyString& theString, const Color& theColor, RectList* theDrawnAreas, int* theWidth)
+void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, std::string_view theString, const Color& theColor, RectList* theDrawnAreas, int* theWidth)
 {
 	AutoCrit lock(gRenderCritSec);
 	if (theDrawnAreas)
@@ -1798,7 +1798,7 @@ void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, const SexyString& 
 	g->mColorizeImages = colorize;
 }
 
-void ImageFont::DrawString(Graphics* g, int theX, int theY, const SexyString& theString, const Color& theColor, const Rect& theClipRect)
+void ImageFont::DrawString(Graphics* g, int theX, int theY, std::string_view theString, const Color& theColor, const Rect& theClipRect)
 {
 	(void)theClipRect;
 	DrawStringEx(g, theX, theY, theString, theColor, NULL, NULL);

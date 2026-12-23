@@ -303,6 +303,12 @@ bool StoreScreen::IsComingSoon(StoreItem theStoreItem)
 //0x48A9D0
 bool StoreScreen::IsItemSoldOut(StoreItem theStoreItem)
 {
+    std::optional<GardenStock> stock;
+    return IsItemSoldOut(theStoreItem, stock);
+}
+
+bool StoreScreen::IsItemSoldOut(StoreItem theStoreItem, std::optional<GardenStock>& stock)
+{
     PlayerInfo* aPlayer = mApp->mPlayerInfo;
     if (theStoreItem == STORE_ITEM_INVALID)
         return false;
@@ -316,10 +322,15 @@ bool StoreScreen::IsItemSoldOut(StoreItem theStoreItem)
     else if (theStoreItem == STORE_ITEM_BONUS_LAWN_MOWER)
         return aPlayer->mPurchases[STORE_ITEM_BONUS_LAWN_MOWER] >= 2;
     else if (IsPottedPlant(theStoreItem))
-        return mApp->mZenGarden->IsZenGardenFull(true) || aPlayer->mPurchases[theStoreItem] == GetCurrentDaysSince2000();
-    else return aPlayer->mPurchases[theStoreItem];
-
-    return false;
+    {
+        if (!stock)
+        {
+            const bool full = mApp->mZenGarden->IsZenGardenFull(true);
+            stock = GardenStock{full, full ? 0 : GetCurrentDaysSince2000()};
+        }
+        return stock->full || aPlayer->mPurchases[theStoreItem] == stock->today;
+    }
+    return aPlayer->mPurchases[theStoreItem];
 }
 
 //0x48AAD0
@@ -515,6 +526,12 @@ void StoreScreen::DrawItemIcon(Graphics* g, int theItemPosition, StoreItem theIt
 //0x48B170
 void StoreScreen::DrawItem(Graphics* g, int theItemPosition, StoreItem theItemType)
 {
+    std::optional<GardenStock> stock;
+    DrawItem(g, theItemPosition, theItemType, stock);
+}
+
+void StoreScreen::DrawItem(Graphics* g, int theItemPosition, StoreItem theItemType, std::optional<GardenStock>& stock)
+{
     if (IsItemUnavailable(theItemType))
         return;
 
@@ -534,7 +551,7 @@ void StoreScreen::DrawItem(Graphics* g, int theItemPosition, StoreItem theItemTy
         }
         TodDrawStringWrapped(g, gStr.COMING_SOON, aRect, Sexy::FONT_HOUSEOFTERROR16, Color(255, 0, 0), DS_ALIGN_CENTER_VERTICAL_MIDDLE);
     }
-    else if (IsItemSoldOut(theItemType))
+    else if (IsItemSoldOut(theItemType, stock))
     {
         Rect aRect(aPosX, aPosY, 50, 70);
         TodDrawStringWrapped(g, gStr.SOLD_OUT, aRect, Sexy::FONT_HOUSEOFTERROR16, Color(255, 0, 0), DS_ALIGN_CENTER_VERTICAL_MIDDLE);
@@ -575,7 +592,8 @@ void StoreScreen::Draw(Graphics* g)
     }
 
     const bool night = mApp->IsNight();
-    Image* car = (mHatchTimer.Due(mHatchTimeNs) && mHatchOpen)
+    const bool open = mHatchTimer.Due(mHatchTimeNs) && mHatchOpen;
+    Image* car = open
         ? (night ? Sexy::IMAGE_STORE_CAR_NIGHT : Sexy::IMAGE_STORE_CAR)
         : (night ? Sexy::IMAGE_STORE_CARCLOSED_NIGHT : Sexy::IMAGE_STORE_CARCLOSED);
     g->DrawImage(car, mShakeX + 196, mShakeY);
@@ -586,14 +604,15 @@ void StoreScreen::Draw(Graphics* g)
     gCrazyDave.mTransY += 68.0f;
     mApp->DrawCrazyDave(&gCrazyDave);
 
-    if (mHatchTimer.Due(mHatchTimeNs) && mHatchOpen)
+    if (open)
     {
+        std::optional<GardenStock> stock;
         for (int i = 0; i < MAX_PAGE_SPOTS; i++)
         {
             StoreItem aStoreItem = GetStoreItemType(i);
             if (aStoreItem != STORE_ITEM_INVALID)
             {
-                DrawItem(g, i, aStoreItem);
+                DrawItem(g, i, aStoreItem, stock);
             }
         }
     }
@@ -623,7 +642,7 @@ void StoreScreen::Draw(Graphics* g)
 //0x48BA30
 void StoreScreen::DrawOverlay(Graphics* g)
 {
-    if (mTacoDiamond && !mTacoDiamond->mDead)
+    if (mTacoDiamond)
         mTacoDiamond->Draw(g);
 }
 
@@ -763,13 +782,8 @@ void StoreScreen::Update()
     mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
     mApp->UpdateCrazyDave();
 
-    if (mTacoDiamond)
-    {
-        if (!mTacoDiamond->mDead)
-            mTacoDiamond->Update();
-        if (mTacoDiamond->mDead)
-            mTacoDiamond.reset();
-    }
+    if (mTacoDiamond && !mTacoDiamond->Update())
+        mTacoDiamond.reset();
 
     if (mWaitForDialog)
         return;

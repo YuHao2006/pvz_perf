@@ -782,13 +782,12 @@ SeedType AlmanacDialog::SeedHitTest(int x, int y)
 	{
 		for (SeedType aSeedType = SeedType::SEED_PEASHOOTER; aSeedType < NUM_ALMANAC_SEEDS; aSeedType = (SeedType)(aSeedType + 1))
 		{
-			if (mApp->SeedTypeAvailable(aSeedType))
-			{
-				int aSeedX, aSeedY;
-				GetSeedPosition(aSeedType, aSeedX, aSeedY);
-				Rect aSeedRect = aSeedType == SeedType::SEED_IMITATER ? Rect(aSeedX, aSeedY, 34, 46) : Rect(aSeedX, aSeedY, SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT);
-				if (aSeedRect.Contains(x, y)) return aSeedType;
-			}
+			int aSeedX, aSeedY;
+			GetSeedPosition(aSeedType, aSeedX, aSeedY);
+			const Rect aSeedRect = aSeedType == SeedType::SEED_IMITATER ? Rect(aSeedX, aSeedY, 34, 46) :
+				Rect(aSeedX, aSeedY, SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT);
+			if (aSeedRect.Contains(x, y) && mApp->SeedTypeAvailable(aSeedType))
+				return aSeedType;
 		}
 	}
 	return SeedType::SEED_NONE;
@@ -880,14 +879,12 @@ ZombieType AlmanacDialog::ZombieHitTest(int x, int y)
 		for (int i = 0; i < NUM_ALMANAC_ZOMBIES; i++)
 		{
 			ZombieType aZombieType = GetZombieType(i);
-			// @Patoke: added IsShown check
-			if (aZombieType != ZombieType::ZOMBIE_INVALID && ZombieIsShown(aZombieType))
-			{
-				int aZombieX, aZombieY;
-				GetZombiePosition(aZombieType, aZombieX, aZombieY);
-				if (Rect(aZombieX, aZombieY, 76, 76).Contains(x, y))
-					return aZombieType;
-			}
+			if (aZombieType == ZombieType::ZOMBIE_INVALID)
+				continue;
+			int aZombieX, aZombieY;
+			GetZombiePosition(aZombieType, aZombieX, aZombieY);
+			if (Rect(aZombieX, aZombieY, 76, 76).Contains(x, y) && ZombieIsShown(aZombieType))
+				return aZombieType;
 		}
 	}
 	return ZombieType::ZOMBIE_INVALID;

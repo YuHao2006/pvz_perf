@@ -104,7 +104,7 @@ inline void CheckStepCueEvents(LawnApp& app)
                 :credits(c),movie(m),id(value){}
             void Release() override {
                 stoppedBeforeTransition=credits.mCreditsPhase==CreditsPhase::CREDITS_MAIN1&&
-                    credits.mCreditsReanimID==id&&!movie.mDead;
+                    credits.mCreditsReanimID==id&&!movie.IsDead();
                 released=true;
             }
             void SetBaseVolume(double) override {}

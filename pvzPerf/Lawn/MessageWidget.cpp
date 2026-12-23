@@ -1,5 +1,7 @@
 #include "ReanimClock.h"
+#include <array>
 #include <chrono>
+#include <string_view>
 #include <limits>
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "Board.h"
@@ -49,13 +51,41 @@ void CopyMessageLabel(SexyChar (&theDestination)[MAX_MESSAGE_LENGTH], const Sexy
 }
 }
 
-// C++23 第一批·条目5：mLabel 的 SexyString 镜像（Draw 传引用，避免每帧 2-3 次 char[128]→string 隐式临时）。
-// 注：文件域缓存而非 MessageWidget 成员——其布局被存档层锁定（SaveGame static_assert(sizeof==800)
-// + ClearNativeObject 会 memset 整对象）；存档载入直改 mLabel 不经 SetLabel，故按内容 compare 自动失效。
 namespace
 {
-const MessageWidget* gLabelStrOwner = nullptr;
-SexyString gLabelStr;
+// A loaded message can bypass SetLabel. Key the shared drawing cache by
+// content and font so none of the derived glyph positions enter the save.
+struct MessageLayout
+{
+	SexyString text;
+	_Font* waveFont = nullptr;
+	std::array<float, MAX_MESSAGE_LENGTH> x{};
+
+	void Prepare(const SexyChar* label, _Font* font)
+	{
+		if (waveFont == font && text == label)
+			return;
+		text = label;
+		waveFont = font;
+		if (!font)
+			return;
+
+		const std::string_view lines(text);
+		for (size_t start = 0; start < lines.size();)
+		{
+			const auto end = std::min(lines.find('\n', start), lines.size());
+			float cursor = -0.5f * font->StringWidth(lines.substr(start, end - start));
+			for (size_t i = start; i < end; ++i)
+			{
+				x[i] = cursor;
+				cursor += font->CharWidth(lines[i]);
+			}
+			start = end + 1;
+		}
+	}
+};
+
+MessageLayout gMessageLayout;
 }
 
 //(0x4081F1)
@@ -68,21 +98,18 @@ MessageWidget::MessageWidget(LawnApp* theApp) : mLabel{}, mLabelNext{}
 	mMessageStyleNext = MessageStyle::MESSAGE_STYLE_OFF;
 	mSlideDurationNs = 1'000'000'000LL;
 	mReanimType = ReanimationType::REANIM_NONE;
-	std::fill(std::begin(mTextReanimID), std::end(mTextReanimID), ReanimationID::REANIMATIONID_NULL);
+	mTextReanimID = REANIMATIONID_NULL;
 }
 
 //0x458FC0
 void MessageWidget::ClearReanim()
 {
-	for (int i = 0; i < MAX_MESSAGE_LENGTH; i++)
+	if (mTextReanimID != REANIMATIONID_NULL)
 	{
-		Reanimation* aReanim = mApp->ReanimationTryToGet(mTextReanimID[i]);
-		if (aReanim)
-		{
-			aReanim->ReanimationDie();
-			mTextReanimID[i] = ReanimationID::REANIMATIONID_NULL;
-		}
+		mApp->RemoveReanimation(mTextReanimID);
+		mTextReanimID = REANIMATIONID_NULL;
 	}
+	mReanimType = REANIM_NONE;
 }
 
 void MessageWidget::ClearLabel()
@@ -123,20 +150,17 @@ void MessageWidget::SetLabel(const SexyString& theNewLabel, MessageStyle theMess
 	TOD_ASSERT(false);
 	};
 
-	SexyString aLabel = theNewLabel;
-
 	if (mReanimType != ReanimationType::REANIM_NONE && mEndTimeNs != 0)
 	{
 		mMessageStyleNext = theMessageStyle;
-		CopyMessageLabel(mLabelNext, aLabel);
+		CopyMessageLabel(mLabelNext, theNewLabel);
 		ClearLabel();
 	}
 	else
 	{
 		ClearReanim();
-		CopyMessageLabel(mLabel, aLabel);
+		CopyMessageLabel(mLabel, theNewLabel);
 		mMessageStyle = theMessageStyle;
-		mReanimType = ReanimationType::REANIM_NONE;
 
 		switch (theMessageStyle)
 		{
@@ -167,7 +191,7 @@ void MessageWidget::SetLabel(const SexyString& theNewLabel, MessageStyle theMess
 		    break;
 		case MessageStyle::MESSAGE_STYLE_HUGE_WAVE: {
 		    this->mDisplayDurationNs = 7'500'000'000LL;
-		    this->mReanimType = ReanimationType::REANIM_TEXT_FADE_ON;
+		    StartWaveAnimation();
 		    break;
 		}
 		case MessageStyle::MESSAGE_STYLE_SLOT_MACHINE:
@@ -182,11 +206,6 @@ void MessageWidget::SetLabel(const SexyString& theNewLabel, MessageStyle theMess
 		    break;
 		}
 
-		
-		if (mReanimType != ReanimationType::REANIM_NONE)
-		{
-			LayoutReanimText();
-		}
 		mEndTimeNs = mDisplayDurationNs >= 100'000'000'000LL ? INT64_MAX : ReanimClock::Add(
 			mMessageStyle == MessageStyle::MESSAGE_STYLE_HOUSE_NAME
 				? mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs
@@ -195,168 +214,101 @@ void MessageWidget::SetLabel(const SexyString& theNewLabel, MessageStyle theMess
 }
 
 //0x4591E0
-void MessageWidget::LayoutReanimText()
+void MessageWidget::StartWaveAnimation()
 {
-	float aMaxWidth = 0;
-	int aCurLine = 0, aCurPos = 0;
-	_Font* aFont = GetFont();
-	int aLabelLen = sexystrlen(mLabel);
-	mSlideDurationNs = 1'000'000'000LL + std::int64_t(aLabelLen) * 10'000'000LL;
+	const auto length = sexystrlen(mLabel);
+	if (!length)
+		return;
 
-	float aLineWidth[MAX_REANIM_LINES];
-	for (int aPos = 0; aPos <= aLabelLen; aPos++)
-	{
-		if (aPos == aLabelLen || mLabel[aPos] == ('\n'))
-		{
-			TOD_ASSERT(aCurLine < MAX_REANIM_LINES);
+	mSlideDurationNs = 1'000'000'000LL + std::int64_t(length) * 10'000'000LL;
+	const auto id = mApp->NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(),
+		REANIM_TEXT_FADE_ON, static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs));
+	if (id == REANIMATIONID_INVALID)
+		return; // Draw the whole message as plain text when the pool is full.
 
-			int aLen = aPos - aCurPos;
-			int aOff = aCurPos;
-			aCurPos = aPos + 1;
-			SexyString aLine(&mLabel[aOff], aLen);
-			
-			aLineWidth[aCurLine] = aFont->StringWidth(aLine);
-			aMaxWidth = std::max(aMaxWidth, aLineWidth[aCurLine]);
-			aCurLine++;
-		}
-	}
-
-	aCurLine = 0;
-	float aCurPosY = 0.0f;
-	float aCurPosX = -aLineWidth[0] * 0.5f;
-	// 以下遍历字幕中的所有文本，分别在适当的位置创建每一个文字的动画
-	for (int aPos = 0; aPos < aLabelLen; aPos++)
-	{
-		// The advice owner supplies Board time; paused Visual time must not
-		// advance letters while the message deadline remains frozen.
-		// 创建文字的动画
-		Reanimation* aReanimText = mApp->AddReanimation(aCurPosX, aCurPosY, BoardDrawPlacement::BeforeBackdrop(), mReanimType, static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs));
-		aReanimText->mReanimationHolder->TakeForOwner(*aReanimText);
-		aReanimText->PlayReanim(ReanimActions::TextFadeOn::anim_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
-		mTextReanimID[aPos] = mApp->ReanimationGetID(aReanimText);
-
-		aCurPosX += aFont->CharWidth(mLabel[aPos]);  // 坐标调整至下一个文字的位置
-		if (mLabel[aPos] == ('\n'))  // 换行处理
-		{
-			aCurLine++;
-			TOD_ASSERT(aCurLine < MAX_REANIM_LINES);
-			aCurPosX = -aLineWidth[aCurLine] * 0.5f;
-			aCurPosY += aFont->GetLineSpacing();
-		}
-	}
+	mTextReanimID = id;
+	mReanimType = REANIM_TEXT_FADE_ON;
+	mApp->ReanimationGet(id)->PlayReanim(ReanimActions::TextFadeOn::anim_enter, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 60.0f);
 }
 
 //0x4594B0
 void MessageWidget::Update(std::int64_t nowNs)
 {
-	if (!mApp->mBoard || mApp->mBoard->mPaused)
+	if (!mApp->mBoard || mApp->mBoard->mPaused || !mEndTimeNs || mEndTimeNs == INT64_MAX)
 		return;
 
-	// The deadline is consumed once; indefinite messages have no expiry event.
-	if (mEndTimeNs != 0 && mEndTimeNs != INT64_MAX)
+	if (nowNs >= mEndTimeNs)
 	{
-		if (nowNs >= mEndTimeNs)
+		mEndTimeNs = 0;
+		mMessageStyle = MESSAGE_STYLE_OFF;
+		ClearReanim();
+		if (mMessageStyleNext != MESSAGE_STYLE_OFF)
 		{
-			mEndTimeNs = 0;
-			mMessageStyle = MessageStyle::MESSAGE_STYLE_OFF;
-			if (mMessageStyleNext != MessageStyle::MESSAGE_STYLE_OFF)
-			{
-				SetLabel(mLabelNext, mMessageStyleNext);
-				mMessageStyleNext = MessageStyle::MESSAGE_STYLE_OFF;
-			}
+			SetLabel(mLabelNext, mMessageStyleNext);
+			mMessageStyleNext = MESSAGE_STYLE_OFF;
 		}
+		return;
 	}
 
-	const auto remainingNs = mEndTimeNs == INT64_MAX ? 100'000'000'000 :
-		std::max<std::int64_t>(0, mEndTimeNs - nowNs);
-	const auto previousRemainingNs = mEndTimeNs == INT64_MAX ? remainingNs :
-		std::max<std::int64_t>(0, mEndTimeNs - nowNs + static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
-	int aLabelLen = sexystrlen(mLabel);
-	// 以下遍历每个文字的动画，设置其动画速率并更新其动画
-	for (int aPos = 0; aPos < aLabelLen; aPos++)
+	if (mTextReanimID == REANIMATIONID_NULL)
+		return;
+	auto* animation = mApp->ReanimationTryToGet(mTextReanimID);
+	if (!animation)
 	{
-		Reanimation* aTextReanim = mApp->ReanimationTryToGet(mTextReanimID[aPos]);
-		if (aTextReanim == nullptr)
-		{
-			break;  // 当不存在文本动画时，跳出循环，直接返回
-		}
-
-		// 设置动画速率
-		int aTextSpeed = mReanimType == ReanimationType::REANIM_TEXT_FADE_ON ? 100 : 1;
-		if (remainingNs > mSlideDurationNs)
-		{
-			if (mReanimType == ReanimationType::REANIM_TEXT_FADE_ON)
-			{
-				aTextReanim->ApplyRate(60.0f);
-			}
-			else
-			{
-				aTextReanim->ApplyRate(TodAnimateCurveNs(0, 500'000'000,
-					(mDisplayDurationNs - remainingNs) * aTextSpeed -
-						std::int64_t(aPos) * 10'000'000, 0.0f, 40.0f, Curves::Linear));
-			}
-		}
-		else
-		{
-			if (previousRemainingNs > mSlideDurationNs && remainingNs <= mSlideDurationNs)
-			{
-				aTextReanim->PlayReanim(ReanimActions::TextFadeOn::anim_leave, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
-			}
-			aTextReanim->ApplyRate(TodAnimateCurveNs(0, 500'000'000,
-				(mSlideDurationNs - remainingNs) * aTextSpeed -
-					std::int64_t(aPos) * 10'000'000, 0.0f, 40.0f, Curves::Linear));
-		}
-
-		aTextReanim->UpdateAt(nowNs, Sexy::gUpdateIntervalNs);  //更新动画
+		ClearReanim();
+		return;
 	}
+
+	const auto remainingNs = mEndTimeNs - nowNs;
+	if (remainingNs <= mSlideDurationNs)
+	{
+		// Retail reaches full speed one tick after the transition. Use the
+		// first letter's 5 ms ramp for every glyph at finer update intervals.
+		const auto elapsed = mSlideDurationNs - remainingNs;
+		if (!animation->IsAnimPlaying(ReanimActions::TextFadeOn::anim_leave))
+			animation->PlayReanim(ReanimActions::TextFadeOn::anim_leave, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
+		animation->ApplyRate(TodAnimateCurveNs(0, 5'000'000, elapsed, 0.0f, 40.0f, Curves::Linear));
+	}
+	animation->UpdateAt(nowNs, Sexy::gUpdateIntervalNs);
 }
 
 //0x459710
-void MessageWidget::DrawReanimatedText(Graphics* g, _Font* theFont, const Color& theColor, float thePosY)
+void MessageWidget::DrawReanimatedText(Graphics* g, _Font* font, const Color& color, float posY, std::int64_t remainingNs)
 {
-	const Rect& aBounds = mApp->mScreenBounds;
-	// Matrix text is submitted directly; TodBltMatrix does not apply Graphics translation.
-	// Shift the authored center after the per-letter stretch, in final draw coordinates.
-	const float aCenterOffsetX = mMessageStyle == MessageStyle::MESSAGE_STYLE_HUGE_WAVE
-		? g->mTransX - mApp->mBoard->mX + aBounds.mX + aBounds.mWidth * 0.5f - BOARD_WIDTH * 0.5f
-		: 0.0f;
-	const auto remainingNs = mEndTimeNs == INT64_MAX ? 100'000'000'000 :
-		std::max<std::int64_t>(0, mEndTimeNs - static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs));
-	int aLabelLen = sexystrlen(mLabel);
-	for (int aPos = 0; aPos < aLabelLen; aPos++)
+	auto* animation = mApp->ReanimationTryToGet(mTextReanimID);
+	if (!animation)
+		return;
+
+	ReanimatorTransform pose;
+	animation->GetCurrentTransform(ReanimTracks::TextFadeOn::locator_text, &pose);
+	Color tint(color);
+	tint.mAlpha = ClampInt(FloatRoundToInt(color.mAlpha * pose.mAlpha), 0, 255);
+	if (!tint.mAlpha)
+		return;
+
+	const auto& bounds = mApp->mScreenBounds;
+	const float centerOffset = g->mTransX - mApp->mBoard->mX + bounds.mX + bounds.mWidth * 0.5f - BOARD_WIDTH * 0.5f;
+	float stretch = 0;
+	if (mDisplayDurationNs - remainingNs < mSlideDurationNs)
+		stretch = 1.0f - static_cast<float>(static_cast<double>(animation->SamplePlayback().phaseNs) / animation->mPeriodNs);
+
+	SexyMatrix3 matrix;
+	Reanimation::MatrixFromTransform(pose, matrix);
+	float lineY = 0;
+	matrix.m12 = pose.mTransY + (posY - BOARD_HEIGHT / 2);
+	SexyString letter(1, ' ');
+	for (size_t i = 0; i < gMessageLayout.text.size(); ++i)
 	{
-		Reanimation* aTextReanim = mApp->ReanimationTryToGet(mTextReanimID[aPos]);
-		if (aTextReanim == nullptr)
+		if (mLabel[i] == '\n')
 		{
-			break;  // 当不存在文本动画时，跳出循环，直接返回
+			lineY += font->GetLineSpacing();
+			matrix.m12 = pose.mTransY + (lineY + posY - BOARD_HEIGHT / 2);
+			continue;
 		}
-
-		ReanimatorTransform aTransform;
-		aTextReanim->GetCurrentTransform(ReanimTracks::TextFadeOn::locator_text, &aTransform);
-
-		int anAlpha = ClampInt(FloatRoundToInt(theColor.mAlpha * aTransform.mAlpha), 0, 255);
-		if (anAlpha <= 0)
-		{
-			break;  // 文本动画完全透明时，直接返回
-		}
-		Color aFinalColor(theColor);
-		aFinalColor.mAlpha = anAlpha;
-
-		aTransform.mTransX += aTextReanim->mOverlayMatrix.m02;
-		aTransform.mTransY += aTextReanim->mOverlayMatrix.m12 + thePosY - BOARD_HEIGHT / 2;
-		if (mReanimType == ReanimationType::REANIM_TEXT_FADE_ON && mDisplayDurationNs - remainingNs < mSlideDurationNs)
-		{
-			float aStretch = 1.0f - static_cast<float>(static_cast<double>(
-				aTextReanim->SamplePlayback().phaseNs) / aTextReanim->mPeriodNs);
-			aTransform.mTransX += aStretch * aTextReanim->mOverlayMatrix.m02;
-		}
-
-		aTransform.mTransX += aCenterOffsetX;
-		SexyMatrix3 aMatrix;
-		Reanimation::MatrixFromTransform(aTransform, aMatrix);
-		SexyString aLetter;
-		aLetter.append(1, mLabel[aPos]);
-		TodDrawStringMatrix(g, theFont, aMatrix, aLetter, aFinalColor);
+		const float x = gMessageLayout.x[i];
+		matrix.m02 = pose.mTransX + x + stretch * x + centerOffset;
+		letter[0] = mLabel[i];
+		TodDrawStringMatrix(g, font, matrix, letter, tint);
 	}
 }
 
@@ -472,23 +424,14 @@ void MessageWidget::Draw(Graphics* g)
 		aPosY += mApp->mScreenBounds.mY - mApp->mBoard->mY + mApp->mBoard->mSeedBank->mY;
 	}
 
-	if (mReanimType != ReanimationType::REANIM_NONE)
+	gMessageLayout.Prepare(mLabel, mTextReanimID != REANIMATIONID_NULL ? aFont : nullptr);
+	if (mTextReanimID != REANIMATIONID_NULL)
 	{
-		if (aFont == Sexy::FONT_CONTINUUMBOLD14)
-		{
-			DrawReanimatedText(g, Sexy::FONT_CONTINUUMBOLD14OUTLINE, Color::Black, aPosY);
-		}
-		DrawReanimatedText(g, aFont, aColor, aPosY);
+		DrawReanimatedText(g, aFont, aColor, aPosY, remainingNs);
 	}
 	else
 	{
-		// 条目5：镜像串按 (属主, 内容) 比对刷新，值不变零分配
-		if (gLabelStrOwner != this || gLabelStr.compare(mLabel) != 0)
-		{
-			gLabelStrOwner = this;
-			gLabelStr.assign(mLabel);
-		}
-		const SexyString& aLabelStr = gLabelStr;
+		const SexyString& aLabelStr = gMessageLayout.text;
 
 		if (aMinAlpha != 255)
 		{

@@ -4,6 +4,7 @@
 #include "widget/Widget.h"
 #include "widget/InertialScroll.h"
 #include <cstdint>
+#include <optional>
 using namespace Sexy;
 
 class Board;
@@ -99,14 +100,15 @@ public:
     bool                    Has7Rows();
     void                    GetSeedPositionInChooser(int theIndex, int& x, int& y);
     /*inline*/ void         GetSeedPositionInBank(int theIndex, int& x, int& y);
-    /*inline*/ unsigned int SeedNotRecommendedToPick(SeedType theSeedType);
+    unsigned int            SeedNotRecommendedToPick(SeedType theSeedType);
+    unsigned int            SeedNotRecommendedToPick(SeedType theSeedType, std::optional<bool>& coffeePicked);
     /*inline*/ bool         SeedNotAllowedToPick(SeedType theSeedType);
     /*inline*/ bool         SeedNotAllowedDuringTrial(SeedType theSeedType);
     virtual void            Draw(Graphics* g);
     void                    DrawZombieToolTip(Graphics* g);
     void                    UpdateViewLawn();
     void                    LandFlyingSeed(ChosenSeed& theChosenSeed);
-    void                    UpdateCursor();
+    void                    UpdateCursor(std::optional<SeedType> hover = std::nullopt);
     virtual void            Update();
     /*inline*/ bool         DisplayRepickWarningDialog(const SexyChar* theMessage);
     bool                    FlyersAreComming();
@@ -120,7 +122,7 @@ public:
     /*inline*/ void         EnableStartButton(bool theEnabled);
     void                    ClickedSeedInBank(ChosenSeed& theChosenSeed);
     void                    ClickedSeedInChooser(ChosenSeed& theChosenSeed);
-    void                    ShowToolTip();
+    std::optional<SeedType> ShowToolTip();
     /*inline*/ void         CancelLawnView();
     virtual void            MouseUp(int x, int y, int theClickCount);
     const void* TouchHitTest(int x, int y) override;

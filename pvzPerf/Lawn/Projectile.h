@@ -62,7 +62,7 @@ public:
     int                     mLastPortalX;
     ProjectileDrawPlacement mDrawPlacement;
     std::uint16_t           mFirstTorchSlot = 0;
-    bool                    mDead;
+    bool IsDead() const;
     bool                    mOnHighGround;
 
     Projectile();

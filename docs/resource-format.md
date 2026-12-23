@@ -225,7 +225,7 @@ The loader validates the name count, hash and numeric IDs in the package.
 Emitter selection at runtime uses the caller's bindings. Rebuild the headers
 and game together when editing emitter order, names or fade tracks.
 
-DAT64 v6.3 uses the low 15 bits of a uint16 for the global definition index.
+DAT64 v6.6 uses the low 15 bits of a uint16 for the global definition index.
 The high bit selects a temporary local definition that cannot be saved.
 Crossfade links between live emitters remain group-local. Build all platforms
 of a release with the same generated catalog and layout.

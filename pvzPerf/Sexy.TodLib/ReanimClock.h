@@ -110,6 +110,12 @@ inline std::int64_t PeriodFromRate(int frameCount, float rate)
 
 constexpr std::int64_t EventScale = 1'000'000;
 
+constexpr std::int64_t EventNumerator(float fraction)
+{
+    // Round authored float positions to millionths with the original double precision.
+    return static_cast<std::int64_t>(static_cast<double>(fraction) * EventScale + 0.5);
+}
+
 inline std::int64_t CeilMulDiv(std::int64_t a, std::int64_t b, std::int64_t denominator)
 {
     if (a < 0 || b < 0 || denominator <= 0)

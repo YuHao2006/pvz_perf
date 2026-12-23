@@ -83,7 +83,7 @@ public:
     std::int32_t mRootDirection = 0;
     float mRootLastOutputX = 0;
     bool mRootChocolate = false;
-    bool mDead;
+    bool IsDead() const;
     bool mHighlighted;
     bool mTransparencyIncreasing;
 

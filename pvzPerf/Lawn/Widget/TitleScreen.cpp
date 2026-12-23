@@ -152,8 +152,12 @@ void TitleScreen::Draw(Graphics* g)
 	}
 
 	Reanimation* aReanim = nullptr;
-	for (unsigned cursor = 0; mApp->mEffectSystem->mReanimationHolder->mReanimations.IterateNext(cursor, aReanim);)
+	auto& animations = mApp->mEffectSystem->mReanimationHolder->mReanimations;
+	for (unsigned poolSlot = 0; poolSlot < mApp->mEffectSystem->mReanimationHolder->mReanimations.AllocationEnd(); ++poolSlot)
 	{
+		if (!mApp->mEffectSystem->mReanimationHolder->mReanimations.IsAllocated(poolSlot))
+			continue;
+		aReanim = &animations[poolSlot];
 		aReanim->Draw(g);
 	}
 }
@@ -376,7 +380,8 @@ void TitleScreen::Update()
 			}
 			float aPosX = aTriggerPoint[i] + 225.0f;
 			float aPosY = 511.0f;
-			Reanimation* aSproutReanim = mApp->AddReanimation(aPosX, aPosY, BoardDrawPlacement::BeforeBackdrop(), aReanimType, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			Reanimation* aSproutReanim = mApp->NewReanimationPtr(aPosX, aPosY, BoardDrawPlacement::BeforeBackdrop(), aReanimType, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			aSproutReanim->mReanimationHolder->InsertIndependent(mApp->ReanimationGetID(aSproutReanim));
 			aSproutReanim->ApplyRate(18.0f);
 			aSproutReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 

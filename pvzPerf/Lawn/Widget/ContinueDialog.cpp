@@ -105,8 +105,12 @@ void ContinueDialog::RestartLoopingSounds()
     }
 
     Zombie* aZombie = nullptr;
-    for (unsigned poolCursor = 0; mApp->mBoard->mZombies.IterateLive(poolCursor, aZombie); )
+    for (unsigned poolSlot = 0; poolSlot < mApp->mBoard->mZombies.AllocationEnd(); ++poolSlot)
     {
+        if (!mApp->mBoard->mZombies.IsAllocated(poolSlot))
+            continue;
+        aZombie = &mApp->mBoard->mZombies[poolSlot];
+        if (mApp->mBoard->IsZombieDeadAt(poolSlot)) continue;
         if (aZombie->mPlayingSong)
         {
             aZombie->StartZombieSound();

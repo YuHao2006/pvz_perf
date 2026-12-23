@@ -192,7 +192,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
         app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, 0, 0, Sexy::gUpdateIntervalNs, 0, 0);
         stinky->Update();
         Require((animation->mStartTimeNs + animation->mFrameAgeNs) == clocks.mVisualTimeNs &&
-            !clocks.IsIndependent(*animation) && !animation->mDead &&
+            !clocks.IsIndependent(*animation) && !animation->IsDead() &&
             stinky->mPosX <= initialX && stinky->mPosX >= stinky->mGoalX,
             "GridItem rewound Stinky onto Board time or its source root escaped the goal segment");
     });
@@ -220,16 +220,15 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
             "New-board garden re-entry lost saved coordinates or retained an old root binding");
         garden.StinkyUpdate(stinky);
         stinky->Update();
-        Require(!animation->mDead && (animation->mStartTimeNs + animation->mFrameAgeNs) == clocks.mVisualTimeNs &&
+        Require(!animation->IsDead() && (animation->mStartTimeNs + animation->mFrameAgeNs) == clocks.mVisualTimeNs &&
             stinky->mPosX == savedX && stinky->mPosY == savedY,
             "First re-entry update jumped the saved snail onto an old root/time origin");
         // Ordinary grid owners start on the battle clock, even during selection.
         GridItem ordinary;
         ordinary.mBoard = &reentered;
         ordinary.mGridItemType = GRIDITEM_LADDER;
-        auto* ordinaryAnim = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_STINKY,
+        auto* ordinaryAnim = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_STINKY,
             static_cast<std::int64_t>(reentered.mLevelTimeNs));
-        clocks.TakeForOwner(*ordinaryAnim);
         ordinaryAnim->PlayReanim(ReanimActions::Stinky::anim_crawl, REANIM_LOOP, std::chrono::milliseconds{0}, 6.0f);
         ordinaryAnim->SeekRatio(0.25f);
         const auto ordinaryPhase = ordinaryAnim->SamplePlayback().phaseNs;
@@ -544,7 +543,7 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
         bool mute;
         ~RestoreMute() { app.mMuteSoundsForCutscene = mute; }
     } restoreMute{app, oldMute};
-    auto* target = board.mZombies.DataArrayAlloc();
+    auto* target = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
     target->mZombieType = ZombieType::ZOMBIE_NORMAL;
     target->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     target->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -713,7 +712,7 @@ inline std::array<std::uint64_t, 8> Bowling(LawnApp& app, Board& board,
     board.mLevelTimeNs = 0;
     app.mEffectSystem->mReanimationHolder->mBattleTimeNs = 0;
     app.mEffectSystem->mReanimationHolder->mVisualTimeNs = 0;
-    auto* plant = board.mPlants.DataArrayAlloc();
+    auto* plant = board.mPlants.DataArrayTryToGet(board.mPlants.DataArrayAlloc());
     plant->mSeedType = seed;
     plant->mState = PlantState::STATE_BOWLING_UP;
     plant->mRow = 2;
@@ -721,11 +720,9 @@ inline std::array<std::uint64_t, 8> Bowling(LawnApp& app, Board& board,
     plant->mX = -500.123413f;
     plant->mY = static_cast<float>(board.GridToPixelY(0, 2));
     plant->mWidth = plant->mHeight = 80;
-    plant->mDead = false;
     plant->mIsOnBoard = false;
     board.RebuildPlantCellBucket();
-    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
-    app.mEffectSystem->mReanimationHolder->TakeForOwner(*animation);
+    auto* animation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
     animation->SetRootMotionRange();
     animation->ApplyRate(15.3072289f);
     animation->SeekRatio(0.3372819f);
@@ -745,7 +742,7 @@ inline std::array<std::uint64_t, 8> Bowling(LawnApp& app, Board& board,
             Require(plant->mY != static_cast<float>(board.GridToPixelY(0, 2)),
                 "Production bowling waits for a fixed 10ms vertical substep");
     });
-    Require(!plant->mDead && plant->mX == expectedX,
+    Require(!plant->IsDead() && plant->mX == expectedX,
         "Production bowling position differs from anchored root interpolation");
     Require(plant->mRow != 2 && plant->mBowling.arrivalTimeNs > duration &&
         plant->mY == CheckedPosition(double(board.GridToPixelY(0, plant->mRow)) +
@@ -775,7 +772,7 @@ inline void GiantBowlingImpact(LawnApp& app, Board& board)
     board.mZombies.DataArrayFreeAll();
     board.RebuildZombieRowBucket();
     app.mEffectSystem->EffectSystemFreeAll();
-    auto* plant = board.mPlants.DataArrayAlloc();
+    auto* plant = board.mPlants.DataArrayTryToGet(board.mPlants.DataArrayAlloc());
     plant->mApp = &app;
     plant->mBoard = &board;
     plant->mSeedType = SeedType::SEED_GIANT_WALLNUT;
@@ -787,7 +784,7 @@ inline void GiantBowlingImpact(LawnApp& app, Board& board)
     plant->mWidth = plant->mHeight = 80;
     plant->mIsOnBoard = false;
     board.RebuildPlantCellBucket();
-    auto* zombie = board.mZombies.DataArrayAlloc();
+    auto* zombie = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
     zombie->mApp = &app;
     zombie->mBoard = &board;
     zombie->mZombieType = ZombieType::ZOMBIE_NORMAL;
@@ -841,8 +838,7 @@ inline std::array<std::uint64_t, 6> Walking(LawnApp& app, Board& board, int freq
     zombie.mY = 200.0f;
     zombie.mFromWave = 0;
     zombie.mBlowingAway = additionalMotion;
-    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, static_cast<std::int64_t>(board.mLevelTimeNs));
-    app.mEffectSystem->mReanimationHolder->TakeForOwner(*animation);
+    auto* animation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, static_cast<std::int64_t>(board.mLevelTimeNs));
     animation->PlayReanim(ReanimActions::ZombieBody::anim_walk(animation->mReanimationType), ReanimLoopType::REANIM_LOOP, std::chrono::milliseconds{0}, 13.3072289f);
     animation->SeekRatio(0.3372819f);
     zombie.mBodyReanimID = app.ReanimationGetID(animation);
@@ -889,8 +885,7 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
             zombie.mZombiePhase = ZombiePhase::PHASE_POLEVAULTER_PRE_VAULT;
             zombie.mX = 279.5f;
             zombie.mVelX = .67f;
-            auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_POLEVAULTER, static_cast<std::int64_t>(board.mLevelTimeNs));
-            app.mEffectSystem->mReanimationHolder->TakeForOwner(*animation);
+            auto* animation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_POLEVAULTER, static_cast<std::int64_t>(board.mLevelTimeNs));
             animation->PlayReanim(ReanimActions::Zombie_polevaulter::anim_run, ReanimLoopType::REANIM_LOOP, std::chrono::milliseconds{0}, 12);
             zombie.mBodyReanimID = app.ReanimationGetID(animation);
             if (priorWalking)
@@ -1016,7 +1011,7 @@ inline void Projectiles(LawnApp& app, Board& board)
             board.mLevelTimeNs += delta;
             shot->UpdateMotion();
         });
-        Require(!shot->mDead && shot->mX == int(shot->mPosX) &&
+        Require(!shot->IsDead() && shot->mX == int(shot->mPosX) &&
             shot->mY == int(shot->mPosY + shot->mPosZ),
             "Discrete production projectile lost its collision pixel cache");
         Require(std::isfinite(shot->mPosX) && std::isfinite(shot->mPosY) &&
@@ -1084,7 +1079,7 @@ inline void Projectiles(LawnApp& app, Board& board)
         board.mLevelTimeNs = 10'000'000;
         projectile->UpdateMotion();
         const auto movedRect = projectile->GetProjectileRect();
-        Require(!projectile->mDead && projectile->mPosX > 321 &&
+        Require(!projectile->IsDead() && projectile->mPosX > 321 &&
             projectile->mX == int(projectile->mPosX) &&
             projectile->mY == int(projectile->mPosY + projectile->mPosZ),
             "Production projectile motion did not synchronize pixel coordinates");
@@ -1092,7 +1087,7 @@ inline void Projectiles(LawnApp& app, Board& board)
             movedRect.mX > initialRect.mX,
             "Production projectile collision rectangle did not follow motion");
 
-        auto* zombie = board.mZombies.DataArrayAlloc();
+        auto* zombie = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
         zombie->mZombieType = ZombieType::ZOMBIE_NORMAL;
         zombie->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
         zombie->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -1110,7 +1105,7 @@ inline void Projectiles(LawnApp& app, Board& board)
             "Production projectile cannot find a target at its moved collision rectangle");
         const auto expectedHealth = zombie->mBodyHealth - projectile->GetProjectileDef().mDamage;
         projectile->DoImpact(zombie);
-        Require(projectile->mDead && zombie->mBodyHealth == expectedHealth,
+        Require(projectile->IsDead() && zombie->mBodyHealth == expectedHealth,
             "Production projectile impact did not retire the shot and apply its damage");
         Require(type != ProjectileType::PROJECTILE_SNOWPEA || zombie->mChilledEndTimeNs > static_cast<std::int64_t>(board.mLevelTimeNs),
             "Production snowpea impact did not chill its target");
@@ -1138,7 +1133,7 @@ inline void Projectiles(LawnApp& app, Board& board)
     board.ClearGridItems();
     board.mProjectiles.DataArrayFreeAll();
     board.mLevelTimeNs = 0;
-    auto* homingTarget = board.mZombies.DataArrayAlloc();
+    auto* homingTarget = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
     homingTarget->mZombieType = ZombieType::ZOMBIE_NORMAL;
     homingTarget->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     homingTarget->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -1161,7 +1156,7 @@ inline void Projectiles(LawnApp& app, Board& board)
         board.mLevelTimeNs += delta;
         homing->UpdateMotion();
     });
-    Require(!homing->mDead && homing->mPosX > 321 && homing->mVelY < 0,
+    Require(!homing->IsDead() && homing->mPosX > 321 && homing->mVelY < 0,
         "Production homing projectile did not steer toward its real target");
     homingTarget->mX = homing->mPosX;
     homingTarget->mY = homing->mPosY - 10;
@@ -1169,7 +1164,7 @@ inline void Projectiles(LawnApp& app, Board& board)
     board.RebuildZombieRowBucket();
     const auto homingHealth = homingTarget->mBodyHealth - homing->GetProjectileDef().mDamage;
     homing->CheckForCollision();
-    Require(homing->mDead && homingTarget->mBodyHealth == homingHealth,
+    Require(homing->IsDead() && homingTarget->mBodyHealth == homingHealth,
         "Production homing projectile failed to hit its acquired target");
     board.mProjectiles.DataArrayFreeAll();
     board.mZombies.DataArrayFreeAll();
@@ -1198,10 +1193,12 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
         {ZOMBIE_DIGGER, REANIM_DIGGER, ReanimTrackId::Zombie_digger_pickaxe,
             Sprite::REANIM_ZOMBIE_DIGGER_PICKAXE}
     };
-    auto* magnet = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_MAGNETSHROOM, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    auto* magnet = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_MAGNETSHROOM, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    magnet->mReanimationHolder->InsertIndependent(app.ReanimationGetID(magnet));
     for (const auto& sample : cases)
     {
-        auto* body = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), sample.animation, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+        auto* body = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), sample.animation, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+        body->mReanimationHolder->InsertIndependent(app.ReanimationGetID(body));
         for (const float scale : {0.5f, 1.0f, -1.3f})
         {
             Plant plant;
@@ -1283,7 +1280,7 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
     Sexy::gUpdateIntervalNs = 0;
     plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
     const auto& item = plant.MagnetItems()[0];
-    Require(ladder->mDead && item.mItemType == MAGNET_ITEM_LADDER_PLACED &&
+    Require(ladder->IsDead() && item.mItemType == MAGNET_ITEM_LADDER_PLACED &&
         std::abs(item.mPosX - ladderX) < 0.0001f &&
         std::abs(item.mPosY + PlantDrawHeightOffset(static_cast<std::int64_t>(board.mLevelTimeNs), &board, &plant,
             plant.mSeedType, plant.mPlantCol, plant.mRow) - ladderY) < 0.0001f,
@@ -1318,7 +1315,8 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
         }
     } restore{app, board, oldProfile, oldMute, oldCollected, oldLevelCoins};
     MagnetTransferOrigins(app, board);
-    auto* animation = app.AddReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_GOLD_MAGNET, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    auto* animation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_GOLD_MAGNET, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    animation->mReanimationHolder->InsertIndependent(app.ReanimationGetID(animation));
     const auto run = [&](bool gold, int frequency, std::int64_t duration) {
         board.mLevelTimeNs=0;
         Plant plant;
@@ -1357,8 +1355,8 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
         {
             const auto saved = SaveRecordMapping::WriteSaveRecord(plant);
             auto& pool = *plant.mMagnet.pool;
-            std::vector<unsigned char> magnets(SaveRecordMapping::MagnetBlockSize(pool));
-            SaveRecordMapping::WriteMagnetBlock(pool, magnets);
+            std::vector<unsigned char> magnets(SaveRecordMapping::MagnetBlockSize(pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}));
+            SaveRecordMapping::WriteMagnetBlock(pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}, magnets);
             const auto saveTimeNs=board.mLevelTimeNs;
             Sexy::gUpdateIntervalNs = 23'456'789;
             board.mLevelTimeNs+=Sexy::gUpdateIntervalNs;
@@ -1430,12 +1428,11 @@ inline void PickupMotion(LawnApp& app, Board& board)
         board.mLevelCoinsCollected = 0;
         profile.mCoins = 0;
         app.mGameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
-        auto* coin = board.mPickups.DataArrayAlloc();
+        auto* coin = board.mPickups.DataArrayTryToGet(board.mPickups.DataArrayAlloc());
         coin->mApp = &app;
         coin->mBoard = &board;
         coin->mType = type;
         coin->mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-        coin->mDead = false;
         coin->mIsBeingCollected = true;
         coin->mOrigin.x = coin->mX = type == PickupType::PICKUP_SUN ? 415.0f : 439.0f;
         coin->mOrigin.y = coin->mY = type == PickupType::PICKUP_SUN ? 0.0f : 558.0f;
@@ -1468,7 +1465,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
                 Require(Bits(coin->mX) == Bits(expectedX) && Bits(coin->mY) == Bits(expectedY),
                     "Pickup did not accumulate its current nanosecond step");
             });
-            Require(!coin->mDead, "Pickup completed before the original distance threshold");
+            Require(!coin->IsDead(), "Pickup completed before the original distance threshold");
             return state(*coin);
         };
         for (const auto frequency : {1, 30, 60, 100, 144, 200, 240, 1000, 0})
@@ -1498,7 +1495,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
         auto* coin = make(type);
         setStep(10'000'000);
         int updates = 0;
-        while (!coin->mDead && updates < 200)
+        while (!coin->IsDead() && updates < 200)
         {
             coin->UpdateCollected();
             ++updates;
@@ -1526,7 +1523,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
     const auto untouched = state(*coin);
     setStep(0);
     coin->UpdateCollected();
-    Require(!coin->mDead && state(*coin) == untouched,
+    Require(!coin->IsDead() && state(*coin) == untouched,
         "Zero nanosecond step changed a historical pickup timer or coordinate");
     std::cerr << "PASS actual pickup discrete nanosecond steps / 1073 thresholds / native save continuation / destination changes\n";
 }

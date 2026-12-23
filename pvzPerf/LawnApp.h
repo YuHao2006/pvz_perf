@@ -220,9 +220,13 @@ public:
 	AlmanacDialog*					DoAlmanacDialog(SeedType theSeedType = SeedType::SEED_NONE, ZombieType theZombieType = ZombieType::ZOMBIE_INVALID);
 	bool							KillAlmanacDialog();
 	int								GetSeedsAvailable();
-	Reanimation*					AddReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType,
+    // Both allocate unpublished animations. The ID form reports exhaustion; the pointer form requires a slot.
+    [[nodiscard]] ReanimationID NewReanimation(float x, float y, BoardDrawPlacement placement, ReanimationType type,
         std::int64_t nowNs);
-	TodParticleCluster*				AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant = 0);
+    [[nodiscard]] Reanimation* NewReanimationPtr(float x, float y, BoardDrawPlacement placement, ReanimationType type,
+        std::int64_t nowNs);
+	TodParticleCluster*				AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant = 0,
+        ParticleOwner owner = ParticleOwner::Scene);
 	/*inline*/ ParticleClusterID		ParticleGetID(TodParticleCluster* theParticle);
 	/*inline*/ TodParticleCluster*	ParticleGet(ParticleClusterID theParticleID);
 	/*inline*/ TodParticleCluster*	ParticleTryToGet(ParticleClusterID theParticleID);

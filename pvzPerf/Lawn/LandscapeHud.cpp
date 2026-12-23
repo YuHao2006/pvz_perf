@@ -87,9 +87,10 @@ static float PacketY(const SeedBank& bank, int index, bool conveyor) {
 }
 
 Rect PacketBounds(const Board& board, int index) {
-    const auto bank = BankBounds(board);
-    const bool conveyor = board.HasConveyorBeltSeedBank();
-    return {bank.mX + PacketX(index), bank.mY + FloatRoundToInt(PacketY(*board.mSeedBank,index,conveyor)),
+    return PacketBounds(*board.mSeedBank, BankBounds(board), index, board.HasConveyorBeltSeedBank());
+}
+Rect PacketBounds(const SeedBank& bank, const Rect& bounds, int index, bool conveyor) {
+    return {bounds.mX + PacketX(index), bounds.mY + FloatRoundToInt(PacketY(bank,index,conveyor)),
         SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT};
 }
 Rect SunBounds(const Board& board) {
@@ -196,6 +197,7 @@ void DrawBank(SeedBank& bank,Graphics* graphics) {
         bank.DrawSun(&sun);
         DrawWood(g, bounds, bank.mNumPackets);
     }
+    UpgradeBases bases;
     for (int i=0; i<bank.mNumPackets; ++i) {
         auto& packet=bank.mSeedPackets[i];
         if(packet.mPacketType==SEED_NONE||!packet.mVisible) continue;
@@ -203,7 +205,7 @@ void DrawBank(SeedBank& bank,Graphics* graphics) {
         if (conveyor) card.ClipRect(ConveyorClip(bounds, i));
         card.mTransX += bounds.mX + PacketX(i);
         card.mTransY += bounds.mY + PacketY(bank,i,conveyor);
-        packet.Draw(&card);
+        packet.Draw(&card, &bases);
     }
 }
 }

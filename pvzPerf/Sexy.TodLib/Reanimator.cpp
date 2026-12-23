@@ -287,7 +287,6 @@ Reanimation::Reanimation()
 	mCycleCrossings = 0;
     mRootDisplacement = 0;
 	mHasLastFrame = false;
-	mDead = false;
 	mFrameStart = 0;
 	mFrameCount = 0;
 	mFrameBasePose = -1;
@@ -321,16 +320,56 @@ ReanimatorDefinition* Reanimation::CustomDefinition() const noexcept
     return nullptr;
 }
 
+bool Reanimation::IsDead() const
+{
+    return mReanimationHolder && mReanimationHolder->mPendingReanimations.Contains(mReanimationHolder->mReanimations, this);
+}
+
+void Reanimation::MarkDead()
+{
+    if (!mReanimationHolder)
+        return;
+    auto& pool = mReanimationHolder->mReanimations;
+    if (const auto slot = pool.TryIndexOf(this))
+    {
+        mReanimationHolder->mIndependentSlots.set(*slot, false);
+        mReanimationHolder->mPendingReanimations.Push(pool, pool.PackedID(*slot));
+    }
+}
+
+static void KillTrackAttachments(Reanimation& animation)
+{
+    if (!animation.mTrackInstances)
+        return;
+    if (const auto* definition = animation.Definition())
+        for (int i = 0; i < definition->mTracks.count; ++i)
+            AttachmentDie(animation.mTrackInstances[i].mAttachmentID);
+}
+
 //0x471A20
 Reanimation::~Reanimation()
 {
-	ReanimationDie();
-	ReanimationDelete();
+    // A queued animation already retired its scene entry. Explicit deaths
+    // also killed their children, while natural completion leaves them alone.
+    // Stack previews own their tracks and attachments until scope exit.
+    bool direct = true;
+    if (mReanimationHolder)
+    {
+        auto& pool = mReanimationHolder->mReanimations;
+        if (const auto slot = pool.TryIndexOf(this))
+        {
+            direct = !mReanimationHolder->mPendingReanimations.ContainsSlot(pool, *slot);
+            if (direct)
+                mReanimationHolder->mIndependentSlots.set(*slot, false);
+        }
+    }
+    if (direct)
+        KillTrackAttachments(*this);
+    ReanimationDelete();
 }
 
 void Reanimation::ReanimationDelete()
 {
-	TOD_ASSERT(mDead);
 	if (mTrackInstances != nullptr)
 	{
 		int aItemSize = Definition()->mTracks.count * sizeof(ReanimatorTrackInstance);
@@ -372,7 +411,6 @@ void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefini
         throw std::invalid_argument("Missing animation frame data");
     if (timeline.count && timeline.frameCount > UINT16_MAX)
         throw std::length_error("Animation exceeds 65535 frames");
-	mDead = false;
 	mOverlayMatrix.m02 = theX;
 	mOverlayMatrix.m12 = theY;
     if (Definition() != theDefinition)
@@ -688,15 +726,17 @@ void Reanimation::Advance(std::int64_t deltaNs)
 
 static double GroundCycleDisplacement(const Reanimation& animation)
 {
-    if (animation.mFrameCount <= 1 || !animation.HasRootMotion()) return 0;
-    const auto* keys = animation.Definition()->mRootMotion.x;
+    if (animation.mFrameCount <= 1) return 0;
+    const auto* track = animation.RootTrack();
+    if (!track) return 0;
+    const auto* keys = track->x;
     return (double(keys[animation.mFrameStart + animation.mFrameCount - 1]) -
         keys[animation.mFrameStart]) * animation.mRootFrameScale;
 }
 
 void Reanimation::ConsumeTimeAt(std::int64_t nowNs)
 {
-    if (mFrameCount <= 0 || mDead) return;
+    if (mFrameCount <= 0 || IsDead()) return;
     const auto previousAge = mFrameAgeNs;
     const auto previousFrame = std::int64_t(mCurrentFrame) * mFramePeriodNs;
     mLastFrameNs = mAnimRate < 0 ? previousFrame - previousAge : previousFrame + previousAge;
@@ -741,16 +781,21 @@ void Reanimation::ConsumeTimeAt(std::int64_t nowNs)
     else if (!looping && ((mAnimRate > 0 && phase == mPeriodNs) || (mAnimRate < 0 && phase == 0)))
     {
         mLoopCount = 1;
-        mDead = mLoopType == REANIM_PLAY_ONCE || mLoopType == REANIM_PLAY_ONCE_FULL_LAST_FRAME;
-        if (mDead && mReanimationHolder)
-            mReanimationHolder->TakeForOwner(*this);
+        if (mLoopType == REANIM_PLAY_ONCE || mLoopType == REANIM_PLAY_ONCE_FULL_LAST_FRAME)
+            MarkDead();
     }
 }
 
 double Reanimation::RootMotion(float scale, std::int64_t offsetNs) const
 {
-    if (mFrameCount <= 1 || !HasRootMotion()) return 0;
-    const auto* keys = Definition()->mRootMotion.x;
+    const auto* track = RootTrack();
+    return track ? SampleRootMotion(*track, scale, offsetNs) : 0;
+}
+
+double Reanimation::SampleRootMotion(const ReanimatorRootMotion& track, float scale, std::int64_t offsetNs) const
+{
+    if (mFrameCount <= 1) return 0;
+    const auto* keys = track.x;
     const auto now = (mStartTimeNs + mFrameAgeNs);
     const auto position = SampleFrameAt(now, offsetNs);
     int frame; double fraction;
@@ -767,8 +812,10 @@ double Reanimation::RootMotion(float scale, std::int64_t offsetNs) const
 double Reanimation::RootMotionClamped(float scale,
     float minimumVelocityPixelsPerSecond, std::int64_t offsetNs) const
 {
-    if (mFrameCount <= 1 || !HasRootMotion()) return 0;
-    const auto* keys = Definition()->mRootMotion.x;
+    if (mFrameCount <= 1) return 0;
+    const auto* track = RootTrack();
+    if (!track) return 0;
+    const auto* keys = track->x;
     const auto now = (mStartTimeNs + mFrameAgeNs);
     const auto position = SampleFrameAt(now, offsetNs);
     int frame; double fraction;
@@ -799,17 +846,41 @@ double Reanimation::RootMotionClamped(float scale,
     return completed + double(position.cycles) * cyclePixels + prefixPixels + selectedPixels * fraction;
 }
 
+ReanimEventInterval Reanimation::EventsThisStep() const
+{
+    const auto current = mFrameCount ? FramePhase(*this, {0, mCurrentFrame, mFrameAgeNs}) : 0;
+    return {*this, current};
+}
+
 // Half-open intervals: forward [previous,current), reverse (current,previous].
 // Return signed multiplicity; callers can dispatch each occurrence after a large step.
-std::int64_t Reanimation::TimedEventCount(std::int64_t numerator, std::int64_t denominator) const
+static std::int64_t CountTimedEvents(const Reanimation& animation, std::int64_t phase,
+    std::int64_t numerator, std::int64_t denominator)
 {
-    if (!mHasLastFrame || mFrameCount <= 0)
+    if (!animation.mHasLastFrame || animation.mFrameCount <= 0)
         return 0;
     if (numerator < 0 || denominator <= 0 || numerator > denominator)
         throw std::out_of_range("animation event phase");
+    const auto period = animation.mPeriodNs;
+    const auto threshold = ReanimClock::CeilMulDiv(numerator, period, denominator);
+    return ReanimClock::EventCount(animation.mLastFrameNs, 0, phase, animation.mCycleCrossings, period, threshold);
+}
+
+std::int64_t ReanimEventInterval::Count(std::int64_t numerator, std::int64_t denominator) const
+{
+    return CountTimedEvents(animation, currentNs, numerator, denominator);
+}
+
+bool ReanimEventInterval::Crossed(float fraction) const
+{
+    TOD_ASSERT(fraction >= 0.0f && fraction <= 1.0f);
+    return Count(ReanimClock::EventNumerator(fraction), ReanimClock::EventScale) != 0;
+}
+
+std::int64_t Reanimation::TimedEventCount(std::int64_t numerator, std::int64_t denominator) const
+{
     const auto phase = FramePhase(*this, {0, mCurrentFrame, mFrameAgeNs});
-    const auto threshold = ReanimClock::CeilMulDiv(numerator, mPeriodNs, denominator);
-    return ReanimClock::EventCount(mLastFrameNs, 0, phase, mCycleCrossings, mPeriodNs, threshold);
+    return CountTimedEvents(*this, phase, numerator, denominator);
 }
 
 //0x471BC0
@@ -826,7 +897,7 @@ void Reanimation::PrepareTimeAt(std::int64_t nowNs)
 
 bool Reanimation::AdvanceAt(std::int64_t nowNs, std::uint64_t& deltaNs)
 {
-    if (mFrameCount == 0 || mDead)
+    if (mFrameCount == 0 || IsDead())
         return false;
     const bool newTime = nowNs != mStartTimeNs + mFrameAgeNs;
     if (!(mPendingTiming & 1) || newTime)
@@ -1335,7 +1406,7 @@ void Reanimation::GetFrameTime(ReanimatorFrameTime* theFrameTime)
 
 void Reanimation::Draw(Graphics* g)
 {
-    if (mDead)
+    if (IsDead())
         return;
     const auto* definition = Definition();
     if (!definition || !definition->mTracks.count)
@@ -1348,7 +1419,7 @@ void Reanimation::Draw(Graphics* g)
 
 void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges)
 {
-    if (mDead || ranges.empty())
+    if (IsDead() || ranges.empty())
         return;
     auto* const definition = Definition();
     if (!definition || !definition->mTracks.count)
@@ -1360,7 +1431,7 @@ void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges)
 
 void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, const ReanimatorFrameTime& frame)
 {
-    if (mDead || ranges.empty())
+    if (IsDead() || ranges.empty())
         return;
     const DrawContext context(*this, frame);
     if (!context.definition)
@@ -1478,6 +1549,8 @@ void Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, Reani
 {
     if (theAttachReanim->Definition()->mTracks.count > 0)
         AttachToAnotherReanimation(theAttachReanim, theAttachReanim->FindTrackIndex(theTrackId), capacity);
+    else if (mReanimationHolder)
+        mReanimationHolder->InsertIndependent(static_cast<ReanimationID>(mReanimationHolder->mReanimations.DataArrayGetID(this)));
 }
 
 void Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, int index, unsigned capacity)
@@ -1704,19 +1777,10 @@ void Reanimation::StartBlend(std::chrono::nanoseconds blendDuration)
 //0x4733F0
 void Reanimation::ReanimationDie()
 {
-	if (!mDead)
-	{
-		mDead = true;
-		if (mReanimationHolder)
-			mReanimationHolder->TakeForOwner(*this);
-		if (!mTrackInstances || Definition() == nullptr)
-			return;
-		for (int aTrackIndex = 0; aTrackIndex < Definition()->mTracks.count; aTrackIndex++)
-		{
-			TOD_ASSERT(mTrackInstances);
-			AttachmentDie(mTrackInstances[aTrackIndex].mAttachmentID);
-		}
-	}
+    if (IsDead())
+        return;
+    MarkDead();
+    KillTrackAttachments(*this);
 }
 
 void Reanimation::SetShakeOverride(ReanimTrackId theTrackId, float theShakeAmount)
@@ -1806,6 +1870,7 @@ void Reanimation::SetTruncateDisappearingFramesAll(bool theTruncateDisappearingF
 void ReanimationHolder::DisposeHolder()
 {
 	mReanimations.DataArrayDispose();
+	mPendingReanimations.Clear();
 	ClearIndexes();
 }
 
@@ -1817,7 +1882,7 @@ ReanimationHolder::~ReanimationHolder()
 
 void ReanimationHolder::InitializeHolder()
 {
-	mReanimations.DataArrayInitialize(Capacity, DataArrayKind::Reanimations);
+	mReanimations.DataArrayInitialize(DataArrayKind::Reanimations);
 }
 
 void Reanimation::SetBoardDrawOrder(int theLegacyOrder)
@@ -1877,26 +1942,22 @@ bool ReanimationHolder::IsIndependent(const Reanimation& animation) const
     return mIndependentSlots.contains(slot);
 }
 
-void ReanimationHolder::TakeForOwner(const Reanimation& animation)
+bool ReanimationHolder::InsertIndependent(ReanimationID id)
 {
-    // Standalone animations may borrow a holder without occupying a pool slot.
-    if (const auto slot = mReanimations.TryIndexOf(&animation))
-        mIndependentSlots.set(*slot, false);
-}
-
-void ReanimationHolder::ReturnToScene(const Reanimation& animation)
-{
-    if (animation.mDead)
-        return;
-    const unsigned slot = mReanimations.DataArrayIndexOf(&animation);
-    mIndependentSlots.set(slot, true);
+    const auto* animation = mReanimations.DataArrayTryToGet(id);
+    if (!animation || animation->IsDead())
+        return false;
+    mIndependentSlots.set(id & DATA_ARRAY_INDEX_MASK, true);
+    return true;
 }
 
 //0x473590
-Reanimation* ReanimationHolder::AllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs)
+ReanimationID ReanimationHolder::TryAllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs)
 {
-	TOD_ASSERT(mReanimations.Size() != mReanimations.MaxSize());
-	Reanimation* aReanim = mReanimations.DataArrayAlloc();
+	const auto id = mReanimations.DataArrayAlloc();
+	Reanimation* aReanim = mReanimations.DataArrayTryToGet(id);
+	if (!aReanim)
+		return REANIMATIONID_INVALID;
 	aReanim->mReanimationHolder = this;
 	try
 	{
@@ -1905,11 +1966,10 @@ Reanimation* ReanimationHolder::AllocReanimation(float theX, float theY, BoardDr
 	}
 	catch (...)
 	{
-		mReanimations.DataArrayFree(aReanim);
+		mReanimations.DataArrayFree(id);
 		throw;
 	}
-	ReturnToScene(*aReanim);
-	return aReanim;
+	return static_cast<ReanimationID>(id);
 }
 
 //0x4735E0
@@ -2051,12 +2111,10 @@ void Reanimation::PropogateColorToAttachments()
 //0x473B70
 bool Reanimation::ShouldTriggerTimedEvent(float theEventTime)
 {
-	TOD_ASSERT(theEventTime >= 0.0f && theEventTime <= 1.0f);
-    // The input is a nonnegative fraction. Keep the original double
-    // precision when rounding to millionths, including exact half steps.
-    const double scaled = static_cast<double>(theEventTime) * ReanimClock::EventScale;
-    return TimedEventCount(static_cast<std::int64_t>(scaled + 0.5), ReanimClock::EventScale) != 0;
+    TOD_ASSERT(theEventTime >= 0.0f && theEventTime <= 1.0f);
+    return TimedEventCount(ReanimClock::EventNumerator(theEventTime), ReanimClock::EventScale) != 0;
 }
+
 //0x473BF0
 // GOTY @Patoke: 0x478310
 void Reanimation::PlayReanim(ReanimAction range, ReanimLoopType theLoopType, std::chrono::nanoseconds blendDuration, float theAnimRate)

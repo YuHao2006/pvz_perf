@@ -32,23 +32,34 @@ struct ToolButtons {
     int y;
 };
 
-constexpr ToolButtons LayoutTools(const std::array<bool, 10>& available,
-    const Frame& frame, bool treeOfWisdom, int fadeOffset, int arrowButtonWidth) {
-    ToolButtons positions{{}, frame.top + fadeOffset};
-    bool allUnlocked = true;
+// A hit test can stop at the first matching slot. Drawing consumes all positions.
+template<class Visit>
+constexpr void VisitToolPositions(const std::array<bool, 10>& available,
+    const Frame& frame, bool treeOfWisdom, int arrowButtonWidth, Visit visit) {
+    int x = frame.left;
     for (int slot = 0; slot < 10; ++slot) {
-        if (slot != 8 && !available[slot])
-            allUnlocked = false;
+        if (slot != 8 && !available[slot]) {
+            x += 30;
+            break;
+        }
     }
-    int x = frame.left + (allUnlocked ? 0 : 30);
-    for (int slot = 0; slot < 10; ++slot) {
-        positions.x[slot] = x;
+    for (int slot = 0; slot < 9; ++slot) {
+        const int left = treeOfWisdom && slot == 8 ? frame.left + 30 : x;
+        if (!visit(slot, left))
+            return;
         if (available[slot])
             x += 70;
     }
-    if (treeOfWisdom)
-        positions.x[8] = frame.left + 30;
-    positions.x[9] = NextGardenX(frame, arrowButtonWidth);
+    visit(9, NextGardenX(frame, arrowButtonWidth));
+}
+
+constexpr ToolButtons LayoutTools(const std::array<bool, 10>& available,
+    const Frame& frame, bool treeOfWisdom, int fadeOffset, int arrowButtonWidth) {
+    ToolButtons positions{{}, frame.top + fadeOffset};
+    VisitToolPositions(available, frame, treeOfWisdom, arrowButtonWidth, [&](int slot, int x) {
+        positions.x[slot] = x;
+        return true;
+    });
     return positions;
 }
 

@@ -179,6 +179,7 @@ public:
     void                PlayFoley(FoleyType theFoleyType);
     void                StopFoley(FoleyType theFoleyType);
     bool                IsFoleyPlaying(FoleyType theFoleyType);
+    bool                HasFoleyInstances(FoleyType type) const { return mFoleyTypeData[type].mHead != 0; }
     void                GamePause(bool theEnteringPause);
     void                PlayFoleyPitch(FoleyType theFoleyType, float thePitch);
     void                CancelPausedFoley();

@@ -157,7 +157,7 @@ public:
 
 public:
 	void			GenerateActiveFontLayers();
-	void			DrawStringEx(Graphics* g, int theX, int theY, const SexyString& theString, const Color& theColor, RectList* theDrawnAreas, int* theWidth);
+	void			DrawStringEx(Graphics* g, int theX, int theY, std::string_view theString, const Color& theColor, RectList* theDrawnAreas, int* theWidth);
 
 public:
 	ImageFont(SexyAppBase* theSexyApp, const std::string& theFontDescFileName);
@@ -172,8 +172,8 @@ public:
 	
 	virtual int				CharWidth(SexyChar theChar);
 	virtual int				CharWidthKern(SexyChar theChar, SexyChar thePrevChar);
-	virtual int				StringWidth(const SexyString& theString);
-	virtual void			DrawString(Graphics* g, int theX, int theY, const SexyString& theString, const Color& theColor, const Rect& theClipRect);
+	virtual int				StringWidth(std::string_view theString);
+	virtual void			DrawString(Graphics* g, int theX, int theY, std::string_view theString, const Color& theColor, const Rect& theClipRect);
 
 	virtual _Font*			Duplicate();
 

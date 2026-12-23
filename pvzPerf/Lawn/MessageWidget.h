@@ -22,7 +22,7 @@ public:
 	long long					mDisplayDurationNs;							//+0x84
 	std::int64_t        mEndTimeNs; // INT64_MAX means an indefinite message.								//+0x88
 	MessageStyle		mMessageStyle;							//+0x8C
-	ReanimationID		mTextReanimID[MAX_MESSAGE_LENGTH];		//+0x90
+	ReanimationID		mTextReanimID;		//+0x90
 	ReanimationType		mReanimType;							//+0x290
 	long long					mSlideDurationNs;							//+0x294
 	SexyChar			mLabelNext[MAX_MESSAGE_LENGTH];			//+0x298
@@ -39,6 +39,6 @@ public:
 	/*inline*/ void		ClearLabel();
 	bool                IsBeingDisplayed();
 	/*inline*/ _Font*	GetFont();
-	void				DrawReanimatedText(Sexy::Graphics* g, Sexy::_Font* theFont, const Sexy::Color& theColor, float thePosY);
-	void				LayoutReanimText();
+	void				DrawReanimatedText(Sexy::Graphics* g, Sexy::_Font* theFont, const Sexy::Color& theColor, float thePosY, std::int64_t remainingNs);
+	void				StartWaveAnimation();
 };

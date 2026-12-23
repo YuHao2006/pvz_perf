@@ -30,6 +30,7 @@
 #include "graphics/AtlasDraw.h"
 #include "Sexy.TodLib/generated/SceneAtlasData.h"
 #include <algorithm>
+#include <array>
 
 namespace
 {
@@ -324,11 +325,12 @@ int SeedChooserScreen::PickFromWeightedArrayUsingSpecialRandSeed(TodWeightedArra
 void SeedChooserScreen::CrazyDavePickSeeds()
 {
 	TodWeightedArray aSeedArray[NUM_SEED_TYPES];
+	std::optional<bool> coffeePicked;
 	for (SeedType aSeedType = SEED_PEASHOOTER; aSeedType < NUM_SEEDS_IN_CHOOSER; aSeedType = (SeedType)(aSeedType + 1))
 	{
 		aSeedArray[aSeedType].mItem = aSeedType;
 		if ((aSeedType == SEED_GATLINGPEA && !mApp->mPlayerInfo->mPurchases[STORE_ITEM_PLANT_GATLINGPEA]) || !mApp->SeedTypeAvailable(aSeedType) ||
-			SeedNotRecommendedToPick(aSeedType) || SeedNotAllowedToPick(aSeedType) || Plant::IsUpgrade(aSeedType) ||
+			SeedNotAllowedToPick(aSeedType) || Plant::IsUpgrade(aSeedType) || SeedNotRecommendedToPick(aSeedType, coffeePicked) ||
 			aSeedType == SEED_IMITATER || aSeedType == SEED_UMBRELLA || aSeedType == SEED_BLOVER)
 		{
 			aSeedArray[aSeedType].mWeight = 0;
@@ -419,10 +421,21 @@ SeedChooserScreen::~SeedChooserScreen()
 //0x4845E0
 unsigned int SeedChooserScreen::SeedNotRecommendedToPick(SeedType theSeedType)
 {
-	uint aRecFlags = mBoard->SeedNotRecommendedForLevel(theSeedType);
-	if (TestBit(aRecFlags, NOT_RECOMMENDED_NOCTURNAL) && PickedPlantType(SEED_INSTANT_COFFEE))
-		SetBit(aRecFlags, NOT_RECOMMENDED_NOCTURNAL, false);
-	return aRecFlags;
+	std::optional<bool> coffeePicked;
+	return SeedNotRecommendedToPick(theSeedType, coffeePicked);
+}
+
+unsigned int SeedChooserScreen::SeedNotRecommendedToPick(SeedType theSeedType, std::optional<bool>& coffeePicked)
+{
+	uint flags = mBoard->SeedNotRecommendedForLevel(theSeedType);
+	if (TestBit(flags, NOT_RECOMMENDED_NOCTURNAL))
+	{
+		if (!coffeePicked.has_value())
+			coffeePicked = PickedPlantType(SEED_INSTANT_COFFEE);
+		if (*coffeePicked)
+			SetBit(flags, NOT_RECOMMENDED_NOCTURNAL, false);
+	}
+	return flags;
 }
 
 //0x484620
@@ -435,7 +448,7 @@ bool SeedChooserScreen::SeedNotAllowedToPick(SeedType theSeedType)
 //0x484640
 bool SeedChooserScreen::SeedNotAllowedDuringTrial(SeedType theSeedType)
 {
-	return mApp->IsTrialStageLocked() && (theSeedType == SEED_SQUASH || theSeedType == SEED_THREEPEATER);
+	return (theSeedType == SEED_SQUASH || theSeedType == SEED_THREEPEATER) && mApp->IsTrialStageLocked();
 }
 
 void SeedChooserScreen::MovePanel(float y)
@@ -462,7 +475,19 @@ void SeedChooserScreen::Draw(Graphics* g)
     const TextureSource panel{DesktopUIAtlas::Texture,0};
     const auto& images = DesktopUIAtlas::Images;
     Sexy::DrawAtlasImage(g,panel,images[size_t(DesktopUIAtlas::Sprite::SEEDCHOOSER_BACKGROUND)],offset,87);
-    if (mApp->SeedTypeAvailable(SEED_IMITATER))
+    std::array<bool, NUM_SEEDS_IN_CHOOSER> available;
+    std::array<bool, SEEDBANK_MAX> occupied{};
+    std::optional<bool> coffeePicked;
+    for (int i = 0; i < NUM_SEEDS_IN_CHOOSER; ++i)
+    {
+        available[i] = mApp->SeedTypeAvailable(static_cast<SeedType>(i));
+        const auto& seed = mChosenSeeds[i];
+        if (seed.mSeedState != SEED_IN_BANK)
+            continue;
+        if (available[i] && static_cast<unsigned>(seed.mSeedIndexInBank) < occupied.size())
+            occupied[seed.mSeedIndexInBank] = true;
+    }
+    if (available[SEED_IMITATER])
         Sexy::DrawAtlasImage(g,panel,images[size_t(DesktopUIAtlas::Sprite::SEEDCHOOSER_IMITATERADDON)],459+offset,503);
     TodDrawString(g,gStr.CHOOSE_YOUR_PLANTS,229+offset,110,FONT_DWARVENTODCRAFT18YELLOW,Color::White,DS_ALIGN_CENTER);
 
@@ -476,31 +501,22 @@ void SeedChooserScreen::Draw(Graphics* g)
 	int aNumSeeds = mCardCount;
 	for (SeedType aSeedShadow = SEED_PEASHOOTER; aSeedShadow < aNumSeeds; aSeedShadow = (SeedType)(aSeedShadow + 1))
 	{
+		if (aSeedShadow == SEED_IMITATER ||
+			(available[aSeedShadow] && mChosenSeeds[aSeedShadow].mSeedState == SEED_IN_CHOOSER))
+			continue;
+
 		int x, y;
 		GetSeedPositionInChooser(aSeedShadow, x, y);
-		if (aSeedShadow == SEED_IMITATER)
-		{
-			continue;
-		}
-
-		if (mApp->SeedTypeAvailable(aSeedShadow))
-		{
-			ChosenSeed& aChosenSeed = mChosenSeeds[aSeedShadow];
-			if (aChosenSeed.mSeedState != SEED_IN_CHOOSER)
-			{
-				DrawSeedPacket(list, x, y, aSeedShadow, SEED_NONE, 0, 55, true, false);
-			}
-		}
+		if (available[aSeedShadow])
+			DrawSeedPacket(list, x, y, aSeedShadow, SEED_NONE, 0, 55, true, false);
 		else
-		{
 			Sexy::DrawAtlasImage(list,panel,images[size_t(DesktopUIAtlas::Sprite::SEEDPACKETSILHOUETTE)],x,y);
-		}
 	}
 
 	int aNumSeedsInBank = mBoard->mSeedBank->mNumPackets;
 	for (int anIndex = 0; anIndex < aNumSeedsInBank; anIndex++)
 	{
-		if (FindSeedInBank(anIndex) == SEED_NONE)
+		if (!occupied[anIndex])
 		{
 			int x, y;
 			GetSeedPositionInBank(anIndex, x, y);
@@ -514,11 +530,11 @@ void SeedChooserScreen::Draw(Graphics* g)
 	{
 		ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
 		ChosenSeedState aSeedState = aChosenSeed.mSeedState;
-		if (mApp->SeedTypeAvailable(aSeedType) && aSeedState != SEED_FLYING_TO_BANK && aSeedState != SEED_FLYING_TO_CHOOSER && 
+		if (available[aSeedType] && aSeedState != SEED_FLYING_TO_BANK && aSeedState != SEED_FLYING_TO_CHOOSER &&
 			aSeedState != SEED_PACKET_HIDDEN && (aSeedState == SEED_IN_CHOOSER || mBoard->mCutScene->mSeedChoosing))
 		{
 			bool aGrayed = false;
-			if (((SeedNotRecommendedToPick(aSeedType) || SeedNotAllowedToPick(aSeedType)) && aSeedState == SEED_IN_CHOOSER) ||
+			if ((aSeedState == SEED_IN_CHOOSER && (SeedNotAllowedToPick(aSeedType) || SeedNotRecommendedToPick(aSeedType, coffeePicked))) ||
 				SeedNotAllowedDuringTrial(aSeedType))
 				aGrayed = true;
 			
@@ -541,16 +557,19 @@ void SeedChooserScreen::Draw(Graphics* g)
             SEED_IMITATER, SEED_NONE, 0, mImitaterButton->mDisabled ? 115 : 255,
             false, false);
     }
-	for (SeedType aSeedType = SEED_PEASHOOTER; aSeedType < NUM_SEEDS_IN_CHOOSER; aSeedType = (SeedType)(aSeedType + 1))
+	if (mSeedsInFlight > 0)
 	{
-		ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
-		ChosenSeedState aSeedState = aChosenSeed.mSeedState;
-		if (mApp->SeedTypeAvailable(aSeedType) && (aSeedState == SEED_FLYING_TO_BANK || aSeedState == SEED_FLYING_TO_CHOOSER))
+		for (SeedType aSeedType = SEED_PEASHOOTER; aSeedType < NUM_SEEDS_IN_CHOOSER; aSeedType = (SeedType)(aSeedType + 1))
 		{
-			const auto pos = ChosenSeedPosition(*this, aChosenSeed);
-			Graphics flying(*g);
-			flying.TranslateF(static_cast<float>(pos.mX), static_cast<float>(pos.mY));
-			DrawSeedPacket(&flying, 0, 0, aChosenSeed.mSeedType, aChosenSeed.mImitaterType, 0, 255, true, false);
+			ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
+			ChosenSeedState aSeedState = aChosenSeed.mSeedState;
+			if (available[aSeedType] && (aSeedState == SEED_FLYING_TO_BANK || aSeedState == SEED_FLYING_TO_CHOOSER))
+			{
+				const auto pos = ChosenSeedPosition(*this, aChosenSeed);
+				Graphics flying(*g);
+				flying.TranslateF(static_cast<float>(pos.mX), static_cast<float>(pos.mY));
+				DrawSeedPacket(&flying, 0, 0, aChosenSeed.mSeedType, aChosenSeed.mImitaterType, 0, 255, true, false);
+			}
 		}
 	}
 
@@ -650,10 +669,15 @@ void SeedChooserScreen::LandFlyingSeed(ChosenSeed& theChosenSeed)
 }
 
 //0x485040
-void SeedChooserScreen::UpdateCursor()
+void SeedChooserScreen::UpdateCursor(std::optional<SeedType> hover)
 {
 	if (mApp->GetDialogCount() || mBoard->mCutScene->IsInShovelTutorial()) return;
-	SeedType aMouseSeedType = SeedHitTest(mLastMouseX, mLastMouseY);
+	if (!mMouseVisible || mChooseState == CHOOSE_VIEW_LAWN)
+	{
+		mApp->SetCursor(CURSOR_POINTER);
+		return;
+	}
+	SeedType aMouseSeedType = hover ? *hover : SeedHitTest(mLastMouseX, mLastMouseY);
 	if (aMouseSeedType != SEED_NONE)
 	{
 		ChosenSeed& aMouseChosenSeed = mChosenSeeds[aMouseSeedType];
@@ -661,9 +685,9 @@ void SeedChooserScreen::UpdateCursor()
 			aMouseSeedType = SEED_NONE;
 	}
 
-	if (mMouseVisible && mChooseState != CHOOSE_VIEW_LAWN && ((aMouseSeedType != SEED_NONE && !SeedNotAllowedToPick(aMouseSeedType)) ||
+	if ((aMouseSeedType != SEED_NONE && !SeedNotAllowedToPick(aMouseSeedType)) ||
 		mRandomButton->IsMouseOver() || mViewLawnButton->IsMouseOver() || mAlmanacButton->IsMouseOver() || mImitaterButton->IsMouseOver() ||
-		mStoreButton->IsMouseOver() || mMenuButton->IsMouseOver() || mStartButton->IsMouseOver()))
+		mStoreButton->IsMouseOver() || mMenuButton->IsMouseOver() || mStartButton->IsMouseOver())
 		mApp->SetCursor(CURSOR_HAND);
 	else
 		mApp->SetCursor(CURSOR_POINTER);
@@ -688,23 +712,24 @@ void SeedChooserScreen::Update()
 
 	mToolTip->UpdateWarning(mWidgetTimeNs);
 
-	for (SeedType aSeedType = SEED_PEASHOOTER; aSeedType < NUM_SEEDS_IN_CHOOSER; aSeedType = (SeedType)(aSeedType + 1))
+	if (mSeedsInFlight > 0)
 	{
-		if (mApp->SeedTypeAvailable(aSeedType))
+		const auto now = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+		for (int i = 0; i < NUM_SEEDS_IN_CHOOSER; ++i)
 		{
-			ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
-			if (aChosenSeed.mSeedState == SEED_FLYING_TO_BANK || aChosenSeed.mSeedState == SEED_FLYING_TO_CHOOSER)
-			{
-				const auto aDurationNs = aChosenSeed.mTimeEndMotion - aChosenSeed.mTimeStartMotion;
-				const auto aElapsedNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs - aChosenSeed.mTimeStartMotion;
-				const auto aCurveTimeNs = static_cast<std::int64_t>(std::min(aElapsedNs, aDurationNs));
-				aChosenSeed.mX = TodAnimateCurveNs(0, static_cast<std::int64_t>(aDurationNs), aCurveTimeNs, aChosenSeed.mStartX, aChosenSeed.mEndX, Curves::EaseInOut);
-				aChosenSeed.mY = TodAnimateCurveNs(0, static_cast<std::int64_t>(aDurationNs), aCurveTimeNs, aChosenSeed.mStartY, aChosenSeed.mEndY, Curves::EaseInOut);
-				if (aElapsedNs >= aDurationNs)
-				{
-					LandFlyingSeed(aChosenSeed);
-				}
-			}
+			auto& seed = mChosenSeeds[i];
+			if (seed.mSeedState != SEED_FLYING_TO_BANK && seed.mSeedState != SEED_FLYING_TO_CHOOSER)
+				continue;
+			if (!mApp->SeedTypeAvailable(static_cast<SeedType>(i)))
+				continue;
+
+			const auto duration = seed.mTimeEndMotion - seed.mTimeStartMotion;
+			const auto elapsed = now - seed.mTimeStartMotion;
+			const auto time = static_cast<std::int64_t>(std::min(elapsed, duration));
+			seed.mX = TodAnimateCurveNs(0, duration, time, seed.mStartX, seed.mEndX, Curves::EaseInOut);
+			seed.mY = TodAnimateCurveNs(0, duration, time, seed.mStartY, seed.mEndY, Curves::EaseInOut);
+			if (elapsed >= duration)
+				LandFlyingSeed(seed);
 		}
 	}
 
@@ -716,13 +741,13 @@ void SeedChooserScreen::Update()
 	mStoreButton->Update();
 	mMenuButton->Update();
 	mBoard->mCutScene->UpdateSeedChooserCamera();
-	ShowToolTip();
+	const auto hover = ShowToolTip();
 	if (mApp->mGameScene == SCENE_LEVEL_INTRO && mBoard->mCutScene->mSeedChoosing)
 	{
 		// Resolve the hit and label after the final camera and button positions.
 		mBoard->UpdateToolTip();
 	}
-	UpdateCursor();
+	UpdateCursor(hover);
 	MarkDirty();
 }
 
@@ -765,8 +790,12 @@ bool SeedChooserScreen::FlyersAreComming()
 bool SeedChooserScreen::FlyProtectionCurrentlyPlanted()
 {
 	Plant* aPlant = nullptr;
-	for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
+	for (unsigned poolSlot = 0; poolSlot < mBoard->mPlants.AllocationEnd(); ++poolSlot)
 	{
+		if (!mBoard->mPlants.IsAllocated(poolSlot))
+			continue;
+		aPlant = &mBoard->mPlants[poolSlot];
+		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 		if (aPlant->mSeedType == SEED_CATTAIL || aPlant->mSeedType == SEED_CACTUS)
 		{
 			return true;
@@ -969,14 +998,15 @@ SeedType SeedChooserScreen::SeedHitTest(int x, int y)
 {
 	if (mMouseVisible)
 	{
+		const bool insideList = (!mBoard->mLandscapeHud && mCardScroll.position == 0) || CardViewport().Contains(x, y);
 		for (SeedType aSeedType = SEED_PEASHOOTER; aSeedType < NUM_SEEDS_IN_CHOOSER; aSeedType = (SeedType)(aSeedType + 1))
 		{
 			ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
-			if (!mApp->SeedTypeAvailable(aSeedType) || aChosenSeed.mSeedState == SEED_PACKET_HIDDEN) continue;
-			if((mBoard->mLandscapeHud||mCardScroll.position!=0) && aChosenSeed.mSeedState==SEED_IN_CHOOSER &&
-               !CardViewport().Contains(x,y)) continue;
+			if (aChosenSeed.mSeedState == SEED_PACKET_HIDDEN) continue;
+			if (!insideList && aChosenSeed.mSeedState == SEED_IN_CHOOSER) continue;
             const auto pos = ChosenSeedPosition(*this, aChosenSeed);
-            if (Rect(FloatRoundToInt(pos.mX), FloatRoundToInt(pos.mY), SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT).Contains(x, y)) return aSeedType;
+            if (Rect(FloatRoundToInt(pos.mX), FloatRoundToInt(pos.mY), SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT).Contains(x, y) &&
+                mApp->SeedTypeAvailable(aSeedType)) return aSeedType;
 		}
 	}
 	return SEED_NONE;
@@ -987,11 +1017,9 @@ SeedType SeedChooserScreen::FindSeedInBank(int theIndexInBank)
 {
 	for (SeedType aSeedType = SEED_PEASHOOTER; aSeedType < NUM_SEEDS_IN_CHOOSER; aSeedType = (SeedType)(aSeedType + 1))
 	{
-		if (mApp->SeedTypeAvailable(aSeedType))
-		{
-			ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
-			if (aChosenSeed.mSeedState == SEED_IN_BANK && aChosenSeed.mSeedIndexInBank == theIndexInBank) return aSeedType;
-		}
+		const auto& seed = mChosenSeeds[aSeedType];
+		if (seed.mSeedState == SEED_IN_BANK && seed.mSeedIndexInBank == theIndexInBank && mApp->SeedTypeAvailable(aSeedType))
+			return aSeedType;
 	}
 	return SEED_NONE;
 }
@@ -1040,7 +1068,7 @@ void SeedChooserScreen::ClickedSeedInBank(ChosenSeed& theChosenSeed)
 	theChosenSeed.mSeedIndexInBank = 0;
 	mSeedsInBank--;
 	mSeedsInFlight++;
-	mToolTip->mVisible = false;
+	mToolTip->Hide();
 	mToolTipSeed = SEED_NONE;
 	EnableStartButton(false);
 	mApp->PlaySample(Sexy::SOUND_TAP);
@@ -1063,7 +1091,7 @@ void SeedChooserScreen::ClickedSeedInChooser(ChosenSeed& theChosenSeed)
 	mSeedsInFlight++;
 	mSeedsInBank++;
 
-	mToolTip->mVisible = false;
+	mToolTip->Hide();
 	mToolTipSeed = SEED_NONE;
 	mApp->PlaySample(Sexy::SOUND_TAP);
 	if (mSeedsInBank == mBoard->mSeedBank->mNumPackets)
@@ -1071,76 +1099,67 @@ void SeedChooserScreen::ClickedSeedInChooser(ChosenSeed& theChosenSeed)
 }
 
 //0x486150
-void SeedChooserScreen::ShowToolTip()
+std::optional<SeedType> SeedChooserScreen::ShowToolTip()
 {
 	if (mBoard->mLandscapeHud || !mApp->mWidgetManager->mMouseIn || !mApp->mActive || mApp->GetDialogCount() > 0 || mChooseState == CHOOSE_VIEW_LAWN)
 	{
-		mToolTip->mVisible = false;
+		mToolTip->Hide();
 		mToolTipSeed = SEED_NONE;
 	}
 	else if (mSeedsInFlight <= 0)
 	{
 		if (mImitaterButton->IsMouseOver() && mMouseVisible)
 		{
-			mToolTip->SetLabel(Plant::GetToolTip(SEED_IMITATER));
-			mToolTip->SetTitle(Plant::GetNameString(SEED_IMITATER));
-			mToolTip->SetWarningText((""));
+			mToolTipSeed = SEED_NONE;
+			mToolTip->Show(Plant::GetToolTip(SEED_IMITATER), EntityPlantName(SEED_IMITATER));
 			mToolTip->mX = (SEED_PACKET_WIDTH - mToolTip->mWidth) / 2 + mImitaterButton->mX;
 			mToolTip->mY = mImitaterButton->mY - mToolTip->mHeight;
-			mToolTip->mVisible = true;
 		}
 		else
 		{
 			SeedType aSeedType = SeedHitTest(mLastMouseX, mLastMouseY);
 			if (aSeedType == SEED_NONE)
 			{
-				mToolTip->mVisible = false;
+				mToolTip->Hide();
 				mToolTipSeed = SEED_NONE;
 			}
 			else if (aSeedType != mToolTipSeed)
 			{
-				mToolTip->mVisible = false;
-				mToolTipSeed = SEED_NONE;
+				std::string_view warning;
 				ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
-				uint aRecFlags = SeedNotRecommendedToPick(aSeedType);
 				if (SeedNotAllowedToPick(aSeedType))
 				{
-					mToolTip->SetWarningText(gStr.NOT_ALLOWED_ON_THIS_LEVEL);
+					warning = gStr.NOT_ALLOWED_ON_THIS_LEVEL;
 				}
 				else if (SeedNotAllowedDuringTrial(aSeedType))
 				{
-					mToolTip->SetWarningText(gStr.FULL_VERSION_ONLY);
+					warning = gStr.FULL_VERSION_ONLY;
 				}
 				else if (aChosenSeed.mSeedState == SEED_IN_BANK && aChosenSeed.mCrazyDavePicked)
 				{
-					mToolTip->SetWarningText(gStr.CRAZY_DAVE_WANTS);
+					warning = gStr.CRAZY_DAVE_WANTS;
 				}
-				else if (aRecFlags != 0U)
+				else if (const auto aRecFlags = SeedNotRecommendedToPick(aSeedType))
 				{
 					if (TestBit(aRecFlags, NOT_RECOMMENDED_NOCTURNAL))
 					{
-						mToolTip->SetWarningText(gStr.NOCTURNAL_WARNING);
+						warning = gStr.NOCTURNAL_WARNING;
 					}
 					else
 					{
 						// @Patoke: fix local name
-						mToolTip->SetWarningText(gStr.NOT_RECOMMENDED_FOR_LEVEL);
+						warning = gStr.NOT_RECOMMENDED_FOR_LEVEL;
 					}
-				}
-				else
-				{
-					mToolTip->SetWarningText((""));
 				}
 
 				if (aSeedType == SEED_IMITATER)
 				{
-					mToolTip->SetTitle(Plant::GetNameString(aSeedType, aChosenSeed.mImitaterType));
-					mToolTip->SetLabel(Plant::GetToolTip(aChosenSeed.mImitaterType));
+					mToolTip->Show(Plant::GetToolTip(aChosenSeed.mImitaterType),
+						Plant::GetNameString(aSeedType, aChosenSeed.mImitaterType), warning);
 				}
 				else
 				{
-					mToolTip->SetTitle(Plant::GetNameString(aSeedType, SEED_NONE));
-					mToolTip->SetLabel(Plant::GetToolTip(aSeedType));
+					mToolTip->Show(Plant::GetToolTip(aSeedType), EntityPlantName(aSeedType), warning);
 				}
 			}
 			if (aSeedType != SEED_NONE)
@@ -1161,11 +1180,13 @@ void SeedChooserScreen::ShowToolTip()
 					mApp->mScreenBounds.mX - mX,
 					mApp->mScreenBounds.mX + mApp->mScreenBounds.mWidth - mX - mToolTip->mWidth);
 				mToolTip->mY = aSeedY + SEED_PACKET_HEIGHT;
-				mToolTip->mVisible = true;
 				mToolTipSeed = aSeedType;
 			}
+			return aSeedType;
 		}
 	}
+	// The cursor may still need a hit when the tooltip is suppressed.
+	return std::nullopt;
 }
 
 //0x486600
@@ -1323,18 +1344,13 @@ void SeedChooserScreen::MouseDown(int x, int y, int theClickCount)
 //0x486CE0
 bool SeedChooserScreen::PickedPlantType(SeedType theSeedType)
 {
-	for (SeedType aSeedType = SEED_PEASHOOTER; aSeedType < NUM_SEEDS_IN_CHOOSER; aSeedType = (SeedType)(aSeedType + 1))
-	{
-		ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
-		if (aChosenSeed.mSeedState == SEED_IN_BANK)
-		{
-			if (aChosenSeed.mSeedType == theSeedType || (aChosenSeed.mSeedType == SEED_IMITATER && aChosenSeed.mImitaterType == theSeedType))
-			{
-				return true;
-			}
-		}
-	}
-	return false;
+	// The chooser is indexed by seed type. A copy occupies the imitater's own slot.
+	if (static_cast<unsigned>(theSeedType) < NUM_SEEDS_IN_CHOOSER &&
+		mChosenSeeds[theSeedType].mSeedState == SEED_IN_BANK)
+		return true;
+
+	const auto& imitater = mChosenSeeds[SEED_IMITATER];
+	return imitater.mSeedState == SEED_IN_BANK && imitater.mImitaterType == theSeedType;
 }
 
 //0x486D20

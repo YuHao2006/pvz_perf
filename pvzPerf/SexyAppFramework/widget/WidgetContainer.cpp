@@ -118,12 +118,15 @@ Widget* WidgetContainer::GetWidgetAtHelper(int x, int y, int theFlags, bool* fou
 		{
 			if (aWidget->mVisible)
 			{
-				bool childFound;
-				Widget* aCheckWidget = aWidget->GetWidgetAtHelper(x - aWidget->mX, y - aWidget->mY, aCurFlags, &childFound, theWidgetX, theWidgetY);
-				if ((aCheckWidget != NULL) || (childFound))
-				{									
-					*found = true;					
-					return aCheckWidget;
+				if (!aWidget->mWidgets.empty())
+				{
+					bool childFound;
+					Widget* child = aWidget->GetWidgetAtHelper(x - aWidget->mX, y - aWidget->mY, aCurFlags, &childFound, theWidgetX, theWidgetY);
+					if (child || childFound)
+					{
+						*found = true;
+						return child;
+					}
 				}
 
 				if ((aWidget->mMouseVisible) && (aWidget->GetInsetRect().Contains(x, y)))

@@ -1,4 +1,5 @@
 #pragma once
+#include <string_view>
 #include "Common.h"
 #include "misc/Rect.h"
 #include "Color.h"
@@ -85,7 +86,7 @@ public:
 	void					DrawRect(const Rect& theRect);
 	void					ClearRect(int theX, int theY, int theWidth, int theHeight);	
 	void					ClearRect(const Rect& theRect);
-	void					DrawString(const SexyString& theString, int theX, int theY);
+	void					DrawString(std::string_view theString, int theX, int theY);
 	
 private:
 	bool DrawLineClipHelper(double* theStartX, double* theStartY, double* theEndX, double* theEndY);
@@ -131,7 +132,7 @@ public:
 	// In progress: Only affects DrawImage
 	void					SetScale(float theScaleX, float theScaleY, float theOrigX, float theOrigY);
 
-	int						StringWidth(const SexyString& theString);
+	int						StringWidth(std::string_view theString);
 	void					DrawImageBox(const Rect& theDest, Image* theComponentImage);
 	void					DrawImageBox(const Rect& theSrc, const Rect& theDest, Image* theComponentImage);
 	void DrawImageBox(const TextureRegion& source, const Rect& destination, Image* image);

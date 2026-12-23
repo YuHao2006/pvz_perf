@@ -195,12 +195,16 @@ void ZenGarden::DrawPottedPlant(std::int64_t nowNs, Graphics* g, float x, float 
     Plant::DrawSeedType(&aPottedPlantG, aSeedType, SeedType::SEED_NONE, aPlantVariation, x + aOffsetX, y + aOffsetY);
 }
 
-void ZenGarden::PlantSetLaunchCounter(Plant* thePlant)
+static std::int64_t ProductionAgeNs(const PottedPlant& plant, long long now, bool chocolate)
 {
-    PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
-    const uint64_t aElapsedSeconds = mFrameTime > aPottedPlant->mLastNeedFulfilledTime && !PlantHighOnChocolate(aPottedPlant)
-        ? static_cast<uint64_t>(mFrameTime) - static_cast<uint64_t>(aPottedPlant->mLastNeedFulfilledTime) : 0;
-    const int64_t aAgeNs = static_cast<int64_t>(aElapsedSeconds > 1800 ? 1800 : aElapsedSeconds) * 1'000'000'000LL;
+    if (chocolate || now <= plant.mLastNeedFulfilledTime)
+        return 0;
+    const auto seconds = static_cast<std::uint64_t>(now) - static_cast<std::uint64_t>(plant.mLastNeedFulfilledTime);
+    return static_cast<std::int64_t>(std::min<std::uint64_t>(seconds, 1800)) * 1'000'000'000LL;
+}
+
+void ZenGarden::PlantSetLaunchCounter(Plant* thePlant, std::int64_t aAgeNs)
+{
     int aCounterMax = TodAnimateCurveNs(300'000'000'000LL, 1'800'000'000'000LL, aAgeNs, 3000, 15000, Curves::Linear);
     thePlant->mZenProductionCountdown.Arm(mBoard->mLevelTimeNs, RandRangeInt(1800, aCounterMax));
 }
@@ -272,8 +276,8 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
         aPlantReanim->UpdateAt(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs);
     }
 
-    PlantSetLaunchCounter(aPlant);
-    UpdatePlantEffectState(aPlant);
+    PlantSetLaunchCounter(aPlant, ProductionAgeNs(*aPottedPlant, mFrameTime, PlantHighOnChocolate(aPottedPlant)));
+    UpdatePlantEffectState(aPlant, aPottedPlant, WasPlantNeedFulfilledToday(aPottedPlant));
     return aPlant;
 }
 
@@ -361,10 +365,16 @@ bool ZenGarden::IsZenGardenFull(bool theIncludeDroppedPresents)
         return false;
 
     Pickup* coin = nullptr;
-    for (unsigned poolCursor = 0; board->mPickups.IterateLive(poolCursor, coin); )
+    for (unsigned poolSlot = 0; poolSlot < board->mPickups.AllocationEnd(); ++poolSlot)
+    {
+        if (!board->mPickups.IsAllocated(poolSlot))
+            continue;
+        coin = &board->mPickups[poolSlot];
+        if (board->IsPickupDeadAt(poolSlot)) continue;
         if (Pickup::HasGift(coin->mType) && !coin->mIsBeingCollected &&
             ++occupied == GARDEN_GIFT_CAPACITY)
             return true;
+    }
     return false;
 }
 
@@ -555,7 +565,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
     {
 		Plant* aSellPlant = mBoard->mPlants.DataArrayTryToGet(
 			static_cast<unsigned int>(aPlantID));
-		if (aSellPlant == nullptr || aSellPlant->mDead ||
+		if (aSellPlant == nullptr || aSellPlant->IsDead() ||
 			aSellPlant->mPottedPlantIndex != aSaleIndex ||
 			aSellPlant->mPottedPlantIndex < 0 ||
 			aSellPlant->mPottedPlantIndex >= mApp->mPlayerInfo->mNumPottedPlants)
@@ -573,10 +583,13 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
 				aNumPlantsAfterThis * sizeof(PottedPlant));
 
             Plant* aUpdatePlant = nullptr;
-            for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aUpdatePlant); )
+            for (unsigned poolSlot = 0; poolSlot < mBoard->mPlants.AllocationEnd(); ++poolSlot)
             {
-				if (!aUpdatePlant->mDead &&
-					aUpdatePlant->mPottedPlantIndex > aSellPlant->mPottedPlantIndex)
+                if (!mBoard->mPlants.IsAllocated(poolSlot))
+                    continue;
+                aUpdatePlant = &mBoard->mPlants[poolSlot];
+                if (mBoard->IsPlantDeadAt(poolSlot)) continue;
+				if (aUpdatePlant->mPottedPlantIndex > aSellPlant->mPottedPlantIndex)
                 {
                     aUpdatePlant->mPottedPlantIndex--;
                 }
@@ -747,18 +760,17 @@ void ZenGarden::PlantWatered(Plant* thePlant)
 }
 
 //0x51E560
-void ZenGarden::UpdatePlantEffectState(Plant* thePlant)
+void ZenGarden::UpdatePlantEffectState(Plant* thePlant, PottedPlant* aPottedPlant, bool fulfilledToday)
 {
-    PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
     PlantState aOriginalState = thePlant->mState;
-    PottedPlantNeed aPlantNeed = GetPlantsNeed(aPottedPlant);
+    PottedPlantNeed aPlantNeed = GetPlantsNeed(aPottedPlant, fulfilledToday);
     if (aPlantNeed == PottedPlantNeed::PLANTNEED_WATER)
     {
         thePlant->mState = PlantState::STATE_NOTREADY;
     }
     else if (aPlantNeed == PottedPlantNeed::PLANTNEED_NONE)
     {
-        if (WasPlantNeedFulfilledToday(aPottedPlant))
+        if (fulfilledToday)
         {
             thePlant->mState = PlantState::STATE_ZEN_GARDEN_HAPPY;
         }
@@ -880,12 +892,18 @@ bool ZenGarden::PlantShouldRefreshNeed(PottedPlant* thePottedPlant)
 // GOTY @Patoke: 0x5292A0
 void ZenGarden::RefreshPlantNeeds(PottedPlant* thePottedPlant)
 {
-    if (thePottedPlant->mPlantAge != PottedPlantAge::PLANTAGE_FULL || !PlantShouldRefreshNeed(thePottedPlant))
-    {
+    if (thePottedPlant->mPlantAge != PottedPlantAge::PLANTAGE_FULL)
         return;
-    }
 
-    if (Plant::IsAquatic(thePottedPlant->mSeedType))
+    const bool aquatic = Plant::IsAquatic(thePottedPlant->mSeedType);
+    // Land plants retain the old watering time after reset. Water plants roll a new need.
+    if (!aquatic && thePottedPlant->mTimesFed == 0 && thePottedPlant->mPlantNeed == PLANTNEED_NONE &&
+        thePottedPlant->mLastWateredTime >= 0)
+        return;
+    if (!PlantShouldRefreshNeed(thePottedPlant))
+        return;
+
+    if (aquatic)
     {
 		thePottedPlant->mLastWateredTime = mFrameTime;
         thePottedPlant->mPlantNeed = (PottedPlantNeed)RandRangeInt((int)PottedPlantNeed::PLANTNEED_BUGSPRAY, (int)PottedPlantNeed::PLANTNEED_PHONOGRAPH);
@@ -931,7 +949,7 @@ bool ZenGarden::WasPlantFertilizedInLastHour(PottedPlant* thePottedPlant)
 }
 
 //0x51EA30
-PottedPlantNeed ZenGarden::GetPlantsNeed(PottedPlant* thePottedPlant)
+PottedPlantNeed ZenGarden::GetPlantsNeed(PottedPlant* thePottedPlant, std::optional<bool> fulfilledToday)
 {
     if (thePottedPlant->mPlantAge != PottedPlantAge::PLANTAGE_SPROUT &&
         Plant::IsNocturnal(thePottedPlant->mSeedType) &&
@@ -948,7 +966,8 @@ PottedPlantNeed ZenGarden::GetPlantsNeed(PottedPlant* thePottedPlant)
     bool aTooLongSinceWatering = aNow - thePottedPlant->mLastWateredTime > 15;
     bool aTooShortSinceWatering = aNow - thePottedPlant->mLastWateredTime < 3;
 
-    if (WasPlantFertilizedInLastHour(thePottedPlant) || WasPlantNeedFulfilledToday(thePottedPlant))
+    if (WasPlantFertilizedInLastHour(thePottedPlant) ||
+        (fulfilledToday ? *fulfilledToday : WasPlantNeedFulfilledToday(thePottedPlant)))
     {
         return PottedPlantNeed::PLANTNEED_NONE;
     }
@@ -1004,8 +1023,12 @@ void ZenGarden::MouseDownWithFeedingTool(int x, int y, CursorType theCursorType)
     Plant* aPlantToFeed = nullptr;
     {
         Plant* aPlant = nullptr;
-        for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
+        for (unsigned poolSlot = 0; poolSlot < mBoard->mPlants.AllocationEnd(); ++poolSlot)
         {
+            if (!mBoard->mPlants.IsAllocated(poolSlot))
+                continue;
+            aPlant = &mBoard->mPlants[poolSlot];
+            if (mBoard->IsPlantDeadAt(poolSlot)) continue;
             if (aPlant->mHighlighted && aPlant->mPottedPlantIndex != -1)
             {
                 aPlantToFeed = aPlant;
@@ -1051,18 +1074,16 @@ void ZenGarden::MouseDownWithFeedingTool(int x, int y, CursorType theCursorType)
             {
                 aZenTool->mPosX = x;
                 aZenTool->mPosY = y;
-                Reanimation* aWateringCanReanim = mApp->AddReanimation(x, y, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_WATERINGCAN, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+                Reanimation* aWateringCanReanim = mApp->NewReanimationPtr(x, y, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_WATERINGCAN, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
                 aWateringCanReanim->PlayReanim(ReanimActions::ZenGarden_wateringcan::anim_water_area, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 8.0f * kGardenGridAnimationRateScale);
-                aWateringCanReanim->mReanimationHolder->TakeForOwner(*aWateringCanReanim);
                 aZenTool->mGridItemReanimID = mApp->ReanimationGetID(aWateringCanReanim);
                 aZenTool->mGridItemState = GridItemState::GRIDITEM_STATE_ZEN_TOOL_GOLD_WATERING_CAN;
                 mApp->PlayFoley(FoleyType::FOLEY_WATERING);
             }
             else
             {
-                Reanimation* aWateringCanReanim = mApp->AddReanimation((aPlantToFeed->mX) + 32, (aPlantToFeed->mY), BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_WATERINGCAN, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+                Reanimation* aWateringCanReanim = mApp->NewReanimationPtr((aPlantToFeed->mX) + 32, (aPlantToFeed->mY), BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_WATERINGCAN, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
                 aWateringCanReanim->PlayReanim(ReanimActions::ZenGarden_wateringcan::anim_water, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, aWateringCanReanim->mAnimRate * kGardenGridAnimationRateScale);
-                aWateringCanReanim->mReanimationHolder->TakeForOwner(*aWateringCanReanim);
                 aZenTool->mGridItemReanimID = mApp->ReanimationGetID(aWateringCanReanim);
                 // 1073 00529848: normal animation must feed only the target pot.
                 aZenTool->mGridItemState = GridItemState::GRIDITEM_STATE_ZEN_TOOL_WATERING_CAN;
@@ -1097,11 +1118,10 @@ void ZenGarden::MouseDownWithFeedingTool(int x, int y, CursorType theCursorType)
             if ((unsigned)aToolIndex < sizeof(kZenToolRows) / sizeof(kZenToolRows[0]))
             {
                 const auto& aRow = kZenToolRows[aToolIndex];
-                Reanimation* aToolReanim = mApp->AddReanimation((aPlantToFeed->mX) + aRow.mOffX, (aPlantToFeed->mY) + aRow.mOffY, BoardDrawPlacement::BeforeBackdrop(), aRow.mReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+                Reanimation* aToolReanim = mApp->NewReanimationPtr((aPlantToFeed->mX) + aRow.mOffX, (aPlantToFeed->mY) + aRow.mOffY, BoardDrawPlacement::BeforeBackdrop(), aRow.mReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
                 aToolReanim->ApplyRate((aRow.mAnimRate != 0.0f ?
                     aRow.mAnimRate : aToolReanim->mAnimRate) * kGardenGridAnimationRateScale);
                 aToolReanim->ChangeLoopType(aRow.mLoopType);
-                aToolReanim->mReanimationHolder->TakeForOwner(*aToolReanim);
                 aZenTool->mGridItemReanimID = mApp->ReanimationGetID(aToolReanim);
                 aZenTool->mGridItemState = aRow.mToolState;
                 mApp->PlayFoley(aRow.mFoley);
@@ -1133,9 +1153,13 @@ void ZenGarden::DoFeedingTool(int x, int y, GridItemState theToolType)
     if (theToolType == GridItemState::GRIDITEM_STATE_ZEN_TOOL_GOLD_WATERING_CAN)
     {
         Plant* aPlant = nullptr;
-        for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
+        for (unsigned poolSlot = 0; poolSlot < mBoard->mPlants.AllocationEnd(); ++poolSlot)
         {
-			if (aPlant->mDead || aPlant->mPottedPlantIndex < 0)
+            if (!mBoard->mPlants.IsAllocated(poolSlot))
+                continue;
+            aPlant = &mBoard->mPlants[poolSlot];
+            if (mBoard->IsPlantDeadAt(poolSlot)) continue;
+			if (aPlant->mPottedPlantIndex < 0)
 				continue;
             if (mBoard->IsPlantInGoldWateringCanRange(x, y, aPlant))
             {
@@ -1149,10 +1173,9 @@ void ZenGarden::DoFeedingTool(int x, int y, GridItemState theToolType)
         return;
     }
 
-    int aGridX = PixelToGridX(x, y);
-    int aGridY = PixelToGridY(x, y);
+    const auto [aGridX, aGridY] = PixelToGrid(x, y);
     Plant* aPlant = mBoard->GetTopPlantAt(aGridX, aGridY, PlantPriority::TOPPLANT_ZEN_TOOL_ORDER);
-	if (aPlant && !aPlant->mDead && aPlant->mPottedPlantIndex >= 0)
+	if (aPlant && !aPlant->IsDead() && aPlant->mPottedPlantIndex >= 0)
     {
         PottedPlant* aPottedPlant = PottedPlantFromIndex(aPlant->mPottedPlantIndex);
         PottedPlantNeed aNeed = GetPlantsNeed(aPottedPlant);
@@ -1421,10 +1444,9 @@ void ZenGarden::AddStinky()
     aStinky->mGoalY = aStinky->mPosY;
     // Stinky belongs to the garden's visual timeline, which survives board re-entry.
     const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    Reanimation* aReanimStinky = mApp->AddReanimation(aStinky->mPosX, aStinky->mPosY, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_STINKY, visualNowNs);
+    Reanimation* aReanimStinky = mApp->NewReanimationPtr(aStinky->mPosX, aStinky->mPosY, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_STINKY, visualNowNs);
     aReanimStinky->mOverlayMatrix.m00 = 0.8f;
     aReanimStinky->mOverlayMatrix.m11 = 0.8f;
-    aReanimStinky->mReanimationHolder->TakeForOwner(*aReanimStinky);
     aStinky->mGridItemReanimID = mApp->ReanimationGetID(aReanimStinky);
 
     if (pickInitialGoal)
@@ -1465,8 +1487,12 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
     float aCurWeight = 0.0f;
     {
         Pickup* aPickup = nullptr;
-        for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aPickup); )
+        for (unsigned poolSlot = 0; poolSlot < mBoard->mPickups.AllocationEnd(); ++poolSlot)
         {
+            if (!mBoard->mPickups.IsAllocated(poolSlot))
+                continue;
+            aPickup = &mBoard->mPickups[poolSlot];
+            if (mBoard->IsPickupDeadAt(poolSlot)) continue;
             if (!aPickup->mIsBeingCollected && aPickup->mY == aPickup->mGroundY)
             {
                 float aWeight = Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mPosX, theStinky->mPosY);
@@ -1578,7 +1604,7 @@ void ZenGarden::StinkyFinishFallingAsleep(GridItem* theStinky, std::chrono::nano
     aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_out, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, blendDuration, 0.0f);
     aStinkyReanim->ApplyRate(0.0f);
 
-    Reanimation* aSleepingReanim = mApp->AddReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+    Reanimation* aSleepingReanim = mApp->NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
     aSleepingReanim->ApplyRate(3.0f * kGardenGridAnimationRateScale);
     aSleepingReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
     aStinkyReanim->AttachReanimToTrack(ReanimTrackId::shell, aSleepingReanim, 34.0f, 39.0f, 1);
@@ -1748,8 +1774,12 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
 
 
     Pickup* aPickup = nullptr;
-    for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aPickup); )
+    for (unsigned poolSlot = 0; poolSlot < mBoard->mPickups.AllocationEnd(); ++poolSlot)
     {
+        if (!mBoard->mPickups.IsAllocated(poolSlot))
+            continue;
+        aPickup = &mBoard->mPickups[poolSlot];
+        if (mBoard->IsPickupDeadAt(poolSlot)) continue;
         if (!aPickup->mIsBeingCollected && Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mPosX, theStinky->mPosY) < 20.0f)
         {
             aPickup->PlayCollectSound();
@@ -1944,18 +1974,29 @@ void ZenGarden::ZenGardenUpdate()
     UpdatePlantNeeds();
     {
         Plant* aPlant = nullptr;
-        for (unsigned poolCursor = 0; mBoard->mPlants.IterateLive(poolCursor, aPlant); )
+        for (unsigned poolSlot = 0; poolSlot < mBoard->mPlants.AllocationEnd(); ++poolSlot)
         {
-            if (aPlant->mPottedPlantIndex != -1)
+            if (!mBoard->mPlants.IsAllocated(poolSlot))
+                continue;
+            aPlant = &mBoard->mPlants[poolSlot];
+            if (!mBoard->IsPlantDeadAt(poolSlot))
             {
-                PottedPlantUpdate(aPlant);
+                if (aPlant->mPottedPlantIndex != -1)
+                {
+                    PottedPlantUpdate(aPlant);
+                }
             }
         }
     }
     {
         GridItem* aGridItem = nullptr;
-        for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
+        for (unsigned gridSlot = 0; gridSlot < mBoard->mGridItems.AllocationEnd(); ++gridSlot)
         {
+            if (!mBoard->mGridItems.IsAllocated(gridSlot))
+                continue;
+            aGridItem = &mBoard->mGridItems[gridSlot];
+            if (mBoard->IsGridItemDeadAt(gridSlot))
+                continue;
             if (aGridItem->mGridItemType == GridItemType::GRIDITEM_ZEN_TOOL)
             {
                 ZenToolUpdate(aGridItem);
@@ -1980,8 +2021,13 @@ void ZenGarden::ZenGardenUpdate()
 GridItem* ZenGarden::GetStinky()
 {
     GridItem* aGridItem = nullptr;
-    for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
+    for (unsigned gridSlot = 0; gridSlot < mBoard->mGridItems.AllocationEnd(); ++gridSlot)
     {
+        if (!mBoard->mGridItems.IsAllocated(gridSlot))
+            continue;
+        aGridItem = &mBoard->mGridItems[gridSlot];
+        if (mBoard->IsGridItemDeadAt(gridSlot))
+            continue;
         if (aGridItem->mGridItemType == GridItemType::GRIDITEM_STINKY)
         {
             return aGridItem;
@@ -1997,6 +2043,7 @@ void ZenGarden::GotoNextGarden()
     mBoard->ClearAdvice(AdviceType::ADVICE_NONE);
 	mApp->CrazyDaveDie();
     mBoard->mPlants.DataArrayFreeAll();
+    mBoard->mPendingPlants.Clear();
     mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
     mBoard->ClearPickups();
     mApp->mEffectSystem->EffectSystemFreeAll();
@@ -2097,8 +2144,7 @@ void ZenGarden::MouseDownWithFullWheelBarrow(int x, int y)
         return;
     }
 
-    int aGridX = mBoard->PixelToGridX(x, y);
-    int aGridY = mBoard->PixelToGridY(x, y);
+    const auto [aGridX, aGridY] = mBoard->PixelToGrid(x, y);
     if (aGridX == -1 || aGridY == -1 || mBoard->CanPlantAt(aGridX, aGridY, aPottedPlant->mSeedType) != PlantingReason::PLANTING_OK)
     {
         return;
@@ -2154,30 +2200,27 @@ std::span<const SpecialGridPlacement> ZenGarden::GetSpecialGridPlacements()
     }
 }
 
+Sexy::Point ZenGarden::PixelToGrid(int x, int y)
+{
+    for (const auto& grid : GetSpecialGridPlacements())
+    {
+        // Adjacent placements can share an edge. The first match wins on both axes.
+        if (x >= grid.mPixelX && x <= grid.mPixelX + 80 && y >= grid.mPixelY && y <= grid.mPixelY + 85)
+            return {grid.mGridX, grid.mGridY};
+    }
+    return {-1, -1};
+}
+
 //0x521350
 int ZenGarden::PixelToGridX(int theX, int theY)
 {
-    for (const SpecialGridPlacement& aGrid : GetSpecialGridPlacements())
-    {
-        if (theX >= aGrid.mPixelX && theX <= aGrid.mPixelX + 80 && theY >= aGrid.mPixelY && theY <= aGrid.mPixelY + 85)
-        {
-            return aGrid.mGridX;
-        }
-    }
-    return -1;
+    return PixelToGrid(theX, theY).mX;
 }
 
 //0x5213D0
 int ZenGarden::PixelToGridY(int theX, int theY)
 {
-    for (const SpecialGridPlacement& aGrid : GetSpecialGridPlacements())
-    {
-        if (theX >= aGrid.mPixelX && theX <= aGrid.mPixelX + 80 && theY >= aGrid.mPixelY && theY <= aGrid.mPixelY + 85)
-        {
-            return aGrid.mGridY;
-        }
-    }
-    return -1;
+    return PixelToGrid(theX, theY).mY;
 }
 
 //0x521450
@@ -2286,37 +2329,29 @@ bool ZenGarden::MouseDownZenGarden(int x, int y, int theClickCount, HitResult* t
     {
         WakeStinky();
     }
-    else if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_GLOVE)
+    else if (mBoard->mCursorObject->mCursorType == CURSOR_TYPE_GLOVE ||
+             mBoard->mCursorObject->mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE)
     {
-        if (mBoard->CanUseGameObject(GameObjectType::OBJECT_TYPE_WHEELBARROW))
+        if (mBoard->ZenToolAt(x, y) == OBJECT_TYPE_WHEELBARROW)
         {
-            Rect aButtonRect = mBoard->GetShovelButtonRect();
-            mBoard->GetZenButtonRect(GameObjectType::OBJECT_TYPE_WHEELBARROW, aButtonRect);
-
-            PottedPlant* aPottedPlant = GetPottedPlantInWheelbarrow();
-            if (aButtonRect.Contains(x, y) && aPottedPlant)
+            auto* cursor = mBoard->mCursorObject;
+            auto* potted = GetPottedPlantInWheelbarrow();
+            if (cursor->mCursorType == CURSOR_TYPE_GLOVE && potted)
             {
                 mBoard->ClearCursor();
-                mBoard->mCursorObject->mType = aPottedPlant->mSeedType;
-                mBoard->mCursorObject->mImitaterType = SeedType::SEED_NONE;
-                mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW;
+                cursor->mType = potted->mSeedType;
+                cursor->mImitaterType = SEED_NONE;
+                cursor->mCursorType = CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW;
                 return true;
             }
-        }
-    }
-    else if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE)
-    {
-        if (mBoard->CanUseGameObject(GameObjectType::OBJECT_TYPE_WHEELBARROW))
-        {
-            Rect aButtonRect = mBoard->GetShovelButtonRect();
-            mBoard->GetZenButtonRect(GameObjectType::OBJECT_TYPE_WHEELBARROW, aButtonRect);
-
-            Plant* aPlant = mBoard->mPlants.DataArrayTryToGet(mBoard->mCursorObject->mGlovePlantID);
-            if (aPlant && aButtonRect.Contains(x, y) && GetPottedPlantInWheelbarrow() == nullptr)
+            if (cursor->mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE && !potted)
             {
-                MouseDownWithEmptyWheelBarrow(aPlant);
-                mBoard->ClearCursor();
-                return true;
+                if (auto* plant = mBoard->mPlants.DataArrayTryToGet(cursor->mGlovePlantID))
+                {
+                    MouseDownWithEmptyWheelBarrow(plant);
+                    mBoard->ClearCursor();
+                    return true;
+                }
             }
         }
     }
@@ -2336,11 +2371,9 @@ bool ZenGarden::MouseDownZenGarden(int x, int y, int theClickCount, HitResult* t
 }
 
 //0x521AC0
-void ZenGarden::SetPlantAnimSpeed(Plant* thePlant)
+void ZenGarden::SetPlantAnimSpeed(Plant* thePlant, bool aPlantHighOnChocolate)
 {
     Reanimation* aBodyReanim = mApp->ReanimationGet(thePlant->mBodyReanimID);
-    PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
-    bool aPlantHighOnChocolate = PlantHighOnChocolate(aPottedPlant);
     bool aPlantAtHighRate = aBodyReanim->mAnimRate >= 25.0f;
     if (aPlantAtHighRate == aPlantHighOnChocolate)
     {
@@ -2391,11 +2424,11 @@ void ZenGarden::SetPlantAnimSpeed(Plant* thePlant)
 }
 
 //0x521D40
-void ZenGarden::PlantUpdateProduction(Plant* thePlant)
+void ZenGarden::PlantUpdateProduction(Plant* thePlant, PottedPlant* aPottedPlant)
 {
-    SetPlantAnimSpeed(thePlant);
-    PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
-    if (PlantHighOnChocolate(aPottedPlant))
+    const bool chocolate = PlantHighOnChocolate(aPottedPlant);
+    SetPlantAnimSpeed(thePlant, chocolate);
+    if (chocolate)
     {
         const auto step = static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
         auto& end = thePlant->mZenProductionCountdown.mEndNs;
@@ -2404,13 +2437,11 @@ void ZenGarden::PlantUpdateProduction(Plant* thePlant)
 
     if (thePlant->mZenProductionCountdown.Due(mBoard->mLevelTimeNs))
     {
-        PlantSetLaunchCounter(thePlant);
+        const auto aAgeNs = ProductionAgeNs(*aPottedPlant, mFrameTime, chocolate);
+        PlantSetLaunchCounter(thePlant, aAgeNs);
         mApp->PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
 
         int aPickupHit = Rand(1000);
-        const uint64_t aElapsedSeconds = mFrameTime > aPottedPlant->mLastNeedFulfilledTime && !PlantHighOnChocolate(aPottedPlant)
-            ? static_cast<uint64_t>(mFrameTime) - static_cast<uint64_t>(aPottedPlant->mLastNeedFulfilledTime) : 0;
-        const int64_t aAgeNs = static_cast<int64_t>(aElapsedSeconds > 1800 ? 1800 : aElapsedSeconds) * 1'000'000'000LL;
         aPickupHit += TodAnimateCurveNs(300'000'000'000LL, 1'800'000'000'000LL, aAgeNs, 0, 80, Curves::Linear);
         PickupType aPickupType = PickupType::PICKUP_SILVER;
         if (aPickupHit < 100)
@@ -2424,19 +2455,18 @@ void ZenGarden::PlantUpdateProduction(Plant* thePlant)
 //0x521E70
 void ZenGarden::PottedPlantUpdate(Plant* thePlant)
 {
-    PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
     if (thePlant->mIsAsleep)
     {
         thePlant->mZenProductionCountdown.Pause(mBoard->mLevelTimeNs, Sexy::gUpdateIntervalNs);
         return;
     }
-    if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_FULL && WasPlantNeedFulfilledToday(aPottedPlant))
-    {
-        PlantUpdateProduction(thePlant);
-    }
+    auto* potted = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
+    const bool fulfilledToday = WasPlantNeedFulfilledToday(potted);
+    if (potted->mPlantAge == PLANTAGE_FULL && fulfilledToday)
+        PlantUpdateProduction(thePlant, potted);
     else
         thePlant->mZenProductionCountdown.Pause(mBoard->mLevelTimeNs, Sexy::gUpdateIntervalNs);
-    UpdatePlantEffectState(thePlant);
+    UpdatePlantEffectState(thePlant, potted, fulfilledToday);
 }
 
 namespace
@@ -2592,8 +2622,13 @@ void ZenGarden::LeaveGarden()
     CancelPendingSale();
     {
         GridItem* aGridItem = nullptr;
-        for (GridItemCursor gridCursor; mBoard->IterateGridItems(gridCursor, aGridItem); )
+        for (unsigned gridSlot = 0; gridSlot < mBoard->mGridItems.AllocationEnd(); ++gridSlot)
         {
+            if (!mBoard->mGridItems.IsAllocated(gridSlot))
+                continue;
+            aGridItem = &mBoard->mGridItems[gridSlot];
+            if (mBoard->IsGridItemDeadAt(gridSlot))
+                continue;
             if (aGridItem->mGridItemType == GridItemType::GRIDITEM_ZEN_TOOL)
             {
                 DoFeedingTool(aGridItem->mPosX, aGridItem->mPosY, aGridItem->mGridItemState);
@@ -2609,8 +2644,12 @@ void ZenGarden::LeaveGarden()
     }
     {
         Pickup* aPickup = nullptr;
-        for (unsigned poolCursor = 0; mBoard->mPickups.IterateLive(poolCursor, aPickup); )
+        for (unsigned poolSlot = 0; poolSlot < mBoard->mPickups.AllocationEnd(); ++poolSlot)
         {
+            if (!mBoard->mPickups.IsAllocated(poolSlot))
+                continue;
+            aPickup = &mBoard->mPickups[poolSlot];
+            if (mBoard->IsPickupDeadAt(poolSlot)) continue;
             if (aPickup->mIsBeingCollected)
             {
                 aPickup->ScorePickup();

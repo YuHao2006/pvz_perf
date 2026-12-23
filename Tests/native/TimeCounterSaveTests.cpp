@@ -316,9 +316,9 @@ void CheckPoolRecordSizes()
     static_assert(std::is_integral_v<decltype(Reanimation::mStartTimeNs)>);
     static_assert(std::is_integral_v<decltype(Reanimation::mFramePeriodNs)>);
     static_assert(std::is_integral_v<decltype(Reanimation::mPeriodNs)>);
-    static_assert(PoolRecordBytes<Zombie> == 381);
-    static_assert(PoolRecordBytes<Reanimation> == 188);
-    static_assert(PoolRecordBytes<Plant> == 215);
+    static_assert(PoolRecordBytes<Zombie> == 380);
+    static_assert(PoolRecordBytes<Reanimation> == 187);
+    static_assert(PoolRecordBytes<Plant> == 214);
     static_assert(PoolRecordBytes<PottedPlant> == 80);
 }
 
@@ -337,7 +337,8 @@ void CheckMagnetPool()
         Require(gold.EnsureMagnetItems() && pool.Size() == plants.size() - 1 + Plant::MagnetRunSize,
             "One active gold batch did not fit beside a full lawn of magnet-shrooms");
         auto items = gold.MagnetItems();
-        Require(items.size() == 5 && items[4].mItemType == MAGNET_ITEM_NONE, "Stale fifth item after reuse");
+        Require(pool.DataArrayRun(gold.mMagnet.runID).size() == 5 && items.size() == 5 &&
+            items[4].mItemType == MAGNET_ITEM_NONE, "Gold run must construct five clean items");
         items[4].mItemType = MAGNET_ITEM_DIAMOND;
         auto& next = plants[(pass + 1) % plants.size()];
         next.ResetTypeState(SEED_GOLD_MAGNET, &pool);
@@ -401,8 +402,8 @@ void CheckPlantDeadlineSave()
         const auto id = pool.DataArrayGetID(&run.front());
         Require(record.size() == PoolRecordBytes<Plant> && V7SaveSchema::Read(record,4,4) == id,
             "Plant must store only the magnet head ID");
-        std::vector<unsigned char> block(MagnetBlockSize(pool));
-        WriteMagnetBlock(pool, block);
+        std::vector<unsigned char> block(MagnetBlockSize(pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}));
+        WriteMagnetBlock(pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}, block);
         restored.ClearTypeState();
         SavedOwners owners;
         Require(ReadMagnetBlock(block, &owners, nullptr) && owners.Claim(owners.magnets,id) &&
@@ -521,8 +522,8 @@ void CheckEpochClockProjection()
     MagnetPool savedPool;
     Plant plantRestored;
     ClearNativeObject(plantRestored);
-    std::vector<unsigned char> block(MagnetBlockSize(*plant.mMagnet.pool));
-    WriteMagnetBlock(*plant.mMagnet.pool, block);
+    std::vector<unsigned char> block(MagnetBlockSize(*plant.mMagnet.pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}));
+    WriteMagnetBlock(*plant.mMagnet.pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}, block);
     Require(ReadMagnetBlock(block,nullptr,&savedPool), "Magnet block failed");
     TransferPoolRecord(PoolFields<true>(plantWire.data(),plantWire.size()),plantRestored,nullptr,&savedPool);
     Require(plantRestored.mMagnet.startTimeNs == plant.mMagnet.startTimeNs &&
@@ -537,7 +538,7 @@ void CheckEpochClockProjection()
 
 void CheckMusicFloatSave()
 {
-    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 3);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 6);
     // Desktop recognizes historical v4 as an upgrade case, never as a corrupt
     // or current-format record. Android DFU is outside this header contract.
     {
@@ -648,6 +649,11 @@ int main()
     try
     {
         CheckRecord<Board>();
+        static_assert(RecordSize<Board>() == 2244);
+        Require(RecordOffset<Board>(22576 - 528) == 2160 &&
+            RecordOffset<Board>(22584 - 528) == 2168 &&
+            RecordOffset<Board>(22640 - 528) == 2236,
+            "Board draw clocks and counters no longer follow the active/inactive play times");
         CheckRecord<Zombie>();
         CheckRecord<Plant>();
         CheckRecord<Projectile>();

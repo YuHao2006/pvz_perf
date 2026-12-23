@@ -139,7 +139,12 @@ void PoolPlants(Board& board, int x, int y, PlantsOnLawn& output)
 {
     output = {};
     Plant* plant = nullptr;
-    for (unsigned poolCursor = 0; board.mPlants.IterateLive(poolCursor, plant); ) {
+    for (unsigned poolSlot = 0; poolSlot < board.mPlants.AllocationEnd(); ++poolSlot)
+    {
+        if (!board.mPlants.IsAllocated(poolSlot))
+            continue;
+        plant = &board.mPlants[poolSlot];
+        if (plant->IsDead()) continue;
         const SeedType type = plant->mSeedType;
         if (plant->mRow != y) continue;
         if (type == SEED_COBCANNON) { if (plant->mPlantCol < x - 1 || plant->mPlantCol > x) continue; }
@@ -191,19 +196,29 @@ int main()
         app.mEffectSystem->EffectSystemInitialize();
         auto* board = new Board(&app);
         for (int i = 0; i < 1024; ++i) {
-            auto* zombie = board->mZombies.DataArrayAlloc();
-            zombie->mRow = i % 6; zombie->mMindControlled = false; zombie->mZombieType = ZOMBIE_NORMAL; zombie->mDead = false;
+            auto* zombie = board->mZombies.DataArrayTryToGet(board->mZombies.DataArrayAlloc());
+            zombie->mRow = i % 6; zombie->mMindControlled = false; zombie->mZombieType = ZOMBIE_NORMAL;
         }
         board->RebuildZombieRowBucket();
         auto pool = [&] {
             unsigned long long hit = 0; Zombie* zombie = nullptr;
-            for (unsigned poolCursor = 0; board->mZombies.IterateLive(poolCursor, zombie); ) if (zombie->mRow == 3) ++hit;
+            for (unsigned poolSlot = 0; poolSlot < board->mZombies.AllocationEnd(); ++poolSlot)
+            {
+                if (!board->mZombies.IsAllocated(poolSlot))
+                    continue;
+                zombie = &board->mZombies[poolSlot];
+                if (zombie->IsDead()) continue;
+                if (zombie->mRow == 3) ++hit;
+            }
             return hit;
         };
         auto row = [&] {
             unsigned long long hit = 0;
-            for (const auto& zombie : board->mZombies.Indexed(board->NormalZombieSlotsInRow(3)))
+            for (const auto poolSlot : board->NormalZombieSlotsInRow(3))
+            {
+                const auto& zombie = board->mZombies[poolSlot];
                 if (zombie.mRow == 3) ++hit;
+            }
             return hit;
         };
         Require(pool() == 171 && pool() == row(), "Row candidates differ");
@@ -217,11 +232,11 @@ int main()
                 const int layer = type == 1 ? 0 : type == 2 ? 2 : type == 3 ? 3 : 1;
                 if (occupied[y][x][layer]) continue;
                 if (type == 4 && (x + 1 >= 9 || occupied[y][x+1][1])) continue;
-                auto* plant = board->mPlants.DataArrayAlloc();
+                auto* plant = board->mPlants.DataArrayTryToGet(board->mPlants.DataArrayAlloc());
                 plant->mRow = y; plant->mPlantCol = x;
                 const SeedType seeds[]{SEED_PEASHOOTER, SEED_FLOWERPOT, SEED_PUMPKINSHELL, SEED_INSTANT_COFFEE, SEED_COBCANNON};
                 plant->mSeedType = seeds[type]; plant->mImitaterType = SEED_NONE; plant->mIsOnBoard = true;
-                board->RegisterPlantCellBucket(plant);
+                board->RegisterPlantCellBucket(static_cast<PlantID>(board->mPlants.DataArrayGetID(plant)));
                 occupied[y][x][layer] = true;
                 if (type == 4) occupied[y][x+1][1] = true;
                 return;

@@ -9,6 +9,19 @@
 #include "GameConstants.h"
 #include "widget/WidgetManager.h"
 
+namespace
+{
+	constexpr int kCardColumns = 8;
+	constexpr int kCardPitchX = SEED_PACKET_WIDTH + 1;
+	constexpr int kCardPitchY = SEED_PACKET_HEIGHT + 1;
+	constexpr int kCardTop = 112;
+
+	constexpr int CardLeft(int dialogWidth)
+	{
+		return dialogWidth / 2 - 210;
+	}
+}
+
 //0x482B00
 ImitaterDialog::ImitaterDialog() : 
 	LawnDialog(gLawnApp, Dialogs::DIALOG_IMITATER, true, gStr.CHOOSE_SEED_TO_COPY, (""), gStr.DIALOG_BUTTON_OK, Dialog::BUTTONS_YES_NO)
@@ -32,25 +45,23 @@ ImitaterDialog::~ImitaterDialog()
 //0x482D30
 SeedType ImitaterDialog::SeedHitTest(int x, int y)
 {
-	for (SeedType aSeedType = (SeedType)0; aSeedType < SeedType::SEED_GATLINGPEA; aSeedType = (SeedType)(aSeedType + 1))
-	{
-		if (mApp->SeedTypeAvailable(aSeedType))
-		{
-			int aSeedX, aSeedY;
-			GetSeedPosition(aSeedType, aSeedX, aSeedY);
-			if (Rect(aSeedX, aSeedY, SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT).Contains(x, y))
-			{
-				return aSeedType;
-			}
-		}
-	}
-	return SeedType::SEED_NONE;
+	const int left = CardLeft(mWidth);
+	if (x < left || x >= left + kCardColumns * kCardPitchX || y < kCardTop)
+		return SEED_NONE;
+
+	const int dx = x - left;
+	const int dy = y - kCardTop;
+	const int index = (dy / kCardPitchY) * kCardColumns + dx / kCardPitchX;
+	if (index >= SEED_GATLINGPEA || dx % kCardPitchX >= SEED_PACKET_WIDTH || dy % kCardPitchY >= SEED_PACKET_HEIGHT)
+		return SEED_NONE;
+
+	const auto seed = static_cast<SeedType>(index);
+	return mApp->SeedTypeAvailable(seed) ? seed : SEED_NONE;
 }
 
 //0x482DD0
-void ImitaterDialog::UpdateCursor()
+void ImitaterDialog::UpdateCursor(SeedType aSeedType)
 {
-	SeedType aSeedType = SeedHitTest(mApp->mWidgetManager->mLastMouseX - mX, mApp->mWidgetManager->mLastMouseY - mY);
 	if (aSeedType != SeedType::SEED_NONE && !mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType))
 	{
 		mApp->SetCursor(CURSOR_HAND);
@@ -65,28 +76,30 @@ void ImitaterDialog::UpdateCursor()
 void ImitaterDialog::Update()
 {
 	LawnDialog::Update();
-	ShowToolTip();
-	UpdateCursor();
+	const SeedType aSeedType = SeedHitTest(mApp->mWidgetManager->mLastMouseX - mX, mApp->mWidgetManager->mLastMouseY - mY);
+	ShowToolTip(aSeedType);
+	UpdateCursor(aSeedType);
 }
 
 //0x482E70
 void ImitaterDialog::GetSeedPosition(int theIndex, int& x, int& y)
 {
-	x = (theIndex % 8) * (SEED_PACKET_WIDTH + 1) + mWidth / 2 - 210;
-	y = (theIndex / 8) * (SEED_PACKET_HEIGHT + 1) + 112;
+	x = CardLeft(mWidth) + (theIndex % kCardColumns) * kCardPitchX;
+	y = kCardTop + (theIndex / kCardColumns) * kCardPitchY;
 }
 
 //0x482EC0
 void ImitaterDialog::Draw(Graphics* g)
 {
 	LawnDialog::Draw(g);
+	std::optional<bool> coffeePicked;
 	for (SeedType aSeedType = (SeedType)0; aSeedType < SeedType::SEED_GATLINGPEA; aSeedType = (SeedType)(aSeedType + 1))
 	{
 		if (mApp->SeedTypeAvailable(aSeedType))
 		{
 			int aSeedX, aSeedY;
 			GetSeedPosition(aSeedType, aSeedX, aSeedY);
-			bool aGrayed = mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType) || mApp->mSeedChooserScreen->SeedNotRecommendedToPick(aSeedType);
+			bool aGrayed = mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType) || mApp->mSeedChooserScreen->SeedNotRecommendedToPick(aSeedType, coffeePicked);
 			DrawSeedPacket(g, aSeedX, aSeedY, SeedType::SEED_IMITATER, aSeedType, 0, aGrayed ? 115 : 255, true, false);
 		}
 	}
@@ -94,53 +107,44 @@ void ImitaterDialog::Draw(Graphics* g)
 }
 
 //0x483030
-void ImitaterDialog::ShowToolTip()
+void ImitaterDialog::ShowToolTip(SeedType aSeedType)
 {
 	if (!mApp->mWidgetManager->mMouseIn || !mApp->mActive)
 	{
-		mToolTip->mVisible = false;
+		mToolTip->Hide();
 		mToolTipSeed = SeedType::SEED_NONE;
 		return;
 	}
 	
-	SeedType aSeedType = SeedHitTest(mApp->mWidgetManager->mLastMouseX - mX, mApp->mWidgetManager->mLastMouseY - mY);
 	if (aSeedType == SeedType::SEED_NONE)
 	{
-		mToolTip->mVisible = false;
+		mToolTip->Hide();
 		mToolTipSeed = SeedType::SEED_NONE;
 	}
 	else if (aSeedType != mToolTipSeed)
 	{
-		mToolTip->mVisible = false;
-		mToolTipSeed = SeedType::SEED_NONE;
-		uint aRecFlags = mApp->mSeedChooserScreen->SeedNotRecommendedToPick(aSeedType);
+		std::string_view warning;
 		if (mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType))  // �������Я��
 		{
-			mToolTip->SetWarningText(gStr.NOT_ALLOWED_ON_THIS_LEVEL);
+			warning = gStr.NOT_ALLOWED_ON_THIS_LEVEL;
 		}
-		else if (aRecFlags)  // ������Ƽ�Я��
+		else if (const auto aRecFlags = mApp->mSeedChooserScreen->SeedNotRecommendedToPick(aSeedType))  // ������Ƽ�Я��
 		{
 			if (TestBit(aRecFlags, NotRecommend::NOT_RECOMMENDED_NOCTURNAL))
 			{
-				mToolTip->SetWarningText(gStr.NOCTURNAL_WARNING);
+				warning = gStr.NOCTURNAL_WARNING;
 			}
 			else
 			{
-				mToolTip->SetWarningText(gStr.NOT_RECOMMENDED_FOR_LEVEL);
+				warning = gStr.NOT_RECOMMENDED_FOR_LEVEL;
 			}
 		}
-		else
-		{
-			mToolTip->SetWarningText((""));
-		}
-		mToolTip->SetTitle(Plant::GetNameString(SeedType::SEED_IMITATER, aSeedType));
-		mToolTip->SetLabel(Plant::GetToolTip(aSeedType));
+		mToolTip->Show(Plant::GetToolTip(aSeedType), Plant::GetNameString(SeedType::SEED_IMITATER, aSeedType), warning);
 
 		int aSeedX, aSeedY;
 		GetSeedPosition(aSeedType, aSeedX, aSeedY);
 		mToolTip->mX = ((SEED_PACKET_WIDTH) - mToolTip->mWidth) / 2 + aSeedX;
 		mToolTip->mY = (SEED_PACKET_HEIGHT) + aSeedY;
-		mToolTip->mVisible = true;
 		mToolTipSeed = aSeedType;
 	}
 }

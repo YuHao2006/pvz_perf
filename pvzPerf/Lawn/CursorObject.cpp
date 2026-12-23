@@ -40,9 +40,8 @@ Reanimation& CursorObject::EnsureHammerAnimation()
         return *animation;
 
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_HAMMER, true);
-    Reanimation* animation = mApp->AddReanimation(-25.0f, 16.0f, BoardDrawPlacement::BeforeBackdrop(),
+    Reanimation* animation = mApp->NewReanimationPtr(-25.0f, 16.0f, BoardDrawPlacement::BeforeBackdrop(),
         ReanimationType::REANIM_HAMMER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-    animation->mReanimationHolder->TakeForOwner(*animation);
     animation->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
     animation->Seek(1000);
     mReanimCursorID = mApp->ReanimationGetID(animation);
@@ -287,8 +286,9 @@ void CursorPreview::Update(int x, int y)
     }
 
     SeedType aSeedType = mBoard->GetSeedTypeInCursor();
-    mGridX = mBoard->PlantingPixelToGridX(x, y, aSeedType);
-    mGridY = mBoard->PlantingPixelToGridY(x, y, aSeedType);
+    const auto cell = mBoard->PlantingPixelToGrid(x, y, aSeedType);
+    mGridX = cell.mX;
+    mGridY = cell.mY;
     if (mGridX >= 0 && mGridX < MAX_GRID_SIZE_X && mGridY >= 0 && mGridY < MAX_GRID_SIZE_Y)
     {
         bool aShow = false;

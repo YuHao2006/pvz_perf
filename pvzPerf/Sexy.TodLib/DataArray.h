@@ -25,8 +25,8 @@ enum
 	DATA_ARRAY_KEY_FIRST = 1
 };
 
-// Diagnostic identity only; keep the former pointer field's size and alignment.
-enum class DataArrayKind : std::uintptr_t
+// Diagnostic identity only. Stored alongside the generation counter.
+enum class DataArrayKind : std::uint16_t
 {
 	Unknown = 0,
 	Zombies = 1,
@@ -43,8 +43,6 @@ enum class DataArrayKind : std::uintptr_t
     MagnetItems = 12,
     GiftPlants = 13
 };
-static_assert(sizeof(DataArrayKind) == sizeof(const char*));
-static_assert(alignof(DataArrayKind) == alignof(const char*));
 
 template<unsigned Capacity, unsigned MaxRun>
 concept ValidDataArrayConfig = std::has_single_bit(MaxRun) && MaxRun <= Capacity &&
@@ -154,11 +152,9 @@ public:
 
 	// Exclusive end for a live head, order + 1 for a free head, zero elsewhere.
 	std::array<Index, Capacity> mEnd;
-	DataArrayKind mKind = DataArrayKind::Unknown;
 
-	void Initialize(auto& pool, DataArrayKind kind)
+	void Initialize(auto& pool)
 	{
-		mKind = kind;
 		mSingle = None;
 		mOrders = 0;
 		mHeads.fill(None);
@@ -188,6 +184,7 @@ public:
 			}
 			FlushSingle(pool);
 		}
+		TOD_ASSERT(std::has_single_bit(count));
 		const unsigned wanted = std::countr_zero(count);
 		const unsigned fits = mOrders & (~0U << wanted);
 		if (!fits)
@@ -254,23 +251,32 @@ public:
 			mSingle = static_cast<Index>(first);
 			return;
 		}
-		if (count <= MaxRun && std::has_single_bit(count) && !(first & (count - 1)))
+		if (std::has_single_bit(count) && !(first & (count - 1)))
+		{
 			ReleaseBlock(pool, first, std::countr_zero(count));
-		else
-			for (unsigned i = first; i < first + count; ++i)
-				ReleaseBlock(pool, i, 0);
+			return;
+		}
+		// Splits and unaligned restores can return part of a block.
+		while (count)
+		{
+			unsigned width = std::bit_floor((std::min)(count, MaxRun));
+			if (first)
+				width = (std::min)(width, first & (0u - first));
+			ReleaseBlock(pool, first, std::countr_zero(width));
+			first += width;
+			count -= width;
+		}
 	}
 };
 
-enum class PoolTrimPolicy
+template<unsigned Capacity>
+struct DataArrayFreeStack
 {
-	Original, // Traverse the historical allocation frontier.
-	ScanOnly, // Skip tail holes while preserving every recycled slot.
-	Compact   // Also discard the free tail below one quarter utilization by span.
+	unsigned count = 0; // Can reach 65536 even though each slot fits in 16 bits.
+	std::array<std::uint16_t, Capacity> slots;
 };
 
-template <typename T, unsigned Capacity = 1024, unsigned MaxRun = 1,
-	PoolTrimPolicy Policy = PoolTrimPolicy::ScanOnly>
+template <typename T, unsigned Capacity = 1024, unsigned MaxRun = 1>
 	requires ValidDataArrayConfig<Capacity, MaxRun>
 class DataArray
 {
@@ -280,20 +286,17 @@ class DataArray
 
 	// std::allocator reserves a T array without constructing its elements.
 	// Only allocated slots have a live T. A zero generation hides padding.
-	T*						mBlock;
-	unsigned int			mMaxUsedCount;
-	unsigned int			mMaxSize;
-	// Ordinary pool: free stack depth. Unused by buddy pools.
-	unsigned int			mFreeCount;
-	unsigned int			mSize;
-	unsigned int			mNextKey;
-	// Ordinary pools reserve index zero for Kind() and stack free slot indices after it.
+	T* mBlock = nullptr;
+	unsigned mMaxUsedCount = 0;
+	unsigned mSize = 0;
+	std::uint16_t mNextKey = 1;
+	DataArrayKind mKind = DataArrayKind::Unknown;
+
 public:
 	using FreeStorage = std::conditional_t<Buddy,
-		DataArrayBuddy<Capacity, MaxRun>,
-		std::array<unsigned short, Capacity + 1>>;
+		DataArrayBuddy<Capacity, MaxRun>, DataArrayFreeStack<Capacity>>;
 private:
-	FreeStorage				mFreeSlots;
+	FreeStorage mFree;
 	std::array<std::uint16_t, Capacity> mGeneration;
 
 public:
@@ -305,94 +308,51 @@ public:
 	}
 
 private:
-	// The allocation frontier includes the LIFO free stack. Traversal only
-	// needs the occupied prefix, including any tail reserved by a buddy run.
-	unsigned mScanEnd = 0;
-
-	void ExtendScanEnd(unsigned end)
-	{
-		if constexpr (Policy != PoolTrimPolicy::Original)
-			mScanEnd = (std::max)(mScanEnd, end);
-	}
-
-	void TrimScanEnd(unsigned first)
-	{
-		mScanEnd = mSize ? first : 0;
-		while (mScanEnd)
-		{
-			const auto slot = mScanEnd - 1;
-			if (mGeneration[slot])
-			{
-				if constexpr (!Buddy)
-					return;
-				else if (mFreeSlots.mEnd[slot])
-				{
-					mScanEnd = mFreeSlots.mEnd[slot];
-					return;
-				}
-			}
-			--mScanEnd;
-		}
-	}
-
-	void ReleaseTail(unsigned first, unsigned end)
-	{
-		if constexpr (Policy == PoolTrimPolicy::Original)
-			return;
-		if (end != mScanEnd)
-			return;
-		TrimScanEnd(first);
-		if constexpr (Policy == PoolTrimPolicy::Compact)
-		{
-			if (4 * mScanEnd >= mMaxUsedCount)
-				return;
-			if constexpr (!Buddy)
-			{
-				// A reentrant constructor can still own an unpublished slot.
-				if (mSize + mFreeCount != mMaxUsedCount)
-					return;
-				unsigned kept = 0;
-				for (auto slot : FreeSlots())
-					if (slot < mScanEnd)
-						mFreeSlots[++kept] = slot;
-				mFreeCount = kept;
-			}
-			mMaxUsedCount = mScanEnd;
-		}
-	}
-
-	static constexpr unsigned StorageCount(unsigned capacity)
+	static constexpr unsigned StorageCount()
 	{
 		if constexpr (Buddy)
-			return capacity * (1 + FreeStorage::template LinkStride<T>);
-		return capacity;
+			return Capacity * (1 + FreeStorage::template LinkStride<T>);
+		return Capacity;
 	}
 
 	T* ConstructItem(unsigned index)
 	{
-		// Preserve zero-before-construction, including on reuse.
+		// Clear reused storage once before construction, never on release.
 		void* storage = mBlock + index;
 		std::memset(storage, 0, sizeof(T));
-		return std::construct_at(mBlock + index);
+		return ::new (storage) T;
+	}
+
+	void DestroySlot(unsigned slot) requires (!Buddy)
+	{
+		std::destroy_at(mBlock + slot);
+		mGeneration[slot] = 0;
+		--mSize;
 	}
 
 public:
 	unsigned Size() const noexcept { return mSize; }
-	unsigned MaxSize() const noexcept { return mMaxSize; }
+	static constexpr unsigned MaxSize() noexcept { return Capacity; }
 	unsigned AllocationEnd() const noexcept { return mMaxUsedCount; }
 	unsigned NextKey() const noexcept { return mNextKey; }
 	bool IsInitialized() const noexcept { return mBlock != nullptr; }
 
+	// Ordinary pools use generation zero for empty slots, including gaps.
+	bool IsAllocated(unsigned slot) const noexcept requires (!Buddy)
+	{
+		return slot < mMaxUsedCount && mGeneration[slot] != 0;
+	}
+
 	// Single-slot access for owners of a valid index, including unpublished run members.
 	T& operator[](unsigned slot) noexcept
 	{
-		TOD_ASSERT(slot < mMaxSize);
+		TOD_ASSERT(slot < Capacity);
 		return mBlock[slot];
 	}
 
 	const T& operator[](unsigned slot) const noexcept
 	{
-		TOD_ASSERT(slot < mMaxSize);
+		TOD_ASSERT(slot < Capacity);
 		return mBlock[slot];
 	}
 
@@ -400,35 +360,12 @@ public:
 	std::optional<unsigned> TryIndexOf(const T* item) const noexcept
 	{
 		const auto offset = reinterpret_cast<std::uintptr_t>(item) - reinterpret_cast<std::uintptr_t>(mBlock);
-		if (offset >= sizeof(T) * mMaxSize || offset % sizeof(T))
+		if (!mBlock || offset >= sizeof(T) * Capacity || offset % sizeof(T))
 			return std::nullopt;
 		return static_cast<unsigned>(offset / sizeof(T));
 	}
 
-	unsigned PublishedCount() const noexcept requires Buddy
-	{
-		unsigned count = 0;
-		for (unsigned i = 0; i < ScanEnd(); ++i)
-			count += mGeneration[i] != 0;
-		return count;
-	}
-
-	unsigned ScanEnd() const noexcept
-	{
-		if constexpr (Policy == PoolTrimPolicy::Original)
-			return mMaxUsedCount;
-		return mScanEnd;
-	}
-
-	DataArray()
-	{
-		mBlock = nullptr;
-		mMaxUsedCount = 0U;
-		mMaxSize = 0U;
-		mFreeCount = 0U;
-		mSize = 0U;
-		mNextKey = 1U;
-	}
+	DataArray() = default;
 
 	~DataArray()
 	{
@@ -438,44 +375,32 @@ public:
 	DataArray(const DataArray&) = delete;
 	DataArray& operator=(const DataArray&) = delete;
 
-	void DataArrayInitialize(unsigned int theMaxSize, DataArrayKind theKind = DataArrayKind::Unknown)
+	void DataArrayInitialize(DataArrayKind kind = DataArrayKind::Unknown)
 	{
-		TOD_ASSERT(mBlock == nullptr);
-		if (!theMaxSize || theMaxSize > Capacity || (Buddy && theMaxSize != Capacity))
-			throw std::length_error("Invalid DataArray capacity");
-
-		mBlock = std::allocator<T>{}.allocate(StorageCount(theMaxSize));
-		std::fill_n(mGeneration.begin(), theMaxSize, 0);
+		TOD_ASSERT(!mBlock);
+		mBlock = std::allocator<T>{}.allocate(StorageCount());
+		mGeneration.fill(0);
 		if constexpr (Buddy)
-			mFreeSlots.Initialize(*this, theKind);
-		else
-			mFreeSlots[0] = static_cast<unsigned short>(theKind);
-		mMaxUsedCount = 0U;
-		mMaxSize = theMaxSize;
-		mFreeCount = 0U;
-		mSize = 0U;
-		mNextKey = 1001U;
+			mFree.Initialize(*this);
+		mKind = kind;
+		mNextKey = 1001;
 	}
 
-	DataArrayKind Kind() const noexcept
-	{
-		if (!mBlock)
-			return DataArrayKind::Unknown;
-		if constexpr (Buddy)
-			return mFreeSlots.mKind;
-		else
-			return static_cast<DataArrayKind>(mFreeSlots[0]);
-	}
+	DataArrayKind Kind() const noexcept { return mKind; }
 
 	unsigned int LegacyFreeHead() const noexcept requires (!Buddy)
 	{
-		return mFreeCount ? mFreeSlots[mFreeCount] : mMaxUsedCount;
+		return mFree.count ? mFree.slots[mFree.count - 1] : mMaxUsedCount;
 	}
 
-	std::span<const unsigned short> FreeSlots() const noexcept requires (!Buddy)
+	auto FreeSlots() const noexcept requires (!Buddy)
 	{
-		return mFreeCount ? std::span<const unsigned short>(mFreeSlots.data() + 1, mFreeCount)
-			: std::span<const unsigned short>();
+		return std::span(mFree.slots.data(), mFree.count);
+	}
+
+	void CopyFreeSlots(void* out) const requires (!Buddy)
+	{
+		std::memcpy(out, mFree.slots.data(), mFree.count * sizeof(unsigned short));
 	}
 
 	void DataArrayDispose()
@@ -483,12 +408,9 @@ public:
 		if (mBlock != nullptr)
 		{
 			DataArrayFreeAll();
-			std::allocator<T>{}.deallocate(mBlock, StorageCount(mMaxSize));
+			std::allocator<T>{}.deallocate(mBlock, StorageCount());
 			mBlock = nullptr;
-			mMaxUsedCount = 0U;
-			mMaxSize = 0U;
-			mFreeCount = 0U;
-			mSize = 0U;
+			mKind = DataArrayKind::Unknown;
 		}
 	}
 
@@ -503,26 +425,29 @@ public:
 		TOD_ASSERT(anOffset % sizeof(T) == 0U);
 		const unsigned int anIndex =
 			static_cast<unsigned int>(anOffset / sizeof(T));
-		TOD_ASSERT(anIndex < mMaxSize);
+		TOD_ASSERT(anIndex < Capacity);
 		return anIndex;
 	}
 
-	void DataArrayFree(T* theItem) requires (!Buddy)
+	unsigned TryGetID(const T* item) const noexcept
 	{
-		const unsigned int anIndex = DataArrayIndexOf(theItem);
-		TOD_ASSERT(DataArrayGet(PackedID(anIndex)) == theItem,
-			"Failed: DataArrayFree(%p) in %llu", static_cast<void*>(theItem),
-			static_cast<unsigned long long>(Kind()));
-		std::destroy_at(theItem);
-		mGeneration[anIndex] = 0;
-		mFreeSlots[++mFreeCount] = static_cast<unsigned short>(anIndex);
-		mSize--;
-		ReleaseTail(anIndex, anIndex + 1);
+		const auto slot = TryIndexOf(item);
+		return slot && mGeneration[*slot] ? PackedID(*slot) : 0;
+	}
+
+	bool DataArrayFree(unsigned id) requires (!Buddy)
+	{
+		if (!DataArrayTryToGet(id))
+			return false;
+		const auto anIndex = id & DATA_ARRAY_INDEX_MASK;
+		DestroySlot(anIndex);
+		mFree.slots[mFree.count++] = static_cast<unsigned short>(anIndex);
+		return true;
 	}
 
 	void DataArrayFreeAll()
 	{
-		for (unsigned int i = 0; i < ScanEnd(); ++i)
+		for (unsigned i = 0; i < mMaxUsedCount; ++i)
 		{
 			if (mGeneration[i] == 0)
 				continue;
@@ -535,9 +460,9 @@ public:
 			}
 		}
 
-		mFreeCount = 0U;
+		if constexpr (!Buddy)
+			mFree.count = 0;
 		mMaxUsedCount = 0U;
-		mScanEnd = 0;
 		mSize = 0U;
 	}
 
@@ -550,91 +475,21 @@ public:
 		return PackedID(anIndex);
 	}
 
-	// Read a live, strictly increasing index. A callback can delete its slot
-	// or insert earlier slots, so only resume by position if it still matches.
-	template<class Index, class Visitor>
-	void ForEachIndexed(const Index& slots, Visitor&& visit)
+	// Zero is the invalid ID for both ordinary and contiguous allocation.
+	unsigned DataArrayAlloc() requires (!Buddy)
 	{
-		unsigned pos = 0;
-		while (pos < slots.size())
-		{
-			const unsigned slot = slots[pos];
-			TOD_ASSERT(slot < mMaxSize && mGeneration[slot]);
-			visit(slot, mBlock[slot]);
-			if (pos < slots.size() && slots[pos] == slot)
-				++pos;
-			else
-				pos = static_cast<unsigned>(std::upper_bound(slots.begin(), slots.end(), slot) - slots.begin());
-		}
-	}
-
-	// Borrow an ordered list of allocated slot numbers. Keep the list and its
-	// slots valid throughout traversal. Dead objects are visible until freed.
-	template<std::ranges::viewable_range Slots = std::span<const std::uint16_t>>
-		requires std::same_as<std::ranges::range_value_t<Slots>, std::uint16_t>
-	[[nodiscard]] auto Indexed(Slots&& slots)
-	{
-		return std::views::transform(std::forward<Slots>(slots), [this](std::uint16_t slot) -> T& {
-			TOD_ASSERT(slot < mMaxSize && mGeneration[slot]);
-			return mBlock[slot];
-		});
-	}
-
-	template<std::ranges::viewable_range Slots = std::span<const std::uint16_t>>
-		requires std::same_as<std::ranges::range_value_t<Slots>, std::uint16_t>
-	[[nodiscard]] auto Indexed(Slots&& slots) const
-	{
-		return std::views::transform(std::forward<Slots>(slots), [this](std::uint16_t slot) -> const T& {
-			TOD_ASSERT(slot < mMaxSize && mGeneration[slot]);
-			return mBlock[slot];
-		});
-	}
-
-	// The cursor belongs to the caller. Recheck the high-water mark after
-	// each visit so allocations later in this pass remain visible.
-	bool IterateNext(unsigned& cursor, T*& item)
-	{
-		while (cursor < ScanEnd())
-		{
-			const unsigned index = cursor++;
-			if (mGeneration[index])
-			{
-				item = &mBlock[index];
-				return true;
-			}
-		}
-		return false;
-	}
-
-	bool IterateLive(unsigned& cursor, T*& item)
-	{
-		while (IterateNext(cursor, item))
-			if (!item->mDead)
-				return true;
-		item = reinterpret_cast<T*>(-1);
-		return false;
-	}
-
-	T* DataArrayAlloc() requires (!Buddy)
-	{
-		// TOD_ASSERT 在 Release 下编译为空；满员时若继续分配会越过
-		// mMaxSize 写越界（堆损坏）。原版 1073 在动画满 1024 时通过删除
-		// 部分僵尸动画避免走到这里；本复刻当前没有会触达该状态的调用方
-		// （僵尸生成被 AddZombieInRow 的 1023 上限挡住），这里改为干净
-		// 返回空指针 + 一次性日志，把潜在堆损坏变成确定性的可查事件。
-		if (mMaxUsedCount == mMaxSize && mFreeCount == 0)
+		if (!mBlock || (mMaxUsedCount == Capacity && mFree.count == 0))
 		{
 			TodTrace("DataArrayAlloc full: %llu (size=%u)\n",
 				static_cast<unsigned long long>(Kind()), mSize);
-			return nullptr;
+			return 0;
 		}
-		const bool aFromUnusedTail = mFreeCount == 0;
-		const unsigned int aNext = aFromUnusedTail ? mMaxUsedCount++ : mFreeSlots[mFreeCount--];
+		const bool aFromUnusedTail = mFree.count == 0;
+		const unsigned int aNext = aFromUnusedTail ? mMaxUsedCount++ : mFree.slots[--mFree.count];
 
-		T* aValue;
 		try
 		{
-			aValue = ConstructItem(aNext);
+			ConstructItem(aNext);
 		}
 		catch (...)
 		{
@@ -642,36 +497,35 @@ public:
 			// If the constructor allocated another item in this same pool,
 			// retain that item and its key; return only our failed reservation.
 			if (aFromUnusedTail && mMaxUsedCount == aNext + 1U &&
-				mFreeCount == 0)
+				mFree.count == 0)
 			{
 				mMaxUsedCount = aNext;
 			}
 			else
 			{
-				mFreeSlots[++mFreeCount] = static_cast<unsigned short>(aNext);
+				mFree.slots[mFree.count++] = static_cast<unsigned short>(aNext);
 			}
 			throw;
 		}
 		mGeneration[aNext] = NextGeneration();
-		ExtendScanEnd(aNext + 1);
 		mSize++;
-		return aValue;
+		return PackedID(aNext);
 	}
 
 	// The owner already has the run head and logical length. Reserved padding is excluded.
 	std::span<T> RunAt(unsigned first, unsigned count) requires Buddy
 	{
-		TOD_ASSERT(first < mMaxSize && mGeneration[first] && first + count <= mFreeSlots.mEnd[first]);
+		TOD_ASSERT(first < Capacity && mGeneration[first] && first + count <= mFree.mEnd[first]);
 		return {mBlock + first, count};
 	}
 
-	// Only a current head ID may resolve the complete allocation.
+	// mEnd bounds constructed objects. The rest of the rounded block is raw storage.
 	std::span<T> DataArrayRun(unsigned id) requires Buddy
 	{
 		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
-		if (!DataArrayTryToGet(id) || !mFreeSlots.mEnd[first])
+		if (!DataArrayTryToGet(id) || !mFree.mEnd[first])
 			return {};
-		return {mBlock + first, mFreeSlots.mEnd[first] - first};
+		return {mBlock + first, mFree.mEnd[first] - first};
 	}
 
 	// A head already resolved by the owner can walk its slots without
@@ -689,15 +543,18 @@ public:
 	// Published members share the head generation but retain distinct IDs.
 	// Only the head owns the allocation. Padding slots remain invisible.
 	template<bool ReserveLastBlock = false>
-	unsigned int DataArrayAllocContiguous(unsigned int count, unsigned published = 1) requires Buddy
+	unsigned int DataArrayAlloc(unsigned int count = 1, unsigned published = 1) requires Buddy
 	{
-		if (!published || published > count || !std::has_single_bit(count) || count > MaxRun || count > mMaxSize - mSize)
+		if (!mBlock || !published || published > count || count > MaxRun)
 			return 0;
-		const unsigned first = mFreeSlots.template Take<ReserveLastBlock>(*this, count);
-		if (first == mMaxSize)
+		const unsigned capacity = std::bit_ceil(count);
+		if (capacity > Capacity - mSize)
+			return 0;
+		const unsigned first = mFree.template Take<ReserveLastBlock>(*this, capacity);
+		if (first == Capacity)
 			return 0;
 
-		return ConstructRun(first, count, 0, published);
+		return ConstructRun(first, count, capacity, 0, published);
 	}
 
 	// Restore an exact slot ID without consuming the next runtime generation.
@@ -705,18 +562,33 @@ public:
 	T* DataArrayRestoreContiguous(unsigned int id, unsigned int count, unsigned published = 1) requires Buddy
 	{
 		const unsigned int first = id & DATA_ARRAY_INDEX_MASK;
-		if (!(id & DATA_ARRAY_KEY_MASK) || !published || published > count || count > MaxRun || first >= mMaxSize || count > mMaxSize - first)
+		if (!mBlock || !(id & DATA_ARRAY_KEY_MASK) || !published || published > count || count > MaxRun || first >= Capacity)
 			return nullptr;
-		if (!mFreeSlots.Restore(*this, first, count))
+		const unsigned capacity = std::bit_ceil(count);
+		if (capacity > Capacity - first || !mFree.Restore(*this, first, capacity))
 			return nullptr;
-		ConstructRun(first, count, static_cast<unsigned short>(id >> DATA_ARRAY_KEY_SHIFT), published);
+		ConstructRun(first, count, capacity, static_cast<unsigned short>(id >> DATA_ARRAY_KEY_SHIFT), published);
 		return &mBlock[first];
 	}
 
-	bool DataArrayFreeContiguous(unsigned int id) requires Buddy
+	// Grow within an existing reservation. Only the head owns the new member.
+	T* ConstructReservedMember(unsigned id) requires Buddy
+	{
+		const auto run = DataArrayRun(id);
+		const auto count = run.size();
+		if (count == 0 || std::has_single_bit(count))
+			return nullptr;
+		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
+		auto& end = mFree.mEnd[first];
+		T* item = ConstructItem(end);
+		++end;
+		return item;
+	}
+
+	bool DataArrayFree(unsigned int id) requires Buddy
 	{
 		const unsigned int first = id & DATA_ARRAY_INDEX_MASK;
-		if (!DataArrayTryToGet(id) || !mFreeSlots.mEnd[first])
+		if (!DataArrayTryToGet(id) || !mFree.mEnd[first])
 			return false;
 		DestroyRun(first);
 		return true;
@@ -729,21 +601,21 @@ public:
 		if (published < 2 || published > MaxRun || !DataArrayTryToGet(id))
 			return false;
 		const unsigned capacity = std::bit_ceil(published);
-		if (first % capacity || first + capacity > mMaxUsedCount)
+		if (first % capacity || first + capacity > Capacity)
 			return false;
 		for (unsigned i = first; i < first + published; ++i)
-			if (mGeneration[i] != mGeneration[first] || mFreeSlots.mEnd[i] != i + 1)
+			if (mGeneration[i] != mGeneration[first] || mFree.mEnd[i] != i + 1)
 				return false;
 
-		if (capacity > published)
-		{
-			if (!DataArrayRestoreContiguous(id + published, capacity - published))
-				return false;
-			mGeneration[first + published] = 0;
-		}
-		mFreeSlots.mEnd[first] = static_cast<unsigned short>(first + capacity);
-		for (unsigned i = first + 1; i < first + capacity; ++i)
-			mFreeSlots.mEnd[i] = 0;
+		// The saved prefix already exists. Reserve padding without creating objects.
+		const unsigned tail = capacity - published;
+		if (tail && !mFree.Restore(*this, first + published, tail))
+			return false;
+		mSize += tail;
+		mMaxUsedCount = (std::max)(mMaxUsedCount, first + capacity);
+		mFree.mEnd[first] = static_cast<unsigned short>(first + published);
+		for (unsigned i = first + 1; i < first + published; ++i)
+			mFree.mEnd[i] = 0;
 		return true;
 	}
 
@@ -758,28 +630,26 @@ public:
 		unsigned used = 0;
 		while (used < slots.size() && mGeneration[first + used])
 		{
-			mFreeSlots.mEnd[first + used] = static_cast<unsigned short>(first + used + 1);
+			mFree.mEnd[first + used] = static_cast<unsigned short>(first + used + 1);
 			++used;
 		}
-		const unsigned tail = static_cast<unsigned>(slots.size()) - used;
+		const unsigned tail = std::bit_ceil(static_cast<unsigned>(slots.size())) - used;
 		if (tail)
 		{
 			for (unsigned i = used; i < slots.size(); ++i)
 				std::destroy_at(slots.data() + i);
-			mFreeSlots.Release(*this, first + used, tail);
+			mFree.Release(*this, first + used, tail);
 			mSize -= tail;
-			ReleaseTail(first + used, first + static_cast<unsigned>(slots.size()));
 		}
 	}
 
 private:
-	unsigned int ConstructRun(unsigned int first, unsigned int count, unsigned short generation, unsigned published) requires Buddy
+	unsigned int ConstructRun(unsigned first, unsigned count, unsigned capacity, unsigned short generation, unsigned published) requires Buddy
 	{
 		const unsigned int end = first + count;
 		const unsigned int previousUsed = mMaxUsedCount;
-		if (end > mMaxUsedCount)
-			mMaxUsedCount = end;
-		mSize += count;
+		mMaxUsedCount = (std::max)(previousUsed, first + capacity);
+		mSize += capacity;
 		unsigned int next = first;
 		try
 		{
@@ -790,14 +660,13 @@ private:
 		{
 			while (next > first)
 				std::destroy_at(mBlock + --next);
-			mFreeSlots.Release(*this, first, end - first);
-			mSize -= count;
-			if (end > previousUsed && mMaxUsedCount == end)
+			mFree.Release(*this, first, capacity);
+			mSize -= capacity;
+			if (mMaxUsedCount == first + capacity)
 				mMaxUsedCount = previousUsed;
 			throw;
 		}
-		ExtendScanEnd(end);
-		mFreeSlots.mEnd[first] = static_cast<unsigned short>(end);
+		mFree.mEnd[first] = static_cast<unsigned short>(end);
 		mGeneration[first] = generation ? generation : NextGeneration();
 		for (unsigned i = 1; i < published; ++i)
 			mGeneration[first + i] = mGeneration[first];
@@ -806,37 +675,37 @@ private:
 
 	unsigned short NextGeneration() noexcept
 	{
-		const auto generation = static_cast<unsigned short>(mNextKey++);
-		if (mNextKey == DATA_ARRAY_MAX_SIZE)
-			mNextKey = 1U;
+		const auto generation = mNextKey;
+		if (++mNextKey == 0)
+			mNextKey = 1;
 		return generation;
 	}
 
 	void DestroyRun(unsigned int first) requires Buddy
 	{
-		const unsigned int end = mFreeSlots.mEnd[first];
+		const unsigned int end = mFree.mEnd[first];
 		mGeneration[first] = 0;
-		mFreeSlots.mEnd[first] = 0;
+		mFree.mEnd[first] = 0;
 		for (unsigned int i = end; i > first;)
 		{
 			mGeneration[--i] = 0;
 			std::destroy_at(mBlock + i);
 		}
-		mFreeSlots.Release(*this, first, end - first);
-		mSize -= end - first;
-		ReleaseTail(first, end);
+		const unsigned capacity = std::bit_ceil(end - first);
+		mFree.Release(*this, first, capacity);
+		mSize -= capacity;
 	}
 
 public:
 	void RestoreNextKey(unsigned nextKey)
 	{
 		TOD_ASSERT(nextKey && nextKey <= UINT16_MAX);
-		mNextKey = nextKey;
+		mNextKey = static_cast<std::uint16_t>(nextKey);
 	}
 
 	void BeginLoad(unsigned used, unsigned nextKey)
 	{
-		TOD_ASSERT(used <= mMaxSize);
+		TOD_ASSERT(used <= Capacity);
 		DataArrayFreeAll();
 		mMaxUsedCount = used;
 		RestoreNextKey(nextKey);
@@ -845,19 +714,19 @@ public:
 	void RestoreFreeSlots(const void* bytes, unsigned count) requires (!Buddy)
 	{
 		TOD_ASSERT(count <= mMaxUsedCount);
-		mFreeCount = count;
+		mFree.count = count;
 		if (count)
-			std::memcpy(mFreeSlots.data() + 1, bytes, count * sizeof(unsigned short));
+			std::memcpy(mFree.slots.data(), bytes, count * sizeof(unsigned short));
 	}
 
 	// The save reader validates the complete legacy chain before staging slots.
 	template<class ReadNext>
 	void DataArrayRestoreFreeStack(unsigned int theHead, ReadNext readNext) requires (!Buddy)
 	{
-		mFreeCount = mMaxUsedCount - mSize;
-		for (unsigned int i = mFreeCount; i > 0; --i)
+		mFree.count = mMaxUsedCount - mSize;
+		for (unsigned int i = mFree.count; i > 0; --i)
 		{
-			mFreeSlots[i] = static_cast<unsigned short>(theHead);
+			mFree.slots[i - 1] = static_cast<unsigned short>(theHead);
 			theHead = readNext(theHead);
 		}
 	}
@@ -867,22 +736,18 @@ public:
 	// as before. Inactive slots have no live object.
 	T* DataArrayPrepareItemForLoad(unsigned int theIndex, unsigned int theID) requires (!Buddy)
 	{
-		TOD_ASSERT(theIndex < mMaxSize);
+		TOD_ASSERT(theIndex < Capacity);
 		if (mGeneration[theIndex] != 0)
 		{
-			std::destroy_at(mBlock + theIndex);
-			--mSize;
+			DestroySlot(theIndex);
 		}
 		// A valid ID must never advertise an object whose constructor failed.
 		mGeneration[theIndex] = 0;
-		if (theIndex + 1 == mScanEnd)
-			TrimScanEnd(theIndex);
 		if (!(theID & DATA_ARRAY_KEY_MASK))
 			return nullptr;
 		T* aValue = ConstructItem(theIndex);
 		++mSize;
 		mGeneration[theIndex] = static_cast<unsigned short>(theID >> DATA_ARRAY_KEY_SHIFT);
-		ExtendScanEnd(theIndex + 1);
 		return aValue;
 	}
 
@@ -890,7 +755,7 @@ public:
 	// interrupted load. Successful reads retain the serialized stack order.
 	void DataArrayRebuildFreeStack() noexcept requires (!Buddy)
 	{
-		mFreeCount = 0;
+		mFree.count = 0;
 		mSize = 0U;
 		for (unsigned int i = mMaxUsedCount; i-- > 0U;)
 		{
@@ -898,7 +763,7 @@ public:
 				++mSize;
 			else
 			{
-				mFreeSlots[++mFreeCount] = static_cast<unsigned short>(i);
+				mFree.slots[mFree.count++] = static_cast<unsigned short>(i);
 			}
 		}
 	}
@@ -910,7 +775,7 @@ public:
 
 	T* DataArrayTryToGet(unsigned int theId)
 	{
-		if (!(theId & DATA_ARRAY_KEY_MASK) || (theId & DATA_ARRAY_INDEX_MASK) >= mMaxSize)
+		if (!(theId & DATA_ARRAY_KEY_MASK) || (theId & DATA_ARRAY_INDEX_MASK) >= mMaxUsedCount)
 			return nullptr;
 
 		const unsigned index = theId & DATA_ARRAY_INDEX_MASK;

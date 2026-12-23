@@ -14,6 +14,7 @@
 #include "misc/Debug.h"
 #include "Sexy.TodLib/TodStringFile.h"
 #include "widget/WidgetManager.h"
+#include <array>
 
 // 梅耶单例：mChallengeName 指向 gStr 成员的 c_str()（运行期动态初始化），
 // 命名空间作用域静态表会踩初始化顺序雷——首次调用时构造则 gStr 必已就绪
@@ -121,6 +122,40 @@ static ChallengeDefinition* ChallengeDefs()
 	return gChallengeDefs;
 }
 
+// Shared only by the buttons evaluated in one draw, unlock check or page setup.
+struct ChallengeScreen::Progress
+{
+	std::array<int, MAX_CHALLANGE_PAGES> totals;
+	std::array<bool, NUM_CHALLENGE_MODES> beaten{};
+	int pots = 0;
+	int iZombie = 0;
+
+	Progress() { totals.fill(-1); }
+
+	int Count(ChallengeScreen& screen, ChallengePage page)
+	{
+		int& count = totals[page];
+		if (count >= 0)
+			return count;
+		count = 0;
+		const auto* defs = ChallengeDefs();
+		for (int i = 0; i < NUM_CHALLENGE_MODES; ++i)
+		{
+			const auto& def = defs[i];
+			if (def.mPage != page || !screen.mApp->HasBeatenChallenge(def.mChallengeMode))
+				continue;
+			beaten[i] = true;
+			++count;
+			if (page == CHALLENGE_PAGE_PUZZLE)
+			{
+				pots += screen.IsScaryPotterLevel(def.mChallengeMode);
+				iZombie += screen.IsIZombieLevel(def.mChallengeMode);
+			}
+		}
+		return count;
+	}
+};
+
 //0x42DAE0
 // GOTY @Patoke: 0x430810
 ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
@@ -163,6 +198,7 @@ ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
 			aPageButton->mVisible = false;
 	}
 	
+	Progress progress;
 	for (int aChallengeMode = 0; aChallengeMode < NUM_CHALLENGE_MODES; aChallengeMode++)
 	{
 		ChallengeDefinition& aChlDef = GetChallengeDefinition(aChallengeMode);
@@ -174,7 +210,7 @@ ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
 			aChallengeButton->Resize(38 + aChlDef.mCol * 155, 93 + aChlDef.mRow * 119, 104, 115);
 		else
 			aChallengeButton->Resize(38 + aChlDef.mCol * 155, 125 + aChlDef.mRow * 145, 104, 115);
-		if (MoreTrophiesNeeded(aChallengeMode))
+		if (MoreTrophiesNeeded(aChallengeMode, progress))
 		{
 			aChallengeButton->mDoFinger = false;
 			aChallengeButton->mDisabled = true;
@@ -183,7 +219,6 @@ ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
 
 	mToolTip = new ToolTipWidget();
 	mToolTip->mCenter = true;
-	mToolTip->mVisible = false;
 	UpdateButtons();
 	
 	if (mApp->mGameScene != SCENE_LEVEL_INTRO)
@@ -264,6 +299,7 @@ void ChallengeScreen::SetUnlockChallengeIndex(ChallengePage thePage, bool theIsI
 	mUnlockState = UNLOCK_SHAKING;
 	mUnlockStateCounter.Arm(mWidgetTimeNs, 100);
 	mUnlockChallengeIndex = 0;
+	Progress progress;
 	for (int aChallengeMode = 0; aChallengeMode < NUM_CHALLENGE_MODES; aChallengeMode++)
 	{
 		ChallengeDefinition& aDef = GetChallengeDefinition(aChallengeMode);
@@ -271,7 +307,7 @@ void ChallengeScreen::SetUnlockChallengeIndex(ChallengePage thePage, bool theIsI
 		{
 			if (thePage != CHALLENGE_PAGE_PUZZLE || (!theIsIZombie && IsScaryPotterLevel(aDef.mChallengeMode)) || (theIsIZombie && IsIZombieLevel(aDef.mChallengeMode)))
 			{
-				if (AccomplishmentsNeeded(aChallengeMode) <= 0)
+				if (AccomplishmentsNeeded(aChallengeMode, progress) <= 0)
 				{
 					mUnlockChallengeIndex = aChallengeMode;
 				}
@@ -283,16 +319,17 @@ void ChallengeScreen::SetUnlockChallengeIndex(ChallengePage thePage, bool theIsI
 //0x42E440
 int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex)
 {
+	Progress progress;
+	return MoreTrophiesNeeded(theChallengeIndex, progress);
+}
+
+int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex, Progress& progress)
+{
 	ChallengeDefinition& aDef = GetChallengeDefinition(theChallengeIndex);
 	if (aDef.mChallengeMode == GAMEMODE_CUSTOM_LEVEL)
 		return 1;
 	if (mCheatEnableChallenges)
 		return 0;
-	if (false) // GAMEMODE_UPSELL 已删除
-	{
-		return aDef.mChallengeMode == GAMEMODE_MINIGAME_FINAL_BOSS ? 1 : 0;
-	}
-	
 	if (mApp->IsTrialStageLocked())
 	{
 		if (mPageIndex == CHALLENGE_PAGE_PUZZLE && aDef.mChallengeMode >= GAMEMODE_SCARY_POTTER_4)
@@ -313,16 +350,8 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex)
 	{
 		if (IsScaryPotterLevel(aDef.mChallengeMode))
 		{
-			int aLevelsCompleted = 0;
-			for (int aSPIdx = 0; aSPIdx < NUM_CHALLENGE_MODES; aSPIdx++)
-			{
-				ChallengeDefinition& aSPDef = ChallengeDefs()[aSPIdx];
-				if (IsScaryPotterLevel(aSPDef.mChallengeMode) && mApp->HasBeatenChallenge(aSPDef.mChallengeMode))
-				{
-					aLevelsCompleted++;
-				}
-			}
-
+			progress.Count(*this, CHALLENGE_PAGE_PUZZLE);
+			const int aLevelsCompleted = progress.pots;
 			if (aDef.mChallengeMode < GAMEMODE_SCARY_POTTER_4 || mApp->HasFinishedAdventure() || aLevelsCompleted < 3)
 			{
 				return ClampInt(aDef.mChallengeMode - GAMEMODE_SCARY_POTTER_1 - aLevelsCompleted, 0, 9);
@@ -334,16 +363,8 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex)
 		}
 		else if (IsIZombieLevel(aDef.mChallengeMode))
 		{
-			int aLevelsCompleted = 0;
-			for (int aIZIdx = 0; aIZIdx < NUM_CHALLENGE_MODES; aIZIdx++)
-			{
-				ChallengeDefinition& aIZDef = ChallengeDefs()[aIZIdx];
-				if (IsIZombieLevel(aIZDef.mChallengeMode) && mApp->HasBeatenChallenge(aIZDef.mChallengeMode))
-				{
-					aLevelsCompleted++;
-				}
-			}
-
+			progress.Count(*this, CHALLENGE_PAGE_PUZZLE);
+			const int aLevelsCompleted = progress.iZombie;
 			if (aDef.mChallengeMode < GAMEMODE_PUZZLE_I_ZOMBIE_4 || mApp->HasFinishedAdventure() || aLevelsCompleted < 3)
 			{
 				return ClampInt(aDef.mChallengeMode - GAMEMODE_PUZZLE_I_ZOMBIE_1 - aLevelsCompleted, 0, 9);
@@ -363,11 +384,11 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex)
 		}
 		else
 		{
-			int aNumTrophies = mApp->GetNumTrophies(aDef.mPage);
 			if (aDef.mPage == CHALLENGE_PAGE_LIMBO)
 			{
 				return 0;
 			}
+			int aNumTrophies = progress.Count(*this, aDef.mPage);
 			if (mApp->IsSurvivalEndless(aDef.mChallengeMode))
 			{
 				return 10 - aNumTrophies;
@@ -422,17 +443,29 @@ void ChallengeScreen::UpdateButtons()
 //0x42E8A0
 int ChallengeScreen::AccomplishmentsNeeded(int theChallengeIndex)
 {
-	if (mCheatEnableChallenges)
-		return MoreTrophiesNeeded(theChallengeIndex);
-	int aTrophiesNeeded = MoreTrophiesNeeded(theChallengeIndex);
-	GameMode aGameMode = GetChallengeDefinition(theChallengeIndex).mChallengeMode;
-	if (mApp->IsSurvivalEndless(aGameMode) && aTrophiesNeeded <= 3 && mApp->GetNumTrophies(CHALLENGE_PAGE_SURVIVAL) < 10 &&
-		mApp->HasFinishedAdventure() && !mApp->IsTrialStageLocked()) aTrophiesNeeded = 1;
-	return mCheatEnableChallenges ? 0 : aTrophiesNeeded;
+	Progress progress;
+	return AccomplishmentsNeeded(theChallengeIndex, progress);
+}
+
+int ChallengeScreen::AccomplishmentsNeeded(int theChallengeIndex, Progress& progress)
+{
+	const int needed = MoreTrophiesNeeded(theChallengeIndex, progress);
+	if (!mCheatEnableChallenges && needed <= 3 &&
+		mApp->IsSurvivalEndless(GetChallengeDefinition(theChallengeIndex).mChallengeMode) &&
+		mApp->HasFinishedAdventure() && !mApp->IsTrialStageLocked() &&
+		progress.Count(*this, CHALLENGE_PAGE_SURVIVAL) < 10)
+		return 1;
+	return needed;
 }
 
 //0x42E920
 void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
+{
+	Progress progress;
+	DrawButton(g, theChallengeIndex, progress);
+}
+
+void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex, Progress& progress)
 {
 	ButtonWidget* aChallengeButton = mChallengeButtons[theChallengeIndex];
 	if (aChallengeButton->mVisible)
@@ -446,7 +479,7 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
 			aPosY++;
 		}
 
-		if (AccomplishmentsNeeded(theChallengeIndex) <= 1)
+		if (AccomplishmentsNeeded(theChallengeIndex, progress) <= 1)
 		{
 			// ============================================================================================
 			// ▲ 绘制按钮上的小游戏图标
@@ -490,11 +523,9 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
 			// ▲ 绘制小游戏的名称
 			// ============================================================================================
 			Color aTextColor = aHighLight ? Color(250, 40, 40) : Color(42, 42, 90);
-			SexyString aName = aDef.mChallengeName;
-			if (aChallengeButton->mDisabled || (theChallengeIndex == mUnlockChallengeIndex && mUnlockState == UNLOCK_SHAKING))
-			{
-				aName = ("?");
-			}
+			const bool hidden = aChallengeButton->mDisabled ||
+				(theChallengeIndex == mUnlockChallengeIndex && mUnlockState == UNLOCK_SHAKING);
+			const SexyString aName = hidden ? "?" : aDef.mChallengeName;
 
 			int aNameLen = aName.size();
 			if (aNameLen < 13)
@@ -547,7 +578,8 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
 			}
 			else if (aRecord > 0)
 			{
-				if (mApp->HasBeatenChallenge(aDef.mChallengeMode))
+				progress.Count(*this, aDef.mPage);
+				if (progress.beaten[theChallengeIndex])
 				{
 					g->DrawImage(Sexy::IMAGE_MINIGAME_TROPHY, aPosX - 6, aPosY - 2);
 				}
@@ -588,14 +620,14 @@ void ChallengeScreen::Draw(Graphics* g)
 		mPageIndex == CHALLENGE_PAGE_PUZZLE ? gStr.SCARY_POTTER.c_str() : gStr.PICK_CHALLENGE.c_str();
 	TodDrawString(g, aTitleString, 400, 58, Sexy::FONT_HOUSEOFTERROR28, Color(220, 220, 220), DS_ALIGN_CENTER);
 
-	int aTrophiesGot = mApp->GetNumTrophies(mPageIndex);
+	Progress progress;
 	const int aRight = mApp->mScreenBounds.mX + mApp->mScreenBounds.mWidth;
 	int aTrophiesTotal = mPageIndex == CHALLENGE_PAGE_SURVIVAL ? 10 : mPageIndex == CHALLENGE_PAGE_CHALLENGE ? 20 : mPageIndex == CHALLENGE_PAGE_PUZZLE ? 18 : 0;
 	if (aTrophiesTotal > 0)
 	{
 		// C++23 第一批·条目9：纯整型 to_chars 直填（原 StrFormat("%d/%d")，输出逐字节等价）
 		char aGotBuf[16], aTotalBuf[16];
-		SexyString aTrophyString(FormatInt(aGotBuf, aTrophiesGot));
+		SexyString aTrophyString(FormatInt(aGotBuf, progress.Count(*this, mPageIndex)));
 		aTrophyString += ('/');
 		aTrophyString += FormatInt(aTotalBuf, aTrophiesTotal);
 		TodDrawString(g, aTrophyString, aRight - 61, 73, Sexy::FONT_DWARVENTODCRAFT15, Color(255, 240, 0), DS_ALIGN_CENTER);
@@ -603,7 +635,7 @@ void ChallengeScreen::Draw(Graphics* g)
 	TodDrawImageScaledF(g, Sexy::IMAGE_TROPHY_HI_RES, aRight - 82, 26, 0.25f, 0.25f);
 
 	for (int aChallengeMode = 0; aChallengeMode < NUM_CHALLENGE_MODES; aChallengeMode++)
-		DrawButton(g, aChallengeMode);
+		DrawButton(g, aChallengeMode, progress);
 
 	mToolTip->Draw(g);
 }
@@ -699,51 +731,52 @@ void ChallengeScreen::UpdateToolTip()
 {
 	if (!mApp->mWidgetManager->mMouseIn || !mApp->mActive)
 	{
-		mToolTip->mVisible = false;
+		mToolTip->Hide();
 		return;
 	}
 
+	Progress progress;
 	for (int aChallengeMode = 0; aChallengeMode < NUM_CHALLENGE_MODES; aChallengeMode++)
 	{
 		ChallengeDefinition& aDef = GetChallengeDefinition(aChallengeMode);
 		ButtonWidget* aChallengeButton = mChallengeButtons[aChallengeMode];
 		if (aChallengeButton->mVisible && aChallengeButton->mDisabled &&
 			aChallengeButton->Contains(mApp->mWidgetManager->mLastMouseX, mApp->mWidgetManager->mLastMouseY) &&
-			AccomplishmentsNeeded(aChallengeMode) <= 1)
+			AccomplishmentsNeeded(aChallengeMode, progress) <= 1)
 		{
 			mToolTip->mX = aChallengeButton->mWidth / 2 + aChallengeButton->mX;
 			mToolTip->mY = aChallengeButton->mY;
-			if (MoreTrophiesNeeded(aChallengeMode) > 0)
+			if (MoreTrophiesNeeded(aChallengeMode, progress) > 0)
 			{
-				SexyString aLabel;
+				std::string_view aLabel;
 				if (mPageIndex == CHALLENGE_PAGE_PUZZLE)
 				{
 					if (IsScaryPotterLevel(aDef.mChallengeMode))
 					{
 						if (!mApp->HasFinishedAdventure() && aDef.mChallengeMode == GAMEMODE_SCARY_POTTER_4)
 						{
-							aLabel = gStr.FINISH_ADVENTURE_TOOLTIP.c_str();
+							aLabel = gStr.FINISH_ADVENTURE_TOOLTIP;
 						}
 						else
 						{
-							aLabel = gStr.ONE_MORE_SCARY_POTTER_TOOLTIP.c_str();
+							aLabel = gStr.ONE_MORE_SCARY_POTTER_TOOLTIP;
 						}
 					}
 					else if (IsIZombieLevel(aDef.mChallengeMode))
 					{
 						if (!mApp->HasFinishedAdventure() && aDef.mChallengeMode == GAMEMODE_PUZZLE_I_ZOMBIE_4)
 						{
-							aLabel = gStr.FINISH_ADVENTURE_TOOLTIP.c_str();
+							aLabel = gStr.FINISH_ADVENTURE_TOOLTIP;
 						}
 						else
 						{
-							aLabel = gStr.ONE_MORE_IZOMBIE_TOOLTIP.c_str();
+							aLabel = gStr.ONE_MORE_IZOMBIE_TOOLTIP;
 						}
 					}
 				}
 				else if (!mApp->HasFinishedAdventure() || mApp->IsTrialStageLocked())
 				{
-					aLabel = gStr.FINISH_ADVENTURE_TOOLTIP.c_str();
+					aLabel = gStr.FINISH_ADVENTURE_TOOLTIP;
 				}
 				else if (mApp->IsSurvivalEndless(aDef.mChallengeMode))
 				{
@@ -751,20 +784,19 @@ void ChallengeScreen::UpdateToolTip()
 				}
 				else if (mPageIndex == CHALLENGE_PAGE_SURVIVAL)
 				{
-					aLabel = gStr.ONE_MORE_SURVIVAL_TOOLTIP.c_str();
+					aLabel = gStr.ONE_MORE_SURVIVAL_TOOLTIP;
 				}
 				else if (mPageIndex == CHALLENGE_PAGE_CHALLENGE)
 				{
-					aLabel = gStr.ONE_MORE_CHALLENGE_TOOLTIP.c_str();
+					aLabel = gStr.ONE_MORE_CHALLENGE_TOOLTIP;
 				}
 				else continue;
 
-				mToolTip->SetLabel(aLabel);
-				mToolTip->mVisible = true;
+				mToolTip->Show(aLabel);
 				return;
-			} // end if (MoreTrophiesNeeded(aChallengeMode) > 0)
+			} // end if (MoreTrophiesNeeded(aChallengeMode, progress) > 0)
 		} // end 需要显示标签的条件判断
 	}
 
-	mToolTip->mVisible = false;
+	mToolTip->Hide();
 }

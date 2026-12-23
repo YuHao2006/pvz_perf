@@ -1,10 +1,23 @@
 #pragma once
+#include <bitset>
+#include <cstdint>
 #include "misc/SimulationTime.h"
 #include "GameObject.h"
 #include "GameConstants.h"
 #include "SlotMachineMotion.h"
 
 constexpr const int CONVEYOR_SPEED = 4;
+
+// One instance per seed bank draw. Only an upgrade reaching the cost and
+// cooldown checks needs to inspect the lawn.
+class UpgradeBases
+{
+    std::bitset<SEEDBANK_MAX> found;
+    bool scanned = false;
+
+public:
+    bool Met(Board& board, int slot, SeedType seed);
+};
 
 class HitResult;
 class SeedPacket : public GameObject
@@ -28,7 +41,11 @@ public:
 
     void                Update();
     float               ConveyorDrawOffset() const;
-    void                Draw(Graphics* g);
+    SeedType            EffectiveSeed() const
+    {
+        return mPacketType == SEED_IMITATER && mImitaterType != SEED_NONE ? mImitaterType : mPacketType;
+    }
+    void                Draw(Graphics* g, UpgradeBases* bases = nullptr);
     void                MouseDown(int x, int y, int theClickCount);
     bool                MouseHitTest(int theX, int theY, HitResult* theHitResult);
     void                Activate();

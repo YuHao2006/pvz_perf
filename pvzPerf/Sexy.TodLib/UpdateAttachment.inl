@@ -19,8 +19,8 @@ inline void UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
 		{
 		case EffectType::EFFECT_PARTICLE:
 		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->mParticleClusters.Find(aAttachEffect->mEffectID);
-			if (aParticleCluster && !aParticleCluster->mDead)
+			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->FindCluster(aAttachEffect->mEffectID);
+			if (aParticleCluster && !aParticleCluster->IsDead())
 			{
 				aParticleCluster->Update(deltaNs, nowNs, nowNs - static_cast<std::int64_t>(deltaNs));
 				isEmpty = false;
@@ -36,7 +36,7 @@ inline void UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
 		case EffectType::EFFECT_REANIM:
 		{
 			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
-			if (aReanimation && !aReanimation->mDead)
+			if (aReanimation && !aReanimation->IsDead())
 			{
 				updateAnimation(*aReanimation, nowNs, deltaNs);
 				isEmpty = false;
@@ -59,6 +59,9 @@ inline void UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
 			effects.mNumEffects = static_cast<std::uint8_t>(count - 1);
 		}
 	}
-
+	if (!effects.mNumEffects)
+	{
+		auto& attachments = gEffectSystem->mAttachmentHolder->mAttachments;
+		gEffectSystem->mAttachmentHolder->mPendingAttachments.Push(attachments, attachments.TryGetID(&effects));
+	}
 }
-

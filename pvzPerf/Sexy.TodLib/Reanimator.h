@@ -269,18 +269,19 @@ static_assert(sizeof(ReanimatorBlendTransform) == 32);
 class ReanimatorTrackInstance
 {
 public:
-    long long                       mBlendEndTimeNs;
-    long long                       mBlendDurationNs;
-    ReanimatorBlendTransform        mBlendTransform;
+    AttachmentID                    mAttachmentID;
     float                           mShakeOverride;
     float                           mShakeX;
     float                           mShakeY;
-    AttachmentID                    mAttachmentID;
     Color                           mTrackColor;
     bool                            mIgnoreClipRect;
     bool                            mTruncateDisappearingFrames;
     bool                            mIgnoreColorOverride;
     bool                            mIgnoreExtraAdditiveColor;
+
+    long long                       mBlendEndTimeNs;
+    long long                       mBlendDurationNs;
+    ReanimatorBlendTransform        mBlendTransform;
 
     ReanimatorTrackInstance();
 };
@@ -321,17 +322,47 @@ enum class ReanimationDrawPhase : std::uint8_t
 class Reanimation
 {
 public:
-    ReanimationType                 mReanimationType;
-    // Low 16 bits select textures. Two optional bytes select authored BLANK combinations.
-    std::uint32_t                   mVariant;
     std::int64_t                    mStartTimeNs;
     std::int64_t                    mFramePeriodNs;
-    double                          mRootFrameScale;
-    std::int64_t                    mPeriodNs;
-    std::int64_t                    mCycleCrossings; // Only the last processed interval, never a lifetime count.
-    std::int64_t                    mLastFrameNs;
-    double                          mRootDisplacement; // Completed displacement, including mRootFrameScale.
     std::int64_t                    mFrameAgeNs; // Cached nanosecond remainder inside mCurrentFrame, not an update timestamp.
+    std::int64_t                    mLastFrameNs;
+    std::int64_t                    mCycleCrossings; // Only the last processed interval, never a lifetime count.
+    int                             mCurrentFrame;
+    float                           mAnimRate;
+    ReanimLoopType                  mLoopType;
+    std::uint16_t                   mFrameCount;
+    unsigned char                   mPendingTiming : 2; // bit 0: prepared pose; bit 1: pending child interval
+    unsigned char                   mHasCustomDefinition : 1 = false;
+    // Earliest pending blend, track index + 1. Zero means idle. Rebuilt after loading.
+    std::uint8_t                    mNextBlendTrack = 0;
+    bool                            mHasLastFrame;
+    bool                            mEnableExtraAdditiveDraw;
+    bool                            mEnableExtraOverlayDraw;
+    ReanimationDrawPhase            mBoardDrawPhase;
+    ReanimationType                 mReanimationType;
+    // Only attachments and shake need per-update work.
+    uint64_t                        mActiveMask[kReanimActiveMaskWords];
+
+    ReanimationHolder*              mReanimationHolder;
+    ReanimatorTrackInstance*        mTrackInstances;
+    // Low 16 bits select textures. Two optional bytes select authored BLANK combinations.
+    std::uint32_t                   mVariant;
+    std::uint16_t                   mFrameStart;
+    std::uint8_t                    mBoardDrawRowOrScreenPass;
+    SexyTransform2D                 mOverlayMatrix;
+    Color                           mColorOverride;
+    FilterEffect                    mFilterEffect;
+    Color                           mExtraAdditiveColor;
+    Color                           mExtraOverlayColor;
+
+    std::int64_t                    mPeriodNs;
+    double                          mRootFrameScale;
+    double                          mRootDisplacement; // Completed displacement, including mRootFrameScale.
+    std::uint32_t                   mPlaybackGeneration;
+    int                             mLoopCount;
+    int                             mDrawPosition;
+    int                             mFrameBasePose;
+
     ReanimatorDefinition* Definition() const noexcept
     {
         if (mHasCustomDefinition) return CustomDefinition();
@@ -339,34 +370,7 @@ public:
         return gReanimatorDefArray && type < gReanimatorDefCount ? &gReanimatorDefArray[type] : nullptr;
     }
     ReanimatorDefinition* CustomDefinition() const noexcept;
-    ReanimatorTrackInstance*        mTrackInstances;
-    ReanimationHolder*              mReanimationHolder;
-    int                             mCurrentFrame;
-    float                           mAnimRate;
-    std::uint32_t                   mPlaybackGeneration;
-    ReanimLoopType                  mLoopType;
-    std::uint16_t                   mFrameStart;
-    std::uint16_t                   mFrameCount;
-    int                             mFrameBasePose;
-    int                             mLoopCount;
-    SexyTransform2D                 mOverlayMatrix;
-    Color                           mColorOverride;
-    Color                           mExtraAdditiveColor;
-    Color                           mExtraOverlayColor;
-    int                             mDrawPosition;
-    FilterEffect                    mFilterEffect;
-    // Only attachments and shake need per-update work.
-    uint64_t                        mActiveMask[kReanimActiveMaskWords];
-    ReanimationDrawPhase            mBoardDrawPhase;
-    std::uint8_t                    mBoardDrawRowOrScreenPass;
     bool IsDead() const;
-    bool                            mEnableExtraAdditiveDraw;
-    bool                            mEnableExtraOverlayDraw;
-    bool                            mHasLastFrame;
-    unsigned char                   mPendingTiming : 2; // bit 0: prepared pose; bit 1: pending child interval
-    unsigned char                   mHasCustomDefinition : 1 = false;
-    // Earliest pending blend, track index + 1. Zero means idle. Rebuilt after loading.
-    std::uint8_t                    mNextBlendTrack = 0;
 
 private:
     bool HasActiveTrackEffects() const noexcept

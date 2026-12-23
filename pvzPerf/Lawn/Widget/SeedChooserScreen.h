@@ -21,19 +21,20 @@ class ChosenSeed
 public:
     int                     mX;                                //+0x0
     int                     mY;                                //+0x4
-    std::int64_t                       mTimeStartMotion;                  //+0x8
-    std::int64_t                       mTimeEndMotion;                    //+0xC
+    SeedType                mSeedType;                         //+0x20
+    ChosenSeedState         mSeedState;                        //+0x24
+    int                     mSeedIndexInBank;                  //+0x28
+    SeedType                mImitaterType;                     //+0x34
+    bool                    mRefreshing;                       //+0x2C
+    bool                    mCrazyDavePicked;                  //+0x38
+
     int                     mStartX;                           //+0x10
     int                     mStartY;                           //+0x14
     int                     mEndX;                             //+0x18
     int                     mEndY;                             //+0x1C
-    SeedType                mSeedType;                         //+0x20
-    ChosenSeedState         mSeedState;                        //+0x24
-    int                     mSeedIndexInBank;                  //+0x28
-    bool                    mRefreshing;                       //+0x2C
+    std::int64_t                       mTimeStartMotion;                  //+0x8
+    std::int64_t                       mTimeEndMotion;                    //+0xC
     std::int64_t                          mRefreshStartTimeNs;                   //+0x30
-    SeedType                mImitaterType;                     //+0x34
-    bool                    mCrazyDavePicked;                  //+0x38
 };
 
 struct SeedChooserCardLayout {

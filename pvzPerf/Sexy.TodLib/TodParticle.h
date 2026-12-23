@@ -425,21 +425,23 @@ public:
 	TodParticleEmitter* mParticleEmitter = nullptr;
 	std::int64_t mParticleDurationNs = 0;
 	std::int64_t mBirthTimeNs = 0; // Loop-local lifetime origin; random initial age may precede creation.
-	std::int64_t mAnimationBirthTimeNs = 0; // Independent image-animation origin; lifetime loops do not reset it.
-	std::int64_t mAnimationSampleIntegral = 0; // Initial phase for constant rate; sampled integral otherwise.
-	unsigned int mRandomSeed = 0;
 	SexyVector2 mVelocity{0, 0};
 	SexyVector2 mPosition{0, 0};
-	int mImageFrame = 0;
 	float mSpinPosition = 0;
 	float mSpinVelocity = 0;
+	int mImageFrame = 0;
 	ParticleID mCrossFadeParticleID = ParticleID::PARTICLEID_NULL;
+	unsigned int mRandomSeed = 0;
+
 	// Runtime-only membership. Only the first particle stores the links and count.
 	std::uint16_t mBatchOffset = 0;
 	std::uint16_t mBatchSize = 1;
-	std::int64_t mCrossFadeDurationNs = 0;
 	std::uint16_t mPrevBatch = NO_PARTICLE_SLOT;
 	std::uint16_t mNextBatch = NO_PARTICLE_SLOT;
+
+	std::int64_t mAnimationBirthTimeNs = 0; // Independent image-animation origin; lifetime loops do not reset it.
+	std::int64_t mAnimationSampleIntegral = 0; // Initial phase for constant rate; sampled integral otherwise.
+	std::int64_t mCrossFadeDurationNs = 0;
 };
 
 bool TodParticleConstantAnimationRate(const FloatParameterTrack& track);
@@ -537,28 +539,9 @@ public:
     void RestoreInterpolation(std::span<const ParticleID> roster);
     TodParticleCluster mGroup;
 
-    TodEmitterDefinition* EmitterDefinition() const noexcept
-    {
-        if (mDefinitionIndex < ParticleLayout::Custom)
-            return &ParticleLayout::emitters[mDefinitionIndex];
-        return &mParticleCluster->CustomDefinition()->mEmitterDefs[mDefinitionIndex - ParticleLayout::Custom];
-    }
 	TodParticleCluster*				mParticleCluster;
-	std::int64_t					mSpawnRemainder; // 10^12 units per particle
-	std::int64_t                     mBirthTimeNs;
-	std::int64_t					mSystemDurationNs;
-	double							mSystemPositionOriginX; // Offset from external input, excluding authored system-position curves.
-	double							mSystemPositionOriginY;
-	std::int64_t					mCrossFadeEndTimeNs; // Zero means no fade; otherwise an absolute deadline.
-	Sexy::SexyVector2				mSystemCenter;
-	int								mParticlesSpawned;
 	std::uint16_t                   mDefinitionIndex = 0;
     std::uint16_t                   mSystemPositionBound; // Historical saves bind from their saved center before advancing.
-	Sexy::Color						mColorOverride;
-	float							mScaleOverride;
-	ParticleEmitterID				mCrossFadeEmitterID; // One-based live slot within the cluster. Zero means no fade.
-	int								mFrameOverride;
-    std::uint32_t mInterpolationSeed = 0;
 	bool							mDead;
 	bool							mExtraAdditiveDrawOverride;
 	std::uint16_t                   mParticleCount = 0;
@@ -566,6 +549,27 @@ public:
 	std::uint16_t                   mLastBatch = NO_PARTICLE_SLOT;
 	// Next pre-existing batch to visit this tick. New appends never advance it.
 	std::uint16_t                   mUpdateBatch = NO_PARTICLE_SLOT;
+	std::int64_t                     mBirthTimeNs;
+	std::int64_t					mSystemDurationNs;
+	Sexy::SexyVector2				mSystemCenter;
+	std::int64_t					mSpawnRemainder; // 10^12 units per particle
+	int								mParticlesSpawned;
+	ParticleEmitterID				mCrossFadeEmitterID; // One-based live slot within the cluster. Zero means no fade.
+
+	Sexy::Color						mColorOverride;
+	float							mScaleOverride;
+	int								mFrameOverride;
+    std::uint32_t mInterpolationSeed = 0;
+	std::int64_t					mCrossFadeEndTimeNs; // Zero means no fade; otherwise an absolute deadline.
+	double							mSystemPositionOriginX; // Offset from external input, excluding authored system-position curves.
+	double							mSystemPositionOriginY;
+
+    TodEmitterDefinition* EmitterDefinition() const noexcept
+    {
+        if (mDefinitionIndex < ParticleLayout::Custom)
+            return &ParticleLayout::emitters[mDefinitionIndex];
+        return &mParticleCluster->CustomDefinition()->mEmitterDefs[mDefinitionIndex - ParticleLayout::Custom];
+    }
 
 public:
 	// Oldest first. Reverse traversal retains AddHead order.

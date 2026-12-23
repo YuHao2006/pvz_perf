@@ -23,18 +23,19 @@ class HitResult;
 class SeedPacket : public GameObject
 {
 public:
-    std::int64_t                      mRefreshStartTimeNs;                            //+0x24
-    long long                 mCooldownDurationNs;                               //+0x28
-    int                 mIndex;                                     //+0x2C
-    int                 mOffsetX;                                   //+0x30
     SeedType            mPacketType;                                //+0x34
     SeedType            mImitaterType;                              //+0x38
-    std::int64_t                      mSlotMachineEndTimeNs;                      //+0x3C
-    float               mSlotMachiningPosition;
-    SeedType            mSlotMachiningNextSeed;                     //+0x40
+    int                 mIndex;                                     //+0x2C
+    int                 mOffsetX;                                   //+0x30
     bool                mActive;                                    //+0x48
     bool                mRefreshing;                                //+0x49
     int                 mTimesUsed;                                 //+0x4C
+    std::int64_t                      mRefreshStartTimeNs;                            //+0x24
+    long long                 mCooldownDurationNs;                               //+0x28
+
+    std::int64_t                      mSlotMachineEndTimeNs;                      //+0x3C
+    float               mSlotMachiningPosition;
+    SeedType            mSlotMachiningNextSeed;                     //+0x40
 
 public:
     SeedPacket();

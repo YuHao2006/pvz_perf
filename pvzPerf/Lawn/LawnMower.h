@@ -21,16 +21,18 @@ public:
     float               mPosY;                  //+0xC
     int                 mRow;                   //+0x14
     ReanimationID       mReanimID;              //+0x1C
-    std::int64_t                      mChompEndTimeNs;          //+0x20
-    std::int64_t                      mRollingInStartTimeNs;      //+0x24
-    std::int64_t                      mSquishEndTimeNs;       //+0x28
     LawnMowerState      mMowerState;            //+0x2C
-    bool IsDead() const;
-    bool                mVisible;               //+0x31
     LawnMowerType       mMowerType;             //+0x34
     float               mAltitude;              //+0x38
     MowerHeight         mMowerHeight;           //+0x3C
     int                 mLastPortalX;           //+0x40
+    bool                mVisible;               //+0x31
+
+    std::int64_t                      mChompEndTimeNs;          //+0x20
+    std::int64_t                      mRollingInStartTimeNs;      //+0x24
+    std::int64_t                      mSquishEndTimeNs;       //+0x28
+
+    bool IsDead() const;
 
 public:
     void                LawnMowerInitialize(int theRow);

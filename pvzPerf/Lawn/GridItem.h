@@ -52,12 +52,14 @@ public:
 
     LawnApp* mApp;
     Board* mBoard;
-    union
-    {
-        PotContents mPot;
-        unsigned mPartnerPortalID; // Derived from live grid-item slots, never serialized.
-        SnailTrail* mTrail; // Borrowed from the active ZenGarden.
-    };
+    GridItemType mGridItemType = GRIDITEM_NONE;
+    GridItemState mGridItemState;
+    int mGridX;
+    int mGridY;
+    float mPosX;
+    float mPosY;
+    ReanimationID mGridItemReanimID;
+    ParticleClusterID mGridItemParticleID;
     union
     {
         std::int64_t mStateStartTimeNs; // Grave appearance / aquarium-brain age.
@@ -65,27 +67,28 @@ public:
         int mBrainHealth;
     };
     std::int64_t mTransparencyTimeNs;
+
+    union
+    {
+        PotContents mPot;
+        unsigned mPartnerPortalID; // Derived from live grid-item slots, never serialized.
+        SnailTrail* mTrail; // Borrowed from the active ZenGarden.
+    };
+    float mGoalX;
+    float mGoalY;
+    bool mHighlighted;
+    bool mTransparencyIncreasing;
+    bool mRootChocolate = false;
+
     double mRootWorldX = 0;
     double mRootSample = 0;
     std::int64_t mRootPeriodNs = 0;
-    GridItemType mGridItemType = GRIDITEM_NONE;
-    GridItemState mGridItemState;
-    int mGridX;
-    int mGridY;
-    float mPosX;
-    float mPosY;
-    float mGoalX;
-    float mGoalY;
-    ReanimationID mGridItemReanimID;
-    ParticleClusterID mGridItemParticleID;
     ReanimationID mRootReanimID = ReanimationID::REANIMATIONID_NULL;
     std::uint32_t mRootGeneration = 0;
     std::int32_t mRootDirection = 0;
     float mRootLastOutputX = 0;
-    bool mRootChocolate = false;
+
     bool IsDead() const;
-    bool mHighlighted;
-    bool mTransparencyIncreasing;
 
     GridItem(const GridItem&) = delete;
     GridItem& operator=(const GridItem&) = delete;

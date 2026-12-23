@@ -37,10 +37,13 @@ struct ProjectileDrawPlacement
 class Projectile : public GameObject
 {
 public:
-    std::int64_t            mCreationTimeNs;
+    ProjectileDrawPlacement mDrawPlacement;
     float                   mPosX;
     float                   mPosY;
     float                   mPosZ;
+    ProjectileMotion        mMotionType;
+    ProjectileType          mProjectileType;
+    int                     mDamageRangeFlags;
     float                   mVelX;
     float                   mVelY;
     float                   mVelZ;
@@ -48,10 +51,9 @@ public:
     float                   mShadowY;
     float                   mRotation;
     float                   mRotationSpeed;
-    ProjectileMotion        mMotionType;
-    ProjectileType          mProjectileType;
-    int                     mDamageRangeFlags;
     AttachmentID            mAttachmentID;
+    std::int64_t            mCreationTimeNs;
+
     struct CobTarget { float x; int row; };
     union
     {
@@ -60,10 +62,10 @@ public:
         int                 mHitTorchwoodGridX = -1;
     };
     int                     mLastPortalX;
-    ProjectileDrawPlacement mDrawPlacement;
     std::uint16_t           mFirstTorchSlot = 0;
-    bool IsDead() const;
     bool                    mOnHighGround;
+
+    bool IsDead() const;
 
     Projectile();
     ~Projectile();

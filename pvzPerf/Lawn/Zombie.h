@@ -130,10 +130,6 @@ public:
     };
 	ZombieType			            mZombieType = ZOMBIE_NORMAL;                                //+0x24
 	ZombiePhase			            mZombiePhase;                               //+0x28
-    Rect                            mZombieRect;                                //+0x8C
-    Rect                            mZombieAttackRect;                          //+0x9C
-
-    bool IsDead() const;
     bool                            mGrabbedByKelp = false; // Derived from the live kelp, omitted from saves.
     bool                            mMindControlled;                            //+0xB8
     bool                            mIsEating;                                  //+0x51
@@ -142,6 +138,15 @@ public:
     bool                            mHasObject;                                 //+0xBC
     bool                            mInPool;                                    //+0xBD
     bool                            mOnHighGround;                              //+0xBE
+    ZombieHeight                    mZombieHeight;                              //+0x64
+    ReanimationID                   mBodyReanimID;                              //+0x118
+    Rect                            mZombieRect;                                //+0x8C
+    Rect                            mZombieAttackRect;                          //+0x9C
+
+    int                             mFromWave;                                  //+0x6C
+	float				            mVelX;                                      //+0x34
+    float                           mAltitude;                                  //+0x84
+    float                           mScaleZombie;                               //+0x11C
     bool                            mBlowingAway;                               //+0xB9
     bool                            mYuckyFace;                                 //+0xBF
     bool                            mVariant;                                   //+0x50
@@ -149,18 +154,21 @@ public:
     bool                            mPlayingSong;                               //+0x104
     ZombieSceneDrawSlot             mSceneDrawSlot = ZombieSceneDrawSlot::None;
     ZombieEffectPlacement           mEffectPlacement = ZombieEffectPlacement::Lawn;
+    int                             mBodyMaxHealth;                             //+0xCC
+    ZombieID                        mRelatedZombieID;                           //+0xF0
 
-    ZombieHeight                    mZombieHeight;                              //+0x64
-    int                             mFromWave;                                  //+0x6C
-	float				            mVelX;                                      //+0x34
-    float                           mAltitude;                                  //+0x84
-    float                           mScaleZombie;                               //+0x11C
-    float                           mVelZ;                                      //+0x120
-    float                           mPendingAdditionalSpeedX = 0; // consumed within the current Update
-    float                           mOriginalAnimRate;                          //+0x124
+    Sexy::Deadline                                mPhaseCounter;                              //+0x68
+    std::int64_t                             mChilledEndTimeNs;                            //+0xAC
+    std::int64_t                             mButteredEndTimeNs;                           //+0xB0
+    std::int64_t                             mIceTrapEndTimeNs;                            //+0xB4
+    std::int64_t                             mBirthTimeNs;                                 //+0x60
+    std::int64_t                             mFadeEndTimeNs;                                //+0x74
+    // Bosses use these root bindings for their active ice/fire ball.
+    double                          mRootOriginX = 0;
+    std::uint32_t                   mRootBindingGeneration = 0;
+    float                           mRootScale = 0;
 
     int                             mBodyHealth;                                //+0xC8
-    int                             mBodyMaxHealth;                             //+0xCC
     HelmType                        mHelmType;                                  //+0xC4
     int                             mHelmHealth;                                //+0xD0
     int                             mHelmMaxHealth;                             //+0xD4
@@ -168,18 +176,28 @@ public:
     int                             mShieldHealth;                              //+0xDC
     int                             mShieldMaxHealth;                           //+0xE0
     int                             mFlyingHealth;                              //+0xE4
-    int                             mUseLadderCol;                              //+0x7C
-    int                             mLastPortalX;                               //+0x154
-    ZombieID                        mRelatedZombieID;                           //+0xF0
+    std::int64_t                             mShotFlashEndTimeNs;                        //+0x54
+    std::int64_t                             mShieldFlashEndTimeNs;                  //+0x58
+    std::int64_t                             mShieldRecoilEndTimeNs;                       //+0x5C
 
-    ReanimationID                   mBodyReanimID;                              //+0x118
     ReanimationID                   mMoweredReanimID;                           //+0x150
     AttachmentID                    mAttachmentID;                              //+0x110
     int                             mAnimFrames;                                //+0x44
     int                             mFrame;                                     //+0x48
+    std::int64_t                             mSpritePhaseNs;                               //+0x38
+    long long                             mSpriteFramePeriodNs;                         //+0x40
+    Sexy::Deadline                                mGroanCounter;                              //+0x3C
+    // Catapults store ammunition in whole units.
+    Sexy::Deadline                                mSummonCounter;                             //+0x114; Catapult uses encoded whole units as ammo, not elapsed time.
+    std::int64_t                             mYuckyFaceStartTimeNs;                          //+0xC0
+
+    float                           mVelZ;                                      //+0x120
+    float                           mPendingAdditionalSpeedX = 0; // consumed within the current Update
+    float                           mOriginalAnimRate;                          //+0x124
+    int                             mUseLadderCol;                              //+0x7C
+    int                             mLastPortalX;                               //+0x154
 
     enum class HitKind { Normal, Helm, Shield };
-
     union
     {
         ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{};
@@ -190,7 +208,13 @@ public:
         bool mDoorRegripped; // After the first bite the regripped arm moves behind the screen door.
     };
 
-    Sexy::Deadline                                mPhaseCounter;                              //+0x68
+    // For flat tires, rate and startTimeNs hold initial speed and its timestamp.
+    TimedLinearMotion               mVelocityX;
+    TimedLinearMotion               mVelocityY;
+    // Thrown imps reuse rate and startTimeNs for the vertical launch.
+    TimedLinearMotion               mAltitudeMotion;
+
+    bool IsDead() const;
     std::int64_t ImmobilizedUntil(std::int64_t now) const
     {
         return std::max(now, std::max(mIceTrapEndTimeNs, mButteredEndTimeNs));
@@ -198,31 +222,6 @@ public:
     std::int64_t StatusChangeBase(std::int64_t now) const;
     void SetImmobilization(std::int64_t base, std::int64_t iceEnd, std::int64_t butterEnd);
     void RebaseActions(std::int64_t from, std::int64_t to);
-    std::int64_t                             mSpritePhaseNs;                               //+0x38
-    Sexy::Deadline                                mGroanCounter;                              //+0x3C
-    // Catapults store ammunition in whole units.
-    Sexy::Deadline                                mSummonCounter;                             //+0x114; Catapult uses encoded whole units as ammo, not elapsed time.
-    long long                             mSpriteFramePeriodNs;                         //+0x40
-    std::int64_t                             mBirthTimeNs;                                 //+0x60
-    std::int64_t                             mFadeEndTimeNs;                                //+0x74
-
-    std::int64_t                             mChilledEndTimeNs;                            //+0xAC
-    std::int64_t                             mButteredEndTimeNs;                           //+0xB0
-    std::int64_t                             mIceTrapEndTimeNs;                            //+0xB4
-    std::int64_t                             mYuckyFaceStartTimeNs;                          //+0xC0
-    std::int64_t                             mShotFlashEndTimeNs;                        //+0x54
-    std::int64_t                             mShieldFlashEndTimeNs;                  //+0x58
-    std::int64_t                             mShieldRecoilEndTimeNs;                       //+0x5C
-
-    // Bosses use these root bindings for their active ice/fire ball.
-    double                          mRootOriginX = 0;
-    std::uint32_t                   mRootBindingGeneration = 0;
-    float                           mRootScale = 0;
-    // For flat tires, rate and startTimeNs hold initial speed and its timestamp.
-    TimedLinearMotion               mVelocityX;
-    TimedLinearMotion               mVelocityY;
-    // Thrown imps reuse rate and startTimeNs for the vertical launch.
-    TimedLinearMotion               mAltitudeMotion;
 
     static bool HasExtraHead(ZombieType type) noexcept
     {

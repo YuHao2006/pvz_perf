@@ -6,8 +6,6 @@
 
 struct BoardTouchContact {
     unsigned long long id = 0;
-    std::optional<CursorObject> cursor;
-    std::optional<CursorPreview> preview;
     int x = 0;
     int y = 0;
     int startX = 0;
@@ -20,6 +18,8 @@ struct BoardTouchContact {
     bool fieldCardDragged = false;
     bool collected = false; // Only aquarium feeding reads this; other touch commands still run.
     bool aquariumFeed = false; // Empty-space press; movement permanently cancels this tap.
+    std::optional<CursorObject> cursor;
+    std::optional<CursorPreview> preview;
 };
 
 // Owned by Board, outside its serialized tail. Reused across gestures.

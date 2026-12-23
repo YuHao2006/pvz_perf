@@ -186,14 +186,51 @@ public:
     int                     mPlantCol;                      //+0x28
     PlantState              mState;                         //+0x3C
     int                     mPlantHealth;                   //+0x40
-
-    bool IsDead() const;
     bool                    mSquished;                      //+0x142
     bool                    mIsAsleep;                      //+0x143
     bool                    mIsOnBoard;                     //+0x144
     bool                    mHighlighted;                   //+0x145
     bool                    mLaunchClockActive = false;
+    PlantOnBungeeState      mOnBungeeState;                 //+0x134
+    ReanimationID           mBodyReanimID;                  //+0x94
+    ReanimationID           mBlinkReanimID;                 //+0xA4
+    ReanimationID           mSleepingReanimID;              //+0xAC
+    ParticleClusterID        mParticleID;                    //+0x8C
+    SeedType                mImitaterType;                  //+0x138
 
+    Sexy::Deadline                        mStateCountdown;                //+0x54
+    std::int64_t                          mShootingEndTimeNs;             // 0 = inactive; expired stays active until animation cleanup
+    std::int64_t            mNextLaunchTimeNs = 0;
+    std::int64_t            mLaunchWindowStartNs = 0;
+    long long                     mLaunchPeriodNs;                    //+0x5C
+    long long                     mNextBlinkTimeNs;                //+0xB0
+    std::int64_t                     mRecentlyEatenEndTimeNs;        //+0xB4
+    std::int64_t                     mEatenFlashEndTimeNs;           //+0xB8
+    float                   mShakeOffsetX;                  //+0xC0
+    float                   mShakeOffsetY;                  //+0xC4
+
+    // mSeedType selects one alternative. Only magnet plants own a pool run.
+    union
+    {
+        BowlingState mBowling{};
+        MagnetState mMagnet;
+        SquashState mSquash;
+        CannonState mCannon;
+        ZombieID mKelpTarget;
+        PeaHeads mHeads;
+        ReanimationID mPotatoLight;
+    };
+
+    std::int64_t                     mDisappearEndTimeNs;            //+0x4C
+    long long                     mSpecialEndTimeNs;            //+0x50
+    std::int64_t                     mBeghouledFlashEndTimeNs;       //+0xBC
+    std::int64_t                     mWakeUpEndTimeNs;                 //+0x130
+    // Garden production timer or bowling impact count in legacy units.
+    Sexy::Deadline                        mZenProductionCountdown;       //+0x58
+    int                     mPlantMaxHealth;                //+0x44
+    int                     mPottedPlantIndex;              //+0x13C
+
+    bool IsDead() const;
     // Contact precedes the attacker's chill gate. Only a damaging tick calls ReceiveBite.
     [[nodiscard]] bool BeginBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
@@ -226,46 +263,6 @@ public:
         if (mPlantHealth < threshold && previousHealth >= threshold)
             SyncDamageAppearance(true);
     }
-
-    // mSeedType selects one alternative. Only magnet plants own a pool run.
-    union
-    {
-        BowlingState mBowling{};
-        MagnetState mMagnet;
-        SquashState mSquash;
-        CannonState mCannon;
-        ZombieID mKelpTarget;
-        PeaHeads mHeads;
-        ReanimationID mPotatoLight;
-    };
-
-    Sexy::Deadline                        mStateCountdown;                //+0x54
-    std::int64_t                     mDisappearEndTimeNs;            //+0x4C
-    long long                     mSpecialEndTimeNs;            //+0x50
-    std::int64_t                          mShootingEndTimeNs;             // 0 = inactive; expired stays active until animation cleanup
-    std::int64_t            mNextLaunchTimeNs = 0;
-    std::int64_t            mLaunchWindowStartNs = 0;
-    long long                     mLaunchPeriodNs;                    //+0x5C
-
-    ReanimationID           mBodyReanimID;                  //+0x94
-    ReanimationID           mBlinkReanimID;                 //+0xA4
-    ReanimationID           mSleepingReanimID;              //+0xAC
-    ParticleClusterID        mParticleID;                    //+0x8C
-
-    long long                     mNextBlinkTimeNs;                //+0xB0
-    std::int64_t                     mRecentlyEatenEndTimeNs;        //+0xB4
-    std::int64_t                     mEatenFlashEndTimeNs;           //+0xB8
-    std::int64_t                     mBeghouledFlashEndTimeNs;       //+0xBC
-    std::int64_t                     mWakeUpEndTimeNs;                 //+0x130
-    // Garden production timer or bowling impact count in legacy units.
-    Sexy::Deadline                        mZenProductionCountdown;       //+0x58
-
-    float                   mShakeOffsetX;                  //+0xC0
-    float                   mShakeOffsetY;                  //+0xC4
-    int                     mPlantMaxHealth;                //+0x44
-    PlantOnBungeeState      mOnBungeeState;                 //+0x134
-    SeedType                mImitaterType;                  //+0x138
-    int                     mPottedPlantIndex;              //+0x13C
 
     static constexpr bool HasPeaHeads(SeedType type) noexcept
     {

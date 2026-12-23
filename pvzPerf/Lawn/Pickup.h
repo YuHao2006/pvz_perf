@@ -40,9 +40,27 @@ constexpr int PickupLegacyDrawOrder(PickupDrawPhase phase)
 class Pickup : public GameObjectPosition
 {
 public:
+    std::uint16_t           mWidth = 0;
+    std::uint16_t           mHeight = 0;
+    PickupType              mType = PICKUP_NONE;
+    PickupMotion            mPickupMotion;
+    PickupDrawPhase         mDrawPhase = PickupDrawPhase::Bank;
+    bool                    mVisible : 1 = true;
+    bool                    mIsBeingCollected : 1 = false;
+    bool                    mNeedsBouncyArrow : 1 = false;
+    bool                    mHasBouncyArrow : 1 = false;
+    bool                    mHitGround : 1 = false;
+
+    float                   mVelX;
+    float                   mVelY;
+    float                   mScale;
+    int                     mGroundY;
+    AttachmentID            mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
+    float                   mCollectionDistance;
     std::int64_t            mFadeEndTimeNs;
     std::int64_t            mBirthTimeNs;
     std::int64_t            mDisappearStartTimeNs;
+
     // The pickup flight, a playable card and a garden gift are mutually exclusive.
     struct CollectionOrigin { float x, y; };
     struct DroppedCard { SeedType seed; int timesDropped; };
@@ -52,23 +70,8 @@ public:
         DroppedCard         mCard;
         std::uint32_t       mGiftID;
     };
-    float                   mVelX;
-    float                   mVelY;
-    float                   mScale;
-    int                     mGroundY;
-    AttachmentID            mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-    float                   mCollectionDistance;
-    std::uint16_t           mWidth = 0;
-    std::uint16_t           mHeight = 0;
-    PickupType              mType = PICKUP_NONE;
-    PickupMotion            mPickupMotion;
-    PickupDrawPhase         mDrawPhase = PickupDrawPhase::Bank;
-    bool                    mVisible : 1 = true;
+
     bool IsDead() const;
-    bool                    mIsBeingCollected : 1 = false;
-    bool                    mNeedsBouncyArrow : 1 = false;
-    bool                    mHasBouncyArrow : 1 = false;
-    bool                    mHitGround : 1 = false;
 
     Pickup(const Pickup&) = delete;
     Pickup& operator=(const Pickup&) = delete;

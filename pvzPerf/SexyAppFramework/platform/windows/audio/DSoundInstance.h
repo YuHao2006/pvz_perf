@@ -19,14 +19,12 @@ protected:
 	bool					mAutoRelease;
 	bool					mHasPlayed;
 	bool					mReleased;
-
-	int						mBasePan;
-	double					mBaseVolume;
-
-	int						mPan;
-	double					mVolume;	
-
 	DWORD					mDefaultFrequency;
+
+	double					mBaseVolume;
+	double					mVolume;
+	int						mBasePan;
+	int						mPan;
 
 protected:
     void ResetForReuse();

@@ -34,7 +34,12 @@ public:
 
     bool IsDead() const;
 
+private:
+    void Initialize(Board& board, int row);
+
 public:
+    LawnMower() = default;
+    LawnMower(Board& board, int row);
     void                LawnMowerInitialize(int theRow);
     void                StartMower();
     void                Update();

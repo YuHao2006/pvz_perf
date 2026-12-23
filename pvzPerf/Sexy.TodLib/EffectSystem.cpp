@@ -59,18 +59,18 @@ void EffectSystem::EffectSystemFreeAll()
 	mParticleHolder->mParticles.DataArrayFreeAll();
 
 	mReanimationHolder->mReanimations.DataArrayFreeAll();
-	mReanimationHolder->mPendingReanimations.Clear();
 	mReanimationHolder->ClearIndexes();
 	ClearIndexed(mAttachmentHolder->mAttachments, mAttachmentHolder->mAttachmentSlots);
-	mAttachmentHolder->mPendingAttachments.Clear();
 }
 
 //0x445680
 void EffectSystem::ProcessDeleteQueue()
 {
 	mParticleHolder->FreePendingClusters();
-	mReanimationHolder->mPendingReanimations.Drain(mReanimationHolder->mReanimations);
-	mAttachmentHolder->mPendingAttachments.DrainIndexed(mAttachmentHolder->mAttachments, mAttachmentHolder->mAttachmentSlots);
+	mReanimationHolder->mReanimations.ReleasePending();
+	mAttachmentHolder->mAttachments.ReleasePending([this](AttachEffect* head) {
+		mAttachmentHolder->mAttachmentSlots.set(mAttachmentHolder->mAttachments.DataArrayIndexOf(head), false);
+	});
 }
 
 //0x445890
@@ -86,8 +86,9 @@ void EffectSystem::UpdateAt(std::int64_t visualNowNs, std::int64_t battleNowNs,
             particle.Update(delta, now, now - static_cast<std::int64_t>(delta));
         }
     });
-    mReanimationHolder->ForEachIndependent([&](unsigned, Reanimation& animation) {
-        animation.UpdateAt(visualNowNs, visualDeltaNs);
+    auto& animations = *mReanimationHolder;
+    animations.ForEachIndependent([&](unsigned slot, Reanimation&) {
+        animations.UpdateSlot(slot, visualNowNs, visualDeltaNs);
     });
 }
 

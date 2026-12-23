@@ -307,6 +307,14 @@ Reanimation::Reanimation()
 	mVariant = 0;
 }
 
+Reanimation::Reanimation(ReanimationHolder& owner, ReanimationType type, float x, float y,
+    BoardDrawPlacement placement, std::int64_t nowNs) : Reanimation()
+{
+    mReanimationHolder = &owner;
+    ReanimationInitializeType(x, y, type, nowNs);
+    SetBoardDrawPlacement(placement);
+}
+
 // Only non-catalog animations need a borrowed definition. The binding lasts
 // until their tracks are released and has no portable save identity.
 static std::vector<std::pair<const Reanimation*, ReanimatorDefinition*>> gCustomAnimations;
@@ -320,19 +328,21 @@ ReanimatorDefinition* Reanimation::CustomDefinition() const noexcept
 
 bool Reanimation::IsDead() const
 {
-    return mReanimationHolder && mReanimationHolder->mPendingReanimations.Contains(mReanimationHolder->mReanimations, this);
+    return mReanimationHolder && mReanimationHolder->mReanimations.IsDead(mReanimationHolder->mReanimations.TryGetID(this));
 }
 
 void Reanimation::MarkDead()
 {
     if (!mReanimationHolder)
         return;
-    auto& pool = mReanimationHolder->mReanimations;
-    if (const auto slot = pool.TryIndexOf(this))
-    {
-        mReanimationHolder->mIndependentSlots.set(*slot, false);
-        mReanimationHolder->mPendingReanimations.Push(pool, pool.PackedID(*slot));
-    }
+    if (const auto slot = mReanimationHolder->mReanimations.TryIndexOf(this))
+        mReanimationHolder->MarkDeadAt(*slot);
+}
+
+void ReanimationHolder::MarkDeadAt(unsigned slot)
+{
+    mIndependentSlots.set(slot, false);
+    mReanimations.MarkDead(mReanimations.PackedID(slot));
 }
 
 static void KillTrackAttachments(Reanimation& animation)
@@ -357,7 +367,7 @@ Reanimation::~Reanimation()
         auto& pool = mReanimationHolder->mReanimations;
         if (const auto slot = pool.TryIndexOf(this))
         {
-            direct = !mReanimationHolder->mPendingReanimations.ContainsSlot(pool, *slot);
+            direct = !pool.IsDeadAt(*slot);
             if (direct)
                 mReanimationHolder->mIndependentSlots.set(*slot, false);
         }
@@ -747,7 +757,8 @@ void Reanimation::ChangeLoopType(ReanimLoopType loop)
 
 void Reanimation::Advance(std::int64_t deltaNs)
 {
-    ConsumeTimeAt(ReanimClock::Add((mStartTimeNs + mFrameAgeNs), deltaNs));
+    if (!IsDead() && ConsumeTimeAt(ReanimClock::Add(mStartTimeNs + mFrameAgeNs, deltaNs)))
+        MarkDead();
     mPendingTiming = false;
 }
 
@@ -761,9 +772,9 @@ static double GroundCycleDisplacement(const Reanimation& animation)
         keys[animation.mFrameStart]) * animation.mRootFrameScale;
 }
 
-void Reanimation::ConsumeTimeAt(std::int64_t nowNs)
+bool Reanimation::ConsumeTimeAt(std::int64_t nowNs)
 {
-    if (mFrameCount <= 0 || IsDead()) return;
+    if (!mFrameCount) return false;
     const auto previousAge = mFrameAgeNs;
     const auto previousFrame = std::int64_t(mCurrentFrame) * mFramePeriodNs;
     mLastFrameNs = mAnimRate < 0 ? previousFrame - previousAge : previousFrame + previousAge;
@@ -777,7 +788,7 @@ void Reanimation::ConsumeTimeAt(std::int64_t nowNs)
         {
             mFrameAgeNs = static_cast<std::int64_t>(elapsed);
             mCycleCrossings = 0;
-            return;
+            return false;
         }
     }
     const auto frame = SampleFrameByDivision(*this, nowNs, 0);
@@ -808,9 +819,9 @@ void Reanimation::ConsumeTimeAt(std::int64_t nowNs)
     else if (!looping && ((mAnimRate > 0 && phase == mPeriodNs) || (mAnimRate < 0 && phase == 0)))
     {
         mLoopCount = 1;
-        if (mLoopType == REANIM_PLAY_ONCE || mLoopType == REANIM_PLAY_ONCE_FULL_LAST_FRAME)
-            MarkDead();
+        return mLoopType == REANIM_PLAY_ONCE || mLoopType == REANIM_PLAY_ONCE_FULL_LAST_FRAME;
     }
+    return false;
 }
 
 double Reanimation::RootMotion(float scale, std::int64_t offsetNs) const
@@ -912,28 +923,50 @@ std::int64_t Reanimation::TimedEventCount(std::int64_t numerator, std::int64_t d
 
 //0x471BC0
 // GOTY @Patoke: 0x4761C0
-void Reanimation::PrepareTimeAt(std::int64_t nowNs)
+bool Reanimation::PrepareLiveAt(std::int64_t nowNs)
 {
-    if (nowNs != (mStartTimeNs + mFrameAgeNs))
+    bool finished = false;
+    if (nowNs != mStartTimeNs + mFrameAgeNs)
     {
-        ConsumeTimeAt(nowNs);
+        finished = ConsumeTimeAt(nowNs);
         mPendingTiming |= 2;
     }
     mPendingTiming |= 1;
+    return finished;
 }
 
-bool Reanimation::AdvanceAt(std::int64_t nowNs, std::uint64_t& deltaNs)
+void ReanimationHolder::PrepareTimeAt(ReanimationID id, std::int64_t nowNs)
 {
-    if (mFrameCount == 0 || IsDead())
-        return false;
+    const unsigned slot = id & DATA_ARRAY_INDEX_MASK;
+    auto* animation = mReanimations.DataArrayTryToGet(id);
+    if (animation && !IsDeadAt(slot) && animation->PrepareLiveAt(nowNs))
+        MarkDeadAt(slot);
+}
+
+void Reanimation::PrepareTimeAt(std::int64_t nowNs)
+{
+    if (!IsDead() && PrepareLiveAt(nowNs))
+        MarkDead();
+}
+
+bool Reanimation::AdvanceLiveAt(std::int64_t nowNs, std::uint64_t& deltaNs)
+{
     const bool newTime = nowNs != mStartTimeNs + mFrameAgeNs;
-    if (!(mPendingTiming & 1) || newTime)
-        ConsumeTimeAt(nowNs);
+    const bool finished = (!(mPendingTiming & 1) || newTime) && ConsumeTimeAt(nowNs);
     if (!(mPendingTiming & 2) && !newTime)
         deltaNs = 0;
     mPendingTiming = 0;
     if (mNextBlendTrack && Tracks()[mNextBlendTrack - 1].mBlendEndTimeNs <= nowNs)
         RefreshBlendDeadline(nowNs);
+    return finished;
+}
+
+bool Reanimation::AdvanceAt(std::int64_t nowNs, std::uint64_t& deltaNs)
+{
+    if (!mFrameCount || IsDead())
+        return false;
+    if (AdvanceLiveAt(nowNs, deltaNs))
+        MarkDead();
     return true;
 }
 
@@ -949,12 +982,26 @@ bool Reanimation::UpdateTrackEffects(int index)
     return shake != 0.0f;
 }
 
+void ReanimationHolder::UpdateSlot(unsigned slot, std::int64_t nowNs, std::uint64_t deltaNs)
+{
+    auto& animation = mReanimations[slot];
+    if (!animation.mFrameCount || IsDeadAt(slot))
+        return;
+    if (animation.AdvanceLiveAt(nowNs, deltaNs))
+        MarkDeadAt(slot);
+    // Natural completion still delivers this interval to attached effects.
+    if (animation.HasActiveTrackEffects())
+        animation.UpdateActiveTracks(nowNs, deltaNs);
+}
+
 void Reanimation::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
 {
-    if (!AdvanceAt(nowNs, deltaNs))
-        return;
-    if (!HasActiveTrackEffects())
-        return;
+    if (AdvanceAt(nowNs, deltaNs) && HasActiveTrackEffects())
+        UpdateActiveTracks(nowNs, deltaNs);
+}
+
+void Reanimation::UpdateActiveTracks(std::int64_t nowNs, std::uint64_t deltaNs)
+{
     std::array<std::uint64_t, kReanimActiveMaskWords> active;
     std::copy_n(mActiveMask, active.size(), active.begin());
     for (int word = 0; word < kReanimActiveMaskWords; ++word)
@@ -1898,7 +1945,6 @@ void ReanimationHolder::DisposeHolder()
 {
 	mReanimations.DataArrayDispose();
 	mTracks.Clear();
-	mPendingReanimations.Clear();
 	ClearIndexes();
 }
 
@@ -1982,22 +2028,8 @@ bool ReanimationHolder::InsertIndependent(ReanimationID id)
 //0x473590
 ReanimationID ReanimationHolder::TryAllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs)
 {
-	const auto id = mReanimations.DataArrayAlloc();
-	Reanimation* aReanim = mReanimations.DataArrayTryToGet(id);
-	if (!aReanim)
-		return REANIMATIONID_INVALID;
-	aReanim->mReanimationHolder = this;
-	try
-	{
-		aReanim->ReanimationInitializeType(theX, theY, theReanimationType, nowNs);
-		aReanim->SetBoardDrawPlacement(thePlacement);
-	}
-	catch (...)
-	{
-		mReanimations.DataArrayFree(id);
-		throw;
-	}
-	return static_cast<ReanimationID>(id);
+	const auto id = mReanimations.DataArrayAlloc(*this, theReanimationType, theX, theY, thePlacement, nowNs);
+	return id ? static_cast<ReanimationID>(id) : REANIMATIONID_INVALID;
 }
 
 //0x4735E0

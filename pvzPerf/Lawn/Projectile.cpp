@@ -71,6 +71,12 @@ Projectile::Projectile()
 {
 }
 
+Projectile::Projectile(Board& board, int x, int y, BoardDrawPlacement placement, int row, ProjectileType type)
+    : GameObject(board)
+{
+    ProjectileInitialize(x, y, placement, row, type);
+}
+
 Projectile::~Projectile()
 {
 	AttachmentDie(mAttachmentID);
@@ -1285,7 +1291,7 @@ void Projectile::DrawShadow(Graphics* g)
 void Projectile::Die()
 {
 	if (mBoard)
-		mBoard->mPendingProjectiles.Push(mBoard->mProjectiles, mBoard->mProjectiles.TryGetID(this));
+		mBoard->mProjectiles.MarkDead(mBoard->mProjectiles.TryGetID(this));
 	if (mAttachmentID == AttachmentID::ATTACHMENTID_NULL)
 		return;
 

@@ -6,7 +6,7 @@
 #include <vector>
 #include "misc/SimulationTime.h"
 #include "OrderedSlotIndex.h"
-#include "PendingReleases.h"
+#include "DataArray.h"
 #include "TodCommon.h"
 #include "FilterEffect.h"
 #include "misc/SexyMatrix.h"
@@ -185,7 +185,6 @@ class ReanimationHolder
 public:
     static constexpr unsigned Capacity = 1024;
     MemoryPool<ReanimatorTrackInstance, 128, kReanimActiveMaskCapacityBits> mTracks;
-    PendingReleases<Capacity> mPendingReanimations;
     DataArray<Reanimation, Capacity>          mReanimations;
     std::int64_t                    mVisualTimeNs = 0;
     std::int64_t                    mBattleTimeNs = 0;
@@ -193,6 +192,7 @@ public:
 private:
     friend class Reanimation;
     OrderedSlotIndex<Capacity> mIndependentSlots;
+    void MarkDeadAt(unsigned slot);
 
 public:
     ReanimationHolder() { ; }
@@ -222,6 +222,8 @@ public:
     }
 
     bool IsDeadAt(unsigned slot) const noexcept;
+    void PrepareTimeAt(ReanimationID id, std::int64_t nowNs);
+    void UpdateSlot(unsigned slot, std::int64_t nowNs, std::uint64_t deltaNs);
     bool IsIndependent(const Reanimation& animation) const;
     bool InsertIndependent(ReanimationID id);
     ReanimationID                   TryAllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs);
@@ -392,6 +394,8 @@ private:
 
 public:
     Reanimation();
+    Reanimation(ReanimationHolder& owner, ReanimationType type, float x, float y,
+        BoardDrawPlacement placement, std::int64_t nowNs);
     ~Reanimation();
 
     // Rebuild derived activity after loading or directly editing a track.
@@ -483,14 +487,19 @@ private:
     bool                            DrawSampledTrack(Graphics* g, int index, const DrawContext& context);
     void                            SetFrameRange(int start, int count);
     void                            MarkDead();
-    void                            ConsumeTimeAt(std::int64_t nowNs);
+    friend class ReanimationHolder;
+    // Only natural completion of a non-holding one-shot returns true.
+    [[nodiscard]] bool ConsumeTimeAt(std::int64_t nowNs);
+    [[nodiscard]] bool PrepareLiveAt(std::int64_t nowNs);
+    [[nodiscard]] bool AdvanceLiveAt(std::int64_t nowNs, std::uint64_t& deltaNs);
+    void UpdateActiveTracks(std::int64_t nowNs, std::uint64_t deltaNs);
     unsigned                        LookIndex(unsigned block) const { return (mVariant >> (16 + 8 * block)) & 255u; }
 };
 
 inline bool ReanimationHolder::IsDeadAt(unsigned slot) const noexcept
 {
     TOD_ASSERT(mReanimations.IsAllocated(slot));
-    return mPendingReanimations.ContainsSlot(mReanimations, slot);
+    return mReanimations.IsDeadAt(slot);
 }
 
 

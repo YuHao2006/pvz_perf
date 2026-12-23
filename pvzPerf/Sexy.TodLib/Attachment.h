@@ -1,7 +1,7 @@
 #pragma once
 #include "ConstEnums.h"
 #include "OrderedSlotIndex.h"
-#include "PendingReleases.h"
+#include "BuddyPool.h"
 #include "TodCommon.h"
 #include "misc/SexyMatrix.h"
 
@@ -47,7 +47,7 @@ public:
     void                    PropogateColor(const Color& theColor, bool theEnableAdditiveColor, const Color& theAdditiveColor, bool theEnableOverlayColor, const Color& theOverlayColor);
 };
 
-using AttachmentPool = DataArray<AttachEffect, ATTACH_EFFECT_CAPACITY, MAX_EFFECTS_PER_ATTACHMENT>;
+using AttachmentPool = BuddyPool<AttachEffect, ATTACH_EFFECT_CAPACITY, MAX_EFFECTS_PER_ATTACHMENT>;
 static_assert(sizeof(AttachEffect) == 48);
 
 inline AttachEffect& AttachEffect::EffectAt(int index)
@@ -79,7 +79,6 @@ AttachEffect*               CreateEffectAttachment(AttachmentID& theAttachmentID
 class AttachmentHolder
 {
 public:
-    PendingReleases<ATTACH_EFFECT_CAPACITY> mPendingAttachments;
     OrderedSlotIndex<ATTACH_EFFECT_CAPACITY> mAttachmentSlots;
     AttachmentPool mAttachments;
     void InitializeHolder();

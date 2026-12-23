@@ -293,6 +293,7 @@ public:
     double RootPosition(const Reanimation& animation, float signedScale, const ReanimatorRootMotion* track = nullptr);
     // Pool value-initialization must clear reused state before animation setup.
     Zombie() = default;
+    explicit Zombie(Board& board) : GameObject(board) {}
     ~Zombie();
     Zombie(const Zombie&) = delete;
     Zombie& operator=(const Zombie&) = delete;

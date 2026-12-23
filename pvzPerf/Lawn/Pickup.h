@@ -80,6 +80,7 @@ public:
     void ResetTypeState(PickupType type);
 
     Pickup();
+    explicit Pickup(Board& board);
     ~Pickup();
 
     void                    PickupInitialize(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion);

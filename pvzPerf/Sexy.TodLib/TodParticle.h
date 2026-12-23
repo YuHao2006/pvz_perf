@@ -11,7 +11,7 @@
 #include <vector>
 #include "GameConstants.h"
 #include "OrderedSlotIndex.h"
-#include "PendingReleases.h"
+#include "BuddyPool.h"
 #include "TodCommon.h"
 #include "DefinitionImageRegion.h"
 #include "graphics/TextureRegion.h"
@@ -327,9 +327,9 @@ public:
 	float							mPosY;
 };
 
-using ParticleEmitterPool = DataArray<TodParticleEmitter, PARTICLE_EMITTER_CAPACITY, MAX_EMITTERS_PER_CLUSTER>;
+using ParticleEmitterPool = BuddyPool<TodParticleEmitter, PARTICLE_EMITTER_CAPACITY, MAX_EMITTERS_PER_CLUSTER>;
 
-using ParticlePool = DataArray<TodParticle, PARTICLE_POOL_CAPACITY, MAX_PARTICLES_PER_EMITTER>;
+using ParticlePool = BuddyPool<TodParticle, PARTICLE_POOL_CAPACITY, MAX_PARTICLES_PER_EMITTER>;
 inline constexpr std::uint16_t NO_PARTICLE_SLOT = UINT16_MAX;
 
 // Stable random samples for one slot. Only the active fields consume random numbers.
@@ -383,7 +383,6 @@ class TodParticleHolder
 {
 public:
     OrderedSlotIndex<PARTICLE_EMITTER_CAPACITY> mClusterSlots;
-    PendingReleases<PARTICLE_EMITTER_CAPACITY> mPendingClusters;
 	ParticleEmitterPool&	mEmitters;
 	ParticlePool&			mParticles;
 
@@ -469,7 +468,7 @@ public:
 	ParticleEffect					mEffectType = ParticleEffect::PARTICLE_NONE;
     std::uint32_t                   mVariant = 0;
     TodParticleHolder*				mParticleHolder = nullptr;
-    bool IsDead() const { return mParticleHolder && mParticleHolder->mPendingClusters.Contains(ID()); }
+    bool IsDead() const { return mParticleHolder && mParticleHolder->mEmitters.IsDead(ID()); }
     bool							mIsAttachment = false;
     ParticleDrawPhase               mBoardDrawPhase : 5 = ParticleDrawPhase::Boundary;
     bool                            mDrawAsCutsceneParticle : 1 = false;

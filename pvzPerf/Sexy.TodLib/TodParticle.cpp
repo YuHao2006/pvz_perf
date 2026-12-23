@@ -477,7 +477,7 @@ void TodParticleCluster::StopEmitters()
 
 void TodParticleCluster::MarkDead()
 {
-    if (mParticleHolder && mParticleHolder->mPendingClusters.Push(mParticleHolder->mEmitters, ID()))
+    if (mParticleHolder && mParticleHolder->mEmitters.MarkDead(ID()))
         mParticleHolder->RefreshBoardDrawSlot(*this);
 }
 
@@ -1857,13 +1857,16 @@ void TodParticleHolder::ReleaseClusterResources(TodParticleCluster& cluster)
 
 void TodParticleHolder::FreePendingClusters()
 {
-    mPendingClusters.DrainIndexed(mEmitters, mClusterSlots, [this](TodParticleEmitter* head) { ReleaseClusterResources(head->mGroup); });
+    mEmitters.ReleasePending([this](TodParticleEmitter* head) {
+        ReleaseClusterResources(head->mGroup);
+        mClusterSlots.set(mEmitters.DataArrayIndexOf(head), false);
+    });
 }
 
 void TodParticleHolder::ClearParticleClusters()
 {
     ForEachCluster([this](TodParticleCluster& group) { FreeParticleCluster(&group); });
-    mPendingClusters.Clear();
+    mEmitters.ClearPending();
 }
 
 TodParticleData::TodParticleData() = default;

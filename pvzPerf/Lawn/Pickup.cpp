@@ -74,6 +74,10 @@ Pickup::Pickup() : GameObjectPosition{gLawnApp, gLawnApp->mBoard, 0, 0}
 {
 }
 
+Pickup::Pickup(Board& board) : GameObjectPosition{board.mApp, &board, 0, 0}
+{
+}
+
 PottedPlant* Pickup::GiftPlant() const
 {
     return HasGift(mType) && mBoard ? mBoard->mGiftPlants.DataArrayTryToGet(mGiftID) : nullptr;
@@ -1564,7 +1568,7 @@ void Pickup::Die()
         mBoard->mSunBeingCollected -= GetSunValue();
     if (id)
     {
-        mBoard->mPendingPickups.Push(mBoard->mPickups, id);
+        mBoard->mPickups.MarkDead(id);
         mBoard->SetPickupDrawSlot(id, false);
     }
     AttachmentDie(mAttachmentID);

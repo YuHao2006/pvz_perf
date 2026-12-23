@@ -28,7 +28,8 @@ public:
     int                             mRow;
 
 public:
-    /*inline*/                      GameObject();
+    GameObject();
+    explicit GameObject(Board& board);
     /*inline*/ bool                 BeginDraw(Graphics* g);
     /*inline*/ void                 EndDraw(Graphics* g, float parentTransX, float parentTransY);
     /*inline*/ void                 MakeParentGraphicsFrame(Graphics* g);

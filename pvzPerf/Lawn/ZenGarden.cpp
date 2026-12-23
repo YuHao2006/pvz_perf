@@ -2043,7 +2043,6 @@ void ZenGarden::GotoNextGarden()
     mBoard->ClearAdvice(AdviceType::ADVICE_NONE);
 	mApp->CrazyDaveDie();
     mBoard->mPlants.DataArrayFreeAll();
-    mBoard->mPendingPlants.Clear();
     mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
     mBoard->ClearPickups();
     mApp->mEffectSystem->EffectSystemFreeAll();

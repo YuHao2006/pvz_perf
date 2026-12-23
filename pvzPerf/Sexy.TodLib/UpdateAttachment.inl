@@ -62,6 +62,6 @@ inline void UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
 	if (!effects.mNumEffects)
 	{
 		auto& attachments = gEffectSystem->mAttachmentHolder->mAttachments;
-		gEffectSystem->mAttachmentHolder->mPendingAttachments.Push(attachments, attachments.TryGetID(&effects));
+		attachments.MarkDead(attachments.TryGetID(&effects));
 	}
 }

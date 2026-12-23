@@ -54,30 +54,30 @@ public:
     Board* mBoard;
     GridItemType mGridItemType = GRIDITEM_NONE;
     GridItemState mGridItemState;
-    int mGridX;
-    int mGridY;
-    float mPosX;
-    float mPosY;
-    ReanimationID mGridItemReanimID;
-    ParticleClusterID mGridItemParticleID;
+    int mGridX = 0;
+    int mGridY = 0;
+    float mPosX = 0;
+    float mPosY = 0;
+    ReanimationID mGridItemReanimID = ReanimationID::REANIMATIONID_NULL;
+    ParticleClusterID mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
     union
     {
         std::int64_t mStateStartTimeNs; // Grave appearance / aquarium-brain age.
-        std::int64_t mStateEndTimeNs;
+        std::int64_t mStateEndTimeNs = 0;
         int mBrainHealth;
     };
-    std::int64_t mTransparencyTimeNs;
+    std::int64_t mTransparencyTimeNs = 0;
 
     union
     {
-        PotContents mPot;
+        PotContents mPot = {ZOMBIE_INVALID, SEED_NONE, SCARYPOT_NONE, 0};
         unsigned mPartnerPortalID; // Derived from live grid-item slots, never serialized.
         SnailTrail* mTrail; // Borrowed from the active ZenGarden.
     };
-    float mGoalX;
-    float mGoalY;
-    bool mHighlighted;
-    bool mTransparencyIncreasing;
+    float mGoalX = 0;
+    float mGoalY = 0;
+    bool mHighlighted = false;
+    bool mTransparencyIncreasing = false;
     bool mRootChocolate = false;
 
     double mRootWorldX = 0;
@@ -95,6 +95,7 @@ public:
     void ResetTypeState(GridItemType type);
 
 	GridItem();
+	GridItem(Board& board, GridItemType type, int x, int y);
 
 	void					DrawLadder(Sexy::Graphics* g);
 	void					DrawCrater(Sexy::Graphics* g);

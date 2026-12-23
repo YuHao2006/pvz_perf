@@ -4,7 +4,7 @@
 #include "misc/SimulationTime.h"
 #include "ConstEnums.h"
 #include "Sexy.TodLib/OrderedSlotIndex.h"
-#include "Sexy.TodLib/PendingReleases.h"
+#include "Sexy.TodLib/DataArray.h"
 #include "Sexy.TodLib/TodCommon.h"
 #include "widget/Widget.h"
 #include "widget/ButtonListener.h"
@@ -295,12 +295,6 @@ public:
     // Owners are destroyed before the storage referenced by their type states.
     std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> mZomBossStates{};
     Plant::MagnetPool mMagnetItems;
-    PendingReleases<ZOMBIE_POOL_CAPACITY> mPendingZombies;
-    PendingReleases<PLANT_POOL_CAPACITY> mPendingPlants;
-    PendingReleases<PICKUP_POOL_CAPACITY> mPendingPickups;
-    PendingReleases<PROJECTILE_POOL_CAPACITY> mPendingProjectiles;
-    PendingReleases<LAWNMOWER_POOL_CAPACITY> mPendingLawnMowers;
-    PendingReleases<GRID_ITEM_POOL_CAPACITY> mPendingGridItems;
 
     DataArray<PottedPlant, GARDEN_GIFT_CAPACITY> mGiftPlants;
 	DataArray<Zombie, ZOMBIE_POOL_CAPACITY>				mZombies;												//+0x90
@@ -314,37 +308,37 @@ public:
     bool IsZombieDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(mZombies.IsAllocated(slot));
-        return mPendingZombies.ContainsSlot(mZombies, slot);
+        return mZombies.IsDeadAt(slot);
     }
 
     bool IsPlantDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(mPlants.IsAllocated(slot));
-        return mPendingPlants.ContainsSlot(mPlants, slot);
+        return mPlants.IsDeadAt(slot);
     }
 
     bool IsPickupDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(mPickups.IsAllocated(slot));
-        return mPendingPickups.ContainsSlot(mPickups, slot);
+        return mPickups.IsDeadAt(slot);
     }
 
     bool IsProjectileDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(mProjectiles.IsAllocated(slot));
-        return mPendingProjectiles.ContainsSlot(mProjectiles, slot);
+        return mProjectiles.IsDeadAt(slot);
     }
 
     bool IsLawnMowerDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(mLawnMowers.IsAllocated(slot));
-        return mPendingLawnMowers.ContainsSlot(mLawnMowers, slot);
+        return mLawnMowers.IsDeadAt(slot);
     }
 
     bool IsGridItemDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(mGridItems.IsAllocated(slot));
-        return mPendingGridItems.ContainsSlot(mGridItems, slot);
+        return mGridItems.IsDeadAt(slot);
     }
 
 	CursorObject*					mCursorObject;											//+0x138
@@ -922,30 +916,30 @@ public:
 
 inline bool Plant::IsDead() const
 {
-    return mBoard && mBoard->mPendingPlants.Contains(mBoard->mPlants, this);
+    return mBoard && mBoard->mPlants.IsDead(mBoard->mPlants.TryGetID(this));
 }
 
 inline bool Zombie::IsDead() const
 {
-    return mBoard && mBoard->mPendingZombies.Contains(mBoard->mZombies, this);
+    return mBoard && mBoard->mZombies.IsDead(mBoard->mZombies.TryGetID(this));
 }
 
 inline bool Pickup::IsDead() const
 {
-    return mBoard && mBoard->mPendingPickups.Contains(mBoard->mPickups, this);
+    return mBoard && mBoard->mPickups.IsDead(mBoard->mPickups.TryGetID(this));
 }
 
 inline bool Projectile::IsDead() const
 {
-    return mBoard && mBoard->mPendingProjectiles.Contains(mBoard->mProjectiles, this);
+    return mBoard && mBoard->mProjectiles.IsDead(mBoard->mProjectiles.TryGetID(this));
 }
 
 inline bool LawnMower::IsDead() const
 {
-    return mBoard && mBoard->mPendingLawnMowers.Contains(mBoard->mLawnMowers, this);
+    return mBoard && mBoard->mLawnMowers.IsDead(mBoard->mLawnMowers.TryGetID(this));
 }
 
 inline bool GridItem::IsDead() const
 {
-    return mBoard && mBoard->mPendingGridItems.Contains(mBoard->mGridItems, this);
+    return mBoard && mBoard->mGridItems.IsDead(mBoard->mGridItems.TryGetID(this));
 }

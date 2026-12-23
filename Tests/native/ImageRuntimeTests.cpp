@@ -5553,7 +5553,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         preview.ResetTypeState(ZOMBIE_BOSS);
         Require(preview.mBoss != first->mBoss, "Almanac preview aliased battle boss");
         first->mBoss->mBossMode = 7;
-        board.mPendingZombies.Push(board.mZombies, board.mZombies.DataArrayGetID(first));
+        board.mZombies.MarkDead(board.mZombies.DataArrayGetID(first));
         board.ProcessDeleteQueue();
         auto* replacement = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
         Require(replacement && replacement->mBoss == &board.mZomBossStates[0] &&
@@ -11767,6 +11767,30 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 holder.InsertIndependent(id);
                 return holder.mReanimations.DataArrayGet(id);
             };
+            for (const bool prepare : {false, true})
+            {
+                auto* once = spawn();
+                auto* held = spawn();
+                once->ChangeLoopType(REANIM_PLAY_ONCE);
+                held->ChangeLoopType(REANIM_PLAY_ONCE_AND_HOLD);
+                once->ApplyRate(12.0f);
+                held->ApplyRate(12.0f);
+                for (auto* animation : {once, held})
+                {
+                    const auto id = static_cast<ReanimationID>(holder.mReanimations.DataArrayGetID(animation));
+                    if (prepare)
+                        holder.PrepareTimeAt(id, animation->mPeriodNs);
+                    else
+                        holder.UpdateSlot(id & DATA_ARRAY_INDEX_MASK, animation->mPeriodNs, animation->mPeriodNs);
+                }
+                Require(once->IsDead() && !holder.IsIndependent(*once) && once->mLoopCount == 1,
+                    "Completed animation was not retired at the first time advance");
+                Require(!held->IsDead() && holder.IsIndependent(*held) && held->mLoopCount == 1,
+                    "Held endpoint was retired");
+                holder.mReanimations.ReleasePending();
+                Require(holder.mReanimations.Size() == 1, "Completion did not queue just one animation");
+                holder.mReanimations.DataArrayFreeAll();
+            }
             auto* first = spawn();
             auto* hidden = spawn();
             const auto releasedID = holder.TryAllocReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
@@ -11787,7 +11811,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             Require(visited.size() == 64 && visited.front() == 0 && visited[1] == 2 &&
                     visited.back() == 64 && std::ranges::is_sorted(visited),
                 "Mutating the scene animation index skipped or repeated an update");
-            holder.mPendingReanimations.Drain(holder.mReanimations);
+            holder.mReanimations.ReleasePending();
             Require(holder.mReanimations.Size() == 64 && holder.IsIndependent(*first),
                 "Queued death freed a directly reused slot");
             auto& pool = holder.mReanimations;

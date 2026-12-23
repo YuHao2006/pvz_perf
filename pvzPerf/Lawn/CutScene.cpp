@@ -1939,19 +1939,15 @@ void CutScene::ClearUpsellBoard()
 	}
 
 	mBoard->mZombies.DataArrayFreeAll();
-	mBoard->mPendingZombies.Clear();
 	mBoard->RebuildZombieRowBucket();  // 行段桶：池清空后桶必须同步清（intro 案：街头预览僵尸
 	                                   // 清池后留幽灵条目，演示僵尸同号槽注册被陈旧 mSlotIdx 拒，
 	                                   // 死亡摘除错位搬移 → 续走死循环，shadow 对拍 bucket=9 pool=4 定罪）
 	mBoard->mPlants.DataArrayFreeAll();
-	mBoard->mPendingPlants.Clear();
 	mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
 	mBoard->ClearPickups();
 	mBoard->mProjectiles.DataArrayFreeAll();
-	mBoard->mPendingProjectiles.Clear();
 	mBoard->ClearGridItems();
 	mBoard->mLawnMowers.DataArrayFreeAll();
-	mBoard->mPendingLawnMowers.Clear();
 
 	TodParticleCluster* aParticle = nullptr;
 	for (const auto poolSlot : mApp->mEffectSystem->mParticleHolder->mClusterSlots)

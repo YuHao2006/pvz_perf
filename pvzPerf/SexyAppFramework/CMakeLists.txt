@@ -135,7 +135,9 @@ set(Lawn__Widget__Widget_Source
 source_group("Lawn\\Widget\\Widget Source" FILES ${Lawn__Widget__Widget_Source})
 
 set(TodLib__Common__TodCommon_Include
+    "../Sexy.TodLib/BuddyPool.h"
     "../Sexy.TodLib/DataArray.h"
+    "../Sexy.TodLib/DataArrayStorage.h"
     "../Sexy.TodLib/Definition.h"
     "../Sexy.TodLib/TodCommon.h"
     "../Sexy.TodLib/TodDebug.h"

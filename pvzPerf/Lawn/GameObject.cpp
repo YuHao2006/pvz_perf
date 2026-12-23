@@ -1,16 +1,15 @@
 #include "GameObject.h"
+#include "Board.h"
 #include "LawnApp.h"
 
-GameObject::GameObject()
+GameObject::GameObject() : GameObjectPosition{gLawnApp, gLawnApp->mBoard, 0, 0},
+    mWidth(0), mHeight(0), mVisible(true), mRow(-1)
 {
-	mApp = gLawnApp;
-	mBoard = gLawnApp->mBoard;
-	mX = 0;
-	mY = 0;
-	mWidth = 0;
-	mHeight = 0;
-	mVisible = true;
-	mRow = -1;
+}
+
+GameObject::GameObject(Board& board) : GameObjectPosition{board.mApp, &board, 0, 0},
+    mWidth(0), mHeight(0), mVisible(true), mRow(-1)
+{
 }
 
 bool GameObject::BeginDraw(Graphics* g)

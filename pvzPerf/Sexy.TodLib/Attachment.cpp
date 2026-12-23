@@ -292,7 +292,7 @@ void AttachEffect::Detach(std::int64_t previousNowNs, std::int64_t nowNs, Partic
 
 	mNumEffects = 0;
 	auto& attachments = gEffectSystem->mAttachmentHolder->mAttachments;
-	gEffectSystem->mAttachmentHolder->mPendingAttachments.Push(attachments, attachments.TryGetID(this));
+	attachments.MarkDead(attachments.TryGetID(this));
 }
 
 //0x404FC0
@@ -304,7 +304,7 @@ void AttachEffect::AttachmentDie()
 	const int count = mNumEffects;
 	mNumEffects = 0;
 	auto& attachments = gEffectSystem->mAttachmentHolder->mAttachments;
-	gEffectSystem->mAttachmentHolder->mPendingAttachments.Push(attachments, attachments.TryGetID(this));
+	attachments.MarkDead(attachments.TryGetID(this));
 	auto* particles = gEffectSystem->mParticleHolder.get();
 	DataArray<Reanimation, ReanimationHolder::Capacity> *aReanimations = nullptr;
 
@@ -367,7 +367,6 @@ void AttachmentHolder::FreeAll()
 		head->AttachmentDie();
 	}
 	ClearIndexed(mAttachments, mAttachmentSlots);
-	mPendingAttachments.Clear();
 }
 
 void AttachmentUpdateAndSetMatrixAt(AttachmentID& theAttachmentID, SexyTransform2D& theMatrix,
@@ -456,7 +455,7 @@ void AttachmentParticleTypeDie(AttachmentID& id, ParticleEffect type)
             // Let a same-tick replacement reserve its own capacity.
             attachment->mNumEffects = 0;
             auto& holder = *gEffectSystem->mAttachmentHolder;
-            holder.mPendingAttachments.Push(holder.mAttachments, id);
+            holder.mAttachments.MarkDead(id);
             id = ATTACHMENTID_NULL;
             return;
         }

@@ -3,7 +3,7 @@
 
 #include <chrono>
 #include <span>
-#include "Sexy.TodLib/DataArray.h"
+#include "Sexy.TodLib/BuddyPool.h"
 #include <string>
 #include "GameObject.h"
 #include "GameConstants.h"
@@ -169,7 +169,7 @@ public:
     static constexpr unsigned MagnetRunSize = std::bit_ceil(unsigned(MAX_MAGNET_ITEMS));
     static constexpr unsigned MagnetCapacity = 128;
     static_assert(MagnetCapacity >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y - 1 + MagnetRunSize);
-    using MagnetPool = DataArray<MagnetItem, MagnetCapacity, MagnetRunSize>;
+    using MagnetPool = BuddyPool<MagnetItem, MagnetCapacity, MagnetRunSize>;
     static constexpr bool ReserveGoldBlock = true;
     struct MagnetState
     {
@@ -387,6 +387,7 @@ public:
     }
 
     Plant();
+    explicit Plant(Board& board) : GameObject(board), mIsOnBoard(true) {}
     ~Plant() { ClearTypeState(); }
     Plant(const Plant&) = delete;
     Plant& operator=(const Plant&) = delete;

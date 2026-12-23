@@ -38,31 +38,21 @@ void GridItem::ResetTypeState(GridItemType type)
 }
 
 //0x44CFA0
-GridItem::GridItem()
+GridItem::GridItem() : mApp(static_cast<LawnApp*>(gSexyAppBase)), mBoard(mApp->mBoard)
 {
-    mApp = (LawnApp*)gSexyAppBase;
-    mPosX = 0.0f;
-    mPosY = 0.0f;
-    mBoard = mApp->mBoard;
-    mGoalX = 0.0f;
-    mGoalY = 0.0f;
-    mPot = {ZOMBIE_INVALID, SEED_NONE, SCARYPOT_NONE, 0};
-    mGridX = 0;
-    mGridY = 0;
-    mStateEndTimeNs = 0;
+}
 
-    mGridItemReanimID = ReanimationID::REANIMATIONID_NULL;
-    mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
-    mHighlighted = false;
-    mTransparencyTimeNs = 0;
-    mTransparencyIncreasing = false;
+GridItem::GridItem(Board& board, GridItemType type, int x, int y)
+    : mApp(board.mApp), mBoard(&board), mGridX(x), mGridY(y)
+{
+    ResetTypeState(type);
 }
 
 //0x44D000
 void GridItem::GridItemDie()
 {
     if (mBoard)
-        mBoard->mPendingGridItems.Push(mBoard->mGridItems, mBoard->mGridItems.TryGetID(this));
+        mBoard->mGridItems.MarkDead(mBoard->mGridItems.TryGetID(this));
     
     Reanimation* aGridItemReanim = mApp->ReanimationTryToGet(mGridItemReanimID);
     if (aGridItemReanim)

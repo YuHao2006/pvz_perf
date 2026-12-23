@@ -13,13 +13,23 @@
 
 using namespace std::chrono_literals;
 
-//0x458000
+LawnMower::LawnMower(Board& board, int row)
+{
+    Initialize(board, row);
+}
+
 void LawnMower::LawnMowerInitialize(int theRow)
 {
-    mApp = (LawnApp*)gSexyAppBase;
+    Initialize(*static_cast<LawnApp*>(gSexyAppBase)->mBoard, theRow);
+}
+
+//0x458000
+void LawnMower::Initialize(Board& board, int theRow)
+{
+    mApp = board.mApp;
+    mBoard = &board;
     mRow = theRow;
     mPosX = -160.0f;
-    mBoard = mApp->mBoard;
     mPosY = mBoard->GetPosYBasedOnRow(mPosX + 40.0f, theRow) + 23.0f;
 
     mMowerState = LawnMowerState::MOWER_READY;
@@ -399,15 +409,14 @@ void LawnMower::Draw(Graphics* g)
 void LawnMower::Die()
 {
     if (mBoard)
-        mBoard->mPendingLawnMowers.Push(mBoard->mLawnMowers, mBoard->mLawnMowers.TryGetID(this));
+        mBoard->mLawnMowers.MarkDead(mBoard->mLawnMowers.TryGetID(this));
     mApp->RemoveReanimation(mReanimID);
     if (mBoard->mBonusLawnMowersRemaining > 0 && !mBoard->HasLevelAwardDropped())
     {
-        const auto id = mBoard->mLawnMowers.DataArrayAlloc();
+        const auto id = mBoard->mLawnMowers.DataArrayAlloc(*mBoard, mRow);
         LawnMower* aLawnMower = mBoard->mLawnMowers.DataArrayTryToGet(id);
         if (!aLawnMower)
             return;
-        aLawnMower->LawnMowerInitialize(mRow);
         aLawnMower->mMowerState = LawnMowerState::MOWER_ROLLING_IN;
         mBoard->mBonusLawnMowersRemaining--;
     }

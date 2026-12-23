@@ -68,6 +68,7 @@ public:
     bool IsDead() const;
 
     Projectile();
+    Projectile(Board& board, int x, int y, BoardDrawPlacement placement, int row, ProjectileType type);
     ~Projectile();
 
     void                    ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType);

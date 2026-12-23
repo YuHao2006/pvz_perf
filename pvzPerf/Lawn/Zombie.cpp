@@ -4915,8 +4915,8 @@ void Zombie::UpdatePlaying(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         UpdateActions(ownerNowNs, visualNowNs, animationNowNs);
         for (const auto id : {mBodyReanimID, SpecialHeadID(),
             mMoweredReanimID, BossBallID()})
-            if (auto* animation = mApp->ReanimationTryToGet(id))
-                animation->PrepareTimeAt(id == mMoweredReanimID ? visualNowNs : animationNowNs);
+            mApp->mEffectSystem->mReanimationHolder->PrepareTimeAt(id,
+                id == mMoweredReanimID ? visualNowNs : animationNowNs);
         UpdateZombiePosition(ownerNowNs, visualNowNs, animationNowNs);
         CheckIfPreyCaught(ownerNowNs, visualNowNs, animationNowNs);
         CheckForPool(ownerNowNs, visualNowNs, animationNowNs);
@@ -7550,7 +7550,7 @@ void Zombie::DieNoLoot(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
     if (mBoard)
         mBoard->ExcludeFromScreenCount(*this);
     if (mBoard)
-        mBoard->mPendingZombies.Push(mBoard->mZombies, mBoard->mZombies.TryGetID(this));
+        mBoard->mZombies.MarkDead(mBoard->mZombies.TryGetID(this));
     TrySpawnLevelAward();
     if (mZombieType == ZombieType::ZOMBIE_BOBSLED)
     {

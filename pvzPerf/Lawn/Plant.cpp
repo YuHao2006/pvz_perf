@@ -3599,10 +3599,7 @@ void Plant::Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64
 
     for (const auto id : {mBodyReanimID, HeadID(0), HeadID(1), HeadID(2),
         mBlinkReanimID, LightID(), mSleepingReanimID})
-        if (auto* animation = mApp->ReanimationTryToGet(id))
-        {
-            animation->PrepareTimeAt(animationNowNs);
-        }
+        mApp->mEffectSystem->mReanimationHolder->PrepareTimeAt(id, animationNowNs);
     if (mShootingEndTimeNs != 0 && (!doUpdate || mIsAsleep || mSquished ||
         mOnBungeeState != PlantOnBungeeState::NOT_ON_BUNGEE || NotOnGround()))
         mShootingEndTimeNs = ReanimClock::Add(mShootingEndTimeNs, static_cast<std::int64_t>(theLevelDeltaNs));
@@ -5724,7 +5721,7 @@ void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t 
     if (!IsDead() && mIsOnBoard && mBoard->mUpgradePricesValid)
         mBoard->AdjustUpgradePrices(mSeedType, -Board::kUpgradePriceStep);
     if (mBoard)
-        mBoard->mPendingPlants.Push(mBoard->mPlants, mBoard->mPlants.TryGetID(this));
+        mBoard->mPlants.MarkDead(mBoard->mPlants.TryGetID(this));
     if (mIsOnBoard)
         mBoard->InvalidateLightCoverage(mSeedType);
     RemoveEffects();

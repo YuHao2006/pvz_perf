@@ -366,10 +366,11 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
 	return bytes.empty();
 }
 
-template<class T, unsigned Capacity, unsigned MaxRun>
-void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool, unsigned live, std::span<const std::int64_t> particleTimes,
+template<class Pool>
+void WritePool(SaveGameContext& context, Pool& pool, unsigned live, std::span<const std::int64_t> particleTimes,
     std::span<const std::uint16_t> sceneSlots, const auto& slots)
 {
+	using T = typename Pool::value_type;
 	const size_t freeBytes = FreeStackBytes<T>(pool.AllocationEnd(), live);
 	size_t length = freeBytes;
 	if constexpr (std::is_same_v<T, AttachEffect>)
@@ -395,7 +396,7 @@ void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool, u
 	if (context.mFailed)
 		return;
 	auto* out = bytes.data() + freeBytes;
-	if constexpr (MaxRun == 1)
+	if constexpr (requires { pool.IsAllocated(0); })
 		if (freeBytes) pool.CopyFreeSlots(bytes.data());
 	const auto writeSlot = [&](unsigned poolSlot)
 	{
@@ -417,7 +418,7 @@ void WritePool(SaveGameContext& context, DataArray<T, Capacity, MaxRun>& pool, u
 			out += Dat64Layout<T>::Size();
 		}
 	};
-	if constexpr (MaxRun == 1)
+	if constexpr (requires { pool.IsAllocated(0); })
 	{
 		for (unsigned slot = 0; slot < pool.AllocationEnd(); ++slot)
 			if (pool.IsAllocated(slot))
@@ -973,12 +974,12 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 	if (theContext.mReading)
 	{
 		theBoard->mApp->mEffectSystem->mAttachmentHolder->FreeAll();
-		theBoard->mPendingZombies.Clear();
-		theBoard->mPendingPlants.Clear();
-		theBoard->mPendingPickups.Clear();
-		theBoard->mPendingProjectiles.Clear();
-		theBoard->mPendingLawnMowers.Clear();
-		theBoard->mPendingGridItems.Clear();
+		theBoard->mZombies.ClearPending();
+		theBoard->mPlants.ClearPending();
+		theBoard->mPickups.ClearPending();
+		theBoard->mProjectiles.ClearPending();
+		theBoard->mLawnMowers.ClearPending();
+		theBoard->mGridItems.ClearPending();
 	}
 
 	{
@@ -998,7 +999,6 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         if (theContext.mReading)
         {
             theBoard->mPlants.DataArrayFreeAll();
-            theBoard->mPendingPlants.Clear();
             theBoard->ClearPickups();
         }
         auto& magnets = theBoard->mMagnetItems;
@@ -1072,7 +1072,6 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 		if (theContext.mReading)
 		{
 			animations.mReanimations.DataArrayFreeAll();
-			animations.mPendingReanimations.Clear();
 			animations.ClearIndexes();
 		}
 		SyncDat64DataArray(theContext, animations.mReanimations, theBoard);
@@ -1295,8 +1294,9 @@ bool ValidateDat64PoolHeaders(const LegacyByte* thePayload, size_t thePayloadSiz
     if (aBoardSize != boardSize)
         return false;
     SavedOwners owners;
-    const auto Check = [&]<class T, unsigned Capacity, unsigned MaxRun>(const DataArray<T, Capacity, MaxRun>& pool)
+    const auto Check = [&]<class Pool>(const Pool& pool)
     {
+        using T = typename Pool::value_type;
         return ValidateNextDat64Pool<T>(thePayload, thePayloadSize, anOffset, pool.MaxSize(), pool.Kind(), theFailedPool, owners);
     };
     const auto& effects = *theBoard.mApp->mEffectSystem;

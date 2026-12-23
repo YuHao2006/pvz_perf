@@ -86,7 +86,7 @@ inline void Travel(LawnApp& app, Board& board,
             speed = TodAnimateCurveNs(500'000'000, 0, remaining, base, 1.0f, Curves::BounceSlowMiddle);
         }
         expected += speed * static_cast<float>(Sexy::gUpdateTicks);
-        mower.Update();
+        Require(!mower.Update(), "Mower fixture unexpectedly finished");
         Require(Bits(mower.mPosX) == Bits(expected),
             "Mower did not accumulate the current step's chomp speed");
         Require(std::max<std::int64_t>(0,mower.mChompEndTimeNs-static_cast<std::int64_t>(board.mLevelTimeNs)) == remaining,
@@ -98,7 +98,6 @@ inline void Travel(LawnApp& app, Board& board,
     Schedule(frequency, 423'456'789, update);
     mower.mPosX = expected = -1500.125f;
     Schedule(frequency, 864'197'532, update);
-    Require(!mower.IsDead(), "Mower fixture unexpectedly died");
 }
 
 inline void Source100Hz(LawnApp& app, Board& board, LawnMowerType type, int chomp)
@@ -192,6 +191,7 @@ inline void Brain(LawnApp& app, Board& board)
     board.mZombies.DataArrayAlloc();
     const auto run = [&](int frequency) {
         auto* brain = board.AddGridItem(GridItemType::GRIDITEM_BRAIN, 0, 0);
+        const auto brainSlot = board.mGridItems.IndexOf(brain);
         brain->mPosY = -100.125f;
         Schedule(frequency, 1'234'567'891, [&] { board.mChallenge->ZombiquariumUpdate(); });
         const auto first = Bits(brain->mPosY);
@@ -200,14 +200,14 @@ inline void Brain(LawnApp& app, Board& board)
         const auto second = Bits(brain->mPosY);
         brain->mPosY = 499.9375f;
         Schedule(frequency, 5'000'000, [&] { board.mChallenge->ZombiquariumUpdate(); });
-        Require(brain->IsDead(), "Zombiquarium brain did not expire at the bottom");
+        Require(!board.mGridItems.IsAllocated(brainSlot), "Zombiquarium brain did not expire at the bottom");
         board.ClearGridItems();
         return std::array{first, second};
     };
     const auto expected = run(100);
     for (int frequency : {1, 30, 60, 144, 200, 240, 1000, 0})
         Require(run(frequency) == expected, "Production brain falling depends on outer update partition");
-    board.mZombies.DataArrayFreeAll();
+    board.ClearZombiePool();
     board.RebuildZombieRowBucket();
     board.mSunMoney = money;
     board.mTutorialState = tutorial;
@@ -220,7 +220,7 @@ inline void Run(LawnApp& app, Board& board)
 {
     const auto scene = app.mGameScene;
     app.mGameScene = GameScenes::SCENE_PLAYING;
-    board.mZombies.DataArrayFreeAll();
+    board.ClearZombiePool();
     board.RebuildZombieRowBucket();
     for (auto type : {LawnMowerType::LAWNMOWER_LAWN, LawnMowerType::LAWNMOWER_POOL,
         LawnMowerType::LAWNMOWER_ROOF})

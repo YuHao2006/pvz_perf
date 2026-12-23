@@ -58,8 +58,7 @@ void EffectSystem::EffectSystemFreeAll()
 	ClearIndexed(mParticleHolder->mEmitters, mParticleHolder->mClusterSlots);
 	mParticleHolder->mParticles.DataArrayFreeAll();
 
-	mReanimationHolder->mReanimations.DataArrayFreeAll();
-	mReanimationHolder->ClearIndexes();
+	mReanimationHolder->ReleaseAll();
 	ClearIndexed(mAttachmentHolder->mAttachments, mAttachmentHolder->mAttachmentSlots);
 }
 
@@ -67,7 +66,6 @@ void EffectSystem::EffectSystemFreeAll()
 void EffectSystem::ProcessDeleteQueue()
 {
 	mParticleHolder->FreePendingClusters();
-	mReanimationHolder->mReanimations.ReleasePending();
 	mAttachmentHolder->mAttachments.ReleasePending([this](AttachEffect* head) {
 		mAttachmentHolder->mAttachmentSlots.set(mAttachmentHolder->mAttachments.DataArrayIndexOf(head), false);
 	});

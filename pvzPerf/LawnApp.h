@@ -233,6 +233,7 @@ public:
 	/*inline*/ ReanimationID		ReanimationGetID(Reanimation* theReanimation);
 	/*inline*/ Reanimation*			ReanimationGet(ReanimationID theReanimationID);
 	/*inline*/ Reanimation*			ReanimationTryToGet(ReanimationID theReanimationID);
+	void							ReleaseOwnedReanimation(ReanimationID& id);
 	void							RemoveReanimation(ReanimationID theReanimationID);
 	void							RemoveParticle(ParticleClusterID theParticleID);
 	StoreScreen*					ShowStoreScreen();

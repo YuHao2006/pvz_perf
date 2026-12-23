@@ -171,8 +171,8 @@ void LawnDialog::RemovedFromManager(WidgetManager* theWidgetManager)
 
     if (mReanimation->mReanim)
     {
-        auto& animations = mApp->mEffectSystem->mReanimationHolder->mReanimations;
-        animations.DataArrayFree(animations.TryGetID(mReanimation->mReanim));
+        auto& animations = *mApp->mEffectSystem->mReanimationHolder;
+        animations.Release(animations.IDOf(mReanimation->mReanim));
         mReanimation->mReanim = nullptr;
     }
 }
@@ -371,8 +371,8 @@ void ReanimationWidget::Dispose()
 {
     if (mReanim)
     {
-        auto& animations = mApp->mEffectSystem->mReanimationHolder->mReanimations;
-        animations.DataArrayFree(animations.TryGetID(mReanim));
+        auto& animations = *mApp->mEffectSystem->mReanimationHolder;
+        animations.Release(animations.IDOf(mReanim));
         mReanim = nullptr;
     }
 }
@@ -409,8 +409,9 @@ void ReanimationWidget::Update()
         // The pause dialog owns this animation. Both game clocks may be frozen.
         const auto aNowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
-        mReanim->UpdateAt(aNowNs, static_cast<std::uint64_t>(std::max<std::int64_t>(0,
-            aNowNs - (mReanim->mStartTimeNs + mReanim->mFrameAgeNs))));
+        const auto deltaNs = std::max<std::int64_t>(0, aNowNs - (mReanim->mStartTimeNs + mReanim->mFrameAgeNs));
+        if (mReanim->UpdateAt(aNowNs, static_cast<std::uint64_t>(deltaNs)))
+            Dispose();
         MarkDirty();
     }
 }

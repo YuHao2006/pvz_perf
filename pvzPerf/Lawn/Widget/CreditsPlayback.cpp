@@ -84,7 +84,7 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
             AttachmentDie(instance.mAttachmentID);
             const auto childID = movie.mReanimationHolder->TryAllocReanimation(0, 0,
                 BoardDrawPlacement::BeforeBackdrop(), cue.type, now);
-            child = movie.mReanimationHolder->mReanimations.DataArrayTryToGet(childID);
+            child = movie.mReanimationHolder->Find(childID);
             if (!child) return;
             child->ChangeLoopType(cue.loop);
             child->ApplyRate(cue.rate);
@@ -116,10 +116,10 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
     // A gap inherits the previous child.
 }
 
-void Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
+bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
 {
-    if (!movie.AdvanceAt(nowNs, deltaNs))
-        return;
+    if (!movie.mFrameCount) return false;
+    const bool finished = movie.AdvanceAt(nowNs, deltaNs);
     std::array<std::uint64_t, kReanimActiveMaskWords> active;
     std::copy_n(movie.mActiveMask, active.size(), active.begin());
     ReanimatorFrameTime frame;
@@ -145,7 +145,7 @@ void Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
             if (auto* effects = pool.DataArrayTryToGet(static_cast<unsigned>(id)))
             {
                 const bool empty = UpdateAttachmentEffects(*effects, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
-                    Update(child, now, delta);
+                    return Update(child, now, delta);
                 });
                 if (empty)
                     gEffectSystem->mAttachmentHolder->FreeEmpty(id);
@@ -183,5 +183,6 @@ void Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
     };
 #include "CreditsChoreography.inl"
     advanceTo(kReanimActiveMaskCapacityBits);
+    return finished;
 }
 }

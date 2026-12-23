@@ -72,7 +72,6 @@ inline void CheckStepShooterEvents(LawnApp& app)
                     if (!board.mProjectiles.IsAllocated(poolSlot))
                         continue;
                     projectile = &board.mProjectiles[poolSlot];
-                    if (projectile->IsDead()) continue;
                     ++actual;
                 }
                 for(int index=0;index<attack.count;++index)expected+=attack.events[index]<=now;

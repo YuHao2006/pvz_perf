@@ -4,7 +4,7 @@
 template<unsigned Capacity>
 struct DataArrayFreeStack
 {
-	using Index = std::conditional_t<(Capacity <= DATA_ARRAY_MAX_SIZE), std::uint16_t, std::uint32_t>;
+	using Index = std::uint16_t;
 	unsigned count = 0;
 	std::array<Index, Capacity> slots;
 	static constexpr bool IsBuddy = false;
@@ -17,9 +17,9 @@ struct DataArrayFreeStack
 	}
 };
 
-template<class T, unsigned Capacity = 1024, bool Generational = true>
-	requires (Capacity > 0 && (!Generational || Capacity <= DATA_ARRAY_MAX_SIZE))
-class DataArray final : public DataArrayStorage<T, Capacity, DataArrayFreeStack<Capacity>, Generational>
+template<class T, unsigned Capacity = 1024>
+	requires (Capacity > 0 && Capacity <= DATA_ARRAY_MAX_SIZE)
+class DataArray final : public DataArrayStorage<T, Capacity, DataArrayFreeStack<Capacity>, true>
 {
 	using Index = typename DataArrayFreeStack<Capacity>::Index;
 public:
@@ -112,15 +112,14 @@ public:
 		if (this->mKeys.Get(theIndex) != 0)
 		{
 			this->mFree.Destroy(*this, theIndex);
-			this->CancelPending(theIndex);
 		}
 		// A valid ID must never advertise an object whose constructor failed.
 		this->mKeys.Set(theIndex, 0);
-		if (Generational ? !(theID & DATA_ARRAY_KEY_MASK) : theID != theIndex)
+		if (!(theID & DATA_ARRAY_KEY_MASK))
 			return nullptr;
 		T* aValue = this->ConstructItem(theIndex);
 		++this->mSize;
-		this->mKeys.Set(theIndex, Generational ? static_cast<unsigned short>(theID >> DATA_ARRAY_KEY_SHIFT) : 1);
+		this->mKeys.Set(theIndex, static_cast<std::uint16_t>(theID >> DATA_ARRAY_KEY_SHIFT));
 		return aValue;
 	}
 

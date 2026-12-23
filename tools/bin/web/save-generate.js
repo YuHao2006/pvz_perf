@@ -1,10 +1,10 @@
-// DAT64 6.7. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
+// DAT64 6.8. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
 // Each template starts with the production serializer's records at column/row zero.
 import catalogGzip from './save-prefab.js';
 import {int,uint,float,putInt,putFloat} from './save-model.js';
 import {makeRecipe} from './save-lineups.js';
 
-const schema = 0x10754;
+const schema = 0x10755;
 const boardFields = {scene:1516, sun:1536, seed:1780, nextStage:1740};
 const plantFields = {type:4, col:32, imitater:52, asleep:69, body:177, blink:181,
     sleep:185, cluster:189, x:193, y:197, row:210, order:214};
@@ -40,10 +40,10 @@ function block(bytes) {
     return [word(bytes.length), bytes];
 }
 function requireSave(condition) {
-    if (!condition) throw Error('DAT64 v6.7 存档数据不完整或布局不匹配');
+    if (!condition) throw Error('DAT64 v6.8 存档数据不完整或布局不匹配');
 }
-export function isV67(bytes) {
-    return bytes?.length >= 48 && uint(bytes,8) === 6 && uint(bytes,36) === schema && uint(bytes,40) === 7;
+export function isV68(bytes) {
+    return bytes?.length >= 48 && uint(bytes,8) === 6 && uint(bytes,36) === schema && uint(bytes,40) === 8;
 }
 
 class Pool {
@@ -94,7 +94,7 @@ function emitterEnd(bytes) {
 }
 
 function readSave(bytes) {
-    requireSave(isV67(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
+    requireSave(isV68(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
         uint(bytes,12) === 48 && uint(bytes,16) === 1073 && uint(bytes,20) === 3 &&
         uint(bytes,24) === bytes.length - 48 && uint(bytes,28) === 0);
     let at = 0;
@@ -109,7 +109,7 @@ function readSave(bytes) {
     const header = take(48), board = readBlock(), waves = readBlock();
     const zombies = pool(), magnets = readBlock(), plants = pool(), gifts = slotPool();
     const projectiles = slotPool(), pickups = pool(), mowers = slotPool(), grid = slotPool(), particles = slotPool();
-    const emitters = readBlock(), animations = pool(), attachments = slotPool();
+    const emitters = readBlock(), animations = slotPool(), attachments = slotPool();
     requireSave(board.length === 2244 && magnets.length%5 === 0);
     // Only independent animations have a slot in the trailing scene list.
     const recordsEnd = 2*(animations.used-animations.live) + animationStride*animations.live;
@@ -120,9 +120,9 @@ function readSave(bytes) {
     let previous = -1;
     for (let i=0; i<sceneSlots.length; i+=2) {
         const slot = sceneSlots[i] | (sceneSlots[i+1]<<8);
-        while (record<recordsEnd && (uint(animations.data,record)&65535)<slot) record += animationStride;
+        while (record<recordsEnd && uint(animations.data,record)<slot) record += animationStride;
         requireSave(slot>previous && slot<animations.used && record<recordsEnd &&
-            (uint(animations.data,record)&65535)===slot);
+            uint(animations.data,record)===slot);
         previous = slot;
     }
     for (const [p,stride] of [[zombies,zombieStride],[plants,plantStride],[grid,gridStride],[animations,animationStride]]) {
@@ -160,7 +160,7 @@ function writeSave(doc) {
 function shift(bytes,offset,delta) {
     putFloat(bytes,offset,float(bytes,offset)+delta);
 }
-function relink(bytes,offset,ids,invalid=0) {
+function relink(bytes,offset,ids,invalid=0xffffffff) {
     const old = uint(bytes,offset);
     if (old === invalid) return;
     requireSave(ids.has(old));
@@ -275,6 +275,7 @@ function placeLineup(data,doc,{scene,cells,rake}) {
         shift(record,f.y,dy);
         putInt(record,f.order,int(record,f.order)+order);
         for (const offset of [f.body,f.blink,f.sleep]) relink(record,offset,ids);
+        if (type===4) relink(record,8,ids);
         if (heads.has(type)) for (const offset of [8,12,16]) relink(record,offset,ids);
         if (type===31) {
             const id = magnetSlot++;
@@ -325,7 +326,7 @@ function configureMusic(music,tune) {
     music[81] = 0;
 }
 
-export async function generateV67(request,profile) {
+export async function generateV68(request,profile) {
     const mode = request.mode ?? 58;
     if (!Number.isInteger(mode) || mode<0 || mode>72 || [34,35,71].includes(mode))
         throw Error('此模式没有关卡存档');
@@ -357,17 +358,17 @@ export async function generateV67(request,profile) {
     configureMusic(doc.fixed[5],endless ? 6 : [1,2,3,4,5,2][recipe.scene]);
     placeLineup(data,doc,recipe);
     const bytes = writeSave(doc);
-    return {bytes,metadata:inspectV67(bytes,mode)};
+    return {bytes,metadata:inspectV68(bytes,mode)};
 }
 
 export async function runCurrentSaveTool({request,bytes,profile}) {
-    if (request.op === 'generate') return generateV67(request,new Uint8Array(profile));
-    if (!isV67(bytes)) return null;
-    const metadata = inspectV67(bytes,request.mode);
+    if (request.op === 'generate') return generateV68(request,new Uint8Array(profile));
+    if (!isV68(bytes)) return null;
+    const metadata = inspectV68(bytes,request.mode);
     return request.op === 'dfu' ? {unchanged:true} : {metadata};
 }
 
-export function inspectV67(bytes,mode=58) {
+export function inspectV68(bytes,mode=58) {
     const {board,plants,grid,mowers,fixed} = readSave(bytes);
     const cells = Array(54).fill(0);
     let healthyPlants = 0, rake = 0;

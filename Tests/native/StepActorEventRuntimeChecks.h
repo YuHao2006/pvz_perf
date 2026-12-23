@@ -144,7 +144,6 @@ inline void CheckStepActorEvents(LawnApp& app)
                 if (!board.mProjectiles.IsAllocated(poolSlot))
                     continue;
                 projectile = &board.mProjectiles[poolSlot];
-                if (projectile->IsDead()) continue;
                 ++shots;
             }
             require(shots==(type==ZOMBIE_PEA_HEAD?1:4),

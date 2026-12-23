@@ -89,7 +89,10 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
     // These clocks may belong to a visual timeline that restarts on load.
     auto clock = [&](auto& member, size_t offset) {
         std::int64_t time = 0;
-        if constexpr (!Reading && SaveClockProjection::Supported<Type>) time = SaveClockProjection::Encode(value, offset, member);
+        if constexpr (!Reading && std::is_same_v<Type, Pickup>)
+            time = SaveClockProjection::Encode(value, offset, member, sampleTime);
+        else if constexpr (!Reading && SaveClockProjection::Supported<Type>)
+            time = SaveClockProjection::Encode(value, offset, member);
         fields(time);
         if constexpr (Reading && SaveClockProjection::Supported<Type>) member = SaveClockProjection::Decode(value, offset, time);
     };
@@ -215,10 +218,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
         fields(type, value.mGridItemState);
         if (type == GRIDITEM_STINKY) throw std::runtime_error("Garden snail in battle pool");
         if constexpr (Reading)
-        {
-            if (board) { value.mBoard = board; value.mApp = board->mApp; }
             value.ResetTypeState(type);
-        }
         auto payload = fields.Payload(16);
         if (type == GRIDITEM_SCARY_POT)
             payload(value.mPot.zombie, value.mPot.seed, value.mPot.type, value.mPot.sunCount);
@@ -246,17 +246,28 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             auto payload = fields.Payload(24);
             if (Plant::MagnetItemCount(type))
             {
-                unsigned id = Plant::MagnetPool::InvalidID;
-                if constexpr (!Reading) id = value.mMagnet.runID;
+                // DAT64 slot references use 32 bits, including the null sentinel.
+                unsigned id = UINT32_MAX;
+                if constexpr (!Reading)
+                    if (value.mMagnet.runID != Plant::MagnetPool::InvalidID)
+                        id = value.mMagnet.runID;
                 payload(id);
                 if constexpr (Reading)
                 {
                     auto* pool = board ? &board->mMagnetItems : detachedMagnets;
                     if (!pool) throw std::runtime_error("Missing magnet pool");
-                    if (id != pool->InvalidID && pool->DataArrayRun(id).size() != Plant::MagnetItemCount(type))
-                        throw std::runtime_error("Invalid magnet run");
+                    auto slot = Plant::MagnetPool::InvalidID;
+                    if (id != UINT32_MAX)
+                    {
+                        if (id >= Plant::MagnetCapacity)
+                            throw std::runtime_error("Invalid magnet head");
+                        slot = static_cast<Plant::MagnetPool::SlotIndex>(id);
+                        for (unsigned i = 0; i < Plant::MagnetItemCount(type); ++i)
+                            if (!pool->IsAllocated(id + i))
+                                throw std::runtime_error("Invalid magnet run");
+                    }
                     value.ClearTypeState();
-                    std::construct_at(&value.mMagnet, Plant::MagnetState{pool, 0, id});
+                    std::construct_at(&value.mMagnet, Plant::MagnetState{pool, 0, slot});
                     value.mSeedType = type;
                 }
                 payload(value.mMagnet.startTimeNs);
@@ -298,23 +309,24 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             auto payload = fields.Payload(8);
             if constexpr (Reading)
             {
-                value.ResetTypeState(PICKUP_NONE);
-                if (board) value.mBoard = board;
+                value.ResetTypeState(board, PICKUP_NONE);
             }
             if (Pickup::HasGift(type))
             {
-                if constexpr (Reading) value.mGiftID = UINT32_MAX;
-                payload(value.mGiftID);
+                unsigned giftID = UINT32_MAX;
+                if constexpr (!Reading) giftID = value.mGiftID;
+                payload(giftID);
                 if constexpr (Reading)
                 {
-                    if (!board || !board->mGiftPlants.DataArrayTryToGet(value.mGiftID))
+                    if (!board || !board->mGiftPlants.IsAllocated(giftID))
                         throw std::runtime_error("Invalid saved gift ID");
+                    value.mGiftID = static_cast<std::uint16_t>(giftID);
                     value.mType = type;
                 }
             }
             else
             {
-                if constexpr (Reading) value.ResetTypeState(type);
+                if constexpr (Reading) value.ResetTypeState(board, type);
                 if (type == PICKUP_USABLE_SEED_PACKET) payload(value.mCard.seed, value.mCard.timesDropped);
                 else payload(value.mOrigin.x, value.mOrigin.y);
             }
@@ -395,7 +407,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 payload(value.mBungee.mTargetCol, value.mBungee.mTargetPlantID,
                     value.mBungee.mHitUmbrella, value.mBungee.mBungeeDrawPhase);
             else if (type == ZOMBIE_DOOR) payload(value.mDoorRegripped);
-            else if (Zombie::HasExtraHead(type)) payload(value.mSpecialHeadID);
+            else if (type == ZOMBIE_SQUASH_HEAD) payload(value.mLaunchedSquashID);
             else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT) payload(value.mFlatTires);
             else if (type == ZOMBIE_DANCER || type == ZOMBIE_BOBSLED) payload(value.mFollowerZombieID);
             fields(value.mZombiePhase, value.mZombieRect, value.mZombieAttackRect,
@@ -415,6 +427,8 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 value.mRootOriginX, value.mRootBindingGeneration, value.mRootScale);
             if constexpr (Reading)
             {
+                if (type == ZOMBIE_SQUASH_HEAD && value.mHasHead && value.mLaunchedSquashID != REANIMATIONID_NULL)
+                    throw std::runtime_error("Attached squash has a detached animation slot");
                 // Equipment intervals and the door's union member belong to a specific zombie.
                 if (value.mShieldType != SHIELDTYPE_NONE &&
                     !(type == ZOMBIE_DOOR && value.mShieldType == SHIELDTYPE_DOOR) &&
@@ -425,7 +439,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             for (auto* motion : {&value.mVelocityX, &value.mVelocityY, &value.mAltitudeMotion})
                 fields(motion->origin, motion->startTimeNs, motion->rate, motion->bound);
         }
-        if constexpr (Reading)
+        if constexpr (Reading && !std::is_same_v<Type, Pickup>)
         {
             if (board) { value.mApp = board->mApp; value.mBoard = board; }
         }
@@ -441,31 +455,41 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
     fields.Finish();
 }
 
-// Only a run's head has an ID. The high bit selects an eight-slot gold
-// allocation. The low five bits preserve holes between the flying coins.
+// The owner supplies the length. Only the five logical gold slots appear on disk.
 using MagnetPool = Plant::MagnetPool;
 constexpr unsigned GoldBlock = 0x80;
+using MagnetHeads = std::array<std::uint8_t, Plant::MagnetCapacity>;
 
 template<class Fn>
-void VisitMagnetRuns(MagnetPool& pool, const auto& heads, Fn visit)
+void VisitMagnetRuns(const MagnetPool& pool, const MagnetHeads& heads, Fn visit)
 {
-    MagnetItem* head = nullptr;
-    for (const auto poolSlot : heads)
+    unsigned end = 0;
+    unsigned owned = 0;
+    for (unsigned id = 0; id < pool.AllocationEnd(); ++id)
     {
-        head = &pool[poolSlot];
-        const unsigned id = pool.DataArrayGetID(head);
-        const auto run = pool.DataArrayRun(id);
-        const bool gold = run.size() == MAX_MAGNET_ITEMS;
-        const unsigned count = gold ? MAX_MAGNET_ITEMS : 1;
+        const unsigned count = heads[id];
+        if (!count)
+            continue;
+        const bool gold = count == MAX_MAGNET_ITEMS;
+        if ((!gold && count != 1) || id < end || count > pool.AllocationEnd() - id)
+            throw std::runtime_error("Invalid magnet ownership");
+        end = id + count;
+        owned += count;
+        for (unsigned i = id; i < end; ++i)
+            if (!pool.IsAllocated(i))
+                throw std::runtime_error("Missing magnet item");
+        const std::span<const MagnetItem> run(&pool[id], count);
         unsigned mask = 0;
         for (unsigned i = 0; i < count; ++i)
             if (run[i].mItemType != MAGNET_ITEM_NONE)
                 mask |= 1U << i;
         visit(id, gold, mask, run);
     }
+    if (owned != pool.Size())
+        throw std::runtime_error("Unowned magnet item");
 }
 
-inline size_t MagnetBlockSize(MagnetPool& pool, const auto& heads)
+inline size_t MagnetBlockSize(const MagnetPool& pool, const MagnetHeads& heads)
 {
     size_t size = 0;
     VisitMagnetRuns(pool, heads, [&](unsigned, bool, unsigned mask, auto) {
@@ -474,7 +498,7 @@ inline size_t MagnetBlockSize(MagnetPool& pool, const auto& heads)
     return size;
 }
 
-inline void WriteMagnetBlock(MagnetPool& pool, const auto& heads, std::span<unsigned char> bytes)
+inline void WriteMagnetBlock(const MagnetPool& pool, const MagnetHeads& heads, std::span<unsigned char> bytes)
 {
     PoolFields<false> write(bytes.data(), bytes.size());
     VisitMagnetRuns(pool, heads, [&](unsigned id, bool gold, unsigned mask, auto run) {
@@ -508,9 +532,8 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
 {
     if (pool)
     {
-        pool->DataArrayFreeAll();
-        if (!pool->IsInitialized() && !bytes.empty())
-            pool->DataArrayInitialize();
+        while (pool->Size())
+            pool->Free(pool->AllocationEnd() - 1);
     }
     unsigned previousEnd = 0;
     while (!bytes.empty())
@@ -521,7 +544,7 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
         const bool gold = (bytes[4] & GoldBlock) != 0;
         unsigned mask = bytes[4] & ~GoldBlock;
         const unsigned capacity = gold ? Plant::MagnetRunSize : 1;
-        if (slot < previousEnd || slot % capacity ||
+        if (slot < previousEnd ||
             slot > Plant::MagnetCapacity - capacity || mask >= (1U << (gold ? MAX_MAGNET_ITEMS : 1)))
             return false;
         previousEnd = slot + capacity;
@@ -532,7 +555,10 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
             owners->gold[slot] = gold;
             ++owners->outstanding;
         }
-        if (pool && !pool->DataArrayRestoreContiguous(slot, gold ? MAX_MAGNET_ITEMS : 1)) return false;
+        if (pool)
+            for (unsigned i = 0; i < capacity; ++i)
+                if (pool->RestoreAt(slot + i) == MagnetPool::InvalidID)
+                    return false;
         for (; mask; mask &= mask - 1)
         {
             if (bytes.size() < sizeof(MagnetItem)) return false;

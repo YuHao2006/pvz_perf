@@ -75,13 +75,8 @@ Board::Board(LawnApp* theApp)
 
 	mZombies.DataArrayInitialize();
 	mPlants.DataArrayInitialize();
-	mProjectiles.DataArrayInitialize();
-	mGiftPlants.DataArrayInitialize();
-	mPickups.DataArrayInitialize();
 	RebuildPlantCellBucket();  // 函数域 static 桶跨 Board 存续，构造时必须清
 	RebuildZombieRowBucket();  // 行段桶同款：构造时清跨局残留
-	mLawnMowers.DataArrayInitialize();
-	mGridItems.DataArrayInitialize();
 	ResetGridItemIndexes();
 
 	mApp->mEffectSystem->EffectSystemFreeAll();
@@ -243,6 +238,7 @@ Board::~Board()
 {
     if (mWidgetManager) mWidgetManager->CancelTouches(this);
     DisposeTouchState();
+    ClearPickups();
 	delete mAdvice;
 	delete mCursorObject;
 	delete mCursorPreview;
@@ -257,10 +253,9 @@ Board::~Board()
 	}
 	mZombies.DataArrayDispose();
 	mPlants.DataArrayDispose();
-	mProjectiles.DataArrayDispose();
-	mPickups.DataArrayDispose();
-	mLawnMowers.DataArrayDispose();
-	mGridItems.DataArrayDispose();
+	ClearProjectiles();
+	ClearLawnMowers();
+	ClearGridItems();
 	if (mToolTip)
 	{
 		delete mToolTip;
@@ -333,7 +328,6 @@ int Board::CountUntriggerLawnMowers()
 		if (!mLawnMowers.IsAllocated(poolSlot))
 			continue;
 		aLawnMower = &mLawnMowers[poolSlot];
-		if (IsLawnMowerDeadAt(poolSlot)) continue;
 		if (aLawnMower->mMowerState != LawnMowerState::MOWER_TRIGGERED && aLawnMower->mMowerState != LawnMowerState::MOWER_SQUISHED)
 		{
 			aCount++;
@@ -416,7 +410,7 @@ GridItem* Board::FindGridItemInCell(GridItemType theType, int theGridX, int theG
 	for (auto aSlot = mGridItemCellHeads[theGridY][theGridX]; aSlot >= 0; aSlot = mGridItemCellNext[aSlot])
 	{
 		auto& aGridItem = mGridItems[aSlot];
-		if (!IsGridItemDeadAt(aSlot) && aGridItem.mGridItemType == theType)
+		if (aGridItem.mGridItemType == theType)
 			return &aGridItem;
 	}
 	return nullptr;
@@ -429,7 +423,7 @@ GridItem* Board::OpenPortalAt(int col, int row, int afterSlot)
         for (auto slot = mGridItemCellHeads[row][col]; slot >= 0; slot = mGridItemCellNext[slot])
         {
             auto& item = mGridItems[slot];
-            if (slot > afterSlot && !IsGridItemDeadAt(slot) && item.IsOpenPortal())
+            if (slot > afterSlot && item.IsOpenPortal())
                 return &item;
         }
         return nullptr;
@@ -440,8 +434,6 @@ GridItem* Board::OpenPortalAt(int col, int row, int afterSlot)
         if (!mGridItems.IsAllocated(gridSlot))
             continue;
         item = &mGridItems[gridSlot];
-        if (IsGridItemDeadAt(gridSlot))
-            continue;
         if (item->mGridX == col && item->mGridY == row && item->IsOpenPortal() &&
             static_cast<int>(gridSlot) > afterSlot)
             return item;
@@ -449,9 +441,14 @@ GridItem* Board::OpenPortalAt(int col, int row, int afterSlot)
     return nullptr;
 }
 
+GridItem* Board::GridItemAtSlot(unsigned slot)
+{
+    return mGridItems.IsAllocated(slot) ? &mGridItems[slot] : nullptr;
+}
+
 void Board::SetGridItemCell(unsigned id, bool thePresent)
 {
-	auto* item = mGridItems.DataArrayTryToGet(id);
+	auto* item = GridItemAtSlot(id);
 	if (!item)
 		return;
 	const auto& theItem = *item;
@@ -482,8 +479,8 @@ void Board::SetGridItemCell(unsigned id, bool thePresent)
 
 GridItem* Board::AddGridItem(GridItemType theType, int theGridX, int theGridY)
 {
-	const auto id = mGridItems.DataArrayAlloc(*this, theType, theGridX, theGridY);
-	auto* aGridItem = mGridItems.DataArrayTryToGet(id);
+	const auto id = mGridItems.Alloc(*this, theType, theGridX, theGridY);
+	auto* aGridItem = GridItemAtSlot(id);
 	if (aGridItem)
 	{
 		if (theType == GRIDITEM_PORTAL_CIRCLE || theType == GRIDITEM_PORTAL_SQUARE)
@@ -495,8 +492,6 @@ GridItem* Board::AddGridItem(GridItemType theType, int theGridX, int theGridY)
 				if (!mGridItems.IsAllocated(gridSlot))
 					continue;
 				gate = &mGridItems[gridSlot];
-				if (IsGridItemDeadAt(gridSlot))
-					continue;
 				if (gate->mGridItemType == theType)
 					gate->mPartnerPortalID = mGridItems.InvalidID;
 			}
@@ -508,17 +503,11 @@ GridItem* Board::AddGridItem(GridItemType theType, int theGridX, int theGridY)
 
 void Board::MoveGridItem(GridItem& theItem, int theGridX, int theGridY)
 {
-	const auto id = mGridItems.DataArrayGetID(&theItem);
+	const auto id = mGridItems.IndexOf(&theItem);
 	SetGridItemCell(id, false);
 	theItem.mGridX = theGridX;
 	theItem.mGridY = theGridY;
 	SetGridItemCell(id, true);
-}
-
-void Board::FreeGridItem(GridItem* theItem)
-{
-	UnregisterGridItem(theItem);
-	mGridItems.DataArrayFree(mGridItems.DataArrayGetID(theItem));
 }
 
 void Board::ResetGridItemIndexes()
@@ -544,8 +533,6 @@ GridItem* Board::GetGridItemAt(GridItemType theGridItemType, int theGridX, int t
 		if (!mGridItems.IsAllocated(gridSlot))
 			continue;
 		aGridItem = &mGridItems[gridSlot];
-		if (IsGridItemDeadAt(gridSlot))
-			continue;
 		if (aGridItem->mGridX == theGridX && aGridItem->mGridY == theGridY && aGridItem->mGridItemType == theGridItemType)
 		{
 			return aGridItem;
@@ -563,8 +550,6 @@ GridItem* Board::GetRake()
 		if (!mGridItems.IsAllocated(gridSlot))
 			continue;
 		aGridItem = &mGridItems[gridSlot];
-		if (IsGridItemDeadAt(gridSlot))
-			continue;
 		if (aGridItem->mGridItemType == GridItemType::GRIDITEM_RAKE)
 		{
 			return aGridItem;
@@ -596,7 +581,7 @@ GridItem* Board::NearestLadder(int col, int row)
             return;
         const int rank = distance * 20 + dy;
         if (rank < bestRank || (rank == bestRank &&
-            mGridItems.DataArrayIndexOf(ladder) < mGridItems.DataArrayIndexOf(best)))
+            mGridItems.IndexOf(ladder) < mGridItems.IndexOf(best)))
         {
             best = ladder;
             bestRank = rank;
@@ -612,8 +597,6 @@ GridItem* Board::NearestLadder(int col, int row)
             if (!mGridItems.IsAllocated(gridSlot))
                 continue;
             item = &mGridItems[gridSlot];
-            if (IsGridItemDeadAt(gridSlot))
-                continue;
             if (item->mGridItemType == GRIDITEM_LADDER)
                 consider(item);
         }
@@ -666,8 +649,7 @@ bool Board::CanAddGraveStoneAt(int theGridX, int theGridY)
 	for (auto aSlot = mGridItemCellHeads[theGridY][theGridX]; aSlot >= 0; aSlot = mGridItemCellNext[aSlot])
 	{
 		const auto& aGridItem = mGridItems[aSlot];
-		if (!IsGridItemDeadAt(aSlot) &&
-			(aGridItem.mGridItemType == GRIDITEM_GRAVESTONE ||
+		if ((aGridItem.mGridItemType == GRIDITEM_GRAVESTONE ||
 			 aGridItem.mGridItemType == GRIDITEM_CRATER ||
 			 aGridItem.mGridItemType == GRIDITEM_LADDER))
 			return false;
@@ -1745,12 +1727,11 @@ void Board::FreezeEffectsForCutscene(bool theFreeze)
 
 	auto& animations = *mApp->mEffectSystem->mReanimationHolder;
 	Reanimation* aReanim = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < animations.mReanimations.AllocationEnd(); ++poolSlot)
+	for (unsigned poolSlot = 0; poolSlot < animations.AllocationEnd(); ++poolSlot)
 	{
-		if (!animations.mReanimations.IsAllocated(poolSlot))
+		if (!animations.IsAllocated(poolSlot))
 			continue;
-		aReanim = &animations.mReanimations[poolSlot];
-		if (animations.IsDeadAt(poolSlot)) continue;
+		aReanim = &animations[poolSlot];
 		if (aReanim->mReanimationType == ReanimationType::REANIM_SLEEPING)
 		{
 			aReanim->ApplyRate(theFreeze ? 0.0f : RandRangeFloat(6, 8));
@@ -2189,8 +2170,6 @@ void Board::PlaceRake()
 			if (!mGridItems.IsAllocated(gridSlot))
 				continue;
 			aGridItem = &mGridItems[gridSlot];
-			if (IsGridItemDeadAt(gridSlot))
-				continue;
 			if (aGridItem->mGridItemType == GridItemType::GRIDITEM_SCARY_POT && aGridItem->mGridX <= aGridX && aGridItem->mGridX > 0)
 			{
 				aGridX = aGridItem->mGridX - 1;
@@ -2244,11 +2223,10 @@ void Board::InitLawnMowers()
 			(mApp->IsAdventureMode() && mLevel == 35) ||   // 这里原版没有对于行的判断，故冒险模式 4-5 关卡有 6 行小推车
 			(!mApp->IsScaryPotterLevel() && mPlantRow[aRow] != PlantRowType::PLANTROW_DIRT))  // 除冒险模式 4-5 关卡外的破罐者模式关卡无小推车
 		{
-			const auto id = mLawnMowers.DataArrayAlloc(*this, aRow);
-			LawnMower* aLawnMower = mLawnMowers.DataArrayTryToGet(id);
-			if (!aLawnMower)
+			const auto id = mLawnMowers.Alloc(*this, aRow);
+			if (id == mLawnMowers.InvalidID)
 			    return;
-			aLawnMower->mVisible = false;
+			mLawnMowers[id].mVisible = false;
 		}
 	}
 }
@@ -2311,25 +2289,24 @@ void Board::StartLevel()
 }
 
 //0x40BF10
-LawnMower* Board::GetBottomLawnMower()
+unsigned Board::GetBottomLawnMowerSlot()
 {
 	LawnMower* aLawnMower = nullptr;
-	LawnMower* aBottomMower = nullptr;
+	unsigned bottom = mLawnMowers.InvalidID;
 	for (unsigned poolSlot = 0; poolSlot < mLawnMowers.AllocationEnd(); ++poolSlot)
 	{
 		if (!mLawnMowers.IsAllocated(poolSlot))
 			continue;
 		aLawnMower = &mLawnMowers[poolSlot];
-		if (IsLawnMowerDeadAt(poolSlot)) continue;
 		if (aLawnMower->mMowerState == LawnMowerState::MOWER_TRIGGERED || aLawnMower->mMowerState == LawnMowerState::MOWER_SQUISHED)
 			continue;
 
-		if (aBottomMower == nullptr || aBottomMower->mRow < aLawnMower->mRow)
+		if (bottom == mLawnMowers.InvalidID || mLawnMowers[bottom].mRow < aLawnMower->mRow)
 		{
-			aBottomMower = aLawnMower;
+			bottom = poolSlot;
 		}
 	}
-	return aBottomMower;
+	return bottom;
 }
 
 //0x40BF60
@@ -2418,13 +2395,14 @@ void Board::UpdateLevelEndSequence()
 		// afterwards, so a large final step must settle all preceding mowers.
 		while (mScoreNextMowerCounter.Due(mEndSequenceTimeNs))
 		{
-			LawnMower* aLawnMower = GetBottomLawnMower();
-			if (!aLawnMower)
+			const auto slot = GetBottomLawnMowerSlot();
+			if (slot == mLawnMowers.InvalidID)
 			{
 				mScoreNextMowerCounter.Arm(mEndSequenceTimeNs, 40);
 				break;
 			}
 			mScoreNextMowerCounter.mEndNs = Sexy::Deadline::Add(mScoreNextMowerCounter.mEndNs, 400'000'000);
+			auto* aLawnMower = &mLawnMowers[slot];
 			AddPickup(aLawnMower->mPosX + 40, aLawnMower->mPosY + 40, PickupType::PICKUP_GOLD, PickupMotion::PICKUP_MOTION_LAWNMOWER_COIN);
 			SoundInstance* aSoundInstance = AcquireSoundWithFoleyCleanup(*mApp->mSoundManager, mApp->mSoundSystem, Sexy::SOUND_POINTS);
 			if (aSoundInstance)
@@ -2433,7 +2411,7 @@ void Board::UpdateLevelEndSequence()
 				float aPitch = ClampFloat(6 - CountUntriggerLawnMowers(), 0.0f, 6.0f);
 				aSoundInstance->AdjustPitch(aPitch);
 			}
-			aLawnMower->Die();
+			FreeLawnMower(slot);
 		}
 	}
 	if (mBoardFadeOutCounter.Due(mEndSequenceTimeNs))
@@ -2447,9 +2425,9 @@ void Board::UpdateLevelEndSequence()
 			if (!mPickups.IsAllocated(poolSlot))
 				continue;
 			aPickup = &mPickups[poolSlot];
-			if (IsPickupDeadAt(poolSlot)) continue;
-			if (aPickup->mIsBeingCollected)
-				aPickup->ScorePickup();
+			if (!aPickup->mIsBeingCollected) continue;
+			aPickup->ScorePickup(*mApp, this);
+			FreePickup(poolSlot);
 		}
 		mLevelComplete = true;
 	}
@@ -2466,7 +2444,6 @@ void Board::CompleteEndLevelSequenceForSaving()
 			if (!mLawnMowers.IsAllocated(poolSlot))
 				continue;
 			aLawnMower = &mLawnMowers[poolSlot];
-			if (IsLawnMowerDeadAt(poolSlot)) continue;
 			if (aLawnMower->mMowerState != LawnMowerState::MOWER_TRIGGERED && aLawnMower->mMowerState != LawnMowerState::MOWER_SQUISHED)
 			{
 				int aCoinValue = Pickup::GetCoinValue(PickupType::PICKUP_GOLD);
@@ -2482,15 +2459,9 @@ void Board::CompleteEndLevelSequenceForSaving()
 		if (!mPickups.IsAllocated(poolSlot))
 			continue;
 		aPickup = &mPickups[poolSlot];
-		if (IsPickupDeadAt(poolSlot)) continue;
 		if (aPickup->mIsBeingCollected)
-		{
-			aPickup->ScorePickup();
-		}
-		else
-		{
-			aPickup->Die();
-		}
+            aPickup->ScorePickup(*mApp, this);
+        FreePickup(poolSlot);
 	}
 
 	mApp->UpdatePlayerProfileForFinishingLevel();
@@ -2590,8 +2561,7 @@ void Board::FadeOutLevel()
 			if (!mPickups.IsAllocated(poolSlot))
 				continue;
 			aPickup = &mPickups[poolSlot];
-			if (IsPickupDeadAt(poolSlot)) continue;
-			aPickup->TryAutoCollectAfterLevelAward();
+			aPickup->TryAutoCollectAfterLevelAward(*mApp, this);
 		}
 	}
 	else
@@ -2659,28 +2629,70 @@ static unsigned PickupDrawIndex(PickupDrawPhase thePhase)
 		anIndex : static_cast<unsigned>(PickupDrawPhase::Bank);
 }
 
-void Board::SetPickupDrawSlot(PickupID id, bool thePresent)
+Pickup* Board::PickupAtSlot(unsigned slot)
 {
-	const auto* pickup = mPickups.DataArrayTryToGet(id);
-	if (!pickup)
-		return;
-	const auto aSlot = id & DATA_ARRAY_INDEX_MASK;
+    return mPickups.IsAllocated(slot) ? &mPickups[slot] : nullptr;
+}
 
-	auto& aSlots = mPickupDrawSlots[PickupDrawIndex(pickup->mDrawPhase)];
-	const auto aPosition = std::lower_bound(aSlots.begin(), aSlots.end(), aSlot);
-	const bool aFound = aPosition != aSlots.end() && *aPosition == aSlot;
-	if (thePresent && !IsPickupDeadAt(aSlot) && !aFound)
-		aSlots.insert(aPosition, static_cast<std::uint16_t>(aSlot));
-	else if (!thePresent && aFound)
-		aSlots.erase(aPosition);
+void Board::FreePickup(unsigned slot)
+{
+    if (!mPickups.IsAllocated(slot))
+        return;
+    auto& pickup = mPickups[slot];
+    SetPickupDrawSlot(slot, false);
+    if (pickup.mType == PICKUP_USABLE_SEED_PACKET)
+        DetachFieldCard(slot);
+    else if (pickup.mIsBeingCollected && pickup.IsSun())
+        mSunBeingCollected -= pickup.GetSunValue();
+    if (Pickup::HasGift(pickup.mType))
+        mGiftPlants.Free(pickup.mGiftID);
+    mPickups.Free(slot);
+}
+
+void Board::SetPickupDrawSlot(unsigned slot, bool present)
+{
+    auto& slots = mPickupDrawSlots[PickupDrawIndex(mPickups[slot].mDrawPhase)];
+    const auto position = std::lower_bound(slots.begin(), slots.end(), slot);
+    const bool found = position != slots.end() && *position == slot;
+    if (present && !found)
+        slots.insert(position, static_cast<std::uint16_t>(slot));
+    else if (!present && found)
+        slots.erase(position);
+}
+
+void Board::ClearProjectiles()
+{
+    while (mProjectiles.Size())
+        mProjectiles.Free(mProjectiles.AllocationEnd() - 1);
+}
+
+void Board::FreeLawnMower(unsigned slot)
+{
+    auto& mower = mLawnMowers[slot];
+    int row = mower.mRow;
+    mApp->ReleaseOwnedReanimation(mower.mReanimID);
+    mLawnMowers.Free(slot);
+    if (mBonusLawnMowersRemaining > 0 && !HasLevelAwardDropped())
+    {
+        const auto id = mLawnMowers.Alloc(*this, row);
+        if (id == mLawnMowers.InvalidID)
+            return;
+        mLawnMowers[id].mMowerState = MOWER_ROLLING_IN;
+        --mBonusLawnMowersRemaining;
+    }
+}
+
+void Board::ClearLawnMowers()
+{
+    while (mLawnMowers.Size())
+        mLawnMowers.Free(mLawnMowers.AllocationEnd() - 1);
 }
 
 void Board::ClearPickups()
 {
-	mSunBeingCollected = 0;
-	for (auto& aSlots : mPickupDrawSlots)
-		aSlots.clear();
-	mPickups.DataArrayFreeAll();
+    while (mPickups.Size())
+        FreePickup(mPickups.AllocationEnd() - 1);
+    mSunBeingCollected = 0;
 }
 
 void Board::RebuildPickupDrawOrder()
@@ -2694,7 +2706,6 @@ void Board::RebuildPickupDrawOrder()
 		if (!mPickups.IsAllocated(poolSlot))
 			continue;
 		pickup = &mPickups[poolSlot];
-		if (IsPickupDeadAt(poolSlot)) continue;
 		if (pickup->mIsBeingCollected)
 			mSunBeingCollected += pickup->GetSunValue();
 		mPickupDrawSlots[PickupDrawIndex(pickup->mDrawPhase)].push_back(static_cast<std::uint16_t>(poolSlot));
@@ -2706,20 +2717,20 @@ Pickup* Board::AddPickup(int theX, int theY, PickupType thePickupType, PickupMot
 {
     if (Pickup::HasGift(thePickupType) && mGiftPlants.Size() >= GARDEN_GIFT_CAPACITY)
         return nullptr;
-	const auto id = mPickups.DataArrayAlloc(*this);
-	Pickup* aPickup = mPickups.DataArrayTryToGet(id);
+	const auto id = mPickups.Alloc();
+	Pickup* aPickup = PickupAtSlot(id);
     if (!aPickup)
         return nullptr;
 	try
 	{
-		aPickup->PickupInitialize(theX, theY, thePickupType, thePickupMotion);
+		aPickup->PickupInitialize(*mApp, this, theX, theY, thePickupType, thePickupMotion);
 	}
 	catch (...)
 	{
-		mPickups.DataArrayFree(id);
+		FreePickup(id);
 		throw;
 	}
-	SetPickupDrawSlot(static_cast<PickupID>(id), true);
+	SetPickupDrawSlot(id, true);
 	if (mApp->IsFirstTimeAdventureMode() && mLevel == 1)
 	{
 		DisplayAdvice(gStr.ADVICE_CLICK_ON_SUN, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_CLICK_ON_SUN);
@@ -2773,7 +2784,7 @@ void Board::RefreshSeedPacketFromCursor()
 {
 	if (mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_PICKUP)
 	{
-		mPickups.DataArrayTryToGet(mCursorObject->mPickupID)->DroppedUsableSeed();
+		PickupAtSlot(mCursorObject->mPickupID)->DroppedUsableSeed(*mApp);
 	}
 	else if (mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_BANK)
 	{
@@ -2813,11 +2824,11 @@ Plant* Board::NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedTyp
 	}
 	catch (...)
 	{
-		mPlants.DataArrayFree(id);
+		FreeIndexed(mPlants, mRetiredPlants, id);
 		throw;
 	}
 	RegisterPlantCellBucket(static_cast<PlantID>(id));
-	if (mUpgradePricesValid && !mPlants.IsDead(id))
+	if (mUpgradePricesValid && !IsPlantDeadAt(mPlants.SlotOf(id)))
 		AdjustUpgradePrices(aPlant->mSeedType, kUpgradePriceStep);
 	return aPlant;
 }
@@ -3362,11 +3373,19 @@ void Board::RebuildPlantCellBucket()
 	}
 }
 
-void Board::UnregisterGridItem(GridItem* theItem)
+void Board::FreeGridItem(unsigned slot)
 {
-	const auto id = mGridItems.DataArrayGetID(theItem);
+    if (!mGridItems.IsAllocated(slot))
+        return;
+    UnregisterGridItem(slot);
+    mGridItems[slot].ReleaseEffects(*mApp);
+    mGridItems.Free(slot);
+}
+
+void Board::UnregisterGridItem(unsigned id)
+{
 	SetGridItemCell(id, false);
-	if (theItem->mGridItemType == GRIDITEM_SCARY_POT)
+	if (mGridItems[id].mGridItemType == GRIDITEM_SCARY_POT)
 	{
 		auto& bucket = ThePlantCellBucket();
 		if (bucket.mHighlightCount == bucket.kPotHighlight && bucket.mHighlightIds[0] == id)
@@ -3380,7 +3399,8 @@ void Board::ClearGridItems()
 	auto& bucket = ThePlantCellBucket();
 	if (bucket.mHighlightCount == bucket.kPotHighlight)
 		bucket.mHighlightCount = 0;
-	mGridItems.DataArrayFreeAll();
+	while (mGridItems.Size())
+		mGridItems.Free(mGridItems.AllocationEnd() - 1);
 }
 
 void Board::RebuildGridItemCells()
@@ -3395,11 +3415,11 @@ void Board::RebuildGridItemCells()
 		if (!mGridItems.IsAllocated(poolSlot))
 			continue;
 		aGridItem = &mGridItems[poolSlot];
-		SetGridItemCell(mGridItems.DataArrayGetID(aGridItem), true);
+		SetGridItemCell(poolSlot, true);
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT && aGridItem->mHighlighted)
 		{
-			if (!IsGridItemDeadAt(poolSlot) && bucket.mHighlightCount == 0)
-				bucket.TrackPotHighlight(mGridItems.DataArrayGetID(aGridItem));
+			if (bucket.mHighlightCount == 0)
+				bucket.TrackPotHighlight(poolSlot);
 			else
 				aGridItem->mHighlighted = false;
 		}
@@ -4009,8 +4029,8 @@ bool Board::HasValidCobCannonSpot()
 //0x40D620
 Projectile* Board::AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType)
 {
-	const auto id = mProjectiles.DataArrayAlloc(*this, theX, theY, thePlacement, theRow, theProjectileType);
-	return mProjectiles.DataArrayTryToGet(id);
+	const auto id = mProjectiles.Alloc(*this, theX, theY, thePlacement, theRow, theProjectileType);
+	return id == mProjectiles.InvalidID ? nullptr : &mProjectiles[id];
 }
 
 void Board::AppendProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint16_t theSlot)
@@ -4085,7 +4105,6 @@ void Board::CollectProjectileDraws()
         if (!mProjectiles.IsAllocated(poolSlot))
             continue;
         aProjectile = &mProjectiles[poolSlot];
-        if (IsProjectileDeadAt(poolSlot)) continue;
         const auto aSlot = static_cast<std::uint16_t>(poolSlot);
         AppendProjectileBodySlot(aProjectile->mDrawPlacement, aSlot);
         AppendProjectileShadowSlot(aProjectile->mRow, aSlot);
@@ -4335,7 +4354,7 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 	}
 	catch (...)
 	{
-		mZombies.DataArrayFree(id);
+		FreeIndexed(mZombies, mRetiredZombies, id);
 		RebuildZombieRowBucket();
 		throw;
 	}
@@ -5009,7 +5028,7 @@ void Board::UpdatePointerHighlights(PointerQuery& query)
 	auto& bucket = ThePlantCellBucket();
 	if (bucket.mHighlightCount == bucket.kPotHighlight)
 	{
-		if (auto* pot = mGridItems.DataArrayTryToGet(bucket.mHighlightIds[0]);
+		if (auto* pot = GridItemAtSlot(bucket.mHighlightIds[0]);
 			pot && pot->mGridItemType == GRIDITEM_SCARY_POT)
 			pot->mHighlighted = false;
 	}
@@ -5030,7 +5049,7 @@ void Board::UpdatePointerHighlights(PointerQuery& query)
 		for (unsigned i = 0; i < bucket.mHighlightCount; ++i)
 		{
 			Plant* plant = mPlants.DataArrayTryToGet(bucket.mHighlightIds[i]);
-			if (plant && !mPlants.IsDead(bucket.mHighlightIds[i]))
+			if (plant && !IsPlantDeadAt(mPlants.SlotOf(bucket.mHighlightIds[i])))
 				plant->mHighlighted = false;
 		}
 	}
@@ -5042,7 +5061,7 @@ void Board::UpdatePointerHighlights(PointerQuery& query)
 		if (aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_SCARY_POT)
 		{
 			GridItem* aScaryPot = (GridItem*)aHitResult.mObject;
-			bucket.TrackPotHighlight(mGridItems.DataArrayGetID(aScaryPot));
+			bucket.TrackPotHighlight(mGridItems.IndexOf(aScaryPot));
 			aScaryPot->mHighlighted = true;
 			return;
 		}
@@ -5750,9 +5769,9 @@ void Board::MouseDownWithPlant(int x, int y, int theClickCount)
 	}
 	case CursorType::CURSOR_TYPE_PLANT_FROM_PICKUP: {
 	    AddPlant(aGridX, aGridY, mCursorObject->mType, mCursorObject->mImitaterType);
-	    Pickup* aPickup = mPickups.DataArrayTryToGet(mCursorObject->mPickupID);
-	    mCursorObject->mPickupID = PickupID::PICKUPID_NULL;
-	    aPickup->Die();
+	    const auto slot = mCursorObject->mPickupID;
+        mCursorObject->mPickupID = PICKUPID_NULL;
+        FreePickup(slot);
 	    break;
 	}
 	case CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE:
@@ -6086,7 +6105,7 @@ bool Board::MouseHitTest(int x, int y, HitResult* theHitResult)
 	if (mCursorObject->mCursorType == CursorType::CURSOR_TYPE_NORMAL || mCursorObject->mCursorType == CursorType::CURSOR_TYPE_HAMMER)
 	{
 		HitResult hit;
-		if (TopPickupMatching([&](Pickup& pickup) { return pickup.MouseHitTest(x, y, &hit); }))
+		if (TopPickupMatching([&](Pickup& pickup) { return pickup.MouseHitTest(*mApp, this, x, y, &hit); }))
 		{
 			*theHitResult = hit;
 			return true;
@@ -6348,10 +6367,7 @@ void Board::MouseDown(int x, int y, int theClickCount)
 	else if (aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_PICKUP && theClickCount >= 0)
 	{
 		Pickup* aPickup = (Pickup*)aHitResult.mObject;
-		if (aPickup->mBoard)
-		{
-			aPickup->MouseDown(x, y, theClickCount);
-		}
+		aPickup->MouseDown(*mApp, this, x, y, theClickCount);
 		UpdateCursor();
 		return;
 	}
@@ -6706,8 +6722,6 @@ int Board::GetGraveStonesCount()
 		if (!mGridItems.IsAllocated(gridSlot))
 			continue;
 		aGridItem = &mGridItems[gridSlot];
-		if (IsGridItemDeadAt(gridSlot))
-			continue;
 		if (aGridItem->mGridItemType == GridItemType::GRIDITEM_GRAVESTONE)
 		{
 			aCount++;
@@ -6728,8 +6742,6 @@ void Board::PickSpecialGraveStone()
 		if (!mGridItems.IsAllocated(gridSlot))
 			continue;
 		aGridItem = &mGridItems[gridSlot];
-		if (IsGridItemDeadAt(gridSlot))
-			continue;
 		if (aGridItem->mGridItemType == GridItemType::GRIDITEM_GRAVESTONE)
 		{
 			TOD_ASSERT(aPickCount < MAX_GRAVE_STONES);
@@ -6850,8 +6862,6 @@ void Board::SpawnZombiesFromGraves()
 		if (!mGridItems.IsAllocated(gridSlot))
 			continue;
 		aGridItem = &mGridItems[gridSlot];
-		if (IsGridItemDeadAt(gridSlot))
-			continue;
 		if (aGridItem->mGridItemType != GridItemType::GRIDITEM_GRAVESTONE || static_cast<std::int64_t>(mLevelTimeNs) - aGridItem->mStateStartTimeNs < 1'000'000'000)
 		{
 			continue;
@@ -6984,11 +6994,7 @@ void Board::UpdateGameObjects(std::uint64_t theLevelDeltaNs)
 			winner = &mZombies[poolSlot];
 			if (!IsZombieDeadAt(poolSlot) && winner->mFromWave == Zombie::ZOMBIE_WAVE_WINNER)
 			{
-				for (const auto id : {winner->mBodyReanimID,winner->SpecialHeadID(),
-					winner->mMoweredReanimID,winner->BossBallID()})
-				{
-					mApp->mEffectSystem->mReanimationHolder->PrepareTimeAt(id, visualNowNs);
-				}
+				winner->PrepareAnimationsAt(visualNowNs, visualNowNs);
 				winner->Update(visualNowNs,visualNowNs,visualNowNs,Sexy::gUpdateIntervalNs);
 			}
 		}
@@ -7030,12 +7036,9 @@ void Board::UpdateGameObjects(std::uint64_t theLevelDeltaNs)
         if (!mProjectiles.IsAllocated(poolSlot))
             continue;
         aProjectile = &mProjectiles[poolSlot];
-        if (!IsProjectileDeadAt(poolSlot))
-        {
-            aProjectile->Update();
-        }
+        if (aProjectile->Update())
+            mProjectiles.Free(poolSlot);
     }
-	mProjectiles.ReleasePending();
 
 	Pickup* aPickup = nullptr;
 	for (unsigned poolSlot = 0; poolSlot < mPickups.AllocationEnd(); ++poolSlot)
@@ -7043,12 +7046,10 @@ void Board::UpdateGameObjects(std::uint64_t theLevelDeltaNs)
 		if (!mPickups.IsAllocated(poolSlot))
 			continue;
 		aPickup = &mPickups[poolSlot];
-		if (!IsPickupDeadAt(poolSlot))
-		{
-			aPickup->Update();
-		}
+		if (aPickup->Update(*mApp, this))
+            FreePickup(poolSlot);
 	}
-	mPickups.ReleasePending();
+
 
 	LawnMower* aLawnMower = nullptr;
 	for (unsigned poolSlot = 0; !survivalRepick && poolSlot < mLawnMowers.AllocationEnd(); ++poolSlot)
@@ -7056,10 +7057,8 @@ void Board::UpdateGameObjects(std::uint64_t theLevelDeltaNs)
 		if (!mLawnMowers.IsAllocated(poolSlot))
 			continue;
 		aLawnMower = &mLawnMowers[poolSlot];
-		if (!IsLawnMowerDeadAt(poolSlot))
-		{
-			aLawnMower->Update();
-		}
+		if (aLawnMower->Update())
+            FreeLawnMower(poolSlot);
 	}
 
 	mCursorPreview->Update();
@@ -8076,7 +8075,7 @@ void Board::Update()
 	if (!(mApp->IsSurvivalMode() && mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO))
 	{
 		UpdateGridItems();
-		FreePendingGridItems();
+
 		UpdateFwoosh();
 	}
 	UpdateGame(aLevelDeltaNs);
@@ -8345,10 +8344,10 @@ static void DrawBoardSeedBankParticle(Board& theBoard, TodParticleCluster& thePa
 	theParticle.Draw(&aBankGraphics, theNow);
 }
 
-static void DrawBoardPickup(Pickup& thePickup, Graphics* g)
+static void DrawBoardPickup(Board& board, Pickup& thePickup, Graphics* g)
 {
     if (thePickup.mVisible)
-        thePickup.Draw(g);
+        thePickup.Draw(*board.mApp, &board, g);
 }
 
 static void DrawBoardParticle(Board& theBoard, TodParticleCluster& theParticle, Graphics* g)
@@ -8428,7 +8427,7 @@ void Board::DrawGameObjects(Graphics* g)
 	const auto& aParticleHolder = *mApp->mEffectSystem->mParticleHolder;
 	auto& aEmitters = aParticleHolder.mEmitters;
 	auto& aAnimationHolder = *mApp->mEffectSystem->mReanimationHolder;
-	auto& aAnimationPool = aAnimationHolder.mReanimations;
+	auto& aAnimationPool = aAnimationHolder;
 	BoardDrawSlotStack<16> aPendingUmbrellas;
 	BoardDrawSlotStack<8> aRaisedArmor;
 	BoardDrawSlotStack<16> aDelayedDraws;
@@ -8650,8 +8649,8 @@ void Board::DrawGameObjects(Graphics* g)
 			{
 				// Sleeping animations are attachments. Keep their ordering separate from free effects.
 				auto* sleep = mApp->ReanimationTryToGet(aPlant->mSleepingReanimID);
-				if (sleep && !sleep->IsDead())
-					collectAnimation(aAnimationPool.DataArrayIndexOf(sleep), ForegroundSource::Sleep, ForegroundSource::Sleep);
+				if (sleep)
+					collectAnimation(aAnimationPool.IndexOf(sleep), ForegroundSource::Sleep, ForegroundSource::Sleep);
 			}
 			// Airborne squash and reflecting umbrellas in ordinary cells are handled in the row pass.
 			if (!aPlant->mVisible || (aUsePlantCells && !aPlant->mSquished))
@@ -8785,8 +8784,7 @@ void Board::DrawGameObjects(Graphics* g)
 			if (!mLawnMowers.IsAllocated(poolSlot))
 				continue;
 			aMower = &mLawnMowers[poolSlot];
-			if (IsLawnMowerDeadAt(poolSlot)) continue;
-			const auto slot = mLawnMowers.DataArrayIndexOf(aMower);
+			const auto slot = poolSlot;
 			// The intro moves a READY mower. Spare mowers use ROLLING_IN during play.
 			if (mLandscapeHud && (aMower->mMowerState == MOWER_ROLLING_IN ||
 				(aMower->mMowerState == MOWER_READY && mApp->mGameScene == SCENE_LEVEL_INTRO)))
@@ -8864,8 +8862,6 @@ void Board::DrawGameObjects(Graphics* g)
 			if (!mGridItems.IsAllocated(aSlot))
 				continue;
 			auto* aGridItem = &mGridItems[aSlot];
-			if (IsGridItemDeadAt(aSlot))
-				continue;
 			const auto aRow = static_cast<unsigned>(aGridItem->mGridY);
 			switch (aGridItem->mGridItemType)
 			{
@@ -8942,8 +8938,6 @@ void Board::DrawGameObjects(Graphics* g)
     const bool aDrawWeather = mApp->IsStormyNightLevel() || mApp->mGameMode == GAMEMODE_MINIGAME_RAINING_SEEDS;
     const auto drawProjectile = [this, g](unsigned slot, bool theShadow)
     {
-        if (IsProjectileDeadAt(slot))
-            return;
         auto& theProjectile = mProjectiles[slot];
         const float aParentX = g->mTransX, aParentY = g->mTransY;
         if (theProjectile.BeginDraw(g))
@@ -9057,7 +9051,7 @@ void Board::DrawGameObjects(Graphics* g)
 			DrawBoardParticle(*this, aEmitters[aSlot].mGroup, g);
 		aDelayedDraws.size = 0;
 	};
-	const auto drawGridItem = [&](GridItem& theGridItem) { theGridItem.DrawGridItem(g); };
+	const auto drawGridItem = [&](GridItem& theGridItem) { theGridItem.DrawGridItem(*this, g); };
 	const auto drawOrderedForeground = [&]<bool IncludeRaisedArmor = false, typename Draw>(
 		const auto& theDraws, unsigned aSources, const std::vector<Draw>& aShots,
 		std::span<const std::uint16_t> aArmor = {})
@@ -9255,7 +9249,7 @@ void Board::DrawGameObjects(Graphics* g)
 				for (const auto poolSlot : aSlots)
 				{
 					auto& aPickup = mPickups[poolSlot];
-					DrawBoardPickup(aPickup, g);
+					DrawBoardPickup(*this, aPickup, g);
 				}
 				break;
 			case Source::Zombie:
@@ -9484,7 +9478,7 @@ void Board::DrawGameObjects(Graphics* g)
 				for (const auto poolSlot : mPickupDrawSlots[static_cast<unsigned>(aPhase)])
 				{
 					auto& aPickup = mPickups[poolSlot];
-					DrawBoardPickup(aPickup, g);
+					DrawBoardPickup(*this, aPickup, g);
 				}
 			return;
 		}
@@ -10290,7 +10284,7 @@ void Board::DrawDebugText(Graphics* g)
 	    aText += StrFormat("particle slots %u/%u peak %u\n", holder.mParticles.Size(), holder.mParticles.MaxSize(),
 	        holder.mData->mPeakParticleSlots);
 	    aText += StrFormat(("particle clusters %d\n"), static_cast<int>(holder.mClusterSlots.size()));
-	    aText += StrFormat(("reanimation %d\n"), this->mApp->mEffectSystem->mReanimationHolder->mReanimations.Size());
+	    aText += StrFormat(("reanimation %d\n"), this->mApp->mEffectSystem->mReanimationHolder->Size());
 	    aText += StrFormat(("zombies %d\n"), this->mZombies.Size());
 	    aText += StrFormat(("plants %d\n"), this->mPlants.Size());
 	    aText += StrFormat(("projectiles %d\n"), this->mProjectiles.Size());
@@ -10378,7 +10372,6 @@ void Board::DrawDebugObjectRects(Graphics* g)
 			if (!mLawnMowers.IsAllocated(poolSlot))
 				continue;
 			aLawnMower = &mLawnMowers[poolSlot];
-			if (IsLawnMowerDeadAt(poolSlot)) continue;
 			Rect aAttackRect = aLawnMower->GetLawnMowerAttackRect();
 			g->mColor = Color(255, 0, 0);
 			g->DrawRect(aAttackRect);
@@ -10391,7 +10384,6 @@ void Board::DrawDebugObjectRects(Graphics* g)
 			if (!mProjectiles.IsAllocated(poolSlot))
 				continue;
 			aProjectile = &mProjectiles[poolSlot];
-			if (IsProjectileDeadAt(poolSlot)) continue;
 			g->mColor = Color(255, 0, 0);
 			Rect aDamageRect = aProjectile->GetProjectileRect();
 			g->DrawRect(aDamageRect);
@@ -10941,7 +10933,6 @@ void Board::SetSuperMowerMode(bool theEnableSuperMower)
 		if (!mLawnMowers.IsAllocated(poolSlot))
 			continue;
 		aLawnMower = &mLawnMowers[poolSlot];
-		if (IsLawnMowerDeadAt(poolSlot)) continue;
 		aLawnMower->EnableSuperMower(theEnableSuperMower);
 	}
 }
@@ -11578,8 +11569,6 @@ void Board::KeyChar(SexyChar theChar)
 					if (!mGridItems.IsAllocated(gridSlot))
 						continue;
 					aGridItem = &mGridItems[gridSlot];
-					if (IsGridItemDeadAt(gridSlot))
-						continue;
 					if (aGridItem->mGridItemType == GridItemType::GRIDITEM_SCARY_POT)
 					{
 						mChallenge->ScaryPotterOpenPot(aGridItem);
@@ -11835,7 +11824,6 @@ int Board::CountCoinsBeingCollected()
 		if (!mPickups.IsAllocated(poolSlot))
 			continue;
 		aPickup = &mPickups[poolSlot];
-		if (IsPickupDeadAt(poolSlot)) continue;
 		if (aPickup->mIsBeingCollected && aPickup->IsMoney())
 		{
 			aCount += aPickup->GetCoinValue(aPickup->mType);
@@ -11864,23 +11852,47 @@ bool Board::CanTakeSunMoney(int theAmount)
 	return theAmount <= AvailableSun();
 }
 
+void Board::RetirePlant(const Plant& plant)
+{
+    if (const auto slot = mPlants.TryIndexOf(&plant); slot && mPlants.IsAllocated(*slot))
+        mRetiredPlants.set(*slot, true);
+}
+
+void Board::RetireZombie(const Zombie& zombie)
+{
+    if (const auto slot = mZombies.TryIndexOf(&zombie); slot && mZombies.IsAllocated(*slot))
+        mRetiredZombies.set(*slot, true);
+}
+
+void Board::ClearPlantPool()
+{
+    ClearIndexed(mPlants, mRetiredPlants);
+}
+
+void Board::ClearZombiePool()
+{
+    ClearIndexed(mZombies, mRetiredZombies);
+}
+
 //0x41BAD0
 void Board::ProcessDeleteQueue()
 {
-	// Keep the original pool order. Unlink only when the slot is about to be destroyed.
-	mPlants.ReleasePending([this](Plant* plant) {
-		UnregisterPlantCellBucket(plant, plant->mRow, plant->mPlantCol);
-	});
-	mZombies.ReleasePending([this](Zombie* zombie) { RemoveZombieRowBucket(zombie); });
-	mProjectiles.ReleasePending();
-	mPickups.ReleasePending();
-	mLawnMowers.ReleasePending();
-	FreePendingGridItems();
-}
+    // Ascending release preserves the next allocation order of the LIFO stacks.
+    for (const auto slot : mRetiredPlants)
+    {
+        auto& plant = mPlants[slot];
+        UnregisterPlantCellBucket(&plant, plant.mRow, plant.mPlantCol);
+        mPlants.DataArrayFree(mPlants.PackedID(slot));
+    }
+    mRetiredPlants.clear();
+    for (const auto slot : mRetiredZombies)
+    {
+        RemoveZombieRowBucket(&mZombies[slot]);
+        mZombies.DataArrayFree(mZombies.PackedID(slot));
+    }
+    mRetiredZombies.clear();
 
-void Board::FreePendingGridItems()
-{
-	mGridItems.ReleasePending([this](GridItem* item) { UnregisterGridItem(item); });
+
 }
 
 //0x41BE50
@@ -12467,7 +12479,6 @@ int Board::CountPickupByType(PickupType thePickupType)
 		if (!mPickups.IsAllocated(poolSlot))
 			continue;
 		aPickup = &mPickups[poolSlot];
-		if (IsPickupDeadAt(poolSlot)) continue;
 		if (aPickup->mType == thePickupType)
 		{
 			aCount++;
@@ -12487,8 +12498,6 @@ int Board::GetGraveStoneCount()
 		if (!mGridItems.IsAllocated(gridSlot))
 			continue;
 		aGridItem = &mGridItems[gridSlot];
-		if (IsGridItemDeadAt(gridSlot))
-			continue;
 		if (aGridItem->mGridItemType == GridItemType::GRIDITEM_GRAVESTONE)
 		{
 			aCount++;
@@ -12708,7 +12717,7 @@ void Board::DoFwoosh(int theRow)
 		Reanimation* aOriReanim = mApp->ReanimationTryToGet(mFwooshID[theRow][i]);
 		if (aOriReanim)
 		{
-			aOriReanim->ReanimationDie();
+			mApp->RemoveReanimation(mFwooshID[theRow][i]);
 		}
 
 		float aPosX = 750.0f * i / 11.0f + 10.0f;
@@ -12775,19 +12784,11 @@ void Board::UpdateGridItems()
 		if (!mGridItems.IsAllocated(gridSlot))
 			continue;
 		aGridItem = &mGridItems[gridSlot];
-		if (IsGridItemDeadAt(gridSlot))
-			continue;
-		const auto nowNs = static_cast<std::int64_t>(mLevelTimeNs);
-		if (aGridItem->mGridItemType == GridItemType::GRIDITEM_CRATER)
+		if (aGridItem->Update(*this))
 		{
-			if (mApp->mGameScene == GameScenes::SCENE_PLAYING)
-			{
-				if (nowNs >= aGridItem->mStateEndTimeNs) aGridItem->GridItemDie();
-			}
-			else if (aGridItem->mStateEndTimeNs != 0)
-				aGridItem->mStateEndTimeNs += static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+			FreeGridItem(gridSlot);
+			continue;
 		}
-		aGridItem->Update();
 		if (aGridItem->mGridItemType == GRIDITEM_RAKE && aGridItem->RakeWaiting() &&
 			static_cast<unsigned>(aGridItem->mGridY) < MAX_GRID_SIZE_Y)
 		{
@@ -12813,9 +12814,9 @@ void Board::UpdateGridItems()
 				for (auto slot = mGridItemCellHeads[row][col]; slot >= 0; slot = mGridItemCellNext[slot])
 				{
 					auto& rake = mGridItems[slot];
-					if (!IsGridItemDeadAt(slot) && rake.mGridItemType == GRIDITEM_RAKE && rake.RakeWaiting())
+					if (rake.mGridItemType == GRIDITEM_RAKE && rake.RakeWaiting())
 					{
-						rake.TriggerRake();
+						rake.TriggerRake(*this);
 						if (--waitingCount == 0)
 							return;
 					}
@@ -12858,13 +12859,11 @@ int Board::KillAllZombiesInRadius(int theRow, int theX, int theY, int theRadius,
 		if (!mGridItems.IsAllocated(gridSlot))
 			continue;
 		aGridItem = &mGridItems[gridSlot];
-		if (IsGridItemDeadAt(gridSlot))
-			continue;
 		if (aGridItem->mGridItemType == GridItemType::GRIDITEM_LADDER)
 		{
 			if (GridInRange(aGridItem->mGridX, aGridItem->mGridY, aGridX, aGridY, theRowRange, theRowRange))
 			{
-				aGridItem->GridItemDie();
+				FreeGridItem(gridSlot);
 			}
 		}
 	}
@@ -12969,7 +12968,6 @@ LawnMower* Board::FindLawnMowerInRow(int theRow)
 		if (!mLawnMowers.IsAllocated(poolSlot))
 			continue;
 		aLawnMower = &mLawnMowers[poolSlot];
-		if (IsLawnMowerDeadAt(poolSlot)) continue;
 		if (aLawnMower->mRow == theRow)
 		{
 			return aLawnMower;

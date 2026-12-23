@@ -20,7 +20,7 @@ public:
     float               mPosX;                  //+0x8
     float               mPosY;                  //+0xC
     int                 mRow;                   //+0x14
-    ReanimationID       mReanimID;              //+0x1C
+    ReanimationID       mReanimID = REANIMATIONID_NULL;              //+0x1C
     LawnMowerState      mMowerState;            //+0x2C
     LawnMowerType       mMowerType;             //+0x34
     float               mAltitude;              //+0x38
@@ -32,7 +32,6 @@ public:
     std::int64_t                      mRollingInStartTimeNs;      //+0x24
     std::int64_t                      mSquishEndTimeNs;       //+0x28
 
-    bool IsDead() const;
 
 private:
     void Initialize(Board& board, int row);
@@ -42,9 +41,8 @@ public:
     LawnMower(Board& board, int row);
     void                LawnMowerInitialize(int theRow);
     void                StartMower();
-    void                Update();
+    [[nodiscard]] bool Update();
     void                Draw(Graphics* g);
-    void                Die();
     Rect                GetLawnMowerAttackRect();
     void                UpdatePool();
     void                MowZombie(Zombie* theZombie);

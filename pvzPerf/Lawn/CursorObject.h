@@ -16,7 +16,7 @@ public:
 	PlantID					mDuplicatorPlantID;		//+0x3C
 	PlantID					mCobCannonPlantID;		//+0x40
 	Sexy::Deadline						mHammerEnd;		//+0x44
-	ReanimationID			mReanimCursorID;		//+0x48
+	ReanimationID			mReanimCursorID = REANIMATIONID_NULL;		//+0x48
 
 public:
 	CursorObject();

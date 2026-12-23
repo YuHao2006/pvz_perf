@@ -202,11 +202,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     const auto appearanceSnapshot = [&] {
         std::vector<std::pair<int, std::uint32_t>> snapshot;
         Reanimation* reanimation = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < app.mEffectSystem->mReanimationHolder->mReanimations.AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < app.mEffectSystem->mReanimationHolder->AllocationEnd(); ++poolSlot)
         {
-            if (!app.mEffectSystem->mReanimationHolder->mReanimations.IsAllocated(poolSlot))
+            if (!app.mEffectSystem->mReanimationHolder->IsAllocated(poolSlot))
                 continue;
-            reanimation = &app.mEffectSystem->mReanimationHolder->mReanimations[poolSlot];
+            reanimation = &(*app.mEffectSystem->mReanimationHolder)[poolSlot];
             Require(reanimation->mReanimationType >= 0 &&
                 reanimation->mReanimationType < ReanimationType::NUM_REANIMS &&
                 reanimation->Definition() == &gReanimatorDefArray[reanimation->mReanimationType] &&
@@ -220,14 +220,13 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     // migration state. Definition identity and existing world positions remain.
     auto& holder = app.mEffectSystem->mReanimationHolder;
     holder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
-    holder->ClearIndexes();
     Reanimation* advanced = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < holder->mReanimations.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < holder->AllocationEnd(); ++poolSlot)
     {
-        if (!holder->mReanimations.IsAllocated(poolSlot))
+        if (!holder->IsAllocated(poolSlot))
             continue;
-        advanced = &holder->mReanimations[poolSlot];
-        if (advanced->mLoopType == ReanimLoopType::REANIM_LOOP && !advanced->IsDead())
+        advanced = &(*holder)[poolSlot];
+        if (advanced->mLoopType == ReanimLoopType::REANIM_LOOP && !holder->IsIndependent(*advanced))
         {
             advanced->ApplyRate(13.3072289f);
             break;
@@ -254,11 +253,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     holder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
     holder->mVisualTimeNs += 123'456'789;
     advanced = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < holder->mReanimations.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < holder->AllocationEnd(); ++poolSlot)
     {
-        if (!holder->mReanimations.IsAllocated(poolSlot))
+        if (!holder->IsAllocated(poolSlot))
             continue;
-        advanced = &holder->mReanimations[poolSlot];
+        advanced = &(*holder)[poolSlot];
         advanced->UpdateAt(!holder->IsIndependent(*advanced)
             ? holder->mBattleTimeNs : holder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
     }
@@ -352,9 +351,13 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     // Real live shots exercise both timestamp anchors and the original float
     // trajectory parameters, rather than merely roundtripping an empty pool.
     std::vector<unsigned int> projectileProbeIds;
-    for (const auto type : {ProjectileType::PROJECTILE_PEA, ProjectileType::PROJECTILE_KERNEL})
+    for (auto type : {ProjectileType::PROJECTILE_PEA, ProjectileType::PROJECTILE_KERNEL})
     {
-        auto* shot = board.AddProjectile(121, 151, BoardDrawPlacement::BeforeBackdrop(), 1, type);
+        int x = 121, y = 151, row = 1;
+        auto placement = BoardDrawPlacement::BeforeBackdrop();
+        const auto slot = board.mProjectiles.Alloc(board, x, y, placement, row, type);
+        Require(slot != board.mProjectiles.InvalidID, "Projectile probe allocation failed");
+        auto* shot = &board.mProjectiles[slot];
         const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
         shot->mCreationTimeNs = now - 217'123'456;
         shot->mRotationSpeed = 0.013372819f;
@@ -367,9 +370,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             shot->mAccZ = 0.115f;
         }
         shot->mDamageRangeFlags = 1 << int(DamageRangeFlags::DAMAGES_GROUND);
-        shot->UpdateMotion();
-        Require(!shot->IsDead(), "Projectile save probe unexpectedly impacted during setup");
-        projectileProbeIds.push_back(board.mProjectiles.DataArrayGetID(shot));
+        Require(!shot->UpdateMotion(), "Projectile save probe unexpectedly impacted during setup");
+        projectileProbeIds.push_back(slot);
     }
     const auto projectileState = [](const Projectile& shot) {
         const auto bits = [](float value) { return std::int64_t(std::bit_cast<std::uint32_t>(value)); };
@@ -378,7 +380,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             bits(shot.mPosX), bits(shot.mPosY), bits(shot.mPosZ),
             bits(shot.mVelX), bits(shot.mVelY), bits(shot.mVelZ), bits(shot.mAccZ),
             bits(shot.mRotation), bits(shot.mRotationSpeed), bits(shot.mShadowY),
-            bits(shot.mX), bits(shot.mY), shot.mRow, shot.IsDead()};
+            bits(shot.mX), bits(shot.mY), shot.mRow};
     };
     // A real rooted definition keeps this probe saveable by the normal loader.
     // The ordinary discrete state must survive save/load and continue identically.
@@ -485,11 +487,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     const auto resetParticleTimes = [&] {
         particleTimes.assign(PARTICLE_EMITTER_CAPACITY, static_cast<std::int64_t>(board.mLevelTimeNs));
         Reanimation* animation = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < holder->mReanimations.AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < holder->AllocationEnd(); ++poolSlot)
         {
-            if (!holder->mReanimations.IsAllocated(poolSlot))
+            if (!holder->IsAllocated(poolSlot))
                 continue;
-            animation = &holder->mReanimations[poolSlot];
+            animation = &(*holder)[poolSlot];
             if (animation->Definition() && animation->Tracks())
                 for (int track = 0; track < animation->Definition()->mTracks.count; ++track)
                     if (auto* attached = app.mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
@@ -515,11 +517,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             (state.push_back(bits(values)), ...);
         };
         Reanimation* animation = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < app.mEffectSystem->mReanimationHolder->mReanimations.AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < app.mEffectSystem->mReanimationHolder->AllocationEnd(); ++poolSlot)
         {
-            if (!app.mEffectSystem->mReanimationHolder->mReanimations.IsAllocated(poolSlot))
+            if (!app.mEffectSystem->mReanimationHolder->IsAllocated(poolSlot))
                 continue;
-            animation = &app.mEffectSystem->mReanimationHolder->mReanimations[poolSlot];
+            animation = &(*app.mEffectSystem->mReanimationHolder)[poolSlot];
             const auto position = animation->SamplePlayback();
             const auto independent = holder->IsIndependent(*animation);
             const auto now = animation->mStartTimeNs + animation->mFrameAgeNs;
@@ -705,10 +707,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Sexy::gUpdateTicks = double(continuationNs) / 10'000'000;
     for (const auto id : projectileProbeIds)
     {
-        Projectile shot = *board.mProjectiles.DataArrayGet(id);
+        Projectile shot = board.mProjectiles[id];
         shot.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-        shot.UpdateMotion();
-        Require(!shot.IsDead(), "Projectile continuation probe unexpectedly impacted");
+        Require(!shot.UpdateMotion(), "Projectile continuation probe unexpectedly impacted");
         continuedProjectiles.push_back(projectileState(shot));
     }
     board.mLevelTimeNs = savedBoardTime;
@@ -772,7 +773,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Sexy::gUpdateTicks = double(continuationNs) / 10'000'000;
     for (std::size_t i = 0; i < projectileProbeIds.size(); ++i)
     {
-        auto* shot = board.mProjectiles.DataArrayGet(projectileProbeIds[i]);
+        Require(board.mProjectiles.IsAllocated(projectileProbeIds[i]), "Projectile probe missing on reload");
+        auto* shot = &board.mProjectiles[projectileProbeIds[i]];
         shot->UpdateMotion();
         Require(projectileState(*shot) == continuedProjectiles[i],
             "Native reload changed the continued projectile trajectory");

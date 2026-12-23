@@ -139,7 +139,7 @@ public:
     bool                            mInPool;                                    //+0xBD
     bool                            mOnHighGround;                              //+0xBE
     ZombieHeight                    mZombieHeight;                              //+0x64
-    ReanimationID                   mBodyReanimID;                              //+0x118
+    ReanimationID                   mBodyReanimID = REANIMATIONID_NULL;                              //+0x118
     Rect                            mZombieRect;                                //+0x8C
     Rect                            mZombieAttackRect;                          //+0x9C
 
@@ -180,7 +180,7 @@ public:
     std::int64_t                             mShieldFlashEndTimeNs;                  //+0x58
     std::int64_t                             mShieldRecoilEndTimeNs;                       //+0x5C
 
-    ReanimationID                   mMoweredReanimID;                           //+0x150
+    ReanimationID                   mMoweredReanimID = REANIMATIONID_NULL;                           //+0x150
     AttachmentID                    mAttachmentID = ATTACHMENTID_NULL;                              //+0x110
     int                             mAnimFrames;                                //+0x44
     int                             mFrame;                                     //+0x48
@@ -203,7 +203,7 @@ public:
         ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{};
         BungeeState mBungee;
         ZomBossState* mBoss;
-        ReanimationID mSpecialHeadID; // Zombotany head. The flag is owned by the hand track.
+        ReanimationID mLaunchedSquashID; // Only while the squash is detached from its body.
         bool mFlatTires;
         bool mDoorRegripped; // After the first bite the regripped arm moves behind the screen door.
     };
@@ -223,22 +223,14 @@ public:
     void SetImmobilization(std::int64_t base, std::int64_t iceEnd, std::int64_t butterEnd);
     void RebaseActions(std::int64_t from, std::int64_t to);
 
-    static bool HasExtraHead(ZombieType type) noexcept
-    {
-        return type >= ZOMBIE_PEA_HEAD && type <= ZOMBIE_TALLNUT_HEAD;
-    }
-
     bool HasFlatTires() const noexcept
     {
         return (mZombieType == ZOMBIE_ZAMBONI || mZombieType == ZOMBIE_CATAPULT) && mFlatTires;
     }
 
-    ReanimationID SpecialHeadID() const noexcept
-    {
-        if (mZombieType == ZOMBIE_BOSS)
-            return mBoss->driver;
-        return HasExtraHead(mZombieType) ? mSpecialHeadID : ReanimationID::REANIMATIONID_NULL;
-    }
+    Reanimation* ZombotanyHead() const;
+    void RemoveLaunchedSquash();
+    void PrepareAnimationsAt(std::int64_t visualNowNs, std::int64_t animationNowNs);
 
     void ClearTypeState() noexcept
     {
@@ -276,8 +268,8 @@ public:
             mBungee = {-1, PlantID::PLANTID_NULL, false, BungeeDrawPhase::Grave};
         else if (type == ZOMBIE_DOOR)
             mDoorRegripped = false;
-        else if (HasExtraHead(type))
-            mSpecialHeadID = REANIMATIONID_NULL;
+        else if (type == ZOMBIE_SQUASH_HEAD)
+            mLaunchedSquashID = REANIMATIONID_NULL;
         else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT)
             mFlatTires = false;
         mZombieType = type;

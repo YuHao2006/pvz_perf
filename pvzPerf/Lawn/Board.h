@@ -5,6 +5,8 @@
 #include "ConstEnums.h"
 #include "Sexy.TodLib/OrderedSlotIndex.h"
 #include "Sexy.TodLib/DataArray.h"
+#include "Sexy.TodLib/ObjectPool.h"
+#include "System/PlayerInfo.h"
 #include "Sexy.TodLib/TodCommon.h"
 #include "widget/Widget.h"
 #include "widget/ButtonListener.h"
@@ -229,7 +231,11 @@ class Board : public Widget, public ButtonListener
     std::array<std::array<OrderedDrawCache<ScreenForegroundDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, kScreenDrawPassCount> mScreenForegroundDraws;
     std::array<unsigned, kScreenDrawPassCount> mScreenForegroundSources{};
     std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mPickupDrawSlots;
-    void SetPickupDrawSlot(PickupID id, bool thePresent);
+    // Runtime-only slots, released in ascending order before they can be reused.
+    OrderedSlotIndex<PLANT_POOL_CAPACITY> mRetiredPlants;
+    OrderedSlotIndex<ZOMBIE_POOL_CAPACITY> mRetiredZombies;
+    void SetPickupDrawSlot(unsigned slot, bool present);
+    void DetachFieldCard(unsigned slot);
     // Higher phases win, then higher slots. The predicate must not change draw order.
     Pickup* TopPickupMatching(auto matches)
     {
@@ -241,12 +247,14 @@ class Board : public Widget, public ButtonListener
             for (const auto poolSlot : slots | std::views::reverse)
             {
                 auto& pickup = mPickups[poolSlot];
-                if (!IsPickupDeadAt(poolSlot) && matches(pickup))
+                if (matches(pickup))
                     return &pickup;
             }
         }
         return nullptr;
     }
+    friend class Plant;
+    friend class Zombie;
     friend class Pickup;
     std::array<std::vector<PlantForegroundDraw>, MAX_GRID_SIZE_Y> mPlantLaunchProjectileSlots;
     std::array<std::array<OrderedDrawCache<PlantForegroundDraw>, PLANT_FOREGROUND_CACHED_SOURCES>, MAX_GRID_SIZE_Y>
@@ -264,7 +272,7 @@ class Board : public Widget, public ButtonListener
     std::array<std::int16_t, GRID_ITEM_POOL_CAPACITY> mGridItemCellNext{};
     std::array<std::uint16_t, MAX_GRID_SIZE_Y> mGridItemColumns{};
     void ResetGridItemIndexes();
-    void UnregisterGridItem(GridItem* theItem);
+    void UnregisterGridItem(unsigned slot);
     GridItem* FindGridItemInCell(GridItemType theType, int theGridX, int theGridY);
     void SetGridItemCell(unsigned id, bool thePresent);
     std::vector<std::uint16_t> mDelayedDrawOverflow;
@@ -296,49 +304,25 @@ public:
     std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> mZomBossStates{};
     Plant::MagnetPool mMagnetItems;
 
-    DataArray<PottedPlant, GARDEN_GIFT_CAPACITY, false> mGiftPlants;
+    ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> mGiftPlants;
 	DataArray<Zombie, ZOMBIE_POOL_CAPACITY>				mZombies;												//+0x90
 	DataArray<Plant, PLANT_POOL_CAPACITY>				mPlants;												//+0xAC
-	DataArray<Projectile, PROJECTILE_POOL_CAPACITY, false>			mProjectiles;											//+0xC8
-	DataArray<Pickup, PICKUP_POOL_CAPACITY>					mPickups;													//+0xE4
-	DataArray<LawnMower, LAWNMOWER_POOL_CAPACITY, false>			mLawnMowers;											//+0x100
-	DataArray<GridItem, GRID_ITEM_POOL_CAPACITY, false>				mGridItems;												//+0x11C
+	ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY>			mProjectiles;											//+0xC8
+	ObjectPool<Pickup, PICKUP_POOL_CAPACITY>					mPickups;													//+0xE4
+	ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY>			mLawnMowers;											//+0x100
+	ObjectPool<GridItem, GRID_ITEM_POOL_CAPACITY>				mGridItems;												//+0x11C
 
     // For slots from this board's pool or its live indexes. Stored references still use IDs.
     bool IsZombieDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(mZombies.IsAllocated(slot));
-        return mZombies.IsDeadAt(slot);
+        return mRetiredZombies.contains(slot);
     }
 
     bool IsPlantDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(mPlants.IsAllocated(slot));
-        return mPlants.IsDeadAt(slot);
-    }
-
-    bool IsPickupDeadAt(unsigned slot) const noexcept
-    {
-        TOD_ASSERT(mPickups.IsAllocated(slot));
-        return mPickups.IsDeadAt(slot);
-    }
-
-    bool IsProjectileDeadAt(unsigned slot) const noexcept
-    {
-        TOD_ASSERT(mProjectiles.IsAllocated(slot));
-        return mProjectiles.IsDeadAt(slot);
-    }
-
-    bool IsLawnMowerDeadAt(unsigned slot) const noexcept
-    {
-        TOD_ASSERT(mLawnMowers.IsAllocated(slot));
-        return mLawnMowers.IsDeadAt(slot);
-    }
-
-    bool IsGridItemDeadAt(unsigned slot) const noexcept
-    {
-        TOD_ASSERT(mGridItems.IsAllocated(slot));
-        return mGridItems.IsDeadAt(slot);
+        return mRetiredPlants.contains(slot);
     }
 
 	CursorObject*					mCursorObject;											//+0x138
@@ -485,6 +469,16 @@ public:
 	Plant*							AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
 	Projectile*						AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType);
 	Pickup*							AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion);
+    void                            ClearProjectiles();
+    void                            ClearLawnMowers();
+    Pickup* PickupAtSlot(unsigned slot);
+    void RetirePlant(const Plant& plant);
+    void RetireZombie(const Zombie& zombie);
+    void ClearPlantPool();
+    void ClearZombiePool();
+    void FreePickup(unsigned slot);
+    void FreeLawnMower(unsigned slot);
+    void FreeGridItem(unsigned slot);
     void                            ClearPickups();
     void                            RebuildPickupDrawOrder();
 	void							RefreshSeedPacketFromCursor();
@@ -547,7 +541,6 @@ public:
 	/*inline*/ bool					NeedSaveGame();
 	/*inline*/ bool					RowCanHaveZombies(int theRow);
 	void							ProcessDeleteQueue();
-	void FreePendingGridItems();
 	bool							ChooseSeedsOnCurrentLevel();
 	int								GetNumSeedsInBank();
 	/*inline*/ bool					StageIsNight();
@@ -707,7 +700,7 @@ public:
 	static /*inline*/ bool			IsZombieTypePoolOnly(ZombieType theZombieType);
 	void							DropLootPiece(int thePosX, int thePosY, int theDropFactor);
 	void							UpdateLevelEndSequence();
-	LawnMower*						GetBottomLawnMower();
+	unsigned GetBottomLawnMowerSlot();
 	bool							CanDropLoot();
 	ZombieType						GetIntroducedZombieType();
 	void							PickSpecialGraveStone();
@@ -806,9 +799,9 @@ public:
         return static_cast<unsigned>(row) < MAX_GRID_SIZE_Y ? mGridItemColumns[row] : 0;
     }
     GridItem* OpenPortalAt(int col, int row, int afterSlot = -1);
+    GridItem*                       GridItemAtSlot(unsigned slot);
     GridItem*                       AddGridItem(GridItemType theType, int theGridX, int theGridY);
 	void                            MoveGridItem(GridItem& theItem, int theGridX, int theGridY);
-	void                            FreeGridItem(GridItem* theItem);
 	void                            ClearGridItems();
 	void                            RebuildGridItemCells();
 	bool							ProgressMeterHasFlags();
@@ -916,30 +909,14 @@ public:
 
 inline bool Plant::IsDead() const
 {
-    return mBoard && mBoard->mPlants.IsDead(mBoard->mPlants.TryGetID(this));
+    if (!mBoard || !mBoard->mRetiredPlants.size()) return false;
+    const auto slot = mBoard->mPlants.TryIndexOf(this);
+    return slot && mBoard->IsPlantDeadAt(*slot);
 }
 
 inline bool Zombie::IsDead() const
 {
-    return mBoard && mBoard->mZombies.IsDead(mBoard->mZombies.TryGetID(this));
-}
-
-inline bool Pickup::IsDead() const
-{
-    return mBoard && mBoard->mPickups.IsDead(mBoard->mPickups.TryGetID(this));
-}
-
-inline bool Projectile::IsDead() const
-{
-    return mBoard && mBoard->mProjectiles.IsDead(mBoard->mProjectiles.TryGetID(this));
-}
-
-inline bool LawnMower::IsDead() const
-{
-    return mBoard && mBoard->mLawnMowers.IsDead(mBoard->mLawnMowers.TryGetID(this));
-}
-
-inline bool GridItem::IsDead() const
-{
-    return mBoard && mBoard->mGridItems.IsDead(mBoard->mGridItems.TryGetID(this));
+    if (!mBoard || !mBoard->mRetiredZombies.size()) return false;
+    const auto slot = mBoard->mZombies.TryIndexOf(this);
+    return slot && mBoard->IsZombieDeadAt(*slot);
 }

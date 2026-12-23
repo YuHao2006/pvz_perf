@@ -124,6 +124,8 @@ public:
 
 	// Exclusive end for a live head, order + 1 for a free head, zero elsewhere.
 	std::array<Index, Capacity> mEnd;
+    std::array<std::uint64_t, (std::size_t{Capacity} + 63) / 64> pending{};
+    unsigned pendingCount = 0;
 
 	void Initialize(auto& pool)
 	{
@@ -274,6 +276,13 @@ public:
 		const unsigned capacity = std::bit_ceil(end - first);
 		Release(pool, first, capacity);
 		pool.mSize -= capacity;
+        auto& word = pending[first / 64];
+        const auto bit = std::uint64_t{1} << (first % 64);
+        if (word & bit)
+        {
+            word &= ~bit;
+            --pendingCount;
+        }
 	}
 };
 
@@ -284,6 +293,98 @@ class BuddyPool final : public DataArrayStorage<T, Capacity, BuddyFreeList<Capac
 	using Index = typename BuddyFreeList<Capacity, MaxRun>::Index;
 public:
 	BuddyPool() = default;
+
+private:
+    static constexpr bool Wide = Capacity > DATA_ARRAY_MAX_SIZE;
+    using NewMarks = std::conditional_t<Wide, std::vector<bool>, std::bitset<Capacity>>;
+    std::conditional_t<Generational, bool, NewMarks*> mReleasing{};
+
+public:
+    bool IsDeadAt(unsigned slot) const noexcept
+    {
+        return slot < Capacity && (this->mFree.pending[slot / 64] & (std::uint64_t{1} << (slot % 64)));
+    }
+
+    bool IsDead(unsigned id) const noexcept
+    {
+        const unsigned slot = this->SlotOf(id);
+        return IsDeadAt(slot) && this->PackedID(slot) == id;
+    }
+
+    bool MarkDead(unsigned id)
+    {
+        const unsigned slot = this->SlotOf(id);
+        if (!this->DataArrayTryToGet(id) || !this->mFree.mEnd[slot] || IsDeadAt(slot))
+            return false;
+        if constexpr (!Generational)
+            if (mReleasing)
+                (*mReleasing)[slot] = true;
+        ++this->mFree.pendingCount;
+        this->mFree.pending[slot / 64] |= std::uint64_t{1} << (slot % 64);
+        return true;
+    }
+
+    void ClearPending() noexcept
+    {
+        this->mFree.pending.fill(0);
+        this->mFree.pendingCount = 0;
+    }
+
+    void ReleasePending()
+    {
+        ReleasePending([](T*) {});
+    }
+
+    template<class BeforeFree>
+    void ReleasePending(BeforeFree beforeFree)
+    {
+        const unsigned count = this->mFree.pendingCount;
+        if (!count || mReleasing)
+            return;
+
+        // Effects can release other runs and reuse their slots during callbacks.
+        std::conditional_t<Wide, std::vector<unsigned>, std::array<unsigned, Capacity>> batch;
+        std::conditional_t<Generational, bool, NewMarks> newMarks{};
+        if constexpr (Wide)
+        {
+            batch.resize(count);
+            newMarks.resize(Capacity);
+        }
+        unsigned next = 0;
+        for (unsigned i = 0; i < this->mFree.pending.size(); ++i)
+            for (auto word = this->mFree.pending[i]; word; word &= word - 1)
+                batch[next++] = this->PackedID(i * 64 + std::countr_zero(word));
+        TOD_ASSERT(next == count);
+
+        if constexpr (Generational)
+            mReleasing = true;
+        else
+            mReleasing = &newMarks;
+        const auto stillPending = [&](unsigned id) {
+            if constexpr (!Generational)
+                if (newMarks[id])
+                    return false;
+            return IsDead(id);
+        };
+        try
+        {
+            for (unsigned i = 0; i < count; ++i)
+            {
+                const unsigned id = batch[i];
+                if (!stillPending(id))
+                    continue;
+                beforeFree(this->mBlock + this->SlotOf(id));
+                if (stillPending(id))
+                    this->DataArrayFree(id);
+            }
+        }
+        catch (...)
+        {
+            mReleasing = {};
+            throw;
+        }
+        mReleasing = {};
+    }
 
 	// The owner already has the run head and logical length. Reserved padding is excluded.
 	std::span<T> RunAt(unsigned first, unsigned count)

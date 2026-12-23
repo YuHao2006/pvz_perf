@@ -10,7 +10,7 @@
 bool AttachEffect::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
 {
     return UpdateAttachmentEffects(*this, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
-        child.UpdateAt(now, delta);
+        return child.UpdateAt(now, delta);
     });
 }
 
@@ -42,7 +42,7 @@ void AttachEffect::SetPosition(const SexyVector2& thePosition)
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
+			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->Find(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
 				aReanimation->mOverlayMatrix.m02 = aNewPos.x;
@@ -73,7 +73,7 @@ void AttachEffect::RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs)
         }
         else if (effect.mEffectType == EFFECT_REANIM)
         {
-            if (auto* animation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(effect.mEffectID))
+            if (auto* animation = gEffectSystem->mReanimationHolder->Find(effect.mEffectID))
                 animation->RebaseTime(nowNs);
         }
     }
@@ -110,7 +110,7 @@ void AttachEffect::PropogateColor(const Color& theColor, bool theEnableAdditiveC
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
+			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->Find(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
 				aReanimation->mColorOverride = theColor;
@@ -163,7 +163,7 @@ void AttachEffect::SetMatrix(const SexyTransform2D& theMatrix)
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
+			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->Find(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
 				aReanimation->mOverlayMatrix = aPosition;
@@ -186,7 +186,7 @@ void AttachEffect::Draw(Graphics* g, bool theParentHidden, std::int64_t nowNs)
 	TOD_ASSERT(gEffectSystem);
 
 	auto& particles = *gEffectSystem->mParticleHolder;
-	DataArray<Reanimation, ReanimationHolder::Capacity>& aReanimations = gEffectSystem->mReanimationHolder->mReanimations;
+	auto& aReanimations = *gEffectSystem->mReanimationHolder;
 
 
 	for (int i = 0; i < mNumEffects; i++)
@@ -215,7 +215,7 @@ void AttachEffect::Draw(Graphics* g, bool theParentHidden, std::int64_t nowNs)
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = aReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
+			Reanimation* aReanimation = aReanimations.Find(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
 				aReanimation->Draw(g);
@@ -239,7 +239,7 @@ void AttachEffect::Detach(std::int64_t previousNowNs, std::int64_t nowNs, Partic
 	TOD_ASSERT(gEffectSystem);
 
 	auto& particles = *gEffectSystem->mParticleHolder;
-	DataArray<Reanimation, ReanimationHolder::Capacity>& aReanimations = gEffectSystem->mReanimationHolder->mReanimations;
+	auto& aReanimations = *gEffectSystem->mReanimationHolder;
 
 
 	for (int i = 0; i < mNumEffects; i++)
@@ -267,7 +267,7 @@ void AttachEffect::Detach(std::int64_t previousNowNs, std::int64_t nowNs, Partic
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = aReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
+			Reanimation* aReanimation = aReanimations.Find(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
 				TOD_ASSERT(!aReanimation->mReanimationHolder->IsIndependent(*aReanimation));
@@ -306,10 +306,7 @@ void AttachEffect::AttachmentDie()
 	auto& attachments = gEffectSystem->mAttachmentHolder->mAttachments;
 	attachments.MarkDead(attachments.TryGetID(this));
 	auto* particles = gEffectSystem->mParticleHolder.get();
-	DataArray<Reanimation, ReanimationHolder::Capacity> *aReanimations = nullptr;
-
-	if (gEffectSystem->mReanimationHolder) aReanimations = &gEffectSystem->mReanimationHolder->mReanimations;
-
+	auto* aReanimations = gEffectSystem->mReanimationHolder.get();
 
 	for (int i = 0; i < count; i++)
 	{
@@ -332,11 +329,10 @@ void AttachEffect::AttachmentDie()
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = aReanimations?aReanimations->DataArrayTryToGet(aAttachEffect->mEffectID):nullptr;
-			if (aReanimation)
-			{
-				aReanimation->ReanimationDie();
-			}
+            const auto child = aAttachEffect->mEffectID;
+            aAttachEffect->mEffectID = REANIMATIONID_NULL;
+            if (aReanimations)
+                aReanimations->ReleaseOwned(child);
 			break;
 		}
 
@@ -423,12 +419,12 @@ void AttachmentReanimTypeDie(AttachmentID& id, ReanimationType type)
 		return;
 	}
 
-	auto& animations = gEffectSystem->mReanimationHolder->mReanimations;
+	auto& animations = *gEffectSystem->mReanimationHolder;
 	for (int i = 0; i < head->mNumEffects;)
 	{
 		const auto& effect = head->EffectAt(i);
 		const auto childID = effect.mEffectID;
-		auto* child = effect.mEffectType == EFFECT_REANIM ? animations.DataArrayTryToGet(childID) : nullptr;
+		auto* child = effect.mEffectType == EFFECT_REANIM ? animations.Find(childID) : nullptr;
 		if (!child || child->mReanimationType != type)
 		{
 			++i;
@@ -444,7 +440,7 @@ void AttachmentReanimTypeDie(AttachmentID& id, ReanimationType type)
 		{
 			holder.FreeEmpty(id);
 		}
-		animations.DataArrayFree(childID);
+		animations.ReleaseOwned(childID);
 		if (!remaining)
 			return;
 	}
@@ -553,7 +549,7 @@ Reanimation* FindReanimAttachment(AttachmentID& theAttachmentID)
 		AttachEffect* aAttachEffect = &aAttachment->EffectAt(i);
 		if (aAttachEffect->mEffectType == EffectType::EFFECT_REANIM)
 		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
+			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->Find(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
 				return aReanimation;
@@ -598,13 +594,12 @@ AttachEffect* CreateEffectAttachment(AttachmentID& theAttachmentID, EffectType t
 	}
 	if (aAttachment->mNumEffects >= slots.size())
 	{
-		// EndBlink can retire the old animation before the track's next update.
-		// Reuse its single slot only after the old generation has gone or died.
+		// EndBlink can unlink a child before the track's next update.
 		if (aAttachment->mNumEffects != 1 || theEffectType != EFFECT_REANIM ||
 			aAttachment->mEffectType != EFFECT_REANIM)
 			return nullptr;
-		auto* previous = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachment->mEffectID);
-		if (previous && !previous->IsDead())
+		auto* previous = gEffectSystem->mReanimationHolder->Find(aAttachment->mEffectID);
+		if (previous)
 			return nullptr;
 		aAttachment->mNumEffects = 0;
 	}
@@ -629,10 +624,10 @@ AttachEffect* AttachReanim(AttachmentID& theAttachmentID, Reanimation* theReanim
 
 	// A fresh child has no scene entry. Failure must also retire it.
 	TOD_ASSERT(!theReanimation->mReanimationHolder->IsIndependent(*theReanimation));
-	const auto id = gEffectSystem->mReanimationHolder->mReanimations.DataArrayGetID(theReanimation);
+	const auto id = gEffectSystem->mReanimationHolder->IDOf(theReanimation);
 	auto* effect = CreateEffectAttachment(theAttachmentID, EffectType::EFFECT_REANIM, id, theOffsetX, theOffsetY, capacity);
 	if (!effect)
-		theReanimation->ReanimationDie();
+		gEffectSystem->mReanimationHolder->ReleaseOwned(id);
 	return effect;
 }
 

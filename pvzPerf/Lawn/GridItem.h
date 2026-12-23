@@ -50,10 +50,8 @@ public:
         }
     };
 
-    LawnApp* mApp;
-    Board* mBoard;
     GridItemType mGridItemType = GRIDITEM_NONE;
-    GridItemState mGridItemState;
+    GridItemState mGridItemState = GRIDITEM_STATE_NORMAL;
     int mGridX = 0;
     int mGridY = 0;
     float mPosX = 0;
@@ -71,8 +69,7 @@ public:
     union
     {
         PotContents mPot = {ZOMBIE_INVALID, SEED_NONE, SCARYPOT_NONE, 0};
-        unsigned mPartnerPortalID; // Derived from live grid-item slots, never serialized.
-        SnailTrail* mTrail; // Borrowed from the active ZenGarden.
+        std::uint16_t mPartnerPortalID; // Derived from live grid-item slots, never serialized.
     };
     float mGoalX = 0;
     float mGoalY = 0;
@@ -88,8 +85,6 @@ public:
     std::int32_t mRootDirection = 0;
     float mRootLastOutputX = 0;
 
-    bool IsDead() const;
-
     GridItem(const GridItem&) = delete;
     GridItem& operator=(const GridItem&) = delete;
     void ResetTypeState(GridItemType type);
@@ -97,31 +92,30 @@ public:
 	GridItem();
 	GridItem(Board& board, GridItemType type, int x, int y);
 
-	void					DrawLadder(Sexy::Graphics* g);
-	void					DrawCrater(Sexy::Graphics* g);
-	void					DrawGraveStone(Sexy::Graphics* g);
-	void					GridItemDie();
-	void					AddGraveStoneParticles();
-	void					DrawGridItem(Sexy::Graphics* g);
+	void					DrawLadder(Board& board, Sexy::Graphics* g);
+	void					DrawCrater(Board& board, Sexy::Graphics* g);
+	void					DrawGraveStone(Board& board, Sexy::Graphics* g);
+	void                    ReleaseEffects(LawnApp& app);
+	void					AddGraveStoneParticles(Board& board);
+	void					DrawGridItem(Board& board, Sexy::Graphics* g);
 	void					DrawChocolateHint(Sexy::Graphics* g);
-	void					OpenPortal();
-	void					Update();
-	void					ClosePortal();
-	void					DrawScaryPot(Sexy::Graphics* g);
-	void					UpdateScaryPot();
-	void					UpdatePortal();
-	void					DrawSquirrel(Sexy::Graphics* g);
+	void					OpenPortal(Board& board);
+	[[nodiscard]] bool Update(Board& board);
+	void					ClosePortal(Board& board);
+	void					DrawScaryPot(Board& board, Sexy::Graphics* g);
+	void					UpdateScaryPot(Board& board);
+	[[nodiscard]] bool UpdatePortal(Board& board);
+	void					DrawSquirrel(Board& board, Sexy::Graphics* g);
     static constexpr int RakeWidth = 63;
     bool RakeWaiting() const
     {
         return mGridItemState == GRIDITEM_STATE_RAKE_ATTRACTING || mGridItemState == GRIDITEM_STATE_RAKE_WAITING;
     }
-    void TriggerRake();
-    void UpdateRake();
-	Zombie*					RakeFindZombie();
-	void					DrawIZombieBrain(Sexy::Graphics* g);
-	void					UpdateBrain();
-	void					DrawStinky(Sexy::Graphics* g);
+    void TriggerRake(Board& board);
+    [[nodiscard]] bool UpdateRake(Board& board);
+	Zombie*					RakeFindZombie(Board& board);
+	void					DrawIZombieBrain(Board& board, Sexy::Graphics* g);
+	void					DrawStinky(Board& board, Sexy::Graphics* g);
 	/*inline*/ bool			IsOpenPortal();
 };
 

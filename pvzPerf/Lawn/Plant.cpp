@@ -221,12 +221,12 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     aHeadReanim->SetFramesForLayer(ReanimActions::Plant::anim_head_idle(aHeadReanim->mReanimationType));
     p.mHeads.ids[0] = p.mApp->ReanimationGetID(aHeadReanim);
 
-    if (lc.mBodyReanim->TrackExists(ReanimTrackId::anim_stem))
-    aHeadReanim->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_stem, 1);
-    else if (lc.mBodyReanim->TrackExists(ReanimTrackId::anim_idle))
-    aHeadReanim->AttachToAnotherReanimation(lc.mBodyReanim, ReanimTrackId::anim_idle, 1);
-    else
-    aHeadReanim->mReanimationHolder->InsertIndependent(p.mHeads.ids[0]);
+    const auto track = lc.mBodyReanim->TrackExists(ReanimTrackId::anim_stem)
+        ? ReanimTrackId::anim_stem : ReanimTrackId::anim_idle;
+    if (!lc.mBodyReanim->TrackExists(track))
+        aHeadReanim->mReanimationHolder->InsertIndependent(p.mHeads.ids[0]);
+    else if (!aHeadReanim->AttachToAnotherReanimation(lc.mBodyReanim, track, 1))
+        p.mHeads.ids[0] = REANIMATIONID_NULL;
     }
     };
 
@@ -447,24 +447,30 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
             aHeadReanim1->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
             aHeadReanim1->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
             aHeadReanim1->SetFramesForLayer(ReanimActions::ThreePeater::anim_head_idle1);
-            aHeadReanim1->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::ThreePeater::anim_head1, 1);
-            this->mHeads.ids[0] = this->mApp->ReanimationGetID(aHeadReanim1);
+            if (aHeadReanim1->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::ThreePeater::anim_head1, 1))
+                this->mHeads.ids[0] = this->mApp->ReanimationGetID(aHeadReanim1);
+            else
+                this->mHeads.ids[0] = REANIMATIONID_NULL;
 
             Reanimation* aHeadReanim2 =
                 this->mApp->NewReanimationPtr(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
             aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
             aHeadReanim2->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
             aHeadReanim2->SetFramesForLayer(ReanimActions::ThreePeater::anim_head_idle2);
-            aHeadReanim2->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::ThreePeater::anim_head2, 1);
-            this->mHeads.ids[1] = this->mApp->ReanimationGetID(aHeadReanim2);
+            if (aHeadReanim2->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::ThreePeater::anim_head2, 1))
+                this->mHeads.ids[1] = this->mApp->ReanimationGetID(aHeadReanim2);
+            else
+                this->mHeads.ids[1] = REANIMATIONID_NULL;
 
             Reanimation* aHeadReanim3 =
                 this->mApp->NewReanimationPtr(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
             aHeadReanim3->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
             aHeadReanim3->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
             aHeadReanim3->SetFramesForLayer(ReanimActions::ThreePeater::anim_head_idle3);
-            aHeadReanim3->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::ThreePeater::anim_head3, 1);
-            this->mHeads.ids[2] = this->mApp->ReanimationGetID(aHeadReanim3);
+            if (aHeadReanim3->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::ThreePeater::anim_head3, 1))
+                this->mHeads.ids[2] = this->mApp->ReanimationGetID(aHeadReanim3);
+            else
+                this->mHeads.ids[2] = REANIMATIONID_NULL;
             break;
         }
         case SeedType::SEED_TANGLEKELP:
@@ -526,16 +532,20 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
             aHeadReanim1->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
             aHeadReanim1->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
             aHeadReanim1->SetFramesForLayer(ReanimActions::SplitPea::anim_head_idle);
-            aHeadReanim1->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::SplitPea::anim_idle);
-            this->mHeads.ids[0] = this->mApp->ReanimationGetID(aHeadReanim1);
+            if (aHeadReanim1->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::SplitPea::anim_idle))
+                this->mHeads.ids[0] = this->mApp->ReanimationGetID(aHeadReanim1);
+            else
+                this->mHeads.ids[0] = REANIMATIONID_NULL;
 
             Reanimation* aHeadReanim2 =
                 this->mApp->NewReanimationPtr(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
             aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
             aHeadReanim2->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
             aHeadReanim2->SetFramesForLayer(ReanimActions::SplitPea::anim_splitpea_idle);
-            aHeadReanim2->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::SplitPea::anim_idle);
-            this->mHeads.ids[1] = this->mApp->ReanimationGetID(aHeadReanim2);
+            if (aHeadReanim2->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::SplitPea::anim_idle))
+                this->mHeads.ids[1] = this->mApp->ReanimationGetID(aHeadReanim2);
+            else
+                this->mHeads.ids[1] = REANIMATIONID_NULL;
             break;
         }
         case SeedType::SEED_PUMPKINSHELL: {
@@ -1575,7 +1585,7 @@ void Plant::UpdateGraveBuster(std::int64_t ownerNowNs, std::int64_t visualNowNs,
         GridItem* aGraveStone = mBoard->GetGraveStoneAt(mPlantCol, mRow);
         if (aGraveStone)
         {
-            aGraveStone->GridItemDie();
+            mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(aGraveStone));
             mBoard->mGravesCleared++;
         }
 
@@ -1660,7 +1670,8 @@ void Plant::UpdatePotato(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
             aLightReanim->ApplyLook(ReanimLook::MineLight);
             aLightReanim->Tracks()[ReanimTracks::PotatoMine::anim_glow].mTruncateDisappearingFrames = false;
             mPotatoLight = mApp->ReanimationGetID(aLightReanim);
-            aLightReanim->AttachToAnotherReanimation(aBodyReanim, ReanimTracks::PotatoMine::anim_light, 1);
+            if (!aLightReanim->AttachToAnotherReanimation(aBodyReanim, ReanimTracks::PotatoMine::anim_light, 1))
+                mPotatoLight = REANIMATIONID_NULL;
 
             mState = PlantState::STATE_POTATO_ARMED;
             mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (400 + Sexy::Rand(4000)) * 10'000'000LL);
@@ -2674,13 +2685,12 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
             PlayBodyReanim(ownerNowNs, ReanimActions::Magnetshroom::anim_shooting, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 12.0f);
             mApp->PlayFoley(FoleyType::FOLEY_MAGNETSHROOM);
 
-            aClosestLadder->GridItemDie();
-
             MagnetItem* aMagnetItem = &MagnetItems().front();
             // Match GridItem::DrawLadder's actual top-left before transfer.
             aMagnetItem->mPosX = mBoard->GridToPixelX(aClosestLadder->mGridX, aClosestLadder->mGridY) + 25.0f;
             aMagnetItem->mPosY = mBoard->GridToPixelY(aClosestLadder->mGridX, aClosestLadder->mGridY) - 4.0f -
                 PlantDrawHeightOffset(ownerNowNs, mBoard, this, mSeedType, mPlantCol, mRow);
+            mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(aClosestLadder));
             aMagnetItem->mDestOffsetX = RandRangeFloat(-10.0f, 10.0f) + 10.0f;
             aMagnetItem->mDestOffsetY = RandRangeFloat(-10.0f, 10.0f);
             aMagnetItem->mItemType = MagnetItemType::MAGNET_ITEM_LADDER_PLACED;
@@ -2705,7 +2715,6 @@ bool Plant::HasGoldMagnetTarget(std::int64_t visualNowNs) const
         if (!mBoard->mPickups.IsAllocated(poolSlot))
             continue;
         coin = &mBoard->mPickups[poolSlot];
-        if (mBoard->IsPickupDeadAt(poolSlot)) continue;
         if (CanAttractCoin(*coin, visualNowNs))
             return true;
     }
@@ -2740,7 +2749,6 @@ void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNo
         if (!mBoard->mPickups.IsAllocated(poolSlot))
             continue;
         coin = &pickups[poolSlot];
-        if (mBoard->IsPickupDeadAt(poolSlot)) continue;
         if (!CanAttractCoin(*coin, visualNowNs))
             continue;
 
@@ -2770,7 +2778,8 @@ void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNo
             break;
         if (item.mItemType != MAGNET_ITEM_NONE)
             continue;
-        auto* aCoin = &pickups[nearest[next++].slot];
+        const auto slot = nearest[next++].slot;
+        auto* aCoin = &pickups[slot];
         auto* aMagnetItem = &item;
         aMagnetItem->mPosX = aCoin->mX + 15.0f;
         aMagnetItem->mPosY = aCoin->mY + 15.0f;
@@ -2787,7 +2796,7 @@ void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNo
 
         MagnetMotion::Bind(*aMagnetItem, mX + aMagnetItem->mDestOffsetX, mY + aMagnetItem->mDestOffsetY);
         mMagnet.startTimeNs = ownerNowNs;
-        aCoin->Die();
+        mBoard->FreePickup(slot);
     }
 }
 
@@ -2892,13 +2901,16 @@ void Plant::UpdateGoldMagnetShroom(std::int64_t ownerNowNs, std::int64_t visualN
 void Plant::RemoveEffects()
 {
     mApp->RemoveParticle(mParticleID);
-    mApp->RemoveReanimation(mBodyReanimID);
-    mApp->RemoveReanimation(HeadID(0));
-    mApp->RemoveReanimation(HeadID(1));
-    mApp->RemoveReanimation(HeadID(2));
-    mApp->RemoveReanimation(LightID());
-    mApp->RemoveReanimation(mBlinkReanimID);
-    mApp->RemoveReanimation(mSleepingReanimID);
+    // Squish removes effects now and Die runs again after the flattened
+    // plant disappears. A released slot can already belong to another actor.
+    mApp->ReleaseOwnedReanimation(mBodyReanimID);
+    if (HasPeaHeads(mSeedType))
+        for (auto& id : mHeads.ids)
+            mApp->ReleaseOwnedReanimation(id);
+    else if (mSeedType == SEED_POTATOMINE)
+        mApp->ReleaseOwnedReanimation(mPotatoLight);
+    mApp->ReleaseOwnedReanimation(mBlinkReanimID);
+    mApp->ReleaseOwnedReanimation(mSleepingReanimID);
 }
 
 //0x462B80
@@ -2935,7 +2947,7 @@ void Plant::Squish(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64
     GridItem* aLadder = mBoard->GetLadderAt(mPlantCol, mRow);
     if (aLadder)
     {
-        aLadder->GridItemDie();
+        mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(aLadder));
     }
 
     if (mApp->IsIZombieLevel())
@@ -3511,9 +3523,14 @@ void Plant::UpdateReanim(std::int64_t ownerNowNs, std::int64_t animationNowNs, c
         aOffsetY += 80.0f - 80.0f * aScaleFactor;
     }
 
-    aBodyReanim->UpdateAt(animationNowNs, Sexy::gUpdateIntervalNs);
-    if (auto* sleepingReanim = mApp->ReanimationTryToGet(mSleepingReanimID))
-        sleepingReanim->UpdateAt(animationNowNs, Sexy::gUpdateIntervalNs);
+    if (aBodyReanim->UpdateAt(animationNowNs, Sexy::gUpdateIntervalNs))
+    {
+        RemoveEffects();
+        return;
+    }
+    if (auto* sleepingReanim = mApp->ReanimationTryToGet(mSleepingReanimID);
+        sleepingReanim && sleepingReanim->UpdateAt(animationNowNs, Sexy::gUpdateIntervalNs))
+        mApp->ReleaseOwnedReanimation(mSleepingReanimID);
 
     if (mSeedType == SeedType::SEED_LEFTPEATER)
     {
@@ -3764,15 +3781,18 @@ Reanimation* Plant::AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animat
 
     if (aTrackToAttach != ReanimTrackId::None && aAnimToAttach->TrackExists(aTrackToAttach))
     {
-        aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, aTrackToAttach, 1);
+        if (!aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, aTrackToAttach, 1))
+            return nullptr;
     }
     else if (aAnimToAttach->TrackExists(ReanimTrackId::anim_face))
     {
-        aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_face, 1);
+        if (!aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_face, 1))
+            return nullptr;
     }
     else if (aAnimToAttach->TrackExists(ReanimTrackId::anim_idle))
     {
-        aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_idle, 1);
+        if (!aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_idle, 1))
+            return nullptr;
     }
     else
     {
@@ -4853,11 +4873,9 @@ void Plant::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int6
         if (!mBoard->mGridItems.IsAllocated(gridSlot))
             continue;
         aGridItem = &mBoard->mGridItems[gridSlot];
-        if (mBoard->IsGridItemDeadAt(gridSlot))
-            continue;
         if (aGridItem->mGridY == theRow && aGridItem->mGridItemType == GridItemType::GRIDITEM_LADDER)
         {
-            aGridItem->GridItemDie();
+            mBoard->FreeGridItem(gridSlot);
         }
     }
 
@@ -5721,7 +5739,7 @@ void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t 
     if (!IsDead() && mIsOnBoard && mBoard->mUpgradePricesValid)
         mBoard->AdjustUpgradePrices(mSeedType, -Board::kUpgradePriceStep);
     if (mBoard)
-        mBoard->mPlants.MarkDead(mBoard->mPlants.TryGetID(this));
+        mBoard->RetirePlant(*this);
     if (mIsOnBoard)
         mBoard->InvalidateLightCoverage(mSeedType);
     RemoveEffects();
@@ -5731,7 +5749,7 @@ void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t 
         GridItem* aLadder = mBoard->GetLadderAt(mPlantCol, mRow);
         if (aLadder)
         {
-            aLadder->GridItemDie();
+            mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(aLadder));
         }
     }
 

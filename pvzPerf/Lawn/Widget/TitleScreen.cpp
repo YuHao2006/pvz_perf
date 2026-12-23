@@ -152,10 +152,10 @@ void TitleScreen::Draw(Graphics* g)
 	}
 
 	Reanimation* aReanim = nullptr;
-	auto& animations = mApp->mEffectSystem->mReanimationHolder->mReanimations;
-	for (unsigned poolSlot = 0; poolSlot < mApp->mEffectSystem->mReanimationHolder->mReanimations.AllocationEnd(); ++poolSlot)
+	auto& animations = *mApp->mEffectSystem->mReanimationHolder;
+	for (unsigned poolSlot = 0; poolSlot < mApp->mEffectSystem->mReanimationHolder->AllocationEnd(); ++poolSlot)
 	{
-		if (!mApp->mEffectSystem->mReanimationHolder->mReanimations.IsAllocated(poolSlot))
+		if (!mApp->mEffectSystem->mReanimationHolder->IsAllocated(poolSlot))
 			continue;
 		aReanim = &animations[poolSlot];
 		aReanim->Draw(g);

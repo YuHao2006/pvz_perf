@@ -73,7 +73,8 @@ void CursorObject::Update(int x, int y)
         ? &EnsureHammerAnimation() : mApp->ReanimationTryToGet(mReanimCursorID);
     if (aCursorReanim)
     {
-        aCursorReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+        if (aCursorReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+            mApp->ReleaseOwnedReanimation(mReanimCursorID);
     }
 
     mVisible = true;

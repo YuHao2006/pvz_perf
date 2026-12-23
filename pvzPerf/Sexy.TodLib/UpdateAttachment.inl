@@ -36,12 +36,17 @@ inline bool UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
-			if (aReanimation && !aReanimation->IsDead())
-			{
-				updateAnimation(*aReanimation, nowNs, deltaNs);
-				isEmpty = false;
-			}
+            auto& holder = *gEffectSystem->mReanimationHolder;
+            const auto id = aAttachEffect->mEffectID;
+            if (auto* child = holder.Find(id))
+            {
+                isEmpty = updateAnimation(*child, nowNs, deltaNs);
+                if (isEmpty)
+                {
+                    aAttachEffect->mEffectID = REANIMATIONID_NULL;
+                    holder.ReleaseOwned(id);
+                }
+            }
 			break;
 		}
 

@@ -70,14 +70,14 @@ public:
     SeedType                mLastConveyorSeedType;                              //+0x68
     int                     mSurvivalStage;                                     //+0x6C
     int                     mSlotMachineRollCount;                              //+0x70
-    ReanimationID           mReanimChallenge;                                   //+0x74
+    ReanimationID           mReanimChallenge = REANIMATIONID_NULL;                                   //+0x74
     int                     mChallengeGridX;                                    //+0xA8
     int                     mChallengeGridY;                                    //+0xAC
     int                     mScaryPotterPots;                                   //+0xB0
     int                     mTreeOfWisdomTalkIndex;                             //+0xB8
 
     Sexy::Deadline                     mRainCounter;                                       //+0xB4
-    ReanimationID           mReanimClouds[6];                                   //+0x78
+    ReanimationID           mReanimClouds[6] = {REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL};                                   //+0x78
     Sexy::Deadline                     mCloudsCounter[6];                                  //+0x90
     bool                    mStormDarkFramePending = false;
 
@@ -204,9 +204,9 @@ public:
     void                    SquirrelUpdate();
     /*inline*/ int          SquirrelCountUncaught();
     void                    SquirrelStart();
-    void                    SquirrelFound(GridItem* theSquirrel);
+    bool                    SquirrelFound(GridItem* theSquirrel);
     void                    SquirrelChew(GridItem* theSquirrel);
-    void                    SquirrelUpdateOne(GridItem* theSquirrel);
+    bool                    SquirrelUpdateOne(GridItem* theSquirrel);
     void                    IZombieSetupPlant(Plant* thePlant);
     void                    UpdateRain();
     int                    IZombieEatBrain(Zombie* theZombie);
@@ -218,7 +218,7 @@ public:
     int                    BeghouledFlashFromBoardState(BeghouledBoardState* theBoardState, int theFromX, int theFromY, int theToX, int theToY);
     void                    IZombiePlantDropRemainingSun(Plant* thePlant, int healthAfter = 0);
     void                    IZombieSquishBrain(GridItem* theBrain);
-    void                    IZombieScoreBrain(GridItem* theBrain);
+    void                    IZombieScoreBrain(int row, float x, float y);
     void                    LastStandUpdate();
     void                    WhackAZombiePlaceGraves(int theGraveCount);
     int                    BeghouledTwistSquareFromMouse(int theX, int theY, int& theGridX, int& theGridY);

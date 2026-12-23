@@ -65,7 +65,7 @@ public:
 	LawnApp*				mApp;						//+0x90
 	CreditsPhase			mCreditsPhase;				//+0x94
 	std::int64_t						mCreditsEndStartNs;		//+0x98
-	ReanimationID			mCreditsReanimID;			//+0x9C
+	ReanimationID			mCreditsReanimID = REANIMATIONID_NULL;			//+0x9C
 	ParticleClusterID		mFogParticleID;				//+0xA0
     std::int64_t mBlinkTimeNs = 0;
 	Sexy::Deadline						mBlinkCountdown;			//+0xA4

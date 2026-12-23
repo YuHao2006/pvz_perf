@@ -6,7 +6,7 @@
 #include <vector>
 #include "misc/SimulationTime.h"
 #include "OrderedSlotIndex.h"
-#include "DataArray.h"
+#include "ObjectPool.h"
 #include "TodCommon.h"
 #include "FilterEffect.h"
 #include "misc/SexyMatrix.h"
@@ -180,55 +180,7 @@ constexpr const int NO_BASE_POSE = -2;
 class ReanimatorTrackInstance;
 static constexpr int kReanimActiveMaskCapacityBits = 128;
 
-class ReanimationHolder
-{
-public:
-    static constexpr unsigned Capacity = 1024;
-    MemoryPool<ReanimatorTrackInstance, 128, kReanimActiveMaskCapacityBits> mTracks;
-    DataArray<Reanimation, Capacity>          mReanimations;
-    std::int64_t                    mVisualTimeNs = 0;
-    std::int64_t                    mBattleTimeNs = 0;
-
-private:
-    friend class Reanimation;
-    OrderedSlotIndex<Capacity> mIndependentSlots;
-    void MarkDeadAt(unsigned slot);
-
-public:
-    ReanimationHolder() { ; }
-    ~ReanimationHolder();
-
-    void                            InitializeHolder();
-    void                            DisposeHolder();
-    void ClearIndexes()
-    {
-        mIndependentSlots.clear();
-    }
-
-    std::span<const std::uint16_t> IndependentSlots() const
-    {
-        return {mIndependentSlots.begin(), mIndependentSlots.size()};
-    }
-
-    template<class Visitor>
-    void ForEachIndependent(Visitor&& visit)
-    {
-        for (unsigned pos = 0; pos < mIndependentSlots.size(); )
-        {
-            const auto slot = mIndependentSlots[pos];
-            visit(slot, mReanimations[slot]);
-            pos = mIndependentSlots.after(pos, slot);
-        }
-    }
-
-    bool IsDeadAt(unsigned slot) const noexcept;
-    void PrepareTimeAt(ReanimationID id, std::int64_t nowNs);
-    void UpdateSlot(unsigned slot, std::int64_t nowNs, std::uint64_t deltaNs);
-    bool IsIndependent(const Reanimation& animation) const;
-    bool InsertIndependent(ReanimationID id);
-    ReanimationID                   TryAllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs);
-
-};
+class ReanimationHolder;
 
 // ====================================================================================================
 // ★ 【动画器时间】
@@ -382,7 +334,6 @@ public:
         return gReanimatorDefArray && type < gReanimatorDefCount ? &gReanimatorDefArray[type] : nullptr;
     }
     ReanimatorDefinition* CustomDefinition() const noexcept;
-    bool IsDead() const;
 
 private:
     bool HasActiveTrackEffects() const noexcept
@@ -406,12 +357,11 @@ public:
     int                             LegacyPlacementOrder() const;
     void                            ReanimationInitialize(float theX, float theY, ReanimatorDefinition* theDefinition, std::int64_t nowNs);
     /*inline*/ void                 ReanimationInitializeType(float theX, float theY, ReanimationType theReanimType, std::int64_t nowNs);
-    void                            ReanimationDie();
-    void                            PrepareTimeAt(std::int64_t nowNs);
-    void                            UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs);
+    bool                            PrepareTimeAt(std::int64_t nowNs);
+    bool                            UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs);
     bool                            AdvanceAt(std::int64_t nowNs, std::uint64_t& deltaNs);
     bool                            UpdateTrackEffects(int track);
-    void                            Advance(std::int64_t deltaNs);
+    bool                            Advance(std::int64_t deltaNs);
     ReanimFramePosition             SampleFrameAt(std::int64_t nowNs, std::int64_t offsetNs = 0) const;
     ReanimPlaybackPosition          SamplePlayback(std::int64_t offsetNs = 0) const;
     ReanimPlaybackPosition          SamplePlaybackAt(std::int64_t nowNs, std::int64_t offsetNs = 0) const;
@@ -438,8 +388,8 @@ public:
     AttachEffect*                   AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y, unsigned capacity = 2);
     AttachEffect*                   AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y, unsigned capacity);
     AttachEffect*                   AttachParticleToTrackIndex(int index, TodParticleCluster* particle, float x, float y, unsigned capacity);
-    void                            AttachToAnotherReanimation(Reanimation* parent, int index, unsigned capacity = 2);
-    void                            AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity = 2);
+    bool                            AttachToAnotherReanimation(Reanimation* parent, int index, unsigned capacity = 2);
+    bool                            AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity = 2);
     void                            GetAttachmentOverlayMatrix(int theTrackIndex, SexyTransform2D& theOverlayMatrix);
     /*inline*/ void                 SetFramesForLayer(ReanimAction range);
     void                            SetFramesForLayerIndex(int theTrackIndex);
@@ -486,7 +436,6 @@ private:
     struct DrawContext;
     bool                            DrawSampledTrack(Graphics* g, int index, const DrawContext& context);
     void                            SetFrameRange(int start, int count);
-    void                            MarkDead();
     friend class ReanimationHolder;
     // Only natural completion of a non-holding one-shot returns true.
     [[nodiscard]] bool ConsumeTimeAt(std::int64_t nowNs);
@@ -496,12 +445,62 @@ private:
     unsigned                        LookIndex(unsigned block) const { return (mVariant >> (16 + 8 * block)) & 255u; }
 };
 
-inline bool ReanimationHolder::IsDeadAt(unsigned slot) const noexcept
+class ReanimationHolder
 {
-    TOD_ASSERT(mReanimations.IsAllocated(slot));
-    return mReanimations.IsDeadAt(slot);
-}
+public:
+    static constexpr unsigned Capacity = 1024;
+    MemoryPool<ReanimatorTrackInstance, 128, kReanimActiveMaskCapacityBits> mTracks;
+    std::int64_t                    mVisualTimeNs = 0;
+    std::int64_t                    mBattleTimeNs = 0;
 
+private:
+    friend class Reanimation;
+    ObjectPool<Reanimation, Capacity> mSlots;
+    void ReleaseSlot(unsigned slot);
+    OrderedSlotIndex<Capacity> mIndependentSlots;
+
+public:
+    ReanimationHolder();
+    unsigned Size() const;
+    unsigned AllocationEnd() const;
+    static unsigned MaxSize();
+    unsigned IndexOf(const Reanimation* item) const;
+    bool IsAllocated(unsigned slot) const;
+    Reanimation& operator[](unsigned slot);
+    ReanimationID IDOf(const Reanimation* animation) const;
+    Reanimation* Find(unsigned id);
+    bool Release(unsigned id);
+    bool ReleaseOwned(unsigned id);
+    ObjectPool<Reanimation, Capacity>& SaveSlots();
+    void ReleaseAll();
+    ReanimationID AllocateBlank();
+    ~ReanimationHolder();
+
+    void                            InitializeHolder();
+    void                            DisposeHolder();
+    std::span<const std::uint16_t> IndependentSlots() const
+    {
+        return {mIndependentSlots.begin(), mIndependentSlots.size()};
+    }
+
+    template<class Visitor>
+    void ForEachIndependent(Visitor&& visit)
+    {
+        for (unsigned pos = 0; pos < mIndependentSlots.size(); )
+        {
+            const auto slot = mIndependentSlots[pos];
+            visit(slot, mSlots[slot]);
+            pos = mIndependentSlots.after(pos, slot);
+        }
+    }
+
+    bool                            PrepareTimeAt(ReanimationID id, std::int64_t nowNs);
+    void UpdateSlot(unsigned slot, std::int64_t nowNs, std::uint64_t deltaNs);
+    bool IsIndependent(const Reanimation& animation) const;
+    bool InsertIndependent(ReanimationID id);
+    ReanimationID                   TryAllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs);
+
+};
 
 void                                ReanimationPreload(ReanimationType theReanimationType);
 

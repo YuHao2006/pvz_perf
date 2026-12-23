@@ -40,13 +40,11 @@ template<class T> std::int64_t Now(const T& v,std::size_t p) {
     const auto visual=[&]{return v.mApp && v.mApp->mEffectSystem ? v.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs : std::int64_t{0};};
     if constexpr(std::is_same_v<T,MessageWidget>) return v.mMessageStyle==MessageStyle::MESSAGE_STYLE_HOUSE_NAME ? visual() : v.mApp && v.mApp->mBoard ? static_cast<std::int64_t>(v.mApp->mBoard->mLevelTimeNs) : 0;
     else if constexpr(std::is_same_v<T,Music>) return v.mApp?v.mApp->mApplicationTimeNs:0;
-    else if constexpr(std::is_same_v<T,Pickup>) return visual();
     else if constexpr(std::is_same_v<T,LawnMower>) return p==offsetof(T,mRollingInStartTimeNs)?visual():v.mBoard?static_cast<std::int64_t>(v.mBoard->mLevelTimeNs):0;
     else return v.mBoard?static_cast<std::int64_t>(v.mBoard->mLevelTimeNs):visual();
 }
-template<class T> std::int64_t EncodeAt(const T& v,std::size_t p,std::int64_t raw) {
+template<class T> std::int64_t EncodeAt(const T& v,std::size_t p,std::int64_t raw, std::int64_t now) {
     const auto k=FieldKind(v,p);
-    const auto now=Now(v,p);
     if(k==Kind::None||k==Kind::Raw)return raw;
     if constexpr(std::is_same_v<T,SeedPacket>) if(k==Kind::Refresh&&!v.mRefreshing)return 0;
     if constexpr(std::is_same_v<T,SeedBank>) if(k==Kind::Refresh && !v.mSeedPackets[(p-offsetof(T,mSeedPackets))/sizeof(SeedPacket)].mRefreshing)return 0;
@@ -70,44 +68,47 @@ template<class T> std::int64_t DecodeAt(const T& v,std::size_t p,std::int64_t wi
     if(k==Kind::InfiniteEnd&&wire>=100'000'000'000LL)return INT64_MAX;
     return wire;
 }
-template<class T> void BindAt(T& v) {
+template<class T> void BindAt(T& v, std::int64_t visualNow = 0) {
     Fields(v,[&](std::size_t p,Kind k){
         if(k==Kind::None||k==Kind::Raw)return;
         std::int64_t raw;std::memcpy(&raw,reinterpret_cast<unsigned char*>(&v)+p,8);
         if((k==Kind::End||k==Kind::SlotEnd)&&raw==0)return;
+        auto now = visualNow;
+        if constexpr (!std::is_same_v<T, Pickup>)
+            now = Now(v,p);
         if(k==Kind::SlotEnd&&raw==INT64_MIN)
         {
-            raw=Now(v,p);
+            raw=now;
             std::memcpy(reinterpret_cast<unsigned char*>(&v)+p,&raw,8);
             return;
         }
         if((k==Kind::InfiniteEnd||k==Kind::DormantStart)&&raw==INT64_MAX)return;
-        raw=ReanimClock::Add(raw,Now(v,p));std::memcpy(reinterpret_cast<unsigned char*>(&v)+p,&raw,8);
+        raw=ReanimClock::Add(raw,now);std::memcpy(reinterpret_cast<unsigned char*>(&v)+p,&raw,8);
     });
 }
 }
 bool IsRawTime(const Pickup& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
-std::int64_t Encode(const Pickup& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw);}
+std::int64_t Encode(const Pickup& v, std::size_t p, std::int64_t raw, std::int64_t visualNow) {return EncodeAt(v,p,raw,visualNow);}
 std::int64_t Decode(const Pickup& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}
-void Bind(Pickup& v) {BindAt(v);}
+void Bind(Pickup& v, std::int64_t visualNow) {BindAt(v, visualNow);}
 bool IsRawTime(const LawnMower& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
-std::int64_t Encode(const LawnMower& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw);}
+std::int64_t Encode(const LawnMower& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw,Now(v,p));}
 std::int64_t Decode(const LawnMower& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}
 void Bind(LawnMower& v) {BindAt(v);}
 bool IsRawTime(const SeedPacket& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
-std::int64_t Encode(const SeedPacket& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw);}
+std::int64_t Encode(const SeedPacket& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw,Now(v,p));}
 std::int64_t Decode(const SeedPacket& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}
 void Bind(SeedPacket& v) {BindAt(v);}
 bool IsRawTime(const SeedBank& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
-std::int64_t Encode(const SeedBank& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw);}
+std::int64_t Encode(const SeedBank& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw,Now(v,p));}
 std::int64_t Decode(const SeedBank& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}
 void Bind(SeedBank& v) {BindAt(v);}
 bool IsRawTime(const MessageWidget& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
-std::int64_t Encode(const MessageWidget& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw);}
+std::int64_t Encode(const MessageWidget& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw,Now(v,p));}
 std::int64_t Decode(const MessageWidget& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}
 void Bind(MessageWidget& v) {BindAt(v);}
 bool IsRawTime(const Music& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
-std::int64_t Encode(const Music& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw);}
+std::int64_t Encode(const Music& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw,Now(v,p));}
 std::int64_t Decode(const Music& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}
 void Bind(Music& v) {BindAt(v);}
 }

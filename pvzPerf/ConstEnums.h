@@ -1597,8 +1597,6 @@ enum ZombieType
 //typedef unsigned int AttachmentID;
 //const AttachmentID ATTACHMENTID_NULL = 0;
 //
-//typedef unsigned int PickupID;
-//const PickupID PICKUPID_NULL = 0;
 //
 //typedef unsigned int ParticleID;
 //const ParticleID PARTICLEID_NULL = 0;
@@ -1619,12 +1617,12 @@ enum ZombieType
 //const ZombieID ZOMBIEID_NULL = 0;
 
 enum AttachmentID      : unsigned int { ATTACHMENTID_NULL = ~0u };
-enum PickupID            : unsigned int { PICKUPID_NULL };
+enum PickupID            : unsigned int { PICKUPID_NULL = 0xffffffffu };
 enum ParticleID        : unsigned int { PARTICLEID_NULL = ~0u };
 enum ParticleEmitterID : unsigned int { PARTICLEEMITTERID_NULL };
 enum ParticleClusterID  : unsigned int { PARTICLECLUSTERID_NULL };
 enum PlantID           : unsigned int { PLANTID_NULL };
-enum ReanimationID     : unsigned int { REANIMATIONID_NULL, REANIMATIONID_INVALID = ~0u };
+enum ReanimationID     : unsigned int { REANIMATIONID_NULL = ~0u, REANIMATIONID_INVALID = REANIMATIONID_NULL };
 
 // Cutscenes advance their own particles while the board still draws them.
 enum class ParticleOwner { Scene, Object, Cutscene };

@@ -59,7 +59,6 @@ inline void CheckStepProductionEvents(LawnApp& app)
             if (!board.mPickups.IsAllocated(poolSlot))
                 continue;
             coin = &board.mPickups[poolSlot];
-            if (coin->IsDead()) continue;
             ++result[0];result[1]+=coin->mType==PICKUP_SMALLSUN;result[2]+=coin->mType==PICKUP_SUN;
         }
         return result;

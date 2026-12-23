@@ -104,7 +104,7 @@ inline void CheckStepCueEvents(LawnApp& app)
                 :credits(c),movie(m),id(value){}
             void Release() override {
                 stoppedBeforeTransition=credits.mCreditsPhase==CreditsPhase::CREDITS_MAIN1&&
-                    credits.mCreditsReanimID==id&&!movie.IsDead();
+                    credits.mCreditsReanimID==id;
                 released=true;
             }
             void SetBaseVolume(double) override {}
@@ -132,7 +132,9 @@ inline void CheckStepCueEvents(LawnApp& app)
         credits.UpdateMovie();
         require(scream.released&&scream.stoppedBeforeTransition&&slot.mInstance==nullptr,
             "Credits replaced its retiring movie before consuming its terminal scream-stop event");
-        require(credits.mCreditsPhase==CreditsPhase::CREDITS_MAIN2&&credits.mCreditsReanimID!=movieId,
+        auto* nextMovie = app.ReanimationTryToGet(credits.mCreditsReanimID);
+        require(credits.mCreditsPhase == CreditsPhase::CREDITS_MAIN2 && nextMovie &&
+                nextMovie->mReanimationType == REANIM_CREDITS_MAIN2,
             "Credits terminal event handling prevented the normal movie transition");
 
         // Drive the production sync loop with a stopped, deterministic timer:

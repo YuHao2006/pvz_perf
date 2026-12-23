@@ -2561,7 +2561,7 @@ ParticleClusterID LawnApp::ParticleGetID(TodParticleCluster* theParticle)
 
 ReanimationID LawnApp::ReanimationGetID(Reanimation* theReanimation)
 {
-	return (ReanimationID)mEffectSystem->mReanimationHolder->mReanimations.DataArrayGetID(theReanimation);
+	return (ReanimationID)mEffectSystem->mReanimationHolder->IDOf(theReanimation);
 }
 
 TodParticleCluster* LawnApp::ParticleGet(ParticleClusterID theParticleID)
@@ -2577,23 +2577,29 @@ TodParticleCluster* LawnApp::ParticleTryToGet(ParticleClusterID theParticleID)
 // GOTY @Patoke: 0x464B0F
 Reanimation* LawnApp::ReanimationGet(ReanimationID theReanimationID)
 {
-	return mEffectSystem->mReanimationHolder->mReanimations.DataArrayGet((unsigned int)theReanimationID);
+	return mEffectSystem->mReanimationHolder->Find((unsigned int)theReanimationID);
 }
 
 //0x453CB0
 Reanimation* LawnApp::ReanimationTryToGet(ReanimationID theReanimationID)
 {
-	return mEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet((unsigned int)theReanimationID);
+	return mEffectSystem->mReanimationHolder->Find((unsigned int)theReanimationID);
+}
+
+void LawnApp::ReleaseOwnedReanimation(ReanimationID& id)
+{
+    if (id == REANIMATIONID_NULL)
+        return;
+    const auto slot = id;
+    id = REANIMATIONID_NULL;
+    mEffectSystem->mReanimationHolder->ReleaseOwned(slot);
 }
 
 //0x453CF0
 void LawnApp::RemoveReanimation(ReanimationID theReanimationID)
 {
-	Reanimation* aReanim = ReanimationTryToGet(theReanimationID);
-	if (aReanim)
-	{
-		aReanim->ReanimationDie();
-	}
+    if (theReanimationID != REANIMATIONID_NULL)
+        mEffectSystem->mReanimationHolder->Release(theReanimationID);
 }
 
 void LawnApp::RemoveParticle(ParticleClusterID theParticleID)
@@ -2747,7 +2753,7 @@ void LawnApp::CrazyDaveDie()
 	Reanimation* aCrazyDaveReanim = ReanimationTryToGet(mCrazyDaveReanimID);
 	if (aCrazyDaveReanim)
 	{
-		aCrazyDaveReanim->ReanimationDie();
+		RemoveReanimation(mCrazyDaveReanimID);
 	}
 
 	mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_OFF;
@@ -2902,7 +2908,11 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 				aAttachEffect->mOffset.m11 = 1.2f;
 			}
 
-			aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+			if (aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+			{
+				CrazyDaveDie();
+				return;
+			}
 
 			if (doSound)
 			{
@@ -2926,7 +2936,11 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 				aAttachEffect->mOffset.m11 = 1.5f;
 			}
 
-			aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+			if (aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+			{
+				CrazyDaveDie();
+				return;
+			}
 
 			if (doSound)
 			{
@@ -2944,7 +2958,11 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 			aFertilizerReanim->ApplyRate(0.0f);
 
 			aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aFertilizerReanim, 102.0f, 412.0f, 2);
-			aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+			if (aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+			{
+				CrazyDaveDie();
+				return;
+			}
 
 			if (doSound)
 			{
@@ -2962,7 +2980,11 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 			aTreeFoodReanim->ApplyRate(0.0f);
 
 			aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aTreeFoodReanim, 102.0f, 412.0f, 2);
-			aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+			if (aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+			{
+				CrazyDaveDie();
+				return;
+			}
 
 			if (doSound)
 			{
@@ -2981,7 +3003,11 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 			aMoneyBagReanim->SetVariantOption(ReanimTrackId::bag, ReanimOptions::ZenGarden_fertilizer::bag::MONEYBAG);
 
 			aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aMoneyBagReanim, 90.0f, 405.0f, 2);
-			aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+			if (aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+			{
+				CrazyDaveDie();
+				return;
+			}
 			/*
 			v16 = Reanimation::GetTrackInstanceByName(v3, "Dave_handinghand");
 			theAnimRate = 405.0;
@@ -3123,7 +3149,8 @@ void LawnApp::UpdateCrazyDave()
 			aBlinkReanim->SetFramesForLayer(ReanimActions::CrazyDave::anim_blink);
 			aBlinkReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD);
 			aBlinkReanim->ApplyRate(15.0f);
-			aBlinkReanim->AttachToAnotherReanimation(aCrazyDaveReanim, ReanimTrackId::Dave_head);
+			if (!aBlinkReanim->AttachToAnotherReanimation(aCrazyDaveReanim, ReanimTrackId::Dave_head))
+				return;
 			aBlinkReanim->mColorOverride = aCrazyDaveReanim->mColorOverride;
 			aCrazyDaveReanim->ApplyLook(ReanimLook::DaveBlink);
 			mCrazyDaveBlinkReanimID = ReanimationGetID(aBlinkReanim);
@@ -3138,7 +3165,11 @@ void LawnApp::UpdateCrazyDave()
 		mCrazyDaveBlinkReanimID = ReanimationID::REANIMATIONID_NULL;
 	}
 
-	aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+	if (aCrazyDaveReanim->UpdateAt(mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+	{
+		CrazyDaveDie();
+		return;
+	}
 }
 
 //0x4552F0

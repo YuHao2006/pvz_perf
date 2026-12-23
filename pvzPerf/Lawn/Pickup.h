@@ -37,13 +37,15 @@ constexpr int PickupLegacyDrawOrder(PickupDrawPhase phase)
 }
 
 // Pickups draw in board coordinates and do not apply a second local translation.
-class Pickup : public GameObjectPosition
+class Pickup
 {
 public:
+    float mX = 0;
+    float mY = 0;
     std::uint16_t           mWidth = 0;
     std::uint16_t           mHeight = 0;
     PickupType              mType = PICKUP_NONE;
-    PickupMotion            mPickupMotion;
+    PickupMotion            mPickupMotion{};
     PickupDrawPhase         mDrawPhase = PickupDrawPhase::Bank;
     bool                    mVisible : 1 = true;
     bool                    mIsBeingCollected : 1 = false;
@@ -51,15 +53,15 @@ public:
     bool                    mHasBouncyArrow : 1 = false;
     bool                    mHitGround : 1 = false;
 
-    float                   mVelX;
-    float                   mVelY;
-    float                   mScale;
-    int                     mGroundY;
+    float                   mVelX{};
+    float                   mVelY{};
+    float                   mScale{};
+    int                     mGroundY{};
     AttachmentID            mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-    float                   mCollectionDistance;
-    std::int64_t            mFadeEndTimeNs;
-    std::int64_t            mBirthTimeNs;
-    std::int64_t            mDisappearStartTimeNs;
+    float                   mCollectionDistance{};
+    std::int64_t            mFadeEndTimeNs{};
+    std::int64_t            mBirthTimeNs{};
+    std::int64_t            mDisappearStartTimeNs{};
 
     // The pickup flight, a playable card and a garden gift are mutually exclusive.
     struct CollectionOrigin { float x, y; };
@@ -68,31 +70,29 @@ public:
     {
         CollectionOrigin    mOrigin = {};
         DroppedCard         mCard;
-        std::uint32_t       mGiftID;
+        std::uint16_t       mGiftID;
     };
 
-    bool IsDead() const;
 
     Pickup(const Pickup&) = delete;
     Pickup& operator=(const Pickup&) = delete;
     static bool HasGift(PickupType type) { return type == PICKUP_PRESENT_PLANT || type == PICKUP_AWARD_PRESENT; }
-    PottedPlant* GiftPlant() const;
-    void ResetTypeState(PickupType type);
+    PottedPlant* GiftPlant(Board* board) const;
+    void ResetTypeState(Board* board, PickupType type);
 
     Pickup();
-    explicit Pickup(Board& board);
     ~Pickup();
 
-    void                    PickupInitialize(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion);
-    void                    SetDrawPhase(PickupDrawPhase thePhase);
-    void                    MouseDown(int x, int y, int theClickCount);
-    bool                    MouseHitTest(int theX, int theY, HitResult* theHitResult);
-    bool                    TouchHitTest(int fromX, int fromY, int toX, int toY);
-    void                    Die();
+    void                    PickupInitialize(LawnApp& app, Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion);
+    void                    SetDrawPhase(Board* board, PickupDrawPhase thePhase);
+    void                    MouseDown(LawnApp& app, Board* board, int x, int y, int theClickCount);
+    bool                    MouseHitTest(LawnApp& app, Board* board, int theX, int theY, HitResult* theHitResult);
+    bool                    TouchHitTest(LawnApp& app, Board* board, int fromX, int fromY, int toX, int toY);
     // False when this update finished the pickup. Inline owners can now destroy it.
-    bool                    Update();
-    void                    Draw(Graphics* g);
-    void                    Collect();
+    // Returns true when the owner should retire this pickup.
+    [[nodiscard]] bool Update(LawnApp& app, Board* board);
+    void                    Draw(LawnApp& app, Board* board, Graphics* g);
+    void                    Collect(LawnApp& app, Board* board);
     inline int              GetSunValue()
     {
         return mType == PickupType::PICKUP_SUN ? 25 : mType == PickupType::PICKUP_SMALLSUN ? 15 : mType == PickupType::PICKUP_LARGESUN ? 50 : 0;
@@ -114,12 +114,12 @@ public:
         return (unsigned)thePickupType < sizeof(kCoinValueRows) / sizeof(kCoinValueRows[0]) ?
             kCoinValueRows[(int)thePickupType] : 0;
     }
-    bool                    UpdateFade();
-    void                    UpdateFall();
-    void                    ScorePickup();
-    bool                    UpdateCollected();
-    Color                   GetColor();
-    void                    ApplyAttachmentAppearance(const Color& color);
+    bool                    UpdateFade(LawnApp& app);
+    void                    UpdateFall(LawnApp& app, Board* board);
+    void                    ScorePickup(LawnApp& app, Board* board);
+    bool                    UpdateCollected(LawnApp& app, Board* board);
+    Color                   GetColor(LawnApp& app);
+    void                    ApplyAttachmentAppearance(LawnApp& app, const Color& color);
     /*inline*/ bool         IsMoney();
     /*inline*/ bool         IsSun();
     inline float            GetSunScale()
@@ -127,17 +127,17 @@ public:
         return mType == PickupType::PICKUP_SMALLSUN ? 0.5f : mType == PickupType::PICKUP_LARGESUN ? 2.0f : 1.0f;
     }
     inline bool             IsOnGround() { return false; }
-    SeedType                GetFinalSeedPacketType();
+    SeedType                GetFinalSeedPacketType(LawnApp& app, Board* board);
     bool                    IsLevelAward();
-    bool                    PickupGetsBouncyArrow();
-    void                    FanOutCoins(PickupType thePickupType, int theNumCoins);
-    int                     GetDisappearTime();
-    void                    DroppedUsableSeed();
-    void                    PlayCollectSound();
-    void                    TryAutoCollectAfterLevelAward();
+    bool                    PickupGetsBouncyArrow(LawnApp& app, Board* board);
+    void                    FanOutCoins(Board* board, PickupType thePickupType, int theNumCoins);
+    int                     GetDisappearTime(LawnApp& app);
+    void                    DroppedUsableSeed(LawnApp& app);
+    void                    PlayCollectSound(LawnApp& app);
+    void                    TryAutoCollectAfterLevelAward(LawnApp& app, Board* board);
     bool                    IsPresentWithAdvice();
-    void                    PlayLaunchSound();
-    void                    PlayGroundSound();
+    void                    PlayLaunchSound(LawnApp& app);
+    void                    PlayGroundSound(LawnApp& app);
 
     static /*inline*/ bool  IsMoney(PickupType theType);
 };

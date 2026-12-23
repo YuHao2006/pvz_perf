@@ -12,9 +12,9 @@ namespace SaveClockProjection
 {
 template<class T> inline constexpr bool Supported = std::is_same_v<T, Pickup> || std::is_same_v<T, LawnMower> || std::is_same_v<T, SeedPacket> || std::is_same_v<T, SeedBank> || std::is_same_v<T, MessageWidget> || std::is_same_v<T, Music>;
 bool IsRawTime(const Pickup& value, std::size_t nativeOffset);
-std::int64_t Encode(const Pickup& value, std::size_t nativeOffset, std::int64_t raw);
+std::int64_t Encode(const Pickup& value, std::size_t nativeOffset, std::int64_t raw, std::int64_t visualNow);
 std::int64_t Decode(const Pickup& value, std::size_t nativeOffset, std::int64_t wire);
-void Bind(Pickup& value);
+void Bind(Pickup& value, std::int64_t visualNow);
 bool IsRawTime(const LawnMower& value, std::size_t nativeOffset);
 std::int64_t Encode(const LawnMower& value, std::size_t nativeOffset, std::int64_t raw);
 std::int64_t Decode(const LawnMower& value, std::size_t nativeOffset, std::int64_t wire);

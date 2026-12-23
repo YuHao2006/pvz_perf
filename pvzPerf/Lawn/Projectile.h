@@ -65,7 +65,6 @@ public:
     std::uint16_t           mFirstTorchSlot = 0;
     bool                    mOnHighGround;
 
-    bool IsDead() const;
 
     Projectile();
     Projectile(Board& board, int x, int y, BoardDrawPlacement placement, int row, ProjectileType type);
@@ -76,16 +75,16 @@ public:
     int                     LegacyPlacementOrder() const { return mDrawPlacement.LegacyOrder(); }
     void                    SetDrawPlacement(BoardDrawPlacement thePlacement);
     void                    SetFlightDrawRow(int theRow);
-    void                    Update();
+    bool                    Update();
     void                    Draw(Graphics* g);
     void                    DrawShadow(Graphics* g);
-    void                    Die();
-    void                    DoImpact(Zombie* theZombie);
-    void                    UpdateMotion();
-    void                    CheckForCollision();
+    bool                    FinishFlight();
+    bool                    DoImpact(Zombie* theZombie);
+    bool                    UpdateMotion();
+    bool                    CheckForCollision();
     [[nodiscard]] Zombie*                 FindCollisionTarget();
-    void                    UpdateLobMotion();
-    void                    CheckForHighGround();
+    bool                    UpdateLobMotion();
+    bool                    CheckForHighGround();
     bool                    CantHitHighGround();
     void                    DoSplashDamage(Zombie* theZombie);
     ProjectileDefinition&   GetProjectileDef();
@@ -136,7 +135,7 @@ public:
         const int aHeight = aRow.mH > 0 ? aRow.mH : mHeight - aRow.mH;
         return Rect(mX + aRow.mDX, mY + aRow.mDY, aWidth, aHeight);
     }
-    void                    UpdateNormalMotion();
+    bool                    UpdateNormalMotion();
     [[nodiscard]] Plant*                  FindCollisionTargetPlant();
     void                    ConvertToFireball(int theGridX);
     void                    ConvertToPea(int theGridX);

@@ -25,7 +25,7 @@ public:
     int                         mLawnMowerTime;                   //+0x24
     int                         mCrazyDaveDialogStart;            //+0x28
     bool                        mSeedChoosing;                    //+0x2C
-    ReanimationID               mZombiesWonReanimID;              //+0x30
+    ReanimationID               mZombiesWonReanimID = REANIMATIONID_NULL;              //+0x30
     bool                        mPreloaded;                       //+0x34
     bool                        mPlacedZombies;                   //+0x35
     bool                        mPlacedLawnItems;                 //+0x36

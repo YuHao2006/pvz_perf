@@ -98,22 +98,24 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                 b.AddPlant(2, 0, SEED_MELONPULT, SEED_NONE);
                 const auto collectSun = [&](PickupType type) {
                     auto* pickup = b.AddPickup(350, 200, type, PICKUP_MOTION_FROM_SKY);
-                    pickup->Collect();
+                    pickup->Collect(*b.mApp, &b);
                     return pickup;
                 };
                 auto* large = collectSun(PICKUP_LARGESUN);
-                large->Collect();
+                large->Collect(*b.mApp, &b);
                 require(b.mSunMoney == 9990 && b.AvailableSun() == 10040,
                         "Pending sun was capped, displayed early or counted twice");
                 require(b.TakeSunMoney(10040) && b.mSunMoney == -50 && !b.CanTakeSunMoney(1),
                         "Could not spend above the balance cap exactly once");
-                large->ScorePickup();
+                large->ScorePickup(*b.mApp, &b);
+                b.FreePickup(b.mPickups.IndexOf(large));
                 require(b.mSunMoney == 0 && b.AvailableSun() == 0, "Pending sun did not settle");
                 auto* smallSun = collectSun(PICKUP_SMALLSUN);
                 collectSun(PICKUP_SUN);
                 require(b.AvailableSun() == 40, "Wrong small or normal sun credit");
-                smallSun->Die();
-                smallSun->Die();
+                const auto smallSlot = b.mPickups.IndexOf(smallSun);
+                b.FreePickup(smallSlot);
+                b.FreePickup(smallSlot);
                 require(b.AvailableSun() == 25, "Cancelled sun credit was not removed exactly once");
                 b.ClearPickups();
                 require(b.AvailableSun() == 0, "Clearing pickups retained sun credit");
@@ -135,13 +137,12 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                     auto& holder = *app.mEffectSystem->mReanimationHolder;
                     std::vector<std::pair<unsigned, bool>> owners;
                     Reanimation* animation = nullptr;
-                    for (unsigned poolSlot = 0; poolSlot < holder.mReanimations.AllocationEnd(); ++poolSlot)
+                    for (unsigned poolSlot = 0; poolSlot < holder.AllocationEnd(); ++poolSlot)
                     {
-                        if (!holder.mReanimations.IsAllocated(poolSlot))
+                        if (!holder.IsAllocated(poolSlot))
                             continue;
-                        animation = &holder.mReanimations[poolSlot];
-                        if (animation->IsDead()) continue;
-                        owners.emplace_back(holder.mReanimations.DataArrayGetID(animation),
+                        animation = &holder[poolSlot];
+                        owners.emplace_back(holder.IDOf(animation),
                             holder.IsIndependent(*animation));
                     }
                     return owners;
@@ -177,9 +178,11 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                     if (!b.mPickups.IsAllocated(poolSlot))
                         continue;
                     pending = &b.mPickups[poolSlot];
-                    if (pending->IsDead()) continue;
                     if (pending->mIsBeingCollected && pending->IsSun())
-                        pending->ScorePickup();
+                    {
+                        pending->ScorePickup(*b.mApp, &b);
+                        b.FreePickup(poolSlot);
+                    }
                 }
                 require(b.mSunMoney == 0 && b.AvailableSun() == 0, "Loaded sun settled twice");
                 checkPrice(SEED_WINTERMELON);

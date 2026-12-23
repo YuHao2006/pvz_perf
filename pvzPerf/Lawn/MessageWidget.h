@@ -22,7 +22,7 @@ public:
 	long long					mDisplayDurationNs;							//+0x84
 	std::int64_t        mEndTimeNs; // INT64_MAX means an indefinite message.								//+0x88
 	MessageStyle		mMessageStyle;							//+0x8C
-	ReanimationID		mTextReanimID;		//+0x90
+	ReanimationID		mTextReanimID = REANIMATIONID_NULL;		//+0x90
 	ReanimationType		mReanimType;							//+0x290
 	long long					mSlideDurationNs;							//+0x294
 	SexyChar			mLabelNext[MAX_MESSAGE_LENGTH];			//+0x298

@@ -592,7 +592,7 @@ Reanimation* CreditScreen::PlayReanim(int aIndex)
     Reanimation* aCreditsReanim = mApp->ReanimationTryToGet(mCreditsReanimID);
     if (aCreditsReanim)
     {
-        aCreditsReanim->ReanimationDie();
+        mApp->RemoveReanimation(mCreditsReanimID);
     }
 
     if (aIndex == 1)
@@ -1244,7 +1244,11 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     const int aFrameCount = aCreditsReanim->Definition()->mTracks.frameCount - 1;
     const float aFrameFactor = 1.0f / aFrameCount;
 
-    CreditsPlayback::Update(*aCreditsReanim, visualNowNs, deltaNs);
+    if (CreditsPlayback::Update(*aCreditsReanim, visualNowNs, deltaNs))
+    {
+        mApp->ReleaseOwnedReanimation(mCreditsReanimID);
+        return;
+    }
     mApp->mEffectSystem->UpdateAt(visualNowNs, visualNowNs, visualNowNs, deltaNs, deltaNs, deltaNs);
     const auto events = aCreditsReanim->EventsThisStep();
     const double phase = static_cast<double>(events.currentNs) / aCreditsReanim->mPeriodNs;

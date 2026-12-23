@@ -273,7 +273,6 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
         }
 
         aPlant->UpdateReanim(static_cast<std::int64_t>(mBoard->mLevelTimeNs), static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-        aPlantReanim->UpdateAt(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs);
     }
 
     PlantSetLaunchCounter(aPlant, ProductionAgeNs(*aPottedPlant, mFrameTime, PlantHighOnChocolate(aPottedPlant)));
@@ -370,7 +369,6 @@ bool ZenGarden::IsZenGardenFull(bool theIncludeDroppedPresents)
         if (!board->mPickups.IsAllocated(poolSlot))
             continue;
         coin = &board->mPickups[poolSlot];
-        if (board->IsPickupDeadAt(poolSlot)) continue;
         if (Pickup::HasGift(coin->mType) && !coin->mIsBeingCollected &&
             ++occupied == GARDEN_GIFT_CAPACITY)
             return true;
@@ -1492,7 +1490,6 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
             if (!mBoard->mPickups.IsAllocated(poolSlot))
                 continue;
             aPickup = &mBoard->mPickups[poolSlot];
-            if (mBoard->IsPickupDeadAt(poolSlot)) continue;
             if (!aPickup->mIsBeingCollected && aPickup->mY == aPickup->mGroundY)
             {
                 float aWeight = Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mPosX, theStinky->mPosY);
@@ -1584,7 +1581,7 @@ void ZenGarden::StinkyWakeUp(GridItem* theStinky)
     theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_WAKING_UP;
 
     Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->Tracks()[ReanimTracks::Stinky::shell].mAttachmentID);
-    aSleepingReanim->ReanimationDie();
+    mApp->RemoveReanimation(mApp->ReanimationGetID(aSleepingReanim));
 
     gLawnApp->mPlayerInfo->mHasWokenStinky = TRUE;
 }
@@ -1779,11 +1776,10 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
         if (!mBoard->mPickups.IsAllocated(poolSlot))
             continue;
         aPickup = &mBoard->mPickups[poolSlot];
-        if (mBoard->IsPickupDeadAt(poolSlot)) continue;
         if (!aPickup->mIsBeingCollected && Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mPosX, theStinky->mPosY) < 20.0f)
         {
-            aPickup->PlayCollectSound();
-            aPickup->Collect();
+            aPickup->PlayCollectSound(*mBoard->mApp);
+            aPickup->Collect(*mBoard->mApp, mBoard);
         }
     }
 
@@ -1942,7 +1938,7 @@ void ZenGarden::ZenToolUpdate(GridItem* theZenTool)
     if (aToolReanim->mLoopCount >= aPlayTime)
     {
         DoFeedingTool(theZenTool->mPosX, theZenTool->mPosY, theZenTool->mGridItemState);
-        theZenTool->GridItemDie();
+        mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(theZenTool));
     }
 }
 
@@ -1995,8 +1991,6 @@ void ZenGarden::ZenGardenUpdate()
             if (!mBoard->mGridItems.IsAllocated(gridSlot))
                 continue;
             aGridItem = &mBoard->mGridItems[gridSlot];
-            if (mBoard->IsGridItemDeadAt(gridSlot))
-                continue;
             if (aGridItem->mGridItemType == GridItemType::GRIDITEM_ZEN_TOOL)
             {
                 ZenToolUpdate(aGridItem);
@@ -2026,8 +2020,6 @@ GridItem* ZenGarden::GetStinky()
         if (!mBoard->mGridItems.IsAllocated(gridSlot))
             continue;
         aGridItem = &mBoard->mGridItems[gridSlot];
-        if (mBoard->IsGridItemDeadAt(gridSlot))
-            continue;
         if (aGridItem->mGridItemType == GridItemType::GRIDITEM_STINKY)
         {
             return aGridItem;
@@ -2042,7 +2034,7 @@ void ZenGarden::GotoNextGarden()
     LeaveGarden();
     mBoard->ClearAdvice(AdviceType::ADVICE_NONE);
 	mApp->CrazyDaveDie();
-    mBoard->mPlants.DataArrayFreeAll();
+    mBoard->ClearPlantPool();
     mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
     mBoard->ClearPickups();
     mApp->mEffectSystem->EffectSystemFreeAll();
@@ -2626,18 +2618,16 @@ void ZenGarden::LeaveGarden()
             if (!mBoard->mGridItems.IsAllocated(gridSlot))
                 continue;
             aGridItem = &mBoard->mGridItems[gridSlot];
-            if (mBoard->IsGridItemDeadAt(gridSlot))
-                continue;
             if (aGridItem->mGridItemType == GridItemType::GRIDITEM_ZEN_TOOL)
             {
                 DoFeedingTool(aGridItem->mPosX, aGridItem->mPosY, aGridItem->mGridItemState);
-                aGridItem->GridItemDie();
+                mBoard->FreeGridItem(gridSlot);
             }
             else if (aGridItem->mGridItemType == GridItemType::GRIDITEM_STINKY)
             {
                 mApp->mPlayerInfo->mStinkyPosX = aGridItem->mPosX;
                 mApp->mPlayerInfo->mStinkyPosY = aGridItem->mPosY;
-                aGridItem->GridItemDie();
+                mBoard->FreeGridItem(gridSlot);
             }
         }
     }
@@ -2648,15 +2638,9 @@ void ZenGarden::LeaveGarden()
             if (!mBoard->mPickups.IsAllocated(poolSlot))
                 continue;
             aPickup = &mBoard->mPickups[poolSlot];
-            if (mBoard->IsPickupDeadAt(poolSlot)) continue;
             if (aPickup->mIsBeingCollected)
-            {
-                aPickup->ScorePickup();
-            }
-            else
-            {
-                aPickup->Die();
-            }
+                aPickup->ScorePickup(*mBoard->mApp, mBoard);
+            mBoard->FreePickup(poolSlot);
         }
     }
 }

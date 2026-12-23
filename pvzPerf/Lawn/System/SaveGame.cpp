@@ -165,10 +165,10 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
                         samples[particle->mSlot] = now;
     };
     Reanimation* animation = nullptr;
-    auto& animationPool = effects.mReanimationHolder->mReanimations;
-    for (unsigned poolSlot = 0; poolSlot < effects.mReanimationHolder->mReanimations.AllocationEnd(); ++poolSlot)
+    auto& animationPool = *effects.mReanimationHolder;
+    for (unsigned poolSlot = 0; poolSlot < effects.mReanimationHolder->AllocationEnd(); ++poolSlot)
     {
-        if (!effects.mReanimationHolder->mReanimations.IsAllocated(poolSlot))
+        if (!effects.mReanimationHolder->IsAllocated(poolSlot))
             continue;
         animation = &animationPool[poolSlot];
         if (animation->Definition() && animation->Tracks())
@@ -195,7 +195,7 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
     return samples;
 }
 
-// DAT64 6.7 pool: optional next generation, high water mark, live count, byte length,
+// DAT64 6.8 pool: optional next generation, high water mark, live count, byte length,
 // optional free stack, then (packed ID, payload) in slot order.
 // AttachEffect payloads contain only their live effect prefix.
 constexpr size_t EffectBytes = 4 + 1 + 9 * sizeof(float);
@@ -247,6 +247,12 @@ template<class T> constexpr size_t FreeStackBytes(unsigned used, unsigned live)
     return (used - live) * sizeof(std::uint16_t);
 }
 
+// DAT64 6.8 stores generation-tagged pickup references. Only the save stream
+// needs the tag now; a freshly written pool uses generation 1 for every card.
+template<class Pool>
+constexpr bool HasWireGeneration = Pool::TracksGenerations || std::is_same_v<typename Pool::value_type, Pickup>;
+constexpr unsigned savedPickupKey = 1u << 16;
+
 template<class Pool>
 bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsigned live, SavedOwners& owners)
 {
@@ -286,8 +292,8 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
 			return false;
 		unsigned id;
 		std::memcpy(&id, bytes.data(), 4);
-		const unsigned index = Pool::SlotOf(id);
-		if ((Pool::TracksGenerations && !(id & DATA_ARRAY_KEY_MASK)) || index < next || index >= used || (freeBytes && seen[index]))
+		const unsigned index = HasWireGeneration<Pool> ? id & DATA_ARRAY_INDEX_MASK : Pool::SlotOf(id);
+		if ((HasWireGeneration<Pool> && !(id & DATA_ARRAY_KEY_MASK)) || index < next || index >= used || (freeBytes && seen[index]))
 			return false;
 		next = index + 1;
 		bytes = bytes.subspan(4);
@@ -331,7 +337,7 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
                 if (Plant::MagnetItemCount(type))
                 {
                     const unsigned run = Dat64TimeSchema::Read(bytes, 4, 4);
-                    if (run != Plant::MagnetPool::InvalidID && (!owners.Claim(owners.magnets, run) ||
+                    if (run != UINT32_MAX && (!owners.Claim(owners.magnets, run) ||
                         owners.gold[run] != (type == SEED_GOLD_MAGNET)))
                         return false;
                 }
@@ -369,7 +375,7 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
 
 template<class Pool>
 void WritePool(SaveGameContext& context, Pool& pool, unsigned live, std::span<const std::int64_t> particleTimes,
-    std::span<const std::uint16_t> sceneSlots, const auto& slots)
+    std::span<const std::uint16_t> sceneSlots, const auto& slots, std::int64_t sampleTime)
 {
 	using T = typename Pool::value_type;
 	const size_t freeBytes = FreeStackBytes<T>(pool.AllocationEnd(), live);
@@ -397,11 +403,24 @@ void WritePool(SaveGameContext& context, Pool& pool, unsigned live, std::span<co
 	if (context.mFailed)
 		return;
 	auto* out = bytes.data() + freeBytes;
-	if constexpr (requires { pool.IsAllocated(0); })
+	if constexpr (requires { Pool::SlotCount; })
+	{
+		auto* hole = bytes.data();
+		for (unsigned slot = 0; slot < pool.AllocationEnd(); ++slot)
+		{
+			if (pool.IsAllocated(slot)) continue;
+			const auto index = static_cast<std::uint16_t>(slot);
+			std::memcpy(hole, &index, sizeof(index));
+			hole += sizeof(index);
+		}
+	}
+	else if constexpr (requires { pool.IsAllocated(0); })
 		if (freeBytes) pool.CopyFreeSlots(bytes.data());
 	const auto writeSlot = [&](unsigned poolSlot)
 	{
-		const auto id = pool.PackedID(poolSlot);
+		unsigned id = poolSlot;
+		if constexpr (Pool::TracksGenerations) id = pool.PackedID(poolSlot);
+        else if constexpr (std::is_same_v<T, Pickup>) id |= savedPickupKey;
 		std::memcpy(out, &id, 4);
 		out += 4;
 		const auto& item = pool[poolSlot];
@@ -412,7 +431,7 @@ void WritePool(SaveGameContext& context, Pool& pool, unsigned live, std::span<co
 		}
 		else
 		{
-			std::int64_t sample = 0;
+			std::int64_t sample = sampleTime;
             if constexpr (std::is_same_v<T, TodParticle>)
                 sample = particleTimes[item.mParticleEmitter->mParticleCluster->mSlot];
 			Dat64Layout<T>::Write(out, item, sample);
@@ -464,16 +483,28 @@ template<class Pool, class Slots = std::nullptr_t>
 void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nullptr,
 	Slots&& slots = nullptr, std::span<const std::int64_t> particleTimes = {})
 {
-	static_assert(Pool::MaxSize() <= DATA_ARRAY_MAX_SIZE, "DAT64 6.7 stores 16-bit slots and free stack entries");
+	if constexpr (requires { Pool::SlotCount; })
+		static_assert(Pool::SlotCount <= DATA_ARRAY_MAX_SIZE);
+	else
+		static_assert(Pool::MaxSize() <= DATA_ARRAY_MAX_SIZE, "DAT64 6.8 stores 16-bit slots and free stack entries");
 	using T = typename Pool::value_type;
 	if (context.mFailed)
 		return;
-	unsigned nextKey = pool.NextKey();
+	unsigned nextKey = 0;
 	unsigned used = pool.AllocationEnd();
 	unsigned live = pool.Size();
 	if constexpr (std::is_same_v<T, TodParticle>)
 		live = static_cast<unsigned>(slots.size());
-	if constexpr (Pool::TracksGenerations) context.SyncUint(nextKey);
+	if constexpr (Pool::TracksGenerations)
+	{
+		nextKey = pool.NextKey();
+        context.SyncUint(nextKey);
+    }
+    else if constexpr (std::is_same_v<T, Pickup>)
+    {
+        nextKey = 2;
+        context.SyncUint(nextKey);
+	}
 	context.SyncUint(used);
 	context.SyncUint(live);
 	if (!context.mReading)
@@ -481,7 +512,10 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 		std::span<const std::uint16_t> sceneSlots;
 		if constexpr (std::is_same_v<T, Reanimation>)
 			sceneSlots = board->mApp->mEffectSystem->mReanimationHolder->IndependentSlots();
-		WritePool(context, pool, live, particleTimes, sceneSlots, slots);
+		std::int64_t sampleTime = 0;
+        if constexpr (std::is_same_v<T, Pickup>)
+            sampleTime = board->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+        WritePool(context, pool, live, particleTimes, sceneSlots, slots, sampleTime);
 		return;
 	}
 
@@ -495,7 +529,8 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 	}
 	const auto* in = context.mBuffer.GetDataPtr() + context.mBuffer.mReadBitPos / 8;
 	context.mBuffer.mReadBitPos += length * 8;
-	pool.BeginLoad(used, nextKey);
+	if constexpr (!requires { Pool::SlotCount; })
+		pool.BeginLoad(used, nextKey);
 	if constexpr (std::is_same_v<T, AttachEffect> || std::is_same_v<T, TodParticle>)
 		slots.clear();
 	const size_t freeBytes = FreeStackBytes<T>(used, live);
@@ -535,6 +570,45 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 			in += AttachmentBytes(head->mNumEffects);
 		}
 	}
+	else if constexpr (requires { Pool::SlotCount; })
+	{
+		// Free order is implicit. Only live records need construction.
+		in += freeBytes;
+		for (unsigned i = 0; i < live; ++i)
+		{
+			unsigned id;
+			std::memcpy(&id, in, sizeof(id));
+			in += sizeof(id);
+			if constexpr (std::is_same_v<T, Pickup>)
+            {
+                slots[id & DATA_ARRAY_INDEX_MASK] = static_cast<std::uint16_t>(id >> 16);
+                id &= DATA_ARRAY_INDEX_MASK;
+            }
+            const auto slot = pool.RestoreAt(id);
+			if (slot == Pool::InvalidID)
+			{
+				context.mFailed = true;
+				return;
+			}
+			if constexpr (std::is_same_v<T, GridItem> || std::is_same_v<T, Pickup>)
+				ReadSaveRecord(pool[slot], in, board);
+			else
+				Dat64Layout<T>::Read(pool[slot], in);
+			in += Dat64Layout<T>::Size();
+		}
+		if constexpr (std::is_same_v<T, Reanimation>)
+		{
+			const auto* end = context.mBuffer.GetDataPtr() + context.mBuffer.mReadBitPos / 8;
+			while (in < end)
+			{
+				std::uint16_t slot;
+				std::memcpy(&slot, in, sizeof(slot));
+				in += sizeof(slot);
+				if (!board->mApp->mEffectSystem->mReanimationHolder->InsertIndependent(static_cast<ReanimationID>(slot)))
+					throw std::runtime_error("Invalid animation in scene index");
+			}
+		}
+	}
 	else
 	{
 		pool.RestoreFreeSlots(in, used - live);
@@ -547,26 +621,13 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 				std::memcpy(&id, in, 4);
 				in += 4;
 				T* item = pool.DataArrayPrepareItemForLoad(Pool::SlotOf(id), id);
-				if constexpr (std::is_same_v<T, Zombie> || std::is_same_v<T, Plant> ||
-                                   std::is_same_v<T, Pickup> || std::is_same_v<T, GridItem>)
+				if constexpr (std::is_same_v<T, Zombie> || std::is_same_v<T, Plant>)
                     ReadSaveRecord(*item, in, board);
 				else
 					Dat64Layout<T>::Read(*item, in);
 				in += Dat64Layout<T>::Size();
 			}
-			if constexpr (std::is_same_v<T, Reanimation>)
-			{
-				auto& holder = *board->mApp->mEffectSystem->mReanimationHolder;
-				const auto* end = context.mBuffer.GetDataPtr() + context.mBuffer.mReadBitPos / 8;
-				while (in < end)
-				{
-					std::uint16_t slot;
-					std::memcpy(&slot, in, sizeof(slot));
-					in += sizeof(slot);
-					if (!holder.InsertIndependent(static_cast<ReanimationID>(pool.PackedID(slot))))
-						throw std::runtime_error("Invalid animation in scene index");
-				}
-			}
+
 		}
 		catch (...)
 		{
@@ -983,6 +1044,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 	// Pointer-free records deliberately clear process-local owners. Rebind
 	// them before ANY read exit, including a later bad field or exception,
 	// so normal Board/Zombie cleanup never sees a half-restored null owner.
+    std::array<std::uint16_t, PICKUP_POOL_CAPACITY> pickupKeys;
     bool clocksRestored = false;
 	struct RuntimeBindings
 	{
@@ -995,12 +1057,10 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 	if (theContext.mReading)
 	{
 		theBoard->mApp->mEffectSystem->mAttachmentHolder->FreeAll();
-		theBoard->mZombies.ClearPending();
-		theBoard->mPlants.ClearPending();
-		theBoard->mPickups.ClearPending();
-		theBoard->mProjectiles.ClearPending();
-		theBoard->mLawnMowers.ClearPending();
-		theBoard->mGridItems.ClearPending();
+		theBoard->ClearZombiePool();
+		theBoard->ClearProjectiles();
+		theBoard->ClearLawnMowers();
+		theBoard->ClearGridItems();
 	}
 
 	{
@@ -1019,7 +1079,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         if (theContext.mFailed) return;
         if (theContext.mReading)
         {
-            theBoard->mPlants.DataArrayFreeAll();
+            theBoard->ClearPlantPool();
             theBoard->ClearPickups();
         }
         auto& magnets = theBoard->mMagnetItems;
@@ -1033,14 +1093,22 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         }
         else
         {
-            OrderedSlotIndex<Plant::MagnetCapacity> heads;
+            MagnetHeads heads{};
             for (unsigned slot = 0; slot < theBoard->mPlants.AllocationEnd(); ++slot)
             {
                 if (!theBoard->mPlants.IsAllocated(slot))
                     continue;
                 const auto& plant = theBoard->mPlants[slot];
-                if (Plant::MagnetItemCount(plant.mSeedType) && plant.mMagnet.runID != magnets.InvalidID)
-                    heads.set(plant.mMagnet.runID, true);
+                const auto count = Plant::MagnetItemCount(plant.mSeedType);
+                if (!count || plant.mMagnet.runID == magnets.InvalidID)
+                    continue;
+                const auto head = plant.mMagnet.runID;
+                if (head >= magnets.AllocationEnd() || heads[head])
+                {
+                    theContext.mFailed = true;
+                    return;
+                }
+                heads[head] = static_cast<std::uint8_t>(count);
             }
             auto block = SyncRecordBlock(theContext, MagnetBlockSize(magnets, heads));
             if (theContext.mFailed) return;
@@ -1066,7 +1134,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         }
         SyncDat64DataArray(theContext, theBoard->mGiftPlants);
 		SyncDat64DataArray(theContext, theBoard->mProjectiles);
-		SyncDat64DataArray(theContext, theBoard->mPickups, theBoard);
+		SyncDat64DataArray(theContext, theBoard->mPickups, theBoard, pickupKeys);
 		SyncDat64DataArray(theContext, theBoard->mLawnMowers);
 		SyncDat64DataArray(theContext, theBoard->mGridItems, theBoard);
         if (theContext.mFailed) return;
@@ -1092,10 +1160,9 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 		auto& animations = *theBoard->mApp->mEffectSystem->mReanimationHolder;
 		if (theContext.mReading)
 		{
-			animations.mReanimations.DataArrayFreeAll();
-			animations.ClearIndexes();
+			animations.ReleaseAll();
 		}
-		SyncDat64DataArray(theContext, animations.mReanimations, theBoard);
+		SyncDat64DataArray(theContext, animations.SaveSlots(), theBoard);
 		SyncDat64DataArray(theContext, theBoard->mApp->mEffectSystem->mAttachmentHolder->mAttachments, nullptr, theBoard->mApp->mEffectSystem->mAttachmentHolder->mAttachmentSlots);
         for (auto& boss : theBoard->mZomBossStates)
             if (boss.boardSlotInUse)
@@ -1108,10 +1175,10 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 
 	{
 		Reanimation* aReanimation = nullptr;
-		auto& animationPool = theBoard->mApp->mEffectSystem->mReanimationHolder->mReanimations;
-		for (unsigned poolSlot = 0; poolSlot < theBoard->mApp->mEffectSystem->mReanimationHolder->mReanimations.AllocationEnd(); ++poolSlot)
+		auto& animationPool = *theBoard->mApp->mEffectSystem->mReanimationHolder;
+		for (unsigned poolSlot = 0; poolSlot < theBoard->mApp->mEffectSystem->mReanimationHolder->AllocationEnd(); ++poolSlot)
 		{
-			if (!theBoard->mApp->mEffectSystem->mReanimationHolder->mReanimations.IsAllocated(poolSlot))
+			if (!theBoard->mApp->mEffectSystem->mReanimationHolder->IsAllocated(poolSlot))
 				continue;
 			aReanimation = &animationPool[poolSlot];
 			SyncReanimation(theBoard, aReanimation, theContext);
@@ -1125,7 +1192,31 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 	// 就定时重启"——根因已修于死亡回收，污染存档经一次性装载清创完毕）
 
 	{
-		SyncDat64Object(theContext, *theBoard->mCursorObject);
+		auto& cursor = *theBoard->mCursorObject;
+        if (theContext.mReading)
+        {
+            SyncDat64Object(theContext, cursor);
+            if (theContext.mFailed) return;
+            if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP)
+            {
+                const unsigned slot = cursor.mPickupID & DATA_ARRAY_INDEX_MASK;
+                const auto* card = theBoard->PickupAtSlot(slot);
+                if (!card || card->mType != PICKUP_USABLE_SEED_PACKET || pickupKeys[slot] != (cursor.mPickupID >> 16))
+                {
+                    theContext.mFailed = true;
+                    return;
+                }
+                cursor.mPickupID = static_cast<PickupID>(slot);
+            }
+            else
+                cursor.mPickupID = PICKUPID_NULL;
+        }
+        else
+        {
+            auto savedCursor = cursor;
+            savedCursor.mPickupID = static_cast<PickupID>(cursor.mPickupID == PICKUPID_NULL ? 0u : savedPickupKey | cursor.mPickupID);
+            SyncDat64Object(theContext, savedCursor);
+        }
 		SyncDat64Object(theContext, *theBoard->mCursorPreview);
 		SyncDat64Object(theContext, *theBoard->mAdvice);
 		SyncDat64Object(theContext, *theBoard->mSeedBank);
@@ -1213,9 +1304,7 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 			if (!theBoard->mPickups.IsAllocated(poolSlot))
 				continue;
 			aPickup = &theBoard->mPickups[poolSlot];
-			aPickup->mApp = theBoard->mApp;
-			aPickup->mBoard = theBoard;
-			SaveClockProjection::Bind(*aPickup);
+			SaveClockProjection::Bind(*aPickup, theBoard->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 		}
 	}
 	{
@@ -1230,18 +1319,6 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 			SaveClockProjection::Bind(*aLawnMower);
 		}
 	}
-	{
-		GridItem* aGridItem = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < theBoard->mGridItems.AllocationEnd(); ++poolSlot)
-		{
-			if (!theBoard->mGridItems.IsAllocated(poolSlot))
-				continue;
-			aGridItem = &theBoard->mGridItems[poolSlot];
-			aGridItem->mApp = theBoard->mApp;
-			aGridItem->mBoard = theBoard;
-		}
-	}
-
 	theBoard->mAdvice->mApp = theBoard->mApp;
 	if (theBoard->mAdvice->mEndTimeNs)
 		SaveClockProjection::Bind(*theBoard->mAdvice);
@@ -1280,7 +1357,7 @@ bool ValidateNextDat64Pool(const LegacyByte* thePayload, size_t thePayloadSize,
     size_t& theOffset, DataArrayKind kind, DataArrayKind& theFailedPool, SavedOwners& owners)
 {
     theFailedPool = kind;
-    constexpr size_t keyBytes = Pool::TracksGenerations ? 4 : 0;
+    constexpr size_t keyBytes = HasWireGeneration<Pool> ? 4 : 0;
     constexpr size_t headerBytes = keyBytes + 12;
     if (theOffset > thePayloadSize || thePayloadSize - theOffset < headerBytes)
         return false;
@@ -1290,7 +1367,7 @@ bool ValidateNextDat64Pool(const LegacyByte* thePayload, size_t thePayloadSize,
         std::memcpy(&value, thePayload + theOffset + relativeOffset, sizeof(value));
         return value;
     };
-    if constexpr (Pool::TracksGenerations)
+    if constexpr (HasWireGeneration<Pool>)
     {
         const auto nextKey = readWord(0);
         if (!nextKey || nextKey > UINT16_MAX) return false;
@@ -1351,7 +1428,7 @@ bool ValidateDat64PoolHeaders(const LegacyByte* thePayload, size_t thePayloadSiz
         Check(theBoard.mLawnMowers, DataArrayKind::LawnMowers) && Check(theBoard.mGridItems, DataArrayKind::GridItems) &&
         Check(effects.mParticleHolder->mParticles, DataArrayKind::Particles) &&
         CheckBlock(DataArrayKind::ParticleEmitters, ReadEmitterBlocks) &&
-        Check(effects.mReanimationHolder->mReanimations, DataArrayKind::Reanimations) &&
+        Check(effects.mReanimationHolder->SaveSlots(), DataArrayKind::Reanimations) &&
         Check(effects.mAttachmentHolder->mAttachments, DataArrayKind::Attachments) &&
         (!owners.bosses || (thePayloadSize - anOffset >= 4 + PoolRecordBytes<Zombie::ZomBossState> &&
             Dat64TimeSchema::Read({thePayload + anOffset, thePayloadSize - anOffset}, 0, 4) ==

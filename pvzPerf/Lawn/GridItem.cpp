@@ -25,50 +25,35 @@ void GridItem::ResetTypeState(GridItemType type)
 {
     mGridItemType = type;
     if (type == GRIDITEM_PORTAL_CIRCLE || type == GRIDITEM_PORTAL_SQUARE)
-        mPartnerPortalID = UINT32_MAX;
-    else if (type == GRIDITEM_STINKY)
-    {
-        if (!mApp || !mApp->mZenGarden)
-            throw std::logic_error("Missing garden for Stinky");
-        mTrail = &mApp->mZenGarden->mSnailTrail;
-        *mTrail = {};
-    }
+        mPartnerPortalID = UINT16_MAX;
     else
         mPot = {ZOMBIE_INVALID, SEED_NONE, SCARYPOT_NONE, 0};
 }
 
 //0x44CFA0
-GridItem::GridItem() : mApp(static_cast<LawnApp*>(gSexyAppBase)), mBoard(mApp->mBoard)
-{
-}
+GridItem::GridItem() = default;
 
 GridItem::GridItem(Board& board, GridItemType type, int x, int y)
-    : mApp(board.mApp), mBoard(&board), mGridX(x), mGridY(y)
+    : mGridX(x), mGridY(y)
 {
+    if (type == GRIDITEM_STINKY)
+    {
+        if (!board.mApp->mZenGarden)
+            throw std::logic_error("Missing garden for Stinky");
+        board.mApp->mZenGarden->mSnailTrail = {};
+    }
     ResetTypeState(type);
 }
 
 //0x44D000
-void GridItem::GridItemDie()
+void GridItem::ReleaseEffects(LawnApp& app)
 {
-    if (mBoard)
-        mBoard->mGridItems.MarkDead(mBoard->mGridItems.TryGetID(this));
-    
-    Reanimation* aGridItemReanim = mApp->ReanimationTryToGet(mGridItemReanimID);
-    if (aGridItemReanim)
-    {
-        aGridItemReanim->ReanimationDie();
-        mGridItemReanimID = ReanimationID::REANIMATIONID_NULL;
-    }
-
-    TodParticleCluster* aGridItemParticle = mApp->ParticleTryToGet(mGridItemParticleID);
-    if (aGridItemParticle)
-    {
-        aGridItemParticle->ParticleClusterDie();
-    }
+    app.ReleaseOwnedReanimation(mGridItemReanimID);
+    if (auto* particle = app.ParticleTryToGet(mGridItemParticleID))
+        particle->ParticleClusterDie();
+    mGridItemParticleID = PARTICLECLUSTERID_NULL;
 }
 
-//0x44D070
 void GridItem::DrawChocolateHint(Graphics* g)
 {
     g->DrawImage(IMAGE_PLANTSPEECHBUBBLE, mPosX + 50.0f, mPosY - 36.0f);
@@ -76,46 +61,46 @@ void GridItem::DrawChocolateHint(Graphics* g)
 }
 
 //0x44D140
-void GridItem::DrawGridItem(Graphics* g)
+void GridItem::DrawGridItem(Board& board, Graphics* g)
 {
     // 原版 switch 保留（对拍 2026-10-03：成员函数指针表 +14~19% 回归——
     // 双重间接调用且阻断内联，13 case 直接调用可被内联折叠；间接调用惩罚
     // 边界又一实证，见账本裁剪函数行）。
     switch (mGridItemType)
     {
-    case GridItemType::GRIDITEM_GRAVESTONE:         DrawGraveStone(g);                              break;
-    case GridItemType::GRIDITEM_CRATER:             DrawCrater(g);                                  break;
-    case GridItemType::GRIDITEM_LADDER:             DrawLadder(g);                                  break;
+    case GridItemType::GRIDITEM_GRAVESTONE:         DrawGraveStone(board, g);                              break;
+    case GridItemType::GRIDITEM_CRATER:             DrawCrater(board, g);                                  break;
+    case GridItemType::GRIDITEM_LADDER:             DrawLadder(board, g);                                  break;
     case GridItemType::GRIDITEM_PORTAL_CIRCLE:                                                      break;
     case GridItemType::GRIDITEM_PORTAL_SQUARE:                                                      break;
     case GridItemType::GRIDITEM_ZEN_TOOL:                                                           break;
     case GridItemType::GRIDITEM_RAKE:                                                               break;
     case GridItemType::GRIDITEM_BRAIN:              g->DrawImageF(IMAGE_BRAIN, mPosX, mPosY);       break;
-    case GridItemType::GRIDITEM_SCARY_POT:          DrawScaryPot(g);                                break;
+    case GridItemType::GRIDITEM_SCARY_POT:          DrawScaryPot(board, g);                                break;
     // 1073 004503F0 has no squirrel sprite draw; keep the gameplay object invisible.
     case GridItemType::GRIDITEM_SQUIRREL:                                                          break;
-    case GridItemType::GRIDITEM_STINKY:             DrawStinky(g);                                  break;
-    case GridItemType::GRIDITEM_IZOMBIE_BRAIN:      DrawIZombieBrain(g);                            break;
+    case GridItemType::GRIDITEM_STINKY:             DrawStinky(board, g);                                  break;
+    case GridItemType::GRIDITEM_IZOMBIE_BRAIN:      DrawIZombieBrain(board, g);                            break;
     default:                                        TOD_ASSERT(false);                                   break;
     }
 
-    Reanimation* aGridItemReanim = mApp->ReanimationTryToGet(mGridItemReanimID);
+    Reanimation* aGridItemReanim = board.mApp->ReanimationTryToGet(mGridItemReanimID);
     if (aGridItemReanim && mGridItemType != GridItemType::GRIDITEM_SCARY_POT)
     {
         aGridItemReanim->Draw(g);
     }
 
-    TodParticleCluster* aGridItemParticle = mApp->ParticleTryToGet(mGridItemParticleID);
+    TodParticleCluster* aGridItemParticle = board.mApp->ParticleTryToGet(mGridItemParticleID);
     if (aGridItemParticle)
     {
-        aGridItemParticle->Draw(g, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+        aGridItemParticle->Draw(g, static_cast<std::int64_t>(board.mLevelTimeNs));
     }
 }
 
 //0x44D250
-void GridItem::DrawIZombieBrain(Graphics* g)
+void GridItem::DrawIZombieBrain(Board& board, Graphics* g)
 {
-    const auto nowNs=static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+    const auto nowNs=static_cast<std::int64_t>(board.mLevelTimeNs);
     const auto transparencyNs=mTransparencyIncreasing
         ? std::clamp<std::int64_t>(nowNs-mTransparencyTimeNs,0,500'000'000)
         : std::max<std::int64_t>(0,mTransparencyTimeNs-nowNs);
@@ -125,9 +110,9 @@ void GridItem::DrawIZombieBrain(Graphics* g)
         return;
     }
 
-    if (mBoard->mAdvice->mEndTimeNs > static_cast<std::int64_t>(mBoard->mLevelTimeNs) && mBoard->mHelpIndex == AdviceType::ADVICE_I_ZOMBIE_EAT_ALL_BRAINS)
+    if (board.mAdvice->mEndTimeNs > static_cast<std::int64_t>(board.mLevelTimeNs) && board.mHelpIndex == AdviceType::ADVICE_I_ZOMBIE_EAT_ALL_BRAINS)
     {
-        Color aFlashingColor = GetFlashingColorNs(mBoard->mLevelTimeNs, 750'000'000);
+        Color aFlashingColor = GetFlashingColorNs(board.mLevelTimeNs, 750'000'000);
         g->mColorizeImages = true;
         g->mColor = aFlashingColor;
     }
@@ -148,16 +133,16 @@ void GridItem::DrawIZombieBrain(Graphics* g)
 
 //0x44D3A0
 // GOTY @Patoke: 0x450673
-void GridItem::DrawGraveStone(Graphics* g)
+void GridItem::DrawGraveStone(Board& board, Graphics* g)
 {
-    const auto ageNs=static_cast<std::int64_t>(mBoard->mLevelTimeNs)-mStateStartTimeNs;
+    const auto ageNs=static_cast<std::int64_t>(board.mLevelTimeNs)-mStateStartTimeNs;
     if (ageNs <= 0)
         return;
 
     int aHeightPosition = TodAnimateCurveNs(0, 1'000'000'000, ageNs, 1000, 0, Curves::EaseInOut);
-    int aGridCelLook = mBoard->mGridCelLook[mGridX][mGridY];
-    int aGridCelOffsetX = mBoard->mGridCelOffset[mGridX][mGridY][0];
-    int aGridCelOffsetY = mBoard->mGridCelOffset[mGridX][mGridY][1];
+    int aGridCelLook = board.mGridCelLook[mGridX][mGridY];
+    int aGridCelOffsetX = board.mGridCelOffset[mGridX][mGridY][0];
+    int aGridCelOffsetY = board.mGridCelOffset[mGridX][mGridY][1];
     constexpr int aCelWidth = 86;
     constexpr int aCelHeight = 91;
     int aGraveCol = aGridCelLook % 5;
@@ -179,24 +164,24 @@ void GridItem::DrawGraveStone(Graphics* g)
     int aExtraBottomClip = TodAnimateCurve(0, 50, aHeightPosition, 0, 14, Curves::EaseInOut);
     int aVisibleHeightDirt = TodAnimateCurve(500, 1000, aHeightPosition, aCelHeight, 0, Curves::EaseInOut);
     int aExtraTopClip = 0;
-    Plant* aPlant = mBoard->GetTopPlantAt(mGridX, mGridY, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
+    Plant* aPlant = board.GetTopPlantAt(mGridX, mGridY, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
     if (aPlant && aPlant->mState == PlantState::STATE_GRAVEBUSTER_EATING)
     {
-        aExtraTopClip = TodAnimateCurveNs(4'000'000'000LL, 0, aPlant->mStateCountdown.Remaining(mBoard->mLevelTimeNs), 10.0f, 40.0f, Curves::Linear);
+        aExtraTopClip = TodAnimateCurveNs(4'000'000'000LL, 0, aPlant->mStateCountdown.Remaining(board.mLevelTimeNs), 10.0f, 40.0f, Curves::Linear);
     }
 
     Rect aSrcRect(aCelWidth * aGraveCol, aCelHeight * aGraveRow + aExtraTopClip, aCelWidth, aVisibleHeight - aExtraBottomClip - aExtraTopClip);
     Rect aSrcRectDirt(aCelWidth * aGraveCol, aCelHeight * aGraveRow, aCelWidth, aVisibleHeightDirt);
-    int x = mBoard->GridToPixelX(mGridX, mGridY) + aGridCelOffsetX - 4;
-    int y = mBoard->GridToPixelY(mGridX, mGridY) + aCelHeight + aGridCelOffsetY - 9;
+    int x = board.GridToPixelX(mGridX, mGridY) + aGridCelOffsetX - 4;
+    int y = board.GridToPixelY(mGridX, mGridY) + aCelHeight + aGridCelOffsetY - 9;
     g->DrawImage(IMAGE_TOMBSTONES, x, y - aVisibleHeight + aExtraTopClip, aSrcRect);
     g->DrawImage(IMAGE_TOMBSTONE_MOUNDS, x, y - aVisibleHeightDirt, aSrcRectDirt);
 }
 
 //0x44D690
-void GridItem::DrawStinky(Graphics* g)
+void GridItem::DrawStinky(Board& board, Graphics* g)
 {
-    Reanimation* aStinkyReanim = mApp->ReanimationGet(mGridItemReanimID);
+    Reanimation* aStinkyReanim = board.mApp->ReanimationGet(mGridItemReanimID);
     const auto aOriginalFrame = aStinkyReanim->mCurrentFrame;
     const auto aOriginalStart = aStinkyReanim->mStartTimeNs;
     const auto aOriginalAge = aStinkyReanim->mFrameAgeNs;
@@ -204,12 +189,13 @@ void GridItem::DrawStinky(Graphics* g)
     const float aOriginalTransX = g->mTransX;
     const float aOriginalTransY = g->mTransY;
 
-    TOD_ASSERT(mTrail->count <= NUM_MOTION_TRAIL_FRAMES);
-    for (int i = mTrail->count - 1; i >= 0; i--)
+    const auto& trail = board.mApp->mZenGarden->mSnailTrail;
+    TOD_ASSERT(trail.count <= NUM_MOTION_TRAIL_FRAMES);
+    for (int i = trail.count - 1; i >= 0; i--)
     {
         if (i % 2)
         {
-            const MotionTrailFrame& aFrame = mTrail->At(i);
+            const MotionTrailFrame& aFrame = trail.At(i);
             float aDiffX = aFrame.mPosX - mPosX;
             float aDiffY = aFrame.mPosY - mPosY;
 
@@ -251,11 +237,11 @@ void GridItem::DrawStinky(Graphics* g)
 
 //0x44D860
 // GOTY @Patoke: 0x450B39
-void GridItem::DrawCrater(Graphics* g)
+void GridItem::DrawCrater(Board& board, Graphics* g)
 {
-    const auto remainingNs=std::max<std::int64_t>(0,mStateEndTimeNs-static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-    float aXPos = mBoard->GridToPixelX(mGridX, mGridY) - 8.0f;
-    float aYPos = mBoard->GridToPixelY(mGridX, mGridY) + 40.0f;
+    const auto remainingNs=std::max<std::int64_t>(0,mStateEndTimeNs-static_cast<std::int64_t>(board.mLevelTimeNs));
+    float aXPos = board.GridToPixelX(mGridX, mGridY) - 8.0f;
+    float aYPos = board.GridToPixelY(mGridX, mGridY) + 40.0f;
     if (remainingNs < 250'000'000)
     {
         int anAlpha = TodAnimateCurveNs(250'000'000, 0, remainingNs, 255, 0, Curves::Linear);
@@ -267,9 +253,9 @@ void GridItem::DrawCrater(Graphics* g)
     Image* aImage = IMAGE_CRATER;
     Rect aSource(0, 0, 90, 61);
 
-    if (mBoard->IsPoolSquare(mGridX, mGridY))
+    if (board.IsPoolSquare(mGridX, mGridY))
     {
-        if (mBoard->StageIsNight())
+        if (board.StageIsNight())
         {
             aImage = IMAGE_CRATER_WATER_NIGHT;
         }
@@ -286,11 +272,11 @@ void GridItem::DrawCrater(Graphics* g)
 
 		constexpr std::uint64_t CRATER_WAVE_PERIOD_NS = 2'000'000'000;
         float aPos = mGridY * PI + mGridX * PI * 0.25f;
-		float aTime = static_cast<float>(double(mBoard->mLevelTimeNs % CRATER_WAVE_PERIOD_NS) /
+		float aTime = static_cast<float>(double(board.mLevelTimeNs % CRATER_WAVE_PERIOD_NS) /
 			CRATER_WAVE_PERIOD_NS) * PI * 2.0f;
         aYPos += sin(aPos + aTime) * 2.0f;
     }
-    else if (mBoard->StageHasRoof())
+    else if (board.StageHasRoof())
     {
         if (mGridX < 5)
         {
@@ -312,7 +298,7 @@ void GridItem::DrawCrater(Graphics* g)
             aSource.mX = 75;
         }
     }
-    else if (mBoard->StageIsNight())
+    else if (board.StageIsNight())
     {
         aSource.mX = 90;
         if (fading)
@@ -330,17 +316,17 @@ void GridItem::DrawCrater(Graphics* g)
 }
 
 //0x44DB00
-void GridItem::DrawScaryPot(Graphics* g)
+void GridItem::DrawScaryPot(Board& board, Graphics* g)
 {
-    const auto nowNs=static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+    const auto nowNs=static_cast<std::int64_t>(board.mLevelTimeNs);
     const auto transparencyNs=mTransparencyIncreasing
         ? std::clamp<std::int64_t>(nowNs-mTransparencyTimeNs,0,500'000'000)
         : std::max<std::int64_t>(0,mTransparencyTimeNs-nowNs);
     int aImageCol = (int)mGridItemState - (int)GridItemState::GRIDITEM_STATE_SCARY_POT_QUESTION;
     TOD_ASSERT(aImageCol >= 0 && aImageCol < 3);
 
-    int aXPos = mBoard->GridToPixelX(mGridX, mGridY) - 5;
-    int aYPos = mBoard->GridToPixelY(mGridX, mGridY) - 15;
+    int aXPos = board.GridToPixelX(mGridX, mGridY) - 5;
+    int aYPos = board.GridToPixelY(mGridX, mGridY) - 15;
     ReanimSprites::PlantShadow2.DrawCenterScaled(g, aXPos - 5.0f, aYPos + 72.0f, 1.3f, 1.3f);
 
     if (transparencyNs > 0)
@@ -374,11 +360,11 @@ void GridItem::DrawScaryPot(Graphics* g)
                 aOffsetX += 9.0f;
                 aOffsetY += 7.0f;
             }
-            mApp->mReanimatorCache->DrawCachedZombie(&aInsideGraphics, aXPos + aOffsetX, aYPos + aOffsetY, mPot.zombie);
+            board.mApp->mReanimatorCache->DrawCachedZombie(&aInsideGraphics, aXPos + aOffsetX, aYPos + aOffsetY, mPot.zombie);
         }
         else if (mPot.type == ScaryPotType::SCARYPOT_SUN)
         {
-            Reanimation* sun = mApp->ReanimationTryToGet(mGridItemReanimID);
+            Reanimation* sun = board.mApp->ReanimationTryToGet(mGridItemReanimID);
             for (int i = 0; sun && i < mPot.sunCount; i++)
             {
                 float aOffsetX = 42.0f;
@@ -419,10 +405,10 @@ void GridItem::DrawScaryPot(Graphics* g)
 }
 
 //0x44DFD0
-void GridItem::DrawLadder(Graphics* g)
+void GridItem::DrawLadder(Board& board, Graphics* g)
 {
-    int aXPos = mBoard->GridToPixelX(mGridX, mGridY);
-    int aYPos = mBoard->GridToPixelY(mGridX, mGridY);
+    int aXPos = board.GridToPixelX(mGridX, mGridY);
+    int aYPos = board.GridToPixelY(mGridX, mGridY);
     const Sexy::TextureSource texture{MagnetAtlas::Texture, 0};
     constexpr auto sprite = size_t(MagnetAtlas::Sprite::REANIM_ZOMBIE_LADDER_5);
     const auto& crop = MagnetAtlas::Crops[sprite];
@@ -431,29 +417,29 @@ void GridItem::DrawLadder(Graphics* g)
 }
 
 /*
-void GridItem::DrawSquirrel(Graphics* g)
+void GridItem::DrawSquirrel(Board& board, Graphics* g)
 {
-    int aXPos = mBoard->GridToPixelX(mGridX, mGridY);
-    int aYPos = mBoard->GridToPixelY(mGridX, mGridY);
+    int aXPos = board.GridToPixelX(mGridX, mGridY);
+    int aYPos = board.GridToPixelY(mGridX, mGridY);
     if (mGridItemState == GridItemState::GRIDITEM_STATE_SQUIRREL_PEEKING)
     {
-        aYPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(mBoard->mLevelTimeNs), 0, -40, Curves::BounceSlowMiddle);
+        aYPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(board.mLevelTimeNs), 0, -40, Curves::BounceSlowMiddle);
     }
     else if (mGridItemState == GridItemState::GRIDITEM_STATE_SQUIRREL_RUNNING_UP)
     {
-        aYPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(mBoard->mLevelTimeNs), 100, 0, Curves::EaseIn);
+        aYPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(board.mLevelTimeNs), 100, 0, Curves::EaseIn);
     }
     else if (mGridItemState == GridItemState::GRIDITEM_STATE_SQUIRREL_RUNNING_DOWN)
     {
-        aYPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(mBoard->mLevelTimeNs), -100, 0, Curves::EaseIn);
+        aYPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(board.mLevelTimeNs), -100, 0, Curves::EaseIn);
     }
     else if (mGridItemState == GridItemState::GRIDITEM_STATE_SQUIRREL_RUNNING_LEFT)
     {
-        aXPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(mBoard->mLevelTimeNs), 80, 0, Curves::EaseIn);
+        aXPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(board.mLevelTimeNs), 80, 0, Curves::EaseIn);
     }
     else if (mGridItemState == GridItemState::GRIDITEM_STATE_SQUIRREL_RUNNING_RIGHT)
     {
-        aXPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(mBoard->mLevelTimeNs), -80, 0, Curves::EaseIn);
+        aXPos += TodAnimateCurveNs(500'000'000, 0, mStateEndTimeNs-static_cast<std::int64_t>(board.mLevelTimeNs), -80, 0, Curves::EaseIn);
     }
 
     // @Patoke: assets, removed, perhaps add back?
@@ -462,22 +448,22 @@ void GridItem::DrawSquirrel(Graphics* g)
 */
 
 //0x44E090
-void GridItem::AddGraveStoneParticles()
+void GridItem::AddGraveStoneParticles(Board& board)
 {
-    int aXOffset = mBoard->mGridCelOffset[mGridX][mGridY][0];
-    int aYOffset = mBoard->mGridCelOffset[mGridX][mGridY][1];
-    int aXPos = mBoard->GridToPixelX(mGridX, mGridY) + 14 + aXOffset;
-    int aYPos = mBoard->GridToPixelY(mGridX, mGridY) + 78 + aYOffset;
-    mApp->AddTodParticle(aXPos, aYPos, BoardDrawPlacement::LawnRow(mGridY, LawnApproachPosition::kGraveRise), ParticleEffect::PARTICLE_GRAVE_STONE_RISE, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-    mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
+    int aXOffset = board.mGridCelOffset[mGridX][mGridY][0];
+    int aYOffset = board.mGridCelOffset[mGridX][mGridY][1];
+    int aXPos = board.GridToPixelX(mGridX, mGridY) + 14 + aXOffset;
+    int aYPos = board.GridToPixelY(mGridX, mGridY) + 78 + aYOffset;
+    board.mApp->AddTodParticle(aXPos, aYPos, BoardDrawPlacement::LawnRow(mGridY, LawnApproachPosition::kGraveRise), ParticleEffect::PARTICLE_GRAVE_STONE_RISE, static_cast<std::int64_t>(board.mLevelTimeNs));
+    board.mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
 }
 
 //0x44E1B0
-void GridItem::OpenPortal()
+void GridItem::OpenPortal(Board& board)
 {
     float aXPos = mGridX * 80.0f - 6.0f;
-    float aYPos = mBoard->GridToPixelY(0, mGridY) - 65.0f;
-    Reanimation* aPortalReanim = mApp->ReanimationTryToGet(mGridItemReanimID);
+    float aYPos = board.GridToPixelY(0, mGridY) - 65.0f;
+    Reanimation* aPortalReanim = board.mApp->ReanimationTryToGet(mGridItemReanimID);
     if (aPortalReanim == nullptr)
     {
         ReanimationType aReanimType = ReanimationType::REANIM_PORTAL_CIRCLE;
@@ -487,8 +473,8 @@ void GridItem::OpenPortal()
             aXPos -= 4.0f;
             aReanimType = ReanimationType::REANIM_PORTAL_SQUARE;
         }
-        aPortalReanim = mApp->NewReanimationPtr(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-        mGridItemReanimID = mApp->ReanimationGetID(aPortalReanim);
+        aPortalReanim = board.mApp->NewReanimationPtr(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, static_cast<std::int64_t>(board.mLevelTimeNs));
+        mGridItemReanimID = board.mApp->ReanimationGetID(aPortalReanim);
     }
     else
     {
@@ -496,7 +482,7 @@ void GridItem::OpenPortal()
         aPortalReanim->mOverlayMatrix.m12 = aYPos;
     }
 
-    TodParticleCluster* aPortalParticle = mApp->ParticleTryToGet(mGridItemParticleID);
+    TodParticleCluster* aPortalParticle = board.mApp->ParticleTryToGet(mGridItemParticleID);
     if (aPortalParticle)
     {
         aPortalParticle->ParticleClusterDie();
@@ -504,20 +490,20 @@ void GridItem::OpenPortal()
     }
 
     aPortalReanim->PlayReanim(ReanimActions::Portal::anim_appear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 12.0f);
-    mApp->PlayFoley(FoleyType::FOLEY_PORTAL);
+    board.mApp->PlayFoley(FoleyType::FOLEY_PORTAL);
 }
 
 //0x44E360
-void GridItem::ClosePortal()
+void GridItem::ClosePortal(Board& board)
 {
-    Reanimation* aPortalReanim = mApp->ReanimationTryToGet(mGridItemReanimID);
+    Reanimation* aPortalReanim = board.mApp->ReanimationTryToGet(mGridItemReanimID);
     if (aPortalReanim)
     {
         // 1073 0045167B passes "anim_dissapear"; this is a live closing track.
         aPortalReanim->PlayReanim(ReanimActions::Portal::anim_dissapear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 12.0f);
     }
 
-    TodParticleCluster* aPortalParticle = mApp->ParticleTryToGet(mGridItemParticleID);
+    TodParticleCluster* aPortalParticle = board.mApp->ParticleTryToGet(mGridItemParticleID);
     if (aPortalParticle)
     {
         aPortalParticle->ParticleClusterDie();
@@ -534,23 +520,19 @@ bool GridItem::IsOpenPortal()
 }
 
 //0x44E400
-void GridItem::UpdatePortal()
+bool GridItem::UpdatePortal(Board& board)
 {
-    Reanimation* aPortalReanim = mApp->ReanimationGet(mGridItemReanimID);
-    if (mGridItemState == GridItemState::GRIDITEM_STATE_PORTAL_CLOSED)
-    {
-        if (aPortalReanim->mLoopCount > 0)
-        {
-            GridItemDie();
-        }
-    }
-    else if (aPortalReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aPortalReanim->mLoopCount > 0)
+    Reanimation* aPortalReanim = board.mApp->ReanimationGet(mGridItemReanimID);
+    if (mGridItemState == GRIDITEM_STATE_PORTAL_CLOSED)
+        return aPortalReanim->mLoopCount > 0;
+
+    if (aPortalReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aPortalReanim->mLoopCount > 0)
     {
         aPortalReanim->PlayReanim(ReanimActions::Portal::anim_pulse(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 12.0f);
 
         ParticleEffect aEffect = ParticleEffect::PARTICLE_PORTAL_CIRCLE;
         float aXPos = mGridX * 80.0f + 13.0f;
-        float aYPos = mBoard->GridToPixelY(0, mGridY) - 39.0f;
+        float aYPos = board.GridToPixelY(0, mGridY) - 39.0f;
         if (mGridItemType == GridItemType::GRIDITEM_PORTAL_SQUARE)
         {
             aEffect = ParticleEffect::PARTICLE_PORTAL_SQUARE;
@@ -558,19 +540,20 @@ void GridItem::UpdatePortal()
             aYPos += 15.0f;
         }
 
-        TodParticleCluster* aParticle = mApp->AddTodParticle(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aEffect, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-        mGridItemParticleID = mApp->ParticleGetID(aParticle);
+        TodParticleCluster* aParticle = board.mApp->AddTodParticle(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aEffect, static_cast<std::int64_t>(board.mLevelTimeNs));
+        mGridItemParticleID = board.mApp->ParticleGetID(aParticle);
     }
+    return false;
 }
 
 //0x44E520
-void GridItem::UpdateScaryPot()
+void GridItem::UpdateScaryPot(Board& board)
 {
-    const bool revealed = (mApp->mTodCheatKeys && mApp->mWidgetManager->mKeyDown[(int)KeyCode::KEYCODE_SHIFT]) ||
-        mBoard->HasPlanternNearPot(mGridX, mGridY);
+    const bool revealed = (board.mApp->mTodCheatKeys && board.mApp->mWidgetManager->mKeyDown[(int)KeyCode::KEYCODE_SHIFT]) ||
+        board.HasPlanternNearPot(mGridX, mGridY);
     if(revealed!=mTransparencyIncreasing)
     {
-        const auto previousNow=static_cast<std::int64_t>(mBoard->mLevelTimeNs)-
+        const auto previousNow=static_cast<std::int64_t>(board.mLevelTimeNs)-
             static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
         const auto value=mTransparencyIncreasing
             ? std::clamp<std::int64_t>(previousNow-mTransparencyTimeNs,0,500'000'000)
@@ -580,15 +563,15 @@ void GridItem::UpdateScaryPot()
     }
 
     // One animation per revealed sun pot. Keep it through subsequent fades
-    // and let GridItemDie release it with the pot.
+    // and let the board release it with the pot.
     if (mPot.type == SCARYPOT_SUN && mGridItemReanimID == REANIMATIONID_NULL &&
-        (revealed || mTransparencyTimeNs > static_cast<std::int64_t>(mBoard->mLevelTimeNs)))
+        (revealed || mTransparencyTimeNs > static_cast<std::int64_t>(board.mLevelTimeNs)))
     {
-        const auto id = mApp->NewReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
-            ReanimationType::REANIM_SUN, mBoard->mLevelTimeNs);
+        const auto id = board.mApp->NewReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
+            ReanimationType::REANIM_SUN, board.mLevelTimeNs);
         if (id == REANIMATIONID_INVALID)
             return;
-        auto* sun = mApp->ReanimationGet(id);
+        auto* sun = board.mApp->ReanimationGet(id);
         sun->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         sun->ApplyRate(6.0f);
         sun->mOverlayMatrix.m00 = 0.5f;
@@ -597,52 +580,58 @@ void GridItem::UpdateScaryPot()
     }
 }
 
-void GridItem::UpdateBrain()
-{
-    if(mGridItemState==GridItemState::GRIDITEM_STATE_BRAIN_SQUISHED &&
-        static_cast<std::int64_t>(mBoard->mLevelTimeNs)>=mStateEndTimeNs)
-        GridItemDie();
-}
-
 //0x44E5E0
-void GridItem::Update()
+bool GridItem::Update(Board& board)
 {
-    Reanimation* aGridItemReanim = mApp->ReanimationTryToGet(mGridItemReanimID);
+    if (mGridItemType == GRIDITEM_CRATER)
+    {
+        if (board.mApp->mGameScene == SCENE_PLAYING)
+        {
+            if (static_cast<std::int64_t>(board.mLevelTimeNs) >= mStateEndTimeNs)
+                return true;
+        }
+        else if (mStateEndTimeNs != 0)
+            mStateEndTimeNs += static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+    }
+
+    Reanimation* aGridItemReanim = board.mApp->ReanimationTryToGet(mGridItemReanimID);
     if (aGridItemReanim)
     {
         const auto nowNs = mGridItemType == GridItemType::GRIDITEM_STINKY
-            ? mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs
-            : static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-        aGridItemReanim->UpdateAt(nowNs, Sexy::gUpdateIntervalNs);
+            ? board.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs
+            : static_cast<std::int64_t>(board.mLevelTimeNs);
+        if (aGridItemReanim->UpdateAt(nowNs, Sexy::gUpdateIntervalNs))
+            return true;
     }
 
-    if (mGridItemType == GridItemType::GRIDITEM_PORTAL_CIRCLE || mGridItemType == GridItemType::GRIDITEM_PORTAL_SQUARE)
+    switch (mGridItemType)
     {
-        UpdatePortal();
+    case GRIDITEM_PORTAL_CIRCLE:
+    case GRIDITEM_PORTAL_SQUARE:
+        return UpdatePortal(board);
+    case GRIDITEM_RAKE:
+        return UpdateRake(board);
+    case GRIDITEM_IZOMBIE_BRAIN:
+        return mGridItemState == GRIDITEM_STATE_BRAIN_SQUISHED &&
+            static_cast<std::int64_t>(board.mLevelTimeNs) >= mStateEndTimeNs;
+    case GRIDITEM_SCARY_POT:
+        UpdateScaryPot(board);
+        break;
+    default:
+        break;
     }
-    if (mGridItemType == GridItemType::GRIDITEM_SCARY_POT)
-    {
-        UpdateScaryPot();
-    }
-    if (mGridItemType == GridItemType::GRIDITEM_RAKE)
-    {
-        UpdateRake();
-    }
-    if (mGridItemType == GridItemType::GRIDITEM_IZOMBIE_BRAIN)
-    {
-        UpdateBrain();
-    }
+    return false;
 }
 
 //0x44E6A0
-Zombie* GridItem::RakeFindZombie()
+Zombie* GridItem::RakeFindZombie(Board& board)
 {
     Rect aRakeRect(mPosX, mPosY, RakeWidth, 80);
 
     // The rake ignores bosses and selects the earliest eligible pool slot.
-    for (const auto poolSlot : mBoard->NormalZombieSlotsInRow(mGridY))
+    for (const auto poolSlot : board.NormalZombieSlotsInRow(mGridY))
     {
-        auto& zombie = mBoard->mZombies[poolSlot];
+        auto& zombie = board.mZombies[poolSlot];
         if (!zombie.MayOverlapX(aRakeRect.mX, aRakeRect.mX + aRakeRect.mWidth) ||
             zombie.IsDeadOrDying() || zombie.IsBobsledTeamWithSled())
             continue;
@@ -654,32 +643,30 @@ Zombie* GridItem::RakeFindZombie()
 }
 
 //0x44E780
-void GridItem::TriggerRake()
+void GridItem::TriggerRake(Board& board)
 {
-    mApp->ReanimationGet(mGridItemReanimID)->ApplyRate(20.0f);
-    mStateEndTimeNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs) + 2'000'000'000;
+    board.mApp->ReanimationGet(mGridItemReanimID)->ApplyRate(20.0f);
+    mStateEndTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs) + 2'000'000'000;
     mGridItemState = GRIDITEM_STATE_RAKE_TRIGGERED;
-    mApp->PlayFoley(FOLEY_SWING);
+    board.mApp->PlayFoley(FOLEY_SWING);
 }
 
-void GridItem::UpdateRake()
+bool GridItem::UpdateRake(Board& board)
 {
     if (mGridItemState == GridItemState::GRIDITEM_STATE_RAKE_TRIGGERED)
     {
-        Reanimation* aRakeReanim = mApp->ReanimationGet(mGridItemReanimID);
+        Reanimation* aRakeReanim = board.mApp->ReanimationGet(mGridItemReanimID);
         if (aRakeReanim && aRakeReanim->ShouldTriggerTimedEvent(0.8f))
         {
-            Zombie* aZombie = RakeFindZombie();
+            Zombie* aZombie = RakeFindZombie(board);
             if (aZombie)
             {
-                aZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs), 1800, 0U);
-                mApp->PlayFoley(FoleyType::FOLEY_BONK);
+                aZombie->TakeDamage(static_cast<std::int64_t>(board.mLevelTimeNs), board.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 1800, 0U);
+                board.mApp->PlayFoley(FoleyType::FOLEY_BONK);
             }
         }
 
-        if (static_cast<std::int64_t>(mBoard->mLevelTimeNs)>=mStateEndTimeNs)
-        {
-            GridItemDie();
-        }
+        return static_cast<std::int64_t>(board.mLevelTimeNs) >= mStateEndTimeNs;
     }
+    return false;
 }

@@ -268,8 +268,6 @@ visit(offsetof(Type, mMowerHeight), 68, 4, sizeof(Type::mMowerHeight));
 visit(offsetof(Type, mLastPortalX), 72, 4, sizeof(Type::mLastPortalX));
 }
 if constexpr (std::is_same_v<Type, GridItem>) {
-visit(offsetof(Type, mApp), 0, 8, sizeof(Type::mApp));
-visit(offsetof(Type, mBoard), 8, 8, sizeof(Type::mBoard));
 visit(offsetof(Type, mGridItemState), 20, 4, sizeof(Type::mGridItemState));
 visit(offsetof(Type, mGridX), 24, 4, sizeof(Type::mGridX));
 visit(offsetof(Type, mGridY), 28, 4, sizeof(Type::mGridY));

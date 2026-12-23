@@ -15,7 +15,14 @@ public:
 	unsigned size() const { return mCount; }
 	unsigned operator[](unsigned pos) const { return mSlots[pos]; }
 	void clear() { mCount = 0; }
-	bool contains(unsigned slot) const { return std::binary_search(begin(), end(), slot); }
+	bool contains(unsigned slot) const noexcept
+    {
+        if (mCount == 0)
+            return false;
+        if (mCount == 1)
+            return mSlots[0] == slot;
+        return std::binary_search(begin(), end(), slot);
+    }
 
 	// Register only after allocation succeeds. Zero is the invalid ID.
 	unsigned record(unsigned id)

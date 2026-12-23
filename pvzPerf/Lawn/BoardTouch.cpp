@@ -97,11 +97,10 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
         if (!board.mPickups.IsAllocated(poolSlot))
             continue;
         pickup = &board.mPickups[poolSlot];
-        if (board.IsPickupDeadAt(poolSlot)) continue;
-        if (pickup->TouchHitTest(fromX, fromY, toX, toY))
+        if (pickup->TouchHitTest(*board.mApp, &board, fromX, fromY, toX, toY))
         {
             const bool award = pickup->IsLevelAward();
-            pickup->MouseDown(toX, toY, 1);
+            pickup->MouseDown(*board.mApp, &board, toX, toY, 1);
             result.collected |= pickup->mIsBeingCollected;
             if (award && pickup->mIsBeingCollected)
             {
@@ -174,8 +173,8 @@ bool IsSelectedControl(Board& board, int x, int y)
         return board.mShowShovel && board.GetShovelButtonRect().Contains(x, y);
     if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP)
     {
-        const auto* pickup = board.mPickups.DataArrayTryToGet(cursor.mPickupID);
-        return pickup && !pickup->IsDead() && FieldCardContains(*pickup, x, y);
+        const auto* pickup = board.PickupAtSlot(cursor.mPickupID);
+        return pickup && FieldCardContains(*pickup, x, y);
     }
     if (cursor.mCursorType != CURSOR_TYPE_PLANT_FROM_BANK) return false;
     HitResult hit;
@@ -213,8 +212,8 @@ void ValidateSelection(Board& board)
     const auto& cursor = *board.mCursorObject;
     if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP)
     {
-        const auto* pickup = board.mPickups.DataArrayTryToGet(cursor.mPickupID);
-        if (!pickup || pickup->IsDead()) board.ClearCursor();
+        const auto* pickup = board.PickupAtSlot(cursor.mPickupID);
+        if (!pickup) board.ClearCursor();
     }
     else if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE ||
         cursor.mCursorType == CURSOR_TYPE_COBCANNON_TARGET)
@@ -467,7 +466,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
             }
             else if (fieldCard)
             {
-                const auto id = static_cast<PickupID>(mPickups.DataArrayGetID(fieldCard));
+                const auto id = static_cast<PickupID>(mPickups.IndexOf(fieldCard));
                 contact.toggleSelectionOnRelease = mCursorObject->mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP &&
                     mCursorObject->mPickupID == id;
                 if (fieldCard->mIsBeingCollected && !contact.toggleSelectionOnRelease)
@@ -476,7 +475,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
                 {
                     contact.fieldCardPress = true;
                     RefreshSeedPacketFromCursor();
-                    fieldCard->MouseDown(event.x, event.y, 1);
+                    fieldCard->MouseDown(*mApp, this, event.x, event.y, 1);
                 }
                 else contact.fieldCardPress = true;
             }
@@ -744,12 +743,44 @@ void Board::DrawFieldCardSelection(Sexy::Graphics* g, const Pickup& pickup)
     if (!Interactive(*this)) return;
     const auto& cursor = SelectionCursor();
     if (cursor.mCursorType != CURSOR_TYPE_PLANT_FROM_PICKUP ||
-        mPickups.DataArrayTryToGet(cursor.mPickupID) != &pickup || pickup.IsDead())
+        PickupAtSlot(cursor.mPickupID) != &pickup)
         return;
     // Keep the frame in its source card's painter order, not the top UI pass.
     Sexy::Graphics local(*g);
     DrawSelectionFrame(local, Sexy::Rect(static_cast<int>(pickup.mX),
         static_cast<int>(pickup.mY), pickup.mWidth, pickup.mHeight));
+}
+
+// A contact may own the card while the mouse or another finger is active.
+void Board::DetachFieldCard(unsigned slot)
+{
+    const auto detach = [slot](CursorObject& cursor, CursorPreview& preview)
+    {
+        if (cursor.mPickupID != slot)
+            return false;
+        cursor.mPickupID = PICKUPID_NULL;
+        if (cursor.mCursorType != CURSOR_TYPE_PLANT_FROM_PICKUP)
+            return false;
+        cursor.mType = SEED_NONE;
+        cursor.mCursorType = CURSOR_TYPE_NORMAL;
+        preview.mVisible = false;
+        return true;
+    };
+    if (!mTouchState)
+    {
+        detach(*mCursorObject, *mCursorPreview);
+        return;
+    }
+    detach(*mTouchState->mouseCursor, *mTouchState->mousePreview);
+    for (auto& contact : mTouchState->contacts)
+    {
+        if (contact.cursor && detach(*contact.cursor, *contact.preview) && contact.active)
+        {
+            contact.ignoreUp = true;
+            if (mCursorObject == &*contact.cursor)
+                mIgnoreMouseUp = true;
+        }
+    }
 }
 
 void Board::PrepareMouseSelection()

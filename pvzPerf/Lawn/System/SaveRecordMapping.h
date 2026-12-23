@@ -23,8 +23,6 @@ template<class T> void ClearNativeObject(T& value)
 {
     if constexpr (std::is_same_v<T, Plant> || std::is_same_v<T, Zombie>)
         value.ClearTypeState();
-    else if constexpr (std::is_same_v<T, Pickup>)
-        value.ResetTypeState(PICKUP_NONE);
     else if constexpr (std::is_same_v<T, GridItem>)
         value.ResetTypeState(GRIDITEM_NONE);
     std::memset(ObjectBytes(value), 0, sizeof(T));

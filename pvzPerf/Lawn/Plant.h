@@ -3,7 +3,7 @@
 
 #include <chrono>
 #include <span>
-#include "Sexy.TodLib/BuddyPool.h"
+#include "Sexy.TodLib/ObjectPool.h"
 #include <string>
 #include "GameObject.h"
 #include "GameConstants.h"
@@ -131,8 +131,8 @@ public:
     float                   mDestOffsetY;                   //+0xC
     MagnetItemType          mItemType;                      //+0x10
     // Discrete inverse-square attraction velocity, in pixels/second.
-    float                   mVelocityX = 0;
-    float                   mVelocityY = 0;
+    float                   mVelocityX;
+    float                   mVelocityY;
 };
 
 class Pickup;
@@ -164,23 +164,19 @@ public:
         std::int64_t arrivalTimeNs;
     };
     static_assert(sizeof(BowlingState) == 24);
-    // Keep one whole block available even after fragmented single-slot reuse.
-    // Idle gold magnets reserve nothing; the buddy allocator rounds five to eight.
-    static constexpr unsigned MagnetRunSize = std::bit_ceil(unsigned(MAX_MAGNET_ITEMS));
+    static constexpr unsigned MagnetRunSize = MAX_MAGNET_ITEMS;
     static constexpr unsigned MagnetCapacity = 128;
-    static_assert(MagnetCapacity >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y - 1 + MagnetRunSize);
-    using MagnetPool = BuddyPool<MagnetItem, MagnetCapacity, MagnetRunSize, false>;
-    static constexpr bool ReserveGoldBlock = true;
+    using MagnetPool = ObjectPool<MagnetItem, MagnetCapacity>;
     struct MagnetState
     {
         MagnetPool* pool;
         std::int64_t startTimeNs;
-        std::uint32_t runID = MagnetPool::InvalidID;
+        MagnetPool::SlotIndex runID = MagnetPool::InvalidID;
     };
     static_assert(sizeof(MagnetState) <= sizeof(BowlingState));
     struct SquashState { int targetX; int startRow; ZombieID target; };
     struct CannonState { int targetX; int targetY; };
-    struct PeaHeads { ReanimationID ids[3]; };
+    struct PeaHeads { ReanimationID ids[3] = {REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL}; };
 
     SeedType                mSeedType = SEED_NONE;          //+0x24
     int                     mPlantCol;                      //+0x28
@@ -192,9 +188,9 @@ public:
     bool                    mHighlighted;                   //+0x145
     bool                    mLaunchClockActive = false;
     PlantOnBungeeState      mOnBungeeState;                 //+0x134
-    ReanimationID           mBodyReanimID;                  //+0x94
-    ReanimationID           mBlinkReanimID;                 //+0xA4
-    ReanimationID           mSleepingReanimID;              //+0xAC
+    ReanimationID           mBodyReanimID = REANIMATIONID_NULL;                  //+0x94
+    ReanimationID           mBlinkReanimID = REANIMATIONID_NULL;                 //+0xA4
+    ReanimationID           mSleepingReanimID = REANIMATIONID_NULL;              //+0xAC
     ParticleClusterID        mParticleID;                    //+0x8C
     SeedType                mImitaterType;                  //+0x138
 
@@ -296,14 +292,7 @@ public:
             mSeedType == SEED_EXPLODE_O_NUT;
     }
 
-    void ReleaseMagnetItems() noexcept
-    {
-        if (mMagnet.runID != MagnetPool::InvalidID)
-        {
-            mMagnet.pool->DataArrayFree(mMagnet.runID);
-            mMagnet.runID = MagnetPool::InvalidID;
-        }
-    }
+    void ReleaseMagnetItems() noexcept;
 
     void ClearTypeState() noexcept
     {
@@ -345,46 +334,9 @@ public:
         mSeedType = type;
     }
 
-    bool EnsureMagnetItems()
-    {
-        if (!MagnetItemCount(mSeedType))
-            return false;
-        auto& pool = *mMagnet.pool;
-        if (!pool.DataArrayRun(mMagnet.runID).empty())
-            return true;
-        if (!pool.IsInitialized())
-            pool.DataArrayInitialize();
-        const auto id = pool.DataArrayAlloc<ReserveGoldBlock>(mSeedType == SEED_GOLD_MAGNET ? MAX_MAGNET_ITEMS : 1);
-        if (id == MagnetPool::InvalidID)
-            return false;
-        mMagnet.runID = id;
-        return true;
-    }
-
-    // Expose only the logical entries, excluding buddy padding.
-    auto MagnetItems() noexcept
-    {
-        std::span<MagnetItem> slots;
-        if (MagnetItemCount(mSeedType))
-        {
-            slots = mMagnet.pool->DataArrayRun(mMagnet.runID);
-            if (!slots.empty())
-                slots = slots.first(MagnetItemCount(mSeedType));
-        }
-        return slots;
-    }
-
-    auto MagnetItems() const noexcept
-    {
-        std::span<const MagnetItem> slots;
-        if (MagnetItemCount(mSeedType))
-        {
-            slots = mMagnet.pool->DataArrayRun(mMagnet.runID);
-            if (!slots.empty())
-                slots = slots.first(MagnetItemCount(mSeedType));
-        }
-        return slots;
-    }
+    bool EnsureMagnetItems();
+    std::span<MagnetItem> MagnetItems() noexcept;
+    std::span<const MagnetItem> MagnetItems() const noexcept;
 
     Plant();
     explicit Plant(Board& board) : GameObject(board), mIsOnBoard(true) {}

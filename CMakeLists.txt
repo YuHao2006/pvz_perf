@@ -535,12 +535,15 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME pvz_particle_v7 COMMAND pvz_particle_v7_tests)
     add_executable(pvz_time_counter_save_tests EXCLUDE_FROM_ALL Tests/native/TimeCounterSaveTests.cpp
+        pvzPerf/Sexy.TodLib/ObjectPool.cpp
+        pvzPerf/Lawn/MagnetItems.cpp
         pvzPerf/Lawn/System/SaveClockProjection.cpp
         pvzPerf/Lawn/SlotMachineMotion.cpp
         pvzPerf/Sexy.TodLib/ParticleLifetime.cpp
         pvzPerf/SexyAppFramework/graphics/Color.cpp)
     target_link_libraries(pvz_time_counter_save_tests PRIVATE pvz_source_headers)
     target_compile_features(pvz_time_counter_save_tests PRIVATE cxx_std_23)
+    target_compile_definitions(pvz_time_counter_save_tests PRIVATE PVZ_GIFT_POOL_ONLY=1)
     if(PVZ_RENDER_BACKEND STREQUAL "VULKAN")
         find_package(Vulkan REQUIRED)
         target_link_libraries(pvz_time_counter_save_tests PRIVATE Vulkan::Headers)

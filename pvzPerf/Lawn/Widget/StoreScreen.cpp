@@ -643,7 +643,7 @@ void StoreScreen::Draw(Graphics* g)
 void StoreScreen::DrawOverlay(Graphics* g)
 {
     if (mTacoDiamond)
-        mTacoDiamond->Draw(g);
+        mTacoDiamond->Draw(*mApp, nullptr, g);
 }
 
 //0x48BAA0
@@ -782,7 +782,7 @@ void StoreScreen::Update()
     mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
     mApp->UpdateCrazyDave();
 
-    if (mTacoDiamond && !mTacoDiamond->Update())
+    if (mTacoDiamond && mTacoDiamond->Update(*mApp, nullptr))
         mTacoDiamond.reset();
 
     if (mWaitForDialog)
@@ -1297,8 +1297,7 @@ void StoreScreen::AdvanceCrazyDaveDialog()
         mApp->WriteCurrentUserConfig();
         mApp->PlaySample(Sexy::SOUND_DIAMOND);
         Pickup* aCoin = &mTacoDiamond.emplace();
-        aCoin->mBoard = nullptr;
-        aCoin->PickupInitialize(80, 520, PICKUP_DIAMOND, PICKUP_MOTION_FROM_PRESENT);
+        aCoin->PickupInitialize(*mApp, nullptr, 80, 520, PICKUP_DIAMOND, PICKUP_MOTION_FROM_PRESENT);
         aCoin->mVelX = 0;
         aCoin->mVelY = -5;
     }

@@ -269,7 +269,8 @@ void MessageWidget::Update(std::int64_t nowNs)
 			animation->PlayReanim(ReanimActions::TextFadeOn::anim_leave, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
 		animation->ApplyRate(TodAnimateCurveNs(0, 5'000'000, elapsed, 0.0f, 40.0f, Curves::Linear));
 	}
-	animation->UpdateAt(nowNs, Sexy::gUpdateIntervalNs);
+	if (animation->UpdateAt(nowNs, Sexy::gUpdateIntervalNs))
+		ClearReanim();
 }
 
 //0x459710

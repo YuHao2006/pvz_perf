@@ -328,47 +328,56 @@ void CheckMagnetPool()
     std::array<Plant, MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y> plants;
     for (auto& plant : plants)
         plant.ResetTypeState(SEED_GOLD_MAGNET, &pool);
-    Require(!pool.IsInitialized(), "Idle gold magnets reserved storage");
+    Require(pool.Size() == 0, "Idle gold magnets reserved storage");
     for (unsigned i = 1; i < plants.size(); ++i)
         plants[i].ResetTypeState(SEED_MAGNETSHROOM, &pool);
-    for (unsigned pass = 0; pass < plants.size(); ++pass)
-    {
-        auto& gold = plants[pass];
-        Require(gold.EnsureMagnetItems() && pool.Size() == plants.size() - 1 + Plant::MagnetRunSize,
-            "One active gold batch did not fit beside a full lawn of magnet-shrooms");
-        auto items = gold.MagnetItems();
-        Require(pool.DataArrayRun(gold.mMagnet.runID).size() == 5 && items.size() == 5 &&
-            items[4].mItemType == MAGNET_ITEM_NONE, "Gold run must construct five clean items");
-        items[4].mItemType = MAGNET_ITEM_DIAMOND;
-        auto& next = plants[(pass + 1) % plants.size()];
-        next.ResetTypeState(SEED_GOLD_MAGNET, &pool);
-        Require(next.EnsureMagnetItems() && next.MagnetItems().size() == 5 &&
-            items[4].mItemType == MAGNET_ITEM_DIAMOND, "Overlapping flights shared a run");
-        gold.ResetTypeState(SEED_MAGNETSHROOM, &pool);
-    }
+    auto& gold = plants.front();
+    const unsigned start = pool.AllocationEnd();
+    Require(gold.EnsureMagnetItems() && gold.mMagnet.runID == start &&
+        pool.Size() == start + MAX_MAGNET_ITEMS, "Gold block did not append exactly five items");
+    gold.MagnetItems()[4].mItemType = MAGNET_ITEM_DIAMOND;
+    auto& next = plants[1];
+    next.ResetTypeState(SEED_GOLD_MAGNET, &pool);
+    Require(next.EnsureMagnetItems() && next.mMagnet.runID == start + MAX_MAGNET_ITEMS &&
+        gold.MagnetItems()[4].mItemType == MAGNET_ITEM_DIAMOND, "Overlapping flights shared a run");
+    gold.ReleaseMagnetItems();
+    Require(gold.EnsureMagnetItems() && gold.mMagnet.runID == start + 2 * MAX_MAGNET_ITEMS &&
+        gold.MagnetItems()[4].mItemType == MAGNET_ITEM_NONE, "Batch unexpectedly reused an interior hole");
     for (auto& plant : plants)
         plant.ClearTypeState();
-    Require(pool.Size() == 0, "Magnet runs remained allocated after clearing the lawn");
+    Require(pool.Size() == 0 && !pool.AllocationEnd(), "Magnet pool failed to trim all holes");
 
-    // Return the gold block last so it heads the free list, then scatter
-    // ordinary plants across the other blocks and request another full run.
-    auto& gold = plants.front();
     gold.ResetTypeState(SEED_GOLD_MAGNET, &pool);
-    Require(gold.EnsureMagnetItems(), "Initial gold reservation failed");
+    pool.RestoreAt(Plant::MagnetCapacity - 1);
+    Require(!gold.EnsureMagnetItems() && gold.MagnetItems().empty() && pool.Size() == 1,
+        "Full tail must leave the pending batch unallocated");
+    next.ResetTypeState(SEED_MAGNETSHROOM, &pool);
+    Require(next.mMagnet.runID == 0, "Single magnet did not reuse the lowest hole");
+    pool.Free(Plant::MagnetCapacity - 1);
+    Require(gold.EnsureMagnetItems() && gold.mMagnet.runID == 1, "Gold batch did not retry after trimming");
+
+    // Rotate overlapping batches around a full lawn. The previous owner may
+    // pin the tail even when most of the pool is free.
+    next.ClearTypeState();
     gold.ClearTypeState();
-    for (auto& plant : plants)
-    {
-        plant.ResetTypeState(SEED_MAGNETSHROOM, &pool);
-        const auto slots = pool.DataArrayRun(plant.mMagnet.runID);
-        Require(slots.size() == 1 && pool.DataArrayIndexOf(slots.data()) < Plant::MagnetCapacity - Plant::MagnetRunSize,
-            "A single item split the reserved gold block");
-    }
-    for (unsigned i = 0; i < plants.size(); i += 2)
-        plants[i].ClearTypeState();
+    for (unsigned i = 1; i < plants.size(); ++i)
+        plants[i].ResetTypeState(SEED_MAGNETSHROOM, &pool);
     gold.ResetTypeState(SEED_GOLD_MAGNET, &pool);
-    Require(gold.EnsureMagnetItems() &&
-        pool.DataArrayIndexOf(pool.DataArrayRun(gold.mMagnet.runID).data()) == Plant::MagnetCapacity - Plant::MagnetRunSize,
-        "Fragmented singles blocked the reserved gold run");
+    for (unsigned i = 0; i < plants.size(); ++i)
+    {
+        auto& active = plants[i];
+        auto& pending = plants[(i + 1) % plants.size()];
+        Require(active.EnsureMagnetItems(), "Active flight lost its reservation");
+        pending.ResetTypeState(SEED_GOLD_MAGNET, &pool);
+        if (!pending.EnsureMagnetItems())
+        {
+            Require(pool.AllocationEnd() + MAX_MAGNET_ITEMS > Plant::MagnetCapacity,
+                "Gold batch refused an available tail");
+            active.ReleaseMagnetItems();
+            Require(pending.EnsureMagnetItems(), "Settled flight did not unblock the tail");
+        }
+        active.ResetTypeState(SEED_MAGNETSHROOM, &pool);
+    }
 }
 
 void CheckPlantDeadlineSave()
@@ -398,12 +407,14 @@ void CheckPlantDeadlineSave()
     ClearNativeObject(restored);
     auto reload = [&](Plant& plant, const auto& record) {
         auto& pool = *plant.mMagnet.pool;
-        auto run = pool.DataArrayRun(plant.mMagnet.runID);
-        const auto id = pool.DataArrayGetID(&run.front());
+        auto run = plant.MagnetItems();
+        const auto id = pool.IndexOf(&run.front());
         Require(record.size() == PoolRecordBytes<Plant> && V7SaveSchema::Read(record,4,4) == id,
             "Plant must store only the magnet head ID");
-        std::vector<unsigned char> block(MagnetBlockSize(pool, std::array{plant.mMagnet.runID}));
-        WriteMagnetBlock(pool, std::array{plant.mMagnet.runID}, block);
+        SaveRecordMapping::MagnetHeads heads{};
+        heads[plant.mMagnet.runID] = static_cast<std::uint8_t>(Plant::MagnetItemCount(plant.mSeedType));
+        std::vector<unsigned char> block(MagnetBlockSize(pool, heads));
+        WriteMagnetBlock(pool, heads, block);
         restored.ClearTypeState();
         SavedOwners owners;
         Require(ReadMagnetBlock(block, &owners, nullptr) && owners.Claim(owners.magnets,id) &&
@@ -440,7 +451,7 @@ void CheckPlantDeadlineSave()
     Plant single;
     ClearNativeObject(single);
     single.ResetTypeState(SEED_MAGNETSHROOM);
-    Require(single.MagnetItems().size() == 1 && single.mMagnet.pool->DataArrayRun(single.mMagnet.runID).size() == 1,
+    Require(single.MagnetItems().size() == 1,
         "Magnet-shroom did not bind its single item");
     single.MagnetItems().front() = {42.5f, -13.5f, 3.0f, 4.0f, MAGNET_ITEM_PAIL_1, -25.0f, 20.0f};
     const auto singleWire = WriteSaveRecord(single);
@@ -522,8 +533,10 @@ void CheckEpochClockProjection()
     MagnetPool savedPool;
     Plant plantRestored;
     ClearNativeObject(plantRestored);
-    std::vector<unsigned char> block(MagnetBlockSize(*plant.mMagnet.pool, std::array{plant.mMagnet.runID}));
-    WriteMagnetBlock(*plant.mMagnet.pool, std::array{plant.mMagnet.runID}, block);
+    SaveRecordMapping::MagnetHeads heads{};
+    heads[plant.mMagnet.runID] = static_cast<std::uint8_t>(Plant::MagnetItemCount(plant.mSeedType));
+    std::vector<unsigned char> block(MagnetBlockSize(*plant.mMagnet.pool, heads));
+    WriteMagnetBlock(*plant.mMagnet.pool, heads, block);
     Require(ReadMagnetBlock(block,nullptr,&savedPool), "Magnet block failed");
     TransferPoolRecord(PoolFields<true>(plantWire.data(),plantWire.size()),plantRestored,nullptr,&savedPool);
     Require(plantRestored.mMagnet.startTimeNs == plant.mMagnet.startTimeNs &&
@@ -538,7 +551,7 @@ void CheckEpochClockProjection()
 
 void CheckMusicFloatSave()
 {
-    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 7);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 8);
     // Desktop recognizes historical v4 as an upgrade case, never as a corrupt
     // or current-format record. Android DFU is outside this header contract.
     {

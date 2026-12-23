@@ -69,12 +69,12 @@ public:
     bool                        mSurvivalLocked;            //+0xCA
     bool                        mShowStartButton;           //+0xCB
     ParticleClusterID            mTrophyParticleID;          //+0xCC
-    ReanimationID               mSelectorReanimID;          //+0xD0
-    ReanimationID               mCloudReanimID[6];          //+0xD4
+    ReanimationID               mSelectorReanimID = REANIMATIONID_NULL;          //+0xD0
+    ReanimationID               mCloudReanimID[6] = {REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL};          //+0xD4
     Sexy::Deadline                         mCloudCounter[6];           //+0xEC
-    ReanimationID               mFlowerReanimID[3];         //+0x104
-    ReanimationID               mLeafReanimID;              //+0x110
-    ReanimationID               mHandReanimID;              //+0x114
+    ReanimationID               mFlowerReanimID[3] = {REANIMATIONID_NULL, REANIMATIONID_NULL, REANIMATIONID_NULL};         //+0x104
+    ReanimationID               mLeafReanimID = REANIMATIONID_NULL;              //+0x110
+    ReanimationID               mHandReanimID = REANIMATIONID_NULL;              //+0x114
     Sexy::Deadline                         mLeafCounter;               //+0x118
     SelectorAnimState           mSelectorState;             //+0x11C
     int                         mLevel;                     //+0x120

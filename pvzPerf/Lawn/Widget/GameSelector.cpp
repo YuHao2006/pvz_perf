@@ -383,7 +383,8 @@ GameSelector::GameSelector(LawnApp* theApp)
 			ReanimActions::SelectorScreen::anim_flower1, ReanimActions::SelectorScreen::anim_flower2, ReanimActions::SelectorScreen::anim_flower3};
 		aFlowerReanim->PlayReanim(aFlowerLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
 		aFlowerReanim->ApplyRate(0.0f);
-		aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, 4);
+		if (!aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, 4))
+			continue;
 		mFlowerReanimID[i] = mApp->ReanimationGetID(aFlowerReanim);
 		aFlowerReanim->mReanimationHolder->InsertIndependent(mFlowerReanimID[i]);
 	}
@@ -1098,10 +1099,18 @@ void GameSelector::Update()
 		else if (aCloudReanim->mLoopCount > 0)
 			mCloudCounter[i].Arm(mWidgetTimeNs, RandRangeInt(2000, 4000));
 	}
-	aSelectorReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+	if (aSelectorReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+	{
+		mApp->ReleaseOwnedReanimation(mSelectorReanimID);
+		return;
+	}
 
 	Reanimation* aLeafReanim = mApp->ReanimationGet(mLeafReanimID);
-	aLeafReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+	if (aLeafReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+	{
+		mApp->ReleaseOwnedReanimation(mLeafReanimID);
+		return;
+	}
 	int aLeafTrackIndex = ReanimTracks::SelectorScreen::SelectorScreen_BG_Right;
 	ReanimatorTransform aLeafTransform;
 	aSelectorReanim->GetCurrentTransform(aLeafTrackIndex, &aLeafTransform);
@@ -1115,10 +1124,11 @@ void GameSelector::Update()
 	}
 
 	for (int i = 0; i < 6; i++)
-		mApp->ReanimationGet(mCloudReanimID[i])->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+		if (mApp->ReanimationGet(mCloudReanimID[i])->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+			mApp->ReleaseOwnedReanimation(mCloudReanimID[i]);
 	Reanimation* aHandReanim = mApp->ReanimationTryToGet(mHandReanimID);
-	if (aHandReanim)
-		aHandReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
+	if (aHandReanim && aHandReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+		mApp->ReleaseOwnedReanimation(mHandReanimID);
 
 	TrackButton(mAdventureButton, mShowStartButton ? ReanimTracks::SelectorScreen::SelectorScreen_StartAdventure_button : ReanimTracks::SelectorScreen::SelectorScreen_Adventure_button, SELECTOR_MAIN_PAGE_X, 0.0f);
 	TrackButton(mMinigameButton, ReanimTracks::SelectorScreen::SelectorScreen_Survival_button, SELECTOR_MAIN_PAGE_X, 0.0f);

@@ -61,6 +61,8 @@ $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/out:[^ ]+','/out:"'+$taskEx
 $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/pdb:[^ ]+','/pdb:"'+(Join-Path $taskOutput 'image_runtime_tests.pdb')+'"','IgnoreCase')
 $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/implib:[^ ]+','/implib:"'+(Join-Path $taskOutput 'image_runtime_tests.lib')+'"','IgnoreCase')
 $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/subsystem:windows','/subsystem:console','IgnoreCase')
+# Several nested fixtures keep Boards with inline object pools on the test stack.
+$taskLinkCommand += ' /STACK:8388608'
 $taskLinkMatch=[regex]::Match($taskLinkCommand,'^(?:"[^"]+link.exe"|\S*link.exe)')
 if (!$taskLinkMatch.Success) { throw 'Cannot identify the runtime linker' }
 $taskResponse=Join-Path $taskOutput 'link.rsp'

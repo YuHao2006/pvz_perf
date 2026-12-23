@@ -77,7 +77,7 @@ struct SlotKeys<Capacity, false>
 	}
 };
 
-// Shared slot identity, lifetime and pending-release checks. The two public
+// Shared slot identity and object lifetime management. The two public
 // pools supply distinct free storage and allocation interfaces.
 template<class T, unsigned Capacity, class Storage, bool Generational>
 class DataArrayStorage
@@ -95,65 +95,6 @@ protected:
 	Storage mFree;
 	SlotKeys<Capacity, Generational> mKeys;
 
-	// Ordinary pools grow the free stack from the left and pending slots
-	// from the right. Buddy pools mark only run heads, never their members.
-	std::array<std::uint64_t, (std::size_t{Capacity} + 63) / 64> mPendingMask{};
-	unsigned mPendingCount = 0;
-	// A callback can free a later slot and mark its replacement for the next batch.
-	// Without generation keys, track those new marks only during this call.
-	static constexpr bool Wide = Capacity > DATA_ARRAY_MAX_SIZE;
-	using NewMarks = std::conditional_t<Wide, std::vector<bool>, std::bitset<Capacity>>;
-	std::conditional_t<Generational, bool, NewMarks*> mReleasing{};
-
-private:
-	static constexpr std::uint64_t DeadBit(unsigned slot) noexcept
-	{
-		return std::uint64_t{1} << (slot % 64);
-	}
-
-	void ClearMark(unsigned slot) noexcept
-	{
-		mPendingMask[slot / 64] &= ~DeadBit(slot);
-	}
-
-protected:
-	void CancelPending(unsigned slot)
-	{
-		if (!IsDeadAt(slot))
-			return;
-		ClearMark(slot);
-		if constexpr (Buddy)
-			--mPendingCount;
-		else
-		{
-			// Only an explicit free of a queued object takes this path.
-			auto end = mFree.slots.end();
-			auto top = end - mPendingCount;
-			auto entry = std::find(top, end, slot);
-			if (entry != end)
-			{
-				*entry = *top;
-				--mPendingCount;
-			}
-		}
-	}
-
-private:
-	void ReleaseSlot(unsigned slot, bool fromBatch)
-	{
-		mFree.Destroy(*this, slot);
-		if (fromBatch)
-		{
-			ClearMark(slot);
-			if constexpr (Buddy)
-				--mPendingCount;
-		}
-		else
-			CancelPending(slot);
-		if constexpr (!Buddy)
-			mFree.slots[mFree.count++] = static_cast<typename Storage::Index>(slot);
-	}
-
 public:
 	static constexpr std::uint32_t InvalidID = Generational ? 0u : UINT32_MAX;
 
@@ -162,125 +103,6 @@ public:
 		if constexpr (Generational)
 			return id & DATA_ARRAY_INDEX_MASK;
 		return id;
-	}
-
-	bool IsDeadAt(unsigned slot) const noexcept
-	{
-		return slot < Capacity && (mPendingMask[slot / 64] & DeadBit(slot));
-	}
-
-	bool IsDead(unsigned id) const noexcept
-	{
-		const unsigned slot = SlotOf(id);
-		if constexpr (!Generational)
-			return IsDeadAt(slot);
-		return IsDeadAt(slot) && (id & DATA_ARRAY_KEY_MASK) && mKeys.Matches(slot, id >> DATA_ARRAY_KEY_SHIFT);
-	}
-
-	bool MarkDead(unsigned id)
-	{
-		const unsigned slot = SlotOf(id);
-		if (!DataArrayTryToGet(id) || IsDeadAt(slot))
-			return false;
-		if constexpr (Buddy)
-		{
-			if (!mFree.mEnd[slot])
-				return false;
-		}
-		else
-		{
-			TOD_ASSERT(mFree.count + mPendingCount < Capacity);
-			mFree.slots[Capacity - 1 - mPendingCount] = static_cast<typename Storage::Index>(slot);
-		}
-		if constexpr (!Generational)
-			if (mReleasing)
-				(*mReleasing)[slot] = true;
-		++mPendingCount;
-		mPendingMask[slot / 64] |= DeadBit(slot);
-		return true;
-	}
-
-	void ClearPending() noexcept
-	{
-		mPendingMask.fill(0);
-		mPendingCount = 0;
-	}
-
-	void ReleasePending()
-	{
-		ReleasePending([](T*) {});
-	}
-
-	template<class BeforeFree>
-	void ReleasePending(BeforeFree beforeFree)
-	{
-		if (!mPendingCount || mReleasing)
-			return;
-
-		// Freeze this batch before callbacks can mark new deaths or recycle a
-		// later slot. Keep the mark visible through the object's destructor.
-		const unsigned count = mPendingCount;
-		std::conditional_t<Wide, std::vector<unsigned>, std::array<unsigned, Capacity>> batch;
-		std::conditional_t<Generational, bool, NewMarks> newMarks{};
-		if constexpr (Wide)
-		{
-			// Allocate scratch before changing the queue, including on allocation failure.
-			batch.resize(count);
-			newMarks.resize(Capacity);
-		}
-		if constexpr (Buddy)
-		{
-			unsigned next = 0;
-			for (unsigned i = 0; i < mPendingMask.size(); ++i)
-				for (auto word = mPendingMask[i]; word; word &= word - 1)
-					batch[next++] = PackedID(i * 64 + std::countr_zero(word));
-			TOD_ASSERT(next == count);
-		}
-		else
-		{
-			auto first = mFree.slots.end() - count;
-			if (count > 1)
-				std::sort(first, mFree.slots.end());
-			for (unsigned i = 0; i < count; ++i)
-				batch[i] = PackedID(first[i]);
-			mPendingCount = 0;
-		}
-
-		if constexpr (Generational)
-			mReleasing = true;
-		else
-			mReleasing = &newMarks;
-		const auto stillPending = [&](unsigned id) {
-			if constexpr (!Generational)
-				if (newMarks[id])
-					return false;
-			return IsDead(id);
-		};
-		unsigned i = 0;
-		try
-		{
-			for (; i < count; ++i)
-			{
-				const unsigned id = batch[i];
-				if (!stillPending(id))
-					continue;
-				const unsigned slot = SlotOf(id);
-				beforeFree(mBlock + slot);
-				if (stillPending(id))
-					ReleaseSlot(slot, true);
-			}
-		}
-		catch (...)
-		{
-			// A callback may fail after earlier slots have already been reused.
-			if constexpr (!Buddy)
-				for (; i < count; ++i)
-					if (stillPending(batch[i]))
-						mFree.slots[Capacity - 1 - mPendingCount++] = static_cast<typename Storage::Index>(SlotOf(batch[i]));
-			mReleasing = {};
-			throw;
-		}
-		mReleasing = {};
 	}
 
 	static constexpr bool TracksGenerations = Generational;
@@ -404,7 +226,9 @@ public:
 		if constexpr (Buddy)
 			if (!mFree.mEnd[slot])
 				return false;
-		ReleaseSlot(slot, false);
+		mFree.Destroy(*this, slot);
+		if constexpr (!Buddy)
+			mFree.slots[mFree.count++] = static_cast<typename Storage::Index>(slot);
 		return true;
 	}
 
@@ -419,7 +243,6 @@ public:
 
 		if constexpr (!Buddy)
 			mFree.count = 0;
-		ClearPending();
 		mMaxUsedCount = 0U;
 		mSize = 0U;
 	}

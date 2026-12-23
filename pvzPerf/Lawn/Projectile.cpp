@@ -256,7 +256,7 @@ void Projectile::CheckPortals()
                 continue;
             if (auto* item = mBoard->OpenPortalAt(x, mRow, previous))
             {
-                const int slot = mBoard->mGridItems.DataArrayIndexOf(item);
+                const int slot = mBoard->mGridItems.IndexOf(item);
                 if (slot < next)
                 {
                     entrance = item;
@@ -278,7 +278,7 @@ void Projectile::CheckPortals()
 
 void Projectile::TouchTorchwood(int col, const Rect& attack)
 {
-	if (IsDead() || (mProjectileType != PROJECTILE_PEA && mProjectileType != PROJECTILE_SNOWPEA) ||
+	if ((mProjectileType != PROJECTILE_PEA && mProjectileType != PROJECTILE_SNOWPEA) ||
 		mHitTorchwoodGridX == col)
 		return;
 	const Rect shot = GetProjectileRect();
@@ -372,45 +372,43 @@ struct HomingTarget
             zombie = nullptr;
     }
 
-    void CheckImpact(Projectile& shot) const
+    bool CheckImpact(Projectile& shot) const
     {
         // UpdateMotion commits mX/mY later. Only the vertical test uses the new position.
         if (zombie && GetRectOverlap(shot.GetProjectileRect(), bounds) >= 0 &&
             shot.mPosY > bounds.mY && shot.mPosY < bounds.mY + bounds.mHeight)
-            shot.DoImpact(zombie);
+            return shot.DoImpact(zombie);
+        return false;
     }
 };
 }
 
 //0x46CE80
-void Projectile::CheckForCollision()
+bool Projectile::CheckForCollision()
 {
 	if ((mMotionType == ProjectileMotion::MOTION_PUFF && ProjectileAge(*this) >= 75) || OutsideBoard(*this))
 	{
-		Die();
-		return;
+		return FinishFlight();
 	}
 
 	if (mMotionType == ProjectileMotion::MOTION_HOMING)
 	{
-		HomingTarget(*this).CheckImpact(*this);
-		return;
+		return HomingTarget(*this).CheckImpact(*this);
 	}
 
 	if (mProjectileType == ProjectileType::PROJECTILE_STAR && (mPosY > 600.0f || mPosY < 40.0f))
 	{
-		Die();
-		return;
+		return FinishFlight();
 	}
 
 	if ((mProjectileType == ProjectileType::PROJECTILE_PEA || mProjectileType == ProjectileType::PROJECTILE_STAR) && mShadowY - mPosY > 90.0f)
 	{
-		return;
+		return false;
 	}
 
 	if (mMotionType == ProjectileMotion::MOTION_FLOAT_OVER)
 	{
-		return;
+		return false;
 	}
 
 	if (mProjectileType == ProjectileType::PROJECTILE_ZOMBIE_PEA)
@@ -424,9 +422,9 @@ void Projectile::CheckForCollision()
 
 			mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
 			mApp->AddTodParticle(mPosX - 3.0f, mPosY + 17.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_PEA_SPLAT, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-			Die();
+			return FinishFlight();
 		}
-		return;
+		return false;
 	}
 
 	Zombie* aZombie = FindCollisionTarget();
@@ -434,11 +432,12 @@ void Projectile::CheckForCollision()
 	{
 		if (aZombie->mOnHighGround && CantHitHighGround())
 		{
-			return;
+			return false;
 		}
 
-		DoImpact(aZombie);
+		return DoImpact(aZombie);
 	}
+    return false;
 }
 
 //0x46D090
@@ -457,7 +456,7 @@ bool Projectile::CantHitHighGround()
 }
 
 //0x46D0D0
-void Projectile::CheckForHighGround()
+bool Projectile::CheckForHighGround()
 {
 	float aShadowDelta = mShadowY - mPosY;
 
@@ -469,21 +468,18 @@ void Projectile::CheckForHighGround()
 	{
 		if (aShadowDelta < 28.0f)
 		{
-			DoImpact(nullptr);
-			return;
+			return DoImpact(nullptr);
 		}
 	}
 
 	if (mProjectileType == ProjectileType::PROJECTILE_PUFF && aShadowDelta < 0.0f)
 	{
-		DoImpact(nullptr);
-		return;
+		return DoImpact(nullptr);
 	}
 
 	if (mProjectileType == ProjectileType::PROJECTILE_STAR && aShadowDelta < 23.0f)
 	{
-		DoImpact(nullptr);
-		return;
+		return DoImpact(nullptr);
 	}
 
 	if (CantHitHighGround())
@@ -491,9 +487,10 @@ void Projectile::CheckForHighGround()
 		int aGridX = mBoard->PixelToGridXKeepOnBoard(mPosX + 30, mPosY);
 		if (mBoard->mGridSquareType[aGridX][mRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND)
 		{
-			DoImpact(nullptr);
+			return DoImpact(nullptr);
 		}
 	}
+    return false;
 }
 
 //0x46D1F0
@@ -587,7 +584,7 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 
 //0x46D490
 // GOTY @Patoke: 0x471B41
-void Projectile::UpdateLobMotion()
+bool Projectile::UpdateLobMotion()
 {
 	if (mProjectileType == ProjectileType::PROJECTILE_COBBIG && mVelZ < 0.0f && mPosZ < -700.0f)
 	{
@@ -610,13 +607,13 @@ void Projectile::UpdateLobMotion()
 	const bool isRising = mVelZ < 0.0f;
 	if (isRising && (mProjectileType == ProjectileType::PROJECTILE_BASKETBALL || mProjectileType == ProjectileType::PROJECTILE_COBBIG))
 	{
-		return;
+		return false;
 	}
 	if (ProjectileAge(*this) > 20)
 	{
 		if (isRising)
 		{
-			return;
+			return false;
 		}
 
 		float aMinCollisionZ = 0.0f;
@@ -653,7 +650,7 @@ void Projectile::UpdateLobMotion()
 
 		if (mPosZ <= aMinCollisionZ)
 		{
-			return;
+			return false;
 		}
 	}
 
@@ -676,7 +673,7 @@ void Projectile::UpdateLobMotion()
 	bool hitGround = mPosZ > aGroundZ;
 	if (aZombie == nullptr && aPlant == nullptr && !hitGround)
 	{
-		return;
+		return false;
 	}
 
 	if (aPlant)
@@ -689,7 +686,7 @@ void Projectile::UpdateLobMotion()
 				mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
 				auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2);
 				mApp->AddTodParticle(mPosX + 20.0f, mPosY + 20.0f, aPlacement, ParticleEffect::PARTICLE_UMBRELLA_REFLECT, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-				Die();
+				return FinishFlight();
 			}
 			else if (aUmbrellaPlant->mState != PlantState::STATE_UMBRELLA_TRIGGERED)
 			{
@@ -702,7 +699,7 @@ void Projectile::UpdateLobMotion()
 			aPlant->TakeDamage(GetProjectileDef().mDamage);
 			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250'000'000);
 			mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
-			Die();
+			return FinishFlight();
 		}
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_COBBIG)
@@ -715,12 +712,13 @@ void Projectile::UpdateLobMotion()
 		if (mBoard->mGargantuarsKillsByCornCob >= 2)
 			ReportAchievement::GiveAchievement(mApp, PopcornParty, true);
 
-		DoImpact(nullptr);
+		return DoImpact(nullptr);
 	}
 	else
 	{
-		DoImpact(aZombie);
+		return DoImpact(aZombie);
 	}
+    return false;
 }
 
 namespace
@@ -734,7 +732,7 @@ void ApplyHighGravity(Projectile& shot)
     }
 }
 
-void UpdateHomingMotion(Projectile& shot)
+bool UpdateHomingMotion(Projectile& shot)
 {
     const HomingTarget target(shot);
     if (target.zombie)
@@ -757,14 +755,13 @@ void UpdateHomingMotion(Projectile& shot)
     shot.mRow = shot.mBoard->PixelToGridYKeepOnBoard(shot.mPosX, shot.mPosY);
     ApplyHighGravity(shot);
     if (OutsideBoard(shot))
-        shot.Die();
-    else
-        target.CheckImpact(shot);
+        return shot.FinishFlight();
+    return target.CheckImpact(shot);
 }
 }
 
 //0x46D890
-void Projectile::UpdateNormalMotion()
+bool Projectile::UpdateNormalMotion()
 {
     switch (mMotionType)
     {
@@ -813,32 +810,22 @@ void Projectile::UpdateNormalMotion()
         break;
     }
     case ProjectileMotion::MOTION_HOMING:
-        UpdateHomingMotion(*this);
-        CheckForHighGround();
-        return;
+        return UpdateHomingMotion(*this) || CheckForHighGround();
     default:
         mPosX += Sexy::UpdateDelta(mVelX);
         break;
     }
 
 	ApplyHighGravity(*this);
-	CheckForCollision();
-	CheckForHighGround();
+	return CheckForCollision() || CheckForHighGround();
 }
 
 //0x46DC70
-void Projectile::UpdateMotion()
+bool Projectile::UpdateMotion()
 {
 	const int oldRow = mRow;
 	const float oldRoofY = mBoard->GetPosYBasedOnRow(mPosX, oldRow);
-	if (mMotionType == ProjectileMotion::MOTION_LOBBED)
-	{
-		UpdateLobMotion();
-	}
-	else
-	{
-		UpdateNormalMotion();
-	}
+    const bool finished = mMotionType == MOTION_LOBBED ? UpdateLobMotion() : UpdateNormalMotion();
 
 	const float roofDelta = mProjectileType == ProjectileType::PROJECTILE_COBBIG ? 0.0f :
 		mBoard->GetPosYBasedOnRow(mPosX, oldRow) - oldRoofY;
@@ -853,6 +840,7 @@ void Projectile::UpdateMotion()
 
 	mX = (int)mPosX;
 	mY = (int)(mPosY + mPosZ);
+    return finished;
 }
 
 //0x46DD30
@@ -903,7 +891,7 @@ void Projectile::PlayImpactSound(Zombie* theZombie)
 }
 
 //0x46E000
-void Projectile::DoImpact(Zombie* theZombie)
+bool Projectile::DoImpact(Zombie* theZombie)
 {
 	PlayImpactSound(theZombie);
 
@@ -1037,7 +1025,7 @@ void Projectile::DoImpact(Zombie* theZombie)
 		}
 	}
 
-	Die();
+	return FinishFlight();
 }
 
 BoardDrawPlacement ProjectileDrawPlacement::Position() const
@@ -1091,7 +1079,7 @@ void Projectile::SetFlightDrawRow(int theRow)
 }
 
 //0x46E460
-void Projectile::Update()
+bool Projectile::Update()
 {
     if (mProjectileType == PROJECTILE_PEA || mProjectileType == PROJECTILE_SNOWPEA)
     {
@@ -1102,7 +1090,7 @@ void Projectile::Update()
     }
 
 	if (mApp->mGameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->ShouldRunUpsellBoard())
-		return;
+		return false;
 
 	// 直飞弹种（出生即入弹道渲染层，无 20cs 延迟）：按 ProjectileType 槽位直查。
 	// 行序 = 枚举序 0..13；原 10 连比较 OR 链退役。
@@ -1132,15 +1120,16 @@ void Projectile::Update()
 
 	mRotation += Sexy::UpdateDelta(mRotationSpeed);
 
-	UpdateMotion();
+    if (UpdateMotion()) return true;
 	AttachmentUpdateAndMoveAt(mAttachmentID, mPosX, mPosY + mPosZ,
 		static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs);
 
     if (mApp->mGameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT && mMotionType == MOTION_STRAIGHT &&
-        !IsDead() && !mBoard->mPaused && mApp->mGameScene == SCENE_PLAYING)
+        !mBoard->mPaused && mApp->mGameScene == SCENE_PLAYING)
     {
         CheckPortals();
     }
+    return false;
 }
 
 //0x46E540
@@ -1288,12 +1277,10 @@ void Projectile::DrawShadow(Graphics* g)
 }
 
 //0x46EB20
-void Projectile::Die()
+bool Projectile::FinishFlight()
 {
-	if (mBoard)
-		mBoard->mProjectiles.MarkDead(mBoard->mProjectiles.TryGetID(this));
-	if (mAttachmentID == AttachmentID::ATTACHMENTID_NULL)
-		return;
+    if (mAttachmentID == AttachmentID::ATTACHMENTID_NULL)
+		return true;
 
 	if (mProjectileType == ProjectileType::PROJECTILE_PUFF || mProjectileType == ProjectileType::PROJECTILE_SNOWPEA)
 	{
@@ -1309,6 +1296,7 @@ void Projectile::Die()
 	{
 		AttachmentDie(mAttachmentID);
 	}
+    return true;
 }
 
 //0x46EBC0

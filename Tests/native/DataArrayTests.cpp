@@ -1,4 +1,7 @@
 #include "Sexy.TodLib/MemoryPool.h"
+#include "Sexy.TodLib/ObjectPool.h"
+#include "GameConstants.h"
+#include "Lawn/System/PlayerInfo.h"
 #include "Sexy.TodLib/OrderedSlotIndex.h"
 #include "Sexy.TodLib/DataArray.h"
 #include "Sexy.TodLib/BuddyPool.h"
@@ -302,7 +305,7 @@ void CheckPaddedRuns()
 	Require(single.DataArrayFree(old));
 	const auto current = single.DataArrayAlloc();
 	Require(current && old != current && !single.DataArrayTryToGet(old));
-	Require(!single.DataArrayFree(old) && !single.MarkDead(old));
+	Require(!single.DataArrayFree(old));
 	Require(single.DataArrayFree(current));
 }
 
@@ -555,20 +558,8 @@ void CheckReentrantRelease()
 	Require(pool.Size() == 0);
 }
 
-void CheckSlotOnlyLoad()
+void CheckSlotOnlyBuddyLoad()
 {
-	DataArray<Item, 1024, false> shots;
-	static_assert(sizeof(shots) < sizeof(DataArray<Item, 1024>));
-	static_assert(shots.InvalidID == UINT32_MAX);
-	shots.DataArrayInitialize();
-	shots.BeginLoad(1, 351);
-	auto* shot = shots.DataArrayPrepareItemForLoad(0, 0);
-	Require(shot && shots.DataArrayTryToGet(0) == shot);
-	Require(shots.DataArrayGetID(shot) == 0 && shots.TryGetID(shot) == 0);
-	Require(!shots.DataArrayTryToGet(1u << 16));
-	Require(shots.DataArrayFree(0) && !shots.DataArrayTryToGet(0));
-	Require(shots.DataArrayAlloc() == 0);
-
 	BuddyPool<Item, 128, 8, false> magnets;
 	magnets.DataArrayInitialize();
 	Require(magnets.DataArrayRestoreContiguous(0, 5));
@@ -577,20 +568,22 @@ void CheckSlotOnlyLoad()
 	Require(magnets.DataArrayFree(0) && !magnets.Size());
 }
 
-void CheckWideSlots()
+void CheckSlotBoundaries()
 {
 	constexpr unsigned high = 65536;
-	auto pool = std::make_unique<DataArray<Item, high + 1, false>>();
+	using Ordinary = DataArray<Item, high>;
+	static_assert(Ordinary::TracksGenerations && Ordinary::InvalidID == 0);
+	auto pool = std::make_unique<Ordinary>();
 	pool->DataArrayInitialize();
-	for (unsigned i = 0; i <= high; ++i)
-		Require(pool->DataArrayAlloc() == i);
-	Require(pool->DataArrayAlloc() == UINT32_MAX);
-	Require(pool->TryGetID(&(*pool)[high]) == high);
-	Require(pool->MarkDead(high) && !pool->IsDead(0));
-	pool->ReleasePending();
-	Require(pool->IsAllocated(0) && !pool->IsAllocated(high));
-	Require(pool->FreeSlots().front() == high && pool->DataArrayAlloc() == high);
-	Require(pool->DataArrayFree(high) && pool->DataArrayAlloc() == high);
+	for (unsigned i = 0; i < high; ++i)
+		Require(Ordinary::SlotOf(pool->DataArrayAlloc()) == i);
+	Require(pool->DataArrayAlloc() == Ordinary::InvalidID);
+	const auto last = pool->PackedID(high - 1);
+	Require(pool->DataArrayFree(last));
+	Require(pool->FreeSlots().front() == high - 1);
+	const auto reused = pool->DataArrayAlloc();
+	Require(Ordinary::SlotOf(reused) == high - 1 && !pool->DataArrayTryToGet(last));
+	Require(pool->DataArrayTryToGet(reused) == &(*pool)[high - 1]);
 
 	auto runs = std::make_unique<BuddyPool<Item, high + 8, 8, false>>();
 	runs->DataArrayInitialize();
@@ -608,92 +601,51 @@ void CheckWideSlots()
 
 void CheckDeferredFree()
 {
-	DataArray<Item, 128> pool;
-	pool.DataArrayInitialize();
-	for (int i = 0; i < 128; ++i)
-		pool.DataArrayGet(pool.DataArrayAlloc())->value = i;
-	pool.DataArrayFree(pool.PackedID(3));
-	const auto oldID = pool.PackedID(9);
-	pool.MarkDead(pool.PackedID(2));
-	pool.MarkDead(pool.PackedID(9));
-	Require(!pool.MarkDead(pool.PackedID(9)) && pool.IsDead(pool.TryGetID(&pool[9])));
-	Require(pool.IsDeadAt(9) && !pool.IsDeadAt(pool.MaxSize()));
-	Item* visible = nullptr;
-	unsigned live = 0;
-	for (unsigned slot = 0; slot < 128; ++slot)
-	{
-		if (slot == 3) continue;
-		visible = &pool[slot];
-		Require(pool.IsDeadAt(slot) == pool.IsDead(pool.TryGetID(visible)));
-		if (pool.IsDeadAt(slot))
-			continue;
-		Require(visible->value != 2 && visible->value != 9);
-		++live;
-	}
-	Require(live == 125);
-	Require(pool.Size() == 127 && pool.DataArrayTryToGet(oldID) == &pool[9]);
-	Require(pool.DataArrayGet(pool.DataArrayAlloc()) == &pool[3]);
-	Require(pool.LegacyFreeHead() == 128 && pool.FreeSlots().empty());
-	std::array<int, 2> order{};
-	unsigned seen = 0;
-	pool.ReleasePending([&](Item* item) { order[seen++] = item->value; });
-	Require(seen == 2 && order[0] == 2 && order[1] == 9);
-	Require(!pool.DataArrayTryToGet(oldID) && pool.DataArrayGet(pool.DataArrayAlloc()) == &pool[9]);
-	Require(pool.DataArrayGet(pool.DataArrayAlloc()) == &pool[2]);
+    DataArray<Item, 128> pool;
+    OrderedSlotIndex<128> pending;
+    pool.DataArrayInitialize();
+    for (unsigned slot = 0; slot < 128; ++slot)
+        Require(pool.SlotOf(pool.DataArrayAlloc()) == slot);
 
-	// Immediate release of a queued item must not retire its replacement.
-	pool.MarkDead(pool.PackedID(4));
-	pool.MarkDead(pool.PackedID(5));
-	pool.DataArrayFree(pool.PackedID(4));
-	auto* replacement = pool.DataArrayGet(pool.DataArrayAlloc());
-	Require(replacement == &pool[4]);
-	Require(!pool.IsDeadAt(4) && pool.IsDeadAt(5));
-	pool.ReleasePending();
-	Require(pool.Size() == 127 && pool.DataArrayGet(pool.DataArrayAlloc()) == &pool[5]);
+    const auto release = [&] {
+        for (auto slot : pending)
+            Require(pool.DataArrayFree(pool.PackedID(slot)));
+        pending.clear();
+    };
+    pending.set(9, true);
+    pending.set(2, true);
+    pending.set(9, true);
+    Require(pending.size() == 2 && pending.contains(9) && !pending.contains(3));
+    const auto old = pool.PackedID(9);
+    Require(pool.Size() == 128 && pool.DataArrayTryToGet(old));
+    release();
+    Require(!pool.DataArrayTryToGet(old) && !pending.size());
+    Require(pool.SlotOf(pool.DataArrayAlloc()) == 9 && pool.SlotOf(pool.DataArrayAlloc()) == 2);
 
-	// Unordered batches with holes across the 64-slot boundary.
-	for (unsigned count : {10u, 11u, 95u})
-	{
-		for (unsigned i = 0; i < count; ++i)
-			pool.MarkDead(pool.PackedID((i * 53 + 63) % 128));
-		pool.ReleasePending();
-		const auto slots = pool.FreeSlots();
-		Require(slots.size() == count && std::is_sorted(slots.begin(), slots.end()));
-		Require(std::adjacent_find(slots.begin(), slots.end()) == slots.end());
-		for (unsigned i = 0; i < count; ++i)
-			Require(!pool.DataArrayTryToGet(pool.PackedID((i * 53 + 63) % 128)));
-		for (unsigned i = count; i > 0; --i)
-			Require(pool.DataArrayGet(pool.DataArrayAlloc()) == &pool[slots[i - 1]]);
-	}
+    pending.set(4, true);
+    pending.set(5, true);
+    Require(FreeIndexed(pool, pending, pool.PackedID(4)));
+    const auto replacement = pool.DataArrayAlloc();
+    Require(pool.SlotOf(replacement) == 4 && pending.size() == 1 && pending.contains(5));
+    release();
+    Require(pool.DataArrayTryToGet(replacement) && pool.SlotOf(pool.DataArrayAlloc()) == 5);
 
-	// Fill the entire pending stack in scrambled order.
-	for (unsigned i = 0; i < 128; ++i)
-		pool.MarkDead(pool.PackedID((i * 53) % 128));
-	seen = 0;
-	pool.ReleasePending([&](Item* item) { Require(pool.DataArrayIndexOf(item) == seen++); });
-	Require(seen == 128 && !pool.Size() && pool.AllocationEnd() == 128);
-	for (unsigned i = 128; i-- > 0;)
-		Require(pool.DataArrayGet(pool.DataArrayAlloc()) == &pool[i]);
-
-	pool.MarkDead(pool.PackedID(0));
-	pool.ClearPending();
-	// A callback can add another death while the old batch is being drained.
-	const auto first = pool.PackedID(0);
-	const auto second = pool.PackedID(1);
-	Require(pool.MarkDead(first));
-	pool.ReleasePending([&](Item*) {
-		Require(pool.IsDead(first) && pool.MarkDead(second));
-	});
-	Require(!pool.IsDead(first) && pool.IsDead(second) && pool.DataArrayTryToGet(second));
-	pool.ReleasePending();
-	Require(!pool.DataArrayTryToGet(second));
-
-	Require(pool.MarkDead(pool.PackedID(2)));
-	pool.ClearPending();
-	pool.BeginLoad(1, 2);
-	pool.DataArrayPrepareItemForLoad(0, 0x10000U);
-	pool.ReleasePending();
-	Require(pool.Size() == 1 && pool.AllocationEnd() == 1);
+    for (unsigned count : {0u, 1u, 10u, 11u, 95u, 128u})
+    {
+        for (unsigned i = 0; i < count; ++i)
+            pending.set((i * 53 + 63) % 128, true);
+        release();
+        const auto slots = pool.FreeSlots();
+        Require(slots.size() == count && std::is_sorted(slots.begin(), slots.end()));
+        for (unsigned i = count; i > 0; --i)
+            Require(pool.SlotOf(pool.DataArrayAlloc()) == slots[i - 1]);
+    }
+    pending.set(0, true);
+    ClearIndexed(pool, pending);
+    pool.BeginLoad(1, 2);
+    pool.DataArrayPrepareItemForLoad(0, 0x10000U);
+    release();
+    Require(pool.Size() == 1 && pool.AllocationEnd() == 1);
 }
 
 void CheckDeferredRuns()
@@ -775,17 +727,114 @@ void CheckOwnerUpdates()
 	}
 	Require(count == 3 && visited == std::array<unsigned, 3>{0, 2, 3});
 }
+
+void CheckObjectPoolGroups()
+{
+    ObjectPool<unsigned, 4096> pool;
+    static_assert(std::is_same_v<decltype(pool.Alloc()), std::uint16_t>);
+    Require(pool.SlotOf(65536) == pool.InvalidID && pool.RestoreAt(65536) == pool.InvalidID);
+    Require(pool.AllocContiguous(63) == 0);
+    Require(pool.Free(8) && pool.Free(9));
+    Require(pool.AllocContiguous(5) == 63 && pool.Size() == 66);
+    Require(pool.Alloc() == 8);
+    for (unsigned i : {64u, 66u, 67u, 63u, 65u})
+        Require(pool.Free(i));
+    Require(pool.AllocationEnd() == 63 && pool.Alloc() == 9);
+    for (unsigned i = 0; i < 63; ++i)
+        Require(pool.Free(i));
+
+    Require(pool.RestoreAt(4095) == 4095);
+    try
+    {
+        pool.AllocContiguous(1);
+        Require(false);
+    }
+    catch (const std::bad_alloc&)
+    {
+        Require(pool.Size() == 1 && pool.AllocationEnd() == 4096);
+    }
+    for (unsigned i = 0; i < 4095; ++i)
+        Require(pool.Alloc() == i);
+    Require(pool.Alloc() == pool.InvalidID);
+    for (unsigned i : {4094u, 4032u, 127u, 64u, 63u, 0u})
+        Require(pool.Free(i) && !pool.Free(i));
+    for (unsigned i : {0u, 63u, 64u, 127u, 4032u, 4094u})
+        Require(pool.Alloc() == i);
+
+    Require(pool.Free(31));
+    for (unsigned i = 64; i < 4095; ++i)
+        Require(pool.Free(i));
+    Require(pool.Free(4095) && pool.AllocationEnd() == 64);
+    Require(pool.Alloc() == 31 && pool.Alloc() == 64);
+    for (unsigned i = 0; i < 65; ++i)
+        Require(pool.Free(i));
+    Require(!pool.AllocationEnd() && !pool.Size());
+}
+
+void CheckObjectPool()
+{
+    ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> pool;
+    for (unsigned i = 0; i < GARDEN_GIFT_CAPACITY; ++i)
+        Require(pool.Alloc() == i);
+    Require(pool.Alloc() == pool.InvalidID);
+    Require(pool.Free(1) && !pool.Free(1) && !pool.Free(pool.InvalidID));
+    Require(pool.Size() == GARDEN_GIFT_CAPACITY - 1 && pool.Alloc() == 1);
+
+    for (unsigned i = 0; i < GARDEN_GIFT_CAPACITY; ++i)
+        Require(pool.Free(i));
+    Require(!pool.Size() && !pool.AllocationEnd());
+    Require(pool.RestoreAt(GARDEN_GIFT_CAPACITY) == pool.InvalidID);
+
+    // Refill the first hole and trim a suffix without losing an interior hole.
+    for (unsigned i = 0; i < 10; ++i)
+        Require(pool.Alloc() == i);
+    for (unsigned i : {1u, 8u, 3u, 7u})
+        Require(pool.Free(i));
+    Require(pool.Alloc() == 1 && pool.Free(6) && !pool.Free(7));
+    Require(pool.Free(9) && pool.AllocationEnd() == 6);
+    Require(pool.Alloc() == 3 && pool.Alloc() == 6);
+    for (unsigned i = 7; i > 0; --i)
+        Require(pool.Free(i - 1));
+
+    // Exercise every hole pattern, including an entirely free suffix.
+    for (unsigned mask = 0; mask < 256; ++mask)
+    {
+        for (unsigned i = 0; i < 8; ++i)
+        {
+            if (!(mask & (1u << i))) continue;
+            Require(pool.RestoreAt(i) == i);
+            Require(pool.RestoreAt(i) == pool.InvalidID);
+            pool[i].mX = i;
+        }
+        Require(pool.AllocationEnd() == std::bit_width(mask));
+        for (unsigned i = 0; i < 8; ++i)
+            if (mask & (1u << i)) Require(pool[i].mX == int(i));
+            else Require(!pool.IsAllocated(i) && pool.Alloc() == i);
+        unsigned occupied = 255;
+        for (unsigned i : {3u, 5u, 1u, 6u, 2u, 0u, 4u, 7u})
+        {
+            if (mask & (1u << i)) continue;
+            occupied &= ~(1u << i);
+            Require(pool.Free(i) && pool.AllocationEnd() == std::bit_width(occupied));
+        }
+        for (unsigned i = 0; i < 8; ++i)
+            if (!(mask & (1u << i))) Require(pool.Alloc() == i);
+        for (unsigned i = 0; i < 8; ++i)
+            Require(pool.Free(i));
+    }
+}
+
 }
 
 int main()
 {
+    CheckObjectPool();
+    CheckObjectPoolGroups();
 	CheckAllocationFrontier();
-	CheckReentrantRelease<DataArray<Item, 4>>();
 	CheckReentrantRelease<BuddyPool<Item, 4, 4>>();
-	CheckReentrantRelease<DataArray<Item, 4, false>>();
 	CheckReentrantRelease<BuddyPool<Item, 4, 4, false>>();
-	CheckSlotOnlyLoad();
-	CheckWideSlots();
+	CheckSlotOnlyBuddyLoad();
+	CheckSlotBoundaries();
 	CheckDeferredFree();
 	CheckDeferredRuns();
 	CheckOwnerUpdates();

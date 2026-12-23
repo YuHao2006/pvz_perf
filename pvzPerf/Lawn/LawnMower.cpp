@@ -211,18 +211,14 @@ Rect LawnMower::GetLawnMowerAttackRect()
 }
 
 //0x4586E0
-void LawnMower::Update()
+bool LawnMower::Update()
 {
     const auto nowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
     auto* reanim = mApp->ReanimationGet(mReanimID);
     reanim->PrepareTimeAt(nowNs);
     if (mMowerState == LawnMowerState::MOWER_SQUISHED)
     {
-        if (static_cast<std::int64_t>(mBoard->mLevelTimeNs) >= mSquishEndTimeNs)
-        {
-            Die();
-        }
-        return;
+        return nowNs >= mSquishEndTimeNs;
     }
 
     if (mMowerState == LawnMowerState::MOWER_ROLLING_IN)
@@ -233,12 +229,12 @@ void LawnMower::Update()
         {
             mMowerState = LawnMowerState::MOWER_READY;
         }
-        return;
+        return false;
     }
 
     if (mApp->mGameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->ShouldRunUpsellBoard())
     {
-        return;
+        return false;
     }
 
     Rect aAttackRect = GetLawnMowerAttackRect();
@@ -267,7 +263,7 @@ void LawnMower::Update()
 
     if (mMowerState != LawnMowerState::MOWER_TRIGGERED && mMowerState != LawnMowerState::MOWER_SQUISHED)
     {
-        return;
+        return false;
     }
 
     float aSpeed = 3.33f;
@@ -300,14 +296,14 @@ void LawnMower::Update()
         mApp->AddTodParticle(mPosX + 50.0f, mPosY + 67.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
         mApp->PlaySample(SOUND_ZOMBIE_ENTERING_WATER);
         mApp->mSoundSystem->StopFoley(FoleyType::FOLEY_LAWNMOWER);
-        Die();
+        return true;
     }
     if (mPosX > WIDE_BOARD_WIDTH)
     {
-        Die();
+        return true;
     }
 
-    reanim->UpdateAt(nowNs, Sexy::gUpdateIntervalNs);
+    return reanim->UpdateAt(nowNs, Sexy::gUpdateIntervalNs);
 }
 
 //0x458A80
@@ -406,22 +402,6 @@ void LawnMower::Draw(Graphics* g)
 }
 
 //0x458D10
-void LawnMower::Die()
-{
-    if (mBoard)
-        mBoard->mLawnMowers.MarkDead(mBoard->mLawnMowers.TryGetID(this));
-    mApp->RemoveReanimation(mReanimID);
-    if (mBoard->mBonusLawnMowersRemaining > 0 && !mBoard->HasLevelAwardDropped())
-    {
-        const auto id = mBoard->mLawnMowers.DataArrayAlloc(*mBoard, mRow);
-        LawnMower* aLawnMower = mBoard->mLawnMowers.DataArrayTryToGet(id);
-        if (!aLawnMower)
-            return;
-        aLawnMower->mMowerState = LawnMowerState::MOWER_ROLLING_IN;
-        mBoard->mBonusLawnMowersRemaining--;
-    }
-}
-
 //0x458DA0
 void LawnMower::StartMower()
 {

@@ -48,7 +48,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     };
     const auto addMowers=[&](Board& board,int count) {
         for(int row=0;row<count;++row) {
-            auto* mower=board.mLawnMowers.DataArrayTryToGet(board.mLawnMowers.DataArrayAlloc());mower->LawnMowerInitialize(row);
+            auto* mower = &board.mLawnMowers[board.mLawnMowers.Alloc(board, row)];
             mower->mPosX=-21;
         }
     };

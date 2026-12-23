@@ -1943,16 +1943,16 @@ void CutScene::ClearUpsellBoard()
 		mBoard->mIceMinX[i] = BOARD_WIDTH;
 	}
 
-	mBoard->mZombies.DataArrayFreeAll();
+	mBoard->ClearZombiePool();
 	mBoard->RebuildZombieRowBucket();  // 行段桶：池清空后桶必须同步清（intro 案：街头预览僵尸
 	                                   // 清池后留幽灵条目，演示僵尸同号槽注册被陈旧 mSlotIdx 拒，
 	                                   // 死亡摘除错位搬移 → 续走死循环，shadow 对拍 bucket=9 pool=4 定罪）
-	mBoard->mPlants.DataArrayFreeAll();
+	mBoard->ClearPlantPool();
 	mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
 	mBoard->ClearPickups();
-	mBoard->mProjectiles.DataArrayFreeAll();
+	mBoard->ClearProjectiles();
 	mBoard->ClearGridItems();
-	mBoard->mLawnMowers.DataArrayFreeAll();
+	mBoard->ClearLawnMowers();
 
 	TodParticleCluster* aParticle = nullptr;
 	for (const auto poolSlot : mApp->mEffectSystem->mParticleHolder->mClusterSlots)
@@ -1963,15 +1963,14 @@ void CutScene::ClearUpsellBoard()
 	}
 	auto& animations = *mApp->mEffectSystem->mReanimationHolder;
 	Reanimation* aReanim = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < animations.mReanimations.AllocationEnd(); ++poolSlot)
+	for (unsigned poolSlot = 0; poolSlot < animations.AllocationEnd(); ++poolSlot)
 	{
-		if (!animations.mReanimations.IsAllocated(poolSlot))
+		if (!animations.IsAllocated(poolSlot))
 			continue;
-		aReanim = &animations.mReanimations[poolSlot];
-		if (animations.IsDeadAt(poolSlot)) continue;
+		aReanim = &animations[poolSlot];
 		// 1073 preserves the animation type, not just the app's two Dave IDs.
 		if (aReanim->mReanimationType != ReanimationType::REANIM_CRAZY_DAVE)
-			aReanim->ReanimationDie();
+			animations.Release(poolSlot);
 	}
 	mBoard->mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 

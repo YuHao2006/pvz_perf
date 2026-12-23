@@ -489,10 +489,10 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             if (!holder->mReanimations.IsAllocated(poolSlot))
                 continue;
             animation = &holder->mReanimations[poolSlot];
-            if (animation->Definition() && animation->mTrackInstances)
+            if (animation->Definition() && animation->Tracks())
                 for (int track = 0; track < animation->Definition()->mTracks.count; ++track)
                     if (auto* attached = app.mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
-                        static_cast<unsigned int>(animation->mTrackInstances[track].mAttachmentID)))
+                        static_cast<unsigned int>(animation->Tracks()[track].mAttachmentID)))
                         for (int i = 0; i < attached->mNumEffects; ++i)
                             if (attached->EffectAt(i).mEffectType == EFFECT_PARTICLE)
                                 if (auto* system = particles.FindCluster(attached->EffectAt(i).mEffectID))

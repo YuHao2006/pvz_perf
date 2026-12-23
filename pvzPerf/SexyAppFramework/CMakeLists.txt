@@ -140,7 +140,7 @@ set(TodLib__Common__TodCommon_Include
     "../Sexy.TodLib/TodCommon.h"
     "../Sexy.TodLib/TodDebug.h"
     "../Sexy.TodLib/TodFoley.h"
-    "../Sexy.TodLib/TodAllocator.h"
+    "../Sexy.TodLib/MemoryPool.h"
     "../Sexy.TodLib/TodStringFile.h"
     "../Sexy.TodLib/generated/LawnStrings.h"
     "../Sexy.TodLib/generated/EntityStrings.h"
@@ -154,7 +154,6 @@ set(TodLib__Common__TodCommon_Source
     "misc/FrameTiming.cpp"
     "../Sexy.TodLib/TodDebug.cpp"
     "../Sexy.TodLib/TodFoley.cpp"
-    "../Sexy.TodLib/TodAllocator.cpp"
     "../Sexy.TodLib/TodStringFile.cpp"
     "../Sexy.TodLib/generated/LawnStrings.cpp"
     ${PVZ_STATIC_DEFINITION_SOURCES}

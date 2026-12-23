@@ -46,7 +46,7 @@ enum class DataArrayKind : std::uint16_t
 
 template<unsigned Capacity, unsigned MaxRun>
 concept ValidDataArrayConfig = std::has_single_bit(MaxRun) && MaxRun <= Capacity &&
-	Capacity <= (MaxRun == 1 ? DATA_ARRAY_MAX_SIZE : UINT16_MAX);
+	Capacity <= DATA_ARRAY_MAX_SIZE;
 
 // Free blocks store links in the inactive payload. Only a free head has
 // generation == 0 and mEnd == order + 1; interior slots have both fields zero.
@@ -54,15 +54,24 @@ template<unsigned Capacity, unsigned MaxRun = std::bit_floor(Capacity)>
 	requires ValidDataArrayConfig<Capacity, MaxRun>
 class DataArrayBuddy
 {
-	static_assert(Capacity <= UINT16_MAX);
-	using Index = std::uint16_t;
-	static constexpr Index None = UINT16_MAX;
+public:
+	// Slot 65535 is valid in a full-size pool. Both None and the
+	// exclusive end of the last run must be representable.
+	using Index = std::conditional_t<Capacity == DATA_ARRAY_MAX_SIZE, std::uint32_t, std::uint16_t>;
+private:
+	static constexpr Index None = static_cast<Index>(-1);
 	static constexpr unsigned MaxOrder = std::countr_zero(MaxRun);
 	struct Link { Index prev, next; };
 	std::array<Index, MaxOrder + 1> mHeads;
-	// Keep the last single-slot release available for immediate reuse.
-	// Flush it before any larger or fixed-position request needs coalescing.
-	Index mSingle = None;
+	// A cached run has zero generation and zero mEnd. It cannot merge
+	// until flushed into the buddy lists. Bound the work per size class.
+	static constexpr unsigned CacheLimit = 128;
+	struct Cache
+	{
+		Index first;
+		std::uint8_t count;
+	};
+	std::array<Cache, MaxOrder + 1> mRecent{};
 	unsigned mOrders = 0;
 
 	// Store links only in inactive storage. Tiny elements need a separate
@@ -137,13 +146,20 @@ class DataArrayBuddy
 		Add(pool, order, static_cast<Index>(first));
 	}
 
-	void FlushSingle(auto& pool)
+	Index PopRecent(auto& pool, unsigned order)
 	{
-		if (mSingle != None)
-		{
-			ReleaseBlock(pool, mSingle, 0);
-			mSingle = None;
-		}
+		auto& recent = mRecent[order];
+		const Index first = recent.first;
+		recent.first = Read(pool, first).next;
+		--recent.count;
+		return first;
+	}
+
+	void FlushRecent(auto& pool)
+	{
+		for (unsigned order = 0; order <= MaxOrder; ++order)
+			while (mRecent[order].count)
+				ReleaseBlock(pool, PopRecent(pool, order), order);
 	}
 
 public:
@@ -155,7 +171,7 @@ public:
 
 	void Initialize(auto& pool)
 	{
-		mSingle = None;
+		mRecent.fill({});
 		mOrders = 0;
 		mHeads.fill(None);
 		mEnd.fill(0);
@@ -174,21 +190,27 @@ public:
 	template<bool ReserveLastBlock = false>
 	unsigned Take(auto& pool, unsigned count)
 	{
-		if (mSingle != None)
-		{
-			if (count == 1)
-			{
-				const Index first = mSingle;
-				mSingle = None;
-				return first;
-			}
-			FlushSingle(pool);
-		}
 		TOD_ASSERT(std::has_single_bit(count));
 		const unsigned wanted = std::countr_zero(count);
-		const unsigned fits = mOrders & (~0U << wanted);
-		if (!fits)
-			return Capacity;
+		const auto& recent = mRecent[wanted];
+		if (recent.count)
+		{
+			// Only the largest size may reuse the reserved tail directly.
+			const bool inTail = recent.first >= Capacity - MaxRun;
+			if (!ReserveLastBlock || inTail == (count == MaxRun))
+				return PopRecent(pool, wanted);
+		}
+
+		unsigned fits = mOrders & (~0U << wanted);
+		// Restore full coalescing when an empty pool changes size class,
+		// before reporting exhaustion, or when reserving the last block.
+		if (!fits || ReserveLastBlock || !pool.mSize)
+		{
+			FlushRecent(pool);
+			fits = mOrders & (~0U << wanted);
+			if (!fits)
+				return Capacity;
+		}
 		unsigned order = std::countr_zero(fits);
 		Index first = mHeads[order];
         if constexpr (ReserveLastBlock)
@@ -222,7 +244,7 @@ public:
 	// returning any already claimed prefix on overlap.
 	bool Restore(auto& pool, unsigned first, unsigned count)
 	{
-		FlushSingle(pool);
+		FlushRecent(pool);
 		for (unsigned i = first; i < first + count; ++i)
 		{
 			unsigned order = 0;
@@ -245,15 +267,18 @@ public:
 
 	void Release(auto& pool, unsigned first, unsigned count)
 	{
-		if (count == 1)
-		{
-			FlushSingle(pool);
-			mSingle = static_cast<Index>(first);
-			return;
-		}
 		if (std::has_single_bit(count) && !(first & (count - 1)))
 		{
-			ReleaseBlock(pool, first, std::countr_zero(count));
+			const unsigned order = std::countr_zero(count);
+			auto& recent = mRecent[order];
+			if (recent.count < CacheLimit)
+			{
+				Write(pool, first, {None, recent.first});
+				recent.first = static_cast<Index>(first);
+				++recent.count;
+			}
+			else
+				ReleaseBlock(pool, first, order);
 			return;
 		}
 		// Splits and unaligned restores can return part of a block.
@@ -613,7 +638,7 @@ public:
 			return false;
 		mSize += tail;
 		mMaxUsedCount = (std::max)(mMaxUsedCount, first + capacity);
-		mFree.mEnd[first] = static_cast<unsigned short>(first + published);
+		mFree.mEnd[first] = static_cast<typename FreeStorage::Index>(first + published);
 		for (unsigned i = first + 1; i < first + published; ++i)
 			mFree.mEnd[i] = 0;
 		return true;
@@ -630,7 +655,7 @@ public:
 		unsigned used = 0;
 		while (used < slots.size() && mGeneration[first + used])
 		{
-			mFree.mEnd[first + used] = static_cast<unsigned short>(first + used + 1);
+			mFree.mEnd[first + used] = static_cast<typename FreeStorage::Index>(first + used + 1);
 			++used;
 		}
 		const unsigned tail = std::bit_ceil(static_cast<unsigned>(slots.size())) - used;
@@ -666,7 +691,7 @@ private:
 				mMaxUsedCount = previousUsed;
 			throw;
 		}
-		mFree.mEnd[first] = static_cast<unsigned short>(end);
+		mFree.mEnd[first] = static_cast<typename FreeStorage::Index>(end);
 		mGeneration[first] = generation ? generation : NextGeneration();
 		for (unsigned i = 1; i < published; ++i)
 			mGeneration[first + i] = mGeneration[first];
@@ -686,10 +711,19 @@ private:
 		const unsigned int end = mFree.mEnd[first];
 		mGeneration[first] = 0;
 		mFree.mEnd[first] = 0;
-		for (unsigned int i = end; i > first;)
+		if constexpr (std::is_trivially_destructible_v<T>)
 		{
-			mGeneration[--i] = 0;
-			std::destroy_at(mBlock + i);
+			// Published IDs form a prefix. Head-only runs need no further writes.
+			if (first + 1 < end && mGeneration[first + 1])
+				std::fill(mGeneration.begin() + first + 1, mGeneration.begin() + end, 0);
+		}
+		else
+		{
+			for (unsigned i = end; i > first;)
+			{
+				mGeneration[--i] = 0;
+				std::destroy_at(mBlock + i);
+			}
 		}
 		const unsigned capacity = std::bit_ceil(end - first);
 		mFree.Release(*this, first, capacity);

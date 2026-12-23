@@ -35,7 +35,7 @@ void ReanimatorCache::UpdateReanimationForVariation(Reanimation* theReanim, Draw
 		};
 
 		TOD_ASSERT(aVariationIndex >= 0 && aVariationIndex < LENGTH(MARIGOLD_VARIATIONS));
-		theReanim->mTrackInstances[ReanimTracks::Marigold::Marigold_petals].mTrackColor = MARIGOLD_VARIATIONS[aVariationIndex];
+		theReanim->Tracks()[ReanimTracks::Marigold::Marigold_petals].mTrackColor = MARIGOLD_VARIATIONS[aVariationIndex];
 	}
 	else
 	{

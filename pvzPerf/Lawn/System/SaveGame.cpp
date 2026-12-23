@@ -16,7 +16,6 @@
 #include "Sexy.TodLib/Attachment.h"
 #include "Sexy.TodLib/Reanimator.h"
 #include "Sexy.TodLib/TodParticle.h"
-#include "Sexy.TodLib/TodAllocator.h"
 #include "Sexy.TodLib/TodCommon.h"
 #include "Sexy.TodLib/EffectSystem.h"
 #include "TimeFields.h"
@@ -172,9 +171,9 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
         if (!effects.mReanimationHolder->mReanimations.IsAllocated(poolSlot))
             continue;
         animation = &animationPool[poolSlot];
-        if (animation->Definition() && animation->mTrackInstances)
+        if (animation->Definition() && animation->Tracks())
             for (int i = 0; i < animation->Definition()->mTracks.count; ++i)
-                assign(animation->mTrackInstances[i].mAttachmentID, animation->mStartTimeNs + animation->mFrameAgeNs);
+                assign(animation->Tracks()[i].mAttachmentID, animation->mStartTimeNs + animation->mFrameAgeNs);
     }
     Zombie* zombie = nullptr;
     for (unsigned poolSlot = 0; poolSlot < board.mZombies.AllocationEnd(); ++poolSlot)
@@ -679,7 +678,6 @@ void SyncDat64TrackInstances(SaveGameContext& context, ReanimatorTrackInstance* 
 	{
 		if (context.mReading)
 		{
-			std::construct_at(tracks + i);
 			if (tags[i] && !SyncTrackFields<true>(tracks[i], tags[i], cursor))
 			{
 				context.mFailed = true;
@@ -833,9 +831,9 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 {
 	if (theContext.mFailed)
 		return;
-	// SyncBoard restores the pool record first; its runtime track pointer is
+	// SyncBoard restores the pool record first; its runtime track handle is
 	// empty. Overwriting a live animation would discard its attachment owner.
-	if (theContext.mReading && theReanimation->mTrackInstances != nullptr)
+	if (theContext.mReading && theReanimation->Tracks() != nullptr)
 		throw std::logic_error("SyncReanimation: destination already owns tracks");
 
 	// The pool record already identifies the definition. Keep the duplicate
@@ -870,38 +868,22 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 		theContext.mFailed = true;
 		return;
 	}
-	const int aNativeSize = static_cast<int>(
-		static_cast<size_t>(aTrackCount) * sizeof(ReanimatorTrackInstance));
-	TodAllocator* anAllocator = nullptr;
-	auto aReleaseTracks = [&](ReanimatorTrackInstance* theTracks)
-	{
-		// Pending IDs are not owned attachments yet. Free only the raw track
-		// storage, without running ReanimationDie against partially read IDs.
-		anAllocator->Free(theTracks, aNativeSize);
-	};
-	std::unique_ptr<ReanimatorTrackInstance, decltype(aReleaseTracks)>
-		aPendingTracks(nullptr, aReleaseTracks);
-	ReanimatorTrackInstance* aTracks = theReanimation->mTrackInstances;
-
-	if (aTrackCount != 0)
-	{
-		if (theContext.mReading)
-		{
-			anAllocator = FindGlobalAllocator(aNativeSize);
-			aPendingTracks.reset(static_cast<ReanimatorTrackInstance*>(
-				anAllocator->Calloc(aNativeSize)));
-			aTracks = aPendingTracks.get();
-		}
-		SyncDat64TrackInstances(theContext, aTracks, aTrackCount);
-		if (theContext.mFailed)
-			return;
-	}
+	// A partial read must release storage without following unvalidated attachment IDs.
+	auto releaseTracks = [](Reanimation* animation) { animation->FreeTracks(); };
+	std::unique_ptr<Reanimation, decltype(releaseTracks)> pending(nullptr, releaseTracks);
 	if (theContext.mReading)
 	{
-		// Definition, holder and all tracks become visible together only after
-		// the complete substream succeeded. Other saved animation fields stay put.
 		theReanimation->mReanimationHolder = theBoard->mApp->mEffectSystem->mReanimationHolder.get();
-		theReanimation->mTrackInstances = aPendingTracks.release();
+		theReanimation->AllocateTracks(aTrackCount);
+		pending.reset(theReanimation);
+	}
+	if (aTrackCount)
+		SyncDat64TrackInstances(theContext, theReanimation->Tracks(), aTrackCount);
+	if (theContext.mFailed)
+		return;
+	if (theContext.mReading)
+	{
+		pending.release();
 		theReanimation->RebuildTrackActivityMasks();  // P4：派生掩码随轨道段重建（不入盘）
 	}
 }

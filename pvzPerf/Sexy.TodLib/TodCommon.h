@@ -11,7 +11,6 @@
 #include "SexyAppFramework/Common.h"
 #include "misc/ResourceManager.h"
 
-struct TodAllocator;
 namespace Sexy
 {
 	class Graphics;
@@ -183,10 +182,6 @@ SexyString				TodReplaceString(const SexyString& theText, UiTextPlaceholder theP
 SexyString				TodReplaceNumberString(const SexyString& theText, UiTextPlaceholder thePlaceholder, int theNumber);
 int						TodSnprintf(char* theBuffer, int theSize, const char* theFormat, ...);
 int						TodVsnprintf(char* theBuffer, int theSize, const char* theFormat, va_list theArgList);
-
-TodAllocator*			FindGlobalAllocator(int theSize);
-void                    FreeGlobalAllocators();
-
 
 //====================================================================================================//
 /*inline*/ int			RandRangeInt(int theMin, int theMax);

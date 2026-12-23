@@ -1044,7 +1044,7 @@ Reanimation* CreditScreen::FindSubReanim(Reanimation* theReanim, ReanimationType
 
     for (int i = 0; i < theReanim->Definition()->mTracks.count; i++)
     {
-        Reanimation* aReanimation = FindReanimAttachment(theReanim->mTrackInstances[i].mAttachmentID);
+        Reanimation* aReanimation = FindReanimAttachment(theReanim->Tracks()[i].mAttachmentID);
         if (aReanimation != nullptr)
         {
             Reanimation* aSubReanim = FindSubReanim(aReanimation, theReanimType);
@@ -1290,15 +1290,15 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         Reanimation* aUndeadReanim = FindSubReanim(aCreditsReanim, ReanimationType::REANIM_CREDITS_WEARETHEUNDEAD);
         if (aUndeadReanim)
         {
-            ReanimatorTrackInstance* aTrackWordsUndead1 = &aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::bubbletext1];
-            ReanimatorTrackInstance* aTrackWordsUndead2 = &aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::bubbletext2];
-            ReanimatorTrackInstance* aTrackWordsUndead3 = &aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::bubbletext3];
+            ReanimatorTrackInstance* aTrackWordsUndead1 = &aUndeadReanim->Tracks()[ReanimTracks::Credits_WeAreTheUndead::bubbletext1];
+            ReanimatorTrackInstance* aTrackWordsUndead2 = &aUndeadReanim->Tracks()[ReanimTracks::Credits_WeAreTheUndead::bubbletext2];
+            ReanimatorTrackInstance* aTrackWordsUndead3 = &aUndeadReanim->Tracks()[ReanimTracks::Credits_WeAreTheUndead::bubbletext3];
             aTrackWordsUndead1->mTrackColor = Color::Black;
             aTrackWordsUndead2->mTrackColor = Color::Black;
             aTrackWordsUndead3->mTrackColor = Color::Black;
 
             const float shake = phase > aFrameFactor * 112.0f ? 2.0f : 0.0f;
-            const auto& text = aUndeadReanim->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::ShakyText];
+            const auto& text = aUndeadReanim->Tracks()[ReanimTracks::Credits_WeAreTheUndead::ShakyText];
             if (text.mShakeOverride != shake)
                 aUndeadReanim->SetShakeOverride(ReanimTrackId::ShakyText, shake);
         }
@@ -1556,7 +1556,7 @@ void CreditScreen::TurnOffTongues(Reanimation* theReanim, bool showTongue)
     const auto& tracks = theReanim->Definition()->mTracks;
     for (int i = 0; i < tracks.count; ++i)
     {
-        if (auto* child = FindReanimAttachment(theReanim->mTrackInstances[i].mAttachmentID))
+        if (auto* child = FindReanimAttachment(theReanim->Tracks()[i].mAttachmentID))
             TurnOffTongues(child, tracks.tracks[i].mDrawTag == 1);
     }
 }

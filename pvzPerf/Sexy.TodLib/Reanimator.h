@@ -2,6 +2,7 @@
 #include "generated/ReanimDrawing.h"
 #include <chrono>
 #include <span>
+#include "MemoryPool.h"
 #include <vector>
 #include "misc/SimulationTime.h"
 #include "OrderedSlotIndex.h"
@@ -176,10 +177,14 @@ extern ReanimationParams gLawnReanimationArray[(int)ReanimationType::NUM_REANIMS
 
 constexpr const int NO_BASE_POSE = -2;
 
+class ReanimatorTrackInstance;
+static constexpr int kReanimActiveMaskCapacityBits = 128;
+
 class ReanimationHolder
 {
 public:
     static constexpr unsigned Capacity = 1024;
+    MemoryPool<ReanimatorTrackInstance, 128, kReanimActiveMaskCapacityBits> mTracks;
     PendingReleases<Capacity> mPendingReanimations;
     DataArray<Reanimation, Capacity>          mReanimations;
     std::int64_t                    mVisualTimeNs = 0;
@@ -284,6 +289,7 @@ public:
     ReanimatorBlendTransform        mBlendTransform;
 
     ReanimatorTrackInstance();
+    static void InitializeRun(ReanimatorTrackInstance* first, unsigned count) noexcept;
 };
 
 struct ReanimFramePosition
@@ -310,7 +316,6 @@ struct ReanimPlaybackPosition
 };
 
 // Shake and attachments participate in per-track updates.
-static constexpr int kReanimActiveMaskCapacityBits = 128;
 static constexpr int kReanimActiveMaskWords = kReanimActiveMaskCapacityBits / 64;
 
 enum class ReanimationDrawPhase : std::uint8_t
@@ -344,11 +349,16 @@ public:
     uint64_t                        mActiveMask[kReanimActiveMaskWords];
 
     ReanimationHolder*              mReanimationHolder;
-    ReanimatorTrackInstance*        mTrackInstances;
+    ReanimatorTrackInstance*        mTrackInstances = nullptr;
+
+    ReanimatorTrackInstance* Tracks() const noexcept { return mTrackInstances; }
+    void AllocateTracks(unsigned count);
+    void FreeTracks();
     // Low 16 bits select textures. Two optional bytes select authored BLANK combinations.
     std::uint32_t                   mVariant;
     std::uint16_t                   mFrameStart;
     std::uint8_t                    mBoardDrawRowOrScreenPass;
+    std::uint8_t                    mPooledTrackCount = 0; // Zero for detached storage, rebuilt on load.
     SexyTransform2D                 mOverlayMatrix;
     Color                           mColorOverride;
     FilterEffect                    mFilterEffect;

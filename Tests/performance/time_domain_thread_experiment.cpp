@@ -25,14 +25,13 @@ constexpr int Frames=300;
 bool VisibleOnly=false;
 struct Snapshot {
     Reanimation animation;
-    std::vector<ReanimatorTrackInstance> tracks;
     Snapshot() {
         auto& a=animation;
         a.mReanimationType=ReanimationType::REANIM_ZOMBIE;
 
         gReanimatorDefArray = GeneratedDefinitions::Reanimations;
         gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
-        tracks.resize(a.Definition()->mTracks.count);a.mTrackInstances=tracks.data();
+        a.AllocateTracks(a.Definition()->mTracks.count);
         const auto walk = ReanimActions::ZombieBody::anim_walk(a.mReanimationType);
         a.mFrameStart = walk.start;
         a.mFrameCount = walk.count;
@@ -41,7 +40,6 @@ struct Snapshot {
         a.mPeriodNs=a.mFramePeriodNs*(a.mFrameCount-1);
         a.mRootFrameScale=double(a.mFrameCount)/(a.mFrameCount-1);
     }
-    ~Snapshot(){animation.mTrackInstances=nullptr;}
 };
 struct Domain {
     std::vector<std::unique_ptr<Snapshot>> objects;
@@ -49,7 +47,7 @@ struct Domain {
     std::size_t writtenCount=0;
     explicit Domain(int n) {
         for(int i=0;i<n;++i)objects.push_back(std::make_unique<Snapshot>());
-        const auto size=std::size_t(n)*objects.front()->tracks.size();
+        const auto size=std::size_t(n)*objects.front()->animation.Definition()->mTracks.count;
         for(auto& buffer:outputs)buffer.resize(size);
     }
     double Evaluate(int frame) {

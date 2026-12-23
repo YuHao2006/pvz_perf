@@ -1009,7 +1009,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
         glyph.mImageRect={0,0,1,1,3,1}; glyph.mWidth=3;
         const auto original=transforms[face];
         const auto originalVariant=animation.mVariant;
-        const bool originalTruncation=animation.mTrackInstances[face].mTruncateDisappearingFrames;
+        const bool originalTruncation=animation.Tracks()[face].mTruncateDisappearingFrames;
         ReanimatorFrameTime time{0,0,0};
         const auto check=[&](bool expected,const char* message) {
             {
@@ -1051,13 +1051,13 @@ void ReanimationAppearancePixels(SexyAppBase& app)
         fade[trackCount+face].mFrame=-1;
         definition.mTracks={tracks.data(),trackCount,2,fade.data()};
         time={.5f,0,1};
-        animation.mTrackInstances[face].mTruncateDisappearingFrames=true;
+        animation.Tracks()[face].mTruncateDisappearingFrames=true;
         check(false,"Disappearing truncated track incorrectly reports visible");
-        animation.mTrackInstances[face].mTruncateDisappearingFrames=false;
+        animation.Tracks()[face].mTruncateDisappearingFrames=false;
         check(true,"Nontruncated disappearing track lost its visible frame");
         definition.mTracks={tracks.data(),trackCount,1,transforms.data()};
         animation.SelectVariant(originalVariant);
-        animation.mTrackInstances[face].mTruncateDisappearingFrames=originalTruncation;
+        animation.Tracks()[face].mTruncateDisappearingFrames=originalTruncation;
     }
     // A genuinely hidden track must still hide this same attachment, so the
     // visible child above cannot pass merely because parentHidden was ignored.
@@ -1189,7 +1189,7 @@ void ReanimationFullscreenPixels(SexyAppBase& app)
     animation.mReanimationType=lookup.mReanimationType;
     animation.ReanimationInitialize(0,0,&definition, 0);
     animation.mColorOverride=Color(200,120,220,200);
-    auto& instance=animation.mTrackInstances[fullscreen];
+    auto& instance=animation.Tracks()[fullscreen];
     instance.mTrackColor=Color(90,160,210,180);
     ReanimatorFrameTime time{0,0,0};
     std::unique_ptr<Image> target(render.CreateRenderImage(20,12));
@@ -1567,7 +1567,7 @@ void CheckAnimationRanges()
     }
     catch (const std::out_of_range&) {}
     Require(custom.mPlaybackGeneration == generation && custom.mAnimRate == rate &&
-        custom.mFrameStart == 1 && custom.mFrameCount == 1 && !custom.mTrackInstances[0].mBlendEndTimeNs,
+        custom.mFrameStart == 1 && custom.mFrameCount == 1 && !custom.Tracks()[0].mBlendEndTimeNs,
         "Rejected action changed live playback");
     try
     {
@@ -1602,8 +1602,8 @@ void CheckInterruptedBlendDeadlines()
 
         // The second blend replaces only track 1. The hidden track keeps
         // its own deadline, including across a clock change and reload.
-        auto& early = animation.mTrackInstances[hiddenExpiresFirst ? 0 : 1];
-        auto& late = animation.mTrackInstances[hiddenExpiresFirst ? 1 : 0];
+        auto& early = animation.Tracks()[hiddenExpiresFirst ? 0 : 1];
+        auto& late = animation.Tracks()[hiddenExpiresFirst ? 1 : 0];
         Require(early.mBlendEndTimeNs == start + 5 * tick && late.mBlendEndTimeNs == start + 30 * tick,
             "An interrupted blend replaced a hidden track");
         animation.RebaseTime(2 * start + tick);
@@ -1626,7 +1626,7 @@ void CheckInterruptedBlendDeadlines()
         constexpr auto duration = 1ms + 7ns;
         const auto now = animation.mStartTimeNs + animation.mFrameAgeNs;
         animation.PlayReanim({0, 2}, REANIM_LOOP, duration, 12.0f);
-        const auto& precise = animation.mTrackInstances[1];
+        const auto& precise = animation.Tracks()[1];
         Require(precise.mBlendDurationNs == 1'000'007 && precise.mBlendEndTimeNs == now + 1'000'007,
             "Animation blend lost sub-millisecond precision");
         animation.UpdateAt(now + 1'000'006, 1'000'006);
@@ -1717,9 +1717,9 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     first->StartBlend(250ms);
     int blendTrack=-1;
     for(int i=0;i<first->Definition()->mTracks.count;++i)
-        if(first->mTrackInstances[i].mBlendEndTimeNs!=0){blendTrack=i;break;}
+        if(first->Tracks()[i].mBlendEndTimeNs!=0){blendTrack=i;break;}
     Require(blendTrack>=0,"Blend fixture has no visible track");
-    auto& blend=first->mTrackInstances[blendTrack];
+    auto& blend=first->Tracks()[blendTrack];
     Require(blend.mBlendDurationNs==250'000'000,"Blend duration is not nanoseconds");
     const auto blendStart=(first->mStartTimeNs + first->mFrameAgeNs),blendEnd=blend.mBlendEndTimeNs;
     first->UpdateAt(blendStart+60'123'456, Sexy::gUpdateIntervalNs);
@@ -1749,7 +1749,7 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
     {
         const auto& pose = poses[i];
         if (pose.mFrame < 0) continue;
-        const auto& track = first->mTrackInstances[i];
+        const auto& track = first->Tracks()[i];
         const auto& saved = track.mBlendTransform;
         Require(track.mBlendEndTimeNs == switchTime + 100'000'000 &&
             pose.mTransX == saved.mTransX && pose.mTransY == saved.mTransY &&
@@ -2020,7 +2020,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
         movie->Seek(scene.frame,movie->Definition()->mTracks.frameCount-1);
         CreditsPlayback::Update(*movie, clocks.mVisualTimeNs, Sexy::gUpdateIntervalNs);
         auto hideTrack = [&](int index) {
-            auto& track = movie->mTrackInstances[index];
+            auto& track = movie->Tracks()[index];
             track.mTrackColor.mAlpha = 0;
             AttachmentDie(track.mAttachmentID);
         };
@@ -2140,7 +2140,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
             credits.UpdateMovie(100'000'000);
             if (auto* child = credits.FindSubReanim(movie, REANIM_CREDITS_WEARETHEUNDEAD))
             {
-                const auto& text = child->mTrackInstances[ReanimTracks::Credits_WeAreTheUndead::ShakyText];
+                const auto& text = child->Tracks()[ReanimTracks::Credits_WeAreTheUndead::ShakyText];
                 if (text.mShakeOverride == 0)
                     atRest = true;
                 else if (text.mShakeX != 0 || text.mShakeY != 0)
@@ -4929,7 +4929,7 @@ void CheckEquipmentAppearanceSave(TestApp& app)
     const auto readerLook = body(reader)->mVariant;
     Require(door->mDoorRegripped && !ladder->mHasArm && (readerLook >> 16) && (ladderLook >> 16),
         "The actors must exercise both equipment ordering and BLANK appearances");
-    auto& track = body(reader)->mTrackInstances[0];
+    auto& track = body(reader)->Tracks()[0];
     track.mTrackColor = Color(171, 29, 85, 200);
     track.mIgnoreClipRect = true;
     track.mShakeX = 0.75f;
@@ -4953,7 +4953,7 @@ void CheckEquipmentAppearanceSave(TestApp& app)
         "A regripped door lost its arm order or appearance on load");
     Require(!ladder->mHasArm && ladder->mShieldType == SHIELDTYPE_NONE && body(ladder)->mVariant == ladderLook,
         "Ladder removal restored an absent arm on load");
-    const auto& restored = body(reader)->mTrackInstances[0];
+    const auto& restored = body(reader)->Tracks()[0];
     Require(reader->mShieldType == SHIELDTYPE_NONE && body(reader)->mVariant == readerLook &&
         restored.mBlendEndTimeNs == blend && restored.mIgnoreClipRect && restored.mShakeX == 0.75f &&
         restored.mTrackColor == Color(171, 29, 85, 200), "Paper break lost the pose, tint or track options on load");
@@ -11746,7 +11746,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 Reanimation preview;
                 preview.ReanimationInitializeType(0, 0, REANIM_FLOWER_POT, 0);
                 auto* child = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
-                auto& track = preview.mTrackInstances[0];
+                auto& track = preview.Tracks()[0];
                 Require(child && AttachReanim(track.mAttachmentID, child, 0, 0, 1), "Preview attachment failed");
                 attachment = track.mAttachmentID;
                 if (finishPlayback)
@@ -11790,6 +11790,25 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             holder.mPendingReanimations.Drain(holder.mReanimations);
             Require(holder.mReanimations.Size() == 64 && holder.IsIndependent(*first),
                 "Queued death freed a directly reused slot");
+            auto& pool = holder.mReanimations;
+            pool.DataArrayFreeAll();
+            auto allocate = [&](ReanimationType type) {
+                const auto id = holder.TryAllocReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), type, 0);
+                Require(id != REANIMATIONID_INVALID, "Failed to allocate animation with available owner slot");
+                return pool.DataArrayGet(id);
+            };
+            for (unsigned i = 0; i < pool.MaxSize(); ++i)
+                allocate(REANIM_GARGANTUAR);
+            auto* released = pool[0].Tracks();
+            released[35].mShakeOverride = 3.0f;
+            pool.DataArrayFree(pool.DataArrayGetID(&pool[0]));
+            auto* giant = allocate(REANIM_GARGANTUAR);
+            Require(giant->Tracks() == released && giant->Tracks()[35].mShakeOverride == 0,
+                "Reused track run retained state after growing through multiple pages");
+            pool.DataArrayFreeAll();
+            auto* credits = allocate(REANIM_CREDITS_ANYHOUR);
+            Require(credits->mPooledTrackCount == 90 && credits->Tracks()[89].mTruncateDisappearingFrames,
+                "Credits animation did not obtain an initialized 90-track run");
         }
         {
             auto& holder = *effects.mReanimationHolder;

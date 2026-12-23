@@ -1,5 +1,4 @@
 #include "SexyAppBase.h"
-#include "TodAllocator.h"
 #include <stdexcept>
 #include <cstdarg>
 #include <cstdio>
@@ -1011,41 +1010,6 @@ _Font* TodLoadCreditsFont()
 bool TodLoadNextResource()
 {
 	return gSexyAppBase->mResourceManager->TodLoadNextResource();
-}
-
-static TodAllocator gGlobalAllocators[MAX_GLOBAL_ALLOCATORS];
-
-//0x513570
-TodAllocator* FindGlobalAllocator(int theSize)
-{
-	// An 88-byte track occupies 11 eight-byte units. With 128 buckets each
-	// track count starts in a distinct bucket. Other block sizes probe forward.
-	const unsigned start = static_cast<unsigned>(theSize) / 8;
-	for (unsigned probe = 0; probe < MAX_GLOBAL_ALLOCATORS; ++probe)
-	{
-		auto& pool = gGlobalAllocators[(start + probe) % MAX_GLOBAL_ALLOCATORS];
-		if (!pool.mItemSize)
-		{
-			TodAllocator candidate;
-			candidate.Initialize(16, theSize);
-			candidate.Grow();
-			pool = candidate;
-			return &pool;
-		}
-		if (pool.mItemSize == theSize)
-			return &pool;
-	}
-	throw std::length_error("TodAllocator: global allocator registry is full");
-}
-
-//0x513600
-void FreeGlobalAllocators()
-{
-	for (auto& pool : gGlobalAllocators)
-	{
-		pool.FreeAll();
-		pool = {};
-	}
 }
 
 //0x513660

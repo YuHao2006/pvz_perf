@@ -749,7 +749,7 @@ void RealConsumers(int reanimationIndex, int particleIndex)
     Reanimation animation;
     animation.ReanimationInitializeType(0, 0, static_cast<ReanimationType>(reanimationIndex), 0);
     Require(animation.Definition() == &Definitions::Reanimations[reanimationIndex] &&
-        animation.mTrackInstances, "Real reanimation did not borrow the static definition");
+        animation.Tracks(), "Real reanimation did not borrow the static definition");
     TodParticleData data;
     data.Initialize();
     struct PoolCleanup { TodParticleData& data; ~PoolCleanup() { data.Dispose(); } } cleanup{data};
@@ -1005,7 +1005,6 @@ void ReanimationIntegerPlayback()
         const auto wire = SaveRecordMapping::WriteSaveRecord(paused);
         Reanimation restored;
         SaveRecordMapping::ReadSaveRecord(restored, wire.data());
-        restored.mTrackInstances = nullptr; // The record reader does not own source instance storage.
         restored.RebaseTime(clock.mVisualTimeNs + 987'654'321);
         const auto actual = restored.SamplePlayback();
         Require(actual.phaseNs == expected.phaseNs && actual.cycles == expected.cycles &&
@@ -1311,7 +1310,6 @@ int main(int argc, char** argv)
                 ReleaseAll(app);
                 app.mResourceManager->DeleteResources();
                 app.CleanSharedImages();
-                FreeGlobalAllocators();
             }
         } cleanup{app};
         Require(gPakInterface && gPakInterface->AddPakFile(argv[1]), "Cannot mount isolated test package");

@@ -538,9 +538,9 @@ void GameSelector::SyncButtons()
 		mSurvivalButton->SetColor(ButtonWidget::COLOR_BKG, Color::White);
 	}
 
-	ReanimatorTrackInstance* aMinigameTrack = &aSelectorReanim->mTrackInstances[ReanimTracks::SelectorScreen::SelectorScreen_Survival_button];
-	ReanimatorTrackInstance* aPuzzleTrack = &aSelectorReanim->mTrackInstances[ReanimTracks::SelectorScreen::SelectorScreen_Challenges_button];
-	ReanimatorTrackInstance* aSurvivalTrack = &aSelectorReanim->mTrackInstances[ReanimTracks::SelectorScreen::SelectorScreen_ZenGarden_button];
+	ReanimatorTrackInstance* aMinigameTrack = &aSelectorReanim->Tracks()[ReanimTracks::SelectorScreen::SelectorScreen_Survival_button];
+	ReanimatorTrackInstance* aPuzzleTrack = &aSelectorReanim->Tracks()[ReanimTracks::SelectorScreen::SelectorScreen_Challenges_button];
+	ReanimatorTrackInstance* aSurvivalTrack = &aSelectorReanim->Tracks()[ReanimTracks::SelectorScreen::SelectorScreen_ZenGarden_button];
 	aMinigameTrack->mTrackColor = mMinigameButton->GetColor(ButtonWidget::COLOR_BKG);
 	aPuzzleTrack->mTrackColor = mPuzzleButton->GetColor(ButtonWidget::COLOR_BKG);
 	aSurvivalTrack->mTrackColor = mSurvivalButton->GetColor(ButtonWidget::COLOR_BKG);
@@ -1385,7 +1385,7 @@ void GameSelector::ClickedAdventure()
 	mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
     for (const auto rocks : ReanimRanges::Zombie_hand::Rocks)
         for (int i = rocks.begin; i < rocks.end; ++i)
-            aHandReanim->mTrackInstances[i].mIgnoreClipRect = true;
+            aHandReanim->Tracks()[i].mIgnoreClipRect = true;
 }
 
 //0x44C890

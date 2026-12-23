@@ -368,7 +368,6 @@ void LawnApp::Shutdown()
 		FreeSceneAtlases();
 		DefinitionFreeAtlasImages();
 		TodWarmDispose();
-		FreeGlobalAllocators();
 		SexyAppBase::Shutdown();
 
 		if (mDRM)
@@ -2794,7 +2793,7 @@ void LawnApp::CrazyDaveTalkIndex(int theMessageIndex)
 void LawnApp::CrazyDaveDoneHanding()
 {
 	Reanimation* aCrazyDaveReanim = ReanimationGet(mCrazyDaveReanimID);
-	ReanimatorTrackInstance* aHandTrackInstance = &aCrazyDaveReanim->mTrackInstances[ReanimTracks::CrazyDave::Dave_handinghand];
+	ReanimatorTrackInstance* aHandTrackInstance = &aCrazyDaveReanim->Tracks()[ReanimTracks::CrazyDave::Dave_handinghand];
 	AttachmentDie(aHandTrackInstance->mAttachmentID);
 }
 

@@ -919,7 +919,7 @@ void Zombie::ReanimIgnoreClipRect(ReanimTrackId theTrackId, bool theIgnoreClipRe
     {
         if (aBodyReanim->GetTrackId(i) == theTrackId)
         {
-            aBodyReanim->mTrackInstances[i].mIgnoreClipRect = theIgnoreClipRect;
+            aBodyReanim->Tracks()[i].mIgnoreClipRect = theIgnoreClipRect;
         }
     }
 }
@@ -933,7 +933,7 @@ void Zombie::ReanimReenableClipping()
 
     for (int i = 0; i < aBodyReanim->Definition()->mTracks.count; i++)
     {
-        aBodyReanim->mTrackInstances[i].mIgnoreClipRect = false;
+        aBodyReanim->Tracks()[i].mIgnoreClipRect = false;
     }
 }
 
@@ -2580,7 +2580,7 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
         aHeadReanim->mOverlayMatrix.m12 = (mY) - 21.0f;
 
         Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
-        ReanimatorTrackInstance* aTrackInstance = &aBodyReanim->mTrackInstances[ReanimTracks::Zombie::anim_head1];
+        ReanimatorTrackInstance* aTrackInstance = &aBodyReanim->Tracks()[ReanimTracks::Zombie::anim_head1];
         AttachmentDetach(aTrackInstance->mAttachmentID, aBodyReanim->mStartTimeNs + aBodyReanim->mFrameAgeNs - ((aBodyReanim->mPendingTiming & 2) ? static_cast<std::int64_t>(Sexy::gUpdateIntervalNs) : 0), ownerNowNs);
         aHeadReanim->mOverlayMatrix.m00 = 0.75f;
         aHeadReanim->mOverlayMatrix.m11 = 0.75f;
@@ -8636,7 +8636,7 @@ bool Zombie::IsFireResistant()
 void Zombie::BalloonPropellerHatSpin(bool theSpinning)
 {
     Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
-    ReanimatorTrackInstance* aHatTrackInstance = &aBodyReanim->mTrackInstances[ReanimTracks::Zombie_balloon::hat];
+    ReanimatorTrackInstance* aHatTrackInstance = &aBodyReanim->Tracks()[ReanimTracks::Zombie_balloon::hat];
     Reanimation* aPropellerReanim = FindReanimAttachment(aHatTrackInstance->mAttachmentID);
     if (aPropellerReanim)
     {
@@ -10846,7 +10846,7 @@ void Zombie::PreloadZombieResources(ZombieType theZombieType)
 void Zombie::ApplyBossSmokeParticles(std::int64_t ownerNowNs, bool theEnable)
 {
     Reanimation* aBodyReanim = mApp->ReanimationTryToGet(mBodyReanimID);
-    ReanimatorTrackInstance* aTrackInstance = &aBodyReanim->mTrackInstances[ReanimTracks::Zombie_boss::Boss_head];
+    ReanimatorTrackInstance* aTrackInstance = &aBodyReanim->Tracks()[ReanimTracks::Zombie_boss::Boss_head];
     // This track holds only the current smoke set. Retire it before replacing it in the same tick.
     AttachmentDie(aTrackInstance->mAttachmentID);
 

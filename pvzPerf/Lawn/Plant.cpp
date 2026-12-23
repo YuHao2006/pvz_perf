@@ -1658,7 +1658,7 @@ void Plant::UpdatePotato(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
             aLightReanim->SetFramesForLayer(ReanimActions::PotatoMine::anim_glow);
             setLightFrameCount(*aLightReanim, 10);
             aLightReanim->ApplyLook(ReanimLook::MineLight);
-            aLightReanim->mTrackInstances[ReanimTracks::PotatoMine::anim_glow].mTruncateDisappearingFrames = false;
+            aLightReanim->Tracks()[ReanimTracks::PotatoMine::anim_glow].mTruncateDisappearingFrames = false;
             mPotatoLight = mApp->ReanimationGetID(aLightReanim);
             aLightReanim->AttachToAnotherReanimation(aBodyReanim, ReanimTracks::PotatoMine::anim_light, 1);
 
@@ -2217,7 +2217,7 @@ void Plant::UpdateCobCannon(std::int64_t ownerNowNs)
     case PlantState::STATE_COBCANNON_READY: {
         Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 
-        ReanimatorTrackInstance* aCobTrack = &aBodyReanim->mTrackInstances[ReanimTracks::CobCannon::CobCannon_cob];
+        ReanimatorTrackInstance* aCobTrack = &aBodyReanim->Tracks()[ReanimTracks::CobCannon::CobCannon_cob];
         aCobTrack->mTrackColor = GetFlashingColorNs(ownerNowNs, 750'000'000);
         break;
     }
@@ -3699,21 +3699,21 @@ Reanimation* Plant::AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animat
         {
             blinkAction = ReanimActions::ThreePeater::anim_blink1;
             aTrackToAttach = ReanimTrackId::anim_face1;
-            ReanimatorTrackInstance* aTrackInstance = &theReanimBody->mTrackInstances[ReanimTracks::ThreePeater::anim_head1];
+            ReanimatorTrackInstance* aTrackInstance = &theReanimBody->Tracks()[ReanimTracks::ThreePeater::anim_head1];
             aAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
         }
         else if (aHit == 1)
         {
             blinkAction = ReanimActions::ThreePeater::anim_blink2;
             aTrackToAttach = ReanimTrackId::anim_face2;
-            ReanimatorTrackInstance* aTrackInstance = &theReanimBody->mTrackInstances[ReanimTracks::ThreePeater::anim_head2];
+            ReanimatorTrackInstance* aTrackInstance = &theReanimBody->Tracks()[ReanimTracks::ThreePeater::anim_head2];
             aAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
         }
         else
         {
             blinkAction = ReanimActions::ThreePeater::anim_blink3;
             aTrackToAttach = ReanimTrackId::anim_face3;
-            ReanimatorTrackInstance* aTrackInstance = &theReanimBody->mTrackInstances[ReanimTracks::ThreePeater::anim_head3];
+            ReanimatorTrackInstance* aTrackInstance = &theReanimBody->Tracks()[ReanimTracks::ThreePeater::anim_head3];
             aAnimToAttach = FindReanimAttachment(aTrackInstance->mAttachmentID);
         }
         break;
@@ -5121,7 +5121,7 @@ void Plant::CobCannonFire(std::int64_t ownerNowNs, int theTargetX, int theTarget
 
     Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 
-    ReanimatorTrackInstance* aTrackInstance = &aBodyReanim->mTrackInstances[ReanimTracks::CobCannon::CobCannon_cob];
+    ReanimatorTrackInstance* aTrackInstance = &aBodyReanim->Tracks()[ReanimTracks::CobCannon::CobCannon_cob];
     aTrackInstance->mTrackColor = Color::White;
 }
 

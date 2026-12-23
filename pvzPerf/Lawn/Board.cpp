@@ -7314,7 +7314,7 @@ void Board::ZombiesWon(Zombie* theZombie)
 	Reanimation* aReanim = mApp->NewReanimationPtr(-BOARD_OFFSET, 0, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_ZOMBIES_WON, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	aReanim->mReanimationHolder->InsertIndependent(mApp->ReanimationGetID(aReanim));
 	aReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-	aReanim->mTrackInstances[ReanimTracks::ZombiesWon::fullscreen].mTrackColor = Color::Black;
+	aReanim->Tracks()[ReanimTracks::ZombiesWon::fullscreen].mTrackColor = Color::Black;
 	aReanim->SetFramesForLayer(ReanimActions::ZombiesWon::anim_screen);
 }
 

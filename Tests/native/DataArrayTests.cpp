@@ -1,3 +1,4 @@
+#include "Sexy.TodLib/MemoryPool.h"
 #include "Sexy.TodLib/OrderedSlotIndex.h"
 #include "Sexy.TodLib/PendingReleases.h"
 
@@ -57,6 +58,134 @@ struct RunItem
 	}
 	~RunItem() { --live; }
 };
+
+void CheckMemoryPool()
+{
+	MemoryPool<RunItem, 128, 5> pool;
+	RunItem::failAt = 3;
+	try
+	{
+		pool.Alloc(5);
+		std::abort();
+	}
+	catch (const std::runtime_error&)
+	{
+		Require(RunItem::live == 0);
+	}
+	RunItem::failAt = -1;
+	auto* first = pool.Alloc(5);
+	pool.Free(first, 5);
+	auto* single = pool.Alloc();
+	Require(single != first);
+	Require(pool.Alloc(5) == first);
+	pool.Free(first, 5);
+	pool.Free(single);
+	Require(!RunItem::live);
+
+	struct alignas(64) Aligned { int value = 7; };
+	MemoryPool<Aligned> aligned;
+	std::array<Aligned*, 129> items;
+	for (auto& item : items)
+	{
+		item = aligned.Alloc();
+		Require(reinterpret_cast<std::uintptr_t>(item) % alignof(Aligned) == 0);
+		item->value = 11;
+	}
+	Require(items[127] == items[0] + 127);
+	aligned.Free(items[0]);
+	auto* reused = aligned.Alloc();
+	Require(reused == items[0] && reused->value == 7);
+	for (auto* item : items)
+		aligned.Free(item);
+}
+
+void CheckDeferredCoalescing()
+{
+	DataArray<Item, 32, 8> pool;
+	pool.DataArrayInitialize();
+	const unsigned a = pool.DataArrayAlloc<true>(3, 3);
+	const unsigned b = pool.DataArrayAlloc<true>(2);
+	const unsigned gold = pool.DataArrayAlloc<true>(5);
+	Require(a && b && (gold & DATA_ARRAY_INDEX_MASK) == 24);
+	Require(pool.DataArrayFree(a) && pool.DataArrayFree(b) && pool.DataArrayFree(gold));
+	Require(!pool.DataArrayTryToGet(a + 2));
+
+	// Restore across two recently released runs, then recover the whole pool.
+	const unsigned restored = (100U << 16) | 3;
+	Require(pool.DataArrayRestoreContiguous(restored, 2));
+	Require(!pool.DataArrayRestoreContiguous(restored + 1, 1));
+	Require(pool.DataArrayFree(restored));
+	for (unsigned i = 0; i < 4; ++i)
+		Require(pool.DataArrayAlloc(8));
+	pool.DataArrayFreeAll();
+
+	// Smaller runs must leave one full block available for gold magnets.
+	for (unsigned i = 0; i < 24; ++i)
+		Require(pool.DataArrayAlloc<true>(1));
+	Require(!pool.DataArrayAlloc<true>(1));
+	const unsigned last = pool.DataArrayAlloc<true>(5);
+	Require(last && (last & DATA_ARRAY_INDEX_MASK) == 24);
+	Require(pool.DataArrayFree(last));
+	Require(!pool.DataArrayAlloc<true>(1));
+	Require(pool.DataArrayAlloc<true>(5));
+}
+
+void CheckLastBuddySlot()
+{
+	auto pool = std::make_unique<DataArray<RunItem, 65536, 128>>();
+	pool->DataArrayInitialize();
+	const unsigned last = 0xffffffffu;
+	Require(pool->DataArrayRestoreContiguous(last, 1) != nullptr);
+	Require(pool->DataArrayRun(last).size() == 1);
+	Require(pool->DataArrayFree(last));
+	const unsigned reused = pool->DataArrayAlloc();
+	Require((reused & DATA_ARRAY_INDEX_MASK) == 65535 && reused != last);
+	Require(pool->DataArrayFree(reused));
+	for (unsigned i = 0; i < 512; ++i)
+	{
+		const unsigned head = pool->DataArrayAlloc(128);
+		Require(head && pool->DataArrayRun(head).size() == 128);
+	}
+	Require(pool->Size() == 65536 && !pool->DataArrayAlloc());
+	pool->DataArrayFreeAll();
+	Require(!RunItem::live);
+}
+
+void CheckTrackPoolCapacity()
+{
+	using TrackPool = DataArray<RunItem, 25536, 128>;
+	TrackPool pool;
+	pool.DataArrayInitialize();
+	const unsigned anchor = pool.DataArrayAlloc(30);
+	const unsigned old = pool.DataArrayAlloc(30);
+	Require(anchor && old && pool.Size() == 64);
+	Require(pool.DataArrayFree(old));
+	for (unsigned i = 1; i <= 65535; ++i)
+	{
+		const unsigned id = pool.DataArrayAlloc(30);
+		Require(id && (id == old) == (i == 65535));
+		Require(pool.DataArrayRun(anchor).size() == 30);
+		Require(pool.DataArrayFree(id));
+	}
+	Require(pool.DataArrayFree(anchor));
+	std::array<unsigned, 798> ids{};
+	for (auto& id : ids)
+	{
+		id = pool.DataArrayAlloc(30);
+		Require(id && pool.DataArrayRun(id).size() == 30);
+	}
+	Require(pool.Size() == 25536 && !pool.DataArrayAlloc());
+	for (unsigned i = 0; i < ids.size(); i += 2)
+		Require(pool.DataArrayFree(ids[i]));
+	Require(pool.Size() == 12768 && !pool.DataArrayAlloc(64));
+	for (unsigned i = 1; i < ids.size(); i += 2)
+		Require(pool.DataArrayFree(ids[i]));
+	for (unsigned i = 0; i < 199; ++i)
+		Require(pool.DataArrayAlloc(90) != 0);
+	Require(!pool.DataArrayAlloc(90) && pool.DataArrayAlloc(64));
+	pool.DataArrayFreeAll();
+	Require(pool.Size() == 0 && RunItem::live == 0);
+}
 
 void CheckPaddedRuns()
 {
@@ -190,7 +319,7 @@ static_assert(std::is_same_v<DataArray<Item, 37>, DataArray<Item, 37, 1>>);
 static_assert(std::is_same_v<DataArray<Item, 37, 1>::FreeStorage, DataArrayFreeStack<37>>);
 static_assert(std::is_same_v<DataArray<Item, 37, 2>::FreeStorage, DataArrayBuddy<37, 2>>);
 static_assert(CanFormPool<65536, 1>);
-static_assert(!CanFormPool<65536, 2>);
+static_assert(CanFormPool<65536, 2>);
 static_assert(!CanFormPool<0, 1>);
 static_assert(!CanFormPool<37, 0>);
 static_assert(!CanFormPool<37, 12>);
@@ -519,6 +648,10 @@ int main()
 	CheckIndexed();
 	CheckLayout<Item>();
 	CheckBuddyRunIDs();
+	CheckMemoryPool();
+	CheckDeferredCoalescing();
+	CheckLastBuddySlot();
+	CheckTrackPoolCapacity();
 	CheckPaddedRuns();
 	CheckBuddyRuns();
 	CheckCappedBuddy();

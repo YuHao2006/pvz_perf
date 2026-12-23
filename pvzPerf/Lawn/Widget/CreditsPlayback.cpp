@@ -44,7 +44,7 @@ static void SyncWalk(Reanimation& movie, int track, Reanimation& child, const Cu
         child.ApplyRate(0);
         return;
     }
-    if (auto* effect = FindFirstAttachment(movie.mTrackInstances[track].mAttachmentID))
+    if (auto* effect = FindFirstAttachment(movie.Tracks()[track].mAttachmentID))
     {
         ReanimatorFrameTime frame;
         child.GetFrameTime(&frame);
@@ -59,7 +59,7 @@ static void SyncWalk(Reanimation& movie, int track, Reanimation& child, const Cu
 static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
     std::span<const Cue> cues)
 {
-    auto& instance = movie.mTrackInstances[track];
+    auto& instance = movie.Tracks()[track];
     ReanimatorTransform pose;
     movie.GetTransformAtTime(track, &pose, &frame);
     // A disappearing interpolated key can cut the child before the next whole frame.
@@ -136,7 +136,7 @@ void Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
             }
             PlayTrack(movie, track, frame, cues);
         }
-        auto& id = movie.mTrackInstances[track].mAttachmentID;
+        auto& id = movie.Tracks()[track].mAttachmentID;
         if (id != AttachmentID::ATTACHMENTID_NULL)
         {
             SexyTransform2D overlay;

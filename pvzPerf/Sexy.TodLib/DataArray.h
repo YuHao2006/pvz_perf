@@ -4,29 +4,31 @@
 template<unsigned Capacity>
 struct DataArrayFreeStack
 {
-	unsigned count = 0; // Can reach 65536 even though each slot fits in 16 bits.
-	std::array<std::uint16_t, Capacity> slots;
+	using Index = std::conditional_t<(Capacity <= DATA_ARRAY_MAX_SIZE), std::uint16_t, std::uint32_t>;
+	unsigned count = 0;
+	std::array<Index, Capacity> slots;
 	static constexpr bool IsBuddy = false;
 
 	static void Destroy(auto& pool, unsigned slot)
 	{
 		std::destroy_at(pool.mBlock + slot);
-		pool.mGeneration[slot] = 0;
+		pool.mKeys.Set(slot, 0);
 		--pool.mSize;
 	}
 };
 
-template<class T, unsigned Capacity = 1024>
-	requires (Capacity > 0 && Capacity <= DATA_ARRAY_MAX_SIZE)
-class DataArray final : public DataArrayStorage<T, Capacity, DataArrayFreeStack<Capacity>>
+template<class T, unsigned Capacity = 1024, bool Generational = true>
+	requires (Capacity > 0 && (!Generational || Capacity <= DATA_ARRAY_MAX_SIZE))
+class DataArray final : public DataArrayStorage<T, Capacity, DataArrayFreeStack<Capacity>, Generational>
 {
+	using Index = typename DataArrayFreeStack<Capacity>::Index;
 public:
 	DataArray() = default;
 
-	// Ordinary pools use generation zero for empty slots, including gaps.
+	// Ordinary pools use key zero for empty slots, including gaps.
 	bool IsAllocated(unsigned slot) const noexcept
 	{
-		return slot < this->mMaxUsedCount && this->mGeneration[slot] != 0;
+		return slot < this->mMaxUsedCount && this->mKeys.Get(slot) != 0;
 	}
 
 	unsigned int LegacyFreeHead() const noexcept
@@ -41,19 +43,17 @@ public:
 
 	void CopyFreeSlots(void* out) const
 	{
-		std::memcpy(out, this->mFree.slots.data(), this->mFree.count * sizeof(unsigned short));
+		std::memcpy(out, this->mFree.slots.data(), this->mFree.count * sizeof(Index));
 	}
 
-	// Zero is the invalid ID for both ordinary and contiguous allocation.
 	template<class... Args>
 		requires std::constructible_from<T, Args...>
 	unsigned DataArrayAlloc(Args&&... args)
 	{
 		if (!this->mBlock || (this->mMaxUsedCount == Capacity && this->mFree.count == 0))
 		{
-			TodTrace("DataArrayAlloc full: %llu (size=%u)\n",
-				static_cast<unsigned long long>(this->Kind()), this->mSize);
-			return 0;
+			TodTrace("DataArrayAlloc full: capacity=%u (size=%u)\n", Capacity, this->mSize);
+			return this->InvalidID;
 		}
 		const bool aFromUnusedTail = this->mFree.count == 0;
 		const unsigned int aNext = aFromUnusedTail ? this->mMaxUsedCount++ : this->mFree.slots[--this->mFree.count];
@@ -74,11 +74,11 @@ public:
 			}
 			else
 			{
-				this->mFree.slots[this->mFree.count++] = static_cast<unsigned short>(aNext);
+				this->mFree.slots[this->mFree.count++] = static_cast<Index>(aNext);
 			}
 			throw;
 		}
-		this->mGeneration[aNext] = this->NextGeneration();
+		this->mKeys.Set(aNext, this->mKeys.TakeKey());
 		this->mSize++;
 		return this->PackedID(aNext);
 	}
@@ -88,7 +88,7 @@ public:
 		TOD_ASSERT(count <= this->mMaxUsedCount);
 		this->mFree.count = count;
 		if (count)
-			std::memcpy(this->mFree.slots.data(), bytes, count * sizeof(unsigned short));
+			std::memcpy(this->mFree.slots.data(), bytes, count * sizeof(Index));
 	}
 
 	// The save reader validates the complete legacy chain before staging slots.
@@ -98,7 +98,7 @@ public:
 		this->mFree.count = this->mMaxUsedCount - this->mSize;
 		for (unsigned int i = this->mFree.count; i > 0; --i)
 		{
-			this->mFree.slots[i - 1] = static_cast<unsigned short>(theHead);
+			this->mFree.slots[i - 1] = static_cast<Index>(theHead);
 			theHead = readNext(theHead);
 		}
 	}
@@ -109,18 +109,18 @@ public:
 	T* DataArrayPrepareItemForLoad(unsigned int theIndex, unsigned int theID)
 	{
 		TOD_ASSERT(theIndex < Capacity);
-		if (this->mGeneration[theIndex] != 0)
+		if (this->mKeys.Get(theIndex) != 0)
 		{
 			this->mFree.Destroy(*this, theIndex);
 			this->CancelPending(theIndex);
 		}
 		// A valid ID must never advertise an object whose constructor failed.
-		this->mGeneration[theIndex] = 0;
-		if (!(theID & DATA_ARRAY_KEY_MASK))
+		this->mKeys.Set(theIndex, 0);
+		if (Generational ? !(theID & DATA_ARRAY_KEY_MASK) : theID != theIndex)
 			return nullptr;
 		T* aValue = this->ConstructItem(theIndex);
 		++this->mSize;
-		this->mGeneration[theIndex] = static_cast<unsigned short>(theID >> DATA_ARRAY_KEY_SHIFT);
+		this->mKeys.Set(theIndex, Generational ? static_cast<unsigned short>(theID >> DATA_ARRAY_KEY_SHIFT) : 1);
 		return aValue;
 	}
 
@@ -132,11 +132,11 @@ public:
 		this->mSize = 0U;
 		for (unsigned int i = this->mMaxUsedCount; i-- > 0U;)
 		{
-			if (this->mGeneration[i] != 0)
+			if (this->mKeys.Get(i) != 0)
 				++this->mSize;
 			else
 			{
-				this->mFree.slots[this->mFree.count++] = static_cast<unsigned short>(i);
+				this->mFree.slots[this->mFree.count++] = static_cast<Index>(i);
 			}
 		}
 	}

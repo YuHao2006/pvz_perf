@@ -144,10 +144,13 @@ void Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
             auto& pool = gEffectSystem->mAttachmentHolder->mAttachments;
             if (auto* effects = pool.DataArrayTryToGet(static_cast<unsigned>(id)))
             {
-                UpdateAttachmentEffects(*effects, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
+                const bool empty = UpdateAttachmentEffects(*effects, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
                     Update(child, now, delta);
                 });
-                effects->SetMatrix(overlay);
+                if (empty)
+                    gEffectSystem->mAttachmentHolder->FreeEmpty(id);
+                else
+                    effects->SetMatrix(overlay);
             }
             else
                 id = AttachmentID::ATTACHMENTID_NULL;

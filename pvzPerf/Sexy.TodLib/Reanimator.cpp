@@ -1956,7 +1956,7 @@ ReanimationHolder::~ReanimationHolder()
 
 void ReanimationHolder::InitializeHolder()
 {
-	mReanimations.DataArrayInitialize(DataArrayKind::Reanimations);
+	mReanimations.DataArrayInitialize();
 }
 
 void Reanimation::SetBoardDrawOrder(int theLegacyOrder)

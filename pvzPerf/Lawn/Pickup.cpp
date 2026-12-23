@@ -97,7 +97,7 @@ void Pickup::ResetTypeState(PickupType type)
             throw std::length_error("No free garden gift slot");
         auto& pool = mBoard->mGiftPlants;
         mGiftID = pool.DataArrayAlloc();
-        if (!mGiftID)
+        if (mGiftID == pool.InvalidID)
             throw std::length_error("No free garden gift slot");
     }
     else if (type == PICKUP_USABLE_SEED_PACKET)
@@ -849,7 +849,11 @@ bool Pickup::Update()
 
         const SexyVector2 origin(mX + aOffsetX, mY + aOffsetY);
         // UpdateAt can remove expired effects and compact the attachment run.
-        attachment->UpdateAt(mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : nowNs, Sexy::gUpdateIntervalNs);
+        if (attachment->UpdateAt(mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : nowNs, Sexy::gUpdateIntervalNs))
+        {
+            effects.mAttachmentHolder->FreeEmpty(mAttachmentID);
+            return true;
+        }
         // Moving coins use the sprite. Hide the attached animation until landing.
         const bool hideCoin = (!mHitGround || mIsBeingCollected) &&
             (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD);

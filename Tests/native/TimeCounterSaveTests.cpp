@@ -399,11 +399,11 @@ void CheckPlantDeadlineSave()
     auto reload = [&](Plant& plant, const auto& record) {
         auto& pool = *plant.mMagnet.pool;
         auto run = pool.DataArrayRun(plant.mMagnet.runID);
-        const auto id = pool.DataArrayGetID(&run.front());
+        const auto id = EncodeDat64Slot(pool.DataArrayGetID(&run.front()));
         Require(record.size() == PoolRecordBytes<Plant> && V7SaveSchema::Read(record,4,4) == id,
             "Plant must store only the magnet head ID");
-        std::vector<unsigned char> block(MagnetBlockSize(pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}));
-        WriteMagnetBlock(pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}, block);
+        std::vector<unsigned char> block(MagnetBlockSize(pool, std::array{plant.mMagnet.runID}));
+        WriteMagnetBlock(pool, std::array{plant.mMagnet.runID}, block);
         restored.ClearTypeState();
         SavedOwners owners;
         Require(ReadMagnetBlock(block, &owners, nullptr) && owners.Claim(owners.magnets,id) &&
@@ -522,8 +522,8 @@ void CheckEpochClockProjection()
     MagnetPool savedPool;
     Plant plantRestored;
     ClearNativeObject(plantRestored);
-    std::vector<unsigned char> block(MagnetBlockSize(*plant.mMagnet.pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}));
-    WriteMagnetBlock(*plant.mMagnet.pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}, block);
+    std::vector<unsigned char> block(MagnetBlockSize(*plant.mMagnet.pool, std::array{plant.mMagnet.runID}));
+    WriteMagnetBlock(*plant.mMagnet.pool, std::array{plant.mMagnet.runID}, block);
     Require(ReadMagnetBlock(block,nullptr,&savedPool), "Magnet block failed");
     TransferPoolRecord(PoolFields<true>(plantWire.data(),plantWire.size()),plantRestored,nullptr,&savedPool);
     Require(plantRestored.mMagnet.startTimeNs == plant.mMagnet.startTimeNs &&

@@ -402,7 +402,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         linearParticle->mSpinPosition = 1'048'576.f;
         linearParticle->mSpinVelocity=.125f;
         const auto ownerNow = static_cast<std::int64_t>(board.mLevelTimeNs);
-        system->Update(16'000'000, ownerNow + 16'000'000, ownerNow);
+        if (system->Update(16'000'000, ownerNow + 16'000'000, ownerNow)) system->MarkDead();
         system->RebaseClock(ownerNow + 16'000'000, ownerNow);
         Require(ParticleLifeAgeAt(ownerNow, linearParticle->mBirthTimeNs, linearParticle->mParticleDurationNs)==16'000'000,
             "Particle save probe did not advance its lifetime");
@@ -431,7 +431,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         accelerationParticle->mPosition = {1'048'576.f,-1'048'576.f};
         accelerationParticle->mVelocity={.125f,-.25f};
         const auto ownerNow = static_cast<std::int64_t>(board.mLevelTimeNs);
-        system->Update(16'000'003, ownerNow + 16'000'003, ownerNow);
+        if (system->Update(16'000'003, ownerNow + 16'000'003, ownerNow)) system->MarkDead();
         system->RebaseClock(ownerNow + 16'000'003, ownerNow);
         Require(ParticleLifeAgeAt(ownerNow, accelerationParticle->mBirthTimeNs, accelerationParticle->mParticleDurationNs)==16'000'003,
             "Acceleration save probe did not advance its lifetime");
@@ -461,7 +461,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         if (!emitter->EmitterDefinition()->mSystemFields.count) continue;
         emitter->mSystemDurationNs=60'000'000'000;
         const auto ownerNow = static_cast<std::int64_t>(board.mLevelTimeNs);
-        positionSystem->Update(16'000'000, ownerNow + 16'000'000, ownerNow);
+        Require(!positionSystem->Update(16'000'000, ownerNow + 16'000'000, ownerNow),
+            "System-position probe expired early");
         positionSystem->RebaseClock(ownerNow + 16'000'000, ownerNow);
         Require(emitter->mSystemPositionBound==1 &&
             std::isfinite(emitter->mSystemPositionOriginX) && std::isfinite(emitter->mSystemPositionOriginY),
@@ -638,7 +639,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             auto& now = particleTimes[system->mSlot];
             const auto previous = now;
             now += 17'123'457;
-            system->Update(17'123'457, now, previous);
+            if (system->Update(17'123'457, now, previous)) system->MarkDead();
         }
         return exactSnapshot();
     };

@@ -1355,8 +1355,8 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
         {
             const auto saved = SaveRecordMapping::WriteSaveRecord(plant);
             auto& pool = *plant.mMagnet.pool;
-            std::vector<unsigned char> magnets(SaveRecordMapping::MagnetBlockSize(pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}));
-            SaveRecordMapping::WriteMagnetBlock(pool, std::array{plant.mMagnet.runID & DATA_ARRAY_INDEX_MASK}, magnets);
+            std::vector<unsigned char> magnets(SaveRecordMapping::MagnetBlockSize(pool, std::array{plant.mMagnet.runID}));
+            SaveRecordMapping::WriteMagnetBlock(pool, std::array{plant.mMagnet.runID}, magnets);
             const auto saveTimeNs=board.mLevelTimeNs;
             Sexy::gUpdateIntervalNs = 23'456'789;
             board.mLevelTimeNs+=Sexy::gUpdateIntervalNs;

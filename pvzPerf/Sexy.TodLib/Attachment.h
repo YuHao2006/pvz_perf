@@ -37,7 +37,7 @@ public:
 
     AttachEffect&           EffectAt(int index);
     const AttachEffect&     EffectAt(int index) const;
-    void                    UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs);
+    [[nodiscard]] bool     UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs);
     void                    RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs);
     void                    SetPosition(const SexyVector2& thePosition);
     void                    SetMatrix(const SexyTransform2D& theMatrix);
@@ -47,7 +47,7 @@ public:
     void                    PropogateColor(const Color& theColor, bool theEnableAdditiveColor, const Color& theAdditiveColor, bool theEnableOverlayColor, const Color& theOverlayColor);
 };
 
-using AttachmentPool = BuddyPool<AttachEffect, ATTACH_EFFECT_CAPACITY, MAX_EFFECTS_PER_ATTACHMENT>;
+using AttachmentPool = BuddyPool<AttachEffect, ATTACH_EFFECT_CAPACITY, MAX_EFFECTS_PER_ATTACHMENT, false>;
 static_assert(sizeof(AttachEffect) == 48);
 
 inline AttachEffect& AttachEffect::EffectAt(int index)
@@ -83,4 +83,8 @@ public:
     AttachmentPool mAttachments;
     void InitializeHolder();
     void FreeAll();
+    void FreeEmpty(AttachmentID& id)
+    {
+        FreeIndexed(mAttachments, mAttachmentSlots, std::exchange(id, ATTACHMENTID_NULL));
+    }
 };

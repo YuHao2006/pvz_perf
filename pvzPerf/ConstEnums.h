@@ -1618,9 +1618,9 @@ enum ZombieType
 //typedef unsigned int ZombieID;
 //const ZombieID ZOMBIEID_NULL = 0;
 
-enum AttachmentID      : int { ATTACHMENTID_NULL };
+enum AttachmentID      : unsigned int { ATTACHMENTID_NULL = ~0u };
 enum PickupID            : unsigned int { PICKUPID_NULL };
-enum ParticleID        : unsigned int { PARTICLEID_NULL };
+enum ParticleID        : unsigned int { PARTICLEID_NULL = ~0u };
 enum ParticleEmitterID : unsigned int { PARTICLEEMITTERID_NULL };
 enum ParticleClusterID  : unsigned int { PARTICLECLUSTERID_NULL };
 enum PlantID           : unsigned int { PLANTID_NULL };

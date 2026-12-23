@@ -313,7 +313,6 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
         Reanimation* aFlagReanim =
             this->mApp->NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FLAG, animationNowNs);
         aFlagReanim->PlayReanim(ReanimActions::Zombie_flagpole::Zombie_flag, ReanimLoopType::REANIM_LOOP, 0ms, 15.0f);
-        this->mSpecialHeadID = this->mApp->ReanimationGetID(aFlagReanim);
         aBodyReanim->AttachReanimToTrackIndex(ReanimTracks::Zombie::Zombie_flaghand, aFlagReanim, 0.0f, 0.0f, 1);
         aBodyReanim->mFrameBasePose = 0;
 
@@ -3548,7 +3547,8 @@ void Zombie::DropFlag(std::int64_t ownerNowNs)
     if (mZombieType != ZombieType::ZOMBIE_FLAG || !mHasObject)
         return;
 
-    mApp->RemoveReanimation(SpecialHeadID());
+    if (auto* body = mApp->ReanimationTryToGet(mBodyReanimID))
+        AttachmentReanimTypeDie(body->Tracks()[ReanimTracks::Zombie::Zombie_flaghand].mAttachmentID, REANIM_FLAG);
     SetBodyAppearance(ReanimLook::LostFlag);
     mHasObject = false;
 
@@ -3899,10 +3899,10 @@ void Zombie::SetupReanimForLostArm(std::int64_t ownerNowNs, unsigned int theDama
             }
             else if (mZombieType == ZombieType::ZOMBIE_FLAG)
             {
-                Reanimation* aHeadReanim = mApp->ReanimationTryToGet(SpecialHeadID());
-                if (aHeadReanim)
+                auto& hand = aBodyReanim->Tracks()[ReanimTracks::Zombie::Zombie_flaghand];
+                if (auto* flag = FindReanimAttachment(hand.mAttachmentID))
                 {
-                    aHeadReanim->SetVariantOptionAt(ReanimTracks::Zombie_flagpole::Zombie_flag, ReanimOptions::Zombie_flagpole::Zombie_flag::ZOMBIE_FLAG3);
+                    flag->SetVariantOptionAt(ReanimTracks::Zombie_flagpole::Zombie_flag, ReanimOptions::Zombie_flagpole::Zombie_flag::ZOMBIE_FLAG3);
                 }
             }
         }
@@ -8899,12 +8899,14 @@ void Zombie::ApplyBurn(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
     else if (mZombieType == ZOMBIE_BUNGEE || mZombieType == ZOMBIE_YETI || Zombie::IsZombotany(mZombieType) || IsBobsledTeamWithSled() || IsFlying() || !mHasHead)
     {
         SetAnimRate(ownerNowNs, 0.0f);
-        Reanimation* aHeadReanim = mApp->ReanimationTryToGet(SpecialHeadID());
-        if (aHeadReanim)
+        if (mZombieType == ZOMBIE_FLAG && mHasObject)
         {
-
-            aHeadReanim->ApplyRate(0.0f);
+            if (auto* body = mApp->ReanimationTryToGet(mBodyReanimID))
+                if (auto* flag = FindReanimAttachment(body->Tracks()[ReanimTracks::Zombie::Zombie_flaghand].mAttachmentID))
+                    flag->ApplyRate(0.0f);
         }
+        else if (auto* head = mApp->ReanimationTryToGet(SpecialHeadID()))
+            head->ApplyRate(0.0f);
 
         mBoard->ExcludeFromScreenCount(*this);
         mZombiePhase = ZombiePhase::PHASE_ZOMBIE_BURNED;

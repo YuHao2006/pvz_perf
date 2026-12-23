@@ -13,9 +13,35 @@
 
 namespace SaveRecordMapping
 {
+// DAT64 6.6 reserves zero for absent owners and 16 low bits for the slot.
+// Keep the legacy key at the wire boundary only.
+inline unsigned EncodeDat64Slot(unsigned slot)
+{
+    if (slot == UINT32_MAX) return 0;
+    if (slot > DATA_ARRAY_INDEX_MASK) throw std::length_error("DAT64 slot exceeds 16 bits");
+    return (1u << DATA_ARRAY_KEY_SHIFT) | slot;
+}
+
+inline unsigned DecodeDat64Slot(unsigned id)
+{
+    if (!id) return UINT32_MAX;
+    if (!(id & DATA_ARRAY_KEY_MASK)) throw std::runtime_error("Missing DAT64 slot key");
+    return id & DATA_ARRAY_INDEX_MASK;
+}
+
+// Legacy saves can retain an expired attachment or fade source after slot reuse.
+// Resolve against the original full IDs before discarding their generation.
+inline unsigned DecodeEffectSlot(unsigned id, std::span<const unsigned> keys)
+{
+    const auto slot = DecodeDat64Slot(id);
+    if (!keys.empty() && (slot >= keys.size() || keys[slot] != id))
+        return UINT32_MAX;
+    return slot;
+}
+
 // Fixed-width payloads exclude object pointers, ABI padding and pool metadata.
 // The first word is the type. For magnet plants and gifts the next word is the
-// generation-checked pool ID. The remaining union bytes are zero-filled.
+// encoded pool slot. The remaining union bytes are zero-filled.
 template<class T> inline constexpr size_t PoolRecordBytes = 0;
 template<> inline constexpr size_t PoolRecordBytes<TodParticle> = 76;
 template<> inline constexpr size_t PoolRecordBytes<TodParticleEmitter> = 98;
@@ -39,6 +65,7 @@ class PoolFields
     using Byte = std::conditional_t<Reading, const unsigned char, unsigned char>;
     Byte* cursor;
     Byte* end;
+    std::span<const unsigned> effectKeys;
 
     template<class T> void Field(T& value)
     {
@@ -46,7 +73,21 @@ class PoolFields
         static_assert(std::is_trivially_copyable_v<Value> && !std::is_pointer_v<Value>);
         if (size_t(end - cursor) < sizeof(value))
             throw std::logic_error("Pool record overflow");
-        if constexpr (Reading)
+        if constexpr (std::is_same_v<Value, AttachmentID> || std::is_same_v<Value, ParticleID>)
+        {
+            unsigned id;
+            if constexpr (Reading)
+            {
+                std::memcpy(&id, cursor, sizeof(id));
+                value = static_cast<Value>(DecodeEffectSlot(id, effectKeys));
+            }
+            else
+            {
+                id = EncodeDat64Slot(value);
+                std::memcpy(cursor, &id, sizeof(id));
+            }
+        }
+        else if constexpr (Reading)
         {
             if constexpr (std::is_same_v<Value, bool>)
                 if (*cursor > 1) throw std::runtime_error("Invalid saved flag");
@@ -60,14 +101,15 @@ class PoolFields
     }
 
 public:
-    PoolFields(Byte* bytes, size_t length) : cursor(bytes), end(bytes + length) {}
+    PoolFields(Byte* bytes, size_t length, std::span<const unsigned> keys = {})
+        : cursor(bytes), end(bytes + length), effectKeys(keys) {}
 
     template<class... T> void operator()(T&&... fields) { (Field(fields), ...); }
 
     PoolFields Payload(size_t size)
     {
         if (size_t(end - cursor) < size) throw std::logic_error("Pool payload overflow");
-        PoolFields fields(cursor, size);
+        PoolFields fields(cursor, size, effectKeys);
         if constexpr (!Reading) std::memset(cursor, 0, size);
         cursor += size;
         return fields;
@@ -247,13 +289,14 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             if (Plant::MagnetItemCount(type))
             {
                 unsigned id = 0;
-                if constexpr (!Reading) id = value.mMagnet.runID;
+                if constexpr (!Reading) id = EncodeDat64Slot(value.mMagnet.runID);
                 payload(id);
                 if constexpr (Reading)
                 {
                     auto* pool = board ? &board->mMagnetItems : detachedMagnets;
                     if (!pool) throw std::runtime_error("Missing magnet pool");
-                    if (id && pool->DataArrayRun(id).size() != Plant::MagnetItemCount(type))
+                    id = DecodeDat64Slot(id);
+                    if (id != pool->InvalidID && pool->DataArrayRun(id).size() != Plant::MagnetItemCount(type))
                         throw std::runtime_error("Invalid magnet run");
                     value.ClearTypeState();
                     std::construct_at(&value.mMagnet, Plant::MagnetState{pool, 0, id});
@@ -303,10 +346,12 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             }
             if (Pickup::HasGift(type))
             {
-                if constexpr (Reading) value.mGiftID = 0;
-                payload(value.mGiftID);
+                unsigned gift = 0;
+                if constexpr (!Reading) gift = EncodeDat64Slot(value.mGiftID);
+                payload(gift);
                 if constexpr (Reading)
                 {
+                    value.mGiftID = DecodeDat64Slot(gift);
                     if (!board || !board->mGiftPlants.DataArrayTryToGet(value.mGiftID))
                         throw std::runtime_error("Invalid saved gift ID");
                     value.mType = type;
@@ -481,7 +526,8 @@ inline void WriteMagnetBlock(MagnetPool& pool, const auto& heads, std::span<unsi
     write(next);
     VisitMagnetRuns(pool, heads, [&](unsigned id, bool gold, unsigned mask, auto run) {
         const auto tag = static_cast<unsigned char>(mask | (gold ? GoldBlock : 0));
-        write(id, tag);
+        const unsigned saved = EncodeDat64Slot(id);
+        write(saved, tag);
         for (; mask; mask &= mask - 1)
             write(run[std::countr_zero(mask)]);
     });
@@ -491,6 +537,19 @@ inline void WriteMagnetBlock(MagnetPool& pool, const auto& heads, std::span<unsi
 struct SavedOwners
 {
     std::array<unsigned, PARTICLE_POOL_CAPACITY> particles{};
+    std::bitset<PARTICLE_POOL_CAPACITY> claimedParticles;
+    std::array<unsigned, ATTACH_EFFECT_CAPACITY> attachments{};
+
+    bool ClaimParticle(unsigned id)
+    {
+        const unsigned slot = id & DATA_ARRAY_INDEX_MASK;
+        if (!id || slot >= particles.size() || particles[slot] != id || claimedParticles[slot])
+            return false;
+        claimedParticles.set(slot);
+        --outstanding;
+        return true;
+    }
+
     std::array<unsigned, Plant::MagnetCapacity> magnets{};
     std::bitset<Plant::MagnetCapacity> gold;
     std::array<unsigned, GARDEN_GIFT_CAPACITY> gifts{};
@@ -518,7 +577,7 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
     {
         pool->DataArrayFreeAll();
         if (!pool->IsInitialized() && (!bytes.empty() || next != 1001U))
-            pool->DataArrayInitialize(DataArrayKind::MagnetItems);
+            pool->DataArrayInitialize();
         if (pool->IsInitialized()) pool->RestoreNextKey(next);
     }
     unsigned previousEnd = 0;
@@ -542,7 +601,7 @@ inline bool ReadMagnetBlock(std::span<const unsigned char> bytes, SavedOwners* o
             owners->gold[slot] = gold;
             ++owners->outstanding;
         }
-        if (pool && !pool->DataArrayRestoreContiguous(id, gold ? MAX_MAGNET_ITEMS : 1)) return false;
+        if (pool && !pool->DataArrayRestoreContiguous(slot, gold ? MAX_MAGNET_ITEMS : 1)) return false;
         for (; mask; mask &= mask - 1)
         {
             if (bytes.size() < sizeof(MagnetItem)) return false;

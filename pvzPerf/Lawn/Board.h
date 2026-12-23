@@ -296,13 +296,13 @@ public:
     std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> mZomBossStates{};
     Plant::MagnetPool mMagnetItems;
 
-    DataArray<PottedPlant, GARDEN_GIFT_CAPACITY> mGiftPlants;
+    DataArray<PottedPlant, GARDEN_GIFT_CAPACITY, false> mGiftPlants;
 	DataArray<Zombie, ZOMBIE_POOL_CAPACITY>				mZombies;												//+0x90
 	DataArray<Plant, PLANT_POOL_CAPACITY>				mPlants;												//+0xAC
-	DataArray<Projectile, PROJECTILE_POOL_CAPACITY>			mProjectiles;											//+0xC8
+	DataArray<Projectile, PROJECTILE_POOL_CAPACITY, false>			mProjectiles;											//+0xC8
 	DataArray<Pickup, PICKUP_POOL_CAPACITY>					mPickups;													//+0xE4
-	DataArray<LawnMower, LAWNMOWER_POOL_CAPACITY>			mLawnMowers;											//+0x100
-	DataArray<GridItem, GRID_ITEM_POOL_CAPACITY>				mGridItems;												//+0x11C
+	DataArray<LawnMower, LAWNMOWER_POOL_CAPACITY, false>			mLawnMowers;											//+0x100
+	DataArray<GridItem, GRID_ITEM_POOL_CAPACITY, false>				mGridItems;												//+0x11C
 
     // For slots from this board's pool or its live indexes. Stored references still use IDs.
     bool IsZombieDeadAt(unsigned slot) const noexcept

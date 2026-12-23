@@ -6,7 +6,7 @@
 #include "EffectSystem.h"
 
 template<class UpdateAnimation>
-inline void UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
+inline bool UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
     std::uint64_t deltaNs, UpdateAnimation updateAnimation)
 {
 	TOD_ASSERT(gEffectSystem);
@@ -22,8 +22,9 @@ inline void UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
 			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->FindCluster(aAttachEffect->mEffectID);
 			if (aParticleCluster && !aParticleCluster->IsDead())
 			{
-				aParticleCluster->Update(deltaNs, nowNs, nowNs - static_cast<std::int64_t>(deltaNs));
-				isEmpty = false;
+				isEmpty = aParticleCluster->Update(deltaNs, nowNs, nowNs - static_cast<std::int64_t>(deltaNs));
+				if (isEmpty)
+					aParticleCluster->MarkDead();
 			}
 			break;
 		}
@@ -59,9 +60,5 @@ inline void UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
 			effects.mNumEffects = static_cast<std::uint8_t>(count - 1);
 		}
 	}
-	if (!effects.mNumEffects)
-	{
-		auto& attachments = gEffectSystem->mAttachmentHolder->mAttachments;
-		attachments.MarkDead(attachments.TryGetID(&effects));
-	}
+	return effects.mNumEffects == 0;
 }

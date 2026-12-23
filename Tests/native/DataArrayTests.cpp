@@ -239,7 +239,7 @@ void CheckTrackPoolCapacity()
 void CheckPaddedRuns()
 {
 	BuddyPool<RunItem, 16, 16> pool;
-	pool.DataArrayInitialize(DataArrayKind::Attachments);
+	pool.DataArrayInitialize();
 	for (unsigned size = 1; size <= 16; ++size)
 	{
 		const auto id = pool.DataArrayAlloc(size, size);
@@ -297,7 +297,7 @@ void CheckPaddedRuns()
 	Require(pool.DataArrayFree(full));
 
 	DataArray<Item, 1> single;
-	single.DataArrayInitialize(DataArrayKind::Attachments);
+	single.DataArrayInitialize();
 	const auto old = single.DataArrayAlloc();
 	Require(single.DataArrayFree(old));
 	const auto current = single.DataArrayAlloc();
@@ -312,8 +312,7 @@ void CheckBuddyRuns()
 	static_assert(std::is_same_v<Pool::FreeStorage, BuddyFreeList<2048>>);
 	static_assert(std::is_same_v<Pool::value_type*, RunItem*>);
 	Pool pool;
-	pool.DataArrayInitialize(DataArrayKind::Attachments);
-	Require(pool.Kind() == DataArrayKind::Attachments);
+	pool.DataArrayInitialize();
 	Require(!pool.DataArrayAlloc(3, 4));
 
 	// An unaligned save spans multiple buddy blocks. Overlap after a free prefix
@@ -354,7 +353,7 @@ void CheckBuddyRuns()
 	pool.DataArrayFreeAll();
 	Require(pool.DataArrayAlloc(2048));
 	pool.DataArrayDispose();
-	Require(!RunItem::live && pool.Kind() == DataArrayKind::Unknown);
+	Require(!RunItem::live && !pool.IsInitialized());
 	pool.DataArrayInitialize();
 	Require(pool.DataArrayAlloc(2048));
 	pool.DataArrayFreeAll();
@@ -533,10 +532,13 @@ void CheckReentrantRelease()
 		Require(pool.DataArrayGetID(item) == first);
 		Require(pool.DataArrayFree(next));
 		replacement = pool.DataArrayAlloc();
-		Require(replacement != next && pool.MarkDead(replacement));
+		Require((replacement != next) == Pool::TracksGenerations);
+		Require(pool.MarkDead(replacement));
 		pool.ReleasePending();
 	});
-	Require(pool.Size() == 2 && pool.IsDead(replacement) && !pool.IsDead(next));
+	Require(pool.Size() == 2 && pool.IsDead(replacement));
+	if constexpr (Pool::TracksGenerations)
+		Require(!pool.IsDead(next));
 	try
 	{
 		pool.ReleasePending([&](Item*) {
@@ -551,6 +553,57 @@ void CheckReentrantRelease()
 	}
 	pool.ReleasePending();
 	Require(pool.Size() == 0);
+}
+
+void CheckSlotOnlyLoad()
+{
+	DataArray<Item, 1024, false> shots;
+	static_assert(sizeof(shots) < sizeof(DataArray<Item, 1024>));
+	static_assert(shots.InvalidID == UINT32_MAX);
+	shots.DataArrayInitialize();
+	shots.BeginLoad(1, 351);
+	auto* shot = shots.DataArrayPrepareItemForLoad(0, 0);
+	Require(shot && shots.DataArrayTryToGet(0) == shot);
+	Require(shots.DataArrayGetID(shot) == 0 && shots.TryGetID(shot) == 0);
+	Require(!shots.DataArrayTryToGet(1u << 16));
+	Require(shots.DataArrayFree(0) && !shots.DataArrayTryToGet(0));
+	Require(shots.DataArrayAlloc() == 0);
+
+	BuddyPool<Item, 128, 8, false> magnets;
+	magnets.DataArrayInitialize();
+	Require(magnets.DataArrayRestoreContiguous(0, 5));
+	Require(magnets.DataArrayRun(0).size() == 5 && magnets.Size() == 8);
+	Require(!magnets.DataArrayTryToGet(1));
+	Require(magnets.DataArrayFree(0) && !magnets.Size());
+}
+
+void CheckWideSlots()
+{
+	constexpr unsigned high = 65536;
+	auto pool = std::make_unique<DataArray<Item, high + 1, false>>();
+	pool->DataArrayInitialize();
+	for (unsigned i = 0; i <= high; ++i)
+		Require(pool->DataArrayAlloc() == i);
+	Require(pool->DataArrayAlloc() == UINT32_MAX);
+	Require(pool->TryGetID(&(*pool)[high]) == high);
+	Require(pool->MarkDead(high) && !pool->IsDead(0));
+	pool->ReleasePending();
+	Require(pool->IsAllocated(0) && !pool->IsAllocated(high));
+	Require(pool->FreeSlots().front() == high && pool->DataArrayAlloc() == high);
+	Require(pool->DataArrayFree(high) && pool->DataArrayAlloc() == high);
+
+	auto runs = std::make_unique<BuddyPool<Item, high + 8, 8, false>>();
+	runs->DataArrayInitialize();
+	Require(runs->DataArrayRestoreContiguous(0, 8));
+	Require(runs->DataArrayRestoreContiguous(high, 8, 8));
+	Require(runs->DataArrayRun(high).size() == 8);
+	Require(runs->DataArrayGetID(&(*runs)[high + 7]) == high + 7);
+	runs->DataArraySplitContiguous(high);
+	Require(runs->DataArrayJoinContiguous(high, 8));
+	Require(runs->MarkDead(high) && !runs->IsDead(0));
+	runs->ReleasePending();
+	Require(runs->DataArrayAlloc(8) == high && runs->DataArrayTryToGet(0));
+	Require(runs->DataArrayAlloc(9) == UINT32_MAX);
 }
 
 void CheckDeferredFree()
@@ -729,6 +782,10 @@ int main()
 	CheckAllocationFrontier();
 	CheckReentrantRelease<DataArray<Item, 4>>();
 	CheckReentrantRelease<BuddyPool<Item, 4, 4>>();
+	CheckReentrantRelease<DataArray<Item, 4, false>>();
+	CheckReentrantRelease<BuddyPool<Item, 4, 4, false>>();
+	CheckSlotOnlyLoad();
+	CheckWideSlots();
 	CheckDeferredFree();
 	CheckDeferredRuns();
 	CheckOwnerUpdates();

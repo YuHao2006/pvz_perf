@@ -943,9 +943,13 @@ void GameSelector::Update()
 	mApp->mZenGarden->UpdatePlantNeeds();
 
 	TodParticleCluster* aParticle = mApp->ParticleTryToGet(mTrophyParticleID);
-	if (aParticle)
-		aParticle->Update(Sexy::gUpdateIntervalNs, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs,
-            mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
+	const auto visualNow = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	if (aParticle && aParticle->Update(Sexy::gUpdateIntervalNs, visualNow,
+		visualNow - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)))
+	{
+		mTrophyParticleID = PARTICLECLUSTERID_NULL;
+		aParticle->MarkDead();
+	}
 
 	if (mStartingGame && mWaitingDialog)
 		mStartGameEndNs = Sexy::Deadline::Add(mStartGameEndNs, mWidgetTimeNs - previousNs);

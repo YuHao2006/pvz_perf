@@ -1214,7 +1214,11 @@ void CreditScreen::UpdatePoolSparkles(Reanimation& movie, double phase, float fa
         if (!sparkle) return;
         mPoolSparklyParticleID = mApp->ParticleGetID(sparkle);
     }
-    sparkle->Update(deltaNs, nowNs, nowNs - static_cast<std::int64_t>(deltaNs));
+    if (sparkle->Update(deltaNs, nowNs, nowNs - static_cast<std::int64_t>(deltaNs)))
+    {
+        mPoolSparklyParticleID = PARTICLECLUSTERID_NULL;
+        sparkle->mParticleHolder->FreeParticleCluster(sparkle);
+    }
 }
 
 void CreditScreen::DrawPoolSparkles(Graphics* g)

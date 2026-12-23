@@ -169,13 +169,13 @@ public:
     static constexpr unsigned MagnetRunSize = std::bit_ceil(unsigned(MAX_MAGNET_ITEMS));
     static constexpr unsigned MagnetCapacity = 128;
     static_assert(MagnetCapacity >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y - 1 + MagnetRunSize);
-    using MagnetPool = BuddyPool<MagnetItem, MagnetCapacity, MagnetRunSize>;
+    using MagnetPool = BuddyPool<MagnetItem, MagnetCapacity, MagnetRunSize, false>;
     static constexpr bool ReserveGoldBlock = true;
     struct MagnetState
     {
         MagnetPool* pool;
         std::int64_t startTimeNs;
-        std::uint32_t runID;
+        std::uint32_t runID = MagnetPool::InvalidID;
     };
     static_assert(sizeof(MagnetState) <= sizeof(BowlingState));
     struct SquashState { int targetX; int startRow; ZombieID target; };
@@ -298,10 +298,10 @@ public:
 
     void ReleaseMagnetItems() noexcept
     {
-        if (mMagnet.runID)
+        if (mMagnet.runID != MagnetPool::InvalidID)
         {
             mMagnet.pool->DataArrayFree(mMagnet.runID);
-            mMagnet.runID = 0;
+            mMagnet.runID = MagnetPool::InvalidID;
         }
     }
 
@@ -324,7 +324,7 @@ public:
                 static MagnetPool detached;
                 pool = &detached;
             }
-            std::construct_at(&mMagnet, MagnetState{pool, 0, {}});
+            std::construct_at(&mMagnet, MagnetState{pool, 0});
             mSeedType = type;
             // Gold magnets have no items until the attraction keyframe.
             // If overlapping flights fill the pool, retry before taking metal.
@@ -353,9 +353,9 @@ public:
         if (!pool.DataArrayRun(mMagnet.runID).empty())
             return true;
         if (!pool.IsInitialized())
-            pool.DataArrayInitialize(DataArrayKind::MagnetItems);
+            pool.DataArrayInitialize();
         const auto id = pool.DataArrayAlloc<ReserveGoldBlock>(mSeedType == SEED_GOLD_MAGNET ? MAX_MAGNET_ITEMS : 1);
-        if (!id)
+        if (id == MagnetPool::InvalidID)
             return false;
         mMagnet.runID = id;
         return true;

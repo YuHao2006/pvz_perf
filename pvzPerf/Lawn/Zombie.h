@@ -181,7 +181,7 @@ public:
     std::int64_t                             mShieldRecoilEndTimeNs;                       //+0x5C
 
     ReanimationID                   mMoweredReanimID;                           //+0x150
-    AttachmentID                    mAttachmentID;                              //+0x110
+    AttachmentID                    mAttachmentID = ATTACHMENTID_NULL;                              //+0x110
     int                             mAnimFrames;                                //+0x44
     int                             mFrame;                                     //+0x48
     std::int64_t                             mSpritePhaseNs;                               //+0x38
@@ -203,7 +203,7 @@ public:
         ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{};
         BungeeState mBungee;
         ZomBossState* mBoss;
-        ReanimationID mSpecialHeadID; // 1051 +0x144: flag animation or Zombotany head.
+        ReanimationID mSpecialHeadID; // Zombotany head. The flag is owned by the hand track.
         bool mFlatTires;
         bool mDoorRegripped; // After the first bite the regripped arm moves behind the screen door.
     };
@@ -225,8 +225,7 @@ public:
 
     static bool HasExtraHead(ZombieType type) noexcept
     {
-        return type == ZOMBIE_FLAG ||
-            (type >= ZOMBIE_PEA_HEAD && type <= ZOMBIE_TALLNUT_HEAD);
+        return type >= ZOMBIE_PEA_HEAD && type <= ZOMBIE_TALLNUT_HEAD;
     }
 
     bool HasFlatTires() const noexcept

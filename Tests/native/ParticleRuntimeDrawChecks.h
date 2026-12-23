@@ -205,7 +205,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
     constexpr std::int64_t step = 60'000'000;
     if (!rise || rise->EmitterRosterCount() != 2)
         throw std::runtime_error("Missing DancerRise emitters");
-    rise->Update(start, start, 0);
+    if (rise->Update(start, start, 0)) throw std::runtime_error("DancerRise expired before sampling");
     for (int i = 0; i < 2; ++i)
         if (!rise->EmitterRosterEmitterAt(0)->SpawnParticle(i, 2, start))
             throw std::runtime_error("Missing DancerRise dust");
@@ -236,8 +236,8 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
     };
     for (const auto now : {start, start + step})
     {
-        if (now != start)
-            rise->Update(step, now, start);
+        if (now != start && rise->Update(step, now, start))
+            throw std::runtime_error("DancerRise expired early");
         if (rise->EmitterRosterEmitterAt(0)->ParticleRosterCount() < 2 ||
             !rise->EmitterRosterEmitterAt(1)->ParticleRosterCount())
             throw std::runtime_error("Expected both DancerRise emitters to be visible");

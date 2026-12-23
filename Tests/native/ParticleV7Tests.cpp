@@ -126,7 +126,7 @@ std::int64_t& OwnerTime(const TodParticleCluster* system) { return ownerTimes[sy
 void StepSystem(TodParticleCluster* system, std::uint64_t delta, std::int64_t now)
 {
     const auto previous = OwnerTime(system);
-    system->Update(delta, now, previous);
+    if (system->Update(delta, now, previous)) system->MarkDead();
     OwnerTime(system) = now;
 }
 
@@ -885,12 +885,13 @@ void TestMinimumActiveAtExpiry()
             "a looping emitter must refill on wrap");
 
         scene.emitter.mParticleFlags = 0;
-        const auto nextKey = scene.holder.mParticles.NextKey();
         const auto random = scene.system->mRandomState;
-        StepSystem(scene.system, duration + overshoot, 2 * duration + overshoot);
+        Require(scene.system->Update(duration + overshoot, 2 * duration + overshoot, duration) &&
+            !scene.system->IsDead(), "Natural completion must leave reclamation to the caller");
+        scene.system->MarkDead();
         Require(scene.system->IsDead() && !scene.holder.mParticles.Size() && !scene.data.mLiveParticles,
             "expired batch still alive");
-        Require(emitter->mParticlesSpawned == 32 && scene.holder.mParticles.NextKey() == nextKey &&
+        Require(emitter->mParticlesSpawned == 32 &&
             scene.system->mRandomState == random, "expired emitter refilled before cleanup");
     }
 }
@@ -928,6 +929,16 @@ void TestPendingBatchDeletion()
         Require(scene.data.mParticleLifeFractions[pool.DataArrayIndexOf(survivor)] ==
             10'000'000.0 / survivor->mParticleDurationNs, "pending survivor skipped after tail deletion");
     }
+
+    auto* fading = pool.DataArrayGet(ids[0]);
+    auto* destination = target->ParticleRosterParticleAt(4);
+    Require(destination->mCrossFadeParticleID == ids[0], "Missing fade pair");
+    source->DeleteParticle(fading);
+    auto* replacement = source->SpawnParticle(0, 1, 10'000'000);
+    Require(replacement && pool.DataArrayGetID(replacement) == ids[0] &&
+        destination->mCrossFadeParticleID == PARTICLEID_NULL, "Source slot was reused with a stale fade link");
+    target->DeleteParticle(destination);
+    Require(pool.DataArrayTryToGet(ids[0]) == replacement, "Old fade target destroyed a reused particle");
 }
 
 void TestParticleCapacity()
@@ -962,7 +973,7 @@ void TestParticleCapacity()
             "Shrinking a roster changed particle identity");
     Require(last->SpawnParticle(0, 1, 0) && last->ParticleRosterIDAt(31) == surviving,
             "Growing a roster reordered live particles");
-    cluster->Update(1, 1, 0);
+    if (cluster->Update(1, 1, 0)) cluster->MarkDead();
     holder.FreeParticleCluster(cluster);
     Require(!holder.mParticles.Size() &&
             scene.data.mPeakParticles == PARTICLE_POOL_CAPACITY, "Particle teardown or peak lost");
@@ -1041,7 +1052,7 @@ void TestEmitterSlotOrder()
             !scene.holder.FindCluster(retired), "Reused head accepted a stale ID");
         std::replace(expected.begin(), expected.end(), retired, middle->ID());
         scene.holder.ForEachCluster([&](TodParticleCluster& group) {
-            group.Update(10'000'000, frame * 10'000'000, (frame - 1) * 10'000'000);
+            if (group.Update(10'000'000, frame * 10'000'000, (frame - 1) * 10'000'000)) group.MarkDead();
         });
         Require(drawOrder() == expected && scene.holder.FindCluster(firstID) == system &&
             scene.holder.FindCluster(lastID) == last, "Replacing a peer moved a surviving group");

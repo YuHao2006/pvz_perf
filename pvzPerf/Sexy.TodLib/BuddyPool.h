@@ -2,8 +2,7 @@
 #include "DataArrayStorage.h"
 
 template<unsigned Capacity, unsigned MaxRun>
-concept ValidBuddyPoolConfig = MaxRun > 1 && std::has_single_bit(MaxRun) && MaxRun <= Capacity &&
-	Capacity <= DATA_ARRAY_MAX_SIZE;
+concept ValidBuddyPoolConfig = MaxRun > 1 && std::has_single_bit(MaxRun) && MaxRun <= Capacity;
 
 // Free blocks store links in the inactive payload. Only a free head has
 // generation == 0 and mEnd == order + 1; interior slots have both fields zero.
@@ -14,7 +13,7 @@ class BuddyFreeList
 public:
 	// Slot 65535 is valid in a full-size pool. Both None and the
 	// exclusive end of the last run must be representable.
-	using Index = std::conditional_t<Capacity == DATA_ARRAY_MAX_SIZE, std::uint32_t, std::uint16_t>;
+	using Index = std::conditional_t<Capacity >= DATA_ARRAY_MAX_SIZE, std::uint32_t, std::uint16_t>;
 private:
 	static constexpr Index None = static_cast<Index>(-1);
 	static constexpr unsigned MaxOrder = std::countr_zero(MaxRun);
@@ -37,7 +36,7 @@ private:
 	static void* LinkStorage(T* block, unsigned index)
 	{
 		if constexpr (LinkStride<T> != 0)
-			return block + Capacity + index * LinkStride<T>;
+			return block + Capacity + std::size_t{index} * LinkStride<T>;
 		else
 			return block + index;
 	}
@@ -81,7 +80,7 @@ private:
 
 	bool Free(const auto& pool, unsigned index, unsigned order) const
 	{
-		return !pool.mGeneration[index] && mEnd[index] == order + 1;
+		return !pool.mKeys.Get(index) && mEnd[index] == order + 1;
 	}
 
 	void ReleaseBlock(auto& pool, unsigned first, unsigned order)
@@ -256,19 +255,19 @@ public:
 	void Destroy(Pool& pool, unsigned first)
 	{
 		const unsigned int end = mEnd[first];
-		pool.mGeneration[first] = 0;
+		pool.mKeys.Set(first, 0);
 		mEnd[first] = 0;
 		if constexpr (std::is_trivially_destructible_v<typename Pool::value_type>)
 		{
 			// Published IDs form a prefix. Head-only runs need no further writes.
-			if (first + 1 < end && pool.mGeneration[first + 1])
-				std::fill(pool.mGeneration.begin() + first + 1, pool.mGeneration.begin() + end, 0);
+			if (first + 1 < end && pool.mKeys.Get(first + 1))
+				pool.mKeys.ClearRange(first + 1, end);
 		}
 		else
 		{
 			for (unsigned i = end; i > first;)
 			{
-				pool.mGeneration[--i] = 0;
+				pool.mKeys.Set(--i, 0);
 				std::destroy_at(pool.mBlock + i);
 			}
 		}
@@ -278,9 +277,9 @@ public:
 	}
 };
 
-template<class T, unsigned Capacity, unsigned MaxRun>
-	requires ValidBuddyPoolConfig<Capacity, MaxRun>
-class BuddyPool final : public DataArrayStorage<T, Capacity, BuddyFreeList<Capacity, MaxRun>>
+template<class T, unsigned Capacity, unsigned MaxRun, bool Generational = true>
+	requires ValidBuddyPoolConfig<Capacity, MaxRun> && (!Generational || Capacity <= DATA_ARRAY_MAX_SIZE)
+class BuddyPool final : public DataArrayStorage<T, Capacity, BuddyFreeList<Capacity, MaxRun>, Generational>
 {
 	using Index = typename BuddyFreeList<Capacity, MaxRun>::Index;
 public:
@@ -289,14 +288,14 @@ public:
 	// The owner already has the run head and logical length. Reserved padding is excluded.
 	std::span<T> RunAt(unsigned first, unsigned count)
 	{
-		TOD_ASSERT(first < Capacity && this->mGeneration[first] && first + count <= this->mFree.mEnd[first]);
+		TOD_ASSERT(first < Capacity && this->mKeys.Get(first) && std::size_t{first} + count <= this->mFree.mEnd[first]);
 		return {this->mBlock + first, count};
 	}
 
 	// mEnd bounds constructed objects. The rest of the rounded block is raw storage.
 	std::span<T> DataArrayRun(unsigned id)
 	{
-		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
+		const unsigned first = this->SlotOf(id);
 		if (!this->DataArrayTryToGet(id) || !this->mFree.mEnd[first])
 			return {};
 		return {this->mBlock + first, this->mFree.mEnd[first] - first};
@@ -320,13 +319,13 @@ public:
 	unsigned int DataArrayAlloc(unsigned int count = 1, unsigned published = 1)
 	{
 		if (!this->mBlock || !published || published > count || count > MaxRun)
-			return 0;
+			return this->InvalidID;
 		const unsigned capacity = std::bit_ceil(count);
 		if (capacity > Capacity - this->mSize)
-			return 0;
+			return this->InvalidID;
 		const unsigned first = this->mFree.template Take<ReserveLastBlock>(*this, capacity);
 		if (first == Capacity)
-			return 0;
+			return this->InvalidID;
 
 		return ConstructRun(first, count, capacity, 0, published);
 	}
@@ -335,13 +334,13 @@ public:
 	// A run may not claim any slot already owned by another head.
 	T* DataArrayRestoreContiguous(unsigned int id, unsigned int count, unsigned published = 1)
 	{
-		const unsigned int first = id & DATA_ARRAY_INDEX_MASK;
-		if (!this->mBlock || !(id & DATA_ARRAY_KEY_MASK) || !published || published > count || count > MaxRun || first >= Capacity)
+		const unsigned int first = this->SlotOf(id);
+		if (!this->mBlock || (Generational && !(id & DATA_ARRAY_KEY_MASK)) || !published || published > count || count > MaxRun || first >= Capacity)
 			return nullptr;
 		const unsigned capacity = std::bit_ceil(count);
 		if (capacity > Capacity - first || !this->mFree.Restore(*this, first, capacity))
 			return nullptr;
-		ConstructRun(first, count, capacity, static_cast<unsigned short>(id >> DATA_ARRAY_KEY_SHIFT), published);
+		ConstructRun(first, count, capacity, Generational ? static_cast<unsigned short>(id >> DATA_ARRAY_KEY_SHIFT) : 1, published);
 		return &this->mBlock[first];
 	}
 
@@ -352,7 +351,7 @@ public:
 		const auto count = run.size();
 		if (count == 0 || std::has_single_bit(count))
 			return nullptr;
-		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
+		const unsigned first = this->SlotOf(id);
 		auto& end = this->mFree.mEnd[first];
 		T* item = this->ConstructItem(end);
 		++end;
@@ -362,14 +361,14 @@ public:
 	// Reassemble a run saved as individual IDs, without moving live items.
 	bool DataArrayJoinContiguous(unsigned id, unsigned published)
 	{
-		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
+		const unsigned first = this->SlotOf(id);
 		if (published < 2 || published > MaxRun || !this->DataArrayTryToGet(id))
 			return false;
 		const unsigned capacity = std::bit_ceil(published);
-		if (first % capacity || first + capacity > Capacity)
+		if (first % capacity || capacity > Capacity - first)
 			return false;
 		for (unsigned i = first; i < first + published; ++i)
-			if (this->mGeneration[i] != this->mGeneration[first] || this->mFree.mEnd[i] != i + 1)
+			if (this->mKeys.Get(i) != this->mKeys.Get(first) || this->mFree.mEnd[i] != i + 1)
 				return false;
 
 		// The saved prefix already exists. Reserve padding without creating objects.
@@ -391,9 +390,9 @@ public:
 		auto slots = DataArrayRun(id);
 		if (slots.size() <= 1)
 			return;
-		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
+		const unsigned first = this->SlotOf(id);
 		unsigned used = 0;
-		while (used < slots.size() && this->mGeneration[first + used])
+		while (used < slots.size() && this->mKeys.Get(first + used))
 		{
 			this->mFree.mEnd[first + used] = static_cast<Index>(first + used + 1);
 			++used;
@@ -432,9 +431,9 @@ private:
 			throw;
 		}
 		this->mFree.mEnd[first] = static_cast<Index>(end);
-		this->mGeneration[first] = generation ? generation : this->NextGeneration();
-		for (unsigned i = 1; i < published; ++i)
-			this->mGeneration[first + i] = this->mGeneration[first];
+		const auto key = generation ? generation : this->mKeys.TakeKey();
+		for (unsigned i = 0; i < published; ++i)
+			this->mKeys.Set(first + i, key);
 		return this->PackedID(first);
 	}
 };

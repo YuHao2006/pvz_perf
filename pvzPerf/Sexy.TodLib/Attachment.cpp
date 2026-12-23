@@ -7,9 +7,9 @@
 #include "graphics/Graphics.h"
 
 //0x404490
-void AttachEffect::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
+bool AttachEffect::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
 {
-    UpdateAttachmentEffects(*this, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
+    return UpdateAttachmentEffects(*this, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
         child.UpdateAt(now, delta);
     });
 }
@@ -355,7 +355,7 @@ void AttachEffect::AttachmentDie()
 
 void AttachmentHolder::InitializeHolder()
 {
-	mAttachments.DataArrayInitialize(DataArrayKind::Attachments);
+	mAttachments.DataArrayInitialize();
 }
 
 void AttachmentHolder::FreeAll()
@@ -379,8 +379,10 @@ void AttachmentUpdateAndSetMatrixAt(AttachmentID& theAttachmentID, SexyTransform
 	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
 	if (aAttachment)
 	{
-		aAttachment->UpdateAt(nowNs, deltaNs);
-		aAttachment->SetMatrix(theMatrix);
+		if (aAttachment->UpdateAt(nowNs, deltaNs))
+			gEffectSystem->mAttachmentHolder->FreeEmpty(theAttachmentID);
+		else
+			aAttachment->SetMatrix(theMatrix);
 	}
 	else
 	{
@@ -399,8 +401,10 @@ void AttachmentUpdateAndMoveAt(AttachmentID& theAttachmentID, float theX, float 
 	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
 	if (aAttachment)
 	{
-		aAttachment->UpdateAt(nowNs, deltaNs);
-		aAttachment->SetPosition(SexyVector2(theX, theY));
+		if (aAttachment->UpdateAt(nowNs, deltaNs))
+			gEffectSystem->mAttachmentHolder->FreeEmpty(theAttachmentID);
+		else
+			aAttachment->SetPosition(SexyVector2(theX, theY));
 	}
 	else
 	{
@@ -409,25 +413,40 @@ void AttachmentUpdateAndMoveAt(AttachmentID& theAttachmentID, float theX, float 
 }
 
 //0x405270
-void AttachmentReanimTypeDie(AttachmentID& theAttachmentID, ReanimationType theReanimType)
+void AttachmentReanimTypeDie(AttachmentID& id, ReanimationType type)
 {
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	if (aAttachment == nullptr)
+	auto& holder = *gEffectSystem->mAttachmentHolder;
+	auto* head = holder.mAttachments.DataArrayTryToGet(id);
+	if (!head || !head->mNumEffects)
 	{
+		id = ATTACHMENTID_NULL;
 		return;
 	}
 
-	for (int i = 0; i < aAttachment->mNumEffects; i++)
+	auto& animations = gEffectSystem->mReanimationHolder->mReanimations;
+	for (int i = 0; i < head->mNumEffects;)
 	{
-		AttachEffect* aAttachEffect = &aAttachment->EffectAt(i);
-		if (aAttachEffect->mEffectType == EffectType::EFFECT_REANIM)
+		const auto& effect = head->EffectAt(i);
+		const auto childID = effect.mEffectID;
+		auto* child = effect.mEffectType == EFFECT_REANIM ? animations.DataArrayTryToGet(childID) : nullptr;
+		if (!child || child->mReanimationType != type)
 		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->mReanimations.DataArrayTryToGet(aAttachEffect->mEffectID);
-			if (aReanimation && aReanimation->mReanimationType == theReanimType)
-			{
-				aReanimation->ReanimationDie();
-			}
+			++i;
+			continue;
 		}
+
+		// Unlink before destruction: the child can own attachments of its own.
+		const int remaining = head->mNumEffects - 1;
+		for (int j = i; j < remaining; ++j)
+			head->EffectAt(j) = head->EffectAt(j + 1);
+		head->mNumEffects = static_cast<std::uint8_t>(remaining);
+		if (!remaining)
+		{
+			holder.FreeEmpty(id);
+		}
+		animations.DataArrayFree(childID);
+		if (!remaining)
+			return;
 	}
 }
 
@@ -569,9 +588,10 @@ AttachEffect* CreateEffectAttachment(AttachmentID& theAttachmentID, EffectType t
 	{
 		if (capacity != 1 && capacity != 2 && capacity != 4 && capacity != MAX_EFFECTS_PER_ATTACHMENT)
 			return nullptr;
-		const unsigned id = gEffectSystem->mAttachmentHolder->mAttachmentSlots.record(pool.DataArrayAlloc(capacity));
-		if (!id)
+		const unsigned id = pool.DataArrayAlloc(capacity);
+		if (id == pool.InvalidID)
 			return nullptr;
+		gEffectSystem->mAttachmentHolder->mAttachmentSlots.set(id, true);
 		theAttachmentID = static_cast<AttachmentID>(id);
 		slots = pool.DataArrayRun(id);
 		aAttachment = &slots.front();

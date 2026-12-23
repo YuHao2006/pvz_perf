@@ -25,7 +25,7 @@ void GridItem::ResetTypeState(GridItemType type)
 {
     mGridItemType = type;
     if (type == GRIDITEM_PORTAL_CIRCLE || type == GRIDITEM_PORTAL_SQUARE)
-        mPartnerPortalID = 0;
+        mPartnerPortalID = UINT32_MAX;
     else if (type == GRIDITEM_STINKY)
     {
         if (!mApp || !mApp->mZenGarden)

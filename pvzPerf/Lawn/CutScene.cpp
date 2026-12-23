@@ -1526,8 +1526,13 @@ void CutScene::UpdateVisualParticles(std::int64_t nowNs, std::uint64_t clockDelt
     for (auto it=mVisualParticleIDs.begin();it!=mVisualParticleIDs.end();) {
         auto* particle=mApp->ParticleTryToGet(*it);
         if (!particle || particle->IsDead()) { it=mVisualParticleIDs.erase(it); continue; }
-        particle->Update(simulate ? clockDeltaNs : 0, nowNs, nowNs-static_cast<std::int64_t>(clockDeltaNs));
-        ++it;
+        if (particle->Update(simulate ? clockDeltaNs : 0, nowNs, nowNs-static_cast<std::int64_t>(clockDeltaNs)))
+        {
+            it = mVisualParticleIDs.erase(it);
+            particle->mParticleHolder->FreeParticleCluster(particle);
+        }
+        else
+            ++it;
     }
 }
 

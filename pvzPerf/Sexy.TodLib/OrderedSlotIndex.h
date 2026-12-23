@@ -65,7 +65,7 @@ inline bool FreeIndexed(auto& pool, auto& slots, unsigned id)
 {
 	if (!pool.DataArrayFree(id))
 		return false;
-	slots.set(id & DATA_ARRAY_INDEX_MASK, false);
+	slots.set(pool.SlotOf(id), false);
 	return true;
 }
 

@@ -521,9 +521,9 @@ TodParticle* TodParticleEmitter::SpawnBatch(unsigned count, int index, int total
 		return nullptr;
 	auto& pool = mParticleCluster->mParticleHolder->mParticles;
 	const auto id = pool.DataArrayAlloc(count, count);
-	if (!id)
+	if (id == pool.InvalidID)
 		return nullptr;
-	const unsigned first = id & DATA_ARRAY_INDEX_MASK;
+	const unsigned first = id;
 	try
 	{
 		const auto& holder = *mParticleCluster->mParticleHolder;
@@ -1028,7 +1028,7 @@ void TodParticleEmitter::DeleteNonCrossFading()
 		const auto prev = head.mPrevBatch;
 		if (head.mCrossFadeDurationNs <= 0)
 		{
-			if (head.mCrossFadeParticleID)
+			if (head.mCrossFadeParticleID != PARTICLEID_NULL)
 				DeleteParticle(&head);
 			else
 				ReleaseBatch(first);
@@ -1069,13 +1069,13 @@ void TodParticleCluster::RebaseClock(std::int64_t previousNowNs, std::int64_t no
     }
 }
 
-void TodParticleCluster::Update(std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousNowNs)
+bool TodParticleCluster::Update(std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousNowNs)
 {
     if (deltaNs > INT64_MAX) throw std::overflow_error("particle update exceeds clock range");
     if (mDontUpdate || deltaNs == 0)
     {
         if (nowNs != previousNowNs) RebaseClock(previousNowNs, nowNs);
-        return;
+        return false;
     }
     // Both passes visit the original prefix. Fade targets appended by UpdatePending
     // start on the next tick, after all source ratios have been published.
@@ -1094,8 +1094,7 @@ void TodParticleCluster::Update(std::uint64_t deltaNs, std::int64_t nowNs, std::
         if (!emitter.mDead || (emitter.ParticleRosterCount() && FloatTrackIsSet(emitter.EmitterDefinition()->mCrossFadeDuration)))
             aEmitterAlive = true;
     }
-    if (!aEmitterAlive)
-        MarkDead();
+    return !aEmitterAlive;
 }
 
 //0x5173E0
@@ -1114,7 +1113,7 @@ bool TodParticleEmitter::CrossFadeParticle(TodParticle* theParticle, TodParticle
 		TodTrace("Can't cross fade to emitter that doesn't have CrossFadeDuration");
 		return false;
 	}
-	TOD_ASSERT(theToEmitter != this);  // 不能交叉混合至自身
+	TOD_ASSERT(theToEmitter != this && theToEmitter->mParticleCluster == mParticleCluster);  // 不能交叉混合至自身
 
 	TodParticle* aToParticle = theToEmitter->SpawnBatch(1, 0, 1, nowNs, targetDef);
 	if (aToParticle == nullptr)
@@ -1149,9 +1148,26 @@ void TodParticleEmitter::DeleteParticle(TodParticle* theParticle)
 	const auto source = theParticle->mCrossFadeParticleID;
 	theParticle->mCrossFadeParticleID = ParticleID::PARTICLEID_NULL;
 	const auto slot = pool.DataArrayIndexOf(theParticle);
+	// A fade normally ends when its target releases the source below.
+	// For explicit source removal, disarm the target before reusing this slot.
+	if (theParticle->mCrossFadeDurationNs > 0)
+	{
+		for (auto& emitter : mParticleCluster->Emitters())
+		{
+			for (auto first = emitter.mFirstBatch; first != NO_PARTICLE_SLOT; first = pool[first].mNextBatch)
+			{
+				auto& target = pool[first];
+				if (target.mCrossFadeParticleID == slot)
+					target.mCrossFadeParticleID = PARTICLEID_NULL;
+			}
+		}
+	}
 	ReleaseBatch(slot);
 	if (auto* fading = pool.DataArrayTryToGet(source))
+	{
+		fading->mCrossFadeDurationNs = 0;
 		fading->mParticleEmitter->DeleteParticle(fading);
+	}
 }
 
 //0x517550
@@ -1343,7 +1359,7 @@ bool EvaluateParticleParams(TodParticle* theParticle, ParticleRenderParams* theP
 	}
 
 	// 普通批量绘制只消费数值。交叉混合和单独查询还需要区分哪些通道有定义。
-	if (!sharedColors || theParticle->mCrossFadeParticleID)
+	if (!sharedColors || theParticle->mCrossFadeParticleID != PARTICLEID_NULL)
 		SetChannelFlags(aEmitter, aDef, theParams);
 
 	const auto colors = sharedColors ? *sharedColors : SampleEmitterColors(*aEmitter, *aDef);
@@ -1909,17 +1925,17 @@ void TodParticleEmitter::RestoreBatches(std::span<const ParticleID> newestFirst)
 	while (!newestFirst.empty())
 	{
 		const unsigned id = static_cast<unsigned>(newestFirst.back());
-		const unsigned first = id & DATA_ARRAY_INDEX_MASK;
+		const unsigned first = id;
 		const auto& head = pool[first];
 		unsigned count = 1;
-		if (canBatch && !head.mCrossFadeParticleID && !head.mCrossFadeDurationNs)
+		if (canBatch && head.mCrossFadeParticleID == PARTICLEID_NULL && !head.mCrossFadeDurationNs)
 		{
 			while (count < newestFirst.size() &&
 				static_cast<unsigned>(newestFirst[newestFirst.size() - count - 1]) == id + count)
 			{
 				const auto& item = pool[first + count];
 				if (item.mBirthTimeNs != head.mBirthTimeNs || item.mParticleDurationNs != head.mParticleDurationNs ||
-					item.mCrossFadeParticleID || item.mCrossFadeDurationNs)
+					item.mCrossFadeParticleID != PARTICLEID_NULL || item.mCrossFadeDurationNs)
 					break;
 				++count;
 			}
@@ -2044,9 +2060,9 @@ void TodParticleData::Initialize()
     mInterpolation = std::make_unique<InterpolationTables>();
 	mParticleLifeFractions.fill(0);
 	mEmitterLifeFractions.fill(0);
-	mEmitters.DataArrayInitialize(DataArrayKind::ParticleEmitters);
+	mEmitters.DataArrayInitialize();
 	mLiveParticles = mPeakParticles = mPeakParticleSlots = 0;
-	mParticles.DataArrayInitialize(DataArrayKind::Particles);
+	mParticles.DataArrayInitialize();
 }
 
 //0x5189A0

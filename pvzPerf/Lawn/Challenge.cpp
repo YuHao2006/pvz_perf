@@ -3615,7 +3615,8 @@ void Challenge::UpdatePortal(GridItem* thePortal)
 GridItem* Challenge::GetOtherPortal(GridItem* thePortal)
 {
 	auto& items = mBoard->mGridItems;
-	if (auto* partner = items.DataArrayTryToGet(thePortal->mPartnerPortalID); partner && !partner->IsDead())
+	if (auto* partner = items.DataArrayTryToGet(thePortal->mPartnerPortalID); partner && partner != thePortal &&
+		partner->mGridItemType == thePortal->mGridItemType && !partner->IsDead())
 		return partner;
 
 	// A closing gate remains eligible until it dies. During relocation the

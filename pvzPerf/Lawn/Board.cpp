@@ -73,15 +73,15 @@ Board::Board(LawnApp* theApp)
     mLandscapeHud = LandscapeHud::Enabled(*theApp);
 	mApp->mBoard = this;
 
-	mZombies.DataArrayInitialize(DataArrayKind::Zombies);
-	mPlants.DataArrayInitialize(DataArrayKind::Plants);
-	mProjectiles.DataArrayInitialize(DataArrayKind::Projectiles);
-	mGiftPlants.DataArrayInitialize(DataArrayKind::GiftPlants);
-	mPickups.DataArrayInitialize(DataArrayKind::Pickups);
+	mZombies.DataArrayInitialize();
+	mPlants.DataArrayInitialize();
+	mProjectiles.DataArrayInitialize();
+	mGiftPlants.DataArrayInitialize();
+	mPickups.DataArrayInitialize();
 	RebuildPlantCellBucket();  // 函数域 static 桶跨 Board 存续，构造时必须清
 	RebuildZombieRowBucket();  // 行段桶同款：构造时清跨局残留
-	mLawnMowers.DataArrayInitialize(DataArrayKind::LawnMowers);
-	mGridItems.DataArrayInitialize(DataArrayKind::GridItems);
+	mLawnMowers.DataArrayInitialize();
+	mGridItems.DataArrayInitialize();
 	ResetGridItemIndexes();
 
 	mApp->mEffectSystem->EffectSystemFreeAll();
@@ -457,7 +457,7 @@ void Board::SetGridItemCell(unsigned id, bool thePresent)
 	const auto& theItem = *item;
 	if (!IsIndexedGridItemCell(theItem.mGridX, theItem.mGridY))
 		return;
-	const auto aSlot = static_cast<std::int16_t>(id & DATA_ARRAY_INDEX_MASK);
+	const auto aSlot = static_cast<std::int16_t>(id);
 	auto* aLink = &mGridItemCellHeads[theItem.mGridY][theItem.mGridX];
 	// Keep the first matching item identical to an ascending pool scan.
 	while (*aLink >= 0 && *aLink < aSlot)
@@ -498,7 +498,7 @@ GridItem* Board::AddGridItem(GridItemType theType, int theGridX, int theGridY)
 				if (IsGridItemDeadAt(gridSlot))
 					continue;
 				if (gate->mGridItemType == theType)
-					gate->mPartnerPortalID = 0;
+					gate->mPartnerPortalID = mGridItems.InvalidID;
 			}
 		}
 		SetGridItemCell(id, true);
@@ -515,12 +515,6 @@ void Board::MoveGridItem(GridItem& theItem, int theGridX, int theGridY)
 	SetGridItemCell(id, true);
 }
 
-void Board::UnregisterGridItem(GridItem* theItem)
-{
-	const auto id = mGridItems.DataArrayGetID(theItem);
-	SetGridItemCell(id, false);
-}
-
 void Board::FreeGridItem(GridItem* theItem)
 {
 	UnregisterGridItem(theItem);
@@ -533,12 +527,6 @@ void Board::ResetGridItemIndexes()
 		aRow.fill(-1);
 	mGridItemCellNext.fill(-1);
 	mGridItemColumns = {};
-}
-
-void Board::ClearGridItems()
-{
-	ResetGridItemIndexes();
-	mGridItems.DataArrayFreeAll();
 }
 
 //0x408E40
@@ -3014,7 +3002,7 @@ struct PlantCellBucket
 	bool mLightDirty = true;
 	std::uint8_t mHighlightCount = 0;
 
-	// A pot is exclusive with plant highlights. Slot zero holds its full grid item ID.
+	// A pot is exclusive with plant highlights. The first entry holds its grid item slot.
 	void TrackPotHighlight(unsigned int id)
 	{
 		mHighlightIds[0] = id;
@@ -3372,6 +3360,27 @@ void Board::RebuildPlantCellBucket()
 		if (aPlant->mHighlighted)
 			aBucket.TrackHighlight(static_cast<PlantID>(id));
 	}
+}
+
+void Board::UnregisterGridItem(GridItem* theItem)
+{
+	const auto id = mGridItems.DataArrayGetID(theItem);
+	SetGridItemCell(id, false);
+	if (theItem->mGridItemType == GRIDITEM_SCARY_POT)
+	{
+		auto& bucket = ThePlantCellBucket();
+		if (bucket.mHighlightCount == bucket.kPotHighlight && bucket.mHighlightIds[0] == id)
+			bucket.mHighlightCount = 0;
+	}
+}
+
+void Board::ClearGridItems()
+{
+	ResetGridItemIndexes();
+	auto& bucket = ThePlantCellBucket();
+	if (bucket.mHighlightCount == bucket.kPotHighlight)
+		bucket.mHighlightCount = 0;
+	mGridItems.DataArrayFreeAll();
 }
 
 void Board::RebuildGridItemCells()

@@ -83,7 +83,8 @@ void EffectSystem::UpdateAt(std::int64_t visualNowNs, std::int64_t battleNowNs,
             const bool pool = particle.mEffectType == PARTICLE_POOL_SPARKLY;
             const auto now = pool ? poolNowNs : battleNowNs;
             const auto delta = pool ? poolDeltaNs : battleDeltaNs;
-            particle.Update(delta, now, now - static_cast<std::int64_t>(delta));
+            if (particle.Update(delta, now, now - static_cast<std::int64_t>(delta)))
+                particle.MarkDead();
         }
     });
     auto& animations = *mReanimationHolder;

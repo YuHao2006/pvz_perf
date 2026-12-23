@@ -329,7 +329,7 @@ public:
 
 using ParticleEmitterPool = BuddyPool<TodParticleEmitter, PARTICLE_EMITTER_CAPACITY, MAX_EMITTERS_PER_CLUSTER>;
 
-using ParticlePool = BuddyPool<TodParticle, PARTICLE_POOL_CAPACITY, MAX_PARTICLES_PER_EMITTER>;
+using ParticlePool = BuddyPool<TodParticle, PARTICLE_POOL_CAPACITY, MAX_PARTICLES_PER_EMITTER, false>;
 inline constexpr std::uint16_t NO_PARTICLE_SLOT = UINT16_MAX;
 
 // Stable random samples for one slot. Only the active fields consume random numbers.
@@ -486,9 +486,9 @@ public:
 private:
     friend class TodParticleHolder;
     void StopEmitters();
-    void MarkDead();
 
 public:
+    void MarkDead();
     ParticleClusterID ID() const
     {
         return static_cast<ParticleClusterID>(mParticleHolder->mEmitters.PackedID(mSlot));
@@ -521,7 +521,7 @@ public:
 
     void							TodParticleInitializeFromDef(float theX, float theY, BoardDrawPlacement thePlacement, TodParticleDefinition* theDefinition, ParticleEffect theEffectType, std::int64_t nowNs, std::uint32_t theVariant = 0);
     void							ParticleClusterDie();
-    void							Update(std::uint64_t theDeltaNs, std::int64_t nowNs, std::int64_t previousNowNs);
+    [[nodiscard]] bool Update(std::uint64_t theDeltaNs, std::int64_t nowNs, std::int64_t previousNowNs);
     void                            RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs);
     void							Draw(Graphics* g, std::int64_t nowNs);
     void							SystemMove(float theX, float theY);

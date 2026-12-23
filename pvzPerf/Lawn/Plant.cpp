@@ -2716,7 +2716,7 @@ bool Plant::HasGoldMagnetTarget(std::int64_t visualNowNs) const
 void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
     unsigned limit = MAX_MAGNET_ITEMS;
-    if (mMagnet.runID)
+    if (mMagnet.runID != MagnetPool::InvalidID)
     {
         limit = 0;
         for (const auto& item : MagnetItems())

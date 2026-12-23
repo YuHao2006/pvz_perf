@@ -107,6 +107,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <vector>
+#include <set>
 
 using namespace std::chrono_literals;
 
@@ -2391,7 +2392,7 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
     holder.mVisualTimeNs+=step;
     app.mEffectSystem->UpdateAt(holder.mVisualTimeNs, static_cast<std::int64_t>(battleTime), static_cast<std::int64_t>(battleTime), Sexy::gUpdateIntervalNs, 0, 0);
     AttachmentUpdateAndMoveAt(attachment, 0, 0, static_cast<std::int64_t>(battleTime), Sexy::gUpdateIntervalNs);
-    visualParticle->Update(step,holder.mVisualTimeNs,holder.mVisualTimeNs-step);
+    Require(!visualParticle->Update(step,holder.mVisualTimeNs,holder.mVisualTimeNs-step), "Visual particle expired early");
     Require(ParticleCacheMatchesTime(particle, static_cast<std::int64_t>(battleTime)) &&
         particle->EmitterRosterEmitterAt(0)->mBirthTimeNs==particleBirth &&
         ParticleCacheMatchesTime(boardParticle, static_cast<std::int64_t>(battleTime)) &&
@@ -3257,8 +3258,8 @@ void TorchwoodClipRuntime(TestApp& app)
         shooter->mNextLaunchTimeNs = 10'000'000;
         const auto step = 1'000'000'000ULL / hz;
         Projectile* pea = nullptr;
-        unsigned peaID = 0;
-        const auto launchKey = board.mProjectiles.NextKey();
+        unsigned peaID = board.mProjectiles.InvalidID;
+        std::int64_t peaBirth = 0;
         bool lit = false;
         for (int tick = 0; tick < hz; ++tick)
         {
@@ -3273,11 +3274,12 @@ void TorchwoodClipRuntime(TestApp& app)
             app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, step, step, step);
             board.UpdateGameObjects(step);
             app.mEffectSystem->ProcessDeleteQueue();
-            if (peaID)
+            if (peaID != board.mProjectiles.InvalidID)
             {
                 pea = board.mProjectiles.DataArrayTryToGet(peaID);
-                if (!pea)
+                if (!pea || pea->mCreationTimeNs != peaBirth)
                 {
+                    pea = nullptr;
                     lit = ignite;
                     break;
                 }
@@ -3294,12 +3296,13 @@ void TorchwoodClipRuntime(TestApp& app)
                         continue;
                     pea = candidate;
                     peaID = board.mProjectiles.DataArrayGetID(pea);
+                    peaBirth = pea->mCreationTimeNs;
                     break;
                 }
                 if (!pea)
                 {
                     // An adjacent zombie can be hit on the launch step.
-                    if (board.mProjectiles.NextKey() != launchKey)
+                    if (zombie->mBodyHealth < health)
                         break;
                     continue;
                 }
@@ -3310,7 +3313,7 @@ void TorchwoodClipRuntime(TestApp& app)
             if (lit && pea->mX > torch->mX + 80)
                 break;
         }
-        Require(board.mProjectiles.NextKey() != launchKey && zombie->mIsEating && victim->mPlantHealth < plantHealth,
+        Require((peaID != board.mProjectiles.InvalidID || zombie->mBodyHealth < health) && zombie->mIsEating && victim->mPlantHealth < plantHealth,
             "Missing shooter or chewing zombie");
         if (setup == Setup::Bare || setup == Setup::EatingTorch)
             Require(!pea && zombie->mBodyHealth == health - (setup == Setup::Bare ? 20 : 40) &&
@@ -3406,7 +3409,9 @@ void CompactPoolRuntime(TestApp& app)
     gift.GiftPlant()->mLastWateredTime = 123456;
     const auto giftBytes = WriteSaveRecord(gift);
     const auto giftSlotId = board.mGiftPlants.DataArrayGetID(gift.GiftPlant());
-    Require(V7SaveSchema::Read(giftBytes,4,4)==giftSlotId, "Gift record lost its pool reference");
+    const auto savedGiftID = V7SaveSchema::Read(giftBytes, 4, 4);
+    Require((savedGiftID & DATA_ARRAY_KEY_MASK) && (savedGiftID & DATA_ARRAY_INDEX_MASK) == giftSlotId,
+        "Gift record lost its DAT64 key or pool slot");
     const auto pot = WriteSaveRecord(*gift.GiftPlant());
     PottedPlant copy{};
     ReadSaveRecord(copy, pot.data());
@@ -3466,8 +3471,9 @@ void CompactPoolRuntime(TestApp& app)
         Require(&full->EffectAt(i) == &pool[start + i] &&
             full->EffectAt(i).mEffectID == i, "Effect run moved or changed order");
     const auto stale = id;
-    full->UpdateAt(0, 0);
-    Require(!full->mNumEffects, "A retired trail was kept alive");
+    AttachmentUpdateAndMoveAt(id, 0, 0, 0, 0);
+    Require(id == ATTACHMENTID_NULL && !pool.DataArrayTryToGet(stale),
+        "Owner retained a completed attachment");
     app.mEffectSystem->ProcessDeleteQueue();
     Require(!pool.DataArrayTryToGet(static_cast<unsigned>(stale)), "Empty run survived deletion");
 
@@ -4174,6 +4180,7 @@ void CollisionIndexRuntime(TestApp& app)
     Require(!board.mChallenge->GetOtherPortal(outside), "Pending deletion left a usable portal");
     board.ProcessDeleteQueue();
     auto* spare = board.AddGridItem(GRIDITEM_CRATER, 3, 1);
+    Require(!board.mChallenge->GetOtherPortal(outside), "A crater inherited the recycled portal slot");
     auto* third = board.AddGridItem(GRIDITEM_PORTAL_SQUARE, 8, 0);
     Require(board.mChallenge->GetOtherPortal(outside) == third, "Portal missed a new partner");
     spare->GridItemDie();
@@ -4654,7 +4661,9 @@ void PlantAttackCatalogRuntime(TestApp& app)
         Require(plant->MakesSun()||test.seed==SEED_MARIGOLD||
             plant->FindTargetZombie(row,WEAPON_PRIMARY)||plant->FindTargetZombie(row,WEAPON_SECONDARY),
             "Plant catalog fixture did not acquire its intended target");
-        std::vector<unsigned int> shots,coins;
+        // Slot-only projectile IDs repeat across volleys. Count observed births.
+        std::set<std::pair<unsigned, std::int64_t>> shots;
+        std::vector<unsigned int> coins;
         unsigned int shotTypes=0,coinTypes=0;
         constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
         for(int stepIndex=0;board.mLevelTimeNs<4'000'000'000ULL;++stepIndex)
@@ -4672,8 +4681,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
                     continue;
                 bullet = &board.mProjectiles[poolSlot];
                 if (bullet->IsDead()) continue;
-                const auto id=board.mProjectiles.DataArrayGetID(bullet);
-                if(std::find(shots.begin(),shots.end(),id)==shots.end()) shots.push_back(id);
+                shots.emplace(poolSlot, bullet->mCreationTimeNs);
                 shotTypes|=projectile(bullet->mProjectileType);
             }
             Pickup* drop=nullptr;
@@ -4719,8 +4727,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
                         continue;
                     bullet = &board.mProjectiles[poolSlot];
                     if (bullet->IsDead()) continue;
-                    const auto id=board.mProjectiles.DataArrayGetID(bullet);
-                    if(std::find(shots.begin(),shots.end(),id)==shots.end())shots.push_back(id);
+                    shots.emplace(poolSlot, bullet->mCreationTimeNs);
                 }
                 app.mEffectSystem->ProcessDeleteQueue();
             }
@@ -4913,7 +4920,20 @@ void CheckEquipmentAppearanceSave(TestApp& app)
     Zombie* door = board.AddZombieInRow(ZOMBIE_DOOR, 0, 0);
     Zombie* ladder = board.AddZombieInRow(ZOMBIE_LADDER, 0, 0);
     Zombie* reader = board.AddZombieInRow(ZOMBIE_NEWSPAPER, 0, 0);
-    Require(door && ladder && reader, "Cannot stage the equipment save");
+    Zombie* bearer = board.AddZombieInRow(ZOMBIE_FLAG, 1, 0);
+    Require(door && ladder && reader && bearer, "Cannot stage the equipment save");
+    const auto bearerID = board.ZombieGetID(bearer);
+    auto flagHand = [&](Zombie* owner) -> AttachmentID& {
+        return app.ReanimationGet(owner->mBodyReanimID)->Tracks()[ReanimTracks::Zombie::Zombie_flaghand].mAttachmentID;
+    };
+    auto* flag = FindReanimAttachment(flagHand(bearer));
+    Require(flag && flag->mReanimationType == REANIM_FLAG && bearer->SpecialHeadID() == REANIMATIONID_NULL,
+        "Only the hand track should own the flag");
+    const auto flagID = app.ReanimationGetID(flag);
+    const auto intact = flag->mVariant;
+    bearer->DropArm(now, 0);
+    const auto torn = flag->mVariant;
+    Require(intact != torn, "Lost arm did not change the attached flag");
     Require(!door->mDoorRegripped, "A new door should cover only the rear arm");
     door->StartEating(now);
     door->StopEating(now);
@@ -4949,6 +4969,38 @@ void CheckEquipmentAppearanceSave(TestApp& app)
     door = board.ZombieGet(doorID);
     ladder = board.ZombieGet(ladderID);
     reader = board.ZombieGet(readerID);
+    bearer = board.ZombieGet(bearerID);
+    flag = FindReanimAttachment(flagHand(bearer));
+    Require(flag && app.ReanimationGetID(flag) == flagID && flag->mVariant == torn,
+        "Equipment reload lost the attached flag");
+    const auto flagAttachment = flagHand(bearer);
+    bearer->DropFlag(now);
+    Require(flagHand(bearer) == ATTACHMENTID_NULL && !app.ReanimationTryToGet(flagID) &&
+        !app.mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(flagAttachment),
+        "Flag drop did not release both slots immediately");
+
+    // Reuse the released child slot before the next update of the old parent.
+    auto& holder = *app.mEffectSystem->mReanimationHolder;
+    auto& animations = holder.mReanimations;
+    const auto spawn = [&](ReanimationType type) {
+        return holder.TryAllocReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), type, now);
+    };
+    AttachmentID mixed = ATTACHMENTID_NULL;
+    const auto surprise = spawn(REANIM_ZOMBIE_SURPRISE);
+    const auto survivor = spawn(REANIM_PEASHOOTER);
+    Require(AttachReanim(mixed, animations.DataArrayGet(surprise), 0, 0) &&
+        AttachReanim(mixed, animations.DataArrayGet(survivor), 0, 0), "Missing mixed attachment");
+    AttachmentReanimTypeDie(mixed, REANIM_ZOMBIE_SURPRISE);
+    auto* head = FindFirstAttachment(mixed);
+    Require(head && head->mNumEffects == 1 && head->mEffectID == survivor &&
+        !animations.DataArrayTryToGet(surprise), "Removing a child left a stale attachment entry");
+    const auto replacement = spawn(REANIM_FLAG);
+    Require(animations.SlotOf(replacement) == animations.SlotOf(surprise), "Child slot was not immediately reusable");
+    AttachmentDie(mixed);
+    app.mEffectSystem->ProcessDeleteQueue();
+    Require(animations.DataArrayTryToGet(replacement) && !animations.DataArrayTryToGet(survivor),
+        "Former parent destroyed a replacement animation");
+    animations.DataArrayFree(replacement);
     Require(door->mDoorRegripped && door->mShieldType == SHIELDTYPE_DOOR && body(door)->mVariant == doorLook,
         "A regripped door lost its arm order or appearance on load");
     Require(!ladder->mHasArm && ladder->mShieldType == SHIELDTYPE_NONE && body(ladder)->mVariant == ladderLook,
@@ -5174,7 +5226,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         auto* zombie=board.AddZombieInRow(ZOMBIE_CATAPULT,1,0);
         zombie->mX=660;zombie->mRootBindingGeneration=0;
         int launches=0;
-        std::vector<unsigned int> shots;
+        std::set<std::pair<unsigned, std::int64_t>> shots;
         constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
         for(int stepIndex=0;board.mLevelTimeNs<80'000'000'000ULL && launches<20;++stepIndex)
         {
@@ -5193,8 +5245,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
                 if (bullet->IsDead()) continue;
                 if(bullet->mProjectileType==PROJECTILE_BASKETBALL)
                 {
-                    const auto id=board.mProjectiles.DataArrayGetID(bullet);
-                    if(std::find(shots.begin(),shots.end(),id)==shots.end()) shots.push_back(id);
+                    shots.emplace(poolSlot, bullet->mCreationTimeNs);
                 }
             }
             if(launching && zombie->mZombiePhase!=PHASE_CATAPULT_LAUNCHING)
@@ -5346,7 +5397,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         bool mounted=false,checkedRideStep=false;
         float mountDelta=0,firstRideDelta=0;
         int maxFollowers=0;
-        std::vector<unsigned int> shots;
+        std::set<std::pair<unsigned, std::int64_t>> shots;
         constexpr std::array<long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
         const unsigned long long limit=action==Action::Digger?35'000'000'000ULL:25'000'000'000ULL;
         for(int n=0;board.mLevelTimeNs<limit&&!completed;++n)
@@ -5395,8 +5446,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
                 if (bullet->IsDead()) continue;
                 if(bullet->mProjectileType==PROJECTILE_ZOMBIE_PEA)
                 {
-                    const auto id=board.mProjectiles.DataArrayGetID(bullet);
-                    if(std::find(shots.begin(),shots.end(),id)==shots.end()) shots.push_back(id);
+                    shots.emplace(poolSlot, bullet->mCreationTimeNs);
                 }
             }
             int followers=0;Zombie* other=nullptr;
@@ -6711,7 +6761,7 @@ void PuzzleRulesRuntime(TestApp& app)
         Require(!savedFree.empty() && LawnSaveGame(&board, path), "Sparse I-Zombie save failed");
         const auto shotsFreed = [&] {
             return !board.mProjectiles.DataArrayTryToGet(pendingID) && !board.mProjectiles.DataArrayTryToGet(laterID) &&
-                board.mProjectiles.LegacyFreeHead() == std::max(pendingID & DATA_ARRAY_INDEX_MASK, laterID & DATA_ARRAY_INDEX_MASK);
+                board.mProjectiles.LegacyFreeHead() == std::max(pendingID, laterID);
         };
         Require(shotsFreed(), "Writing a save skipped pending shots or reordered the free stack");
         board.mPlants.RestoreNextKey(savedNext == 1 ? 2 : 1);
@@ -11920,7 +11970,8 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             auto* lights = effects.mParticleHolder->AllocParticleCluster(
                 width * .45f, height * .48f, BoardDrawPlacement::BeforeBackdrop(), PARTICLE_SEED_PACKET_PICKUP, 0);
             constexpr int64_t step = 10000000;
-            for (int64_t t = step; t <= now; t += step) lights->Update(step, t, t - step);
+            for (int64_t t = step; t <= now; t += step)
+                if (lights->Update(step, t, t - step)) { lights->MarkDead(); break; }
             int particles = 0;
             for (int i = 0; i < lights->EmitterRosterCount(); ++i)
                 particles += lights->EmitterRosterEmitterAt(i)->ParticleRosterCount();

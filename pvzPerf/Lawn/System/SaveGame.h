@@ -1,6 +1,5 @@
 #pragma once
 #include <string>
-#include <span>
 #include <stdexcept>
 #include "misc/Buffer.h"
 #include "ConstEnums.h"
@@ -53,8 +52,7 @@ public:
 // The active game stream contains eleven pools; Trail is not a runtime pool.
 
 
-void                SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameContext& theContext,
-                                 std::span<const unsigned> attachmentKeys = {});
+void                SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameContext& theContext);
 void                SyncBoard(SaveGameContext& theContext, Board* theBoard);
 void				FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations = true);
 bool				LawnLoadGame(Board* theBoard, const std::string& theFilePath);

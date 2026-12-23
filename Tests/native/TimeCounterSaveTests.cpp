@@ -399,7 +399,7 @@ void CheckPlantDeadlineSave()
     auto reload = [&](Plant& plant, const auto& record) {
         auto& pool = *plant.mMagnet.pool;
         auto run = pool.DataArrayRun(plant.mMagnet.runID);
-        const auto id = EncodeDat64Slot(pool.DataArrayGetID(&run.front()));
+        const auto id = pool.DataArrayGetID(&run.front());
         Require(record.size() == PoolRecordBytes<Plant> && V7SaveSchema::Read(record,4,4) == id,
             "Plant must store only the magnet head ID");
         std::vector<unsigned char> block(MagnetBlockSize(pool, std::array{plant.mMagnet.runID}));
@@ -410,8 +410,8 @@ void CheckPlantDeadlineSave()
             !owners.Claim(owners.magnets,id), "Magnet block allowed duplicate ownership");
         Require(!ReadMagnetBlock(std::span(block).first(block.size()-1), &owners, nullptr),
             "Truncated magnet block was accepted");
-        Require(ReadMagnetBlock(block, nullptr, &restoredPool) && restoredPool.NextKey() == pool.NextKey(),
-            "Magnet pool generation changed");
+        Require(ReadMagnetBlock(block, nullptr, &restoredPool),
+            "Magnet pool restoration failed");
         TransferPoolRecord(PoolFields<true>(record.data(),record.size()),restored,nullptr,&restoredPool);
     };
     reload(source, wire);
@@ -538,7 +538,7 @@ void CheckEpochClockProjection()
 
 void CheckMusicFloatSave()
 {
-    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 6);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 7);
     // Desktop recognizes historical v4 as an upgrade case, never as a corrupt
     // or current-format record. Android DFU is outside this header contract.
     {

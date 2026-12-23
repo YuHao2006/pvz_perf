@@ -3409,9 +3409,7 @@ void CompactPoolRuntime(TestApp& app)
     gift.GiftPlant()->mLastWateredTime = 123456;
     const auto giftBytes = WriteSaveRecord(gift);
     const auto giftSlotId = board.mGiftPlants.DataArrayGetID(gift.GiftPlant());
-    const auto savedGiftID = V7SaveSchema::Read(giftBytes, 4, 4);
-    Require((savedGiftID & DATA_ARRAY_KEY_MASK) && (savedGiftID & DATA_ARRAY_INDEX_MASK) == giftSlotId,
-        "Gift record lost its DAT64 key or pool slot");
+    Require(V7SaveSchema::Read(giftBytes, 4, 4) == giftSlotId, "Gift record lost its pool slot");
     const auto pot = WriteSaveRecord(*gift.GiftPlant());
     PottedPlant copy{};
     ReadSaveRecord(copy, pot.data());

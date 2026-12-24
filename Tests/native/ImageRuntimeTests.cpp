@@ -6,6 +6,7 @@
 #include "Lawn/System/SaveGame.h"
 #include "ReanimClock.h"
 #include "SexyAppFramework/SexyAppBase.h"
+#include "SexyAppFramework/platform/windows/WindowApi.h"
 #include "SexyAppFramework/graphics/DDInterface.h"
 #include "SexyAppFramework/graphics/Graphics.h"
 #include "SexyAppFramework/graphics/AtlasDraw.h"
@@ -13,6 +14,7 @@
 #include "SexyAppFramework/graphics/RenderInterface.h"
 #include "SexyAppFramework/paklib/PakInterface.h"
 #include "Sexy.TodLib/TodCommon.h"
+#include "Sexy.TodLib/TodStringFile.h"
 #include "Sexy.TodLib/TodParticle.h"
 #include "ParticleDrawReference.h"
 #include "Sexy.TodLib/EffectSystem.h"
@@ -42,6 +44,7 @@
 #include "SexyAppFramework/widget/WidgetManager.h"
 #include "SexyAppFramework/widget/WidgetLifetimeHold.h"
 #include "Lawn/System/PlayerInfo.h"
+#include "Lawn/System/ProfileMgr.h"
 #include "Lawn/System/Music.h"
 #include "Lawn/System/ReanimationLawn.h"
 #include "Lawn/Widget/StoreScreen.h"
@@ -176,6 +179,70 @@ LONG CALLBACK SuppressFixtureCrashDialogs(EXCEPTION_POINTERS* exception)
 void Require(bool value, const char* message)
 {
     if (!value) throw std::runtime_error(message);
+}
+
+// Run the production loader with the fixture's own command line. In particular,
+// the archive path and case name must never be parsed as game options.
+void SessionRestart(const char* archive, const std::filesystem::path& userData)
+{
+    Require(NativeWindowsWindowApi::EnableSystemDpiAwareness(), "Cannot initialize test DPI");
+    Require(_putenv_s("PVZ_APPDATA_DIR", userData.string().c_str()) == 0 &&
+        _putenv_s("PVZ_SETTINGS_FILE", (userData / "settings.json").string().c_str()) == 0 &&
+        _putenv_s("PVZ_RESOURCE_ARCHIVE", std::filesystem::absolute(archive).string().c_str()) == 0,
+        "Cannot isolate the test session");
+    gTodStringFormats = gLawnStringFormats;
+    gTodStringFormatCount = gLawnStringFormatCount;
+
+    auto run = [](bool cancel)
+    {
+        Lawn::Initialize();
+        struct ReleaseSession
+        {
+            ~ReleaseSession() { Lawn::Release(); Pak::Reset(); }
+        } release;
+        Require(!App::loadingThreadStarted && !App::loadingFailed && !App::closeRequested &&
+            !App::loaded && !UI::titleScreen && !Effects::animations, "Stale session on restart");
+        App::onlyAllowOneCopyToRun = false;
+        Cheats::todCheatKeys = true;
+        App::noSoundNeeded = true;
+        Lawn::Load();
+        App::StartLoadingThread();
+        if (!cancel)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + 90s;
+            while (!App::loaded && !App::loadingFailed)
+            {
+                Lawn::UpdateApp();
+                Require(std::chrono::steady_clock::now() < deadline, "Resource loader timed out");
+            }
+            App::WaitForLoadingThread();
+            App::RethrowLoadingThreadError();
+            Require(!App::loadingFailed, "Loading failed after cancellation");
+            Require(Lawn::cacheFramesPrebuilt, "Resource warmup did not finish");
+            if (!Lawn::playerInfo)
+                Lawn::playerInfo = Profiles::manager->AddProfile("SessionTest");
+            Lawn::LoadingCompleted();
+            UI::KillGameSelector();
+            App::ProcessSafeDeleteList();
+            UI::ShowCreditScreen();
+            auto& credits = *UI::creditScreen;
+            auto* movie = credits.PlayReanim(1);
+            movie->Seek(230, movie->Definition()->mTracks.frameCount - 1);
+            credits.UpdateMovie(100'000'000);
+            Require(Effects::ParticleTryToGet(credits.mPoolSparklyParticleID),
+                "No live particle at credits shutdown");
+        }
+        Lawn::CloseRequestAsync();
+        Lawn::Shutdown();
+    };
+    for (bool cancel : {true, false})
+    {
+        run(cancel);
+        Require(!App::sessionOpen && !App::loadingThread.joinable() && !App::window &&
+            !UI::titleScreen && !UI::creditScreen && !Effects::particles && !Effects::animations,
+            "Session teardown retained a screen, worker or effect pool");
+    }
+    std::cout << "PASS restart after loader cancellation and exit during credits pool sparkles\n";
 }
 
 class HiddenWindow
@@ -13688,11 +13755,16 @@ int main(int argc, char** argv)
     AddVectoredExceptionHandler(1,SuppressFixtureCrashDialogs);
     try
     {
-        HiddenWindow window;
         // Puzzle records can save from real production callbacks. Keep all
         // such writes under this fixture process, never in a player directory.
         const auto userData=std::filesystem::absolute("fixture-user-data")/std::to_string(GetCurrentProcessId());
         std::filesystem::create_directories(userData);
+        if (argc == 3 && std::string_view(argv[2]) == "session-restart")
+        {
+            SessionRestart(argv[1], userData);
+            return 0;
+        }
+        HiddenWindow window;
         Sexy::SetAppDataFolder(userData.string());
         Lawn::Initialize();
         struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;

@@ -284,8 +284,8 @@ void Lawn::Initialize()
 //0x44EDD0、0x44EDF0
 void Lawn::Release()
 {
-    if (!App::sessionOpen)
-        return;
+	if (!App::sessionOpen)
+		return;
 
 	// Join the loader before releasing its screens, pools and images.
 	if (App::loadingThreadStarted && !App::loadingThreadCompleted)
@@ -294,10 +294,8 @@ void Lawn::Release()
 		App::closeRequested = true;
 	}
 	App::WaitForLoadingThread();
-    // Cancellation can leave Shutdown waiting for the resource thread. Finish
-    // the game side before any widget, effect pool or GPU resource is released.
-    if (App::initialized && !App::shuttingDown)
-        Lawn::Shutdown();
+	if (App::initialized && !App::shuttingDown)
+		Lawn::Shutdown();
 	if (UI::board)
 	{
 		Profiles::WriteCurrentUserConfig();
@@ -310,6 +308,31 @@ void Lawn::Release()
 	{
 		App::widgetManager->RemoveWidget(UI::titleScreen);
 		delete std::exchange(UI::titleScreen, nullptr);
+	}
+
+	// Shutdown can run inside a modal callback. Once the loop has unwound,
+	// detach the remaining screens and let them return their animation and
+	// particle slots before releasing the pools and their definitions.
+	UI::KillGameSelector();
+	UI::KillChallengeScreen();
+	UI::KillSeedChooserScreen();
+	UI::KillAwardScreen();
+	UI::KillCreditScreen();
+	App::ProcessSafeDeleteList();
+
+	if (App::initialized)
+	{
+		delete std::exchange(Lawn::poolEffect, nullptr);
+		delete std::exchange(Lawn::zenGarden, nullptr);
+		Effects::sessionStorage.reset();
+		delete std::exchange(Lawn::reanimatorCache, nullptr);
+
+		TodParticleFreeDefinitions();
+		ReanimatorFreeDefinitions();
+		ProjectileFreeResources();
+		FreeSceneAtlases();
+		DefinitionFreeAtlasImages();
+		delete std::exchange(Lawn::drm, nullptr);
 	}
 
 	delete std::exchange(Lawn::soundSystem, nullptr);
@@ -326,38 +349,12 @@ void Lawn::Release()
 	delete std::exchange(Cheats::daisyCheck, nullptr);
 	delete std::exchange(Cheats::sukhbirCheck, nullptr);
 
-	if (UI::gameSelector)
-	{
-		App::widgetManager->RemoveWidget(UI::gameSelector);
-		delete std::exchange(UI::gameSelector, nullptr);
-	}
-	if (UI::challengeScreen)
-	{
-		App::widgetManager->RemoveWidget(UI::challengeScreen);
-		delete std::exchange(UI::challengeScreen, nullptr);
-	}
-	if (UI::seedChooserScreen)
-	{
-		App::widgetManager->RemoveWidget(UI::seedChooserScreen);
-		delete std::exchange(UI::seedChooserScreen, nullptr);
-	}
-	if (UI::awardScreen)
-	{
-		App::widgetManager->RemoveWidget(UI::awardScreen);
-		delete std::exchange(UI::awardScreen, nullptr);
-	}
-	if (UI::creditScreen)
-	{
-		App::widgetManager->RemoveWidget(UI::creditScreen);
-		delete std::exchange(UI::creditScreen, nullptr);
-	}
-
 	Lawn::playerInfo = nullptr;
 	delete std::exchange(Profiles::manager, nullptr);
 
 	TodWarmDispose();
-	if (App::resourceManager) App::resourceManager->DeleteResources();
-	Effects::sessionStorage.reset();
+	if (App::resourceManager)
+		App::resourceManager->DeleteResources();
 	App::Release();
 }
 
@@ -389,36 +386,7 @@ void Lawn::Shutdown()
 		}
 
 		App::ProcessSafeDeleteList();
-
-		if (Lawn::poolEffect)
-		{
-			delete Lawn::poolEffect;
-			Lawn::poolEffect = nullptr;
-		}
-
-		if (Lawn::zenGarden)
-		{
-			delete Lawn::zenGarden;
-			Lawn::zenGarden = nullptr;
-		}
-
-		Effects::sessionStorage.reset();
-
-		if (Lawn::reanimatorCache)
-		{
-			delete Lawn::reanimatorCache;
-			Lawn::reanimatorCache = nullptr;
-		}
-
-		TodParticleFreeDefinitions();
-		ReanimatorFreeDefinitions();
-		ProjectileFreeResources();
-		FreeSceneAtlases();
-		DefinitionFreeAtlasImages();
-		TodWarmDispose();
 		App::Shutdown();
-
-		delete std::exchange(Lawn::drm, nullptr);
 	}
 }
 

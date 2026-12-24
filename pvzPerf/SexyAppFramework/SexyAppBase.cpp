@@ -138,7 +138,7 @@ std::string TransferClipboard(const std::string* input)
 #else
 	static constexpr const char* copyArgs[] = {"xclip", "-selection", "clipboard", "-in", nullptr};
 	static constexpr const char* pasteArgs[] = {"xclip", "-selection", "clipboard", "-out", nullptr};
-
+#endif
 	int endpoints[2];
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, endpoints) != 0)
 		throw std::runtime_error("Cannot create native clipboard transport");
@@ -219,7 +219,7 @@ std::string TransferClipboard(const std::string* input)
 	return output;
 }
 #endif
-#endif
+
 unsigned int RuntimeTick()
 {
 #ifdef _WIN32

@@ -65,17 +65,14 @@ static void ConfigureFramePeriod(Reanimation& animation, std::int64_t requestedP
 static void BindFramePosition(Reanimation& animation, std::int64_t nowNs,
     std::int64_t phaseNs);
 
-unsigned int gReanimatorDefCount;                     //[0x6A9EE4]
-ReanimatorDefinition* gReanimatorDefArray;   //[0x6A9EE8]
-static unsigned int gReanimationParamArraySize;              //[0x6A9EEC]
+unsigned int GeneratedDefinitions::ActiveReanimatorCount = 0;
 
-static ReanimationParams* gReanimationParamArray;   //[0x6A9EF0]
 
 std::uint32_t ReanimatorTrackIdAt(ReanimationType theReanimType, int theTrackIndex)
 {
-	if (gReanimatorDefArray == nullptr || (unsigned)theReanimType >= gReanimatorDefCount)
+	if ((unsigned)theReanimType >= GeneratedDefinitions::ActiveReanimatorCount)
 		return 0;
-	const ReanimatorDefinition& aDef = gReanimatorDefArray[(int)theReanimType];
+	const ReanimatorDefinition& aDef = GeneratedDefinitions::Reanimations[(int)theReanimType];
 	if (aDef.mTracks.tracks == nullptr || (unsigned)theTrackIndex >= (unsigned)aDef.mTracks.count)
 		return 0;
 	return static_cast<std::uint32_t>(aDef.mTracks.tracks[theTrackIndex].mTrackId);
@@ -394,15 +391,15 @@ void Reanimation::ReanimationDelete()
 //0x471A60
 void Reanimation::ReanimationInitializeType(float theX, float theY, ReanimationType theReanimType, std::int64_t nowNs)
 {
-	TOD_ASSERT(theReanimType >= 0 && theReanimType < gReanimatorDefCount);
+	TOD_ASSERT(theReanimType >= 0 && theReanimType < GeneratedDefinitions::ActiveReanimatorCount);
 	ReanimatorEnsureDefinitionLoaded(theReanimType, false);
 	mReanimationType = theReanimType;
-	ReanimationInitialize(theX, theY, &gReanimatorDefArray[(int)theReanimType], nowNs);
+	ReanimationInitialize(theX, theY, &GeneratedDefinitions::Reanimations[(int)theReanimType], nowNs);
 }
 
 void ReanimationPreload(ReanimationType theReanimationType)
 {
-	TOD_ASSERT(theReanimationType >= 0 && theReanimationType < gReanimatorDefCount);
+	TOD_ASSERT(theReanimationType >= 0 && theReanimationType < GeneratedDefinitions::ActiveReanimatorCount);
 
 	ReanimatorEnsureDefinitionLoaded(theReanimationType,true);
 }
@@ -1527,8 +1524,8 @@ int Reanimation::FindTrackIndex(ReanimTrackId theTrackId)
 				"FindTrackIndex: track id=%u not in reanim type %d ('%s')\n"
 				"Caller bug — no silent fallback to track 0 anymore.",
 				(unsigned)theTrackId, (int)mReanimationType,
-			(int)mReanimationType >= 0 && (int)mReanimationType < (int)gReanimatorDefCount
-				? gReanimationParamArray[(int)mReanimationType].mReanimFileName
+			(int)mReanimationType >= 0 && (int)mReanimationType < (int)GeneratedDefinitions::ActiveReanimatorCount
+				? gLawnReanimationArray[(int)mReanimationType].mReanimFileName
 				: "<def freed>").c_str(), "Error");
 		exit(0);
 	}
@@ -2058,7 +2055,7 @@ ReanimationID ReanimationHolder::TryAllocReanimation(float theX, float theY, Boa
 //0x4735E0
 void ReanimatorEnsureDefinitionLoaded(ReanimationType theReanimType, bool theIsPreloading)
 {
-	TOD_ASSERT(theReanimType >= 0 && theReanimType < gReanimatorDefCount);
+	TOD_ASSERT(theReanimType >= 0 && theReanimType < GeneratedDefinitions::ActiveReanimatorCount);
 	if (theIsPreloading && gSexyAppBase && (gSexyAppBase->mShutdown || gAppCloseRequest()))
 		return;
 	GeneratedDefinitions::LoadReanimationImages((int)theReanimType);
@@ -2067,15 +2064,12 @@ void ReanimatorEnsureDefinitionLoaded(ReanimationType theReanimType, bool theIsP
 //0x473750
 void ReanimatorLoadDefinitions(ReanimationParams* theReanimationParamArray, int theReanimationParamArraySize)
 {
-	if (gReanimatorDefArray)
+	if (GeneratedDefinitions::ActiveReanimatorCount)
 		return;
 	if (theReanimationParamArray != gLawnReanimationArray ||
 		theReanimationParamArraySize != (int)ReanimationType::NUM_REANIMS)
 		throw std::invalid_argument("invalid static reanimation catalog");
-	gReanimationParamArraySize = theReanimationParamArraySize;
-	gReanimationParamArray = theReanimationParamArray;
-	gReanimatorDefCount = theReanimationParamArraySize;
-	gReanimatorDefArray = GeneratedDefinitions::Reanimations;
+	GeneratedDefinitions::ActiveReanimatorCount = theReanimationParamArraySize;
 
 	// Definitions are static. Early loading-screen atlases bind on the primary
 	// thread; the remaining PNGs decode on the loading thread.
@@ -2088,7 +2082,7 @@ static std::atomic<bool> gReanimatorAllDefinitionDataLoaded{false};
 
 void ReanimatorLoadAllDefinitionData()
 {
-	if (gReanimatorDefArray == nullptr || gReanimationParamArray == nullptr)
+	if (GeneratedDefinitions::ActiveReanimatorCount == 0)
 		return;
 
 	GeneratedDefinitions::LoadAllImages();
@@ -2098,10 +2092,10 @@ void ReanimatorLoadAllDefinitionData()
 
 void ReanimatorPreloadAll()
 {
-	if (gReanimatorDefArray == nullptr || gReanimationParamArray == nullptr)
+	if (GeneratedDefinitions::ActiveReanimatorCount == 0)
 		return;
 
-	for (unsigned int i = 0; i < gReanimatorDefCount; ++i)
+	for (unsigned int i = 0; i < GeneratedDefinitions::ActiveReanimatorCount; ++i)
 	{
 		const ReanimationType aType = (ReanimationType)i;
 		ReanimatorEnsureDefinitionLoaded(aType, true);
@@ -2114,7 +2108,7 @@ int ReanimatorUploadAllTexturesToGPU()
 	if (gSexyAppBase == nullptr || gSexyAppBase->mDDInterface == nullptr ||
 		gSexyAppBase->mDDInterface->mRenderInterface == nullptr ||
 		gSexyAppBase->mDDInterface->mRenderInterface->mRenderer == nullptr ||
-		gReanimatorDefArray == nullptr)
+		GeneratedDefinitions::ActiveReanimatorCount == 0)
 		return -1;
 	// 就绪门：全量定义装载（装载线程）未完成前禁止遍历（tracks 半写窗口）
 	if (!gReanimatorAllDefinitionDataLoaded.load(std::memory_order_acquire) ||
@@ -2130,10 +2124,7 @@ void ReanimatorFreeDefinitions()
 {
 	gReanimatorAllDefinitionDataLoaded.store(false,std::memory_order_release);
 	GeneratedDefinitions::ReleaseReanimationImages();
-	gReanimatorDefArray = nullptr;
-	gReanimatorDefCount = 0;
-	gReanimationParamArray = nullptr;
-	gReanimationParamArraySize = 0;
+	GeneratedDefinitions::ActiveReanimatorCount = 0;
 }
 
 //0x473930

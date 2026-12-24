@@ -512,7 +512,7 @@ void CreditScreen::PreLoadCredits()
     // captions use the black font even when a specific cell has no text.
     for (const auto type : {REANIM_CREDITS_MAIN2, REANIM_CREDITS_MAIN3})
     {
-        const auto& timeline = gReanimatorDefArray[type].mTracks;
+        const auto& timeline = GeneratedDefinitions::Reanimations[type].mTracks;
         for (int i = 0; i < timeline.count; ++i)
         {
             const auto& track = timeline.tracks[i];
@@ -522,7 +522,7 @@ void CreditScreen::PreLoadCredits()
                 track.mText[f].mFont = FONT_BRIANNETOD32BLACK;
         }
     }
-    const auto& undead = gReanimatorDefArray[REANIM_CREDITS_WEARETHEUNDEAD].mTracks;
+    const auto& undead = GeneratedDefinitions::Reanimations[REANIM_CREDITS_WEARETHEUNDEAD].mTracks;
     for (int i = 0; i < undead.count; ++i)
     {
         auto* text = undead.tracks[i].mText;

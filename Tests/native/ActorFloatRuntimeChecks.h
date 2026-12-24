@@ -60,7 +60,7 @@ inline void SaveContinuation(LawnApp& app, Board& board)
         }
         const auto update = [&] {
             if (poolTransition) mower.UpdatePool();
-            else mower.Update();
+            else Require(!mower.Update(), "Save continuation mower unexpectedly finished");
         };
         Schedule(144, 73'456'789, update);
         const auto record = SaveRecordMapping::WriteSaveRecord(mower);
@@ -1103,8 +1103,8 @@ inline void Projectiles(LawnApp& app, Board& board)
         Require(projectile->FindCollisionTarget() == zombie,
             "Production projectile cannot find a target at its moved collision rectangle");
         const auto expectedHealth = zombie->mBodyHealth - projectile->GetProjectileDef().mDamage;
-        projectile->DoImpact(zombie);
-        Require(projectile->IsDead() && zombie->mBodyHealth == expectedHealth,
+        const bool retire = projectile->DoImpact(zombie);
+        Require(retire && zombie->mBodyHealth == expectedHealth,
             "Production projectile impact did not retire the shot and apply its damage");
         Require(type != ProjectileType::PROJECTILE_SNOWPEA || zombie->mChilledEndTimeNs > static_cast<std::int64_t>(board.mLevelTimeNs),
             "Production snowpea impact did not chill its target");

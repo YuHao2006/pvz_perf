@@ -16,7 +16,7 @@ struct Query { Reanimation* animation; ReanimTrackId id; int expected; };
 volatile unsigned long long sink;
 __declspec(noinline) int Scan(const Query& q)
 {
-    const auto& tracks = gReanimatorDefArray[int(q.animation->mReanimationType)].mTracks;
+    const auto& tracks = GeneratedDefinitions::Reanimations[int(q.animation->mReanimationType)].mTracks;
     for (int i = 0; i < tracks.count; ++i)
         if (tracks.tracks[i].mTrackId == q.id) return i;
     return -1;
@@ -38,7 +38,7 @@ int main()
         Reanimation animations[NUM_REANIMS];
         std::vector<Query> queries;
         for (int type = 0; type < NUM_REANIMS; ++type) {
-            const auto& tracks = gReanimatorDefArray[type].mTracks;
+            const auto& tracks = GeneratedDefinitions::Reanimations[type].mTracks;
             animations[type].mReanimationType = ReanimationType(type);
             for (int index = 0; index < tracks.count; ++index) {
                 Query q{&animations[type], tracks.tracks[index].mTrackId, index};

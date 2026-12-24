@@ -453,8 +453,8 @@ void AttachmentParticleTypeDie(AttachmentID& id, ParticleEffect type)
     if (!attachment)
         return;
 
-    TOD_ASSERT(type >= 0 && type < gParticleDefCount);
-    const auto* definition = &gParticleDefArray[type];
+    TOD_ASSERT(type >= 0 && type < GeneratedDefinitions::ActiveParticleCount);
+    const auto* definition = &GeneratedDefinitions::Particles[type];
     for (int i = 0; i < attachment->mNumEffects; ++i)
     {
         auto& effect = attachment->EffectAt(i);

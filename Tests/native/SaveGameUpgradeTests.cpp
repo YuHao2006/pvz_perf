@@ -182,7 +182,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     for (const auto poolSlot : particles.mClusterSlots)
     {
         particle = &particles.mEmitters[poolSlot].mGroup;
-        Require(particle->Definition() == &gParticleDefArray[particle->mEffectType],
+        Require(particle->Definition() == &GeneratedDefinitions::Particles[particle->mEffectType],
             "Loaded particle identity does not bind its definition");
         Require(particle->mVariant < particle->Definition()->mVariantCount,
             "Loaded particle appearance index exceeds its root");
@@ -209,7 +209,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             reanimation = &(*app.mEffectSystem->mReanimationHolder)[poolSlot];
             Require(reanimation->mReanimationType >= 0 &&
                 reanimation->mReanimationType < ReanimationType::NUM_REANIMS &&
-                reanimation->Definition() == &gReanimatorDefArray[reanimation->mReanimationType] &&
+                reanimation->Definition() == &GeneratedDefinitions::Reanimations[reanimation->mReanimationType] &&
                 reanimation->ValidAppearance(),
                 "Loaded reanimation root/variant identity is inconsistent");
             snapshot.emplace_back(static_cast<int>(reanimation->mReanimationType), reanimation->mVariant);
@@ -385,9 +385,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     // A real rooted definition keeps this probe saveable by the normal loader.
     // The ordinary discrete state must survive save/load and continue identically.
     TodParticle* linearParticle=nullptr;
-    for (int effect=0;effect<gParticleDefCount && !linearParticle;++effect)
+    for (int effect=0;effect<GeneratedDefinitions::ActiveParticleCount && !linearParticle;++effect)
     {
-        auto& definition=gParticleDefArray[effect];
+        auto& definition=GeneratedDefinitions::Particles[effect];
         if (!definition.mEmitterDefCount || definition.mEmitterDefs[0].mParticleFields.count ||
             definition.mEmitterDefs[0].mParticleSpinSpeed.mCountNodes>1)
             continue;
@@ -411,9 +411,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     }
     Require(linearParticle!=nullptr,"No field-free production particle definition for save probe");
     TodParticle* accelerationParticle=nullptr;
-    for (int effect=0;effect<gParticleDefCount && !accelerationParticle;++effect)
+    for (int effect=0;effect<GeneratedDefinitions::ActiveParticleCount && !accelerationParticle;++effect)
     {
-        auto& definition=gParticleDefArray[effect];
+        auto& definition=GeneratedDefinitions::Particles[effect];
         if (!definition.mEmitterDefCount) continue;
         const auto& fields=definition.mEmitterDefs[0].mParticleFields;
         if (!fields.count) continue;
@@ -440,10 +440,10 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     }
     Require(accelerationParticle!=nullptr,"No constant acceleration production definition for save probe");
     int positionType=-1;
-    for (int effect=0;effect<gParticleDefCount;++effect)
+    for (int effect=0;effect<GeneratedDefinitions::ActiveParticleCount;++effect)
     {
-        const auto& definition=gParticleDefArray[effect];
-        if (positionType>=0 && definition.mEmitterDefCount>=gParticleDefArray[positionType].mEmitterDefCount)
+        const auto& definition=GeneratedDefinitions::Particles[effect];
+        if (positionType>=0 && definition.mEmitterDefCount>=GeneratedDefinitions::Particles[positionType].mEmitterDefCount)
             continue;
         for (int emitter=0;emitter<definition.mEmitterDefCount;++emitter)
             if (definition.mEmitterDefs[emitter].mSystemFields.count)
@@ -454,7 +454,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     }
     Require(positionType>=0,"No production system-position definition for save probe");
     auto* positionSystem=app.mEffectSystem->mParticleHolder->AllocParticleClusterFromDef(
-        100,200,BoardDrawPlacement::BeforeBackdrop(),&gParticleDefArray[positionType],static_cast<ParticleEffect>(positionType), static_cast<std::int64_t>(board.mLevelTimeNs));
+        100,200,BoardDrawPlacement::BeforeBackdrop(),&GeneratedDefinitions::Particles[positionType],static_cast<ParticleEffect>(positionType), static_cast<std::int64_t>(board.mLevelTimeNs));
     Require(positionSystem!=nullptr,"Cannot allocate system-position save probe");
     bool positionBound=false;
     for (int i=0;i<positionSystem->EmitterRosterCount();++i)

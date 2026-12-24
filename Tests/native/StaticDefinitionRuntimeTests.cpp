@@ -552,8 +552,8 @@ void ReleaseAll(TestApp& app)
     TodParticleFreeDefinitions();
     ReanimatorFreeDefinitions();
     DefinitionFreeAtlasImages();
-    Require(!gParticleDefArray && !gParticleDefCount &&
-        !gParticleAllDefinitionDataLoaded.load() && !gReanimatorDefArray,
+    Require(!GeneratedDefinitions::ActiveParticleCount &&
+        !gParticleAllDefinitionDataLoaded.load() && !GeneratedDefinitions::ActiveReanimatorCount,
         "Repeated release left published catalogs");
     CheckParticleTextures(false);
     CheckReanimationTextures(false);
@@ -645,8 +645,8 @@ void LoadAll(TestApp& app)
     Require(scenes==std::array<GpuTexture*,5>{MagnetAtlas::Texture,AlmanacAtlas::Texture,
         AchievementsAtlas::Texture,CommonUIAtlas::Texture,DesktopUIAtlas::Texture},"Repeated scene load replaced live GPU pointers");
     CheckSceneTextures(app,true);
-    Require(gReanimatorDefArray == Definitions::Reanimations &&
-        gParticleDefArray == Definitions::Particles && gParticleDefCount == 106 &&
+    Require(GeneratedDefinitions::ActiveReanimatorCount == Definitions::ReanimationCount &&
+        GeneratedDefinitions::ActiveParticleCount == Definitions::ParticleCount &&
         gParticleAllDefinitionDataLoaded.load(), "Public loaders did not publish the static catalogs");
     CheckParticleTextures(true);
     CheckReanimationTextures(true);
@@ -1162,7 +1162,7 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
         ReanimatorFreeDefinitions();
         CheckReanimationTextures(false);
         CheckParticleTextures(true);
-        Require(!gReanimatorDefArray && FontBindingCount() == 0 &&
+        Require(!GeneratedDefinitions::ActiveReanimatorCount && FontBindingCount() == 0 &&
             Definitions::Projectiles.mTexture == projectile &&
             Sample(app, particle.mTextures[0], particle) == pixels,
             "Reanimation-only release invalidated particle/projectile data");
@@ -1239,7 +1239,7 @@ void PngFailure(TestApp& app, const StaticSnapshot& snapshot, const std::string&
     for (int repeat = 0; repeat < 2; ++repeat)
     {
         expectFailure([] { TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES); });
-        Require(!gParticleDefArray && !gParticleDefCount && !gParticleAllDefinitionDataLoaded.load(),
+        Require(!GeneratedDefinitions::ActiveParticleCount && !gParticleAllDefinitionDataLoaded.load(),
             "Failed particle PNG load left the catalog published");
         CheckParticleTextures(false);
     }

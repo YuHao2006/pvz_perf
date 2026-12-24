@@ -40,8 +40,7 @@ struct Scenario {
     Scenario(ReanimationType type, const char* label, float animationRate) : name(label), rate(animationRate) {
         animation.mReanimationType = type;
 
-        gReanimatorDefArray = GeneratedDefinitions::Reanimations;
-        gReanimatorDefCount = GeneratedDefinitions::ReanimationCount;
+        GeneratedDefinitions::ActiveReanimatorCount = GeneratedDefinitions::ReanimationCount;
         const auto walk = ReanimActions::ZombieBody::anim_walk(animation.mReanimationType);
         start = walk.start;
         count = walk.count;

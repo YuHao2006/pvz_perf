@@ -85,10 +85,10 @@ inline void BindRenderData(TodEmitterDefinition& emitter, const EmitterRenderDat
 inline void LoadRenderDefinitions()
 {
     decltype(RenderDefinitions) loaded;
-    for (int type = 0; type < gParticleDefCount; ++type)
-        for (int index = 0; index < gParticleDefArray[type].mEmitterDefCount; ++index)
+    for (int type = 0; type < GeneratedDefinitions::ActiveParticleCount; ++type)
+        for (int index = 0; index < GeneratedDefinitions::Particles[type].mEmitterDefCount; ++index)
         {
-            const auto& emitter = gParticleDefArray[type].mEmitterDefs[index];
+            const auto& emitter = GeneratedDefinitions::Particles[type].mEmitterDefs[index];
             EmitterRenderData render;
             render.mRenderTrackMask = emitter.mRenderTrackMask;
             render.mSystemRed = emitter.mSystemRed;

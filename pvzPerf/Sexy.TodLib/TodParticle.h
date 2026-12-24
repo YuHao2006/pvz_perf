@@ -236,8 +236,11 @@ public:
 // Reuse a particle's first authored sprite for direct UI draws.
 void DrawParticleSprite(Graphics* g, ParticleEffect effect, float x, float y);
 
-extern int gParticleDefCount;                       // [0x6A9F08]
-extern TodParticleDefinition* gParticleDefArray;    // [0x6A9F0C]。于 LawnApp::LoadingThreadProc() 函数中读取并赋值
+namespace GeneratedDefinitions
+{
+    extern TodParticleDefinition Particles[];
+    extern int ActiveParticleCount;
+}
 extern std::atomic<bool> gParticleAllDefinitionDataLoaded;
 
 // ====================================================================================================
@@ -502,8 +505,8 @@ public:
     TodParticleDefinition* Definition() const noexcept
     {
         if (mHasCustomDefinition) return CustomDefinition();
-        return gParticleDefArray && static_cast<unsigned>(mEffectType) < static_cast<unsigned>(gParticleDefCount)
-            ? &gParticleDefArray[mEffectType] : nullptr;
+        return static_cast<unsigned>(mEffectType) < static_cast<unsigned>(GeneratedDefinitions::ActiveParticleCount)
+            ? &GeneratedDefinitions::Particles[mEffectType] : nullptr;
     }
     TodParticleDefinition* CustomDefinition() const noexcept;
     std::uint16_t EmitterIndex(unsigned local) const noexcept

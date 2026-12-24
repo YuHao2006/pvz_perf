@@ -141,8 +141,11 @@ public:
             DefinitionUnbindAtlas(mTexture);
     }
 };
-extern unsigned int gReanimatorDefCount;
-extern ReanimatorDefinition* gReanimatorDefArray;   //[0x6A9EE8]
+namespace GeneratedDefinitions
+{
+    extern ReanimatorDefinition Reanimations[];
+    extern unsigned int ActiveReanimatorCount;
+}
 
 // ====================================================================================================
 // ★ 【动画参数】
@@ -331,7 +334,7 @@ public:
     {
         if (mHasCustomDefinition) return CustomDefinition();
         const auto type = static_cast<unsigned>(mReanimationType);
-        return gReanimatorDefArray && type < gReanimatorDefCount ? &gReanimatorDefArray[type] : nullptr;
+        return type < GeneratedDefinitions::ActiveReanimatorCount ? &GeneratedDefinitions::Reanimations[type] : nullptr;
     }
     ReanimatorDefinition* CustomDefinition() const noexcept;
 

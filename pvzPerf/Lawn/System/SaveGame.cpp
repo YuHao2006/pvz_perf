@@ -822,9 +822,9 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
         previousEnd = first + capacity;
         TodParticleCluster header{};
         TransferPoolRecord(read.Payload(PoolRecordBytes<TodParticleCluster>), header);
-        if (!gParticleDefArray || unsigned(header.mEffectType) >= unsigned(gParticleDefCount) ||
+        if (unsigned(header.mEffectType) >= unsigned(GeneratedDefinitions::ActiveParticleCount) ||
             unsigned(header.mEffectType) >= NUM_PARTICLES) return false;
-        auto& definition = gParticleDefArray[header.mEffectType];
+        auto& definition = GeneratedDefinitions::Particles[header.mEffectType];
         if (header.mVariant >= definition.mVariantCount) return false;
         TodParticleCluster* group = nullptr;
         if (holder)
@@ -912,7 +912,7 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 	}
 	if (theContext.mReading)
 		ReanimatorEnsureDefinitionLoaded(theReanimation->mReanimationType, true);
-	auto* aDefinition = &gReanimatorDefArray[type];
+	auto* aDefinition = &GeneratedDefinitions::Reanimations[type];
 	if ((!theContext.mReading && theReanimation->Definition() != aDefinition) ||
 		!theReanimation->ValidAppearance())
 	{

@@ -15,7 +15,7 @@
 
 void DrawParticleSprite(Graphics* g, ParticleEffect effect, float x, float y)
 {
-    const auto& definition = gParticleDefArray[effect];
+    const auto& definition = GeneratedDefinitions::Particles[effect];
     const auto& region = definition.mImageRects[0];
     DrawAtlasImage(g, TextureSource{definition.mTextures[0], 0}, region,
                    x + region.mLeft, y + region.mTop);
@@ -84,11 +84,8 @@ int TodParticleEmitter::RandomInt(int maximum)
 	return maximum > 0 ? static_cast<int>(NextParticleRandom(mParticleCluster->mRandomState) %
 		static_cast<std::uint32_t>(maximum)) : 0;
 }
-int gParticleDefCount;                      // [0x6A9F08]
-TodParticleDefinition* gParticleDefArray;   // [0x6A9F0C]
+int GeneratedDefinitions::ActiveParticleCount = 0;
 std::atomic<bool> gParticleAllDefinitionDataLoaded{false};
-static int gParticleParamArraySize;				// [0x6A9F10]
-static ParticleParams* gParticleParamArray;		// [0x6A9F14]
 
 ParticleParams gLawnParticleArray[(int)ParticleEffect::NUM_PARTICLES] = {
 	{ ParticleEffect::PARTICLE_MELONSPLASH, "particles\\MelonImpact.xml" },
@@ -202,22 +199,19 @@ ParticleParams gLawnParticleArray[(int)ParticleEffect::NUM_PARTICLES] = {
 //0x515CE0
 void TodParticleLoadDefinitions(ParticleParams* theParticleParamArray, int theParticleParamArraySize)
 {
-	if (gParticleParamArray || gParticleDefArray)
+	if (GeneratedDefinitions::ActiveParticleCount)
 		return;
 	if (theParticleParamArray != gLawnParticleArray ||
 		theParticleParamArraySize != (int)ParticleEffect::NUM_PARTICLES)
 		throw std::invalid_argument("invalid static particle catalog");
 	gParticleAllDefinitionDataLoaded.store(false,std::memory_order_release);
-	gParticleParamArraySize = theParticleParamArraySize;
-	gParticleParamArray = theParticleParamArray;
-	gParticleDefCount = theParticleParamArraySize;
-	gParticleDefArray = GeneratedDefinitions::Particles;
+	GeneratedDefinitions::ActiveParticleCount = theParticleParamArraySize;
 
 	try
 	{
 	GeneratedDefinitions::LoadParticleImages();
 	if (gSexyAppBase)
-		gSexyAppBase->mCompletedLoadingThreadTasks += 6 * gParticleParamArraySize;
+		gSexyAppBase->mCompletedLoadingThreadTasks += 6 * theParticleParamArraySize;
 	gParticleAllDefinitionDataLoaded.store(true,std::memory_order_release);
 	}
 	catch (...)
@@ -232,10 +226,7 @@ void TodParticleFreeDefinitions()
 {
 	gParticleAllDefinitionDataLoaded.store(false,std::memory_order_release);
 	GeneratedDefinitions::ReleaseParticleImages();
-	gParticleDefArray = nullptr;
-	gParticleDefCount = 0;
-	gParticleParamArray = nullptr;
-	gParticleParamArraySize = 0;
+	GeneratedDefinitions::ActiveParticleCount = 0;
 }
 
 TodParticleDefinition* TodParticleCluster::CustomDefinition() const noexcept
@@ -2163,6 +2154,6 @@ TodParticleCluster* TodParticleHolder::AllocParticleClusterFromDef(float theX, f
 //0x518A70
 TodParticleCluster* TodParticleHolder::AllocParticleCluster(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant, ParticleOwner owner)
 {
-	TOD_ASSERT((int)theParticleEffect >= 0 && (int)theParticleEffect < gParticleDefCount);
-	return AllocParticleClusterFromDef(theX, theY, thePlacement, &gParticleDefArray[(int)theParticleEffect], theParticleEffect, nowNs, theVariant, owner);
+	TOD_ASSERT((int)theParticleEffect >= 0 && (int)theParticleEffect < GeneratedDefinitions::ActiveParticleCount);
+	return AllocParticleClusterFromDef(theX, theY, thePlacement, &GeneratedDefinitions::Particles[(int)theParticleEffect], theParticleEffect, nowNs, theVariant, owner);
 }

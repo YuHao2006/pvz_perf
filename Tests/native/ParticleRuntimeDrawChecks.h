@@ -90,9 +90,9 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 " total="+std::to_string(error)+" visible="+std::to_string(visible));
         ++cases; visibleCases += visible != 0;
     };
-    for (int d = 0; d < gParticleDefCount; ++d)
+    for (int d = 0; d < GeneratedDefinitions::ActiveParticleCount; ++d)
     {
-        auto& definition = gParticleDefArray[d];
+        auto& definition = GeneratedDefinitions::Particles[d];
         TodParticleCluster system;
         struct Unbind { TodParticleCluster& system; ~Unbind() { system.mParticleHolder=nullptr; } } unbind{system};
         system.mEffectType = static_cast<ParticleEffect>(d); system.mParticleHolder = &holder;
@@ -136,9 +136,9 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
         }
     }
     bool testedChain=false, testedFallback=false;
-    for (int d=0;d<gParticleDefCount && (!testedChain || !testedFallback);++d)
+    for (int d=0;d<GeneratedDefinitions::ActiveParticleCount && (!testedChain || !testedFallback);++d)
     {
-        auto& definition=gParticleDefArray[d];
+        auto& definition=GeneratedDefinitions::Particles[d];
         for(int root=0;root<definition.mEmitterDefCount && (!testedChain || !testedFallback);++root)
             for(int source=0;source<definition.mEmitterDefCount && (!testedChain || !testedFallback);++source)
             {

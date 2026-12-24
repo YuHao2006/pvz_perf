@@ -1251,7 +1251,7 @@ void ReanimationAppearanceDefinitions(SexyAppBase& app)
                             REANIM_SPLITPEA, REANIM_SUNFLOWER, REANIM_MARIGOLD, REANIM_BLOVER})
     {
         ReanimatorEnsureDefinitionLoaded(type, false);
-        const auto& tracks = gReanimatorDefArray[type].mTracks;
+        const auto& tracks = GeneratedDefinitions::Reanimations[type].mTracks;
         const auto stemId = type == REANIM_BLOVER ? ReanimTrackId::Blover_stem1 : ReanimTrackId::stalk_bottom;
         const auto* stem = std::find_if(tracks.tracks, tracks.tracks + tracks.count,
             [stemId](const auto& track) { return track.mTrackId == stemId; });
@@ -1509,7 +1509,7 @@ void FrameDivisionSampleRuntime()
 
 void CheckAnimationRanges()
 {
-    for (unsigned type = 0; type < gReanimatorDefCount; ++type)
+    for (unsigned type = 0; type < GeneratedDefinitions::ActiveReanimatorCount; ++type)
     {
         Reanimation animation;
         animation.mReanimationType = static_cast<ReanimationType>(type);
@@ -13176,19 +13176,18 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
         } catch (const std::exception&) {
             invalidCatalogRejected = true;
         }
-        Require(invalidCatalogRejected && !gParticleDefArray && !gParticleDefCount &&
+        Require(invalidCatalogRejected && !GeneratedDefinitions::ActiveParticleCount &&
             !gParticleAllDefinitionDataLoaded.load(),
             "Invalid particle catalog published definition state");
         TodParticleLoadDefinitions(gLawnParticleArray,ParticleEffect::NUM_PARTICLES);
         ParticleDrawReference::LoadRenderDefinitions();
         ParticleRuntimeDrawChecks(*app.mDDInterface->mRenderInterface);
         Require(gParticleAllDefinitionDataLoaded.load() &&
-            gParticleDefCount==ParticleEffect::NUM_PARTICLES &&
-            gParticleDefArray==GeneratedDefinitions::Particles,
+            GeneratedDefinitions::ActiveParticleCount == ParticleEffect::NUM_PARTICLES,
             "Public particle loader did not publish the static catalog");
-        for (int d=0;d<gParticleDefCount;++d)
+        for (int d=0;d<GeneratedDefinitions::ActiveParticleCount;++d)
         {
-            const auto& definition=gParticleDefArray[d];
+            const auto& definition=GeneratedDefinitions::Particles[d];
             Require(definition.mVariantCount>0 &&
                 definition.mEmitterDefCount>=0 &&
                 (definition.mEmitterDefCount==0 || definition.mEmitterDefs),
@@ -13205,7 +13204,7 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
         constexpr int expectedCounts[]{2,1,2};
         for (int d=0;d<3;++d)
         {
-            auto& definition=gParticleDefArray[selectedEffects[d]];
+            auto& definition=GeneratedDefinitions::Particles[selectedEffects[d]];
             Require(definition.mVariantCount>0 && definition.mEmitterDefCount==expectedCounts[d],
                 "Loaded particle emitter count changed");
             unsigned next=0;
@@ -13229,7 +13228,7 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                 }
             }
         }
-        auto& fire=gParticleDefArray[fireEffect];
+        auto& fire=GeneratedDefinitions::Particles[fireEffect];
         const auto emitterCount=fire.mEmitterDefCount;
         const auto rectangleCount=fire.mImageRectCount;
         const std::vector<ParticleRegion> originalRectangles(fire.mImageRects,
@@ -13254,10 +13253,10 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
                 }
             }
         }
-        auto& glasses=gParticleDefArray[glassesEffect].mEmitterDefs[0];
+        auto& glasses=GeneratedDefinitions::Particles[glassesEffect].mEmitterDefs[0];
         Require(glasses.mImageFrames==4 && glasses.mImageRectCount==4,
             "Sunglasses frames changed");
-        const auto& noImage=gParticleDefArray[trailEffect].mEmitterDefs[1];
+        const auto& noImage=GeneratedDefinitions::Particles[trailEffect].mEmitterDefs[1];
         Require(noImage.mImageRectCount==0 && noImage.mImageFrames==1,
             "No-image emitter lost its logical frame count");
 
@@ -13323,9 +13322,9 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             checkUV(fire.mImageRects[6+f],iceRectangles[f],1);
         }
         for (unsigned f=0;f<4;++f)
-            checkUV(gParticleDefArray[glassesEffect].mImageRects[f],glassesRectangles[f],2);
+            checkUV(GeneratedDefinitions::Particles[glassesEffect].mImageRects[f],glassesRectangles[f],2);
         for (unsigned f=0;f<3;++f)
-            checkUV(gParticleDefArray[trailEffect].mImageRects[f],snowRectangles[f],1);
+            checkUV(GeneratedDefinitions::Particles[trailEffect].mImageRects[f],snowRectangles[f],1);
 
         {
             TodParticleDefinition emptyDefinition;
@@ -13500,14 +13499,14 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
         }
         ParticleDrawReference::ClearRenderDefinitions();
         TodParticleFreeDefinitions();
-        Require(!gParticleDefArray && !gParticleDefCount && !gParticleAllDefinitionDataLoaded.load(),
+        Require(!GeneratedDefinitions::ActiveParticleCount && !gParticleAllDefinitionDataLoaded.load(),
             "Public particle free left published definition state");
         DefinitionFreeAtlasImages();
         TodParticleLoadDefinitions(gLawnParticleArray,ParticleEffect::NUM_PARTICLES);
-        Require(gParticleDefArray[fireEffect].mVariantCount==2 &&
-            gParticleDefArray[fireEffect].mTextures[1],
+        Require(GeneratedDefinitions::Particles[fireEffect].mVariantCount==2 &&
+            GeneratedDefinitions::Particles[fireEffect].mTextures[1],
             "Repeated particle load lost a root appearance atlas");
-        const auto& reloaded=gParticleDefArray[fireEffect];
+        const auto& reloaded=GeneratedDefinitions::Particles[fireEffect];
         Require(reloaded.mEmitterDefCount==emitterCount && reloaded.mImageRectCount==rectangleCount &&
             std::equal(originalRectangles.begin(),originalRectangles.end(),reloaded.mImageRects,
                 [](const ParticleRegion& a,const ParticleRegion& b) {

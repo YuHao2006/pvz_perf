@@ -72,7 +72,6 @@ using namespace std::chrono_literals;
 bool gIsPartnerBuild = false; // GOTY @Patoke: 0x729659
 static bool gSlowMo = false;  //0x6A9EAA
 static bool gFastMo = false;  //0x6A9EAB
-Board* LawnApp::mBoard = nullptr;
 LawnApp* gLawnApp = nullptr;  //0x6A9EC0
 static int gSlowMoCounter = 0;  //0x6A9EC4
 
@@ -213,7 +212,7 @@ LawnApp::~LawnApp()
 		WriteCurrentUserConfig();
 		mBoardResult = BoardResult::BOARDRESULT_QUIT_APP;
 		mBoard->TryToSaveGame();
-		Board::Release(*this, Board::ReleaseMode::Shutdown);
+		BoardState::Release(*this, BoardState::ReleaseMode::Shutdown);
 	}
 
 	if (mTitleScreen)
@@ -389,7 +388,7 @@ void LawnApp::KillBoard()
 		BetaRecordLevelStats();
 #endif
 */
-		Board::Release(*this, Board::ReleaseMode::Switch);
+		BoardState::Release(*this, BoardState::ReleaseMode::Switch);
 	}
 
 	RefreshGameViewport(*this);
@@ -477,7 +476,7 @@ void LawnApp::PreNewGame(GameMode theGameMode, bool theLookForSavedGame)
 void LawnApp::MakeNewBoard()
 {
 	KillBoard();
-	Board::Initialize(*this);
+	BoardState::Initialize(*this);
 	mBoard->Resize(0, 0, mWidth, mHeight);
 	mWidgetManager->AddWidget(mBoard);
 	mWidgetManager->BringToBack(mBoard);

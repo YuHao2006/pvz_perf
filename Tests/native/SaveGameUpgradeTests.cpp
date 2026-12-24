@@ -268,11 +268,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         particle->mRandomState = 0x173ABC29U;
     }
     Plant* coordinateProbe = nullptr;
-    for (unsigned slot = 0; slot < board.mPlants.AllocationEnd(); ++slot)
+    for (unsigned slot = 0; slot < BoardState::plants.AllocationEnd(); ++slot)
     {
-        if (!board.mPlants.IsAllocated(slot))
+        if (!BoardState::plants.IsAllocated(slot))
             continue;
-        coordinateProbe = &board.mPlants[slot];
+        coordinateProbe = &BoardState::plants[slot];
         break;
     }
     if (coordinateProbe)
@@ -292,7 +292,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     }
     // Keep a real pool object with nonzero velocity-segment state so the
     // production writer/reader checks its double origin and integer clock too.
-    auto* motionProbe = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
+    auto* motionProbe = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
     motionProbe->mApp = &app;
     motionProbe->mBoard = &board;
     motionProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
@@ -309,7 +309,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     AdvanceVelocity(motionProbe->mY, 0.000123456789f, 987'654'321, static_cast<std::int64_t>(board.mLevelTimeNs), motionProbe->mVelocityY);
     // A separate live root walker exercises nonzero v4 root-cycle state. Keep
     // the existing linear probe above: these are independent persistence paths.
-    auto* rootProbe = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
+    auto* rootProbe = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
     rootProbe->mApp = &app;
     rootProbe->mBoard = &board;
     rootProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
@@ -347,7 +347,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         rootProbe->mRootBindingGeneration == rootAnimation->mPlaybackGeneration &&
         rootProbe->mRootOriginX == initialRootBase,
         "Root save probe did not settle nonzero displacement with a fixed actor intercept");
-    const auto rootProbeId = board.mZombies.DataArrayGetID(rootProbe);
+    const auto rootProbeId = BoardState::zombies.DataArrayGetID(rootProbe);
     // Real live shots exercise both timestamp anchors and the original float
     // trajectory parameters, rather than merely roundtripping an empty pool.
     std::vector<unsigned int> projectileProbeIds;
@@ -355,9 +355,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     {
         int x = 121, y = 151, row = 1;
         auto placement = BoardDrawPlacement::BeforeBackdrop();
-        const auto slot = board.mProjectiles.Alloc(board, x, y, placement, row, type);
-        Require(slot != board.mProjectiles.InvalidID, "Projectile probe allocation failed");
-        auto* shot = &board.mProjectiles[slot];
+        const auto slot = BoardState::projectiles.Alloc(board, x, y, placement, row, type);
+        Require(slot != BoardState::projectiles.InvalidID, "Projectile probe allocation failed");
+        auto* shot = &BoardState::projectiles[slot];
         const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
         shot->mCreationTimeNs = now - 217'123'456;
         shot->mRotationSpeed = 0.013372819f;
@@ -537,11 +537,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
                 animation->mPlaybackGeneration);
         }
         Plant* plant = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < board.mPlants.AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
         {
-            if (!board.mPlants.IsAllocated(poolSlot))
+            if (!BoardState::plants.IsAllocated(poolSlot))
                 continue;
-            plant = &board.mPlants[poolSlot];
+            plant = &BoardState::plants[poolSlot];
             const auto bowling = plant->IsBowlingNut() ? plant->mBowling : Plant::BowlingState{};
             append(plant->mX, plant->mY, bowling.mRootOriginX,
                 bowling.mRootBindingGeneration, bowling.mRootScale, bowling.arrivalTimeNs,
@@ -551,20 +551,20 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
                 plant->mWakeUpEndTimeNs==0?0:std::max<std::int64_t>(0,ReanimClock::Subtract(plant->mWakeUpEndTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs))));
         }
         Projectile* shot = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < board.mProjectiles.AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)
         {
-            if (!board.mProjectiles.IsAllocated(poolSlot))
+            if (!BoardState::projectiles.IsAllocated(poolSlot))
                 continue;
-            shot = &board.mProjectiles[poolSlot];
+            shot = &BoardState::projectiles[poolSlot];
             const auto fields = projectileState(*shot);
             state.insert(state.end(), fields.begin(), fields.end());
         }
         Zombie* zombie = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < board.mZombies.AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
         {
-            if (!board.mZombies.IsAllocated(poolSlot))
+            if (!BoardState::zombies.IsAllocated(poolSlot))
                 continue;
-            zombie = &board.mZombies[poolSlot];
+            zombie = &BoardState::zombies[poolSlot];
             append(zombie->mX, zombie->mY, zombie->mRootOriginX,
                 zombie->mRootBindingGeneration, zombie->mRootScale,
                 ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs),zombie->mBirthTimeNs),
@@ -615,7 +615,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     const auto nondefault = std::count_if(beforeSave.begin(), beforeSave.end(),
         [](const auto& entry) { return entry.second != 0; });
     // The free stack must retain tail holes in their original reuse order.
-    const auto& plants = board.mPlants;
+    const auto& plants = BoardState::plants;
     const auto plantFrontier = plants.AllocationEnd();
     const auto nextPlantKey = plants.NextKey();
     const std::vector<unsigned short> freePlants(plants.FreeSlots().begin(), plants.FreeSlots().end());
@@ -650,7 +650,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     // both success and failure; particle/projectile continuation uses its own
     // unchanged clock setup. Resolve pool IDs anew so reload cannot reuse stale pointers.
     const auto continueRoot = [&] {
-        auto* zombie = board.mZombies.DataArrayGet(rootProbeId);
+        auto* zombie = BoardState::zombies.DataArrayGet(rootProbeId);
         Require(zombie != nullptr, "Root continuation lost its live pool object");
         auto* animation = app.ReanimationTryToGet(zombie->mBodyReanimID);
         Require(animation != nullptr, "Root continuation lost its body reanimation");
@@ -707,7 +707,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Sexy::gUpdateTicks = double(continuationNs) / 10'000'000;
     for (const auto id : projectileProbeIds)
     {
-        Projectile shot = board.mProjectiles[id];
+        Projectile shot = BoardState::projectiles[id];
         shot.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
         Require(!shot.UpdateMotion(), "Projectile continuation probe unexpectedly impacted");
         continuedProjectiles.push_back(projectileState(shot));
@@ -729,11 +729,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     if (coordinateProbe)
     {
         Plant* restoredProbe = nullptr;
-        for (unsigned slot = 0; slot < board.mPlants.AllocationEnd(); ++slot)
+        for (unsigned slot = 0; slot < BoardState::plants.AllocationEnd(); ++slot)
         {
-            if (!board.mPlants.IsAllocated(slot))
+            if (!BoardState::plants.IsAllocated(slot))
                 continue;
-            restoredProbe = &board.mPlants[slot];
+            restoredProbe = &BoardState::plants[slot];
             break;
         }
         Require(restoredProbe && restoredProbe &&
@@ -773,8 +773,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Sexy::gUpdateTicks = double(continuationNs) / 10'000'000;
     for (std::size_t i = 0; i < projectileProbeIds.size(); ++i)
     {
-        Require(board.mProjectiles.IsAllocated(projectileProbeIds[i]), "Projectile probe missing on reload");
-        auto* shot = &board.mProjectiles[projectileProbeIds[i]];
+        Require(BoardState::projectiles.IsAllocated(projectileProbeIds[i]), "Projectile probe missing on reload");
+        auto* shot = &BoardState::projectiles[projectileProbeIds[i]];
         shot->UpdateMotion();
         Require(projectileState(*shot) == continuedProjectiles[i],
             "Native reload changed the continued projectile trajectory");
@@ -782,8 +782,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Sexy::gUpdateIntervalNs = savedInterval;
     Sexy::gUpdateTicks = savedTicks;
     std::cout << "PASS complete production current-save load and write/reload with resident resources: level="
-        << board.mLevel << " particleClusters=" << variants << " zombies=" << board.mZombies.Size()
-        << " plants=" << board.mPlants.Size() << " reanimations=" << beforeSave.size()
+        << board.mLevel << " particleClusters=" << variants << " zombies=" << BoardState::zombies.Size()
+        << " plants=" << BoardState::plants.Size() << " reanimations=" << beforeSave.size()
         << " nondefaultAppearances=" << nondefault << " nondefaultParticleAppearances="
         << std::count_if(particleAppearances.begin(), particleAppearances.end(),
             [](const auto& entry) { return entry.second != 0; }) << '\n';

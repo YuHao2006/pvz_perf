@@ -67,11 +67,11 @@ inline void CheckStepShooterEvents(LawnApp& app)
                     if(auto* animation=app.ReanimationTryToGet(id))animation->PrepareTimeAt(now);
                 plant->UpdateAbilities(now,now,now,delta);
                 int actual=0,expected=0;Projectile* projectile=nullptr;
-                for (unsigned poolSlot = 0; poolSlot < board.mProjectiles.AllocationEnd(); ++poolSlot)
+                for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)
                 {
-                    if (!board.mProjectiles.IsAllocated(poolSlot))
+                    if (!BoardState::projectiles.IsAllocated(poolSlot))
                         continue;
-                    projectile = &board.mProjectiles[poolSlot];
+                    projectile = &BoardState::projectiles[poolSlot];
                     ++actual;
                 }
                 for(int index=0;index<attack.count;++index)expected+=attack.events[index]<=now;

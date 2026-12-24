@@ -74,7 +74,7 @@ Pickup::Pickup() = default;
 
 PottedPlant* Pickup::GiftPlant(Board* board) const
 {
-    return HasGift(mType) && board ? &board->mGiftPlants[mGiftID] : nullptr;
+    return HasGift(mType) && board ? &BoardState::giftPlants[mGiftID] : nullptr;
 }
 
 void Pickup::ResetTypeState(Board* board, PickupType type)
@@ -82,14 +82,14 @@ void Pickup::ResetTypeState(Board* board, PickupType type)
     if (HasGift(mType))
     {
         if (board)
-            board->mGiftPlants.Free(mGiftID);
+            BoardState::giftPlants.Free(mGiftID);
         mType = PICKUP_NONE;
     }
     if (HasGift(type))
     {
         if (!board)
             throw std::length_error("No free garden gift slot");
-        auto& pool = board->mGiftPlants;
+        auto& pool = BoardState::giftPlants;
         mGiftID = pool.Alloc();
         if (mGiftID == pool.InvalidID)
             throw std::length_error("No free garden gift slot");
@@ -1176,7 +1176,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
     mIsBeingCollected = true;
     const int sunValue = GetSunValue();
     if (sunValue && board)
-        board->mSunBeingCollected += sunValue;
+        BoardState::sunBeingCollected += sunValue;
 
     bool aIsEndlessAward = false;
     if ((app.IsEndlessIZombie(app.mGameMode) || app.IsEndlessScaryPotter(app.mGameMode)) && IsLevelAward())
@@ -1379,7 +1379,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
 
         board->mCursorObject->mType = mCard.seed;
         board->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_PICKUP;
-        board->mCursorObject->mPickupID = static_cast<PickupID>(board->mPickups.IndexOf(this));
+        board->mCursorObject->mPickupID = static_cast<PickupID>(BoardState::pickups.IndexOf(this));
 
         mGroundY = (int)mY;
         mFadeEndTimeNs = 0;
@@ -1530,7 +1530,7 @@ void Pickup::SetDrawPhase(Board* board, PickupDrawPhase thePhase)
 {
     if (mDrawPhase == thePhase)
         return;
-    const std::uint16_t slot = board ? board->mPickups.IndexOf(this) : UINT16_MAX;
+    const std::uint16_t slot = board ? BoardState::pickups.IndexOf(this) : UINT16_MAX;
     if (slot != UINT16_MAX)
         board->SetPickupDrawSlot(slot, false);
     mDrawPhase = thePhase;

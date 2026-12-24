@@ -790,11 +790,11 @@ bool SeedChooserScreen::FlyersAreComming()
 bool SeedChooserScreen::FlyProtectionCurrentlyPlanted()
 {
 	Plant* aPlant = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < mBoard->mPlants.AllocationEnd(); ++poolSlot)
+	for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
 	{
-		if (!mBoard->mPlants.IsAllocated(poolSlot))
+		if (!BoardState::plants.IsAllocated(poolSlot))
 			continue;
-		aPlant = &mBoard->mPlants[poolSlot];
+		aPlant = &BoardState::plants[poolSlot];
 		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 		if (aPlant->mSeedType == SEED_CATTAIL || aPlant->mSeedType == SEED_CACTUS)
 		{

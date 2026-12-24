@@ -54,11 +54,11 @@ inline void CheckStepProductionEvents(LawnApp& app)
     };
     const auto coinCounts=[](Board& board) {
         std::array<int,3> result{};Pickup* coin=nullptr;
-        for (unsigned poolSlot = 0; poolSlot < board.mPickups.AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
         {
-            if (!board.mPickups.IsAllocated(poolSlot))
+            if (!BoardState::pickups.IsAllocated(poolSlot))
                 continue;
-            coin = &board.mPickups[poolSlot];
+            coin = &BoardState::pickups[poolSlot];
             ++result[0];result[1]+=coin->mType==PICKUP_SMALLSUN;result[2]+=coin->mType==PICKUP_SUN;
         }
         return result;

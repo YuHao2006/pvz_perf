@@ -553,12 +553,12 @@ bool UpgradeBases::Met(Board& board, int slot, SeedType seed)
         }
 
         Plant* plant = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < board.mPlants.AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
         {
-            if (!board.mPlants.IsAllocated(poolSlot))
+            if (!BoardState::plants.IsAllocated(poolSlot))
                 continue;
             if (!count) break;
-            plant = &board.mPlants[poolSlot];
+            plant = &BoardState::plants[poolSlot];
             if (board.IsPlantDeadAt(poolSlot)) continue;
             // Visit every matching slot. Two upgrades can share a base but
             // impose different placement rules on that same plant.
@@ -1171,7 +1171,7 @@ int SeedBank::CountOfTypeOnConveyorBelt(SeedType theSeedType)
 void SeedPacket::SetPacketType(SeedType theSeedType, SeedType theImitaterType)
 {
 	if (mBoard)
-		mBoard->mUpgradePricesValid = false;
+		BoardState::upgradePricesValid = false;
 	mPacketType = theSeedType;
 	mImitaterType = theImitaterType;
 	mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;

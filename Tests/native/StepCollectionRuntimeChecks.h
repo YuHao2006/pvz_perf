@@ -40,17 +40,17 @@ inline void CheckStepCollectionEvents(LawnApp& app)
             coin->mX=600;coin->mY=200;
             if(type==PICKUP_SUN)coin->Collect(*board.mApp, &board);
             else coin->mIsBeingCollected=true;
-            const auto coinSlot = board.mPickups.IndexOf(coin);
+            const auto coinSlot = BoardState::pickups.IndexOf(coin);
             const auto sun=board.mSunMoney,coins=profile.mCoins;
-            for(int i=0;i<180&&board.mPickups.IsAllocated(coinSlot);++i) {
+            for(int i=0;i<180&&BoardState::pickups.IsAllocated(coinSlot);++i) {
                 Sexy::ApplySimulationStep(delta);clocks.mVisualTimeNs+=delta;
-                if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(board.mPickups.IndexOf(coin));
+                if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
                 if(type==PICKUP_PRESENT_PUZZLE_MODE&&board.mHelpDisplayed[int(ADVICE_UNLOCKED_MODE)])break;
             }
             if(type==PICKUP_PRESENT_PUZZLE_MODE)
                 require(board.mHelpDisplayed[int(ADVICE_UNLOCKED_MODE)],"Collected gift never reached its advice destination");
             else {
-                require(!board.mPickups.IsAllocated(coinSlot),"Collected sun/money did not converge to its scoring destination");
+                require(!BoardState::pickups.IsAllocated(coinSlot),"Collected sun/money did not converge to its scoring destination");
                 require(board.CountSunBeingCollected()==0,"Settled pickup retained pending sun");
                 require(type==PICKUP_SUN?board.mSunMoney==sun+25:profile.mCoins==coins+5,
                     "Collected sun/money was not credited exactly once");

@@ -194,7 +194,7 @@ void Plant::ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
     mBoard->mChallenge->ZombieAtePlant(this);
 
     if (mBoard->mLevel >= 2 && mBoard->mLevel <= 4 && mApp->IsFirstTimeAdventureMode() &&
-        mPlantCol > 4 && mBoard->mPlants.Size() < 15 && mSeedType == SEED_PEASHOOTER)
+        mPlantCol > 4 && BoardState::plants.Size() < 15 && mSeedType == SEED_PEASHOOTER)
     {
         mBoard->DisplayAdvice(gStr.ADVICE_PEASHOOTER_DIED, MESSAGE_STYLE_HINT_TALL_FAST, ADVICE_PEASHOOTER_DIED);
     }
@@ -1099,7 +1099,7 @@ bool Plant::FindStarFruitTarget(std::int64_t ownerNowNs)
     // cross-row trajectories; bosses and non-cell actors stay in the fallback.
     for (const auto poolSlot : mBoard->NormalZombieSlotsInRow(mRow))
     {
-        auto& target = mBoard->mZombies[poolSlot];
+        auto& target = BoardState::zombies[poolSlot];
         if (mBoard->IsZombieDeadAt(poolSlot))
             continue;
         const auto hit = target.GetHorizontalZombieRect();
@@ -1109,11 +1109,11 @@ bool Plant::FindStarFruitTarget(std::int64_t ownerNowNs)
 
     Zombie* aZombie = nullptr;
     // This is a read-only existence query. Stop at the first viable trajectory.
-    for (unsigned poolSlot = 0; poolSlot < mBoard->mZombies.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
     {
-        if (!mBoard->mZombies.IsAllocated(poolSlot))
+        if (!BoardState::zombies.IsAllocated(poolSlot))
             continue;
-        aZombie = &mBoard->mZombies[poolSlot];
+        aZombie = &BoardState::zombies[poolSlot];
         if (mBoard->IsZombieDeadAt(poolSlot)) continue;
         if (aZombie->mMindControlled)
             continue;
@@ -1585,7 +1585,7 @@ void Plant::UpdateGraveBuster(std::int64_t ownerNowNs, std::int64_t visualNowNs,
         GridItem* aGraveStone = mBoard->GetGraveStoneAt(mPlantCol, mRow);
         if (aGraveStone)
         {
-            mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(aGraveStone));
+            mBoard->FreeGridItem(BoardState::gridItems.IndexOf(aGraveStone));
             mBoard->mGravesCleared++;
         }
 
@@ -1837,7 +1837,7 @@ void Plant::UpdateScaredyShroom(std::int64_t ownerNowNs)
         return;
 
     bool aHasZombieNearby = false;
-    if (mBoard->mZombies.Size() && (mState == STATE_READY || mState == STATE_SCAREDYSHROOM_SCARED))
+    if (BoardState::zombies.Size() && (mState == STATE_READY || mState == STATE_SCAREDYSHROOM_SCARED))
         aHasZombieNearby = mBoard->HasZombieNearScaredyShroom(mRow, static_cast<int>(mX), static_cast<int>(mY + 20.0f));
 
     Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
@@ -1937,7 +1937,7 @@ Zombie* Plant::FindSquashTarget()
         {
             if (next == slots.size())
                 break;
-            aZombie = &mBoard->mZombies[slots[next++]];
+            aZombie = &BoardState::zombies[slots[next++]];
         }
         else if (!mBoard->IterateZombiesInRow(mRow, rowCursor, aZombie, ZombieSide::Normal))
             break;
@@ -2609,7 +2609,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
         {
             for (const auto poolSlot : slots)
             {
-                auto& zombie = mBoard->mZombies[poolSlot];
+                auto& zombie = BoardState::zombies[poolSlot];
                 int aDiffY = zombie.mRow - mRow;
 
                 if (zombie.mMindControlled)
@@ -2662,7 +2662,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
                 }
             }
         };
-        if (mBoard->mZombies.Size())
+        if (BoardState::zombies.Size())
         {
             for (int row = mRow - 2; row <= mRow + 2; ++row)
                 scan(mBoard->NormalZombieSlotsInRow(row));
@@ -2690,7 +2690,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs)
             aMagnetItem->mPosX = mBoard->GridToPixelX(aClosestLadder->mGridX, aClosestLadder->mGridY) + 25.0f;
             aMagnetItem->mPosY = mBoard->GridToPixelY(aClosestLadder->mGridX, aClosestLadder->mGridY) - 4.0f -
                 PlantDrawHeightOffset(ownerNowNs, mBoard, this, mSeedType, mPlantCol, mRow);
-            mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(aClosestLadder));
+            mBoard->FreeGridItem(BoardState::gridItems.IndexOf(aClosestLadder));
             aMagnetItem->mDestOffsetX = RandRangeFloat(-10.0f, 10.0f) + 10.0f;
             aMagnetItem->mDestOffsetY = RandRangeFloat(-10.0f, 10.0f);
             aMagnetItem->mItemType = MagnetItemType::MAGNET_ITEM_LADDER_PLACED;
@@ -2710,11 +2710,11 @@ static bool CanAttractCoin(const Pickup& coin, std::int64_t visualNowNs)
 bool Plant::HasGoldMagnetTarget(std::int64_t visualNowNs) const
 {
     Pickup* coin = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < mBoard->mPickups.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
     {
-        if (!mBoard->mPickups.IsAllocated(poolSlot))
+        if (!BoardState::pickups.IsAllocated(poolSlot))
             continue;
-        coin = &mBoard->mPickups[poolSlot];
+        coin = &BoardState::pickups[poolSlot];
         if (CanAttractCoin(*coin, visualNowNs))
             return true;
     }
@@ -2742,11 +2742,11 @@ void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNo
     };
     std::array<Candidate, MAX_MAGNET_ITEMS> nearest;
     unsigned count = 0;
-    auto& pickups = mBoard->mPickups;
+    auto& pickups = BoardState::pickups;
     Pickup* coin = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < mBoard->mPickups.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
     {
-        if (!mBoard->mPickups.IsAllocated(poolSlot))
+        if (!BoardState::pickups.IsAllocated(poolSlot))
             continue;
         coin = &pickups[poolSlot];
         if (!CanAttractCoin(*coin, visualNowNs))
@@ -2804,11 +2804,11 @@ void Plant::GoldMagnetFindTargets(std::int64_t ownerNowNs, std::int64_t visualNo
 bool Plant::IsAGoldMagnetAboutToSuck(std::int64_t ownerNowNs)
 {
     Plant* aPlant = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < mBoard->mPlants.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
     {
-        if (!mBoard->mPlants.IsAllocated(poolSlot))
+        if (!BoardState::plants.IsAllocated(poolSlot))
             continue;
-        aPlant = &mBoard->mPlants[poolSlot];
+        aPlant = &BoardState::plants[poolSlot];
         if (mBoard->IsPlantDeadAt(poolSlot)) continue;
         if (aPlant->mSeedType == SEED_GOLD_MAGNET && aPlant->mState == STATE_MAGNETSHROOM_SUCKING && !aPlant->NotOnGround())
         {
@@ -2947,7 +2947,7 @@ void Plant::Squish(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64
     GridItem* aLadder = mBoard->GetLadderAt(mPlantCol, mRow);
     if (aLadder)
     {
-        mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(aLadder));
+        mBoard->FreeGridItem(BoardState::gridItems.IndexOf(aLadder));
     }
 
     if (mApp->IsIZombieLevel())
@@ -3404,7 +3404,7 @@ void Plant::UpdateReanimColor(std::int64_t ownerNowNs, const PlantHighlight* hig
     bool isOnGlove = false;
     if (selection.glovePlantID != PLANTID_NULL)
     {
-        const Plant* plant = mBoard->mPlants.DataArrayTryToGet(selection.glovePlantID);
+        const Plant* plant = BoardState::plants.DataArrayTryToGet(selection.glovePlantID);
         isOnGlove = plant && plant->mPlantCol == mPlantCol && plant->mRow == mRow;
     }
 
@@ -4815,7 +4815,7 @@ void Plant::MouseDown(int x, int y, int theClickCount)
         mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_COBCANNON_TARGET;
         mBoard->mCursorObject->mSeedBankIndex = -1;
         mBoard->mCursorObject->mPickupID = PickupID::PICKUPID_NULL;
-        mBoard->mCursorObject->mCobCannonPlantID = (PlantID)mBoard->mPlants.DataArrayGetID(this);
+        mBoard->mCursorObject->mCobCannonPlantID = (PlantID)BoardState::plants.DataArrayGetID(this);
         mBoard->mCobCannonCursorEndTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 300'000'000LL;
         mBoard->mCobCannonMouseX = x;
         mBoard->mCobCannonMouseY = y;
@@ -4826,11 +4826,11 @@ void Plant::MouseDown(int x, int y, int theClickCount)
 void Plant::IceZombies(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
 	Zombie* aZombie = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < mBoard->mZombies.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
     {
-        if (!mBoard->mZombies.IsAllocated(poolSlot))
+        if (!BoardState::zombies.IsAllocated(poolSlot))
             continue;
-        aZombie = &mBoard->mZombies[poolSlot];
+        aZombie = &BoardState::zombies[poolSlot];
         if (mBoard->IsZombieDeadAt(poolSlot)) continue;
         if (!aZombie->mMindControlled)
             aZombie->HitIceTrap(ownerNowNs, visualNowNs, animationNowNs);
@@ -4868,11 +4868,11 @@ void Plant::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int6
     }
 
     GridItem* aGridItem = nullptr;
-    for (unsigned gridSlot = 0; gridSlot < mBoard->mGridItems.AllocationEnd(); ++gridSlot)
+    for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
     {
-        if (!mBoard->mGridItems.IsAllocated(gridSlot))
+        if (!BoardState::gridItems.IsAllocated(gridSlot))
             continue;
-        aGridItem = &mBoard->mGridItems[gridSlot];
+        aGridItem = &BoardState::gridItems[gridSlot];
         if (aGridItem->mGridY == theRow && aGridItem->mGridItemType == GridItemType::GRIDITEM_LADDER)
         {
             mBoard->FreeGridItem(gridSlot);
@@ -4891,11 +4891,11 @@ void Plant::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int6
 void Plant::BlowAwayFliers()
 {
     Zombie* zombie = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < mBoard->mZombies.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
     {
-        if (!mBoard->mZombies.IsAllocated(poolSlot))
+        if (!BoardState::zombies.IsAllocated(poolSlot))
             continue;
-        zombie = &mBoard->mZombies[poolSlot];
+        zombie = &BoardState::zombies[poolSlot];
         if (mBoard->IsZombieDeadAt(poolSlot)) continue;
         if (zombie->CanBeBlownAway() && !zombie->IsDeadOrDying())
             zombie->mBlowingAway = true;
@@ -5510,7 +5510,7 @@ Zombie* Plant::QueryTargetZombie(int theRow, PlantWeapon thePlantWeapon)
         {
             for (const auto poolSlot : rowSlots)
             {
-                auto& target = mBoard->mZombies[poolSlot];
+                auto& target = BoardState::zombies[poolSlot];
                 if (flyingOnly && !target.IsFlying())
                     continue;
                 if (!target.MayOverlapX(aAttackRect.mX, rightLimit))
@@ -5555,7 +5555,7 @@ Zombie* Plant::QueryTargetZombie(int theRow, PlantWeapon thePlantWeapon)
         {
             if (next == slots.size())
                 break;
-            aZombie = &mBoard->mZombies[slots[next++]];
+            aZombie = &BoardState::zombies[slots[next++]];
         }
         else if (aRowSegmentScan || aGloomScan)
         {
@@ -5567,12 +5567,12 @@ Zombie* Plant::QueryTargetZombie(int theRow, PlantWeapon thePlantWeapon)
         }
         else
         {
-            if (next >= mBoard->mZombies.AllocationEnd())
+            if (next >= BoardState::zombies.AllocationEnd())
                 break;
             const auto slot = next++;
-            if (!mBoard->mZombies.IsAllocated(slot))
+            if (!BoardState::zombies.IsAllocated(slot))
                 continue;
-            aZombie = &mBoard->mZombies[slot];
+            aZombie = &BoardState::zombies[slot];
             if (mBoard->IsZombieDeadAt(slot) || aZombie->mMindControlled)
                 continue;
         }
@@ -5700,7 +5700,7 @@ int Plant::DistanceToClosestZombie()
     // The indicator ignores bosses. A read-only pass can use slots directly.
     for (const auto poolSlot : mBoard->NormalZombieSlotsInRow(mRow))
     {
-        auto& target = mBoard->mZombies[poolSlot];
+        auto& target = BoardState::zombies[poolSlot];
         if (!target.EffectedByDamage(aDamageRangeFlags))
             continue;
         const int distance = -GetRectOverlap(aAttackRect, target.GetHorizontalZombieRect());
@@ -5720,7 +5720,7 @@ void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t 
     // 土豆雷复用同 ID 会被 CobCannonFire 强改状态卡出无敌土豆，且土豆
     // reanim 无 CobCannon_cob 轨道导致越界写）。
     if (mIsOnBoard && mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_COBCANNON_TARGET &&
-        mBoard->mCursorObject->mCobCannonPlantID == (PlantID)mBoard->mPlants.DataArrayGetID(this))
+        mBoard->mCursorObject->mCobCannonPlantID == (PlantID)BoardState::plants.DataArrayGetID(this))
     {
         mBoard->ClearCursor();
     }
@@ -5736,7 +5736,7 @@ void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t 
         }
     }
 
-    if (!IsDead() && mIsOnBoard && mBoard->mUpgradePricesValid)
+    if (!IsDead() && mIsOnBoard && BoardState::upgradePricesValid)
         mBoard->AdjustUpgradePrices(mSeedType, -Board::kUpgradePriceStep);
     if (mBoard)
         mBoard->RetirePlant(*this);
@@ -5749,7 +5749,7 @@ void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t 
         GridItem* aLadder = mBoard->GetLadderAt(mPlantCol, mRow);
         if (aLadder)
         {
-            mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(aLadder));
+            mBoard->FreeGridItem(BoardState::gridItems.IndexOf(aLadder));
         }
     }
 

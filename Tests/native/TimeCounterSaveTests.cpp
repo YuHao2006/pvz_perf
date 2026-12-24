@@ -26,6 +26,11 @@
 #include <vector>
 
 #include "Lawn/System/SaveRecordMapping.h"
+// The standalone target links the wire codec without the game widget.
+Plant::MagnetPool BoardState::magnetItems;
+std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> BoardState::zomBossStates;
+ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> BoardState::giftPlants;
+
 using namespace SaveRecordMapping;
 
 // The standalone wire fixture has no application singleton.

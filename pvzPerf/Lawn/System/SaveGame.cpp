@@ -176,11 +176,11 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
                 assign(animation->Tracks()[i].mAttachmentID, animation->mStartTimeNs + animation->mFrameAgeNs);
     }
     Zombie* zombie = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < board.mZombies.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
     {
-        if (!board.mZombies.IsAllocated(poolSlot))
+        if (!BoardState::zombies.IsAllocated(poolSlot))
             continue;
-        zombie = &board.mZombies[poolSlot];
+        zombie = &BoardState::zombies[poolSlot];
         assign(zombie->mAttachmentID, zombie->mFromWave == Zombie::ZOMBIE_WAVE_CUTSCENE ||
             zombie->mFromWave == Zombie::ZOMBIE_WAVE_UI ? visual : battle);
     }
@@ -1073,7 +1073,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         SyncWaves(theContext, *theBoard);
         if (theContext.mFailed) return;
         const auto particleTimes = theContext.mReading ? std::vector<std::int64_t>{} : ParticleSampleTimes(*theBoard);
-		SyncDat64DataArray(theContext, theBoard->mZombies, theBoard);
+		SyncDat64DataArray(theContext, BoardState::zombies, theBoard);
         // Release old owners before replacing either child pool. New IDs
         // may reuse both the slot and the generation of the previous board.
         if (theContext.mFailed) return;
@@ -1082,7 +1082,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
             theBoard->ClearPlantPool();
             theBoard->ClearPickups();
         }
-        auto& magnets = theBoard->mMagnetItems;
+        auto& magnets = BoardState::magnetItems;
         if (theContext.mReading)
         {
             if (!ReadMagnetBlock(ReadPoolBlock(theContext), nullptr, &magnets))
@@ -1094,11 +1094,11 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
         else
         {
             MagnetHeads heads{};
-            for (unsigned slot = 0; slot < theBoard->mPlants.AllocationEnd(); ++slot)
+            for (unsigned slot = 0; slot < BoardState::plants.AllocationEnd(); ++slot)
             {
-                if (!theBoard->mPlants.IsAllocated(slot))
+                if (!BoardState::plants.IsAllocated(slot))
                     continue;
-                const auto& plant = theBoard->mPlants[slot];
+                const auto& plant = BoardState::plants[slot];
                 const auto count = Plant::MagnetItemCount(plant.mSeedType);
                 if (!count || plant.mMagnet.runID == magnets.InvalidID)
                     continue;
@@ -1114,29 +1114,29 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
             if (theContext.mFailed) return;
             WriteMagnetBlock(magnets, heads, block);
         }
-        SyncDat64DataArray(theContext, theBoard->mPlants, theBoard);
+        SyncDat64DataArray(theContext, BoardState::plants, theBoard);
         OrderedSlotIndex<GARDEN_GIFT_CAPACITY> giftSlots;
         if (!theContext.mReading)
         {
-            for (unsigned slot = 0; slot < theBoard->mPickups.AllocationEnd(); ++slot)
+            for (unsigned slot = 0; slot < BoardState::pickups.AllocationEnd(); ++slot)
             {
-                if (!theBoard->mPickups.IsAllocated(slot))
+                if (!BoardState::pickups.IsAllocated(slot))
                     continue;
-                const auto& pickup = theBoard->mPickups[slot];
+                const auto& pickup = BoardState::pickups[slot];
                 if (Pickup::HasGift(pickup.mType))
                     giftSlots.set(pickup.mGiftID, true);
             }
-            if (giftSlots.size() != theBoard->mGiftPlants.Size())
+            if (giftSlots.size() != BoardState::giftPlants.Size())
             {
                 theContext.mFailed = true;
                 return;
             }
         }
-        SyncDat64DataArray(theContext, theBoard->mGiftPlants);
-		SyncDat64DataArray(theContext, theBoard->mProjectiles);
-		SyncDat64DataArray(theContext, theBoard->mPickups, theBoard, pickupKeys);
-		SyncDat64DataArray(theContext, theBoard->mLawnMowers);
-		SyncDat64DataArray(theContext, theBoard->mGridItems, theBoard);
+        SyncDat64DataArray(theContext, BoardState::giftPlants);
+		SyncDat64DataArray(theContext, BoardState::projectiles);
+		SyncDat64DataArray(theContext, BoardState::pickups, theBoard, pickupKeys);
+		SyncDat64DataArray(theContext, BoardState::lawnMowers);
+		SyncDat64DataArray(theContext, BoardState::gridItems, theBoard);
         if (theContext.mFailed) return;
         auto& holder = *theBoard->mApp->mEffectSystem->mParticleHolder;
         if (theContext.mReading)
@@ -1164,7 +1164,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 		}
 		SyncDat64DataArray(theContext, animations.SaveSlots(), theBoard);
 		SyncDat64DataArray(theContext, theBoard->mApp->mEffectSystem->mAttachmentHolder->mAttachments, nullptr, theBoard->mApp->mEffectSystem->mAttachmentHolder->mAttachmentSlots);
-        for (auto& boss : theBoard->mZomBossStates)
+        for (auto& boss : BoardState::zomBossStates)
             if (boss.boardSlotInUse)
                 SyncDat64Object(theContext, boss);
 	}
@@ -1266,54 +1266,54 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 {
 	{
 		Plant* aPlant = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < theBoard->mPlants.AllocationEnd(); ++poolSlot)
+		for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
 		{
-			if (!theBoard->mPlants.IsAllocated(poolSlot))
+			if (!BoardState::plants.IsAllocated(poolSlot))
 				continue;
-			aPlant = &theBoard->mPlants[poolSlot];
+			aPlant = &BoardState::plants[poolSlot];
 			aPlant->mApp = theBoard->mApp;
 			aPlant->mBoard = theBoard;
 		}
 	}
 	{
 		Zombie* aZombie = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < theBoard->mZombies.AllocationEnd(); ++poolSlot)
+		for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
 		{
-			if (!theBoard->mZombies.IsAllocated(poolSlot))
+			if (!BoardState::zombies.IsAllocated(poolSlot))
 				continue;
-			aZombie = &theBoard->mZombies[poolSlot];
+			aZombie = &BoardState::zombies[poolSlot];
 			aZombie->mApp = theBoard->mApp;
 			aZombie->mBoard = theBoard;
 		}
 	}
 	{
 		Projectile* aProjectile = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < theBoard->mProjectiles.AllocationEnd(); ++poolSlot)
+		for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)
 		{
-			if (!theBoard->mProjectiles.IsAllocated(poolSlot))
+			if (!BoardState::projectiles.IsAllocated(poolSlot))
 				continue;
-			aProjectile = &theBoard->mProjectiles[poolSlot];
+			aProjectile = &BoardState::projectiles[poolSlot];
 			aProjectile->mApp = theBoard->mApp;
 			aProjectile->mBoard = theBoard;
 		}
 	}
 	{
 		Pickup* aPickup = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < theBoard->mPickups.AllocationEnd(); ++poolSlot)
+		for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
 		{
-			if (!theBoard->mPickups.IsAllocated(poolSlot))
+			if (!BoardState::pickups.IsAllocated(poolSlot))
 				continue;
-			aPickup = &theBoard->mPickups[poolSlot];
+			aPickup = &BoardState::pickups[poolSlot];
 			SaveClockProjection::Bind(*aPickup, theBoard->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 		}
 	}
 	{
 		LawnMower* aLawnMower = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < theBoard->mLawnMowers.AllocationEnd(); ++poolSlot)
+		for (unsigned poolSlot = 0; poolSlot < BoardState::lawnMowers.AllocationEnd(); ++poolSlot)
 		{
-			if (!theBoard->mLawnMowers.IsAllocated(poolSlot))
+			if (!BoardState::lawnMowers.IsAllocated(poolSlot))
 				continue;
-			aLawnMower = &theBoard->mLawnMowers[poolSlot];
+			aLawnMower = &BoardState::lawnMowers[poolSlot];
 			aLawnMower->mApp = theBoard->mApp;
 			aLawnMower->mBoard = theBoard;
 			SaveClockProjection::Bind(*aLawnMower);
@@ -1410,7 +1410,7 @@ bool ValidateDat64PoolHeaders(const LegacyByte* thePayload, size_t thePayloadSiz
     if (waveBytes > thePayloadSize - anOffset ||
         !ReadWaves({thePayload + anOffset, waveBytes}, waves, nullptr)) return false;
     anOffset += waveBytes;
-    if (!Check(theBoard.mZombies, DataArrayKind::Zombies)) return false;
+    if (!Check(BoardState::zombies, DataArrayKind::Zombies)) return false;
     const auto CheckBlock = [&](DataArrayKind kind, auto validate) {
         theFailedPool = kind;
         if (thePayloadSize - anOffset < 4) return false;
@@ -1423,9 +1423,9 @@ bool ValidateDat64PoolHeaders(const LegacyByte* thePayload, size_t thePayloadSiz
         return validate(bytes, &owners, nullptr);
     };
     return CheckBlock(DataArrayKind::MagnetItems, ReadMagnetBlock) &&
-        Check(theBoard.mPlants, DataArrayKind::Plants) && Check(theBoard.mGiftPlants, DataArrayKind::GiftPlants) &&
-        Check(theBoard.mProjectiles, DataArrayKind::Projectiles) && Check(theBoard.mPickups, DataArrayKind::Pickups) && !owners.outstanding &&
-        Check(theBoard.mLawnMowers, DataArrayKind::LawnMowers) && Check(theBoard.mGridItems, DataArrayKind::GridItems) &&
+        Check(BoardState::plants, DataArrayKind::Plants) && Check(BoardState::giftPlants, DataArrayKind::GiftPlants) &&
+        Check(BoardState::projectiles, DataArrayKind::Projectiles) && Check(BoardState::pickups, DataArrayKind::Pickups) && !owners.outstanding &&
+        Check(BoardState::lawnMowers, DataArrayKind::LawnMowers) && Check(BoardState::gridItems, DataArrayKind::GridItems) &&
         Check(effects.mParticleHolder->mParticles, DataArrayKind::Particles) &&
         CheckBlock(DataArrayKind::ParticleEmitters, ReadEmitterBlocks) &&
         Check(effects.mReanimationHolder->SaveSlots(), DataArrayKind::Reanimations) &&
@@ -1573,11 +1573,11 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
 	}
     // A save can predate the old next-tick appearance update. Never replay debris.
     Plant* plant = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < theBoard->mPlants.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
     {
-        if (!theBoard->mPlants.IsAllocated(poolSlot))
+        if (!BoardState::plants.IsAllocated(poolSlot))
             continue;
-        plant = &theBoard->mPlants[poolSlot];
+        plant = &BoardState::plants[poolSlot];
         if (theBoard->IsPlantDeadAt(poolSlot)) continue;
         if (plant->HasDamageAppearance())
             plant->SyncDamageAppearance(false);

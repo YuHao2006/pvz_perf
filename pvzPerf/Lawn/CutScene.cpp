@@ -1045,11 +1045,11 @@ void CutScene::CancelIntro()
 		if (mBoard->mLevel == 5)
 		{
 			Plant* aPlant = nullptr;
-			for (unsigned poolSlot = 0; poolSlot < mBoard->mPlants.AllocationEnd(); ++poolSlot)
+			for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
 			{
-				if (!mBoard->mPlants.IsAllocated(poolSlot))
+				if (!BoardState::plants.IsAllocated(poolSlot))
 					continue;
-				aPlant = &mBoard->mPlants[poolSlot];
+				aPlant = &BoardState::plants[poolSlot];
 				if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 				aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			}

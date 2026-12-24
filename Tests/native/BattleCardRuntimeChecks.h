@@ -108,12 +108,12 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                 require(b.TakeSunMoney(10040) && b.mSunMoney == -50 && !b.CanTakeSunMoney(1),
                         "Could not spend above the balance cap exactly once");
                 large->ScorePickup(*b.mApp, &b);
-                b.FreePickup(b.mPickups.IndexOf(large));
+                b.FreePickup(BoardState::pickups.IndexOf(large));
                 require(b.mSunMoney == 0 && b.AvailableSun() == 0, "Pending sun did not settle");
                 auto* smallSun = collectSun(PICKUP_SMALLSUN);
                 collectSun(PICKUP_SUN);
                 require(b.AvailableSun() == 40, "Wrong small or normal sun credit");
-                const auto smallSlot = b.mPickups.IndexOf(smallSun);
+                const auto smallSlot = BoardState::pickups.IndexOf(smallSun);
                 b.FreePickup(smallSlot);
                 b.FreePickup(smallSlot);
                 require(b.AvailableSun() == 25, "Cancelled sun credit was not removed exactly once");
@@ -173,11 +173,11 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                 require(animationOwners() == beforeLoad, "Load changed animation ownership");
                 std::filesystem::remove(save);
                 Pickup* pending = nullptr;
-                for (unsigned poolSlot = 0; poolSlot < b.mPickups.AllocationEnd(); ++poolSlot)
+                for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
                 {
-                    if (!b.mPickups.IsAllocated(poolSlot))
+                    if (!BoardState::pickups.IsAllocated(poolSlot))
                         continue;
-                    pending = &b.mPickups[poolSlot];
+                    pending = &BoardState::pickups[poolSlot];
                     if (pending->mIsBeingCollected && pending->IsSun())
                     {
                         pending->ScorePickup(*b.mApp, &b);

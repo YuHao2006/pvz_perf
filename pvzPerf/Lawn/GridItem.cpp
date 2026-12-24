@@ -631,7 +631,7 @@ Zombie* GridItem::RakeFindZombie(Board& board)
     // The rake ignores bosses and selects the earliest eligible pool slot.
     for (const auto poolSlot : board.NormalZombieSlotsInRow(mGridY))
     {
-        auto& zombie = board.mZombies[poolSlot];
+        auto& zombie = BoardState::zombies[poolSlot];
         if (!zombie.MayOverlapX(aRakeRect.mX, aRakeRect.mX + aRakeRect.mWidth) ||
             zombie.IsDeadOrDying() || zombie.IsBobsledTeamWithSled())
             continue;

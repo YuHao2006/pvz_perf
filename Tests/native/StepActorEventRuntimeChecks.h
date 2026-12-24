@@ -139,11 +139,11 @@ inline void CheckStepActorEvents(LawnApp& app)
             if(type==ZOMBIE_PEA_HEAD)zombie->UpdateZombiePeaHead(1'100'000'000);
             else zombie->UpdateZombieGatlingHead(1'100'000'000);
             int shots=0;Projectile* projectile=nullptr;
-            for (unsigned poolSlot = 0; poolSlot < board.mProjectiles.AllocationEnd(); ++poolSlot)
+            for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)
             {
-                if (!board.mProjectiles.IsAllocated(poolSlot))
+                if (!BoardState::projectiles.IsAllocated(poolSlot))
                     continue;
-                projectile = &board.mProjectiles[poolSlot];
+                projectile = &BoardState::projectiles[poolSlot];
                 ++shots;
             }
             require(shots==(type==ZOMBIE_PEA_HEAD?1:4),

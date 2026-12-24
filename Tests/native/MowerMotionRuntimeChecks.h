@@ -188,10 +188,10 @@ inline void Brain(LawnApp& app, Board& board)
     board.mTutorialState = TutorialState::TUTORIAL_OFF;
     board.mHelpDisplayed[AdviceType::ADVICE_ZOMBIQUARIUM_COLLECT_SUN] = true;
     // ZombiquariumUpdate only checks this pool's count; no zombie update is run.
-    board.mZombies.DataArrayAlloc();
+    BoardState::zombies.DataArrayAlloc();
     const auto run = [&](int frequency) {
         auto* brain = board.AddGridItem(GridItemType::GRIDITEM_BRAIN, 0, 0);
-        const auto brainSlot = board.mGridItems.IndexOf(brain);
+        const auto brainSlot = BoardState::gridItems.IndexOf(brain);
         brain->mPosY = -100.125f;
         Schedule(frequency, 1'234'567'891, [&] { board.mChallenge->ZombiquariumUpdate(); });
         const auto first = Bits(brain->mPosY);
@@ -200,7 +200,7 @@ inline void Brain(LawnApp& app, Board& board)
         const auto second = Bits(brain->mPosY);
         brain->mPosY = 499.9375f;
         Schedule(frequency, 5'000'000, [&] { board.mChallenge->ZombiquariumUpdate(); });
-        Require(!board.mGridItems.IsAllocated(brainSlot), "Zombiquarium brain did not expire at the bottom");
+        Require(!BoardState::gridItems.IsAllocated(brainSlot), "Zombiquarium brain did not expire at the bottom");
         board.ClearGridItems();
         return std::array{first, second};
     };

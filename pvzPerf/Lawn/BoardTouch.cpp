@@ -92,11 +92,11 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
     TouchCollection result;
     if (!Interactive(board)) return result;
     Pickup* pickup = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < board.mPickups.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
     {
-        if (!board.mPickups.IsAllocated(poolSlot))
+        if (!BoardState::pickups.IsAllocated(poolSlot))
             continue;
-        pickup = &board.mPickups[poolSlot];
+        pickup = &BoardState::pickups[poolSlot];
         if (pickup->TouchHitTest(*board.mApp, &board, fromX, fromY, toX, toY))
         {
             const bool award = pickup->IsLevelAward();
@@ -197,7 +197,7 @@ Plant* ReadyCannonAt(Board& board, int x, int y)
 
 bool CannonClaimed(Board& board, Plant& cannon)
 {
-    const auto id = static_cast<PlantID>(board.mPlants.DataArrayGetID(&cannon));
+    const auto id = static_cast<PlantID>(BoardState::plants.DataArrayGetID(&cannon));
     const auto& mouse = *board.mTouchState->mouseCursor;
     if (mouse.mCursorType == CURSOR_TYPE_COBCANNON_TARGET && mouse.mCobCannonPlantID == id)
         return true;
@@ -218,7 +218,7 @@ void ValidateSelection(Board& board)
     else if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE ||
         cursor.mCursorType == CURSOR_TYPE_COBCANNON_TARGET)
     {
-        const auto* plant = board.mPlants.DataArrayTryToGet(cursor.mCursorType ==
+        const auto* plant = BoardState::plants.DataArrayTryToGet(cursor.mCursorType ==
             CURSOR_TYPE_PLANT_FROM_GLOVE ? cursor.mGlovePlantID : cursor.mCobCannonPlantID);
         if (!plant || plant->IsDead() || (cursor.mCursorType == CURSOR_TYPE_COBCANNON_TARGET &&
             plant->mState != STATE_COBCANNON_READY)) board.ClearCursor();
@@ -466,7 +466,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
             }
             else if (fieldCard)
             {
-                const auto id = static_cast<PickupID>(mPickups.IndexOf(fieldCard));
+                const auto id = static_cast<PickupID>(BoardState::pickups.IndexOf(fieldCard));
                 contact.toggleSelectionOnRelease = mCursorObject->mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP &&
                     mCursorObject->mPickupID == id;
                 if (fieldCard->mIsBeingCollected && !contact.toggleSelectionOnRelease)

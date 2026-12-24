@@ -254,7 +254,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 payload(id);
                 if constexpr (Reading)
                 {
-                    auto* pool = board ? &board->mMagnetItems : detachedMagnets;
+                    auto* pool = board ? &BoardState::magnetItems : detachedMagnets;
                     if (!pool) throw std::runtime_error("Missing magnet pool");
                     auto slot = Plant::MagnetPool::InvalidID;
                     if (id != UINT32_MAX)
@@ -318,7 +318,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 payload(giftID);
                 if constexpr (Reading)
                 {
-                    if (!board || !board->mGiftPlants.IsAllocated(giftID))
+                    if (!board || !BoardState::giftPlants.IsAllocated(giftID))
                         throw std::runtime_error("Invalid saved gift ID");
                     value.mGiftID = static_cast<std::uint16_t>(giftID);
                     value.mType = type;
@@ -397,7 +397,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             if (type < ZOMBIE_NORMAL || type >= NUM_ZOMBIE_TYPES) throw std::runtime_error("Invalid zombie type");
             if constexpr (Reading)
             {
-                value.ResetTypeState(type, board ? std::span<Zombie::ZomBossState>(board->mZomBossStates)
+                value.ResetTypeState(type, board ? std::span<Zombie::ZomBossState>(BoardState::zomBossStates)
                     : std::span<Zombie::ZomBossState>{});
                 value.mGrabbedByKelp = false;
                 value.mPendingAdditionalSpeedX = 0;

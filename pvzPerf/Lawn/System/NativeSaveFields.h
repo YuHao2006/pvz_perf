@@ -10,12 +10,6 @@ template<class T, class Fn> void VisitNativeSaveFields(Fn&& visit) {
 using Type = std::remove_cv_t<T>;
 if constexpr (std::is_same_v<Type, Board>) {
 visit(offsetof(Type, mApp), 192, 8, sizeof(Type::mApp));
-visit(offsetof(Type, mZombies), 200, 40, sizeof(Type::mZombies));
-visit(offsetof(Type, mPlants), 240, 40, sizeof(Type::mPlants));
-visit(offsetof(Type, mProjectiles), 280, 40, sizeof(Type::mProjectiles));
-visit(offsetof(Type, mPickups), 320, 40, sizeof(Type::mPickups));
-visit(offsetof(Type, mLawnMowers), 360, 40, sizeof(Type::mLawnMowers));
-visit(offsetof(Type, mGridItems), 400, 40, sizeof(Type::mGridItems));
 visit(offsetof(Type, mCursorObject), 440, 8, sizeof(Type::mCursorObject));
 visit(offsetof(Type, mCursorPreview), 448, 8, sizeof(Type::mCursorPreview));
 visit(offsetof(Type, mAdvice), 456, 8, sizeof(Type::mAdvice));

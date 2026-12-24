@@ -256,7 +256,7 @@ void Projectile::CheckPortals()
                 continue;
             if (auto* item = mBoard->OpenPortalAt(x, mRow, previous))
             {
-                const int slot = mBoard->mGridItems.IndexOf(item);
+                const int slot = BoardState::gridItems.IndexOf(item);
                 if (slot < next)
                 {
                     entrance = item;
@@ -337,13 +337,13 @@ Zombie* Projectile::FindCollisionTarget()
 	const bool charmed = DamageSide(mDamageRangeFlags) == ZombieSide::Charmed;
 	for (const auto slot : mBoard->ZombieSlotsInRow(mRow, charmed))
 	{
-		auto& zombie = mBoard->mZombies[slot];
+		auto& zombie = BoardState::zombies[slot];
 		if (zombie.MayOverlapX(aProjectileRect.mX, right))
 			consider(zombie);
 	}
 	for (const auto slot : mBoard->BossZombieSlots())
 	{
-		auto& boss = mBoard->mZombies[slot];
+		auto& boss = BoardState::zombies[slot];
 		if (boss.MayOverlapX(aProjectileRect.mX, right))
 			consider(boss);
 	}
@@ -551,9 +551,9 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 	{
 		for (int row = firstRow; row <= lastRow; ++row)
 			for (const auto slot : rows[row - firstRow])
-				apply(&mBoard->mZombies[slot]);
+				apply(&BoardState::zombies[slot]);
 		for (const auto slot : bosses)
-			apply(&mBoard->mZombies[slot]);
+			apply(&BoardState::zombies[slot]);
 	};
 
 	const int directDamage = GetProjectileDef().mDamage;

@@ -241,7 +241,7 @@ bool LawnMower::Update()
     // Mowers exclude bosses. Mowed slots are removed at the delete barrier.
     for (const auto poolSlot : mBoard->NormalZombieSlotsInRow(mRow))
     {
-        auto& zombie = mBoard->mZombies[poolSlot];
+        auto& zombie = BoardState::zombies[poolSlot];
         if (!zombie.MayOverlapX(aAttackRect.mX, aAttackRect.mX + aAttackRect.mWidth))
             continue;
         if (zombie.mZombiePhase != ZombiePhase::PHASE_ZOMBIE_MOWERED &&

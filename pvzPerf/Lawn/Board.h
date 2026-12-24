@@ -136,6 +136,33 @@ struct BungeeDropGrid
 	int								mGridArrayCount;
 };
 
+namespace BoardState
+{
+    extern std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> zomBossStates;
+    extern Plant::MagnetPool magnetItems;
+    extern ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> giftPlants;
+    extern DataArray<Plant, PLANT_POOL_CAPACITY> plants;
+    extern DataArray<Zombie, ZOMBIE_POOL_CAPACITY> zombies;
+    extern ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY> projectiles;
+    extern ObjectPool<Pickup, PICKUP_POOL_CAPACITY> pickups;
+    extern ObjectPool<GridItem, GRID_ITEM_POOL_CAPACITY> gridItems;
+    extern ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY> lawnMowers;
+    extern OrderedSlotIndex<PLANT_POOL_CAPACITY> retiredPlants;
+    extern OrderedSlotIndex<ZOMBIE_POOL_CAPACITY> retiredZombies;
+    extern std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> gridItemCellHeads;
+    extern std::array<std::int16_t, GRID_ITEM_POOL_CAPACITY> gridItemCellNext;
+    extern std::array<std::uint16_t, MAX_GRID_SIZE_Y> gridItemColumns;
+    extern std::uint16_t zombiesOnScreen;
+    extern int sunBeingCollected;
+    extern std::array<int, SEEDBANK_MAX> upgradePrices;
+    extern bool upgradePricesValid;
+    extern std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> pickupDrawSlots;
+
+    enum class ReleaseMode { Switch, Shutdown };
+    void Initialize(LawnApp& app);
+    void Release(LawnApp& app, ReleaseMode mode);
+}
+
 class Board : public Widget, public ButtonListener
 {
     template<typename Draw>
@@ -230,23 +257,19 @@ class Board : public Widget, public ButtonListener
     std::array<std::vector<ScreenForegroundDraw>, kScreenDrawPassCount> mScreenProjectileSlots;
     std::array<std::array<OrderedDrawCache<ScreenForegroundDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, kScreenDrawPassCount> mScreenForegroundDraws;
     std::array<unsigned, kScreenDrawPassCount> mScreenForegroundSources{};
-    std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mPickupDrawSlots;
-    // Runtime-only slots, released in ascending order before they can be reused.
-    OrderedSlotIndex<PLANT_POOL_CAPACITY> mRetiredPlants;
-    OrderedSlotIndex<ZOMBIE_POOL_CAPACITY> mRetiredZombies;
     void SetPickupDrawSlot(unsigned slot, bool present);
     void DetachFieldCard(unsigned slot);
     // Higher phases win, then higher slots. The predicate must not change draw order.
     Pickup* TopPickupMatching(auto matches)
     {
-        if (mPickups.Size() == 0)
+        if (BoardState::pickups.Size() == 0)
             return nullptr;
 
-        for (const auto& slots : mPickupDrawSlots | std::views::reverse)
+        for (const auto& slots : BoardState::pickupDrawSlots | std::views::reverse)
         {
             for (const auto poolSlot : slots | std::views::reverse)
             {
-                auto& pickup = mPickups[poolSlot];
+                auto& pickup = BoardState::pickups[poolSlot];
                 if (matches(pickup))
                     return &pickup;
             }
@@ -267,10 +290,6 @@ class Board : public Widget, public ButtonListener
     std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y> mLooseUmbrellas;
     std::vector<std::uint16_t> mPendingUmbrellaOverflow;
     std::vector<std::uint16_t> mRaisedArmorOverflow;
-    // Cell heads and links store pool slots directly. Empty and end are -1.
-    std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> mGridItemCellHeads{};
-    std::array<std::int16_t, GRID_ITEM_POOL_CAPACITY> mGridItemCellNext{};
-    std::array<std::uint16_t, MAX_GRID_SIZE_Y> mGridItemColumns{};
     void ResetGridItemIndexes();
     void UnregisterGridItem(unsigned slot);
     GridItem* FindGridItemInCell(GridItemType theType, int theGridX, int theGridY);
@@ -282,6 +301,9 @@ class Board : public Widget, public ButtonListener
     void AppendProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint16_t theSlot);
     void AppendProjectileShadowSlot(int theRow, std::uint16_t theSlot);
 
+    // ReadSaveRecord clears the entire tail beginning at mPaused.
+    bool mOwnsLevelState = false;
+
 public:
 	inline static bool sShownMoreSunTutorial = false;
     // Runtime-only ownership state; precedes the serialized tail at mPaused.
@@ -289,40 +311,23 @@ public:
     std::optional<BoardTouchState> mTouchState;
     bool mLandscapeHud = false;
     static constexpr int kUpgradePriceStep = 50;
-    bool mUpgradePricesValid = false;
-    // Derived from the combat pool. Rebuilt alongside the row index on load.
     static_assert(ZOMBIE_POOL_CAPACITY <= UINT16_MAX);
-    std::uint16_t mZombiesOnScreen = 0;
-    std::array<int, SEEDBANK_MAX> mUpgradePrices{};
-    // Spendable before arrival. Only the settled balance is displayed and capped.
-    int mSunBeingCollected = 0;
     // Fractional HUD motion only. Saves retain the whole meter width.
     static constexpr unsigned kMeterUnitsPerStep = 200'000'000;
     unsigned mProgressMeterRemainder = 0;
 	LawnApp*						mApp;													//+0x8C
-    // Owners are destroyed before the storage referenced by their type states.
-    std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> mZomBossStates{};
-    Plant::MagnetPool mMagnetItems;
-
-    ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> mGiftPlants;
-	DataArray<Zombie, ZOMBIE_POOL_CAPACITY>				mZombies;												//+0x90
-	DataArray<Plant, PLANT_POOL_CAPACITY>				mPlants;												//+0xAC
-	ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY>			mProjectiles;											//+0xC8
-	ObjectPool<Pickup, PICKUP_POOL_CAPACITY>					mPickups;													//+0xE4
-	ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY>			mLawnMowers;											//+0x100
-	ObjectPool<GridItem, GRID_ITEM_POOL_CAPACITY>				mGridItems;												//+0x11C
 
     // For slots from this board's pool or its live indexes. Stored references still use IDs.
     bool IsZombieDeadAt(unsigned slot) const noexcept
     {
-        TOD_ASSERT(mZombies.IsAllocated(slot));
-        return mRetiredZombies.contains(slot);
+        TOD_ASSERT(BoardState::zombies.IsAllocated(slot));
+        return BoardState::retiredZombies.contains(slot);
     }
 
     bool IsPlantDeadAt(unsigned slot) const noexcept
     {
-        TOD_ASSERT(mPlants.IsAllocated(slot));
-        return mRetiredPlants.contains(slot);
+        TOD_ASSERT(BoardState::plants.IsAllocated(slot));
+        return BoardState::retiredPlants.contains(slot);
     }
 
 	CursorObject*					mCursorObject = nullptr;											//+0x138
@@ -449,24 +454,19 @@ public:
 	// SaveRecordMapping pins the persistent members to the versioned wire ABI;
 	// native padding and transient timer crossing state never enter a save.
 
-public:
 private:
+    friend void BoardState::Initialize(LawnApp& app);
     Board();
     void InitializeLevel(LawnApp& app);
+    void ReleaseLevelState();
 
 public:
-    enum class ReleaseMode { Switch, Shutdown };
-    static void Initialize(LawnApp& app);
-    static void Release(LawnApp& app, ReleaseMode mode);
-    static void* operator new(std::size_t size);
-    static void operator delete(void* storage) noexcept;
-
     explicit Board(LawnApp* theApp);
     ~Board() override;
 
 	void							DisposeBoard();
-	int CountSunBeingCollected() const { return mSunBeingCollected; }
-	int AvailableSun() const { return mSunMoney + mSunBeingCollected; }
+	int CountSunBeingCollected() const { return BoardState::sunBeingCollected; }
+	int AvailableSun() const { return mSunMoney + BoardState::sunBeingCollected; }
 	void							DrawGameObjects(Graphics* g);
 	void							ClearCursor();
 	[[nodiscard]] /*inline*/ bool					AreEnemyZombiesOnScreen();
@@ -631,7 +631,7 @@ public:
 		{
 			const unsigned slot = cursor.slots[cursor.primary++];
 			cursor.nextSlot = slot + 1;
-			zombie = &mZombies[slot];
+			zombie = &BoardState::zombies[slot];
 			return true;
 		}
 		return ResumeZombieRowRange(first, last, cursor, zombie, side);
@@ -774,7 +774,7 @@ public:
 	void							DoPlantingEffects(int theGridX, int theGridY, Plant* thePlant);
 	bool							IsFinalSurvivalStage();
 	void							SurvivalSaveScore();
-	int								CountZombiesOnScreen() const { return mZombiesOnScreen; }
+	int								CountZombiesOnScreen() const { return BoardState::zombiesOnScreen; }
 	void                            ExcludeFromScreenCount(Zombie& zombie);
 	int								GetLiveGargantuarCount(); // @Patoke: implemented
 	/*inline*/ int					GetNumWavesPerSurvivalStage();
@@ -807,7 +807,7 @@ public:
 	GridItem*						GetGridItemAt(GridItemType theGridItemType, int theGridX, int theGridY);
     unsigned OccupiedGridItemColumns(int row) const
     {
-        return static_cast<unsigned>(row) < MAX_GRID_SIZE_Y ? mGridItemColumns[row] : 0;
+        return static_cast<unsigned>(row) < MAX_GRID_SIZE_Y ? BoardState::gridItemColumns[row] : 0;
     }
     GridItem* OpenPortalAt(int col, int row, int afterSlot = -1);
     GridItem*                       GridItemAtSlot(unsigned slot);
@@ -920,14 +920,14 @@ public:
 
 inline bool Plant::IsDead() const
 {
-    if (!mBoard || !mBoard->mRetiredPlants.size()) return false;
-    const auto slot = mBoard->mPlants.TryIndexOf(this);
+    if (!mBoard || !BoardState::retiredPlants.size()) return false;
+    const auto slot = BoardState::plants.TryIndexOf(this);
     return slot && mBoard->IsPlantDeadAt(*slot);
 }
 
 inline bool Zombie::IsDead() const
 {
-    if (!mBoard || !mBoard->mRetiredZombies.size()) return false;
-    const auto slot = mBoard->mZombies.TryIndexOf(this);
+    if (!mBoard || !BoardState::retiredZombies.size()) return false;
+    const auto slot = BoardState::zombies.TryIndexOf(this);
     return slot && mBoard->IsZombieDeadAt(*slot);
 }

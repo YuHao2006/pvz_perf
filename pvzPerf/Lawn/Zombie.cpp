@@ -1167,7 +1167,7 @@ void Zombie::BungeeStealTarget(std::int64_t ownerNowNs)
 
         if (aPlant->mSeedType != SeedType::SEED_COBCANNON && aPlant->mSeedType != SeedType::SEED_GRAVEBUSTER)
         {
-            mBungee.mTargetPlantID = (PlantID)mBoard->mPlants.DataArrayGetID(aPlant);
+            mBungee.mTargetPlantID = (PlantID)BoardState::plants.DataArrayGetID(aPlant);
             aPlant->mOnBungeeState = PlantOnBungeeState::GETTING_GRABBED_BY_BUNGEE;
             mBungee.mBungeeDrawPhase = BungeeDrawPhase::CarryingPlant;
         }
@@ -1179,17 +1179,17 @@ void Zombie::BungeeLiftTarget(std::int64_t ownerNowNs)
 {
     PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_bungi::anim_raise, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 36.0f);
 
-    Plant* aPlant = mBoard->mPlants.DataArrayTryToGet((unsigned int)mBungee.mTargetPlantID);
+    Plant* aPlant = BoardState::plants.DataArrayTryToGet((unsigned int)mBungee.mTargetPlantID);
     if (aPlant == nullptr)
         return;
 
 #ifdef DO_FIX_BUGS
     Zombie* aZombie = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < mBoard->mZombies.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
     {
-        if (!mBoard->mZombies.IsAllocated(poolSlot))
+        if (!BoardState::zombies.IsAllocated(poolSlot))
             continue;
-        aZombie = &mBoard->mZombies[poolSlot];
+        aZombie = &BoardState::zombies[poolSlot];
         if (mBoard->IsZombieDeadAt(poolSlot)) continue;
         if (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE && aZombie != this && aZombie->mBungee.mTargetPlantID == mBungee.mTargetPlantID)
         {
@@ -2478,11 +2478,11 @@ void Zombie::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
     }
 
     GridItem* aGridItem = nullptr;
-    for (unsigned gridSlot = 0; gridSlot < mBoard->mGridItems.AllocationEnd(); ++gridSlot)
+    for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
     {
-        if (!mBoard->mGridItems.IsAllocated(gridSlot))
+        if (!BoardState::gridItems.IsAllocated(gridSlot))
             continue;
-        aGridItem = &mBoard->mGridItems[gridSlot];
+        aGridItem = &BoardState::gridItems[gridSlot];
         if (aGridItem->mGridY == theRow && aGridItem->mGridItemType == GridItemType::GRIDITEM_LADDER)
         {
             mBoard->FreeGridItem(gridSlot);
@@ -3260,11 +3260,11 @@ bool Zombie::ZombiquariumFindClosestBrain(std::int64_t ownerNowNs)
     GridItem* aBrainClosest = nullptr;
     float aDistanceClosest = 0.0f;
     GridItem* aGridItem = nullptr;
-    for (unsigned gridSlot = 0; gridSlot < mBoard->mGridItems.AllocationEnd(); ++gridSlot)
+    for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
     {
-        if (!mBoard->mGridItems.IsAllocated(gridSlot))
+        if (!BoardState::gridItems.IsAllocated(gridSlot))
             continue;
-        aGridItem = &mBoard->mGridItems[gridSlot];
+        aGridItem = &BoardState::gridItems[gridSlot];
         if (aGridItem->mGridItemType == GridItemType::GRIDITEM_BRAIN &&
             ownerNowNs - aGridItem->mStateStartTimeNs >= 150'000'000)
         {
@@ -3281,7 +3281,7 @@ bool Zombie::ZombiquariumFindClosestBrain(std::int64_t ownerNowNs)
     {
         if (aDistanceClosest < 50.0f)
         {
-            mBoard->FreeGridItem(mBoard->mGridItems.IndexOf(aBrainClosest));
+            mBoard->FreeGridItem(BoardState::gridItems.IndexOf(aBrainClosest));
             mApp->PlayFoley(FoleyType::FOLEY_SLURP);
 
             mBodyHealth += 200;
@@ -4879,7 +4879,7 @@ void Zombie::UpdatePlaying(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
 
     TOD_ASSERT(mBodyHealth > 0 || mZombiePhase == ZombiePhase::PHASE_BOBSLED_CRASHING);
 
-    int aZombiesCount = mBoard->mZombies.Size();
+    int aZombiesCount = BoardState::zombies.Size();
     if (mGroanCounter.Crossed(ownerNowNs) && Rand(aZombiesCount) == 0 && mHasHead && mZombieType != ZombieType::ZOMBIE_BOSS && !mBoard->HasLevelAwardDropped())
     {
         float aPitch = 0.0f;
@@ -5688,7 +5688,7 @@ void Zombie::DrawBungeeReanim(std::int64_t ownerNowNs, Graphics* g)
     }
     else if (mBoard)
     {
-        Plant* aPlant = mBoard->mPlants.DataArrayTryToGet((unsigned int)mBungee.mTargetPlantID);
+        Plant* aPlant = BoardState::plants.DataArrayTryToGet((unsigned int)mBungee.mTargetPlantID);
         if (aPlant)
         {
             Graphics aPlantGraphics(*g);
@@ -6590,7 +6590,7 @@ Zombie* Zombie::FindBiteTargetInRow()
         {
             if (best && slot >= mBoard->ZombieSlotOf(best))
                 break;
-            auto& target = mBoard->mZombies[slot];
+            auto& target = BoardState::zombies[slot];
             if (canBite(target))
             {
                 best = &target;
@@ -7548,7 +7548,7 @@ void Zombie::BungeeDropPlant(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
 {
     if (mZombiePhase == ZombiePhase::PHASE_BUNGEE_GRABBING)
     {
-        Plant* aPlant = mBoard->mPlants.DataArrayTryToGet(mBungee.mTargetPlantID);
+        Plant* aPlant = BoardState::plants.DataArrayTryToGet(mBungee.mTargetPlantID);
         if (aPlant)
         {
             if (aPlant->mOnBungeeState == PlantOnBungeeState::GETTING_GRABBED_BY_BUNGEE)
@@ -7571,7 +7571,7 @@ void Zombie::BungeeDie(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
     if (!mBoard)
         return;
     BungeeDropPlant(ownerNowNs, visualNowNs, animationNowNs);
-    if (auto* plant = mBoard->mPlants.DataArrayTryToGet(static_cast<unsigned>(mBungee.mTargetPlantID)))
+    if (auto* plant = BoardState::plants.DataArrayTryToGet(static_cast<unsigned>(mBungee.mTargetPlantID)))
     {
         ++mBoard->mPlantsEaten;
         plant->Die(ownerNowNs, visualNowNs, animationNowNs);
@@ -7660,11 +7660,11 @@ void Zombie::StopZombieSound()
         if (mBoard)
         {
             Zombie* aZombie = nullptr;
-            for (unsigned poolSlot = 0; poolSlot < mBoard->mZombies.AllocationEnd(); ++poolSlot)
+            for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
             {
-                if (!mBoard->mZombies.IsAllocated(poolSlot))
+                if (!BoardState::zombies.IsAllocated(poolSlot))
                     continue;
-                aZombie = &mBoard->mZombies[poolSlot];
+                aZombie = &BoardState::zombies[poolSlot];
                 if (mBoard->IsZombieDeadAt(poolSlot)) continue;
                 if (aZombie->mHasHead && !aZombie->IsDeadOrDying() && aZombie->IsOnBoard() &&
                     (aZombie->mZombieType == ZombieType::ZOMBIE_DANCER || aZombie->mZombieType == ZombieType::ZOMBIE_BACKUP_DANCER))
@@ -10416,11 +10416,11 @@ void Zombie::UpdateBossFireball(std::int64_t ownerNowNs, std::int64_t visualNowN
     SquishAllInSquare(ownerNowNs, visualNowNs, animationNowNs, mBoard->PixelToGridX(aPosX + 75, aPosY), mBoss->mFireballRow, ZombieAttackType::ATTACKTYPE_DRIVE_OVER);
 
     LawnMower* aLawnMower = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < mBoard->mLawnMowers.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::lawnMowers.AllocationEnd(); ++poolSlot)
     {
-        if (!mBoard->mLawnMowers.IsAllocated(poolSlot))
+        if (!BoardState::lawnMowers.IsAllocated(poolSlot))
             continue;
-        aLawnMower = &mBoard->mLawnMowers[poolSlot];
+        aLawnMower = &BoardState::lawnMowers[poolSlot];
         if (aLawnMower->mMowerState != LawnMowerState::MOWER_SQUISHED && aLawnMower->mRow == mBoss->mFireballRow &&
             aLawnMower->mPosX > aPosX && aLawnMower->mPosX < aPosX + 50.0f)
         {
@@ -10746,11 +10746,11 @@ void Zombie::BossDie(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int
     mApp->mMusic->FadeOut(200);
 
     Zombie* aZombie = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < mBoard->mZombies.AllocationEnd(); ++poolSlot)
+    for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
     {
-        if (!mBoard->mZombies.IsAllocated(poolSlot))
+        if (!BoardState::zombies.IsAllocated(poolSlot))
             continue;
-        aZombie = &mBoard->mZombies[poolSlot];
+        aZombie = &BoardState::zombies[poolSlot];
         if (mBoard->IsZombieDeadAt(poolSlot)) continue;
         if (aZombie != this && !aZombie->IsDeadOrDying())
         {

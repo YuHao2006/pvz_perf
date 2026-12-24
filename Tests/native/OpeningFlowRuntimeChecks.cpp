@@ -140,12 +140,12 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
                     board.MouseDown(shovel.mX+shovel.mWidth/2,shovel.mY+shovel.mHeight/2,1);
                     if(board.mTutorialState==TUTORIAL_SHOVEL_DIG||board.mTutorialState==TUTORIAL_SHOVEL_KEEP_DIGGING) {
                         Plant* plant=nullptr;
-                        for (unsigned slot = 0; slot < board.mPlants.AllocationEnd(); ++slot)
+                        for (unsigned slot = 0; slot < BoardState::plants.AllocationEnd(); ++slot)
                         {
-                            if (!board.mPlants.IsAllocated(slot))
+                            if (!BoardState::plants.IsAllocated(slot))
                                 continue;
-                            if (board.mPlants[slot].IsDead()) continue;
-                            plant = &board.mPlants[slot];
+                            if (BoardState::plants[slot].IsDead()) continue;
+                            plant = &BoardState::plants[slot];
                             break;
                         }
                         Check(plant,"Shovel tutorial has no plant to dig");

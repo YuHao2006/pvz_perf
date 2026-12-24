@@ -465,11 +465,11 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
             timer.mApp = &app; timer.mBoard = &board;
             Require(timer.mShootingEndTimeNs == end,
                 "Attack deadline save projection lost activity or remaining time");
-            const auto count = board.mProjectiles.Size();
+            const auto count = BoardState::projectiles.Size();
             Sexy::ApplySimulationStep(16'666'667);
             board.mLevelTimeNs += Sexy::gUpdateIntervalNs;
             timer.UpdateShooting(board.mLevelTimeNs, board.mLevelTimeNs, board.mLevelTimeNs);
-            Require(board.mProjectiles.Size() == count,
+            Require(BoardState::projectiles.Size() == count,
                 "Reloading inactive or expired attack replayed its projectile");
         }
         std::cout << "PASS attack deadline persistence: inactive, future, exact-expiry, expired waiting, no replay\n";
@@ -542,7 +542,7 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
         bool mute;
         ~RestoreMute() { app.mMuteSoundsForCutscene = mute; }
     } restoreMute{app, oldMute};
-    auto* target = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
+    auto* target = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
     target->mZombieType = ZombieType::ZOMBIE_NORMAL;
     target->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     target->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -582,15 +582,15 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
             for (const auto id : {gloom.mBodyReanimID, gloom.HeadID(0), gloom.HeadID(1), gloom.HeadID(2)})
                 if (auto* animation = app.ReanimationTryToGet(id)) animation->PrepareTimeAt(now);
             const int health = target->mBodyHealth;
-            const auto projectiles = board.mProjectiles.Size();
+            const auto projectiles = BoardState::projectiles.Size();
             const auto due = gloom.mNextLaunchTimeNs;
             // UpdateShooter now owns interval consumption. Calling a separate
             // UpdateShooting here would dispatch the same interval twice.
             gloom.UpdateShooter(now, now, now);
-            if (isGloom ? target->mBodyHealth != health : board.mProjectiles.Size() != projectiles)
+            if (isGloom ? target->mBodyHealth != health : BoardState::projectiles.Size() != projectiles)
             {
                 Require(isGloom ? target->mBodyHealth == health - 20 :
-                    board.mProjectiles.Size() == projectiles + 1,
+                    BoardState::projectiles.Size() == projectiles + 1,
                     "Volley pulse changed its original damage or projectile count");
                 const auto age = board.mLevelTimeNs - volleyStart;
                 Require(hits < 4 && age >= pulseTicks[hits] * PlantLaunchClock::Tick &&
@@ -668,15 +668,15 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
             plant.UpdateShooter(now, now, now);
             if (due <= board.mLevelTimeNs)
             {
-                Require(board.mProjectiles.Size() == 1,
+                Require(BoardState::projectiles.Size() == 1,
                     "Repeater lost its first projectile when the second shot restarted its timer");
                 Require(shots == attacks * 2,
                     "Repeater lost or duplicated a projectile in its preceding attack pair");
                 ++attacks;
             }
-            if (board.mProjectiles.Size())
+            if (BoardState::projectiles.Size())
             {
-                Require(board.mProjectiles.Size() == 1,
+                Require(BoardState::projectiles.Size() == 1,
                     "Repeater emitted duplicate projectiles in one firing interval");
                 ++shots;
                 board.ClearProjectiles();
@@ -711,7 +711,7 @@ inline std::array<std::uint64_t, 8> Bowling(LawnApp& app, Board& board,
     board.mLevelTimeNs = 0;
     app.mEffectSystem->mReanimationHolder->mBattleTimeNs = 0;
     app.mEffectSystem->mReanimationHolder->mVisualTimeNs = 0;
-    auto* plant = board.mPlants.DataArrayTryToGet(board.mPlants.DataArrayAlloc());
+    auto* plant = BoardState::plants.DataArrayTryToGet(BoardState::plants.DataArrayAlloc());
     plant->mSeedType = seed;
     plant->mState = PlantState::STATE_BOWLING_UP;
     plant->mRow = 2;
@@ -771,7 +771,7 @@ inline void GiantBowlingImpact(LawnApp& app, Board& board)
     board.ClearZombiePool();
     board.RebuildZombieRowBucket();
     app.mEffectSystem->EffectSystemFreeAll();
-    auto* plant = board.mPlants.DataArrayTryToGet(board.mPlants.DataArrayAlloc());
+    auto* plant = BoardState::plants.DataArrayTryToGet(BoardState::plants.DataArrayAlloc());
     plant->mApp = &app;
     plant->mBoard = &board;
     plant->mSeedType = SeedType::SEED_GIANT_WALLNUT;
@@ -783,7 +783,7 @@ inline void GiantBowlingImpact(LawnApp& app, Board& board)
     plant->mWidth = plant->mHeight = 80;
     plant->mIsOnBoard = false;
     board.RebuildPlantCellBucket();
-    auto* zombie = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
+    auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
     zombie->mApp = &app;
     zombie->mBoard = &board;
     zombie->mZombieType = ZombieType::ZOMBIE_NORMAL;
@@ -1086,7 +1086,7 @@ inline void Projectiles(LawnApp& app, Board& board)
             movedRect.mX > initialRect.mX,
             "Production projectile collision rectangle did not follow motion");
 
-        auto* zombie = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
+        auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
         zombie->mZombieType = ZombieType::ZOMBIE_NORMAL;
         zombie->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
         zombie->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -1132,7 +1132,7 @@ inline void Projectiles(LawnApp& app, Board& board)
     board.ClearGridItems();
     board.ClearProjectiles();
     board.mLevelTimeNs = 0;
-    auto* homingTarget = board.mZombies.DataArrayTryToGet(board.mZombies.DataArrayAlloc());
+    auto* homingTarget = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
     homingTarget->mZombieType = ZombieType::ZOMBIE_NORMAL;
     homingTarget->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     homingTarget->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -1272,13 +1272,13 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
     plant.mPlantCol = 1;
     plant.mRow = 2;
     plant.mBodyReanimID = app.ReanimationGetID(magnet);
-    const auto ladderSlot = board.mGridItems.IndexOf(board.AddALadder(2, 2));
+    const auto ladderSlot = BoardState::gridItems.IndexOf(board.AddALadder(2, 2));
     const float ladderX = board.GridToPixelX(2, 2) + 25.0f;
     const float ladderY = board.GridToPixelY(2, 2) - 4.0f;
     Sexy::gUpdateIntervalNs = 0;
     plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
     const auto& item = plant.MagnetItems()[0];
-    Require(!board.mGridItems.IsAllocated(ladderSlot) && item.mItemType == MAGNET_ITEM_LADDER_PLACED &&
+    Require(!BoardState::gridItems.IsAllocated(ladderSlot) && item.mItemType == MAGNET_ITEM_LADDER_PLACED &&
         std::abs(item.mPosX - ladderX) < 0.0001f &&
         std::abs(item.mPosY + PlantDrawHeightOffset(static_cast<std::int64_t>(board.mLevelTimeNs), &board, &plant,
             plant.mSeedType, plant.mPlantCol, plant.mRow) - ladderY) < 0.0001f,
@@ -1427,7 +1427,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
         board.mLevelCoinsCollected = 0;
         profile.mCoins = 0;
         app.mGameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
-        auto* coin = board.PickupAtSlot(board.mPickups.Alloc());
+        auto* coin = board.PickupAtSlot(BoardState::pickups.Alloc());
         coin->mType = type;
         coin->mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
         coin->mIsBeingCollected = true;
@@ -1458,11 +1458,11 @@ inline void PickupMotion(LawnApp& app, Board& board)
                 const float dx = targetX - expectedX, dy = targetY - expectedY;
                 expectedX += (dx / 21.f) * static_cast<float>(double(ns) / 10'000'000);
                 expectedY += (dy / 21.f) * static_cast<float>(double(ns) / 10'000'000);
-                if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(board.mPickups.IndexOf(coin));
+                if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
                 Require(Bits(coin->mX) == Bits(expectedX) && Bits(coin->mY) == Bits(expectedY),
                     "Pickup did not accumulate its current nanosecond step");
             });
-            Require(board.mPickups.IsAllocated(board.mPickups.IndexOf(coin)), "Pickup completed before the original distance threshold");
+            Require(BoardState::pickups.IsAllocated(BoardState::pickups.IndexOf(coin)), "Pickup completed before the original distance threshold");
             return state(*coin);
         };
         for (const auto frequency : {1, 30, 60, 100, 144, 200, 240, 1000, 0})
@@ -1490,10 +1490,10 @@ inline void PickupMotion(LawnApp& app, Board& board)
         auto* coin = make(type);
         setStep(10'000'000);
         int updates = 0;
-        const auto coinSlot = board.mPickups.IndexOf(coin);
-        while (board.mPickups.IsAllocated(coinSlot) && updates < 200)
+        const auto coinSlot = BoardState::pickups.IndexOf(coin);
+        while (BoardState::pickups.IsAllocated(coinSlot) && updates < 200)
         {
-            if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(board.mPickups.IndexOf(coin));
+            if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
             ++updates;
         }
         Require(updates == (type == PickupType::PICKUP_SUN ? 82 : 73),
@@ -1503,11 +1503,11 @@ inline void PickupMotion(LawnApp& app, Board& board)
     }
     auto* coin = make(PickupType::PICKUP_GOLD);
     setStep(123'456'789);
-    if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(board.mPickups.IndexOf(coin));
+    if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
     const auto previousX = coin->mX, previousY = coin->mY;
     app.mGameMode = GameMode::GAMEMODE_LIMBO_ZEN_GARDEN;
     setStep(7'192'835);
-    if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(board.mPickups.IndexOf(coin));
+    if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
     const float expectedX = previousX + ((442.f - previousX) / 21.f) *
         static_cast<float>(double(7'192'835) / 10'000'000);
     const float expectedY = previousY + ((558.f - previousY) / 21.f) *
@@ -1518,8 +1518,8 @@ inline void PickupMotion(LawnApp& app, Board& board)
     coin->mDisappearStartTimeNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs+10'000'000;
     const auto untouched = state(*coin);
     setStep(0);
-    if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(board.mPickups.IndexOf(coin));
-    Require(board.mPickups.IsAllocated(board.mPickups.IndexOf(coin)) && state(*coin) == untouched,
+    if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
+    Require(BoardState::pickups.IsAllocated(BoardState::pickups.IndexOf(coin)) && state(*coin) == untouched,
         "Zero nanosecond step changed a historical pickup timer or coordinate");
     std::cerr << "PASS actual pickup discrete nanosecond steps / 1073 thresholds / native save continuation / destination changes\n";
 }

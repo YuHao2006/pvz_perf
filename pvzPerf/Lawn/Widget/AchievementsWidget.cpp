@@ -149,7 +149,7 @@ void AchievementsWidget::Draw(Graphics* g) {
 
 	for (int i = 0; i < MAX_ACHIEVEMENTS; i++) {
 		bool aHasAchievement;
-		if (mApp->mPlayerInfo) aHasAchievement = mApp->mPlayerInfo->mEarnedAchievements[i];
+		if (Lawn::playerInfo) aHasAchievement = Lawn::playerInfo->mEarnedAchievements[i];
 		else aHasAchievement = false;
 
 		int aCurrAchievementOff = 57 * int(i / 2);
@@ -294,21 +294,21 @@ void AchievementsWidget::TouchCanceled(const TouchEvent& event) {
 
 // GOTY @Patoke: 0x459670
 bool ReportAchievement::GiveAchievement(LawnApp* theApp, int theAchievement, bool theForceGive) {
-	if (!theApp || !theApp->mPlayerInfo ||
+	if (!theApp || !Lawn::playerInfo ||
 		theAchievement < 0 || theAchievement >= MAX_ACHIEVEMENTS)
 		return false;
 
-	if (theApp->mPlayerInfo->mEarnedAchievements[theAchievement])
+	if (Lawn::playerInfo->mEarnedAchievements[theAchievement])
 		return false;
 
-	theApp->mPlayerInfo->mEarnedAchievements[theAchievement] = true;
+	Lawn::playerInfo->mEarnedAchievements[theAchievement] = true;
 
 	// GOTY 1.2.0.1073 records menu-time reconciliation without trying to
 	// display board advice. Immediate in-level awards also mark the popup as
 	// shown so the award screen does not present the same achievement again.
 	if (!theForceGive || !theApp->mBoard)
 		return true;
-	theApp->mPlayerInfo->mShownAchievements[theAchievement] = true;
+	Lawn::playerInfo->mShownAchievements[theAchievement] = true;
 
 	std::string aAchievementName = gAchievementList[theAchievement].name;
 	aAchievementName.append(" Achievement!");
@@ -321,10 +321,10 @@ bool ReportAchievement::GiveAchievement(LawnApp* theApp, int theAchievement, boo
 
 // GOTY @Patoke: 0x44D5B0
 void ReportAchievement::AchievementInitForPlayer(GameSelector* theSelector) {
-	if (!theSelector->mApp || !theSelector->mApp->mPlayerInfo)
+	if (!theSelector->mApp || !Lawn::playerInfo)
 		return;
 
-	if (theSelector->mApp->HasFinishedAdventure()) {
+	if (Lawn::HasFinishedAdventure()) {
 		GiveAchievement(theSelector->mApp, AchievementId::HomeSecurity, true);
 	}
 
@@ -332,11 +332,11 @@ void ReportAchievement::AchievementInitForPlayer(GameSelector* theSelector) {
 		GiveAchievement(theSelector->mApp, AchievementId::NovelPeasPrize, true);
 	}
 
-	if (theSelector->mApp->CanSpawnYetis()) {
+	if (Lawn::CanSpawnYetis()) {
 		GiveAchievement(theSelector->mApp, AchievementId::Zombologist, true);
 	}
 
-	int aTreeSize = theSelector->mApp->mPlayerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM];  // 存档 v13 直下标
+	int aTreeSize = Lawn::playerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM];  // 存档 v13 直下标
 	if (aTreeSize >= 100) {
 		GiveAchievement(theSelector->mApp, AchievementId::ToweringWisdom, true);
 	}

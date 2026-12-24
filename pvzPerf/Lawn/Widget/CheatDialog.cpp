@@ -16,17 +16,17 @@ CheatDialog::CheatDialog(LawnApp* theApp) : LawnDialog(theApp, Dialogs::DIALOG_C
 	mLevelEditWidget->AddWidthCheckFont(FONT_BRIANNETOD12, 220);
 
 	SexyString aCheatStr;
-	if (mApp->mGameMode != GameMode::GAMEMODE_ADVENTURE)
+	if (Lawn::gameMode != GameMode::GAMEMODE_ADVENTURE)
 	{
-		aCheatStr = StrFormat(("C%d"), (int)mApp->mGameMode);
+		aCheatStr = StrFormat(("C%d"), (int)Lawn::gameMode);
 	}
-	else if (mApp->HasFinishedAdventure())
+	else if (Lawn::HasFinishedAdventure())
 	{
-		aCheatStr = StrFormat(("F%s"), mApp->GetStageString(mApp->mPlayerInfo->mLevel).c_str());
+		aCheatStr = StrFormat(("F%s"), mApp->GetStageString(Lawn::playerInfo->mLevel).c_str());
 	}
 	else
 	{
-		aCheatStr = mApp->GetStageString(mApp->mPlayerInfo->mLevel);
+		aCheatStr = mApp->GetStageString(Lawn::playerInfo->mLevel);
 	}
 	mLevelEditWidget->SetText(aCheatStr, true);
 
@@ -88,7 +88,7 @@ bool CheatDialog::ApplyCheat()
 	{
 		// c<行号> 走定义表行内字段换模式值（原版 index 直转型只在 v1 枚举序
 		// 下成立）。行号界内但行不存在的输入回落第 0 行。
-		mApp->mGameMode = GetChallengeDefinition(
+		Lawn::gameMode = GetChallengeDefinition(
 			ClampInt(aChallengeIndex, 0, NUM_CHALLENGE_MODES - 1)).mChallengeMode;
 		return true;
 	}
@@ -128,9 +128,9 @@ bool CheatDialog::ApplyCheat()
 		return false;
 	}
 
-	mApp->mGameMode = GameMode::GAMEMODE_ADVENTURE;
-	mApp->mPlayerInfo->mLevel = aLevel;
-	mApp->mPlayerInfo->mFinishedAdventure = aFinishedAdventure;
+	Lawn::gameMode = GameMode::GAMEMODE_ADVENTURE;
+	Lawn::playerInfo->mLevel = aLevel;
+	Lawn::playerInfo->mFinishedAdventure = aFinishedAdventure;
 	mApp->WriteCurrentUserConfig();
 	return true;
 }

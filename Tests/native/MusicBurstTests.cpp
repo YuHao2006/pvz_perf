@@ -30,8 +30,8 @@ public:
     Board* mBoard = nullptr;
     Sexy::MusicInterface* mMusicInterface = nullptr;
     std::int64_t mApplicationTimeNs = 0;
-    GameMode mGameMode = GameMode::GAMEMODE_ADVENTURE;
 };
+namespace Lawn { GameMode gameMode = GameMode::GAMEMODE_ADVENTURE; }
 static unsigned currentOrder = 48; // Decoder contract: low word order, high word raw row.
 namespace Sexy
 {

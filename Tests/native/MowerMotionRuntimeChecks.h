@@ -59,13 +59,13 @@ struct MowerFixture
         mower.mMowerType = type;
         mower.mMowerHeight = MowerHeight::MOWER_HEIGHT_LAND;
         mower.mChompEndTimeNs = chomp ? static_cast<std::int64_t>(board.mLevelTimeNs)+std::int64_t(chomp)*10'000'000 : 0;
-        auto* animation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), type == LawnMowerType::LAWNMOWER_POOL ?
+        auto* animation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), type == LawnMowerType::LAWNMOWER_POOL ?
             ReanimationType::REANIM_POOL_CLEANER : ReanimationType::REANIM_LAWNMOWER, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
-        animation->mReanimationHolder->InsertIndependent(app.ReanimationGetID(animation));
+        animation->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(animation));
         animation->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-        mower.mReanimID = app.ReanimationGetID(animation);
+        mower.mReanimID = Effects::ReanimationGetID(animation);
     }
-    ~MowerFixture() { app.RemoveReanimation(mower.mReanimID); }
+    ~MowerFixture() { Effects::RemoveReanimation(mower.mReanimID); }
 };
 
 inline void Travel(LawnApp& app, Board& board,
@@ -217,8 +217,8 @@ inline void Brain(LawnApp& app, Board& board)
 
 inline void Run(LawnApp& app, Board& board)
 {
-    const auto scene = app.mGameScene;
-    app.mGameScene = GameScenes::SCENE_PLAYING;
+    const auto scene = Lawn::gameScene;
+    Lawn::gameScene = GameScenes::SCENE_PLAYING;
     board.ClearZombiePool();
     board.RebuildZombieRowBucket();
     for (auto type : {LawnMowerType::LAWNMOWER_LAWN, LawnMowerType::LAWNMOWER_POOL,
@@ -234,7 +234,7 @@ inline void Run(LawnApp& app, Board& board)
     RepeatedChomp(app, board);
     PoolAltitude(app, board);
     Brain(app, board);
-    app.mGameScene = scene;
+    Lawn::gameScene = scene;
     std::cout << "PASS actual mower/brain motion: original 100Hz chomp samples, actual-step accumulation, "
         "repeated-collision resets, direct reposition, pool altitude boundaries and brain behavior; "
         "1/30/60/100/144/200/240/1000Hz/random\n";

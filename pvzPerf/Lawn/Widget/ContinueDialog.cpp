@@ -22,7 +22,7 @@ ContinueDialog::ContinueDialog(LawnApp* theApp) : LawnDialog(
 	gStr.DIALOG_BUTTON_CANCEL, 
 	Dialog::BUTTONS_FOOTER)
 {
-    if (theApp->IsAdventureMode())
+    if (Lawn::IsAdventureMode())
     {
         mDialogLines = ("Do you want to continue your current game or restart the level?");
         mContinueButton = MakeButton(ContinueDialog::ContinueDialog_Continue, this, gStr.CONTINUE_BUTTON);
@@ -99,9 +99,9 @@ void ContinueDialog::RemovedFromManager(WidgetManager* theWidgetManager)
 //0x4335D0
 void ContinueDialog::RestartLoopingSounds()
 {
-    if (mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_RAINING_SEEDS || mApp->IsStormyNightLevel())
+    if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_RAINING_SEEDS || Lawn::IsStormyNightLevel())
     {
-        mApp->PlayFoley(FoleyType::FOLEY_RAIN);
+        Lawn::PlayFoley(FoleyType::FOLEY_RAIN);
     }
 
     Zombie* aZombie = nullptr;
@@ -125,7 +125,7 @@ void ContinueDialog::ButtonDepress(int theId)
     {
         if (mApp->mBoard->mNextSurvivalStageCounter.Remaining(mApp->mBoard->mEndSequenceTimeNs) != Sexy::TicksToNs(1))
         {
-            std::string aFileName = GetSavedGameName(mApp->mGameMode, mApp->mPlayerInfo->mId);
+            std::string aFileName = GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId);
             mApp->EraseFile(aFileName);
         }
 
@@ -134,7 +134,7 @@ void ContinueDialog::ButtonDepress(int theId)
     }
     else if (theId == ContinueDialog::ContinueDialog_NewGame)
     {
-        if (mApp->IsAdventureMode())
+        if (Lawn::IsAdventureMode())
         {
             LawnDialog* aDialog = (LawnDialog*)mApp->DoDialog(
                 Dialogs::DIALOG_RESTARTCONFIRM, 
@@ -167,17 +167,17 @@ void ContinueDialog::ButtonDepress(int theId)
         // Record an explicit cancellation. This is not what protects the save:
         // like 1073, TryLoadGame succeeds once this dialog is shown, and normal
         // interruption files are consumed by Continue, not by KillBoard.
-        mApp->mBoardResult = BoardResult::BOARDRESULT_QUIT;
-        if (mApp->IsAdventureMode())
+        Lawn::boardResult = BoardResult::BOARDRESULT_QUIT;
+        if (Lawn::IsAdventureMode())
         {
             mApp->ShowGameSelector();
         }
-        else if (mApp->IsSurvivalMode())
+        else if (Lawn::IsSurvivalMode())
         {
             mApp->KillBoard();
             mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
         }
-        else if (mApp->IsPuzzleMode())
+        else if (Lawn::IsPuzzleMode())
         {
             mApp->KillBoard();
             mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE);

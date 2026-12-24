@@ -234,7 +234,7 @@ AlmanacDialog::AlmanacDialog(LawnApp* theApp) : LawnDialog(theApp, DIALOG_ALMANA
 	SetPage(ALMANAC_PAGE_INDEX);
 	RefreshAlmanacLayout(*this);
 	if (!mApp->mBoard || !mApp->mBoard->mPaused)
-		mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+		Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
 }
 
 //0x401880 & 0x4018A0
@@ -389,7 +389,7 @@ void AlmanacDialog::Update()
 	}
 
 	if (mOpenPage == AlmanacPage::ALMANAC_PAGE_PLANTS && PlantPreviewUsesPool(mSelectedSeed))
-        mApp->mPoolEffect->PoolEffectUpdate(visualNowNs, Sexy::gUpdateIntervalNs);
+        Lawn::poolEffect->PoolEffectUpdate(visualNowNs, Sexy::gUpdateIntervalNs);
 	MarkDirty();
 }
 
@@ -464,7 +464,7 @@ void AlmanacDialog::DrawPlants(Graphics* g)
 		aPoolGraphics.ClipRect(521, 107, 200, 200);
 		// Match the crop used by DrawAlmanacGround, including background padding.
 		aPoolGraphics.Translate(521 - (595 - BOARD_OFFSET), 107 - 270);
-		mApp->mPoolEffect->PoolEffectDraw(&aPoolGraphics, aNight);
+		Lawn::poolEffect->PoolEffectDraw(&aPoolGraphics, aNight);
 	}
 	else
 	{
@@ -663,7 +663,7 @@ void AlmanacDialog::DrawZombies(Graphics* g)
 					aZombieGraphics.mColor = Color(0, 0, 0, 40);
 					aZombieGraphics.mColorizeImages = true;
 				}
-				mApp->mReanimatorCache->DrawCachedZombie(&aZombieGraphics, 0, 0, aZombieTypeToDraw);
+				Lawn::reanimatorCache->DrawCachedZombie(&aZombieGraphics, 0, 0, aZombieTypeToDraw);
 				aZombieGraphics.mColorizeImages = false;
 
 				DrawAtlasImage(g,aTexture,AlmanacAtlas::Images[static_cast<unsigned>(AlmanacSprite::ALMANAC_ZOMBIEWINDOW2)],aPosX,aPosY);
@@ -796,11 +796,11 @@ SeedType AlmanacDialog::SeedHitTest(int x, int y)
 bool AlmanacDialog::ZombieHasSilhouette(ZombieType theZombieType)
 {
 	// ��ѩ�˽�ʬ�����������ʬ������ѩ�˽�ʬ�Ѿ�����ˢ�����Ѿ���������ð��ģʽ����Ŀ 4-10 �ؿ������򲻻���ʾΪ��Ӱ
-	if (theZombieType != ZombieType::ZOMBIE_YETI || mApp->CanSpawnYetis())
+	if (theZombieType != ZombieType::ZOMBIE_YETI || Lawn::CanSpawnYetis())
 		return false;
 
 	// �ų�����������������ѩ�˽�ʬ���ֵĹؿ���ð��ģʽһ��Ŀ 4-10 �ؿ�������ѩ�˽�ʬ��ʾΪ��Ӱ
-	return mApp->HasFinishedAdventure() || mApp->mPlayerInfo->mLevel > GetZombieDefinition(ZombieType::ZOMBIE_YETI).mStartingLevel;
+	return Lawn::HasFinishedAdventure() || Lawn::playerInfo->mLevel > GetZombieDefinition(ZombieType::ZOMBIE_YETI).mStartingLevel;
 }
 
 //0x403A10
@@ -814,16 +814,16 @@ bool AlmanacDialog::ZombieIsShown(ZombieType theZombieType)
 	// ����ѩ�˽�ʬ��Ҫ���������ˢ���г��֣��Ѿ���������ð��ģʽ����Ŀ 4-10 �ؿ�����
 	// ���ѵ�֪����ڵ�δ�����������Ѿ����ð��ģʽһ��Ŀ 4-10 �ؿ�����δ�������Ŀ 4-10 �ؿ���
 	if (theZombieType == ZombieType::ZOMBIE_YETI)
-		return mApp->CanSpawnYetis() || ZombieHasSilhouette(ZombieType::ZOMBIE_YETI);
+		return Lawn::CanSpawnYetis() || ZombieHasSilhouette(ZombieType::ZOMBIE_YETI);
 
 	// ����ð��ģʽ�г��ֵĽ�ʬ
 	if (theZombieType <= ZombieType::ZOMBIE_BOSS)
 	{
 		// ð��ģʽһ��Ŀ��ɺ�ͼ��չʾ���н�ʬ
-		if (mApp->HasFinishedAdventure())
+		if (Lawn::HasFinishedAdventure())
 			return true;
 
-		int aLevel = mApp->mPlayerInfo->mLevel;
+		int aLevel = Lawn::playerInfo->mLevel;
 		int aStart = GetZombieDefinition(theZombieType).mStartingLevel;
 		// Ҫ���Ѿ��ﵽ��ʬ�״γ��ֵĹؿ�
 		// ���ڲ���ͨ����Ȼˢ�ֳ��ֵĽ�ʬ��С����ʬ��ѩ����ʬС�ӡ����轩ʬ��������Ҫ����ͨ�����״γ��ֵĹؿ����ѻ��ܹ��ý�ʬ
@@ -837,21 +837,21 @@ bool AlmanacDialog::ZombieIsShown(ZombieType theZombieType)
 // GOTY @Patoke: 0x404D50
 bool AlmanacDialog::ZombieHasDescription(ZombieType theZombieType)
 {
-	int aLevel = mApp->mPlayerInfo->mLevel;
+	int aLevel = Lawn::playerInfo->mLevel;
 	int aStart = GetZombieDefinition(theZombieType).mStartingLevel;
 
 	// ����ѩ�˽�ʬ
 	if (theZombieType == ZombieType::ZOMBIE_YETI)
 	{
 		// ��ѩ�˽�ʬ������ˢ���г���ʱ��ð��ģʽ����Ŀ 4-10 �ؿ�֮ǰ��������ʾ��ʬ����
-		if (!mApp->CanSpawnYetis())
+		if (!Lawn::CanSpawnYetis())
 			return false;
 		// �ӵ�����Ŀ��ʼ��������ʾѩ�˽�ʬ������
-		if (mApp->mPlayerInfo->mFinishedAdventure >= 2)
+		if (Lawn::playerInfo->mFinishedAdventure >= 2)
 			return true;
 	}
 	// ����ѩ�˽�ʬ���������ʬ����ð��ģʽ�����ʱ��������ʾ��ʬ������
-	else if (mApp->HasFinishedAdventure())
+	else if (Lawn::HasFinishedAdventure())
 		return true;
 
 	// ѩ�˽�ʬ�ڶ���Ŀ 4-10 �ؿ�������Ŀ֮�䣬��������ʬ��ð��ģʽһ��Ŀ�е������

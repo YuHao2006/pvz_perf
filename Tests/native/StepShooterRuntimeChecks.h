@@ -11,16 +11,16 @@ inline void CheckStepShooterEvents(LawnApp& app)
     };
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
     struct Restore {
-        LawnApp& app;Board* board=app.mBoard;PlayerInfo* player=app.mPlayerInfo;
-        ZenGarden* garden=app.mZenGarden;GameMode mode=app.mGameMode;GameScenes scene=app.mGameScene;
+        LawnApp& app;Board* board=app.mBoard;PlayerInfo* player=Lawn::playerInfo;
+        ZenGarden* garden=Lawn::zenGarden;GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
         std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;
-            app.mGameMode=mode;app.mGameScene=scene;
+            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
+            Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -29,8 +29,8 @@ inline void CheckStepShooterEvents(LawnApp& app)
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
     profile.mLevel=31;profile.mFinishedAdventure=1;
-    app.mPlayerInfo=&profile;app.mZenGarden=&garden;
-    app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
+    Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
+    Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
     struct Attack {SeedType seed;std::array<std::int64_t,4> events;int count;};
     constexpr Attack attacks[]{
         {SEED_PEASHOOTER,{1'340'000'000,0,0,0},1},
@@ -64,7 +64,7 @@ inline void CheckStepShooterEvents(LawnApp& app)
                 const auto now=static_cast<std::int64_t>(board.mLevelTimeNs);
                 clocks.mVisualTimeNs=clocks.mBattleTimeNs=now;
                 for(const auto id:{plant->mBodyReanimID,plant->HeadID(0),plant->HeadID(1),plant->HeadID(2)})
-                    if(auto* animation=app.ReanimationTryToGet(id))animation->PrepareTimeAt(now);
+                    if(auto* animation=Effects::ReanimationTryToGet(id))animation->PrepareTimeAt(now);
                 plant->UpdateAbilities(now,now,now,delta);
                 int actual=0,expected=0;Projectile* projectile=nullptr;
                 for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)

@@ -70,9 +70,9 @@ inline void Check(LawnApp& app, Board& board)
     struct Restore
     {
         LawnApp& app; GameMode mode; unsigned long long interval; double ticks;
-        ~Restore() { app.mGameMode = mode; Sexy::gUpdateIntervalNs = interval; Sexy::gUpdateTicks = ticks; }
-    } restore{app, app.mGameMode, Sexy::gUpdateIntervalNs, Sexy::gUpdateTicks};
-    app.mGameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
+        ~Restore() { Lawn::gameMode = mode; Sexy::gUpdateIntervalNs = interval; Sexy::gUpdateTicks = ticks; }
+    } restore{app, Lawn::gameMode, Sexy::gUpdateIntervalNs, Sexy::gUpdateTicks};
+    Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     for (const auto motion : {PickupMotion::PICKUP_MOTION_FROM_PLANT, PickupMotion::PICKUP_MOTION_TOSS,
         PickupMotion::PICKUP_MOTION_FROM_BOSS, PickupMotion::PICKUP_MOTION_FROM_SKY,
         PickupMotion::PICKUP_MOTION_FROM_SKY_SLOW, PickupMotion::PICKUP_MOTION_FROM_PRESENT})

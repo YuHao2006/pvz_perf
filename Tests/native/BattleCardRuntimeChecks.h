@@ -11,17 +11,17 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
     const auto oldBounds=app.mScreenBounds;
     const auto oldLandscape=app.mLandscapeUI,oldActive=app.mLandscapeUIActive;
     PoolEffect pool;pool.PoolEffectInitialize();ZenGarden garden;
-    auto* oldPool=app.mPoolEffect;auto* oldGarden=app.mZenGarden;
-    app.mPoolEffect=&pool;app.mZenGarden=&garden;
+    auto* oldPool=Lawn::poolEffect;auto* oldGarden=Lawn::zenGarden;
+    Lawn::poolEffect=&pool;Lawn::zenGarden=&garden;
     struct Restore {LawnApp& app;void (*deletes)(LawnApp&);Rect bounds;bool landscape,active;PoolEffect* pool;ZenGarden* garden;
-        ~Restore(){app.KillBoard();deletes(app);app.mScreenBounds=bounds;app.mLandscapeUI=landscape;app.mLandscapeUIActive=active;app.mPoolEffect=pool;app.mZenGarden=garden;}
+        ~Restore(){app.KillBoard();deletes(app);app.mScreenBounds=bounds;app.mLandscapeUI=landscape;app.mLandscapeUIActive=active;Lawn::poolEffect=pool;Lawn::zenGarden=garden;}
     } restore{app,deletes,oldBounds,oldLandscape,oldActive,oldPool,oldGarden};
     auto& render=*app.mDDInterface->mRenderInterface;
     for(bool landscape:{false,true}) {
         app.mLandscapeUI=app.mLandscapeUIActive=landscape;
         app.mScreenBounds=Rect(-100,0,1000,600);
-        app.mPlayerInfo->mLevel=50;app.mPlayerInfo->mFinishedAdventure=1;
-        app.mPlayerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE]=4;
+        Lawn::playerInfo->mLevel=50;Lawn::playerInfo->mFinishedAdventure=1;
+        Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE]=4;
         for(bool conveyor:{false,true}) {
             app.PreNewGame(conveyor?GAMEMODE_ADVENTURE:GAMEMODE_SURVIVAL_ENDLESS_STAGE_3,false);
             auto& b=*app.mBoard;app.KillSeedChooserScreen();
@@ -147,12 +147,12 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                     }
                     return owners;
                 };
-                const auto sunId = app.NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN,
+                const auto sunId = Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN,
                     app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
-                const auto charredId = app.NewReanimation(0, 0,
+                const auto charredId = Effects::NewReanimation(0, 0,
                     BoardDrawPlacement::BeforeBackdrop(), REANIM_ZOMBIE_CHARRED_GARGANTUAR, app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
                 // The board keeps a control ID, while the scene advances the flame.
-                const auto flameId = app.NewReanimation(0, 0,
+                const auto flameId = Effects::NewReanimation(0, 0,
                     BoardDrawPlacement::BeforeBackdrop(), REANIM_JALAPENO_FIRE,
                     app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
                 auto& animations = *app.mEffectSystem->mReanimationHolder;
@@ -164,10 +164,10 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                 b.ClearPickups();
                 require(LawnLoadGame(&b, save) && b.mSunMoney == -150 && b.AvailableSun() == 0,
                         "Loaded sun credit did not match the pending pickups");
-                const auto* charred = app.ReanimationTryToGet(charredId);
+                const auto* charred = Effects::ReanimationTryToGet(charredId);
                 require(charred && charred->mStartTimeNs + charred->mFrameAgeNs == app.mEffectSystem->mReanimationHolder->mVisualTimeNs,
                         "Loaded charred gargantuar lost its visual timestamp");
-                auto* flame = app.ReanimationTryToGet(b.mFwooshID[0][0]);
+                auto* flame = Effects::ReanimationTryToGet(b.mFwooshID[0][0]);
                 require(b.mFwooshID[0][0] == flameId && flame && app.mEffectSystem->mReanimationHolder->IsIndependent(*flame),
                         "Restoring a board control ID changed the flame's update owner");
                 require(animationOwners() == beforeLoad, "Load changed animation ownership");

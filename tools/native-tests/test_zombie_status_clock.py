@@ -48,6 +48,7 @@ struct App {
     void PlayFoley(int) { ++sounds; }
 };
 App* gLawnApp;
+namespace Lawn { void PlayFoley(int type) { gLawnApp->PlayFoley(type); } }
 class Zombie {
 public:
     Board* mBoard;

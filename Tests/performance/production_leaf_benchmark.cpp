@@ -224,9 +224,9 @@ void Initialize(const char* pak)
 {
     application = new LawnApp;
     gLawnApp = application;
-    application->mGameMode = GameMode::GAMEMODE_ADVENTURE;
-    application->mPlayerInfo = new PlayerInfo;
-    for (int i = 0; i < 32; ++i) application->mPlayerInfo->mPurchases[i] = i % 4;
+    Lawn::gameMode = GameMode::GAMEMODE_ADVENTURE;
+    Lawn::playerInfo = new PlayerInfo;
+    for (int i = 0; i < 32; ++i) Lawn::playerInfo->mPurchases[i] = i % 4;
     plant = new Plant;
     if (std::strcmp(pak, "unused") != 0) {
         if (!Pak::Mount(pak) || !application->mResourceManager->ParseResourcesFile("compiled/resources.compiled"))
@@ -352,8 +352,8 @@ int main(int argc, char** argv)
         UnmapViewOfFile(image);
 #else
         delete plant;
-        delete application->mPlayerInfo;
-        application->mPlayerInfo = nullptr;
+        delete Lawn::playerInfo;
+        Lawn::playerInfo = nullptr;
         delete application;
 #endif
         return 0;

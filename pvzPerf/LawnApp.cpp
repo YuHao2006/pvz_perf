@@ -72,6 +72,22 @@ using namespace std::chrono_literals;
 bool gIsPartnerBuild = false; // GOTY @Patoke: 0x729659
 static bool gSlowMo = false;  //0x6A9EAA
 static bool gFastMo = false;  //0x6A9EAB
+namespace Lawn
+{
+    GameMode gameMode = GAMEMODE_ADVENTURE;
+    GameScenes gameScene = SCENE_LOADING;
+    BoardResult boardResult = BOARDRESULT_NONE;
+    std::uint64_t dancerClockNs = 0;
+    bool easyPlantingCheat = false;
+    bool muteSoundsForCutscene = false;
+    PlayerInfo* playerInfo = nullptr;
+    TodFoley* soundSystem = nullptr;
+    Music* music = nullptr;
+    ZenGarden* zenGarden = nullptr;
+    PoolEffect* poolEffect = nullptr;
+    ReanimatorCache* reanimatorCache = nullptr;
+}
+
 LawnApp* gLawnApp = nullptr;  //0x6A9EC0
 static int gSlowMoCounter = 0;  //0x6A9EC4
 
@@ -83,14 +99,14 @@ void RefreshGameViewport(LawnApp& app)
 	auto view=Sexy::GameViewport::Fit(width,BOARD_HEIGHT);
 	const bool battle = app.mBoard && app.mBoard->mBackground >= BACKGROUND_1_DAY &&
 		app.mBoard->mBackground <= BACKGROUND_6_BOSS &&
-		(app.mGameScene == SCENE_PLAYING || app.mGameScene == SCENE_LEVEL_INTRO ||
-		 app.mGameScene == SCENE_ZOMBIES_WON);
+		(Lawn::gameScene == SCENE_PLAYING || Lawn::gameScene == SCENE_LEVEL_INTRO ||
+		 Lawn::gameScene == SCENE_ZOMBIES_WON);
 	if (battle && !app.GetDialog(DIALOG_STORE) && !app.GetDialog(DIALOG_ALMANAC))
 		view=Sexy::SelectGameViewport(width,BOARD_HEIGHT,app.mLandscapeUIActive);
 	// Preserve the chosen UI expansion. Fit the world behind it to the complete
 	// native backdrop, including after loading a save made at another width.
 	// Window HUD anchors subtract this Board translation independently.
-	if (battle && app.mGameScene == SCENE_PLAYING && app.mBoard->mShakeCounter.Due(app.mBoard->mBoardUiTimeNs))
+	if (battle && Lawn::gameScene == SCENE_PLAYING && app.mBoard->mShakeCounter.Due(app.mBoard->mBoardUiTimeNs))
 	{
 		const auto world=view.WithinWorld(-BOARD_OFFSET,BOARD_IMAGE_WIDTH_OFFSET);
 		const int restX=view.left-world.left;
@@ -129,8 +145,8 @@ LawnApp::LawnApp()
 	mAwardScreen = nullptr;
 	mCreditScreen = nullptr;
 	mTitleScreen = nullptr;
-	mSoundSystem = nullptr;
-	mMusic = nullptr;
+	Lawn::soundSystem = nullptr;
+	Lawn::music = nullptr;
 	mKonamiCheck = nullptr;
 	mMustacheCheck = nullptr;
 	mMoustacheCheck = nullptr;
@@ -148,20 +164,20 @@ LawnApp::LawnApp()
 	mDanceMode = false;
 	mDaisyMode = false;
 	mSukhbirMode = false;
-	mGameScene = GameScenes::SCENE_LOADING;
-	mPoolEffect = nullptr;
-	mZenGarden = nullptr;
+	Lawn::gameScene = GameScenes::SCENE_LOADING;
+	Lawn::poolEffect = nullptr;
+	Lawn::zenGarden = nullptr;
 	mEffectSystem = nullptr;
-	mReanimatorCache = nullptr;
+	Lawn::reanimatorCache = nullptr;
 	mCloseRequest = false;
 	mWidth = BOARD_WIDTH;
 	mHeight = BOARD_HEIGHT;
 	mFullscreenBits = 32;
-	mDancerClockNs = 0;
+	Lawn::dancerClockNs = 0;
 	mAppRandSeed = std::time(nullptr);
 	mTrialType = TrialType::TRIALTYPE_NONE;
 	mDebugTrialLocked = false;
-	mMuteSoundsForCutscene = false;
+	Lawn::muteSoundsForCutscene = false;
 	mMusicVolume = 0.85;
 	mSfxVolume = 0.5525;
 	mAutoStartLoadingThread = false;
@@ -176,11 +192,12 @@ LawnApp::LawnApp()
 #endif
 	mTitle = StringToSexyStringFast(aTitleName);
 	mCustomCursorsEnabled = false;
-	mPlayerInfo = nullptr;
+	Lawn::playerInfo = nullptr;
 	mLastLevelStats = new LevelStats();
 	mFirstTimeGameSelector = true;
-	mGameMode = GameMode::GAMEMODE_ADVENTURE;
-	mEasyPlantingCheat = false;
+	Lawn::gameMode = GameMode::GAMEMODE_ADVENTURE;
+	Lawn::boardResult = BOARDRESULT_NONE;
+	Lawn::easyPlantingCheat = false;
 	mLoadingZombiesThreadCompleted = true;
 	mGamesPlayed = 0;
 	mMaxExecutions = 0;
@@ -210,7 +227,7 @@ LawnApp::~LawnApp()
 	if (mBoard && mBoard->mApp == this)
 	{
 		WriteCurrentUserConfig();
-		mBoardResult = BoardResult::BOARDRESULT_QUIT_APP;
+		Lawn::boardResult = BoardResult::BOARDRESULT_QUIT_APP;
 		mBoard->TryToSaveGame();
 		BoardState::Release(*this, BoardState::ReleaseMode::Shutdown);
 	}
@@ -221,8 +238,10 @@ LawnApp::~LawnApp()
 		delete mTitleScreen;
 	}
 
-	delete mSoundSystem;
-	delete mMusic;
+	delete Lawn::soundSystem;
+	Lawn::soundSystem = nullptr;
+	delete Lawn::music;
+	Lawn::music = nullptr;
 
 	if (mKonamiCheck)
 	{
@@ -291,6 +310,7 @@ LawnApp::~LawnApp()
 		delete mCreditScreen;
 	}
 
+	Lawn::playerInfo = nullptr;
 	delete mProfileMgr;
 	delete mLastLevelStats;
 
@@ -323,7 +343,7 @@ void LawnApp::Shutdown()
 
 		if (mBoard)
 		{
-			mBoardResult = BoardResult::BOARDRESULT_QUIT_APP;
+			Lawn::boardResult = BoardResult::BOARDRESULT_QUIT_APP;
 			mBoard->TryToSaveGame();
 			KillBoard();
 			WriteCurrentUserConfig();
@@ -331,16 +351,16 @@ void LawnApp::Shutdown()
 
 		ProcessSafeDeleteList();
 
-		if (mPoolEffect)
+		if (Lawn::poolEffect)
 		{
-			delete mPoolEffect;
-			mPoolEffect = nullptr;
+			delete Lawn::poolEffect;
+			Lawn::poolEffect = nullptr;
 		}
 
-		if (mZenGarden)
+		if (Lawn::zenGarden)
 		{
-			delete mZenGarden;
-			mZenGarden = nullptr;
+			delete Lawn::zenGarden;
+			Lawn::zenGarden = nullptr;
 		}
 
 		if (mEffectSystem)
@@ -349,10 +369,10 @@ void LawnApp::Shutdown()
 			mEffectSystem = nullptr;
 		}
 
-		if (mReanimatorCache)
+		if (Lawn::reanimatorCache)
 		{
-			delete mReanimatorCache;
-			mReanimatorCache = nullptr;
+			delete Lawn::reanimatorCache;
+			Lawn::reanimatorCache = nullptr;
 		}
 
 		TodParticleFreeDefinitions();
@@ -410,7 +430,7 @@ bool LawnApp::CanPauseNow()
 	if (mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)  // 存在戴夫
 		return false;
 
-	if (mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)  // 处于禅境花园或智慧树
+	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)  // 处于禅境花园或智慧树
 		return false;
 
 	return GetDialogCount() <= 0;  // 不存在对话
@@ -432,10 +452,10 @@ void LawnApp::LostFocus()
 //0x44F480
 void LawnApp::WriteToRegistry()
 {
-	if (mPlayerInfo)
+	if (Lawn::playerInfo)
 	{
-		RegistryWriteString("CurUser", SexyStringToStringFast(mPlayerInfo->mName));
-		mPlayerInfo->SaveDetails();
+		RegistryWriteString("CurUser", SexyStringToStringFast(Lawn::playerInfo->mName));
+		Lawn::playerInfo->SaveDetails();
 	}
 
 	SexyAppBase::WriteToRegistry();
@@ -451,18 +471,18 @@ void LawnApp::ReadFromRegistry()
 // GOTY @Patoke: 0x452800
 bool LawnApp::WriteCurrentUserConfig()
 {
-	return !mPlayerInfo || mPlayerInfo->SaveDetails();
+	return !Lawn::playerInfo || Lawn::playerInfo->SaveDetails();
 }
 
 //0x44F560
 // GOTY @Patoke: 0x452820
 void LawnApp::PreNewGame(GameMode theGameMode, bool theLookForSavedGame)
 {
-	mGameMode = theGameMode;
+	Lawn::gameMode = theGameMode;
 	if (theLookForSavedGame && TryLoadGame())
 		return;
 
-	std::string aFileName = GetSavedGameName(mGameMode, mPlayerInfo->mId);
+	std::string aFileName = GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId);
 	// Keep an unreadable interruption file intact for diagnosis and manual
 	// recovery.  The old path erased a valid 1073 file immediately after any
 	// x64 layout mismatch, making a failed compatibility test destructive.
@@ -493,13 +513,13 @@ void LawnApp::StartPlaying()
 	// 存在"）：进游玩前把预热队列排干+全表清扫到位——此后的任何绘制不
 	// 允许触发新物化。
 	TodWarmDrainAll();
-	mGameScene = GameScenes::SCENE_PLAYING;
+	Lawn::gameScene = GameScenes::SCENE_PLAYING;
 }
 
 //0x44F700
 bool LawnApp::SaveFileExists()
 {
-	std::string aFileName = GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, mPlayerInfo->mId);
+	std::string aFileName = GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, Lawn::playerInfo->mId);
 	return this->FileExists(aFileName);
 }
 
@@ -507,10 +527,10 @@ bool LawnApp::SaveFileExists()
 // GOTY @Patoke: 0x452A50
 bool LawnApp::TryLoadGame()
 {
-	std::string aSaveName = GetSavedGameName(mGameMode, mPlayerInfo->mId);
+	std::string aSaveName = GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId);
     if (PendingSaves::Unavailable(aSaveName))
         throw SaveGameLoadRejected("Cannot recover the saved game: " + aSaveName);
-	mMusic->StopAllMusic();
+	Lawn::music->StopAllMusic();
 
 	if (this->FileExists(aSaveName))
 	{
@@ -560,8 +580,8 @@ void LawnApp::NewGame()
 
 	MakeNewBoard();
 	mBoard->InitLevel();
-	mBoardResult = BoardResult::BOARDRESULT_NONE;
-	mGameScene = GameScenes::SCENE_LEVEL_INTRO;
+	Lawn::boardResult = BoardResult::BOARDRESULT_NONE;
+	Lawn::gameScene = GameScenes::SCENE_LEVEL_INTRO;
 
 	RefreshGameViewport(*this);
 	ShowSeedChooserScreen();
@@ -580,7 +600,7 @@ void LawnApp::ShowGameSelector()
 		SafeDeleteWidget(mGameSelector);
 	}
 
-	mGameScene = GameScenes::SCENE_MENU;
+	Lawn::gameScene = GameScenes::SCENE_MENU;
 	mGameSelector = new GameSelector(this);
 	// GOTY 1.2.0.1073 keeps all selector pages on one 2400 x 3000 canvas.
 	mGameSelector->Resize(0, 0, 2400, 3000);
@@ -608,7 +628,7 @@ void LawnApp::ShowAwardScreen(AwardType theAwardType, bool theShowAchievements)
 {
 	if (mAwardScreen)  // 防御：现有调用点都先 Kill，此处兜底未来重入路径泄漏整棵 Widget 树
 		KillAwardScreen();
-	mGameScene = GameScenes::SCENE_AWARD;
+	Lawn::gameScene = GameScenes::SCENE_AWARD;
 	mAwardScreen = new AwardScreen(this, theAwardType, theShowAchievements);
 	mAwardScreen->Resize(0, 0, mWidth, mHeight);
 	mWidgetManager->AddWidget(mAwardScreen);
@@ -634,7 +654,7 @@ void LawnApp::ShowCreditScreen()
 {
 	if (mCreditScreen)  // 防御重入：泄漏整棵 Widget 树且残留 WidgetManager 注册
 		KillCreditScreen();
-	mGameScene = GameScenes::SCENE_CREDIT;
+	Lawn::gameScene = GameScenes::SCENE_CREDIT;
 	mCreditScreen = new CreditScreen(this);
 	mCreditScreen->Resize(0, 0, mWidth, mHeight);
 	mWidgetManager->AddWidget(mCreditScreen);
@@ -659,7 +679,7 @@ void LawnApp::ShowChallengeScreen(ChallengePage thePage)
 {
 	if (mChallengeScreen)  // 防御重入：泄漏整棵 Widget 树且残留 WidgetManager 注册
 		KillChallengeScreen();
-	mGameScene = GameScenes::SCENE_CHALLENGE;
+	Lawn::gameScene = GameScenes::SCENE_CHALLENGE;
 	mChallengeScreen = new ChallengeScreen(this, thePage);
 	mChallengeScreen->Resize(0, 0, mWidth, mHeight);
 	mWidgetManager->AddWidget(mChallengeScreen);
@@ -731,7 +751,7 @@ void LawnApp::KillSeedChooserScreen()
 void LawnApp::EndLevel()
 {
 	KillBoard();
-	if (IsAdventureMode())
+	if (Lawn::IsAdventureMode())
 	{
 		NewGame();
 	}
@@ -740,8 +760,8 @@ void LawnApp::EndLevel()
 
 	MakeNewBoard();
 	mBoard->InitLevel();
-	mBoardResult = BoardResult::BOARDRESULT_NONE;
-	mGameScene = GameScenes::SCENE_LEVEL_INTRO;
+	Lawn::boardResult = BoardResult::BOARDRESULT_NONE;
+	Lawn::gameScene = GameScenes::SCENE_LEVEL_INTRO;
 	ShowSeedChooserScreen();
 	mBoard->mCutScene->StartLevelIntro();
 }
@@ -749,8 +769,8 @@ void LawnApp::EndLevel()
 //0x44FEB0
 void LawnApp::DoBackToMain()
 {
-	mMusic->StopAllMusic();
-	mSoundSystem->CancelPausedFoley();
+	Lawn::music->StopAllMusic();
+	Lawn::soundSystem->CancelPausedFoley();
 	WriteCurrentUserConfig();
 	KillNewOptionsDialog();
 	KillBoard();
@@ -913,7 +933,7 @@ void LawnApp::FinishUserDialog(bool isYes)
 			if (aProfile)
 			{
 				if (!mProfileMgr->Save()) return;
-				mPlayerInfo = aProfile;
+				Lawn::playerInfo = aProfile;
 				RegistryWriteString("CurUser", SexyStringToStringFast(aProfile->mName));
 				mWidgetManager->MarkAllDirty();
 
@@ -966,7 +986,7 @@ void LawnApp::FinishCreateUserDialog(bool isYes)
 			Dialog::BUTTONS_FOOTER
 		);
 	}
-	else if (mPlayerInfo == nullptr && (!isYes || aName.empty()))
+	else if (Lawn::playerInfo == nullptr && (!isYes || aName.empty()))
 	{
 		DoDialog(
 			Dialogs::DIALOG_CREATEUSERERROR,
@@ -998,7 +1018,7 @@ void LawnApp::FinishCreateUserDialog(bool isYes)
 		}
 		else
 		{
-			mPlayerInfo = aProfile;
+			Lawn::playerInfo = aProfile;
 			RegistryWriteString("CurUser", SexyStringToStringFast(aProfile->mName));
 
 			KillDialog(Dialogs::DIALOG_USERDIALOG);
@@ -1043,26 +1063,26 @@ void LawnApp::FinishConfirmDeleteUserDialog(bool isYes)
 	if (!isYes)
 		return;
 
-	SexyString aCurName = mPlayerInfo ? mPlayerInfo->mName : ("");
+	SexyString aCurName = Lawn::playerInfo ? Lawn::playerInfo->mName : ("");
 	SexyString aName = aUserDialog->GetSelName();
 	if (aName == aCurName)
 	{
-		mPlayerInfo = nullptr;
+		Lawn::playerInfo = nullptr;
 	}
 
 	mProfileMgr->DeleteProfile(aName);
 	aUserDialog->FinishDeleteUser();
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 	{
-		mPlayerInfo = mProfileMgr->GetProfile(aUserDialog->GetSelName());
-		if (mPlayerInfo == nullptr)
+		Lawn::playerInfo = mProfileMgr->GetProfile(aUserDialog->GetSelName());
+		if (Lawn::playerInfo == nullptr)
 		{
-			mPlayerInfo = mProfileMgr->GetAnyProfile();
+			Lawn::playerInfo = mProfileMgr->GetAnyProfile();
 		}
 	}
 
 	mProfileMgr->Save();
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 	{
 		DoCreateUserDialog();
 	}
@@ -1107,7 +1127,7 @@ void LawnApp::FinishRenameUserDialog(bool isYes)
 		return;
 	
 	auto oldUser = mProfileMgr->mProfileMap.find(anOldName);
-	bool isCurrentUser = oldUser != mProfileMgr->mProfileMap.end() && &oldUser->second == mPlayerInfo;
+	bool isCurrentUser = oldUser != mProfileMgr->mProfileMap.end() && &oldUser->second == Lawn::playerInfo;
 	if (!mProfileMgr->RenameProfile(anOldName, aNewName))
 	{
 		DoDialog(
@@ -1124,7 +1144,7 @@ void LawnApp::FinishRenameUserDialog(bool isYes)
 	mProfileMgr->Save();
 	if (isCurrentUser)
 	{
-		mPlayerInfo = mProfileMgr->GetProfile(aNewName);
+		Lawn::playerInfo = mProfileMgr->GetProfile(aNewName);
 	}
 
 	aUserDialog->FinishRenameUser(aNewName);
@@ -1154,7 +1174,7 @@ void LawnApp::FinishRestartConfirmDialog()
 	KillDialog(Dialogs::DIALOG_RESTARTCONFIRM);
 	KillBoard();
 
-	PreNewGame(mGameMode, false);
+	PreNewGame(Lawn::gameMode, false);
 }
 
 void LawnApp::DoCheatDialog()
@@ -1178,9 +1198,9 @@ void LawnApp::FinishCheatDialog(bool isYes)
 	KillDialog(Dialogs::DIALOG_CHEAT);
 	if (isYes)
 	{
-		mMusic->StopAllMusic();
-		mBoardResult = BoardResult::BOARDRESULT_CHEAT;
-		PreNewGame(mGameMode, false);
+		Lawn::music->StopAllMusic();
+		Lawn::boardResult = BoardResult::BOARDRESULT_CHEAT;
+		PreNewGame(Lawn::gameMode, false);
 	}
 }
 
@@ -1262,7 +1282,7 @@ bool LawnApp::NeedPauseGame()
 		}
 	}
 
-	return (mBoard == nullptr || mGameMode != GameMode::GAMEMODE_LIMBO_ZEN_GARDEN) && (mBoard == nullptr || mGameMode != GameMode::GAMEMODE_TREE_OF_WISDOM);
+	return (mBoard == nullptr || Lawn::gameMode != GameMode::GAMEMODE_LIMBO_ZEN_GARDEN) && (mBoard == nullptr || Lawn::gameMode != GameMode::GAMEMODE_TREE_OF_WISDOM);
 }
 
 //0x451780
@@ -1347,7 +1367,7 @@ void LawnApp::Init()
 	mSessionID = std::time(nullptr);
 	mPlayTimeActiveSession = 0;
 	mPlayTimeInactiveSession = 0;
-	mBoardResult = BoardResult::BOARDRESULT_NONE;
+	Lawn::boardResult = BoardResult::BOARDRESULT_NONE;
 	mSawYeti = false;
 
 	SexyApp::Init();
@@ -1371,13 +1391,13 @@ void LawnApp::Init()
 	mProfileMgr->Load();
 
 	std::string aCurUser;
-	if (mPlayerInfo == nullptr && RegistryReadString("CurUser", &aCurUser))
+	if (Lawn::playerInfo == nullptr && RegistryReadString("CurUser", &aCurUser))
 	{
-		mPlayerInfo = mProfileMgr->GetProfile(StringToSexyStringFast(aCurUser));
+		Lawn::playerInfo = mProfileMgr->GetProfile(StringToSexyStringFast(aCurUser));
 	}
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 	{
-		mPlayerInfo = mProfileMgr->GetAnyProfile();
+		Lawn::playerInfo = mProfileMgr->GetAnyProfile();
 	}
 	mMaxExecutions = 0;
 	mMaxPlays = 0;
@@ -1388,8 +1408,8 @@ void LawnApp::Init()
 	mWidgetManager->AddWidget(mTitleScreen);
 	mWidgetManager->SetFocus(mTitleScreen);
 
-	mMusic = new Music();
-	mSoundSystem = new TodFoley();
+	Lawn::music = new Music();
+	Lawn::soundSystem = new TodFoley();
 	mEffectSystem = new EffectSystem();
 	mEffectSystem->EffectSystemInitialize();
 
@@ -1464,77 +1484,77 @@ bool LawnApp::UpdatePlayerProfileForFinishingLevel()
 {
 	bool aUnlockedNewChallenge = false;
 
-	if (IsAdventureMode())
+	if (Lawn::IsAdventureMode())
 	{
 		if (mBoard->mLevel == FINAL_LEVEL)
 		{
-			mPlayerInfo->mLevel = 1;  // 存档回到第 1-1 关
-			mPlayerInfo->mFinishedAdventure++;  // 完成冒险模式周目数增加 1 次
-			if (mPlayerInfo->mFinishedAdventure == 1)
+			Lawn::playerInfo->mLevel = 1;  // 存档回到第 1-1 关
+			Lawn::playerInfo->mFinishedAdventure++;  // 完成冒险模式周目数增加 1 次
+			if (Lawn::playerInfo->mFinishedAdventure == 1)
 			{
-				mPlayerInfo->mNeedsMessageOnGameSelector = 1;
+				Lawn::playerInfo->mNeedsMessageOnGameSelector = 1;
 			}
 		}
 		else
 		{
-			mPlayerInfo->mLevel = mBoard->mLevel + 1;  // 存档进入下一关
+			Lawn::playerInfo->mLevel = mBoard->mLevel + 1;  // 存档进入下一关
 		}
 
-		if (!HasFinishedAdventure() && mBoard->mLevel == 34)
+		if (!Lawn::HasFinishedAdventure() && mBoard->mLevel == 34)
 		{
-			mPlayerInfo->mNeedsMagicTacoReward = 1;
+			Lawn::playerInfo->mNeedsMagicTacoReward = 1;
 		}
 	}
-	else if (IsSurvivalMode())
+	else if (Lawn::IsSurvivalMode())
 	{
 		if (mBoard->IsFinalSurvivalStage())
 		{
-			aUnlockedNewChallenge = !HasBeatenChallenge(mGameMode);
+			aUnlockedNewChallenge = !Lawn::HasBeatenChallenge(Lawn::gameMode);
 			mBoard->SurvivalSaveScore();
 
-			if (aUnlockedNewChallenge && HasFinishedAdventure())
+			if (aUnlockedNewChallenge && Lawn::HasFinishedAdventure())
 			{
 				int aNumTrophies = GetNumTrophies(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
 				if (aNumTrophies != 8 && aNumTrophies != 9)
 				{
-					mPlayerInfo->mHasNewSurvival = true;
+					Lawn::playerInfo->mHasNewSurvival = true;
 				}
 			}
 		}
 	}
-	else if (IsPuzzleMode())
+	else if (Lawn::IsPuzzleMode())
 	{
-		aUnlockedNewChallenge = !HasBeatenChallenge(mGameMode);
-		mPlayerInfo->mChallengeRecords[GetCurrentChallengeIndex()]++;
+		aUnlockedNewChallenge = !Lawn::HasBeatenChallenge(Lawn::gameMode);
+		Lawn::playerInfo->mChallengeRecords[Lawn::GetCurrentChallengeIndex()]++;
 
-		if (!HasFinishedAdventure() && (mGameMode == GameMode::GAMEMODE_SCARY_POTTER_3 || mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_3))
+		if (!Lawn::HasFinishedAdventure() && (Lawn::gameMode == GameMode::GAMEMODE_SCARY_POTTER_3 || Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_3))
 		{
 			aUnlockedNewChallenge = false;
 		}
 
 		if (aUnlockedNewChallenge)
 		{
-			if (IsScaryPotterLevel())
+			if (Lawn::IsScaryPotterLevel())
 			{
-				mPlayerInfo->mHasNewScaryPotter = 1;
+				Lawn::playerInfo->mHasNewScaryPotter = 1;
 			}
 			else
 			{
-				mPlayerInfo->mHasNewIZombie = 1;
+				Lawn::playerInfo->mHasNewIZombie = 1;
 			}
 		}
 	}
 	else
 	{
-		aUnlockedNewChallenge = !HasBeatenChallenge(mGameMode);
-		mPlayerInfo->mChallengeRecords[GetCurrentChallengeIndex()]++;
+		aUnlockedNewChallenge = !Lawn::HasBeatenChallenge(Lawn::gameMode);
+		Lawn::playerInfo->mChallengeRecords[Lawn::GetCurrentChallengeIndex()]++;
 
-		if (aUnlockedNewChallenge && HasFinishedAdventure())
+		if (aUnlockedNewChallenge && Lawn::HasFinishedAdventure())
 		{
 			int aNumTrophies = GetNumTrophies(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
 			if (aNumTrophies <= 17)
 			{
-				mPlayerInfo->mHasNewMiniGame = 1;
+				Lawn::playerInfo->mHasNewMiniGame = 1;
 			}
 		}
 	}
@@ -1554,18 +1574,18 @@ void LawnApp::CheckForGameEnd()
 	bool aGotPostGameAchievements = mBoard->CheckForPostGameAchievements();
 	bool aUnlockedNewChallenge = UpdatePlayerProfileForFinishingLevel();
 
-	if (IsAdventureMode())
+	if (Lawn::IsAdventureMode())
 	{
 		int aLevel = mBoard->mLevel;
 		KillBoard();
 
-		if (IsFirstTimeAdventureMode() && aLevel < 50)
+		if (Lawn::IsFirstTimeAdventureMode() && aLevel < 50)
 		{
 			ShowAwardScreen(AwardType::AWARD_FORLEVEL, aGotPostGameAchievements);
 		}
 		else if (aLevel == FINAL_LEVEL)
 		{
-			if (mPlayerInfo->mFinishedAdventure == 1)
+			if (Lawn::playerInfo->mFinishedAdventure == 1)
 			{
 				ShowAwardScreen(AwardType::AWARD_FORLEVEL, aGotPostGameAchievements);
 			}
@@ -1586,16 +1606,16 @@ void LawnApp::CheckForGameEnd()
 		}
 		else
 		{
-			PreNewGame(mGameMode, false);
+			PreNewGame(Lawn::gameMode, false);
 		}
 	}
-	else if (IsSurvivalMode())
+	else if (Lawn::IsSurvivalMode())
 	{
 		if (mBoard->IsFinalSurvivalStage())
 		{
 			KillBoard();
 
-			if (aUnlockedNewChallenge && HasFinishedAdventure())
+			if (aUnlockedNewChallenge && Lawn::HasFinishedAdventure())
 			{
 				ShowAwardScreen(AwardType::AWARD_FORLEVEL, aGotPostGameAchievements);
 			}
@@ -1611,7 +1631,7 @@ void LawnApp::CheckForGameEnd()
 			mBoard->InitSurvivalStage();
 		}
 	}
-	else if (IsPuzzleMode())
+	else if (Lawn::IsPuzzleMode())
 	{
 		KillBoard();
 
@@ -1628,7 +1648,7 @@ void LawnApp::CheckForGameEnd()
 	{
 		KillBoard();
 
-		if (aUnlockedNewChallenge && HasFinishedAdventure())
+		if (aUnlockedNewChallenge && Lawn::HasFinishedAdventure())
 		{
 			ShowAwardScreen(AwardType::AWARD_FORLEVEL, aGotPostGameAchievements);
 		}
@@ -1651,9 +1671,9 @@ void LawnApp::UpdatePlayTimeStats()
 	int aTickCount = SexyGetTickCount();
 	int aSession = (aTickCount - aLastTime) / 1000;
 
-	if (mPlayerInfo && !mPlayerInfo->mHasUsedCheatKeys && !mDebugKeysEnabled && mTodCheatKeys)
+	if (Lawn::playerInfo && !Lawn::playerInfo->mHasUsedCheatKeys && !mDebugKeysEnabled && mTodCheatKeys)
 	{
-		mPlayerInfo->mHasUsedCheatKeys = 1;
+		Lawn::playerInfo->mHasUsedCheatKeys = 1;
 	}
 
 	if (aLastTime == -1)
@@ -1675,9 +1695,9 @@ void LawnApp::UpdatePlayTimeStats()
 				mBoard->mPlayTimeActiveNs += static_cast<std::int64_t>(aSession) * 1'000'000'000;
 			}
 
-			if (mPlayerInfo)
+			if (Lawn::playerInfo)
 			{
-				mPlayerInfo->mPlayTimeActivePlayer += aSession;
+				Lawn::playerInfo->mPlayTimeActivePlayer += aSession;
 			}
 		}
 		else
@@ -1689,9 +1709,9 @@ void LawnApp::UpdatePlayTimeStats()
 				mBoard->mPlayTimeInactiveNs += static_cast<std::int64_t>(aSession) * 1'000'000'000;
 			}
 
-			if (mPlayerInfo)
+			if (Lawn::playerInfo)
 			{
-				mPlayerInfo->mPlayTimeInactivePlayer += aSession;
+				Lawn::playerInfo->mPlayTimeInactivePlayer += aSession;
 			}
 		}
 	}
@@ -1754,12 +1774,12 @@ void LawnApp::UpdateFrames()
             const auto now = mEffectSystem->mReanimationHolder->mVisualTimeNs;
             mBoard->mCutScene->UpdateVisualParticles(now, static_cast<std::uint64_t>(now-previousVisualNowNs), false);
 		}
-		Sexy::AdvanceLegacyClock(mDancerClockNs, Sexy::gUpdateIntervalNs);
+		Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
 		
 		SexyApp::UpdateFrames();
 
 		{
-			mMusic->MusicUpdate(mApplicationTimeNs, Sexy::gUpdateIntervalNs);
+			Lawn::music->MusicUpdate(mApplicationTimeNs, Sexy::gUpdateIntervalNs);
 		}
 		CheckForGameEnd();
 	}
@@ -1829,7 +1849,7 @@ void LawnApp::LoadingThreadProc()
 	}
 	mNumLoadingThreadTasks += 636;
 	mNumLoadingThreadTasks += GetNumPreloadingTasks();
-	mNumLoadingThreadTasks += mMusic->GetNumLoadingTasks();
+	mNumLoadingThreadTasks += Lawn::music->GetNumLoadingTasks();
 
 
 
@@ -1841,14 +1861,14 @@ void LawnApp::LoadingThreadProc()
 		return;
 
 
-	mMusic->MusicInit();
+	Lawn::music->MusicInit();
 
 
-	// mPoolEffect 构造已移至 LoadingCompleted（主线程）：装载线程构造会经
+	// Lawn::poolEffect 构造已移至 LoadingCompleted（主线程）：装载线程构造会经
 	// InstallCausticsCompute 直接触碰 Vulkan，与主线程传输并发成竞态
-	mZenGarden = new ZenGarden();
-	mReanimatorCache = new ReanimatorCache();
-	mReanimatorCache->ReanimatorCacheInitialize();
+	Lawn::zenGarden = new ZenGarden();
+	Lawn::reanimatorCache = new ReanimatorCache();
+	Lawn::reanimatorCache->ReanimatorCacheInitialize();
 
 	TodFoleyInitialize(gLawnFoleyParamArray, LENGTH(gLawnFoleyParamArray));
 
@@ -1911,16 +1931,16 @@ void LawnApp::FastLoad(GameMode theGameMode)
 
 void LawnApp::LoadingThreadCompleted()
 {
-	mReanimatorCache->PrebuildCacheFrames();
+	Lawn::reanimatorCache->PrebuildCacheFrames();
 	// Cached-frame draws must finish before compute-owned pool resources are created.
 	mDDInterface->mRenderInterface->Flush();
 	mCacheFramesPrebuilt = true;
 
 	// This callback runs on the GPU owner before the title releases Start.
-	if (mPoolEffect == nullptr)
+	if (Lawn::poolEffect == nullptr)
 	{
-		mPoolEffect = new PoolEffect();
-		mPoolEffect->PoolEffectInitialize();
+		Lawn::poolEffect = new PoolEffect();
+		Lawn::poolEffect->PoolEffectInitialize();
 	}
 }
 
@@ -2021,7 +2041,7 @@ void LawnApp::ButtonDepress(int theId)
 
 		case Dialogs::DIALOG_CONFIRM_BACK_TO_MAIN:
 			KillDialog(Dialogs::DIALOG_CONFIRM_BACK_TO_MAIN);
-			mBoardResult = BoardResult::BOARDRESULT_QUIT;
+			Lawn::boardResult = BoardResult::BOARDRESULT_QUIT;
 			mBoard->TryToSaveGame();
 			DoBackToMain();
 			return;
@@ -2117,20 +2137,20 @@ void LawnApp::CenterDialog(Dialog* theDialog, int theWidth, int theHeight)
 
 //0x453630
 // GOTY @Patoke: 0x456B00
-void LawnApp::PlayFoley(FoleyType theFoleyType)
+void Lawn::PlayFoley(FoleyType theFoleyType)
 {
-	if (!mMuteSoundsForCutscene)
+	if (!Lawn::muteSoundsForCutscene)
 	{
-		mSoundSystem->PlayFoley(theFoleyType);
+		Lawn::soundSystem->PlayFoley(theFoleyType);
 	}
 }
 
 //0x453650
-void LawnApp::PlayFoleyPitch(FoleyType theFoleyType, float thePitch)
+void Lawn::PlayFoleyPitch(FoleyType theFoleyType, float thePitch)
 {
-	if (!mMuteSoundsForCutscene)
+	if (!Lawn::muteSoundsForCutscene)
 	{
-		mSoundSystem->PlayFoleyPitch(theFoleyType, thePitch);
+		Lawn::soundSystem->PlayFoleyPitch(theFoleyType, thePitch);
 	}
 }
 
@@ -2142,246 +2162,246 @@ SexyString LawnApp::GetStageString(int theLevel)
 	return StrFormat("%d-%d", aArea, aSub);
 }
 
-bool LawnApp::IsAdventureMode()
+bool Lawn::IsAdventureMode()
 {
-	return mGameMode == GameMode::GAMEMODE_ADVENTURE;
+	return Lawn::gameMode == GameMode::GAMEMODE_ADVENTURE;
 }
 
 //0x4536D0
-bool LawnApp::IsSurvivalMode()
+bool Lawn::IsSurvivalMode()
 {
-	return GameModeFamilyOf(mGameMode) == GameModeFamily::Survival;
+	return GameModeFamilyOf(Lawn::gameMode) == GameModeFamily::Survival;
 }
 
 //0x4536F0
-bool LawnApp::IsPuzzleMode()
+bool Lawn::IsPuzzleMode()
 {
 	return
-		GameModeFamilyOf(mGameMode) == GameModeFamily::ScaryPotter ||
-		GameModeFamilyOf(mGameMode) == GameModeFamily::Puzzle;
+		GameModeFamilyOf(Lawn::gameMode) == GameModeFamily::ScaryPotter ||
+		GameModeFamilyOf(Lawn::gameMode) == GameModeFamily::Puzzle;
 }
 
 //0x453710
-bool LawnApp::IsChallengeMode()
+bool Lawn::IsChallengeMode()
 {
-	return !IsAdventureMode() && !IsPuzzleMode() && !IsSurvivalMode();
+	return !Lawn::IsAdventureMode() && !Lawn::IsPuzzleMode() && !Lawn::IsSurvivalMode();
 }
 
-bool LawnApp::IsSurvivalNormal(GameMode theGameMode)
+bool Lawn::IsSurvivalNormal(GameMode theGameMode)
 {
 	int aLevel = theGameMode - GameMode::GAMEMODE_SURVIVAL_NORMAL_STAGE_1;
 	return aLevel >= 0 && aLevel <= 4;
 }
 
-bool LawnApp::IsSurvivalHard(GameMode theGameMode)
+bool Lawn::IsSurvivalHard(GameMode theGameMode)
 {
 	int aLevel = theGameMode - GameMode::GAMEMODE_SURVIVAL_HARD_STAGE_1;
 	return aLevel >= 0 && aLevel <= 4;
 }
 
-bool LawnApp::IsSurvivalEndless(GameMode theGameMode)
+bool Lawn::IsSurvivalEndless(GameMode theGameMode)
 {
 	int aLevel = theGameMode - GameMode::GAMEMODE_SURVIVAL_ENDLESS_STAGE_1;
 	return aLevel >= 0 && aLevel <= 4;
 }
 
-bool LawnApp::IsEndlessScaryPotter(GameMode theGameMode)
+bool Lawn::IsEndlessScaryPotter(GameMode theGameMode)
 {
 	return theGameMode == GameMode::GAMEMODE_SCARY_POTTER_ENDLESS;
 }
 
-bool LawnApp::IsEndlessIZombie(GameMode theGameMode)
+bool Lawn::IsEndlessIZombie(GameMode theGameMode)
 {
 	return theGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS;
 }
 
 //0x453740
-bool LawnApp::IsContinuousChallenge()
+bool Lawn::IsContinuousChallenge()
 {
 	return 
-		IsArtChallenge() || 
-		IsSlotMachineLevel() || 
-		IsFinalBossLevel() || 
-		mGameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED || 
-		mGameMode == GameMode::GAMEMODE_INTRO || 
-		mGameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED_TWIST;
+		Lawn::IsArtChallenge() ||
+		Lawn::IsSlotMachineLevel() ||
+		Lawn::IsFinalBossLevel() ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED ||
+		Lawn::gameMode == GameMode::GAMEMODE_INTRO ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED_TWIST;
 }
 
-bool LawnApp::IsArtChallenge()
+bool Lawn::IsArtChallenge()
 {
-	if (mBoard == nullptr)
+	if (!gLawnApp || !gLawnApp->mBoard)
 		return false;
 
 	return 
-		mGameMode == GameMode::GAMEMODE_LIMBO_ART_CHALLENGE_WALLNUT || 
-		mGameMode == GameMode::GAMEMODE_LIMBO_ART_CHALLENGE_SUNFLOWER || 
-		mGameMode == GameMode::GAMEMODE_MINIGAME_SEEING_STARS;
+		Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ART_CHALLENGE_WALLNUT ||
+		Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ART_CHALLENGE_SUNFLOWER ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_SEEING_STARS;
 }
 
 //0x4537B0
-bool LawnApp::IsSquirrelLevel()
+bool Lawn::IsSquirrelLevel()
 {
-	return mBoard && mGameMode == GameMode::GAMEMODE_LIMBO_SQUIRREL;
+	return gLawnApp && gLawnApp->mBoard && Lawn::gameMode == GameMode::GAMEMODE_LIMBO_SQUIRREL;
 }
 
 //0x4537D0
-bool LawnApp::IsIZombieLevel()
+bool Lawn::IsIZombieLevel()
 {
-	if (mBoard == nullptr)
+	if (!gLawnApp || !gLawnApp->mBoard)
 		return false;
 
 	return
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_1 ||
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_2 ||
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_3 ||
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_4 ||
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_5 ||
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_6 ||
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_7 ||
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_8 ||
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_9 ||
-		mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS;
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_1 ||
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_2 ||
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_3 ||
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_4 ||
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_5 ||
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_6 ||
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_7 ||
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_8 ||
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_9 ||
+		Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS;
 }
 
 //0x453820
-bool LawnApp::IsShovelLevel()
+bool Lawn::IsShovelLevel()
 {
-	return mBoard && mGameMode == GameMode::GAMEMODE_LIMBO_SHOVEL;
+	return gLawnApp && gLawnApp->mBoard && Lawn::gameMode == GameMode::GAMEMODE_LIMBO_SHOVEL;
 }
 
 //0x453840
 // GOTY @Patoke: 0x456D10
-bool LawnApp::IsWallnutBowlingLevel()
+bool Lawn::IsWallnutBowlingLevel()
 {
-	if (mBoard == nullptr)
+	if (!gLawnApp || !gLawnApp->mBoard)
 		return false;
 
-	if (mGameMode == GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING || mGameMode == GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING_2)
+	if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING_2)
 		return true;
 
-	return IsAdventureMode() && mPlayerInfo->mLevel == 5;
+	return Lawn::IsAdventureMode() && Lawn::playerInfo->mLevel == 5;
 }
 
 //0x453870
-bool LawnApp::IsSlotMachineLevel()
+bool Lawn::IsSlotMachineLevel()
 {
-	return (mBoard && mGameMode == GameMode::GAMEMODE_MINIGAME_SLOT_MACHINE);
+	return (gLawnApp && gLawnApp->mBoard && Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_SLOT_MACHINE);
 }
 
 //0x453890
-bool LawnApp::IsWhackAZombieLevel()
+bool Lawn::IsWhackAZombieLevel()
 {
-	if (mBoard == nullptr)
+	if (!gLawnApp || !gLawnApp->mBoard)
 		return false;
 
-	if (mGameMode == GameMode::GAMEMODE_MINIGAME_WHACK_A_ZOMBIE)
+	if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_WHACK_A_ZOMBIE)
 		return true;
 
-	return IsAdventureMode() && mPlayerInfo->mLevel == 15;
+	return Lawn::IsAdventureMode() && Lawn::playerInfo->mLevel == 15;
 }
 
 //0x4538C0
-bool LawnApp::IsLittleTroubleLevel()
+bool Lawn::IsLittleTroubleLevel()
 {
-	return (mBoard && (mGameMode == GameMode::GAMEMODE_MINIGAME_LITTLE_TROUBLE || (mGameMode == GameMode::GAMEMODE_ADVENTURE && mPlayerInfo->mLevel == 25)));
+	return (gLawnApp && gLawnApp->mBoard && (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_LITTLE_TROUBLE || (Lawn::gameMode == GameMode::GAMEMODE_ADVENTURE && Lawn::playerInfo->mLevel == 25)));
 }
 
 //0x4538F0
-bool LawnApp::IsScaryPotterLevel()
+bool Lawn::IsScaryPotterLevel()
 {
 	// 1073 0x456DC0 includes mode 60 (endless), not just the nine puzzles.
-	if (GameModeFamilyOf(mGameMode) == GameModeFamily::ScaryPotter)
+	if (GameModeFamilyOf(Lawn::gameMode) == GameModeFamily::ScaryPotter)
 		return true;
 
-	return IsAdventureMode() && mPlayerInfo->mLevel == 35;
+	return Lawn::IsAdventureMode() && Lawn::playerInfo->mLevel == 35;
 }
 
 //0x453920
-bool LawnApp::IsStormyNightLevel()
+bool Lawn::IsStormyNightLevel()
 {
-	if (mBoard == nullptr)
+	if (!gLawnApp || !gLawnApp->mBoard)
 		return false;
 
-	if (mGameMode == GameMode::GAMEMODE_LIMBO_STORMY_NIGHT)
+	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_STORMY_NIGHT)
 		return true;
 
-	return IsAdventureMode() && mPlayerInfo->mLevel == 40;
+	return Lawn::IsAdventureMode() && Lawn::playerInfo->mLevel == 40;
 }
 
 //0x453950
-bool LawnApp::IsBungeeBlitzLevel()
+bool Lawn::IsBungeeBlitzLevel()
 {
-	if (mBoard == nullptr)
+	if (!gLawnApp || !gLawnApp->mBoard)
 		return false;
 
-	if (mGameMode == GameMode::GAMEMODE_LIMBO_BUNGEE_BLITZ)
+	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_BUNGEE_BLITZ)
 		return true;
 
-	return IsAdventureMode() && mPlayerInfo->mLevel == 45;
+	return Lawn::IsAdventureMode() && Lawn::playerInfo->mLevel == 45;
 }
 
 //0x453980
-bool LawnApp::IsMiniBossLevel()
+bool Lawn::IsMiniBossLevel()
 {
-	if (mBoard == nullptr)
+	if (!gLawnApp || !gLawnApp->mBoard)
 		return false;
 
 	return
-		(IsAdventureMode() && mPlayerInfo->mLevel == 10) ||
-		(IsAdventureMode() && mPlayerInfo->mLevel == 20) ||
-		(IsAdventureMode() && mPlayerInfo->mLevel == 30);
+		(Lawn::IsAdventureMode() && Lawn::playerInfo->mLevel == 10) ||
+		(Lawn::IsAdventureMode() && Lawn::playerInfo->mLevel == 20) ||
+		(Lawn::IsAdventureMode() && Lawn::playerInfo->mLevel == 30);
 }
 
 //0x4539D0
-bool LawnApp::IsFinalBossLevel()
+bool Lawn::IsFinalBossLevel()
 {
-	if (mBoard == nullptr)
+	if (!gLawnApp || !gLawnApp->mBoard)
 		return false;
 
-	if (mGameMode == GameMode::GAMEMODE_MINIGAME_FINAL_BOSS)
+	if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_FINAL_BOSS)
 		return true;
 
-	return IsAdventureMode() && mPlayerInfo->mLevel == 50;
+	return Lawn::IsAdventureMode() && Lawn::playerInfo->mLevel == 50;
 }
 
 //0x453A00
-bool LawnApp::IsChallengeWithoutSeedBank()
+bool Lawn::IsChallengeWithoutSeedBank()
 {
 	return 
-		mGameMode == GameMode::GAMEMODE_MINIGAME_RAINING_SEEDS || 
-		mGameMode == GameMode::GAMEMODE_INTRO || 
-		IsWhackAZombieLevel() || 
-		IsSquirrelLevel() || 
-		IsScaryPotterLevel() || 
-		mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || 
-		mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM;
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_RAINING_SEEDS ||
+		Lawn::gameMode == GameMode::GAMEMODE_INTRO ||
+		Lawn::IsWhackAZombieLevel() ||
+		Lawn::IsSquirrelLevel() ||
+		Lawn::IsScaryPotterLevel() ||
+		Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
+		Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM;
 }
 
 bool LawnApp::IsNight()
 {
-	if (IsIceDemo() || mPlayerInfo == nullptr)
+	if (IsIceDemo() || Lawn::playerInfo == nullptr)
 		return false;
 
-	return (mPlayerInfo->mLevel >= 11 && mPlayerInfo->mLevel <= 20) || (mPlayerInfo->mLevel >= 31 && mPlayerInfo->mLevel <= 40) || mPlayerInfo->mLevel == 50;
+	return (Lawn::playerInfo->mLevel >= 11 && Lawn::playerInfo->mLevel <= 20) || (Lawn::playerInfo->mLevel >= 31 && Lawn::playerInfo->mLevel <= 40) || Lawn::playerInfo->mLevel == 50;
 }
 
-int LawnApp::GetCurrentChallengeIndex()
+int Lawn::GetCurrentChallengeIndex()
 {
-	return (int)mGameMode;  // v3 直下标（存档 v13 起）
+	return (int)Lawn::gameMode;  // v3 直下标（存档 v13 起）
 }
 
-ChallengeDefinition& LawnApp::GetCurrentChallengeDef()
+ChallengeDefinition& Lawn::GetCurrentChallengeDef()
 {
 	// 定义表行序=原版挑战页序（v1 枚举序），模式值不能当行号用——按模式
 	// 直查行内字段（v3 下生存白天=66 曾错取第 66 行=I,Zombie 6 的定义，
 	// 关卡名/过场字幕/弹窗头全盘错乱）。
-	return GetChallengeDefinitionByMode(mGameMode);
+	return GetChallengeDefinitionByMode(Lawn::gameMode);
 }
 
-PottedPlant* LawnApp::GetPottedPlantByIndex(int thePottedPlantIndex)
+PottedPlant* Lawn::GetPottedPlantByIndex(int thePottedPlantIndex)
 {
-	TOD_ASSERT(thePottedPlantIndex >= 0 && thePottedPlantIndex < mPlayerInfo->mNumPottedPlants);
-	return &mPlayerInfo->mPottedPlant[thePottedPlantIndex];
+	TOD_ASSERT(thePottedPlantIndex >= 0 && thePottedPlantIndex < Lawn::playerInfo->mNumPottedPlants);
+	return &Lawn::playerInfo->mPottedPlant[thePottedPlantIndex];
 }
 
 //0x453A50
@@ -2456,8 +2476,8 @@ SeedType LawnApp::GetAwardSeedForLevel(int theLevel)
 //0x453AC0
 int LawnApp::GetSeedsAvailable()
 {
-	int aLevel = mPlayerInfo->mLevel;
-	if (HasFinishedAdventure() || aLevel > 50)
+	int aLevel = Lawn::playerInfo->mLevel;
+	if (Lawn::HasFinishedAdventure() || aLevel > 50)
 	{
 		return 49;
 	}
@@ -2475,40 +2495,40 @@ bool LawnApp::HasSeedType(SeedType theSeedType)
 
 	/*  优化
 	if (theSeedType >= SeedType::SEED_TWINSUNFLOWER && theSeedType <= SeedType::SEED_IMITATER)
-		return mPlayerInfo->mPurchases[theSeedType - SeedType::SEED_GATLINGPEA];
+		return Lawn::playerInfo->mPurchases[theSeedType - SeedType::SEED_GATLINGPEA];
 	*/
 
 	if (theSeedType == SeedType::SEED_TWINSUNFLOWER)
 	{
-		return mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_TWINSUNFLOWER] > 0;
+		return Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_TWINSUNFLOWER] > 0;
 	}
 	if (theSeedType == SeedType::SEED_GLOOMSHROOM)
 	{
-		return mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_GLOOMSHROOM] > 0;
+		return Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_GLOOMSHROOM] > 0;
 	}
 	if (theSeedType == SeedType::SEED_CATTAIL)
 	{
-		return mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_CATTAIL] > 0;
+		return Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_CATTAIL] > 0;
 	}
 	if (theSeedType == SeedType::SEED_WINTERMELON)
 	{
-		return mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_WINTERMELON] > 0;
+		return Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_WINTERMELON] > 0;
 	}
 	if (theSeedType == SeedType::SEED_GOLD_MAGNET)
 	{
-		return mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_GOLD_MAGNET] > 0;
+		return Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_GOLD_MAGNET] > 0;
 	}
 	if (theSeedType == SeedType::SEED_SPIKEROCK)
 	{
-		return mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_SPIKEROCK] > 0;
+		return Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_SPIKEROCK] > 0;
 	}
 	if (theSeedType == SeedType::SEED_COBCANNON)
 	{
-		return mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_COBCANNON] > 0;
+		return Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_COBCANNON] > 0;
 	}
 	if (theSeedType == SeedType::SEED_IMITATER)
 	{
-		return mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_IMITATER] > 0;
+		return Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PLANT_IMITATER] > 0;
 	}
 
 	return theSeedType < GetSeedsAvailable();
@@ -2519,82 +2539,82 @@ bool LawnApp::SeedTypeAvailable(SeedType theSeedType)
 	// 1073 chooser/store callers special-case Gatling before HasSeedType:
 	// an unpurchased upgrade must not fall through to the adventure seed count.
 	if (theSeedType == SeedType::SEED_GATLINGPEA)
-		return mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_PLANT_GATLINGPEA] > 0;
+		return Lawn::playerInfo->mPurchases[StoreItem::STORE_ITEM_PLANT_GATLINGPEA] > 0;
 	return HasSeedType(theSeedType);
 }
 
-ReanimationID LawnApp::NewReanimation(float x, float y, BoardDrawPlacement placement, ReanimationType type,
+ReanimationID Effects::NewReanimation(float x, float y, BoardDrawPlacement placement, ReanimationType type,
     std::int64_t nowNs)
 {
-    return mEffectSystem->mReanimationHolder->TryAllocReanimation(x, y, placement, type, nowNs);
+    return gLawnApp->mEffectSystem->mReanimationHolder->TryAllocReanimation(x, y, placement, type, nowNs);
 }
 
-Reanimation* LawnApp::NewReanimationPtr(float x, float y, BoardDrawPlacement placement, ReanimationType type,
+Reanimation* Effects::NewReanimationPtr(float x, float y, BoardDrawPlacement placement, ReanimationType type,
     std::int64_t nowNs)
 {
-    auto* animation = ReanimationTryToGet(NewReanimation(x, y, placement, type, nowNs));
+    auto* animation = Effects::ReanimationTryToGet(Effects::NewReanimation(x, y, placement, type, nowNs));
     if (!animation)
         throw std::bad_alloc();
     return animation;
 }
 
 //0x453C80
-TodParticleCluster* LawnApp::AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant, ParticleOwner owner)
+TodParticleCluster* Effects::AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant, ParticleOwner owner)
 {
-	return mEffectSystem->mParticleHolder->AllocParticleCluster(theX, theY, thePlacement, theEffect, nowNs, theVariant, owner);
+	return gLawnApp->mEffectSystem->mParticleHolder->AllocParticleCluster(theX, theY, thePlacement, theEffect, nowNs, theVariant, owner);
 }
 
-ParticleClusterID LawnApp::ParticleGetID(TodParticleCluster* theParticle)
+ParticleClusterID Effects::ParticleGetID(TodParticleCluster* theParticle)
 {
 	return theParticle ? theParticle->ID() : PARTICLECLUSTERID_NULL;
 }
 
-ReanimationID LawnApp::ReanimationGetID(Reanimation* theReanimation)
+ReanimationID Effects::ReanimationGetID(Reanimation* theReanimation)
 {
-	return (ReanimationID)mEffectSystem->mReanimationHolder->IDOf(theReanimation);
+	return (ReanimationID)gLawnApp->mEffectSystem->mReanimationHolder->IDOf(theReanimation);
 }
 
-TodParticleCluster* LawnApp::ParticleGet(ParticleClusterID theParticleID)
+TodParticleCluster* Effects::ParticleGet(ParticleClusterID theParticleID)
 {
-	return mEffectSystem->mParticleHolder->FindCluster(theParticleID);
+	return gLawnApp->mEffectSystem->mParticleHolder->FindCluster(theParticleID);
 }
 
-TodParticleCluster* LawnApp::ParticleTryToGet(ParticleClusterID theParticleID)
+TodParticleCluster* Effects::ParticleTryToGet(ParticleClusterID theParticleID)
 {
-	return mEffectSystem->mParticleHolder->FindCluster(theParticleID);
+	return gLawnApp->mEffectSystem->mParticleHolder->FindCluster(theParticleID);
 }
 
 // GOTY @Patoke: 0x464B0F
-Reanimation* LawnApp::ReanimationGet(ReanimationID theReanimationID)
+Reanimation* Effects::ReanimationGet(ReanimationID theReanimationID)
 {
-	return mEffectSystem->mReanimationHolder->Find((unsigned int)theReanimationID);
+	return gLawnApp->mEffectSystem->mReanimationHolder->Find((unsigned int)theReanimationID);
 }
 
 //0x453CB0
-Reanimation* LawnApp::ReanimationTryToGet(ReanimationID theReanimationID)
+Reanimation* Effects::ReanimationTryToGet(ReanimationID theReanimationID)
 {
-	return mEffectSystem->mReanimationHolder->Find((unsigned int)theReanimationID);
+	return gLawnApp->mEffectSystem->mReanimationHolder->Find((unsigned int)theReanimationID);
 }
 
-void LawnApp::ReleaseOwnedReanimation(ReanimationID& id)
+void Effects::ReleaseOwnedReanimation(ReanimationID& id)
 {
     if (id == REANIMATIONID_NULL)
         return;
     const auto slot = id;
     id = REANIMATIONID_NULL;
-    mEffectSystem->mReanimationHolder->ReleaseOwned(slot);
+    gLawnApp->mEffectSystem->mReanimationHolder->ReleaseOwned(slot);
 }
 
 //0x453CF0
-void LawnApp::RemoveReanimation(ReanimationID theReanimationID)
+void Effects::RemoveReanimation(ReanimationID theReanimationID)
 {
     if (theReanimationID != REANIMATIONID_NULL)
-        mEffectSystem->mReanimationHolder->Release(theReanimationID);
+        gLawnApp->mEffectSystem->mReanimationHolder->Release(theReanimationID);
 }
 
-void LawnApp::RemoveParticle(ParticleClusterID theParticleID)
+void Effects::RemoveParticle(ParticleClusterID theParticleID)
 {
-	TodParticleCluster* aParticle = ParticleTryToGet(theParticleID);
+	TodParticleCluster* aParticle = Effects::ParticleTryToGet(theParticleID);
 	if (aParticle)
 	{
 		aParticle->ParticleClusterDie();
@@ -2622,11 +2642,11 @@ SexyString LawnApp::GetCrazyDaveText(int theMessageIndex)
 
 	auto pos = message.find(UiTextPlaceholderToken(UiTextPlaceholder::PlayerName));
 	if (pos != SexyString::npos)
-		message.replace(pos, kUiTextControlSize, EntityTranslate(mPlayerInfo->mName));
+		message.replace(pos, kUiTextControlSize, EntityTranslate(Lawn::playerInfo->mName));
 
 	pos = message.find(UiTextPlaceholderToken(UiTextPlaceholder::Money));
 	if (pos != SexyString::npos)
-		message.replace(pos, kUiTextControlSize, GetMoneyString(mPlayerInfo->mCoins));
+		message.replace(pos, kUiTextControlSize, GetMoneyString(Lawn::playerInfo->mCoins));
 
 	pos = message.find(UiTextPlaceholderToken(UiTextPlaceholder::UpgradeCost));
 	if (pos != SexyString::npos)
@@ -2643,10 +2663,10 @@ bool LawnApp::CanShowAlmanac()
 	if (IsIceDemo())
 		return false;
 
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 		return false;
 
-	return HasFinishedAdventure() || mPlayerInfo->mLevel >= 15;
+	return Lawn::HasFinishedAdventure() || Lawn::playerInfo->mLevel >= 15;
 }
 
 //0x454090
@@ -2655,74 +2675,74 @@ bool LawnApp::CanShowStore()
 	if (IsIceDemo())
 		return false;
 
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 		return false;
 
-	return HasFinishedAdventure() || mPlayerInfo->mHasSeenUpsell || mPlayerInfo->mLevel >= 25;
+	return Lawn::HasFinishedAdventure() || Lawn::playerInfo->mHasSeenUpsell || Lawn::playerInfo->mLevel >= 25;
 }
 
 //0x4540C0
 bool LawnApp::CanShowZenGarden()
 {
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 		return false;
 
 	if (IsTrialStageLocked())
 		return false;
 
-	return HasFinishedAdventure() || mPlayerInfo->mLevel >= 45;
+	return Lawn::HasFinishedAdventure() || Lawn::playerInfo->mLevel >= 45;
 }
 
-bool LawnApp::CanSpawnYetis()
+bool Lawn::CanSpawnYetis()
 {
 	const ZombieDefinition& aZombieDef = GetZombieDefinition(ZombieType::ZOMBIE_YETI);
-	return HasFinishedAdventure() && (mPlayerInfo->mFinishedAdventure >= 2 || mPlayerInfo->mLevel >= aZombieDef.mStartingLevel);
+	return Lawn::HasFinishedAdventure() && (Lawn::playerInfo->mFinishedAdventure >= 2 || Lawn::playerInfo->mLevel >= aZombieDef.mStartingLevel);
 }
 
 //0x454120
-bool LawnApp::HasBeatenChallenge(GameMode theGameMode)
+bool Lawn::HasBeatenChallenge(GameMode theGameMode)
 {
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 		return false;
 
 	int aChallengeIndex = (int)theGameMode;  // v3 直下标：槽=枚举值（存档 v13 起）
 	TOD_ASSERT(aChallengeIndex >= 0 && aChallengeIndex < 100);
-	if (IsSurvivalNormal(theGameMode))
+	if (Lawn::IsSurvivalNormal(theGameMode))
 	{
-		return mPlayerInfo->mChallengeRecords[aChallengeIndex] >= SURVIVAL_NORMAL_FLAGS;
+		return Lawn::playerInfo->mChallengeRecords[aChallengeIndex] >= SURVIVAL_NORMAL_FLAGS;
 	}
-	if (IsSurvivalHard(theGameMode))
+	if (Lawn::IsSurvivalHard(theGameMode))
 	{
-		return mPlayerInfo->mChallengeRecords[aChallengeIndex] >= SURVIVAL_HARD_FLAGS;
+		return Lawn::playerInfo->mChallengeRecords[aChallengeIndex] >= SURVIVAL_HARD_FLAGS;
 	}
-	if (IsSurvivalEndless(theGameMode) || IsEndlessScaryPotter(theGameMode) || IsEndlessIZombie(theGameMode))
+	if (Lawn::IsSurvivalEndless(theGameMode) || Lawn::IsEndlessScaryPotter(theGameMode) || Lawn::IsEndlessIZombie(theGameMode))
 	{
 		return false;
 	}
-	return mPlayerInfo->mChallengeRecords[aChallengeIndex] > 0;
+	return Lawn::playerInfo->mChallengeRecords[aChallengeIndex] > 0;
 }
 
 //0x454170
-bool LawnApp::HasFinishedAdventure()
+bool Lawn::HasFinishedAdventure()
 {
-	return mPlayerInfo && mPlayerInfo->mFinishedAdventure > 0;
+	return Lawn::playerInfo && Lawn::playerInfo->mFinishedAdventure > 0;
 }
 
 //0x454190
-bool LawnApp::IsFirstTimeAdventureMode()
+bool Lawn::IsFirstTimeAdventureMode()
 {
-	return IsAdventureMode() && !HasFinishedAdventure();
+	return Lawn::IsAdventureMode() && !Lawn::HasFinishedAdventure();
 }
 
 //0x4541B0
 void LawnApp::CrazyDaveEnter()
 {
 	TOD_ASSERT(mCrazyDaveState == CRAZY_DAVE_OFF);
-	TOD_ASSERT(!ReanimationTryToGet(mCrazyDaveReanimID));
+	TOD_ASSERT(!Effects::ReanimationTryToGet(mCrazyDaveReanimID));
 
-	Reanimation* aCrazyDaveReanim = NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CRAZY_DAVE, mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	Reanimation* aCrazyDaveReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CRAZY_DAVE, mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	aCrazyDaveReanim->SetBasePoseFromAnim(ReanimActions::CrazyDave::anim_idle_handing);
-	mCrazyDaveReanimID = ReanimationGetID(aCrazyDaveReanim);
+	mCrazyDaveReanimID = Effects::ReanimationGetID(aCrazyDaveReanim);
 	aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_enter, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 
 	mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_ENTERING;
@@ -2731,7 +2751,7 @@ void LawnApp::CrazyDaveEnter()
 	mCrazyDaveDialogueMetadata = {};
 	mCrazyDaveBlinkCounter.Arm(mDaveTimeNs, RandRangeInt(400, 800));
 
-	if (mGameScene == GameScenes::SCENE_LEVEL_INTRO && IsStormyNightLevel())
+	if (Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && Lawn::IsStormyNightLevel())
 	{
 		aCrazyDaveReanim->mColorOverride = Color(64, 64, 64);
 	}
@@ -2740,10 +2760,10 @@ void LawnApp::CrazyDaveEnter()
 //0x4542F0
 void LawnApp::CrazyDaveDie()
 {
-	Reanimation* aCrazyDaveReanim = ReanimationTryToGet(mCrazyDaveReanimID);
+	Reanimation* aCrazyDaveReanim = Effects::ReanimationTryToGet(mCrazyDaveReanimID);
 	if (aCrazyDaveReanim)
 	{
-		RemoveReanimation(mCrazyDaveReanimID);
+		Effects::RemoveReanimation(mCrazyDaveReanimID);
 	}
 
 	mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_OFF;
@@ -2758,7 +2778,7 @@ void LawnApp::CrazyDaveDie()
 //0x454350
 void LawnApp::CrazyDaveLeave()
 {
-	Reanimation* aCrazyDaveReanim = ReanimationTryToGet(mCrazyDaveReanimID);
+	Reanimation* aCrazyDaveReanim = Effects::ReanimationTryToGet(mCrazyDaveReanimID);
 	if (aCrazyDaveReanim)
 	{
 		if (mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_HANDING_TALKING || mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_HANDING_IDLING)
@@ -2788,7 +2808,7 @@ void LawnApp::CrazyDaveTalkIndex(int theMessageIndex)
 //0x4544A0
 void LawnApp::CrazyDaveDoneHanding()
 {
-	Reanimation* aCrazyDaveReanim = ReanimationGet(mCrazyDaveReanimID);
+	Reanimation* aCrazyDaveReanim = Effects::ReanimationGet(mCrazyDaveReanimID);
 	ReanimatorTrackInstance* aHandTrackInstance = &aCrazyDaveReanim->Tracks()[ReanimTracks::CrazyDave::Dave_handinghand];
 	AttachmentDie(aHandTrackInstance->mAttachmentID);
 }
@@ -2796,10 +2816,10 @@ void LawnApp::CrazyDaveDoneHanding()
 //0x454520
 void LawnApp::CrazyDaveStopSound()
 {
-	mSoundSystem->StopFoley(FoleyType::FOLEY_CRAZY_DAVE_SHORT);
-	mSoundSystem->StopFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
-	mSoundSystem->StopFoley(FoleyType::FOLEY_CRAZY_DAVE_EXTRA_LONG);
-	mSoundSystem->StopFoley(FoleyType::FOLEY_CRAZY_DAVE_CRAZY);
+	Lawn::soundSystem->StopFoley(FoleyType::FOLEY_CRAZY_DAVE_SHORT);
+	Lawn::soundSystem->StopFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
+	Lawn::soundSystem->StopFoley(FoleyType::FOLEY_CRAZY_DAVE_EXTRA_LONG);
+	Lawn::soundSystem->StopFoley(FoleyType::FOLEY_CRAZY_DAVE_CRAZY);
 }
 
 //0x454570
@@ -2810,7 +2830,7 @@ void LawnApp::CrazyDaveTalkMessage(const SexyString& theMessage)
 
 void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMetadata& theMetadata)
 {
-	Reanimation* aCrazyDaveReanim = ReanimationGet(mCrazyDaveReanimID);
+	Reanimation* aCrazyDaveReanim = Effects::ReanimationGet(mCrazyDaveReanimID);
 	mCrazyDaveDialogueMetadata = theMetadata;
 
 	const bool doHanding = theMetadata.talkAction == DaveTalkAction::Handing;
@@ -2837,15 +2857,15 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 			{
 				if (theMetadata.soundChoice == DaveSoundChoice::Short)
 				{
-					PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SHORT);
+					Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SHORT);
 				}
 				else if (theMetadata.soundChoice == DaveSoundChoice::Scream)
 				{
-					PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SCREAM);
+					Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SCREAM);
 				}
 				else
 				{
-					PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
+					Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
 				}
 			}
 			
@@ -2857,7 +2877,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 			if (doSound)
 			{
-				PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_CRAZY);
+				Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_CRAZY);
 			}
 
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_TALKING;
@@ -2868,7 +2888,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 			if (doSound)
 			{
-				PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SCREAM);
+				Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SCREAM);
 			}
 
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_TALKING;
@@ -2879,7 +2899,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 			if (doSound)
 			{
-				PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SCREAM_2);
+				Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SCREAM_2);
 			}
 
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_TALKING;
@@ -2888,7 +2908,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aWallnutReanim = NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			Reanimation* aWallnutReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, mEffectSystem->mReanimationHolder->mVisualTimeNs);
 			aWallnutReanim->PlayReanim(ReanimActions::Wallnut::anim_idle, ReanimLoopType::REANIM_LOOP, 0ms, 12.0f);
 
 			AttachEffect* aAttachEffect = aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aWallnutReanim, 100.0f, 393.0f, 2);
@@ -2906,7 +2926,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 			if (doSound)
 			{
-				PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SCREAM_2);
+				Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SCREAM_2);
 			}
 
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_HANDING_TALKING;
@@ -2915,7 +2935,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aHammerReanim = NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_HAMMER, mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			Reanimation* aHammerReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_HAMMER, mEffectSystem->mReanimationHolder->mVisualTimeNs);
 			aHammerReanim->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aHammerReanim->Seek(1000);
 
@@ -2934,7 +2954,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 			if (doSound)
 			{
-				PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
+				Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
 			}
 
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_HANDING_TALKING;
@@ -2943,7 +2963,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aFertilizerReanim = NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			Reanimation* aFertilizerReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, mEffectSystem->mReanimationHolder->mVisualTimeNs);
 			aFertilizerReanim->PlayReanim(ReanimActions::ZenGarden_fertilizer::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aFertilizerReanim->ApplyRate(0.0f);
 
@@ -2956,7 +2976,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 			if (doSound)
 			{
-				PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
+				Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
 			}
 
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_HANDING_TALKING;
@@ -2965,7 +2985,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aTreeFoodReanim = NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_TREEOFWISDOM_TREEFOOD, mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			Reanimation* aTreeFoodReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_TREEOFWISDOM_TREEFOOD, mEffectSystem->mReanimationHolder->mVisualTimeNs);
 			aTreeFoodReanim->PlayReanim(ReanimActions::TreeFood::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aTreeFoodReanim->ApplyRate(0.0f);
 
@@ -2978,7 +2998,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 			if (doSound)
 			{
-				PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
+				Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
 			}
 
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_HANDING_TALKING;
@@ -2987,7 +3007,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aMoneyBagReanim = NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			Reanimation* aMoneyBagReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, mEffectSystem->mReanimationHolder->mVisualTimeNs);
 			aMoneyBagReanim->PlayReanim(ReanimActions::ZenGarden_fertilizer::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aMoneyBagReanim->ApplyRate(0.0f);
 			aMoneyBagReanim->SetVariantOption(ReanimTrackId::bag, ReanimOptions::ZenGarden_fertilizer::bag::MONEYBAG);
@@ -3005,7 +3025,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 			*/
 			if (doSound)
 			{
-				PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
+				Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
 			}
 
 			mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_HANDING_TALKING;
@@ -3019,7 +3039,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 				if (doSound)
 				{
-					PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SHORT);
+					Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_SHORT);
 				}
 
 				mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_TALKING;
@@ -3030,7 +3050,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 				if (doSound)
 				{
-					PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
+					Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_LONG);
 				}
 
 				mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_TALKING;
@@ -3041,7 +3061,7 @@ void LawnApp::CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMeta
 
 				if (doSound)
 				{
-					PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_EXTRA_LONG);
+					Lawn::PlayFoley(FoleyType::FOLEY_CRAZY_DAVE_EXTRA_LONG);
 				}
 
 				mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_TALKING;
@@ -3061,7 +3081,7 @@ void LawnApp::CrazyDaveStopTalking()
 		CrazyDaveDoneHanding();
 	}
 
-	Reanimation* aCrazyDaveReanim = ReanimationGet(mCrazyDaveReanimID);
+	Reanimation* aCrazyDaveReanim = Effects::ReanimationGet(mCrazyDaveReanimID);
 	aCrazyDaveReanim->SetVariantOptionAt(ReanimTracks::CrazyDave::Dave_mouths, 0);
 	if (mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_HANDING_TALKING && !aDoneHanding)
 	{
@@ -3083,7 +3103,7 @@ void LawnApp::CrazyDaveStopTalking()
 //0x455040
 void LawnApp::UpdateCrazyDave()
 {
-	Reanimation* aCrazyDaveReanim = ReanimationTryToGet(mCrazyDaveReanimID);
+	Reanimation* aCrazyDaveReanim = Effects::ReanimationTryToGet(mCrazyDaveReanimID);
 	if (aCrazyDaveReanim == nullptr)
 		return;
 
@@ -3135,7 +3155,7 @@ void LawnApp::UpdateCrazyDave()
 		if (mCrazyDaveBlinkCounter.Due(mDaveTimeNs))
 		{
 			mCrazyDaveBlinkCounter.Arm(mDaveTimeNs, RandRangeInt(400, 800));
-			Reanimation* aBlinkReanim = NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CRAZY_DAVE, mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			Reanimation* aBlinkReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CRAZY_DAVE, mEffectSystem->mReanimationHolder->mVisualTimeNs);
 			aBlinkReanim->SetFramesForLayer(ReanimActions::CrazyDave::anim_blink);
 			aBlinkReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD);
 			aBlinkReanim->ApplyRate(15.0f);
@@ -3143,15 +3163,15 @@ void LawnApp::UpdateCrazyDave()
 				return;
 			aBlinkReanim->mColorOverride = aCrazyDaveReanim->mColorOverride;
 			aCrazyDaveReanim->ApplyLook(ReanimLook::DaveBlink);
-			mCrazyDaveBlinkReanimID = ReanimationGetID(aBlinkReanim);
+			mCrazyDaveBlinkReanimID = Effects::ReanimationGetID(aBlinkReanim);
 		}
 	}
 
-	Reanimation* aBlinkReanim = ReanimationTryToGet(mCrazyDaveBlinkReanimID);
+	Reanimation* aBlinkReanim = Effects::ReanimationTryToGet(mCrazyDaveBlinkReanimID);
 	if (aBlinkReanim && aBlinkReanim->mLoopCount > 0)
 	{
 		aCrazyDaveReanim->ApplyLook(ReanimLook::DaveEyes);
-		RemoveReanimation(mCrazyDaveBlinkReanimID);
+		Effects::RemoveReanimation(mCrazyDaveBlinkReanimID);
 		mCrazyDaveBlinkReanimID = ReanimationID::REANIMATIONID_NULL;
 	}
 
@@ -3165,7 +3185,7 @@ void LawnApp::UpdateCrazyDave()
 //0x4552F0
 void LawnApp::DrawCrazyDave(Graphics* g)
 {
-	Reanimation* aCrazyDaveReanim = ReanimationTryToGet(mCrazyDaveReanimID);
+	Reanimation* aCrazyDaveReanim = Effects::ReanimationTryToGet(mCrazyDaveReanimID);
 	if (aCrazyDaveReanim == nullptr)
 		return;
 
@@ -3206,11 +3226,11 @@ void LawnApp::DrawCrazyDave(Graphics* g)
 int LawnApp::GetNumPreloadingTasks()
 {
 	int aTaskCount = 10;
-	if (mPlayerInfo)
+	if (Lawn::playerInfo)
 	{
 		for (SeedType i = SeedType::SEED_PEASHOOTER; i < SeedType::NUM_SEED_TYPES; i = (SeedType)((int)i + 1))
 		{
-			if (SeedTypeAvailable(i) || HasFinishedAdventure())
+			if (SeedTypeAvailable(i) || Lawn::HasFinishedAdventure())
 			{
 				aTaskCount++;
 			}
@@ -3218,7 +3238,7 @@ int LawnApp::GetNumPreloadingTasks()
 
 		for (ZombieType i = ZombieType::ZOMBIE_NORMAL; i < ZombieType::NUM_ZOMBIE_TYPES;i = (ZombieType)((int)i + 1))
 		{
-			if (HasFinishedAdventure() || mPlayerInfo->mLevel >= GetZombieDefinition(i).mStartingLevel)
+			if (Lawn::HasFinishedAdventure() || Lawn::playerInfo->mLevel >= GetZombieDefinition(i).mStartingLevel)
 			{
 				if (i != ZombieType::ZOMBIE_BOSS &&
 					i != ZombieType::ZOMBIE_CATAPULT &&
@@ -3261,11 +3281,11 @@ void LawnApp::PreloadForUser()
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZOMBIE_HAND, true);
 	mCompletedLoadingThreadTasks += 68;
 
-	if (mPlayerInfo)
+	if (Lawn::playerInfo)
 	{
 		for (SeedType i = SeedType::SEED_PEASHOOTER; i < SeedType::NUM_SEED_TYPES; i = (SeedType)((int)i + 1))
 		{
-			if (SeedTypeAvailable(i) || HasFinishedAdventure())
+			if (SeedTypeAvailable(i) || Lawn::HasFinishedAdventure())
 			{
 				Plant::PreloadPlantResources(i);
 				mCompletedLoadingThreadTasks += 68;
@@ -3285,7 +3305,7 @@ void LawnApp::PreloadForUser()
 
 		for (ZombieType i = ZombieType::ZOMBIE_NORMAL; i < ZombieType::NUM_ZOMBIE_TYPES;i = (ZombieType)((int)i + 1))
 		{
-			if (!HasFinishedAdventure() && mPlayerInfo->mLevel < GetZombieDefinition(i).mStartingLevel)
+			if (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < GetZombieDefinition(i).mStartingLevel)
 			{
 				continue;
 			}
@@ -3337,7 +3357,7 @@ int LawnApp::GetNumTrophies(ChallengePage thePage)
 	for (int i = 0; i < NUM_CHALLENGE_MODES; i++)
 	{
 		const ChallengeDefinition& aDef = GetChallengeDefinition(i);
-		if (aDef.mPage == thePage && HasBeatenChallenge(aDef.mChallengeMode))
+		if (aDef.mPage == thePage && Lawn::HasBeatenChallenge(aDef.mChallengeMode))
 		{
 			aNumTrophies++;
 		}
@@ -3354,7 +3374,7 @@ int LawnApp::TrophiesNeedForGoldSunflower()
 	{
 		const auto& def = GetChallengeDefinition(i);
 		if ((def.mPage == CHALLENGE_PAGE_SURVIVAL || def.mPage == CHALLENGE_PAGE_CHALLENGE ||
-			def.mPage == CHALLENGE_PAGE_PUZZLE) && HasBeatenChallenge(def.mChallengeMode))
+			def.mPage == CHALLENGE_PAGE_PUZZLE) && Lawn::HasBeatenChallenge(def.mChallengeMode))
 			--remaining;
 	}
 	return remaining;
@@ -3364,12 +3384,12 @@ int LawnApp::TrophiesNeedForGoldSunflower()
 // GOTY @Patoke: 0x459190
 bool LawnApp::EarnedGoldTrophy()
 {
-	return HasFinishedAdventure() && TrophiesNeedForGoldSunflower() <= 0;
+	return Lawn::HasFinishedAdventure() && TrophiesNeedForGoldSunflower() <= 0;
 }
 
 void LawnApp::FinishZenGardenToturial()
 {
-	mBoardResult = BoardResult::BOARDRESULT_WON;
+	Lawn::boardResult = BoardResult::BOARDRESULT_WON;
 	KillBoard();
 	PreNewGame(GameMode::GAMEMODE_ADVENTURE, false);
 }
@@ -3427,36 +3447,36 @@ SexyString LawnApp::GetMoneyString(int theAmount)
 //0x456060
 bool LawnApp::CanDoPinataMode()
 {
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 		return false;
 
-	return mPlayerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] >= 1000;
+	return Lawn::playerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] >= 1000;
 }
 
 //0x456080
 bool LawnApp::CanDoDanceMode()
 {
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 		return false;
 
-	return mPlayerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] >= 500;
+	return Lawn::playerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] >= 500;
 }
 
 //0x4560A0
 bool LawnApp::CanDoDaisyMode()
 {
-	if (mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 		return false;
 
-	return mPlayerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] >= 100;
+	return Lawn::playerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] >= 100;
 }
 
 //0x4560C0
 void LawnApp::PlaySample(int theSoundNum)
 {
-    if (mMuteSoundsForCutscene || !mSoundManager)
+    if (Lawn::muteSoundsForCutscene || !mSoundManager)
         return;
-    if (auto* sound = AcquireSoundWithFoleyCleanup(*mSoundManager, mSoundSystem, theSoundNum))
+    if (auto* sound = AcquireSoundWithFoleyCleanup(*mSoundManager, Lawn::soundSystem, theSoundNum))
         sound->Play(false, true);
 }
 
@@ -3512,8 +3532,8 @@ void LawnApp::FinishModelessDialogs()
 {
 	// These dialogs retain Board-owned objects while their modal wait pumps
 	// messages. End them before KillBoard starts tearing those owners down.
-	if (mZenGarden)
-		mZenGarden->CancelPendingSale();
+	if (Lawn::zenGarden)
+		Lawn::zenGarden->CancelPendingSale();
 	KillDialog(Dialogs::DIALOG_CONFIRM_RESTART);
 	KillDialog(Dialogs::DIALOG_CONFIRM_BACK_TO_MAIN);
 	KillDialog(Dialogs::DIALOG_PURCHASE_PACKET_SLOT);

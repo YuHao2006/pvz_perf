@@ -11,16 +11,16 @@ inline void CheckStepActorEvents(LawnApp& app)
     };
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
     struct Restore {
-        LawnApp& app;Board* board=app.mBoard;PlayerInfo* player=app.mPlayerInfo;
-        ZenGarden* garden=app.mZenGarden;GameMode mode=app.mGameMode;GameScenes scene=app.mGameScene;
+        LawnApp& app;Board* board=app.mBoard;PlayerInfo* player=Lawn::playerInfo;
+        ZenGarden* garden=Lawn::zenGarden;GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
         std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;
-            app.mGameMode=mode;app.mGameScene=scene;
+            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
+            Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -29,8 +29,8 @@ inline void CheckStepActorEvents(LawnApp& app)
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
     profile.mLevel=31;profile.mFinishedAdventure=1;
-    app.mPlayerInfo=&profile;app.mZenGarden=&garden;
-    app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
+    Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
+    Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
     const auto initialize=[&](Board& board) {
         board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
         board.mSeedBank->mNumPackets=0;board.mBackground=BACKGROUND_1_DAY;
@@ -170,7 +170,7 @@ inline void CheckStepActorEvents(LawnApp& app)
                 REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},24.0f);
             if(blocked)require(zombie->FindPlantTarget(ATTACKTYPE_VAULT)==target,
                 "Large-step jump fixture failed to align its Tall-nut target");
-            auto* animation=app.ReanimationGet(zombie->mBodyReanimID);
+            auto* animation=Effects::ReanimationGet(zombie->mBodyReanimID);
             const auto now=interval(board,*animation,type==ZOMBIE_POLEVAULTER?.59f:.2f,
                 complete?1.01f:(type==ZOMBIE_POLEVAULTER?.72f:.6f));
             const auto oldX=zombie->mX;
@@ -202,7 +202,7 @@ inline void CheckStepActorEvents(LawnApp& app)
         auto* giant=board.AddZombieInRow(ZOMBIE_GARGANTUAR,2,0);
         giant->mZombiePhase=PHASE_ZOMBIE_DYING;
         giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);
-        auto* animation=app.ReanimationGet(giant->mBodyReanimID);
+        auto* animation=Effects::ReanimationGet(giant->mBodyReanimID);
         const auto now=interval(board,*animation,.88f,.995f);
         giant->UpdateDeath(now,now,now);
         require(board.mShakeAmountY==1,"Gargantuar death discarded its later, smaller shake event");

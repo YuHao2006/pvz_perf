@@ -386,7 +386,7 @@ void ReanimationWidget::SetAnimation(float x, float y, ReanimationType theReanim
     mPosY = y;
     const auto aNowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
-    mReanim = mApp->NewReanimationPtr(x, y, BoardDrawPlacement::BeforeBackdrop(), theReanimationType, aNowNs);
+    mReanim = Effects::NewReanimationPtr(x, y, BoardDrawPlacement::BeforeBackdrop(), theReanimationType, aNowNs);
     mReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
     if (ReanimActions::Common::anim_idle(mReanim->mReanimationType).Valid())
         mReanim->SetFramesForLayer(ReanimActions::Common::anim_idle(mReanim->mReanimationType));
@@ -430,7 +430,7 @@ GameOverDialog::GameOverDialog(const SexyString& theMessage, bool theShowChallen
     mYesButton->mLabel = gStr.TRY_AGAIN_;
     if (theShowChallengeName)
     {
-        mDialogHeader = mApp->GetCurrentChallengeDef().mChallengeName;
+        mDialogHeader = Lawn::GetCurrentChallengeDef().mChallengeName;
     }
 
     if (theMessage.size() == 0)
@@ -463,15 +463,15 @@ void GameOverDialog::ButtonDepress(int theId)
     {
         mApp->KillDialog(Dialogs::DIALOG_GAME_OVER);
         mApp->KillBoard();
-        if (mApp->IsSurvivalMode())
+        if (Lawn::IsSurvivalMode())
         {
             mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
         }
-        else if (mApp->IsPuzzleMode())
+        else if (Lawn::IsPuzzleMode())
         {
             mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE);
         }
-        else if (mApp->IsAdventureMode())
+        else if (Lawn::IsAdventureMode())
         {
             mApp->ShowGameSelector();
         }

@@ -142,7 +142,7 @@ struct ChallengeScreen::Progress
 		for (int i = 0; i < NUM_CHALLENGE_MODES; ++i)
 		{
 			const auto& def = defs[i];
-			if (def.mPage != page || !screen.mApp->HasBeatenChallenge(def.mChallengeMode))
+			if (def.mPage != page || !Lawn::HasBeatenChallenge(def.mChallengeMode))
 				continue;
 			beaten[i] = true;
 			++count;
@@ -221,31 +221,31 @@ ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
 	mToolTip->mCenter = true;
 	UpdateButtons();
 	
-	if (mApp->mGameScene != SCENE_LEVEL_INTRO)
-		mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+	if (Lawn::gameScene != SCENE_LEVEL_INTRO)
+		Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
 
 	// bool aIsIZombie = false; // Unused
-	if (mPageIndex == CHALLENGE_PAGE_SURVIVAL && mApp->mPlayerInfo->mHasNewSurvival)
+	if (mPageIndex == CHALLENGE_PAGE_SURVIVAL && Lawn::playerInfo->mHasNewSurvival)
 	{
 		SetUnlockChallengeIndex(mPageIndex, false);
-		mApp->mPlayerInfo->mHasNewSurvival = false;
+		Lawn::playerInfo->mHasNewSurvival = false;
 	}
-	else if (mPageIndex == CHALLENGE_PAGE_CHALLENGE && mApp->mPlayerInfo->mHasNewMiniGame)
+	else if (mPageIndex == CHALLENGE_PAGE_CHALLENGE && Lawn::playerInfo->mHasNewMiniGame)
 	{
 		SetUnlockChallengeIndex(mPageIndex, false);
-		mApp->mPlayerInfo->mHasNewMiniGame = false;
+		Lawn::playerInfo->mHasNewMiniGame = false;
 	}
 	else if (mPageIndex == CHALLENGE_PAGE_PUZZLE)
 	{
-		if (mApp->mPlayerInfo->mHasNewScaryPotter)
+		if (Lawn::playerInfo->mHasNewScaryPotter)
 		{
 			SetUnlockChallengeIndex(mPageIndex, false);
-			mApp->mPlayerInfo->mHasNewScaryPotter = false;
+			Lawn::playerInfo->mHasNewScaryPotter = false;
 		}
-		else if (mApp->mPlayerInfo->mHasNewIZombie)
+		else if (Lawn::playerInfo->mHasNewIZombie)
 		{
 			SetUnlockChallengeIndex(mPageIndex, true);
-			mApp->mPlayerInfo->mHasNewIZombie = false;
+			Lawn::playerInfo->mHasNewIZombie = false;
 		}
 	}
 }
@@ -352,7 +352,7 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex, Progress& progres
 		{
 			progress.Count(*this, CHALLENGE_PAGE_PUZZLE);
 			const int aLevelsCompleted = progress.pots;
-			if (aDef.mChallengeMode < GAMEMODE_SCARY_POTTER_4 || mApp->HasFinishedAdventure() || aLevelsCompleted < 3)
+			if (aDef.mChallengeMode < GAMEMODE_SCARY_POTTER_4 || Lawn::HasFinishedAdventure() || aLevelsCompleted < 3)
 			{
 				return ClampInt(aDef.mChallengeMode - GAMEMODE_SCARY_POTTER_1 - aLevelsCompleted, 0, 9);
 			}
@@ -365,7 +365,7 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex, Progress& progres
 		{
 			progress.Count(*this, CHALLENGE_PAGE_PUZZLE);
 			const int aLevelsCompleted = progress.iZombie;
-			if (aDef.mChallengeMode < GAMEMODE_PUZZLE_I_ZOMBIE_4 || mApp->HasFinishedAdventure() || aLevelsCompleted < 3)
+			if (aDef.mChallengeMode < GAMEMODE_PUZZLE_I_ZOMBIE_4 || Lawn::HasFinishedAdventure() || aLevelsCompleted < 3)
 			{
 				return ClampInt(aDef.mChallengeMode - GAMEMODE_PUZZLE_I_ZOMBIE_1 - aLevelsCompleted, 0, 9);
 			}
@@ -378,7 +378,7 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex, Progress& progres
 	else
 	{
 		int aIdxInPage = aDef.mRow * 5 + aDef.mCol;
-		if ((aDef.mPage == CHALLENGE_PAGE_CHALLENGE || aDef.mPage == CHALLENGE_PAGE_SURVIVAL) && !mApp->HasFinishedAdventure())
+		if ((aDef.mPage == CHALLENGE_PAGE_CHALLENGE || aDef.mPage == CHALLENGE_PAGE_SURVIVAL) && !Lawn::HasFinishedAdventure())
 		{
 			return aIdxInPage < 3 ? 0 : aIdxInPage == 3 ? 1 : 2;
 		}
@@ -389,7 +389,7 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex, Progress& progres
 				return 0;
 			}
 			int aNumTrophies = progress.Count(*this, aDef.mPage);
-			if (mApp->IsSurvivalEndless(aDef.mChallengeMode))
+			if (Lawn::IsSurvivalEndless(aDef.mChallengeMode))
 			{
 				return 10 - aNumTrophies;
 			}
@@ -451,8 +451,8 @@ int ChallengeScreen::AccomplishmentsNeeded(int theChallengeIndex, Progress& prog
 {
 	const int needed = MoreTrophiesNeeded(theChallengeIndex, progress);
 	if (!mCheatEnableChallenges && needed <= 3 &&
-		mApp->IsSurvivalEndless(GetChallengeDefinition(theChallengeIndex).mChallengeMode) &&
-		mApp->HasFinishedAdventure() && !mApp->IsTrialStageLocked() &&
+		Lawn::IsSurvivalEndless(GetChallengeDefinition(theChallengeIndex).mChallengeMode) &&
+		Lawn::HasFinishedAdventure() && !mApp->IsTrialStageLocked() &&
 		progress.Count(*this, CHALLENGE_PAGE_SURVIVAL) < 10)
 		return 1;
 	return needed;
@@ -563,7 +563,7 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex, Progress& p
 			// ▲ 绘制关卡锁定或关卡完成的贴图以及关卡最高记录的文本等
 			// ============================================================================================
 			// 存档 v13：记录槽=GameMode 直下标（行号与模式值不再恒等）
-			int aRecord = mApp->mPlayerInfo->mChallengeRecords[(int)aDef.mChallengeMode];
+			int aRecord = Lawn::playerInfo->mChallengeRecords[(int)aDef.mChallengeMode];
 			if (theChallengeIndex == mUnlockChallengeIndex)
 			{
 				Image* aLockImage = Sexy::IMAGE_LOCK;
@@ -583,13 +583,13 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex, Progress& p
 				{
 					g->DrawImage(Sexy::IMAGE_MINIGAME_TROPHY, aPosX - 6, aPosY - 2);
 				}
-				else if (mApp->IsSurvivalEndless(aDef.mChallengeMode))
+				else if (Lawn::IsSurvivalEndless(aDef.mChallengeMode))
 				{
 					SexyString aAchievement = mApp->Pluralize(aRecord, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
 					TodDrawString(g, aAchievement, aPosX + 48, aPosY + 48, Sexy::FONT_CONTINUUMBOLD14OUTLINE, Color::White, DS_ALIGN_CENTER);
 					TodDrawString(g, aAchievement, aPosX + 48, aPosY + 48, Sexy::FONT_CONTINUUMBOLD14, Color(255, 0, 0), DS_ALIGN_CENTER);
 				}
-				else if (mApp->IsEndlessScaryPotter(aDef.mChallengeMode) || mApp->IsEndlessIZombie(aDef.mChallengeMode))
+				else if (Lawn::IsEndlessScaryPotter(aDef.mChallengeMode) || Lawn::IsEndlessIZombie(aDef.mChallengeMode))
 				{
 					SexyString aAchievement = TodReplaceNumberString(gStr.LONGEST_STREAK, UiTextPlaceholder::Streak, aRecord);
 					Rect aRect(aPosX, aPosY + 15, 96, 200);
@@ -651,7 +651,7 @@ void ChallengeScreen::Update()
 	{
 		if (mUnlockStateCounter.Due(mWidgetTimeNs))
 		{
-			mApp->PlayFoley(FOLEY_PAPER);
+			Lawn::PlayFoley(FOLEY_PAPER);
 			mUnlockState = UNLOCK_FADING;
 			mUnlockStateCounter.Arm(mWidgetTimeNs, 50);
 			mLockShakeX = 0;
@@ -753,7 +753,7 @@ void ChallengeScreen::UpdateToolTip()
 				{
 					if (IsScaryPotterLevel(aDef.mChallengeMode))
 					{
-						if (!mApp->HasFinishedAdventure() && aDef.mChallengeMode == GAMEMODE_SCARY_POTTER_4)
+						if (!Lawn::HasFinishedAdventure() && aDef.mChallengeMode == GAMEMODE_SCARY_POTTER_4)
 						{
 							aLabel = gStr.FINISH_ADVENTURE_TOOLTIP;
 						}
@@ -764,7 +764,7 @@ void ChallengeScreen::UpdateToolTip()
 					}
 					else if (IsIZombieLevel(aDef.mChallengeMode))
 					{
-						if (!mApp->HasFinishedAdventure() && aDef.mChallengeMode == GAMEMODE_PUZZLE_I_ZOMBIE_4)
+						if (!Lawn::HasFinishedAdventure() && aDef.mChallengeMode == GAMEMODE_PUZZLE_I_ZOMBIE_4)
 						{
 							aLabel = gStr.FINISH_ADVENTURE_TOOLTIP;
 						}
@@ -774,11 +774,11 @@ void ChallengeScreen::UpdateToolTip()
 						}
 					}
 				}
-				else if (!mApp->HasFinishedAdventure() || mApp->IsTrialStageLocked())
+				else if (!Lawn::HasFinishedAdventure() || mApp->IsTrialStageLocked())
 				{
 					aLabel = gStr.FINISH_ADVENTURE_TOOLTIP;
 				}
-				else if (mApp->IsSurvivalEndless(aDef.mChallengeMode))
+				else if (Lawn::IsSurvivalEndless(aDef.mChallengeMode))
 				{
 					aLabel = ("[10_SURVIVAL_TOOLTIP]");
 				}

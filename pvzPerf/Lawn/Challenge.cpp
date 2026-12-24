@@ -325,14 +325,14 @@ Challenge::Challenge() : mCloudsCounter{}
 	for (int i = 0; i < (int)BeghouledUpgrade::NUM_BEGHOULED_UPGRADES; i++)
 		mBeghouledPurcasedUpgrade[i] = false;
 
-	if (mApp->mBoard && mApp->mGameMode == GAMEMODE_MINIGAME_SLOT_MACHINE)
+	if (mApp->mBoard && Lawn::gameMode == GAMEMODE_MINIGAME_SLOT_MACHINE)
 	{
 		ReanimatorEnsureDefinitionLoaded(REANIM_SLOT_MACHINE_HANDLE, true);
 		// The authored handle origin is local to the seed bank, independent of
 		// the current viewport and the Board camera used by hit testing.
-		Reanimation* aHandleReanim = mApp->NewReanimationPtr(96, -20, BoardDrawPlacement::BeforeBackdrop(), REANIM_SLOT_MACHINE_HANDLE, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Reanimation* aHandleReanim = Effects::NewReanimationPtr(96, -20, BoardDrawPlacement::BeforeBackdrop(), REANIM_SLOT_MACHINE_HANDLE, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		aHandleReanim->ApplyRate(0.0f);
-		mReanimChallenge = mApp->ReanimationGetID(aHandleReanim);
+		mReanimChallenge = Effects::ReanimationGetID(aHandleReanim);
 	}
 }
 
@@ -411,18 +411,18 @@ void Challenge::LoadBeghouledBoardState(BeghouledBoardState* theBoardState)
 //0x41F380
 void Challenge::InitLevel()
 {
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_RAINING_SEEDS)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_RAINING_SEEDS)
 	{
 		mChallengeStateCounter.Arm(mStateTimeNs, 100);
-		mApp->PlayFoley(FOLEY_RAIN);
+		Lawn::PlayFoley(FOLEY_RAIN);
 	}
-	if (mApp->IsStormyNightLevel())
+	if (Lawn::IsStormyNightLevel())
 	{
 		mChallengeState = STATECHALLENGE_STORM_FLASH_2;
 		mChallengeStateCounter.Arm(mStateTimeNs, 100);
-		mApp->PlayFoley(FOLEY_RAIN);
+		Lawn::PlayFoley(FOLEY_RAIN);
 	}
-	if (mApp->IsFinalBossLevel())
+	if (Lawn::IsFinalBossLevel())
 	{
 		mBoard->mSeedBank->AddSeed(SEED_CABBAGEPULT);
 		mBoard->mSeedBank->AddSeed(SEED_JALAPENO);
@@ -430,12 +430,12 @@ void Challenge::InitLevel()
 		mBoard->mSeedBank->AddSeed(SEED_ICESHROOM);
 		mConveyorBeltCounter.Arm(mBeltTimeNs, 1000);
 	}
-	if (mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN)
+	if (Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN)
 	{
-		mApp->mZenGarden->mGardenType = GARDEN_MAIN;
-		mApp->mZenGarden->ZenGardenInitLevel();
+		Lawn::zenGarden->mGardenType = GARDEN_MAIN;
+		Lawn::zenGarden->ZenGardenInitLevel();
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_COLUMN)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_COLUMN)
 	{
 		mBoard->mSeedBank->AddSeed(SEED_POTATOMINE);
 		mBoard->mSeedBank->AddSeed(SEED_TALLNUT);
@@ -445,32 +445,32 @@ void Challenge::InitLevel()
 		mBoard->mSeedBank->AddSeed(SEED_MELONPULT);
 		mConveyorBeltCounter.Arm(mBeltTimeNs, 1000);
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_INVISIGHOUL)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_INVISIGHOUL)
 	{
 		mBoard->mSeedBank->AddSeed(SEED_PEASHOOTER);
 		mBoard->mSeedBank->AddSeed(SEED_ICESHROOM);
 		mConveyorBeltCounter.Arm(mBeltTimeNs, 1000);
 	}
-	if (mApp->IsIZombieLevel())
+	if (Lawn::IsIZombieLevel())
 	{
 		IZombieInitLevel();
 	}
-	if (mApp->IsScaryPotterLevel())
+	if (Lawn::IsScaryPotterLevel())
 	{
 		ScaryPotterPopulate();
 	}
-	if (mApp->IsFirstTimeAdventureMode() && mBoard->mLevel == 5)
+	if (Lawn::IsFirstTimeAdventureMode() && mBoard->mLevel == 5)
 	{
 		mBoard->NewPlant(5, 1, SEED_PEASHOOTER, SEED_NONE);
 		mBoard->NewPlant(7, 2, SEED_PEASHOOTER, SEED_NONE);
 		mBoard->NewPlant(6, 3, SEED_PEASHOOTER, SEED_NONE);
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 	{
 		mChallengeGridX = -1;
 		mChallengeGridY = -1;
 	}
-	if (mApp->mGameMode == GAMEMODE_TREE_OF_WISDOM)
+	if (Lawn::gameMode == GAMEMODE_TREE_OF_WISDOM)
 	{
 		TreeOfWisdomInit();
 	}
@@ -479,18 +479,18 @@ void Challenge::InitLevel()
 //0x41F6E0
 void Challenge::StartLevel()
 {
-	if (mApp->IsWhackAZombieLevel())
+	if (Lawn::IsWhackAZombieLevel())
 	{
 		mBoard->mCursorObject->mCursorType = CURSOR_TYPE_HAMMER;
 		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 2'000'000'000LL;
 		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
 	}
-	if (mApp->IsStormyNightLevel())
+	if (Lawn::IsStormyNightLevel())
 	{
 		mChallengeState = STATECHALLENGE_STORM_FLASH_1;
 		mChallengeStateCounter.Arm(mStateTimeNs, 400);
 	}
-	GameMode aGameMode = mApp->mGameMode;
+	GameMode aGameMode = Lawn::gameMode;
 	if (aGameMode == GAMEMODE_MINIGAME_BOBSLED_BONANZA)
 	{
 		for (int i = 0; i < MAX_GRID_SIZE_Y; i++)
@@ -502,7 +502,7 @@ void Challenge::StartLevel()
 			}
 		}
 	}
-	if (mApp->IsWallnutBowlingLevel())
+	if (Lawn::IsWallnutBowlingLevel())
 	{
 		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 2'000'000'000LL;
 		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
@@ -514,21 +514,21 @@ void Challenge::StartLevel()
 	{
 		ShovelAddWallnuts();
 	}
-	if (mApp->IsScaryPotterLevel())
+	if (Lawn::IsScaryPotterLevel())
 	{
 		ScaryPotterStart();
 	}
-	if (mApp->IsLittleTroubleLevel() || mApp->IsStormyNightLevel() || mApp->IsBungeeBlitzLevel() || aGameMode == GAMEMODE_MINIGAME_INVISIGHOUL)
+	if (Lawn::IsLittleTroubleLevel() || Lawn::IsStormyNightLevel() || Lawn::IsBungeeBlitzLevel() || aGameMode == GAMEMODE_MINIGAME_INVISIGHOUL)
 	{
 		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 2'000'000'000LL;
 		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
 		mConveyorBeltCounter.Arm(mBeltTimeNs, 200);
 	}
-	if (mApp->IsSurvivalMode() && mSurvivalStage == 0)
+	if (Lawn::IsSurvivalMode() && mSurvivalStage == 0)
 	{
 		SexyString aMessage =
-			mApp->IsSurvivalNormal(aGameMode) ? TodReplaceNumberString(gStr.ADVICE_SURVIVE_FLAGS, UiTextPlaceholder::Flags, SURVIVAL_NORMAL_FLAGS) :
-			mApp->IsSurvivalHard(aGameMode) ? TodReplaceNumberString(gStr.ADVICE_SURVIVE_FLAGS, UiTextPlaceholder::Flags, SURVIVAL_HARD_FLAGS) :
+			Lawn::IsSurvivalNormal(aGameMode) ? TodReplaceNumberString(gStr.ADVICE_SURVIVE_FLAGS, UiTextPlaceholder::Flags, SURVIVAL_NORMAL_FLAGS) :
+			Lawn::IsSurvivalHard(aGameMode) ? TodReplaceNumberString(gStr.ADVICE_SURVIVE_FLAGS, UiTextPlaceholder::Flags, SURVIVAL_HARD_FLAGS) :
 			gStr.ADVICE_SURVIVE_ENDLESS;
 		mBoard->DisplayAdvice(aMessage, MESSAGE_STYLE_HINT_FAST, ADVICE_SURVIVE_FLAGS);
 	}
@@ -548,7 +548,7 @@ void Challenge::StartLevel()
 	{
 		mBoard->DisplayAdvice(gStr.ADVICE_FILL_IN_STARFRUIT, MESSAGE_STYLE_HINT_FAST, ADVICE_NONE);
 	}
-	if (mApp->IsSlotMachineLevel())
+	if (Lawn::IsSlotMachineLevel())
 	{
 		mBoard->SetTutorialState(TUTORIAL_SLOT_MACHINE_PULL);
 	}
@@ -569,7 +569,7 @@ void Challenge::StartLevel()
 			mBoard->DisplayAdvice(gStr.ADVICE_BEGHOULED_TWIST_TO_MATCH_3, MESSAGE_STYLE_HINT_FAST, ADVICE_NONE);
 		}
 	}
-	if (mApp->IsMiniBossLevel())
+	if (Lawn::IsMiniBossLevel())
 	{
 		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 1'000'000'000LL;
 		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
@@ -598,11 +598,11 @@ void Challenge::StartLevel()
 		ZombiquariumSpawnSnorkle();
 		ZombiquariumSpawnSnorkle();
 	}
-	if (mApp->IsIZombieLevel())
+	if (Lawn::IsIZombieLevel())
 	{
 		IZombieStart();
 	}
-	if (mApp->IsSquirrelLevel())
+	if (Lawn::IsSquirrelLevel())
 	{
 		SquirrelStart();
 	}
@@ -685,7 +685,7 @@ void Challenge::BeghouledTwistMouseDown(int x, int y)
 			aPlant2->mY = (mBoard->GridToPixelY(aPlant2->mPlantCol, aPlant2->mRow) + 20);
 			aPlant3->mY = (mBoard->GridToPixelY(aPlant3->mPlantCol, aPlant3->mRow) - 20);
 			{ aPlant4->mX = (mBoard->GridToPixelX(aPlant4->mPlantCol, aPlant4->mRow) - 20); if (aPlant4->IsBowlingNut()) aPlant4->mBowling.mRootBindingGeneration = 0; }
-			mApp->PlayFoley(FOLEY_FLOOP);
+			Lawn::PlayFoley(FOLEY_FLOOP);
 		}
 		else
 		{
@@ -780,7 +780,7 @@ void Challenge::BeghouledDragUpdate(int x, int y)
 				else if (aGridYTo > aGridYFrom)		aPlantFrom->mY += (30);
 				else if (aGridYTo < aGridYFrom)		aPlantFrom->mY -= (30);
 
-				mApp->PlayFoley(FOLEY_FLOOP);
+				Lawn::PlayFoley(FOLEY_FLOOP);
 			}
 		}
 		else
@@ -927,7 +927,7 @@ void Challenge::BeghouledClearCrater(int theCount)
 //0x420EF0
 void Challenge::BeghouledScore(int theGridX, int theGridY, int theNumPlants, int theIsHorizontal)
 {
-	mApp->PlayFoley(FOLEY_ART_CHALLENGE);
+	Lawn::PlayFoley(FOLEY_ART_CHALLENGE);
 
 	float aPosX = mBoard->GridToPixelX(theGridX, theGridY);
 	float aPosY = mBoard->GridToPixelY(theGridX, theGridY);
@@ -1208,7 +1208,7 @@ void Challenge::BeghouledPopulateBoard()
 //0x421890
 int Challenge::BeghouledCheckForPossibleMoves(BeghouledBoardState* theBoardState)
 {
-	GameMode aGameMode = mApp->mGameMode;
+	GameMode aGameMode = Lawn::gameMode;
 
 	for (int aRow = 0; aRow < BEGHOULED_MAX_GRIDSIZEY; aRow++)
 	{
@@ -1251,7 +1251,7 @@ void Challenge::BeghouledDragStart(int x, int y)
 //0x421920
 int Challenge::MouseMove(int x, int y)
 {
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED && !mBoard->HasLevelAwardDropped())
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED && !mBoard->HasLevelAwardDropped())
 	{
 		if (mBeghouledMouseCapture)
 		{
@@ -1265,7 +1265,7 @@ int Challenge::MouseMove(int x, int y)
 			return true;
 	}
 
-	if (mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN && mApp->mActive)
+	if (Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN && mApp->mActive)
 	{
 		if (mChallengeState == STATECHALLENGE_ZEN_FADING)
 			mChallengeState = STATECHALLENGE_NORMAL;
@@ -1277,7 +1277,7 @@ int Challenge::MouseMove(int x, int y)
 //0x4219B0
 int Challenge::UpdateToolTip(const HitResult& hit)
 {
-	if (!mApp->IsSlotMachineLevel() ||
+	if (!Lawn::IsSlotMachineLevel() ||
 		hit.mObjectType != GameObjectType::OBJECT_TYPE_SLOT_MACHINE_HANDLE ||
 		mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL ||
 		mChallengeState != ChallengeState::STATECHALLENGE_NORMAL)
@@ -1299,7 +1299,7 @@ int Challenge::UpdateToolTip(const HitResult& hit)
 void Challenge::MouseDownWhackAZombie(int theX, int theY)
 {
 	mBoard->mCursorObject->EnsureHammerAnimation().Seek(200);
-	mApp->PlayFoley(FOLEY_SWING);
+	Lawn::PlayFoley(FOLEY_SWING);
 
 	Zombie* aTopZombie = mBoard->FindWhackTarget(theX, theY);
 	if (aTopZombie)
@@ -1308,11 +1308,11 @@ void Challenge::MouseDownWhackAZombie(int theX, int theY)
 		{
 			if (aTopZombie->mHelmType == HELMTYPE_PAIL)
 			{
-				mApp->PlayFoley(FOLEY_SHIELD_HIT);
+				Lawn::PlayFoley(FOLEY_SHIELD_HIT);
 			}
 			else if (aTopZombie->mHelmType == HELMTYPE_TRAFFIC_CONE)
 			{
-				mApp->PlayFoley(FOLEY_PLASTIC_HIT);
+				Lawn::PlayFoley(FOLEY_PLASTIC_HIT);
 			}
 
 			const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
@@ -1321,8 +1321,8 @@ void Challenge::MouseDownWhackAZombie(int theX, int theY)
 		}
 		else
 		{
-			mApp->PlayFoley(FOLEY_BONK);
-			mApp->AddTodParticle(theX - 3, theY + 9, BoardDrawPlacement::OnScreen(ScreenDrawPass::AboveUi), PARTICLE_POW, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			Lawn::PlayFoley(FOLEY_BONK);
+			Effects::AddTodParticle(theX - 3, theY + 9, BoardDrawPlacement::OnScreen(ScreenDrawPass::AboveUi), PARTICLE_POW, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			aTopZombie->DieWithLoot(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			mBoard->ClearCursor();
 		}
@@ -1345,7 +1345,7 @@ void Challenge::AdvanceCrazyDaveDialog()
 	if (mApp->mCrazyDaveMessageIndex == 2702 || mApp->mCrazyDaveMessageIndex == 2801)
 	{
 		ScaryPotterPopulate();
-		mApp->PlayFoley(FOLEY_PLANT);
+		Lawn::PlayFoley(FOLEY_PLANT);
 		mBoard->PlaceRake();
 	}
 }
@@ -1384,7 +1384,7 @@ int MouseDownChallengeSlotMachine(Challenge& c, int, int, int, HitResult& hit)
 	{
 		for (int i = 0; i < 3; ++i)
 			board.mSeedBank->mSeedPackets[i].SlotMachineStart();
-		c.mApp->ReanimationGet(c.mReanimChallenge)->PlayReanim(ReanimActions::SlotMachine::anim_pull, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 36.0f);
+		Effects::ReanimationGet(c.mReanimChallenge)->PlayReanim(ReanimActions::SlotMachine::anim_pull, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 36.0f);
 		c.mChallengeState = STATECHALLENGE_SLOT_MACHINE_ROLLING;
 		board.SetTutorialState(TUTORIAL_SLOT_MACHINE_COMPLETED);
 		board.ClearAdvice(ADVICE_NONE);
@@ -1434,7 +1434,7 @@ int MouseDownChallengeVases(Challenge& c, int, int, int, HitResult& hit)
 
 int MouseDownChallengeAdventure(Challenge& c, int x, int y, int clicks, HitResult& hit)
 {
-	switch (c.mApp->mPlayerInfo->mLevel)
+	switch (Lawn::playerInfo->mLevel)
 	{
 	case 15:
 	    return MouseDownChallengeWhack(c, x, y, clicks, hit);
@@ -1447,7 +1447,7 @@ int MouseDownChallengeAdventure(Challenge& c, int x, int y, int clicks, HitResul
 
 int MouseDownChallengeGarden(Challenge& c, int x, int y, int clicks, HitResult& hit)
 {
-	return c.mApp->mZenGarden->MouseDownZenGarden(x, y, clicks, &hit);
+	return Lawn::zenGarden->MouseDownZenGarden(x, y, clicks, &hit);
 }
 
 template<Challenge::MouseDownFn Handler>
@@ -1455,7 +1455,7 @@ int MouseDownChallengePlaying(Challenge& c, int x, int y, int clicks, HitResult&
 {
 	// Shared precedence stays identical for every gameplay handler. Garden
 	// bypasses this wrapper, just as it preceded the original scene guard.
-	if (c.mApp->mGameScene != SCENE_PLAYING)
+	if (Lawn::gameScene != SCENE_PLAYING)
 		return false;
 	if (c.mBoard->IsScaryPotterDaveTalking() && c.mApp->mCrazyDaveMessageIndex != -1)
 	{
@@ -1471,7 +1471,7 @@ int MouseDownChallengePlaying(Challenge& c, int x, int y, int clicks, HitResult&
 //0x421F10
 int Challenge::MouseDown(int x, int y, int theClickCount, HitResult* theHitResult)
 {
-	switch (mApp->mGameMode)
+	switch (Lawn::gameMode)
 	{
 	case GAMEMODE_ADVENTURE:
 	    return MouseDownChallengePlaying<MouseDownChallengeAdventure>(*this, x, y, theClickCount, *theHitResult);
@@ -1516,7 +1516,7 @@ Rect Challenge::SlotMachineGetHandleRect()
 int Challenge::MouseUp(int x, int y)
 {
 	(void)x;(void)y;
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED)
 	{
 		if (mBeghouledMouseCapture && !mBoard->mAdvice->IsBeingDisplayed() && mChallengeScore == 0)
 		{
@@ -1532,12 +1532,12 @@ int Challenge::MouseUp(int x, int y)
 //0x422290
 void Challenge::ClearCursor()
 {
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED)
 	{
 		mBeghouledMouseCapture = false;
 	}
 
-	if (mApp->IsWhackAZombieLevel() && !mBoard->HasLevelAwardDropped())
+	if (Lawn::IsWhackAZombieLevel() && !mBoard->HasLevelAwardDropped())
 	{
 		mBoard->mCursorObject->mCursorType = CURSOR_TYPE_HAMMER;
 	}
@@ -1682,7 +1682,7 @@ void Challenge::BeghouledFlashAMatch()
 	BeghouledBoardState aBoardState;
 	LoadBeghouledBoardState(&aBoardState);
 
-	GameMode aGameMode = mApp->mGameMode;
+	GameMode aGameMode = Lawn::gameMode;
 	if (aGameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED)
 	{
 		for (int aRow = 0; aRow <= BEGHOULED_MAX_GRIDSIZEY - 1; aRow++)
@@ -1750,7 +1750,7 @@ void Challenge::UpdateBeghouled()
 		}
 	}
 
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST && mChallengeState == STATECHALLENGE_NORMAL)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST && mChallengeState == STATECHALLENGE_NORMAL)
 	{
 		if (BeghouledTwistSquareFromMouse(mApp->mWidgetManager->mLastMouseX - mBoard->mX,
 			mApp->mWidgetManager->mLastMouseY - mBoard->mY, mChallengeGridX, mChallengeGridY))
@@ -1803,7 +1803,7 @@ void Challenge::UpdateBeghouled()
 			}
 			else if (mChallengeState == STATECHALLENGE_BEGHOULED_NO_MATCHES)
 			{
-				mApp->AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+				Effects::AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 				BeghouledShuffle();
 			}
 		}
@@ -2013,20 +2013,20 @@ void Challenge::UpdateConveyorBelt()
 	// 表外特例（保留原链）：速度倍率判别式混排——IsShovelLevel 谓词与 PORTAL_COMBAT 模式
 	// 在同一支内 || 复合，且 IsFinalBossLevel 为模式+关卡复合谓词，不并入下方出卡数据表。
 	float aConveyorSpeedMultiplier = 1;
-	const bool finalBoss = mApp->IsFinalBossLevel();
+	const bool finalBoss = Lawn::IsFinalBossLevel();
 	if (finalBoss)
 	{
 		aConveyorSpeedMultiplier = 0.875f;
 	}
-	else if (mApp->IsShovelLevel() || mApp->mGameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT)
+	else if (Lawn::IsShovelLevel() || Lawn::gameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT)
 	{
 		aConveyorSpeedMultiplier = 1.5f;
 	}
-	else if (mApp->mGameMode == GAMEMODE_MINIGAME_INVISIGHOUL)
+	else if (Lawn::gameMode == GAMEMODE_MINIGAME_INVISIGHOUL)
 	{
 		aConveyorSpeedMultiplier = 2.0f;
 	}
-	else if (mApp->mGameMode == GAMEMODE_MINIGAME_COLUMN)
+	else if (Lawn::gameMode == GAMEMODE_MINIGAME_COLUMN)
 	{
 		aConveyorSpeedMultiplier = 3.0f;
 	}
@@ -2039,7 +2039,7 @@ void Challenge::UpdateConveyorBelt()
 	// 冒险按 mLevel-1 直下标，非冒险按 GameMode 直下标（非冒险 mLevel 恒 0，关卡支不可能命中，
 	// 原链各谓词支的冒险重定向已并入关卡表槽值）；mRows == nullptr = 原链落空 else TOD_ASSERT(false)。
 	const ConveyorSeedSet* aSeedSet = nullptr;
-	if (mApp->IsAdventureMode())
+	if (Lawn::IsAdventureMode())
 	{
 		int aLevelIndex = mBoard->mLevel - 1;
 		if ((unsigned)aLevelIndex < (unsigned)(sizeof(kConveyorSeedsPerLevel) / sizeof(kConveyorSeedsPerLevel[0])))
@@ -2049,7 +2049,7 @@ void Challenge::UpdateConveyorBelt()
 	}
 	else
 	{
-		int aMode = (int)mApp->mGameMode;
+		int aMode = (int)Lawn::gameMode;
 		if ((unsigned)aMode < (unsigned)(sizeof(kConveyorSeedsPerMode) / sizeof(kConveyorSeedsPerMode[0])))
 		{
 			aSeedSet = &kConveyorSeedsPerMode[aMode];
@@ -2096,7 +2096,7 @@ void Challenge::UpdateConveyorBelt()
 		}
 		else if (aSeedType == SEED_FLOWERPOT)
 		{
-			aSeedPick.mWeight = TodAnimateCurve(0, mApp->mGameMode == GAMEMODE_MINIGAME_COLUMN ? 45 : 35, mBoard->CountPlantByType(aSeedType) + aCountInBank, aSeedPick.mWeight, 1, Curves::Linear);
+			aSeedPick.mWeight = TodAnimateCurve(0, Lawn::gameMode == GAMEMODE_MINIGAME_COLUMN ? 45 : 35, mBoard->CountPlantByType(aSeedType) + aCountInBank, aSeedPick.mWeight, 1, Curves::Linear);
 		}
 
 		if (finalBoss)
@@ -2198,20 +2198,20 @@ void Challenge::UpdateStormyNight()
     if ((mChallengeStateCounter.Crossed(mStateTimeNs, 300) &&
             (firstFlash || mChallengeState == STATECHALLENGE_STORM_FLASH_2)) ||
         (crossed150 && (firstFlash || mChallengeState == STATECHALLENGE_STORM_FLASH_3)))
-        mApp->PlayFoley(FoleyType::FOLEY_THUNDER);
+        Lawn::PlayFoley(FoleyType::FOLEY_THUNDER);
 
     const bool pending = mChallengeStateCounter.Pending(mStateTimeNs);
     mStormDarkFramePending = pending && firstFlash && crossed150;
     if (pending)
         return;
 
-	if (mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
+	if (Lawn::gameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
 		mChallengeStateCounter.Arm(mStateTimeNs, STORM_FLASH_TIME + RandRangeInt(-50, 50));
 		mChallengeState = ChallengeState::STATECHALLENGE_STORM_FLASH_3;
 		return;
 	}
-	else if (mApp->mGameScene != GameScenes::SCENE_PLAYING)
+	else if (Lawn::gameScene != GameScenes::SCENE_PLAYING)
 	{
 		mChallengeState = ChallengeState::STATECHALLENGE_NORMAL;
 		mChallengeStateCounter.Arm(mStateTimeNs, 0);
@@ -2265,7 +2265,7 @@ void Challenge::UpdateSlotMachine()
 	}
 	else if (mBoard->mSeedBank->mSeedPackets[0].mSlotMachineEndTimeNs == 0)
 	{
-		mApp->ReanimationGet(mReanimChallenge)->PlayReanim(ReanimActions::SlotMachine::anim_return, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
+		Effects::ReanimationGet(mReanimChallenge)->PlayReanim(ReanimActions::SlotMachine::anim_return, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 		mChallengeState = STATECHALLENGE_NORMAL;
 
 		SeedType aPacket1 = mBoard->mSeedBank->mSeedPackets[0].mPacketType;
@@ -2275,7 +2275,7 @@ void Challenge::UpdateSlotMachine()
 		{
 			if (aPacket1 == aPacket2 || aPacket2 == aPacket3 || aPacket1 == aPacket3)
 			{
-				mApp->PlayFoley(FOLEY_ART_CHALLENGE);
+				Lawn::PlayFoley(FOLEY_ART_CHALLENGE);
 				SeedType aSeedType = (aPacket1 == aPacket2 || aPacket1 == aPacket3) ? aPacket1 : aPacket2;
 				if (aSeedType == SEED_SLOT_MACHINE_DIAMOND)
 				{
@@ -2299,7 +2299,7 @@ void Challenge::UpdateSlotMachine()
 		}
 		else
 		{
-			mApp->PlayFoley(FOLEY_ART_CHALLENGE);
+			Lawn::PlayFoley(FOLEY_ART_CHALLENGE);
 			if (aPacket1 == SEED_SLOT_MACHINE_DIAMOND)
 			{
 				mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_DIAMOND_JACKPOT, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
@@ -2349,7 +2349,7 @@ void Challenge::BeghouledCheckStuckState()
 void Challenge::ZombieAtePlant(/*Zombie* theZombie,*/ Plant* thePlant)
 {
 	// theZombie 参数在原版中被优化删去，此处参考内测版将其保留。注意：传入的 theZombie 可能为 nullptr
-	if (mApp->mGameMode != GAMEMODE_MINIGAME_BEGHOULED && mApp->mGameMode != GAMEMODE_MINIGAME_BEGHOULED_TWIST)
+	if (Lawn::gameMode != GAMEMODE_MINIGAME_BEGHOULED && Lawn::gameMode != GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 		return;
 
 	mBeghouledEated[thePlant->mPlantCol][thePlant->mRow] = true;
@@ -2408,7 +2408,7 @@ void UpdateChallengeIZombie(Challenge& challenge, std::uint64_t)
 
 void UpdateChallengeAdventure(Challenge& challenge, std::uint64_t deltaNs)
 {
-	switch (challenge.mApp->mPlayerInfo->mLevel)
+	switch (Lawn::playerInfo->mLevel)
 	{
 	case 15:
 	    UpdateChallengeWhack(challenge, deltaNs);
@@ -2425,12 +2425,12 @@ void UpdateChallengeAdventure(Challenge& challenge, std::uint64_t deltaNs)
 //0x4246B0
 void Challenge::Update(std::uint64_t theLevelDeltaNs)
 {
-	if (mApp->IsStormyNightLevel())
+	if (Lawn::IsStormyNightLevel())
 		UpdateStormyNight();
 
 	if (mBoard->mPaused)
 	{
-		if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
+		if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 		{
 			mChallengeGridX = -1;
 			mChallengeGridY = -1;
@@ -2438,19 +2438,19 @@ void Challenge::Update(std::uint64_t theLevelDeltaNs)
 		return;
 	}
 
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_RAINING_SEEDS || mApp->IsStormyNightLevel())
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_RAINING_SEEDS || Lawn::IsStormyNightLevel())
 	{
 		UpdateRain();
 	}
 
-	if (mApp->mGameScene != SCENE_PLAYING && mApp->mGameMode != GAMEMODE_TREE_OF_WISDOM)
+	if (Lawn::gameScene != SCENE_PLAYING && Lawn::gameMode != GAMEMODE_TREE_OF_WISDOM)
 		return;
 
 	if (mBoard->HasConveyorBeltSeedBank())
 	{
 		UpdateConveyorBelt();
 	}
-	switch (mApp->mGameMode)
+	switch (Lawn::gameMode)
 	{
 	case GAMEMODE_ADVENTURE:
 	    UpdateChallengeAdventure(*this, theLevelDeltaNs);
@@ -2528,7 +2528,7 @@ void Challenge::Update(std::uint64_t theLevelDeltaNs)
 
 	    if (mBoard->mLevelTimeNs - theLevelDeltaNs < 30'000'000'000 && mBoard->mLevelTimeNs >= 30'000'000'000)
 	    {
-	        mApp->PlayFoley(FOLEY_FLOOP);
+	        Lawn::PlayFoley(FOLEY_FLOOP);
 	        mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
 	    }
 
@@ -2543,11 +2543,11 @@ void Challenge::Update(std::uint64_t theLevelDeltaNs)
 	    break;
 	}
 
-	Reanimation* aReanim = mApp->ReanimationTryToGet(mReanimChallenge);
+	Reanimation* aReanim = Effects::ReanimationTryToGet(mReanimChallenge);
 	if (aReanim && !aReanim->mReanimationHolder->IsIndependent(*aReanim))
 	{
 		if (aReanim->UpdateAt(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs))
-			mApp->ReleaseOwnedReanimation(mReanimChallenge);
+			Effects::ReleaseOwnedReanimation(mReanimChallenge);
 	}
 }
 
@@ -2571,7 +2571,7 @@ SeedType Challenge::GetArtChallengeSeed(int theGridX, int theGridY)
 		static_cast<unsigned>(theGridY) >= MAX_GRID_SIZE_Y)
 		return SEED_NONE;
 
-	const auto* layout = GetArtChallengeLayout(mApp->mGameMode);
+	const auto* layout = GetArtChallengeLayout(Lawn::gameMode);
 	return layout ? layout[theGridY][theGridX] : SEED_NONE;
 }
 
@@ -2584,20 +2584,20 @@ void Challenge::SpawnLevelAward(int theGridX, int theGridY)
 	float aPosX = mBoard->GridToPixelX(theGridX, theGridY) + 40;
 	float aPosY = mBoard->GridToPixelY(theGridX, theGridY) + 40;
 	PickupType aPickupType =
-		mApp->IsFirstTimeAdventureMode() ? PICKUP_FINAL_SEED_PACKET :
-		mApp->IsAdventureMode() || mApp->HasBeatenChallenge(mApp->mGameMode) ? PICKUP_AWARD_MONEY_BAG : PICKUP_TROPHY;
+		Lawn::IsFirstTimeAdventureMode() ? PICKUP_FINAL_SEED_PACKET :
+		Lawn::IsAdventureMode() || Lawn::HasBeatenChallenge(Lawn::gameMode) ? PICKUP_AWARD_MONEY_BAG : PICKUP_TROPHY;
 
 	mBoard->mLevelAwardSpawned = true;
-	mApp->mBoardResult = BOARDRESULT_WON;
-	mApp->PlayFoley(FOLEY_SPAWN_SUN);
+	Lawn::boardResult = BOARDRESULT_WON;
+	Lawn::PlayFoley(FOLEY_SPAWN_SUN);
 	Pickup* aPickup = mBoard->AddPickup(aPosX, aPosY, aPickupType, PICKUP_MOTION_TOSS);
-	mApp->AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Effects::AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM)
 	{
 		aPickup->Collect(*mBoard->mApp, mBoard);
 	}
-	else if (!mApp->IsIZombieLevel())
+	else if (!Lawn::IsIZombieLevel())
 	{
 		Zombie* aZombie = nullptr;
 		for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
@@ -2620,7 +2620,7 @@ void Challenge::CheckForCompleteArtChallenge(int theGridX, int theGridY)
 	if (mBoard->HasLevelAwardDropped())
 		return;
 
-	const auto* layout = GetArtChallengeLayout(mApp->mGameMode);
+	const auto* layout = GetArtChallengeLayout(Lawn::gameMode);
 	for (int aGridY = 0; layout && aGridY < MAX_GRID_SIZE_Y; aGridY++)
 	{
 		for (int aGridX = 0; aGridX < MAX_GRID_SIZE_X; aGridX++)
@@ -2645,7 +2645,7 @@ void Challenge::DrawArtChallenge(Graphics* g)
 	g->mColorizeImages = true;
 	g->mColor = Color(255, 255, 255, 100);
 
-	const auto* layout = GetArtChallengeLayout(mApp->mGameMode);
+	const auto* layout = GetArtChallengeLayout(Lawn::gameMode);
 	for (int aRow = 0; layout && aRow < MAX_GRID_SIZE_Y; aRow++)
 	{
 		for (int aCol = 0; aCol < MAX_GRID_SIZE_X; aCol++)
@@ -2658,7 +2658,7 @@ void Challenge::DrawArtChallenge(Graphics* g)
 		}
 	}
 
-	if (mApp->mGameMode == GAMEMODE_LIMBO_ART_CHALLENGE_WALLNUT)
+	if (Lawn::gameMode == GAMEMODE_LIMBO_ART_CHALLENGE_WALLNUT)
 	{
 		// @Patoke: assets, removed, perhaps add back?
 		//g->DrawImage(Sexy::IMAGE_GOOGLYEYE, 357, 174);
@@ -2682,7 +2682,7 @@ void Challenge::DrawBeghouled(Graphics* g)
 		}
 	}
 
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 	{
 		HitResult aHitResult;
 		mBoard->MouseHitTest(mApp->mWidgetManager->mLastMouseX - mBoard->mX,
@@ -2711,7 +2711,7 @@ void Challenge::DrawBeghouled(Graphics* g)
 //0x4251E0
 void Challenge::DrawSlotMachine(Graphics* g)
 {
-	if (mApp->mGameScene == SCENE_ZOMBIES_WON)
+	if (Lawn::gameScene == SCENE_ZOMBIES_WON)
 		return;
 
 	Graphics gBoardParent = Graphics(*g);
@@ -2723,41 +2723,41 @@ void Challenge::DrawSlotMachine(Graphics* g)
 	}
 	gBoardParent.Translate(mApp->mScreenBounds.mX - mBoard->mX + mBoard->mSeedBank->mX,
 		mApp->mScreenBounds.mY - mBoard->mY + mBoard->mSeedBank->mY);
-	mApp->ReanimationGet(mReanimChallenge)->Draw(&gBoardParent);
+	Effects::ReanimationGet(mReanimChallenge)->Draw(&gBoardParent);
 }
 
 //0x425300
 void Challenge::DrawBackdrop(Graphics* g)
 {
-	GameMode aGameMode = mApp->mGameMode;
-	if (mApp->IsArtChallenge())
+	GameMode aGameMode = Lawn::gameMode;
+	if (Lawn::IsArtChallenge())
 	{
 		DrawArtChallenge(g);
 	}
-	if (mApp->mGameMode == GAMEMODE_TREE_OF_WISDOM)
+	if (Lawn::gameMode == GAMEMODE_TREE_OF_WISDOM)
 	{
 		TreeOfWisdomDraw(g);
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED || mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED || Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 	{
 		DrawBeghouled(g);
 	}
 
-	if (mApp->IsWallnutBowlingLevel() && mShowBowlingLine)
+	if (Lawn::IsWallnutBowlingLevel() && mShowBowlingLine)
 	{
 		g->DrawImage(Sexy::IMAGE_WALLNUT_BOWLINGSTRIPE, 268, 77);
 	}
-	if (mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_1 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_2 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_3 ||
-		mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_4 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_5)
+	if (Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_1 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_2 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_3 ||
+		Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_4 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_5)
 	{
 		g->DrawImage(Sexy::IMAGE_WALLNUT_BOWLINGSTRIPE, 352, 73);
 	}
-	if (mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_6 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_7 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_8 ||
-		mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS)
+	if (Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_6 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_7 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_8 ||
+		Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS)
 	{
 		g->DrawImage(Sexy::IMAGE_WALLNUT_BOWLINGSTRIPE, 432, 73);
 	}
-	if (mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_9)
+	if (Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_9)
 	{
 		g->DrawImage(Sexy::IMAGE_WALLNUT_BOWLINGSTRIPE, 512, 73);
 	}
@@ -2768,20 +2768,20 @@ void Challenge::DrawBackdrop(Graphics* g)
 	}
 	if (aGameMode == GAMEMODE_LIMBO_ZEN_GARDEN)
 	{
-		mApp->mZenGarden->DrawBackdrop(g);
+		Lawn::zenGarden->DrawBackdrop(g);
 	}
 }
 
 //0x425460
 void Challenge::PlantAdded(Plant* thePlant)
 {
-	if (mApp->IsArtChallenge())
+	if (Lawn::IsArtChallenge())
 	{
 		SeedType anArtSeed = GetArtChallengeSeed(thePlant->mPlantCol, thePlant->mRow);
 		if (anArtSeed != SEED_NONE && anArtSeed == thePlant->mSeedType)
 		{
-			mApp->PlayFoley(FOLEY_ART_CHALLENGE);
-			mApp->AddTodParticle((thePlant->mX) + 40, (thePlant->mY) + 40, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_PRESENT_PICKUP, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			Lawn::PlayFoley(FOLEY_ART_CHALLENGE);
+			Effects::AddTodParticle((thePlant->mX) + 40, (thePlant->mY) + 40, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_PRESENT_PICKUP, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			CheckForCompleteArtChallenge(thePlant->mPlantCol, thePlant->mRow);
 		}
 	}
@@ -2790,20 +2790,20 @@ void Challenge::PlantAdded(Plant* thePlant)
 //0x425550
 PlantingReason Challenge::CanPlantAt(int theGridX, int theGridY, SeedType theSeedType)
 {
-	if (mApp->IsWallnutBowlingLevel())
+	if (Lawn::IsWallnutBowlingLevel())
 	{
 		return theGridX > 2 ? PLANTING_NOT_PASSED_LINE : PLANTING_OK;
 	}
-	else if (mApp->IsIZombieLevel())
+	else if (Lawn::IsIZombieLevel())
 	{
 		int aLimit = 6;
-		if (mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_1 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_2 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_3 ||
-			mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_4 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_5)
+		if (Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_1 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_2 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_3 ||
+			Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_4 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_5)
 		{
 			aLimit = 4;
 		}
-		if (mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_6 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_7 || mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_8 ||
-			mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS)
+		if (Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_6 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_7 || Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_8 ||
+			Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS)
 		{
 			aLimit = 5;
 		}
@@ -2817,10 +2817,10 @@ PlantingReason Challenge::CanPlantAt(int theGridX, int theGridY, SeedType theSee
 			return theGridX >= aLimit ? PLANTING_OK : PLANTING_NOT_HERE;
 		}
 	}
-	else if (mApp->IsArtChallenge())
+	else if (Lawn::IsArtChallenge())
 	{
 		// Board::CanPlantAt still requires a gravestone for this seed.
-		if (mApp->mGameMode == GAMEMODE_MINIGAME_SEEING_STARS && theSeedType == SEED_GRAVEBUSTER)
+		if (Lawn::gameMode == GAMEMODE_MINIGAME_SEEING_STARS && theSeedType == SEED_GRAVEBUSTER)
 		{
 			return PLANTING_OK;
 		}
@@ -2830,7 +2830,7 @@ PlantingReason Challenge::CanPlantAt(int theGridX, int theGridY, SeedType theSee
 		{
 			return PLANTING_NOT_ON_ART;
 		}
-		if (mApp->mGameMode == GAMEMODE_LIMBO_ART_CHALLENGE_WALLNUT)
+		if (Lawn::gameMode == GAMEMODE_LIMBO_ART_CHALLENGE_WALLNUT)
 		{
 			if ((theGridX == 4 || theGridX == 6) && theGridY == 1)
 			{
@@ -2838,7 +2838,7 @@ PlantingReason Challenge::CanPlantAt(int theGridX, int theGridY, SeedType theSee
 			}
 		}
 	}
-	else if (mApp->IsFinalBossLevel() && theGridX >= 8)
+	else if (Lawn::IsFinalBossLevel() && theGridX >= 8)
 	{
 		return PLANTING_NOT_HERE;
 	}
@@ -2870,14 +2870,14 @@ void Challenge::InitZombieWavesSurvival()
 		if (mBoard->IsZombieTypePoolOnly(aRandZombie) && !mBoard->StageHasPool())									continue;
 		if (mBoard->StageHasRoof() && (aRandZombie == ZOMBIE_DIGGER || aRandZombie == ZOMBIE_DANCER))				continue;
 		if (mBoard->StageHasGraveStones() && aRandZombie == ZOMBIE_ZAMBONI)											continue;
-		if (!mBoard->StageHasRoof() && !mApp->IsSurvivalEndless(mApp->mGameMode) && aRandZombie == ZOMBIE_BUNGEE)	continue;
+		if (!mBoard->StageHasRoof() && !Lawn::IsSurvivalEndless(Lawn::gameMode) && aRandZombie == ZOMBIE_BUNGEE)	continue;
 		// Retail 1073 (0x4282cc): both Gargantuar and Zamboni enter the
 		// survival type pool only after four completed flags. This is a
 		// roster-generation rule, not their within-round first-allowed wave.
 		if (completedFlags < 4 &&
 			(aRandZombie == ZOMBIE_GARGANTUAR || aRandZombie == ZOMBIE_ZAMBONI)) continue;
 		if (completedFlags < 10 && aRandZombie == ZOMBIE_REDEYE_GARGANTUAR)								continue;
-		if (mApp->IsSurvivalNormal(mApp->mGameMode) && aRandZombie > ZOMBIE_SNORKEL)								continue;
+		if (Lawn::IsSurvivalNormal(Lawn::gameMode) && aRandZombie > ZOMBIE_SNORKEL)								continue;
 		if (mBoard->IsZombieTypeSpawnedOnly(aRandZombie) || Zombie::IsZombotany(aRandZombie) ||
 			aRandZombie == ZOMBIE_DUCKY_TUBE || aRandZombie == ZOMBIE_YETI)											continue;
 
@@ -2995,13 +2995,13 @@ void ApplyZombieMask(bool* theList, uint64_t theMask)
 //0x425840
 void Challenge::InitZombieWaves()
 {
-	GameMode aGameMode = mApp->mGameMode;
+	GameMode aGameMode = Lawn::gameMode;
 	bool* aList = mBoard->mZombieAllowed;
-	if (mApp->IsSurvivalMode())
+	if (Lawn::IsSurvivalMode())
 	{
 		if (mSurvivalStage == 0)
 		{
-			if (mApp->IsSurvivalNormal(mApp->mGameMode))
+			if (Lawn::IsSurvivalNormal(Lawn::gameMode))
 			{
 				aList[ZOMBIE_NORMAL] = true;
 				aList[ZOMBIE_TRAFFIC_CONE] = true;
@@ -3015,19 +3015,19 @@ void Challenge::InitZombieWaves()
 		}
 		else InitZombieWavesSurvival();
 	}
-	else if (mApp->IsAdventureMode())
+	else if (Lawn::IsAdventureMode())
 	{
 		// 冒险模式：关卡重定向链（表外特例；45/25/15/5/40 级各至多命中一个，次序无冲突）；
 		// 重定向模式直接复用对应模式槽的掩码，未重定向关卡 = 默认组
-		if (mApp->IsBungeeBlitzLevel())
+		if (Lawn::IsBungeeBlitzLevel())
 			ApplyZombieMask(aList, kModeZombieMask[GAMEMODE_LIMBO_BUNGEE_BLITZ]);
-		else if (mApp->IsLittleTroubleLevel())
+		else if (Lawn::IsLittleTroubleLevel())
 			ApplyZombieMask(aList, kModeZombieMask[GAMEMODE_MINIGAME_LITTLE_TROUBLE]);
-		else if (mApp->IsWhackAZombieLevel())
+		else if (Lawn::IsWhackAZombieLevel())
 			ApplyZombieMask(aList, kModeZombieMask[GAMEMODE_MINIGAME_WHACK_A_ZOMBIE]);
-		else if (mApp->IsWallnutBowlingLevel())
+		else if (Lawn::IsWallnutBowlingLevel())
 			ApplyZombieMask(aList, kModeZombieMask[GAMEMODE_MINIGAME_WALLNUT_BOWLING]);
-		else if (mApp->IsStormyNightLevel())
+		else if (Lawn::IsStormyNightLevel())
 			ApplyZombieMask(aList, kModeZombieMask[GAMEMODE_LIMBO_STORMY_NIGHT]);
 		else
 			ApplyZombieMask(aList, kZombieMaskDefault);
@@ -3038,7 +3038,7 @@ void Challenge::InitZombieWaves()
 		ApplyZombieMask(aList, kModeZombieMask[aGameMode]);
 	}
 
-	if (mApp->CanSpawnYetis() && !mApp->IsWhackAZombieLevel() && !mApp->IsLittleTroubleLevel())
+	if (Lawn::CanSpawnYetis() && !Lawn::IsWhackAZombieLevel() && !Lawn::IsLittleTroubleLevel())
 		aList[ZOMBIE_YETI] = true;
 }
 
@@ -3080,7 +3080,7 @@ void Challenge::WhackAZombiePlaceGraves(int theGraveCount)
 //0x425FF0
 void Challenge::WhackAZombieSpawning()
 {
-	TOD_ASSERT(mApp->IsWhackAZombieLevel());
+	TOD_ASSERT(Lawn::IsWhackAZombieLevel());
 	TOD_ASSERT(mBoard->mCurrentWave >= 0 && mBoard->mCurrentWave <= mBoard->mNumWaves);
 
 	const auto now = static_cast<long long>(mBoard->mLevelTimeNs);
@@ -3217,21 +3217,21 @@ void Challenge::WhackAZombieSpawning()
 //0x426580
 ZombieSpawningUpdateResult Challenge::UpdateZombieSpawning()
 {
-	if (mApp->IsWhackAZombieLevel())
+	if (Lawn::IsWhackAZombieLevel())
 	{
 		WhackAZombieSpawning();
 		return ZombieSpawningUpdateResult::HANDLED_BY_CHALLENGE;
 	}
 
-	if (mApp->IsFinalBossLevel() ||
-		mApp->mGameMode == GAMEMODE_LIMBO_ICE ||
-		mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN ||
-		mApp->mGameMode == GAMEMODE_TREE_OF_WISDOM ||
-		mApp->mGameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM ||
-		mApp->IsIZombieLevel() ||
-		mApp->IsSquirrelLevel() ||
-		mApp->IsScaryPotterLevel() ||
-		(mApp->mGameMode == GAMEMODE_MINIGAME_LAST_STAND && mChallengeState != STATECHALLENGE_LAST_STAND_ONSLAUGHT))
+	if (Lawn::IsFinalBossLevel() ||
+		Lawn::gameMode == GAMEMODE_LIMBO_ICE ||
+		Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN ||
+		Lawn::gameMode == GAMEMODE_TREE_OF_WISDOM ||
+		Lawn::gameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM ||
+		Lawn::IsIZombieLevel() ||
+		Lawn::IsSquirrelLevel() ||
+		Lawn::IsScaryPotterLevel() ||
+		(Lawn::gameMode == GAMEMODE_MINIGAME_LAST_STAND && mChallengeState != STATECHALLENGE_LAST_STAND_ONSLAUGHT))
 	{
 		return ZombieSpawningUpdateResult::HANDLED_BY_CHALLENGE;
 	}
@@ -3281,7 +3281,7 @@ void Challenge::GraveDangerSpawnRandomGrave()
 //0x426850
 void Challenge::SpawnZombieWave()
 {
-	if (mApp->IsContinuousChallenge() && mBoard->mCurrentWave == mBoard->mNumWaves)
+	if (Lawn::IsContinuousChallenge() && mBoard->mCurrentWave == mBoard->mNumWaves)
 	{
 		mBoard->mCurrentWave = mBoard->mNumWaves - 1;
 		for (int i = 0; i < MAX_ZOMBIES_IN_WAVE; i++)
@@ -3299,7 +3299,7 @@ void Challenge::SpawnZombieWave()
 	}
 
 	int aIsFlagWave = mBoard->IsFlagWave(mBoard->mCurrentWave);
-	if (mApp->mGameMode == GAMEMODE_LIMBO_GRAVE_DANGER && mBoard->mCurrentWave != mBoard->mNumWaves - 1)
+	if (Lawn::gameMode == GAMEMODE_LIMBO_GRAVE_DANGER && mBoard->mCurrentWave != mBoard->mNumWaves - 1)
 	{
 		if (aIsFlagWave)
 		{
@@ -3310,16 +3310,16 @@ void Challenge::SpawnZombieWave()
 			GraveDangerSpawnRandomGrave();
 		}
 	}
-	if (mApp->IsSurvivalMode() && mBoard->mBackground == BACKGROUND_2_NIGHT && mBoard->mCurrentWave == mBoard->mNumWaves - 1)
+	if (Lawn::IsSurvivalMode() && mBoard->mBackground == BACKGROUND_2_NIGHT && mBoard->mCurrentWave == mBoard->mNumWaves - 1)
 	{
 		int aNumGraves = mBoard->GetGraveStonesCount();
-		const int aGraveLimit = mApp->IsSurvivalNormal(mApp->mGameMode) ? 8 : 12;
+		const int aGraveLimit = Lawn::IsSurvivalNormal(Lawn::gameMode) ? 8 : 12;
 		if (aNumGraves < aGraveLimit)
 		{
 			GraveDangerSpawnRandomGrave();
 		}
 	}
-	if (mApp->IsBungeeBlitzLevel() && aIsFlagWave)
+	if (Lawn::IsBungeeBlitzLevel() && aIsFlagWave)
 	{
 		mBoard->DisplayAdvice(gStr.ADVICE_BUNGEES_INCOMING, MESSAGE_STYLE_HINT_FAST, ADVICE_NONE);
 	}
@@ -3344,10 +3344,10 @@ void Challenge::DrawStormFlash(Graphics* g, std::int64_t theTimeNs, int theMaxAm
 //0x426B20
 void Challenge::DrawWeather(Graphics* g)
 {
-	if (mApp->IsStormyNightLevel() || mApp->mGameMode == GAMEMODE_MINIGAME_RAINING_SEEDS)
+	if (Lawn::IsStormyNightLevel() || Lawn::gameMode == GAMEMODE_MINIGAME_RAINING_SEEDS)
 		DrawRain(g);
 
-	if (mApp->IsStormyNightLevel())
+	if (Lawn::IsStormyNightLevel())
 		DrawStormNight(g);
 }
 
@@ -4016,8 +4016,8 @@ void Challenge::ZombiquariumPacketClicked(SeedPacket* theSeedPacket)
 			}
 
 			Zombie* aZombie = ZombiquariumSpawnSnorkle();
-			mApp->PlayFoley(FOLEY_ZOMBIESPLASH);
-			mApp->AddTodParticle((aZombie->mX) + 60.0f, (aZombie->mY) + 20.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			Lawn::PlayFoley(FOLEY_ZOMBIESPLASH);
+			Effects::AddTodParticle((aZombie->mX) + 60.0f, (aZombie->mY) + 20.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		}
 		else if (theSeedPacket->mPacketType == SEED_ZOMBIQUARIUM_TROPHY)
 		{
@@ -4375,7 +4375,7 @@ void Challenge::ScaryPotterPopulate()
 		}
 	}
 
-	if (mApp->IsAdventureMode() && mBoard->mLevel == 35)
+	if (Lawn::IsAdventureMode() && mBoard->mLevel == 35)
 	{
 		switch (mSurvivalStage)
 		{
@@ -4421,7 +4421,7 @@ void Challenge::ScaryPotterPopulate()
 			break;
 		}
 	}
-	else if (mApp->mGameMode == GAMEMODE_SCARY_POTTER_ENDLESS)
+	else if (Lawn::gameMode == GAMEMODE_SCARY_POTTER_ENDLESS)
 	{
 		// ENDLESS 动态关表外特例（Gargantuar 数随 mSurvivalStage 增长 +
 		// 15 关成就）——体逐句保持原 case。
@@ -4452,7 +4452,7 @@ void Challenge::ScaryPotterPopulate()
 		// B 形态 -> 常量表（上方 kScaryPotterDontPlaceCols / kScaryPotterPots，
 		// 槽 0..8 = GAMEMODE_SCARY_POTTER_1..9，行序 = 原 case 调用序）；
 		// 表外值（非 scary-potter 模式）落 TOD_ASSERT = 原 default。
-		const int aLevelIndex = (int)mApp->mGameMode - (int)GAMEMODE_SCARY_POTTER_1;
+		const int aLevelIndex = (int)Lawn::gameMode - (int)GAMEMODE_SCARY_POTTER_1;
 		if (aLevelIndex < 0 || aLevelIndex > 8)
 		{
 			TOD_ASSERT(false);
@@ -4478,7 +4478,7 @@ void Challenge::ScaryPotterPopulate()
 //0x429500
 void Challenge::ScaryPotterStart()
 {
-	if (mApp->IsAdventureMode())
+	if (Lawn::IsAdventureMode())
 	{
 		mBoard->DisplayAdvice(gStr.ADVICE_USE_SHOVEL_ON_POTS, MESSAGE_STYLE_HINT_STAY, ADVICE_USE_SHOVEL_ON_POTS);
 	}
@@ -4507,7 +4507,7 @@ void Challenge::ScaryPotterUpdate()
 {
 	if (mChallengeState == STATECHALLENGE_SCARY_POTTER_MALLETING)
 	{
-		Reanimation* aMalletReanim = mApp->ReanimationGet(mReanimChallenge);
+		Reanimation* aMalletReanim = Effects::ReanimationGet(mReanimChallenge);
 		if (aMalletReanim->mLoopCount > 0)
 		{
 			GridItem* aScaryPot = mBoard->GetGridItemAt(GRIDITEM_SCARY_POT, mChallengeGridX, mChallengeGridY);
@@ -4518,7 +4518,7 @@ void Challenge::ScaryPotterUpdate()
 
 			mChallengeGridX = 0;
 			mChallengeGridY = 0;
-			mApp->RemoveReanimation(mReanimChallenge);
+			Effects::RemoveReanimation(mReanimChallenge);
 			mReanimChallenge = REANIMATIONID_NULL;
 			mChallengeState = STATECHALLENGE_NORMAL;
 		}
@@ -4532,14 +4532,14 @@ void Challenge::ScaryPotterMalletPot(GridItem* theScaryPot)
 	mChallengeGridY = theScaryPot->mGridY;
 	int aXPos = mBoard->GridToPixelX(theScaryPot->mGridX, theScaryPot->mGridY);
 	int aYPos = mBoard->GridToPixelY(theScaryPot->mGridX, theScaryPot->mGridY);
-	Reanimation* aMalletReanim = mApp->NewReanimationPtr(aXPos, aYPos,
+	Reanimation* aMalletReanim = Effects::NewReanimationPtr(aXPos, aYPos,
 		BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), REANIM_HAMMER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	// 1073 0042C432 selects the real anim_open_pot track, not a missing-name fallback.
 	aMalletReanim->PlayReanim(ReanimActions::Hammer::anim_open_pot, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 40.0f);
-	mReanimChallenge = mApp->ReanimationGetID(aMalletReanim);
+	mReanimChallenge = Effects::ReanimationGetID(aMalletReanim);
 	aMalletReanim->mReanimationHolder->InsertIndependent(mReanimChallenge);
 	mChallengeState = STATECHALLENGE_SCARY_POTTER_MALLETING;
-	mApp->PlayFoley(FOLEY_SWING);
+	Lawn::PlayFoley(FOLEY_SWING);
 }
 
 //0x4298E0
@@ -4563,10 +4563,10 @@ int Challenge::ScaryPotterCountPots()
 //0x429930
 int Challenge::PuzzleIsAwardStage()
 {
-	if (mApp->IsAdventureMode())
+	if (Lawn::IsAdventureMode())
 		return false;
 
-	int aGoal = mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS ? 3 : mApp->mGameMode == GAMEMODE_SCARY_POTTER_ENDLESS ? 10 : 1;
+	int aGoal = Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS ? 3 : Lawn::gameMode == GAMEMODE_SCARY_POTTER_ENDLESS ? 10 : 1;
 	// 1073 0042C4D0/0042C520 test the just-completed, one-based stage.
 	// Preserve the original 32-bit ADD before signed remainder, without UB.
 	return Sexy::FrameCounterMath::IncrementSigned32(mSurvivalStage) % aGoal == 0;
@@ -4581,11 +4581,11 @@ void Challenge::PuzzlePhaseComplete(int theGridX, int theGridY)
 		int aHit = Rand(100);
 		if (aHit < 15)
 		{
-			aPickupType = mApp->mZenGarden->CanDropPottedPlantLoot() ? PICKUP_AWARD_PRESENT : PICKUP_AWARD_MONEY_BAG;
+			aPickupType = Lawn::zenGarden->CanDropPottedPlantLoot() ? PICKUP_AWARD_PRESENT : PICKUP_AWARD_MONEY_BAG;
 		}
 		else if (aHit < 30)
 		{
-			aPickupType = mApp->mZenGarden->CanDropChocolate() ? PICKUP_AWARD_CHOCOLATE : PICKUP_AWARD_MONEY_BAG;
+			aPickupType = Lawn::zenGarden->CanDropChocolate() ? PICKUP_AWARD_CHOCOLATE : PICKUP_AWARD_MONEY_BAG;
 		}
 		else
 		{
@@ -4644,7 +4644,7 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
 	}
 	if (ScaryPotterIsCompleted())
 	{
-		if (mApp->IsScaryPotterLevel() && !mBoard->IsFinalScaryPotterStage())
+		if (Lawn::IsScaryPotterLevel() && !mBoard->IsFinalScaryPotterStage())
 		{
 			PuzzlePhaseComplete(column, row);
 		}
@@ -4655,12 +4655,12 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
 	}
 
 	mApp->PlaySample(Sexy::SOUND_BONK);
-	mApp->PlayFoley(FOLEY_VASE_BREAKING);
+	Lawn::PlayFoley(FOLEY_VASE_BREAKING);
 	ParticleEffect anEffect =
 		potState == GRIDITEM_STATE_SCARY_POT_LEAF ? PARTICLE_VASE_SHATTER_LEAF :
 		potState == GRIDITEM_STATE_SCARY_POT_ZOMBIE ? PARTICLE_VASE_SHATTER_ZOMBIE :
 		PARTICLE_VASE_SHATTER;
-	mApp->AddTodParticle(aXPos + 20, aYPos, BoardDrawPlacement::GroundRow(0, 0), anEffect, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Effects::AddTodParticle(aXPos + 20, aYPos, BoardDrawPlacement::GroundRow(0, 0), anEffect, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 }
 
 //0x429DB0
@@ -4750,7 +4750,7 @@ void Challenge::PuzzleNextStageClear()
 	mSurvivalStage++;
 	mBoard->ClearAdviceImmediately();
 	mBoard->mLevelAwardSpawned = false;
-	mApp->AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Effects::AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 }
 
 //0x42A040
@@ -4816,7 +4816,7 @@ void Challenge::IZombieMouseDownWithZombie(int theX, int theY, int theClickCount
 		{
 			if (CanPlantAt(aGridX, aGridY, aSeedType) == PLANTING_OK)
 			{
-				if (mApp->mEasyPlantingCheat || mBoard->TakeSunMoney(mBoard->GetCurrentPlantCost(aSeedType, SEED_NONE)))
+				if (Lawn::easyPlantingCheat || mBoard->TakeSunMoney(mBoard->GetCurrentPlantCost(aSeedType, SEED_NONE)))
 				{
 					mBoard->ClearAdvice(ADVICE_I_ZOMBIE_LEFT_OF_LINE);
 					mBoard->ClearAdvice(ADVICE_I_ZOMBIE_NOT_PASSED_LINE);
@@ -4825,7 +4825,7 @@ void Challenge::IZombieMouseDownWithZombie(int theX, int theY, int theClickCount
 
 					TOD_ASSERT(mBoard->mCursorObject->mSeedBankIndex >= 0 && mBoard->mCursorObject->mSeedBankIndex < mBoard->mSeedBank->mNumPackets);
 					mBoard->mSeedBank->mSeedPackets[mBoard->mCursorObject->mSeedBankIndex].WasPlanted();
-					mApp->PlayFoley(FOLEY_PLANT);
+					Lawn::PlayFoley(FOLEY_PLANT);
 					mBoard->ClearCursor();
 				}
 			}
@@ -4846,17 +4846,17 @@ void Challenge::IZombieMouseDownWithZombie(int theX, int theY, int theClickCount
 		}
 	}
 	mBoard->RefreshSeedPacketFromCursor();
-	mApp->PlayFoley(FOLEY_DROP);
+	Lawn::PlayFoley(FOLEY_DROP);
 }
 
 //0x42A530
 void Challenge::IZombieSetupPlant(Plant* thePlant)
 {
 	const auto animationNowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-	Reanimation* aBodyReanim = mApp->ReanimationTryToGet(thePlant->mBodyReanimID);
-	Reanimation* aHeadReanim = mApp->ReanimationTryToGet(thePlant->HeadID(0));
-	Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(thePlant->HeadID(1));
-	Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(thePlant->HeadID(2));
+	Reanimation* aBodyReanim = Effects::ReanimationTryToGet(thePlant->mBodyReanimID);
+	Reanimation* aHeadReanim = Effects::ReanimationTryToGet(thePlant->HeadID(0));
+	Reanimation* aHeadReanim2 = Effects::ReanimationTryToGet(thePlant->HeadID(1));
+	Reanimation* aHeadReanim3 = Effects::ReanimationTryToGet(thePlant->HeadID(2));
 	if (aBodyReanim) { aBodyReanim->PrepareTimeAt(animationNowNs); aBodyReanim->ApplyRate(0.0f); }
 	if (aHeadReanim) { aHeadReanim->PrepareTimeAt(animationNowNs); aHeadReanim->ApplyRate(0.0f); }
 	if (aHeadReanim2) { aHeadReanim2->PrepareTimeAt(animationNowNs); aHeadReanim2->ApplyRate(0.0f); }
@@ -4888,7 +4888,7 @@ void Challenge::IZombiePlacePlants(SeedType theSeedType, int theCount, int theGr
 {
 	// 关卡中植物（或限制红线）的列数
 	int aColumns = 6;
-	GameMode aGameMode = mApp->mGameMode;
+	GameMode aGameMode = Lawn::gameMode;
 	if (aGameMode >= GAMEMODE_PUZZLE_I_ZOMBIE_1 && aGameMode <= GAMEMODE_PUZZLE_I_ZOMBIE_5)
 	{
 		aColumns = 4;
@@ -5096,7 +5096,7 @@ void Challenge::IZombieInitLevel()
 		aBrain->mPosY = mBoard->GridToPixelY(0, aRow) + 40;
 	}
 
-	if (mApp->mGameMode == GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS)
+	if (Lawn::gameMode == GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS)
 	{
 		// ENDLESS 动态关表外特例（随机阵型 + 10 关成就）——体逐句保持原
 		// case（内层阵型 switch 随体保留）。
@@ -5198,7 +5198,7 @@ void Challenge::IZombieInitLevel()
 		// B 形态 -> 常量表（上方 kIZombieSquares / kIZombieRows，槽 0..8 =
 		// GAMEMODE_PUZZLE_I_ZOMBIE_1..9）；表外值（非 I, ZOMBIE 模式）落
 		// TOD_ASSERT = 原 default。
-		const int aLevelIndex = (int)mApp->mGameMode - (int)GAMEMODE_PUZZLE_I_ZOMBIE_1;
+		const int aLevelIndex = (int)Lawn::gameMode - (int)GAMEMODE_PUZZLE_I_ZOMBIE_1;
 		if (aLevelIndex < 0 || aLevelIndex > 8)
 		{
 			TOD_ASSERT(false);
@@ -5320,10 +5320,10 @@ int Challenge::IsZombieSeedType(SeedType theSeedType)
 // GOTY @Patoke: 0x42E280
 void Challenge::IZombieSetPlantFilterEffect(Plant* thePlant, FilterEffect theFilterEffect)
 {
-	Reanimation* aBodyReanim = mApp->ReanimationTryToGet(thePlant->mBodyReanimID);
-	Reanimation* aHeadReanim = mApp->ReanimationTryToGet(thePlant->HeadID(0));
-	Reanimation* aHeadReanim2 = mApp->ReanimationTryToGet(thePlant->HeadID(1));
-	Reanimation* aHeadReanim3 = mApp->ReanimationTryToGet(thePlant->HeadID(2));
+	Reanimation* aBodyReanim = Effects::ReanimationTryToGet(thePlant->mBodyReanimID);
+	Reanimation* aHeadReanim = Effects::ReanimationTryToGet(thePlant->HeadID(0));
+	Reanimation* aHeadReanim2 = Effects::ReanimationTryToGet(thePlant->HeadID(1));
+	Reanimation* aHeadReanim3 = Effects::ReanimationTryToGet(thePlant->HeadID(2));
 	if (aBodyReanim)	aBodyReanim->mFilterEffect = theFilterEffect;
 	if (aHeadReanim)	aHeadReanim->mFilterEffect = theFilterEffect;
 	if (aHeadReanim2)	aHeadReanim2->mFilterEffect = theFilterEffect;
@@ -5334,7 +5334,7 @@ void Challenge::IZombieSetPlantFilterEffect(Plant* thePlant, FilterEffect theFil
 // GOTY @Patoke: 0x42E3D4
 void Challenge::IZombieDrawPlant(Graphics* g, Plant* thePlant)
 {
-	Reanimation* aReanim = mApp->ReanimationTryToGet(thePlant->mBodyReanimID);
+	Reanimation* aReanim = Effects::ReanimationTryToGet(thePlant->mBodyReanimID);
 	if (aReanim)
 	{
 		IZombieSetPlantFilterEffect(thePlant, FILTER_EFFECT_WHITE);
@@ -5399,7 +5399,7 @@ void Challenge::IZombieScoreBrain(int row, float x, float y)
 
 	if (mBoard->mChallenge->mChallengeScore == I_ZOMBIE_WINNING_SCORE)
 	{
-		if (mApp->IsEndlessIZombie(mApp->mGameMode))
+		if (Lawn::IsEndlessIZombie(Lawn::gameMode))
 		{
 			PuzzlePhaseComplete(0, row);
 		}
@@ -5455,7 +5455,7 @@ void Challenge::IZombieSquishBrain(GridItem* theBrain)
 {
 	theBrain->mGridItemState = GRIDITEM_STATE_BRAIN_SQUISHED;
 	theBrain->mStateEndTimeNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs)+5'000'000'000;
-	mApp->PlayFoley(FOLEY_SQUISH);
+	Lawn::PlayFoley(FOLEY_SQUISH);
 	IZombieScoreBrain(theBrain->mGridY, theBrain->mPosX, theBrain->mPosY);
 }
 
@@ -5538,7 +5538,7 @@ void Challenge::SquirrelChew(GridItem* theSquirrel)
 	{
 		float aPosX = mBoard->GridToPixelX(theSquirrel->mGridX, theSquirrel->mGridY);
 		float aPosY = mBoard->GridToPixelY(theSquirrel->mGridX, theSquirrel->mGridY);
-		mApp->AddTodParticle(aPosX + 40, aPosY + 40, aPlant->DrawPlacement().Shifted(1), PARTICLE_WALLNUT_EAT_SMALL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Effects::AddTodParticle(aPosX + 40, aPosY + 40, aPlant->DrawPlacement().Shifted(1), PARTICLE_WALLNUT_EAT_SMALL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 
 		if (std::max<std::int64_t>(0, aPlant->mEatenFlashEndTimeNs - static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs)) <= 250000000LL)
 			aPlant->mEatenFlashEndTimeNs = static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250000000LL;
@@ -5690,8 +5690,8 @@ void Challenge::UpdateRain()
 	{
 		float aPosX = RandRangeFloat(40.0f, 740.0f);
 		float aPosY = RandRangeFloat(90.0f, 240.0f);
-		Reanimation* aSplashReanim = mApp->NewReanimationPtr(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-		aSplashReanim->mReanimationHolder->InsertIndependent(mApp->ReanimationGetID(aSplashReanim));
+		Reanimation* aSplashReanim = Effects::NewReanimationPtr(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		aSplashReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aSplashReanim));
         // HD impact textures already include 100/255 opacity. Keep the original RNG sequence.
         (void)RandRangeInt(100, 200);
 		float aScale = RandRangeFloat(0.7f, 1.2f);
@@ -5701,7 +5701,7 @@ void Challenge::UpdateRain()
 		aPosX = RandRangeFloat(40.0f, 740.0f);
 		aPosY = RandRangeFloat(290.0f, 410.0f);
 		mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
-		    mApp->NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_CIRCLE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+		    Effects::NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_CIRCLE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 		(void)RandRangeInt(50, 150);
 		aScale = RandRangeFloat(0.7f, 1.1f);
 		aSplashReanim->mOverlayMatrix.m00 = aScale;
@@ -5710,7 +5710,7 @@ void Challenge::UpdateRain()
 		aPosX = RandRangeFloat(40.0f, 740.0f);
 		aPosY = RandRangeFloat(450.0f, 580.0f);
 		mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
-		    mApp->NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+		    Effects::NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 		const int alpha = RandRangeInt(100, 200);
         if (mApp->mResolution.height == 600)
             aSplashReanim->mColorOverride = Color(255, 255, 255, alpha);
@@ -5749,7 +5749,7 @@ void Challenge::LastStandUpdate()
 		}
 	}
 
-	if (mChallengeState == STATECHALLENGE_LAST_STAND_ONSLAUGHT && mApp->mGameScene == SCENE_PLAYING)
+	if (mChallengeState == STATECHALLENGE_LAST_STAND_ONSLAUGHT && Lawn::gameScene == SCENE_PLAYING)
 		mChallengeStateCounter.mEndNs = Sexy::Deadline::Add(mChallengeStateCounter.mEndNs, Sexy::gUpdateIntervalNs);
 }
 
@@ -5812,7 +5812,7 @@ int Challenge::TreeOfWisdomMouseOn(int theX, int theY)
 
 int Challenge::TreeOfWisdomGetSize()
 {
-	return mApp->mPlayerInfo->mChallengeRecords[mApp->GetCurrentChallengeIndex()];
+	return Lawn::playerInfo->mChallengeRecords[Lawn::GetCurrentChallengeIndex()];
 }
 
 //0x42CA30
@@ -5820,7 +5820,7 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 {
 	int aMouseOn = TreeOfWisdomMouseOn(mApp->mWidgetManager->mLastMouseX - mBoard->mX, mApp->mWidgetManager->mLastMouseY - mBoard->mY);
 
-	Reanimation* aReanimTree = mApp->ReanimationGet(mReanimChallenge);
+	Reanimation* aReanimTree = Effects::ReanimationGet(mReanimChallenge);
 	aReanimTree->mEnableExtraOverlayDraw = false;
 	const Rect& view = mApp->mScreenBounds;
 	// Ultra uses this same gradient sky; only the backdrop fills the viewport.
@@ -5829,7 +5829,7 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 		Rect(0, 0, Sexy::IMAGE_REANIM_TREE_BG->mWidth, Sexy::IMAGE_REANIM_TREE_BG->mHeight));
 	for (int i = 0; i < 6; i++)
 	{
-		mApp->ReanimationGet(mReanimClouds[i])->Draw(g);
+		Effects::ReanimationGet(mReanimClouds[i])->Draw(g);
 	}
 
 	int aHeight = TreeOfWisdomGetSize();
@@ -5910,9 +5910,9 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 void Challenge::TreeOfWisdomInit()
 {
 	ReanimatorEnsureDefinitionLoaded(REANIM_TREEOFWISDOM, true);
-	Reanimation* aReanimTree = mApp->NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Reanimation* aReanimTree = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 	aReanimTree->SetTruncateDisappearingFramesAll( false);
-	mReanimChallenge = mApp->ReanimationGetID(aReanimTree);
+	mReanimChallenge = Effects::ReanimationGetID(aReanimTree);
 
 	int aTreeSize = ClampInt(TreeOfWisdomGetSize(), 1, 50);
 	aReanimTree->PlayReanim(aGrowLayers[aTreeSize - 1], REANIM_PLAY_ONCE_AND_HOLD, 0ms, 18.0f);
@@ -5925,9 +5925,9 @@ void Challenge::TreeOfWisdomInit()
 		static constexpr ReanimAction aCloudLayers[] = {
 			ReanimActions::TreeOfWisdomClouds::Cloud1, ReanimActions::TreeOfWisdomClouds::Cloud2, ReanimActions::TreeOfWisdomClouds::Cloud3,
 			ReanimActions::TreeOfWisdomClouds::Cloud4, ReanimActions::TreeOfWisdomClouds::Cloud5, ReanimActions::TreeOfWisdomClouds::Cloud6};
-		Reanimation* aReanimCloud = mApp->NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM_CLOUDS, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Reanimation* aReanimCloud = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM_CLOUDS, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		aReanimCloud->PlayReanim(aCloudLayers[i], REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0);
-		mReanimClouds[i] = mApp->ReanimationGetID(aReanimCloud);
+		mReanimClouds[i] = Effects::ReanimationGetID(aReanimCloud);
 
 		int aCloudCounter = RandRangeInt(-6000, 2000);
 		mCloudsCounter[i].Arm(mWeatherTimeNs, aCloudCounter);
@@ -5952,12 +5952,12 @@ void Challenge::TreeOfWisdomInit()
 void Challenge::TreeOfWisdomGrow()
 {
 	const auto nowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-	Reanimation* aTree = mApp->ReanimationGet(mReanimChallenge);
+	Reanimation* aTree = Effects::ReanimationGet(mReanimChallenge);
 	aTree->PrepareTimeAt(nowNs);
-	mApp->mPlayerInfo->mChallengeRecords[mApp->GetCurrentChallengeIndex()]++;
+	Lawn::playerInfo->mChallengeRecords[Lawn::GetCurrentChallengeIndex()]++;
 	int aTreeSize = TreeOfWisdomGetSize();
 	aTree->PlayReanim(aGrowLayers[ClampInt(aTreeSize, 1, 51) - 1], REANIM_PLAY_ONCE_AND_HOLD, 0ms, 8.0f);
-	mApp->PlayFoley(FOLEY_PLANTGROW);
+	Lawn::PlayFoley(FOLEY_PLANTGROW);
 
 	if (aTreeSize > 1)
 	{
@@ -5979,17 +5979,17 @@ void Challenge::TreeOfWisdomFertilize()
 	GridItem* aTreeFood = mBoard->AddGridItem(GRIDITEM_ZEN_TOOL, 0, 0);
 	aTreeFood->mPosX = 340.0f;
 	aTreeFood->mPosY = 300.0f;
-	Reanimation* aReanim = mApp->NewReanimationPtr(340.0f, 300.0f, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM_TREEFOOD, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	Reanimation* aReanim = Effects::NewReanimationPtr(340.0f, 300.0f, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM_TREEFOOD, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	// Tree food is a GridItem too: retail advances it in both the effect
 	// pool and GridItem::Update. Encode those two passes in its playback rate.
 	aReanim->ApplyRate(aReanim->mAnimRate * 2.0f);
 	aReanim->ChangeLoopType(REANIM_PLAY_ONCE_AND_HOLD);
-	aTreeFood->mGridItemReanimID = mApp->ReanimationGetID(aReanim);
+	aTreeFood->mGridItemReanimID = Effects::ReanimationGetID(aReanim);
 	aReanim->mReanimationHolder->InsertIndependent(aTreeFood->mGridItemReanimID);
 	aTreeFood->mGridItemState = GRIDITEM_STATE_ZEN_TOOL_FERTILIZER;
 
-	mApp->PlayFoley(FOLEY_FERTILIZER);
-	mApp->mPlayerInfo->mPurchases[STORE_ITEM_TREE_FOOD]--;
+	Lawn::PlayFoley(FOLEY_FERTILIZER);
+	Lawn::playerInfo->mPurchases[STORE_ITEM_TREE_FOOD]--;
 	mChallengeState = STATECHALLENGE_NORMAL;
 	mBoard->ClearCursor();
 }
@@ -6082,7 +6082,7 @@ void Challenge::TreeOfWisdomSayRepeat()
 
 void Challenge::TreeOfWisdomToolUpdate(GridItem* theZenTool)
 {
-	Reanimation* aReanim = mApp->ReanimationTryToGet(theZenTool->mGridItemReanimID);
+	Reanimation* aReanim = Effects::ReanimationTryToGet(theZenTool->mGridItemReanimID);
 	if (aReanim && aReanim->mLoopCount > 0)
 	{
 		TreeOfWisdomGrow();
@@ -6094,7 +6094,7 @@ void Challenge::TreeOfWisdomToolUpdate(GridItem* theZenTool)
 void Challenge::TreeOfWisdomUpdate()
 {
 	const auto nowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-	Reanimation* aTree = mApp->ReanimationGet(mReanimChallenge);
+	Reanimation* aTree = Effects::ReanimationGet(mReanimChallenge);
 	aTree->PrepareTimeAt(nowNs);
 	GridItem* aGridItem = nullptr;
 	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
@@ -6105,7 +6105,7 @@ void Challenge::TreeOfWisdomUpdate()
 		TreeOfWisdomToolUpdate(aGridItem);
 	}
 
-	if (mApp->mGameScene == SCENE_PLAYING && mChallengeStateCounter.Pending(mStateTimeNs))
+	if (Lawn::gameScene == SCENE_PLAYING && mChallengeStateCounter.Pending(mStateTimeNs))
 	{
 		mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
 	}
@@ -6136,7 +6136,7 @@ void Challenge::TreeOfWisdomUpdate()
 	mWeatherTimeNs = Sexy::Deadline::Add(mWeatherTimeNs, Sexy::gUpdateIntervalNs);
 	for (int i = 5; i >= 0; i--) // Off by one error!
 	{
-		Reanimation* aReanimCloud = mApp->ReanimationGet(mReanimClouds[i]);
+		Reanimation* aReanimCloud = Effects::ReanimationGet(mReanimClouds[i]);
 		aReanimCloud->PrepareTimeAt(nowNs);
 		if (mCloudsCounter[i].mEndNs > 0)
 		{
@@ -6154,7 +6154,7 @@ void Challenge::TreeOfWisdomUpdate()
 		}
 
 		if (aReanimCloud->UpdateAt(nowNs, Sexy::gUpdateIntervalNs))
-			mApp->ReleaseOwnedReanimation(mReanimClouds[i]);
+			Effects::ReleaseOwnedReanimation(mReanimClouds[i]);
 	}
 }
 
@@ -6191,7 +6191,7 @@ void Challenge::TreeOfWisdomOpenStore()
 	aStore->mBackButton->mLabel = gStr.STORE_BACK_TO_GAME;
 	aStore->mPage = STORE_PAGE_ZEN2;
 	aStore->WaitForResult(true);
-	mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN);
+	Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN);
 }
 
 //0x42D9A0

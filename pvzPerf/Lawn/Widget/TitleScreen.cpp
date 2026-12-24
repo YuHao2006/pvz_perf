@@ -181,7 +181,7 @@ void TitleScreen::Update()
 
 	if (mTitleState == TitleState::TITLESTATE_WAITING_FOR_FIRST_DRAW)
 	{
-		mApp->mMusic->MusicTitleScreenInit();
+		Lawn::music->MusicTitleScreenInit();
 		mApp->StartLoadingThread();
 
 		mTitleState = TitleState::TITLESTATE_POPCAP_LOGO;
@@ -349,7 +349,7 @@ void TitleScreen::Update()
 			app->FastLoad(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN);
 			break;
 		case 'T':
-			if (app->mTodCheatKeys && app->mPlayerInfo)
+			if (app->mTodCheatKeys && Lawn::playerInfo)
 			{
 				app->FastLoad(GameMode::GAMEMODE_ADVENTURE);
 				break;
@@ -380,8 +380,8 @@ void TitleScreen::Update()
 			}
 			float aPosX = aTriggerPoint[i] + 225.0f;
 			float aPosY = 511.0f;
-			Reanimation* aSproutReanim = mApp->NewReanimationPtr(aPosX, aPosY, BoardDrawPlacement::BeforeBackdrop(), aReanimType, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-			aSproutReanim->mReanimationHolder->InsertIndependent(mApp->ReanimationGetID(aSproutReanim));
+			Reanimation* aSproutReanim = Effects::NewReanimationPtr(aPosX, aPosY, BoardDrawPlacement::BeforeBackdrop(), aReanimType, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			aSproutReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aSproutReanim));
 			aSproutReanim->ApplyRate(18.0f);
 			aSproutReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 
@@ -477,7 +477,7 @@ void TitleScreen::KeyDown(KeyCode theKey)
 		mApp->LoadingCompleted();
 	}
 
-	if (mApp->mTodCheatKeys && mApp->mPlayerInfo)
+	if (mApp->mTodCheatKeys && Lawn::playerInfo)
 	{
 		mQuickLoadKey = theKey;
 	}

@@ -186,8 +186,8 @@ int main()
         gLawnApp = &app;
         PlayerInfo profile;
         profile.mLevel = 11;
-        app.mPlayerInfo = &profile;
-        app.mGameMode = GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
+        Lawn::playerInfo = &profile;
+        Lawn::gameMode = GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
         FixtureFont font;
         Sexy::FONT_TINYBOLD = &font;
         app.mDDInterface = new Sexy::DDInterface(&app);
@@ -269,7 +269,7 @@ int main()
         }
         delete board;
         app.mBoard = nullptr;
-        app.mPlayerInfo = nullptr;
+        Lawn::playerInfo = nullptr;
         Sexy::IMAGE_SEEDBANK = nullptr;
         Sexy::FONT_TINYBOLD = nullptr;
         return 0;

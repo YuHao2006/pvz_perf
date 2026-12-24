@@ -32,8 +32,8 @@ constexpr int OuterTop = Border + (InnerSlots - (SEEDBANK_MAX - InnerSlots)) * P
 }
 namespace LandscapeHud {
 bool Enabled(const LawnApp& app) {
-    return app.mLandscapeUIActive && app.mGameMode != GAMEMODE_MINIGAME_SLOT_MACHINE &&
-        app.mGameMode != GAMEMODE_LIMBO_ZEN_GARDEN && app.mGameMode != GAMEMODE_TREE_OF_WISDOM;
+    return app.mLandscapeUIActive && Lawn::gameMode != GAMEMODE_MINIGAME_SLOT_MACHINE &&
+        Lawn::gameMode != GAMEMODE_LIMBO_ZEN_GARDEN && Lawn::gameMode != GAMEMODE_TREE_OF_WISDOM;
 }
 
 void SetPreference(LawnApp& app, bool requested) {

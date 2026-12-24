@@ -80,9 +80,9 @@ int main(int argc, char** argv)
         app.RethrowLoadingThreadError();
         app.mLoaded = true;
         app.LoadingThreadCompleted();
-        if (!app.mPlayerInfo) app.mPlayerInfo = app.mProfileMgr->AddProfile("FixedDraw");
-        app.mPlayerInfo->mFinishedAdventure = 1;
-        app.mPlayerInfo->mLevel = 50;
+        if (!Lawn::playerInfo) Lawn::playerInfo = app.mProfileMgr->AddProfile("FixedDraw");
+        Lawn::playerInfo->mFinishedAdventure = 1;
+        Lawn::playerInfo->mLevel = 50;
         app.LoadingCompleted();
         app.KillGameSelector();
         Require(!app.mLoadingFailed, "Runtime resources failed");
@@ -110,8 +110,8 @@ int main(int argc, char** argv)
             zombie->mX = 320.0f + (col % 10) * 43.0f;
             zombie->mVelX = 0;
         }
-        app.mPoolEffect->mSampleTimeNs = 2'560'000'000;
-        app.mPoolEffect->mBirthTimeNs = 0;
+        Lawn::poolEffect->mSampleTimeNs = 2'560'000'000;
+        Lawn::poolEffect->mBirthTimeNs = 0;
         auto& render = *app.mDDInterface->mRenderInterface;
         auto& gpu = *render.mRenderer;
         Require(gpu.sceneWidth == 800 && gpu.sceneHeight == 600, "Fixture requires 800x600 scene");
@@ -200,7 +200,7 @@ int main(int argc, char** argv)
             replaying = true;
             Require(board.LoadGame(checkpoint), "Cannot load canonical checkpoint");
             board.mPaused = false;
-            app.mGameScene = SCENE_PLAYING;
+            Lawn::gameScene = SCENE_PLAYING;
             app.mActive = true;
             app.mNativeWindowShown = false; // Keep physical input out of deterministic replay.
             app.mMinimized = false;
@@ -227,7 +227,7 @@ int main(int argc, char** argv)
                     expectedTime += stepNs;
                     if (board.mLevelTimeNs != expectedTime)
                         throw std::runtime_error("Replay clock mismatch: actual=" + std::to_string(board.mLevelTimeNs) +
-                            " expected=" + std::to_string(expectedTime) + " scene=" + std::to_string(app.mGameScene) +
+                            " expected=" + std::to_string(expectedTime) + " scene=" + std::to_string(Lawn::gameScene) +
                             " paused=" + std::to_string(board.mPaused));
                 }
                 replay << second + 1 << ',' << board.mLevelTimeNs << ',' << board.mCurrentWave << ','

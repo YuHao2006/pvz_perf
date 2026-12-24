@@ -125,13 +125,13 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         Require(app.mResourceManager->LoadResources(group), "Cannot load fixture resources");
     }
     app.mMusicInterface = new DummyMusicInterface;
-    app.mMusic = new Music;
-    app.mSoundSystem = new TodFoley;
+    Lawn::music = new Music;
+    Lawn::soundSystem = new TodFoley;
     app.mEffectSystem = new EffectSystem;
     app.mEffectSystem->EffectSystemInitialize();
     PlayerInfo profile;
     profile.mLevel = 1;
-    app.mPlayerInfo = &profile;
+    Lawn::playerInfo = &profile;
     gLawnApp = &app;
     struct Cleanup
     {
@@ -139,7 +139,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         ~Cleanup()
         {
             app.mBoard = nullptr;
-            app.mPlayerInfo = nullptr;
+            Lawn::playerInfo = nullptr;
             app.mEffectSystem->EffectSystemFreeAll();
             delete app.mEffectSystem;
             app.mEffectSystem = nullptr;
@@ -168,13 +168,13 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     if (std::getenv("PVZ_SAVE_ALL_REANIMS"))
     {
         for (int type = 0; type < static_cast<int>(ReanimationType::NUM_REANIMS); ++type)
-            Require(app.NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ReanimationType>(type),
+            Require(Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ReanimationType>(type),
                 app.mEffectSystem->mReanimationHolder->mBattleTimeNs) != REANIMATIONID_INVALID,
                 "Cannot create the all-definition compatibility probe");
         std::cout << "Fixture: all reanimation roots included in compatibility save" << std::endl;
     }
     Require(!board.mPoolIntroVisual, "Loaded board restarted the first-entry Visual water clock");
-    Require(app.mGameScene == GameScenes::SCENE_PLAYING, "Save load did not publish the playing scene");
+    Require(Lawn::gameScene == GameScenes::SCENE_PLAYING, "Save load did not publish the playing scene");
     auto& particles = *app.mEffectSystem->mParticleHolder;
     TodParticleCluster* particle = nullptr;
     unsigned variants = 0;
@@ -237,17 +237,17 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Reanimation* visualProbe = nullptr;
     for (float rate : {13.3072289f, -6.65361445f, 0.0f})
     {
-        auto* probe = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+        auto* probe = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
         probe->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         probe->ApplyRate(rate);
         probe->SeekRatio(0.3372819f);
         if (!visualProbe)
         {
             visualProbe = probe;
-            { holder->InsertIndependent(app.ReanimationGetID(visualProbe)); visualProbe->RebaseTime(holder->mVisualTimeNs); }
+            { holder->InsertIndependent(Effects::ReanimationGetID(visualProbe)); visualProbe->RebaseTime(holder->mVisualTimeNs); }
         }
         if (rate == 0)
-            { holder->InsertIndependent(app.ReanimationGetID(probe)); probe->RebaseTime(holder->mVisualTimeNs); }
+            { holder->InsertIndependent(Effects::ReanimationGetID(probe)); probe->RebaseTime(holder->mVisualTimeNs); }
     }
     board.mLevelTimeNs += 123'456'789;
     holder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
@@ -318,12 +318,12 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     rootProbe->mX = 712.349243f;
     rootProbe->mY = 251.125f;
     rootProbe->mScaleZombie = 1.3372819f;
-    auto* rootAnimation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    auto* rootAnimation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
     rootAnimation->PlayReanim(ReanimActions::ZombieBody::anim_walk(rootAnimation->mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 13.3072289f);
     Require(rootAnimation->mPeriodNs > 2'000'003 && rootAnimation->mFramePeriodNs > 5'123'457,
         "Root save probe clip cannot straddle one cycle boundary with a small step");
     rootAnimation->Seek(rootAnimation->mPeriodNs - 2'000'003, rootAnimation->mPeriodNs);
-    rootProbe->mBodyReanimID = app.ReanimationGetID(rootAnimation);
+    rootProbe->mBodyReanimID = Effects::ReanimationGetID(rootAnimation);
     rootProbe->mRootBindingGeneration = 0;
     const float rootSignedScale = -rootProbe->mScaleZombie;
     rootProbe->mX = CheckedPosition(rootProbe->RootPosition(*rootAnimation, rootSignedScale));
@@ -650,7 +650,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     const auto continueRoot = [&] {
         auto* zombie = BoardState::zombies.DataArrayGet(rootProbeId);
         Require(zombie != nullptr, "Root continuation lost its live pool object");
-        auto* animation = app.ReanimationTryToGet(zombie->mBodyReanimID);
+        auto* animation = Effects::ReanimationTryToGet(zombie->mBodyReanimID);
         Require(animation != nullptr, "Root continuation lost its body reanimation");
         const auto previousTime = holder->mBattleTimeNs;
         const auto nextTime = ReanimClock::Add(previousTime, 5'123'457);
@@ -803,7 +803,7 @@ int main(int argc, char** argv)
             {
                 const int mode = std::stoi(argv[3]);
                 Require(mode >= 0 && mode < GameMode::NUM_GAME_MODES, "Invalid fixture game mode");
-                app.mGameMode = static_cast<GameMode>(mode);
+                Lawn::gameMode = static_cast<GameMode>(mode);
             }
             window = std::make_unique<HiddenWindow>();
             if (argc == 5) Require(std::string(argv[4]) == "reject-variant", "Unknown fixture mode");

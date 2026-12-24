@@ -81,8 +81,8 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 
 	if (theShowingAchievements) {
 		for (int i = 0; i < MAX_ACHIEVEMENTS; i++) {
-			if (mApp->mPlayerInfo->mEarnedAchievements[i] && !mApp->mPlayerInfo->mShownAchievements[i]) {
-				mApp->mPlayerInfo->mShownAchievements[i] = true;
+			if (Lawn::playerInfo->mEarnedAchievements[i] && !Lawn::playerInfo->mShownAchievements[i]) {
+				Lawn::playerInfo->mShownAchievements[i] = true;
 
 				AchievementScreenItem aAchievementItem{};
 				aAchievementItem.mId = i;
@@ -109,7 +109,7 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 		}
 	}
 
-	int aLevel = mApp->mPlayerInfo->mLevel;
+	int aLevel = Lawn::playerInfo->mLevel;
 	if (mAwardType == AWARD_CREDITS_ZOMBIENOTE)
 	{
 		TodLoadResources(ResourceGroupId::DelayLoad_Background6);
@@ -122,7 +122,7 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 		TodLoadResources(ResourceGroupId::DelayLoad_ZombieNote);
 		TodLoadResources(ResourceGroupId::DelayLoad_ZombieNoteHelp);
 	}
-	else if (mApp->IsAdventureMode())
+	else if (Lawn::IsAdventureMode())
 	{
 		// B 形态 -> 常量表 kAwardNoteResources（原 5 支链合并；下标平移
 		// aLevel/10-1，仅 10 的倍数命中；非倍数/越界 = 原链不匹配不加载）
@@ -192,7 +192,7 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 	mMenuButton->mWidth = 111;
 	mMenuButton->mHeight = 26;
 	mMenuButton->mTextOffsetY = 1;
-	if (!mApp->HasFinishedAdventure() && aLevel <= 3)
+	if (!Lawn::HasFinishedAdventure() && aLevel <= 3)
 	{
 		mMenuButton->mBtnNoDraw = true;
 		mMenuButton->mDisabled = true;
@@ -228,13 +228,13 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 		mMenuButton->mBtnNoDraw = true;
 		mMenuButton->mDisabled = true;
 	}
-	else if (!mApp->IsAdventureMode())
+	else if (!Lawn::IsAdventureMode())
 	{
 		mStartButton->mLabel = gStr.MAIN_MENU_BUTTON;
 		mMenuButton->mBtnNoDraw = true;
 		mMenuButton->mDisabled = true;
 	}
-	else if (aLevel == 1 && mApp->HasFinishedAdventure()) // 1073: only the wrap after the final level.
+	else if (aLevel == 1 && Lawn::HasFinishedAdventure()) // 1073: only the wrap after the final level.
 	{
 		ReportAchievement::GiveAchievement(mApp, HomeSecurity, false); // @Patoke: add achievement
 		mStartButton->mLabel = gStr.CONTINUE_BUTTON;
@@ -250,11 +250,11 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 
 	// @Patoke: implemented
 	// 1073 00407512: the award-screen grant belongs to non-adventure modes.
-	if (!mApp->IsAdventureMode() && mApp->EarnedGoldTrophy()) {
+	if (!Lawn::IsAdventureMode() && mApp->EarnedGoldTrophy()) {
 		ReportAchievement::GiveAchievement(mApp, NovelPeasPrize, false);
 	}
 
-	if (mApp->IsFirstTimeAdventureMode() && aLevel == 25 && mApp->IsTrialStageLocked() && !mApp->mPlayerInfo->mHasSeenUpsell)
+	if (Lawn::IsFirstTimeAdventureMode() && aLevel == 25 && mApp->IsTrialStageLocked() && !Lawn::playerInfo->mHasSeenUpsell)
 	{
 		mMenuButton->mBtnNoDraw = true;
 		mMenuButton->mDisabled = true;
@@ -273,12 +273,12 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 
 	if (IsPaperNote())
 	{
-		mApp->mMusic->StopAllMusic();
+		Lawn::music->StopAllMusic();
 		mStartButton->mY += 20;
-		mApp->PlayFoley(FOLEY_PAPER);
+		Lawn::PlayFoley(FOLEY_PAPER);
 	}
 	else
-		mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN);
+		Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN);
 }
 
 //0x406420 & 0x406440
@@ -294,8 +294,8 @@ bool AwardScreen::IsPaperNote()
 	if (mAwardType == AWARD_CREDITS_ZOMBIENOTE || mAwardType == AWARD_HELP_ZOMBIENOTE)
 		return true;
 
-	int aLevel = mApp->mPlayerInfo->mLevel;
-	return mApp->IsAdventureMode() && (aLevel == 10 || aLevel == 20 || aLevel == 30 || aLevel == 40 || aLevel == 50);
+	int aLevel = Lawn::playerInfo->mLevel;
+	return Lawn::IsAdventureMode() && (aLevel == 10 || aLevel == 20 || aLevel == 30 || aLevel == 40 || aLevel == 50);
 }
 
 //0x4064D0
@@ -309,7 +309,7 @@ void AwardScreen::DrawBottom(Graphics* g, const SexyString& theTitle, const Sexy
 //0x4066A0
 void AwardScreen::DrawAwardSeed(Graphics* g)
 {
-	SeedType aSeedType = mApp->GetAwardSeedForLevel(mApp->mPlayerInfo->mLevel - 1);
+	SeedType aSeedType = mApp->GetAwardSeedForLevel(Lawn::playerInfo->mLevel - 1);
 	SexyString aAward = Plant::GetNameString(aSeedType, SEED_NONE);
 	SexyString aMessage;
 	if (mApp->IsTrialStageLocked() && aSeedType >= SEED_SQUASH && aSeedType != SEED_TANGLEKELP)
@@ -335,7 +335,7 @@ void AwardScreen::Draw(Graphics* g)
 	aGraphics.mTransY += mY - anOldY;
 	g = &aGraphics;
 
-	int aLevel = mApp->mPlayerInfo->mLevel;
+	int aLevel = Lawn::playerInfo->mLevel;
 	if (!mShowingAchievements && !IsPaperNote() && mAwardType != AWARD_ACHIEVEMENTONLY)
 		DrawAwardBackground(g, *this);
 	if (mShowingAchievements) // @Patoke: add call
@@ -360,7 +360,7 @@ void AwardScreen::Draw(Graphics* g)
 	}
 	else if (mAwardType != AWARD_ACHIEVEMENTONLY) // @Patoke: add check
 	{
-		if (!mApp->IsAdventureMode())
+		if (!Lawn::IsAdventureMode())
 		{
 			if (mApp->EarnedGoldTrophy())
 			{
@@ -370,7 +370,7 @@ void AwardScreen::Draw(Graphics* g)
 			else
 			{
 				const char* aMsgChar;
-				if (mApp->IsSurvivalMode())
+				if (Lawn::IsSurvivalMode())
 				{
 					int aNumTrophies = mApp->GetNumTrophies(CHALLENGE_PAGE_SURVIVAL);
 					aMsgChar =
@@ -378,9 +378,9 @@ void AwardScreen::Draw(Graphics* g)
 						aNumTrophies == 10 ? gStr.YOU_UNLOCKED_ENDLESS_SURVIVAL.c_str() : gStr.EARN_MORE_TROPHIES_FOR_ENDLESS_SURVIVAL.c_str();
 
 				}
-				else if (mApp->IsScaryPotterLevel())
+				else if (Lawn::IsScaryPotterLevel())
 					aMsgChar = gStr.UNLOCKED_VASEBREAKER_LEVEL.c_str();
-				else if (mApp->IsPuzzleMode())
+				else if (Lawn::IsPuzzleMode())
 					aMsgChar = gStr.UNLOCKED_I_ZOMBIE_LEVEL.c_str();
 				else
 					aMsgChar = mApp->GetNumTrophies(CHALLENGE_PAGE_CHALLENGE) <= 17 ? gStr.CHALLENGE_UNLOCKED.c_str() : gStr.GET_MORE_TROPHIES.c_str();
@@ -436,7 +436,7 @@ void AwardScreen::Draw(Graphics* g)
 					g->DrawImage(*aRow.mImage, BOARD_WIDTH / 2 - (*aRow.mImage)->mWidth / 2, aRow.mY);
 				}
 			}
-			else if (aLevel == 1 && mApp->HasFinishedAdventure())
+			else if (aLevel == 1 && Lawn::HasFinishedAdventure())
 			{
 				DrawBottom(g, gStr.WIN_MESSAGE1, gStr.SILVER_SUNFLOWER_TROPHY, gStr.WIN_MESSAGE2);
 				TodDrawImageRectCenterScaledF(g, Sexy::IMAGE_SUNFLOWER_TROPHY, 325, 65, Rect(0, 0, 157, 269), 0.7f, 0.7f);
@@ -523,28 +523,28 @@ void AwardScreen::StartButtonPressed()
 		mApp->KillAwardScreen();
 		mApp->ShowGameSelector();
 	}
-	else if (mApp->IsSurvivalMode())
+	else if (Lawn::IsSurvivalMode())
 	{
 		mApp->KillAwardScreen();
 		mApp->ShowChallengeScreen(CHALLENGE_PAGE_SURVIVAL);
 	}
-	else if (mApp->IsPuzzleMode())
+	else if (Lawn::IsPuzzleMode())
 	{
 		mApp->KillAwardScreen();
 		mApp->ShowChallengeScreen(CHALLENGE_PAGE_PUZZLE);
 	}
-	else if (mApp->IsChallengeMode())
+	else if (Lawn::IsChallengeMode())
 	{
 		mApp->KillAwardScreen();
 		mApp->ShowChallengeScreen(CHALLENGE_PAGE_CHALLENGE);
 	}
 	else
 	{
-		int aLevel = mApp->mPlayerInfo->mLevel;
+		int aLevel = Lawn::playerInfo->mLevel;
 		if (aLevel == 1)
 		{
 			mApp->KillAwardScreen();
-			if (mApp->HasFinishedAdventure())
+			if (Lawn::HasFinishedAdventure())
 			{
 				mApp->ShowAwardScreen(AWARD_CREDITS_ZOMBIENOTE, false);
 			}
@@ -592,7 +592,7 @@ void AwardScreen::StartButtonPressed()
 			{
 				mApp->KillAwardScreen();
 				mApp->PreNewGame(GAMEMODE_LIMBO_ZEN_GARDEN, false);
-				mApp->mZenGarden->SetupForZenTutorial();
+				Lawn::zenGarden->SetupForZenTutorial();
 				return;
 			}
 
@@ -689,8 +689,8 @@ void AwardScreen::AchievementsContinuePressed() {
 		mContinueButton->mDisabled = true;
 		mContinueButton->mBtnNoDraw = true;
 		mShowingAchievements = false;
-		int level = mApp->mPlayerInfo->mLevel;
-		if (mApp->IsAdventureMode() && level == 1 && mApp->HasFinishedAdventure()) {
+		int level = Lawn::playerInfo->mLevel;
+		if (Lawn::IsAdventureMode() && level == 1 && Lawn::HasFinishedAdventure()) {
 			mApp->KillAwardScreen();
 			mApp->ShowAwardScreen(AWARD_CREDITS_ZOMBIENOTE, false);
 		}

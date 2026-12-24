@@ -10,7 +10,7 @@
 
 bool (*gAppCloseRequest)();
 extern "C" {
-EMSCRIPTEN_KEEPALIVE int pvz_web_scene() { return gLawnApp ? static_cast<int>(gLawnApp->mGameScene) : -1; }
+EMSCRIPTEN_KEEPALIVE int pvz_web_scene() { return gLawnApp ? static_cast<int>(Lawn::gameScene) : -1; }
 EMSCRIPTEN_KEEPALIVE int pvz_web_has_board() { return gLawnApp && gLawnApp->mBoard ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int pvz_web_paused() { return gLawnApp && gLawnApp->mBoard && gLawnApp->mBoard->mPaused; }
 EMSCRIPTEN_KEEPALIVE int pvz_web_active() { return gLawnApp && gLawnApp->mActive; }

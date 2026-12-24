@@ -136,7 +136,7 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
     {
         float aPosX = mWidth * 0.5f;
         float aPosY = mHeight * 0.5f;
-        Reanimation* aSunReanim = app.NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aSunReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aSunReanim->mOverlayMatrix.m02 = mX + aPosX;
         aSunReanim->mOverlayMatrix.m12 = mY + aPosY;
         aSunReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -150,7 +150,7 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = app.NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -165,7 +165,7 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = app.NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -180,7 +180,7 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
 
         float aPosX = -3.0f;
         float aPosY = 4.0f;
-        Reanimation* aCoinReanim = app.NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -189,7 +189,7 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
         AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY, 1);
     }
 
-    if (app.IsStormyNightLevel())
+    if (Lawn::IsStormyNightLevel())
     {
         mDrawPhase = PickupDrawPhase::AboveUi;
     }
@@ -247,9 +247,9 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
     {
         TOD_ASSERT(board);
 
-        if (app.IsSurvivalEndless(app.mGameMode) || app.IsEndlessIZombie(app.mGameMode) || app.IsEndlessScaryPotter(app.mGameMode))
+        if (Lawn::IsSurvivalEndless(Lawn::gameMode) || Lawn::IsEndlessIZombie(Lawn::gameMode) || Lawn::IsEndlessScaryPotter(Lawn::gameMode))
         {
-            SeedType aSeedType = app.mZenGarden->PickRandomSeedType();
+            SeedType aSeedType = Lawn::zenGarden->PickRandomSeedType();
             GiftPlant(board)->InitializePottedPlant(aSeedType);
         }
         else
@@ -264,7 +264,7 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
             }
             else
             {
-                SeedType aSeedType = app.mZenGarden->PickRandomSeedType();
+                SeedType aSeedType = Lawn::zenGarden->PickRandomSeedType();
                 GiftPlant(board)->InitializePottedPlant(aSeedType);
             }
         }
@@ -404,7 +404,7 @@ void Pickup::ScorePickup(LawnApp& app, Board* board)
     else if (IsMoney())
     {
         int aCoinValue = Pickup::GetCoinValue(mType);
-        app.mPlayerInfo->AddCoins(aCoinValue);
+        Lawn::playerInfo->AddCoins(aCoinValue);
         if (board)
         {
             board->mCoinsCollected += aCoinValue;
@@ -412,7 +412,7 @@ void Pickup::ScorePickup(LawnApp& app, Board* board)
             // @Patoke: implemented
             if (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD) {
                 board->mLevelCoinsCollected++;
-                if (board->mLevelCoinsCollected == 30 && app.mPlayerInfo->mCoins != 0)
+                if (board->mLevelCoinsCollected == 30 && Lawn::playerInfo->mCoins != 0)
                     ReportAchievement::GiveAchievement(&app, PennyPincher, true);
             }
         }
@@ -427,7 +427,7 @@ void Pickup::ScorePickup(LawnApp& app, Board* board)
 bool Pickup::UpdateFade(LawnApp& app)
 {
     const auto nowNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    if (app.IsEndlessIZombie(app.mGameMode) || app.IsEndlessScaryPotter(app.mGameMode) || mType == PickupType::PICKUP_NOTE || !IsLevelAward())
+    if (Lawn::IsEndlessIZombie(Lawn::gameMode) || Lawn::IsEndlessScaryPotter(Lawn::gameMode) || mType == PickupType::PICKUP_NOTE || !IsLevelAward())
     {
         if (nowNs >= mFadeEndTimeNs)
         {
@@ -545,7 +545,7 @@ void Pickup::UpdateFall(LawnApp& app, Board* board)
                 aEffect = ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW;
             }
 
-            TodParticleCluster* aParticle = app.AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 0, ParticleOwner::Object);
+            TodParticleCluster* aParticle = Effects::AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 0, ParticleOwner::Object);
             AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
             mHasBouncyArrow = true;
         }
@@ -560,7 +560,7 @@ void Pickup::UpdateFall(LawnApp& app, Board* board)
         mX = FloatRoundToInt(mX);
 
 
-        if (app.mGameMode != GameMode::GAMEMODE_MINIGAME_LAST_STAND || board == nullptr ||
+        if (Lawn::gameMode != GameMode::GAMEMODE_MINIGAME_LAST_STAND || board == nullptr ||
             board->mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_LAST_STAND_ONSLAUGHT)
         {
             if (!IsLevelAward() && !IsPresentWithAdvice())
@@ -626,7 +626,7 @@ bool Pickup::UpdateCollected(LawnApp& app, Board* board)
             aDestX = 662;
             aDestY = 546;
         }
-        else if (app.mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || app.mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)
+        else if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || app.mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)
         {
             aDestX = 442;
         }
@@ -798,7 +798,7 @@ bool Pickup::Update(LawnApp& app, Board* board)
 {
     auto& effects = *app.mEffectSystem;
     const auto nowNs = effects.mReanimationHolder->mVisualTimeNs;
-    if (app.mGameScene != GameScenes::SCENE_PLAYING && app.mGameScene != GameScenes::SCENE_AWARD && board && !board->mCutScene->ShouldRunUpsellBoard())
+    if (Lawn::gameScene != GameScenes::SCENE_PLAYING && Lawn::gameScene != GameScenes::SCENE_AWARD && board && !board->mCutScene->ShouldRunUpsellBoard())
     {
         if(mFadeEndTimeNs!=0) mFadeEndTimeNs=ReanimClock::Add(mFadeEndTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
         if(mDisappearStartTimeNs!=INT64_MAX) mDisappearStartTimeNs=ReanimClock::Add(mDisappearStartTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
@@ -879,7 +879,7 @@ Color Pickup::GetColor(LawnApp& app)
 //0x4317D0
 SeedType Pickup::GetFinalSeedPacketType(LawnApp& app, Board* board)
 {
-    if (app.IsFirstTimeAdventureMode() && board && board->mLevel <= 50)
+    if (Lawn::IsFirstTimeAdventureMode() && board && board->mLevel <= 50)
     {
         return app.GetAwardSeedForLevel(board->mLevel);
     }
@@ -904,7 +904,7 @@ void Pickup::Draw(LawnApp& app, Board* board, Graphics* g)
         // Sun movement already targets the actual HUD in Board coordinates.
         // Applying the legacy projection again would shift it off the left edge.
         const bool aOrdinaryMoney = IsMoney() &&
-            app.mGameMode != GameMode::GAMEMODE_LIMBO_ZEN_GARDEN &&
+            Lawn::gameMode != GameMode::GAMEMODE_LIMBO_ZEN_GARDEN &&
             app.mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_OFF;
         const int bankOffset = app.mScreenBounds.mX +
             (board && board->mLandscapeHud ? LandscapeHud::CoinBankShift : 0);
@@ -995,7 +995,7 @@ void Pickup::Draw(LawnApp& app, Board* board, Graphics* g)
     if (HasGift(mType) && mIsBeingCollected)
     {
         if (auto* gift = GiftPlant(board))
-            app.mZenGarden->DrawPottedPlantIcon(board->mLevelTimeNs, g, mX + 10.0f, mY - 20.0f, gift);
+            Lawn::zenGarden->DrawPottedPlantIcon(board->mLevelTimeNs, g, mX + 10.0f, mY - 20.0f, gift);
         return;
     }
 
@@ -1179,7 +1179,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
         BoardState::sunBeingCollected += sunValue;
 
     bool aIsEndlessAward = false;
-    if ((app.IsEndlessIZombie(app.mGameMode) || app.IsEndlessScaryPotter(app.mGameMode)) && IsLevelAward())
+    if ((Lawn::IsEndlessIZombie(Lawn::gameMode) || Lawn::IsEndlessScaryPotter(Lawn::gameMode)) && IsLevelAward())
     {
         aIsEndlessAward = true;
     }
@@ -1188,7 +1188,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
     {
         TOD_ASSERT(board);
 
-        if (app.mZenGarden->IsZenGardenFull(false))
+        if (Lawn::zenGarden->IsZenGardenFull(false))
         {
             board->DisplayAdvice(gStr.DIALOG_ZEN_GARDEN_FULL, MessageStyle::MESSAGE_STYLE_HINT_FAST, AdviceType::ADVICE_NONE);
         }
@@ -1196,8 +1196,8 @@ void Pickup::Collect(LawnApp& app, Board* board)
         {
             board->mPottedPlantsCollected++;
             board->DisplayAdvice(gStr.ADVICE_FOUND_PLANT, MessageStyle::MESSAGE_STYLE_HINT_FAST, AdviceType::ADVICE_NONE);
-            app.AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
-            app.mZenGarden->AddPottedPlant(gift);
+            Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            Lawn::zenGarden->AddPottedPlant(gift);
         }
 
         mDisappearStartTimeNs = INT64_MAX;
@@ -1215,13 +1215,13 @@ void Pickup::Collect(LawnApp& app, Board* board)
     {
         TOD_ASSERT(board);
 
-        app.AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
 
         AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
-        app.mPlayerInfo->mHasUnlockedMinigames = 1;
+        Lawn::playerInfo->mHasUnlockedMinigames = 1;
 
         return;
     }
@@ -1229,13 +1229,13 @@ void Pickup::Collect(LawnApp& app, Board* board)
     {
         TOD_ASSERT(board);
 
-        app.AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
 
         AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
-        app.mPlayerInfo->mHasUnlockedPuzzleMode = 1;
+        Lawn::playerInfo->mHasUnlockedPuzzleMode = 1;
 
         return;
     }
@@ -1243,13 +1243,13 @@ void Pickup::Collect(LawnApp& app, Board* board)
     {
         TOD_ASSERT(board);
 
-        app.AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
 
         AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW);
-        app.mPlayerInfo->mHasUnlockedSurvivalMode = 1;
+        Lawn::playerInfo->mHasUnlockedSurvivalMode = 1;
 
         return;
     }
@@ -1259,16 +1259,16 @@ void Pickup::Collect(LawnApp& app, Board* board)
         TOD_ASSERT(board);
 
         board->mChocolateCollected++;
-        app.AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
-        if (app.mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] < PURCHASE_COUNT_OFFSET)
+        if (Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] < PURCHASE_COUNT_OFFSET)
         {
             board->DisplayAdvice(gStr.ADVICE_FOUND_CHOCOLATE, MessageStyle::MESSAGE_STYLE_HINT_TALL_FAST, AdviceType::ADVICE_NONE);
-            app.mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] = PURCHASE_COUNT_OFFSET + 1;
+            Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] = PURCHASE_COUNT_OFFSET + 1;
         }
         else
         {
-            app.mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE]++;
+            Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE]++;
         }
 
         mDisappearStartTimeNs = INT64_MAX;
@@ -1295,27 +1295,27 @@ void Pickup::Collect(LawnApp& app, Board* board)
             }
             else if (mType == PickupType::PICKUP_AWARD_MONEY_BAG)
             {
-                app.PlayFoley(FoleyType::FOLEY_COIN);
+                Lawn::PlayFoley(FoleyType::FOLEY_COIN);
                 FanOutCoins(board, PickupType::PICKUP_GOLD, 5);
                 mFadeEndTimeNs = ReanimClock::Add(nowNs,150'000'000);
             }
         }
-        else if (app.IsScaryPotterLevel())
+        else if (Lawn::IsScaryPotterLevel())
         {
             if (mType == PickupType::PICKUP_TROPHY)
             {
-                app.PlayFoley(FoleyType::FOLEY_COIN);
+                Lawn::PlayFoley(FoleyType::FOLEY_COIN);
                 FanOutCoins(board, PickupType::PICKUP_GOLD, 5);
             }
             else if (mType == PickupType::PICKUP_AWARD_MONEY_BAG)
             {
                 // 1073 00435046: ordinary vase bags contain two gold coins.
                 // The separate endless-award branch above still contains five.
-                app.PlayFoley(FoleyType::FOLEY_COIN);
+                Lawn::PlayFoley(FoleyType::FOLEY_COIN);
                 FanOutCoins(board, PickupType::PICKUP_GOLD, 2);
             }
         }
-        else if (app.IsAdventureMode() && board->mLevel == 50)
+        else if (Lawn::IsAdventureMode() && board->mLevel == 50)
         {
             FanOutCoins(board, PickupType::PICKUP_DIAMOND, 3);
         }
@@ -1323,11 +1323,11 @@ void Pickup::Collect(LawnApp& app, Board* board)
         {
             FanOutCoins(board, PickupType::PICKUP_DIAMOND, 5);
         }
-        else if (app.IsFirstTimeAdventureMode() && board->mLevel == 4)
+        else if (Lawn::IsFirstTimeAdventureMode() && board->mLevel == 4)
         {
             app.PlaySample(SOUND_SHOVEL);
         }
-        else if (app.IsFirstTimeAdventureMode() && (board->mLevel == 24 || board->mLevel == 34 || board->mLevel == 44))
+        else if (Lawn::IsFirstTimeAdventureMode() && (board->mLevel == 24 || board->mLevel == 34 || board->mLevel == 44))
         {
             app.PlaySample(SOUND_TAP2);
         }
@@ -1338,7 +1338,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
         }
         else if (mType == PickupType::PICKUP_AWARD_MONEY_BAG)
         {
-            app.PlayFoley(FoleyType::FOLEY_COIN);
+            Lawn::PlayFoley(FoleyType::FOLEY_COIN);
             FanOutCoins(board, PickupType::PICKUP_GOLD, 5);
         }
         else
@@ -1347,7 +1347,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
             app.PlaySample(SOUND_TAP2);
         }
 
-        app.AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_STARBURST, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_STARBURST, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
 
         TOD_ASSERT(board);
 
@@ -1358,14 +1358,14 @@ void Pickup::Collect(LawnApp& app, Board* board)
 
         if (mType == PickupType::PICKUP_NOTE)
         {
-            app.AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
             mFadeEndTimeNs = ReanimClock::Add(nowNs,150'000'000);
         }
         else if (!aIsEndlessAward)
         {
             float aParticleOffsetX = mWidth / 2;
             float aParticleOffsetY = mHeight / 2;
-            TodParticleCluster* aParticle = app.AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, PickupPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 0, ParticleOwner::Object);
+            TodParticleCluster* aParticle = Effects::AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, PickupPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 0, ParticleOwner::Object);
             AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
         }
 
@@ -1416,7 +1416,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
     }
 
     AttachmentParticleTypeDie(mAttachmentID, ParticleEffect::PARTICLE_COIN_PICKUP_ARROW);
-    if (app.IsFirstTimeAdventureMode() && board && board->mLevel == 11 && (mType == PickupType::PICKUP_GOLD || mType == PickupType::PICKUP_SILVER))
+    if (Lawn::IsFirstTimeAdventureMode() && board && board->mLevel == 11 && (mType == PickupType::PICKUP_GOLD || mType == PickupType::PICKUP_SILVER))
     {
         board->DisplayAdvice(gStr.ADVICE_CLICKED_ON_COIN, MessageStyle::MESSAGE_STYLE_HINT_FAST, AdviceType::ADVICE_CLICKED_ON_COIN);
     }
@@ -1434,7 +1434,7 @@ void Pickup::PlayLaunchSound(LawnApp& app)
         mType == PickupType::PICKUP_AWARD_PRESENT ||
         IsPresentWithAdvice())
     {
-        app.PlayFoley(FoleyType::FOLEY_CHIME);
+        Lawn::PlayFoley(FoleyType::FOLEY_CHIME);
     }
 }
 
@@ -1443,7 +1443,7 @@ void Pickup::PlayGroundSound(LawnApp& app)
 {
     if (mType == PickupType::PICKUP_GOLD)
     {
-        app.PlayFoley(FoleyType::FOLEY_MONEYFALLS);
+        Lawn::PlayFoley(FoleyType::FOLEY_MONEYFALLS);
         return;
     }
 }
@@ -1459,7 +1459,7 @@ void Pickup::PlayCollectSound(LawnApp& app)
 
     if (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD)
     {
-        app.PlayFoley(FoleyType::FOLEY_COIN);
+        Lawn::PlayFoley(FoleyType::FOLEY_COIN);
         return;
     }
 
@@ -1471,7 +1471,7 @@ void Pickup::PlayCollectSound(LawnApp& app)
 
     if (IsSun())
     {
-        app.PlayFoley(FoleyType::FOLEY_SUN);
+        Lawn::PlayFoley(FoleyType::FOLEY_SUN);
         return;
     }
 
@@ -1481,13 +1481,13 @@ void Pickup::PlayCollectSound(LawnApp& app)
         mType == PickupType::PICKUP_AWARD_PRESENT ||
         mType == PickupType::PICKUP_AWARD_CHOCOLATE)
     {
-        app.PlayFoley(FoleyType::FOLEY_PRIZE);
+        Lawn::PlayFoley(FoleyType::FOLEY_PRIZE);
         return;
     }
 
     if (IsSun())
     {
-        app.PlayFoley(FoleyType::FOLEY_SUN);
+        Lawn::PlayFoley(FoleyType::FOLEY_SUN);
     }
 }
 
@@ -1509,7 +1509,7 @@ void Pickup::DroppedUsableSeed(LawnApp& app)
 void Pickup::MouseDown(LawnApp& app, Board* board, int x, int y, int theClickCount)
 {
     (void)x;(void)y;
-    if (board == nullptr || board->mPaused || app.mGameScene != GameScenes::SCENE_PLAYING)
+    if (board == nullptr || board->mPaused || Lawn::gameScene != GameScenes::SCENE_PLAYING)
     {
         return;
     }
@@ -1519,7 +1519,7 @@ void Pickup::MouseDown(LawnApp& app, Board* board, int x, int y, int theClickCou
         PlayCollectSound(app);
         Collect(app, board);
 
-        if (app.IsFirstTimeAdventureMode() && board->mLevel == 1)
+        if (Lawn::IsFirstTimeAdventureMode() && board->mLevel == 1)
         {
             board->DisplayAdvice(gStr.ADVICE_CLICKED_ON_SUN, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1_STAY, AdviceType::ADVICE_CLICKED_ON_SUN);
         }
@@ -1563,7 +1563,7 @@ bool Pickup::MouseHitTest(LawnApp& app, Board* board, int theX, int theY, HitRes
     if (mIsBeingCollected)
         return false;
 
-    const bool whack = app.IsWhackAZombieLevel();
+    const bool whack = Lawn::IsWhackAZombieLevel();
     if (mType == PickupType::PICKUP_USABLE_SEED_PACKET && board &&
         board->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL && !whack)
         return false;
@@ -1581,7 +1581,7 @@ bool Pickup::MouseHitTest(LawnApp& app, Board* board, int theX, int theY, HitRes
 bool Pickup::TouchHitTest(LawnApp& app, Board* board, int fromX, int fromY, int toX, int toY)
 {
     if (mIsBeingCollected || (!IsSun() && !IsMoney() && !IsLevelAward())) return false;
-    const auto bounds = HitBounds(*this, app.IsWhackAZombieLevel());
+    const auto bounds = HitBounds(*this, Lawn::IsWhackAZombieLevel());
     if (std::max(fromX, toX) < bounds.left || std::min(fromX, toX) >= bounds.right ||
         std::max(fromY, toY) < bounds.top || std::min(fromY, toY) >= bounds.bottom)
         return false;
@@ -1634,7 +1634,7 @@ bool Pickup::PickupGetsBouncyArrow(LawnApp& app, Board* board)
 
     if (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD)
     {
-        if (app.IsFirstTimeAdventureMode() && board && board->mLevel == 11 && !board->mDroppedFirstCoin)
+        if (Lawn::IsFirstTimeAdventureMode() && board && board->mLevel == 11 && !board->mDroppedFirstCoin)
         {
             return true;
         }
@@ -1653,12 +1653,12 @@ int Pickup::GetDisappearTime(LawnApp& app)
         aTime = 1500;
     }
 
-    if ((app.IsScaryPotterLevel() || app.IsSlotMachineLevel()) && mType == PickupType::PICKUP_USABLE_SEED_PACKET)
+    if ((Lawn::IsScaryPotterLevel() || Lawn::IsSlotMachineLevel()) && mType == PickupType::PICKUP_USABLE_SEED_PACKET)
     {
         aTime = 1500;
     }
 
-    if (app.mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
+    if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
     {
         aTime = 6000;
     }

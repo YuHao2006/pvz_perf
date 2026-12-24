@@ -14,10 +14,10 @@ inline void CheckStepUiEvents(LawnApp& app)
         "UI interval fixture requires no existing Board or seed chooser");
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
     struct Restore {
-        LawnApp& app;PlayerInfo* player=app.mPlayerInfo;ZenGarden* garden=app.mZenGarden;
-        GameMode mode=app.mGameMode;GameScenes scene=app.mGameScene;Rect bounds=app.mScreenBounds;
+        LawnApp& app;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
+        GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;Rect bounds=app.mScreenBounds;
         int daveMessage=app.mCrazyDaveMessageIndex;
-        bool landscape=app.mLandscapeUI,active=app.mLandscapeUIActive,mute=app.mMuteSoundsForCutscene;
+        bool landscape=app.mLandscapeUI,active=app.mLandscapeUIActive,mute=Lawn::muteSoundsForCutscene;
         Widget* focus=app.mWidgetManager->mFocusWidget;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
@@ -26,10 +26,10 @@ inline void CheckStepUiEvents(LawnApp& app)
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
             app.mBoard=nullptr;app.mSeedChooserScreen=nullptr;
-            app.mPlayerInfo=player;app.mZenGarden=garden;app.mGameMode=mode;app.mGameScene=scene;
+            Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
             app.mCrazyDaveMessageIndex=daveMessage;
             app.mScreenBounds=bounds;app.mLandscapeUI=landscape;app.mLandscapeUIActive=active;
-            app.mMuteSoundsForCutscene=mute;app.mWidgetManager->SetFocus(focus);
+            Lawn::muteSoundsForCutscene=mute;app.mWidgetManager->SetFocus(focus);
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -38,9 +38,9 @@ inline void CheckStepUiEvents(LawnApp& app)
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
     profile.mId=47;profile.mLevel=50;profile.mFinishedAdventure=0;
-    app.mPlayerInfo=&profile;app.mZenGarden=&garden;
+    Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
     app.mWidgetManager->SetFocus(nullptr);
-    app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_LEVEL_INTRO;
+    Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_LEVEL_INTRO;
     app.mCrazyDaveMessageIndex=-1;
     app.mScreenBounds=Rect(-100,0,1000,600);
     clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
@@ -87,7 +87,7 @@ inline void CheckStepUiEvents(LawnApp& app)
                 cut.mCutsceneTimeNs=std::int64_t(4100) * 1'000'000;
                 Sexy::ApplySimulationStep(3'000'000'000ULL);
                 cut.Update();
-                require(app.mGameScene==SCENE_LEVEL_INTRO&&cut.mSeedChoosing&&
+                require(Lawn::gameScene==SCENE_LEVEL_INTRO&&cut.mSeedChoosing&&
                     cut.mCutsceneTimeNs==std::int64_t(4250) * 1'000'000,
                     "A delayed intro update skipped the seed-selection interaction barrier");
                 cut.Update();
@@ -101,12 +101,12 @@ inline void CheckStepUiEvents(LawnApp& app)
                 app.mCrazyDaveMessageIndex=123;
                 cut.Update();
                 require(cut.mCutsceneTimeNs==std::int64_t(5900) * 1'000'000&&
-                    app.mGameScene==SCENE_LEVEL_INTRO,"Intro crossed an active Dave dialogue barrier");
+                    Lawn::gameScene==SCENE_LEVEL_INTRO,"Intro crossed an active Dave dialogue barrier");
                 app.mCrazyDaveMessageIndex=-1;
                 board.mTutorialState=TUTORIAL_SHOVEL_PICKUP;
                 cut.Update();
                 require(cut.mCutsceneTimeNs==std::int64_t(5900) * 1'000'000&&
-                    app.mGameScene==SCENE_LEVEL_INTRO,"Intro crossed an active shovel tutorial barrier");
+                    Lawn::gameScene==SCENE_LEVEL_INTRO,"Intro crossed an active shovel tutorial barrier");
                 board.mTutorialState=TUTORIAL_OFF;
             }
 

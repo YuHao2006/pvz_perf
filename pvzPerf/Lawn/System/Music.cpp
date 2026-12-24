@@ -590,7 +590,7 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 	// 1073 keeps the burst controller inactive during the first-time PopCap
 	// Presents intro. Its preview board has enough street zombies to trip the
 	// normal >=10-zombie test, which would otherwise enable the drum channel.
-	if (mApp->mGameMode == GameMode::GAMEMODE_INTRO)
+	if (Lawn::gameMode == GameMode::GAMEMODE_INTRO)
 		return;
 
 	int aBurstScheme;
@@ -797,19 +797,19 @@ void Music::StartGameMusic()
 {
 	TOD_ASSERT(mApp->mBoard);
 
-	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_ZEN_GARDEN);
-	else if (mApp->IsFinalBossLevel())
+	else if (Lawn::IsFinalBossLevel())
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC);
-	else if (mApp->IsWallnutBowlingLevel() || mApp->IsWhackAZombieLevel() || mApp->IsLittleTroubleLevel() || mApp->IsBungeeBlitzLevel() ||
-		mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_SPEED)
+	else if (Lawn::IsWallnutBowlingLevel() || Lawn::IsWhackAZombieLevel() || Lawn::IsLittleTroubleLevel() || Lawn::IsBungeeBlitzLevel() ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_SPEED)
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_MINIGAME_LOONBOON);
-	else if ((mApp->IsAdventureMode() && (mApp->mPlayerInfo->mLevel == 10 || mApp->mPlayerInfo->mLevel == 20 || mApp->mPlayerInfo->mLevel == 30)) ||
-		mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_COLUMN)
+	else if ((Lawn::IsAdventureMode() && (Lawn::playerInfo->mLevel == 10 || Lawn::playerInfo->mLevel == 20 || Lawn::playerInfo->mLevel == 30)) ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_COLUMN)
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_CONVEYER);
-	else if (mApp->IsStormyNightLevel())
+	else if (Lawn::IsStormyNightLevel())
 		StopAllMusic();
-	else if (mApp->IsScaryPotterLevel() || mApp->IsIZombieLevel())
+	else if (Lawn::IsScaryPotterLevel() || Lawn::IsIZombieLevel())
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_PUZZLE_CEREBRAWL);
 	else if (mApp->mBoard->mBackground == BackgroundType::BACKGROUND_4_FOG)
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_FOG_RIGORMORMIST);

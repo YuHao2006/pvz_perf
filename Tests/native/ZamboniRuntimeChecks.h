@@ -57,15 +57,15 @@ inline auto State(const Zombie& zombie)
 
 inline void Check(LawnApp& app, Board& board)
 {
-    const auto oldMode = app.mGameMode;
+    const auto oldMode = Lawn::gameMode;
     const auto oldDelta = Sexy::gUpdateIntervalNs;
     const auto oldTicks = Sexy::gUpdateTicks;
     const auto oldTime = board.mLevelTimeNs;
     const auto oldIceX = std::to_array(board.mIceMinX);
     const auto oldIceTimer = std::to_array(board.mIceTimer);
-    auto* animation = app.NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_ZAMBONI, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
-    animation->mReanimationHolder->InsertIndependent(app.ReanimationGetID(animation));
-    const auto animationId = app.ReanimationGetID(animation);
+    auto* animation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_ZAMBONI, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    animation->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(animation));
+    const auto animationId = Effects::ReanimationGetID(animation);
     struct Restore
     {
         LawnApp& app;
@@ -79,15 +79,15 @@ inline void Check(LawnApp& app, Board& board)
         ReanimationID animation;
         ~Restore()
         {
-            app.mGameMode = mode;
+            Lawn::gameMode = mode;
             board.mLevelTimeNs = time;
             Sexy::gUpdateIntervalNs = delta; Sexy::gUpdateTicks = ticks;
             std::copy(iceX.begin(), iceX.end(), board.mIceMinX);
             std::copy(iceTimer.begin(), iceTimer.end(), board.mIceTimer);
-            app.RemoveReanimation(animation);
+            Effects::RemoveReanimation(animation);
         }
     } restore{app, board, oldMode, oldDelta, oldTicks, oldTime, oldIceX, oldIceTimer, animationId};
-    app.mGameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
+    Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     const auto initialize = [&](Zombie& zombie, float x, bool backwards, bool flat)
     {
         zombie.mBoard = &board;

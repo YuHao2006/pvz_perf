@@ -19,12 +19,12 @@ inline void CheckStepCueEvents(LawnApp& app)
     PoolEffect pool;pool.PoolEffectInitialize();
     PlayerInfo profile;ZenGarden garden;
     struct Restore {
-        LawnApp& app;PlayerInfo* player=app.mPlayerInfo;ZenGarden* garden=app.mZenGarden;
-        Music* music=app.mMusic;TodFoley* foley=app.mSoundSystem;PoolEffect* pool=app.mPoolEffect;
-        GameMode mode=app.mGameMode;GameScenes scene=app.mGameScene;
+        LawnApp& app;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
+        Music* music=Lawn::music;TodFoley* foley=Lawn::soundSystem;PoolEffect* pool=Lawn::poolEffect;
+        GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         std::int64_t application=app.mApplicationTimeNs;
         std::uint64_t targetInterval=app.mFrameTiming.mIntervalNs;
-        bool mute=app.mMuteSoundsForCutscene;
+        bool mute=Lawn::muteSoundsForCutscene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -33,9 +33,9 @@ inline void CheckStepCueEvents(LawnApp& app)
         ~Restore() {
             app.mEffectSystem->EffectSystemFreeAll();
             app.mBoard=nullptr;app.mCreditScreen=nullptr;
-            app.mPlayerInfo=player;app.mZenGarden=garden;app.mMusic=music;
-            app.mSoundSystem=foley;app.mPoolEffect=pool;app.mGameMode=mode;app.mGameScene=scene;
-            app.mApplicationTimeNs=application;app.mMuteSoundsForCutscene=mute;
+            Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::music=music;
+            Lawn::soundSystem=foley;Lawn::poolEffect=pool;Lawn::gameMode=mode;Lawn::gameScene=scene;
+            app.mApplicationTimeNs=application;Lawn::muteSoundsForCutscene=mute;
             app.mFrameTiming.mIntervalNs=targetInterval;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -44,15 +44,15 @@ inline void CheckStepCueEvents(LawnApp& app)
         }
     } restore{app};
     profile.mId=47;profile.mLevel=8;profile.mFinishedAdventure=0;
-    app.mPlayerInfo=&profile;app.mZenGarden=&garden;app.mMusic=&music;
-    app.mSoundSystem=&foley;app.mPoolEffect=&pool;app.mMuteSoundsForCutscene=false;
+    Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;Lawn::music=&music;
+    Lawn::soundSystem=&foley;Lawn::poolEffect=&pool;Lawn::muteSoundsForCutscene=false;
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
 
     // The first interval crosses both night cues (7.25s and 7s remaining).
     // The second also crosses expiry; both must reach real StartBurst before
     // the warning is consumed. No mocked scheduler or copied cue predicate.
     for(const std::uint64_t step:{600'000'000ULL,7'600'000'000ULL}) {
-        app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
+        Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
         music.mCurMusicTune=MUSIC_TUNE_NIGHT_MOONGRAINS;
         music.mMusicBurstState=MUSIC_BURST_OFF;music.mBurstEndTimeNs=0;
@@ -84,7 +84,7 @@ inline void CheckStepCueEvents(LawnApp& app)
         std::cout<<"PASS real huge-wave night cues intervalNs="<<step<<'\n';
     }
 
-    app.mGameScene=SCENE_CREDIT;
+    Lawn::gameScene=SCENE_CREDIT;
     clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
     {
         CreditScreen credits(&app);app.mCreditScreen=&credits;
@@ -132,7 +132,7 @@ inline void CheckStepCueEvents(LawnApp& app)
         credits.UpdateMovie();
         require(scream.released&&scream.stoppedBeforeTransition&&slot.mInstance==nullptr,
             "Credits replaced its retiring movie before consuming its terminal scream-stop event");
-        auto* nextMovie = app.ReanimationTryToGet(credits.mCreditsReanimID);
+        auto* nextMovie = Effects::ReanimationTryToGet(credits.mCreditsReanimID);
         require(credits.mCreditsPhase == CreditsPhase::CREDITS_MAIN2 && nextMovie &&
                 nextMovie->mReanimationType == REANIM_CREDITS_MAIN2,
             "Credits terminal event handling prevented the normal movie transition");

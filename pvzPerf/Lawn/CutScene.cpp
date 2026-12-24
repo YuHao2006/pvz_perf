@@ -63,14 +63,14 @@ class DaveUpgradeSession
 public:
     explicit DaveUpgradeSession(CutScene& cutScene)
         : mBoardLifetime(*cutScene.mBoard), mCutScene(cutScene), mApp(*cutScene.mApp),
-          mBoard(cutScene.mBoard), mRevision(mApp.mBoardRevision), mPlayer(mApp.mPlayerInfo),
+          mBoard(cutScene.mBoard), mRevision(mApp.mBoardRevision), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0),
           mMessage(mApp.mCrazyDaveMessageIndex) {}
     bool IsCurrent() const
     {
         return !mApp.mShutdown && !mApp.mCloseRequest && mApp.mBoard == mBoard &&
             mApp.mBoardRevision == mRevision && mBoard->mCutScene == &mCutScene &&
-            mApp.mPlayerInfo == mPlayer && mPlayer && mPlayer->mId == mPlayerId &&
+            Lawn::playerInfo == mPlayer && mPlayer && mPlayer->mId == mPlayerId &&
             mPlayer->mUseSeq == mPlayerUseSeq && mApp.mCrazyDaveMessageIndex == mMessage;
     }
 };
@@ -164,19 +164,19 @@ CutScene::~CutScene()
 {
 	if (mApp && mApp->mEffectSystem)
 		for (const auto id : mVisualParticleIDs)
-			if (auto* particle=mApp->ParticleTryToGet(id)) particle->ParticleClusterDie();
+			if (auto* particle=Effects::ParticleTryToGet(id)) particle->ParticleClusterDie();
 	if (mUpsellChallengeScreen)
 	{
 		delete mUpsellChallengeScreen;
 	}
-	mApp->mMuteSoundsForCutscene = false;
+	Lawn::muteSoundsForCutscene = false;
 }
 
 //0x439140
 void CutScene::PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY)
 {
 	bool aPutOnDuckyTube = false;
-	if (theZombieType == ZombieType::ZOMBIE_DUCKY_TUBE && mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_WAR_AND_PEAS_2)
+	if (theZombieType == ZombieType::ZOMBIE_DUCKY_TUBE && Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_WAR_AND_PEAS_2)
 	{
 		theZombieType = ZombieType::ZOMBIE_PEA_HEAD;
 		aPutOnDuckyTube = true;
@@ -194,7 +194,7 @@ void CutScene::PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY
 
 	if (aPutOnDuckyTube)
 	{
-		mApp->ReanimationGet(aZombie->mBodyReanimID)->ApplyLook(ReanimLook::Tube);
+		Effects::ReanimationGet(aZombie->mBodyReanimID)->ApplyLook(ReanimLook::Tube);
 	}
 	if (mBoard->StageHasRoof())
 	{
@@ -206,7 +206,7 @@ void CutScene::PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY
 		aZombie->mY -= (10.0f);
 		{ aZombie->mX -= (30.0f); aZombie->mRootBindingGeneration = 0; }
 	}
-	else if (mApp->IsLittleTroubleLevel())
+	else if (Lawn::IsLittleTroubleLevel())
 	{
 		aZombie->mY += (Rand(50) - 25);  //RandRangeInt(-25, 24);
 		{ aZombie->mX += (Rand(50) - 25); aZombie->mRootBindingGeneration = 0; }  //RandRangeInt(-25, 24);
@@ -373,7 +373,7 @@ void CutScene::FindAndPlaceZombie(ZombieType theZombieType, bool theZombieGrid[5
 	}
 
 	PlaceAZombie(theZombieType, aGridX, aGridY);
-	if (theZombieType == ZombieType::ZOMBIE_BUNGEE && mApp->IsBungeeBlitzLevel())
+	if (theZombieType == ZombieType::ZOMBIE_BUNGEE && Lawn::IsBungeeBlitzLevel())
 	{
 		PlaceAZombie(ZombieType::ZOMBIE_BUNGEE, 1, aGridY);
 		PlaceAZombie(ZombieType::ZOMBIE_BUNGEE, 2, aGridY);
@@ -417,7 +417,7 @@ void CutScene::PreloadResources()
 		}
 	}
 
-	if (mApp->IsFirstTimeAdventureMode() && mBoard->mLevel <= 50)
+	if (Lawn::IsFirstTimeAdventureMode() && mBoard->mLevel <= 50)
 	{
 		Plant::PreloadPlantResources(mApp->GetAwardSeedForLevel(mBoard->mLevel));
 	}
@@ -426,11 +426,11 @@ void CutScene::PreloadResources()
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CRAZY_DAVE, true);
 	}
-	if (mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_RAKE])
+	if (Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_RAKE])
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_RAKE, true);
 	}
-	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
+	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
 	{
 		Plant::PreloadPlantResources(SeedType::SEED_SPROUT);
 		Plant::PreloadPlantResources(SeedType::SEED_MARIGOLD);
@@ -461,22 +461,22 @@ void CutScene::PreloadResources()
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_SODROLL, true);
 	}
-	if (mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_PORTAL_COMBAT)
+	if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_PORTAL_COMBAT)
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_PORTAL_CIRCLE, true);
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_PORTAL_SQUARE, true);
 	}
-	if (mApp->IsWhackAZombieLevel() || mApp->IsScaryPotterLevel())
+	if (Lawn::IsWhackAZombieLevel() || Lawn::IsScaryPotterLevel())
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_HAMMER, true);
 	}
-	if (mApp->IsStormyNightLevel() || mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_RAINING_SEEDS)
+	if (Lawn::IsStormyNightLevel() || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_RAINING_SEEDS)
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_RAIN_CIRCLE, true);
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_RAIN_SPLASH, true);
 	}
 
-	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
+	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN)
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZENGARDEN_WATERINGCAN, true);
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZENGARDEN_FERTILIZER, true);
@@ -484,11 +484,11 @@ void CutScene::PreloadResources()
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZENGARDEN_PHONOGRAPH, true);
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_STINKY, true);
 	}
-	if (mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+	if (Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZENGARDEN_FERTILIZER, true);
 	}
-	if (mApp->mGameMode == GameMode::GAMEMODE_INTRO)
+	if (Lawn::gameMode == GameMode::GAMEMODE_INTRO)
 	{
 		TodLoadResources(ResourceGroupId::DelayLoad_Background3);
 		TodLoadResources(ResourceGroupId::DelayLoad_Credits);
@@ -522,7 +522,7 @@ void CutScene::PlaceStreetZombies()
 		return;
 
 	mPlacedZombies = true;
-	if (mApp->IsFinalBossLevel())
+	if (Lawn::IsFinalBossLevel())
 		return;
 
 	// 以下统计出怪列表中各种可预览的僵尸的数量
@@ -544,11 +544,11 @@ void CutScene::PlaceStreetZombies()
 			{
 				continue;
 			}
-			if (aZombieType == ZombieType::ZOMBIE_YETI && !mApp->IsStormyNightLevel())
+			if (aZombieType == ZombieType::ZOMBIE_YETI && !Lawn::IsStormyNightLevel())
 			{
 				continue;
 			}
-			if (aZombieType == ZombieType::ZOMBIE_BOBSLED && mApp->mGameMode != GameMode::GAMEMODE_MINIGAME_BOBSLED_BONANZA)
+			if (aZombieType == ZombieType::ZOMBIE_BOBSLED && Lawn::gameMode != GameMode::GAMEMODE_MINIGAME_BOBSLED_BONANZA)
 			{
 				continue;
 			}
@@ -565,7 +565,7 @@ void CutScene::PlaceStreetZombies()
 	}
 
 	// 谁笑到最后关卡，除雪人僵尸外，所有允许出怪的僵尸类型至少计入 1 只僵尸
-	if (mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND)
+	if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND)
 	{
 		for (int aZombieType = 0; aZombieType < (int)ZombieType::NUM_ZOMBIE_TYPES; aZombieType++)
 		{
@@ -582,11 +582,11 @@ void CutScene::PlaceStreetZombies()
 
 	bool aZombieGrid[5][5] = {{ false }};
 	int aPreviewCapacity = 10;
-	if (mApp->IsLittleTroubleLevel())
+	if (Lawn::IsLittleTroubleLevel())
 	{
 		aPreviewCapacity = 15;
 	}
-	else if ((mApp->IsStormyNightLevel() && mApp->IsAdventureMode()) || mApp->IsMiniBossLevel())
+	else if ((Lawn::IsStormyNightLevel() && Lawn::IsAdventureMode()) || Lawn::IsMiniBossLevel())
 	{
 		aPreviewCapacity = 18;
 	}
@@ -638,29 +638,29 @@ void CutScene::PlaceLawnItems()
 //0x43A710
 bool CutScene::IsSurvivalRepick()
 {
-	return (mApp->IsSurvivalMode() && mBoard->mChallenge->mSurvivalStage > 0 && mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO);
+	return (Lawn::IsSurvivalMode() && mBoard->mChallenge->mSurvivalStage > 0 && Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO);
 }
 
 //0x43A740
 bool CutScene::IsNonScrollingCutscene()
 {
 	return
-		mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ICE ||
-		mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
-		mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM ||
-		mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_ZOMBIQUARIUM ||
-		mApp->IsScaryPotterLevel() ||
-		mApp->IsIZombieLevel() ||
-		mApp->IsWhackAZombieLevel() ||
-		mApp->IsShovelLevel() ||
-		mApp->IsSquirrelLevel() ||
-		mApp->IsWallnutBowlingLevel();
+		Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ICE ||
+		Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
+		Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_ZOMBIQUARIUM ||
+		Lawn::IsScaryPotterLevel() ||
+		Lawn::IsIZombieLevel() ||
+		Lawn::IsWhackAZombieLevel() ||
+		Lawn::IsShovelLevel() ||
+		Lawn::IsSquirrelLevel() ||
+		Lawn::IsWallnutBowlingLevel();
 }
 
 //0x43A7B0
 bool CutScene::IsScrolledLeftAtStart()
 {
-	if (mBoard->mChallenge->mSurvivalStage > 0 && mApp->IsSurvivalMode())
+	if (mBoard->mChallenge->mSurvivalStage > 0 && Lawn::IsSurvivalMode())
 		return false;  // 非首轮的生存模式的过场，屏幕滚动从屏幕中央开始
 
 	return !IsNonScrollingCutscene();
@@ -672,9 +672,9 @@ bool CutScene::CanGetPacketUpgrade()
 	int aCost = StoreScreen::GetItemCost(StoreItem::STORE_ITEM_PACKET_UPGRADE);
 
 	return
-		mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_PACKET_UPGRADE] == 0 &&
-		mApp->mPlayerInfo->mCoins >= aCost &&
-		mApp->mPlayerInfo->mDidntPurchasePacketUpgrade < 2;
+		Lawn::playerInfo->mPurchases[StoreItem::STORE_ITEM_PACKET_UPGRADE] == 0 &&
+		Lawn::playerInfo->mCoins >= aCost &&
+		Lawn::playerInfo->mDidntPurchasePacketUpgrade < 2;
 }
 
 //0x43A890
@@ -683,9 +683,9 @@ bool CutScene::CanGetSecondPacketUpgrade()
 	int aCost = StoreScreen::GetItemCost(StoreItem::STORE_ITEM_PACKET_UPGRADE);
 
 	return
-		mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_PACKET_UPGRADE] == 1 &&
-		mApp->mPlayerInfo->mCoins >= aCost &&
-		mApp->mPlayerInfo->mDidntPurchasePacketUpgrade < 2;
+		Lawn::playerInfo->mPurchases[StoreItem::STORE_ITEM_PACKET_UPGRADE] == 1 &&
+		Lawn::playerInfo->mCoins >= aCost &&
+		Lawn::playerInfo->mDidntPurchasePacketUpgrade < 2;
 }
 
 bool CutScene::CanGetPacketUpgrade(int theUpgradeIndex)
@@ -693,9 +693,9 @@ bool CutScene::CanGetPacketUpgrade(int theUpgradeIndex)
 	int aCost = StoreScreen::GetItemCost(StoreItem::STORE_ITEM_PACKET_UPGRADE);
 
 	return
-		mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_PACKET_UPGRADE] == theUpgradeIndex &&  // theUpgradeIndex 从首次为 0 开始计算
-		mApp->mPlayerInfo->mCoins >= aCost &&
-		mApp->mPlayerInfo->mDidntPurchasePacketUpgrade < 2;
+		Lawn::playerInfo->mPurchases[StoreItem::STORE_ITEM_PACKET_UPGRADE] == theUpgradeIndex &&  // theUpgradeIndex 从首次为 0 开始计算
+		Lawn::playerInfo->mCoins >= aCost &&
+		Lawn::playerInfo->mDidntPurchasePacketUpgrade < 2;
 }
 
 namespace
@@ -704,7 +704,7 @@ namespace
 // 共体槽 [13][14]：原链 FTAM && aLevel∈13..24(≠15,20,21) && CanGetPacketUpgrade() 支
 void CrazyDaveDialogPacketUpgrade(CutScene& aCutScene, bool)
 {
-	if (aCutScene.mApp->IsFirstTimeAdventureMode() && aCutScene.CanGetPacketUpgrade())
+	if (Lawn::IsFirstTimeAdventureMode() && aCutScene.CanGetPacketUpgrade())
 	{
 		aCutScene.mCrazyDaveDialogStart = 1501;
 	}
@@ -713,7 +713,7 @@ void CrazyDaveDialogPacketUpgrade(CutScene& aCutScene, bool)
 // 共体槽 [16..19][22..24]：原链 CanGetPacketUpgrade 支在前、CanGetSecondPacketUpgrade 支在后的叠加序
 void CrazyDaveDialogPacketOrSecond(CutScene& aCutScene, bool)
 {
-	if (aCutScene.mApp->IsFirstTimeAdventureMode())
+	if (Lawn::IsFirstTimeAdventureMode())
 	{
 		if (aCutScene.CanGetPacketUpgrade())
 		{
@@ -747,7 +747,7 @@ void CutScene::StartLevelIntro()
 	mApp->mWidgetManager->SetFocus(mBoard);
 
 	int aLevel = mBoard->mLevel;
-	if (mApp->IsFirstTimeAdventureMode() && (aLevel == 1 || aLevel == 2 || aLevel == 4))
+	if (Lawn::IsFirstTimeAdventureMode() && (aLevel == 1 || aLevel == 2 || aLevel == 4))
 	{
 		mSodTime = TimeRollSodEnd - TimeRollSodStart;
 		mBoard->mSodPosition = 0;
@@ -761,19 +761,19 @@ void CutScene::StartLevelIntro()
 	// Initial graves are already standing; there is no reveal phase to wait for.
 	mBoard->mEnableGraveStones = true;
 
-	if (mApp->IsFirstTimeAdventureMode() && aLevel <= 2)
+	if (Lawn::IsFirstTimeAdventureMode() && aLevel <= 2)
 	{
 	mReadySetPlantTime = 0;
 	}
-	else if (mApp->IsShovelLevel() ||
-		mApp->IsSquirrelLevel() ||
-		mApp->IsWallnutBowlingLevel() ||
-		mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_ZOMBIQUARIUM ||
-		mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND ||
-		mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM ||
-		mApp->IsIZombieLevel() ||
-		mApp->IsWhackAZombieLevel() ||
-		mApp->IsScaryPotterLevel())
+	else if (Lawn::IsShovelLevel() ||
+		Lawn::IsSquirrelLevel() ||
+		Lawn::IsWallnutBowlingLevel() ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_ZOMBIQUARIUM ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND ||
+		Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM ||
+		Lawn::IsIZombieLevel() ||
+		Lawn::IsWhackAZombieLevel() ||
+		Lawn::IsScaryPotterLevel())
 	{
 		mReadySetPlantTime = 0;
 	}
@@ -794,18 +794,18 @@ void CutScene::StartLevelIntro()
 		isRestart = true;
 	}
 
-	if (mApp->IsAdventureMode())
+	if (Lawn::IsAdventureMode())
 	{
 		switch (aLevel)
 		{
 		case 1:
-		    if (!this->mApp->IsFirstTimeAdventureMode())
+		    if (!Lawn::IsFirstTimeAdventureMode())
 		    {
 		        this->mCrazyDaveDialogStart = 1601;
 		    }
 		    break;
 		case 5: {
-		    if (this->mApp->IsFirstTimeAdventureMode())
+		    if (Lawn::IsFirstTimeAdventureMode())
 		    {
 		        this->mCrazyDaveDialogStart = 2400;
 		    }
@@ -818,13 +818,13 @@ void CutScene::StartLevelIntro()
 		    break;
 		}
 		case 11:
-		    if (this->mApp->IsFirstTimeAdventureMode())
+		    if (Lawn::IsFirstTimeAdventureMode())
 		    {
 		        this->mCrazyDaveDialogStart = 201;
 		    }
 		    break;
 		case 12:
-		    if (this->mApp->IsFirstTimeAdventureMode())
+		    if (Lawn::IsFirstTimeAdventureMode())
 		    {
 		        this->mCrazyDaveDialogStart = 1401;
 		    }
@@ -846,7 +846,7 @@ void CutScene::StartLevelIntro()
 		    CrazyDaveDialogPacketOrSecond(*this, isRestart);
 		    break;
 		case 21:
-		    if (this->mApp->IsFirstTimeAdventureMode())
+		    if (Lawn::IsFirstTimeAdventureMode())
 		    {
 		        this->mCrazyDaveDialogStart = 501;
 		    }
@@ -855,7 +855,7 @@ void CutScene::StartLevelIntro()
 		    this->mCrazyDaveDialogStart = 701;
 		    break;
 		case 31:
-		    if (this->mApp->IsFirstTimeAdventureMode())
+		    if (Lawn::IsFirstTimeAdventureMode())
 		    {
 		        this->mCrazyDaveDialogStart = 801;
 		    }
@@ -867,13 +867,13 @@ void CutScene::StartLevelIntro()
 		    this->mCrazyDaveDialogStart = 1101;
 		    break;
 		case 41:
-		    if (this->mApp->IsFirstTimeAdventureMode())
+		    if (Lawn::IsFirstTimeAdventureMode())
 		    {
 		        this->mCrazyDaveDialogStart = 1201;
 		    }
 		    break;
 		case 45:
-		    this->mCrazyDaveDialogStart = this->mApp->IsFirstTimeAdventureMode() ? 1301 : 1304;
+		    this->mCrazyDaveDialogStart = Lawn::IsFirstTimeAdventureMode() ? 1301 : 1304;
 		    break;
 		case 50:
 		    if (!isRestart)
@@ -886,17 +886,17 @@ void CutScene::StartLevelIntro()
 		}
 	}
 
-	if (mApp->mGameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_1)
+	if (Lawn::gameMode == GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_1)
 	{
 		mCrazyDaveDialogStart = 2200;
 	}
-	else if (mApp->mGameMode == GameMode::GAMEMODE_SCARY_POTTER_1 && !mApp->HasBeatenChallenge(GameMode::GAMEMODE_SCARY_POTTER_1))
+	else if (Lawn::gameMode == GameMode::GAMEMODE_SCARY_POTTER_1 && !Lawn::HasBeatenChallenge(GameMode::GAMEMODE_SCARY_POTTER_1))
 	{
 		mCrazyDaveDialogStart = 3000;
 	}
-	else if (mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+	else if (Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
 	{
-		if (mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_TREE_FOOD] < PURCHASE_COUNT_OFFSET)
+		if (Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_TREE_FOOD] < PURCHASE_COUNT_OFFSET)
 		{
 			mCrazyDaveDialogStart = 3200;
 			mBoard->mStoreButton->mBtnNoDraw = true;
@@ -905,7 +905,7 @@ void CutScene::StartLevelIntro()
 	if (mCrazyDaveDialogStart != -1)
 	{
 		mCrazyDaveTime = TimeEarlyDaveLeaveEnd - TimePanRightStart;
-		if (mApp->IsFinalBossLevel() && mApp->IsAdventureMode())
+		if (Lawn::IsFinalBossLevel() && Lawn::IsAdventureMode())
 		{
 			mCrazyDaveTime += 4000;
 		}
@@ -920,7 +920,7 @@ void CutScene::StartLevelIntro()
 		mFogTime = 0;
 	}
 
-	if (mApp->IsFinalBossLevel())
+	if (Lawn::IsFinalBossLevel())
 	{
 		mBossTime = 4000;
 	}
@@ -940,20 +940,20 @@ void CutScene::StartLevelIntro()
 		return;
 	}
 
-	if (mApp->IsFinalBossLevel() || mApp->IsScaryPotterLevel() || mApp->IsWallnutBowlingLevel())
+	if (Lawn::IsFinalBossLevel() || Lawn::IsScaryPotterLevel() || Lawn::IsWallnutBowlingLevel())
 	{
 		PreloadResources();
 		PlaceLawnItems();
 	}
 
 	SexyString aHouseMessage;
-	if (mCrazyDaveTime <= 0 && mApp->mGameMode != GameMode::GAMEMODE_INTRO)
+	if (mCrazyDaveTime <= 0 && Lawn::gameMode != GameMode::GAMEMODE_INTRO)
 	{
-		if (mApp->IsSurvivalMode())
+		if (Lawn::IsSurvivalMode())
 		{
-			aHouseMessage = mApp->GetCurrentChallengeDef().mChallengeName;
+			aHouseMessage = Lawn::GetCurrentChallengeDef().mChallengeName;
 		}
-		else if (mApp->IsAdventureMode())
+		else if (Lawn::IsAdventureMode())
 		{
 			if (mBoard->mBackground == BackgroundType::BACKGROUND_1_DAY || mBoard->mBackground == BackgroundType::BACKGROUND_2_NIGHT)
 			{
@@ -974,42 +974,42 @@ void CutScene::StartLevelIntro()
 		}
 		else
 		{
-			aHouseMessage = mApp->GetCurrentChallengeDef().mChallengeName;
+			aHouseMessage = Lawn::GetCurrentChallengeDef().mChallengeName;
 		}
 	}
 
-	aHouseMessage = TodReplaceString(aHouseMessage, UiTextPlaceholder::Player, mApp->mPlayerInfo->mName);
+	aHouseMessage = TodReplaceString(aHouseMessage, UiTextPlaceholder::Player, Lawn::playerInfo->mName);
 	if (!aHouseMessage.empty())
 	{
 		mBoard->DisplayAdvice(aHouseMessage, MessageStyle::MESSAGE_STYLE_HOUSE_NAME, AdviceType::ADVICE_NONE);
 	}
 
-	if (mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+	if (Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
 	{
-		mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_ZEN_GARDEN);
+		Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_ZEN_GARDEN);
 	}
-	else if (mApp->mGameMode == GameMode::GAMEMODE_INTRO)
+	else if (Lawn::gameMode == GameMode::GAMEMODE_INTRO)
 	{
-		mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES);
+		Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES);
 	}
 	else if (mCrazyDaveTime > 0)
 	{
-		mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+		Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
 	}
-	else if (mApp->IsFinalBossLevel())
+	else if (Lawn::IsFinalBossLevel())
 	{
-		mApp->mMusic->StopAllMusic();
+		Lawn::music->StopAllMusic();
 	}
 	else
 	{
-		mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+		Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
 	}
 }
 
 //0x43B3A0
 bool CutScene::IsBeforePreloading()
 {
-	return mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO && !mPreloaded;
+	return Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && !mPreloaded;
 }
 
 //0x43B3C0
@@ -1064,15 +1064,15 @@ void CutScene::CancelIntro()
 		mCutsceneTimeNs = MovieTimeNs(TimeIntroEnd + mLawnMowerTime + mSodTime + mCrazyDaveTime + mFogTime + mBossTime + mReadySetPlantTime - 20);
 
 		PlaceLawnItems();
-		if (mApp->IsStormyNightLevel())
+		if (Lawn::IsStormyNightLevel())
 		{
 			mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 0);
 		}
-		if (mApp->IsFinalBossLevel())
+		if (Lawn::IsFinalBossLevel())
 		{
 			mBoard->mChallenge->PlayBossEnter();
 		}
-		if (!mApp->IsChallengeWithoutSeedBank())
+		if (!Lawn::IsChallengeWithoutSeedBank())
 		{
 			mBoard->mSeedBank->mX = SEED_BANK_OFFSET_X_END;
 			mBoard->mSeedBank->mY = 0;
@@ -1081,9 +1081,9 @@ void CutScene::CancelIntro()
 		mBoard->mEnableGraveStones = true;
 		ShowShovel();
 
-		if (mApp->IsFinalBossLevel())
+		if (Lawn::IsFinalBossLevel())
 		{
-			mApp->mMusic->StartGameMusic();
+			Lawn::music->StartGameMusic();
 		}
 
 		if (mBoard->mFogBlownCountDown.Pending(mBoard->mFieldTimeNs))
@@ -1096,7 +1096,7 @@ void CutScene::CancelIntro()
 		{
 			mBoard->mMenuButton->mBtnNoDraw = false;
 		}
-		mApp->mSoundSystem->StopFoley(FoleyType::FOLEY_DIGGER);
+		Lawn::soundSystem->StopFoley(FoleyType::FOLEY_DIGGER);
 	}
 	UpdateSeedChooserCamera();
 }
@@ -1136,7 +1136,7 @@ void CutScene::AddFlowerPots()
 	}
 	if (aPotColumns == 0)
 	{
-		if (mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_COLUMN)
+		if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_COLUMN)
 		{
 			aPotColumns = 8;
 		}
@@ -1166,8 +1166,8 @@ float CutScene::CalcPosition(std::int64_t theStartNs, std::int64_t theEndNs, flo
 void CutScene::UpdateSeedChooserCamera()
 {
 	mCameraOffsetX = 0;
-	if (mApp->mGameScene != GameScenes::SCENE_LEVEL_INTRO ||
-		mApp->mGameMode == GameMode::GAMEMODE_INTRO)
+	if (Lawn::gameScene != GameScenes::SCENE_LEVEL_INTRO ||
+		Lawn::gameMode == GameMode::GAMEMODE_INTRO)
 		return;
 
 	if (mBoard->mBackground >= BackgroundType::BACKGROUND_MUSHROOM_GARDEN)
@@ -1297,7 +1297,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	}
 	int aTimeSeedBankOnStart = TimeSeedBankOnStart + aTimePrepareEnd + mCrazyDaveTime;
 	int aTimeSeedBankOnEnd = TimeSeedBankOnEnd + aTimePrepareEnd + mCrazyDaveTime;
-	if (!mApp->IsChallengeWithoutSeedBank() && mCutsceneTimeNs > MovieTimeNs(aTimeSeedBankOnStart))
+	if (!Lawn::IsChallengeWithoutSeedBank() && mCutsceneTimeNs > MovieTimeNs(aTimeSeedBankOnStart))
 	{
 		const float aSeedBankY = CalcPosition(MovieTimeNs(aTimeSeedBankOnStart), MovieTimeNs(aTimeSeedBankOnEnd), -IMAGE_SEEDBANK->mHeight, 0);
 		mBoard->mSeedBank->mX = SEED_BANK_OFFSET_X;
@@ -1324,28 +1324,28 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 
 		if (reached(aTimeRollSodStart))
 		{
-			mApp->PlayFoley(FoleyType::FOLEY_DIGGER);
+			Lawn::PlayFoley(FoleyType::FOLEY_DIGGER);
 			if (mBoard->mLevel == 1)
 			{
 				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
-				    mApp->NewReanimation(0, 0, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+				    Effects::NewReanimation(0, 0, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 				AddVisualParticle(35, 348, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 			}
 			else if (mBoard->mLevel == 2)
 			{
 				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
-				    mApp->NewReanimation(0, -102, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+				    Effects::NewReanimation(0, -102, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
-				    mApp->NewReanimation(0, 111, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+				    Effects::NewReanimation(0, 111, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 				AddVisualParticle(35, 246, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 				AddVisualParticle(35, 459, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 			}
 			else if (mBoard->mLevel == 4)
 			{
 				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
-				    mApp->NewReanimation(-3, -198, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+				    Effects::NewReanimation(-3, -198, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 				mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
-				    mApp->NewReanimation(-3, 203, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+				    Effects::NewReanimation(-3, 203, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ReanimationType::REANIM_SODROLL, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 				AddVisualParticle(32, 150, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 				AddVisualParticle(32, 511, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2), ParticleEffect::PARTICLE_SOD_ROLL);
 			}
@@ -1353,7 +1353,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 
 		if (reached(aTimeRollSodEnd))
 		{
-			mApp->mSoundSystem->StopFoley(FoleyType::FOLEY_DIGGER);
+			Lawn::soundSystem->StopFoley(FoleyType::FOLEY_DIGGER);
 		}
 	}
 
@@ -1404,7 +1404,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	// ====================================================================================================
 	// ▲ 暴风雨的更新
 	// ====================================================================================================
-	if (mApp->IsStormyNightLevel() && (reached(aTimePanRightEnd - 1000) || reached(aTimePanLeftEnd)))
+	if (Lawn::IsStormyNightLevel() && (reached(aTimePanRightEnd - 1000) || reached(aTimePanLeftEnd)))
 	{
 		mBoard->mChallenge->mChallengeState = ChallengeState::STATECHALLENGE_STORM_FLASH_2;
 		mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 310);
@@ -1425,9 +1425,9 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	// ====================================================================================================
 	// ▲ 僵王博士关卡背景音乐的播放
 	// ====================================================================================================
-	if (mApp->IsFinalBossLevel() && reached(aTimeSeedBankOnStart))
+	if (Lawn::IsFinalBossLevel() && reached(aTimeSeedBankOnStart))
 	{
-		mApp->mMusic->StartGameMusic();
+		Lawn::music->StartGameMusic();
 	}
 
 	// ====================================================================================================
@@ -1437,18 +1437,18 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	if (mReadySetPlantTime > 0 && reached(aTimeReadySetPlant))
 	{
 		mApp->mEffectSystem->mReanimationHolder->InsertIndependent(
-		    mApp->NewReanimation(400, 324, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_READYSETPLANT, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
+		    Effects::NewReanimation(400, 324, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_READYSETPLANT, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs));
 		mApp->PlaySample(SOUND_READYSETPLANT);
-		if (!mApp->IsFinalBossLevel())
+		if (!Lawn::IsFinalBossLevel())
 		{
-			mApp->mMusic->FadeOut(150);
+			Lawn::music->FadeOut(150);
 		}
 	}
 	if (mReadySetPlantTime == 0 && reached(aTimeReadySetPlant - 2000))
 	{
-		if (!mApp->IsFinalBossLevel())
+		if (!Lawn::IsFinalBossLevel())
 		{
-			mApp->mMusic->FadeOut(200);
+			Lawn::music->FadeOut(200);
 		}
 	}
 
@@ -1461,17 +1461,17 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 //0x43C140
 void CutScene::ShowShovel()
 {
-	if (mApp->IsWhackAZombieLevel() ||
-		mApp->IsWallnutBowlingLevel() ||
-		mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED ||
-		mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED_TWIST ||
-		mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
-		mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_ZOMBIQUARIUM ||
-		mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM ||
-		mApp->IsIZombieLevel())
+	if (Lawn::IsWhackAZombieLevel() ||
+		Lawn::IsWallnutBowlingLevel() ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED_TWIST ||
+		Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
+		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_ZOMBIQUARIUM ||
+		Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM ||
+		Lawn::IsIZombieLevel())
 		return;
 
-	if (!mApp->IsFirstTimeAdventureMode() || mBoard->mLevel > 4)
+	if (!Lawn::IsFirstTimeAdventureMode() || mBoard->mLevel > 4)
 	{
 		mBoard->mShowShovel = true;
 	}
@@ -1509,22 +1509,22 @@ void CutScene::EndSeedChooser()
 
 bool CutScene::IsShowingCrazyDave()
 {
-	return mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO && (mCrazyDaveTime > 0 && mCutsceneTimeNs < MovieTimeNs(TimePanRightEnd + mCrazyDaveTime));
+	return Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && (mCrazyDaveTime > 0 && mCutsceneTimeNs < MovieTimeNs(TimePanRightEnd + mCrazyDaveTime));
 }
 
 TodParticleCluster* CutScene::AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect)
 {
-    auto* particle=mApp->AddTodParticle(x,y,thePlacement,effect,
+    auto* particle=Effects::AddTodParticle(x,y,thePlacement,effect,
         mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, 0, ParticleOwner::Cutscene);
     if (particle)
-        mVisualParticleIDs.push_back(mApp->ParticleGetID(particle));
+        mVisualParticleIDs.push_back(Effects::ParticleGetID(particle));
     return particle;
 }
 
 void CutScene::UpdateVisualParticles(std::int64_t nowNs, std::uint64_t clockDeltaNs, bool simulate)
 {
     for (auto it=mVisualParticleIDs.begin();it!=mVisualParticleIDs.end();) {
-        auto* particle=mApp->ParticleTryToGet(*it);
+        auto* particle=Effects::ParticleTryToGet(*it);
         if (!particle || particle->IsDead()) { it=mVisualParticleIDs.erase(it); continue; }
         if (particle->Update(simulate ? clockDeltaNs : 0, nowNs, nowNs-static_cast<std::int64_t>(clockDeltaNs)))
         {
@@ -1556,14 +1556,14 @@ void CutScene::Update()
 
 	const auto previousNs = mCutsceneTimeNs;
 	// 僵尸进家过场的更新
-	if (mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
+	if (Lawn::gameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
 		mCutsceneTimeNs = Sexy::Deadline::Add(previousNs, Sexy::gUpdateIntervalNs);
 		UpdateZombiesWon(previousNs);
 		return;
 	}
 
-	if (mApp->mGameScene != GameScenes::SCENE_LEVEL_INTRO || mBoard->mDrawCount == 0)
+	if (Lawn::gameScene != GameScenes::SCENE_LEVEL_INTRO || mBoard->mDrawCount == 0)
 		return;
 
 	// 进行预加载
@@ -1588,7 +1588,7 @@ void CutScene::Update()
 	{
 		aCutsceneTimeStop = true;
 	}
-	if (mApp->mGameMode == GameMode::GAMEMODE_INTRO)
+	if (Lawn::gameMode == GameMode::GAMEMODE_INTRO)
 	{
 		mCutsceneTimeNs = Sexy::Deadline::Add(previousNs, Sexy::gUpdateIntervalNs);
 		UpdateIntro(previousNs);
@@ -1641,7 +1641,7 @@ void CutScene::Update()
 	{
 		// This update can also skip AnimateBoard's entire final interval.
 		// Both ordinary packets and conveyor packets share this SeedBank.
-		if (!mApp->IsChallengeWithoutSeedBank())
+		if (!Lawn::IsChallengeWithoutSeedBank())
 		{
 			mBoard->mSeedBank->mX = SEED_BANK_OFFSET_X_END;
 			mBoard->mSeedBank->mY = 0;
@@ -1664,7 +1664,7 @@ void CutScene::StartZombiesWon()
 	mCutsceneTimeNs = 0;
 	mBoard->mMenuButton->mBtnNoDraw = true;
 	mBoard->mShowShovel = false;
-	mApp->mMusic->StopAllMusic();
+	Lawn::music->StopAllMusic();
 	mBoard->StopAllZombieSounds();
 	mApp->PlaySample(SOUND_LOSEMUSIC);
 }
@@ -1681,7 +1681,7 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 	mBoard->Move(ZombiesWonLayout::CameraX(
 		FloatRoundToInt(CalcPosition(MovieTimeNs(LostTimePanRightStart), MovieTimeNs(LostTimePanRightEnd), 0, BOARD_OFFSET)),
 		aView.mX, aView.mWidth), 0);
-	if (Reanimation* aWon = mApp->ReanimationTryToGet(mZombiesWonReanimID))
+	if (Reanimation* aWon = Effects::ReanimationTryToGet(mZombiesWonReanimID))
 	{
 		aWon->mOverlayMatrix.m02 = ZombiesWonLayout::CanvasX(aView.mX, aView.mWidth, mBoard->mX);
 	}
@@ -1689,7 +1689,7 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 	// 啃食脑子的音效
 	if (reached(LostTimeBrainGraphicStart - 400) || reached(LostTimeBrainGraphicStart - 900))
 	{
-		mApp->PlayFoley(FoleyType::FOLEY_CHOMP);
+		Lawn::PlayFoley(FoleyType::FOLEY_CHOMP);
 	}
 
 	// 食脑的动画及惨叫的音效
@@ -1697,38 +1697,38 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZOMBIES_WON, true);
 		auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade);
-		Reanimation* aReanimation = mApp->NewReanimationPtr(
+		Reanimation* aReanimation = Effects::NewReanimationPtr(
 			ZombiesWonLayout::CanvasX(aView.mX, aView.mWidth, mBoard->mX),
 			0, aPlacement, ReanimationType::REANIM_ZOMBIES_WON, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 		aReanimation->ApplyRate(12.0f);
 		aReanimation->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 		aReanimation->Tracks()[ReanimTracks::ZombiesWon::fullscreen].mTrackColor = Color::Black;
-		mZombiesWonReanimID = mApp->ReanimationGetID(aReanimation);
+		mZombiesWonReanimID = Effects::ReanimationGetID(aReanimation);
 		aReanimation->mReanimationHolder->InsertIndependent(mZombiesWonReanimID);
 		aReanimation->SetFramesForLayer(ReanimActions::ZombiesWon::ZombiesWon);
-		mApp->PlayFoley(FoleyType::FOLEY_SCREAM);
+		Lawn::PlayFoley(FoleyType::FOLEY_SCREAM);
 	}
 
 	// 食脑动画开始抖动
 	if (reached(LostTimeBrainGraphicShake))
 	{
-		mApp->ReanimationGet(mZombiesWonReanimID)->SetShakeOverride(ReanimTrackId::ZombiesWon, 1.0f);
+		Effects::ReanimationGet(mZombiesWonReanimID)->SetShakeOverride(ReanimTrackId::ZombiesWon, 1.0f);
 	}
 	// 食脑动画结束抖动
 	if (reached(LostTimeBrainGraphicCancelShake))
 	{
-		mApp->ReanimationGet(mZombiesWonReanimID)->SetShakeOverride(ReanimTrackId::ZombiesWon, 0.0f);
+		Effects::ReanimationGet(mZombiesWonReanimID)->SetShakeOverride(ReanimTrackId::ZombiesWon, 0.0f);
 	}
 	// 食脑动画结束
 	if (reached(LostTimeBrainGraphicEnd))
 	{
-		mApp->ReanimationGet(mZombiesWonReanimID)->SetFramesForLayer(ReanimActions::ZombiesWon::anim_screen);
+		Effects::ReanimationGet(mZombiesWonReanimID)->SetFramesForLayer(ReanimActions::ZombiesWon::anim_screen);
 	}
 
 	// 过场结束，游戏失败
 	if (reached(LostTimeEnd))
 	{
-		if (mApp->IsSurvivalMode())
+		if (Lawn::IsSurvivalMode())
 		{
 			int aFlagsCompleted = mBoard->GetSurvivalFlagsCompleted();
 			SexyString aFlagsStr = mApp->Pluralize(aFlagsCompleted, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
@@ -1746,7 +1746,7 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 
 bool CutScene::IsCutSceneOver()
 {
-	TOD_ASSERT(mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON);
+	TOD_ASSERT(Lawn::gameScene == GameScenes::SCENE_ZOMBIES_WON);
 	return mCutsceneTimeNs >= MovieTimeNs(LostTimeEnd);
 }
 
@@ -1780,7 +1780,7 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 	if (mApp->mCrazyDaveMessageIndex == 3200)
 	{
 		// GOTY 1073 (0043FB90): profile +0x258 is tree food (28), not first aid (29).
-		mApp->mPlayerInfo->mPurchases[STORE_ITEM_TREE_FOOD] = PURCHASE_COUNT_OFFSET + 5;
+		Lawn::playerInfo->mPurchases[STORE_ITEM_TREE_FOOD] = PURCHASE_COUNT_OFFSET + 5;
 		mBoard->mMenuButton->mBtnNoDraw = false;
 		mBoard->mStoreButton->mBtnNoDraw = false;
 	}
@@ -1789,30 +1789,30 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 	if (!mApp->AdvanceCrazyDaveText())
 	{
 		mApp->CrazyDaveLeave();
-		if (mApp->IsFinalBossLevel() && mApp->IsAdventureMode())
+		if (Lawn::IsFinalBossLevel() && Lawn::IsAdventureMode())
 		{
-			Reanimation* aCrazyDaveReanim = mApp->ReanimationTryToGet(mApp->mCrazyDaveReanimID);
+			Reanimation* aCrazyDaveReanim = Effects::ReanimationTryToGet(mApp->mCrazyDaveReanimID);
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_grab, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 18.0f);
 
-			mApp->mMusic->FadeOut(50);
+			Lawn::music->FadeOut(50);
 			if (!theJustSkipping)
 			{
 				mApp->PlaySample(SOUND_BUNGEE_SCREAM);
 			}
 		}
-		else if (mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+		else if (Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
 		{
-			mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_ZEN_GARDEN);
+			Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_ZEN_GARDEN);
 		}
 		else
 		{
 			if (mBoard->ChooseSeedsOnCurrentLevel())
 			{
-				mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+				Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
 			}
 			else if (IsNonScrollingCutscene())
 			{
-				mApp->mMusic->FadeOut(50);
+				Lawn::music->FadeOut(50);
 			}
 		}
 		return;
@@ -1837,7 +1837,7 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
         if (!aSession.IsCurrent())
             return;
 		int aCost = StoreScreen::GetItemCost(StoreItem::STORE_ITEM_PACKET_UPGRADE);
-		int aNumPackets = mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PACKET_UPGRADE];
+		int aNumPackets = Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PACKET_UPGRADE];
 		SexyString aBodyString = TodReplaceNumberString(gStr.UPGRADE_DIALOG_BODY, UiTextPlaceholder::Slots, aNumPackets + 7);
 		SexyString aAmountString = mApp->GetMoneyString(aCost);
 		// 创建询问是否升级卡槽格数的对话
@@ -1849,15 +1849,15 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 		// 等待返回选择的选项
 		int aResult = aDialog->WaitForResult();
         if (!aSession.IsCurrent() || mApp->GetDialog(DIALOG_PURCHASE_PACKET_SLOT) ||
-            mApp->mPlayerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE] != aNumPackets ||
+            Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE] != aNumPackets ||
             StoreScreen::GetItemCost(STORE_ITEM_PACKET_UPGRADE) != aCost)
             return;
         // AddCoins clamps negative balances; that is not permission to grant
         // an upgrade that the player can no longer afford.
-		if (aResult == Dialog::ID_YES && mApp->mPlayerInfo->mCoins >= aCost)
+		if (aResult == Dialog::ID_YES && Lawn::playerInfo->mCoins >= aCost)
 		{
-			mApp->mPlayerInfo->AddCoins(-aCost);
-			mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PACKET_UPGRADE]++;
+			Lawn::playerInfo->AddCoins(-aCost);
+			Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PACKET_UPGRADE]++;
 			mApp->WriteCurrentUserConfig();
 			mBoard->mSeedBank->UpdateWidth();
 
@@ -1872,7 +1872,7 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 		}
 		else
 		{
-			mApp->mPlayerInfo->mDidntPurchasePacketUpgrade++;
+			Lawn::playerInfo->mDidntPurchasePacketUpgrade++;
 			if (aMessageIndex == 1503)
 			{
 				mApp->CrazyDaveTalkIndex(1520);
@@ -1995,7 +1995,7 @@ void CutScene::AddUpsellZombie(ZombieType theZombieType, int thePixelX, int theG
 void CutScene::LoadIntroBoard()
 {
 	ClearUpsellBoard();
-	mApp->mMuteSoundsForCutscene = true;
+	Lawn::muteSoundsForCutscene = true;
 
 	mBoard->NewPlant(0, 1, SeedType::SEED_THREEPEATER, SeedType::SEED_NONE);
 	mBoard->NewPlant(0, 2, SeedType::SEED_LILYPAD, SeedType::SEED_NONE);
@@ -2082,7 +2082,7 @@ void CutScene::LoadIntroBoard()
 void CutScene::LoadUpsellBoardPool()
 {
 	ClearUpsellBoard();
-	mApp->mMuteSoundsForCutscene = true;
+	Lawn::muteSoundsForCutscene = true;
 
 	mBoard->NewPlant(0, 1, SeedType::SEED_THREEPEATER, SeedType::SEED_NONE);
 	mBoard->NewPlant(0, 2, SeedType::SEED_LILYPAD, SeedType::SEED_NONE);
@@ -2132,14 +2132,14 @@ void CutScene::LoadUpsellBoardPool()
 		mBoard->Update();
 	}
 	mPreUpdatingBoard = false;
-	mApp->mMuteSoundsForCutscene = false;
+	Lawn::muteSoundsForCutscene = false;
 }
 
 //0x43F310
 void CutScene::LoadUpsellBoardFog()
 {
 	ClearUpsellBoard();
-	mApp->mMuteSoundsForCutscene = true;
+	Lawn::muteSoundsForCutscene = true;
 
 	mBoard->mBackground = BackgroundType::BACKGROUND_4_FOG;
 	mBoard->LoadBackgroundImages();
@@ -2188,7 +2188,7 @@ void CutScene::LoadUpsellBoardFog()
 		mBoard->Update();
 	}
 	mPreUpdatingBoard = false;
-	mApp->mMuteSoundsForCutscene = false;
+	Lawn::muteSoundsForCutscene = false;
 }
 
 //0x43FD20
@@ -2202,7 +2202,7 @@ void CutScene::LoadUpsellChallengeScreen()
 void CutScene::LoadUpsellBoardRoof()
 {
 	ClearUpsellBoard();
-	mApp->mMuteSoundsForCutscene = true;
+	Lawn::muteSoundsForCutscene = true;
 
 	mBoard->mBackground = BackgroundType::BACKGROUND_5_ROOF;
 	mBoard->LoadBackgroundImages();
@@ -2298,7 +2298,7 @@ void CutScene::LoadUpsellBoardRoof()
 		mBoard->Update();
 	}
 	mPreUpdatingBoard = false;
-	mApp->mMuteSoundsForCutscene = false;
+	Lawn::muteSoundsForCutscene = false;
 }
 
 // GAMEMODE_UPSELL + UpdateUpsell 已删除（试玩版促销页，全库零赋值死代码）
@@ -2341,22 +2341,22 @@ void CutScene::UpdateIntro(std::int64_t previousNs)
 	}
 	if (reached(TimeIntro_FadeOut))
 	{
-		mApp->mMusic->FadeOut(250);
+		Lawn::music->FadeOut(250);
 	}
 	if (reached(TimeIntro_LogoEnd))
 	{
 		auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1);
 		AddVisualParticle(400, 300, aPlacement, ParticleEffect::PARTICLE_SCREEN_FLASH);
 
-		mApp->mMuteSoundsForCutscene = false;
+		Lawn::muteSoundsForCutscene = false;
 		mApp->PlaySample(SOUND_HUGE_WAVE);
-		mApp->mMuteSoundsForCutscene = true;
+		Lawn::muteSoundsForCutscene = true;
 	}
 	if (reached(TimeIntro_FadeOut - 200))
 	{
-		mApp->mMuteSoundsForCutscene = false;
+		Lawn::muteSoundsForCutscene = false;
 		mApp->PlaySample(SOUND_SIREN);
-		mApp->mMuteSoundsForCutscene = true;
+		Lawn::muteSoundsForCutscene = true;
 	}
 	if (reached(TimeIntro_End))
 	{
@@ -2418,7 +2418,7 @@ void CutScene::DrawIntro(Graphics* g)
 
 bool CutScene::ShouldRunUpsellBoard()
 {
-	return mApp->mGameMode == GameMode::GAMEMODE_INTRO && !mUpsellHideBoard;
+	return Lawn::gameMode == GameMode::GAMEMODE_INTRO && !mUpsellHideBoard;
 }
 
 bool CutScene::IsAfterSeedChooser()

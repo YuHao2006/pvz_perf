@@ -14,9 +14,9 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
         "Board terminal fixture requires no existing Board or chooser");
     PlayerInfo profile;ZenGarden garden;
     struct Restore {
-        LawnApp& app;PlayerInfo* player=app.mPlayerInfo;ZenGarden* garden=app.mZenGarden;
-        GameMode mode=app.mGameMode;GameScenes scene=app.mGameScene;
-        bool mute=app.mMuteSoundsForCutscene;
+        LawnApp& app;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
+        GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
+        bool mute=Lawn::muteSoundsForCutscene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -24,8 +24,8 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
             app.mEffectSystem->EffectSystemFreeAll();app.mBoard=nullptr;
-            app.mPlayerInfo=player;app.mZenGarden=garden;app.mGameMode=mode;app.mGameScene=scene;
-            app.mMuteSoundsForCutscene=mute;
+            Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
+            Lawn::muteSoundsForCutscene=mute;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -34,9 +34,9 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     } restore{app};
     profile.mId=47;profile.mLevel=11;profile.mFinishedAdventure=1;
     profile.mPurchases[STORE_ITEM_POOL_CLEANER]=1;
-    app.mPlayerInfo=&profile;app.mZenGarden=&garden;
-    app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
-    app.mMuteSoundsForCutscene=false;
+    Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
+    Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
+    Lawn::muteSoundsForCutscene=false;
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
     const auto initialize=[&](Board& board) {
         board.mLevel=11;board.mBackground=BACKGROUND_3_POOL;
@@ -112,7 +112,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
             "An ice interval without a live particle failed to expire safely");
         board.mIceTimer[0].Arm(board.mFieldTimeNs, 100);board.mIceMinX[0]=200;
         Sexy::ApplySimulationStep(1'000'000);board.mFieldTimeNs += Sexy::gUpdateIntervalNs; board.UpdateIce();
-        auto* particle=app.ParticleTryToGet(board.mIceParticleID[0]);
+        auto* particle=Effects::ParticleTryToGet(board.mIceParticleID[0]);
         require(particle&&!particle->IsDead(),"Ice fixture failed to create its real sparkle particle");
         Sexy::ApplySimulationStep(2'000'000'000);board.mFieldTimeNs += Sexy::gUpdateIntervalNs; board.UpdateIce();
         require(board.mIceTimer[0].Remaining(board.mFieldTimeNs)==0&&board.mIceMinX[0]==BOARD_ICE_START&&particle->IsDead(),

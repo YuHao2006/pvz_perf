@@ -48,7 +48,7 @@ class StorePurchaseSession
 public:
     explicit StorePurchaseSession(StoreScreen& store)
         : mCaller(store), mStore(store), mApp(*store.mApp), mBoard(mApp.mBoard),
-          mBoardRevision(mApp.mBoardRevision), mPlayer(mApp.mPlayerInfo),
+          mBoardRevision(mApp.mBoardRevision), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0) {}
     bool IsCurrent() const
     {
@@ -56,7 +56,7 @@ public:
             mApp.GetDialog(DIALOG_STORE) == &mStore && mStore.mWidgetManager &&
             mStore.mResult == std::numeric_limits<int>::max() &&
             mApp.mBoard == mBoard && mApp.mBoardRevision == mBoardRevision &&
-            mApp.mPlayerInfo == mPlayer && mPlayer &&
+            Lawn::playerInfo == mPlayer && mPlayer &&
             mPlayer->mId == mPlayerId && mPlayer->mUseSeq == mPlayerUseSeq;
     }
 };
@@ -263,7 +263,7 @@ bool StoreScreen::IsFullVersionOnly(StoreItem theStoreItem)
     if (!mApp->IsTrialStageLocked())
         return false;
 
-    if (theStoreItem == STORE_ITEM_PACKET_UPGRADE && mApp->mPlayerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE] >= 2)
+    if (theStoreItem == STORE_ITEM_PACKET_UPGRADE && Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE] >= 2)
         return true;
     
     return theStoreItem == STORE_ITEM_PLANT_TWINSUNFLOWER;
@@ -286,15 +286,15 @@ bool StoreScreen::IsComingSoon(StoreItem theStoreItem)
     case StoreItem::STORE_ITEM_POTTED_MARIGOLD_1:
     case StoreItem::STORE_ITEM_POTTED_MARIGOLD_2:
     case StoreItem::STORE_ITEM_POTTED_MARIGOLD_3:
-        return !mApp->HasFinishedAdventure();
+        return !Lawn::HasFinishedAdventure();
     case StoreItem::STORE_ITEM_WHEEL_BARROW:
-        return !this->mApp->mPlayerInfo->mPurchases[STORE_ITEM_MUSHROOM_GARDEN] &&
-               !this->mApp->mPlayerInfo->mPurchases[STORE_ITEM_AQUARIUM_GARDEN];
+        return !Lawn::playerInfo->mPurchases[STORE_ITEM_MUSHROOM_GARDEN] &&
+               !Lawn::playerInfo->mPurchases[STORE_ITEM_AQUARIUM_GARDEN];
     case StoreItem::STORE_ITEM_PACKET_UPGRADE:
         return this->IsFullVersionOnly(STORE_ITEM_PACKET_UPGRADE);
     case StoreItem::STORE_ITEM_TREE_FOOD:
-        return !this->mApp->mPlayerInfo->mPurchases[STORE_ITEM_TREE_OF_WISDOM] ||
-               this->mApp->mPlayerInfo->mPurchases[STORE_ITEM_TREE_FOOD] < PURCHASE_COUNT_OFFSET;
+        return !Lawn::playerInfo->mPurchases[STORE_ITEM_TREE_OF_WISDOM] ||
+               Lawn::playerInfo->mPurchases[STORE_ITEM_TREE_FOOD] < PURCHASE_COUNT_OFFSET;
     default:
         return false;
     }
@@ -309,7 +309,7 @@ bool StoreScreen::IsItemSoldOut(StoreItem theStoreItem)
 
 bool StoreScreen::IsItemSoldOut(StoreItem theStoreItem, std::optional<GardenStock>& stock)
 {
-    PlayerInfo* aPlayer = mApp->mPlayerInfo;
+    PlayerInfo* aPlayer = Lawn::playerInfo;
     if (theStoreItem == STORE_ITEM_INVALID)
         return false;
     else if (theStoreItem == STORE_ITEM_PACKET_UPGRADE)
@@ -325,7 +325,7 @@ bool StoreScreen::IsItemSoldOut(StoreItem theStoreItem, std::optional<GardenStoc
     {
         if (!stock)
         {
-            const bool full = mApp->mZenGarden->IsZenGardenFull(true);
+            const bool full = Lawn::zenGarden->IsZenGardenFull(true);
             stock = GardenStock{full, full ? 0 : GetCurrentDaysSince2000()};
         }
         return stock->full || aPlayer->mPurchases[theStoreItem] == stock->today;
@@ -340,11 +340,11 @@ bool StoreScreen::IsItemUnavailable(StoreItem theStoreItem)
         return false;
 
     /*
-    if (mApp->HasFinishedAdventure())
+    if (Lawn::HasFinishedAdventure())
         return true;
 
     bool aTrialStageLocked = mApp->IsTrialStageLocked();
-    int aCurrentLevel = mApp->mPlayerInfo->mLevel;
+    int aCurrentLevel = Lawn::playerInfo->mLevel;
     if (theStoreItem == STORE_ITEM_ROOF_CLEANER)
     {
         return aTrialStageLocked || aCurrentLevel < 42;
@@ -367,28 +367,28 @@ bool StoreScreen::IsItemUnavailable(StoreItem theStoreItem)
 
     if (theStoreItem == STORE_ITEM_ROOF_CLEANER)
     {
-        return mApp->IsTrialStageLocked() || (!mApp->HasFinishedAdventure() && mApp->mPlayerInfo->mLevel < 42);
+        return mApp->IsTrialStageLocked() || (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 42);
     }
     if (theStoreItem == STORE_ITEM_PLANT_GLOOMSHROOM)
     {
-        return mApp->IsTrialStageLocked() || (!mApp->HasFinishedAdventure() && mApp->mPlayerInfo->mLevel < 35);
+        return mApp->IsTrialStageLocked() || (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 35);
     }
     if (theStoreItem == STORE_ITEM_PLANT_CATTAIL)
     {
-        return mApp->IsTrialStageLocked() || (!mApp->HasFinishedAdventure() && mApp->mPlayerInfo->mLevel < 35);
+        return mApp->IsTrialStageLocked() || (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 35);
     }
     if (theStoreItem == STORE_ITEM_PLANT_SPIKEROCK)
     {
-        return !mApp->HasFinishedAdventure() && mApp->mPlayerInfo->mLevel < 41;
+        return !Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 41;
     }
     if (theStoreItem == STORE_ITEM_PLANT_GOLD_MAGNET)
     {
-        return !mApp->HasFinishedAdventure() && mApp->mPlayerInfo->mLevel < 41;
+        return !Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 41;
     }
     if (theStoreItem == STORE_ITEM_PLANT_WINTERMELON || theStoreItem == STORE_ITEM_PLANT_COBCANNON ||
         theStoreItem == STORE_ITEM_PLANT_IMITATER || theStoreItem == STORE_ITEM_FIRSTAID)
     {
-        return !mApp->HasFinishedAdventure();
+        return !Lawn::HasFinishedAdventure();
     }
     return false;
 }
@@ -484,14 +484,14 @@ void StoreScreen::DrawItemIcon(Graphics* g, int theItemPosition, StoreItem theIt
             g->mColorizeImages = false;
         }
 
-        SexyString aSlotText = TodReplaceNumberString(gStr.STORE_UPGRADE_SLOTS, UiTextPlaceholder::Slots, mApp->mPlayerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE] + 7);
+        SexyString aSlotText = TodReplaceNumberString(gStr.STORE_UPGRADE_SLOTS, UiTextPlaceholder::Slots, Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE] + 7);
         Rect aRect(aPosX, aPosY + 6, 55, 70);
         TodDrawStringWrapped(g, aSlotText, aRect, Sexy::FONT_HOUSEOFTERROR16, Color::White, DS_ALIGN_CENTER_VERTICAL_MIDDLE);
     }
     // 表外特例：三盆栽槽共体（盆栽图标走禅花园绘制，非静态贴图行）。
     else if (IsPottedPlant(theItemType))
     {
-        mApp->mZenGarden->DrawPottedPlantIcon(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, aPosX, aPosY, &mPottedPlantSpecs);
+        Lawn::zenGarden->DrawPottedPlantIcon(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, aPosX, aPosY, &mPottedPlantSpecs);
     }
     else if (theItemType == STORE_ITEM_STINKY_THE_SNAIL)
     {
@@ -620,7 +620,7 @@ void StoreScreen::Draw(Graphics* g)
     g->DrawImage(Sexy::IMAGE_COINBANK, STORESCREEN_COINBANK_X, STORESCREEN_COINBANK_Y);
     g->mColor = Color(180, 255, 90);
     g->mFont = Sexy::FONT_CONTINUUMBOLD14;
-    SexyString aCoinLabel = mApp->GetMoneyString(mApp->mPlayerInfo->mCoins);
+    SexyString aCoinLabel = mApp->GetMoneyString(Lawn::playerInfo->mCoins);
     g->DrawString(aCoinLabel, STORESCREEN_COINBANK_X + 116 - Sexy::FONT_CONTINUUMBOLD14->StringWidth(aCoinLabel), STORESCREEN_COINBANK_Y + 24);
 
     if (!mPrevButton->mDisabled)
@@ -722,7 +722,7 @@ void StoreScreen::UpdateMouse()
         // Avoid overflow in count+2011 and preserve that default.
         // （原 switch 的 break 落到 SetBubbleText；r3 对拍抓获本处 break 曾误出
         // for 循环跳过气泡与手指——2026-10-03 修复，不 break 向下流入）
-        const int aCount = mApp->mPlayerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE];
+        const int aCount = Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE];
         aMessageIndex = aCount == 0 ? 2011 : aCount == 1 ? 2012 : aCount == 2 ? 2013 : 2014;
                 }
                 else if (static_cast<unsigned>(aItemType) < static_cast<unsigned>((int)StoreItem::STORE_ITEM_FIRSTAID + 1))
@@ -757,7 +757,7 @@ void StoreScreen::StorePreload()
     Plant::PreloadPlantResources(SeedType::SEED_GARLIC);
     Plant::PreloadPlantResources(SeedType::SEED_TWINSUNFLOWER);
 
-    if (mApp->HasFinishedAdventure())
+    if (Lawn::HasFinishedAdventure())
     {
         Plant::PreloadPlantResources(SeedType::SEED_GLOOMSHROOM);
         Plant::PreloadPlantResources(SeedType::SEED_CATTAIL);
@@ -779,7 +779,7 @@ bool StoreScreen::CanInteractWithButtons()
 void StoreScreen::Update()
 {
     RefreshLayout();
-    mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+    Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
     mApp->UpdateCrazyDave();
 
     if (mTacoDiamond && mTacoDiamond->Update(*mApp, nullptr))
@@ -864,9 +864,9 @@ void StoreScreen::Update()
                 mBubbleTimeNs = Sexy::Deadline::Add(mBubbleTimeNs, Sexy::gUpdateIntervalNs);
                 if (mBubbleCountDown.Due(mBubbleTimeNs))
                 {
-                    if (mApp->mSoundSystem->IsFoleyPlaying(FOLEY_CRAZY_DAVE_SHORT) || 
-                        mApp->mSoundSystem->IsFoleyPlaying(FOLEY_CRAZY_DAVE_LONG) ||
-                        mApp->mSoundSystem->IsFoleyPlaying(FOLEY_CRAZY_DAVE_EXTRA_LONG))
+                    if (Lawn::soundSystem->IsFoleyPlaying(FOLEY_CRAZY_DAVE_SHORT) ||
+                        Lawn::soundSystem->IsFoleyPlaying(FOLEY_CRAZY_DAVE_LONG) ||
+                        Lawn::soundSystem->IsFoleyPlaying(FOLEY_CRAZY_DAVE_EXTRA_LONG))
                     {
                         mBubbleCountDown.Arm(mBubbleTimeNs, 1);
                     }
@@ -895,7 +895,7 @@ void StoreScreen::Update()
                         }
                         else if (i == 3)
                         {
-                            aPickArray[i].mWeight = mApp->HasFinishedAdventure() ? 20 : 0;
+                            aPickArray[i].mWeight = Lawn::HasFinishedAdventure() ? 20 : 0;
                         }
                         else
                         {
@@ -975,11 +975,11 @@ bool StoreScreen::IsPageShown(StorePages thePage)
     // 试玩模式下，仅显示默认页
     if (mApp->IsTrialStageLocked()) return thePage == STORE_PAGE_SLOT_UPGRADES;
     // 一周目完成后，所有页全解锁
-    if (mApp->HasFinishedAdventure()) return true;
+    if (Lawn::HasFinishedAdventure()) return true;
     // 到达或已通过冒险模式 5-2 关卡时，显示紫卡页
-    if (thePage == STORE_PAGE_PLANT_UPGRADES) return mApp->mPlayerInfo->mLevel >= 42;
+    if (thePage == STORE_PAGE_PLANT_UPGRADES) return Lawn::playerInfo->mLevel >= 42;
     // 到达或已通过冒险模式 5-5 关卡时，显示花园工具页
-    if (thePage == STORE_PAGE_ZEN1) return mApp->mPlayerInfo->mLevel >= 45;
+    if (thePage == STORE_PAGE_ZEN1) return Lawn::playerInfo->mLevel >= 45;
     // 冒险模式未完成时，不显示智慧树工具页
     return thePage != STORE_PAGE_ZEN2;
 }
@@ -1027,10 +1027,10 @@ void StoreScreen::KeyChar(char theChar)
 //0x48C620
 int StoreScreen::GetItemCost(StoreItem theStoreItem)
 {
-    if (theStoreItem == STORE_ITEM_BONUS_LAWN_MOWER)    return gLawnApp->mPlayerInfo->mPurchases[STORE_ITEM_BONUS_LAWN_MOWER] ? 500 : 200;
+    if (theStoreItem == STORE_ITEM_BONUS_LAWN_MOWER)    return Lawn::playerInfo->mPurchases[STORE_ITEM_BONUS_LAWN_MOWER] ? 500 : 200;
     if (theStoreItem == STORE_ITEM_PACKET_UPGRADE)
     {
-        int aPurchase = gLawnApp->mPlayerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE];
+        int aPurchase = Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE];
         return aPurchase == 0 ? 75 : aPurchase == 1 ? 500 : aPurchase == 2 ? 2000 : 8000;
     }
 
@@ -1077,7 +1077,7 @@ int StoreScreen::GetItemCost(StoreItem theStoreItem)
 
 bool StoreScreen::CanAffordItem(StoreItem theStoreItem)
 {
-    return mApp->mPlayerInfo->mCoins >= GetItemCost(theStoreItem);
+    return Lawn::playerInfo->mCoins >= GetItemCost(theStoreItem);
 }
 
 //0x48C740
@@ -1092,7 +1092,7 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
         return;
 
     const int aQuotedCost = GetItemCost(theStoreItem);
-    const int aQuotedStock = mApp->mPlayerInfo->mPurchases[theStoreItem];
+    const int aQuotedStock = Lawn::playerInfo->mPurchases[theStoreItem];
     PottedPlant aQuotedPlant = mPottedPlantSpecs;
     mApp->SetCursor(CURSOR_POINTER);
     mBubbleCountDown.Arm(mBubbleTimeNs, 0);
@@ -1124,12 +1124,12 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
         {
             // Revalidate the quoted inventory before committing. In particular,
             // AddCoins clamps at zero; it must not grant an unaffordable item.
-            if (mApp->mPlayerInfo->mPurchases[theStoreItem] != aQuotedStock ||
+            if (Lawn::playerInfo->mPurchases[theStoreItem] != aQuotedStock ||
                 GetItemCost(theStoreItem) != aQuotedCost || IsComingSoon(theStoreItem) ||
                 IsItemUnavailable(theStoreItem) || IsItemSoldOut(theStoreItem) ||
-                (IsPottedPlant(theStoreItem) && mApp->mPlayerInfo->mNumPottedPlants >= MAX_POTTED_PLANTS))
+                (IsPottedPlant(theStoreItem) && Lawn::playerInfo->mNumPottedPlants >= MAX_POTTED_PLANTS))
                 return;
-            if (mApp->mPlayerInfo->mCoins < aQuotedCost)
+            if (Lawn::playerInfo->mCoins < aQuotedCost)
             {
                 WaitForPurchaseDialog(ShowPurchaseDialog(DIALOG_NOT_ENOUGH_MONEY,
                     ("Not enough money"),
@@ -1137,11 +1137,11 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
                     gStr.DIALOG_BUTTON_OK, BUTTONS_FOOTER));
                 return;
             }
-            mApp->mPlayerInfo->AddCoins(-aQuotedCost);
+            Lawn::playerInfo->AddCoins(-aQuotedCost);
             if (theStoreItem == STORE_ITEM_PACKET_UPGRADE)
             {
-                ++mApp->mPlayerInfo->mPurchases[theStoreItem];
-                SexyString aDialogLines = StrFormat(("Now you can choose to take %d seeds with you per level!"), 6 + mApp->mPlayerInfo->mPurchases[theStoreItem]);
+                ++Lawn::playerInfo->mPurchases[theStoreItem];
+                SexyString aDialogLines = StrFormat(("Now you can choose to take %d seeds with you per level!"), 6 + Lawn::playerInfo->mPurchases[theStoreItem]);
                 // This is already a completed purchase. Persist before another
                 // modal wait can close the shop or replace the active user.
                 mApp->WriteCurrentUserConfig();
@@ -1158,38 +1158,38 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
             }
             else if (theStoreItem == STORE_ITEM_BONUS_LAWN_MOWER)
             {
-                mApp->mPlayerInfo->mPurchases[theStoreItem]++;
+                Lawn::playerInfo->mPurchases[theStoreItem]++;
             }
             else if (theStoreItem == STORE_ITEM_RAKE)
             {
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = 3;
+                Lawn::playerInfo->mPurchases[theStoreItem] = 3;
             }
             else if (theStoreItem == STORE_ITEM_STINKY_THE_SNAIL)
             {
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = StinkyTimestamp::EncodeWakeTime(std::time(nullptr));
+                Lawn::playerInfo->mPurchases[theStoreItem] = StinkyTimestamp::EncodeWakeTime(std::time(nullptr));
             }
             else if (theStoreItem == STORE_ITEM_FERTILIZER || theStoreItem == STORE_ITEM_BUG_SPRAY)
             {
-                if (mApp->mPlayerInfo->mPurchases[theStoreItem] < PURCHASE_COUNT_OFFSET)
+                if (Lawn::playerInfo->mPurchases[theStoreItem] < PURCHASE_COUNT_OFFSET)
                 {
-                    mApp->mPlayerInfo->mPurchases[theStoreItem] = PURCHASE_COUNT_OFFSET;
+                    Lawn::playerInfo->mPurchases[theStoreItem] = PURCHASE_COUNT_OFFSET;
                 }
-                mApp->mPlayerInfo->mPurchases[theStoreItem] += 5;
+                Lawn::playerInfo->mPurchases[theStoreItem] += 5;
             }
             else if (theStoreItem == STORE_ITEM_TREE_FOOD)
             {
-                if (mApp->mPlayerInfo->mPurchases[theStoreItem] < PURCHASE_COUNT_OFFSET)
+                if (Lawn::playerInfo->mPurchases[theStoreItem] < PURCHASE_COUNT_OFFSET)
                 {
-                    mApp->mPlayerInfo->mPurchases[theStoreItem] = PURCHASE_COUNT_OFFSET;
+                    Lawn::playerInfo->mPurchases[theStoreItem] = PURCHASE_COUNT_OFFSET;
                 }
-                mApp->mPlayerInfo->mPurchases[theStoreItem]++;
+                Lawn::playerInfo->mPurchases[theStoreItem]++;
             }
             else if (theStoreItem == STORE_ITEM_TREE_OF_WISDOM)
             {
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = 1;
+                Lawn::playerInfo->mPurchases[theStoreItem] = 1;
                 // GOTY 1073 (00497340): challenge record slot 49 = v1 TREE(50)-1。
                 // 存档 v13 起槽位=GameMode 直下标，即 records[TREE_OF_WISDOM]。
-                mApp->mPlayerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] = 1;
+                Lawn::playerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] = 1;
 
                 mApp->WriteCurrentUserConfig();
                 LawnDialog* aDialog = ShowPurchaseDialog(
@@ -1214,15 +1214,15 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
             }
             else if (IsPottedPlant(theStoreItem))
             {
-                mApp->mZenGarden->AddPottedPlant(&aQuotedPlant);
+                Lawn::zenGarden->AddPottedPlant(&aQuotedPlant);
                 mPottedPlantSpecs.InitializePottedPlant(SEED_MARIGOLD);
                 mPottedPlantSpecs.mDrawVariation = (DrawVariation)RandRangeInt(VARIATION_MARIGOLD_WHITE, VARIATION_MARIGOLD_LIGHT_GREEN);
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = GetCurrentDaysSince2000();
+                Lawn::playerInfo->mPurchases[theStoreItem] = GetCurrentDaysSince2000();
             }
             else
             {
                 TOD_ASSERT(theStoreItem >= STORE_ITEM_PLANT_GATLINGPEA && theStoreItem < (StoreItem)MAX_PURCHASES);
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = 1;
+                Lawn::playerInfo->mPurchases[theStoreItem] = 1;
             }
 
             if (theStoreItem == STORE_ITEM_FIRSTAID)
@@ -1293,7 +1293,7 @@ void StoreScreen::AdvanceCrazyDaveDialog()
     }
     else if (aMessage == 603)
     {
-        mApp->mPlayerInfo->mNeedsMagicTacoReward = false;
+        Lawn::playerInfo->mNeedsMagicTacoReward = false;
         mApp->WriteCurrentUserConfig();
         mApp->PlaySample(Sexy::SOUND_DIAMOND);
         Pickup* aCoin = &mTacoDiamond.emplace();
@@ -1303,7 +1303,7 @@ void StoreScreen::AdvanceCrazyDaveDialog()
     }
     else if (aMessage == 902 || aMessage == 1002)
     {
-        mApp->mPlayerInfo->AddCoins(100);
+        Lawn::playerInfo->AddCoins(100);
     }
 }
 

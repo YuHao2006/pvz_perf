@@ -107,7 +107,7 @@ int main(int argc, char** argv)
         app.mNoSoundNeeded = false;
         PlayerInfo profile;
         profile.mLevel = 11;
-        app.mPlayerInfo = &profile;
+        Lawn::playerInfo = &profile;
         FixtureFont font;
         FONT_TINYBOLD = &font;
         // Image registration uses DDInterface's critical section even when
@@ -126,8 +126,8 @@ int main(int argc, char** argv)
         // This changes BASS's process-local master gain, never the OS mixer or
         // the running game's separate BASS instance.
         playback.SetVolume(0);
-        app.mMusic = new Music;
-        auto& music = *app.mMusic;
+        Lawn::music = new Music;
+        auto& music = *Lawn::music;
         const std::string assets = argv[1];
         music.LoadSong(MUSIC_FILE_MAIN_MUSIC, assets + "/sounds/mainmusic.mo3");
         music.MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
@@ -189,7 +189,7 @@ int main(int argc, char** argv)
                 // Application teardown must never try to save this test
                 // board, including when Board construction itself fails.
                 app.mBoard = nullptr;
-                app.mPlayerInfo = nullptr;
+                Lawn::playerInfo = nullptr;
                 FONT_TINYBOLD = nullptr;
                 IMAGE_SEEDBANK = nullptr;
                 gLawnApp = nullptr;

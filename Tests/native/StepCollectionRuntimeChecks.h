@@ -9,9 +9,9 @@ inline void CheckStepCollectionEvents(LawnApp& app)
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
     struct Restore {
         LawnApp& app;
-        PlayerInfo* player=app.mPlayerInfo;
-        GameMode mode=app.mGameMode;
-        GameScenes scene=app.mGameScene;
+        PlayerInfo* player=Lawn::playerInfo;
+        GameMode mode=Lawn::gameMode;
+        GameScenes scene=Lawn::gameScene;
         bool landscape=app.mLandscapeUIActive;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
@@ -19,7 +19,7 @@ inline void CheckStepCollectionEvents(LawnApp& app)
         std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=nullptr;app.mPlayerInfo=player;app.mGameMode=mode;app.mGameScene=scene;
+            app.mBoard=nullptr;Lawn::playerInfo=player;Lawn::gameMode=mode;Lawn::gameScene=scene;
             app.mLandscapeUIActive=landscape;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -28,7 +28,7 @@ inline void CheckStepCollectionEvents(LawnApp& app)
         }
     } restore{app};
     PlayerInfo profile;profile.mLevel=31;profile.mFinishedAdventure=1;
-    app.mPlayerInfo=&profile;app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
+    Lawn::playerInfo=&profile;Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
     app.mLandscapeUIActive=false;
     for(const auto type:{PICKUP_SUN,PICKUP_GOLD,PICKUP_PRESENT_PUZZLE_MODE})
     for(const std::uint64_t delta:{10'000'000ULL,133'333'333ULL,420'000'000ULL,2'000'000'000ULL}) {

@@ -37,12 +37,12 @@ public:
 // Frozen source SHA256: a20f796fe509b8422f29432a7cd094017ea0145b0540e93e3af164a852ebd0e6
 void BeforeChallenge::UpdateBefore(std::uint64_t theLevelDeltaNs)
 {
-	if (mApp->IsStormyNightLevel())
+	if (Lawn::IsStormyNightLevel())
 		UpdateStormyNight();
 
 	if (mBoard->mPaused)
 	{
-		if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
+		if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 		{
 			mChallengeGridX = -1;
 			mChallengeGridY = -1;
@@ -50,27 +50,27 @@ void BeforeChallenge::UpdateBefore(std::uint64_t theLevelDeltaNs)
 		return;
 	}
 
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_RAINING_SEEDS || mApp->IsStormyNightLevel())
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_RAINING_SEEDS || Lawn::IsStormyNightLevel())
 	{
 		UpdateRain();
 	}
 
-	if (mApp->mGameScene != SCENE_PLAYING && mApp->mGameMode != GAMEMODE_TREE_OF_WISDOM)
+	if (Lawn::gameScene != SCENE_PLAYING && Lawn::gameMode != GAMEMODE_TREE_OF_WISDOM)
 		return;
 
 	if (mBoard->HasConveyorBeltSeedBank())
 	{
 		UpdateConveyorBelt();
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED || mApp->mGameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED || Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 	{
 		UpdateBeghouled();
 	}
-	if (mApp->IsScaryPotterLevel())
+	if (Lawn::IsScaryPotterLevel())
 	{
 		ScaryPotterUpdate();
 	}
-	if ((mApp->IsScaryPotterLevel() || mApp->IsWhackAZombieLevel()) && mBoard->mSeedBank->mY < 0)
+	if ((Lawn::IsScaryPotterLevel() || Lawn::IsWhackAZombieLevel()) && mBoard->mSeedBank->mY < 0)
 	{
 		if (mBoard->mSunMoney + mBoard->CountSunBeingCollected() > 0 || mBoard->mSeedBank->mY > Sexy::IMAGE_SEEDBANK->mWidth)
 		{
@@ -82,19 +82,19 @@ void BeforeChallenge::UpdateBefore(std::uint64_t theLevelDeltaNs)
 		}
 	}
 
-	if (mApp->IsWhackAZombieLevel())
+	if (Lawn::IsWhackAZombieLevel())
 	{
 		WhackAZombieUpdate();
 	}
-	if (mApp->IsIZombieLevel())
+	if (Lawn::IsIZombieLevel())
 	{
 		IZombieUpdate();
 	}
-	if (mApp->IsSlotMachineLevel())
+	if (Lawn::IsSlotMachineLevel())
 	{
 		UpdateSlotMachine();
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_SPEED)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_SPEED)
 	{
 		// 1073 repeats UpdateGame, but not the surrounding water/effect update.
 		// Timestamp-driven actors need a distinct time for this second pass too.
@@ -107,39 +107,39 @@ void BeforeChallenge::UpdateBefore(std::uint64_t theLevelDeltaNs)
 		mApp->mEffectSystem->RebaseIndependentBattleEffects(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		mBoard->UpdateGame(theLevelDeltaNs);
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_RAINING_SEEDS)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_RAINING_SEEDS)
 	{
 		UpdateRainingSeeds();
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT)
 	{
 		UpdatePortalCombat();
 	}
-	if (mApp->IsSquirrelLevel())
+	if (Lawn::IsSquirrelLevel())
 	{
 		SquirrelUpdate();
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM)
 	{
 		ZombiquariumUpdate();
 	}
-	if (mApp->mGameMode == GAMEMODE_TREE_OF_WISDOM)
+	if (Lawn::gameMode == GAMEMODE_TREE_OF_WISDOM)
 	{
 		TreeOfWisdomUpdate();
 	}
-	if (mApp->mGameMode == GAMEMODE_LIMBO_ICE &&
+	if (Lawn::gameMode == GAMEMODE_LIMBO_ICE &&
 		mBoard->mLevelTimeNs - theLevelDeltaNs < 30'000'000'000 &&
 		mBoard->mLevelTimeNs >= 30'000'000'000)
 	{
-		mApp->PlayFoley(FOLEY_FLOOP);
+		Lawn::PlayFoley(FOLEY_FLOOP);
 		mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
 	}
-	if (mApp->mGameMode == GAMEMODE_MINIGAME_LAST_STAND)
+	if (Lawn::gameMode == GAMEMODE_MINIGAME_LAST_STAND)
 	{
 		LastStandUpdate();
 	}
 
-	Reanimation* aReanim = mApp->ReanimationTryToGet(mReanimChallenge);
+	Reanimation* aReanim = Effects::ReanimationTryToGet(mReanimChallenge);
 	if (aReanim && !aReanim->mReanimationHolder->IsIndependent(*aReanim))
 	{
 		aReanim->UpdateAt(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
@@ -162,7 +162,7 @@ __declspec(noinline) unsigned long long Run(BeforeChallenge& challenge,Update up
         GAMEMODE_SCARY_POTTER_1,GAMEMODE_MINIGAME_WHACK_A_ZOMBIE,GAMEMODE_PUZZLE_I_ZOMBIE_1};
     unsigned long long hash=0;
     for(int i=0;i<count;++i) {
-        if(mixed) challenge.mApp->mGameMode=modes[static_cast<unsigned int>(i)%std::size(modes)];
+        if(mixed) Lawn::gameMode=modes[static_cast<unsigned int>(i)%std::size(modes)];
         selected(challenge,16'666'667);
         hash+=Hash(challenge);
     }
@@ -175,8 +175,8 @@ int main() {
     try {
         Require(SetProcessAffinityMask(GetCurrentProcess(),0x4000)!=0,"Cannot pin LP14");
         LawnApp app;gLawnApp=&app;
-        PlayerInfo profile;profile.mLevel=11;app.mPlayerInfo=&profile;
-        app.mGameMode=GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
+        PlayerInfo profile;profile.mLevel=11;Lawn::playerInfo=&profile;
+        Lawn::gameMode=GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
         FixtureFont font;Sexy::FONT_TINYBOLD=&font;
         app.mDDInterface=new Sexy::DDInterface(&app);
         Sexy::Image bank(&app);bank.mWidth=446;bank.mHeight=87;Sexy::IMAGE_SEEDBANK=&bank;
@@ -210,7 +210,7 @@ int main() {
             std::puts("# LP14, Release/LTO, equal indirect-call barrier and checksum, alternating before/after order.");
             std::puts("case,implementation,round,iterations,ns_per_update,checksum");
             for(const auto& entry:cases) {
-                app.mGameMode=entry.mode;app.mGameScene=entry.scene;profile.mLevel=entry.level;board->mPaused=entry.paused;
+                Lawn::gameMode=entry.mode;Lawn::gameScene=entry.scene;profile.mLevel=entry.level;board->mPaused=entry.paused;
                 const auto expected=Hash(challenge)*Iterations;
                 for(Update update:{Before,After}) sink=Run(challenge,update,100000,entry.mixed);
                 for(int round=0;round<10;++round)
@@ -228,7 +228,7 @@ int main() {
             }
             board->mChallenge=original;
         }
-        delete board;app.mBoard=nullptr;app.mPlayerInfo=nullptr;
+        delete board;app.mBoard=nullptr;Lawn::playerInfo=nullptr;
         Sexy::IMAGE_SEEDBANK=nullptr;Sexy::FONT_TINYBOLD=nullptr;
         return 0;
     } catch(const std::exception& error) {std::fprintf(stderr,"FAIL: %s\n",error.what());return 1;}

@@ -31,16 +31,16 @@ UserDialog::UserDialog(LawnApp* theApp) : LawnDialog(theApp, Dialogs::DIALOG_USE
     mDeleteButton = MakeButton(UserDialog::UserDialog_DeleteUser, this, ("Delete"));
 
     mNumUsers = 0;
-    if (theApp->mPlayerInfo)
+    if (Lawn::playerInfo)
     {
-        mUserList->SetSelect(mUserList->AddLine(theApp->mPlayerInfo->mName, false));
+        mUserList->SetSelect(mUserList->AddLine(Lawn::playerInfo->mName, false));
         mNumUsers++;
     }
 
     const ProfileMap& aMap = theApp->mProfileMgr->mProfileMap;
     for (ProfileMap::const_iterator anItr = aMap.begin(); anItr != aMap.end(); anItr++)
     {
-        if (theApp->mPlayerInfo && anItr->second.mName == theApp->mPlayerInfo->mName)
+        if (Lawn::playerInfo && anItr->second.mName == Lawn::playerInfo->mName)
         {
             continue;
         }

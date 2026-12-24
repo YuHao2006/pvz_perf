@@ -39,13 +39,13 @@ struct Cleanup
     LawnApp& app;
     std::function<bool(bool*)>& pump;
     void (*deletes)(LawnApp&);
-    PlayerInfo* player=app.mPlayerInfo;
-    ZenGarden* garden=app.mZenGarden;
-    PoolEffect* pool=app.mPoolEffect;
-    GameMode mode=app.mGameMode;
-    GameScenes scene=app.mGameScene;
+    PlayerInfo* player=Lawn::playerInfo;
+    ZenGarden* garden=Lawn::zenGarden;
+    PoolEffect* pool=Lawn::poolEffect;
+    GameMode mode=Lawn::gameMode;
+    GameScenes scene=Lawn::gameScene;
     Rect bounds=app.mScreenBounds;
-    BoardResult result=app.mBoardResult;
+    BoardResult result=Lawn::boardResult;
     unsigned long long interval=gUpdateIntervalNs, legacyPhase=gLegacyTickPhaseNs;
     int whole=gWholeLegacyTicks;
     double ticks=gUpdateTicks,steps=gStepsPerLegacyTick;
@@ -64,8 +64,8 @@ struct Cleanup
     ~Cleanup()
     {
         Close();
-        app.mPlayerInfo=player;app.mZenGarden=garden;app.mPoolEffect=pool;
-        app.mGameMode=mode;app.mGameScene=scene;app.mScreenBounds=bounds;app.mBoardResult=result;
+        Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
+        Lawn::gameMode=mode;Lawn::gameScene=scene;app.mScreenBounds=bounds;Lawn::boardResult=result;
         gUpdateIntervalNs=interval;gLegacyTickPhaseNs=legacyPhase;gWholeLegacyTicks=whole;
         gUpdateTicks=ticks;gStepsPerLegacyTick=steps;
         app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -80,7 +80,7 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
     using namespace Sexy;
     Check(!app.mBoard&&!app.mSeedChooserScreen,"Opening fixture requires an empty Board route");
     Cleanup restore{app,nestedPump,processDeletes};
-    app.mReanimatorCache->PrebuildCacheFrames();
+    Lawn::reanimatorCache->PrebuildCacheFrames();
     constexpr std::array<unsigned long long,7> jitter{
         1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
@@ -96,7 +96,7 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
         profile.mPurchases[STORE_ITEM_PACKET_UPGRADE]=stock;
         std::fill(std::begin(profile.mEarnedAchievements),std::end(profile.mEarnedAchievements),true);
         std::fill(std::begin(profile.mShownAchievements),std::end(profile.mShownAchievements),true);
-        app.mPlayerInfo=&profile;app.mZenGarden=&garden;app.mPoolEffect=&pool;
+        Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;Lawn::poolEffect=&pool;
         app.mScreenBounds=Rect(-300,0,1400,600);
         clocks.mVisualTimeNs=456'789'012'000;clocks.mBattleTimeNs=0;
         gLegacyTickPhaseNs=0;SRand(0x0F1000+level+int(mode)*100);
@@ -132,7 +132,7 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
             const bool expectChooser=board.ChooseSeedsOnCurrentLevel();
             bool chooserUsed=false;
             draw(); // CutScene deliberately waits until its Board has been drawn once.
-            while(app.mGameScene==SCENE_LEVEL_INTRO&&elapsed<60'000'000'000ULL)
+            while(Lawn::gameScene==SCENE_LEVEL_INTRO&&elapsed<60'000'000'000ULL)
             {
                 Check(board.mLevelTimeNs==0,"Opening advanced the Battle clock before StartPlaying");
                 if(movie.IsInShovelTutorial()) {
@@ -172,8 +172,8 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
                 processDeletes(app);
                 Check(app.mBoard==&board,"Opening replaced its Board unexpectedly");
             }
-            if(app.mGameScene!=SCENE_PLAYING) {
-                std::cerr<<"Opening timeout scene="<<int(app.mGameScene)<<" movie="<<movie.mCutsceneTimeNs
+            if(Lawn::gameScene!=SCENE_PLAYING) {
+                std::cerr<<"Opening timeout scene="<<int(Lawn::gameScene)<<" movie="<<movie.mCutsceneTimeNs
                     <<" dave="<<app.mCrazyDaveMessageIndex<<" tutorial="<<int(board.mTutorialState)
                     <<" choosing="<<movie.mSeedChoosing<<'\n';
                 throw std::runtime_error("Opening failed to reach Playing within sixty simulated seconds");

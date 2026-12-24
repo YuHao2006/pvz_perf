@@ -65,12 +65,17 @@ class Reader:
                 mappings.append(int(fields[0].split('-')[0], 16) - int(fields[2], 16))
         if not mappings:
             raise RuntimeError('Cannot find the game ELF mapping')
-        symbols = subprocess.check_output(['nm', '--defined-only', str(executable)], text=True)
+        symbols = subprocess.check_output(['nm', '-C', '--defined-only', str(executable)], text=True)
         symbol = next((int(s.split()[0], 16) for s in symbols.splitlines()
                        if len(s.split()) == 3 and s.split()[2] == 'gLawnApp'), None)
         if symbol is None:
             raise RuntimeError('The executable must retain its gLawnApp symbol')
         self.app_pointer = min(mappings) + symbol
+        self.lawn_fields = {}
+        for field, name in (('mGameMode', 'Lawn::gameMode'), ('mGameScene', 'Lawn::gameScene')):
+            if field not in layout:
+                row = next(line for line in symbols.splitlines() if line.endswith(' ' + name))
+                self.lawn_fields[field] = min(mappings) + int(row.split()[0], 16)
 
     def read(self, address, fmt):
         size = struct.calcsize(fmt)
@@ -86,7 +91,7 @@ class Reader:
         app = self.read(self.app_pointer, '<Q')
         if not app:
             raise RuntimeError('Game application is not initialized')
-        result = {name: self.read(app + self.layout[name], '<I')
+        result = {name: self.read(app + self.layout[name] if name in self.layout else self.lawn_fields[name], '<I')
                   for name in ('mDrawCount', 'mUpdateCount', 'mGameScene', 'mGameMode')}
         result['focused'] = self.read(app + self.layout['mHasFocus'], '<?')
         result['board'] = self.read(app + self.layout['mBoard'], '<Q')

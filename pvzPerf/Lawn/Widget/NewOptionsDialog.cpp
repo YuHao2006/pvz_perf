@@ -77,7 +77,7 @@ NewOptionsDialog::NewOptionsDialog(LawnApp* theApp, bool theFromGameSelector) :
     {
         mRestartButton->SetVisible(false);
         mBackToGameButton->mLabel = gStr.DIALOG_BUTTON_OK;
-        if (mApp->HasFinishedAdventure() && !mApp->IsTrialStageLocked())
+        if (Lawn::HasFinishedAdventure() && !mApp->IsTrialStageLocked())
         {
             mBackToMainButton->mLabel = gStr.CREDITS;
         }
@@ -87,20 +87,20 @@ NewOptionsDialog::NewOptionsDialog(LawnApp* theApp, bool theFromGameSelector) :
         }
     }
 
-    if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ICE || 
-        mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || 
-        mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+    if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ICE ||
+        Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
+        Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
     {
         mRestartButton->SetVisible(false);
     }
-    if (mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO && !mApp->mBoard->mCutScene->IsSurvivalRepick())
+    if (Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && !mApp->mBoard->mCutScene->IsSurvivalRepick())
     {
         mRestartButton->SetVisible(false);
     }
     if (!mApp->CanShowAlmanac() || 
-        mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO || 
-        mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
-        mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM || 
+        Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO ||
+        Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
+        Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM ||
         mFromGameSelector)
     {
         mAlmanacButton->SetVisible(false);
@@ -176,7 +176,7 @@ void NewOptionsDialog::Resize(int theX, int theY, int theWidth, int theHeight)
         mFullscreenCheckbox->mY += 20;
     }
 
-    if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+    if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
     {
         mAlmanacButton->mY += 43;
     }
@@ -212,12 +212,12 @@ void NewOptionsDialog::SliderVal(int theId, double theVal)
     {
     case NewOptionsDialog::NewOptionsDialog_MusicVolume:
         mApp->SetMusicVolume(theVal);
-        mApp->mSoundSystem->RehookupSoundWithMusicVolume();
+        Lawn::soundSystem->RehookupSoundWithMusicVolume();
         break;
 
     case NewOptionsDialog::NewOptionsDialog_SoundVolume:
         mApp->SetSfxVolume(theVal * 0.65);
-        mApp->mSoundSystem->RehookupSoundWithMusicVolume();
+        Lawn::soundSystem->RehookupSoundWithMusicVolume();
         if (!mSfxVolumeSlider->mDragging)
         {
             mApp->PlaySample(SOUND_BUTTONCLICK);
@@ -322,7 +322,7 @@ void NewOptionsDialog::ButtonDepress(int theId)
         }
         else
         {
-            mApp->mBoardResult = BoardResult::BOARDRESULT_QUIT;
+            Lawn::boardResult = BoardResult::BOARDRESULT_QUIT;
             mApp->DoBackToMain();
         }
         break;
@@ -331,22 +331,22 @@ void NewOptionsDialog::ButtonDepress(int theId)
     case NewOptionsDialog::NewOptionsDialog_Restart:
     {
         const auto aBoardRevision = mApp->mBoardRevision;
-        const auto* aPlayer = mApp->mPlayerInfo;
+        const auto* aPlayer = Lawn::playerInfo;
         if (mApp->mBoard)
         {
             SexyString aDialogTitle;
             SexyString aDialogMessage;
-            if (mApp->IsPuzzleMode())
+            if (Lawn::IsPuzzleMode())
             {
                 aDialogTitle = gStr.RESTART_PUZZLE_HEADER;
                 aDialogMessage = gStr.RESTART_PUZZLE_BODY;
             }
-            else if (mApp->IsChallengeMode())
+            else if (Lawn::IsChallengeMode())
             {
                 aDialogTitle = gStr.RESTART_CHALLENGE_HEADER;
                 aDialogMessage = gStr.RESTART_CHALLENGE_BODY;
             }
-            else if (mApp->IsSurvivalMode())
+            else if (Lawn::IsSurvivalMode())
             {
                 aDialogTitle = gStr.RESTART_SURVIVAL_HEADER;
                 aDialogMessage = gStr.RESTART_SURVIVAL_BODY;
@@ -363,15 +363,15 @@ void NewOptionsDialog::ButtonDepress(int theId)
             
             if (aDialog->WaitForResult(true) == Dialog::ID_YES &&
                 aBoardRevision == mApp->mBoardRevision &&
-                aPlayer == mApp->mPlayerInfo &&
+                aPlayer == Lawn::playerInfo &&
                 mApp->GetDialog(Dialogs::DIALOG_NEWOPTIONS) == this)
             {
-                mApp->mMusic->StopAllMusic();
-                mApp->mSoundSystem->CancelPausedFoley();
+                Lawn::music->StopAllMusic();
+                Lawn::soundSystem->CancelPausedFoley();
                 mApp->KillNewOptionsDialog();
-                mApp->mBoardResult = BoardResult::BOARDRESULT_RESTART;
+                Lawn::boardResult = BoardResult::BOARDRESULT_RESTART;
                 mApp->mSawYeti = mApp->mBoard->mKilledYeti;
-                mApp->PreNewGame(mApp->mGameMode, false);
+                mApp->PreNewGame(Lawn::gameMode, false);
             }
         }
         break;

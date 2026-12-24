@@ -79,7 +79,7 @@ bool Interactive(const Board& board)
 {
     return !board.mPaused && !board.mTimeStopEnd.Pending(board.mBoardUiTimeNs) &&
         board.mBoardFadeOutCounter.mEndNs < 0 && board.mApp->GetDialogCount() == 0 &&
-        (board.mApp->mGameScene == SCENE_PLAYING || board.mCutScene->IsInShovelTutorial());
+        (Lawn::gameScene == SCENE_PLAYING || board.mCutScene->IsInShovelTutorial());
 }
 
 struct TouchCollection {
@@ -149,8 +149,8 @@ GameObjectType SelectedGardenTool(CursorType cursor)
 
 bool GardenMode(const Board& board)
 {
-    return board.mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN ||
-        board.mApp->mGameMode == GAMEMODE_TREE_OF_WISDOM;
+    return Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN ||
+        Lawn::gameMode == GAMEMODE_TREE_OF_WISDOM;
 }
 
 GameObjectType GardenControlAt(Board& board, int x, int y)
@@ -271,7 +271,7 @@ void DrawTouchGuides(Board& board, const BoardTouchContact& contact, const Sexy:
     // Preview update already checks CanPlantAt; reuse its result instead of
     // repeating planting rules during drawing. Shovels use plant glow only.
     if (!board.IsPlantInCursor() || !contact.preview->mVisible || !Interactive(board) ||
-        board.mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN) return;
+        Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN) return;
     const int col = contact.preview->mGridX;
     const int row = contact.preview->mGridY;
     const int rows = board.StageHasPool() ? 6 : 5;
@@ -431,7 +431,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
         }
         if (mTouchState->selection != &contact)
             return; // Other fingers may aim independent cannons, but never select another card/tool.
-        if (mApp->IsWhackAZombieLevel() && !HasLevelAwardDropped() &&
+        if (Lawn::IsWhackAZombieLevel() && !HasLevelAwardDropped() &&
             (contact.cursor->mCursorType == CURSOR_TYPE_NORMAL || contact.cursor->mCursorType == CURSOR_TYPE_HAMMER))
         {
             contact.cursor->EnsureHammerAnimation();
@@ -445,8 +445,8 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
                 HitResult hit{};
                 hit.mObjectType = gardenControl;
                 // Retain the existing glove/wheelbarrow transfers and Dave dialogs.
-                if (mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN &&
-                    mApp->mZenGarden->MouseDownZenGarden(event.x, event.y, 1, &hit))
+                if (Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN &&
+                    Lawn::zenGarden->MouseDownZenGarden(event.x, event.y, 1, &hit))
                     contact.ignoreUp = mIgnoreMouseUp = true;
                 else if (gardenControl == OBJECT_TYPE_NEXT_GARDEN)
                 {
@@ -486,7 +486,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
                     mCursorObject->mCursorType != CURSOR_TYPE_NORMAL)
                     RefreshSeedPacketFromCursor(); // All cards and tools share this selection.
                 GridItem* pot = nullptr;
-                if (!selectsCard && !selectsShovel && !boardButton && Interactive(*this) && mApp->IsScaryPotterLevel() &&
+                if (!selectsCard && !selectsShovel && !boardButton && Interactive(*this) && Lawn::IsScaryPotterLevel() &&
                     mChallenge->mChallengeState != STATECHALLENGE_SCARY_POTTER_MALLETING &&
                     event.x >= LAWN_XMIN && event.y >= LAWN_YMIN)
                 {
@@ -507,7 +507,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
                     // Empty aquarium space feeds on a completed tap. A sun
                     // collected above is already absent from MouseHitTest.
                     HitResult hit;
-                    if (mApp->mGameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM &&
+                    if (Lawn::gameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM &&
                         !MouseHitTest(event.x, event.y, &hit))
                         contact.aquariumFeed = Interactive(*this);
                     else
@@ -589,13 +589,13 @@ void Board::TouchEnded(const Sexy::TouchEvent& event)
             {
                 // Releasing on a toolbar is selection only, never a tool use.
                 // A carried plant can still be put into the wheelbarrow by dragging.
-                if (mApp->mGameMode == GAMEMODE_LIMBO_ZEN_GARDEN &&
+                if (Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN &&
                     mCursorObject->mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE &&
                     tool == OBJECT_TYPE_WHEELBARROW)
                 {
                     HitResult hit{};
                     hit.mObjectType = OBJECT_TYPE_WHEELBARROW;
-                    mApp->mZenGarden->MouseDownZenGarden(event.x, event.y, 1, &hit);
+                    Lawn::zenGarden->MouseDownZenGarden(event.x, event.y, 1, &hit);
                 }
             }
             else if (IsPlantInCursor())
@@ -604,7 +604,7 @@ void Board::TouchEnded(const Sexy::TouchEvent& event)
                 // at commit. Other contacts or the mouse may have spent it since.
                 const int cost = GetCurrentPlantCost(mCursorObject->mType, mCursorObject->mImitaterType);
                 if (mCursorObject->mCursorType != CURSOR_TYPE_PLANT_FROM_BANK ||
-                    mApp->mEasyPlantingCheat || HasConveyorBeltSeedBank() || CanTakeSunMoney(cost))
+                    Lawn::easyPlantingCheat || HasConveyorBeltSeedBank() || CanTakeSunMoney(cost))
                 {
                     const auto seed = GetSeedTypeInCursor();
                     const auto [col, row] = PlantingPixelToGrid(event.x, event.y, seed);

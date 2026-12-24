@@ -56,6 +56,71 @@ public:
 	LevelStats() : mUnusedLawnMowers(0) {}
 };
 
+namespace Lawn
+{
+    extern TodFoley* soundSystem;
+    extern GameMode gameMode;
+    extern GameScenes gameScene;
+    extern bool easyPlantingCheat;
+    extern PoolEffect* poolEffect;
+    extern ZenGarden* zenGarden;
+    extern ReanimatorCache* reanimatorCache;
+    extern PlayerInfo* playerInfo;
+    extern std::uint64_t dancerClockNs;
+    extern Music* music;
+    extern BoardResult boardResult;
+    extern bool muteSoundsForCutscene;
+    bool IsAdventureMode();
+    bool IsSurvivalMode();
+    bool IsContinuousChallenge();
+    bool IsArtChallenge();
+    void PlayFoley(FoleyType theFoleyType);
+    void PlayFoleyPitch(FoleyType theFoleyType, float thePitch);
+    ChallengeDefinition& GetCurrentChallengeDef();
+    bool IsChallengeWithoutSeedBank();
+    bool IsShovelLevel();
+    bool IsWallnutBowlingLevel();
+    bool IsMiniBossLevel();
+    bool IsSlotMachineLevel();
+    bool IsLittleTroubleLevel();
+    bool IsStormyNightLevel();
+    bool IsFinalBossLevel();
+    bool IsBungeeBlitzLevel();
+    bool HasBeatenChallenge(GameMode theGameMode);
+    PottedPlant* GetPottedPlantByIndex(int thePottedPlantIndex);
+    bool IsSurvivalNormal(GameMode theGameMode);
+    bool IsSurvivalHard(GameMode theGameMode);
+    bool IsSurvivalEndless(GameMode theGameMode);
+    bool HasFinishedAdventure();
+    bool IsFirstTimeAdventureMode();
+    bool CanSpawnYetis();
+    bool IsScaryPotterLevel();
+    bool IsEndlessScaryPotter(GameMode theGameMode);
+    bool IsSquirrelLevel();
+    bool IsIZombieLevel();
+    bool IsWhackAZombieLevel();
+    bool IsPuzzleMode();
+    bool IsChallengeMode();
+    bool IsEndlessIZombie(GameMode theGameMode);
+    int GetCurrentChallengeIndex();
+}
+
+namespace Effects
+{
+    [[nodiscard]] ReanimationID NewReanimation(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
+    [[nodiscard]] Reanimation* NewReanimationPtr(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
+    TodParticleCluster* AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant = 0, ParticleOwner owner = ParticleOwner::Scene);
+    ParticleClusterID ParticleGetID(TodParticleCluster* theParticle);
+    TodParticleCluster* ParticleGet(ParticleClusterID theParticleID);
+    TodParticleCluster* ParticleTryToGet(ParticleClusterID theParticleID);
+    ReanimationID ReanimationGetID(Reanimation* theReanimation);
+    Reanimation* ReanimationGet(ReanimationID theReanimationID);
+    Reanimation* ReanimationTryToGet(ReanimationID theReanimationID);
+    void ReleaseOwnedReanimation(ReanimationID& id);
+    void RemoveReanimation(ReanimationID theReanimationID);
+    void RemoveParticle(ParticleClusterID theParticleID);
+}
+
 class LawnApp : public SexyApp
 {
 public:
@@ -67,30 +132,20 @@ public:
 	AwardScreen*					mAwardScreen;									//+0x778
 	CreditScreen*					mCreditScreen;									//+0x77C
 	ChallengeScreen*				mChallengeScreen;								//+0x780
-	TodFoley*						mSoundSystem;									//+0x784
 	ButtonList						mControlButtonList;								//+0x788
 	ImageList						mCreatedImageList;								//+0x794
 	bool							mTodCheatKeys;									//+0x7F5
-	GameMode						mGameMode;										//+0x7F8
-	GameScenes						mGameScene;										//+0x7FC
 	bool							mLoadingZombiesThreadCompleted;					//+0x800
 	bool							mFirstTimeGameSelector;							//+0x801
 	int								mGamesPlayed;									//+0x804
 	int								mMaxExecutions;									//+0x808
 	int								mMaxPlays;										//+0x80C
 	int								mMaxTime;										//+0x810
-	bool							mEasyPlantingCheat;								//+0x814
-	PoolEffect*						mPoolEffect;									//+0x818
-	ZenGarden*						mZenGarden;										//+0x81C
 	EffectSystem*					mEffectSystem;									//+0x820
-	ReanimatorCache*				mReanimatorCache;
 	bool            mCacheFramesPrebuilt = false;  // 缓存帧装载期预建（一次性）								//+0x824
 	ProfileMgr*						mProfileMgr;									//+0x828
-	PlayerInfo*						mPlayerInfo;									//+0x82C
 	LevelStats*						mLastLevelStats;								//+0x830
 	std::atomic<bool>			mCloseRequest;									//+0x834 in the 32-bit reference layout
-	std::uint64_t						mDancerClockNs;									//+0x838
-	Music*							mMusic;											//+0x83C
 	ReanimationID					mCrazyDaveReanimID;								//+0x840
 	CrazyDaveState					mCrazyDaveState;								//+0x844
     std::int64_t mDaveTimeNs = 0;
@@ -103,7 +158,6 @@ public:
 	intptr_t						mSessionID;										//+0x87C
 	int								mPlayTimeActiveSession;							//+0x880
 	int								mPlayTimeInactiveSession;						//+0x884
-	BoardResult						mBoardResult;									//+0x888
 	bool							mSawYeti;										//+0x88C
 	TypingCheck*					mKonamiCheck;									//+0x890
 	TypingCheck*					mMustacheCheck;									//+0x894
@@ -124,7 +178,6 @@ public:
 	bool							mSukhbirMode;									//+0x8BE
 	TrialType						mTrialType;										//+0x8C0
 	bool							mDebugTrialLocked;								//+0x8C4
-	bool							mMuteSoundsForCutscene;							//+0x8C5
 
 public:
 	LawnApp();
@@ -198,71 +251,31 @@ public:
 	virtual void					ButtonMouseMove(int theId, int theX, int theY);
 	virtual void					UpdateFrames();
 	virtual bool					UpdateApp();
-	/*inline*/ bool					IsAdventureMode();
-	/*inline*/ bool					IsSurvivalMode();
-	bool							IsContinuousChallenge();
-	/*inline*/ bool					IsArtChallenge();
 	bool							NeedPauseGame();
 	virtual void					ShowResourceError(bool doExit = false);
 	void							ToggleSlowMo();
 	void							ToggleFastMo();
-	void							PlayFoley(FoleyType theFoleyType);
-	void							PlayFoleyPitch(FoleyType theFoleyType, float thePitch);
 	void							PlaySample(int theSoundNum);
 	void							FastLoad(GameMode theGameMode);
 	static SexyString				GetStageString(int theLevel);
 	/*inline*/ void					KillChallengeScreen();
 	void							ShowChallengeScreen(ChallengePage thePage);
-	ChallengeDefinition&			GetCurrentChallengeDef();
 	void							CheckForGameEnd();
 	virtual void					CloseRequestAsync();
-	/*inline*/ bool					IsChallengeWithoutSeedBank();
 	AlmanacDialog*					DoAlmanacDialog(SeedType theSeedType = SeedType::SEED_NONE, ZombieType theZombieType = ZombieType::ZOMBIE_INVALID);
 	bool							KillAlmanacDialog();
 	int								GetSeedsAvailable();
-    // Both allocate unpublished animations. The ID form reports exhaustion; the pointer form requires a slot.
-    [[nodiscard]] ReanimationID NewReanimation(float x, float y, BoardDrawPlacement placement, ReanimationType type,
-        std::int64_t nowNs);
-    [[nodiscard]] Reanimation* NewReanimationPtr(float x, float y, BoardDrawPlacement placement, ReanimationType type,
-        std::int64_t nowNs);
-	TodParticleCluster*				AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant = 0,
-        ParticleOwner owner = ParticleOwner::Scene);
-	/*inline*/ ParticleClusterID		ParticleGetID(TodParticleCluster* theParticle);
-	/*inline*/ TodParticleCluster*	ParticleGet(ParticleClusterID theParticleID);
-	/*inline*/ TodParticleCluster*	ParticleTryToGet(ParticleClusterID theParticleID);
-	/*inline*/ ReanimationID		ReanimationGetID(Reanimation* theReanimation);
-	/*inline*/ Reanimation*			ReanimationGet(ReanimationID theReanimationID);
-	/*inline*/ Reanimation*			ReanimationTryToGet(ReanimationID theReanimationID);
-	void							ReleaseOwnedReanimation(ReanimationID& id);
-	void							RemoveReanimation(ReanimationID theReanimationID);
-	void							RemoveParticle(ParticleClusterID theParticleID);
 	StoreScreen*					ShowStoreScreen();
 	void							KillStoreScreen();
 	bool							HasSeedType(SeedType theSeedType);
 	/*inline*/ bool					SeedTypeAvailable(SeedType theSeedType);
 	/*inline*/ void					EndLevel();
 	inline bool						IsIceDemo() { return false; }
-	/*inline*/ bool					IsShovelLevel();
-	/*inline*/ bool					IsWallnutBowlingLevel();
-	/*inline*/ bool					IsMiniBossLevel();
-	/*inline*/ bool					IsSlotMachineLevel();
-	/*inline*/ bool					IsLittleTroubleLevel();
-	/*inline*/ bool					IsStormyNightLevel();
-	/*inline*/ bool					IsFinalBossLevel();
-	/*inline*/ bool					IsBungeeBlitzLevel();
 	static /*inline*/ SeedType		GetAwardSeedForLevel(int theLevel);
 	SexyString						GetCrazyDaveText(int theMessageIndex);
 	/*inline*/ bool					CanShowAlmanac();
 	/*inline*/ bool					IsNight();
 	/*inline*/ bool					CanShowStore();
-	/*inline*/ bool					HasBeatenChallenge(GameMode theGameMode);
-	PottedPlant*					GetPottedPlantByIndex(int thePottedPlantIndex);
-	static /*inline*/ bool			IsSurvivalNormal(GameMode theGameMode);
-	static /*inline*/ bool			IsSurvivalHard(GameMode theGameMode);
-	static /*inline*/ bool			IsSurvivalEndless(GameMode theGameMode);
-	/*inline*/ bool					HasFinishedAdventure();
-	/*inline*/ bool					IsFirstTimeAdventureMode();
-	/*inline*/ bool					CanSpawnYetis();
 	void							CrazyDaveEnter();
 	void							UpdateCrazyDave();
 	void							CrazyDaveTalkIndex(int theMessageIndex);
@@ -282,24 +295,15 @@ public:
 	/*inline*/ bool					EarnedGoldTrophy();
 	inline bool						IsExpired() { return false; }
 	inline bool						IsDRMConnected() { return false; }
-	/*inline*/ bool					IsScaryPotterLevel();
-	static /*inline*/ bool			IsEndlessScaryPotter(GameMode theGameMode);
-	/*inline*/ bool					IsSquirrelLevel();
-	/*inline*/ bool					IsIZombieLevel();
 	/*inline*/ bool					CanShowZenGarden();
 	static SexyString				GetMoneyString(int theAmount);
 	bool							AdvanceCrazyDaveText();
-	/*inline*/ bool					IsWhackAZombieLevel();
 	void							UpdatePlayTimeStats();
 	void							BetaAddFile(std::vector<std::string>& theUploadFileList, std::string theFileName, std::string theShortName);
 	bool							CanPauseNow();
-	/*inline*/ bool					IsPuzzleMode();
-	/*inline*/ bool					IsChallengeMode();
-	static /*inline*/ bool			IsEndlessIZombie(GameMode theGameMode);
 	void							CrazyDaveDoneHanding();
 	inline SexyString				GetCurrentLevelName() { return ("Unknown"); }
 	/*inline*/ int					TrophiesNeedForGoldSunflower();
-	/*inline*/ int					GetCurrentChallengeIndex();
 	void							LoadGroup(const ResourceGroupId theGroup, int theGroupAveMsToLoad);
 //	void							TraceLoadGroup(const ResourceGroupId theGroup, int theGroupTime, int theTotalGroupWeigth, int theTaskWeight);
 	void							CrazyDaveStopSound();

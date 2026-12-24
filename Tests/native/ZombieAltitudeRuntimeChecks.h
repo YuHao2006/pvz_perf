@@ -68,7 +68,7 @@ inline void Initialize(Zombie& zombie, LawnApp& app, Board& board, Path path)
     zombie.mVelZ = 2.375f;
     zombie.mAltitude = 10000.123f;
     zombie.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-    app.mGameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
+    Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     switch (path)
     {
     case Path::BungeeDown:
@@ -84,7 +84,7 @@ inline void Initialize(Zombie& zombie, LawnApp& app, Board& board, Path path)
     case Path::CombinedFlyer:
         zombie.mZombieType = ZombieType::ZOMBIE_BALLOON;
         zombie.mZombiePhase = ZombiePhase::PHASE_BALLOON_WALKING;
-        app.mGameMode = GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY;
+        Lawn::gameMode = GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY;
         if (path == Path::CombinedFlyer) zombie.mZombieHeight = ZombieHeight::HEIGHT_FALLING;
         break;
     case Path::SnorkelOut:
@@ -156,7 +156,7 @@ inline void Check(LawnApp& app, Board& board)
     const auto oldTime = board.mLevelTimeNs;
     struct RestoreClock { Board& board; std::uint64_t time; ~RestoreClock(){board.mLevelTimeNs=time;scheduleBoard=nullptr;} } restoreClock{board,oldTime};
     scheduleBoard=&board;
-    const auto oldMode = app.mGameMode;
+    const auto oldMode = Lawn::gameMode;
     const auto oldDelta = Sexy::gUpdateIntervalNs;
     const auto oldTicks = Sexy::gUpdateTicks;
     std::vector<GridItem*> ladders;
@@ -170,7 +170,7 @@ inline void Check(LawnApp& app, Board& board)
         std::vector<GridItem*>& ladders;
         ~Restore()
         {
-            app.mGameMode = mode;
+            Lawn::gameMode = mode;
             Sexy::gUpdateIntervalNs = delta;
             Sexy::gUpdateTicks = ticks;
             for (auto* ladder : ladders) board.FreeGridItem(BoardState::gridItems.IndexOf(ladder));

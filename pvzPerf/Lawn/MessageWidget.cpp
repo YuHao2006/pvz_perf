@@ -106,7 +106,7 @@ void MessageWidget::ClearReanim()
 {
 	if (mTextReanimID != REANIMATIONID_NULL)
 	{
-		mApp->RemoveReanimation(mTextReanimID);
+		Effects::RemoveReanimation(mTextReanimID);
 		mTextReanimID = REANIMATIONID_NULL;
 	}
 	mReanimType = REANIM_NONE;
@@ -221,14 +221,14 @@ void MessageWidget::StartWaveAnimation()
 		return;
 
 	mSlideDurationNs = 1'000'000'000LL + std::int64_t(length) * 10'000'000LL;
-	const auto id = mApp->NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(),
+	const auto id = Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(),
 		REANIM_TEXT_FADE_ON, static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs));
 	if (id == REANIMATIONID_INVALID)
 		return; // Draw the whole message as plain text when the pool is full.
 
 	mTextReanimID = id;
 	mReanimType = REANIM_TEXT_FADE_ON;
-	mApp->ReanimationGet(id)->PlayReanim(ReanimActions::TextFadeOn::anim_enter, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 60.0f);
+	Effects::ReanimationGet(id)->PlayReanim(ReanimActions::TextFadeOn::anim_enter, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 60.0f);
 }
 
 //0x4594B0
@@ -252,7 +252,7 @@ void MessageWidget::Update(std::int64_t nowNs)
 
 	if (mTextReanimID == REANIMATIONID_NULL)
 		return;
-	auto* animation = mApp->ReanimationTryToGet(mTextReanimID);
+	auto* animation = Effects::ReanimationTryToGet(mTextReanimID);
 	if (!animation)
 	{
 		ClearReanim();
@@ -276,7 +276,7 @@ void MessageWidget::Update(std::int64_t nowNs)
 //0x459710
 void MessageWidget::DrawReanimatedText(Graphics* g, _Font* font, const Color& color, float posY, std::int64_t remainingNs)
 {
-	auto* animation = mApp->ReanimationTryToGet(mTextReanimID);
+	auto* animation = Effects::ReanimationTryToGet(mTextReanimID);
 	if (!animation)
 		return;
 
@@ -471,7 +471,7 @@ void MessageWidget::Draw(Graphics* g)
 		if (mMessageStyle == MessageStyle::MESSAGE_STYLE_HOUSE_NAME)
 		{
 			SexyString aSubStr;
-			if (mApp->IsSurvivalMode() && mApp->mBoard->mChallenge->mSurvivalStage > 0)
+			if (Lawn::IsSurvivalMode() && mApp->mBoard->mChallenge->mSurvivalStage > 0)
 			{
 				int aFlags = mApp->mBoard->GetNumWavesPerSurvivalStage() * mApp->mBoard->mChallenge->mSurvivalStage / mApp->mBoard->GetNumWavesPerFlag();
 				SexyString aFlagStr = mApp->Pluralize(aFlags, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());

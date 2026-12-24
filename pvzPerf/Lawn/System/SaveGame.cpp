@@ -188,7 +188,7 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
         for (auto id : board.mCutScene->mVisualParticleIDs)
             if (auto* particle = particles.FindCluster(id))
                 samples[particle->mSlot] = visual;
-    if (board.mPoolIntroVisual && board.mApp->mGameScene == SCENE_LEVEL_INTRO &&
+    if (board.mPoolIntroVisual && Lawn::gameScene == SCENE_LEVEL_INTRO &&
         !board.mCutScene->IsSurvivalRepick())
         if (auto* particle = particles.FindCluster(board.mPoolSparklyParticleID))
             samples[particle->mSlot] = visual;
@@ -1221,7 +1221,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 		SyncDat64Object(theContext, *theBoard->mAdvice);
 		SyncDat64Object(theContext, *theBoard->mSeedBank);
 		SyncDat64Object(theContext, *theBoard->mChallenge);
-		SyncDat64Object(theContext, *theBoard->mApp->mMusic);
+		SyncDat64Object(theContext, *Lawn::music);
 
 		std::uint64_t anEndMarker = LevelSaveFormat::DAT64_END_MARKER;
 		theContext.SyncBytes(&anEndMarker, sizeof(anEndMarker));
@@ -1328,9 +1328,9 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	SaveClockProjection::Bind(*theBoard->mSeedBank);
 	theBoard->mChallenge->mApp = theBoard->mApp;
 	theBoard->mChallenge->mBoard = theBoard;
-	theBoard->mApp->mMusic->mApp = theBoard->mApp;
-	theBoard->mApp->mMusic->mMusicInterface = theBoard->mApp->mMusicInterface;
-	SaveClockProjection::Bind(*theBoard->mApp->mMusic);
+	Lawn::music->mApp = theBoard->mApp;
+	Lawn::music->mMusicInterface = theBoard->mApp->mMusicInterface;
+	SaveClockProjection::Bind(*Lawn::music);
 	if (!rebaseAnimations || theBoard->mLevelTimeNs > std::uint64_t(INT64_MAX))
 		return; // A failed partial read must still leave owner pointers repaired.
 	auto& aHolder = *theBoard->mApp->mEffectSystem->mReanimationHolder;
@@ -1590,7 +1590,7 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
 	// 路径（Continue 继承局不经 StartPlaying），棋盘相关新加载图必须
 	// 在此排干+清扫到位，不允许首绘在绘制路径上传。
 	TodWarmDrainAll();
-	theBoard->mApp->mGameScene = GameScenes::SCENE_PLAYING;
+	Lawn::gameScene = GameScenes::SCENE_PLAYING;
 	return true;
 }
 

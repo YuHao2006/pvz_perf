@@ -48,15 +48,15 @@ class SelectorModalSession
     bool mStarting;
     bool SameSession() const
     {
-        return !mApp.mShutdown && !mApp.mCloseRequest && mApp.mGameScene == SCENE_MENU &&
-            mApp.mPlayerInfo == mPlayer && mPlayer && mPlayer->mId == mPlayerId &&
+        return !mApp.mShutdown && !mApp.mCloseRequest && Lawn::gameScene == SCENE_MENU &&
+            Lawn::playerInfo == mPlayer && mPlayer && mPlayer->mId == mPlayerId &&
             mPlayer->mUseSeq == mPlayerUseSeq && mApp.mBoard == mBoard &&
             mApp.mBoardRevision == mBoardRevision && mSelector.mProfileRevision == mProfileRevision &&
             mSelector.mStartingGame == mStarting;
     }
 public:
     explicit SelectorModalSession(GameSelector& selector)
-        : mCaller(selector), mSelector(selector), mApp(*selector.mApp), mPlayer(mApp.mPlayerInfo),
+        : mCaller(selector), mSelector(selector), mApp(*selector.mApp), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0),
           mBoard(mApp.mBoard), mBoardRevision(mApp.mBoardRevision),
           mProfileRevision(selector.mProfileRevision), mStarting(selector.mStartingGame) {}
@@ -335,7 +335,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mAlmanacButton->mClip = false; // @Patoke: not in original but fixes stuff
 	mAlmanacButton->mMouseVisible = false;
 
-	mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+	Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
 
 	mStartingGame = false;
 	mStartGameEndNs = 0;
@@ -346,10 +346,10 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mTrophyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mShowStartButton = false;
 
-	Reanimation* aSelectorReanim = mApp->NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	Reanimation* aSelectorReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_open, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 30.0f);
 	aSelectorReanim->ApplyLook(ReanimLook::Selector);
-	mSelectorReanimID = mApp->ReanimationGetID(aSelectorReanim);
+	mSelectorReanimID = Effects::ReanimationGetID(aSelectorReanim);
 	aSelectorReanim->mReanimationHolder->InsertIndependent(mSelectorReanimID);
 	mSelectorState = SelectorAnimState::SELECTOR_OPEN;
 	constexpr auto sign = ReanimActions::SelectorScreen::anim_sign;
@@ -357,12 +357,12 @@ GameSelector::GameSelector(LawnApp* theApp)
 
 	for (int i = 0; i < 6; i++)
 	{
-		Reanimation* aCloudReanim = mApp->NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		Reanimation* aCloudReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 		static constexpr ReanimAction aCloudLayers[] = {
 			ReanimActions::SelectorScreen::anim_cloud1, ReanimActions::SelectorScreen::anim_cloud2, ReanimActions::SelectorScreen::anim_cloud4,
 			ReanimActions::SelectorScreen::anim_cloud5, ReanimActions::SelectorScreen::anim_cloud6, ReanimActions::SelectorScreen::anim_cloud7};
 		aCloudReanim->PlayReanim(aCloudLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
-		mCloudReanimID[i] = mApp->ReanimationGetID(aCloudReanim);
+		mCloudReanimID[i] = Effects::ReanimationGetID(aCloudReanim);
 		aCloudReanim->mReanimationHolder->InsertIndependent(mCloudReanimID[i]);
 		const int start = RandRangeInt(-6000, 2000);
 		mCloudCounter[i].Arm(mWidgetTimeNs, start);
@@ -378,21 +378,21 @@ GameSelector::GameSelector(LawnApp* theApp)
 
 	for (int i = 0; i < 3; i++)
 	{
-		Reanimation* aFlowerReanim = mApp->NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		Reanimation* aFlowerReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 		static constexpr ReanimAction aFlowerLayers[] = {
 			ReanimActions::SelectorScreen::anim_flower1, ReanimActions::SelectorScreen::anim_flower2, ReanimActions::SelectorScreen::anim_flower3};
 		aFlowerReanim->PlayReanim(aFlowerLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
 		aFlowerReanim->ApplyRate(0.0f);
 		if (!aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, 4))
 			continue;
-		mFlowerReanimID[i] = mApp->ReanimationGetID(aFlowerReanim);
+		mFlowerReanimID[i] = Effects::ReanimationGetID(aFlowerReanim);
 		aFlowerReanim->mReanimationHolder->InsertIndependent(mFlowerReanimID[i]);
 	}
 
-	Reanimation* aLeafReanim = mApp->NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	Reanimation* aLeafReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	aLeafReanim->PlayReanim(ReanimActions::SelectorScreen::anim_grass, ReanimLoopType::REANIM_LOOP, 0ms, 6.0f);
 	aLeafReanim->ApplyRate(0.0f);
-	mLeafReanimID = mApp->ReanimationGetID(aLeafReanim);
+	mLeafReanimID = Effects::ReanimationGetID(aLeafReanim);
 	aLeafReanim->mReanimationHolder->InsertIndependent(mLeafReanimID);
 	mLeafCounter.Arm(mWidgetTimeNs, 50);
 
@@ -481,7 +481,7 @@ void GameSelector::SyncButtons()
 	mStoreButton->mDisabled = !aStoreOpen;
 	mStoreButton->mVisible = aStoreOpen;
 
-	Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
+	Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
 	if (aAlmanacAvailable)
 	{
 		aSelectorReanim->ApplyLook(ReanimLook::KeyShadow);
@@ -570,8 +570,8 @@ void GameSelector::SyncButtons()
 void GameSelector::AddTrophySparkle()
 {
 	TOD_ASSERT(mTrophyParticleID == PARTICLECLUSTERID_NULL);
-	TodParticleCluster* aTrophyParticle = mApp->AddTodParticle(85.0f, 380.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_TROPHY_SPARKLE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-	mTrophyParticleID = mApp->ParticleGetID(aTrophyParticle);
+	TodParticleCluster* aTrophyParticle = Effects::AddTodParticle(85.0f, 380.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_TROPHY_SPARKLE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	mTrophyParticleID = Effects::ParticleGetID(aTrophyParticle);
 }
 
 //0x44A320
@@ -593,7 +593,7 @@ void GameSelector::SyncProfile(bool theShowLoading)
 		mLoading = false;
 	}
 
-	TodParticleCluster* aTrophyParticle = mApp->ParticleTryToGet(mTrophyParticleID);
+	TodParticleCluster* aTrophyParticle = Effects::ParticleTryToGet(mTrophyParticleID);
 	if (aTrophyParticle)
 	{
 		aTrophyParticle->ParticleClusterDie();
@@ -601,18 +601,18 @@ void GameSelector::SyncProfile(bool theShowLoading)
 	}
 
 	mLevel = 1;
-	if (mApp->mPlayerInfo)
-		mLevel = mApp->mPlayerInfo->mLevel;
+	if (Lawn::playerInfo)
+		mLevel = Lawn::playerInfo->mLevel;
 	mShowStartButton = true;
 	mMinigamesLocked = true;
 	mPuzzleLocked = true;
 	mSurvivalLocked = true;
-	if (mApp->mPlayerInfo && !mApp->IsIceDemo())
+	if (Lawn::playerInfo && !mApp->IsIceDemo())
 	{
 		if (mLevel >= 2)
 			mShowStartButton = false;
 
-		if (mApp->HasFinishedAdventure())
+		if (Lawn::HasFinishedAdventure())
 		{
 			mMinigamesLocked = false;
 			mSurvivalLocked = false;
@@ -620,11 +620,11 @@ void GameSelector::SyncProfile(bool theShowLoading)
 			mShowStartButton = false;
 		}
 
-		if (mApp->mPlayerInfo->mHasUnlockedMinigames)
+		if (Lawn::playerInfo->mHasUnlockedMinigames)
 			mMinigamesLocked = false;
-		if (mApp->mPlayerInfo->mHasUnlockedPuzzleMode)
+		if (Lawn::playerInfo->mHasUnlockedPuzzleMode)
 			mPuzzleLocked = false;
-		if (mApp->mPlayerInfo->mHasUnlockedSurvivalMode)
+		if (Lawn::playerInfo->mHasUnlockedSurvivalMode)
 			mSurvivalLocked = false;
 
 		if (mApp->IsTrialStageLocked())
@@ -638,7 +638,7 @@ void GameSelector::SyncProfile(bool theShowLoading)
 	if (mApp->mUnlockAllLevels)
 		mMinigamesLocked = mPuzzleLocked = mSurvivalLocked = false;
 
-	if (mApp->HasFinishedAdventure() && !mApp->IsTrialStageLocked())
+	if (Lawn::HasFinishedAdventure() && !mApp->IsTrialStageLocked())
 		mHasTrophy = true;
 	else
 		mHasTrophy = false;
@@ -662,9 +662,9 @@ void GameSelector::Draw(Graphics* g)
     sky.TranslateF(-mX - mDrawOffsetX, 0);
     sky.ClipRect(-int(SELECTOR_LEFT_ART_EXTENSION), 0,
         BOARD_WIDTH + int(SELECTOR_LEFT_ART_EXTENSION * 2), BOARD_HEIGHT);
-    mApp->ReanimationGet(mSelectorReanimID)->DrawRanges(&sky, ReanimRanges::SelectorScreen::Sky);
+    Effects::ReanimationGet(mSelectorReanimID)->DrawRanges(&sky, ReanimRanges::SelectorScreen::Sky);
     for (auto cloud : mCloudReanimID)
-        mApp->ReanimationGet(cloud)->Draw(&sky);
+        Effects::ReanimationGet(cloud)->Draw(&sky);
 
 
     Graphics menu(*g);
@@ -675,7 +675,7 @@ void GameSelector::Draw(Graphics* g)
     if (menu.mClipRect.mWidth <= 0 || menu.mClipRect.mHeight <= 0)
         return;
     g = &menu;
-    Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
+    Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
 	// The original 1073 does not paint a black backdrop here. At rest the page
 	// artwork fully covers the viewport, so the fill only exposes black through
 	// any hole; it was only masking slide ghosting in earlier port builds.
@@ -719,10 +719,10 @@ void GameSelector::Draw(Graphics* g)
 		);
 	}
 
-	if (mApp->mPlayerInfo && mApp->mPlayerInfo->mName.size() &&
+	if (Lawn::playerInfo && Lawn::playerInfo->mName.size() &&
 		mSelectorState != SelectorAnimState::SELECTOR_OPEN && mSelectorState != SelectorAnimState::SELECTOR_NEW_USER)
 	{
-		SexyString aWelcomeStr = mApp->mPlayerInfo->mName + ('!');
+		SexyString aWelcomeStr = Lawn::playerInfo->mName + ('!');
 
 		int aSignIdx = ReanimTracks::SelectorScreen::woodsign1;
 		SexyTransform2D aOverlayMatrix;
@@ -751,7 +751,7 @@ void GameSelector::DrawOverlay(Graphics* g)
     if (menu.mClipRect.mWidth <= 0 || menu.mClipRect.mHeight <= 0)
         return;
     g = &menu;
-	if (mApp->mPlayerInfo == nullptr)
+	if (Lawn::playerInfo == nullptr)
 		return;
 
 	if (!mApp->IsIceDemo() && !mShowStartButton)
@@ -768,7 +768,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 			aOffsetY = 0;
 		}
 
-		Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
+		Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
 		int aRightIdx = ReanimTracks::SelectorScreen::SelectorScreen_BG_Right;
 		ReanimatorTransform aTransform;
 		aSelectorReanim->GetCurrentTransform(aRightIdx, &aTransform);
@@ -779,7 +779,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 
 		int aStage = ClampInt((mLevel - 1) / 10 + 1, 1, 6);  // 大关
 		int aSub = mLevel - (aStage - 1) * 10;  // 小关
-		if (mApp->IsTrialStageLocked() && (mLevel >= 25 || mApp->HasFinishedAdventure()))
+		if (mApp->IsTrialStageLocked() && (mLevel >= 25 || Lawn::HasFinishedAdventure()))
 		{
 			aStage = 3;
 			aSub = 4;
@@ -816,7 +816,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 		g->mColorizeImages = false;
 	}
 
-	if (mZenGardenButton->mVisible && mApp->mZenGarden->PlantsNeedWater())
+	if (mZenGardenButton->mVisible && Lawn::zenGarden->PlantsNeedWater())
 	{
 		// The button is positioned in selector coordinates. Draw in overlay coordinates.
 		const int aButtonX = mZenGardenButton->mX - mOverlayWidget->mX;
@@ -825,7 +825,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 		g->DrawImage(Sexy::IMAGE_WATERDROP, aButtonX + 123, aButtonY + 45);
 	}
 
-	Reanimation* aHandReanim = mApp->ReanimationTryToGet(mHandReanimID);
+	Reanimation* aHandReanim = Effects::ReanimationTryToGet(mHandReanimID);
 	if (aHandReanim)
 	{
 		g->SetClipRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT - 40);
@@ -834,13 +834,13 @@ void GameSelector::DrawOverlay(Graphics* g)
 	}
 
     // Leaves share the selector overlay's frame, including its page slide.
-	Reanimation* aLeafReanim = mApp->ReanimationTryToGet(mLeafReanimID);
+	Reanimation* aLeafReanim = Effects::ReanimationTryToGet(mLeafReanimID);
 	if (aLeafReanim)
 	{
 		aLeafReanim->Draw(g);
 	}
 	for (int i = 0; i < 3; i++)
-		mApp->ReanimationGet(mFlowerReanimID[i])->Draw(g);
+		Effects::ReanimationGet(mFlowerReanimID[i])->Draw(g);
 
 	if (mApp->mBetaValidate)
 	{
@@ -854,7 +854,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 	}
 
 	// @Minerscale: Trophy needs to draw in the DrawOverlay
-	Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
+	Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
 
 	int aLeftIdx = ReanimTracks::SelectorScreen::SelectorScreen_BG_Left;
 	ReanimatorTransform aTransformLeft;
@@ -868,7 +868,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 		else
 			TodDrawImageRectF(g, Sexy::IMAGE_SUNFLOWER_TROPHY, aTransformLeft.mTransX + 12.f, aTransformLeft.mTransY + 345.f, Rect(0, 0, 157, 269));
 		
-		TodParticleCluster* aTrophyParticle = mApp->ParticleTryToGet(mTrophyParticleID);
+		TodParticleCluster* aTrophyParticle = Effects::ParticleTryToGet(mTrophyParticleID);
 		if (aTrophyParticle)
 			aTrophyParticle->Draw(g, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	}
@@ -887,7 +887,7 @@ void GameSelector::TouchBegan(const TouchEvent& event)
 
 void GameSelector::UpdateTooltip()
 {
-	if (!mApp->HasFinishedAdventure() || mApp->GetDialog(Dialogs::DIALOG_MESSAGE))
+	if (!Lawn::HasFinishedAdventure() || mApp->GetDialog(Dialogs::DIALOG_MESSAGE))
 	{
 		mToolTip->Hide();
 		return;
@@ -904,7 +904,7 @@ void GameSelector::UpdateTooltip()
 		{
 			if (mApp->EarnedGoldTrophy())
 			{
-				mToolTip->Show(LawnApp::Pluralize(mApp->mPlayerInfo->mFinishedAdventure, gStr.GOLD_SUNFLOWER_TOOLTIP.c_str(), gStr.GOLD_SUNFLOWER_TOOLTIP_PLURAL.c_str()));
+				mToolTip->Show(LawnApp::Pluralize(Lawn::playerInfo->mFinishedAdventure, gStr.GOLD_SUNFLOWER_TOOLTIP.c_str(), gStr.GOLD_SUNFLOWER_TOOLTIP_PLURAL.c_str()));
 				mToolTip->mX = 32;
 				mToolTip->mY = 510;
 			}
@@ -941,9 +941,9 @@ void GameSelector::Update()
         }
 	}
 
-	mApp->mZenGarden->UpdatePlantNeeds();
+	Lawn::zenGarden->UpdatePlantNeeds();
 
-	TodParticleCluster* aParticle = mApp->ParticleTryToGet(mTrophyParticleID);
+	TodParticleCluster* aParticle = Effects::ParticleTryToGet(mTrophyParticleID);
 	const auto visualNow = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
 	if (aParticle && aParticle->Update(Sexy::gUpdateIntervalNs, visualNow,
 		visualNow - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)))
@@ -966,12 +966,12 @@ void GameSelector::Update()
 				mApp->PreNewGame(GameMode::GAMEMODE_LIMBO_ICE, false);
 				return;
 			}
-			if (mApp->IsFirstTimeAdventureMode() && mLevel == 1 && !mApp->SaveFileExists())
+			if (Lawn::IsFirstTimeAdventureMode() && mLevel == 1 && !mApp->SaveFileExists())
 			{
 				mApp->PreNewGame(GameMode::GAMEMODE_INTRO, false);
 				return;
 			}
-			if (mApp->mPlayerInfo->mNeedsMagicTacoReward && mLevel == 35)
+			if (Lawn::playerInfo->mNeedsMagicTacoReward && mLevel == 35)
 			{
 				StoreScreen* aStore = mApp->ShowStoreScreen();
 				aStore->SetupForIntro(601);
@@ -988,7 +988,7 @@ void GameSelector::Update()
 			if (ShouldDoZenTuturialBeforeAdventure())
 			{
 				mApp->PreNewGame(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN, false);
-				mApp->mZenGarden->SetupForZenTutorial();
+				Lawn::zenGarden->SetupForZenTutorial();
 				return;
 			}
 			mApp->PreNewGame(GameMode::GAMEMODE_ADVENTURE, true);
@@ -1002,7 +1002,7 @@ void GameSelector::Update()
 			mApp->PlaySample(Sexy::SOUND_EVILLAUGH);
 	}
 
-	Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
+	Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
 	switch (mSelectorState)
 	{
 	case SelectorAnimState::SELECTOR_OPEN:
@@ -1033,7 +1033,7 @@ void GameSelector::Update()
 			mChangeUserButton->mMouseVisible = true;
 			mAchievementsButton->mMouseVisible = true;
 
-			if (mApp->mPlayerInfo == nullptr)
+			if (Lawn::playerInfo == nullptr)
 			{
 				mApp->DoCreateUserDialog();
 				if (gIsPartnerBuild)
@@ -1050,10 +1050,10 @@ void GameSelector::Update()
 			if (mHasTrophy)
 				AddTrophySparkle();
 
-			if (mApp->mPlayerInfo && mApp->mPlayerInfo->mNeedsMessageOnGameSelector && !mWaitingDialog)
+			if (Lawn::playerInfo && Lawn::playerInfo->mNeedsMessageOnGameSelector && !mWaitingDialog)
 			{
 				SelectorModalSession aSession(*this);
-				mApp->mPlayerInfo->mNeedsMessageOnGameSelector = 0;
+				Lawn::playerInfo->mNeedsMessageOnGameSelector = 0;
 				mApp->WriteCurrentUserConfig();
 				SelectorMessageBox(
 					Dialogs::DIALOG_MESSAGE, 
@@ -1085,7 +1085,7 @@ void GameSelector::Update()
 
 	for (int i = 0; i < 6; i++)
 	{
-		Reanimation* aCloudReanim = mApp->ReanimationGet(mCloudReanimID[i]);
+		Reanimation* aCloudReanim = Effects::ReanimationGet(mCloudReanimID[i]);
 		if (mCloudCounter[i].mEndNs > 0)
 		{
 			if (mCloudCounter[i].Due(mWidgetTimeNs))
@@ -1101,14 +1101,14 @@ void GameSelector::Update()
 	}
 	if (aSelectorReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
 	{
-		mApp->ReleaseOwnedReanimation(mSelectorReanimID);
+		Effects::ReleaseOwnedReanimation(mSelectorReanimID);
 		return;
 	}
 
-	Reanimation* aLeafReanim = mApp->ReanimationGet(mLeafReanimID);
+	Reanimation* aLeafReanim = Effects::ReanimationGet(mLeafReanimID);
 	if (aLeafReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
 	{
-		mApp->ReleaseOwnedReanimation(mLeafReanimID);
+		Effects::ReleaseOwnedReanimation(mLeafReanimID);
 		return;
 	}
 	int aLeafTrackIndex = ReanimTracks::SelectorScreen::SelectorScreen_BG_Right;
@@ -1124,11 +1124,11 @@ void GameSelector::Update()
 	}
 
 	for (int i = 0; i < 6; i++)
-		if (mApp->ReanimationGet(mCloudReanimID[i])->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
-			mApp->ReleaseOwnedReanimation(mCloudReanimID[i]);
-	Reanimation* aHandReanim = mApp->ReanimationTryToGet(mHandReanimID);
+		if (Effects::ReanimationGet(mCloudReanimID[i])->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+			Effects::ReleaseOwnedReanimation(mCloudReanimID[i]);
+	Reanimation* aHandReanim = Effects::ReanimationTryToGet(mHandReanimID);
 	if (aHandReanim && aHandReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
-		mApp->ReleaseOwnedReanimation(mHandReanimID);
+		Effects::ReleaseOwnedReanimation(mHandReanimID);
 
 	TrackButton(mAdventureButton, mShowStartButton ? ReanimTracks::SelectorScreen::SelectorScreen_StartAdventure_button : ReanimTracks::SelectorScreen::SelectorScreen_Adventure_button, SELECTOR_MAIN_PAGE_X, 0.0f);
 	TrackButton(mMinigameButton, ReanimTracks::SelectorScreen::SelectorScreen_Survival_button, SELECTOR_MAIN_PAGE_X, 0.0f);
@@ -1151,7 +1151,7 @@ void GameSelector::Update()
 // GOTY @Patoke: 0x44EA40
 void GameSelector::TrackButton(DialogButton* theButton, int aTrackIndex, float theOffsetX, float theOffsetY)
 {
-	Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
+	Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
 	ReanimatorTransform aTransform;
 	aSelectorReanim->GetCurrentTransform(aTrackIndex, &aTransform);
 	
@@ -1191,19 +1191,19 @@ void GameSelector::KeyDown(KeyCode theKey)
 {
 	if (mApp->mKonamiCheck->Check(theKey))
 	{
-		mApp->PlayFoley(FoleyType::FOLEY_DROP);
+		Lawn::PlayFoley(FoleyType::FOLEY_DROP);
 		return;
 	}
 	if (mApp->mMustacheCheck->Check(theKey) || mApp->mMoustacheCheck->Check(theKey))
 	{
-		mApp->PlayFoley(FoleyType::FOLEY_POLEVAULT);
+		Lawn::PlayFoley(FoleyType::FOLEY_POLEVAULT);
 		mApp->mMustacheMode = !mApp->mMustacheMode;
 		ReportAchievement::GiveAchievement(mApp, MustacheMode, false);
 		return;
 	}
 	if (mApp->mSuperMowerCheck->Check(theKey) || mApp->mSuperMowerCheck2->Check(theKey))
 	{
-		mApp->PlayFoley(FoleyType::FOLEY_ZAMBONI);
+		Lawn::PlayFoley(FoleyType::FOLEY_ZAMBONI);
 		mApp->mSuperMowerMode = !mApp->mSuperMowerMode;
 		return;
 	}
@@ -1217,7 +1217,7 @@ void GameSelector::KeyDown(KeyCode theKey)
 	{
 		if (mApp->CanDoPinataMode())
 		{
-			mApp->PlayFoley(FoleyType::FOLEY_JUICY);
+			Lawn::PlayFoley(FoleyType::FOLEY_JUICY);
 			mApp->mPinataMode = !mApp->mPinataMode;
 			return;
 		}
@@ -1231,7 +1231,7 @@ void GameSelector::KeyDown(KeyCode theKey)
 	{
 		if (mApp->CanDoDanceMode())
 		{
-			mApp->PlayFoley(FoleyType::FOLEY_DANCER);
+			Lawn::PlayFoley(FoleyType::FOLEY_DANCER);
 			mApp->mDanceMode = !mApp->mDanceMode;
 			return;
 		}
@@ -1270,16 +1270,16 @@ void GameSelector::KeyChar(char theChar)
 	if (mStartingGame)
 		return;
 
-	if ((gIsPartnerBuild || mApp->mDebugKeysEnabled) && theChar == 'u' && mApp->mPlayerInfo)
+	if ((gIsPartnerBuild || mApp->mDebugKeysEnabled) && theChar == 'u' && Lawn::playerInfo)
 	{
 		TodTraceAndLog(("Selector cheat key '%c'"), theChar);
 
-		mApp->mPlayerInfo->mFinishedAdventure = 2;
-		mApp->mPlayerInfo->AddCoins(50000);
-		mApp->mPlayerInfo->mHasUsedCheatKeys = true;
-		mApp->mPlayerInfo->mHasUnlockedMinigames = true;
-		mApp->mPlayerInfo->mHasUnlockedPuzzleMode = true;
-		mApp->mPlayerInfo->mHasUnlockedSurvivalMode = true;
+		Lawn::playerInfo->mFinishedAdventure = 2;
+		Lawn::playerInfo->AddCoins(50000);
+		Lawn::playerInfo->mHasUsedCheatKeys = true;
+		Lawn::playerInfo->mHasUnlockedMinigames = true;
+		Lawn::playerInfo->mHasUnlockedPuzzleMode = true;
+		Lawn::playerInfo->mHasUnlockedSurvivalMode = true;
 
 		// 1073 原式 records[i-1]=20（i=1..100）在 v1 下=槽位 mode-1 全刷；v13
 		// 直下标后槽位=枚举值本身，且死槽（>TREE 的 73..99）必须保持零——
@@ -1287,10 +1287,10 @@ void GameSelector::KeyChar(char theChar)
 		for (int i = 1; i <= (int)GameMode::GAMEMODE_TREE_OF_WISDOM; i++)
 			if (i != (int)GameMode::GAMEMODE_TREE_OF_WISDOM && i != (int)GameMode::GAMEMODE_SCARY_POTTER_ENDLESS &&
 				i != (int)GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS && i != (int)GameMode::GAMEMODE_SURVIVAL_ENDLESS_STAGE_3)
-				mApp->mPlayerInfo->mChallengeRecords[i] = 20;
+				Lawn::playerInfo->mChallengeRecords[i] = 20;
 		SyncProfile(true);
 
-		mApp->EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, mApp->mPlayerInfo->mId));
+		mApp->EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, Lawn::playerInfo->mId));
 	}
 
 	if (mApp->mDebugKeysEnabled)
@@ -1314,11 +1314,11 @@ void GameSelector::MouseDown(int x, int y, int theClickCount)
 	(void)theClickCount;
 	for (int i = 0; i < 3; i++)
 	{
-		Reanimation* aFlowerReanim = mApp->ReanimationGet(mFlowerReanimID[i]);
+		Reanimation* aFlowerReanim = Effects::ReanimationGet(mFlowerReanimID[i]);
 		if (aFlowerReanim->mAnimRate <= 0.0f && Distance2D(x, y, gFlowerCenter[i][0], gFlowerCenter[i][1]) < 20.0f)
 		{
 			aFlowerReanim->ApplyRate(24.0f);
-			mApp->PlayFoley(FoleyType::FOLEY_LIMBS_POP);
+			Lawn::PlayFoley(FoleyType::FOLEY_LIMBS_POP);
 		}
 	}
 
@@ -1335,7 +1335,7 @@ void GameSelector::ButtonMouseEnter(int theId)
 		(theId == GameSelector::GameSelector_Survival && mSurvivalLocked))
 		return;
 
-	mApp->PlayFoley(FoleyType::FOLEY_BLEEP);
+	Lawn::PlayFoley(FoleyType::FOLEY_BLEEP);
 }
 
 //0x44C540
@@ -1359,7 +1359,7 @@ void GameSelector::ClickedAdventure()
     SelectorModalSession aSession(*this);
     if (!aSession.IsCurrent())
         return;
-	if (mApp->IsTrialStageLocked() && (mLevel >= 25 || mApp->HasFinishedAdventure()))
+	if (mApp->IsTrialStageLocked() && (mLevel >= 25 || Lawn::HasFinishedAdventure()))
 	{
 		if (SelectorMessageBox(
 			Dialogs::DIALOG_MESSAGE,
@@ -1370,12 +1370,12 @@ void GameSelector::ClickedAdventure()
 			Dialog::BUTTONS_YES_NO) != Dialog::ID_YES || !aSession.IsCurrent())
 			return;
 
-		mApp->mPlayerInfo->mLevel = 24;
-		mApp->mPlayerInfo->mFinishedAdventure = 0;
-		mApp->EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, mApp->mPlayerInfo->mId));
+		Lawn::playerInfo->mLevel = 24;
+		Lawn::playerInfo->mFinishedAdventure = 0;
+		mApp->EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, Lawn::playerInfo->mId));
 	}
 
-	mApp->mMusic->StopAllMusic();
+	Lawn::music->StopAllMusic();
 	mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
 	mStartingGame = true;
 	mStartGameEndNs = Sexy::Deadline::Add(mWidgetTimeNs, Sexy::TicksToNs(450));
@@ -1392,11 +1392,11 @@ void GameSelector::ClickedAdventure()
 	mZenGardenButton->SetDisabled(true);
 	mAchievementsButton->SetDisabled(true);
 
-	Reanimation* aHandReanim = mApp->NewReanimationPtr(-70.0f, 10.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_HAND, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	Reanimation* aHandReanim = Effects::NewReanimationPtr(-70.0f, 10.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_HAND, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	aHandReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-	mHandReanimID = mApp->ReanimationGetID(aHandReanim);
+	mHandReanimID = Effects::ReanimationGetID(aHandReanim);
 	aHandReanim->mReanimationHolder->InsertIndependent(mHandReanimID);
-	mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
+	Lawn::PlayFoley(FoleyType::FOLEY_DIRT_RISE);
     for (const auto rocks : ReanimRanges::Zombie_hand::Rocks)
         for (int i = rocks.begin; i < rocks.end; ++i)
             aHandReanim->Tracks()[i].mIgnoreClipRect = true;
@@ -1406,7 +1406,7 @@ void GameSelector::ClickedAdventure()
 // GOTY @Patoke: 0x44F590
 bool GameSelector::ShouldDoZenTuturialBeforeAdventure()
 {
-	return !mApp->HasFinishedAdventure() && mApp->mPlayerInfo->mLevel == 45 && mApp->mPlayerInfo->mNumPottedPlants == 0;
+	return !Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel == 45 && Lawn::playerInfo->mNumPottedPlants == 0;
 }
 
 //0x44C8C0
@@ -1479,7 +1479,7 @@ void GameSelector::ButtonDepress(int theId)
 	        this->mApp->PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
 	    }
 	    else
-	        this->mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+	        Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
 	    break;
 	}
 	case GameSelector_Almanac: {
@@ -1488,14 +1488,14 @@ void GameSelector::ButtonDepress(int theId)
 	    {
 	        return;
 	    }
-	    this->mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+	    Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
 	    break;
 	}
 	case GameSelector_ZenGarden: {
 	    this->mApp->KillGameSelector();
 	    this->mApp->PreNewGame(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN, false);
 	    if (this->ShouldDoZenTuturialBeforeAdventure())
-	        this->mApp->mZenGarden->SetupForZenTutorial();
+	        Lawn::zenGarden->SetupForZenTutorial();
 	    break;
 	}
 	case GameSelector_Survival: {

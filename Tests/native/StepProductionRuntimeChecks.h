@@ -17,16 +17,16 @@ inline void CheckStepProductionEvents(LawnApp& app)
     };
     auto& clocks=*app.mEffectSystem->mReanimationHolder;
     struct Restore {
-        LawnApp& app;Board* board=app.mBoard;PlayerInfo* player=app.mPlayerInfo;
-        ZenGarden* garden=app.mZenGarden;GameMode mode=app.mGameMode;GameScenes scene=app.mGameScene;
+        LawnApp& app;Board* board=app.mBoard;PlayerInfo* player=Lawn::playerInfo;
+        ZenGarden* garden=Lawn::zenGarden;GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
         std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
         std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;app.mPlayerInfo=player;app.mZenGarden=garden;
-            app.mGameMode=mode;app.mGameScene=scene;
+            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
+            Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
@@ -35,8 +35,8 @@ inline void CheckStepProductionEvents(LawnApp& app)
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
     profile.mLevel=31;profile.mFinishedAdventure=1;
-    app.mPlayerInfo=&profile;app.mZenGarden=&garden;
-    app.mGameMode=GAMEMODE_ADVENTURE;app.mGameScene=SCENE_PLAYING;
+    Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
+    Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
     const auto resetClocks=[&] {
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Sexy::gLegacyTickPhaseNs=0;
     };
@@ -130,7 +130,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
         auto* boss=board.AddZombieInRow(ZOMBIE_BOSS,2,0);
         boss->mZombiePhase=PHASE_ZOMBIE_DYING;
         boss->PlayZombieReanim(0,ReanimActions::Zombie_boss::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);
-        auto* animation=app.ReanimationGet(boss->mBodyReanimID);animation->SeekRatio(.09f);
+        auto* animation=Effects::ReanimationGet(boss->mBodyReanimID);animation->SeekRatio(.09f);
         const auto delta=static_cast<std::uint64_t>(std::ceil(.63*animation->mPeriodNs));
         Sexy::ApplySimulationStep(delta);board.mLevelTimeNs=delta;
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=delta;animation->PrepareTimeAt(delta);

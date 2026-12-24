@@ -81,7 +81,7 @@ def checked(value):
     return value
 
 
-def symbol_rva(executable):
+def symbol_rva(executable, name="gLawnApp"):
     handle = kernel.GetCurrentProcess()
     checked(dbg.SymInitializeW(handle, str(executable.parent), False))
     try:
@@ -90,7 +90,7 @@ def symbol_rva(executable):
         symbol = Symbol()
         symbol.SizeOfStruct = Symbol.Name.offset + 4
         symbol.MaxNameLen = 1024
-        checked(dbg.SymFromName(handle, b"pvz_perf!gLawnApp", c.byref(symbol)))
+        checked(dbg.SymFromName(handle, f"pvz_perf!{name}".encode("ascii"), c.byref(symbol)))
         return symbol.Address - base
     finally:
         dbg.SymCleanup(handle)
@@ -133,6 +133,7 @@ class Game:
             kernel.CloseHandle(snapshot)
         self.sha256 = hashlib.sha256(self.executable.read_bytes()).hexdigest()
         self.kind = kind
+        self.lawn_fields = {}
         if kind == "original":
             if self.sha256.lower() != ORIGINAL_SHA256:
                 self.close()
@@ -145,6 +146,10 @@ class Game:
                 self.close()
                 raise ValueError("Layout does not describe this exact executable")
             self.app_address = self.base + symbol_rva(self.executable)
+            for field, symbol in (("mGameMode", "Lawn::gameMode"), ("mGameScene", "Lawn::gameScene"),
+                                  ("mPlayerInfo", "Lawn::playerInfo")):
+                if field not in self.layout:
+                    self.lawn_fields[field] = self.base + symbol_rva(self.executable, symbol)
 
     def close(self):
         if self.handle:
@@ -173,12 +178,15 @@ class Game:
         app = self.pointer(self.app_address)
         if not app:
             raise RuntimeError("Application is not constructed")
+        def address(field):
+            return app + self.layout[field] if field in self.layout else self.lawn_fields[field]
+
         result = {"pid": self.pid, "app": app}
         for field in ("mDrawCount", "mUpdateCount", "mGameScene", "mGameMode"):
-            result[field] = self.read(app + self.layout[field], "<I")
+            result[field] = self.read(address(field), "<I")
         for field in ("mHWnd", "mBoard", "mCreditScreen", "mGameSelector", "mTitleScreen",
                       "mPlayerInfo", "mAwardScreen"):
-            result[field] = self.pointer(app + self.layout[field])
+            result[field] = self.pointer(address(field))
         if result["mGameScene"] > 7:
             raise RuntimeError("Scene value contradicts the verified layout")
         window = result["mHWnd"]

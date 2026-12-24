@@ -128,15 +128,15 @@ inline void Step(Zombie& zombie, Path path)
 {
     switch (path)
     {
-    case Path::BungeeDown: case Path::BungeeUp: zombie.UpdateZombieBungee(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs), zombie.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
-    case Path::Flyer: zombie.UpdateZombieFlyer(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs), zombie.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
+    case Path::BungeeDown: case Path::BungeeUp: zombie.UpdateZombieBungee(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
+    case Path::Flyer: zombie.UpdateZombieFlyer(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
     case Path::PoolOut: case Path::SnorkelOut: case Path::PoolIn: case Path::DraggedUnder:
         zombie.UpdateZombiePool(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
     case Path::HighGroundUp: case Path::HighGroundDown: zombie.UpdateZombieHighGround(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
     case Path::Falling: case Path::VaultFalling: zombie.UpdateZombieFalling(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
     case Path::Ladder: zombie.UpdateClimbingLadder(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
     case Path::Imp: zombie.UpdateZombieImp(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
-    case Path::CombinedFlyer: zombie.UpdateActions(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs), zombie.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
+    case Path::CombinedFlyer: zombie.UpdateActions(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); break;
     }
 }
 
@@ -267,7 +267,7 @@ inline void Check(LawnApp& app, Board& board)
         Zombie zombie{};
         Initialize(zombie, app, board, Path::CombinedFlyer);
         zombie.mAltitude = 5;
-        Schedule(frequency, 67'123'457, [&] { zombie.UpdateActions(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs), zombie.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); });
+        Schedule(frequency, 67'123'457, [&] { zombie.UpdateActions(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); });
         Require(zombie.mZombieHeight == ZombieHeight::HEIGHT_ZOMBIE_NORMAL,
             "Combined high-gravity balloon did not complete its falling stage");
         const auto expectedAltitude = static_cast<float>(double(-.1f) +
@@ -314,7 +314,7 @@ inline void Check(LawnApp& app, Board& board)
     restoredClock.mBoard = &board;
     Sexy::gUpdateIntervalNs = 1; Sexy::gUpdateTicks = 1e-7;
     board.mLevelTimeNs+=1;
-    longClock.UpdateZombieFlyer(static_cast<std::int64_t>(longClock.mBoard->mLevelTimeNs), longClock.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(longClock.mBoard->mLevelTimeNs)); restoredClock.UpdateZombieFlyer(static_cast<std::int64_t>(restoredClock.mBoard->mLevelTimeNs), restoredClock.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(restoredClock.mBoard->mLevelTimeNs));
+    longClock.UpdateZombieFlyer(static_cast<std::int64_t>(longClock.mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(longClock.mBoard->mLevelTimeNs)); restoredClock.UpdateZombieFlyer(static_cast<std::int64_t>(restoredClock.mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(restoredClock.mBoard->mLevelTimeNs));
     Require(State(longClock) == State(restoredClock) &&
             ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs), longClock.mAltitudeMotion.startTimeNs) == 9'007'199'254'740'994LL,
         "Saved Zombie altitude lost a nanosecond beyond double's consecutive integer range");

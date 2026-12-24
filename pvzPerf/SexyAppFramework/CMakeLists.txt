@@ -116,6 +116,7 @@ source_group("Lawn\\Widget\\Widget Include" FILES ${Lawn__Widget__Widget_Include
 set(Lawn__Widget__Widget_Source
     "../Lawn/Widget/AchievementsWidget.cpp"
     "../Lawn/Widget/Almanac.cpp"
+    "../Lawn/Widget/ActorDemo.cpp"
     "../Lawn/Widget/AwardScreen.cpp"
     "../Lawn/Widget/ChallengeScreen.cpp"
     "../Lawn/Widget/CheatDialog.cpp"
@@ -136,14 +137,13 @@ set(Lawn__Widget__Widget_Source
 source_group("Lawn\\Widget\\Widget Source" FILES ${Lawn__Widget__Widget_Source})
 
 set(TodLib__Common__TodCommon_Include
-    "../Sexy.TodLib/BuddyPool.h"
     "../Sexy.TodLib/DataArray.h"
     "../Sexy.TodLib/DataArrayStorage.h"
     "../Sexy.TodLib/Definition.h"
     "../Sexy.TodLib/TodCommon.h"
     "../Sexy.TodLib/TodDebug.h"
     "../Sexy.TodLib/TodFoley.h"
-    "../Sexy.TodLib/MemoryPool.h"
+    "../Sexy.TodLib/BuddyObjectPool.h"
     "../Sexy.TodLib/TodStringFile.h"
     "../Sexy.TodLib/generated/LawnStrings.h"
     "../Sexy.TodLib/generated/EntityStrings.h"
@@ -178,6 +178,7 @@ set(TodLib__Effect__Effect_Source
     "../Sexy.TodLib/Attachment.cpp"
     "../Sexy.TodLib/EffectSystem.cpp"
     "../Sexy.TodLib/FilterEffect.cpp"
+    "../Sexy.TodLib/BuddyObjectPool.cpp"
     "../Sexy.TodLib/Reanimator.cpp"
     "../Sexy.TodLib/ObjectPool.cpp"
     "../Sexy.TodLib/TodParticle.cpp"
@@ -266,6 +267,7 @@ target_sources(${PROJECT_NAME} PRIVATE
     "SexyApp.cpp"
     "SexyApp.h"
     "SexyAppBase.cpp"
+    "platform/SaveFileWriter.cpp"
     "SexyAppBase.h"
     "JsonDoc.cpp"
     "JsonDoc.h"

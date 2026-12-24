@@ -41,7 +41,7 @@ Reanimation& CursorObject::EnsureHammerAnimation()
 
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_HAMMER, true);
     Reanimation* animation = Effects::NewReanimationPtr(-25.0f, 16.0f, BoardDrawPlacement::BeforeBackdrop(),
-        ReanimationType::REANIM_HAMMER, gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        ReanimationType::REANIM_HAMMER, Effects::animations->mVisualTimeNs);
     animation->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
     animation->Seek(1000);
     mReanimCursorID = Effects::ReanimationGetID(animation);
@@ -73,7 +73,7 @@ void CursorObject::Update(int x, int y)
         ? &EnsureHammerAnimation() : Effects::ReanimationTryToGet(mReanimCursorID);
     if (aCursorReanim)
     {
-        if (aCursorReanim->UpdateAt(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+        if (aCursorReanim->UpdateAt(Effects::animations->mVisualTimeNs, Sexy::gUpdateIntervalNs))
             Effects::ReleaseOwnedReanimation(mReanimCursorID);
     }
 
@@ -103,7 +103,7 @@ void CursorObject::Draw(Graphics* g, int x, int y)
     static constexpr auto CursorDrawCursorTypePlantFromBank = [](CursorObject& c, Graphics* g)
     {
     float aOffsetX = -10.0f;
-    float aOffsetY = PlantDrawHeightOffset(c.mBoard ? static_cast<std::int64_t>(c.mBoard->mLevelTimeNs) : gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, c.mBoard, nullptr, c.mType, -1, -1) - 10.0f;
+    float aOffsetY = PlantDrawHeightOffset(c.mBoard ? static_cast<std::int64_t>(c.mBoard->mLevelTimeNs) : Effects::animations->mVisualTimeNs, c.mBoard, nullptr, c.mType, -1, -1) - 10.0f;
     if (Plant::IsFlying(c.mType) || c.mType == SeedType::SEED_GRAVEBUSTER)
     {
     aOffsetY += 30.0f;
@@ -135,12 +135,12 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             if (this->mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
                 this->mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
             {
-                Lawn::zenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -10.0f,
+                Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, target, -10.0f,
                                                         -10.0f, aPottedPlant, 1.0f, false);
             }
             else
             {
-                Lawn::zenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -22.0f,
+                Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, target, -22.0f,
                                                         -38.0f, aPottedPlant, 1.0f, true);
             }
             break;
@@ -150,12 +150,12 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             if (this->mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
                 this->mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
             {
-                Lawn::zenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -10.0f,
+                Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, target, -10.0f,
                                                         -10.0f, aPottedPlant, 1.0f, false);
             }
             else
             {
-                Lawn::zenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -22.0f,
+                Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, target, -22.0f,
                                                         -38.0f, aPottedPlant, 1.0f, true);
             }
             break;
@@ -214,17 +214,17 @@ void CursorObject::Draw(Graphics* g, int x, int y)
                 target->DrawImage(IMAGE_ZEN_WHEELBARROW, -20, -23);
                 if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_SMALL)
                 {
-                    Lawn::zenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 10.0f,
+                    Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, target, 10.0f,
                                                             -35.0f, aPottedPlant, 0.6f, true);
                 }
                 else if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_MEDIUM)
                 {
-                    Lawn::zenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 15.0f,
+                    Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, target, 15.0f,
                                                             -25.0f, aPottedPlant, 0.5f, true);
                 }
                 else
                 {
-                    Lawn::zenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 21.0f,
+                    Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, target, 21.0f,
                                                             -15.0f, aPottedPlant, 0.4f, true);
                 }
             }
@@ -344,7 +344,7 @@ void CursorPreview::Draw(Graphics* g)
         {
             aDrawPot = false;
         }
-        Lawn::zenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, 0.0f, 0.0f, aPottedPlant, 1.0f, aDrawPot);
+        Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, g, 0.0f, 0.0f, aPottedPlant, 1.0f, aDrawPot);
     }
     else
     {

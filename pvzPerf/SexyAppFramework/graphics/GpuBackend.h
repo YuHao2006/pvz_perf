@@ -35,6 +35,11 @@
 #include "vulkan/VulkanRenderer.h"
 #endif
 
+#if defined(PVZ_VULKAN_RECTANGLES) || defined(PVZ_GPU_METAL) || defined(PVZ_GPU_OPENGL) || \
+    defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU)
+#define PVZ_GPU_RECTANGLES 1
+#endif
+
 namespace Sexy {
 // CMake selects one concrete implementation; there is no per-draw dispatch.
 #if defined(PVZ_GPU_D3D9)

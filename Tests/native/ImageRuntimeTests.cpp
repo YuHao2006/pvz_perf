@@ -107,6 +107,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <vector>
+#include <utility>
 #include <set>
 
 using namespace std::chrono_literals;
@@ -744,16 +745,12 @@ void FontUploadAndCopies(SexyAppBase& app)
         translated.Translate(1,0);
         render.PushTransform(translated);
         {
-            GpuImageSamplingScope filter(render,std::uint32_t(GpuImageColorFilter::White));
-            const bool previousWrap=render.sSamplerAddressWrap;
-            render.sSamplerAddressWrap=true;
+            GpuImageSamplingScope filter{std::uint32_t(GpuImageColorFilter::White)};
             Image copy(*target);
             Require(copy.mRenderTarget,"Render-target copy lost writable target capability");
             Require(render.ReadImagePixels(copy).pixels==first.pixels,
                 "Render-target copy inherited caller transforms or filters");
-            Require(render.sImageSamplingFlags==std::uint32_t(GpuImageColorFilter::White) &&
-                render.sSamplerAddressWrap,"Copy did not restore sampling state");
-            render.sSamplerAddressWrap=previousWrap;
+            Require(RenderState::imageSamplingFlags==std::uint32_t(GpuImageColorFilter::White),"Copy did not restore sampling state");
         }
         Require(render.mTransformStack.size()==1,"Copy damaged the caller transform stack");
         render.PopTransform();
@@ -912,17 +909,16 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     definition.mVariantActionStarts=starts.data();
     definition.mVariantActionCounts=counts.data();
     definition.mVariantOptions=options.data();
-    EffectSystem effects;
-    effects.EffectSystemInitialize();
+    Effects::Session session;
     Reanimation animation;
     animation.mReanimationType=ReanimationType::REANIM_GARLIC;
     animation.ReanimationInitialize(0,0,&definition, 0);
     // Use the actual pools and AttachmentDraw path. The child keeps its default
     // appearance below the parent, and must honor the parent's visibility flag.
-    auto* child=effects.mReanimationHolder->Find(effects.mReanimationHolder->AllocateBlank());
+    auto* child=Effects::animations->Find(Effects::animations->AllocateBlank());
     child->mReanimationType=ReanimationType::REANIM_GARLIC;
     child->ReanimationInitialize(0,4,&definition, 0);
-    auto* attachment=animation.AttachReanimToTrackIndex(face, child, 0, 0, 2);
+    auto* attachment=animation.AttachReanimToTrackIndex(face, child, 0, 0);
     Require(attachment && (animation.mActiveMask[face / 64] & (1ull << (face % 64))),
         "A parent outside the animation pool failed to activate its attachment track");
     attachment->mDontDrawIfParentHidden=true;
@@ -1075,14 +1071,6 @@ void ReanimationAppearancePixels(SexyAppBase& app)
     Pixel(hidden,8*20+10,0xff000000u);
     transforms[face].mAlpha=1;
     {
-        auto& lawn=static_cast<LawnApp&>(app);
-        auto* previousEffects=lawn.mEffectSystem;
-        lawn.mEffectSystem=&effects;
-        struct RestoreEffects {
-            LawnApp& app;
-            EffectSystem* previous;
-            ~RestoreEffects() { app.mEffectSystem=previous; }
-        } restoreEffects{lawn,previousEffects};
         Zombie boss{};
         boss.mFromWave=Zombie::ZOMBIE_WAVE_UI;
         boss.ResetTypeState(ZombieType::ZOMBIE_BOSS);
@@ -1090,7 +1078,7 @@ void ReanimationAppearancePixels(SexyAppBase& app)
         boss.mBodyHealth=boss.mBodyMaxHealth=1000;
         boss.mShieldType=ShieldType::SHIELDTYPE_NONE;
         boss.mBodyReanimID=static_cast<ReanimationID>(
-            effects.mReanimationHolder->IDOf(child));
+            Effects::animations->IDOf(child));
         child->mOverlayMatrix.m02=0.1f;
         child->mOverlayMatrix.m12=-0.3f;
         const auto original=child->mOverlayMatrix;
@@ -1640,7 +1628,7 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
 {
     CheckAnimationRanges();
     CheckInterruptedBlendDeadlines();
-    auto& holder=*app.mEffectSystem->mReanimationHolder;
+    auto& holder=*Effects::animations;
     struct RestoreClocks {
         ReanimationHolder& holder;
         std::int64_t visual, battle;
@@ -1764,15 +1752,15 @@ void ExplicitReanimationOwnerTime(LawnApp& app)
 
 void BoardlessPlantPreviewRuntime(LawnApp& app)
 {
-    auto& holder=*app.mEffectSystem->mReanimationHolder;
+    auto& holder=*Effects::animations;
     struct RestorePreviewContext {
         LawnApp& app;
         Board* board;
         std::int64_t visual, battle;
         ~RestorePreviewContext() {
             app.mBoard=board;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app,app.mBoard,holder.mVisualTimeNs,holder.mBattleTimeNs};
     app.mBoard=nullptr;
@@ -1822,7 +1810,7 @@ void BoardlessPlantPreviewRuntime(LawnApp& app)
 
 void CreditsMovieOwnerClockRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     PoolEffect pool;
     pool.PoolEffectInitialize();
     struct RestoreCreditsContext {
@@ -1841,9 +1829,9 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
             app.mBoard=board;
             Lawn::gameScene=scene;
             app.mScreenBounds=bounds;
-            app.mEffectSystem->EffectSystemFreeAll();
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::FreeAll();
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
             Sexy::gUpdateIntervalNs=interval;
             Sexy::gUpdateTicks=ticks;
             Sexy::gStepsPerLegacyTick=steps;
@@ -1956,7 +1944,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
         movie->Seek(shot.second,movie->Definition()->mTracks.frameCount-1);
         for(int step=0;step<3;++step)credits.UpdateMovie(100'000'000);
         auto* sparkle=Effects::ParticleTryToGet(credits.mPoolSparklyParticleID);
-        Require(sparkle&&!sparkle->IsDead()&&sparkle->mIsAttachment,
+        Require(sparkle&&sparkle->mIsAttachment,
             "Credits visible pool has no separately owned sparkle system");
         Require(sparkle->EmitterRosterCount()>0,"Credits sparkle system has no emitters");
         auto* emitter=sparkle->EmitterRosterEmitterAt(0);
@@ -1990,7 +1978,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
         const auto retiring=credits.mPoolSparklyParticleID;
         credits.PlayReanim(1);
         Require(credits.mPoolSparklyParticleID==ParticleClusterID::PARTICLECLUSTERID_NULL&&
-            (!Effects::ParticleTryToGet(retiring)||Effects::ParticleTryToGet(retiring)->IsDead()),
+            !Effects::ParticleTryToGet(retiring),
             "Changing Credits shot retained its pool sparkle system");
     }
     movie=credits.PlayReanim(1);credits.mCreditsPhase=CreditsPhase::CREDITS_MAIN1;
@@ -1998,7 +1986,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
     const auto retiredPool=credits.mPoolSparklyParticleID;
     movie->Seek(280,movie->Definition()->mTracks.frameCount-1);credits.UpdateMovie(10'000'000);
     Require(credits.mPoolSparklyParticleID==ParticleClusterID::PARTICLECLUSTERID_NULL&&
-        (!Effects::ParticleTryToGet(retiredPool)||Effects::ParticleTryToGet(retiredPool)->IsDead()),
+        !Effects::ParticleTryToGet(retiredPool),
         "Leaving Credits water shot retained its pool sparkles");
     std::cout<<"PASS Credits pool sparkles: four water shots, visible clipped pixels, pause, pure repeated draw and shot cleanup\n";
     std::unique_ptr<Image> wide(render.CreateRenderImage(1400,600));
@@ -2014,7 +2002,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
             Scene{CreditsPhase::CREDITS_MAIN3,280}, Scene{CreditsPhase::CREDITS_MAIN3,299},
             Scene{CreditsPhase::CREDITS_END,1}})
     {
-        app.mEffectSystem->EffectSystemFreeAll();
+        Effects::FreeAll();
         movie=credits.PlayReanim(scene.phase==CreditsPhase::CREDITS_END ? 3 : int(scene.phase)+1);
         credits.mCreditsPhase=scene.phase;
         movie->Seek(scene.frame,movie->Definition()->mTracks.frameCount-1);
@@ -2129,7 +2117,7 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
     // The cue changes after child updates, so movement starts on the next tick.
     for (const auto phase : {CreditsPhase::CREDITS_MAIN2, CreditsPhase::CREDITS_MAIN3})
     {
-        app.mEffectSystem->EffectSystemFreeAll();
+        Effects::FreeAll();
         movie = credits.PlayReanim(int(phase) + 1);
         credits.mCreditsPhase = phase;
         credits.mCreditsPaused = false;
@@ -2146,7 +2134,6 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
                 else if (text.mShakeX != 0 || text.mShakeY != 0)
                     moved = true;
             }
-            app.mEffectSystem->ProcessDeleteQueue();
         }
         Require(atRest && moved, "Credits text never transitioned from rest to shake");
     }
@@ -2218,10 +2205,10 @@ bool ParticleCacheMatchesTime(TodParticleCluster* system, std::int64_t now)
     };
     for (int i=0;i<system->EmitterRosterCount();++i) {
         const auto* emitter=system->EmitterRosterEmitterAt(i);
-        if (holder.mData->mEmitterLifeFractions[holder.mEmitters.DataArrayIndexOf(emitter)] != fraction(emitter->mBirthTimeNs,emitter->mSystemDurationNs)) return false;
+        if (holder.mData->mEmitterLifeFractions[holder.mEmitters.IndexOf(emitter)] != fraction(emitter->mBirthTimeNs,emitter->mSystemDurationNs)) return false;
         for (int j=0;j<emitter->ParticleRosterCount();++j) {
             const auto* particle=emitter->ParticleRosterParticleAt(j);
-            if (holder.mData->mParticleLifeFractions[holder.mParticles.DataArrayIndexOf(particle)] != fraction(particle->mBirthTimeNs,particle->mParticleDurationNs)) return false;
+            if (holder.mData->mParticleLifeFractions[holder.mParticles.IndexOf(particle)] != fraction(particle->mBirthTimeNs,particle->mParticleDurationNs)) return false;
         }
     }
     return true;
@@ -2229,7 +2216,7 @@ bool ParticleCacheMatchesTime(TodParticleCluster* system, std::int64_t now)
 
 void SurvivalOwnerClockRuntime(TestApp& app, int hz)
 {
-    auto& holder=*app.mEffectSystem->mReanimationHolder;
+    auto& holder=*Effects::animations;
     // Burning a real zombie also rolls loot, even in a clock-only scenario.
     ZenGarden garden;
     garden.mApp=&app;
@@ -2244,7 +2231,7 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
         double ticks=Sexy::gUpdateTicks, steps=Sexy::gStepsPerLegacyTick;
         ~Restore() {
             app.mBoard=board; Lawn::zenGarden=garden; Lawn::gameMode=mode; Lawn::gameScene=scene;
-            auto& holder=*app.mEffectSystem->mReanimationHolder;
+            auto& holder=*Effects::animations;
             holder.mVisualTimeNs=visual; holder.mBattleTimeNs=battle;
             Sexy::gUpdateIntervalNs=interval; Sexy::gUpdateTicks=ticks; Sexy::gStepsPerLegacyTick=steps;
         }
@@ -2335,25 +2322,24 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
     const auto previewPhase=previewBody->SamplePlayback().phaseNs;
     TodParticleCluster* cutsceneParticle=nullptr;
     std::int64_t cutsceneParticleBirth=0;
-    GridItem portal;
-    portal.mGridItemType=GRIDITEM_PORTAL_CIRCLE;
-    portal.mGridX=2;
-    portal.mGridY=2;
+    auto* gate = board.AddGridItem(GRIDITEM_PORTAL_CIRCLE, 2, 2);
+    Require(gate, "Cannot register portal for the owner clock test");
+    auto& portal = *gate;
     portal.OpenPortal(board);
     Effects::ReanimationGet(portal.mGridItemReanimID)->mLoopCount=1;
     Require(!portal.UpdatePortal(board), "Open portal requested retirement");
     auto* portalParticle=Effects::ParticleGet(portal.mGridItemParticleID);
     const auto portalParticleBirth=portalParticle->EmitterRosterEmitterAt(0)->mBirthTimeNs;
     Require(portalParticleBirth==static_cast<std::int64_t>(battleTime) && !portalParticle->mIsAttachment,
-        "Portal particle did not retain global Board-time ownership");
+        "Portal particle did not use the battle clock");
     for (int frame=0;frame<30;++frame) {
         // PeaSplat lives 200 ms; create it late enough to remain alive at every tested rate.
         if (frame==20) {
-            cutsceneParticle=board.mCutScene->AddVisualParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_PEA_SPLAT);
+            cutsceneParticle=Effects::ParticleTryToGet(board.mCutScene->AddVisualParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_PEA_SPLAT));
             cutsceneParticleBirth=cutsceneParticle->EmitterRosterEmitterAt(0)->mBirthTimeNs;
             Require(cutsceneParticleBirth==holder.mVisualTimeNs && cutsceneParticle->mIsAttachment &&
                 std::find(board.mCutScene->mVisualParticleIDs.begin(),board.mCutScene->mVisualParticleIDs.end(),
-                    Effects::ParticleGetID(cutsceneParticle))!=board.mCutScene->mVisualParticleIDs.end(),
+                    cutsceneParticle->ID())!=board.mCutScene->mVisualParticleIDs.end(),
                 "Cutscene particle did not register with its visual owner");
         }
         holder.mVisualTimeNs+=step;
@@ -2373,22 +2359,22 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
         "Cutscene particle froze with the held Board clock or changed its visual birth");
     Require(ParticleCacheMatchesTime(portalParticle, static_cast<std::int64_t>(battleTime)) &&
         portalParticle->EmitterRosterEmitterAt(0)->mBirthTimeNs==portalParticleBirth,
-        "Globally scheduled portal particle aged while Board time was held");
-    auto* particle=Effects::AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_PEA_SPLAT,
-        static_cast<std::int64_t>(battleTime), 0, ParticleOwner::Object);
-    auto* visualParticle=Effects::AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_PEA_SPLAT,
-        holder.mVisualTimeNs, 0, ParticleOwner::Object);
+        "Portal particle aged while Board time was held");
+    auto* particle=Effects::ParticleTryToGet(Effects::AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_PEA_SPLAT,
+        static_cast<std::int64_t>(battleTime), 0, ParticleOwner::Object));
+    auto* visualParticle=Effects::ParticleTryToGet(Effects::AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_PEA_SPLAT,
+        holder.mVisualTimeNs, 0, ParticleOwner::Object));
     Require(ParticleCacheMatchesTime(particle, static_cast<std::int64_t>(battleTime)) &&
         particle->EmitterRosterEmitterAt(0)->mBirthTimeNs==static_cast<std::int64_t>(battleTime),
         "Battle particle creation did not use the Board clock");
     const auto particleBirth=particle->EmitterRosterEmitterAt(0)->mBirthTimeNs;
-    auto* boardParticle=Effects::AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_PEA_SPLAT,
-        static_cast<std::int64_t>(battleTime));
+    auto* boardParticle=Effects::ParticleTryToGet(Effects::AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_PEA_SPLAT,
+        static_cast<std::int64_t>(battleTime)));
     const auto visualParticleBirth=visualParticle->EmitterRosterEmitterAt(0)->mBirthTimeNs;
     AttachmentID attachment=ATTACHMENTID_NULL;
-    AttachParticle(attachment,particle,0,0);
+    AttachParticle(attachment,particle->ID(),0,0);
     holder.mVisualTimeNs+=step;
-    app.mEffectSystem->UpdateAt(holder.mVisualTimeNs, static_cast<std::int64_t>(battleTime), static_cast<std::int64_t>(battleTime), Sexy::gUpdateIntervalNs, 0, 0);
+    Effects::UpdateAt(holder.mVisualTimeNs, static_cast<std::int64_t>(battleTime), static_cast<std::int64_t>(battleTime), Sexy::gUpdateIntervalNs, 0, 0);
     AttachmentUpdateAndMoveAt(attachment, 0, 0, static_cast<std::int64_t>(battleTime), Sexy::gUpdateIntervalNs);
     Require(!visualParticle->Update(step,holder.mVisualTimeNs,holder.mVisualTimeNs-step), "Visual particle expired early");
     Require(ParticleCacheMatchesTime(particle, static_cast<std::int64_t>(battleTime)) &&
@@ -2399,8 +2385,8 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
         ParticleCacheMatchesTime(visualParticle, holder.mVisualTimeNs),
         "Battle particle birth or attachment update consumed the visual epoch");
     AttachmentDie(attachment);
-    visualParticle->ParticleClusterDie();
-    boardParticle->ParticleClusterDie();
+    visualParticle->mParticleHolder->FreeParticleCluster(visualParticle->ID());
+    boardParticle->mParticleHolder->FreeParticleCluster(boardParticle->ID());
     board.RemoveCutsceneZombies();
     Lawn::gameScene=SCENE_PLAYING;
     holder.mVisualTimeNs+=step;
@@ -2411,14 +2397,16 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
         "Resuming survival did not advance exactly one battle step");
     Require(ParticleCacheMatchesTime(portalParticle, static_cast<std::int64_t>(board.mLevelTimeNs)) &&
         portalParticle->EmitterRosterEmitterAt(0)->mBirthTimeNs==portalParticleBirth,
-        "Portal particle did not resume through the global Board effect update");
-    portal.ReleaseEffects(app);
+        "Portal particle did not resume with its grid item");
+    const auto oldPortal = portal.mGridItemParticleID;
+    board.FreeGridItem(BoardState::gridItems.IndexOf(gate));
+    Require(!Effects::ParticleTryToGet(oldPortal), "Freeing portal did not release its emitters");
     std::cout<<"PASS survival owner clocks "<<hz<<" Hz: intermission, immediate intro freeze, pre-pan/scroll, retained actors, visual preview/effects and resume\n";
 }
 
 void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
 {
-    auto& holder=*app.mEffectSystem->mReanimationHolder;
+    auto& holder=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board;
@@ -2430,7 +2418,7 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
         double ticks=Sexy::gUpdateTicks, steps=Sexy::gStepsPerLegacyTick;
         ~Restore() {
             app.mBoard=board; Lawn::poolEffect=pool; Lawn::gameMode=mode; Lawn::gameScene=scene;
-            auto& holder=*app.mEffectSystem->mReanimationHolder;
+            auto& holder=*Effects::animations;
             holder.mVisualTimeNs=visual; holder.mBattleTimeNs=battle;
             Sexy::gUpdateIntervalNs=interval; Sexy::gUpdateTicks=ticks; Sexy::gStepsPerLegacyTick=steps;
         }
@@ -2573,7 +2561,7 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
 
 void PauseDialogWallClockRuntime(TestApp& app, Board& board)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     const auto wallNow=[] {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -2591,7 +2579,7 @@ void PauseDialogWallClockRuntime(TestApp& app, Board& board)
             app.ProcessSafeDeleteList();
             board.Pause(paused);
             app.mBoard=previousBoard;
-            auto& clocks=*app.mEffectSystem->mReanimationHolder;
+            auto& clocks=*Effects::animations;
             clocks.mVisualTimeNs=visual;
             clocks.mBattleTimeNs=battle;
             Sexy::gUpdateIntervalNs=interval;
@@ -2645,7 +2633,7 @@ static bool NextTestGridItem(Board& board, unsigned& next, GridItem*& item)
 
 void InitialGraveAppearanceRuntime(TestApp& app, Board& board)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct RestoreGrave {
         TestApp& app;
         Board& board;
@@ -2663,7 +2651,7 @@ void InitialGraveAppearanceRuntime(TestApp& app, Board& board)
             board.mEnableGraveStones=enabled;
             Lawn::gameMode=mode;
             Lawn::gameScene=scene;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
+            Effects::animations->mVisualTimeNs=visual;
             for (int row=0;row<MAX_GRID_SIZE_Y;++row)
                 board.mGridSquareType[3][row]=squares[row];
             Sexy::gUpdateIntervalNs=interval;
@@ -2765,7 +2753,7 @@ void InitialGraveAppearanceRuntime(TestApp& app, Board& board)
 
 void MinigameBehaviorRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct RestoreBlover {
         TestApp& app;
         Board* board;
@@ -2782,7 +2770,7 @@ void MinigameBehaviorRuntime(TestApp& app)
             app.mBoard=board;Lawn::playerInfo=profile;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
             Lawn::poolEffect=pool;
             app.mWidgetManager->mLastMouseX=mouseX;app.mWidgetManager->mLastMouseY=mouseY;
-            auto& clocks=*app.mEffectSystem->mReanimationHolder;
+            auto& clocks=*Effects::animations;
             clocks.mVisualTimeNs=visual;clocks.mBattleTimeNs=battle;
             Sexy::gUpdateIntervalNs=interval;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
         }
@@ -2943,13 +2931,13 @@ void MinigameBehaviorRuntime(TestApp& app)
         animation->ApplyRate(6);
         animation->ChangeLoopType(REANIM_LOOP);
     }
-    Require(independent->AttachReanimToTrackIndex(0, child, 0, 0, 2) && (independent->mActiveMask[0] & 1),
+    Require(independent->AttachReanimToTrackIndex(0, child, 0, 0) && (independent->mActiveMask[0] & 1),
         "Child animation did not activate its parent track");
-    auto* childParticle=Effects::AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_POOL_SPARKLY,0, 0, ParticleOwner::Object);
-    Require(child->AttachParticleToTrackIndex(0, childParticle, 0, 0, 2) && (child->mActiveMask[0] & 1),
+    auto* childParticle=Effects::ParticleTryToGet(Effects::AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_POOL_SPARKLY,0, 0, ParticleOwner::Object));
+    Require(child->AttachParticleToTrackIndex(0, childParticle->ID(), 0, 0) && (child->mActiveMask[0] & 1),
         "Child particle did not activate its parent track");
     Require(!clocks.IsIndependent(*child) && childParticle->mIsAttachment &&
-        !std::ranges::binary_search(app.mEffectSystem->mParticleHolder->BoardDrawSlots(), childParticle->mSlot),
+        !std::ranges::binary_search(Effects::particles->BoardDrawSlots(), childParticle->mSlot),
         "Attached effects stayed in the independent board draw lists");
     auto* charred = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_ZOMBIE_CHARRED_IMP, 0);
     charred->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(charred));
@@ -3012,7 +3000,7 @@ constexpr std::array kSpecialPlantAuditSeeds{SEED_CHERRYBOMB,SEED_POTATOMINE,SEE
 
 void PlantSpecialCatalogRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     for(const auto seed:kSpecialPlantAuditSeeds)
     for(const int hz:{100,60,30,240,0,-30})
     {
@@ -3093,7 +3081,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
             const auto step=std::min<unsigned long long>(hz>0?1'000'000'000ULL/hz:hz<0?4'000'000'000ULL/(-hz):jitter[stepIndex%jitter.size()],duration-board.mLevelTimeNs);
             Sexy::ApplySimulationStep(step);
             board.mLevelTimeNs+=step;clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
             board.UpdateGameObjects(step);
             if(seed==SEED_COBCANNON && plant->mState==STATE_COBCANNON_READY)
             {
@@ -3111,7 +3099,6 @@ void PlantSpecialCatalogRuntime(TestApp& app)
             seenCrater|=board.GetCraterAt(3,row)!=nullptr;
             seenFrozen|=target->mIceTrapEndTimeNs>static_cast<std::int64_t>(board.mLevelTimeNs);
             seenReflecting|=plant->mState==STATE_UMBRELLA_REFLECTING;
-            app.mEffectSystem->ProcessDeleteQueue();
         }
         std::cout<<"Plant special end seed="<<int(seed)<<" Hz="<<hz<<" state="<<int(plant->mState)
             <<" dead="<<plant->IsDead()<<" targetDead="<<target->IsDead()<<" damage="<<1000000-target->mBodyHealth
@@ -3212,7 +3199,7 @@ void PlantSpecialCatalogRuntime(TestApp& app)
 void TorchwoodClipRuntime(TestApp& app)
 {
     enum class Setup { Bare, Single, Batched, EatingTorch };
-    auto& clocks = *app.mEffectSystem->mReanimationHolder;
+    auto& clocks = *Effects::animations;
     Lawn::gameScene = SCENE_PLAYING;
     Lawn::gameMode = GAMEMODE_ADVENTURE;
     for (int hz : {30, 100, 240})
@@ -3267,9 +3254,8 @@ void TorchwoodClipRuntime(TestApp& app)
             board.mLevelTimeNs += step;
             clocks.mVisualTimeNs += step;
             clocks.mBattleTimeNs = board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, step, step, step);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, step, step, step);
             board.UpdateGameObjects(step);
-            app.mEffectSystem->ProcessDeleteQueue();
             if (peaID != BoardState::projectiles.InvalidID)
             {
                 pea = BoardState::projectiles.IsAllocated(peaID) ? &BoardState::projectiles[peaID] : nullptr;
@@ -3383,7 +3369,7 @@ void CompactPoolRuntime(TestApp& app)
         trophy.mY = 47.5f;
         trophy.mVisible = false;
         trophy.mHitGround = true;
-        const auto visualNow = app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+        const auto visualNow = Effects::animations->mVisualTimeNs;
         const auto bytes = WriteSaveRecord(trophy, visualNow);
         ReadSaveRecord(restored, bytes.data());
         // Decoding yields relative times. Complete the same binding step as the board loader.
@@ -3457,21 +3443,21 @@ void CompactPoolRuntime(TestApp& app)
     auto* first = CreateEffectAttachment(id, EFFECT_TRAIL, 0, 0, 0);
     for (int i = 1; i < MAX_EFFECTS_PER_ATTACHMENT; ++i)
         Require(CreateEffectAttachment(id, EFFECT_TRAIL, i, float(i), 0) != nullptr, "Attachment capacity reduced");
-    auto* full = app.mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(static_cast<unsigned>(id));
-    Require(full && &full->EffectAt(0) == first && IsFullOfAttachments(id) &&
+    auto* full = Effects::attachments->Find(static_cast<unsigned>(id));
+    Require(full && IsFullOfAttachments(id) &&
         !CreateEffectAttachment(id, EFFECT_TRAIL, 0, 0, 0), "Overflow invalidated a live effect");
-    auto& pool = app.mEffectSystem->mAttachmentHolder->mAttachments;
-    const unsigned start = static_cast<unsigned>(id) & DATA_ARRAY_INDEX_MASK;
-    Require(pool.DataArrayRun(static_cast<unsigned>(id)).size() == MAX_EFFECTS_PER_ATTACHMENT, "Wrong exclusive end");
-    for (unsigned i = 0; i < MAX_EFFECTS_PER_ATTACHMENT; ++i)
-        Require(&full->EffectAt(i) == &pool[start + i] &&
-            full->EffectAt(i).mEffectID == i, "Effect run moved or changed order");
+    auto& pool = Effects::attachments->mAttachments;
+    auto* current = full;
+    for (int i = MAX_EFFECTS_PER_ATTACHMENT - 1; i >= 0; --i)
+    {
+        Require(current && current->mEffectID == i && (i || current == first), "Wrong head insertion order");
+        current = current->Next();
+    }
+    Require(!current, "Unexpected trailing node");
     const auto stale = id;
     AttachmentUpdateAndMoveAt(id, 0, 0, 0, 0);
-    Require(id == ATTACHMENTID_NULL && !pool.DataArrayTryToGet(stale),
+    Require(id == ATTACHMENTID_NULL && !pool.IsAllocated(stale),
         "Owner retained a completed attachment");
-    app.mEffectSystem->ProcessDeleteQueue();
-    Require(!pool.DataArrayTryToGet(static_cast<unsigned>(stale)), "Empty run survived deletion");
 
     // Fill the real holder, including existing objects, then release only our own IDs.
     const auto before = pool.Size();
@@ -3479,14 +3465,13 @@ void CompactPoolRuntime(TestApp& app)
     while (pool.Size() < ATTACH_EFFECT_CAPACITY)
     {
         AttachmentID single = ATTACHMENTID_NULL;
-        Require(CreateEffectAttachment(single, EFFECT_TRAIL, 0, 0, 0, 1) != nullptr, "Single-slot allocation failed");
+        Require(CreateEffectAttachment(single, EFFECT_TRAIL, 0, 0, 0) != nullptr, "Single-slot allocation failed");
         allocated.push_back(single);
     }
     AttachmentID rejected = ATTACHMENTID_NULL;
-    Require(!CreateEffectAttachment(rejected, EFFECT_TRAIL, 0, 0, 0, 1) && rejected == ATTACHMENTID_NULL,
+    Require(!CreateEffectAttachment(rejected, EFFECT_TRAIL, 0, 0, 0) && rejected == ATTACHMENTID_NULL,
         "Full pool published an invalid handle");
     for (auto& single : allocated) AttachmentDie(single);
-    app.mEffectSystem->ProcessDeleteQueue();
     Require(pool.Size() == before, "Released runs leaked effect slots");
 
     // Reuse occupied slots, then discard whole pools with live external payloads.
@@ -3564,7 +3549,7 @@ void DamageAppearanceRuntime(TestApp& app)
     board.mLevel = 1;
     board.mBackground = BACKGROUND_1_DAY;
     board.mPlantRow[1] = PLANTROW_NORMAL;
-    const auto& clusterSlots = app.mEffectSystem->mParticleHolder->mClusterSlots;
+    const auto& clusterSlots = Effects::particles->mClusterSlots;
     int col = 0;
     for (auto type : {SEED_WALLNUT, SEED_TALLNUT, SEED_PUMPKINSHELL, SEED_GARLIC})
     {
@@ -4472,7 +4457,7 @@ void ProjectileRowRuntime(TestApp& app)
 
 void PlantAttackCatalogRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board=app.mBoard;
@@ -4483,15 +4468,15 @@ void PlantAttackCatalogRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs, phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks, steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;
@@ -4574,7 +4559,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
             constexpr unsigned long long step=16'666'667;
             Sexy::ApplySimulationStep(step);board.mLevelTimeNs+=step;
             clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
             // Isolate saved plant state: no zombie actions, ICE3 or combat damage.
             for(std::size_t j=0;j<cannons.size();++j){
                 auto* plant=cannons[j];
@@ -4587,7 +4572,6 @@ void PlantAttackCatalogRuntime(TestApp& app)
                     plant->CobCannonFire(board.mLevelTimeNs,650,200);++shots[j];
                 }
             }
-            app.mEffectSystem->ProcessDeleteQueue();
         }
         for(std::size_t j=0;j<cannons.size();++j){
             Require(damaged ? shots[j]==0 : shots[j]>=2,"Repaired cannon failed a subsequent fire/reload cycle");
@@ -4683,7 +4667,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
                 4'000'000'000ULL-board.mLevelTimeNs);
             Sexy::ApplySimulationStep(step);
             board.mLevelTimeNs+=step;clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
             board.UpdateGameObjects(step);
             Projectile* bullet=nullptr;
             for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)
@@ -4704,7 +4688,6 @@ void PlantAttackCatalogRuntime(TestApp& app)
                 if(std::find(coins.begin(),coins.end(),id)==coins.end()) coins.push_back(id);
                 coinTypes|=coin(drop->mType);
             }
-            app.mEffectSystem->ProcessDeleteQueue();
         }
         std::cout<<"Plant attack seed="<<int(test.seed)<<" Hz="<<hz<<" shots="<<shots.size()
             <<" types="<<shotTypes<<" damage="<<1000000-target->mBodyHealth<<" coins="<<coins.size()<<'\n';
@@ -4727,7 +4710,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
                 if(board.mLevelTimeNs>=end-2'000'000'000ULL)plant->mNextLaunchTimeNs=end+10'000'000'000ULL;
                 Sexy::ApplySimulationStep(step);
                 board.mLevelTimeNs+=step;clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-                app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+                Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
                 board.UpdateGameObjects(step);
                 Projectile* bullet=nullptr;
                 for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)
@@ -4737,7 +4720,6 @@ void PlantAttackCatalogRuntime(TestApp& app)
                     bullet = &BoardState::projectiles[poolSlot];
                     shots.emplace(poolSlot, bullet->mCreationTimeNs);
                 }
-                app.mEffectSystem->ProcessDeleteQueue();
             }
             auto* body=Effects::ReanimationGet(plant->mBodyReanimID);
             Require(shots.size()>=10,"Winter Melon stopped firing after its first volleys");
@@ -4947,7 +4929,7 @@ void CheckEquipmentAppearanceSave(TestApp& app)
     launched->mIsEating = true;
     launched->UpdateZombieSquashHead(now, now, now);
     Require(launched->mLaunchedSquashID == squashID && !launched->mHasHead &&
-        app.mEffectSystem->mReanimationHolder->IsIndependent(*launched->ZombotanyHead()),
+        Effects::animations->IsIndependent(*launched->ZombotanyHead()),
         "Launching the squash did not transfer its animation to the scene");
     const auto bearerID = board.ZombieGetID(bearer);
     auto flagHand = [&](Zombie* owner) -> AttachmentID& {
@@ -5011,7 +4993,7 @@ void CheckEquipmentAppearanceSave(TestApp& app)
     }
     launched = board.ZombieGet(launchedID);
     Require(launched->mLaunchedSquashID == squashID && launched->ZombotanyHead() &&
-        app.mEffectSystem->mReanimationHolder->IsIndependent(*launched->ZombotanyHead()),
+        Effects::animations->IsIndependent(*launched->ZombotanyHead()),
         "Airborne squash did not survive reload");
     launched->DieNoLoot(now, now, now);
     Require(launched->mLaunchedSquashID == REANIMATIONID_NULL && !launched->ZombotanyHead(),
@@ -5019,11 +5001,11 @@ void CheckEquipmentAppearanceSave(TestApp& app)
     const auto flagAttachment = flagHand(bearer);
     bearer->DropFlag(now);
     Require(flagHand(bearer) == ATTACHMENTID_NULL && !Effects::ReanimationTryToGet(flagID) &&
-        !app.mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(flagAttachment),
+        !Effects::attachments->Find(flagAttachment),
         "Flag drop did not release both slots immediately");
 
     // Reuse the released child slot before the next update of the old parent.
-    auto& holder = *app.mEffectSystem->mReanimationHolder;
+    auto& holder = *Effects::animations;
     auto& animations = holder;
     const auto spawn = [&](ReanimationType type) {
         return holder.TryAllocReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), type, now);
@@ -5040,7 +5022,6 @@ void CheckEquipmentAppearanceSave(TestApp& app)
     const auto replacement = spawn(REANIM_FLAG);
     Require(replacement == surprise, "Child slot was not immediately reusable");
     AttachmentDie(mixed);
-    app.mEffectSystem->ProcessDeleteQueue();
     Require(animations.Find(replacement) && !animations.Find(survivor),
         "Former parent destroyed a replacement animation");
     animations.Release(replacement);
@@ -5057,7 +5038,7 @@ void CheckEquipmentAppearanceSave(TestApp& app)
 
 void ZombieBehaviorCatalogRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board=app.mBoard;
@@ -5069,16 +5050,16 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs, phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks, steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;
             Lawn::dancerClockNs=appCounter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;
@@ -5161,8 +5142,8 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         else
             zombie->DropHead(0, 0);
         bool matched = false;
-        app.mEffectSystem->mParticleHolder->ForEachCluster([&](TodParticleCluster& cluster) {
-            if (cluster.mEffectType != effect || cluster.IsDead()) return;
+        Effects::particles->ForEachCluster([&](TodParticleCluster& cluster) {
+            if (cluster.mEffectType != effect) return;
             const auto* emitter = cluster.EmitterRosterEmitterAt(0);
             matched |= std::abs(emitter->mSystemCenter.x - emitter->mSystemPositionOriginX - (zombie->mX + pose.m02)) < 0.001 &&
                        std::abs(emitter->mSystemCenter.y - emitter->mSystemPositionOriginY - (zombie->mY + pose.m12)) < 0.001;
@@ -5200,7 +5181,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             const auto step=static_cast<unsigned long long>(hz?1'000'000'000ULL/hz:jitter[index%jitter.size()]);
             Sexy::ApplySimulationStep(step);board.mLevelTimeNs+=step;
             clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
             if(pending && armed && !applied && stun==1) {
                 giant->HitIceTrap(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs); // Plant stage before actors.
                 applied=true;
@@ -5217,7 +5198,6 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
                 imps+=other->mZombieType==ZOMBIE_IMP;
             }
             if(imps) break;
-            app.mEffectSystem->ProcessDeleteQueue();
         }
         std::cout<<"ICE3 result type="<<int(type)<<" Hz="<<hz<<" stun="<<stun<<" armed="<<armed<<" retried="<<retried<<" imps="<<imps<<'\n';
         Require(armed&&imps==1&&!giant->mHasObject,"Gargantuar did not eventually release exactly one imp");
@@ -5255,7 +5235,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             const auto step=static_cast<unsigned long long>(hz?1'000'000'000ULL/hz:jitter[index%jitter.size()]);
             Sexy::ApplySimulationStep(step);board.mLevelTimeNs+=step;
             clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
             if(pending && armed && !applied && stun==1) {
                 giant->HitIceTrap(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
                 applied=true;
@@ -5267,7 +5247,6 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             }
             if(finishedFirst && giant->mZombiePhase==PHASE_GARGANTUAR_SMASHING) retried=true;
             if(target->mSquished || target->IsDead()) break; // Squish retains its flattened sprite for five seconds before Die.
-            app.mEffectSystem->ProcessDeleteQueue();
         }
         std::cout<<"ICE4 result type="<<int(type)<<" Hz="<<hz<<" stun="<<stun<<" armed="<<armed
             <<" finishedFirst="<<finishedFirst<<" retried="<<retried<<" squished="<<target->mSquished<<'\n';
@@ -5304,7 +5283,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             const bool launching=zombie->mZombiePhase==PHASE_CATAPULT_LAUNCHING;
             Sexy::ApplySimulationStep(step);
             board.mLevelTimeNs+=step;clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
             board.UpdateGameObjects(step);
             Projectile* bullet=nullptr;
             for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)
@@ -5325,7 +5304,6 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
                 Require(zombie->mSummonCounter.mEndNs==TicksToNs(20-launches),
                     "Catapult ammunition was decremented by elapsed time instead of one launch");
             }
-            app.mEffectSystem->ProcessDeleteQueue();
         }
         std::cout<<"Catapult end Hz="<<hz<<" launches="<<launches<<" shots="<<shots.size()
             <<" ammoNs="<<zombie->mSummonCounter.mEndNs<<" x="<<zombie->mX<<" scene="<<Lawn::gameScene<<'\n';
@@ -5335,6 +5313,28 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             "Catapult did not fire exactly twenty basketballs before exhausting ammunition");
     }
     std::cout<<"PASS actual Catapult ammunition: twenty shots and one unit per completed launch at four schedules\n";
+    for (const auto phase : {PHASE_DOLPHIN_INTO_POOL, PHASE_DOLPHIN_IN_JUMP, PHASE_SNORKEL_INTO_POOL})
+    {
+        auto boardStorage = makeBoard();
+        auto& board = *boardStorage;
+        Lawn::gameScene = SCENE_PLAYING;
+        board.mLevel = 21;
+        board.mBackground = BACKGROUND_3_POOL;
+        board.mPlantRow[2] = PLANTROW_POOL;
+        board.mNumWaves = 20;
+        board.mCurrentWave = 6;
+        const auto type = phase == PHASE_SNORKEL_INTO_POOL ? ZOMBIE_SNORKEL : ZOMBIE_DOLPHIN_RIDER;
+        auto* victim = board.AddZombieInRow(type, 2, 0);
+        victim->mZombiePhase = phase;
+        victim->mX = 660;
+        const auto body = victim->mBodyReanimID;
+        const auto rect = victim->GetZombieRect();
+        Require(board.KillAllZombiesInRadius(2, rect.mX + rect.mWidth / 2, rect.mY + rect.mHeight / 2,
+            115, 1, true, 127) == 1, "Explosion missed water entry");
+        Require(victim->IsDead() && victim->mDroppedLoot && victim->mBodyReanimID == REANIMATIONID_NULL &&
+            !Effects::ReanimationTryToGet(body), "Exploded water zombie skipped loot or retained its body");
+    }
+    std::cout << "PASS explosion loot and immediate body release during dolphin entry/jump and snorkel entry\n";
     for(const auto type:{ZOMBIE_CATAPULT,ZOMBIE_SNORKEL,ZOMBIE_DOLPHIN_RIDER,ZOMBIE_NORMAL,ZOMBIE_DUCKY_TUBE})
     for(const int hz:{100,30,240,0})
     {
@@ -5374,7 +5374,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             const auto beforeAltitude=zombie->mAltitude;
             Sexy::ApplySimulationStep(step);
             board.mLevelTimeNs+=step;clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
             board.UpdateGameObjects(step);
             if(applied)
             {
@@ -5389,7 +5389,6 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
                     maxAltitudeJump=std::max(maxAltitudeJump,std::abs(zombie->mAltitude-beforeAltitude));
                 }
             }
-            app.mEffectSystem->ProcessDeleteQueue();
         }
         std::cout<<"Zombie butter type="<<int(type)<<" Hz="<<hz<<" maxResumeJump="<<maxResumeJump
             <<" finalX="<<zombie->mX<<'\n';
@@ -5487,7 +5486,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             const auto oldX=zombie->mX;
             Sexy::ApplySimulationStep(step);
             board.mLevelTimeNs+=step;clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
             board.UpdateGameObjects(step);
             if(action==Action::Dolphin)
             {
@@ -5555,7 +5554,6 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             case Action::Jalapeno: completed=plant->IsDead()&&zombie->IsDead();break;
             case Action::Squash: completed=plant->mSquished&&zombie->mZombiePhase==PHASE_SQUASH_DONE_FALLING;break;
             }
-            app.mEffectSystem->ProcessDeleteQueue();
             if(zombie->IsDead()&&!completed) break;
         }
         const bool mountPassed=action!=Action::Dolphin||
@@ -5624,7 +5622,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
             const auto step=hz?1'000'000'000ULL/hz:static_cast<unsigned long long>(jitter[n%jitter.size()]);
             Sexy::ApplySimulationStep(step);
             board.mLevelTimeNs+=step;clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-            app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+            Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
             board.UpdateGameObjects(step);
             Zombie* other=nullptr;
             for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
@@ -5649,7 +5647,6 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
                     if(target->mSquished) {if(stage==2) rv=true;else stomp=true;}
                 }
             }
-            app.mEffectSystem->ProcessDeleteQueue();
         }
         std::cout<<"Zombie Boss Hz="<<hz<<" stage="<<stage<<" spawn="<<spawned<<" ball="<<ball
             <<" rv="<<rv<<" bungee="<<bungee<<" stomp="<<stomp<<" phase="<<int(boss->mZombiePhase)<<'\n';
@@ -5761,7 +5758,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
 
 void MinigameRulesRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board=app.mBoard;
@@ -5775,8 +5772,8 @@ void MinigameRulesRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         int mouseX=app.mWidgetManager->mLastMouseX,mouseY=app.mWidgetManager->mLastMouseY;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
@@ -5784,8 +5781,8 @@ void MinigameRulesRuntime(TestApp& app)
             app.mWidgetManager->mLastMouseX=mouseX;app.mWidgetManager->mLastMouseY=mouseY;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;
@@ -5822,7 +5819,7 @@ void MinigameRulesRuntime(TestApp& app)
         const auto update=[&](unsigned long long step) {
             Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
             board.Update();Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
-            board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+            board.ProcessDeleteQueue();
         };
         const auto advance=[&](unsigned long long duration) {
             unsigned long long elapsed=0;
@@ -6373,7 +6370,7 @@ void MinigameRulesRuntime(TestApp& app)
 
 void PuzzleRulesRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board=app.mBoard;
@@ -6386,15 +6383,15 @@ void PuzzleRulesRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
@@ -6418,7 +6415,7 @@ void PuzzleRulesRuntime(TestApp& app)
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
                 board.Update();Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
-                board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                board.ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
                 unsigned long long elapsed=0;
@@ -6618,7 +6615,7 @@ void PuzzleRulesRuntime(TestApp& app)
                     defender->Die(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
                 }
                 GridItem* item=nullptr;for (unsigned gridCursor = 0; NextTestGridItem(board, gridCursor, item); ) board.FreeGridItem(BoardState::gridItems.IndexOf(item));
-                board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                board.ProcessDeleteQueue();
                 board.mLevelAwardSpawned=false;board.mLevelComplete=false;board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);
                 challenge.IZombieInitLevel();board.mSunMoney=0;Lawn::boardResult=BOARDRESULT_NONE;
                 challenge.IZombieUpdate();
@@ -6820,7 +6817,7 @@ void PuzzleRulesRuntime(TestApp& app)
             !BoardState::projectiles.Free(pendingID), "Immediate projectile release failed");
         const auto path = (std::filesystem::current_path() / "iz-sun.dat64").string();
         AttachmentID run = ATTACHMENTID_NULL;
-        Require(CreateEffectAttachment(run, EFFECT_TRAIL, 1, 2, 3, 4) != nullptr, "Reserve four effects");
+        Require(CreateEffectAttachment(run, EFFECT_TRAIL, 1, 2, 3) != nullptr, "First attachment");
         Require(CreateEffectAttachment(run, EFFECT_TRAIL, 2, 4, 5) != nullptr, "Append before save");
         const auto savedNext = BoardState::plants.NextKey();
         const auto slots = BoardState::plants.FreeSlots();
@@ -6860,13 +6857,12 @@ void PuzzleRulesRuntime(TestApp& app)
         Require(BoardState::projectiles.Free(survivorID) && !BoardState::projectiles.AllocationEnd(),
             "Projectile pool retained trailing holes");
         std::cout << "PASS DAT64 magnet and gift pools after two reloads\n";
-        auto& effects = app.mEffectSystem->mAttachmentHolder->mAttachments;
-        const auto* restored = effects.DataArrayTryToGet(static_cast<unsigned>(run));
-        Require(restored && restored->mNumEffects == 2 && restored->EffectAt(1).mOffset.m12 == 5 &&
-            CreateEffectAttachment(run, EFFECT_TRAIL, 3, 6, 7) && CreateEffectAttachment(run, EFFECT_TRAIL, 4, 8, 9) &&
-            IsFullOfAttachments(run) && !CreateEffectAttachment(run, EFFECT_TRAIL, 5, 10, 11) &&
-            effects.DataArrayTryToGet(static_cast<unsigned>(run)) == restored,
-            "DAT64 lost the attachment head, count or reserved capacity");
+        auto& effects = *Effects::attachments;
+        const auto* restored = effects.Find(run);
+        Require(restored && restored->mNumEffects == 2 && restored->mOffset.m12 == 5 &&
+            restored->Next() && restored->Next()->mOffset.m12 == 3 &&
+            CreateEffectAttachment(run, EFFECT_TRAIL, 3, 6, 7) && effects.Find(run)->Next() == restored,
+            "DAT64 lost attachment order or head insertion");
         AttachmentDie(run);
         const auto restoredFree = BoardState::plants.FreeSlots();
         Require(BoardState::plants.NextKey() == savedNext &&
@@ -6940,7 +6936,7 @@ void PuzzleRulesRuntime(TestApp& app)
 
 void SurvivalRulesRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board=app.mBoard;
@@ -6954,15 +6950,15 @@ void SurvivalRulesRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
@@ -7043,7 +7039,7 @@ void SurvivalRulesRuntime(TestApp& app)
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
                 board.Update();Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
-                board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                board.ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
                 unsigned long long elapsed=0;
@@ -7063,7 +7059,7 @@ void SurvivalRulesRuntime(TestApp& app)
                     if(!enemy->IsDead())
                     enemy->DieNoLoot(board.mLevelTimeNs,clocks.mVisualTimeNs,board.mLevelTimeNs);
                 }
-                board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                board.ProcessDeleteQueue();
             };
             const auto validateWaves=[&]() {
                 int scheduled=0;
@@ -7401,7 +7397,7 @@ void SurvivalRulesRuntime(TestApp& app)
 
 void AdventureRulesRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board=app.mBoard;
@@ -7415,15 +7411,15 @@ void AdventureRulesRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
@@ -7478,7 +7474,7 @@ void AdventureRulesRuntime(TestApp& app)
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
                 board.Update();Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
-                board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                board.ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
                 unsigned long long elapsed=0;
@@ -7594,7 +7590,7 @@ void AdventureRulesRuntime(TestApp& app)
                 coin = &BoardState::pickups[poolSlot];
                 board.FreePickup(BoardState::pickups.IndexOf(coin));
             }
-            board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+            board.ProcessDeleteQueue();
             board.mCurrentWave=board.mNumWaves;board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (0) * 10'000'000LL;board.mLevelAwardSpawned=false;
             board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);board.mLevelComplete=false;
             auto* finalEnemy=board.AddZombieInRow(level==50?ZOMBIE_BOSS:ZOMBIE_NORMAL,level==50?0:2,board.mNumWaves-1);
@@ -7634,7 +7630,7 @@ void AdventureRulesRuntime(TestApp& app)
                         oldCoin = &BoardState::pickups[poolSlot];
                         board.FreePickup(BoardState::pickups.IndexOf(oldCoin));
                     }
-                    board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                    board.ProcessDeleteQueue();
                     board.mLevelAwardSpawned=false;board.mLevelComplete=false;
                     board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 0);board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);
                     Lawn::gameScene=SCENE_PLAYING;Lawn::boardResult=BOARDRESULT_NONE;
@@ -7691,7 +7687,7 @@ void AdventureRulesRuntime(TestApp& app)
 
 void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board=app.mBoard;
@@ -7705,15 +7701,15 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
@@ -7741,7 +7737,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
                 board.Update();Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
-                board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                board.ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
                 unsigned long long elapsed=0;
@@ -8002,7 +7998,7 @@ void HighlightCapacityRuntime(TestApp& app)
 
 void GardenRulesRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board=app.mBoard;
@@ -8015,15 +8011,15 @@ void GardenRulesRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     bool allPassed=true;
@@ -8062,7 +8058,7 @@ void GardenRulesRuntime(TestApp& app)
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;
                 board.Update();Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
-                board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                board.ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
                 unsigned long long elapsed=0;
@@ -8109,7 +8105,7 @@ void GardenRulesRuntime(TestApp& app)
                 const int toolFrames=toolAnimation->mFrameCount;
                 const float toolRate=toolAnimation->mAnimRate;
                 const auto toolPeriod=toolAnimation->mPeriodNs;
-                // Hash-locked 1073: tools are advanced by both EffectSystem
+                // Hash-locked 1073: tools are advanced by both Effects::UpdateAt
                 // (0044854A) and GridItem (004518F3). These effective periods
                 // also match the externally sampled retail process at 100Hz.
                 struct ToolTiming { GridItemState state;int frames;float rate;long long period;int loops; };
@@ -8292,7 +8288,7 @@ void GardenRulesRuntime(TestApp& app)
             int sequence=0;
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;board.Update();Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
-                board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                board.ProcessDeleteQueue();
             };
             const auto advance=[&](unsigned long long duration) {
                 unsigned long long elapsed=0;
@@ -8334,15 +8330,15 @@ void GardenRulesRuntime(TestApp& app)
 // production text reanimations. Distinct Visual/Board clocks expose pause jumps.
 void MessageTimingRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app; Board* board=app.mBoard; PlayerInfo* player=Lawn::playerInfo;
         GameMode mode=Lawn::gameMode; GameScenes scene=Lawn::gameScene;
         unsigned long long step=Sexy::gUpdateIntervalNs;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {app.mBoard=board;Lawn::playerInfo=player;Lawn::gameMode=mode;Lawn::gameScene=scene;
-            Sexy::gUpdateIntervalNs=step;auto& c=*app.mEffectSystem->mReanimationHolder;
+            Sexy::gUpdateIntervalNs=step;auto& c=*Effects::animations;
             c.mVisualTimeNs=visual;c.mBattleTimeNs=battle;}
     } restore{app};
     PlayerInfo profile;profile.mLevel=50;profile.mFinishedAdventure=1;
@@ -8398,7 +8394,6 @@ void MessageTimingRuntime(TestApp& app)
         board.mLevelTimeNs=start+7'500'000'000LL;wave.Update(board.mLevelTimeNs);
         Require(!wave.IsBeingDisplayed() && wave.mTextReanimID == REANIMATIONID_NULL && !Effects::ReanimationTryToGet(letterId),
             "Expired wave retained its animation");
-        app.mEffectSystem->ProcessDeleteQueue();
         Require(!Effects::ReanimationTryToGet(waveId), "Expired wave survived effect cleanup");
     }
     board.mLevelTimeNs = 0;
@@ -8422,7 +8417,7 @@ void MessageTimingRuntime(TestApp& app)
 void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
 {
     MessageTimingRuntime(app);
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         PlayerInfo* player=Lawn::playerInfo;
@@ -8436,8 +8431,8 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.KillBoard();app.ProcessSafeDeleteList();
             Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
@@ -8445,8 +8440,8 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             Lawn::muteSoundsForCutscene=mute;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     Require(!app.mBoard&&!app.mSeedChooserScreen,"Intro fixture requires no prior live Board/chooser");
@@ -8474,7 +8469,7 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 {WidgetLifetimeHold hold(*active);active->mDrawCount=1;active->Update();}
                 Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
                 if(app.mBoard) app.mBoard->ProcessDeleteQueue();
-                app.mEffectSystem->ProcessDeleteQueue();app.ProcessSafeDeleteList();
+                app.ProcessSafeDeleteList();
             };
             auto step=hz?1'000'000'000ULL/hz:jitter[sequence++%jitter.size()];
             do {
@@ -8785,7 +8780,7 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
 {
     LoadSceneAtlases();
     struct FreeAlmanacUI {~FreeAlmanacUI(){FreeSceneAtlases();}} freeAlmanacUI;
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         PlayerInfo* player=Lawn::playerInfo;
@@ -8799,8 +8794,8 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.KillAlmanacDialog();app.KillBoard();app.ProcessSafeDeleteList();
             Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
@@ -8808,8 +8803,8 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
             Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     Require(!app.mBoard&&!app.GetDialog(DIALOG_ALMANAC),"Almanac fixture requires an empty application route");
@@ -8843,9 +8838,13 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
                 app.mBoard->RemoveCutsceneZombies();app.StartPlaying();
                 app.mBoard->NewPlant(0,0,SEED_PEASHOOTER,SEED_NONE);
             }
+            const auto initialAnimations=clocks.Size();
             auto* dialog=app.DoAlmanacDialog();
             Require(dialog&&dialog->mPlant&&dialog->mZombie,"Almanac index did not create both previews");
-            Require(!dialog->mPlant->mBoard&&!dialog->mZombie->mBoard,"Almanac previews acquired the live battle Board");
+            Require(clocks.Size()==initialAnimations+2 &&
+                    !clocks.IsIndependent(*Effects::ReanimationGet(dialog->mPlant->mBodyReanimID)) &&
+                    !clocks.IsIndependent(*Effects::ReanimationGet(dialog->mZombie->mBodyReanimID)),
+                    "Almanac must own both index animations");
             const auto battle=app.mBoard?app.mBoard->mLevelTimeNs:0;
             Reanimation* retained=nullptr;
             if(inLevel) {
@@ -8871,7 +8870,7 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
                 while(elapsed<duration) {
                     const auto step=std::min<unsigned long long>(hz?1'000'000'000ULL/hz:jitter[sequence++%jitter.size()],duration-elapsed);
                     Sexy::ApplySimulationStep(step);app.UpdateFrames();
-                    app.mEffectSystem->ProcessDeleteQueue();elapsed+=step;
+                    elapsed+=step;
                 }
             };
             const auto capture=[&]() {
@@ -8882,14 +8881,15 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
                 render.Flush();return render.ReadImagePixels(*target.image).pixels;
             };
             if(!inLevel&&width==800&&hz==100) {
-                auto* zombie=dialog->mZombie;
+                auto& zombie=*dialog->mZombie;
                 const auto index=[&](bool reference,bool shadow) {
                     {GpuImageDrawScope scope(render,target.image);Graphics graphics(target.image);
                      graphics.mColor=Color::Black;graphics.FillRect(0,0,width,600);
-                     if(reference)dialog->mZombie=nullptr;
-                     dialog->DrawIndex(&graphics);dialog->mZombie=zombie;
-                     if(reference){Graphics actor(graphics);zombie->BeginDraw(&actor);
-                         if(shadow)zombie->DrawShadow(&actor);zombie->Draw(clocks.mVisualTimeNs,&actor);}}
+                     const auto id=zombie.mBodyReanimID;
+                     if(reference) zombie.mBodyReanimID=REANIMATIONID_NULL;
+                     dialog->DrawIndex(&graphics);
+                     zombie.mBodyReanimID=id;
+                     if(reference) zombie.Draw(graphics,ALMANAC_INDEXZOMBIE_POSITION_X,ALMANAC_INDEXZOMBIE_POSITION_Y,shadow);}
                     render.Flush();return render.ReadImagePixels(*target.image).pixels;
                 };
                 const auto actual=index(false,true),expected=index(true,true),missing=index(true,false);
@@ -8945,11 +8945,14 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
                 int x,y;dialog->GetSeedPosition(static_cast<SeedType>(seed),x,y);
                 Require(dialog->SeedHitTest(x+5,y+5)==seed,"Unlocked Almanac plant icon is not selectable");
                 dialog->MouseDown(x+5,y+5,1);
-                Require(dialog->mSelectedSeed==seed&&dialog->mPlant&&dialog->mPlant->mSeedType==seed&&!dialog->mPlant->mBoard,
+                Require(dialog->mSelectedSeed==seed&&dialog->mPlant&&dialog->mPlant->mSeedType==seed&&!dialog->mZombie,
                     "Almanac plant click selected a wrong or Board-owned preview");
                 advance(200'000'000);
-                const auto withPreview=capture();const auto originalX=dialog->mPlant->mX;dialog->mPlant->mX+=10000;
-                const auto withoutPreview=capture();dialog->mPlant->mX=originalX;
+                const auto withPreview=capture();
+                auto& id=dialog->mPlant->mBodyReanimID;
+                const auto active=std::exchange(id,REANIMATIONID_NULL);
+                const auto withoutPreview=capture();
+                id=active;
                 Require(withPreview!=withoutPreview,"Almanac plant preview produced no visible pixels");
                 std::cout<<"Almanac plant level="<<inLevel<<" width="<<width<<" Hz="<<hz<<" seed="<<seed<<" visible=1\n";
             }
@@ -8960,11 +8963,14 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
                 int x,y;dialog->GetZombiePosition(zombieType,x,y);
                 Require(dialog->ZombieHitTest(x+5,y+5)==type,"Unlocked Almanac zombie icon is not selectable");
                 dialog->MouseDown(x+5,y+5,1);
-                Require(dialog->mSelectedZombie==type&&dialog->mZombie&&dialog->mZombie->mZombieType==type&&!dialog->mZombie->mBoard,
+                Require(dialog->mSelectedZombie==type&&dialog->mZombie&&dialog->mZombie->mZombieType==type&&!dialog->mPlant,
                     "Almanac zombie click selected a wrong or Board-owned preview");
                 advance(200'000'000);
-                const auto withPreview=capture();const auto originalX=dialog->mZombie->mX;dialog->mZombie->mX+=10000;
-                const auto withoutPreview=capture();dialog->mZombie->mX=originalX;
+                const auto withPreview=capture();
+                auto& id=dialog->mZombie->mBodyReanimID;
+                const auto active=std::exchange(id,REANIMATIONID_NULL);
+                const auto withoutPreview=capture();
+                id=active;
                 Require(withPreview!=withoutPreview,"Almanac zombie preview produced no visible pixels");
                 std::cout<<"Almanac zombie level="<<inLevel<<" width="<<width<<" Hz="<<hz<<" type="<<type<<" visible=1\n";
             }
@@ -8974,6 +8980,7 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
                 "Almanac UI time advanced the retained battle plant");
             app.KillAlmanacDialog();app.ProcessSafeDeleteList();
             Require(!app.GetDialog(DIALOG_ALMANAC),"Almanac close retained its dialog");
+            Require(clocks.Size()==initialAnimations,"Almanac leaked animations across page changes");
             if(inLevel) Require(!app.mBoard->mPaused&&app.mBoard->mLevelTimeNs==battle,"Almanac close changed the paused battle time or failed to resume it");
             if(inLevel) {
                 const auto expected=retained->SamplePlaybackAt(static_cast<std::int64_t>(battle)+7'891'011).phaseNs;
@@ -8991,7 +8998,6 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
             allPassed=false;std::cerr<<"Almanac failed level="<<inLevel<<" width="<<width<<" Hz="<<hz<<" message="<<error.what()<<'\n';
         }
         app.KillAlmanacDialog();app.KillBoard();app.ProcessSafeDeleteList();
-        app.mEffectSystem->ProcessDeleteQueue();
     }
     Require(allPassed,"Almanac rules have failed cases; inspect per-case output");
     if(clockOnly) std::cout<<"PASS actual Almanac clocks: index animation, paused battle and exact resume at two widths/four schedules\n";
@@ -9000,20 +9006,20 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
 
 void ActorBirthClockRuntime(TestApp& app)
 {
-    auto& holder=*app.mEffectSystem->mReanimationHolder;
+    auto& holder=*Effects::animations;
     struct Restore {
         TestApp& app;
         Board* board=app.mBoard;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
@@ -9099,7 +9105,7 @@ void ActorBirthClockRuntime(TestApp& app)
 
 void AwardRulesRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         PlayerInfo* player=Lawn::playerInfo;
@@ -9112,8 +9118,8 @@ void AwardRulesRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.fixtureNestedPump={};app.KillAlmanacDialog();app.KillStoreScreen();
             app.KillAwardScreen();app.KillCreditScreen();app.KillChallengeScreen();app.KillGameSelector();
@@ -9122,8 +9128,8 @@ void AwardRulesRuntime(TestApp& app)
             Lawn::gameMode=mode;Lawn::gameScene=scene;app.mScreenBounds=bounds;Lawn::boardResult=result;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     Require(!app.mBoard&&!app.mAwardScreen&&!app.mCreditScreen&&!app.mChallengeScreen,"Award fixture requires an empty application route");
@@ -9282,7 +9288,7 @@ void AwardRulesRuntime(TestApp& app)
 
 void LateLifecycleRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         PlayerInfo* player=Lawn::playerInfo;
@@ -9295,8 +9301,8 @@ void LateLifecycleRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         void Close() {
             app.fixtureNestedPump={};app.KillDialog(DIALOG_ZEN_SELL);
             app.KillBoard();app.ProcessSafeDeleteList();
@@ -9306,11 +9312,11 @@ void LateLifecycleRuntime(TestApp& app)
             Lawn::gameMode=mode;Lawn::gameScene=scene;app.mScreenBounds=bounds;Lawn::boardResult=result;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
-    Require(!app.mBoard,"Lifecycle fixture requires an empty Board route");
+    Require(!app.mBoard && !app.mGameSelector, "Lifecycle fixture requires an empty route");
     {
         PlayerInfo player;
         ZenGarden garden;
@@ -9346,6 +9352,33 @@ void LateLifecycleRuntime(TestApp& app)
         Lawn::zenGarden = restore.garden;
         Lawn::gameMode = restore.mode;
         std::cout << "PASS overlapping board lifetimes and storage reuse\n";
+    }
+    {
+        const auto initialAnimations = clocks.Size();
+        const auto initialAttachments = Effects::attachments->mAttachments.Size();
+        const auto initialClusters = Effects::particles->mClusterSlots.size();
+        const auto initialTracks = clocks.mTracks->Size();
+        // The challenge list can return to the menu without creating a board
+        // or clearing the global pools. The old widget may still await deletion.
+        app.ShowGameSelector();
+        app.mGameSelector->AddTrophySparkle();
+        for (const auto id : app.mGameSelector->mFlowerReanimID)
+        {
+            auto* flower = clocks.Find(id);
+            Require(flower && !clocks.IsIndependent(*flower), "Menu flower lost its track owner");
+        }
+        app.KillGameSelector();
+        Require(clocks.Size() == initialAnimations && clocks.mTracks->Size() == initialTracks &&
+            Effects::attachments->mAttachments.Size() == initialAttachments &&
+            Effects::particles->mClusterSlots.size() == initialClusters,
+            "Retired selector left effects in the shared pools");
+        app.ShowGameSelector();
+        app.ProcessSafeDeleteList();
+        for (const auto id : app.mGameSelector->mFlowerReanimID)
+            Require(clocks.Find(id), "Deferred selector destruction removed a successor flower");
+        app.KillGameSelector();
+        app.ProcessSafeDeleteList();
+        std::cout << "PASS selector effect retirement and deferred slot reuse\n";
     }
     constexpr std::array<unsigned long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
     bool allPassed=true;
@@ -9388,12 +9421,11 @@ void LateLifecycleRuntime(TestApp& app)
                     const auto step=hz?1'000'000'000ULL/hz:jitter[sequence%jitter.size()];
                     Sexy::ApplySimulationStep(step);board.mLevelTimeNs+=step;
                     clocks.mVisualTimeNs+=step;clocks.mBattleTimeNs=board.mLevelTimeNs;
-                    app.mEffectSystem->UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
+                    Effects::UpdateAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs, clocks.mBattleTimeNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs, Sexy::gUpdateIntervalNs);
                     board.UpdateGameObjects(step);
                     firstAttack|=stage==1&&boss->mBoss->mBossMode==1&&boss->mZombiePhase==PHASE_BOSS_BUNGEES_ENTER;
                     secondAttack|=stage==2&&boss->mBoss->mBossMode==2&&boss->mZombiePhase==PHASE_BOSS_DROP_RV;
                     dying|=boss->mZombiePhase==PHASE_ZOMBIE_DYING;
-                    app.mEffectSystem->ProcessDeleteQueue();
                 }
                 int awards=0;Pickup* award=nullptr;
                 for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
@@ -9502,12 +9534,12 @@ void WhackGraveBusterTouchRuntime(TestApp& app)
         ~Restore(){ app.KillBoard(); app.ProcessSafeDeleteList(); Lawn::playerInfo=player; Lawn::zenGarden=garden; Lawn::poolEffect=pool; }
     } restore{app,oldPlayer,oldGarden,oldPool};
     Lawn::playerInfo=&profile; Lawn::zenGarden=&garden; Lawn::poolEffect=&pool;
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     clocks.mVisualTimeNs=123'456'789'000; clocks.mBattleTimeNs=0;
     Sexy::gLegacyTickPhaseNs=0; Sexy::ApplySimulationStep(10'000'000); Sexy::SRand(0x6A8E5);
     app.PreNewGame(GAMEMODE_ADVENTURE,false); app.KillSeedChooserScreen(); app.StartPlaying();
     auto& board=*app.mBoard;
-    auto tick=[&]() { clocks.mVisualTimeNs+=10'000'000; board.Update(); board.ProcessDeleteQueue(); app.mEffectSystem->ProcessDeleteQueue(); };
+    auto tick=[&]() { clocks.mVisualTimeNs+=10'000'000; board.Update(); board.ProcessDeleteQueue();  };
     Require(board.mLevel==15&&Lawn::IsWhackAZombieLevel(),"Missing 2-5 adventure setup");
     for(int frame=0;frame<4000&&BoardState::zombies.Size()==0;++frame) tick();
     Zombie* zombie=nullptr;
@@ -9569,7 +9601,7 @@ void WhackGraveBusterTouchRuntime(TestApp& app)
 
 void GraveSpawnRulesRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         PlayerInfo* player=Lawn::playerInfo;
@@ -9582,13 +9614,13 @@ void GraveSpawnRulesRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         void Close(){app.KillBoard();app.ProcessSafeDeleteList();}
         ~Restore(){Close();Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
             Lawn::gameMode=mode;Lawn::gameScene=scene;app.mScreenBounds=bounds;Lawn::boardResult=result;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
-            Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;auto& clocks=*app.mEffectSystem->mReanimationHolder;
+            Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;auto& clocks=*Effects::animations;
             clocks.mVisualTimeNs=visual;clocks.mBattleTimeNs=battle;}
     } restore{app};
     Require(!app.mBoard,"Grave rules fixture requires an empty application Board route");
@@ -9660,7 +9692,7 @@ void GraveSpawnRulesRuntime(TestApp& app)
             while(board.mLevelTimeNs<62'000'000'000ULL) {
                 const auto step=std::min<unsigned long long>(hz?1'000'000'000ULL/hz:jitter[sequence++%jitter.size()],62'000'000'000ULL-board.mLevelTimeNs);
                 Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;board.Update();
-                board.RemoveAllZombies();board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+                board.RemoveAllZombies();board.ProcessDeleteQueue();
                 const int count=board.GetGraveStonesCount();
                 if(count!=previous) {events.push_back(board.mLevelTimeNs);counts.push_back(count);previous=count;}
                 Require(Lawn::gameScene==SCENE_PLAYING,"Whack timing fixture unexpectedly left battle");
@@ -9706,7 +9738,7 @@ void AtlasTransparentEdges(TestApp& app)
                 // The scene uses independent straight-RGB/alpha sampling.
                 // A generated render target normally premultiplies each tap;
                 // request scene semantics explicitly for this readback fixture.
-                GpuImageSamplingScope sampling(render,GpuVertex::kIndependentColorFilter);
+                GpuImageSamplingScope sampling(GpuVertex::kIndependentColorFilter);
                 Graphics graphics(target.image);
                 graphics.mColor=Color(35,71,109);graphics.FillRect(0,0,769,677);
                 render.BltTransformed(source,nullptr,Color::White,Graphics::DRAWMODE_NORMAL,region,transform);
@@ -9736,18 +9768,18 @@ void AtlasTransparentEdges(TestApp& app)
 
 void HudAndGraveSeamsRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;PoolEffect* pool=Lawn::poolEffect;
         GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;Rect bounds=app.mScreenBounds;BoardResult result=Lawn::boardResult;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs,battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs,battle=Effects::animations->mBattleTimeNs;
         void Close(){app.KillBoard();app.ProcessSafeDeleteList();}
         ~Restore(){Close();Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;Lawn::gameMode=mode;Lawn::gameScene=scene;
             app.mScreenBounds=bounds;Lawn::boardResult=result;Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            auto& c=*app.mEffectSystem->mReanimationHolder;c.mVisualTimeNs=visual;c.mBattleTimeNs=battle;}
+            auto& c=*Effects::animations;c.mVisualTimeNs=visual;c.mBattleTimeNs=battle;}
     } restore{app};
     Require(!app.mBoard,"HUD seam fixture requires an empty Board route");
     PlayerInfo profile;ZenGarden garden;PoolEffect pool;pool.PoolEffectInitialize();
@@ -9806,7 +9838,7 @@ void HudAndGraveSeamsRuntime(TestApp& app)
     for(std::size_t index=0;index<samples.size();++index) {
         while(board.mLevelTimeNs<samples[index]) {
             const auto step=std::min<unsigned long long>(16'666'666,samples[index]-board.mLevelTimeNs);
-            Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;board.Update();board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();
+            Sexy::ApplySimulationStep(step);clocks.mVisualTimeNs+=step;board.Update();board.ProcessDeleteQueue();
         }
         std::cout<<"Gravebuster seam frame="<<index<<" timeNs="<<board.mLevelTimeNs<<" state="<<int(plant->mState)
             <<" remainingNs="<<plant->mStateCountdown.Remaining(board.mLevelTimeNs)<<" frame="<<Effects::ReanimationGet(plant->mBodyReanimID)->mCurrentFrame<<'\n';
@@ -9825,7 +9857,7 @@ void HudAndGraveSeamsRuntime(TestApp& app)
 
 void LossRulesRuntime(TestApp& app)
 {
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
         PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;PoolEffect* pool=Lawn::poolEffect;
@@ -9834,8 +9866,8 @@ void LossRulesRuntime(TestApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.KillDialog(DIALOG_GAME_OVER);app.KillBoard();app.KillGameSelector();app.KillChallengeScreen();
             app.ProcessSafeDeleteList();
@@ -9843,8 +9875,8 @@ void LossRulesRuntime(TestApp& app)
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;app.mScreenBounds=bounds;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     Require(!app.mBoard&&!app.mGameSelector&&!app.mChallengeScreen,"Loss fixture requires an empty application route");
@@ -9919,7 +9951,6 @@ void LossRulesRuntime(TestApp& app)
                     }
                     else {Require(lossAnimation==board->mCutScene->mZombiesWonReanimID,"Loss movie was created more than once");animated|=movie->SamplePlayback().phaseNs!=firstPhase;}
                 }
-                app.mEffectSystem->ProcessDeleteQueue();
             }
             auto* dialog=static_cast<GameOverDialog*>(app.GetDialog(DIALOG_GAME_OVER));
             Require(dialog&&board->mPaused,"Loss movie never reached the Game Over dialog");
@@ -10067,7 +10098,7 @@ void TouchPresentationRuntime(TestApp& app, Board& board)
                 Require(board.UpdateTouchHighlights()&&shovelPlant->mHighlighted,
                     "Removing shovel bands also removed its target plant glow");
                 manager.TouchCanceled(event);
-                shovelPlant->Die(board.mLevelTimeNs,app.mEffectSystem->mReanimationHolder->mVisualTimeNs,board.mLevelTimeNs);
+                shovelPlant->Die(board.mLevelTimeNs,Effects::animations->mVisualTimeNs,board.mLevelTimeNs);
                 board.ProcessDeleteQueue();
                 continue;
             }
@@ -10110,7 +10141,7 @@ void TouchPresentationRuntime(TestApp& app, Board& board)
             render.Flush();const auto invalid=render.ReadImagePixels(*target);
             Require(std::all_of(invalid.pixels.begin(),invalid.pixels.end(),[](unsigned int p){return p==0xff000000u;}),
                 "Invalid planting target did not suppress both guide bands");
-            blocker->Die(board.mLevelTimeNs,app.mEffectSystem->mReanimationHolder->mVisualTimeNs,board.mLevelTimeNs);
+            blocker->Die(board.mLevelTimeNs,Effects::animations->mVisualTimeNs,board.mLevelTimeNs);
             board.ProcessDeleteQueue();board.UpdateTouchCursors();
             Require(contact.preview->mVisible,"Planting guides did not recover when the target became legal");
             manager.TouchCanceled(event);
@@ -10124,7 +10155,7 @@ void TouchPresentationRuntime(TestApp& app, Board& board)
                 "Planting guides remained after the gesture ended");
         }
             if(support) {
-                support->Die(board.mLevelTimeNs,app.mEffectSystem->mReanimationHolder->mVisualTimeNs,board.mLevelTimeNs);
+                support->Die(board.mLevelTimeNs,Effects::animations->mVisualTimeNs,board.mLevelTimeNs);
                 board.ProcessDeleteQueue();
             }
             board.mGridSquareType[col][row]=savedSquare;
@@ -10291,7 +10322,7 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
                 selected.mPickupID==thirdId,"Touching a vase with a held card did not start only the vase action");
             for(int i=0;i<240&&BoardState::gridItems.IsAllocated(potId);++i) {
                 board.mLevelTimeNs+=8'333'333;
-                app.mEffectSystem->mReanimationHolder->mBattleTimeNs=board.mLevelTimeNs;
+                Effects::animations->mBattleTimeNs=board.mLevelTimeNs;
                 if(auto* hammer=Effects::ReanimationTryToGet(board.mChallenge->mReanimChallenge)) hammer->UpdateAt(board.mLevelTimeNs, Sexy::gUpdateIntervalNs);
                 board.mChallenge->ScaryPotterUpdate();
             }
@@ -10348,7 +10379,7 @@ void TouchFieldCardsRuntime(TestApp& app, Board& board)
         Require(LawnSaveGame(&board,save)&&!replacement->mIsBeingCollected&&selected.mCursorType==CURSOR_TYPE_NORMAL&&
             LawnLoadGame(&board,save),"Saving a retained field-card selection failed or serialized the transient gesture");
         for(const auto id:placed) if(auto* p=BoardState::plants.DataArrayTryToGet(id))
-            p->Die(board.mLevelTimeNs,app.mEffectSystem->mReanimationHolder->mVisualTimeNs,board.mLevelTimeNs);
+            p->Die(board.mLevelTimeNs,Effects::animations->mVisualTimeNs,board.mLevelTimeNs);
         Pickup* coin=nullptr;for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
         {
             if (!BoardState::pickups.IsAllocated(poolSlot))
@@ -10509,7 +10540,7 @@ void TouchCannonPickupRuntime(TestApp& app, Board& board)
     auto* removed=board.NewPlant(6,1,SEED_COBCANNON,SEED_NONE);removed->mState=STATE_COBCANNON_READY;
     const TouchEvent dying{704,board.GridToPixelX(6,1)+40,board.GridToPixelY(6,1)+40};
     manager.TouchBegan(dying);
-    const auto visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto visual=Effects::animations->mVisualTimeNs;
     removed->Die(static_cast<std::int64_t>(board.mLevelTimeNs),visual,static_cast<std::int64_t>(board.mLevelTimeNs));
     board.ProcessDeleteQueue();manager.TouchEnded({dying.id,700,250});
     Require(ca.cursor->mCursorType==CURSOR_TYPE_NORMAL&&manager.mTouchCount==0,
@@ -11647,7 +11678,7 @@ void LandscapeHudRuntime(TestApp& app)
             const auto collectingPixels=render.ReadImagePixels(*collecting),ordinaryPixels=render.ReadImagePixels(*ordinary);
             Require(collectingPixels.pixels==ordinaryPixels.pixels,"Sun rendering applied a second HUD offset to already projected coordinates");
             Require(std::any_of(collectingPixels.pixels.begin(),collectingPixels.pixels.end(),[](unsigned int p){return (p&0x00ffffff)!=0;}),"Sun rendering regression compared two empty images");
-            delete collecting;delete ordinary;board.FreePickup(BoardState::pickups.IndexOf(sun));board.ProcessDeleteQueue();app.mEffectSystem->ProcessDeleteQueue();board.Move(0,0);
+            delete collecting;delete ordinary;board.FreePickup(BoardState::pickups.IndexOf(sun));board.ProcessDeleteQueue();board.Move(0,0);
             Sexy::gUpdateIntervalNs=savedInterval;Sexy::gLegacyTickPhaseNs=savedPhase;Sexy::gUpdateTicks=savedTicks;
         }
         Lawn::gameScene=SCENE_LEVEL_INTRO;board.mCutScene->mPreloaded=true;board.mCutScene->mSeedChoosing=true;
@@ -11862,8 +11893,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     ReanimatorLoadDefinitions(gLawnReanimationArray,static_cast<int>(ReanimationType::NUM_REANIMS));
     struct FreeCatalog { ~FreeCatalog() { TodParticleFreeDefinitions(); ReanimatorFreeDefinitions(); } } freeCatalog;
     TodParticleLoadDefinitions(gLawnParticleArray,ParticleEffect::NUM_PARTICLES);
-    EffectSystem effects;
-    effects.EffectSystemInitialize();
+    Effects::Session session;
     PlayerInfo profile;
     profile.mLevel=50;
     DummyMusicInterface silentMusicInterface;
@@ -11891,7 +11921,6 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             app.KillStoreScreen();
             app.ProcessSafeDeleteList();
             app.mBoard=nullptr;
-            app.mEffectSystem=nullptr;
             Lawn::playerInfo=profile;
             Lawn::music=music;
             Lawn::soundSystem=foley;
@@ -11904,7 +11933,6 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             Sexy::gStepsPerLegacyTick=steps;
         }
     } restore{app,sounds,Lawn::playerInfo,Lawn::music,Lawn::soundSystem,app.mMusicInterface,Lawn::reanimatorCache,Lawn::gameScene};
-    app.mEffectSystem=&effects;
     Lawn::playerInfo=&profile;
     Lawn::music=&music;
     Lawn::soundSystem=&foley;
@@ -11914,7 +11942,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     if(gStepEventsOnly) {
         for (const bool finishPlayback : {false, true})
         {
-            auto& animations = *effects.mReanimationHolder;
+            auto& animations = *Effects::animations;
             const auto initialSize = animations.Size();
             AttachmentID attachment = ATTACHMENTID_NULL;
             {
@@ -11922,7 +11950,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 preview.ReanimationInitializeType(0, 0, REANIM_FLOWER_POT, 0);
                 auto* child = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
                 auto& track = preview.Tracks()[0];
-                Require(child && AttachReanim(track.mAttachmentID, child, 0, 0, 1), "Preview attachment failed");
+                Require(child && AttachReanim(track.mAttachmentID, child, 0, 0), "Preview attachment failed");
                 attachment = track.mAttachmentID;
                 if (finishPlayback)
                 {
@@ -11930,8 +11958,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                     Require(preview.mLoopCount == 1, "Stack preview did not reach its endpoint");
                 }
             }
-            effects.ProcessDeleteQueue();
-            Require(animations.Size() == initialSize && !effects.mAttachmentHolder->mAttachments.DataArrayTryToGet(attachment),
+            Require(animations.Size() == initialSize && !Effects::attachments->Find(attachment),
                 "Stack preview leaked a child or attachment");
         }
         {
@@ -11993,19 +12020,23 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             };
             for (unsigned i = 0; i < pool.MaxSize(); ++i)
                 allocate(REANIM_GARGANTUAR);
+            Require(holder.mTracks->Size() == 32768 &&
+                holder.mTracks->IndexOf(pool[512].Tracks()) == holder.mTracks->InvalidID,
+                "Large animations did not fall back after exhausting the track pool");
             auto* released = pool[0].Tracks();
             released[35].mShakeOverride = 3.0f;
             pool.Release(0);
             auto* giant = allocate(REANIM_GARGANTUAR);
             Require(giant->Tracks() == released && giant->Tracks()[35].mShakeOverride == 0,
-                "Reused track run retained state after growing through multiple pages");
+                "Reused buddy run retained state");
             pool.ReleaseAll();
             auto* credits = allocate(REANIM_CREDITS_ANYHOUR);
-            Require(credits->mPooledTrackCount == 90 && credits->Tracks()[89].mTruncateDisappearingFrames,
+            Require(holder.mTracks->Run(holder.mTracks->IndexOf(credits->Tracks())).size() == 90 &&
+                holder.mTracks->Size() == 128 && credits->Tracks()[89].mTruncateDisappearingFrames,
                 "Credits animation did not obtain an initialized 90-track run");
         }
         {
-            auto& holder = *effects.mReanimationHolder;
+            auto& holder = *Effects::animations;
             auto& pool = holder;
             const auto initialSize = pool.Size();
             const auto initialSceneSize = holder.IndependentSlots().size();
@@ -12024,16 +12055,18 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             Require(pool.Size() == initialSize, "Owned animations were not released immediately");
             AttachmentID attachment = ATTACHMENTID_NULL;
             auto* child = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
-            Require(AttachReanim(attachment, child, 0, 0, 1), "Failed to fill attachment slot");
+            Require(AttachReanim(attachment, child, 0, 0), "Failed to attach child");
+            for (unsigned i = 1; i < MAX_EFFECTS_PER_ATTACHMENT; ++i)
+                Require(CreateEffectAttachment(attachment, EFFECT_TRAIL, i, 0, 0), "Failed to fill attachment chain");
             auto* overflow = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
-            auto* particle = Effects::AddTodParticle(0, 0, BoardDrawPlacement::BeforeBackdrop(),
-                PARTICLE_SEED_PACKET_PICKUP, 0, 0, ParticleOwner::Object);
+            auto* particle = Effects::ParticleTryToGet(Effects::AddTodParticle(0, 0, BoardDrawPlacement::BeforeBackdrop(),
+                PARTICLE_SEED_PACKET_PICKUP, 0, 0, ParticleOwner::Object));
             const auto overflowId = holder.IDOf(overflow);
-            Require(!AttachReanim(attachment, overflow, 0, 0, 1) && !holder.Find(overflowId) &&
-                    particle && !AttachParticle(attachment, particle, 0, 0, 1) && particle->IsDead() && FindReanimAttachment(attachment) == child,
+            const auto oldCluster = particle->ID();
+            Require(!AttachReanim(attachment, overflow, 0, 0) && !holder.Find(overflowId) &&
+                    !AttachParticle(attachment, oldCluster, 0, 0) && !Effects::particles->FindCluster(oldCluster) && FindReanimAttachment(attachment) == child,
                 "Full attachment lost its child or leaked an unregistered effect");
             const auto oldAttachment = attachment;
-            const auto oldCluster = particle->ID();
             const auto childSlot = holder.IDOf(child);
             Effects::RemoveReanimation(childSlot);
             const auto reused = Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
@@ -12042,9 +12075,8 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             AttachmentDie(attachment);
             Require(holder.Find(reused), "Retired attachment destroyed a new owner of its old slot");
             Effects::RemoveReanimation(reused);
-            effects.ProcessDeleteQueue();
-            Require(pool.Size() == initialSize && !effects.mParticleHolder->FindCluster(oldCluster) &&
-                !effects.mAttachmentHolder->mAttachments.DataArrayTryToGet(oldAttachment),
+            Require(pool.Size() == initialSize && !Effects::particles->FindCluster(oldCluster) &&
+                !Effects::attachments->Find(oldAttachment),
                 "Failed attachment left a live animation or reserved block");
             const auto replacement = Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
             Require(!ids.empty() && replacement == ids.front() && holder.Find(ids.front()) != nullptr &&
@@ -12053,16 +12085,15 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 "Reused slot or duplicate registration changed the scene index");
             Effects::RemoveReanimation(replacement);
             Require(!holder.InsertIndependent(replacement), "Dead animation reentered the scene");
-            effects.ProcessDeleteQueue();
         }
         {
-            auto& holder = *effects.mParticleHolder;
+            auto& holder = *Effects::particles;
             const auto before = holder.mCustomDefinitions.size();
-            auto* system = holder.AllocParticleCluster(0, 0, BoardDrawPlacement::BeforeBackdrop(),
-                PARTICLE_SEED_PACKET_PICKUP, 0);
+            auto* system = holder.FindCluster(holder.AllocParticleCluster(0, 0, BoardDrawPlacement::BeforeBackdrop(),
+                PARTICLE_SEED_PACKET_PICKUP, 0));
             Require(system && !system->mHasCustomDefinition && holder.mCustomDefinitions.size() == before,
                 "Catalog particle incorrectly registered as a custom definition");
-            holder.FreeParticleCluster(system);
+            holder.FreeParticleCluster(system->ID());
         }
         CheckStepProductionEvents(app);
         {
@@ -12081,7 +12112,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 "Spare mower must reuse the released slot and roll in exactly once");
             app.mBoard = nullptr;
         }
-        app.mEffectSystem->EffectSystemFreeAll();
+        Effects::FreeAll();
         CheckStepBoardTerminalEvents(app,sounds);
         CheckStepCollectionEvents(app);
         CheckStepShooterEvents(app);
@@ -12111,11 +12142,11 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         const auto waitForGpu = [&]() { app.mGpuContext->WaitIdle(); };
 #endif
         for (const int64_t now : {1850000000LL, 3500000000LL}) {
-            auto* lights = effects.mParticleHolder->AllocParticleCluster(
-                width * .45f, height * .48f, BoardDrawPlacement::BeforeBackdrop(), PARTICLE_SEED_PACKET_PICKUP, 0);
+            auto* lights = Effects::particles->FindCluster(Effects::particles->AllocParticleCluster(
+                width * .45f, height * .48f, BoardDrawPlacement::BeforeBackdrop(), PARTICLE_SEED_PACKET_PICKUP, 0));
             constexpr int64_t step = 10000000;
             for (int64_t t = step; t <= now; t += step)
-                if (lights->Update(step, t, t - step)) { lights->MarkDead(); break; }
+                if (lights->Update(step, t, t - step)) break;
             int particles = 0;
             for (int i = 0; i < lights->EmitterRosterCount(); ++i)
                 particles += lights->EmitterRosterEmitterAt(i)->ParticleRosterCount();
@@ -12163,12 +12194,12 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                         << conspicuous << "/" << pixels.size() << "\n";
 
                     Require(mean < 2 && conspicuous < pixels.size() / 50, "Award light composition diverged");
-                    Require(effects.mParticleHolder->mData->mAwardLightBuffer && effects.mParticleHolder->mData->mAwardLightBuffer->mHeight == (height+1)/2,
+                    Require(Effects::particles->mData->mAwardLightBuffer && Effects::particles->mData->mAwardLightBuffer->mHeight == (height+1)/2,
                         "Wrong award light resolution path");
                 }
             }
-            lights->ParticleClusterDie();
-            Require(!effects.mParticleHolder->mData->mAwardLightBuffer, "Award retained its light buffer after death");
+            lights->mParticleHolder->FreeParticleCluster(lights->ID());
+            Require(!Effects::particles->mData->mAwardLightBuffer, "Award retained its light buffer after death");
         }
         // Exercise the pickup attachment and board fade through their ordinary entry points.
         Lawn::gameMode = GAMEMODE_ADVENTURE;
@@ -12184,8 +12215,8 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         Sexy::ApplySimulationStep(step);
         for (int frame = 1; frame <= 650 && !board.mLevelComplete; ++frame) {
             board.mLevelTimeNs = frame * step;
-            effects.mReanimationHolder->mVisualTimeNs = board.mLevelTimeNs;
-            effects.mReanimationHolder->mBattleTimeNs = board.mLevelTimeNs;
+            Effects::animations->mVisualTimeNs = board.mLevelTimeNs;
+            Effects::animations->mBattleTimeNs = board.mLevelTimeNs;
             Require(!reward->Update(*board.mApp, &board), "Award expired before the fade completed");
             if (frame == 185) {
                 waitForGpu();
@@ -12194,15 +12225,14 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 reward->Draw(*board.mApp, &board, &g);
                 board.DrawFadeOut(&g);
                 render.Flush();
-                Require(effects.mParticleHolder->mData->mAwardLightBuffer != nullptr,
+                Require(Effects::particles->mData->mAwardLightBuffer != nullptr,
                     "Collected reward did not use the light pass");
             }
             board.UpdateLevelEndSequence();
         }
         Require(board.mLevelComplete, "Board fade did not reach completion");
         board.FreePickup(BoardState::pickups.IndexOf(reward));
-        effects.ProcessDeleteQueue();
-        Require(!effects.mParticleHolder->mData->mAwardLightBuffer, "Reward teardown retained its buffer");
+        Require(!Effects::particles->mData->mAwardLightBuffer, "Reward teardown retained its buffer");
         std::cout << "PASS real award collection, attached light draw, board fade completion and release\n";
 
         // A shop diamond has no board. Its animation is positioned relative to the scaled icon.
@@ -12214,7 +12244,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             Require(animation != nullptr, "Missing shop diamond animation");
             const float initialX = animation->mOverlayMatrix.m02;
             diamond.mScale = 0.5f;
-            diamond.ApplyAttachmentAppearance(app, Color::Black);
+            diamond.ApplyAttachmentAppearance(Color::Black);
             Require(animation->mOverlayMatrix.m02 == initialX, "Tint-only update moved a pickup");
             Require(!diamond.Update(app, nullptr), "Shop diamond finished before collection");
             const auto& matrix = animation->mOverlayMatrix;
@@ -12229,36 +12259,34 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                     storeReward.reset();
             Require(!storeReward && profile.mCoins == balance + Pickup::GetCoinValue(PICKUP_DIAMOND),
                 "Shop diamond did not finish with a single credit");
-            effects.ProcessDeleteQueue();
-            Require(!effects.mAttachmentHolder->mAttachments.DataArrayTryToGet(attachment),
+            Require(!Effects::attachments->Find(attachment),
                 "Shop diamond retained its attachment after owner release");
             profile.mCoins = balance;
         }
-        effects.ProcessDeleteQueue();
 
         // Check both orders of arrow and glow, plus an arrow alone and a burst without arrows.
         struct PickupCase { ParticleEffect effect; int count; int arrow; };
         for (auto test : {PickupCase{PARTICLE_SEED_PACKET, 2, 0}, PickupCase{PARTICLE_AWARD_PICKUP_ARROW, 2, 1},
                           PickupCase{PARTICLE_COIN_PICKUP_ARROW, 1, 0}, PickupCase{PARTICLE_SEED_PACKET_PICKUP, 13, -1}})
         {
-            auto* group = effects.mParticleHolder->AllocParticleCluster(0, 0,
-                BoardDrawPlacement::BeforeBackdrop(), test.effect, 0, 0, ParticleOwner::Object);
+            auto* group = Effects::particles->FindCluster(Effects::particles->AllocParticleCluster(0, 0,
+                BoardDrawPlacement::BeforeBackdrop(), test.effect, 0, 0, ParticleOwner::Object));
             Pickup owner;
             Require(group && group->EmitterRosterCount() == test.count &&
-                AttachParticle(owner.mAttachmentID, group, 0, 0, 1), "Cannot create pickup emitter fixture");
+                AttachParticle(owner.mAttachmentID, group->ID(), 0, 0), "Cannot create pickup emitter fixture");
             const Color tint(23, 196, 221, 214);
             owner.mScale = 1.25f;
-            owner.ApplyAttachmentAppearance(*board.mApp, tint);
+            owner.ApplyAttachmentAppearance(tint);
             const auto emitters = group->Emitters();
-            for (int i = 0; i < test.count; ++i)
-                Require(emitters[i].mColorOverride == (i == test.arrow ? tint : Color::White) &&
-                    emitters[i].mScaleOverride == owner.mScale, "Incorrect arrow tint or glow scale");
+            Require(group->EmitterRosterCount() == test.count, "Missing arrow emitters");
+            for (const auto& emitter : emitters)
+                Require(emitter.mColorOverride == (emitter.mLocalSlot == test.arrow ? tint : Color::White) &&
+                    emitter.mScaleOverride == owner.mScale, "Incorrect arrow tint or glow scale");
             AttachmentPropogateColor(owner.mAttachmentID, Color::Black, true, Color::White, false, Color::White);
             for (const auto& emitter : emitters)
                 Require(emitter.mColorOverride == Color::Black && emitter.mExtraAdditiveDrawOverride,
                     "Track tint and additive mode must reach every emitter");
             AttachmentDie(owner.mAttachmentID);
-            effects.ProcessDeleteQueue();
         }
         std::cout << "PASS all four pickup groups: direct arrow tint, scale and propagated attachment color\n";
         return;
@@ -12427,7 +12455,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     {
         MessageWidget advice(&app);
         const auto savedTime=board.mLevelTimeNs;
-        auto& visual=effects.mReanimationHolder->mVisualTimeNs;
+        auto& visual=Effects::animations->mVisualTimeNs;
         const auto savedVisual=visual;
         board.mLevelTimeNs=0;
         visual=17'000'000'000LL;
@@ -12482,11 +12510,11 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     }
     Sexy::gUpdateIntervalNs=restore.interval;
     PottedGiftPickupRuntime(app,board);
-    auto& holder=*effects.mReanimationHolder;
-    auto* background=Effects::NewReanimationPtr(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
+    auto& holder=*Effects::animations;
+    auto* background=Effects::NewReanimationPtr(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, Effects::animations->mVisualTimeNs);
     background->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(background));
     background->PlayReanim(ReanimActions::Common::anim_idle(background->mReanimationType),REANIM_LOOP,0ms,12);
-    auto* battle=Effects::NewReanimationPtr(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    auto* battle=Effects::NewReanimationPtr(0,0,BoardDrawPlacement::BeforeBackdrop(),REANIM_PEASHOOTER, Effects::animations->mBattleTimeNs);
     battle->PlayReanim(ReanimActions::Common::anim_idle(battle->mReanimationType),REANIM_LOOP,0ms,12);
     auto& render=*app.mDDInterface->mRenderInterface;
     Image* target=render.CreateRenderImage(800,600);
@@ -12595,9 +12623,7 @@ void ProjectileAtlasPixels(LawnApp& app)
         decoded->mHeight==atlasHeight,"Cannot decode projectile atlas oracle");
     struct FreeDecoded { ImageLib::Image* image; ~FreeDecoded() { delete image; } } freeDecoded{decoded};
     ImageLib::FixTransparentEdges(*decoded); // Same transparent RGB preparation as atlas upload.
-    EffectSystem effects;
-    effects.EffectSystemInitialize();
-    app.mEffectSystem=&effects;
+    Effects::Session session;
     PlayerInfo profile;
     profile.mLevel=1;
     auto* previousProfile=Lawn::playerInfo;
@@ -12607,7 +12633,6 @@ void ProjectileAtlasPixels(LawnApp& app)
         PlayerInfo* previousProfile;
         ~RestoreWorld() {
             app.mBoard=nullptr;
-            app.mEffectSystem=nullptr;
             Lawn::playerInfo=previousProfile;
         }
     } restoreWorld{app,previousProfile};
@@ -12896,21 +12921,11 @@ void PoolScenePixels(SexyAppBase& app)
                             p.height=159.0f;
                             p.transX=p.transY=0;
                             p.clip={g.mClipRect.mX,g.mClipRect.mY,g.mClipRect.mWidth,g.mClipRect.mHeight};
-                            const auto vertices=PoolGpuChecks::LegacyVertices(p,0);
-                            std::array<std::array<TriVertex,4>,75> quads{};
-                            for (unsigned i=0;i<vertices.size();++i)
-                            {
-                                const auto& v=vertices[i];
-                                auto& out=quads[i/4][i%4];
-                                out.x=v.x;out.y=v.y;out.u=v.u;out.v=v.v;
-                                out.color=(unsigned(std::lround(v.a*255))<<24)|0xffffffu;
-                            }
-                            render.sSamplerAddressWrap=layer==2;
-                            const TextureSource texture{render.CreateImageTexture(pool.mCausticImage),
-                                pool.mCausticImage->mGpuSamplingFlags};
-                            render.DrawQuadsTex(quads,Color::White,g.mDrawMode,texture,g.mTransX,g.mTransY,&g.mClipRect);
+                            p.transX=g.mTransX;
+                            p.transY=g.mTransY;
+                            p.samplingFlags=pool.mCausticImage->mGpuSamplingFlags;
+                            PoolGpuChecks::Pool(*render.mRenderer,render.CreateImageTexture(pool.mCausticImage),p,false);
                         }
-                        render.sSamplerAddressWrap=false;
                     }
                 }
                 render.Flush();
@@ -13366,7 +13381,8 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
         {
             TodParticleDefinition emptyDefinition;
             emptyDefinition.mVariantCount=1;
-            TodParticleData data;
+            auto particleStorage = std::make_unique<TodParticleData>();
+            auto& data = *particleStorage;
             data.Initialize();
             TodParticleHolder holder(&data);
             struct PoolCleanup {
@@ -13379,12 +13395,12 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             catch (const std::out_of_range&) { invalidVariantRejected=true; }
             Require(invalidVariantRejected && holder.mClusterSlots.size()==systemCount,
                 "Invalid particle variant consumed a system pool slot");
-            auto* empty=holder.AllocParticleClusterFromDef(0,0,BoardDrawPlacement::BeforeBackdrop(),&emptyDefinition,
-                fireEffect, 0);
+            auto* empty=holder.FindCluster(holder.AllocParticleClusterFromDef(0,0,BoardDrawPlacement::BeforeBackdrop(),&emptyDefinition,
+                fireEffect, 0));
             Require(empty && empty->mVariant==0 && empty->EmitterRosterCount()==0,
                 "Zero-emitter definition failed to initialize");
-            auto* fireSystem=holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),fireEffect, 0,0);
-            auto* iceSystem=holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),fireEffect, 0,1);
+            auto* fireSystem=holder.FindCluster(holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),fireEffect, 0,0));
+            auto* iceSystem=holder.FindCluster(holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),fireEffect, 0,1));
             Require(fireSystem && iceSystem && fireSystem->mVariant==0 && iceSystem->mVariant==1 &&
                 fireSystem->Definition()==iceSystem->Definition() &&
                 fireSystem->EmitterRosterCount()>0 && iceSystem->EmitterRosterCount()>0,
@@ -13392,15 +13408,15 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             Require(fireSystem->EmitterRosterEmitterAt(0)->EmitterDefinition()==
                 iceSystem->EmitterRosterEmitterAt(0)->EmitterDefinition(),
                 "Particle appearance selection copied emitter behavior");
-            auto* system=holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),glassesEffect, 0);
+            auto* system=holder.FindCluster(holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),glassesEffect, 0));
             Require(system && system->EmitterRosterCount()==1,
                 "Cannot initialize the real sunglasses particle emitter");
             auto* emitter=system->EmitterRosterEmitterAt(0);
             auto& render=*app.mDDInterface->mRenderInterface;
             std::unique_ptr<Image> target(render.CreateRenderImage(256,256));
             // The interpolation cache is indexed by the real particle slot.
-            const auto sampleID=holder.mParticles.DataArrayAlloc(1);
-            auto& particle=*holder.mParticles.DataArrayGet(sampleID);
+            const auto sampleID=holder.mParticles.Alloc();
+            auto& particle=holder.mParticles[sampleID];
             const auto drawAppearance=[&](TodParticleCluster* selected,bool reference) {
                 {
                     GpuImageDrawScope destination(render,target.get());
@@ -13532,7 +13548,7 @@ void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
             particle.mImageFrame=3;
             Require(draw(false,0,true)==draw(true,3,true),
                 "Particle UV crop changed rounded pixels or logical center shifts");
-            holder.mParticles.DataArrayFree(sampleID);
+            holder.mParticles.Free(sampleID);
         }
         ParticleDrawReference::ClearRenderDefinitions();
         TodParticleFreeDefinitions();
@@ -13584,11 +13600,9 @@ void TitleGrassRevealPixels(TestApp& app)
     unsigned int clear=0;
     grass.SetBits(grassBits.data(),314,8);
     transparent.SetBits(&clear,1,1);
-    EffectSystem effects;
-    effects.EffectSystemInitialize();
+    Effects::Session session;
     struct RestoreTitleWorld {
         TestApp& app;
-        EffectSystem* effects;
         Rect bounds;
         Image* title=IMAGE_TITLESCREEN;
         Image* logo=IMAGE_PVZ_LOGO;
@@ -13596,7 +13610,6 @@ void TitleGrassRevealPixels(TestApp& app)
         Image* grass=IMAGE_LOADBAR_GRASS;
         GpuTexture* cap=GeneratedDefinitions::Reanimations[REANIM_SODROLL].mTexture;
         ~RestoreTitleWorld() {
-            app.mEffectSystem=effects;
             app.mScreenBounds=bounds;
             IMAGE_TITLESCREEN=title;
             IMAGE_PVZ_LOGO=logo;
@@ -13604,8 +13617,7 @@ void TitleGrassRevealPixels(TestApp& app)
             IMAGE_LOADBAR_GRASS=grass;
             GeneratedDefinitions::Reanimations[REANIM_SODROLL].mTexture=cap;
         }
-    } restore{app,app.mEffectSystem,app.mScreenBounds};
-    app.mEffectSystem=&effects;
+    } restore{app,app.mScreenBounds};
     app.mScreenBounds=Rect(0,0,800,600);
     IMAGE_TITLESCREEN=IMAGE_PVZ_LOGO=IMAGE_LOADBAR_DIRT=&transparent;
     GeneratedDefinitions::Reanimations[REANIM_SODROLL].mTexture=render.CreateImageTexture(&transparent);

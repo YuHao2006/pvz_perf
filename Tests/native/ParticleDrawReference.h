@@ -255,7 +255,7 @@ inline bool GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theP
 	theParams->mParticleScale = aParticleScale * aEmitter->mScaleOverride;
 	theParams->mSpinPosition = theParticle->mSpinPosition;
 
-	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet((unsigned int)theParticle->mCrossFadeParticleID);
+	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->FindParticle((unsigned int)theParticle->mCrossFadeParticleID);
 	if (aCrossFadeParticle != nullptr)  // 当存在交叉混合的粒子时，将二者的渲染参数进行混合（从 aCrossFadeParticle 至 theParticle 的交叉混合）
 	{
 		ParticleRenderParams aCrossFadeParams;

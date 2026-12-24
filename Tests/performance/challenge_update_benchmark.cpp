@@ -102,9 +102,10 @@ void BeforeChallenge::UpdateBefore(std::uint64_t theLevelDeltaNs)
 			theLevelDeltaNs > std::uint64_t(INT64_MAX) - mBoard->mLevelTimeNs)
 			throw std::overflow_error("speed-mode battle timestamp exceeds clock range");
 		mBoard->mLevelTimeNs += theLevelDeltaNs;
-		mApp->mEffectSystem->mReanimationHolder->mBattleTimeNs =
+		Effects::animations->mBattleTimeNs =
 			static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-		mApp->mEffectSystem->RebaseIndependentBattleEffects(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Effects::RebaseIndependentBattleEffects(static_cast<std::int64_t>(mBoard->mLevelTimeNs - theLevelDeltaNs),
+            static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		mBoard->UpdateGame(theLevelDeltaNs);
 	}
 	if (Lawn::gameMode == GAMEMODE_MINIGAME_RAINING_SEEDS)
@@ -180,7 +181,7 @@ int main() {
         FixtureFont font;Sexy::FONT_TINYBOLD=&font;
         app.mDDInterface=new Sexy::DDInterface(&app);
         Sexy::Image bank(&app);bank.mWidth=446;bank.mHeight=87;Sexy::IMAGE_SEEDBANK=&bank;
-        app.mEffectSystem=new EffectSystem;app.mEffectSystem->EffectSystemInitialize();
+        app.mEffects.emplace();
         auto* board=new Board(&app);
         auto* original=board->mChallenge;
         {

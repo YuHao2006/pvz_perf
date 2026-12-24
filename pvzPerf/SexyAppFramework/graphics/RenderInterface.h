@@ -2,7 +2,7 @@
 #include "ImageReadback.h"
 
 #include "GpuBackend.h"
-#if defined(PVZ_VULKAN_RECTANGLES)
+#if defined(PVZ_GPU_RECTANGLES)
 #include "GpuRectangle.h"
 #endif
 #include "TextureSource.h"
@@ -23,6 +23,11 @@ namespace Sexy
 class DDInterface;
 class SexyMatrix3;
 class TriVertex;
+
+namespace RenderState
+{
+	extern uint32_t imageSamplingFlags;
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
@@ -89,7 +94,7 @@ public:
 	void					PopTransform();
 	
 	bool					PreDraw();
-#if defined(PVZ_VULKAN_RECTANGLES)
+#if defined(PVZ_GPU_RECTANGLES)
     void DrawRectangle(GpuRectangle& rectangle, const TextureSource& source, const Rect* clip,
                        const Color& color, int drawMode, bool alternateDiagonal);
 #endif
@@ -105,8 +110,6 @@ public:
 	void RenderFontAtlas(Image* target,Image* source,
 		std::span<const GpuFontGlyph> glyphs,bool forceWhite);
 	void                    SelectDrawSurface(Image* image);
-	inline static uint32_t  sImageSamplingFlags = 0;
-	inline static bool      sSamplerAddressWrap = false;
 	void					Flush();
 	// Diagnostic/export only, on the owning thread with a flushed scene.
 	// Always reads the GPU; no CPU bitmap or palette fallback.
@@ -138,8 +141,6 @@ public:
         int drawMode,const TextureSource& source,float tx=0,float ty=0,const Rect* clip=nullptr);
 	void					FillPoly(const Point theVertices[], int theNumVertices, const Rect *theClipRect, const Color &theColor, int theDrawMode, int tx, int ty);
 
-	// Sampler wrap toggle used by the pool caustic effect.
-
 	bool					InitFromDDInterface(DDInterface *theInterface);
 
 
@@ -159,12 +160,10 @@ public:
 
 class GpuImageSamplingScope
 {
-	RenderInterface& mRender;
 	uint32_t mPrevious;
 public:
-	GpuImageSamplingScope(RenderInterface& render, uint32_t flags) :
-		mRender(render), mPrevious(render.sImageSamplingFlags) { render.sImageSamplingFlags = flags; }
-	~GpuImageSamplingScope() { mRender.sImageSamplingFlags = mPrevious; }
+	explicit GpuImageSamplingScope(uint32_t flags);
+	~GpuImageSamplingScope();
 	GpuImageSamplingScope(const GpuImageSamplingScope&) = delete;
 	GpuImageSamplingScope& operator=(const GpuImageSamplingScope&) = delete;
 };

@@ -6,7 +6,7 @@ inline void CheckStepCollectionEvents(LawnApp& app)
     const auto require=[](bool value,const char* message) {
         if(!value) throw std::runtime_error(message);
     };
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         LawnApp& app;
         PlayerInfo* player=Lawn::playerInfo;
@@ -16,15 +16,15 @@ inline void CheckStepCollectionEvents(LawnApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=nullptr;Lawn::playerInfo=player;Lawn::gameMode=mode;Lawn::gameScene=scene;
             app.mLandscapeUIActive=landscape;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;profile.mLevel=31;profile.mFinishedAdventure=1;
@@ -56,7 +56,6 @@ inline void CheckStepCollectionEvents(LawnApp& app)
                     "Collected sun/money was not credited exactly once");
             }
         }
-        app.mEffectSystem->ProcessDeleteQueue();
     }
     std::cout<<"PASS collected sun/money/gifts converge at ordinary, 133ms, 420ms and 2s steps\n";
 }

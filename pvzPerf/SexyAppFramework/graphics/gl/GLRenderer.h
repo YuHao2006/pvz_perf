@@ -55,6 +55,7 @@ public:
     bool HasCausticsCompute() const;
     bool BeginScene();
     const bool& sceneOpen;
+    void SubmitRectangle(const struct GpuRectangle&, GLTexture*, GpuBlend, const GpuClip*);
     void SubmitQuads(std::span<const GpuVertex> vertices, GLTexture* texture,
         bool linear, bool wrap, GpuBlend blend, const GpuClip* clip = nullptr);
     void SubmitTexturedQuad(const GpuTexturedQuad&, GLTexture*, GpuBlend, const GpuClip*);

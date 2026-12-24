@@ -86,12 +86,10 @@ void PoolEffect::PoolEffectDraw(Sexy::Graphics* g, bool theIsNight)
     params.time5=float(phase/1'100'000'000.0);
     params.clip={g->mClipRect.mX,g->mClipRect.mY,g->mClipRect.mWidth,g->mClipRect.mHeight};
     params.night=theIsNight;
-    params.sampler=1u;
     params.blend=static_cast<Sexy::GpuBlend>(g->mDrawMode);
     // Static day/night water and inner walls are baked into the map offline.
     // Retain the original translucent caustics and their animation/clock.
     params.layer=2;
-    params.sampler|=2u;
     render.DrawPool(mCausticImage,params);
 }
 

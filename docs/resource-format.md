@@ -201,6 +201,15 @@ option transitions. The final resource compilation pass runs
 `tools/compile-particle-layout.py` on the ordered particle catalog and PTC1–PTC4
 streams. It generates `ParticleLayout.h` with exclusive ranges and
 `ParticleCurves.inc` with bit-identical curves interned as read-only C++ nodes.
+The runtime uses independent pools for 1,024 clusters, 2,048 emitters and
+4,096 particles. Each parent owns the head slot of a singly linked list.
+Initial emitters are prepended in reverse definition order. A new fade emitter
+or particle becomes the head. Removing a node preserves survivor order and
+immediately returns its slot. Each emitter supports up to 128 live particles.
+For runtime composition, copy the root and its emitter definitions, bind the
+desired tracks, and pass the copy to `AllocParticleClusterFromDef`. Keep
+the borrowed root, tracks and images alive until the cluster is released.
+Borrowed definitions are excluded from level saves.
 The loader fills shared emitter and field arrays, verifies each curve against
 the package, and binds per-root UVs and textures. The current 106 roots use
 211 emitters, 260 fields and 806 distinct stored nodes for 5,328 node occurrences.

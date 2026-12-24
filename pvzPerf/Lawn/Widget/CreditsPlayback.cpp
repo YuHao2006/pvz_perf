@@ -88,7 +88,7 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
             if (!child) return;
             child->ChangeLoopType(cue.loop);
             child->ApplyRate(cue.rate);
-            if (!movie.AttachReanimToTrackIndex(track, child, 0, 0, 1))
+            if (!movie.AttachReanimToTrackIndex(track, child, 0, 0))
                 return;
             movie.mFrameBasePose = NO_BASE_POSE;
         }
@@ -141,19 +141,10 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
         {
             SexyTransform2D overlay;
             movie.GetAttachmentOverlayMatrix(track, overlay);
-            auto& pool = gEffectSystem->mAttachmentHolder->mAttachments;
-            if (auto* effects = pool.DataArrayTryToGet(static_cast<unsigned>(id)))
-            {
-                const bool empty = UpdateAttachmentEffects(*effects, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
-                    return Update(child, now, delta);
-                });
-                if (empty)
-                    gEffectSystem->mAttachmentHolder->FreeEmpty(id);
-                else
-                    effects->SetMatrix(overlay);
-            }
-            else
-                id = AttachmentID::ATTACHMENTID_NULL;
+            auto* effects = UpdateAttachmentEffects(id, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
+                return Update(child, now, delta);
+            });
+            if (effects) effects->SetMatrix(overlay);
         }
         else if (!busy)
             movie.mActiveMask[track / 64] &= ~(1ull << (track % 64));

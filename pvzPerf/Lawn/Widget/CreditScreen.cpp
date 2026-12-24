@@ -350,7 +350,7 @@ CreditScreen::CreditScreen(LawnApp* theApp)
 	mCreditsPaused = false;
 	mPreloaded = false;
 
-	mApp->mEffectSystem->EffectSystemFreeAll();
+	Effects::FreeAll();
 	Lawn::music->StopAllMusic();
 	TodLoadResources(ResourceGroupId::DelayLoad_Credits);
 
@@ -403,6 +403,7 @@ CreditScreen::CreditScreen(LawnApp* theApp)
 //0x433E20、0x433E40
 CreditScreen::~CreditScreen()
 {
+    Effects::RemoveParticle(mFogParticleID);
     StopPoolSparkles();
 	mApp->SetMusicVolume(mOriginalMusicVolume);
 	delete mReplayButton;
@@ -588,6 +589,7 @@ void CreditScreen::GetTiming(float frame, CreditsTiming** theBeforeTiming, Credi
 //0x434D60
 Reanimation* CreditScreen::PlayReanim(int aIndex)
 {
+    Effects::RemoveParticle(mFogParticleID);
     StopPoolSparkles();
     Reanimation* aCreditsReanim = Effects::ReanimationTryToGet(mCreditsReanimID);
     if (aCreditsReanim)
@@ -597,15 +599,15 @@ Reanimation* CreditScreen::PlayReanim(int aIndex)
 
     if (aIndex == 1)
     {
-        aCreditsReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        aCreditsReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN, Effects::animations->mVisualTimeNs);
     }
     else if (aIndex == 2)
     {
-        aCreditsReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN2, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        aCreditsReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN2, Effects::animations->mVisualTimeNs);
     }
     else if (aIndex == 3)
     {
-        aCreditsReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN3, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        aCreditsReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN3, Effects::animations->mVisualTimeNs);
     }
     else
     {
@@ -710,7 +712,7 @@ void CreditScreen::DrawOverlay(Graphics* g)
 {
     if (mCreditsPhase == CreditsPhase::CREDITS_END)
     {
-        int aFadeAlpha = TodAnimateCurveNs(500'000'000, 1'000'000'000, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs - mCreditsEndStartNs, 255, 0, Curves::Linear);
+        int aFadeAlpha = TodAnimateCurveNs(500'000'000, 1'000'000'000, Effects::animations->mVisualTimeNs - mCreditsEndStartNs, 255, 0, Curves::Linear);
         if (aFadeAlpha > 0)
         {
             g->mColor = Color(0, 0, 0, aFadeAlpha);
@@ -1015,12 +1017,12 @@ void CreditScreen::Draw(Graphics* destination)
     aCreditsReanim->DrawRanges(g, layers.foreground);
 
     TodParticleCluster* aParticle = nullptr;
-    for (const auto poolSlot : mApp->mEffectSystem->mParticleHolder->mClusterSlots)
+    for (const auto poolSlot : Effects::particles->mClusterSlots)
     {
-        aParticle = &mApp->mEffectSystem->mParticleHolder->mEmitters[poolSlot].mGroup;
-        if (!aParticle->mIsAttachment && !aParticle->IsDead())
+        aParticle = &Effects::particles->mClusters[poolSlot];
+        if (!aParticle->mIsAttachment)
         {
-            aParticle->Draw(g, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+            aParticle->Draw(g, Effects::animations->mVisualTimeNs);
         }
     }
 
@@ -1082,7 +1084,7 @@ void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
             }
         }
 
-        Reanimation* aBlinkReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUNFLOWER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        Reanimation* aBlinkReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUNFLOWER, Effects::animations->mVisualTimeNs);
         aBlinkReanim->SetFramesForLayer(ReanimActions::SunFlower::anim_blink);
         aBlinkReanim->ApplyRate(15.0f);
         aBlinkReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_FULL_LAST_FRAME);
@@ -1186,9 +1188,7 @@ namespace
 //0x436BE0
 void CreditScreen::StopPoolSparkles()
 {
-    if (auto* sparkle = Effects::ParticleTryToGet(mPoolSparklyParticleID))
-        sparkle->ParticleClusterDie();
-    mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
+    Effects::RemoveParticle(mPoolSparklyParticleID);
 }
 
 void CreditScreen::UpdatePoolSparkles(Reanimation& movie, double phase, float factor, std::uint64_t deltaNs, std::int64_t nowNs)
@@ -1207,27 +1207,26 @@ void CreditScreen::UpdatePoolSparkles(Reanimation& movie, double phase, float fa
                  (phase > factor * 187 && phase < factor * 249 && visible(ReanimTrackId::Background2));
     if (!active) { StopPoolSparkles(); return; }
     auto* sparkle = Effects::ParticleTryToGet(mPoolSparklyParticleID);
-    if (!sparkle || sparkle->IsDead())
+    if (!sparkle)
     {
-        sparkle = Effects::AddTodParticle(450, 295, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_POOL_SPARKLY,
+        mPoolSparklyParticleID = Effects::AddTodParticle(450, 295, BoardDrawPlacement::BeforeBackdrop(), ParticleEffect::PARTICLE_POOL_SPARKLY,
             nowNs - static_cast<std::int64_t>(deltaNs), 0, ParticleOwner::Object);
+        sparkle = Effects::ParticleTryToGet(mPoolSparklyParticleID);
         if (!sparkle) return;
-        mPoolSparklyParticleID = Effects::ParticleGetID(sparkle);
     }
     if (sparkle->Update(deltaNs, nowNs, nowNs - static_cast<std::int64_t>(deltaNs)))
     {
-        mPoolSparklyParticleID = PARTICLECLUSTERID_NULL;
-        sparkle->mParticleHolder->FreeParticleCluster(sparkle);
+        Effects::RemoveParticle(mPoolSparklyParticleID);
     }
 }
 
 void CreditScreen::DrawPoolSparkles(Graphics* g)
 {
     auto* sparkle = Effects::ParticleTryToGet(mPoolSparklyParticleID);
-    if (!sparkle || sparkle->IsDead()) return;
+    if (!sparkle) return;
     Graphics water(*g);
     water.ClipRect(35, 279, 720, 159);
-    sparkle->Draw(&water, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+    sparkle->Draw(&water, Effects::animations->mVisualTimeNs);
 }
 
 void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
@@ -1237,7 +1236,7 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     if (deltaNs > INT64_MAX)
         throw std::overflow_error("credits movie update exceeds clock range");
     UpdateBlink(deltaNs);
-    auto& visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    auto& visualNowNs = Effects::animations->mVisualTimeNs;
     visualNowNs = ReanimClock::Add(visualNowNs, static_cast<std::int64_t>(deltaNs));
 
     Reanimation* aCreditsReanim = Effects::ReanimationGet(mCreditsReanimID);
@@ -1249,7 +1248,9 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         Effects::ReleaseOwnedReanimation(mCreditsReanimID);
         return;
     }
-    mApp->mEffectSystem->UpdateAt(visualNowNs, visualNowNs, visualNowNs, deltaNs, deltaNs, deltaNs);
+    if (mFogParticleID != PARTICLECLUSTERID_NULL)
+        Effects::particles->UpdateOwned(mFogParticleID, visualNowNs, deltaNs);
+    Effects::UpdateAt(visualNowNs, visualNowNs, visualNowNs, deltaNs, deltaNs, deltaNs);
     const auto events = aCreditsReanim->EventsThisStep();
     const double phase = static_cast<double>(events.currentNs) / aCreditsReanim->mPeriodNs;
     UpdatePoolSparkles(*aCreditsReanim, phase, aFrameFactor, deltaNs, visualNowNs);
@@ -1337,15 +1338,11 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         }
         if (events.Count(336, aFrameCount) != 0)
         {
-            TodParticleCluster* aParticle = nullptr;
-            for (const auto poolSlot : mApp->mEffectSystem->mParticleHolder->mClusterSlots)
-            {
-                aParticle = &mApp->mEffectSystem->mParticleHolder->mEmitters[poolSlot].mGroup;
-                if (aParticle->mEffectType == ParticleEffect::PARTICLE_MELONSPLASH)
-                {
-                    aParticle->ParticleClusterDie();
-                }
-            }
+            auto& holder = *Effects::particles;
+            holder.ForEachCluster([&](TodParticleCluster& group) {
+                if (group.mEffectType == PARTICLE_MELONSPLASH)
+                    holder.FreeParticleCluster(group.ID());
+            });
         }
         if (events.Count(342, aFrameCount) != 0)
         {
@@ -1368,14 +1365,14 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
             // A long update can cross both cues. Create before stopping to preserve births and RNG.
             if (startFog)
             {
-                fog = Effects::AddTodParticle(fogX, 230.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
-                    ParticleEffect::PARTICLE_CREDITS_FOG, visualNowNs);
-                mFogParticleID = Effects::ParticleGetID(fog);
+                Effects::RemoveParticle(mFogParticleID);
+                mFogParticleID = Effects::AddTodParticle(fogX, 230.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
+                    ParticleEffect::PARTICLE_CREDITS_FOG, visualNowNs, 0, ParticleOwner::Board);
+                fog = Effects::ParticleTryToGet(mFogParticleID);
             }
             if (fog && stopFog)
             {
-                fog->ParticleClusterDie();
-                mFogParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
+                Effects::RemoveParticle(mFogParticleID);
             }
             else if (fog)
                 fog->SystemMove(fogX, 230.0f);
@@ -1575,7 +1572,8 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
     mMainMenuButton->SetVisible(false);
     mReplayButton->SetVisible(false);
     mCreditsEndStartNs = 0;
-    mApp->mEffectSystem->EffectSystemFreeAll();
+    mFogParticleID = mPoolSparklyParticleID = PARTICLECLUSTERID_NULL;
+    Effects::FreeAll();
 
     Reanimation* aReanim;
     if (thePhase == CreditsPhase::CREDITS_END)
@@ -1690,7 +1688,7 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
 
     mCreditsPhase = thePhase;
     if (thePhase == CreditsPhase::CREDITS_END)
-        mCreditsEndStartNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+        mCreditsEndStartNs = Effects::animations->mVisualTimeNs;
     mTimerSinceStart.SetStartTime(aJumpMilliseconds);
 }
 

@@ -1,10 +1,10 @@
-// DAT64 6.8. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
+// DAT64 6.9. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
 // Each template starts with the production serializer's records at column/row zero.
 import catalogGzip from './save-prefab.js';
 import {int,uint,float,putInt,putFloat} from './save-model.js';
 import {makeRecipe} from './save-lineups.js';
 
-const schema = 0x10755;
+const schema = 0x10756;
 const boardFields = {scene:1516, sun:1536, seed:1780, nextStage:1740};
 const plantFields = {type:4, col:32, imitater:52, asleep:69, body:177, blink:181,
     sleep:185, cluster:189, x:193, y:197, row:210, order:214};
@@ -40,10 +40,10 @@ function block(bytes) {
     return [word(bytes.length), bytes];
 }
 function requireSave(condition) {
-    if (!condition) throw Error('DAT64 v6.8 存档数据不完整或布局不匹配');
+    if (!condition) throw Error('DAT64 v6.9 存档数据不完整或布局不匹配');
 }
-export function isV68(bytes) {
-    return bytes?.length >= 48 && uint(bytes,8) === 6 && uint(bytes,36) === schema && uint(bytes,40) === 8;
+export function isV69(bytes) {
+    return bytes?.length >= 48 && uint(bytes,8) === 6 && uint(bytes,36) === schema && uint(bytes,40) === 9;
 }
 
 class Pool {
@@ -74,27 +74,27 @@ class Pool {
 // A run starts with the head ID, capacity, initialized count and 19 bytes of state.
 const runHeaderBytes = 25, emitterBytes = 100;
 function emitterEnd(bytes) {
-    requireSave(bytes.length >= 4 && uint(bytes,0) > 0 && uint(bytes,0) <= 65535);
-    let end = 0, at = 4;
+    let end = 0, at = 0, total = 0;
     while (at < bytes.length) {
         requireSave(at + runHeaderBytes <= bytes.length);
-        const id = uint(bytes,at), first = id & 65535, capacity = bytes[at+4], count = bytes[at+5];
-        requireSave((id >>> 16) && first >= end && capacity > 0 && capacity <= 64 &&
-            !(capacity & (capacity-1)) && first % capacity === 0 && count <= capacity && first+capacity <= 1024);
-        end = first + capacity;
+        const first = uint(bytes,at), capacity = bytes[at+4], count = bytes[at+5];
+        requireSave(first >= end && capacity > 0 && capacity <= 64 &&
+            !(capacity & (capacity-1)) && count <= capacity && first < 1024);
+        end = first + 1;
         at += runHeaderBytes;
         for (let i=0; i<count; ++i) {
             requireSave(at + emitterBytes <= bytes.length);
+            if (bytes[at+96] !== 1) ++total;
             const particles = bytes[at+98] | (bytes[at+99]<<8);
             at += emitterBytes + 4*particles;
         }
     }
     requireSave(at === bytes.length);
-    return end;
+    return {end,total};
 }
 
 function readSave(bytes) {
-    requireSave(isV68(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
+    requireSave(isV69(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
         uint(bytes,12) === 48 && uint(bytes,16) === 1073 && uint(bytes,20) === 3 &&
         uint(bytes,24) === bytes.length - 48 && uint(bytes,28) === 0);
     let at = 0;
@@ -217,10 +217,8 @@ function appendLight(doc,particles,cluster,dx,dy,order) {
         shift(particle,52,dy);
         ids.set(uint(particle,0),doc.particles.append(particle));
     }
-    const first = Math.ceil(doc.emitterEnd/2)*2;
-    const key = uint(doc.emitters,0);
-    const id = key*65536 + first;
-    requireSave(first+2 <= 1024 && cluster[4] === 2 && cluster[5] === 2);
+    const id = doc.emitterEnd.end;
+    requireSave(id < 1024 && doc.emitterEnd.total + 2 <= 2048 && cluster[4] === 2 && cluster[5] === 2);
     putInt(cluster,0,id);
     putInt(cluster,18,int(cluster,18)+order);
     for (let at=runHeaderBytes; at<cluster.length;) {
@@ -230,8 +228,8 @@ function appendLight(doc,particles,cluster,dx,dy,order) {
         at += emitterBytes;
         for (let j=0; j<count; j++,at+=4) relink(cluster,at,ids,0xffffffff);
     }
-    putInt(doc.emitters,0,key % 65535 + 1);
-    doc.emitterEnd = first+2;
+    ++doc.emitterEnd.end;
+    doc.emitterEnd.total += 2;
     doc.emitters = join([doc.emitters,cluster]);
     return id;
 }
@@ -306,7 +304,7 @@ function placeLineup(data,doc,{scene,cells,rake}) {
         if (cell&1) add(at,96);
     });
     if (rake) add(7+(rake-1)*9,98);
-    if (doc.plants.used>256 || doc.grid.used>128 || doc.particles.used>2048 || magnetSlot>128 ||
+    if (doc.plants.used>256 || doc.grid.used>128 || doc.particles.used>4096 || magnetSlot>128 ||
         doc.animations.used>1024 || doc.attachments.used>2048) throw Error('布阵超出游戏对象池容量');
 }
 
@@ -326,7 +324,7 @@ function configureMusic(music,tune) {
     music[81] = 0;
 }
 
-export async function generateV68(request,profile) {
+export async function generateV69(request,profile) {
     const mode = request.mode ?? 58;
     if (!Number.isInteger(mode) || mode<0 || mode>72 || [34,35,71].includes(mode))
         throw Error('此模式没有关卡存档');
@@ -358,17 +356,17 @@ export async function generateV68(request,profile) {
     configureMusic(doc.fixed[5],endless ? 6 : [1,2,3,4,5,2][recipe.scene]);
     placeLineup(data,doc,recipe);
     const bytes = writeSave(doc);
-    return {bytes,metadata:inspectV68(bytes,mode)};
+    return {bytes,metadata:inspectV69(bytes,mode)};
 }
 
 export async function runCurrentSaveTool({request,bytes,profile}) {
-    if (request.op === 'generate') return generateV68(request,new Uint8Array(profile));
-    if (!isV68(bytes)) return null;
-    const metadata = inspectV68(bytes,request.mode);
+    if (request.op === 'generate') return generateV69(request,new Uint8Array(profile));
+    if (!isV69(bytes)) return null;
+    const metadata = inspectV69(bytes,request.mode);
     return request.op === 'dfu' ? {unchanged:true} : {metadata};
 }
 
-export function inspectV68(bytes,mode=58) {
+export function inspectV69(bytes,mode=58) {
     const {board,plants,grid,mowers,fixed} = readSave(bytes);
     const cells = Array(54).fill(0);
     let healthyPlants = 0, rake = 0;

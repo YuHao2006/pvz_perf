@@ -6,25 +6,35 @@
 #include "EffectSystem.h"
 
 template<class UpdateAnimation>
-inline bool UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
+inline AttachEffect* UpdateAttachmentEffects(AttachmentID& owner, std::int64_t nowNs,
     std::uint64_t deltaNs, UpdateAnimation updateAnimation)
 {
-	TOD_ASSERT(gEffectSystem);
+	TOD_ASSERT(Effects::attachments);
 
-	for (int i = 0; i < effects.mNumEffects; i++)
-	{
-		AttachEffect* aAttachEffect = &effects.EffectAt(i);
+    auto& attachments = *Effects::attachments;
+    auto* aAttachEffect = attachments.Find(owner);
+    if (!aAttachEffect)
+    {
+        owner = ATTACHMENTID_NULL;
+        return nullptr;
+    }
+    AttachEffect* previous = nullptr;
+    while (aAttachEffect)
+    {
 		bool isEmpty = true;
 		switch (aAttachEffect->mEffectType)
 		{
 		case EffectType::EFFECT_PARTICLE:
 		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->FindCluster(aAttachEffect->mEffectID);
-			if (aParticleCluster && !aParticleCluster->IsDead())
+			TodParticleCluster* aParticleCluster = Effects::particles->FindCluster(aAttachEffect->mEffectID);
+			if (aParticleCluster)
 			{
 				isEmpty = aParticleCluster->Update(deltaNs, nowNs, nowNs - static_cast<std::int64_t>(deltaNs));
 				if (isEmpty)
-					aParticleCluster->MarkDead();
+				{
+					aAttachEffect->mEffectID = PARTICLECLUSTERID_NULL;
+					Effects::particles->FreeParticleCluster(aParticleCluster->ID());
+				}
 			}
 			break;
 		}
@@ -36,7 +46,7 @@ inline bool UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
 
 		case EffectType::EFFECT_REANIM:
 		{
-            auto& holder = *gEffectSystem->mReanimationHolder;
+            auto& holder = *Effects::animations;
             const auto id = aAttachEffect->mEffectID;
             if (auto* child = holder.Find(id))
             {
@@ -56,14 +66,13 @@ inline bool UpdateAttachmentEffects(AttachEffect& effects, std::int64_t nowNs,
 			break;
 		}
 
-		if (isEmpty)
-		{
-			const int count = effects.mNumEffects;
-			for (int j = i + 1; j < count; ++j)
-				effects.EffectAt(j - 1) = effects.EffectAt(j);
-			--i;
-			effects.mNumEffects = static_cast<std::uint8_t>(count - 1);
-		}
-	}
-	return effects.mNumEffects == 0;
+        if (isEmpty)
+            aAttachEffect = attachments.Unlink(owner, previous, *aAttachEffect);
+        else
+        {
+            previous = aAttachEffect;
+            aAttachEffect = aAttachEffect->Next();
+        }
+    }
+    return owner == ATTACHMENTID_NULL ? nullptr : &attachments.mAttachments[owner];
 }

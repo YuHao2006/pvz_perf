@@ -171,8 +171,8 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		}
 		if (aRow.mTrail != ParticleEffect::PARTICLE_NONE)
 		{
-			TodParticleCluster* aParticle = Effects::AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(mBoard->mLevelTimeNs), 0, ParticleOwner::Object);
-			AttachParticle(mAttachmentID, aParticle, aRow.mTrailOffX, aRow.mTrailOffY, 1);
+			const auto aParticle = Effects::AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(mBoard->mLevelTimeNs), 0, ParticleOwner::Object);
+			AttachParticle(mAttachmentID, aParticle, aRow.mTrailOffX, aRow.mTrailOffY);
 		}
 	}
 
@@ -574,7 +574,7 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 	const unsigned flags = (1u << DAMAGE_HITS_SHIELD_AND_BODY) |
 		(mProjectileType == PROJECTILE_WINTERMELON ? 1u << DAMAGE_FREEZE : 0u);
 	const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-	const auto visual = gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	const auto visual = Effects::animations->mVisualTimeNs;
 	const auto animationNow = now;
 	visit([&](Zombie* target) {
 		if (hit(target))
@@ -691,7 +691,7 @@ bool Projectile::UpdateLobMotion()
 			else if (aUmbrellaPlant->mState != PlantState::STATE_UMBRELLA_TRIGGERED)
 			{
 				Lawn::PlayFoley(FoleyType::FOLEY_UMBRELLA);
-				aUmbrellaPlant->DoSpecial(static_cast<std::int64_t>(mBoard->mLevelTimeNs), gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+				aUmbrellaPlant->DoSpecial(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			}
 		}
 		else
@@ -907,7 +907,7 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	else if (theZombie)
 	{
 		const unsigned int aDamageFlags = GetNonSplashDamageFlags();
-		theZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs), GetProjectileDef().mDamage, aDamageFlags);
+		theZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs), GetProjectileDef().mDamage, aDamageFlags);
 	}
 
 	float aLastPosX = mPosX - Sexy::UpdateDelta(mVelX);
@@ -983,7 +983,7 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	{
 		if (IsSplashDamage(theZombie))
 		{
-			Reanimation* aFireReanim = Effects::NewReanimationPtr(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			Reanimation* aFireReanim = Effects::NewReanimationPtr(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, Effects::animations->mVisualTimeNs);
 			aFireReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aFireReanim));
 			aFireReanim->Seek(250);
 			aFireReanim->ApplyRate(24.0f);
@@ -1184,7 +1184,7 @@ void Projectile::Draw(Graphics* g)
 	{
 		Graphics theParticleGraphics(*g);
 		MakeParentGraphicsFrame(&theParticleGraphics);
-		AttachmentDraw(mAttachmentID, &theParticleGraphics, false, mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		AttachmentDraw(mAttachmentID, &theParticleGraphics, false, mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : Effects::animations->mVisualTimeNs);
 	}
 }
 
@@ -1284,7 +1284,7 @@ bool Projectile::FinishFlight()
 
 	if (mProjectileType == ProjectileType::PROJECTILE_PUFF || mProjectileType == ProjectileType::PROJECTILE_SNOWPEA)
 	{
-		const auto now = mBoard ? ProjectileNow(*this) : gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+		const auto now = mBoard ? ProjectileNow(*this) : Effects::animations->mVisualTimeNs;
 		using namespace ParticleEmitters;
 		constexpr ParticleFade puff{PuffShroomTrail::unnamed.slot, PuffShroomTrail::fadeout.definition};
 		constexpr ParticleFade snow{SnowPeaTrail::unnamed.slot, SnowPeaTrail::fadeout.definition};
@@ -1325,7 +1325,7 @@ void Projectile::ConvertToFireball(int theGridX)
 	aFirePeaReanim->mOverlayMatrix.m12 = mPosY + aOffsetY;
 	aFirePeaReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
 	aFirePeaReanim->ApplyRate(RandRangeFloat(50.0f, 80.0f));
-	AttachReanim(mAttachmentID, aFirePeaReanim, aOffsetX, aOffsetY, 1);
+	AttachReanim(mAttachmentID, aFirePeaReanim, aOffsetX, aOffsetY);
 }
 
 //0x46EE00

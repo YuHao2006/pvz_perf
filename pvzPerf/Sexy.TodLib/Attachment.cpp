@@ -6,10 +6,43 @@
 #include "EffectSystem.h"
 #include "graphics/Graphics.h"
 
-//0x404490
-bool AttachEffect::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
+AttachEffect* AttachmentHolder::Find(unsigned id)
 {
-    return UpdateAttachmentEffects(*this, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
+    if (!mAttachments.IsAllocated(id)) return nullptr;
+    auto& node = mAttachments[id];
+    return node.mNumEffects ? &node : nullptr;
+}
+
+AttachEffect* AttachEffect::Next() const
+{
+    return mNext == UINT16_MAX ? nullptr : &Effects::attachments->mAttachments[mNext];
+}
+
+// The caller already visited the predecessor. Neither tail removal nor a
+// sequence of adjacent expirations needs another walk through the chain.
+AttachEffect* AttachmentHolder::Unlink(AttachmentID& id, AttachEffect* previous, AttachEffect& current)
+{
+    auto& head = mAttachments[id];
+    const auto nextSlot = current.mNext;
+    auto* next = nextSlot == UINT16_MAX ? nullptr : &mAttachments[nextSlot];
+    const auto oldSlot = previous ? previous->mNext : static_cast<unsigned>(id);
+    if (previous)
+    {
+        previous->mNext = nextSlot;
+        --head.mNumEffects;
+    }
+    else
+    {
+        id = next ? static_cast<AttachmentID>(nextSlot) : ATTACHMENTID_NULL;
+        if (next) next->mNumEffects = head.mNumEffects - 1;
+    }
+    mAttachments.Free(oldSlot);
+    return next;
+}
+
+AttachEffect* AttachmentUpdateAt(AttachmentID& id, std::int64_t nowNs, std::uint64_t deltaNs)
+{
+    return UpdateAttachmentEffects(id, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
         return child.UpdateAt(now, delta);
     });
 }
@@ -17,18 +50,17 @@ bool AttachEffect::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
 //0x404610
 void AttachEffect::SetPosition(const SexyVector2& thePosition)
 {
-	TOD_ASSERT(gEffectSystem);
+	TOD_ASSERT(Effects::attachments);
 
-	for (int i = 0; i < mNumEffects; i++)
+	for (auto* aAttachEffect = this; aAttachEffect; aAttachEffect = aAttachEffect->Next())
 	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
 		SexyVector2 aNewPos = aAttachEffect->mOffset * thePosition;
 
 		switch (aAttachEffect->mEffectType)
 		{
 		case EffectType::EFFECT_PARTICLE:
 		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->FindCluster(aAttachEffect->mEffectID);
+			TodParticleCluster* aParticleCluster = Effects::particles->FindCluster(aAttachEffect->mEffectID);
 			if (aParticleCluster)
 			{
 				aParticleCluster->SystemMove(aNewPos.x, aNewPos.y);
@@ -42,7 +74,7 @@ void AttachEffect::SetPosition(const SexyVector2& thePosition)
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->Find(aAttachEffect->mEffectID);
+			Reanimation* aReanimation = Effects::animations->Find(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
 				aReanimation->mOverlayMatrix.m02 = aNewPos.x;
@@ -63,17 +95,17 @@ void AttachEffect::SetPosition(const SexyVector2& thePosition)
 
 void AttachEffect::RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs)
 {
-    for (int i = 0; i < mNumEffects; ++i)
+    for (auto* node = this; node; node = node->Next())
     {
-        const auto& effect = EffectAt(i);
+        const auto& effect = *node;
         if (effect.mEffectType == EFFECT_PARTICLE)
         {
-            if (auto* particle = gEffectSystem->mParticleHolder->FindCluster(effect.mEffectID))
+            if (auto* particle = Effects::particles->FindCluster(effect.mEffectID))
                 particle->RebaseClock(previousNowNs, nowNs);
         }
         else if (effect.mEffectType == EFFECT_REANIM)
         {
-            if (auto* animation = gEffectSystem->mReanimationHolder->Find(effect.mEffectID))
+            if (auto* animation = Effects::animations->Find(effect.mEffectID))
                 animation->RebaseTime(nowNs);
         }
     }
@@ -82,11 +114,10 @@ void AttachEffect::RebaseClock(std::int64_t previousNowNs, std::int64_t nowNs)
 //0x404890
 void AttachEffect::PropogateColor(const Color& theColor, bool theEnableAdditiveColor, const Color& theAdditiveColor, bool theEnableOverlayColor, const Color& theOverlayColor)
 {
-	TOD_ASSERT(gEffectSystem);
+	TOD_ASSERT(Effects::attachments);
 
-	for (int i = 0; i < mNumEffects; i++)
+	for (auto* aAttachEffect = this; aAttachEffect; aAttachEffect = aAttachEffect->Next())
 	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
 		if (aAttachEffect->mDontPropogateColor)
 		{
 			continue;
@@ -96,7 +127,7 @@ void AttachEffect::PropogateColor(const Color& theColor, bool theEnableAdditiveC
 		{
 		case EffectType::EFFECT_PARTICLE:
 		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->FindCluster(aAttachEffect->mEffectID);
+			TodParticleCluster* aParticleCluster = Effects::particles->FindCluster(aAttachEffect->mEffectID);
 			if (aParticleCluster)
 			{
 				for (auto& emitter : aParticleCluster->Emitters())
@@ -110,7 +141,7 @@ void AttachEffect::PropogateColor(const Color& theColor, bool theEnableAdditiveC
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->Find(aAttachEffect->mEffectID);
+			Reanimation* aReanimation = Effects::animations->Find(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
 				aReanimation->mColorOverride = theColor;
@@ -136,18 +167,17 @@ void AttachEffect::PropogateColor(const Color& theColor, bool theEnableAdditiveC
 //0x404B80
 void AttachEffect::SetMatrix(const SexyTransform2D& theMatrix)
 {
-	TOD_ASSERT(gEffectSystem);
+	TOD_ASSERT(Effects::attachments);
 
-	for (int i = 0; i < mNumEffects; i++)
+	for (auto* aAttachEffect = this; aAttachEffect; aAttachEffect = aAttachEffect->Next())
 	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
 		SexyTransform2D aPosition = theMatrix * aAttachEffect->mOffset;
 
 		switch (aAttachEffect->mEffectType)
 		{
 		case EffectType::EFFECT_PARTICLE:
 		{
-			TodParticleCluster* aParticleCluster = gEffectSystem->mParticleHolder->FindCluster(aAttachEffect->mEffectID);
+			TodParticleCluster* aParticleCluster = Effects::particles->FindCluster(aAttachEffect->mEffectID);
 			if (aParticleCluster)
 			{
 				aParticleCluster->SystemMove(aPosition.m02, aPosition.m12);
@@ -163,7 +193,7 @@ void AttachEffect::SetMatrix(const SexyTransform2D& theMatrix)
 
 		case EffectType::EFFECT_REANIM:
 		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->Find(aAttachEffect->mEffectID);
+			Reanimation* aReanimation = Effects::animations->Find(aAttachEffect->mEffectID);
 			if (aReanimation)
 			{
 				aReanimation->mOverlayMatrix = aPosition;
@@ -183,296 +213,143 @@ void AttachEffect::SetMatrix(const SexyTransform2D& theMatrix)
 //0x404D10
 void AttachEffect::Draw(Graphics* g, bool theParentHidden, std::int64_t nowNs)
 {
-	TOD_ASSERT(gEffectSystem);
+    // New effects prepend, but the oldest effect still paints first.
+    if (mNext != UINT16_MAX)
+    {
+        AttachEffect* older[MAX_EFFECTS_PER_ATTACHMENT - 1];
+        unsigned count = 0;
+        for (auto* node = Next(); node; node = node->Next())
+            older[count++] = node;
+        while (count)
+            older[--count]->DrawSingle(g, theParentHidden, nowNs);
+    }
+    DrawSingle(g, theParentHidden, nowNs);
+}
 
-	auto& particles = *gEffectSystem->mParticleHolder;
-	auto& aReanimations = *gEffectSystem->mReanimationHolder;
-
-
-	for (int i = 0; i < mNumEffects; i++)
-	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
-		if (theParentHidden && aAttachEffect->mDontDrawIfParentHidden)
-		{
-			continue;
-		}
-
-		switch (aAttachEffect->mEffectType)
-		{
-		case EffectType::EFFECT_PARTICLE:
-		{
-			TodParticleCluster* aParticleCluster = particles.FindCluster(aAttachEffect->mEffectID);
-			if (aParticleCluster)
-			{
-				aParticleCluster->Draw(g, nowNs);
-			}
-			break;
-		}
-
-		case EffectType::EFFECT_TRAIL:
-			// Trail 系统已退役：无可绘制目标。
-			break;
-
-		case EffectType::EFFECT_REANIM:
-		{
-			Reanimation* aReanimation = aReanimations.Find(aAttachEffect->mEffectID);
-			if (aReanimation)
-			{
-				aReanimation->Draw(g);
-			}
-			break;
-		}
-
-
-		case EffectType::EFFECT_OTHER:
-			break;
-
-		default:
-			break;
-	}
-	}
+void AttachEffect::DrawSingle(Graphics* g, bool theParentHidden, std::int64_t nowNs)
+{
+    if (theParentHidden && mDontDrawIfParentHidden) return;
+    if (mEffectType == EFFECT_PARTICLE)
+    {
+        if (auto* cluster = Effects::particles->FindCluster(mEffectID))
+            cluster->Draw(g, nowNs);
+    }
+    else if (mEffectType == EFFECT_REANIM)
+    {
+        if (auto* animation = Effects::animations->Find(mEffectID))
+            animation->Draw(g);
+    }
 }
 
 //0x404E80
 void AttachEffect::Detach(std::int64_t previousNowNs, std::int64_t nowNs, ParticleFade fade)
 {
-	TOD_ASSERT(gEffectSystem);
+	TOD_ASSERT(Effects::attachments);
 
-	auto& particles = *gEffectSystem->mParticleHolder;
-	auto& aReanimations = *gEffectSystem->mReanimationHolder;
-
-
-	for (int i = 0; i < mNumEffects; i++)
-	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
-		switch (aAttachEffect->mEffectType)
-		{
-		case EffectType::EFFECT_PARTICLE:
-		{
-			TodParticleCluster* aParticleCluster = particles.FindCluster(aAttachEffect->mEffectID);
-			if (aParticleCluster)
-			{
-				TOD_ASSERT(aParticleCluster->mIsAttachment);
-				if (fade.sourceSlot >= 0)
-					aParticleCluster->FadeEmitterTo(fade.sourceSlot, fade.targetDefinition, nowNs);
-				aParticleCluster->RebaseClock(previousNowNs,nowNs);
-				aParticleCluster->ReturnToScene();
-			}
-			break;
-		}
-
-		case EffectType::EFFECT_TRAIL:
-			// Trail 系统已退役：无需解除附件归属标记。
-			break;
-
-		case EffectType::EFFECT_REANIM:
-		{
-			Reanimation* aReanimation = aReanimations.Find(aAttachEffect->mEffectID);
-			if (aReanimation)
-			{
-				TOD_ASSERT(!aReanimation->mReanimationHolder->IsIndependent(*aReanimation));
-				aReanimation->mReanimationHolder->InsertIndependent(static_cast<ReanimationID>(aAttachEffect->mEffectID));
-				// The recipient supplies its current timestamp. Ownership metadata
-				// remains with the effect manager; the animation sees only nowNs.
-				aReanimation->RebaseTime(aReanimation->mReanimationHolder->mVisualTimeNs);
-			}
-			break;
-		}
+	auto& particles = *Effects::particles;
+	auto& aReanimations = *Effects::animations;
 
 
-		case EffectType::EFFECT_OTHER:
-			break;
-
-		default:
-			break;
-	}
-
-		aAttachEffect->mEffectID = 0U;
-	}
-
-	mNumEffects = 0;
-	auto& attachments = gEffectSystem->mAttachmentHolder->mAttachments;
-	attachments.MarkDead(attachments.TryGetID(this));
+    if (mEffectType == EFFECT_PARTICLE)
+    {
+        if (auto* cluster = particles.FindCluster(mEffectID))
+        {
+            TOD_ASSERT(cluster->mIsAttachment);
+            if (fade.sourceSlot >= 0)
+                cluster->FadeEmitterTo(fade.sourceSlot, fade.targetDefinition, nowNs);
+            cluster->RebaseClock(previousNowNs, nowNs);
+            cluster->ReturnToScene();
+        }
+    }
+    else if (mEffectType == EFFECT_REANIM)
+    {
+        if (auto* child = aReanimations.Find(mEffectID))
+        {
+            aReanimations.InsertIndependent(static_cast<ReanimationID>(mEffectID));
+            child->RebaseTime(aReanimations.mVisualTimeNs);
+        }
+    }
 }
 
-//0x404FC0
 void AttachEffect::AttachmentDie()
 {
-	TOD_ASSERT(gEffectSystem);
-
-	// Clear the count before cascading into animations that may reference us.
-	const int count = mNumEffects;
-	mNumEffects = 0;
-	auto& attachments = gEffectSystem->mAttachmentHolder->mAttachments;
-	attachments.MarkDead(attachments.TryGetID(this));
-	auto* particles = gEffectSystem->mParticleHolder.get();
-	auto* aReanimations = gEffectSystem->mReanimationHolder.get();
-
-	for (int i = 0; i < count; i++)
-	{
-		AttachEffect* aAttachEffect = &EffectAt(i);
-		switch (aAttachEffect->mEffectType)
-		{
-		case EffectType::EFFECT_PARTICLE:
-		{
-			TodParticleCluster* aParticleCluster = particles ? particles->FindCluster(aAttachEffect->mEffectID) : nullptr;
-			if (aParticleCluster)
-			{
-				aParticleCluster->ParticleClusterDie();
-			}
-			break;
-		}
-
-		case EffectType::EFFECT_TRAIL:
-			// Trail 系统已退役：无池可标记死亡。
-			break;
-
-		case EffectType::EFFECT_REANIM:
-		{
-            const auto child = aAttachEffect->mEffectID;
-            aAttachEffect->mEffectID = REANIMATIONID_NULL;
-            if (aReanimations)
-                aReanimations->ReleaseOwned(child);
-			break;
-		}
-
-
-		case EffectType::EFFECT_OTHER:
-			break;
-
-		default:
-			break;
-	}
-
-		aAttachEffect->mEffectID = 0U;
-	}
-
-}
-
-void AttachmentHolder::InitializeHolder()
-{
-	mAttachments.DataArrayInitialize();
+    const auto child = std::exchange(mEffectID, UINT32_MAX);
+    if (mEffectType == EFFECT_PARTICLE)
+        Effects::particles->FreeParticleCluster(static_cast<ParticleClusterID>(child));
+    else if (mEffectType == EFFECT_REANIM)
+        Effects::animations->ReleaseOwned(child);
 }
 
 void AttachmentHolder::FreeAll()
 {
-	AttachEffect* head = nullptr;
-	for (const auto poolSlot : mAttachmentSlots)
-	{
-		head = &mAttachments[poolSlot];
-		head->AttachmentDie();
-	}
-	ClearIndexed(mAttachments, mAttachmentSlots);
+    // A child animation may recursively release other attachments.
+    for (unsigned slot = 0; slot < mAttachments.AllocationEnd(); ++slot)
+    {
+        if (!Find(slot)) continue;
+        auto id = static_cast<AttachmentID>(slot);
+        AttachmentDie(id);
+    }
 }
 
-void AttachmentUpdateAndSetMatrixAt(AttachmentID& theAttachmentID, SexyTransform2D& theMatrix,
-	std::int64_t nowNs, std::uint64_t deltaNs)
+void AttachmentUpdateAndSetMatrixAt(AttachmentID& id, SexyTransform2D& matrix,
+    std::int64_t nowNs, std::uint64_t deltaNs)
 {
-	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
-		return;
-
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	if (aAttachment)
-	{
-		if (aAttachment->UpdateAt(nowNs, deltaNs))
-			gEffectSystem->mAttachmentHolder->FreeEmpty(theAttachmentID);
-		else
-			aAttachment->SetMatrix(theMatrix);
-	}
-	else
-	{
-		theAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-	}
+    if (id != ATTACHMENTID_NULL)
+        if (auto* head = AttachmentUpdateAt(id, nowNs, deltaNs))
+            head->SetMatrix(matrix);
 }
 
-//0x405200
-void AttachmentUpdateAndMoveAt(AttachmentID& theAttachmentID, float theX, float theY,
-	std::int64_t nowNs, std::uint64_t deltaNs)
+void AttachmentUpdateAndMoveAt(AttachmentID& id, float x, float y,
+    std::int64_t nowNs, std::uint64_t deltaNs)
 {
-	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
-		return;
-
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	if (aAttachment)
-	{
-		if (aAttachment->UpdateAt(nowNs, deltaNs))
-			gEffectSystem->mAttachmentHolder->FreeEmpty(theAttachmentID);
-		else
-			aAttachment->SetPosition(SexyVector2(theX, theY));
-	}
-	else
-	{
-		theAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-	}
+    if (id != ATTACHMENTID_NULL)
+        if (auto* head = AttachmentUpdateAt(id, nowNs, deltaNs))
+            head->SetPosition(SexyVector2(x, y));
 }
 
-//0x405270
 void AttachmentReanimTypeDie(AttachmentID& id, ReanimationType type)
 {
-	auto& holder = *gEffectSystem->mAttachmentHolder;
-	auto* head = holder.mAttachments.DataArrayTryToGet(id);
-	if (!head || !head->mNumEffects)
-	{
-		id = ATTACHMENTID_NULL;
-		return;
-	}
-
-	auto& animations = *gEffectSystem->mReanimationHolder;
-	for (int i = 0; i < head->mNumEffects;)
-	{
-		const auto& effect = head->EffectAt(i);
-		const auto childID = effect.mEffectID;
-		auto* child = effect.mEffectType == EFFECT_REANIM ? animations.Find(childID) : nullptr;
-		if (!child || child->mReanimationType != type)
-		{
-			++i;
-			continue;
-		}
-
-		// Unlink before destruction: the child can own attachments of its own.
-		const int remaining = head->mNumEffects - 1;
-		for (int j = i; j < remaining; ++j)
-			head->EffectAt(j) = head->EffectAt(j + 1);
-		head->mNumEffects = static_cast<std::uint8_t>(remaining);
-		if (!remaining)
-		{
-			holder.FreeEmpty(id);
-		}
-		animations.ReleaseOwned(childID);
-		if (!remaining)
-			return;
-	}
+    auto& holder = *Effects::attachments;
+    auto& animations = *Effects::animations;
+    auto* effect = holder.Find(id);
+    if (!effect) id = ATTACHMENTID_NULL;
+    AttachEffect* previous = nullptr;
+    while (effect)
+    {
+        const auto childID = effect->mEffectID;
+        auto* child = effect->mEffectType == EFFECT_REANIM ? animations.Find(childID) : nullptr;
+        if (child && child->mReanimationType == type)
+        {
+            effect = holder.Unlink(id, previous, *effect);
+            animations.ReleaseOwned(childID);
+        }
+        else
+        {
+            previous = effect;
+            effect = effect->Next();
+        }
+    }
 }
 
-//0x405300
 void AttachmentParticleTypeDie(AttachmentID& id, ParticleEffect type)
 {
-    auto* attachment = FindFirstAttachment(id);
-    if (!attachment)
-        return;
-
-    TOD_ASSERT(type >= 0 && type < GeneratedDefinitions::ActiveParticleCount);
-    const auto* definition = &GeneratedDefinitions::Particles[type];
-    for (int i = 0; i < attachment->mNumEffects; ++i)
+    auto& holder = *Effects::attachments;
+    auto& particles = *Effects::particles;
+    auto* effect = holder.Find(id);
+    if (!effect) id = ATTACHMENTID_NULL;
+    AttachEffect* previous = nullptr;
+    while (effect)
     {
-        auto& effect = attachment->EffectAt(i);
-        if (effect.mEffectType != EFFECT_PARTICLE)
-            continue;
-        auto* group = gEffectSystem->mParticleHolder->FindCluster(effect.mEffectID);
-        if (!group || group->Definition() != definition)
-            continue;
-        group->ParticleClusterDie();
-        effect.mEffectID = 0;
-        if (attachment->mNumEffects == 1)
+        auto* group = effect->mEffectType == EFFECT_PARTICLE ? particles.FindCluster(effect->mEffectID) : nullptr;
+        if (group && group->Definition() == &GeneratedDefinitions::Particles[type])
         {
-            // Let a same-tick replacement reserve its own capacity.
-            attachment->mNumEffects = 0;
-            auto& holder = *gEffectSystem->mAttachmentHolder;
-            holder.mAttachments.MarkDead(id);
-            id = ATTACHMENTID_NULL;
-            return;
+            effect = holder.Unlink(id, previous, *effect);
+            particles.FreeParticleCluster(group->ID());
+        }
+        else
+        {
+            previous = effect;
+            effect = effect->Next();
         }
     }
 }
@@ -482,8 +359,8 @@ void AttachmentPropogateColor(AttachmentID& theAttachmentID, const Color& theCol
 	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
 		return;
 
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
+	TOD_ASSERT(Effects::attachments);
+	AttachEffect* aAttachment = Effects::attachments->Find((unsigned int)theAttachmentID);
 	if (aAttachment)
 	{
 		aAttachment->PropogateColor(theColor, theEnableAdditiveColor, theAdditiveColor, theEnableOverlayColor, theOverlayColor);
@@ -496,115 +373,77 @@ void AttachmentDraw(AttachmentID& theAttachmentID, Graphics* g, bool theParentHi
 	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
 		return;
 
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
+	TOD_ASSERT(Effects::attachments);
+	AttachEffect* aAttachment = Effects::attachments->Find((unsigned int)theAttachmentID);
 	if (aAttachment)
 	{
 		aAttachment->Draw(g, theParentHidden, nowNs);
 	}
 }
 
-//0x4053E0
-void AttachmentDie(AttachmentID& theAttachmentID)
+// Invalidate the owner before releasing any child. Detached nodes remain
+// allocated until their callback has finished, including recursive teardown.
+template<class Action>
+static void ReleaseAttachments(AttachmentID& id, Action action)
 {
-	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
-		return;
-
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	theAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-	if (aAttachment)
-	{
-		aAttachment->AttachmentDie();
-	}
+    if (id == ATTACHMENTID_NULL) return;
+    auto& holder = *Effects::attachments;
+    unsigned slot = std::exchange(id, ATTACHMENTID_NULL);
+    auto* effect = holder.Find(slot);
+    if (!effect) return;
+    effect->mNumEffects = 0;
+    while (effect)
+    {
+        const auto next = effect->mNext;
+        action(*effect);
+        holder.mAttachments.Free(slot);
+        slot = next;
+        effect = next == UINT16_MAX ? nullptr : &holder.mAttachments[next];
+    }
 }
 
-//0x405430
-void AttachmentDetach(AttachmentID& theAttachmentID, std::int64_t previousNowNs, std::int64_t nowNs, ParticleFade fade)
+void AttachmentDie(AttachmentID& id)
 {
-	if (theAttachmentID == AttachmentID::ATTACHMENTID_NULL)
-		return;
-
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	theAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-	if (aAttachment)
-	{
-		aAttachment->Detach(previousNowNs, nowNs, fade);
-	}
+    ReleaseAttachments(id, [](AttachEffect& effect) { effect.AttachmentDie(); });
 }
 
-//0x405480
-Reanimation* FindReanimAttachment(AttachmentID& theAttachmentID)
+void AttachmentDetach(AttachmentID& id, std::int64_t previousNowNs, std::int64_t nowNs, ParticleFade fade)
 {
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	if (aAttachment == nullptr)
-	{
-		return nullptr;
-	}
-
-	for (int i = 0; i < aAttachment->mNumEffects; i++)
-	{
-		AttachEffect* aAttachEffect = &aAttachment->EffectAt(i);
-		if (aAttachEffect->mEffectType == EffectType::EFFECT_REANIM)
-		{
-			Reanimation* aReanimation = gEffectSystem->mReanimationHolder->Find(aAttachEffect->mEffectID);
-			if (aReanimation)
-			{
-				return aReanimation;
-			}
-		}
-	}
-
-	return nullptr;
+    ReleaseAttachments(id, [&](AttachEffect& effect) { effect.Detach(previousNowNs, nowNs, fade); });
 }
 
-//0x405500
-AttachEffect* FindFirstAttachment(AttachmentID& theAttachmentID)
+Reanimation* FindReanimAttachment(AttachmentID& id)
 {
-	TOD_ASSERT(gEffectSystem);
-	AttachEffect* aAttachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet((unsigned int)theAttachmentID);
-	if (aAttachment == nullptr)
-	{
-		return nullptr;
-	}
-
-	return (aAttachment->mNumEffects == 0) ? nullptr : &aAttachment->EffectAt(0);
+    Reanimation* oldest = nullptr;
+    for (auto* effect = FindFirstAttachment(id); effect; effect = effect->Next())
+        if (effect->mEffectType == EFFECT_REANIM)
+            if (auto* child = Effects::animations->Find(effect->mEffectID))
+                oldest = child;
+    return oldest;
 }
 
-//0x405540
+AttachEffect* FindFirstAttachment(AttachmentID& id)
+{
+    return Effects::attachments->Find(id);
+}
+
 AttachEffect* CreateEffectAttachment(AttachmentID& theAttachmentID, EffectType theEffectType,
-	unsigned int theDataID, float theOffsetX, float theOffsetY, unsigned capacity)
+    unsigned int theDataID, float theOffsetX, float theOffsetY)
 {
-	auto& pool = gEffectSystem->mAttachmentHolder->mAttachments;
-	auto slots = pool.DataArrayRun(theAttachmentID);
-	auto* aAttachment = slots.empty() ? nullptr : &slots.front();
-	if (!aAttachment || !aAttachment->mNumEffects)
-	{
-		if (capacity != 1 && capacity != 2 && capacity != 4 && capacity != MAX_EFFECTS_PER_ATTACHMENT)
-			return nullptr;
-		const unsigned id = pool.DataArrayAlloc(capacity);
-		if (id == pool.InvalidID)
-			return nullptr;
-		gEffectSystem->mAttachmentHolder->mAttachmentSlots.set(id, true);
-		theAttachmentID = static_cast<AttachmentID>(id);
-		slots = pool.DataArrayRun(id);
-		aAttachment = &slots.front();
-	}
-	if (aAttachment->mNumEffects >= slots.size())
-	{
-		// EndBlink can unlink a child before the track's next update.
-		if (aAttachment->mNumEffects != 1 || theEffectType != EFFECT_REANIM ||
-			aAttachment->mEffectType != EFFECT_REANIM)
-			return nullptr;
-		auto* previous = gEffectSystem->mReanimationHolder->Find(aAttachment->mEffectID);
-		if (previous)
-			return nullptr;
-		aAttachment->mNumEffects = 0;
-	}
-
-	AttachEffect* aAttachEffect = &aAttachment->EffectAt(aAttachment->mNumEffects);
+    auto& holder = *Effects::attachments;
+    auto* head = holder.Find(theAttachmentID);
+    if (head && head->mNumEffects >= MAX_EFFECTS_PER_ATTACHMENT)
+        return nullptr;
+    const auto slot = holder.mAttachments.Alloc();
+    if (slot == AttachmentPool::InvalidID) return nullptr;
+    auto* aAttachEffect = &holder.mAttachments[slot];
+    aAttachEffect->mNumEffects = 1;
+    if (head)
+    {
+        aAttachEffect->mNext = static_cast<std::uint16_t>(theAttachmentID);
+        aAttachEffect->mNumEffects += std::exchange(head->mNumEffects, 0);
+    }
+    theAttachmentID = static_cast<AttachmentID>(slot);
 	aAttachEffect->mEffectType = theEffectType;
 	aAttachEffect->mEffectID = theDataID;
 	aAttachEffect->mDontDrawIfParentHidden = false;
@@ -612,42 +451,40 @@ AttachEffect* CreateEffectAttachment(AttachmentID& theAttachmentID, EffectType t
 	aAttachEffect->mOffset.LoadIdentity();
 	aAttachEffect->mOffset.m02 = theOffsetX;
 	aAttachEffect->mOffset.m12 = theOffsetY;
-	aAttachment->mNumEffects++;
 	return aAttachEffect;
 }
 
 //0x4055D0
-AttachEffect* AttachReanim(AttachmentID& theAttachmentID, Reanimation* theReanimation, float theOffsetX, float theOffsetY, unsigned capacity)
+AttachEffect* AttachReanim(AttachmentID& theAttachmentID, Reanimation* theReanimation, float theOffsetX, float theOffsetY)
 {
 	if (!theReanimation)
 		return nullptr;
 
 	// A fresh child has no scene entry. Failure must also retire it.
 	TOD_ASSERT(!theReanimation->mReanimationHolder->IsIndependent(*theReanimation));
-	const auto id = gEffectSystem->mReanimationHolder->IDOf(theReanimation);
-	auto* effect = CreateEffectAttachment(theAttachmentID, EffectType::EFFECT_REANIM, id, theOffsetX, theOffsetY, capacity);
+	const auto id = Effects::animations->IDOf(theReanimation);
+	auto* effect = CreateEffectAttachment(theAttachmentID, EffectType::EFFECT_REANIM, id, theOffsetX, theOffsetY);
 	if (!effect)
-		gEffectSystem->mReanimationHolder->ReleaseOwned(id);
+		Effects::animations->ReleaseOwned(id);
 	return effect;
 }
 
 //0x405600
-AttachEffect* AttachParticle(AttachmentID& theAttachmentID, TodParticleCluster* theParticleCluster, float theOffsetX, float theOffsetY, unsigned capacity)
+AttachEffect* AttachParticle(AttachmentID& theAttachmentID, ParticleClusterID id, float theOffsetX, float theOffsetY)
 {
-	if (theParticleCluster == nullptr)
+	if (id == PARTICLECLUSTERID_NULL)
 		return nullptr;
 
-	TOD_ASSERT(theParticleCluster->mIsAttachment && !theParticleCluster->mDrawAsCutsceneParticle);
-	const auto id = theParticleCluster->ID();
-	auto* effect = CreateEffectAttachment(theAttachmentID, EffectType::EFFECT_PARTICLE, id, theOffsetX, theOffsetY, capacity);
+	TOD_ASSERT(Effects::particles->FindCluster(id) && Effects::particles->FindCluster(id)->mIsAttachment);
+	auto* effect = CreateEffectAttachment(theAttachmentID, EffectType::EFFECT_PARTICLE, id, theOffsetX, theOffsetY);
 	if (!effect)
-		theParticleCluster->ParticleClusterDie();
+		Effects::particles->FreeParticleCluster(id);
 	return effect;
 }
 
 bool IsFullOfAttachments(AttachmentID& theAttachmentID)
 {
-	TOD_ASSERT(gEffectSystem);
-	auto slots = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayRun(theAttachmentID);
-	return !slots.empty() && slots.front().mNumEffects >= slots.size();
+	TOD_ASSERT(Effects::attachments);
+    const auto* head = FindFirstAttachment(theAttachmentID);
+    return head && head->mNumEffects >= MAX_EFFECTS_PER_ATTACHMENT;
 }

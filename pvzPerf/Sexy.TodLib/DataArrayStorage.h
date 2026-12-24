@@ -27,9 +27,8 @@ enum
 	DATA_ARRAY_KEY_FIRST = 1
 };
 
-// A zero key means unpublished. Slot-only pools store this fact in one bit;
-// their runtime IDs are the unmodified indices, including slot zero.
-template<unsigned Capacity, bool Generational>
+// A zero generation marks an unused slot.
+template<unsigned Capacity>
 struct SlotKeys
 {
 	std::array<std::uint16_t, Capacity> generation;
@@ -52,76 +51,38 @@ struct SlotKeys
 	std::uint16_t Get(unsigned slot) const { return generation[slot]; }
 	bool Matches(unsigned slot, unsigned key) const { return generation[slot] == key; }
 	void Set(unsigned slot, std::uint16_t key) { generation[slot] = key; }
-	void ClearRange(unsigned first, unsigned end)
-	{
-		std::fill(generation.begin() + first, generation.begin() + end, 0);
-	}
 };
 
-template<unsigned Capacity>
-struct SlotKeys<Capacity, false>
-{
-	std::bitset<Capacity> published;
-
-	void Reset() { published.reset(); }
-	static constexpr std::uint16_t NextKey() { return 1001; }
-	static void RestoreNextKey(std::uint16_t) {}
-	static constexpr std::uint16_t TakeKey() { return 1; }
-	std::uint16_t Get(unsigned slot) const { return published[slot]; }
-	bool Matches(unsigned slot, unsigned) const { return published[slot]; }
-	void Set(unsigned slot, std::uint16_t key) { published[slot] = key != 0; }
-	void ClearRange(unsigned first, unsigned end)
-	{
-		for (unsigned i = first; i < end; ++i)
-			published.reset(i);
-	}
-};
-
-// Shared slot identity and object lifetime management. The two public
-// pools supply distinct free storage and allocation interfaces.
-template<class T, unsigned Capacity, class Storage, bool Generational>
+template<class T, unsigned Capacity, class Storage>
 class DataArrayStorage
 {
 	friend Storage;
-	static constexpr bool Buddy = Storage::IsBuddy;
 
 protected:
 	// std::allocator reserves a T array without constructing its elements.
-	// Only constructed objects have a live T. Keys hide padding and unpublished members.
+	// Only constructed objects have a live T. Keys hide unused slots.
 	T* mBlock = nullptr;
 	unsigned mMaxUsedCount = 0;
 	unsigned mSize = 0;
 
 	Storage mFree;
-	SlotKeys<Capacity, Generational> mKeys;
+	SlotKeys<Capacity> mKeys;
 
 public:
-	static constexpr std::uint32_t InvalidID = Generational ? 0u : UINT32_MAX;
+	static constexpr std::uint32_t InvalidID = 0u;
 
 	static constexpr unsigned SlotOf(unsigned id) noexcept
 	{
-		if constexpr (Generational)
-			return id & DATA_ARRAY_INDEX_MASK;
-		return id;
+		return id & DATA_ARRAY_INDEX_MASK;
 	}
 
-	static constexpr bool TracksGenerations = Generational;
+	static constexpr bool TracksGenerations = true;
 	using value_type = T;
 	using FreeStorage = Storage;
 
 	unsigned PackedID(unsigned index) const noexcept
 	{
-		if constexpr (!Generational)
-			return index;
 		return (static_cast<unsigned>(mKeys.Get(index)) << DATA_ARRAY_KEY_SHIFT) | index;
-	}
-
-private:
-	static constexpr std::size_t StorageCount()
-	{
-		if constexpr (Buddy)
-			return std::size_t{Capacity} * (1 + Storage::template LinkStride<T>);
-		return Capacity;
 	}
 
 protected:
@@ -144,7 +105,7 @@ public:
 	unsigned NextKey() const noexcept { return mKeys.NextKey(); }
 	bool IsInitialized() const noexcept { return mBlock != nullptr; }
 
-	// Single-slot access for owners of a valid index, including unpublished run members.
+	// Single-slot access for owners of a valid index.
 	T& operator[](unsigned slot) noexcept
 	{
 		TOD_ASSERT(slot < Capacity);
@@ -181,10 +142,8 @@ public:
 	void DataArrayInitialize()
 	{
 		TOD_ASSERT(!mBlock);
-		mBlock = std::allocator<T>{}.allocate(StorageCount());
+		mBlock = std::allocator<T>{}.allocate(Capacity);
 		mKeys.Reset();
-		if constexpr (Buddy)
-			mFree.Initialize(*this);
 	}
 
 	void DataArrayDispose()
@@ -192,7 +151,7 @@ public:
 		if (mBlock != nullptr)
 		{
 			DataArrayFreeAll();
-			std::allocator<T>{}.deallocate(mBlock, StorageCount());
+			std::allocator<T>{}.deallocate(mBlock, Capacity);
 			mBlock = nullptr;
 		}
 	}
@@ -223,12 +182,8 @@ public:
 		if (!DataArrayTryToGet(id))
 			return false;
 		const unsigned slot = SlotOf(id);
-		if constexpr (Buddy)
-			if (!mFree.mEnd[slot])
-				return false;
 		mFree.Destroy(*this, slot);
-		if constexpr (!Buddy)
-			mFree.slots[mFree.count++] = static_cast<typename Storage::Index>(slot);
+		mFree.slots[mFree.count++] = static_cast<typename Storage::Index>(slot);
 		return true;
 	}
 
@@ -241,8 +196,7 @@ public:
 			mFree.Destroy(*this, i);
 		}
 
-		if constexpr (!Buddy)
-			mFree.count = 0;
+		mFree.count = 0;
 		mMaxUsedCount = 0U;
 		mSize = 0U;
 	}
@@ -274,8 +228,6 @@ public:
 		const unsigned index = SlotOf(theId);
 		if (index >= mMaxUsedCount || theId == InvalidID)
 			return nullptr;
-		if constexpr (!Generational)
-			return mKeys.Get(index) ? mBlock + index : nullptr;
 		if (!(theId & DATA_ARRAY_KEY_MASK))
 			return nullptr;
 		return mKeys.Matches(index, theId >> DATA_ARRAY_KEY_SHIFT)

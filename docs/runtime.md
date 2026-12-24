@@ -2,7 +2,7 @@
 
 本文维护现行源码机制。发布包的使用与兼容性见
 [各版发布说明](releases/README.md)；验证范围以相应发行记录为准。
-当前存档为 DAT64 v6.8 / schema `0x10755`；运行时只直接读取当前格式。
+当前存档为 DAT64 v6.9 / schema `0x10756`；运行时只直接读取当前格式。
 已发布格式及旧档转换规则见[存档协议](DAT-DAT64-CONVERSION.md)。
 
 ## 源定义与资源
@@ -96,8 +96,10 @@ Battle 时钟由 Board 发布。对象不各自读取系统时钟；存档不保
 自由 reanim 的调度归属保存在 ReanimationHolder 的侧表中，由管理组件绑定和重定位基准。
 
 时间由实际使用方显式传入：Board 传关卡时间与本次视觉时间，图鉴传预览视觉时间，
-Credits 驱动其主动画，再由父动画把时间传给附件。动画实例统一存放在应用级
-`EffectSystem/ReanimationHolder` 的 DataArray 中；存储池不决定图鉴或关卡的播放时间。
+Credits 驱动其主动画，再由父动画把时间传给附件。应用通过 `Effects::Session` 管理特效池的生命周期。
+当前场景通过 `Effects::animations`、`Effects::particles` 和 `Effects::attachments`
+访问动画、粒子和附件。退出关卡时先释放持有特效槽号的对象，再调用 `Effects::FreeAll()`，
+确保旧关卡延迟析构时不会误删下一场景复用的槽位。
 Plant、Zombie 和 Reanimation 不再通过 Board、全局应用或 holder 查询当前时钟。
 `PrepareTimeAt(nowNs)` 在本次状态／速率修改前推进帧状态，`UpdateAt(nowNs)` 复用同一
 处理区间完成轨道更新；查询和变速使用已传入的时间。对象的业务时间、独立视觉时间、
@@ -108,8 +110,8 @@ Plant、Zombie 和 Reanimation 不再通过 Board、全局应用或 holder 查�
 包括镜头尚未移动的停留阶段。保留的植物、冷却与战斗粒子不消费过场和选卡期间的时间。
 出怪预览从创建、更新到绘制都由 Board 传入 visual 时间。开场草卷等过场粒子由 CutScene
 持有并单独传入 visual 时间，不参与 Board 的全局粒子更新；暂停时只对齐基准，不模拟。
-泳池闪光 `PARTICLE_POOL_SPARKLY` 与水面在新关卡首次入场时接收Visual时间，Board时间为零时也能播放，恢复1073首次入场行为。首次开战前由管理者平移出生时间并交给Board，保持粒子年龄、位置和水面相位；此后普通暂停与无尽下一轮选卡停止推进，读档直接使用Board时间。EffectSystem接收调用者明确传入的水面时间，不查询Board或自行判断时间域。寒冰菇仍专门冻结水面和闪光：1073的0x469EFF写入mDontUpdate=1，当前代码保持此规则，计时结束后解除冻结。证据见[寒冰菇冻结核对](../Tests/evidence/ice-shroom-pool-sparkle-1073-20261030/manifest.json)。
-关卡普通粒子出生于 Board 当前纳秒，EffectSystem 使用 Board 传入的当前纳秒推进，
+泳池闪光 `PARTICLE_POOL_SPARKLY` 与水面在新关卡首次入场时接收Visual时间，Board时间为零时也能播放，恢复1073首次入场行为。首次开战前由管理者平移出生时间并交给Board，保持粒子年龄、位置和水面相位；此后普通暂停与无尽下一轮选卡停止推进，读档直接使用Board时间。`Effects::UpdateAt` 接收调用者明确传入的水面时间，不查询Board或自行判断时间域。寒冰菇仍专门冻结水面和闪光：1073的0x469EFF写入mDontUpdate=1，当前代码保持此规则，计时结束后解除冻结。证据见[寒冰菇冻结核对](../Tests/evidence/ice-shroom-pool-sparkle-1073-20261030/manifest.json)。
+关卡普通粒子出生于 Board 当前纳秒，`Effects::UpdateAt` 使用 Board 传入的当前纳秒推进，
 传送门粒子只走这一次全局更新，GridItem 不再重复更新。粒子更新的实际步长和当前时刻由持有者传入；粒子系统不保存上一次更新时间，
 年龄仍为当前时间减出生时间。冻结或切换时钟时由持有者提供原时刻和新时刻，平移出生锚点。
 

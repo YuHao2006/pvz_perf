@@ -1,6 +1,6 @@
 # 泳池波纹与焦散绘制
 
-游戏地图已烘焙静态水面。战斗中每次调用 `PoolEffect::PoolEffectDraw`，通过 `RenderInterface::DrawPool` 单独绘制一次动态焦散层。各顶点的 UV 与透明度独立变化，普通 80 B 矩形无法完整表达这些属性。
+游戏地图已烘焙静态水面。战斗中每次调用 `PoolEffect::PoolEffectDraw`，通过 `RenderInterface::DrawPool` 单独绘制一次动态焦散层。各顶点的 UV 与透明度独立变化，普通矩形无法完整表达这些属性。
 
 ## 数据与执行
 

@@ -41,7 +41,7 @@ public:
     void                        StartLevelIntro();
     void                        CancelIntro();
     void                        Update();
-    TodParticleCluster*           AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect);
+    ParticleClusterID           AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect);
     void                        UpdateVisualParticles(std::int64_t nowNs, std::uint64_t clockDeltaNs, bool simulate);
     void                        AnimateBoard(std::int64_t previousNs);
     void                        UpdateSeedChooserCamera();

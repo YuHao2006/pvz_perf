@@ -377,6 +377,24 @@ static void DrawLayeredPacket(Graphics* g, float x, float y, SeedType theSeedTyp
 	}
 }
 
+namespace
+{
+namespace SeedText
+{
+	struct CostEntry
+	{
+		SeedType imitater = SEED_NONE;
+		int cost = -1;
+		bool plus = false;
+		SexyString label;
+	};
+
+	CostEntry prices[SeedType::NUM_SEED_TYPES];
+	int lastSun = -1;
+	SexyString sun;
+}
+}
+
 //0x4876F0
 void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedType theImitaterType, float thePercentDark, int theGrayness, bool theDrawCost, bool theUseCurrentCost)
 {
@@ -420,19 +438,6 @@ void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedTyp
     }
 	if (theDrawCost)
 	{
-		// C++23 第一批·条目1/9：成本串按种子类型直取缓存，值变才经 to_chars 重建
-		// （原 StrFormat(("%d"))/(("%d+")) 每次调用重建；键=(种子,模仿者,价,加号)，输出逐字节等价）。
-		// 注：函数域缓存而非 SeedPacket 成员——本自由函数被种子栏/选卡/图鉴/颁奖共 6 处调用，
-		// 且 SeedPacket 布局被存档层锁定（SaveGame static_assert(sizeof==96) + ClearNativeObject memset）。
-		struct CostStrCacheEntry
-		{
-			int         mImitaterKey = -1;
-			int         mCostKey = -1;
-			bool        mPlusKey = false;
-			SexyString  mStr;
-		};
-		static CostStrCacheEntry aCostCache[(int)SeedType::NUM_SEED_TYPES];
-
 		int aCost;
 		bool aPlus;
 		if (gLawnApp->mBoard && gLawnApp->mBoard->PlantUsesAcceleratedPricing(aSeedType))
@@ -463,21 +468,21 @@ void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedTyp
 		const SexyString* aCostStrPtr;
 		if (aCacheUsable)
 		{
-			CostStrCacheEntry& aCacheEntry = aCostCache[aCacheIndex];
-			if (aCacheEntry.mImitaterKey != (int)theImitaterType || aCacheEntry.mCostKey != aCost ||
-				aCacheEntry.mPlusKey != aPlus || aCacheEntry.mStr.empty())
+			auto& aCacheEntry = SeedText::prices[aCacheIndex];
+			if (aCacheEntry.imitater != theImitaterType || aCacheEntry.cost != aCost ||
+				aCacheEntry.plus != aPlus || aCacheEntry.label.empty())
 			{
-				aCacheEntry.mImitaterKey = (int)theImitaterType;
-				aCacheEntry.mCostKey = aCost;
-				aCacheEntry.mPlusKey = aPlus;
+				aCacheEntry.imitater = theImitaterType;
+				aCacheEntry.cost = aCost;
+				aCacheEntry.plus = aPlus;
 				char aCostBuf[16];
-				aCacheEntry.mStr.assign(FormatInt(aCostBuf, aCost));
+				aCacheEntry.label.assign(FormatInt(aCostBuf, aCost));
 				if (aPlus)
 				{
-					aCacheEntry.mStr += ('+');
+					aCacheEntry.label += ('+');
 				}
 			}
-			aCostStrPtr = &aCacheEntry.mStr;
+			aCostStrPtr = &aCacheEntry.label;
 		}
 		else
 		{
@@ -1007,13 +1012,17 @@ void SeedBank::DrawSun(Graphics* graphics)
         if(Lawn::IsSlotMachineLevel())g.DrawImage(IMAGE_SUNBANK,0,0);
     }
     // Both layouts share one value-change cache and one shortage flash rule.
-    static int lastSun=-1;static SexyString label;
-    const int value=std::max(mBoard->mSunMoney,0);
-    if(value!=lastSun) {char buffer[16];label.assign(FormatInt(buffer,value));lastSun=value;}
+    const int value = std::max(mBoard->mSunMoney, 0);
+    if (value != SeedText::lastSun)
+    {
+        char buffer[16];
+        SeedText::sun.assign(FormatInt(buffer, value));
+        SeedText::lastSun = value;
+    }
     const auto remainingNs=mBoard->mOutOfMoneyEndTimeNs-static_cast<long long>(mBoard->mLevelTimeNs);
     const auto color=remainingNs>0&&remainingNs%200'000'000LL<100'000'000LL?
         Color(255,0,0):Color::Black;
-    TodDrawString(&g,label,labelX,labelY,FONT_CONTINUUMBOLD14,color,DS_ALIGN_CENTER);
+    TodDrawString(&g, SeedText::sun, labelX, labelY, FONT_CONTINUUMBOLD14, color, DS_ALIGN_CENTER);
 }
 
 //0x489970

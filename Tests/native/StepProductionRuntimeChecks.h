@@ -15,22 +15,22 @@ inline void CheckStepProductionEvents(LawnApp& app)
     const auto require=[](bool value,const char* message) {
         if(!value)throw std::runtime_error(message);
     };
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         LawnApp& app;Board* board=app.mBoard;PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
@@ -84,7 +84,6 @@ inline void CheckStepProductionEvents(LawnApp& app)
             require(effect==(suppressed==0),"Auto-removal swallowed an earlier special, or revived a suppressed special");
             require(plant->IsDead(),"Expired special plant was retained after its removal point");
         }
-        app.mEffectSystem->ProcessDeleteQueue();
     }
     for(const std::int64_t due:{10'000'000LL,20'000'000LL,25'000'000LL}) {
         resetClocks();
@@ -103,7 +102,6 @@ inline void CheckStepProductionEvents(LawnApp& app)
             require(plant->mNextLaunchTimeNs==pending+4*33'000'000LL,
                 "Stopped Marigold failed to freeze its remaining production time");
         }
-        app.mEffectSystem->ProcessDeleteQueue();
     }
     for(const std::int64_t due:{10'000'000LL,20'000'000LL,25'000'000LL}) {
         resetClocks();
@@ -122,7 +120,6 @@ inline void CheckStepProductionEvents(LawnApp& app)
             if(due>20'000'000)require(plant->mNextLaunchTimeNs==due+13'000'000,
                 "Sun-shroom failed to freeze the post-growth part of its interval");
         }
-        app.mEffectSystem->ProcessDeleteQueue();
     }
     resetClocks();
     {
@@ -136,16 +133,15 @@ inline void CheckStepProductionEvents(LawnApp& app)
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=delta;animation->PrepareTimeAt(delta);
         const auto explosions=[&] {
             int count=0;TodParticleCluster* system=nullptr;
-            for (const auto poolSlot : app.mEffectSystem->mParticleHolder->mClusterSlots)
+            for (const auto poolSlot : Effects::particles->mClusterSlots)
             {
-                system = &app.mEffectSystem->mParticleHolder->mEmitters[poolSlot].mGroup;
-                count+=!system->IsDead()&&system->mEffectType==PARTICLE_BOSS_EXPLOSION;
+                system = &Effects::particles->mClusters[poolSlot];
+                count+=system->mEffectType==PARTICLE_BOSS_EXPLOSION;
             }
             return count;
         };
         const int before=explosions();boss->UpdateDeath(delta,delta,delta);
         require(explosions()-before==13,"Boss death merged distinct crossed explosion events");
     }
-    app.mEffectSystem->ProcessDeleteQueue();
     std::cout<<"PASS terminal production intervals: specials, Marigold stop, Sun-shroom growth ties, Boss explosions\n";
 }

@@ -93,6 +93,7 @@ public:
     std::uint64_t               mProfileRevision = 0;
 
 private:
+    void                        ReleaseEffects();
     int                         WaitForSelectorDialog(Dialog* dialog);
     int                         SelectorMessageBox(int id, const SexyChar* header, const SexyChar* lines,
                                     const SexyChar* yes, const SexyChar* no, int buttons);

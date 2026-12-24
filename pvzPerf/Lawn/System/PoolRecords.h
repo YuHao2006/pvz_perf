@@ -140,15 +140,20 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             if (value.mCrossFadeEndTimeNs)
                 fade = std::max<std::int64_t>(0, ReanimClock::Subtract(value.mCrossFadeEndTimeNs, sampleTime));
         }
+        // 0/1 are the original active/retired codes. New records keep the stable binding.
+        std::uint8_t binding = static_cast<std::uint8_t>(value.mLocalSlot + 2);
         fields(value.mDefinitionIndex, value.mSystemPositionBound, value.mCrossFadeEmitterID,
             value.mSpawnRemainder, birth, value.mSystemDurationNs, value.mSystemPositionOriginX,
             value.mSystemPositionOriginY, fade, value.mSystemCenter.x, value.mSystemCenter.y,
             value.mParticlesSpawned, value.mColorOverride, value.mScaleOverride,
-            value.mFrameOverride, value.mInterpolationSeed, value.mDead, value.mExtraAdditiveDrawOverride);
+            value.mFrameOverride, value.mInterpolationSeed, binding, value.mExtraAdditiveDrawOverride);
         if constexpr (Reading)
         {
             if (value.mSpawnRemainder <= -ParticleClock::Cycle || value.mSpawnRemainder >= ParticleClock::Cycle)
                 throw std::runtime_error("Invalid emitter remainder");
+            if (binding >= MAX_EMITTERS_PER_CLUSTER + 2)
+                throw std::runtime_error("Invalid emitter binding");
+            value.mLocalSlot = static_cast<std::uint8_t>(binding - 2);
             value.mBirthTimeNs = birth;
             value.mCrossFadeEndTimeNs = fade;
         }
@@ -513,6 +518,16 @@ inline void WriteMagnetBlock(const MagnetPool& pool, const MagnetHeads& heads, s
 struct SavedOwners
 {
     std::bitset<PARTICLE_POOL_CAPACITY> particles;
+    std::bitset<PARTICLE_CLUSTER_CAPACITY> boardClusters;
+    std::bitset<PARTICLE_CLUSTER_CAPACITY> attachedClusters;
+
+    bool RegisterBoardCluster(unsigned slot)
+    {
+        if (slot == PARTICLECLUSTERID_NULL) return true;
+        if (slot >= boardClusters.size() || boardClusters[slot]) return false;
+        boardClusters.set(slot);
+        return true;
+    }
     std::bitset<Plant::MagnetCapacity> magnets;
     std::bitset<Plant::MagnetCapacity> gold;
     std::bitset<GARDEN_GIFT_CAPACITY> gifts;

@@ -9,22 +9,22 @@ inline void CheckStepActorEvents(LawnApp& app)
     const auto require=[](bool value,const char* message) {
         if(!value)throw std::runtime_error(message);
     };
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         LawnApp& app;Board* board=app.mBoard;PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
@@ -110,7 +110,6 @@ inline void CheckStepActorEvents(LawnApp& app)
         require(zombie->mPhaseCounter.Remaining(120'000'000) == 480'000'000,
             "Both statuses expired in one step and shifted a newly armed event twice");
     }
-    app.mEffectSystem->ProcessDeleteQueue();
     for(const auto seed:{SEED_SPIKEWEED,SEED_SPIKEROCK}) {
         resetClocks();
         {
@@ -127,7 +126,6 @@ inline void CheckStepActorEvents(LawnApp& app)
                 "Spike damage was discarded or merged when its interval also expired");
             require(plant->mState==STATE_NOTREADY,"Spike attack did not finish in the same interval");
         }
-        app.mEffectSystem->ProcessDeleteQueue();
     }
     for(const auto type:{ZOMBIE_PEA_HEAD,ZOMBIE_GATLING_HEAD}) {
         resetClocks();
@@ -151,7 +149,6 @@ inline void CheckStepActorEvents(LawnApp& app)
             require(zombie->mPhaseCounter.Remaining(1'100'000'000)==TicksToNs(150),
                 "Zombie head failed to reset its next cycle after firing");
         }
-        app.mEffectSystem->ProcessDeleteQueue();
     }
     for(const auto type:{ZOMBIE_POLEVAULTER,ZOMBIE_DOLPHIN_RIDER})
     for(const bool complete:{false,true})
@@ -194,7 +191,6 @@ inline void CheckStepActorEvents(LawnApp& app)
                     "Dolphin lost its crossed water-entry stop event");
             }
         }
-        app.mEffectSystem->ProcessDeleteQueue();
     }
     resetClocks();
     {
@@ -207,6 +203,5 @@ inline void CheckStepActorEvents(LawnApp& app)
         giant->UpdateDeath(now,now,now);
         require(board.mShakeAmountY==1,"Gargantuar death discarded its later, smaller shake event");
     }
-    app.mEffectSystem->ProcessDeleteQueue();
     std::cout<<"PASS actor event intervals: spikes, head volleys, jump blocks/completion and Gargantuar death\n";
 }

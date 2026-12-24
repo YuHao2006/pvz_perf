@@ -356,26 +356,34 @@ void Reanimation::AllocateTracks(unsigned count)
         return;
     if (mReanimationHolder)
     {
-        mTrackInstances = mReanimationHolder->mTracks.Alloc(count);
-        mPooledTrackCount = static_cast<std::uint8_t>(count);
+        auto& pool = *mReanimationHolder->mTracks;
+        const auto first = pool.Alloc(count);
+        if (first != pool.InvalidID)
+        {
+            mTrackInstances = &pool[first];
+            return;
+        }
     }
-    else
-    {
-        // A one-off preview must not reserve a page of 128 identical runs.
-        mTrackInstances = new ReanimatorTrackInstance[count];
-    }
+    // Standalone previews and overflow runs have the same array lifetime.
+    // Large definitions can exhaust aligned blocks before animation slots.
+    mTrackInstances = new ReanimatorTrackInstance[count];
 }
 
 void Reanimation::FreeTracks()
 {
-    if (mPooledTrackCount)
+    auto* tracks = std::exchange(mTrackInstances, nullptr);
+    if (!tracks) return;
+    if (mReanimationHolder)
     {
-        mReanimationHolder->mTracks.Free(mTrackInstances, mPooledTrackCount);
-        mPooledTrackCount = 0;
+        auto& pool = *mReanimationHolder->mTracks;
+        const auto first = pool.IndexOf(tracks);
+        if (first != pool.InvalidID)
+        {
+            pool.Free(first);
+            return;
+        }
     }
-    else
-        delete[] mTrackInstances;
-    mTrackInstances = nullptr;
+    delete[] tracks;
 }
 
 void Reanimation::ReanimationDelete()
@@ -660,8 +668,8 @@ void Reanimation::RebaseTime(std::int64_t nowNs)
             {
                 const auto track = base + static_cast<int>(std::countr_zero(word));
                 word &= word - 1;
-                if (gEffectSystem)
-                    if (auto* attachment = gEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
+                if (Effects::attachments)
+                    if (auto* attachment = Effects::attachments->Find(
                             static_cast<unsigned int>(Tracks()[track].mAttachmentID)))
                         attachment->RebaseClock(beforeNs, nowNs);
             }
@@ -1276,7 +1284,7 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
     const float drawOffsetX = aTrackInstance->mShakeX + g->mTransX - 0.5f;
     const float drawOffsetY = aTrackInstance->mShakeY + g->mTransY - 0.5f;
     SexyMatrix3 aMatrix;
-#if defined(PVZ_VULKAN_RECTANGLES)
+#if defined(PVZ_GPU_RECTANGLES)
     const bool instance = aHasImage && g->mDestImage &&
         g->mDestImage == gSexyAppBase->mDDInterface->mScreenImage &&
         g->mDestImage->mRenderOwner->mTransformStack.empty();
@@ -1324,7 +1332,7 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 			source.mSamplingFlags = (source.mSamplingFlags & ~0x30000000u) |
 				filterFlags[static_cast<int>(mFilterEffect) + 1];
 		}
-#if defined(PVZ_VULKAN_RECTANGLES)
+#if defined(PVZ_GPU_RECTANGLES)
         GpuRectangle rectangle;
         if (instance)
         {
@@ -1343,7 +1351,7 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
         }
 #endif
         const auto drawImage = [&](const Color& tint, int mode) {
-#if defined(PVZ_VULKAN_RECTANGLES)
+#if defined(PVZ_GPU_RECTANGLES)
             if (instance)
             {
                 const Rect* clip = aClipRect == Rect(0,0,BOARD_WIDTH,BOARD_HEIGHT) ? nullptr : &aClipRect;
@@ -1547,45 +1555,45 @@ ReanimTrackId Reanimation::GetTrackId(int theTrackIndex) const
 	return definition->mTracks.tracks[theTrackIndex].mTrackId;
 }
 
-AttachEffect* Reanimation::AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y, unsigned capacity)
+AttachEffect* Reanimation::AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y)
 {
-	return AttachReanimToTrackIndex(FindTrackIndex(track), child, x, y, capacity);
+	return AttachReanimToTrackIndex(FindTrackIndex(track), child, x, y);
 }
 
-AttachEffect* Reanimation::AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y, unsigned capacity)
+AttachEffect* Reanimation::AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y)
 {
 	TOD_ASSERT(static_cast<unsigned>(index) < static_cast<unsigned>(Definition()->mTracks.count));
-	auto* effect = AttachReanim(Tracks()[index].mAttachmentID, child, x, y, capacity);
+	auto* effect = AttachReanim(Tracks()[index].mAttachmentID, child, x, y);
 	if (effect)
 		ReanimSetActiveBit(*this, index);
 	return effect;
 }
 
-AttachEffect* Reanimation::AttachParticleToTrackIndex(int index, TodParticleCluster* particle, float x, float y, unsigned capacity)
+AttachEffect* Reanimation::AttachParticleToTrackIndex(int index, ParticleClusterID particle, float x, float y)
 {
 	TOD_ASSERT(static_cast<unsigned>(index) < static_cast<unsigned>(Definition()->mTracks.count));
-	auto* effect = AttachParticle(Tracks()[index].mAttachmentID, particle, x, y, capacity);
+	auto* effect = AttachParticle(Tracks()[index].mAttachmentID, particle, x, y);
 	if (effect)
 		ReanimSetActiveBit(*this, index);
 	return effect;
 }
 
 //0x472F80
-bool Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity)
+bool Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId)
 {
     if (theAttachReanim->Definition()->mTracks.count > 0)
-        return AttachToAnotherReanimation(theAttachReanim, theAttachReanim->FindTrackIndex(theTrackId), capacity);
+        return AttachToAnotherReanimation(theAttachReanim, theAttachReanim->FindTrackIndex(theTrackId));
     if (mReanimationHolder)
         mReanimationHolder->InsertIndependent(mReanimationHolder->IDOf(this));
     return true;
 }
 
-bool Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, int index, unsigned capacity)
+bool Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, int index)
 {
 
 	if (theAttachReanim->mFrameBasePose == -1)
 		theAttachReanim->mFrameBasePose = theAttachReanim->mFrameStart;  // 将当前动作的起始帧作为变换基准帧
-	if (!theAttachReanim->AttachReanimToTrackIndex(index, this, 0.0f, 0.0f, capacity))
+	if (!theAttachReanim->AttachReanimToTrackIndex(index, this, 0.0f, 0.0f))
 		return false;
 
 	RebaseTime(theAttachReanim->mStartTimeNs + theAttachReanim->mFrameAgeNs);
@@ -1624,17 +1632,14 @@ void Reanimation::GetTrackBasePoseMatrix(int theTrackIndex, SexyTransform2D& the
 }
 
 //0x473070
-AttachEffect* Reanimation::AttachParticleToTrack(ReanimTrackId theTrackId, TodParticleCluster* theParticleCluster, float thePosX, float thePosY)
+AttachEffect* Reanimation::AttachParticleToTrack(ReanimTrackId theTrackId, ParticleClusterID theParticleCluster, float thePosX, float thePosY)
 {
 	int aTrackIndex = FindTrackIndex(theTrackId);
 	SexyTransform2D aBasePoseMatrix;
 	GetTrackBasePoseMatrix(aTrackIndex, aBasePoseMatrix);  // 取得轨道基础形态的变换矩阵
 	SexyVector2 aPosition = aBasePoseMatrix * SexyVector2(thePosX, thePosY);  // 以基础形态的矩阵变换位置向量
-	if (!theParticleCluster) return nullptr;
-	// Boss_head carries up to three smoke emitters. Seaweed and tire smoke
-	// each have their own track.
-	const unsigned capacity = theTrackId == ReanimTrackId::Boss_head ? 4 : 1;
-	return AttachParticleToTrackIndex(aTrackIndex, theParticleCluster, aPosition.x, aPosition.y, capacity);
+	if (theParticleCluster == PARTICLECLUSTERID_NULL) return nullptr;
+	return AttachParticleToTrackIndex(aTrackIndex, theParticleCluster, aPosition.x, aPosition.y);
 }
 
 //0x473110
@@ -1887,7 +1892,9 @@ void Reanimation::SetTruncateDisappearingFramesAll(bool theTruncateDisappearingF
 		Tracks()[aTrackIndex].mTruncateDisappearingFrames = theTruncateDisappearingFrames;
 }
 
-ReanimationHolder::ReanimationHolder() = default;
+ReanimationHolder::ReanimationHolder() : mTracks(std::make_unique<TrackPool>())
+{
+}
 
 unsigned ReanimationHolder::Size() const { return mSlots.Size(); }
 unsigned ReanimationHolder::AllocationEnd() const { return mSlots.AllocationEnd(); }
@@ -1928,19 +1935,16 @@ bool ReanimationHolder::Release(unsigned id)
 {
     if (!Find(id)) return false;
     // An explicit removal can target a child while its parent is paused.
-    if (!mIndependentSlots.contains(id) && gEffectSystem &&
-        gEffectSystem->mReanimationHolder.get() == this && gEffectSystem->mAttachmentHolder)
+    if (!mIndependentSlots.contains(id) && Effects::animations == this && Effects::attachments)
     {
-        auto& attachments = *gEffectSystem->mAttachmentHolder;
-        for (const auto first : attachments.mAttachmentSlots)
+        auto& attachments = *Effects::attachments;
+        auto& pool = attachments.mAttachments;
+        for (unsigned slot = 0; slot < pool.AllocationEnd(); ++slot)
         {
-            auto& head = attachments.mAttachments[first];
-            for (int i = 0; i < head.mNumEffects; ++i)
-            {
-                auto& effect = head.EffectAt(i);
-                if (effect.mEffectType == EFFECT_REANIM && effect.mEffectID == id)
-                    effect.mEffectID = REANIMATIONID_NULL;
-            }
+            if (!pool.IsAllocated(slot)) continue;
+            auto& effect = pool[slot];
+            if (effect.mEffectType == EFFECT_REANIM && effect.mEffectID == id)
+                effect.mEffectID = REANIMATIONID_NULL;
         }
     }
     ReleaseSlot(id);
@@ -1964,7 +1968,7 @@ ReanimationID ReanimationHolder::AllocateBlank()
 void ReanimationHolder::DisposeHolder()
 {
 	ReleaseAll();
-	mTracks.Clear();
+    TOD_ASSERT(mTracks->Size() == 0);
 }
 
 //0x473500

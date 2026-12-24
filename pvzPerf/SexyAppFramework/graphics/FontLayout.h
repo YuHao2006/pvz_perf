@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 namespace Sexy::FontLayout
 {
@@ -48,6 +49,10 @@ struct Layer
 
 // Each path reuses its own storage. The ordinary path holds the font lock.
 // The matrix path runs on the render thread.
+extern std::vector<Layer> activeLayers[2];
+extern Glyph glyphs[2][CommandLimit];
+extern std::uint16_t sortedIndices[2][CommandLimit];
+
 template<bool Matrix, class Draw>
 int DrawText(ImageFont& font, std::string_view text, const Color& tint, int x, int y,
              RectList* areas, Draw draw)
@@ -55,7 +60,7 @@ int DrawText(ImageFont& font, std::string_view text, const Color& tint, int x, i
     if (text.empty() || font.mActiveLayerList.empty())
         return 0;
 
-    static std::vector<Layer> layers;
+    auto& layers = activeLayers[Matrix];
     layers.clear();
     layers.reserve(font.mActiveLayerList.size());
     for (const auto& active : font.mActiveLayerList)
@@ -67,7 +72,7 @@ int DrawText(ImageFont& font, std::string_view text, const Color& tint, int x, i
         areas->reserve(text.size() > limit / layers.size() ? limit : text.size() * layers.size());
     }
 
-    static Glyph pending[CommandLimit];
+    auto& pending = glyphs[Matrix];
     const auto position = [y](const Layer& layer, int penX, const CharData& glyph) {
         const auto& base = *layer.active->mBaseFontLayer;
         const int dx = glyph.mOffset.mX + base.mOffset.mX;
@@ -149,7 +154,7 @@ int DrawText(ImageFont& font, std::string_view text, const Color& tint, int x, i
     else
     {
         // Custom fonts may interleave layers. Keep equal keys in input order.
-        static std::uint16_t indices[CommandLimit];
+        auto& indices = sortedIndices[Matrix];
         std::array<std::uint16_t, 256> offsets{};
         for (int i = 0; i < count; ++i)
             ++offsets[pending[i].order];

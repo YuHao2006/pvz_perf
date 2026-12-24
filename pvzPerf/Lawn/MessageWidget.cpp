@@ -49,13 +49,10 @@ void CopyMessageLabel(SexyChar (&theDestination)[MAX_MESSAGE_LENGTH], const Sexy
 	std::memcpy(theDestination, theLabel.data(), theLabel.size());
 	std::fill(theDestination + theLabel.size(), std::end(theDestination), SexyChar{});
 }
-}
 
-namespace
-{
 // A loaded message can bypass SetLabel. Key the shared drawing cache by
 // content and font so none of the derived glyph positions enter the save.
-struct MessageLayout
+namespace MessageLayout
 {
 	SexyString text;
 	_Font* waveFont = nullptr;
@@ -83,9 +80,7 @@ struct MessageLayout
 			start = end + 1;
 		}
 	}
-};
-
-MessageLayout gMessageLayout;
+}
 }
 
 //(0x4081F1)
@@ -208,7 +203,7 @@ void MessageWidget::SetLabel(const SexyString& theNewLabel, MessageStyle theMess
 
 		mEndTimeNs = mDisplayDurationNs >= 100'000'000'000LL ? INT64_MAX : ReanimClock::Add(
 			mMessageStyle == MessageStyle::MESSAGE_STYLE_HOUSE_NAME
-				? mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs
+				? Effects::animations->mVisualTimeNs
 				: static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs), mDisplayDurationNs);
 	}
 }
@@ -298,7 +293,7 @@ void MessageWidget::DrawReanimatedText(Graphics* g, _Font* font, const Color& co
 	float lineY = 0;
 	matrix.m12 = pose.mTransY + (posY - BOARD_HEIGHT / 2);
 	SexyString letter(1, ' ');
-	for (size_t i = 0; i < gMessageLayout.text.size(); ++i)
+	for (size_t i = 0; i < MessageLayout::text.size(); ++i)
 	{
 		if (mLabel[i] == '\n')
 		{
@@ -306,7 +301,7 @@ void MessageWidget::DrawReanimatedText(Graphics* g, _Font* font, const Color& co
 			matrix.m12 = pose.mTransY + (lineY + posY - BOARD_HEIGHT / 2);
 			continue;
 		}
-		const float x = gMessageLayout.x[i];
+		const float x = MessageLayout::x[i];
 		matrix.m02 = pose.mTransX + x + stretch * x + centerOffset;
 		letter[0] = mLabel[i];
 		TodDrawStringMatrix(g, font, matrix, letter, tint);
@@ -355,7 +350,7 @@ _Font* MessageWidget::GetFont()
 void MessageWidget::Draw(Graphics* g)
 {
 	const auto nowNs = mMessageStyle == MessageStyle::MESSAGE_STYLE_HOUSE_NAME
-		? mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs
+		? Effects::animations->mVisualTimeNs
 		: static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs);
 	const auto remainingNs = mEndTimeNs == INT64_MAX ? 100'000'000'000 :
 		std::max<std::int64_t>(0, mEndTimeNs - nowNs);
@@ -425,14 +420,14 @@ void MessageWidget::Draw(Graphics* g)
 		aPosY += mApp->mScreenBounds.mY - mApp->mBoard->mY + mApp->mBoard->mSeedBank->mY;
 	}
 
-	gMessageLayout.Prepare(mLabel, mTextReanimID != REANIMATIONID_NULL ? aFont : nullptr);
+	MessageLayout::Prepare(mLabel, mTextReanimID != REANIMATIONID_NULL ? aFont : nullptr);
 	if (mTextReanimID != REANIMATIONID_NULL)
 	{
 		DrawReanimatedText(g, aFont, aColor, aPosY, remainingNs);
 	}
 	else
 	{
-		const SexyString& aLabelStr = gMessageLayout.text;
+		const SexyString& aLabelStr = MessageLayout::text;
 
 		if (aMinAlpha != 255)
 		{

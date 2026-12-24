@@ -28,10 +28,10 @@ inline void CheckStepCueEvents(LawnApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mEffectSystem->EffectSystemFreeAll();
+            Effects::FreeAll();
             app.mBoard=nullptr;app.mCreditScreen=nullptr;
             Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::music=music;
             Lawn::soundSystem=foley;Lawn::poolEffect=pool;Lawn::gameMode=mode;Lawn::gameScene=scene;
@@ -39,14 +39,14 @@ inline void CheckStepCueEvents(LawnApp& app)
             app.mFrameTiming.mIntervalNs=targetInterval;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     profile.mId=47;profile.mLevel=8;profile.mFinishedAdventure=0;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;Lawn::music=&music;
     Lawn::soundSystem=&foley;Lawn::poolEffect=&pool;Lawn::muteSoundsForCutscene=false;
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
 
     // The first interval crosses both night cues (7.25s and 7s remaining).
     // The second also crosses expiry; both must reach real StartBurst before
@@ -80,7 +80,7 @@ inline void CheckStepCueEvents(LawnApp& app)
             require(music.mMusicBurstState==MUSIC_BURST_OFF&&music.mBurstEndTimeNs==burstEnd,
                 "Huge-wave cue repeated without an advancing owner interval");
         }
-        app.mBoard=nullptr;app.mEffectSystem->ProcessDeleteQueue();
+        app.mBoard=nullptr;
         std::cout<<"PASS real huge-wave night cues intervalNs="<<step<<'\n';
     }
 
@@ -152,6 +152,6 @@ inline void CheckStepCueEvents(LawnApp& app)
             "Credits catch-up multiplied elapsed time or changed the shared app step");
         app.mCreditScreen=nullptr;
     }
-    app.mEffectSystem->EffectSystemFreeAll();
+    Effects::FreeAll();
     std::cout<<"PASS real Credits terminal StopFoley and bounded catch-up time budget\n";
 }

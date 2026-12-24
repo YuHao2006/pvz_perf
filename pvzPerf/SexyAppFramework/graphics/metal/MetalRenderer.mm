@@ -2,6 +2,7 @@
 #include "SexyAppFramework/graphics/GpuTexturedQuad.h"
 #include "SexyAppFramework/graphics/PoolMesh.h"
 #include "MetalRenderer.h"
+#include "../GpuRectangle.h"
 #include "MetalContext.h"
 #include "MetalShaderTypes.h"
 #import <Metal/Metal.h>
@@ -180,6 +181,7 @@ struct MetalRenderer::Impl {
     id<MTLFunction> vertexFunction, fragmentFunction;
     id<MTLArgumentEncoder> argumentEncoder;
     id<MTLRenderPipelineState> pipelines[2][3];
+    id<MTLRenderPipelineState> rectanglePipelines[2][3];
     id<MTLRenderPipelineState> poolPipelines[2][3];
     id<MTLRenderPipelineState> presentPipeline;
     id<MTLBuffer> poolVertices, poolIndices, quadIndices;
@@ -194,12 +196,13 @@ struct MetalRenderer::Impl {
         GpuBlend blend;
         std::array<NSUInteger, 4> scissor;
         const void* directTexture = nullptr;
+        bool rectangle = false;
 
         bool operator==(const DrawState&) const = default;
     };
     struct PendingDraw {
         DrawState state{};
-        size_t firstVertex = 0;
+        size_t byteOffset = 0;
         size_t vertexCount = 0;
     };
     id<MTLRenderCommandEncoder> targetPass;
@@ -216,7 +219,7 @@ struct MetalRenderer::Impl {
         id<MTLCommandBuffer> submitted;
         NSMutableArray* resources;
         id<MTLBuffer> vertices;
-        size_t vertexCount = 0;
+        size_t vertexBytes = 0;
         std::vector<id<MTLBuffer>> arguments;
         size_t argumentCount = 0;
     };
@@ -301,6 +304,10 @@ struct MetalRenderer::Impl {
                     MTLBlendFactorOne : MTLBlendFactorOneMinusSourceAlpha;
                 pipelines[generated][blend] = [device newRenderPipelineStateWithDescriptor:desc error:&error];
                 if (!pipelines[generated][blend]) MetalError(error, "Create Metal draw pipeline");
+                desc.vertexFunction = Function(@"pvz_rectangle_vertex");
+                rectanglePipelines[generated][blend] =
+                    [device newRenderPipelineStateWithDescriptor:desc error:&error];
+                if (!rectanglePipelines[generated][blend]) MetalError(error, "Create Metal rectangle pipeline");
                 desc.vertexFunction = Function(@"pvz_pool_vertex");
                 poolPipelines[generated][blend] =
                     [device newRenderPipelineStateWithDescriptor:desc error:&error];
@@ -454,7 +461,7 @@ struct MetalRenderer::Impl {
             frame.submitted = nil; frame.resources = nil;
         }
         Completed();
-        frame.vertexCount = 0; frame.argumentCount = 0;
+        frame.vertexBytes = 0; frame.argumentCount = 0;
         MTLCommandBufferDescriptor* desc = [MTLCommandBufferDescriptor new];
         desc.retainedReferences = YES;
         if (context.validation) desc.errorOptions = MTLCommandBufferErrorOptionEncoderExecutionStatus;
@@ -501,9 +508,11 @@ struct MetalRenderer::Impl {
         const MetalSceneConstants constants{float(passDrawingWidth), float(passDrawingHeight),
             passGenerated ? 1u : 0u, 0u};
         id<MTLBuffer> stream = frames[frameIndex].vertices;
-        if (!hasEncodedDraw || encodedDraw.blend != state.blend)
-            [targetPass setRenderPipelineState:pipelines[passGenerated ? 1 : 0][size_t(state.blend)]];
-        [targetPass setVertexBuffer:stream offset:pendingDraw.firstVertex * sizeof(GpuVertex) atIndex:0];
+        if (!hasEncodedDraw || encodedDraw.blend != state.blend || encodedDraw.rectangle != state.rectangle) {
+            const auto& active = state.rectangle ? rectanglePipelines : pipelines;
+            [targetPass setRenderPipelineState:active[passGenerated ? 1 : 0][size_t(state.blend)]];
+        }
+        [targetPass setVertexBuffer:stream offset:pendingDraw.byteOffset atIndex:0];
         if (!hasEncodedDraw) {
             [targetPass setVertexBytes:&constants length:sizeof(constants) atIndex:1];
             [targetPass setFragmentBytes:&constants length:sizeof(constants) atIndex:1];
@@ -514,8 +523,12 @@ struct MetalRenderer::Impl {
             [targetPass setScissorRect:scissor];
         encodedDraw = state;
         hasEncodedDraw = true;
-        [targetPass drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:pendingDraw.vertexCount / 4 * 6
-            indexType:MTLIndexTypeUInt16 indexBuffer:quadIndices indexBufferOffset:0];
+        if (state.rectangle)
+            [targetPass drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4
+                instanceCount:pendingDraw.vertexCount];
+        else
+            [targetPass drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:pendingDraw.vertexCount / 4 * 6
+                indexType:MTLIndexTypeUInt16 indexBuffer:quadIndices indexBufferOffset:0];
         pendingDraw.vertexCount = 0;
     }
 
@@ -524,7 +537,7 @@ struct MetalRenderer::Impl {
             FlushPendingDraw();
         if (!pendingDraw.vertexCount) {
             pendingDraw.state = state;
-            pendingDraw.firstVertex = first;
+            pendingDraw.byteOffset = first;
         }
         pendingDraw.vertexCount += count;
     }
@@ -700,11 +713,11 @@ struct MetalRenderer::Impl {
     template<bool DirectQuad = false>
     void Draw(std::span<const GpuVertex> vertices, MetalTexture* texture,
         GpuBlend blend, const GpuClip* clip,
-        const GpuTexturedQuad* quad = nullptr) {
+        const GpuTexturedQuad* quad = nullptr, const GpuRectangle* rectangle = nullptr) {
         if (!sceneOpen) throw std::logic_error("Metal draw requires an open scene");
         Require(texture);
-        const size_t vertexCount = DirectQuad ? 4 : vertices.size();
-        if (vertexCount % 4 || size_t(blend) >= 3)
+        const size_t vertexCount = rectangle ? 1 : DirectQuad ? 4 : vertices.size();
+        if ((!rectangle && vertexCount % 4) || size_t(blend) >= 3)
             throw std::invalid_argument("Invalid Metal triangle list or blend");
         if (!vertexCount) return;
         auto* target = Output();
@@ -718,16 +731,21 @@ struct MetalRenderer::Impl {
         if (right <= left || bottom <= top) return;
         Begin();
         auto& frame = frames[frameIndex];
-        const size_t firstVertex = frame.vertexCount;
-        if (vertexCount > 65536 - firstVertex)
-            throw std::runtime_error("Metal frame exceeds the fixed 65536-vertex stream");
+        const size_t byteOffset = frame.vertexBytes;
+        const size_t byteCount = rectangle ?
+            sizeof(RectangleRecord) :
+            vertexCount * sizeof(GpuVertex);
+        // Both frame slots reserve 16,384 rectangles. Raw quads share the byte budget.
+        constexpr size_t capacity = GeometryStreamBytes;
+        if (byteCount > capacity - byteOffset)
+            throw std::runtime_error("Metal frame exceeds the fixed geometry stream");
         if (!frame.vertices) {
-            frame.vertices = [device newBufferWithLength:65536 * sizeof(GpuVertex)
-                options:MTLResourceStorageModeShared];
+            frame.vertices = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
             if (!frame.vertices) MetalError(nil, "Allocate reusable Metal vertex stream");
         }
-        if (!firstVertex) Keep(frame.vertices);
-        auto* copied = static_cast<GpuVertex*>(frame.vertices.contents) + firstVertex;
+        if (!byteOffset) Keep(frame.vertices);
+        auto* destination = static_cast<std::byte*>(frame.vertices.contents) + byteOffset;
+        auto* copied = reinterpret_cast<GpuVertex*>(destination);
         constexpr uint32_t filters = GpuVertex::kIndependentColorFilter |
             GpuVertex::kColorFilterMask | GpuVertex::kAlphaEdgeFilter;
         bool feedback = false;
@@ -737,13 +755,19 @@ struct MetalRenderer::Impl {
             const auto slot = MetalRenderer::SlotOf(texture) & (SlotCount - 1);
             auto* source = texture->slot == InvalidSlot ? owners[slot] : texture;
 #ifndef NDEBUG
-            if (owners[slot] != source || quad->sampler > 3 || (quad->samplingFlags & ~0xfc000000u))
+            if (owners[slot] != source || (!rectangle && (quad->sampler > 3 || (quad->samplingFlags & ~0xfc000000u))))
                 throw std::invalid_argument("Invalid Metal textured quad sampling or texture");
 #endif
             const auto sourceFlags = (source->generated ? Generated : 0) |
                 (source->opaque ? GpuVertex::kOpaqueInput : 0);
-            WriteTexturedQuad(*quad, clip != nullptr, slot | (quad->samplingFlags & filters) | sourceFlags,
-                [&](const GpuVertex& vertex) { *copied++ = vertex; });
+            if (rectangle) {
+                const auto material = (directTextures ? 0u : slot) | (rectangle->texture & filters) | sourceFlags;
+                const auto value = PackRectangle(*rectangle, material);
+                std::memcpy(destination, &value, sizeof(value));
+            } else {
+                WriteTexturedQuad(*quad, clip != nullptr, slot | (quad->samplingFlags & filters) | sourceFlags,
+                    [&](const GpuVertex& vertex) { *copied++ = vertex; });
+            }
             directBinding[0] = {slot, source};
             bindings = directBinding;
             feedback = source == target;
@@ -798,9 +822,10 @@ struct MetalRenderer::Impl {
         }
         DrawState state{blend, {NSUInteger(left), NSUInteger(top),
             NSUInteger(right - left), NSUInteger(bottom - top)}};
+        state.rectangle = rectangle != nullptr;
         if (directTextures && DirectQuad) {
             state.directTexture = (__bridge const void*)directBinding[0].image->resource;
-            QueueDraw(state, firstVertex, vertexCount);
+            QueueDraw(state, byteOffset, vertexCount);
         } else if (directTextures) {
             constexpr size_t primitiveSize = 4;
             for (size_t first = 0; first < vertices.size();) {
@@ -814,13 +839,13 @@ struct MetalRenderer::Impl {
                 } while (end < vertices.size() && (vertices[end].slot & (SlotCount - 1)) == slot);
                 const auto binding = std::ranges::find(drawBindings, slot, &TextureBinding::slot);
                 state.directTexture = (__bridge const void*)binding->image->resource;
-                QueueDraw(state, firstVertex + first, end - first);
+                QueueDraw(state, byteOffset + first * sizeof(GpuVertex), end - first);
                 first = end;
             }
         } else {
-            QueueDraw(state, firstVertex, vertexCount);
+            QueueDraw(state, byteOffset, vertexCount);
         }
-        frame.vertexCount += vertexCount;
+        frame.vertexBytes += byteCount;
     }
     bool Present() {
         EndTargetPass();
@@ -1234,6 +1259,10 @@ bool MetalRenderer::BeginScene() {
     s.imageOnly = s.renderImage != nullptr;
     s.sceneOpen = true;
     return true;
+}
+void MetalRenderer::SubmitRectangle(const GpuRectangle& rectangle, MetalTexture* texture,
+    GpuBlend blend, const GpuClip* clip) {
+    impl_->Draw<true>({}, texture, blend, clip, nullptr, &rectangle);
 }
 void MetalRenderer::SubmitQuads(std::span<const GpuVertex> vertices, MetalTexture* texture,
     bool, bool, GpuBlend blend, const GpuClip* clip) {

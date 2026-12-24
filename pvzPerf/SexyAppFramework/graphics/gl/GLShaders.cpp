@@ -47,6 +47,36 @@ void main()
 )GLSL";
 }
 
+std::string_view RectangleVertexShader()
+{
+    return R"GLSL(#version 330
+in vec2 cornerSide;
+in vec4 pose;
+in uvec4 scaleMaterial;
+in vec4 axes;
+in vec4 bounds;
+uniform vec2 targetExtent;
+out vec4 color;
+out vec2 uv;
+flat out uint slot;
+flat out uint samplerIndex;
+void main()
+{
+    vec2 side = (scaleMaterial.w & 0x01000000u) != 0u ? vec2(cornerSide.y, 1.0 - cornerSide.x) : cornerSide;
+    vec2 delta = uintBitsToFloat(scaleMaterial.xy) * side;
+    vec2 angle = pose.zw * 0.017453292;
+    vec2 s = sin(angle), c = cos(angle);
+    vec2 point = vec2(c.x, s.x) * delta.x + vec2(-s.y, c.y) * delta.y;
+    vec2 pos = axes.xz * point.x + axes.yw * point.y + pose.xy;
+    gl_Position = vec4(pos / targetExtent * 2.0 - 1.0, 0.0, 1.0);
+    color = vec4((uvec4(scaleMaterial.z) >> uvec4(16, 8, 0, 24)) & 255u) / 255.0;
+    uv = mix(bounds.xy, bounds.zw, side);
+    slot = scaleMaterial.w & 0xfe000000u;
+    samplerIndex = 1u;
+}
+)GLSL";
+}
+
 std::string_view SceneVertexShader()
 {
     return R"GLSL(#version 130

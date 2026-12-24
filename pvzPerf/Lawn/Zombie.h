@@ -370,7 +370,7 @@ public:
     void                            LandFlyer(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, unsigned int theDamageFlags);
     void                            UpdateZombieDigger(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     bool                            IsWalkingBackwards();
-    TodParticleCluster*              AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, ParticleEffect theEffect);
+    ParticleClusterID              AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, ParticleEffect theEffect);
     void                            PogoBreak(std::int64_t ownerNowNs, unsigned int theDamageFlags);
     void                            UpdateZombieFalling(std::int64_t ownerNowNs, float theAdditionalRate = 0);
     void                            UpdateZombieDancer(std::int64_t ownerNowNs);
@@ -568,6 +568,7 @@ public:
     static /*inline*/ bool			IsZombotany(ZombieType theZombieType);
 
 private:
+    void                            FinishDeath(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, bool dropLoot);
     void                            RollMovementSpeed();
 };
 

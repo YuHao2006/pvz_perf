@@ -171,7 +171,7 @@ void LawnDialog::RemovedFromManager(WidgetManager* theWidgetManager)
 
     if (mReanimation->mReanim)
     {
-        auto& animations = *mApp->mEffectSystem->mReanimationHolder;
+        auto& animations = *Effects::animations;
         animations.Release(animations.IDOf(mReanimation->mReanim));
         mReanimation->mReanim = nullptr;
     }
@@ -371,7 +371,7 @@ void ReanimationWidget::Dispose()
 {
     if (mReanim)
     {
-        auto& animations = *mApp->mEffectSystem->mReanimationHolder;
+        auto& animations = *Effects::animations;
         animations.Release(animations.IDOf(mReanim));
         mReanim = nullptr;
     }

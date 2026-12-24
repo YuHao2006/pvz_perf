@@ -2,7 +2,8 @@
 #include "generated/ReanimDrawing.h"
 #include <chrono>
 #include <span>
-#include "MemoryPool.h"
+#include "BuddyObjectPool.h"
+#include <memory>
 #include <vector>
 #include "misc/SimulationTime.h"
 #include "OrderedSlotIndex.h"
@@ -315,7 +316,6 @@ public:
     std::uint32_t                   mVariant;
     std::uint16_t                   mFrameStart;
     std::uint8_t                    mBoardDrawRowOrScreenPass;
-    std::uint8_t                    mPooledTrackCount = 0; // Zero for detached storage, rebuilt on load.
     SexyTransform2D                 mOverlayMatrix;
     Color                           mColorOverride;
     FilterEffect                    mFilterEffect;
@@ -388,11 +388,11 @@ public:
     void                            GetTransformAtTime(int theTrackIndex, ReanimatorTransform* theTransform, const ReanimatorFrameTime* theFrameTime);
     void                            GetFrameTime(ReanimatorFrameTime* theFrameTime);
     int                             FindTrackIndex(ReanimTrackId theTrackId);
-    AttachEffect*                   AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y, unsigned capacity = 2);
-    AttachEffect*                   AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y, unsigned capacity);
-    AttachEffect*                   AttachParticleToTrackIndex(int index, TodParticleCluster* particle, float x, float y, unsigned capacity);
-    bool                            AttachToAnotherReanimation(Reanimation* parent, int index, unsigned capacity = 2);
-    bool                            AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, unsigned capacity = 2);
+    AttachEffect*                   AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y);
+    AttachEffect*                   AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y);
+    AttachEffect*                   AttachParticleToTrackIndex(int index, ParticleClusterID particle, float x, float y);
+    bool                            AttachToAnotherReanimation(Reanimation* parent, int index);
+    bool                            AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId);
     void                            GetAttachmentOverlayMatrix(int theTrackIndex, SexyTransform2D& theOverlayMatrix);
     /*inline*/ void                 SetFramesForLayer(ReanimAction range);
     void                            SetFramesForLayerIndex(int theTrackIndex);
@@ -422,7 +422,7 @@ public:
     void                            GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix);
     void                            PropogateColorToAttachments();
     bool                            ShouldTriggerTimedEvent(float theEventTime);
-    AttachEffect*                   AttachParticleToTrack(ReanimTrackId theTrackId, TodParticleCluster* theParticleCluster, float thePosX, float thePosY);
+    AttachEffect*                   AttachParticleToTrack(ReanimTrackId theTrackId, ParticleClusterID theParticleCluster, float thePosX, float thePosY);
     void                            GetTrackBasePoseMatrix(int theTrackIndex, SexyTransform2D& theBasePosMatrix);
     bool                            IsTrackShowing(ReanimTrackId theTrackId);
     void                            SetTruncateDisappearingFrames(ReanimTrackId theTrackId, bool theTruncateDisappearingFrames);
@@ -452,7 +452,8 @@ class ReanimationHolder
 {
 public:
     static constexpr unsigned Capacity = 1024;
-    MemoryPool<ReanimatorTrackInstance, 128, kReanimActiveMaskCapacityBits> mTracks;
+    using TrackPool = BuddyObjectPool<ReanimatorTrackInstance, 32768, kReanimActiveMaskCapacityBits>;
+    std::unique_ptr<TrackPool> mTracks;
     std::int64_t                    mVisualTimeNs = 0;
     std::int64_t                    mBattleTimeNs = 0;
 

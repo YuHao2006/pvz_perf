@@ -291,7 +291,7 @@ visit(offsetof(Type, mSystemCenter), 52, 8, sizeof(Type::mSystemCenter));
 visit(offsetof(Type, mParticlesSpawned), 60, 4, sizeof(Type::mParticlesSpawned));
 visit(offsetof(Type, mBirthTimeNs), 64, 4, sizeof(Type::mBirthTimeNs));
 visit(offsetof(Type, mSystemDurationNs), 68, 4, sizeof(Type::mSystemDurationNs));
-visit(offsetof(Type, mDead), 80, 1, sizeof(Type::mDead));
+// Offset 80 is encoded by TransferPoolRecord from the live emitter chain.
 visit(offsetof(Type, mColorOverride), 84, 16, sizeof(Type::mColorOverride));
 visit(offsetof(Type, mExtraAdditiveDrawOverride), 100, 1, sizeof(Type::mExtraAdditiveDrawOverride));
 visit(offsetof(Type, mScaleOverride), 104, 4, sizeof(Type::mScaleOverride));

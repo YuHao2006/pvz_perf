@@ -1,7 +1,7 @@
 #pragma once
 
 #include "VulkanContext.h"
-#if !defined(PVZ_VULKAN_LEGACY) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT) && !defined(PVZ_VULKAN_SEPARATE_BLEND_TEST)
+#if !defined(PVZ_VULKAN_SPRITE_EXPERIMENT) && !defined(PVZ_VULKAN_SEPARATE_BLEND_TEST)
 #define PVZ_VULKAN_RECTANGLES 1
 #endif
 #include "VulkanHdr.h"
@@ -164,7 +164,7 @@ public:
     void SubmitQuads(std::span<const VulkanVertex> vertices,VulkanTexture* texture,
         bool linear,bool wrap,VulkanBlend blend,const VulkanClip* clip = nullptr);
 
-#if !defined(PVZ_VULKAN_LEGACY) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+#if !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
     void SubmitTexturedQuad(const GpuTexturedQuad&, VulkanTexture*, VulkanBlend, const VulkanClip*);
 #endif
 #if defined(PVZ_VULKAN_RECTANGLES)

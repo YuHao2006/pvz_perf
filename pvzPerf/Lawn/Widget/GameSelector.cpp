@@ -346,7 +346,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mTrophyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mShowStartButton = false;
 
-	Reanimation* aSelectorReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	Reanimation* aSelectorReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
 	aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_open, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 30.0f);
 	aSelectorReanim->ApplyLook(ReanimLook::Selector);
 	mSelectorReanimID = Effects::ReanimationGetID(aSelectorReanim);
@@ -357,7 +357,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 
 	for (int i = 0; i < 6; i++)
 	{
-		Reanimation* aCloudReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		Reanimation* aCloudReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
 		static constexpr ReanimAction aCloudLayers[] = {
 			ReanimActions::SelectorScreen::anim_cloud1, ReanimActions::SelectorScreen::anim_cloud2, ReanimActions::SelectorScreen::anim_cloud4,
 			ReanimActions::SelectorScreen::anim_cloud5, ReanimActions::SelectorScreen::anim_cloud6, ReanimActions::SelectorScreen::anim_cloud7};
@@ -378,18 +378,17 @@ GameSelector::GameSelector(LawnApp* theApp)
 
 	for (int i = 0; i < 3; i++)
 	{
-		Reanimation* aFlowerReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		Reanimation* aFlowerReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
 		static constexpr ReanimAction aFlowerLayers[] = {
 			ReanimActions::SelectorScreen::anim_flower1, ReanimActions::SelectorScreen::anim_flower2, ReanimActions::SelectorScreen::anim_flower3};
 		aFlowerReanim->PlayReanim(aFlowerLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
 		aFlowerReanim->ApplyRate(0.0f);
-		if (!aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, 4))
+		if (!aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right))
 			continue;
 		mFlowerReanimID[i] = Effects::ReanimationGetID(aFlowerReanim);
-		aFlowerReanim->mReanimationHolder->InsertIndependent(mFlowerReanimID[i]);
 	}
 
-	Reanimation* aLeafReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	Reanimation* aLeafReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
 	aLeafReanim->PlayReanim(ReanimActions::SelectorScreen::anim_grass, ReanimLoopType::REANIM_LOOP, 0ms, 6.0f);
 	aLeafReanim->ApplyRate(0.0f);
 	mLeafReanimID = Effects::ReanimationGetID(aLeafReanim);
@@ -431,6 +430,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 //0x449D00、0x449D20
 GameSelector::~GameSelector()
 {
+	ReleaseEffects();
 	// The selector owns these widgets. Remove their parent links before their
 	// destructors run; WidgetContainer verifies that invariant in debug builds.
 	RemoveAllWidgets(false);
@@ -570,8 +570,7 @@ void GameSelector::SyncButtons()
 void GameSelector::AddTrophySparkle()
 {
 	TOD_ASSERT(mTrophyParticleID == PARTICLECLUSTERID_NULL);
-	TodParticleCluster* aTrophyParticle = Effects::AddTodParticle(85.0f, 380.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_TROPHY_SPARKLE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-	mTrophyParticleID = Effects::ParticleGetID(aTrophyParticle);
+	mTrophyParticleID = Effects::AddTodParticle(85.0f, 380.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_TROPHY_SPARKLE, Effects::animations->mVisualTimeNs, 0, ParticleOwner::Object);
 }
 
 //0x44A320
@@ -596,8 +595,7 @@ void GameSelector::SyncProfile(bool theShowLoading)
 	TodParticleCluster* aTrophyParticle = Effects::ParticleTryToGet(mTrophyParticleID);
 	if (aTrophyParticle)
 	{
-		aTrophyParticle->ParticleClusterDie();
-		mTrophyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
+		Effects::RemoveParticle(mTrophyParticleID);
 	}
 
 	mLevel = 1;
@@ -839,8 +837,9 @@ void GameSelector::DrawOverlay(Graphics* g)
 	{
 		aLeafReanim->Draw(g);
 	}
-	for (int i = 0; i < 3; i++)
-		Effects::ReanimationGet(mFlowerReanimID[i])->Draw(g);
+	for (auto id : mFlowerReanimID)
+		if (auto* flower = Effects::ReanimationTryToGet(id))
+			flower->Draw(g);
 
 	if (mApp->mBetaValidate)
 	{
@@ -870,7 +869,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 		
 		TodParticleCluster* aTrophyParticle = Effects::ParticleTryToGet(mTrophyParticleID);
 		if (aTrophyParticle)
-			aTrophyParticle->Draw(g, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			aTrophyParticle->Draw(g, Effects::animations->mVisualTimeNs);
 	}
 
 	mToolTip->Draw(g);
@@ -943,14 +942,9 @@ void GameSelector::Update()
 
 	Lawn::zenGarden->UpdatePlantNeeds();
 
-	TodParticleCluster* aParticle = Effects::ParticleTryToGet(mTrophyParticleID);
-	const auto visualNow = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-	if (aParticle && aParticle->Update(Sexy::gUpdateIntervalNs, visualNow,
-		visualNow - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)))
-	{
-		mTrophyParticleID = PARTICLECLUSTERID_NULL;
-		aParticle->MarkDead();
-	}
+    if (mTrophyParticleID != PARTICLECLUSTERID_NULL)
+        Effects::particles->UpdateOwned(mTrophyParticleID,
+            Effects::animations->mVisualTimeNs, Sexy::gUpdateIntervalNs);
 
 	if (mStartingGame && mWaitingDialog)
 		mStartGameEndNs = Sexy::Deadline::Add(mStartGameEndNs, mWidgetTimeNs - previousNs);
@@ -1099,14 +1093,14 @@ void GameSelector::Update()
 		else if (aCloudReanim->mLoopCount > 0)
 			mCloudCounter[i].Arm(mWidgetTimeNs, RandRangeInt(2000, 4000));
 	}
-	if (aSelectorReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+	if (aSelectorReanim->UpdateAt(Effects::animations->mVisualTimeNs, Sexy::gUpdateIntervalNs))
 	{
 		Effects::ReleaseOwnedReanimation(mSelectorReanimID);
 		return;
 	}
 
 	Reanimation* aLeafReanim = Effects::ReanimationGet(mLeafReanimID);
-	if (aLeafReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+	if (aLeafReanim->UpdateAt(Effects::animations->mVisualTimeNs, Sexy::gUpdateIntervalNs))
 	{
 		Effects::ReleaseOwnedReanimation(mLeafReanimID);
 		return;
@@ -1124,10 +1118,10 @@ void GameSelector::Update()
 	}
 
 	for (int i = 0; i < 6; i++)
-		if (Effects::ReanimationGet(mCloudReanimID[i])->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+		if (Effects::ReanimationGet(mCloudReanimID[i])->UpdateAt(Effects::animations->mVisualTimeNs, Sexy::gUpdateIntervalNs))
 			Effects::ReleaseOwnedReanimation(mCloudReanimID[i]);
 	Reanimation* aHandReanim = Effects::ReanimationTryToGet(mHandReanimID);
-	if (aHandReanim && aHandReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+	if (aHandReanim && aHandReanim->UpdateAt(Effects::animations->mVisualTimeNs, Sexy::gUpdateIntervalNs))
 		Effects::ReleaseOwnedReanimation(mHandReanimID);
 
 	TrackButton(mAdventureButton, mShowStartButton ? ReanimTracks::SelectorScreen::SelectorScreen_StartAdventure_button : ReanimTracks::SelectorScreen::SelectorScreen_Adventure_button, SELECTOR_MAIN_PAGE_X, 0.0f);
@@ -1166,6 +1160,23 @@ void GameSelector::AddedToManager(WidgetManager* theWidgetManager)
 	Move(-800, 0);
 }
 
+void GameSelector::ReleaseEffects()
+{
+	if (!Effects::animations)
+		return;
+
+	// The flowers belong to the right background track. The overlay only
+	// borrows their slots for drawing and click handling.
+	for (auto& flower : mFlowerReanimID)
+		flower = REANIMATIONID_NULL;
+	Effects::ReleaseOwnedReanimation(mSelectorReanimID);
+	for (auto& cloud : mCloudReanimID)
+		Effects::ReleaseOwnedReanimation(cloud);
+	Effects::ReleaseOwnedReanimation(mLeafReanimID);
+	Effects::ReleaseOwnedReanimation(mHandReanimID);
+	Effects::RemoveParticle(mTrophyParticleID);
+}
+
 //0x44BCA0
 void GameSelector::RemovedFromManager(WidgetManager* theWidgetManager)
 {
@@ -1177,6 +1188,8 @@ void GameSelector::RemovedFromManager(WidgetManager* theWidgetManager)
         mWaitingDialog->mRestoreFocusFromModalStack = true;
         mApp->SexyAppBase::KillDialog(mWaitingDialog);
     }
+	// SafeDeleteWidget may run after the next screen has reused these slots.
+	ReleaseEffects();
 	Widget::RemovedFromManager(theWidgetManager);
 }
 
@@ -1314,8 +1327,8 @@ void GameSelector::MouseDown(int x, int y, int theClickCount)
 	(void)theClickCount;
 	for (int i = 0; i < 3; i++)
 	{
-		Reanimation* aFlowerReanim = Effects::ReanimationGet(mFlowerReanimID[i]);
-		if (aFlowerReanim->mAnimRate <= 0.0f && Distance2D(x, y, gFlowerCenter[i][0], gFlowerCenter[i][1]) < 20.0f)
+		Reanimation* aFlowerReanim = Effects::ReanimationTryToGet(mFlowerReanimID[i]);
+		if (aFlowerReanim && aFlowerReanim->mAnimRate <= 0.0f && Distance2D(x, y, gFlowerCenter[i][0], gFlowerCenter[i][1]) < 20.0f)
 		{
 			aFlowerReanim->ApplyRate(24.0f);
 			Lawn::PlayFoley(FoleyType::FOLEY_LIMBS_POP);
@@ -1392,7 +1405,7 @@ void GameSelector::ClickedAdventure()
 	mZenGardenButton->SetDisabled(true);
 	mAchievementsButton->SetDisabled(true);
 
-	Reanimation* aHandReanim = Effects::NewReanimationPtr(-70.0f, 10.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_HAND, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+	Reanimation* aHandReanim = Effects::NewReanimationPtr(-70.0f, 10.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_HAND, Effects::animations->mVisualTimeNs);
 	aHandReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 	mHandReanimID = Effects::ReanimationGetID(aHandReanim);
 	aHandReanim->mReanimationHolder->InsertIndependent(mHandReanimID);

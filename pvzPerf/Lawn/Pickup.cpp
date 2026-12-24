@@ -121,7 +121,7 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
 	mIsBeingCollected = false;
 	mFadeEndTimeNs = 0;
 	mPickupMotion = thePickupMotion;
-	mBirthTimeNs = app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	mBirthTimeNs = Effects::animations->mVisualTimeNs;
 	mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
 	mDrawPhase = PickupDrawPhase::Bank;
     mScale = 1.0f;
@@ -136,12 +136,12 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
     {
         float aPosX = mWidth * 0.5f;
         float aPosY = mHeight * 0.5f;
-        Reanimation* aSunReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aSunReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
         aSunReanim->mOverlayMatrix.m02 = mX + aPosX;
         aSunReanim->mOverlayMatrix.m12 = mY + aPosY;
         aSunReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aSunReanim->ApplyRate(6.0f);
-        AttachReanim(mAttachmentID, aSunReanim, aPosX, aPosY, 1);
+        AttachReanim(mAttachmentID, aSunReanim, aPosX, aPosY);
     }
     else if (mType == PickupType::PICKUP_SILVER)
     {
@@ -150,13 +150,13 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aCoinReanim->SeekRatio(RandRangeFloat(0.0f, 0.99f));
         aCoinReanim->ApplyRate(aCoinReanim->mAnimRate * RandRangeFloat(0.6f, 1.0f));
-        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY, mNeedsBouncyArrow ? 2 : 1);
+        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY);
     }
     else if (mType == PickupType::PICKUP_GOLD)
     {
@@ -165,13 +165,13 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aCoinReanim->SeekRatio(RandRangeFloat(0.0f, 0.99f));
         aCoinReanim->ApplyRate(aCoinReanim->mAnimRate * RandRangeFloat(0.6f, 1.0f));
-        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY, mNeedsBouncyArrow ? 2 : 1);
+        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY);
     }
     else if (mType == PickupType::PICKUP_DIAMOND)
     {
@@ -180,13 +180,13 @@ void Pickup::PickupInitialize(LawnApp& app, Board* board, int theX, int theY, Pi
 
         float aPosX = -3.0f;
         float aPosY = 4.0f;
-        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         aCoinReanim->SeekRatio(RandRangeFloat(0.0f, 0.99f));
         aCoinReanim->ApplyRate(RandRangeFloat(50.0f, 80.0f));
-        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY, 1);
+        AttachReanim(mAttachmentID, aCoinReanim, aPosX, aPosY);
     }
 
     if (Lawn::IsStormyNightLevel())
@@ -426,7 +426,7 @@ void Pickup::ScorePickup(LawnApp& app, Board* board)
 
 bool Pickup::UpdateFade(LawnApp& app)
 {
-    const auto nowNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto nowNs=Effects::animations->mVisualTimeNs;
     if (Lawn::IsEndlessIZombie(Lawn::gameMode) || Lawn::IsEndlessScaryPotter(Lawn::gameMode) || mType == PickupType::PICKUP_NOTE || !IsLevelAward())
     {
         if (nowNs >= mFadeEndTimeNs)
@@ -442,7 +442,7 @@ bool Pickup::UpdateFade(LawnApp& app)
 //0x430AC0
 void Pickup::UpdateFall(LawnApp& app, Board* board)
 {
-    const auto nowNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto nowNs=Effects::animations->mVisualTimeNs;
     if (Sexy::gUpdateIntervalNs == 0) return;
     bool disappearActive=false;
     if (mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PRESENT)
@@ -545,8 +545,8 @@ void Pickup::UpdateFall(LawnApp& app, Board* board)
                 aEffect = ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW;
             }
 
-            TodParticleCluster* aParticle = Effects::AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 0, ParticleOwner::Object);
-            AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
+            const auto aParticle = Effects::AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs), 0, ParticleOwner::Object);
+            AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY);
             mHasBouncyArrow = true;
         }
 
@@ -597,7 +597,7 @@ void Pickup::UpdateFall(LawnApp& app, Board* board)
 // GOTY @Patoke: 0x433BD0
 bool Pickup::UpdateCollected(LawnApp& app, Board* board)
 {
-    const auto nowNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto nowNs=Effects::animations->mVisualTimeNs;
     if (Sexy::gUpdateIntervalNs == 0) return false;
     const bool disappearActive=mType==PickupType::PICKUP_AWARD_PRESENT || mType==PickupType::PICKUP_PRESENT_PLANT ||
         mType==PickupType::PICKUP_USABLE_SEED_PACKET || IsLevelAward();
@@ -741,16 +741,16 @@ bool Pickup::UpdateCollected(LawnApp& app, Board* board)
 
 // Direct tint changes leave positions alone. During an update, resolve each
 // surviving child once for both its position and appearance.
-static void ApplyPickupAttachments(EffectSystem& effects, const AttachEffect& attachment,
+static void ApplyPickupAttachments(const AttachEffect& attachment,
     float scale, const Color& color, const SexyVector2* origin)
 {
-    for (int i = 0; i < attachment.mNumEffects; ++i)
+    for (auto* node = &attachment; node; node = node->Next())
     {
-        const auto& effect = attachment.EffectAt(i);
+        const auto& effect = *node;
         const auto position = origin ? effect.mOffset * (*origin) : SexyVector2{};
         if (effect.mEffectType == EFFECT_REANIM)
         {
-            auto* animation = effects.mReanimationHolder->Find(effect.mEffectID);
+            auto* animation = Effects::animations->Find(effect.mEffectID);
             if (!animation)
                 continue;
             if (origin)
@@ -764,7 +764,7 @@ static void ApplyPickupAttachments(EffectSystem& effects, const AttachEffect& at
         }
         else if (effect.mEffectType == EFFECT_PARTICLE)
         {
-            auto* group = effects.mParticleHolder->FindCluster(effect.mEffectID);
+            auto* group = Effects::particles->FindCluster(effect.mEffectID);
             if (!group)
                 continue;
             const auto emitters = group->Emitters();
@@ -787,8 +787,8 @@ static void ApplyPickupAttachments(EffectSystem& effects, const AttachEffect& at
             case PARTICLE_COIN_PICKUP_ARROW:  arrowSlot = coinArrow; break;
             default: continue;
             }
-            if (static_cast<unsigned>(arrowSlot) < emitters.size())
-                emitters[arrowSlot].mColorOverride = color;
+            if (auto* arrow = group->FindEmitter(arrowSlot))
+                arrow->mColorOverride = color;
         }
     }
 }
@@ -796,8 +796,7 @@ static void ApplyPickupAttachments(EffectSystem& effects, const AttachEffect& at
 //0x431500
 bool Pickup::Update(LawnApp& app, Board* board)
 {
-    auto& effects = *app.mEffectSystem;
-    const auto nowNs = effects.mReanimationHolder->mVisualTimeNs;
+    const auto nowNs = Effects::animations->mVisualTimeNs;
     if (Lawn::gameScene != GameScenes::SCENE_PLAYING && Lawn::gameScene != GameScenes::SCENE_AWARD && board && !board->mCutScene->ShouldRunUpsellBoard())
     {
         if(mFadeEndTimeNs!=0) mFadeEndTimeNs=ReanimClock::Add(mFadeEndTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
@@ -829,38 +828,28 @@ bool Pickup::Update(LawnApp& app, Board* board)
             aOffsetY = 13.0f - 13.0f * mScale;
         }
 
-        auto* attachment = effects.mAttachmentHolder->mAttachments.DataArrayTryToGet(mAttachmentID);
-        if (!attachment)
-        {
-            mAttachmentID = ATTACHMENTID_NULL;
-            return false;
-        }
-
+        auto* attachment = AttachmentUpdateAt(mAttachmentID,
+            board ? static_cast<std::int64_t>(board->mLevelTimeNs) : nowNs, Sexy::gUpdateIntervalNs);
+        if (!attachment) return false;
         const SexyVector2 origin(mX + aOffsetX, mY + aOffsetY);
-        // UpdateAt can remove expired effects and compact the attachment run.
-        if (attachment->UpdateAt(board ? static_cast<std::int64_t>(board->mLevelTimeNs) : nowNs, Sexy::gUpdateIntervalNs))
-        {
-            effects.mAttachmentHolder->FreeEmpty(mAttachmentID);
-            return false;
-        }
         // Moving coins use the sprite. Hide the attached animation until landing.
         const bool hideCoin = (!mHitGround || mIsBeingCollected) &&
             (mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD);
-        ApplyPickupAttachments(effects, *attachment, mScale, hideCoin ? Color(0, 0, 0, 0) : GetColor(app), &origin);
+        ApplyPickupAttachments(*attachment, mScale, hideCoin ? Color(0, 0, 0, 0) : GetColor(app), &origin);
     }
     return false;
 }
 
-void Pickup::ApplyAttachmentAppearance(LawnApp& app, const Color& color)
+void Pickup::ApplyAttachmentAppearance(const Color& color)
 {
     if (auto* attachment = FindFirstAttachment(mAttachmentID))
-        ApplyPickupAttachments(*app.mEffectSystem, *attachment, mScale, color, nullptr);
+        ApplyPickupAttachments(*attachment, mScale, color, nullptr);
 }
 
 //0x4316F0
 Color Pickup::GetColor(LawnApp& app)
 {
-    const auto nowNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto nowNs=Effects::animations->mVisualTimeNs;
     if ((IsSun() || IsMoney()) && mIsBeingCollected)
     {
         float aAlpha = ClampFloat(mCollectionDistance * 0.035f, 0.35f, 1.0f) * 255.0f;
@@ -890,7 +879,7 @@ SeedType Pickup::GetFinalSeedPacketType(LawnApp& app, Board* board)
 //0x431810
 void Pickup::Draw(LawnApp& app, Board* board, Graphics* g)
 {
-    const auto nowNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto nowNs=Effects::animations->mVisualTimeNs;
     struct RestoreTranslation
     {
         Graphics* mGraphics;
@@ -950,7 +939,7 @@ void Pickup::Draw(LawnApp& app, Board* board, Graphics* g)
     if (mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
     {
         Graphics theAttachmentGraphics(*g);
-        AttachmentDraw(mAttachmentID, &theAttachmentGraphics, false, board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        AttachmentDraw(mAttachmentID, &theAttachmentGraphics, false, board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs);
     }
 
     if ((mType == PickupType::PICKUP_SILVER || mType == PickupType::PICKUP_GOLD) && mHitGround && !mIsBeingCollected)
@@ -1167,7 +1156,7 @@ void Pickup::TryAutoCollectAfterLevelAward(LawnApp& app, Board* board)
 // GOTY @Patoke: 0x434DC0
 void Pickup::Collect(LawnApp& app, Board* board)
 {
-    const auto nowNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto nowNs=Effects::animations->mVisualTimeNs;
     if ((mIsBeingCollected && (HasGift(mType) || IsSun())))
         return;
 
@@ -1196,7 +1185,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
         {
             board->mPottedPlantsCollected++;
             board->DisplayAdvice(gStr.ADVICE_FOUND_PLANT, MessageStyle::MESSAGE_STYLE_HINT_FAST, AdviceType::ADVICE_NONE);
-            Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
             Lawn::zenGarden->AddPottedPlant(gift);
         }
 
@@ -1215,7 +1204,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
     {
         TOD_ASSERT(board);
 
-        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
 
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
@@ -1229,7 +1218,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
     {
         TOD_ASSERT(board);
 
-        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
 
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
@@ -1243,7 +1232,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
     {
         TOD_ASSERT(board);
 
-        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
 
         mDisappearStartTimeNs = INT64_MAX;
         mFadeEndTimeNs = 0;
@@ -1259,7 +1248,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
         TOD_ASSERT(board);
 
         board->mChocolateCollected++;
-        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
 
         if (Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE] < PURCHASE_COUNT_OFFSET)
         {
@@ -1347,7 +1336,7 @@ void Pickup::Collect(LawnApp& app, Board* board)
             app.PlaySample(SOUND_TAP2);
         }
 
-        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_STARBURST, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+        Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_STARBURST, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
 
         TOD_ASSERT(board);
 
@@ -1358,15 +1347,15 @@ void Pickup::Collect(LawnApp& app, Board* board)
 
         if (mType == PickupType::PICKUP_NOTE)
         {
-            Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs));
+            Effects::AddTodParticle(mX + 30.0f, mY + 30.0f, PickupPlacement(mDrawPhase).Shifted(1), ParticleEffect::PARTICLE_PRESENT_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
             mFadeEndTimeNs = ReanimClock::Add(nowNs,150'000'000);
         }
         else if (!aIsEndlessAward)
         {
             float aParticleOffsetX = mWidth / 2;
             float aParticleOffsetY = mHeight / 2;
-            TodParticleCluster* aParticle = Effects::AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, PickupPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : app.mEffectSystem->mReanimationHolder->mVisualTimeNs), 0, ParticleOwner::Object);
-            AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY, 1);
+            const auto aParticle = Effects::AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, PickupPlacement(mDrawPhase).Shifted(-1), PARTICLE_SEED_PACKET_PICKUP, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs), 0, ParticleOwner::Object);
+            AttachParticle(mAttachmentID, aParticle, aParticleOffsetX, aParticleOffsetY);
         }
 
         mDisappearStartTimeNs = INT64_MAX;
@@ -1493,7 +1482,7 @@ void Pickup::PlayCollectSound(LawnApp& app)
 
 void Pickup::DroppedUsableSeed(LawnApp& app)
 {
-    const auto nowNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto nowNs=Effects::animations->mVisualTimeNs;
     mIsBeingCollected = false;
 
     if (mCard.timesDropped == 0)

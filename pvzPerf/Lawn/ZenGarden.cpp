@@ -33,7 +33,7 @@
 using namespace std::chrono_literals;
 
 // GOTY 1073 advances a garden GridItem's animation twice per Board update:
-// EffectSystem::Update (0044854A) and GridItem::Update (004518F3).
+// Effects::UpdateAt (0044854A) and GridItem::Update (004518F3).
 // Absolute-time UpdateAt intentionally cannot consume the same instant twice.
 // Preserve the observed playback speed through the rate at creation/change,
 // without adding another simulation pass or a branch to the reanim hot path.
@@ -283,11 +283,11 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
 //0x51D5C0
 void ZenGarden::RemovePottedPlant(Plant* thePlant)
 {
-    thePlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+    thePlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     Plant* aPot = mBoard->GetTopPlantAt(thePlant->mPlantCol, thePlant->mRow, PlantPriority::TOPPLANT_ONLY_UNDER_PLANT);
     if (aPot)
     {
-        aPot->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+        aPot->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     }
 }
 
@@ -844,19 +844,7 @@ void ZenGarden::AddHappyEffect(Plant* thePlant)
 void ZenGarden::RemoveHappyEffect(Plant* thePlant)
 {
     Plant* aFlowerPot = mBoard->GetTopPlantAt(thePlant->mPlantCol, thePlant->mRow, PlantPriority::TOPPLANT_ONLY_UNDER_PLANT);
-    TodParticleCluster* aParticleCluster;
-    if (aFlowerPot)
-    {
-        aParticleCluster = Effects::ParticleTryToGet(aFlowerPot->mParticleID);
-    }
-    else
-    {
-        aParticleCluster = Effects::ParticleTryToGet(thePlant->mParticleID);
-    }
-    if (aParticleCluster)
-    {
-        aParticleCluster->ParticleClusterDie();
-    }
+    Effects::RemoveParticle((aFlowerPot ? aFlowerPot : thePlant)->mParticleID);
 }
 
 //0x51E890
@@ -1441,7 +1429,7 @@ void ZenGarden::AddStinky()
     aStinky->mGoalX = aStinky->mPosX;
     aStinky->mGoalY = aStinky->mPosY;
     // Stinky belongs to the garden's visual timeline, which survives board re-entry.
-    const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto visualNowNs = Effects::animations->mVisualTimeNs;
     Reanimation* aReanimStinky = Effects::NewReanimationPtr(aStinky->mPosX, aStinky->mPosY, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_STINKY, visualNowNs);
     aReanimStinky->mOverlayMatrix.m00 = 0.8f;
     aReanimStinky->mOverlayMatrix.m11 = 0.8f;
@@ -1506,7 +1494,7 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
                 if (aDistFromLastGoal < 5.0f)
                 {
                     aWeight -= 20.0f;
-                    aWeight += TodAnimateCurveNs(30'000'000'000LL, 60'000'000'000LL, (aPickup->mDisappearStartTimeNs==INT64_MAX ? 0 : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs-aPickup->mDisappearStartTimeNs), 0, -40, Curves::Linear);
+                    aWeight += TodAnimateCurveNs(30'000'000'000LL, 60'000'000'000LL, (aPickup->mDisappearStartTimeNs==INT64_MAX ? 0 : Effects::animations->mVisualTimeNs-aPickup->mDisappearStartTimeNs), 0, -40, Curves::Linear);
                 }
 
                 if (aBestCoin == nullptr || aWeight < aCurWeight)
@@ -1556,7 +1544,7 @@ void ZenGarden::StinkyPickGoal(GridItem* theStinky)
         theStinky->mGoalY = aTarget->mY;
     }
 
-    theStinky->mStateEndTimeNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs+1'000'000'000;
+    theStinky->mStateEndTimeNs = Effects::animations->mVisualTimeNs+1'000'000'000;
     if (theStinky->mGoalX < theStinky->mPosX && theStinky->mGridItemState == GridItemState::GRIDITEM_STINKY_WALKING_RIGHT)
     {
         Reanimation* aStinyReanim = Effects::ReanimationGet(theStinky->mGridItemReanimID);
@@ -1601,10 +1589,10 @@ void ZenGarden::StinkyFinishFallingAsleep(GridItem* theStinky, std::chrono::nano
     aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_out, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, blendDuration, 0.0f);
     aStinkyReanim->ApplyRate(0.0f);
 
-    Reanimation* aSleepingReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+    Reanimation* aSleepingReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, Effects::animations->mVisualTimeNs);
     aSleepingReanim->ApplyRate(3.0f * kGardenGridAnimationRateScale);
     aSleepingReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    aStinkyReanim->AttachReanimToTrack(ReanimTrackId::shell, aSleepingReanim, 34.0f, 39.0f, 1);
+    aStinkyReanim->AttachReanimToTrack(ReanimTrackId::shell, aSleepingReanim, 34.0f, 39.0f);
 
     theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_SLEEPING;
     if (!Lawn::playerInfo->mHasWokenStinky)
@@ -1676,7 +1664,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
     Reanimation* aStinkyReanim = Effects::ReanimationGet(theStinky->mGridItemReanimID);
 
 	const long long aNow = mFrameTime;
-    const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    const auto visualNowNs = Effects::animations->mVisualTimeNs;
     // Consume this visit's supplied visual instant before changing rates or
     // sampling root motion; GridItem's later track update keeps this interval.
     aStinkyReanim->PrepareTimeAt(visualNowNs);
@@ -1882,7 +1870,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
         {
             StinkyPickGoal(theStinky);
         }
-        else if (theStinky->mStateEndTimeNs <= mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs)
+        else if (theStinky->mStateEndTimeNs <= Effects::animations->mVisualTimeNs)
         {
             StinkyPickGoal(theStinky);
         }
@@ -2037,7 +2025,7 @@ void ZenGarden::GotoNextGarden()
     mBoard->ClearPlantPool();
     mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
     mBoard->ClearPickups();
-    mApp->mEffectSystem->EffectSystemFreeAll();
+    Effects::FreeAll();
 
     bool aGoToTree = false;
     if (mGardenType == GardenType::GARDEN_MAIN)

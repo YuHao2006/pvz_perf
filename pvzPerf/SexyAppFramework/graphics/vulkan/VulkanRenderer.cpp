@@ -48,7 +48,7 @@ unsigned int VulkanRenderer::benchmarkTriangles = 0, VulkanRenderer::benchmarkSc
 #endif
 namespace {
 // Each frame slot owns one fixed geometry allocation; capacity exhaustion is an error.
-constexpr unsigned int kFrameVertexCapacity = 65536;
+constexpr unsigned int kFrameVertexCapacity = RectangleCapacity * 4;
 
 VulkanClip FitGameSceneToSurface(int sceneWidth, int sceneHeight, int width, int height)
 {
@@ -81,7 +81,7 @@ VkRect2D ScaleSceneScissor(VkRect2D rect, int width, int height, int pixelWidth,
 }
 
 #if defined(PVZ_VULKAN_RECTANGLES)
-constexpr VkDeviceSize kSceneVertexBytes = VkDeviceSize{kFrameVertexCapacity / 4} * sizeof(GpuRectangle);
+constexpr VkDeviceSize kSceneVertexBytes = GeometryStreamBytes;
 // A full scene must still be presentable through the HDR and downsample pipelines.
 constexpr VkDeviceSize kPresentBytes = 4 * sizeof(VulkanVertex);
 #else
@@ -1141,10 +1141,10 @@ struct VulkanRenderer::Impl {
         input.vertexAttributeDescriptionCount = pool ? 2 : 5;
         input.pVertexAttributeDescriptions = pool ? poolAttributes : attributes;
         constexpr uint32_t attributeBytes = 4 * sizeof(uint32_t);
-        std::array<VkVertexInputAttributeDescription, sizeof(GpuRectangle) / attributeBytes> rectangleAttributes;
+        std::array<VkVertexInputAttributeDescription, sizeof(RectangleRecord) / attributeBytes> rectangleAttributes;
         if (instanceShader) {
             shaders[0].module = instanceShader;
-            binding = {0, sizeof(GpuRectangle), VK_VERTEX_INPUT_RATE_INSTANCE};
+            binding = {0, sizeof(RectangleRecord), VK_VERTEX_INPUT_RATE_INSTANCE};
             for (uint32_t i = 0; i < rectangleAttributes.size(); ++i)
                 rectangleAttributes[i] = {i, 0, VK_FORMAT_R32G32B32A32_UINT, i * attributeBytes};
             input.vertexAttributeDescriptionCount = uint32_t(rectangleAttributes.size());
@@ -2572,16 +2572,10 @@ bool VulkanRenderer::BeginScene() try {
 
 #if defined(PVZ_VULKAN_RECTANGLES)
 namespace {
-template<class Point>
-bool IsParallelogram(const Point* points) {
-    return std::abs((points[0].x-points[1].x)+(points[3].x-points[2].x)) < 0.001f &&
-           std::abs((points[0].y-points[1].y)+(points[3].y-points[2].y)) < 0.001f;
-}
-
 bool CanInstance(std::span<const VulkanVertex> vertices) {
     for (size_t i = 0; i < vertices.size(); i += 4) {
         const auto* v = vertices.data()+i;
-        if (!IsParallelogram(v)) return false;
+        if (v->sampler != 1u || !IsParallelogram(v)) return false;
         for (unsigned j = 1; j < 4; ++j)
             if (v[j].slot != v->slot || v[j].sampler != v->sampler ||
                 std::memcmp(&v[j].r,&v->r,4*sizeof(float)) != 0)
@@ -2599,29 +2593,12 @@ bool CanInstance(std::span<const VulkanVertex> vertices) {
     return true;
 }
 
-template<class Point>
-GpuRectangle ImageRectangle(const Point& origin, const Point& vertical, const Point& horizontal,
-                            float u0, float v0, float u1, float v1, uint32_t tint, uint32_t sampling) {
-    GpuRectangle result;
-    // Map the unit square onto the supplied parallelogram.
-    result.pose.x = origin.x;
-    result.pose.y = origin.y;
-    result.xx = horizontal.x - origin.x;
-    result.xy = vertical.x - origin.x;
-    result.yx = horizontal.y - origin.y;
-    result.yy = vertical.y - origin.y;
-    result.region = {u0, v0, u1, v1, 1, 1};
-    result.tint = tint;
-    result.texture = sampling;
-    return result;
-}
-
 GpuRectangle ImageRectangle(const VulkanVertex* v) {
     const auto byte = [](float c) { return uint32_t(c*255.f+0.5f); };
     const auto tint = (byte(v->a)<<24) | (byte(v->r)<<16) | (byte(v->g)<<8) | byte(v->b);
     const bool rows = v[0].u != v[1].u || v[0].v != v[2].v;
     return ImageRectangle(v[0],v[1+rows],v[2-rows],v[0].u,v[0].v,v[3].u,v[3].v,
-                          tint,GpuRectangle::Sampling(v->sampler,false));
+                          tint,0u);
 }
 }
 #endif
@@ -2656,7 +2633,7 @@ void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTe
             end+=primitiveSize;
         } while(end<vertices.size() && (vertices[end].slot & kSlotMask)==slot && vertices[end].sampler==sampler);
         if (first==0 && end==vertices.size()) break;
-        Draw<Quads>(vertices.subspan(first,end-first),slotOwners[slot],pipeline,clip,vw,vh);
+        Draw<Quads>(vertices.subspan(first,end-first),slotOwners[slot],pipeline,clip,vw,vh,nullptr,spriteBlend);
         first=end;
     }
     if (first!=0) return;
@@ -2697,10 +2674,10 @@ void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTe
     if constexpr (Quads && !Present) {
         if (!renderImage) {
             if constexpr (DirectQuad)
-                instanced = rectangle || IsParallelogram(quad->points);
+                instanced = rectangle || (quad->sampler == 1u && IsParallelogram(quad->points));
             else
                 instanced = CanInstance(vertices);
-            if (instanced) bytes = (vertexCount/4)*sizeof(GpuRectangle);
+            if (instanced) bytes = (vertexCount/4)*sizeof(RectangleRecord);
         }
     }
 #endif
@@ -2724,19 +2701,17 @@ void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTe
     const uint32_t primitiveFlags = mixedSpritePipeline && pipeline == pipelines[1] ? kMixedAdditive : 0u;
 #if defined(PVZ_VULKAN_RECTANGLES)
     if (instanced) {
-        auto* output = reinterpret_cast<GpuRectangle*>(copiedVertices);
+        auto* output = reinterpret_cast<RectangleRecord*>(copiedVertices);
         if constexpr (DirectQuad) {
             if (texture->lastDraw != frameSerial) texture->lastDraw = frameSerial;
             const auto sampling = rectangle ? rectangle->texture : quad->samplingFlags;
             sourceFeatures = VulkanRenderer::SlotOf(texture) | (sampling & kVertexSlotKeep) | primitiveFlags;
             if (rectangle) {
-                auto value = *rectangle;
-                value.texture = sourceFeatures | (sampling & 0x7000u);
-                *output = value;
+                *output = PackRectangle(*rectangle, sourceFeatures);
             } else {
-                *output = ImageRectangle(quad->points[0],quad->points[1],quad->points[2],
-                    quad->u0,quad->v0,quad->u1,quad->v1,quad->tint,
-                    sourceFeatures | GpuRectangle::Sampling(quad->sampler,clip != nullptr));
+                const auto image = ImageRectangle(quad->points[0], quad->points[1], quad->points[2],
+                    quad->u0, quad->v0, quad->u1, quad->v1, quad->tint, GpuRectangle::Diagonal(clip != nullptr));
+                *output = PackRectangle(image, sourceFeatures);
             }
         } else {
             for (size_t i = 0; i < vertices.size(); i += 4) {
@@ -2745,9 +2720,7 @@ void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTe
                 if (source->lastDraw != frameSerial) source->lastDraw = frameSerial;
                 const auto flags = VulkanRenderer::SlotOf(source) | (v->slot & kVertexSlotKeep) | primitiveFlags;
                 sourceFeatures |= flags;
-                auto value = ImageRectangle(v);
-                value.texture |= flags;
-                *output++ = value;
+                *output++ = PackRectangle(ImageRectangle(v), flags);
             }
         }
     } else
@@ -2864,9 +2837,23 @@ void VulkanRenderer::Impl::Draw(std::span<const VulkanVertex> vertices, VulkanTe
 #endif
     VkRect2D scissor{{static_cast<int32_t>(left), static_cast<int32_t>(top)},
         {static_cast<uint32_t>(right-left), static_cast<uint32_t>(bottom-top)}};
-    AppendRun<Quads, DirectQuad>(stream,offset,static_cast<uint32_t>(vertexCount),pipeline,scissor,vw,vh
 #if defined(PVZ_VULKAN_LEGACY)
-        , slotOwners[copiedVertices[0].slot & kSlotMask]->imageSet,samplerSets[copiedVertices[0].sampler]
+    uint32_t binding, sampler;
+    if (instanced) {
+        binding = sourceFeatures & kSlotMask;
+        sampler = 1u;
+    } else {
+        binding = copiedVertices[0].slot;
+        sampler = copiedVertices[0].sampler;
+    }
+    // Even a single rectangle can change the bound texture or sampler.
+    constexpr bool bindlessQuad = false;
+#else
+    constexpr bool bindlessQuad = DirectQuad;
+#endif
+    AppendRun<Quads, bindlessQuad>(stream,offset,static_cast<uint32_t>(vertexCount),pipeline,scissor,vw,vh
+#if defined(PVZ_VULKAN_LEGACY)
+        , slotOwners[binding & kSlotMask]->imageSet,samplerSets[sampler]
 #endif
         , DirectQuad && !clip, instanced
     );
@@ -3035,7 +3022,7 @@ void VulkanRenderer::Impl::FlushPendingRun(VkCommandBuffer cmd) {
 #endif
     // Instances and ordinary vertices share the same byte stream without padding.
     // Bind only the remainder and use firstInstance/vertexOffset for the quotient.
-    const auto stride = pendingRun.instanced ? sizeof(GpuRectangle) : vertexStride;
+    const auto stride = pendingRun.instanced ? sizeof(RectangleRecord) : vertexStride;
     const VkDeviceSize base = pendingRun.offset % stride;
     if (drawState.vertexBuffer != pendingRun.stream->vertices.buffer || drawState.vertexBase != base) {
         vkCmdBindVertexBuffers(cmd, 0, 1, &pendingRun.stream->vertices.buffer, &base);
@@ -3074,7 +3061,7 @@ void VulkanRenderer::Impl::FlushPendingRun(VkCommandBuffer cmd) {
 #endif
     if (pendingRun.instanced)
         vkCmdDrawIndexed(cmd,6,pendingRun.count/4,firstIndex,0,
-            static_cast<uint32_t>(pendingRun.offset/sizeof(GpuRectangle)));
+            static_cast<uint32_t>(pendingRun.offset/sizeof(RectangleRecord)));
     else
         vkCmdDrawIndexed(cmd,indexCount,1,firstIndex,
             static_cast<int32_t>(pendingRun.offset/vertexStride),0);
@@ -3123,7 +3110,7 @@ void VulkanRenderer::SubmitQuads(std::span<const VulkanVertex> vertices,VulkanTe
         clip,(s.renderImage ? s.renderImage->drawingWidth : s.width),(s.renderImage ? s.renderImage->drawingHeight : s.height),nullptr,blend);
 }
 
-#if !defined(PVZ_VULKAN_LEGACY) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+#if !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
 #if defined(PVZ_VULKAN_RECTANGLES)
 void VulkanRenderer::SubmitRectangle(const GpuRectangle& rectangle, VulkanTexture* texture,
     VulkanBlend blend, const VulkanClip* clip) {

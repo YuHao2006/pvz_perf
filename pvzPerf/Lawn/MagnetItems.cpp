@@ -1,5 +1,37 @@
 #include "Plant.h"
 
+namespace
+{
+// Almanac previews and detached records cannot consume board slots.
+Plant::MagnetPool detachedMagnets;
+}
+
+void Plant::ResetTypeState(SeedType type, MagnetPool* pool)
+{
+    ClearTypeState();
+    if (MagnetItemCount(type))
+    {
+        std::construct_at(&mMagnet, MagnetState{pool ? pool : &detachedMagnets, 0});
+        mSeedType = type;
+        // Gold magnets have no items until the attraction keyframe.
+        // If overlapping flights fill the pool, retry before taking metal.
+        if (type == SEED_MAGNETSHROOM)
+            EnsureMagnetItems();
+        return;
+    }
+    else if (type == SEED_SQUASH)
+        mSquash = {-1, 0, ZombieID::ZOMBIEID_NULL};
+    else if (type == SEED_COBCANNON)
+        mCannon = {-1, -1};
+    else if (type == SEED_TANGLEKELP)
+        mKelpTarget = ZombieID::ZOMBIEID_NULL;
+    else if (HasPeaHeads(type))
+        mHeads = {};
+    else if (type == SEED_POTATOMINE)
+        mPotatoLight = ReanimationID::REANIMATIONID_NULL;
+    mSeedType = type;
+}
+
 void Plant::ReleaseMagnetItems() noexcept
 {
     if (mMagnet.runID == MagnetPool::InvalidID)

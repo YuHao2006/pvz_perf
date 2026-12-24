@@ -4,8 +4,10 @@
 #include "ConstEnums.h"
 #include "SexyAppFramework/SexyApp.h"
 #include "Sexy.TodLib/TodFoley.h"
+#include "Sexy.TodLib/EffectPools.h"
 #include "Sexy.TodLib/generated/DaveDialogueMetadata.h"
 #include <atomic>
+#include <optional>
 #include <cstdint>
 
 class Board;
@@ -19,7 +21,6 @@ class TodFoley;
 class PoolEffect;
 class ZenGarden;
 class PottedPlant;
-class EffectSystem;
 class TodParticleCluster;
 class Reanimation;
 class ReanimatorCache;
@@ -109,8 +110,7 @@ namespace Effects
 {
     [[nodiscard]] ReanimationID NewReanimation(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
     [[nodiscard]] Reanimation* NewReanimationPtr(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
-    TodParticleCluster* AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant = 0, ParticleOwner owner = ParticleOwner::Scene);
-    ParticleClusterID ParticleGetID(TodParticleCluster* theParticle);
+    ParticleClusterID AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant = 0, ParticleOwner owner = ParticleOwner::Scene);
     TodParticleCluster* ParticleGet(ParticleClusterID theParticleID);
     TodParticleCluster* ParticleTryToGet(ParticleClusterID theParticleID);
     ReanimationID ReanimationGetID(Reanimation* theReanimation);
@@ -118,7 +118,7 @@ namespace Effects
     Reanimation* ReanimationTryToGet(ReanimationID theReanimationID);
     void ReleaseOwnedReanimation(ReanimationID& id);
     void RemoveReanimation(ReanimationID theReanimationID);
-    void RemoveParticle(ParticleClusterID theParticleID);
+    void RemoveParticle(ParticleClusterID& id);
 }
 
 class LawnApp : public SexyApp
@@ -141,7 +141,7 @@ public:
 	int								mMaxExecutions;									//+0x808
 	int								mMaxPlays;										//+0x80C
 	int								mMaxTime;										//+0x810
-	EffectSystem*					mEffectSystem;									//+0x820
+	std::optional<Effects::Session> mEffects;
 	bool            mCacheFramesPrebuilt = false;  // 缓存帧装载期预建（一次性）								//+0x824
 	ProfileMgr*						mProfileMgr;									//+0x828
 	LevelStats*						mLastLevelStats;								//+0x830

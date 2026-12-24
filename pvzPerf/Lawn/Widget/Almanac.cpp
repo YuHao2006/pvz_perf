@@ -157,7 +157,7 @@ void UpdateAlmanacScroll(int theY, const Rect& theDescRect, int& theScroll, int 
 //0x401010
 AlmanacDialog::AlmanacDialog(LawnApp* theApp) : LawnDialog(theApp, DIALOG_ALMANAC, true, ("Almanac"), (""), (""), BUTTONS_NONE)
 {
-	mApp = (LawnApp*)gSexyAppBase;
+	mApp = theApp;
 	mOpenPage = ALMANAC_PAGE_INDEX;
 	mSelectedSeed = SEED_PEASHOOTER;
 	mSelectedZombie = ZOMBIE_NORMAL;
@@ -166,8 +166,6 @@ AlmanacDialog::AlmanacDialog(LawnApp* theApp) : LawnDialog(theApp, DIALOG_ALMANA
 	mZombieDescScroll = 0;
 	mZombieDescScrollMax = 0;
 	mDescScrollBarDragging = false;
-	mZombie = nullptr;
-	mPlant = nullptr;
 	mDrawStandardBack = false;
 	mClip = false;
 	TodLoadResources(ResourceGroupId::DelayLoad_Almanac);
@@ -251,19 +249,8 @@ AlmanacDialog::~AlmanacDialog()
 //0x401970
 void AlmanacDialog::ClearPlantsAndZombies()
 {
-	const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-	if (mPlant)
-	{
-		mPlant->Die(visualNowNs, visualNowNs, visualNowNs);
-		delete mPlant;
-		mPlant = nullptr;
-	}
-	if (mZombie)
-	{
-		mZombie->DieNoLoot(visualNowNs, visualNowNs, visualNowNs);
-		delete mZombie;
-		mZombie = nullptr;
-	}
+    mPlant.reset();
+    mZombie.reset();
 }
 
 //0x401A10
@@ -277,60 +264,27 @@ void AlmanacDialog::RemovedFromManager(WidgetManager* theWidgetManager)
 // GOTY @Patoke: 0x402C50
 void AlmanacDialog::SetupPlant()
 {
-	const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-	ClearPlantsAndZombies();
-
-	float aPosX = ALMANAC_PLANT_POSITION_X;
-	float aPosY = ALMANAC_PLANT_POSITION_Y;
-	if (mSelectedSeed == SEED_TALLNUT)				aPosY += 18;
-	else if (mSelectedSeed == SEED_COBCANNON)		aPosX -= 40;
-	else if (mSelectedSeed == SEED_FLOWERPOT)		aPosY -= 20;
-	else if (mSelectedSeed == SEED_INSTANT_COFFEE)	aPosY += 20;
-	else if (mSelectedSeed == SEED_GRAVEBUSTER)		aPosY += 55;
-
-	mPlant = new Plant();
-	mPlant->mBoard = nullptr;
-	mPlant->mIsOnBoard = false;
-	mPlant->PlantInitialize(visualNowNs, visualNowNs, visualNowNs, 0, 0, mSelectedSeed, SEED_NONE);
-	{ mPlant->mX = (aPosX); if (mPlant->IsBowlingNut()) mPlant->mBowling.mRootBindingGeneration = 0; }
-	mPlant->mY = (aPosY);
+    mZombie.reset();
+    mPlant.emplace(*mApp, mSelectedSeed, Effects::animations->mVisualTimeNs);
 }
 
-//0x401B70
-// GOTY @Patoke: 0x402D90
 void AlmanacDialog::SetupZombie()
 {
-	const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-	ClearPlantsAndZombies();
-
-	mZombie = new Zombie();
-	mZombie->mBoard = nullptr;
-	mZombie->ZombieInitialize(visualNowNs, visualNowNs, visualNowNs, 0, mSelectedZombie, false, nullptr, Zombie::ZOMBIE_WAVE_UI);
-	{ mZombie->mX = (ALMANAC_ZOMBIE_POSITION_X); mZombie->mRootBindingGeneration = 0; }
-	mZombie->mY = (ALMANAC_ZOMBIE_POSITION_Y);
+    mPlant.reset();
+    mZombie.emplace(*mApp, mSelectedZombie, Effects::animations->mVisualTimeNs);
 }
 
 //0x401BE0
 void AlmanacDialog::SetPage(AlmanacPage thePage)
 {
-	const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	const auto visualNowNs = Effects::animations->mVisualTimeNs;
 	mOpenPage = thePage;
 	ClearPlantsAndZombies();
 
 	if (mOpenPage == AlmanacPage::ALMANAC_PAGE_INDEX)
 	{
-		mPlant = new Plant();
-		mPlant->mBoard = nullptr;
-		mPlant->mIsOnBoard = false;
-		mPlant->PlantInitialize(visualNowNs, visualNowNs, visualNowNs, 0, 0, SeedType::SEED_SUNFLOWER, SeedType::SEED_NONE);
-		{ mPlant->mX = (ALMANAC_INDEXPLANT_POSITION_X); if (mPlant->IsBowlingNut()) mPlant->mBowling.mRootBindingGeneration = 0; }
-		mPlant->mY = (ALMANAC_INDEXPLANT_POSITION_Y);
-
-		mZombie = new Zombie();
-		mZombie->mBoard = nullptr;
-		mZombie->ZombieInitialize(visualNowNs, visualNowNs, visualNowNs, 0, ZombieType::ZOMBIE_NORMAL, false, nullptr, Zombie::ZOMBIE_WAVE_UI);
-		{ mZombie->mX = (ALMANAC_INDEXZOMBIE_POSITION_X); mZombie->mRootBindingGeneration = 0; }
-		mZombie->mY = (ALMANAC_INDEXZOMBIE_POSITION_Y);
+        mPlant.emplace(*mApp, SEED_SUNFLOWER, visualNowNs);
+        mZombie.emplace(*mApp, ZOMBIE_NORMAL, visualNowNs);
 
 		mIndexButton->mBtnNoDraw = true;
 		mPlantButton->mBtnNoDraw = false;
@@ -367,14 +321,14 @@ void AlmanacDialog::ShowZombie(ZombieType theZombieType)
 //0x401D30
 void AlmanacDialog::Update()
 {
-	const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	const auto visualNowNs = Effects::animations->mVisualTimeNs;
 	RefreshAlmanacLayout(*this);
 	mCloseButton->Update();
 	mIndexButton->Update();
 	mPlantButton->Update();
 	mZombieButton->Update();
-	if (mPlant) mPlant->Update(visualNowNs, visualNowNs, visualNowNs, 0);
-	if (mZombie) mZombie->Update(visualNowNs, visualNowNs, visualNowNs, Sexy::gUpdateIntervalNs);
+	if (mPlant) mPlant->Update(*mApp, visualNowNs);
+	if (mZombie) mZombie->Update(visualNowNs);
 
 	int aMouseX = mApp->mWidgetManager->mLastMouseX - mX;
 	int aMouseY = mApp->mWidgetManager->mLastMouseY - mY;
@@ -396,7 +350,7 @@ void AlmanacDialog::Update()
 //0x401E70
 void AlmanacDialog::DrawIndex(Graphics* g)
 {
-	const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	const auto visualNowNs = Effects::animations->mVisualTimeNs;
 	const TextureSource aTexture{AlmanacAtlas::Texture, 0};
 	DrawAlmanacBackground(g, aTexture, mApp->mScreenBounds, mX, AlmanacSprite::ALMANAC_INDEXBACK,
 		AlmanacSprite::ALMANAC_INDEX_FRAME_TL, AlmanacSprite::ALMANAC_INDEXPANELS, 0);
@@ -405,26 +359,16 @@ void AlmanacDialog::DrawIndex(Graphics* g)
 	g = &aContentGraphics;
 	TodDrawString(g, gStr.SUBURBAN_ALMANAC_INDEX, BOARD_WIDTH / 2, 60, Sexy::FONT_HOUSEOFTERROR28, Color(220, 220, 220), DrawStringJustification::DS_ALIGN_CENTER);
 
-	if (mPlant)
-	{
-		Graphics aPlantGraphics = Graphics(*g);
-		mPlant->BeginDraw(&aPlantGraphics);
-		mPlant->Draw(visualNowNs, &aPlantGraphics);
-	}
-	if (mZombie)
-	{
-		Graphics aZombieGraphics = Graphics(*g);
-		mZombie->BeginDraw(&aZombieGraphics);
-		Graphics aShadowGraphics(aZombieGraphics);
-		mZombie->DrawShadow(&aShadowGraphics);
-		mZombie->Draw(visualNowNs, &aZombieGraphics);
-	}
+    if (mPlant)
+        mPlant->Draw(*g, ALMANAC_INDEXPLANT_POSITION_X, ALMANAC_INDEXPLANT_POSITION_Y, visualNowNs);
+    if (mZombie)
+        mZombie->Draw(*g, ALMANAC_INDEXZOMBIE_POSITION_X, ALMANAC_INDEXZOMBIE_POSITION_Y, true);
 }
 
 //0x402060
 void AlmanacDialog::DrawPlants(Graphics* g)
 {
-	const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	const auto visualNowNs = Effects::animations->mVisualTimeNs;
 	const TextureSource aTexture{AlmanacAtlas::Texture, 0};
 	DrawAlmanacBackground(g, aTexture, mApp->mScreenBounds, mX, AlmanacSprite::ALMANAC_PLANTBACK,
 		AlmanacSprite::ALMANAC_PLANT_FRAME_TL, AlmanacSprite::ALMANAC_PLANTDECOR, mApp->mScreenBounds.mX - mX);
@@ -473,12 +417,21 @@ void AlmanacDialog::DrawPlants(Graphics* g)
         DrawAlmanacGround(g,521,107,map);
 	}
 
-	if (mPlant)
-	{
-		Graphics aPlantGraphics = Graphics(*g);
-		mPlant->BeginDraw(&aPlantGraphics);
-		mPlant->Draw(visualNowNs, &aPlantGraphics);
-	}
+    if (mPlant)
+    {
+        float x = ALMANAC_PLANT_POSITION_X;
+        float y = ALMANAC_PLANT_POSITION_Y;
+        switch (mSelectedSeed)
+        {
+        case SEED_TALLNUT: y += 18; break;
+        case SEED_COBCANNON: x -= 40; break;
+        case SEED_FLOWERPOT: y -= 20; break;
+        case SEED_INSTANT_COFFEE: y += 20; break;
+        case SEED_GRAVEBUSTER: y += 55; break;
+        default: break;
+        }
+        mPlant->Draw(*g, x, y, visualNowNs);
+    }
 
 	DrawAtlasImage(g,aTexture,AlmanacAtlas::Images[static_cast<unsigned>(AlmanacSprite::ALMANAC_PLANTCARD)],459,86);
 	PlantDefinition& aPlantDef = GetPlantDefinition(mSelectedSeed);
@@ -607,7 +560,6 @@ static_assert(sizeof(kAlmanacPortraitOffset) / sizeof(kAlmanacPortraitOffset[0])
 // GOTY @Patoke: 0x403DE0
 void AlmanacDialog::DrawZombies(Graphics* g)
 {
-	const auto visualNowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
 	const TextureSource aTexture{AlmanacAtlas::Texture, 0};
 	DrawAlmanacBackground(g, aTexture, mApp->mScreenBounds, mX, AlmanacSprite::ALMANAC_ZOMBIEBACK,
 		AlmanacSprite::ALMANAC_ZOMBIE_FRAME_TL, AlmanacSprite::ALMANAC_ZOMBIEDECOR, mApp->mScreenBounds.mX - mX);
@@ -680,25 +632,21 @@ void AlmanacDialog::DrawZombies(Graphics* g)
 		}
 	}
 
-    DrawAlmanacGround(g,518,110,0,mZombie->mZombieType==ZOMBIE_ZAMBONI||mZombie->mZombieType==ZOMBIE_BOBSLED);
-	if (mZombie && !ZombieHasSilhouette(mZombie->mZombieType))
-	{
-		Graphics aZombieGraphics = Graphics(*g);
-		mZombie->BeginDraw(&aZombieGraphics);
-		aZombieGraphics.SetClipRect(-42, -51, 197, 187);
-		// @Patoke todo: add new functionality
-		// B 形态 -> 常量表（见上 kAlmanacPortraitOffset），越界/无 case 槽
-		// = 哨兵行，不平移。
-		if (static_cast<unsigned>(mZombie->mZombieType) < static_cast<unsigned>(ZombieType::NUM_ZOMBIE_TYPES) && kAlmanacPortraitOffset[mZombie->mZombieType][0] != 0x7FFFFFFF)
-		{
-			aZombieGraphics.TranslateF(kAlmanacPortraitOffset[mZombie->mZombieType][0], kAlmanacPortraitOffset[mZombie->mZombieType][1]);
-		}
-
-		if (mZombie->mZombieType != ZombieType::ZOMBIE_BUNGEE && mZombie->mZombieType != ZombieType::ZOMBIE_BOSS &&
-			mZombie->mZombieType != ZombieType::ZOMBIE_ZAMBONI && mZombie->mZombieType != ZombieType::ZOMBIE_CATAPULT)
-			mZombie->DrawShadow(&aZombieGraphics);
-		mZombie->Draw(visualNowNs, &aZombieGraphics);
-	}
+    DrawAlmanacGround(g, 518, 110, 0, mSelectedZombie == ZOMBIE_ZAMBONI || mSelectedZombie == ZOMBIE_BOBSLED);
+    if (mZombie && !ZombieHasSilhouette(mSelectedZombie))
+    {
+        Graphics portrait(*g);
+        portrait.SetClipRect(ALMANAC_ZOMBIE_POSITION_X - 42, ALMANAC_ZOMBIE_POSITION_Y - 51, 197, 187);
+        if (static_cast<unsigned>(mSelectedZombie) < std::size(kAlmanacPortraitOffset))
+        {
+            const auto& offset = kAlmanacPortraitOffset[mSelectedZombie];
+            if (offset[0] != 0x7FFFFFFF)
+                portrait.TranslateF(offset[0], offset[1]);
+        }
+        const bool shadow = mSelectedZombie != ZOMBIE_BUNGEE && mSelectedZombie != ZOMBIE_BOSS &&
+                            mSelectedZombie != ZOMBIE_ZAMBONI && mSelectedZombie != ZOMBIE_CATAPULT;
+        mZombie->Draw(portrait, ALMANAC_ZOMBIE_POSITION_X, ALMANAC_ZOMBIE_POSITION_Y, shadow);
+    }
 	DrawAtlasImage(g,aTexture,AlmanacAtlas::Images[static_cast<unsigned>(AlmanacSprite::ALMANAC_ZOMBIECARD)],455,78);
 
 	static const SexyString aHiddenName = "???";

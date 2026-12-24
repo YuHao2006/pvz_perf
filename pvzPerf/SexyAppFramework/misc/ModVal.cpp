@@ -34,16 +34,14 @@ struct FileMod
 typedef std::map<std::string, int> StringToIntMap;
 typedef std::map<std::string, FileMod> FileModMap;
 
-static StringToIntMap gStringToIntMap;
-time_t gLastFileTime = 0;
-const char *gSampleString = NULL; // for finding the others
-}  // namespace
-
-static FileModMap& GetFileModMap()
+namespace ModValues
 {
-	static FileModMap aMap;
-	return aMap;
+	StringToIntMap enumValues;
+	FileModMap files;
+	time_t lastFileTime = 0;
+	const char* sampleString = nullptr;
 }
+}  // namespace
 
 static const char* FindFileInStringTable(const std::string &theSearch, const char *theMem, DWORD theLength, const char *theStartPos)
 {
@@ -99,8 +97,6 @@ static bool FindModValsInMemoryHelper(const char *theMem, DWORD theLength)
 {
 	std::string aSearchStr = "SEXYMODVAL";
 
-	FileModMap &aMap = GetFileModMap();
-
 	bool foundOne = false;
 	const char *aPtr = theMem;
 	while (true)
@@ -118,7 +114,7 @@ static bool FindModValsInMemoryHelper(const char *theMem, DWORD theLength)
 				_asm nop;
 			*/
 
-			FileMod &aFileMod = aMap[aFileName];
+			FileMod &aFileMod = ModValues::files[aFileName];
 			aFileMod.mMap[aCounter] = ModPointer(aPtr-5,aLineNum);
 			foundOne = true;
 		}
@@ -192,15 +188,12 @@ static ModStorage* CreateFileModsHelper(const char* theFileName)
 
 static ModStorage* CreateFileMods(const char* theFileName)
 {	
-	if (gSampleString==NULL)
-		gSampleString = theFileName;
-
+	if (ModValues::sampleString==NULL)
+		ModValues::sampleString = theFileName;
 	std::string aFileName = theFileName+15; // skip SEXY_SEXYMODVAL
 	ParseModValString(aFileName);
 
-	FileModMap &aMap = GetFileModMap();
-	aMap[aFileName].mHasMods = true; 
-
+	ModValues::files[aFileName].mHasMods = true;
 	return CreateFileModsHelper(theFileName);
 }
 
@@ -254,7 +247,7 @@ static void AddModValEnum(const std::string& theEnumName, int theVal);
 
 void Sexy::AddModValEnum(const std::string &theEnumName, int theVal)
 {
-	gStringToIntMap[theEnumName] = theVal;
+	ModValues::enumValues[theEnumName] = theVal;
 }
 
 static bool ModStringToInteger(const char* theString, int* theIntVal)
@@ -276,8 +269,8 @@ static bool ModStringToInteger(const char* theString, int* theIntVal)
 			i++;
 		}
 
-		StringToIntMap::iterator anItr = gStringToIntMap.find(aStr);
-		if (anItr!=gStringToIntMap.end())
+		StringToIntMap::iterator anItr = ModValues::enumValues.find(aStr);
+		if (anItr!=ModValues::enumValues.end())
 		{
 			*theIntVal = anItr->second;
 			return true;
@@ -440,12 +433,11 @@ static bool ModStringToString(const char* theString, std::string &theStrVal)
 
 bool Sexy::ReparseModValues()
 {
-	if (gLastFileTime == 0)
+	if (ModValues::lastFileTime == 0)
 	{
 		char anEXEName[256];
 		GetModuleFileNameA(NULL, anEXEName, 256);
-		gLastFileTime = GetFileDate(anEXEName);
-		
+		ModValues::lastFileTime = GetFileDate(anEXEName);
 		FindModValsInMemory();
 	}
 
@@ -453,9 +445,8 @@ bool Sexy::ReparseModValues()
 	std::string aFileList;
 
 	// Process each file one at a time
-	FileModMap &aMap = GetFileModMap();
 	FileModMap::iterator aFileModItr;
-	for (aFileModItr = aMap.begin(); aFileModItr != aMap.end(); ++aFileModItr)
+	for (aFileModItr = ModValues::files.begin(); aFileModItr != ModValues::files.end(); ++aFileModItr)
 	{
 		FileMod &aFileMod = aFileModItr->second;
 		if (!aFileMod.mHasMods)
@@ -465,9 +456,9 @@ bool Sexy::ReparseModValues()
 		std::string aFileName = aFileModItr->first;
 
 		time_t aThisTime = GetFileDate(aFileName);
-		if (aThisTime > gLastFileTime)
+		if (aThisTime > ModValues::lastFileTime)
 		{
-			gLastFileTime = aThisTime;
+			ModValues::lastFileTime = aThisTime;
 			hasNewFiles = true;
 		}
 

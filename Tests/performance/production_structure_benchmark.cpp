@@ -192,8 +192,7 @@ int main()
         Sexy::FONT_TINYBOLD = &font;
         app.mDDInterface = new Sexy::DDInterface(&app);
         Sexy::Image bank(&app); bank.mWidth = 446; bank.mHeight = 87; Sexy::IMAGE_SEEDBANK = &bank;
-        app.mEffectSystem = new EffectSystem;
-        app.mEffectSystem->EffectSystemInitialize();
+        app.mEffects.emplace();
         auto* board = new Board(&app);
         for (int i = 0; i < 1024; ++i) {
             auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());

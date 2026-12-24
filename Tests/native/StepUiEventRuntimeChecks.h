@@ -12,7 +12,7 @@ inline void CheckStepUiEvents(LawnApp& app)
     };
     require(!app.mBoard&&!app.mSeedChooserScreen,
         "UI interval fixture requires no existing Board or seed chooser");
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     struct Restore {
         LawnApp& app;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;Rect bounds=app.mScreenBounds;
@@ -22,8 +22,8 @@ inline void CheckStepUiEvents(LawnApp& app)
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
-        std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-        std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+        std::int64_t visual=Effects::animations->mVisualTimeNs;
+        std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             app.mBoard=nullptr;app.mSeedChooserScreen=nullptr;
             Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
@@ -32,8 +32,8 @@ inline void CheckStepUiEvents(LawnApp& app)
             Lawn::muteSoundsForCutscene=mute;app.mWidgetManager->SetFocus(focus);
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
-            app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-            app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+            Effects::animations->mVisualTimeNs=visual;
+            Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
     PlayerInfo profile;ZenGarden garden;
@@ -143,7 +143,6 @@ inline void CheckStepUiEvents(LawnApp& app)
             }
         }
         app.mBoard=nullptr;
-        app.mEffectSystem->ProcessDeleteQueue();
         std::cout<<"PASS real UI interval endpoints landscape="<<landscape<<" conveyor="<<conveyor<<'\n';
     }
 }

@@ -24,6 +24,25 @@ struct Vertex {
     out.color = color; out.uv = uv; out.flags = flags; out.sampling = sampling;
     return out;
 }
+@vertex fn rectangle(@builtin(vertex_index) id: u32, @location(0) pose: vec4f,
+    @location(1) scaleMaterial: vec4u, @location(2) axes: vec4f, @location(3) bounds: vec4f) -> Vertex {
+    let alt = ((id & 1u) << 1u) + 1u - (id >> 1u);
+    let corner = select(id, alt, (scaleMaterial.w & 0x01000000u) != 0u);
+    let side = vec2u(corner >> 1u, corner & 1u);
+    let delta = bitcast<vec2f>(scaleMaterial.xy) * vec2f(side);
+    let angle = pose.zw * 0.017453292;
+    let s = sin(angle);
+    let c = cos(angle);
+    let point = vec2f(c.x, s.x) * delta.x + vec2f(-s.y, c.y) * delta.y;
+    let pos = axes.xz * point.x + axes.yw * point.y + pose.xy;
+    var out: Vertex;
+    out.position = vec4f(pos / outputTarget.extent * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+    out.color = unpack4x8unorm(scaleMaterial.z).bgra;
+    out.uv = select(bounds.xy, bounds.zw, side != vec2u(0u));
+    out.flags = scaleMaterial.w & 0xfe000000u;
+    out.sampling = 1u;
+    return out;
+}
 @fragment fn sprite(in: Vertex) -> @location(0) vec4f {
     var value = textureSample(image, imageSampler, in.uv);
     if ((in.flags & 0x04000000u) != 0u) { value.a = 1.0; }

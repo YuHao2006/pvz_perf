@@ -49,8 +49,8 @@ struct Cleanup
     unsigned long long interval=gUpdateIntervalNs, legacyPhase=gLegacyTickPhaseNs;
     int whole=gWholeLegacyTicks;
     double ticks=gUpdateTicks,steps=gStepsPerLegacyTick;
-    std::int64_t visual=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
-    std::int64_t battle=app.mEffectSystem->mReanimationHolder->mBattleTimeNs;
+    std::int64_t visual=Effects::animations->mVisualTimeNs;
+    std::int64_t battle=Effects::animations->mBattleTimeNs;
 
     void Close()
     {
@@ -68,8 +68,8 @@ struct Cleanup
         Lawn::gameMode=mode;Lawn::gameScene=scene;app.mScreenBounds=bounds;Lawn::boardResult=result;
         gUpdateIntervalNs=interval;gLegacyTickPhaseNs=legacyPhase;gWholeLegacyTicks=whole;
         gUpdateTicks=ticks;gStepsPerLegacyTick=steps;
-        app.mEffectSystem->mReanimationHolder->mVisualTimeNs=visual;
-        app.mEffectSystem->mReanimationHolder->mBattleTimeNs=battle;
+        Effects::animations->mVisualTimeNs=visual;
+        Effects::animations->mBattleTimeNs=battle;
     }
 };
 }
@@ -83,7 +83,7 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
     Lawn::reanimatorCache->PrebuildCacheFrames();
     constexpr std::array<unsigned long long,7> jitter{
         1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
-    auto& clocks=*app.mEffectSystem->mReanimationHolder;
+    auto& clocks=*Effects::animations;
     auto& render=*app.mDDInterface->mRenderInterface;
     struct Target {Image* image;~Target(){delete image;}} target{render.CreateRenderImage(1400,600)};
     bool passed=true;

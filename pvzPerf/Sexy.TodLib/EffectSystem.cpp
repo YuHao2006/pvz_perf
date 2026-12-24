@@ -11,93 +11,74 @@
 #include <memory>
 #include <stdexcept>
 
-EffectSystem* gEffectSystem = nullptr;  //[0x6A9EB8]
-
-EffectSystem::~EffectSystem()
+namespace Effects
 {
-	EffectSystemDispose();
+TodParticleHolder* particles = nullptr;
+ReanimationHolder* animations = nullptr;
+AttachmentHolder* attachments = nullptr;
+
+Session::Session()
+{
+    if (animations)
+        throw std::logic_error("An effect session is already active");
+
+    mParticleData = std::make_unique<TodParticleData>();
+    mParticleData->Initialize();
+    mParticles = std::make_unique<TodParticleHolder>(mParticleData.get());
+    mAnimations = std::make_unique<ReanimationHolder>();
+    mAttachments = std::make_unique<AttachmentHolder>();
+    mAnimations->InitializeHolder();
+
+    particles = mParticles.get();
+    animations = mAnimations.get();
+    attachments = mAttachments.get();
 }
 
-//0x445330
-void EffectSystem::EffectSystemInitialize()
+Session::~Session()
 {
-	if (gEffectSystem || mParticleHolder || mReanimationHolder || mAttachmentHolder)
-		throw std::logic_error("EffectSystem: initialization requires an empty system and no active global system");
-	auto aParticleData = std::make_unique<TodParticleData>();
-	aParticleData->Initialize();
-	auto aParticles = std::make_unique<TodParticleHolder>(aParticleData.get());
-	auto aReanimations = std::make_unique<ReanimationHolder>();
-	auto aAttachments = std::make_unique<AttachmentHolder>();
-	aReanimations->InitializeHolder();
-	aAttachments->InitializeHolder();
-
-	mParticleData = std::move(aParticleData);
-	mParticleHolder = std::move(aParticles);
-	mReanimationHolder = std::move(aReanimations);
-	mAttachmentHolder = std::move(aAttachments);
-	gEffectSystem = this; // Publish only after every pool is ready.
-}
-
-//0x445490
-void EffectSystem::EffectSystemDispose()
-{
-	// Particle destructors resolve through their still-live borrowed holder.
-	mParticleData.reset();
-	mParticleHolder.reset();
-	mReanimationHolder.reset();
-	mAttachmentHolder.reset();
-
-	if (gEffectSystem == this)
-		gEffectSystem = nullptr;
+    // Track destructors may still need both the attachment and particle pools.
+    FreeAll();
+    attachments = nullptr;
+    animations = nullptr;
+    particles = nullptr;
 }
 
 //0x4455E0
-void EffectSystem::EffectSystemFreeAll()
+void FreeAll()
 {
-	mParticleHolder->ClearParticleClusters();
-	ClearIndexed(mParticleHolder->mEmitters, mParticleHolder->mClusterSlots);
-	mParticleHolder->mParticles.DataArrayFreeAll();
-
-	mReanimationHolder->ReleaseAll();
-	ClearIndexed(mAttachmentHolder->mAttachments, mAttachmentHolder->mAttachmentSlots);
-}
-
-//0x445680
-void EffectSystem::ProcessDeleteQueue()
-{
-	mParticleHolder->FreePendingClusters();
-	mAttachmentHolder->mAttachments.ReleasePending([this](AttachEffect* head) {
-		mAttachmentHolder->mAttachmentSlots.set(mAttachmentHolder->mAttachments.DataArrayIndexOf(head), false);
-	});
+    particles->ClearParticleClusters();
+    animations->ReleaseAll();
+    attachments->FreeAll();
 }
 
 //0x445890
-void EffectSystem::UpdateAt(std::int64_t visualNowNs, std::int64_t battleNowNs,
+void UpdateAt(std::int64_t visualNowNs, std::int64_t battleNowNs,
     std::int64_t poolNowNs, std::uint64_t visualDeltaNs, std::uint64_t battleDeltaNs, std::uint64_t poolDeltaNs)
 {
-    mParticleHolder->ForEachCluster([&](TodParticleCluster& particle) {
-        if (!particle.mIsAttachment && !particle.IsDead())
+    particles->ForEachCluster([&](TodParticleCluster& particle) {
+        if (!particle.mIsAttachment && !particle.mUpdatedByOwner)
         {
             const bool pool = particle.mEffectType == PARTICLE_POOL_SPARKLY;
             const auto now = pool ? poolNowNs : battleNowNs;
             const auto delta = pool ? poolDeltaNs : battleDeltaNs;
             if (particle.Update(delta, now, now - static_cast<std::int64_t>(delta)))
-                particle.MarkDead();
+                particles->FreeParticleCluster(particle.ID());
         }
     });
-    auto& animations = *mReanimationHolder;
-    animations.ForEachIndependent([&](unsigned slot, Reanimation&) {
-        animations.UpdateSlot(slot, visualNowNs, visualDeltaNs);
+    auto& holder = *animations;
+    holder.ForEachIndependent([&](unsigned slot, Reanimation&) {
+        holder.UpdateSlot(slot, visualNowNs, visualDeltaNs);
     });
 }
 
-void EffectSystem::RebaseIndependentBattleEffects(std::int64_t previousNowNs, std::int64_t battleNowNs)
+void RebaseIndependentBattleEffects(std::int64_t previousNowNs, std::int64_t battleNowNs)
 {
-    mParticleHolder->ForEachCluster([&](TodParticleCluster& particle) {
-        if (!particle.mIsAttachment && !particle.IsDead())
+    particles->ForEachCluster([&](TodParticleCluster& particle) {
+        if (!particle.mIsAttachment)
             particle.RebaseClock(previousNowNs, battleNowNs);
     });
 }
+} // namespace Effects
 
 // #################################################################################################### //
 // #################################################################################################### //

@@ -17,6 +17,7 @@ using OpenGLScaleStep = D3d9ScaleStep;
 }
 #else
 #include "graphics/opengl/OpenGLApi.h"
+#include "graphics/GpuRectangle.h"
 #include "graphics/opengl/OpenGLContext.h"
 #include "graphics/opengl/OpenGLRenderer.h"
 #include "graphics/opengl/OpenGLShaders.h"
@@ -1354,7 +1355,7 @@ int main(int argc, char** argv)
             << " backend=Direct3D9Ex; shaders=SM3.0\n";
 #else
             << " GLSL=" << reinterpret_cast<const char*>(glGetString(GL_SHADING_LANGUAGE_VERSION))
-            << "\nrequested=3.0; actual version above is driver-reported, not a 3.0-only certification\n";
+            << "\nrequested=3.3; actual version above is driver-reported\n";
 #endif
         const std::filesystem::path shaderDirectory=argc>1 ? argv[1] : ".";
 #if !defined(PVZ_TEST_D3D9)
@@ -1399,6 +1400,52 @@ int main(int argc, char** argv)
         };
 
 #if !defined(PVZ_TEST_D3D9)
+        rendererTest("rectangle-stream-switch", [](OpenGLRenderer& r) {
+            Require(r.BeginScene(), "Begin rectangle scene");
+            Draw(r, r.whiteTexture, Quad(r.whiteTexture, 0, 0, 80, 64));
+            GpuRectangle value;
+            value.pose = {32, 26, 90, 90, 2, 3};
+            value.tint = 0xff804020;
+            value.texture = GpuRectangle::AlternateDiagonal;
+            value.xx = 0;
+            value.xy = 2;
+            value.yx = -1;
+            value.yy = 0;
+            value.region = {0, 0, 1, 1, 4, 4};
+            value.left = -1;
+            value.top = -2;
+            const GpuClip clip{29, 20, 40, 12};
+            r.SubmitRectangle(value, r.whiteTexture, GpuBlend::Opaque, &clip);
+            value.pose.x += 20;
+            value.tint = 0xff006699;
+            r.SubmitRectangle(value, r.whiteTexture, GpuBlend::Opaque, &clip);
+            Draw(r, r.whiteTexture, Quad(r.whiteTexture, 34, 20, 2, 12));
+            r.EndSceneAndPresent();
+            const auto pixels = r.ReadScenePixels();
+            Pixel(pixels, SceneW, 28, 21, 0xffffffff);
+            Pixel(pixels, SceneW, 29, 21, 0xff804020);
+            Pixel(pixels, SceneW, 34, 21, 0xffffffff);
+            Pixel(pixels, SceneW, 43, 31, 0xff804020);
+            Pixel(pixels, SceneW, 44, 31, 0xffffffff);
+            Pixel(pixels, SceneW, 63, 31, 0xff006699);
+        });
+        rendererTest("rectangle-stream-rollover", [](OpenGLRenderer& r) {
+            Require(r.BeginScene(), "Begin full rectangle stream");
+            GpuRectangle rect;
+            rect.region = {0, 0, 1, 1, 2, 2};
+            rect.tint = 0xff123456;
+            r.SubmitRectangle(rect, r.whiteTexture, GpuBlend::Opaque, nullptr);
+            rect.pose.x = -10;
+            for (unsigned i = 1; i < RectangleCapacity; ++i)
+                r.SubmitRectangle(rect, r.whiteTexture, GpuBlend::Opaque, nullptr);
+            rect.pose.x = 4;
+            rect.tint = 0xffabcdef;
+            r.SubmitRectangle(rect, r.whiteTexture, GpuBlend::Opaque, nullptr);
+            r.EndSceneAndPresent();
+            const auto pixels = r.ReadScenePixels();
+            Pixel(pixels, SceneW, 0, 0, 0xff123456);
+            Pixel(pixels, SceneW, 4, 0, 0xffabcdef);
+        });
         run("two-frame-fence-busy-defer-retry-no-allocation", [&] { FrameRingChecks(context, shaderDirectory); });
         run("indexed-quads-65536-mixed-alpha-order-flat-metadata",[&] {
             IndexedQuadChecks(context,shaderDirectory);

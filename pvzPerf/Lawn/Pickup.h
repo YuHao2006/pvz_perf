@@ -119,7 +119,7 @@ public:
     void                    ScorePickup(LawnApp& app, Board* board);
     bool                    UpdateCollected(LawnApp& app, Board* board);
     Color                   GetColor(LawnApp& app);
-    void                    ApplyAttachmentAppearance(LawnApp& app, const Color& color);
+    void                    ApplyAttachmentAppearance(const Color& color);
     /*inline*/ bool         IsMoney();
     /*inline*/ bool         IsSun();
     inline float            GetSunScale()

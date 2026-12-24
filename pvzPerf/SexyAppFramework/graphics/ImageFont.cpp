@@ -21,10 +21,10 @@ using namespace Sexy;
 
 #if defined(SEXY_FONT_TEXT_COMPAT_TEST_ONLY)
 namespace {
+std::map<std::string, unsigned> fontTagIds;
 unsigned FontTagForTest(const std::string& name)
 {
-	static std::map<std::string, unsigned> ids;
-	auto result = ids.emplace(StringToUpper(name), static_cast<unsigned>(ids.size()));
+	auto result = fontTagIds.emplace(StringToUpper(name), static_cast<unsigned>(fontTagIds.size()));
 	return result.first->second;
 }
 // The list owns layers; the map only indexes them. Publish both or neither.
@@ -1761,6 +1761,13 @@ int ImageFont::CharWidthKern(SexyChar theChar, SexyChar thePrevChar)
 int ImageFont::CharWidth(SexyChar theChar)
 {
 	return CharWidthKern(theChar, 0);
+}
+
+namespace Sexy::FontLayout
+{
+std::vector<Layer> activeLayers[2];
+Glyph glyphs[2][CommandLimit];
+std::uint16_t sortedIndices[2][CommandLimit];
 }
 
 CritSect gRenderCritSec;

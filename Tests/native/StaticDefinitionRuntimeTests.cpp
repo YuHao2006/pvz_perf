@@ -750,11 +750,12 @@ void RealConsumers(int reanimationIndex, int particleIndex)
     animation.ReanimationInitializeType(0, 0, static_cast<ReanimationType>(reanimationIndex), 0);
     Require(animation.Definition() == &Definitions::Reanimations[reanimationIndex] &&
         animation.Tracks(), "Real reanimation did not borrow the static definition");
-    TodParticleData data;
+    auto particleStorage = std::make_unique<TodParticleData>();
+    auto& data = *particleStorage;
     data.Initialize();
     struct PoolCleanup { TodParticleData& data; ~PoolCleanup() { data.Dispose(); } } cleanup{data};
     TodParticleHolder holder(&data);
-    auto* system = holder.AllocParticleCluster(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ParticleEffect>(particleIndex), 0, 0);
+    auto* system = holder.FindCluster(holder.AllocParticleCluster(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ParticleEffect>(particleIndex), 0, 0));
     Require(system && system->Definition() == &Definitions::Particles[particleIndex] &&
         system->EmitterRosterCount() > 0 && system->EmitterRosterEmitterAt(0)->EmitterDefinition() ==
         Definitions::Particles[particleIndex].mEmitterDefs,

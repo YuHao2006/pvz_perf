@@ -1,9 +1,12 @@
 #include "../../pvzPerf/SexyAppFramework/platform/SaveFileWriter.h"
+#include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #ifdef _WIN32
 #include <windows.h>
+#include <thread>
 #else
 #include <csignal>
 #include <sys/resource.h>
@@ -42,8 +45,22 @@ int main()
         std::ifstream in(file, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(in), {});
     };
-    const bool passed = !published && read() == original &&
-        Sexy::WriteSaveFile(path, next.data(), next.size()) && read() == next;
+    const bool preserved = !published && read() == original;
+#ifdef _WIN32
+    // A short-lived reader should not require the player to save again.
+    reader = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (reader == INVALID_HANDLE_VALUE) return 1;
+    std::thread releaseReader([reader] {
+        Sleep(15);
+        CloseHandle(reader);
+    });
+#endif
+    const bool retried = Sexy::WriteSaveFile(path, next.data(), next.size());
+#ifdef _WIN32
+    releaseReader.join();
+#endif
+    const bool passed = preserved && retried && read() == next;
     fs::remove(file);
     const bool empty = fs::remove(directory);
     if (!passed || !empty) return 1;

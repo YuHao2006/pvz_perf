@@ -33,17 +33,15 @@ class ZombieStatusClockTests(unittest.TestCase):
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
-namespace Sexy { unsigned long long gUpdateIntervalNs = 10'000'000; }
+#include "misc/SimulationTime.h"
 namespace FoleyType { constexpr int FOLEY_FROZEN = 1; }
 namespace ParticleEffect { constexpr int PARTICLE_ICE_TRAP_RELEASE = 1; }
 struct Clock { std::int64_t mVisualTimeNs = 0; };
-struct Effect { Clock* mReanimationHolder; };
 struct Board {
     unsigned long long mLevelTimeNs = 0;
     int mTimeStopCounter = 0;
 };
 struct App {
-    Effect* mEffectSystem;
     int sounds = 0;
     void PlayFoley(int) { ++sounds; }
 };
@@ -63,6 +61,10 @@ public:
     void RemoveIceTrap(std::int64_t) { ++iceReleases; }
     void RemoveButter(std::int64_t) { ++butterReleases; }
     void AddAttachedParticle(std::int64_t,int,int,int) { ++particles; }
+    Sexy::Deadline mGroanCounter{}, mPhaseCounter{};
+    void RebaseActions(std::int64_t from, std::int64_t to) { mPhaseCounter.Rebase(from, to); }
+    void SetImmobilization(std::int64_t base, std::int64_t iceEnd, std::int64_t butterEnd);
+    std::int64_t ImmobilizedUntil(std::int64_t now) const;
     bool IsImmobilizied(std::int64_t ownerNowNs);
     void ApplyChill(std::int64_t ownerNowNs, bool);
     void Expire(std::int64_t ownerNowNs);
@@ -71,15 +73,21 @@ public:
 '''
         source += definition(production, "bool ZombieAgeCrossedPeriod(") + "\n"
         source += definition(production, "bool ZombieAgeCrossedPoint(") + "\n"
+        header = (ROOT / "pvzPerf/Lawn/Zombie.h").read_text(encoding="utf-8")
+        until = definition(header, "std::int64_t ImmobilizedUntil(")
+        source += until.replace("ImmobilizedUntil(", "Zombie::ImmobilizedUntil(", 1) + "\n"
+        source += definition(production, "void Zombie::SetImmobilization(") + "\n"
         source += definition(production, "bool Zombie::IsImmobilizied(") + "\n"
         source += definition(production, "void Zombie::ApplyChill(") + "\n"
         source += "void Zombie::Expire(std::int64_t ownerNowNs) { const auto aStatusNowNs = ownerNowNs;\n"
         source += production[expiry_start:expiry_end] + "}\n"
-        source += "void Zombie::FreezeSkipped(std::uint64_t ownerDeltaNs, bool playingUpdated, bool doUpdate, bool animated) {\n" + production[freeze_start:freeze_end] + "}\n"
+        source += "void Zombie::FreezeSkipped(std::uint64_t ownerDeltaNs, bool playingUpdated, bool doUpdate, bool animated) {\n"
+        source += "    const auto ownerNowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);\n"
+        source += production[freeze_start:freeze_end] + "}\n"
         source += r'''
 void Require(bool value, const char* message) { if(!value) throw std::runtime_error(message); }
 int main() {
-    Clock clock; Effect effect{&clock}; App app{&effect}; Board board;
+    Clock clock; App app; Board board;
     board.mLevelTimeNs = 50'000'000'000;
     Zombie z; z.mBoard=&board; gLawnApp=&app;
     z.ApplyChill(static_cast<std::int64_t>(board.mLevelTimeNs), false);
@@ -135,10 +143,11 @@ int main() {
             src=Path(temp)/"status.cpp";exe=Path(temp)/"status.exe";src.write_text(source,encoding="utf-8")
             build=(f'call "{vcvars}" >nul && set "INCLUDE={toolset}/include;!INCLUDE!" && '
                 f'set "LIB={toolset}/lib/x64;!LIB!" && "{toolset}/bin/Hostx64/x64/cl.exe" /nologo /EHsc /std:c++20 '
-                f'"{src}" /Fo"{temp}/status.obj" /Fe"{exe}"')
+                f'/I"{ROOT}/pvzPerf/SexyAppFramework" "{src}" /Fo"{temp}/status.obj" /Fe"{exe}"')
             cmd=f'"{os.environ.get("COMSPEC","cmd.exe")}" /d /v:on /s /c "{build}"'
-            subprocess.run(cmd,cwd=temp,check=True)
-            subprocess.run([str(exe)],cwd=temp,check=True)
+            # MSVC can leave a compiler service running in its working directory.
+            subprocess.run(cmd, cwd=ROOT, check=True)
+            subprocess.run([str(exe)], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__": unittest.main()

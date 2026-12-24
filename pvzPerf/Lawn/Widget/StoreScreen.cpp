@@ -491,7 +491,7 @@ void StoreScreen::DrawItemIcon(Graphics* g, int theItemPosition, StoreItem theIt
     // 表外特例：三盆栽槽共体（盆栽图标走禅花园绘制，非静态贴图行）。
     else if (IsPottedPlant(theItemType))
     {
-        Lawn::zenGarden->DrawPottedPlantIcon(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, aPosX, aPosY, &mPottedPlantSpecs);
+        Lawn::zenGarden->DrawPottedPlantIcon(Effects::animations->mVisualTimeNs, g, aPosX, aPosY, &mPottedPlantSpecs);
     }
     else if (theItemType == STORE_ITEM_STINKY_THE_SNAIL)
     {
@@ -940,12 +940,12 @@ void StoreScreen::AddedToManager(WidgetManager* theWidgetManager)
 //0x48C3B0
 void StoreScreen::RemovedFromManager(WidgetManager* theWidgetManager)
 {
-    if (mApp->mBoard && mApp->mBoard->mPaused && mApp->mEffectSystem)
+    if (mApp->mBoard && mApp->mBoard->mPaused && Effects::animations)
     {
         // Only the Store consumes visual time while the board is paused.
         // Restore inactive background poses before exposing the board, even
         // when another modal keeps it paused after this Store is removed.
-        auto& holder = *mApp->mEffectSystem->mReanimationHolder;
+        auto& holder = *Effects::animations;
         holder.ForEachIndependent([&](unsigned, Reanimation& animation) {
             if (animation.mStartTimeNs + animation.mFrameAgeNs != holder.mVisualTimeNs)
                 animation.RebaseTime(holder.mVisualTimeNs);

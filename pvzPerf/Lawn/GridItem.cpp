@@ -49,9 +49,7 @@ GridItem::GridItem(Board& board, GridItemType type, int x, int y)
 void GridItem::ReleaseEffects(LawnApp& app)
 {
     Effects::ReleaseOwnedReanimation(mGridItemReanimID);
-    if (auto* particle = Effects::ParticleTryToGet(mGridItemParticleID))
-        particle->ParticleClusterDie();
-    mGridItemParticleID = PARTICLECLUSTERID_NULL;
+    Effects::RemoveParticle(mGridItemParticleID);
 }
 
 void GridItem::DrawChocolateHint(Graphics* g)
@@ -482,12 +480,7 @@ void GridItem::OpenPortal(Board& board)
         aPortalReanim->mOverlayMatrix.m12 = aYPos;
     }
 
-    TodParticleCluster* aPortalParticle = Effects::ParticleTryToGet(mGridItemParticleID);
-    if (aPortalParticle)
-    {
-        aPortalParticle->ParticleClusterDie();
-        mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
-    }
+    Effects::RemoveParticle(mGridItemParticleID);
 
     aPortalReanim->PlayReanim(ReanimActions::Portal::anim_appear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 12.0f);
     Lawn::PlayFoley(FoleyType::FOLEY_PORTAL);
@@ -503,12 +496,7 @@ void GridItem::ClosePortal(Board& board)
         aPortalReanim->PlayReanim(ReanimActions::Portal::anim_dissapear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 12.0f);
     }
 
-    TodParticleCluster* aPortalParticle = Effects::ParticleTryToGet(mGridItemParticleID);
-    if (aPortalParticle)
-    {
-        aPortalParticle->ParticleClusterDie();
-        mGridItemParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
-    }
+    Effects::RemoveParticle(mGridItemParticleID);
 
     mGridItemState = GridItemState::GRIDITEM_STATE_PORTAL_CLOSED;
 }
@@ -540,8 +528,8 @@ bool GridItem::UpdatePortal(Board& board)
             aYPos += 15.0f;
         }
 
-        TodParticleCluster* aParticle = Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aEffect, static_cast<std::int64_t>(board.mLevelTimeNs));
-        mGridItemParticleID = Effects::ParticleGetID(aParticle);
+        mGridItemParticleID = Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(),
+            aEffect, static_cast<std::int64_t>(board.mLevelTimeNs), 0, ParticleOwner::Board);
     }
     return false;
 }
@@ -583,6 +571,9 @@ void GridItem::UpdateScaryPot(Board& board)
 //0x44E5E0
 bool GridItem::Update(Board& board)
 {
+    if (mGridItemParticleID != PARTICLECLUSTERID_NULL && board.IsBattleClockRunning())
+        Effects::particles->UpdateOwned(mGridItemParticleID,
+            static_cast<std::int64_t>(board.mLevelTimeNs), Sexy::gUpdateIntervalNs);
     if (mGridItemType == GRIDITEM_CRATER)
     {
         if (Lawn::gameScene == SCENE_PLAYING)
@@ -598,7 +589,7 @@ bool GridItem::Update(Board& board)
     if (aGridItemReanim)
     {
         const auto nowNs = mGridItemType == GridItemType::GRIDITEM_STINKY
-            ? board.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs
+            ? Effects::animations->mVisualTimeNs
             : static_cast<std::int64_t>(board.mLevelTimeNs);
         if (aGridItemReanim->UpdateAt(nowNs, Sexy::gUpdateIntervalNs))
             return true;
@@ -661,7 +652,7 @@ bool GridItem::UpdateRake(Board& board)
             Zombie* aZombie = RakeFindZombie(board);
             if (aZombie)
             {
-                aZombie->TakeDamage(static_cast<std::int64_t>(board.mLevelTimeNs), board.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 1800, 0U);
+                aZombie->TakeDamage(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 1800, 0U);
                 Lawn::PlayFoley(FoleyType::FOLEY_BONK);
             }
         }

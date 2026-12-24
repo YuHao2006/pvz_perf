@@ -34,7 +34,7 @@ void LawnMower::Initialize(Board& board, int theRow)
     mMowerState = LawnMowerState::MOWER_READY;
     mVisible = true;
     mChompEndTimeNs = 0;
-    mRollingInStartTimeNs = gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+    mRollingInStartTimeNs = Effects::animations->mVisualTimeNs;
     mSquishEndTimeNs = 0;
     mLastPortalX = -1;
     mAltitude = 0;
@@ -102,7 +102,7 @@ void LawnMower::UpdatePool()
             Reanimation* aSplashReanim = Effects::NewReanimationPtr(
                 this->mPosX + 0.0f, this->mPosY + 25.0f,
                 BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
-                ReanimationType::REANIM_SPLASH, gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+                ReanimationType::REANIM_SPLASH, Effects::animations->mVisualTimeNs);
             aSplashReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aSplashReanim));
             aSplashReanim->mOverlayMatrix.m00 = 1.2f;
             aSplashReanim->mOverlayMatrix.m11 = 0.8f;
@@ -134,7 +134,7 @@ void LawnMower::UpdatePool()
             Reanimation* aSplashReanim = Effects::NewReanimationPtr(
                 this->mPosX + 0.0f, this->mPosY + 25.0f,
                 BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1),
-                ReanimationType::REANIM_SPLASH, gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+                ReanimationType::REANIM_SPLASH, Effects::animations->mVisualTimeNs);
             aSplashReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aSplashReanim));
             aSplashReanim->mOverlayMatrix.m00 = 1.2f;
             aSplashReanim->mOverlayMatrix.m11 = 0.8f;
@@ -195,12 +195,12 @@ void LawnMower::MowZombie(Zombie* theZombie)
             aMowerReanim->PlayReanim(ReanimActions::PoolCleaner::anim_landsuck, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 100ms, 35.0f);
         }
 
-        theZombie->DieWithLoot(static_cast<std::int64_t>(mBoard->mLevelTimeNs), gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+        theZombie->DieWithLoot(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     }
     else
     {
         Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
-        theZombie->MowDown(static_cast<std::int64_t>(mBoard->mLevelTimeNs), gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+        theZombie->MowDown(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
     }
 }
 
@@ -222,7 +222,7 @@ bool LawnMower::Update()
 
     if (mMowerState == LawnMowerState::MOWER_ROLLING_IN)
     {
-        const auto ageNs = ReanimClock::Subtract(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, mRollingInStartTimeNs);
+        const auto ageNs = ReanimClock::Subtract(Effects::animations->mVisualTimeNs, mRollingInStartTimeNs);
         mPosX = TodAnimateCurveNs(0, 1'000'000'000, ageNs, -160.0f, -21.0f, Curves::EaseInOut);
         if (ageNs >= 1'000'000'000)
         {
@@ -288,7 +288,7 @@ bool LawnMower::Update()
     }
     if (mMowerType == LawnMowerType::LAWNMOWER_LAWN && mBoard->mPlantRow[mRow] == PlantRowType::PLANTROW_POOL && mPosX > 50.0f)
     {
-        Reanimation* aSplashReanim = Effects::NewReanimationPtr(mPosX, mPosY + 25.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ReanimationType::REANIM_SPLASH, gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        Reanimation* aSplashReanim = Effects::NewReanimationPtr(mPosX, mPosY + 25.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ReanimationType::REANIM_SPLASH, Effects::animations->mVisualTimeNs);
         aSplashReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aSplashReanim));
         aSplashReanim->mOverlayMatrix.m00 = 1.2f;
         aSplashReanim->mOverlayMatrix.m11 = 0.8f;

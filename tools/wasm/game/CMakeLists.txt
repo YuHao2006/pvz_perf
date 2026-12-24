@@ -49,6 +49,7 @@ add_executable(pvz-perf ${SOURCES} ${WEB_SOURCES}
     "${FRAMEWORK}/effect/ScaleEffectSizing.cpp"
     "${FRAMEWORK}/platform/linux/LinuxApp.cpp" "${FRAMEWORK}/platform/linux/WindowGeometry.cpp"
     "${FRAMEWORK}/platform/linux/CalendarTime.cpp"
+    "${FRAMEWORK}/platform/SaveFileWriter.cpp"
     "${FRAMEWORK}/sound/BassMusicInterface.cpp"
     "${FRAMEWORK}/platform/web/stb_vorbis.c"
     "${PVZ_SPNG_SOURCE}/spng.c")

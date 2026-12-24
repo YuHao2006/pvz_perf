@@ -14,6 +14,7 @@
 #include "Lawn/System/Music.h"
 #include "Sexy.TodLib/Attachment.h"
 #include "Sexy.TodLib/Reanimator.h"
+#include "Sexy.TodLib/EffectPools.h"
 #include "Sexy.TodLib/TodParticle.h"
 #include "Lawn/System/TimeFields.h"
 #include "Lawn/System/LevelSaveFormat.h"
@@ -26,6 +27,10 @@
 #include <vector>
 
 #include "Lawn/System/SaveRecordMapping.h"
+
+// The standalone save projection fixture has no active visual clock.
+ReanimationHolder* Effects::animations = nullptr;
+
 // The standalone target links the wire codec without the game widget.
 Plant::MagnetPool BoardState::magnetItems;
 std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> BoardState::zomBossStates;
@@ -34,7 +39,6 @@ ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> BoardState::giftPlants;
 using namespace SaveRecordMapping;
 
 // The standalone wire fixture has no application singleton.
-LawnApp* gLawnApp = nullptr;
 GameObject::GameObject() = default;
 Plant::Plant() = default;
 Zombie::~Zombie() { ClearTypeState(); }
@@ -557,7 +561,7 @@ void CheckEpochClockProjection()
 
 void CheckMusicFloatSave()
 {
-    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 8);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 9);
     // Desktop recognizes historical v4 as an upgrade case, never as a corrupt
     // or current-format record. Android DFU is outside this header contract.
     {

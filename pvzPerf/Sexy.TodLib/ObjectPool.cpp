@@ -1,4 +1,7 @@
 #include "ObjectPool.h"
+#include "TodParticle.h"
+#include "Attachment.h"
+#ifndef PVZ_PARTICLE_POOL_ONLY
 #ifndef PVZ_GIFT_POOL_ONLY
 #include "Lawn/Board.h"
 #include "Reanimator.h"
@@ -7,6 +10,7 @@
 #include "Lawn/Plant.h"
 #include "Lawn/System/PlayerInfo.h"
 
+#endif
 #include <cassert>
 #include <bit>
 #include <memory>
@@ -148,8 +152,13 @@ std::uint16_t ObjectPool<T, Capacity>::AllocContiguous(unsigned count)
     unsigned constructed = 0;
     try
     {
-        for (; constructed < count; ++constructed)
-            std::construct_at(Address(first + constructed));
+        // Only trivial payloads have contiguous T storage. MagnetItem{} is
+        // entirely zero, so the five-slot batch can use a single zero fill.
+        if constexpr (std::is_trivial_v<T>)
+            std::uninitialized_value_construct_n(Address(first), count);
+        else
+            for (; constructed < count; ++constructed)
+                std::construct_at(Address(first + constructed));
     }
     catch (...)
     {
@@ -223,6 +232,17 @@ std::uint16_t ObjectPool<T, Capacity>::RestoreAt(unsigned index)
     return static_cast<SlotIndex>(index);
 }
 
+template class ObjectPool<TodParticleCluster, PARTICLE_CLUSTER_CAPACITY>;
+template std::uint16_t ParticleClusterPool::Alloc<>();
+template class ObjectPool<TodParticleEmitter, PARTICLE_EMITTER_CAPACITY>;
+template std::uint16_t ParticleEmitterPool::Alloc<>();
+template class ObjectPool<TodParticle, PARTICLE_POOL_CAPACITY>;
+template std::uint16_t ParticlePool::Alloc<>();
+
+#ifndef PVZ_PARTICLE_POOL_ONLY
+template class ObjectPool<AttachEffect, ATTACH_EFFECT_CAPACITY>;
+template std::uint16_t AttachmentPool::Alloc<>();
+
 static_assert(std::is_trivial_v<MagnetItem>);
 template class ObjectPool<MagnetItem, Plant::MagnetCapacity>;
 template std::uint16_t ObjectPool<MagnetItem, Plant::MagnetCapacity>::Alloc<>();
@@ -248,4 +268,6 @@ template std::uint16_t ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY>::Alloc(
 template class ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY>;
 template std::uint16_t ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY>::Alloc(Board&, int&);
 template std::uint16_t ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY>::Alloc<>();
+#endif
+
 #endif

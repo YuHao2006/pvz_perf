@@ -7,12 +7,6 @@
 
 using namespace Sexy;
 
-namespace Sexy
-{
-// 命名污染审计：仅本 TU 使用，声明自对应头文件下沉（内部链接）。
-static SexyApp* gSexyApp = NULL;
-}
-
 namespace
 {
 // Groups of 80-byte data
@@ -27,8 +21,6 @@ const char* BETA_ID_MARKER			= DYNAMIC_DATA_BLOCK + 80*3;
 
 SexyApp::SexyApp()
 {
-	gSexyApp = this;
-
 	mTimesPlayed = 0;
 	mTimesExecuted = 0;
 	mTimedOut = false;

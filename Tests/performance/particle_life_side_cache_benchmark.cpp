@@ -118,7 +118,7 @@ static bool UncachedRender(TodParticle* theParticle, ParticleRenderParams* thePa
 	theParams->mSpinPosition = theParticle->mSpinPosition;
 
 	// 交叉混合：把源粒子的渲染参数按比例混入（源→本粒子方向）
-	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->mParticles.DataArrayTryToGet(
+	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->FindParticle(
 		(unsigned int)theParticle->mCrossFadeParticleID);
 	if (theDepth < 32 && aCrossFadeParticle != nullptr &&
 		aCrossFadeParticle->mCrossFadeDurationNs > 0)
@@ -194,7 +194,7 @@ int main() {
         emitter->mScaleOverride=1;emitter->mColorOverride=Color::White;
         RefreshParticleLifeFraction(*emitter,SampleTimeNs);
         for(unsigned i=0;i<Count;++i) {
-            auto* p=holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAlloc(1));particles[i]=p;p->mParticleEmitter=emitter;
+            auto* p=&holder.mParticles[holder.mParticles.Alloc()];particles[i]=p;p->mParticleEmitter=emitter;
             p->mParticleDurationNs=900'000'000+i*10'003;p->mBirthTimeNs=-static_cast<long long>(i*3'017);
             p->mPosition={float(i%29),float(i%17)};p->mSpinPosition=float(i%11)*.01f;
             RefreshParticleLifeFraction(*p,SampleTimeNs);
@@ -225,7 +225,7 @@ int main() {
                     double(end.QuadPart-begin.QuadPart)*1e9/frequency.QuadPart/queries,sum);
             }
         }
-        for(auto* p:particles)holder.mParticles.DataArrayFree(holder.mParticles.DataArrayGetID(p));
+        for(auto* p:particles)holder.mParticles.Free(holder.mParticles.IndexOf(p));
         holder.FreeParticleCluster(system);
         return 0;
     }catch(const std::exception& error){std::fprintf(stderr,"FAIL: %s\n",error.what());return 1;}

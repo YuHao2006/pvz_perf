@@ -58,9 +58,8 @@ constexpr unsigned ZOMBOSS_CAPACITY = 1;
 // 满盘理论上限 = 9x6x4 层 = 216（PLANT_CELL_COUNT 定义在后，此处用层常量 4）
 static_assert(PLANT_POOL_CAPACITY >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y * 4,
     "植物池容量须不小于满盘理论上限");
-// 僵尸池容量（2026-10-04 收编 Board.cpp DataArrayInitialize 字面量，原值
-// 1024）：dat64 整池镜像语义不动；行段桶表尺寸随之（改版扩容单点改）。
-constexpr int ZOMBIE_POOL_CAPACITY = 1024;
+// Includes preview zombies and retired slots awaiting the next cleanup.
+constexpr int ZOMBIE_POOL_CAPACITY = 256;
 constexpr unsigned PROJECTILE_POOL_CAPACITY = 1024;
 constexpr unsigned PICKUP_POOL_CAPACITY = 1024;
 constexpr unsigned LAWNMOWER_POOL_CAPACITY = 32;
@@ -579,11 +578,8 @@ public:
 	void							UpdateToolTip();
 	Plant*							GetTopPlantAt(int theGridX, int theGridY, PlantPriority thePriority);
 	void							GetPlantsOnLawn(int theGridX, int theGridY, PlantsOnLawn* thePlantOnLawn);
-	// 植物格桶（2026-10-03 用户方案）：层特化 0=底座(花盆/荷叶) 1=普通
-	// 2=南瓜壳 3=飞行(咖啡豆)。sizeof(Board) 受 DAT64 镜像硬校验不可加
-	// 成员（见上方注释），桶体在 Board.cpp 函数域 static（条目3/4 缓存
-	// 先例）；单 Board 存活期约定下安全。派生索引不进存档，装载/重开后
-	// RebuildPlantCellBucket() 重建。
+	// 植物格桶按底座、普通、南瓜壳、飞行分层。Board.cpp 中的 PlantIndex
+	// 仅服务当前关卡，构造和读档时从植物池重建。
 	static constexpr bool PlantFitsColumns(int col, SeedType seed)
 	{
 		return static_cast<unsigned>(col) < MAX_GRID_SIZE_X - (seed == SEED_COBCANNON ? 1 : 0);

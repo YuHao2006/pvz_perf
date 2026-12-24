@@ -39,9 +39,13 @@ static void SMemR(void*& _Src, void* _Dst, size_t _Size);
 }
 
 bool Sexy::gDebug = false;
-static Sexy::MTRand gMTRand;
 namespace Sexy
 {
+	namespace
+	{
+		MTRand gameRandom;
+	}
+
 	std::string gAppDataFolder = "";
 }
 
@@ -56,27 +60,27 @@ Sexy::NativeThreadId Sexy::CurrentNativeThreadIdentity() noexcept
 
 int Sexy::Rand()
 {
-	return gMTRand.Next();
+	return gameRandom.Next();
 }
 
 int Sexy::Rand(int range)
 {
-	return gMTRand.Next(static_cast<unsigned int>(range));
+	return gameRandom.Next(static_cast<unsigned int>(range));
 }
 
 float Sexy::Rand(float range)
 {
-	return gMTRand.Next(range);
+	return gameRandom.Next(range);
 }
 
 void Sexy::SRand(unsigned int theSeed)
 {
-	gMTRand.SRand(theSeed);
+	gameRandom.SRand(theSeed);
 }
 
 void Sexy::GetRandState(unsigned int* theState, int& theIndex)
 {
-	gMTRand.GetState(theState, theIndex);
+	gameRandom.GetState(theState, theIndex);
 }
 
 bool Sexy::CheckFor98Mill()

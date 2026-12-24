@@ -1620,10 +1620,12 @@ enum AttachmentID      : unsigned int { ATTACHMENTID_NULL = ~0u };
 enum PickupID            : unsigned int { PICKUPID_NULL = 0xffffffffu };
 enum ParticleID        : unsigned int { PARTICLEID_NULL = ~0u };
 enum ParticleEmitterID : unsigned int { PARTICLEEMITTERID_NULL };
-enum ParticleClusterID  : unsigned int { PARTICLECLUSTERID_NULL };
+enum ParticleClusterID  : unsigned int { PARTICLECLUSTERID_NULL = 0xFFFFFFFFu };
 enum PlantID           : unsigned int { PLANTID_NULL };
 enum ReanimationID     : unsigned int { REANIMATIONID_NULL = ~0u, REANIMATIONID_INVALID = REANIMATIONID_NULL };
 
 // Cutscenes advance their own particles while the board still draws them.
-enum class ParticleOwner { Scene, Object, Cutscene };
+// Scene updates and draws globally. Object draws with its parent.
+// Cutscene and Board use the global draw passes but advance on the owner's clock.
+enum class ParticleOwner { Scene, Object, Cutscene, Board };
 enum ZombieID          : unsigned int { ZOMBIEID_NULL };

@@ -39,6 +39,37 @@ vertex MetalGameVaryings pvz_game_vertex(
     return result;
 }
 
+// Scalar fields keep a four-byte alignment when mixed with raw quads.
+struct RectangleRecord {
+    float position[4];
+    float scale[2];
+    uint tint, flags;
+    float axes[4];
+    float bounds[4];
+};
+static_assert(sizeof(RectangleRecord) == 64, "Rectangle stride");
+
+vertex MetalGameVaryings pvz_rectangle_vertex(
+    uint id [[vertex_id]], uint instance [[instance_id]],
+    const device RectangleRecord* data [[buffer(0)]],
+    constant MetalSceneConstants& scene [[buffer(1)]])
+{
+    const device RectangleRecord& r = data[instance];
+    uint alt = ((id & 1u) << 1u) + 1u - (id >> 1u);
+    uint corner = (r.flags & 0x01000000u) != 0u ? alt : id;
+    uint2 side = uint2(corner >> 1u, corner & 1u);
+    float2 angle = float2(r.position[2], r.position[3]) * 0.017453292f;
+    float2 s = sin(angle), c = cos(angle);
+    float2 delta = float2(side) * float2(r.scale[0], r.scale[1]);
+    float2 point = float2(c.x, s.x) * delta.x + float2(-s.y, c.y) * delta.y;
+    float2 pos = float2(r.axes[0], r.axes[2]) * point.x + float2(r.axes[1], r.axes[3]) * point.y
+        + float2(r.position[0], r.position[1]);
+    float4 color = float4((uint4(r.tint) >> uint4(16, 8, 0, 24)) & 255u) / 255.0f;
+    float2 uv = float2(r.bounds[side.x * 2u], r.bounds[side.y * 2u + 1u]);
+    float2 ndc = pos / float2(scene.sceneWidth, scene.sceneHeight) * 2.0f - 1.0f;
+    return {float4(ndc.x, -ndc.y, 0.0f, 1.0f), color, uv, r.flags & 0xfe000fffu, 1u};
+}
+
 vertex MetalGameVaryings pvz_pool_vertex(
     unsigned int id [[vertex_id]],
     const device MetalPoolVertex* vertices [[buffer(0)]],

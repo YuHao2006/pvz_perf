@@ -683,7 +683,7 @@ void RectangleInstances(Sexy::VulkanRenderer& renderer) {
     GpuRectangle rotated;
     rotated.pose = {32, 26, 90, 90, 2, 3};
     rotated.tint = 0xff804020;
-    rotated.texture = GpuRectangle::Sampling(0, true);
+    rotated.texture = GpuRectangle::AlternateDiagonal;
     rotated.xx = 0;
     rotated.xy = 2;
     rotated.yx = -1;
@@ -697,19 +697,39 @@ void RectangleInstances(Sexy::VulkanRenderer& renderer) {
     GpuRectangle adjacent;
     adjacent.pose.x = 52;
     adjacent.pose.y = 20;
-    adjacent.region = {0.5f, 0, 1, 0.5f, 12, 12};
+    adjacent.region = {0.75f, 0.25f, 1, 0.25f, 12, 12};
     renderer.SubmitRectangle(adjacent, texture, VulkanBlend::Opaque, &clip);
+    GpuRectangle wide;
+    wide.pose = {72.25f, 42, 0, 0, 1.f / 512, 1};
+    wide.left = -128.25f;
+    wide.top = -2;
+    wide.region = {0, 0, 1, 1, 8192, 8};
+    wide.tint = 0xff336699;
+    renderer.SubmitRectangle(wide, renderer.whiteTexture, VulkanBlend::Opaque, nullptr);
+    auto half = wide;
+    half.pose = {100.5f, 42.5f};
+    half.left = -1.5f;
+    half.top = 0.5f;
+    half.region.mWidth = 8;
+    renderer.SubmitRectangle(half, renderer.whiteTexture, VulkanBlend::Opaque, nullptr);
     renderer.EndSceneAndPresent();
     const auto pixels = renderer.ReadScenePixels();
     renderer.DestroyTexture(texture);
     Pixel(pixels, 28, 21, 0xff000000);
     Pixel(pixels, 29, 21, 0xff800000);
-    Pixel(pixels, 39, 21, 0xff004000);
+    Pixel(pixels, 40, 21, 0xff004000);
+    Pixel(pixels, 39, 21, 0xff083c00, 1);
     Pixel(pixels, 29, 29, 0xff000020);
     Pixel(pixels, 43, 31, 0xff804020);
     Pixel(pixels, 44, 31, 0xff000000);
     Pixel(pixels, 60, 30, 0xff00ff00);
     Pixel(pixels, 61, 30, 0xff000000);
+    Pixel(pixels, 72, 40, 0xff336699);
+    Pixel(pixels, 87, 47, 0xff336699);
+    Pixel(pixels, 88, 47, 0xff000000);
+    Pixel(pixels, 99, 43, 0xff336699);
+    Pixel(pixels, 106, 50, 0xff336699);
+    Pixel(pixels, 107, 50, 0xff000000);
     std::cout << "PASS rectangle instances: stride, parent axes, crop, tint, UV and clip\n";
 }
 #endif
@@ -850,14 +870,14 @@ void Run() {
     // allocating storage, corrupting earlier geometry, or submitting a partial draw.
     Require(renderer.BeginScene(), "Cannot start fixed-capacity scene");
     const auto submitQuad = [&](auto vertices) {
-        SubmitImage(renderer,vertices,white,false,false,VulkanBlend::Opaque);
+        SubmitImage(renderer,vertices,white,true,false,VulkanBlend::Opaque);
     };
     submitQuad(Quad(402,400,1,1,1,0,0));
     const auto fixedBufferCount = renderer.GetResourceCounts().vertexBuffers;
     const auto tinyQuad = Quad(400,400,1,1,1,1,0);
-    for (int i=0;i<16379;++i) submitQuad(tinyQuad);
+    for (int i=0;i<16378;++i) submitQuad(tinyQuad);
     submitQuad(Quad(403,400,1,1,0,1,0));
-    // A raw quad costs two compact instances. The legacy path reserves room for presentation.
+    // A 160-byte raw quad occupies three compact instance slots. The legacy path reserves room for presentation.
     auto rawQuad = tinyQuad;
     rawQuad[3].x -= 0.25f;
     submitQuad(rawQuad);

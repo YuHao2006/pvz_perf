@@ -1,3 +1,4 @@
+#include "ActorVisuals.h"
 #include "Sexy.TodLib/generated/ReanimSprites.h"
 #include <chrono>
 #include <bit>
@@ -200,65 +201,45 @@ void Plant::ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
     }
 }
 
+void ActorVisuals::AttachPeaHeads(LawnApp& app, Reanimation& body, SeedType seed, BoardDrawPlacement placement,
+                                  std::int64_t now, ReanimationID* heads)
+{
+    body.ApplyRate(RandRangeFloat(15.0f, 20.0f));
+    const auto attach = [&](ReanimAction action, int track) {
+        auto* head = Effects::NewReanimationPtr(0, 0, placement, body.mReanimationType, now);
+        head->ChangeLoopType(REANIM_LOOP);
+        head->ApplyRate(body.mAnimRate);
+        head->SetFramesForLayer(action);
+        const auto id = Effects::ReanimationGetID(head);
+        if (track < 0)
+            head->mReanimationHolder->InsertIndependent(id);
+        else if (!head->AttachToAnotherReanimation(&body, track))
+            return REANIMATIONID_NULL;
+        return id;
+    };
+    if (seed == SEED_THREEPEATER)
+    {
+        heads[0] = attach(ReanimActions::ThreePeater::anim_head_idle1, ReanimTracks::ThreePeater::anim_head1);
+        heads[1] = attach(ReanimActions::ThreePeater::anim_head_idle2, ReanimTracks::ThreePeater::anim_head2);
+        heads[2] = attach(ReanimActions::ThreePeater::anim_head_idle3, ReanimTracks::ThreePeater::anim_head3);
+    }
+    else if (seed == SEED_SPLITPEA)
+    {
+        heads[0] = attach(ReanimActions::SplitPea::anim_head_idle, ReanimTracks::SplitPea::anim_idle);
+        heads[1] = attach(ReanimActions::SplitPea::anim_splitpea_idle, ReanimTracks::SplitPea::anim_idle);
+    }
+    else
+    {
+        const auto track = body.TrackExists(ReanimTrackId::anim_stem) ? ReanimTrackId::anim_stem : ReanimTrackId::anim_idle;
+        heads[0] = attach(ReanimActions::Plant::anim_head_idle(body.mReanimationType),
+                          body.TrackExists(track) ? body.FindTrackIndex(track) : -1);
+    }
+}
+
 //0x45DB60
 // GOTY @Patoke: 0x461483
 void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, MagnetPool* magnetPool)
 {
-    struct PlantInitLocals
-    {
-    Reanimation* mBodyReanim;
-    ReanimationType mReanimationType;
-    };
-
-    static constexpr auto PlantInitPeashooter = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    if (lc.mBodyReanim)
-    {
-    lc.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
-    Reanimation* aHeadReanim = Effects::NewReanimationPtr(0.0f, 0.0f, p.DrawPlacement().Shifted(2), lc.mReanimationType, animationNowNs);
-    aHeadReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    aHeadReanim->ApplyRate(lc.mBodyReanim->mAnimRate);
-    aHeadReanim->SetFramesForLayer(ReanimActions::Plant::anim_head_idle(aHeadReanim->mReanimationType));
-    p.mHeads.ids[0] = Effects::ReanimationGetID(aHeadReanim);
-
-    const auto track = lc.mBodyReanim->TrackExists(ReanimTrackId::anim_stem)
-        ? ReanimTrackId::anim_stem : ReanimTrackId::anim_idle;
-    if (!lc.mBodyReanim->TrackExists(track))
-        aHeadReanim->mReanimationHolder->InsertIndependent(p.mHeads.ids[0]);
-    else if (!aHeadReanim->AttachToAnotherReanimation(lc.mBodyReanim, track, 1))
-        p.mHeads.ids[0] = REANIMATIONID_NULL;
-    }
-    };
-
-    static constexpr auto PlantInitCherrybomb = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    TOD_ASSERT(lc.mBodyReanim);
-
-    if (p.IsInPlay())
-    {
-    p.mSpecialEndTimeNs = ReanimClock::Add(ownerNowNs, (100) * 10'000'000LL);
-
-    lc.mBodyReanim->SetFramesForLayer(ReanimActions::Plant::anim_explode(lc.mBodyReanim->mReanimationType));
-    lc.mBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-
-    Lawn::PlayFoley(FoleyType::FOLEY_REVERSE_EXPLOSION);
-    }
-    };
-
-    static constexpr auto PlantInitPuffshroom = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-    if (p.IsInPlay())
-    {
-    { p.mX += (Sexy::Rand(10) - 5); }
-    p.mY += (Sexy::Rand(6) - 3);
-    }
-    };
-
-    static constexpr auto PlantInitDefault = [](std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant& p, PlantInitLocals& lc)
-    {
-
-    };
-
     mPlantCol = theGridX;
     mRow = theGridY;
     if (mBoard)
@@ -348,7 +329,6 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     }
     mNextLaunchTimeNs = PlantLaunchClock::Add(aLaunchStartNs, aInitialLaunchDelay);
 
-    PlantInitLocals aInitLocals{aBodyReanim, aPlantDef.mReanimationType};
     const unsigned aSeedIndex = static_cast<unsigned>(theSeedType);
     if (aSeedIndex < static_cast<unsigned>(SeedType::NUM_SEED_TYPES))
     {
@@ -359,11 +339,20 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
         case SeedType::SEED_REPEATER:
         case SeedType::SEED_GATLINGPEA:
         case SeedType::SEED_LEFTPEATER:
-            PlantInitPeashooter(ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
+        case SeedType::SEED_THREEPEATER:
+        case SeedType::SEED_SPLITPEA:
+            if (aBodyReanim)
+                ActorVisuals::AttachPeaHeads(*gLawnApp, *aBodyReanim, mSeedType, DrawPlacement().Shifted(2), animationNowNs, mHeads.ids);
             break;
         case SeedType::SEED_CHERRYBOMB:
         case SeedType::SEED_JALAPENO:
-            PlantInitCherrybomb(ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
+            if (IsInPlay())
+            {
+                mSpecialEndTimeNs = ReanimClock::Add(ownerNowNs, Sexy::TicksToNs(100));
+                aBodyReanim->SetFramesForLayer(ReanimActions::Plant::anim_explode(aBodyReanim->mReanimationType));
+                aBodyReanim->ChangeLoopType(REANIM_PLAY_ONCE_AND_HOLD);
+                Lawn::PlayFoley(FOLEY_REVERSE_EXPLOSION);
+            }
             break;
         case SeedType::SEED_WALLNUT:
         case SeedType::SEED_GIANT_WALLNUT: {
@@ -372,18 +361,18 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
             break;
         }
         case SeedType::SEED_POTATOMINE: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
+            TOD_ASSERT(aBodyReanim);
 
-            aInitLocals.mBodyReanim->ApplyRate(12.0f);
+            aBodyReanim->ApplyRate(12.0f);
 
             if (this->IsInPlay())
             {
-                aInitLocals.mBodyReanim->ApplyLook(ReanimLook::MineBody);
+                aBodyReanim->ApplyLook(ReanimLook::MineBody);
                 this->mStateCountdown.Arm(ownerNowNs, 1500);
             }
             else
             {
-                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimActions::PotatoMine::anim_armed);
+                aBodyReanim->SetFramesForLayer(ReanimActions::PotatoMine::anim_armed);
                 this->mState = PlantState::STATE_POTATO_ARMED;
             }
             break;
@@ -394,12 +383,16 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
             break;
         case SeedType::SEED_PUFFSHROOM:
         case SeedType::SEED_SEASHROOM:
-            PlantInitPuffshroom(ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
+            if (IsInPlay())
+            {
+                mX += Sexy::Rand(10) - 5;
+                mY += Sexy::Rand(6) - 3;
+            }
             break;
         case SeedType::SEED_SUNSHROOM: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
+            TOD_ASSERT(aBodyReanim);
 
-            aInitLocals.mBodyReanim->mFrameBasePose = 6;
+            aBodyReanim->mFrameBasePose = 6;
 
             if (this->IsInPlay())
             {
@@ -409,21 +402,21 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
                 this->mY += (Sexy::Rand(10) - 5);
             }
             else if (this->mIsAsleep)
-                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimActions::SunShroom::anim_bigsleep);
+                aBodyReanim->SetFramesForLayer(ReanimActions::SunShroom::anim_bigsleep);
             else
-                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimActions::SunShroom::anim_bigidle);
+                aBodyReanim->SetFramesForLayer(ReanimActions::SunShroom::anim_bigidle);
 
             this->mState = PlantState::STATE_SUNSHROOM_SMALL;
             this->mStateCountdown.Arm(ownerNowNs, 12000);
             break;
         }
         case SeedType::SEED_GRAVEBUSTER: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
+            TOD_ASSERT(aBodyReanim);
 
             if (this->IsInPlay())
             {
-                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimActions::Gravebuster::anim_land);
-                aInitLocals.mBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
+                aBodyReanim->SetFramesForLayer(ReanimActions::Gravebuster::anim_land);
+                aBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 
                 this->mState = PlantState::STATE_GRAVEBUSTER_LANDING;
                 Lawn::PlayFoley(FoleyType::FOLEY_GRAVEBUSTERCHOMP);
@@ -438,46 +431,11 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
             }
             break;
         }
-        case SeedType::SEED_THREEPEATER: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
-
-            aInitLocals.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
-            Reanimation* aHeadReanim1 =
-                Effects::NewReanimationPtr(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
-            aHeadReanim1->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-            aHeadReanim1->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
-            aHeadReanim1->SetFramesForLayer(ReanimActions::ThreePeater::anim_head_idle1);
-            if (aHeadReanim1->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::ThreePeater::anim_head1, 1))
-                this->mHeads.ids[0] = Effects::ReanimationGetID(aHeadReanim1);
-            else
-                this->mHeads.ids[0] = REANIMATIONID_NULL;
-
-            Reanimation* aHeadReanim2 =
-                Effects::NewReanimationPtr(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
-            aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-            aHeadReanim2->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
-            aHeadReanim2->SetFramesForLayer(ReanimActions::ThreePeater::anim_head_idle2);
-            if (aHeadReanim2->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::ThreePeater::anim_head2, 1))
-                this->mHeads.ids[1] = Effects::ReanimationGetID(aHeadReanim2);
-            else
-                this->mHeads.ids[1] = REANIMATIONID_NULL;
-
-            Reanimation* aHeadReanim3 =
-                Effects::NewReanimationPtr(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
-            aHeadReanim3->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-            aHeadReanim3->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
-            aHeadReanim3->SetFramesForLayer(ReanimActions::ThreePeater::anim_head_idle3);
-            if (aHeadReanim3->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::ThreePeater::anim_head3, 1))
-                this->mHeads.ids[2] = Effects::ReanimationGetID(aHeadReanim3);
-            else
-                this->mHeads.ids[2] = REANIMATIONID_NULL;
-            break;
-        }
         case SeedType::SEED_TANGLEKELP:
         case SeedType::SEED_MAGNETSHROOM:
         case SeedType::SEED_GOLD_MAGNET: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
-            aInitLocals.mBodyReanim->SetTruncateDisappearingFramesAll(false);
+            TOD_ASSERT(aBodyReanim);
+            aBodyReanim->SetTruncateDisappearingFramesAll(false);
             break;
         }
         case SeedType::SEED_TORCHWOOD:
@@ -512,47 +470,22 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
 
             if (this->IsInPlay())
             {
-                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimActions::Blover::anim_blow);
-                aInitLocals.mBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-                aInitLocals.mBodyReanim->ApplyRate(20.0f);
+                aBodyReanim->SetFramesForLayer(ReanimActions::Blover::anim_blow);
+                aBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
+                aBodyReanim->ApplyRate(20.0f);
             }
             else
             {
-                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimActions::Common::anim_idle(aPlantDef.mReanimationType));
-                aInitLocals.mBodyReanim->ApplyRate(10.0f);
+                aBodyReanim->SetFramesForLayer(ReanimActions::Common::anim_idle(aPlantDef.mReanimationType));
+                aBodyReanim->ApplyRate(10.0f);
             }
-            break;
-        }
-        case SeedType::SEED_SPLITPEA: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
-
-            aInitLocals.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
-            Reanimation* aHeadReanim1 =
-                Effects::NewReanimationPtr(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
-            aHeadReanim1->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-            aHeadReanim1->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
-            aHeadReanim1->SetFramesForLayer(ReanimActions::SplitPea::anim_head_idle);
-            if (aHeadReanim1->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::SplitPea::anim_idle))
-                this->mHeads.ids[0] = Effects::ReanimationGetID(aHeadReanim1);
-            else
-                this->mHeads.ids[0] = REANIMATIONID_NULL;
-
-            Reanimation* aHeadReanim2 =
-                Effects::NewReanimationPtr(0.0f, 0.0f, this->DrawPlacement().Shifted(2), aInitLocals.mReanimationType, animationNowNs);
-            aHeadReanim2->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-            aHeadReanim2->ApplyRate(aInitLocals.mBodyReanim->mAnimRate);
-            aHeadReanim2->SetFramesForLayer(ReanimActions::SplitPea::anim_splitpea_idle);
-            if (aHeadReanim2->AttachToAnotherReanimation(aInitLocals.mBodyReanim, ReanimTracks::SplitPea::anim_idle))
-                this->mHeads.ids[1] = Effects::ReanimationGetID(aHeadReanim2);
-            else
-                this->mHeads.ids[1] = REANIMATIONID_NULL;
             break;
         }
         case SeedType::SEED_PUMPKINSHELL: {
             this->mPlantHealth = 4000;
             this->mWidth = 120;
 
-            TOD_ASSERT(aInitLocals.mBodyReanim);
+            TOD_ASSERT(aBodyReanim);
             break;
         }
         case SeedType::SEED_FLOWERPOT: {
@@ -564,27 +497,27 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
             break;
         }
         case SeedType::SEED_KERNELPULT: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
-            aInitLocals.mBodyReanim->ApplyLook(ReanimLook::Kernel);
+            TOD_ASSERT(aBodyReanim);
+            aBodyReanim->ApplyLook(ReanimLook::Kernel);
             break;
         }
         case SeedType::SEED_INSTANT_COFFEE:
             this->mSpecialEndTimeNs = ReanimClock::Add(ownerNowNs, (100) * 10'000'000LL);
             break;
         case SeedType::SEED_GARLIC: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
+            TOD_ASSERT(aBodyReanim);
             this->mPlantHealth = 400;
-            aInitLocals.mBodyReanim->SetTruncateDisappearingFramesAll(false);
+            aBodyReanim->SetTruncateDisappearingFramesAll(false);
             break;
         }
         case SeedType::SEED_MARIGOLD: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
-            aInitLocals.mBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
+            TOD_ASSERT(aBodyReanim);
+            aBodyReanim->ApplyRate(RandRangeFloat(15.0f, 20.0f));
             break;
         }
         case SeedType::SEED_SPIKEROCK: {
             this->mPlantHealth = 450;
-            TOD_ASSERT(aInitLocals.mBodyReanim);
+            TOD_ASSERT(aBodyReanim);
             break;
         }
         case SeedType::SEED_COBCANNON: {
@@ -593,25 +526,24 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
                 this->mState = PlantState::STATE_COBCANNON_ARMING;
                 this->mStateCountdown.Arm(ownerNowNs, 500);
 
-                TOD_ASSERT(aInitLocals.mBodyReanim);
-                aInitLocals.mBodyReanim->SetFramesForLayer(ReanimActions::CobCannon::anim_unarmed_idle);
+                TOD_ASSERT(aBodyReanim);
+                aBodyReanim->SetFramesForLayer(ReanimActions::CobCannon::anim_unarmed_idle);
             }
             break;
         }
         case SeedType::SEED_IMITATER: {
-            TOD_ASSERT(aInitLocals.mBodyReanim);
-            aInitLocals.mBodyReanim->ApplyRate(RandRangeFloat(25.0f, 30.0f));
+            TOD_ASSERT(aBodyReanim);
+            aBodyReanim->ApplyRate(RandRangeFloat(25.0f, 30.0f));
             this->mStateCountdown.Arm(ownerNowNs, 200);
             break;
         }
         case SeedType::SEED_EXPLODE_O_NUT: {
             this->mPlantHealth = 4000;
             this->mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Sexy::Rand(1000)) * 10'000'000LL);
-            aInitLocals.mBodyReanim->mColorOverride = Color(255, 64, 64);
+            aBodyReanim->mColorOverride = Color(255, 64, 64);
             break;
         }
         default:
-            PlantInitDefault(ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
             break;
         }
     }
@@ -891,17 +823,11 @@ void Plant::DoRowAreaDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
 }
 
 //0x45EEA0
-TodParticleCluster* Plant::AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement, ParticleEffect theEffect)
+ParticleClusterID Plant::AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement, ParticleEffect theEffect)
 {
-    TodParticleCluster* aParticle = Effects::ParticleTryToGet(mParticleID);
-    if (aParticle)
-        aParticle->ParticleClusterDie();
-
-    TodParticleCluster* aNewParticle = Effects::AddTodParticle(thePosX, thePosY, thePlacement, theEffect, ownerNowNs);
-    if (aNewParticle)
-        mParticleID = Effects::ParticleGetID(aNewParticle);
-
-    return aNewParticle;
+    Effects::RemoveParticle(mParticleID);
+    mParticleID = Effects::AddTodParticle(thePosX, thePosY, thePlacement, theEffect, ownerNowNs, 0, ParticleOwner::Board);
+    return mParticleID;
 }
 
 static bool UsesLobbedAim(SeedType seed)
@@ -1670,7 +1596,7 @@ void Plant::UpdatePotato(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
             aLightReanim->ApplyLook(ReanimLook::MineLight);
             aLightReanim->Tracks()[ReanimTracks::PotatoMine::anim_glow].mTruncateDisappearingFrames = false;
             mPotatoLight = Effects::ReanimationGetID(aLightReanim);
-            if (!aLightReanim->AttachToAnotherReanimation(aBodyReanim, ReanimTracks::PotatoMine::anim_light, 1))
+            if (!aLightReanim->AttachToAnotherReanimation(aBodyReanim, ReanimTracks::PotatoMine::anim_light))
                 mPotatoLight = REANIMATIONID_NULL;
 
             mState = PlantState::STATE_POTATO_ARMED;
@@ -2067,7 +1993,7 @@ void Plant::UpdateSquash(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
             {
                 if (mBoard->IsPoolSquare(aTargetCol, mRow))
                 {
-                    gLawnApp->mEffectSystem->mReanimationHolder->InsertIndependent(
+                    Effects::animations->InsertIndependent(
                         Effects::NewReanimation((mX) - 11, (mY) + 20, DrawPlacement().Shifted(1), ReanimationType::REANIM_SPLASH, visualNowNs));
                     Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
                     gLawnApp->PlaySample(SOUND_ZOMBIESPLASH);
@@ -3607,6 +3533,8 @@ void Plant::UpdateReanim(std::int64_t ownerNowNs, std::int64_t animationNowNs, c
 //0x463E40
 void Plant::Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t theLevelDeltaNs, const PlantHighlight* highlight)
 {
+    if (mParticleID != PARTICLECLUSTERID_NULL)
+        Effects::particles->UpdateOwned(mParticleID, ownerNowNs, theLevelDeltaNs);
     mLaunchClockActive = false;
     const auto scene = Lawn::gameScene;
     const bool doUpdate = scene == GameScenes::SCENE_PLAYING ||
@@ -3616,7 +3544,7 @@ void Plant::Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64
 
     for (const auto id : {mBodyReanimID, HeadID(0), HeadID(1), HeadID(2),
         mBlinkReanimID, LightID(), mSleepingReanimID})
-        gLawnApp->mEffectSystem->mReanimationHolder->PrepareTimeAt(id, animationNowNs);
+        Effects::animations->PrepareTimeAt(id, animationNowNs);
     if (mShootingEndTimeNs != 0 && (!doUpdate || mIsAsleep || mSquished ||
         mOnBungeeState != PlantOnBungeeState::NOT_ON_BUNGEE || NotOnGround()))
         mShootingEndTimeNs = ReanimClock::Add(mShootingEndTimeNs, static_cast<std::int64_t>(theLevelDeltaNs));
@@ -3664,15 +3592,15 @@ bool Plant::NotOnGround()
 }
 
 //0x463F30
-Reanimation* Plant::AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animationNowNs, Reanimation* theReanimBody)
+Reanimation* ActorVisuals::AttachBlink(LawnApp& app, SeedType seed, std::int64_t animationNowNs,
+                                        Reanimation* theReanimBody, const ReanimationID* splitHeads)
 {
-    const PlantDefinition& aPlantDef = GetPlantDefinition(mSeedType);
-    LawnApp* aApp = (LawnApp*)gSexyAppBase;
+    const auto& aPlantDef = GetPlantDefinition(seed);
     Reanimation* aAnimToAttach = theReanimBody;
     ReanimAction blinkAction = ReanimActions::Blink::anim_blink(theReanimBody->mReanimationType);
     ReanimTrackId aTrackToAttach = ReanimTrackId::None;
 
-    switch (mSeedType)
+    switch (seed)
     {
     case SeedType::SEED_PEASHOOTER:
     case SeedType::SEED_SNOWPEA:
@@ -3737,13 +3665,13 @@ Reanimation* Plant::AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animat
         {
             blinkAction = ReanimActions::Blink::anim_blink(theReanimBody->mReanimationType);
             aTrackToAttach = ReanimTrackId::anim_face;
-            aAnimToAttach = Effects::ReanimationTryToGet(HeadID(0));
+            aAnimToAttach = Effects::ReanimationTryToGet(splitHeads[0]);
         }
         else
         {
             blinkAction = ReanimActions::Blink::anim_blink2(theReanimBody->mReanimationType);
             aTrackToAttach = ReanimTrackId::anim_face2;
-            aAnimToAttach = Effects::ReanimationTryToGet(HeadID(1));
+            aAnimToAttach = Effects::ReanimationTryToGet(splitHeads[1]);
         }
         break;
     }
@@ -3773,6 +3701,11 @@ Reanimation* Plant::AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animat
     if (!blinkAction.Valid())
         return nullptr;
 
+    // A demo normally advances heads through the root. A new blink must
+    // inherit the head's current visual time, even before that traversal.
+    if (aAnimToAttach != theReanimBody)
+        aAnimToAttach->PrepareTimeAt(animationNowNs);
+
     Reanimation* aBlinkReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), aPlantDef.mReanimationType, animationNowNs);
     aBlinkReanim->SetFramesForLayer(blinkAction);
     aBlinkReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD);
@@ -3781,17 +3714,17 @@ Reanimation* Plant::AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animat
 
     if (aTrackToAttach != ReanimTrackId::None && aAnimToAttach->TrackExists(aTrackToAttach))
     {
-        if (!aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, aTrackToAttach, 1))
+        if (!aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, aTrackToAttach))
             return nullptr;
     }
     else if (aAnimToAttach->TrackExists(ReanimTrackId::anim_face))
     {
-        if (!aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_face, 1))
+        if (!aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_face))
             return nullptr;
     }
     else if (aAnimToAttach->TrackExists(ReanimTrackId::anim_idle))
     {
-        if (!aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_idle, 1))
+        if (!aBlinkReanim->AttachToAnotherReanimation(aAnimToAttach, ReanimTrackId::anim_idle))
             return nullptr;
     }
     else
@@ -3835,7 +3768,8 @@ void Plant::DoBlink(std::int64_t ownerNowNs, std::int64_t animationNowNs)
         mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Rand(1000)) * 10'000'000LL);
     }
 
-    Reanimation* aBlinkReanim = AttachBlinkAnim(ownerNowNs, animationNowNs, aBodyReanim);
+    Reanimation* aBlinkReanim = ActorVisuals::AttachBlink(*gLawnApp, mSeedType, animationNowNs, aBodyReanim,
+        mSeedType == SEED_SPLITPEA ? mHeads.ids : nullptr);
     if (aBlinkReanim)
     {
         mBlinkReanimID = Effects::ReanimationGetID(aBlinkReanim);
@@ -4499,24 +4433,35 @@ void Plant::DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g, std::uint8_t t
 //0x465680
 void Plant::DrawShadow(std::int64_t ownerNowNs, Sexy::Graphics* g, float theOffsetX, float theOffsetY)
 {
-    if (mSeedType == SeedType::SEED_LILYPAD || mSeedType == SeedType::SEED_STARFRUIT || mSeedType == SeedType::SEED_TANGLEKELP ||
-        mSeedType == SeedType::SEED_SEASHROOM || mSeedType == SeedType::SEED_COBCANNON || mSeedType == SeedType::SEED_SPIKEWEED ||
-        mSeedType == SeedType::SEED_SPIKEROCK || mSeedType == SeedType::SEED_GRAVEBUSTER || mSeedType == SeedType::SEED_CATTAIL ||
-        mOnBungeeState == PlantOnBungeeState::RISING_WITH_BUNGEE)
+    if (mOnBungeeState == PlantOnBungeeState::RISING_WITH_BUNGEE ||
+        (mIsOnBoard && Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN && Lawn::zenGarden->mGardenType == GardenType::GARDEN_MAIN))
         return;
 
-    if (mIsOnBoard && Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN && Lawn::zenGarden->mGardenType == GardenType::GARDEN_MAIN)
-        return;
-
-    int aShadowType = 0;
-    float aShadowOffsetX = -3.0f;
-    float aShadowOffsetY = 51.0f;
-    float aScale = 1.0f;
-    if (mBoard && mBoard->StageIsNight())
+    float sunScale = 1.0f;
+    if (mSeedType == SEED_SUNSHROOM)
     {
-        aShadowType = 1;
+        if (mState == STATE_SUNSHROOM_SMALL)
+            sunScale = 0.5f;
+        else if (mState == STATE_SUNSHROOM_GROWING)
+        {
+            auto* body = Effects::ReanimationGet(mBodyReanimID);
+            sunScale = 0.5f + 0.5f * (static_cast<double>(body->SamplePlayback().phaseNs) / body->mPeriodNs);
+        }
     }
+    if (mSeedType == SEED_SQUASH && mBoard)
+        theOffsetY += mBoard->GridToPixelY(mPlantCol, mRow) - mY;
+    if (IsFlying(mSeedType) && mBoard && (mBoard->GetTopPlantAt(mPlantCol, mRow, TOPPLANT_ONLY_NORMAL_POSITION) ||
+                                        mBoard->GetTopPlantAt(mPlantCol, mRow, TOPPLANT_ONLY_PUMPKIN)))
+        return;
+    ActorVisuals::DrawPlantShadow(g, mSeedType, theOffsetX, theOffsetY, mBoard && mBoard->StageIsNight(), sunScale);
+}
 
+void ActorVisuals::DrawPlantShadow(Graphics* g, SeedType seed, float x, float y, bool night, float sunScale)
+{
+    if (seed == SeedType::SEED_LILYPAD || seed == SeedType::SEED_STARFRUIT || seed == SeedType::SEED_TANGLEKELP ||
+        seed == SeedType::SEED_SEASHROOM || seed == SeedType::SEED_COBCANNON || seed == SeedType::SEED_SPIKEWEED ||
+        seed == SeedType::SEED_SPIKEROCK || seed == SeedType::SEED_GRAVEBUSTER || seed == SeedType::SEED_CATTAIL)
+        return;
     // B 形态 -> 常量表 kPlantShadow（原 14 支常量链合并；行序 = SeedType
     // 枚举序 0..52，{1,-3,51} = 原 default 初值即无行；SQUASH/SUNSHROOM
     // 动态缩放两支特例表外保留，其槽位不可达）。
@@ -4578,51 +4523,26 @@ void Plant::DrawShadow(std::int64_t ownerNowNs, Sexy::Graphics* g, float theOffs
     static_assert(sizeof(kPlantShadow) / sizeof(kPlantShadow[0]) == (int)SeedType::NUM_SEED_TYPES,
         "kPlantShadow 槽位须与 SeedType 枚举同步");
 
-    if (mSeedType == SeedType::SEED_SQUASH)
+    float scale = 1.0f;
+    float dx = -3.0f;
+    float dy = 51.0f;
+    if (seed == SEED_SQUASH)
+        dy += 5.0f;
+    else if (seed == SEED_SUNSHROOM)
     {
-        if (mBoard)
-        {
-            aShadowOffsetY += mBoard->GridToPixelY(mPlantCol, mRow) - (mY);
-        }
-        aShadowOffsetY += 5.0f;
+        dy = 42.0f;
+        scale = sunScale;
     }
-    else if (mSeedType == SeedType::SEED_SUNSHROOM)
+    else if (static_cast<unsigned>(seed) < std::size(kPlantShadow))
     {
-        aShadowOffsetY = 42.0f;
-        if (mState == PlantState::STATE_SUNSHROOM_SMALL)
-        {
-            aScale = 0.5f;
-        }
-        else if (mState == PlantState::STATE_SUNSHROOM_GROWING)
-        {
-            Reanimation* aBodyReanim = Effects::ReanimationGet(mBodyReanimID);
-
-            aScale = 0.5f + 0.5f * (static_cast<double>(aBodyReanim->SamplePlayback().phaseNs) / aBodyReanim->mPeriodNs);
-        }
+        const auto& row = kPlantShadow[seed];
+        scale = row.mScale;
+        dx = row.mOffX;
+        dy = row.mOffY;
     }
-    else if ((unsigned)mSeedType < sizeof(kPlantShadow) / sizeof(kPlantShadow[0]))
-    {
-        const auto& aRow = kPlantShadow[(int)mSeedType];
-        aScale = aRow.mScale;
-        aShadowOffsetX = aRow.mOffX;
-        aShadowOffsetY = aRow.mOffY;
-    }
-
-    if (Plant::IsFlying(mSeedType))
-    {
-        aShadowOffsetY += 10.0f;
-        if (mBoard && (mBoard->GetTopPlantAt(mPlantCol, mRow, TOPPLANT_ONLY_NORMAL_POSITION) || mBoard->GetTopPlantAt(mPlantCol, mRow, TOPPLANT_ONLY_PUMPKIN)))
-            return;
-    }
-
-    if (aShadowType == 0)
-    {
-        ReanimSprites::PlantShadow.DrawCenterScaled(g, theOffsetX + aShadowOffsetX, theOffsetY + aShadowOffsetY, aScale, aScale);
-    }
-    else
-    {
-        ReanimSprites::PlantShadow2.DrawCenterScaled(g, theOffsetX + aShadowOffsetX, theOffsetY + aShadowOffsetY, aScale, aScale);
-    }
+    if (Plant::IsFlying(seed))
+        dy += 10.0f;
+    (night ? ReanimSprites::PlantShadow2 : ReanimSprites::PlantShadow).DrawCenterScaled(g, x + dx, y + dy, scale, scale);
 }
 
 //0x465A90

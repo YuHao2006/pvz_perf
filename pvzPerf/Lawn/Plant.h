@@ -302,38 +302,7 @@ public:
         mBowling = {};
     }
 
-    void ResetTypeState(SeedType type, MagnetPool* pool = nullptr)
-    {
-        ClearTypeState();
-        if (MagnetItemCount(type))
-        {
-            if (!pool)
-            {
-                // Almanac previews and detached records cannot consume board slots.
-                static MagnetPool detached;
-                pool = &detached;
-            }
-            std::construct_at(&mMagnet, MagnetState{pool, 0});
-            mSeedType = type;
-            // Gold magnets have no items until the attraction keyframe.
-            // If overlapping flights fill the pool, retry before taking metal.
-            if (type == SEED_MAGNETSHROOM)
-                EnsureMagnetItems();
-            return;
-        }
-        else if (type == SEED_SQUASH)
-            mSquash = {-1, 0, ZombieID::ZOMBIEID_NULL};
-        else if (type == SEED_COBCANNON)
-            mCannon = {-1, -1};
-        else if (type == SEED_TANGLEKELP)
-            mKelpTarget = ZombieID::ZOMBIEID_NULL;
-        else if (HasPeaHeads(type))
-            mHeads = {};
-        else if (type == SEED_POTATOMINE)
-            mPotatoLight = ReanimationID::REANIMATIONID_NULL;
-        mSeedType = type;
-    }
-
+    void ResetTypeState(SeedType type, MagnetPool* pool = nullptr);
     bool EnsureMagnetItems();
     std::span<MagnetItem> MagnetItems() noexcept;
     std::span<const MagnetItem> MagnetItems() const noexcept;
@@ -411,7 +380,7 @@ public:
     void                    IceZombies(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    BlowAwayFliers();
     void                    UpdateGraveBuster(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
-    TodParticleCluster*      AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement, ParticleEffect theEffect);
+    ParticleClusterID      AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement, ParticleEffect theEffect);
     void                    GetPeaHeadOffset(std::int64_t ownerNowNs, int& theOffsetX, int& theOffsetY);
     /*inline*/ bool         MakesSun();
     static void             DrawSeedType(Graphics* g, SeedType theSeedType, SeedType theImitaterType, DrawVariation theDrawVariation, float thePosX, float thePosY);
@@ -450,7 +419,6 @@ public:
     void                    UpdateCactus(std::int64_t ownerNowNs);
     void                    StarFruitFire();
     void                    UpdateTanglekelp(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
-    Reanimation*            AttachBlinkAnim(std::int64_t ownerNowNs, std::int64_t animationNowNs, Reanimation* theReanimBody);
     void                    UpdateReanimColor(std::int64_t ownerNowNs, const PlantHighlight* highlight = nullptr);
     static constexpr SeedType UpgradeBase(SeedType upgrade)
     {

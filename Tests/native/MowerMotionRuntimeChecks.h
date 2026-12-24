@@ -36,7 +36,7 @@ void Schedule(int frequency, std::int64_t duration, Step step)
         Sexy::gUpdateTicks = double(end - elapsed) / 10'000'000;
         Sexy::gWholeLegacyTicks = 0;
         scheduleBoard->mLevelTimeNs+=end-elapsed;
-        scheduleApp->mEffectSystem->mReanimationHolder->mVisualTimeNs+=end-elapsed;
+        Effects::animations->mVisualTimeNs+=end-elapsed;
         step();
         elapsed = end;
     }
@@ -60,7 +60,7 @@ struct MowerFixture
         mower.mMowerHeight = MowerHeight::MOWER_HEIGHT_LAND;
         mower.mChompEndTimeNs = chomp ? static_cast<std::int64_t>(board.mLevelTimeNs)+std::int64_t(chomp)*10'000'000 : 0;
         auto* animation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), type == LawnMowerType::LAWNMOWER_POOL ?
-            ReanimationType::REANIM_POOL_CLEANER : ReanimationType::REANIM_LAWNMOWER, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+            ReanimationType::REANIM_POOL_CLEANER : ReanimationType::REANIM_LAWNMOWER, Effects::animations->mBattleTimeNs);
         animation->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(animation));
         animation->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         mower.mReanimID = Effects::ReanimationGetID(animation);

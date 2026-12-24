@@ -110,6 +110,8 @@ namespace Sexy::GL3 {
     X(void, glEnableVertexAttribArray, (GLuint)) \
     X(void, glDisableVertexAttribArray, (GLuint)) \
     X(void, glVertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void*)) \
+    X(void, glVertexAttribDivisor, (GLuint, GLuint)) \
+    X(void, glDrawArraysInstanced, (GLenum, GLint, GLsizei, GLsizei)) \
     X(void, glVertexAttribIPointer, (GLuint, GLint, GLenum, GLsizei, const void*)) \
     X(GLuint, glCreateShader, (GLenum)) \
     X(void, glShaderSource, (GLuint, GLsizei, const GLchar* const*, const GLint*)) \

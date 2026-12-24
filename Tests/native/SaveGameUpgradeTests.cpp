@@ -127,8 +127,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     app.mMusicInterface = new DummyMusicInterface;
     Lawn::music = new Music;
     Lawn::soundSystem = new TodFoley;
-    app.mEffectSystem = new EffectSystem;
-    app.mEffectSystem->EffectSystemInitialize();
+    app.mEffects.emplace();
     PlayerInfo profile;
     profile.mLevel = 1;
     Lawn::playerInfo = &profile;
@@ -140,9 +139,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         {
             app.mBoard = nullptr;
             Lawn::playerInfo = nullptr;
-            app.mEffectSystem->EffectSystemFreeAll();
-            delete app.mEffectSystem;
-            app.mEffectSystem = nullptr;
+            app.mEffects.reset();
             TodParticleFreeDefinitions();
             ReanimatorFreeDefinitions();
             DefinitionFreeAtlasImages();
@@ -169,19 +166,19 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     {
         for (int type = 0; type < static_cast<int>(ReanimationType::NUM_REANIMS); ++type)
             Require(Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), static_cast<ReanimationType>(type),
-                app.mEffectSystem->mReanimationHolder->mBattleTimeNs) != REANIMATIONID_INVALID,
+                Effects::animations->mBattleTimeNs) != REANIMATIONID_INVALID,
                 "Cannot create the all-definition compatibility probe");
         std::cout << "Fixture: all reanimation roots included in compatibility save" << std::endl;
     }
     Require(!board.mPoolIntroVisual, "Loaded board restarted the first-entry Visual water clock");
     Require(Lawn::gameScene == GameScenes::SCENE_PLAYING, "Save load did not publish the playing scene");
-    auto& particles = *app.mEffectSystem->mParticleHolder;
+    auto& particles = *Effects::particles;
     TodParticleCluster* particle = nullptr;
     unsigned variants = 0;
     std::vector<std::pair<int, std::uint32_t>> particleAppearances;
     for (const auto poolSlot : particles.mClusterSlots)
     {
-        particle = &particles.mEmitters[poolSlot].mGroup;
+        particle = &particles.mClusters[poolSlot];
         Require(particle->Definition() == &GeneratedDefinitions::Particles[particle->mEffectType],
             "Loaded particle identity does not bind its definition");
         Require(particle->mVariant < particle->Definition()->mVariantCount,
@@ -202,11 +199,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     const auto appearanceSnapshot = [&] {
         std::vector<std::pair<int, std::uint32_t>> snapshot;
         Reanimation* reanimation = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < app.mEffectSystem->mReanimationHolder->AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < Effects::animations->AllocationEnd(); ++poolSlot)
         {
-            if (!app.mEffectSystem->mReanimationHolder->IsAllocated(poolSlot))
+            if (!Effects::animations->IsAllocated(poolSlot))
                 continue;
-            reanimation = &(*app.mEffectSystem->mReanimationHolder)[poolSlot];
+            reanimation = &(*Effects::animations)[poolSlot];
             Require(reanimation->mReanimationType >= 0 &&
                 reanimation->mReanimationType < ReanimationType::NUM_REANIMS &&
                 reanimation->Definition() == &GeneratedDefinitions::Reanimations[reanimation->mReanimationType] &&
@@ -218,7 +215,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     };
     // Exercise nonzero exact-state tails rather than only zero-initialized
     // migration state. Definition identity and existing world positions remain.
-    auto& holder = app.mEffectSystem->mReanimationHolder;
+    auto& holder = Effects::animations;
     holder->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
     Reanimation* advanced = nullptr;
     for (unsigned poolSlot = 0; poolSlot < holder->AllocationEnd(); ++poolSlot)
@@ -237,7 +234,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Reanimation* visualProbe = nullptr;
     for (float rate : {13.3072289f, -6.65361445f, 0.0f})
     {
-        auto* probe = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+        auto* probe = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, Effects::animations->mBattleTimeNs);
         probe->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         probe->ApplyRate(rate);
         probe->SeekRatio(0.3372819f);
@@ -264,7 +261,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     particle = nullptr;
     if (particles.mClusterSlots.size())
     {
-        particle = &particles.mEmitters[particles.mClusterSlots[0]].mGroup;
+        particle = &particles.mClusters[particles.mClusterSlots[0]];
         particle->mRandomState = 0x173ABC29U;
     }
     Plant* coordinateProbe = nullptr;
@@ -318,7 +315,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     rootProbe->mX = 712.349243f;
     rootProbe->mY = 251.125f;
     rootProbe->mScaleZombie = 1.3372819f;
-    auto* rootAnimation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, app.mEffectSystem->mReanimationHolder->mBattleTimeNs);
+    auto* rootAnimation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, Effects::animations->mBattleTimeNs);
     rootAnimation->PlayReanim(ReanimActions::ZombieBody::anim_walk(rootAnimation->mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 13.3072289f);
     Require(rootAnimation->mPeriodNs > 2'000'003 && rootAnimation->mFramePeriodNs > 5'123'457,
         "Root save probe clip cannot straddle one cycle boundary with a small step");
@@ -389,20 +386,25 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         if (!definition.mEmitterDefCount || definition.mEmitterDefs[0].mParticleFields.count ||
             definition.mEmitterDefs[0].mParticleSpinSpeed.mCountNodes>1)
             continue;
-        auto* system=app.mEffectSystem->mParticleHolder->AllocParticleClusterFromDef(
-            100,200,BoardDrawPlacement::BeforeBackdrop(),&definition,static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs));
+        auto* system=Effects::particles->FindCluster(Effects::particles->AllocParticleClusterFromDef(
+            100,200,BoardDrawPlacement::BeforeBackdrop(),&definition,static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs)));
         Require(system && system->EmitterRosterCount(),"Cannot allocate linear particle save probe");
         auto* emitter=system->EmitterRosterEmitterAt(0);
         emitter->mSystemDurationNs=60'000'000'000;
         linearParticle=emitter->SpawnParticle(0,1,static_cast<std::int64_t>(board.mLevelTimeNs));
         Require(linearParticle!=nullptr,"Cannot spawn linear particle save probe");
+        auto* hole = emitter->SpawnParticle(0, 1, board.mLevelTimeNs);
+        auto* survivor = emitter->SpawnParticle(0, 1, board.mLevelTimeNs);
+        Require(hole && survivor, "Cannot create particle hole probe");
+        survivor->mParticleDurationNs = 60'000'000'000;
+        emitter->DeleteParticle(hole);
         linearParticle->mParticleDurationNs=60'000'000'000;
         linearParticle->mPosition = {1'048'576.f,-1'048'576.f};
         linearParticle->mVelocity={.125f,-.125f};
         linearParticle->mSpinPosition = 1'048'576.f;
         linearParticle->mSpinVelocity=.125f;
         const auto ownerNow = static_cast<std::int64_t>(board.mLevelTimeNs);
-        if (system->Update(16'000'000, ownerNow + 16'000'000, ownerNow)) system->MarkDead();
+        Require(!system->Update(16'000'000, ownerNow + 16'000'000, ownerNow), "Save probe expired unexpectedly");
         system->RebaseClock(ownerNow + 16'000'000, ownerNow);
         Require(ParticleLifeAgeAt(ownerNow, linearParticle->mBirthTimeNs, linearParticle->mParticleDurationNs)==16'000'000,
             "Particle save probe did not advance its lifetime");
@@ -420,8 +422,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             constant &= fields.Fields[i].mFieldType==FIELD_ACCELERATION &&
                 fields.Fields[i].mX.mCountNodes<=1 && fields.Fields[i].mY.mCountNodes<=1;
         if (!constant) continue;
-        auto* system=app.mEffectSystem->mParticleHolder->AllocParticleClusterFromDef(
-            100,200,BoardDrawPlacement::BeforeBackdrop(),&definition,static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs));
+        auto* system=Effects::particles->FindCluster(Effects::particles->AllocParticleClusterFromDef(
+            100,200,BoardDrawPlacement::BeforeBackdrop(),&definition,static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs)));
         Require(system && system->EmitterRosterCount(),"Cannot allocate acceleration save probe");
         auto* emitter=system->EmitterRosterEmitterAt(0);
         emitter->mSystemDurationNs=60'000'000'000;
@@ -431,7 +433,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         accelerationParticle->mPosition = {1'048'576.f,-1'048'576.f};
         accelerationParticle->mVelocity={.125f,-.25f};
         const auto ownerNow = static_cast<std::int64_t>(board.mLevelTimeNs);
-        if (system->Update(16'000'003, ownerNow + 16'000'003, ownerNow)) system->MarkDead();
+        Require(!system->Update(16'000'003, ownerNow + 16'000'003, ownerNow), "Save probe expired unexpectedly");
         system->RebaseClock(ownerNow + 16'000'003, ownerNow);
         Require(ParticleLifeAgeAt(ownerNow, accelerationParticle->mBirthTimeNs, accelerationParticle->mParticleDurationNs)==16'000'003,
             "Acceleration save probe did not advance its lifetime");
@@ -451,8 +453,8 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             }
     }
     Require(positionType>=0,"No production system-position definition for save probe");
-    auto* positionSystem=app.mEffectSystem->mParticleHolder->AllocParticleClusterFromDef(
-        100,200,BoardDrawPlacement::BeforeBackdrop(),&GeneratedDefinitions::Particles[positionType],static_cast<ParticleEffect>(positionType), static_cast<std::int64_t>(board.mLevelTimeNs));
+    auto* positionSystem=Effects::particles->FindCluster(Effects::particles->AllocParticleClusterFromDef(
+        100,200,BoardDrawPlacement::BeforeBackdrop(),&GeneratedDefinitions::Particles[positionType],static_cast<ParticleEffect>(positionType), static_cast<std::int64_t>(board.mLevelTimeNs)));
     Require(positionSystem!=nullptr,"Cannot allocate system-position save probe");
     bool positionBound=false;
     for (int i=0;i<positionSystem->EmitterRosterCount();++i)
@@ -471,11 +473,23 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         break;
     }
     Require(positionBound,"System-position save probe had no live emitter");
+    // Both an expired physical leader and a gap between live slots must survive reload.
+    const auto checkEmitterChain = [&](ParticleEffect effect, std::int64_t age, int head, int next) {
+        const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
+        const auto id = particles.AllocParticleCluster(100, 200, BoardDrawPlacement::BeforeBackdrop(), effect, now - age);
+        auto* group = particles.FindCluster(id);
+        Require(group && !group->Update(age, now, now - age) && group->EmitterRosterCount() &&
+            group->EmitterRosterEmitterAt(0)->mLocalSlot == head, "Unexpected live emitter head");
+        auto* second = group->EmitterRosterEmitterAt(1);
+        Require(second ? second->mLocalSlot == next : next == 2, "Unexpected live emitter successor");
+    };
+    checkEmitterChain(PARTICLE_ICE_TRAP, 300'000'000, 1, 2);
+    checkEmitterChain(PARTICLE_ZAMBONI_EXPLOSION, 800'000'000, 0, 5);
     particleAppearances.clear();
     particle=nullptr;
     for (const auto poolSlot : particles.mClusterSlots)
     {
-        particle = &particles.mEmitters[poolSlot].mGroup;
+        particle = &particles.mClusters[poolSlot];
         particleAppearances.emplace_back(static_cast<int>(particle->mEffectType),particle->mVariant);
     }
     variants=static_cast<unsigned>(particleAppearances.size());
@@ -492,12 +506,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             animation = &(*holder)[poolSlot];
             if (animation->Definition() && animation->Tracks())
                 for (int track = 0; track < animation->Definition()->mTracks.count; ++track)
-                    if (auto* attached = app.mEffectSystem->mAttachmentHolder->mAttachments.DataArrayTryToGet(
-                        static_cast<unsigned int>(animation->Tracks()[track].mAttachmentID)))
-                        for (int i = 0; i < attached->mNumEffects; ++i)
-                            if (attached->EffectAt(i).mEffectType == EFFECT_PARTICLE)
-                                if (auto* system = particles.FindCluster(attached->EffectAt(i).mEffectID))
-                                    particleTimes[system->mSlot] = animation->mStartTimeNs + animation->mFrameAgeNs;
+                    for (auto* effect = Effects::attachments->Find(animation->Tracks()[track].mAttachmentID);
+                         effect; effect = effect->Next())
+                        if (effect->mEffectType == EFFECT_PARTICLE)
+                            if (auto* system = particles.FindCluster(effect->mEffectID))
+                                particleTimes[system->mSlot] = animation->mStartTimeNs + animation->mFrameAgeNs;
         }
     };
     resetParticleTimes();
@@ -515,11 +528,11 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             (state.push_back(bits(values)), ...);
         };
         Reanimation* animation = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < app.mEffectSystem->mReanimationHolder->AllocationEnd(); ++poolSlot)
+        for (unsigned poolSlot = 0; poolSlot < Effects::animations->AllocationEnd(); ++poolSlot)
         {
-            if (!app.mEffectSystem->mReanimationHolder->IsAllocated(poolSlot))
+            if (!Effects::animations->IsAllocated(poolSlot))
                 continue;
-            animation = &(*app.mEffectSystem->mReanimationHolder)[poolSlot];
+            animation = &(*Effects::animations)[poolSlot];
             const auto position = animation->SamplePlayback();
             const auto independent = holder->IsIndependent(*animation);
             const auto now = animation->mStartTimeNs + animation->mFrameAgeNs;
@@ -581,12 +594,13 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         TodParticleCluster* system = nullptr;
         for (const auto poolSlot : particles.mClusterSlots)
         {
-            system = &particles.mEmitters[poolSlot].mGroup;
-            append(system->mRandomState);
+            system = &particles.mClusters[poolSlot];
+            append(system->mRandomState, system->mEmitterCount);
             for (int e = 0; e < system->EmitterRosterCount(); ++e)
             {
                 auto* emitter = system->EmitterRosterEmitterAt(e);
-                append(ParticleLifeAgeAt(particleTimes[system->mSlot], emitter->mBirthTimeNs, emitter->mSystemDurationNs),
+                append(emitter->mLocalSlot, emitter->mParticleFirst,
+                    ParticleLifeAgeAt(particleTimes[system->mSlot], emitter->mBirthTimeNs, emitter->mSystemDurationNs),
                     emitter->mCrossFadeEndTimeNs == 0 ? 0 : std::max<std::int64_t>(0,ReanimClock::Subtract(emitter->mCrossFadeEndTimeNs,particleTimes[system->mSlot])),
                     emitter->mSpawnRemainder,
                     emitter->mSystemPositionOriginX, emitter->mSystemPositionOriginY,
@@ -620,10 +634,26 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     const auto clusterOrder = [&] {
         std::vector<ParticleClusterID> ids;
         for (auto slot : particles.BoardDrawSlots())
-            ids.push_back(particles.mEmitters[slot].mGroup.ID());
+            ids.push_back(particles.mClusters[slot].ID());
         return ids;
     };
     const auto savedOrder = clusterOrder();
+    const auto particleRuns = [&] {
+        auto& pool = particles.mParticles;
+        std::vector<unsigned> ends{pool.AllocationEnd(), pool.Size()};
+        for (unsigned slot = 0; slot < pool.AllocationEnd(); ++slot)
+        {
+            if (auto* particle = particles.FindParticle(slot))
+            {
+                ends.push_back(slot);
+                ends.push_back(particle->mNextParticle);
+            }
+        }
+        return ends;
+    };
+    const auto savedRuns = particleRuns();
+    Require(savedRuns.size() > 4,
+        "Save probe must include multiple particles");
     const std::string roundtrip = std::string(save) + ".runtime-roundtrip.dat64";
     Require(LawnSaveGame(&board, roundtrip), "Production v4 save writer failed");
     std::ifstream saved(roundtrip, std::ios::binary);
@@ -632,15 +662,13 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Require(LevelSaveFormat::IsCurrentDat64Header(savedBytes), "Production writer did not emit the current format");
     saved.close();
     const auto continueParticles = [&] {
-        TodParticleCluster* system = nullptr;
-        for (const auto poolSlot : particles.mClusterSlots)
-        {
-            system = &particles.mEmitters[poolSlot].mGroup;
-            auto& now = particleTimes[system->mSlot];
+        particles.ForEachCluster([&](TodParticleCluster& system) {
+            auto& now = particleTimes[system.mSlot];
             const auto previous = now;
             now += 17'123'457;
-            if (system->Update(17'123'457, now, previous)) system->MarkDead();
-        }
+            if (system.Update(17'123'457, now, previous))
+                particles.FreeParticleCluster(system.ID());
+        });
         return exactSnapshot();
     };
     const auto continuedParticleState = continueParticles();
@@ -723,6 +751,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         plants.NextKey() == nextPlantKey && std::ranges::equal(plants.FreeSlots(), freePlants),
         "Plant allocation order changed after reload");
     Require(clusterOrder() == savedOrder, "Reload changed particle head IDs or draw order");
+    Require(particleRuns() == savedRuns, "Reload changed particle links or pool occupancy");
     Require(exactSnapshot() == exactBefore, "Native v4 reload changed exact time, motion or random state");
     if (coordinateProbe)
     {
@@ -742,9 +771,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     Require(appearanceSnapshot() == beforeSave, "Reanimation appearance changed through native save/reload");
     std::vector<std::pair<int, std::uint32_t>> particlesAfterReload;
     particle = nullptr;
-    for (const auto poolSlot : app.mEffectSystem->mParticleHolder->mClusterSlots)
+    for (const auto poolSlot : Effects::particles->mClusterSlots)
     {
-        particle = &app.mEffectSystem->mParticleHolder->mEmitters[poolSlot].mGroup;
+        particle = &Effects::particles->mClusters[poolSlot];
         particlesAfterReload.emplace_back(static_cast<int>(particle->mEffectType), particle->mVariant);
     }
     Require(particlesAfterReload == particleAppearances,

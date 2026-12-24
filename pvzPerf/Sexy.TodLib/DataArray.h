@@ -7,7 +7,6 @@ struct DataArrayFreeStack
 	using Index = std::uint16_t;
 	unsigned count = 0;
 	std::array<Index, Capacity> slots;
-	static constexpr bool IsBuddy = false;
 
 	static void Destroy(auto& pool, unsigned slot)
 	{
@@ -19,7 +18,7 @@ struct DataArrayFreeStack
 
 template<class T, unsigned Capacity = 1024>
 	requires (Capacity > 0 && Capacity <= DATA_ARRAY_MAX_SIZE)
-class DataArray final : public DataArrayStorage<T, Capacity, DataArrayFreeStack<Capacity>, true>
+class DataArray final : public DataArrayStorage<T, Capacity, DataArrayFreeStack<Capacity>>
 {
 	using Index = typename DataArrayFreeStack<Capacity>::Index;
 public:

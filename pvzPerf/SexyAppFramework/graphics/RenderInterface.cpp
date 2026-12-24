@@ -19,34 +19,44 @@
 #pragma warning(disable:4244)
 
 using namespace Sexy;
-static uint32_t gGpuSourceSamplingFlags = 0;
+
+namespace Sexy::RenderState
+{
+uint32_t imageSamplingFlags = 0;
+
+static GpuRenderer* renderer = nullptr;
+static int drawMode = 0;
+static uint32_t sourceSamplingFlags = 0;
+}
+
+GpuImageSamplingScope::GpuImageSamplingScope(uint32_t flags)
+	: mPrevious(std::exchange(RenderState::imageSamplingFlags, flags))
+{
+}
+
+GpuImageSamplingScope::~GpuImageSamplingScope()
+{
+	RenderState::imageSamplingFlags = mPrevious;
+}
+
 namespace {
 class TextureSamplingScope {
 	uint32_t mPrevious;
 public:
-	explicit TextureSamplingScope(uint32_t flags) : mPrevious(gGpuSourceSamplingFlags) { gGpuSourceSamplingFlags=flags; }
-	~TextureSamplingScope() { gGpuSourceSamplingFlags=mPrevious; }
+	explicit TextureSamplingScope(uint32_t flags) : mPrevious(RenderState::sourceSamplingFlags) { RenderState::sourceSamplingFlags=flags; }
+	~TextureSamplingScope() { RenderState::sourceSamplingFlags=mPrevious; }
 };
 uint32_t CombinedImageSamplingFlags()
 {
-	const auto overrideFlags=RenderInterface::sImageSamplingFlags;
-	const auto sourceFlags=gGpuSourceSamplingFlags;
+	const auto overrideFlags=RenderState::imageSamplingFlags;
+	const auto sourceFlags=RenderState::sourceSamplingFlags;
 	// Color filter bits encode one enum, not independent feature flags.
 	return (sourceFlags & ((overrideFlags & 0x30000000u) ? ~0x30000000u : ~0u)) |
 		overrideFlags;
 }
 }
 
-static GpuRenderer* gGpuRenderer = NULL;
-static int gGpuCurrentDrawMode = 0;
-static int gGpuSceneWidth = 800;
-static int gGpuSceneHeight = 600;
-
-namespace
-{
 #define RGBA_MAKE(r, g, b, a) (((DWORD)(a) << 24) | ((DWORD)(r) << 16) | ((DWORD)(g) << 8) | (DWORD)(b))
-
-}  // namespace
 
 static void RequireImageDimensions(const GpuRenderer* renderer, int width, int height)
 {
@@ -89,7 +99,6 @@ bool RenderInterface::InitGPU()
 	mPresentWidth = mPresentWidth > 0 ? mPresentWidth : mWidth;
 	mPresentHeight = mPresentHeight > 0 ? mPresentHeight : mHeight;
 
-	RenderInterface::sSamplerAddressWrap = false;
 
 #if defined(__OHOS__) && defined(PVZ_VULKAN_LEGACY)
     const std::string shaderDir = AddTrailingSlash(GetExecutableDirectory(), true) + "shaders-legacy/";
@@ -104,9 +113,7 @@ bool RenderInterface::InitGPU()
         shaderDir, gSexyAppBase->mScaleHDREnabled ? &hdr : nullptr);
 	mRenderer->PrepareLoadingPipelines();
 
-	gGpuRenderer = mRenderer;
-	gGpuSceneWidth = mWidth;
-	gGpuSceneHeight = mHeight;
+	RenderState::renderer = mRenderer;
 	return true;
 }
 
@@ -140,8 +147,8 @@ void RenderInterface::ResizeScene(int width, int height)
 {
     if (mSceneBegun) Flush();
     mRenderer->ResizeScene(width, height);
-    mWidth = gGpuSceneWidth = width;
-    mHeight = gGpuSceneHeight = height;
+    mWidth = width;
+    mHeight = height;
 }
 
 bool RenderInterface::PresentRetainedFrame()
@@ -384,13 +391,13 @@ GpuTexture* UploadDecodedImage(GpuRenderer& renderer,const ImageLib::Image& imag
 static void SubmitNativeQuads(std::span<const GpuVertex> vertices,
 	GpuTexture* texture,int drawMode,const Rect* clipRect)
 {
-	const int mode=drawMode<0?gGpuCurrentDrawMode:drawMode;
+	const int mode=drawMode<0?RenderState::drawMode:drawMode;
 	// A deliberately empty clip is a visibility/measurement marker.
 	if (clipRect && (clipRect->mWidth <= 0 || clipRect->mHeight <= 0)) return;
 	GpuClip nativeClip{};
 	if (clipRect) nativeClip={clipRect->mX,clipRect->mY,clipRect->mWidth,clipRect->mHeight};
 	const auto blend=mode==1?GpuBlend::Additive:mode==2?GpuBlend::Opaque:GpuBlend::Normal;
-	gGpuRenderer->SubmitQuads(vertices,texture,true,RenderInterface::sSamplerAddressWrap,
+	RenderState::renderer->SubmitQuads(vertices,texture,true,false,
 		blend,clipRect ? &nativeClip : nullptr);
 }
 
@@ -407,15 +414,15 @@ struct SolidPoint { float x, y; };
 static void SubmitSolidQuads(std::span<const SolidPoint> points, const Color& color,
     int drawMode, const Rect* clip = nullptr)
 {
-    if (!gGpuRenderer || points.size() < 3 || (clip && (clip->mWidth <= 0 || clip->mHeight <= 0)))
+    if (!RenderState::renderer || points.size() < 3 || (clip && (clip->mWidth <= 0 || clip->mHeight <= 0)))
         return;
 
-    auto* white = gGpuRenderer->whiteTexture;
+    auto* white = RenderState::renderer->whiteTexture;
     const DWORD tint = RGBA_MAKE(color.mRed, color.mGreen, color.mBlue, color.mAlpha);
     const GpuVertex uniform{0, 0, ((tint >> 16) & 0xff) / 255.0f,
         ((tint >> 8) & 0xff) / 255.0f, (tint & 0xff) / 255.0f, ((tint >> 24) & 0xff) / 255.0f,
         0, 0, GpuRenderer::SlotOf(white) | CombinedImageSamplingFlags(),
-        1u | (RenderInterface::sSamplerAddressWrap ? 2u : 0u)};
+        1u};
     const auto vertex = [&](size_t index) {
         auto result = uniform;
         result.x = points[index].x;
@@ -444,7 +451,7 @@ static void SubmitSolidQuads(std::span<const SolidPoint> points, const Color& co
 
 // Keep UVs scalar across this call. Wasm LTO can otherwise promote a region
 // reference to v128 and pass it through the JS exception wrapper.
-#if defined(PVZ_VULKAN_RECTANGLES)
+#if defined(PVZ_GPU_RECTANGLES)
 void RenderInterface::DrawRectangle(GpuRectangle& rectangle, const TextureSource& source,
     const Rect* clip, const Color& color, int drawMode, bool alternateDiagonal)
 {
@@ -458,7 +465,7 @@ void RenderInterface::DrawRectangle(GpuRectangle& rectangle, const TextureSource
     if (clip) scissor = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
     rectangle.tint = RGBA_MAKE(color.mRed,color.mGreen,color.mBlue,color.mAlpha);
     rectangle.texture = CombinedImageSamplingFlags() |
-        GpuRectangle::Sampling(sSamplerAddressWrap ? 3u : 1u, alternateDiagonal);
+        GpuRectangle::Diagonal(alternateDiagonal);
     mRenderer->SubmitRectangle(rectangle,source.mTexture,blend,clip ? &scissor : nullptr);
 }
 #endif
@@ -466,26 +473,35 @@ void RenderInterface::DrawRectangle(GpuRectangle& rectangle, const TextureSource
 static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0, float u1, float v1,
 	const Color& color, GpuTexture* texture, const Rect* clip)
 {
-	if (!gGpuRenderer || (clip && (clip->mWidth <= 0 || clip->mHeight <= 0))) return;
+	if (!RenderState::renderer || (clip && (clip->mWidth <= 0 || clip->mHeight <= 0))) return;
 	// Decode the uniform tint once, preserving the existing packed-color semantics.
 	const DWORD packed = RGBA_MAKE(color.mRed, color.mGreen, color.mBlue, color.mAlpha);
-#if (defined(PVZ_GPU_VULKAN) && !defined(PVZ_VULKAN_LEGACY) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)) || \
+#if (defined(PVZ_GPU_VULKAN) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)) || \
     defined(PVZ_GPU_METAL) || defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU)
-	const auto blend = gGpuCurrentDrawMode == 1 ? GpuBlend::Additive :
-		gGpuCurrentDrawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
+	const auto blend = RenderState::drawMode == 1 ? GpuBlend::Additive :
+		RenderState::drawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
 	GpuClip nativeClip{};
 	if (clip) nativeClip = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
-	const uint32_t sampler = 1u | (RenderInterface::sSamplerAddressWrap ? 2u : 0u);
+	const uint32_t sampler = 1u;
+#if defined(PVZ_GPU_RECTANGLES) && !defined(PVZ_GPU_VULKAN)
+    // Vulkan chooses the stream after resolving its offscreen target.
+    if (IsParallelogram(points)) {
+        const auto flags = CombinedImageSamplingFlags() | GpuRectangle::Diagonal(clip != nullptr);
+        const auto rectangle = ImageRectangle(points[0], points[1], points[2], u0, v0, u1, v1, packed, flags);
+        RenderState::renderer->SubmitRectangle(rectangle, texture, blend, clip ? &nativeClip : nullptr);
+        return;
+    }
+#endif
 	const GpuTexturedQuad quad{points, u0, v0, u1, v1,
 		packed, CombinedImageSamplingFlags(), sampler};
-	gGpuRenderer->SubmitTexturedQuad(quad, texture, blend, clip ? &nativeClip : nullptr);
+	RenderState::renderer->SubmitTexturedQuad(quad, texture, blend, clip ? &nativeClip : nullptr);
 #else
 	const float red = ((packed >> 16) & 0xff) / 255.0f;
 	const float green = ((packed >> 8) & 0xff) / 255.0f;
 	const float blue = (packed & 0xff) / 255.0f;
 	const float alpha = ((packed >> 24) & 0xff) / 255.0f;
 	const uint32_t slot = GpuRenderer::SlotOf(texture) | CombinedImageSamplingFlags();
-	const uint32_t sampler = 1u | (RenderInterface::sSamplerAddressWrap ? 2u : 0u);
+	const uint32_t sampler = 1u;
 	// Preserve the previous strip/fan diagonal, including non-parallelogram UVs.
 	static constexpr unsigned int order[2][4]{{0,1,2,3},{1,3,0,2}};
 	GpuVertex vertices[4];
@@ -499,9 +515,9 @@ static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0
 	}
 	GpuClip nativeClip{};
 	if (clip) nativeClip = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
-	const auto blend = gGpuCurrentDrawMode == 1 ? GpuBlend::Additive :
-		gGpuCurrentDrawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
-	gGpuRenderer->SubmitQuads(vertices,texture,true,RenderInterface::sSamplerAddressWrap,
+	const auto blend = RenderState::drawMode == 1 ? GpuBlend::Additive :
+		RenderState::drawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
+	RenderState::renderer->SubmitQuads(vertices,texture,true,false,
 		blend,clip ? &nativeClip : nullptr);
 #endif
 }
@@ -665,20 +681,17 @@ void RenderInterface::CloneUploadedImage(Image* target,const Image& source)
 		{
 			{
 				GpuImageDrawScope drawing(*this,clone);
-				GpuImageSamplingScope sampling(*this,0);
+				GpuImageSamplingScope sampling(0);
 				struct RestoreCopyState
 				{
-					int mode=gGpuCurrentDrawMode;
-					bool wrap=RenderInterface::sSamplerAddressWrap;
+					int mode=RenderState::drawMode;
 					~RestoreCopyState()
 					{
-						gGpuCurrentDrawMode=mode;
-						RenderInterface::sSamplerAddressWrap=wrap;
+						RenderState::drawMode=mode;
 					}
 				} restore;
 				if (!PreDraw()) throw GpuImageCpuAccess{};
-				gGpuCurrentDrawMode=Graphics::DRAWMODE_OPAQUE;
-				sSamplerAddressWrap=false;
+				RenderState::drawMode=Graphics::DRAWMODE_OPAQUE;
 				// Raw pixel copy: ignore the caller's transform and tint/filter
 				// state while retaining the source/target alpha convention.
 				TextureSource{original,0}.Blt(
@@ -798,9 +811,10 @@ void RenderInterface::Cleanup()
 
 	if (mRenderer != NULL)
 	{
+		if (RenderState::renderer == mRenderer)
+			RenderState::renderer = nullptr;
 		delete mRenderer;
-		mRenderer = NULL;
-		gGpuRenderer = NULL;
+		mRenderer = nullptr;
 	}
 }
 
@@ -846,7 +860,7 @@ void RenderInterface::Blt(Image* theImage, float theX, float theY, const Rect& t
 	if (!texture)
 		return;
 
-	gGpuCurrentDrawMode = theDrawMode;
+	RenderState::drawMode = theDrawMode;
 
 	// Both integer and fractional sprite draws default to linear sampling.
 	TextureSource{texture,theImage->mGpuSamplingFlags}.Blt(
@@ -910,7 +924,7 @@ static void BltPreparedSource(RenderInterface& render,const TextureSource& sourc
 	const Rect* theClipRect,const Color& theColor,int theDrawMode,const TextureRegion& theSrcRect,
 	const SexyMatrix3& theTransform,float theX,float theY,bool center)
 {
-	gGpuCurrentDrawMode = theDrawMode;
+	RenderState::drawMode = theDrawMode;
 
 	if (!render.mTransformStack.empty())
 	{
@@ -962,7 +976,7 @@ void RenderInterface::DrawLine(double theStartX, double theStartY, double theEnd
 	if (!PreDraw())
 		return;
 
-	gGpuCurrentDrawMode = theDrawMode;
+	RenderState::drawMode = theDrawMode;
 
 	float x1, y1, x2, y2;
 
@@ -1004,7 +1018,7 @@ void RenderInterface::FillRect(const Rect& theRect, const Color& theColor, int t
 	if (!PreDraw())
 		return;
 
-	gGpuCurrentDrawMode = theDrawMode;
+	RenderState::drawMode = theDrawMode;
 
     const float x = theRect.mX;
     const float y = theRect.mY;
@@ -1028,7 +1042,7 @@ void RenderInterface::FillPoly(const Point theVertices[], int theNumVertices, co
 {
     if (theNumVertices < 3 || !PreDraw())
         return;
-    gGpuCurrentDrawMode = theDrawMode;
+    RenderState::drawMode = theDrawMode;
 
     SolidPoint local[100];
     auto* points = local;
@@ -1057,6 +1071,8 @@ void RenderInterface::DrawPool(Image* image,const GpuPoolParams& params)
     TextureSamplingScope sampling(image->mGpuSamplingFlags);
     if (params.clip.width <= 0 || params.clip.height <= 0) return;
     auto state=params;
+    // The live caustic mesh spans two periods on each axis.
+    state.sampler = 3u; // Linear repeat, including the WebGPU mesh path.
     state.samplingFlags|=CombinedImageSamplingFlags();
     mRenderer->SubmitPool(texture,state);
 }
@@ -1067,10 +1083,10 @@ void RenderInterface::DrawQuadsTex(std::span<const std::array<TriVertex,4>> quad
     const Color& color,int drawMode,const TextureSource& source,float tx,float ty,const Rect* clip)
 {
     if (quads.empty() || !source.mTexture || !PreDraw()) return;
-    gGpuCurrentDrawMode=drawMode;
+    RenderState::drawMode=drawMode;
     TextureSamplingScope sampling(source.mSamplingFlags);
     const auto slot = GpuRenderer::SlotOf(source.mTexture) | CombinedImageSamplingFlags();
-    const unsigned sampler = 1u | (sSamplerAddressWrap ? 2u : 0u);
+    const unsigned sampler = 1u;
     const DWORD fallback = color.ToInt();
     auto& vertices = VertexScratch();
     vertices.resize(quads.size() * 4);

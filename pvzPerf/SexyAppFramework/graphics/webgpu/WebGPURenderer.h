@@ -56,6 +56,7 @@ class WebGPURenderer final
     bool HasCausticsCompute() const;
     bool BeginScene();
     const bool &sceneOpen;
+    void SubmitRectangle(const struct GpuRectangle&, WebGPUTexture*, GpuBlend, const GpuClip*);
     void SubmitQuads(std::span<const GpuVertex> vertices, WebGPUTexture *texture, bool linear, bool wrap,
                      GpuBlend blend, const GpuClip *clip = nullptr);
     void SubmitTexturedQuad(const GpuTexturedQuad&, WebGPUTexture*, GpuBlend, const GpuClip*);

@@ -69,8 +69,8 @@ void PoolSparklyBirthPositions(TodParticleHolder& holder)
 {
     auto& definition = GeneratedDefinitions::Particles[int(ParticleEffect::PARTICLE_POOL_SPARKLY)];
     Require(definition.mEmitterDefCount == 2, "PoolSparkly must have its two original emitters");
-    auto* system = holder.AllocParticleClusterFromDef(450.f, 295.f, BoardDrawPlacement::BeforeBackdrop(),
-        &definition, ParticleEffect::PARTICLE_POOL_SPARKLY, 0);
+    auto* system = holder.FindCluster(holder.AllocParticleClusterFromDef(450.f, 295.f, BoardDrawPlacement::BeforeBackdrop(),
+        &definition, ParticleEffect::PARTICLE_POOL_SPARKLY, 0));
     Require(system && system->EmitterRosterCount() == 2, "PoolSparkly system allocation failed");
     system->mRandomState = 0x504f4f4cu;
     constexpr int samples = 512;
@@ -202,12 +202,13 @@ void PowieCloudBirthParameters(TodParticleCluster& system)
 void ParticleRenderParamsChecks()
 {
     ParticleDrawReference::LoadRenderDefinitions();
-    TodParticleData data;
+    auto particleStorage = std::make_unique<TodParticleData>();
+    auto& data = *particleStorage;
     data.Initialize();
     TodParticleHolder holder(&data);
     auto& definition = GeneratedDefinitions::Particles[int(ParticleEffect::PARTICLE_POWIE)];
-    auto* system = holder.AllocParticleClusterFromDef(320.f, 240.f, BoardDrawPlacement::BeforeBackdrop(),
-        &definition, ParticleEffect::PARTICLE_POWIE, 0);
+    auto* system = holder.FindCluster(holder.AllocParticleClusterFromDef(320.f, 240.f, BoardDrawPlacement::BeforeBackdrop(),
+        &definition, ParticleEffect::PARTICLE_POWIE, 0));
     Require(system != nullptr, "Powie particle system allocation failed");
     constexpr auto binding = ParticleEmitters::Powie::powieword;
     auto* word = system->EmitterRosterEmitterAt(binding.slot);
@@ -233,8 +234,8 @@ void ParticleRenderParamsChecks()
         {
             auto& emitterDefinition = effect.mEmitterDefs[i];
             if (ParticleDrawReference::RenderData(emitterDefinition).mRenderTrackMask != 0) continue;
-            const unsigned emitterId = holder.mClusterSlots.record(holder.mEmitters.DataArrayAlloc(1));
-            auto& emitter = *holder.mEmitters.DataArrayGet(emitterId);
+            const unsigned emitterId = holder.mEmitters.Alloc();
+            auto& emitter = holder.mEmitters[emitterId];
             TodParticleCluster catalog;
             catalog.mEffectType = static_cast<ParticleEffect>(&effect - GeneratedDefinitions::Particles);
             catalog.mParticleHolder = &holder;
@@ -246,7 +247,7 @@ void ParticleRenderParamsChecks()
             RefreshParticleLifeFraction(emitter, 0);
             emitter.mBirthTimeNs = 0 - (std::int64_t(37) * 10'000'000);
             RefreshParticleLifeFraction(emitter, 0);
-            auto& particle = *holder.mParticles.DataArrayGet(holder.mParticles.DataArrayAlloc(1));
+            auto& particle = holder.mParticles[holder.mParticles.Alloc()];
             particle.mParticleEmitter = &emitter;
             particle.mParticleDurationNs = std::int64_t(100) * 10'000'000;
             RefreshParticleLifeFraction(particle, 0);
@@ -255,8 +256,8 @@ void ParticleRenderParamsChecks()
             particle.mPosition = SexyVector2(123.25f, 234.75f);
             particle.mSpinPosition = 0.37f;
             CompareDefaultRender(emitter, particle);
-            holder.mParticles.DataArrayFree(holder.mParticles.DataArrayGetID(&particle));
-            FreeIndexed(holder.mEmitters, holder.mClusterSlots, emitterId);
+            holder.mParticles.Free(holder.mParticles.IndexOf(&particle));
+            holder.mEmitters.Free(emitterId);
             ++checked;
         }
     Require(checked != 0, "No default-render emitter coverage");

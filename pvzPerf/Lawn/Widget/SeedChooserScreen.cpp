@@ -81,7 +81,7 @@ FPoint ChosenSeedPosition(const SeedChooserScreen& theChooser, const ChosenSeed&
 	const bool aToBank = theSeed.mSeedState == SEED_FLYING_TO_BANK;
 	const bool aFromBank = !aToBank || theSeed.mStartY == theSeed.mEndY;
 	const auto aDurationNs = theSeed.mTimeEndMotion - theSeed.mTimeStartMotion;
-	const auto aElapsedNs = theChooser.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs - theSeed.mTimeStartMotion;
+	const auto aElapsedNs = Effects::animations->mVisualTimeNs - theSeed.mTimeStartMotion;
 	const float t = TodAnimateCurveNs(0, static_cast<std::int64_t>(aDurationNs),
 		static_cast<std::int64_t>(std::min(aElapsedNs, aDurationNs)), 0.0f, 1.0f, Curves::EaseInOut);
 	const float startX = theSeed.mStartX + (aFromBank ? aLeft : 0);
@@ -604,7 +604,7 @@ void SeedChooserScreen::DrawZombieToolTip(Graphics* g)
 void SeedChooserScreen::UpdateViewLawn()
 {
 	if (mChooseState != CHOOSE_VIEW_LAWN) return;
-	const auto nowNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	const auto nowNs = Effects::animations->mVisualTimeNs;
 	const auto elapsedNs = nowNs - mViewLawnStartTimeNs;
 	if (mViewLawnReturnTimeNs < 0 && elapsedNs >= 1'000'000'000)
 	{
@@ -714,7 +714,7 @@ void SeedChooserScreen::Update()
 
 	if (mSeedsInFlight > 0)
 	{
-		const auto now = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+		const auto now = Effects::animations->mVisualTimeNs;
 		for (int i = 0; i < NUM_SEEDS_IN_CHOOSER; ++i)
 		{
 			auto& seed = mChosenSeeds[i];
@@ -948,7 +948,7 @@ void SeedChooserScreen::ButtonDepress(int theId)
     case SeedChooserScreen_ViewLawn: {
         mChooseState = CHOOSE_VIEW_LAWN;
         mMenuButton->mDisabled = true;
-        mViewLawnStartTimeNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+        mViewLawnStartTimeNs = Effects::animations->mVisualTimeNs;
         mViewLawnReturnTimeNs = -1;
         break;
     }
@@ -1047,8 +1047,8 @@ void SeedChooserScreen::ClickedSeedInBank(ChosenSeed& theChosenSeed)
 		if (aSeedType != SEED_NONE)
 		{
 			ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
-			aChosenSeed.mTimeStartMotion = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-			aChosenSeed.mTimeEndMotion = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+			aChosenSeed.mTimeStartMotion = Effects::animations->mVisualTimeNs;
+			aChosenSeed.mTimeEndMotion = Effects::animations->mVisualTimeNs;
 			aChosenSeed.mTimeEndMotion = ReanimClock::Add(aChosenSeed.mTimeEndMotion, 150'000'000);
 			aChosenSeed.mStartX = aChosenSeed.mX;
 			aChosenSeed.mStartY = aChosenSeed.mY;
@@ -1058,8 +1058,8 @@ void SeedChooserScreen::ClickedSeedInBank(ChosenSeed& theChosenSeed)
 			mSeedsInFlight++;
 		}
 	}
-	theChosenSeed.mTimeStartMotion = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-	theChosenSeed.mTimeEndMotion = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	theChosenSeed.mTimeStartMotion = Effects::animations->mVisualTimeNs;
+	theChosenSeed.mTimeEndMotion = Effects::animations->mVisualTimeNs;
 	theChosenSeed.mTimeEndMotion = ReanimClock::Add(theChosenSeed.mTimeEndMotion, 250'000'000);
 	theChosenSeed.mStartX = theChosenSeed.mX;
 	theChosenSeed.mStartY = theChosenSeed.mY;
@@ -1080,8 +1080,8 @@ void SeedChooserScreen::ClickedSeedInChooser(ChosenSeed& theChosenSeed)
 	if (mSeedsInBank == mBoard->mSeedBank->mNumPackets)
 		return;
 
-	theChosenSeed.mTimeStartMotion = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
-	theChosenSeed.mTimeEndMotion = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	theChosenSeed.mTimeStartMotion = Effects::animations->mVisualTimeNs;
+	theChosenSeed.mTimeEndMotion = Effects::animations->mVisualTimeNs;
 	theChosenSeed.mTimeEndMotion = ReanimClock::Add(theChosenSeed.mTimeEndMotion, 250'000'000);
 	theChosenSeed.mStartX = theChosenSeed.mX;
 	theChosenSeed.mStartY = theChosenSeed.mY;
@@ -1193,8 +1193,8 @@ std::optional<SeedType> SeedChooserScreen::ShowToolTip()
 void SeedChooserScreen::CancelLawnView()
 {
 	if (mChooseState == CHOOSE_VIEW_LAWN && mViewLawnReturnTimeNs == 0 &&
-        mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs - mViewLawnStartTimeNs > 1'000'000'000)
-        mViewLawnReturnTimeNs = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+        Effects::animations->mVisualTimeNs - mViewLawnStartTimeNs > 1'000'000'000)
+        mViewLawnReturnTimeNs = Effects::animations->mVisualTimeNs;
 }
 
 //0x486630

@@ -31,7 +31,7 @@ void Schedule(int frequency, std::int64_t total, Step step)
             std::min(total, elapsed + static_cast<std::int64_t>(random() % 71'000'003 + 1));
         Sexy::gUpdateIntervalNs = end - elapsed;
         Sexy::gUpdateTicks = double(end - elapsed) / 10'000'000;
-        scheduleApp->mEffectSystem->mReanimationHolder->mVisualTimeNs+=end-elapsed;
+        Effects::animations->mVisualTimeNs+=end-elapsed;
         step();
         elapsed = end;
     }
@@ -52,7 +52,7 @@ inline void Initialize(Pickup& pickup, LawnApp& app, Board& board, PickupMotion 
     pickup.mNeedsBouncyArrow = pickup.mHasBouncyArrow = false;
     pickup.mHitGround = false;
     pickup.mIsBeingCollected = false;
-    pickup.mDisappearStartTimeNs=INT64_MAX;pickup.mBirthTimeNs=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;pickup.mFadeEndTimeNs=0;
+    pickup.mDisappearStartTimeNs=INT64_MAX;pickup.mBirthTimeNs=Effects::animations->mVisualTimeNs;pickup.mFadeEndTimeNs=0;
     pickup.mCollectionDistance = 0;
     PottedPlant discarded;
     discarded.InitializePottedPlant(SeedType::SEED_NONE);
@@ -62,7 +62,7 @@ inline auto State(const Pickup& pickup, LawnApp& app)
     return std::array<std::uint64_t, 6>{
         std::bit_cast<std::uint32_t>(pickup.mX), std::bit_cast<std::uint32_t>(pickup.mY),
         std::bit_cast<std::uint32_t>(pickup.mVelX), std::bit_cast<std::uint32_t>(pickup.mVelY),
-        static_cast<std::uint64_t>(pickup.mDisappearStartTimeNs==INT64_MAX ? 0 : app.mEffectSystem->mReanimationHolder->mVisualTimeNs-pickup.mDisappearStartTimeNs),
+        static_cast<std::uint64_t>(pickup.mDisappearStartTimeNs==INT64_MAX ? 0 : Effects::animations->mVisualTimeNs-pickup.mDisappearStartTimeNs),
         std::bit_cast<std::uint32_t>(pickup.mScale)};
 }
 inline void Check(LawnApp& app, Board& board)
@@ -90,14 +90,14 @@ inline void Check(LawnApp& app, Board& board)
             "Pickup gravity must follow its position update");
         Require(pickup.mDisappearStartTimeNs==INT64_MAX, "Airborne pickup advanced ground disappearance timer");
         Schedule(400, 2'500'000, [&] { pickup.UpdateFall(*board.mApp, &board); });
-        const auto saved = SaveRecordMapping::WriteSaveRecord(pickup, app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
-        const auto saveVisualTime=app.mEffectSystem->mReanimationHolder->mVisualTimeNs;
+        const auto saved = SaveRecordMapping::WriteSaveRecord(pickup, Effects::animations->mVisualTimeNs);
+        const auto saveVisualTime=Effects::animations->mVisualTimeNs;
         Pickup restored;
         Initialize(restored, app, board, motion);
         SaveRecordMapping::ReadSaveRecord(restored, saved.data());
-        SaveClockProjection::Bind(restored, app.mEffectSystem->mReanimationHolder->mVisualTimeNs);
+        SaveClockProjection::Bind(restored, Effects::animations->mVisualTimeNs);
         Schedule(240, 81'234'567, [&] { pickup.UpdateFall(*board.mApp, &board); });
-        app.mEffectSystem->mReanimationHolder->mVisualTimeNs=saveVisualTime;
+        Effects::animations->mVisualTimeNs=saveVisualTime;
         Schedule(240, 81'234'567, [&] { restored.UpdateFall(*board.mApp, &board); });
         Require(State(pickup, app) == State(restored, app), "Discrete pickup flight changed after save/reload");
         restored.mX = 412.25f; restored.mY = 51.5f;
@@ -122,7 +122,7 @@ inline void Check(LawnApp& app, Board& board)
     landed.mY = 100; landed.mVelY = 3; landed.mGroundY = 110;
     Schedule(100, 67'123'457, [&] { landed.UpdateFall(*board.mApp, &board); });
     Require(landed.mY == 110 && landed.mX == 311 && landed.mHitGround &&
-        (app.mEffectSystem->mReanimationHolder->mVisualTimeNs-landed.mDisappearStartTimeNs) == 37'123'457,
+        (Effects::animations->mVisualTimeNs-landed.mDisappearStartTimeNs) == 37'123'457,
         "Legacy landing order or ground disappearance nanoseconds changed");
     for (const bool right : {false,true})
     {

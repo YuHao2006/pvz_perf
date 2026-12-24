@@ -1,4 +1,5 @@
 #include "WebGPURenderer.h"
+#include "../GpuRectangle.h"
 #include "graphics/GpuTexturedQuad.h"
 #include "graphics/WebTextureUpload.h"
 #include "WebGPUShaders.h"
@@ -17,7 +18,7 @@ namespace Sexy
 using namespace wgpu;
 namespace
 {
-constexpr unsigned int Capacity = 65536;
+constexpr unsigned RawQuadCapacity = GeometryStreamBytes / (4 * sizeof(GpuVertex));
 Buffer MakeBuffer(const Device &device, unsigned long long bytes, BufferUsage usage, const void *data = nullptr)
 {
     BufferDescriptor desc;
@@ -93,6 +94,7 @@ struct WebGPURenderer::Impl
         GpuClip clip;
         GpuBlend blend;
         unsigned int shader;
+        bool rectangle;
     };
     struct Frame
     {
@@ -115,7 +117,7 @@ struct WebGPURenderer::Impl
     std::array<WebGPUTexture *, 4096> slots{};
     std::unordered_set<WebGPUTexture *> textures;
     std::vector<WebGPUTexture *> retired;
-    std::vector<GpuVertex> vertices;
+    std::vector<std::byte> vertices;
     std::vector<Batch> batches;
     std::array<Frame, 2> frames;
     Buffer indices, causticParams;
@@ -124,7 +126,7 @@ struct WebGPURenderer::Impl
     BindGroupLayout targetLayout, sourceLayout;
     std::array<Sampler, 4> samplers;
     // Target format, blend, generic/sprite/mixed. No frame-time shader compilation.
-    RenderPipeline pipelines[2][3][3];
+    RenderPipeline pipelines[2][3][3][2];
     RenderPipeline imagePipeline, fontPipeline, presentPipeline;
     Impl(WebGPUContext &c, int w, int h) : context(c), width(w), height(h)
     {
@@ -279,28 +281,28 @@ struct WebGPURenderer::Impl
         auto &frame = frames[frameIndex];
         const bool deferred = open && mainFrame;
         if (!deferred) frame.cursor = 0;
-        if (frame.cursor + vertices.size() > Capacity)
+        if (frame.cursor + vertices.size() > GeometryStreamBytes)
         {
             // Fixed-capacity stream: submit before reusing its storage, never allocate a page.
             DrainPending();
             frame.cursor = 0;
         }
-        const auto vertexOffset = static_cast<unsigned long long>(frame.cursor) * sizeof(GpuVertex);
-        const auto vertexBytes = vertices.size() * sizeof(GpuVertex);
+        const auto vertexOffset = frame.cursor;
+        const auto vertexBytes = vertices.size();
         context.queue.WriteBuffer(frame.vertices, vertexOffset, vertices.data(), vertexBytes);
         if (deferred && !pendingEncoder) pendingEncoder = context.device.CreateCommandEncoder();
         auto encoder = deferred ? pendingEncoder : context.device.CreateCommandEncoder();
         auto pass = Pass(encoder, target->view);
         pass.SetBindGroup(0, target->targetGroup);
         pass.SetIndexBuffer(indices, IndexFormat::Uint16);
-        pass.SetVertexBuffer(0, frame.vertices, vertexOffset, vertexBytes);
+        unsigned int boundOffset = ~0u;
         const unsigned int format = target->format == TextureFormat::RGBA16Float ? 1 : 0;
         WGPURenderPipeline previousPipeline = nullptr;
         WGPUBindGroup previousGroup = nullptr;
         GpuClip previousClip{-1, -1, -1, -1};
         for (const auto &batch : batches)
         {
-            const auto &pipeline = pipelines[format][static_cast<unsigned>(batch.blend)][batch.shader];
+            const auto &pipeline = pipelines[format][static_cast<unsigned>(batch.blend)][batch.shader][batch.rectangle];
             if (pipeline.Get() != previousPipeline)
             {
                 pass.SetPipeline(pipeline);
@@ -317,7 +319,17 @@ struct WebGPURenderer::Impl
                 pass.SetScissorRect(batch.clip.x, batch.clip.y, batch.clip.width, batch.clip.height);
                 previousClip = batch.clip;
             }
-            pass.DrawIndexed(batch.count / 4 * 6, 1, 0, static_cast<int>(batch.first));
+            // Bind the remainder so consecutive draws can use firstInstance/baseVertex.
+            const unsigned stride = batch.rectangle ? sizeof(RectangleRecord) : sizeof(GpuVertex);
+            const unsigned offset = batch.first % stride;
+            if (boundOffset != offset) {
+                pass.SetVertexBuffer(0, frame.vertices, vertexOffset + offset, vertexBytes - offset);
+                boundOffset = offset;
+            }
+            if (batch.rectangle)
+                pass.DrawIndexed(6, batch.count, 0, 0, batch.first / stride);
+            else
+                pass.DrawIndexed(batch.count / 4 * 6, 1, 0, static_cast<int>(batch.first / stride));
         }
         pass.End();
         if (!deferred) Submit(context.queue, encoder);
@@ -345,10 +357,12 @@ struct WebGPURenderer::Impl
     }
     template<bool DirectQuad = false>
     void Draw(std::span<const GpuVertex> input, GpuBlend blend, const GpuClip *requested,
-              const GpuTexturedQuad* quad = nullptr, WebGPUTexture* source = nullptr)
+              const GpuTexturedQuad* quad = nullptr, WebGPUTexture* source = nullptr,
+              const GpuRectangle* rectangle = nullptr)
     {
-        constexpr unsigned int primitive = 4;
-        const size_t inputCount = DirectQuad ? 4 : input.size();
+        const unsigned int primitive = rectangle ? 1u : 4u;
+        const unsigned int stride = rectangle ? sizeof(RectangleRecord) : sizeof(GpuVertex);
+        const size_t inputCount = DirectQuad ? primitive : input.size();
         if (!open || inputCount % primitive)
             throw std::logic_error("WebGPU draw needs an open scene and complete primitives");
         auto *target = selected ? selected : scene;
@@ -378,9 +392,9 @@ struct WebGPURenderer::Impl
         WebGPUTexture *feedback = nullptr;
         for (size_t first = 0; first < inputCount;)
         {
-            const auto sourceFlags = DirectQuad ? WebGPURenderer::SlotOf(source) | quad->samplingFlags : input[first].slot;
+            const auto sourceFlags = DirectQuad ? WebGPURenderer::SlotOf(source) | (rectangle ? rectangle->texture & ~GpuRectangle::AlternateDiagonal : quad->samplingFlags) : input[first].slot;
             auto flags = sourceFlags;
-            const unsigned int sampler = DirectQuad ? quad->sampler : input[first].sampler;
+            const unsigned int sampler = DirectQuad ? (rectangle ? 1u : quad->sampler) : input[first].sampler;
             auto *texture = DirectQuad ? source : slots[flags & 4095U];
             if (!texture)
                 throw std::logic_error("Unbound WebGPU texture slot");
@@ -402,7 +416,7 @@ struct WebGPURenderer::Impl
                 flags |= 0x02000000U;
             while (first < end)
             {
-                const unsigned int room = (Capacity - static_cast<unsigned>(vertices.size())) / primitive * primitive;
+                const unsigned int room = (GeometryStreamBytes - static_cast<unsigned>(vertices.size())) / stride / primitive * primitive;
                 if (!room)
                 {
                     Flush();
@@ -410,22 +424,29 @@ struct WebGPURenderer::Impl
                 }
                 const unsigned int count = static_cast<unsigned>(std::min<size_t>(end - first, room));
                 const unsigned int base = static_cast<unsigned>(vertices.size());
-                if constexpr (DirectQuad) {
-                    WriteTexturedQuad(*quad, requested != nullptr, flags,
-                        [&](const GpuVertex& vertex) { vertices.push_back(vertex); });
+                vertices.resize(base + count * stride);
+                auto* dst = vertices.data() + base;
+                if (rectangle) {
+                    const auto value = PackRectangle(*rectangle, flags & ~0xfffu);
+                    std::memcpy(dst, &value, sizeof(value));
+                } else if constexpr (DirectQuad) {
+                    WriteTexturedQuad(*quad, requested != nullptr, flags, [&](const GpuVertex& vertex) {
+                        std::memcpy(dst, &vertex, sizeof(vertex));
+                        dst += sizeof(vertex);
+                    });
                 } else {
-                    vertices.insert(vertices.end(), input.begin() + first, input.begin() + first + count);
-                    // The triangles (0,1,2) and (2,1,3) take flat attributes from vertices 0 and 2.
-                    for (unsigned int i = base; i < base + count; i += primitive) {
-                        vertices[i].slot = vertices[i + 2].slot = flags;
-                        vertices[i].sampler = vertices[i + 2].sampler = sampler;
+                    auto* output = static_cast<GpuVertex*>(std::memcpy(dst, input.data() + first, count * stride));
+                    // The triangles take flat attributes from vertices 0 and 2.
+                    for (unsigned int i = 0; i < count; i += primitive) {
+                        output[i].slot = output[i + 2].slot = flags;
+                        output[i].sampler = output[i + 2].sampler = sampler;
                     }
                 }
                 if (!batches.empty())
                 {
                     auto &last = batches.back();
                     if (last.texture == texture && last.blend == batchBlend &&
-                        last.shader == shader && last.sampler == sampler &&
+                        last.rectangle == bool(rectangle) && last.shader == shader && last.sampler == sampler &&
                         !std::memcmp(&last.clip, &clip, sizeof(clip)))
                     {
                         last.count += count;
@@ -433,7 +454,7 @@ struct WebGPURenderer::Impl
                         continue;
                     }
                 }
-                batches.push_back({texture, base, count, sampler, clip, batchBlend, shader});
+                batches.push_back({texture, base, count, sampler, clip, batchBlend, shader, bool(rectangle)});
                 first += count;
             }
         }
@@ -619,6 +640,17 @@ void WebGPURenderer::PrepareLoadingPipelines()
     vb.arrayStride = sizeof(GpuVertex);
     vb.attributeCount = 5;
     vb.attributes = attrs;
+    VertexAttribute rectangleAttrs[4];
+    for (unsigned int i = 0; i < 4; ++i) {
+        rectangleAttrs[i].format = i == 1 ? VertexFormat::Uint32x4 : VertexFormat::Float32x4;
+        rectangleAttrs[i].offset = i * 16;
+        rectangleAttrs[i].shaderLocation = i;
+    }
+    VertexBufferLayout rectangles;
+    rectangles.arrayStride = sizeof(RectangleRecord);
+    rectangles.stepMode = VertexStepMode::Instance;
+    rectangles.attributes = rectangleAttrs;
+    rectangles.attributeCount = 4;
     for (unsigned int f = 0; f < 2; f++)
         for (unsigned int blend = 0; blend < 3; blend++)
             for (unsigned int sprite = 0; sprite < 3U; sprite++)
@@ -651,7 +683,10 @@ void WebGPURenderer::PrepareLoadingPipelines()
                 pd.vertex.bufferCount = 1;
                 pd.vertex.buffers = &vb;
                 pd.fragment = &fs;
-                s.pipelines[f][blend][sprite] = d.CreateRenderPipeline(&pd);
+                s.pipelines[f][blend][sprite][0] = d.CreateRenderPipeline(&pd);
+                pd.vertex.entryPoint = "rectangle";
+                pd.vertex.buffers = &rectangles;
+                s.pipelines[f][blend][sprite][1] = d.CreateRenderPipeline(&pd);
             }
     for (unsigned int i = 0; i < 4; i++)
     {
@@ -660,8 +695,8 @@ void WebGPURenderer::PrepareLoadingPipelines()
         desc.addressModeU = desc.addressModeV = (i & 2) ? AddressMode::Repeat : AddressMode::ClampToEdge;
         s.samplers[i] = d.CreateSampler(&desc);
     }
-    std::vector<unsigned short> indices(Capacity / 4 * 6);
-    for (unsigned int q = 0; q < Capacity / 4; q++)
+    std::vector<unsigned short> indices(RawQuadCapacity * 6);
+    for (unsigned int q = 0; q < RawQuadCapacity; q++)
     {
         const unsigned int b = q * 4;
         const unsigned short v[]{static_cast<unsigned short>(b),     static_cast<unsigned short>(b + 1),
@@ -671,8 +706,8 @@ void WebGPURenderer::PrepareLoadingPipelines()
     }
     s.indices = MakeBuffer(d, indices.size() * 2, BufferUsage::Index, indices.data());
     for (auto &frame : s.frames)
-        frame.vertices = MakeBuffer(d, Capacity * sizeof(GpuVertex), BufferUsage::Vertex);
-    s.vertices.reserve(Capacity);
+        frame.vertices = MakeBuffer(d, GeometryStreamBytes, BufferUsage::Vertex);
+    s.vertices.reserve(GeometryStreamBytes);
     s.batches.reserve(1024);
     s.imagePipeline = FullscreenPipeline(d, Shader(d, WebGPUShaders::Image()), TextureFormat::RGBA8Unorm);
     s.fontPipeline = FullscreenPipeline(d, Shader(d, WebGPUShaders::Font()), TextureFormat::RGBA16Float);
@@ -997,6 +1032,11 @@ bool WebGPURenderer::BeginScene()
         s.causticsQueued = false;
     }
     return true;
+}
+void WebGPURenderer::SubmitRectangle(const GpuRectangle& rectangle, WebGPUTexture* texture,
+    GpuBlend blend, const GpuClip* clip)
+{
+    impl_->Draw<true>({}, blend, clip, nullptr, texture, &rectangle);
 }
 void WebGPURenderer::SubmitQuads(std::span<const GpuVertex> v, WebGPUTexture *, bool, bool, GpuBlend b,
                                  const GpuClip *c)

@@ -119,8 +119,7 @@ int main(int argc, char** argv)
         seedBank.mWidth = 446;
         seedBank.mHeight = 87;
         IMAGE_SEEDBANK = &seedBank;
-        app.mEffectSystem = new EffectSystem;
-        app.mEffectSystem->EffectSystemInitialize();
+        app.mEffects.emplace();
         app.mMusicInterface = new Sexy::BassMusicInterface(nullptr);
         auto& playback = *static_cast<Sexy::BassMusicInterface*>(app.mMusicInterface);
         // This changes BASS's process-local master gain, never the OS mixer or

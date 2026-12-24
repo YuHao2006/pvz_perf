@@ -36,13 +36,14 @@ struct GLRenderer::Impl {
     using Vertex = GpuVertex;
     struct Batch {
         GLTexture* texture;
-        // Contiguous VBO vertex range; quad batches use the shared static index pattern.
+        // Byte offset and element count (instances or raw vertices).
         size_t first, count;
         GpuBlend blend;
         GpuClip clip;
         bool sprite;
         bool mixed;
         unsigned int sampler;
+        bool rectangle;
     };
     GLContext& context;
     int width, height, maximum = 0;
@@ -55,6 +56,9 @@ struct GLRenderer::Impl {
     std::array<FrameResources, FrameCount> frames{};
     unsigned int frameIndex = 0;
     const bool frameSync;
+    unsigned int rectangleVao = 0, cornerBuffer = 0;
+    std::array<unsigned int, 3> rectanglePrograms{};
+    std::array<UniformLocations, 3> rectangleUniforms{};
     unsigned int sceneProgram = 0, spriteProgram = 0, mixedSpriteProgram = 0, imageProgram = 0, fontProgram = 0, presentProgram = 0;
     unsigned int poolProgram = 0, poolVao = 0, poolVertices = 0, poolIndices = 0;
     std::array<int, 10> poolUniforms{};
@@ -73,7 +77,7 @@ struct GLRenderer::Impl {
     // Native names in queued batches remain valid through Flush, even if their
     // public texture was replaced/destroyed. No per-triangle reference counting.
     std::vector<GLTexture*> retired;
-    std::vector<Vertex> vertices;
+    std::vector<std::byte> vertices;
     std::vector<Batch> batches;
     Impl(GLContext& context, int width, int height);
     ~Impl();
@@ -84,9 +88,11 @@ struct GLRenderer::Impl {
     void Upload(GLTexture* texture, const void* data, int pitch, unsigned int format);
     void BindTarget();
     void Flush();
+    void FlushGeometry();
     template<bool DirectQuad = false>
     void Submit(std::span<const GpuVertex> input, GLTexture* source,
-        GpuBlend blend, const GpuClip* clip, const GpuTexturedQuad* quad = nullptr);
+        GpuBlend blend, const GpuClip* clip, const GpuTexturedQuad* quad = nullptr,
+        const GpuRectangle* rectangle = nullptr);
     unsigned int Program(std::string_view vertex, std::string_view fragment, bool mixed = false);
     void VertexBase(size_t first);
     void ImagePass(GLTexture* target, GLTexture* source, GLTexture* alpha,

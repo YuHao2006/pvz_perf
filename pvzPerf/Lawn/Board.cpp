@@ -2,6 +2,8 @@
 #include <type_traits>
 #include <functional>
 #include <optional>
+#include <new>
+#include <memory>
 #include <bit>
 #include <initializer_list>
 #include <ranges>
@@ -64,14 +66,72 @@ static constexpr float BoardIntervalFps(std::int32_t draws, std::int32_t elapsed
 //#define SEXY_MEMTRACE
 
 
+namespace
+{
+    // A callback can hold the old widget past the start of the next level.
+    // Reuse this storage only after the widget manager runs its final delete.
+    alignas(Board) std::byte boardStorage[sizeof(Board)];
+    bool boardStorageInUse = false;
+}
+
+void* Board::operator new(std::size_t size)
+{
+    if (size != sizeof(Board) || boardStorageInUse)
+        return ::operator new(size);
+    boardStorageInUse = true;
+    return boardStorage;
+}
+
+void Board::operator delete(void* storage) noexcept
+{
+    if (storage == boardStorage)
+        boardStorageInUse = false;
+    else
+        ::operator delete(storage);
+}
+
+Board::Board() {}
+
+void Board::Initialize(LawnApp& app)
+{
+    TOD_ASSERT(!LawnApp::mBoard);
+    std::unique_ptr<Board> board(new Board);
+    board->InitializeLevel(app);
+    board.release();
+}
+
+void Board::Release(LawnApp& app, ReleaseMode mode)
+{
+    auto* board = LawnApp::mBoard;
+    if (!board)
+        return;
+    TOD_ASSERT(board->mApp == &app);
+    if (mode == ReleaseMode::Switch)
+        board->DisposeBoard();
+    app.mWidgetManager->RemoveWidget(board);
+    if (mode == ReleaseMode::Switch)
+    {
+        app.SafeDeleteWidget(board);
+        LawnApp::mBoard = nullptr;
+    }
+    else
+        delete board;
+}
+
+// Standalone boards used by the simulation fixtures.
+Board::Board(LawnApp* app) : Board()
+{
+    InitializeLevel(*app);
+}
+
 //0x407B50
 // GOTY @Patoke: 0x40A3C0
-Board::Board(LawnApp* theApp)
+void Board::InitializeLevel(LawnApp& app)
 {
     mPoolIntroVisual = true;
-	mApp = theApp;
-    mLandscapeHud = LandscapeHud::Enabled(*theApp);
-	mApp->mBoard = this;
+	mApp = &app;
+    mLandscapeHud = LandscapeHud::Enabled(app);
+    LawnApp::mBoard = this;
 
 	mZombies.DataArrayInitialize();
 	mPlants.DataArrayInitialize();
@@ -266,6 +326,8 @@ Board::~Board()
 	}
 	delete mCutScene;
 	delete mChallenge;
+    if (LawnApp::mBoard == this)
+        LawnApp::mBoard = nullptr;
 }
 
 //0x408A70
@@ -3397,7 +3459,8 @@ void Board::ClearGridItems()
 {
 	ResetGridItemIndexes();
 	auto& bucket = ThePlantCellBucket();
-	if (bucket.mHighlightCount == bucket.kPotHighlight)
+    // A deferred board must not reset the next level's shared highlight.
+	if (LawnApp::mBoard == this && bucket.mHighlightCount == bucket.kPotHighlight)
 		bucket.mHighlightCount = 0;
 	while (mGridItems.Size())
 		mGridItems.Free(mGridItems.AllocationEnd() - 1);

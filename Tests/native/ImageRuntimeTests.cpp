@@ -9309,6 +9309,38 @@ void LateLifecycleRuntime(TestApp& app)
         }
     } restore{app};
     Require(!app.mBoard,"Lifecycle fixture requires an empty Board route");
+    {
+        PlayerInfo player;
+        ZenGarden garden;
+        app.mPlayerInfo = &player;
+        app.mZenGarden = &garden;
+        app.mGameMode = GAMEMODE_ADVENTURE;
+        app.MakeNewBoard();
+        auto* first = app.mBoard;
+        first->mPlantsEaten = 42;
+        {
+            WidgetLifetimeHold hold(*first);
+            app.MakeNewBoard();
+            app.ProcessSafeDeleteList();
+            Require(app.mBoard != first && first->mPlantsEaten == 42,
+                "A held board was overwritten during a level switch");
+        }
+        auto* next = app.mBoard;
+        next->mPlantsEaten = 7;
+        app.ProcessSafeDeleteList();
+        Require(app.mBoard == next && next->mPlantsEaten == 7,
+            "Deferred board destruction invalidated its successor");
+        app.MakeNewBoard();
+        Require(app.mBoard == first && app.mBoard->mPlantsEaten == 0,
+            "Released board storage was not reused with fresh level state");
+        app.KillBoard();
+        app.ProcessSafeDeleteList();
+        Require(!app.mBoard, "A retired board remained active");
+        app.mPlayerInfo = restore.player;
+        app.mZenGarden = restore.garden;
+        app.mGameMode = restore.mode;
+        std::cout << "PASS overlapping board lifetimes and storage reuse\n";
+    }
     constexpr std::array<unsigned long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
     bool allPassed=true;
     for(const auto mode:{GAMEMODE_ADVENTURE,GAMEMODE_MINIGAME_FINAL_BOSS})

@@ -60,7 +60,7 @@ class LawnApp : public SexyApp
 {
 public:
 	_Font* GetDebugFont() override;
-	Board*							mBoard;											//+0x768
+	static Board* mBoard;
 	TitleScreen*					mTitleScreen;									//+0x76C
 	GameSelector*					mGameSelector;									//+0x770
 	SeedChooserScreen*				mSeedChooserScreen;								//+0x774

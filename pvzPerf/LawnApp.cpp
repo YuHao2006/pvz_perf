@@ -72,6 +72,7 @@ using namespace std::chrono_literals;
 bool gIsPartnerBuild = false; // GOTY @Patoke: 0x729659
 static bool gSlowMo = false;  //0x6A9EAA
 static bool gFastMo = false;  //0x6A9EAB
+Board* LawnApp::mBoard = nullptr;
 LawnApp* gLawnApp = nullptr;  //0x6A9EC0
 static int gSlowMoCounter = 0;  //0x6A9EC4
 
@@ -123,7 +124,6 @@ bool LawnGetCloseRequest()
 LawnApp::LawnApp()
 {
 
-	mBoard = nullptr;
 	mGameSelector = nullptr;
 	mChallengeScreen = nullptr;
 	mSeedChooserScreen = nullptr;
@@ -208,18 +208,12 @@ LawnApp::~LawnApp()
 		mCloseRequest = true;
 	}
 	WaitForLoadingThread();
-	if (mBoard)
+	if (mBoard && mBoard->mApp == this)
 	{
 		WriteCurrentUserConfig();
-	}
-
-	if (mBoard)
-	{
 		mBoardResult = BoardResult::BOARDRESULT_QUIT_APP;
 		mBoard->TryToSaveGame();
-		mWidgetManager->RemoveWidget(mBoard);
-		delete mBoard;
-		mBoard = nullptr;
+		Board::Release(*this, Board::ReleaseMode::Shutdown);
 	}
 
 	if (mTitleScreen)
@@ -395,10 +389,7 @@ void LawnApp::KillBoard()
 		BetaRecordLevelStats();
 #endif
 */
-		mBoard->DisposeBoard();
-		mWidgetManager->RemoveWidget(mBoard);
-		SafeDeleteWidget(mBoard);
-		mBoard = nullptr;
+		Board::Release(*this, Board::ReleaseMode::Switch);
 	}
 
 	RefreshGameViewport(*this);
@@ -486,7 +477,7 @@ void LawnApp::PreNewGame(GameMode theGameMode, bool theLookForSavedGame)
 void LawnApp::MakeNewBoard()
 {
 	KillBoard();
-	mBoard = new Board(this);
+	Board::Initialize(*this);
 	mBoard->Resize(0, 0, mWidth, mHeight);
 	mWidgetManager->AddWidget(mBoard);
 	mWidgetManager->BringToBack(mBoard);

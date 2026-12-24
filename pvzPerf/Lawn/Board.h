@@ -325,17 +325,17 @@ public:
         return mRetiredPlants.contains(slot);
     }
 
-	CursorObject*					mCursorObject;											//+0x138
-	CursorPreview*					mCursorPreview;											//+0x13C
-	MessageWidget*					mAdvice;												//+0x140
-	SeedBank*						mSeedBank;												//+0x144
-	GameButton*						mMenuButton;											//+0x148
-	GameButton*						mStoreButton;											//+0x14C
+	CursorObject*					mCursorObject = nullptr;											//+0x138
+	CursorPreview*					mCursorPreview = nullptr;											//+0x13C
+	MessageWidget*					mAdvice = nullptr;												//+0x140
+	SeedBank*						mSeedBank = nullptr;												//+0x144
+	GameButton*						mMenuButton = nullptr;											//+0x148
+	GameButton*						mStoreButton = nullptr;											//+0x14C
 	bool							mIgnoreMouseUp;											//+0x150
-	ToolTipWidget*					mToolTip;												//+0x154
-	_Font*							mDebugFont;												//+0x158
-	CutScene*						mCutScene;												//+0x15C
-	Challenge*						mChallenge;												//+0x160
+	ToolTipWidget*					mToolTip = nullptr;												//+0x154
+	_Font*							mDebugFont = nullptr;												//+0x158
+	CutScene*						mCutScene = nullptr;												//+0x15C
+	Challenge*						mChallenge = nullptr;												//+0x160
 	bool							mPaused;												//+0x164
 	bool							mLevelComplete;											//+0x55FC
 	bool							mLevelAwardSpawned;										//+0x560C
@@ -450,8 +450,19 @@ public:
 	// native padding and transient timer crossing state never enter a save.
 
 public:
-	Board(LawnApp* theApp);
-	virtual ~Board();
+private:
+    Board();
+    void InitializeLevel(LawnApp& app);
+
+public:
+    enum class ReleaseMode { Switch, Shutdown };
+    static void Initialize(LawnApp& app);
+    static void Release(LawnApp& app, ReleaseMode mode);
+    static void* operator new(std::size_t size);
+    static void operator delete(void* storage) noexcept;
+
+    explicit Board(LawnApp* theApp);
+    ~Board() override;
 
 	void							DisposeBoard();
 	int CountSunBeingCollected() const { return mSunBeingCollected; }

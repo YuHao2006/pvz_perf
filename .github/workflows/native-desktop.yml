@@ -123,7 +123,7 @@ jobs:
             done
           else
             lipo out/game/Release/pvz_perf -verify_arch arm64
-            version=$(sed -n 's/.*mProductVersion = "\([0-9.]*\)";.*/\1/p' pvzPerf/LawnApp.cpp)
+            version=$(sed -n 's/.*App::productVersion[[:space:]]*=[[:space:]]*"\([0-9.]*\)";.*/\1/p' pvzPerf/LawnApp.cpp)
             sh tools/package-macos-game.sh out/game/Release out/packages "$version" without-pak
           fi
           if [[ "$RUNNER_OS" == Linux ]]; then

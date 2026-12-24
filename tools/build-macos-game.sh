@@ -41,6 +41,6 @@ cmake --build "$build" --config Release \
     --target pvz_audio_voice_tests LawnProject \
     --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-3}"
 ctest --test-dir "$build" -R '^pvz_audio_voice_lifetime$' --output-on-failure
-version=$(sed -n 's/.*mProductVersion = "\([0-9.]*\)";.*/\1/p' "$project_root/pvzPerf/LawnApp.cpp")
+version=$(sed -n 's/.*App::productVersion[[:space:]]*=[[:space:]]*"\([0-9.]*\)";.*/\1/p' "$project_root/pvzPerf/LawnApp.cpp")
 test -n "$version"
 sh "$project_root/tools/package-macos-game.sh" "$build/Release" "$build/packages" "$version"

@@ -1371,7 +1371,6 @@ bool UI::KillDialog(int theDialogId)
 // GOTY @Patoke: 0x454C60
 void Lawn::Load()
 {
-	App::DoParseCmdLine();
 	if (!Cheats::todCheatKeys)
 	{
 		App::onlyAllowOneCopyToRun = true;

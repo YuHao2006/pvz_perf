@@ -30,7 +30,6 @@ int main() {
         App::changeDirTo = "/";
         App::isWindowed = true;
         App::onlyAllowOneCopyToRun = false;
-        App::cmdLineParsed = true;
         Lawn::Load();
         App::Start();
         Lawn::Shutdown();

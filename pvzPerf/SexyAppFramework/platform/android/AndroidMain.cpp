@@ -54,10 +54,6 @@ bool ShowNativeErrorDialog(const char* message, const char* title)
 }
 }
 
-// main.cpp 在 Android 构建中被排除；全局函数指针在此定义（TodCommon.h 声明）。
-bool (*gGetCurrentLevelName)();
-bool (*gAppHasUsedCheatKeys)();
-bool (*gExtractResourcesByGroup)(class ResourceManager*, int);
 #include "../../Sexy.TodLib/TodDebug.h"
 #include "AndroidWindow.h"
 #include <android_native_app_glue.h>

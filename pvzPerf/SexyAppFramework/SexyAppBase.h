@@ -221,7 +221,6 @@ namespace App
     extern float demoMusicVolume;
     extern double demoSfxVolume;
     extern bool noSoundNeeded;
-    extern bool cmdLineParsed;
     extern bool allowExtendedChars;
     extern bool onlyAllowOneCopyToRun;
     extern UINT notifyGameMessage;
@@ -404,8 +403,6 @@ namespace App
     void UpdateCursorClip();
     void ReleaseCursorClip();
     void Shutdown();
-    void DoParseCmdLine();
-    void ParseCmdLine(const std::string& theCmdLine);
     void HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue);
     void HandleNotifyGameMessage(int theType);
     void HandleGameAlreadyRunning();

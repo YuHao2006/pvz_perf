@@ -12,6 +12,7 @@
 #include <exception>
 #include <cstring>
 #ifdef _WIN32
+#include <cstdlib>
 #include "SexyAppFramework/platform/windows/WindowApi.h"
 #else
 #include "SexyAppFramework/platform/ErrorDialog.h"
@@ -77,7 +78,7 @@ std::string SelectRuntimeRoot(const std::string& theExecutableDirectory)
 
 //0x44E8F0
 #ifdef _WIN32
-int WINAPI WinMain(_In_ HINSTANCE /* hInstance */, _In_opt_ HINSTANCE /* hPrevInstance */, _In_ LPSTR lpCmdLine, _In_ int /* nCmdShow */)
+int WINAPI WinMain(_In_ HINSTANCE /* hInstance */, _In_opt_ HINSTANCE /* hPrevInstance */, _In_ LPSTR /* lpCmdLine */, _In_ int /* nCmdShow */)
 #else
 #if defined(PVZ_IOS)
 int PvzIosRun(int argc, char** argv)
@@ -86,13 +87,13 @@ int main(int argc, char** argv)
 #endif
 #endif
 {
-#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__OHOS__) && !defined(__EMSCRIPTEN__))
 #ifdef _WIN32
-    const bool aProbeRenderer = std::strcmp(lpCmdLine, "--probe-renderer") == 0;
-#else
-    const bool aProbeRenderer = argc == 2 && std::strcmp(argv[1], "--probe-renderer") == 0;
+    // WinMain uses the same narrow arguments prepared by the CRT as main.
+    const int argc = __argc;
+    char* const* argv = __argv;
 #endif
-    if (aProbeRenderer)
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__OHOS__) && !defined(__EMSCRIPTEN__))
+    if (argc == 2 && std::strcmp(argv[1], "--probe-renderer") == 0)
     {
         try
         {
@@ -107,32 +108,28 @@ int main(int argc, char** argv)
         }
     }
 #endif
-	try {
-    Sexy::EnableDenormalFlushForCurrentThread();
+    try {
+        Sexy::EnableDenormalFlushForCurrentThread();
 #ifdef _WIN32
-    if (!NativeWindowsWindowApi::EnableSystemDpiAwareness())
-        throw std::runtime_error("Cannot establish system DPI awareness");
+        if (!NativeWindowsWindowApi::EnableSystemDpiAwareness())
+            throw std::runtime_error("Cannot establish system DPI awareness");
 #endif
-	gTodStringFormats = gLawnStringFormats;
-	gTodStringFormatCount = gLawnStringFormatCount;
-	Lawn::Initialize();
-	App::changeDirTo = SelectRuntimeRoot(App::changeDirTo);
+        gTodStringFormats = gLawnStringFormats;
+        gTodStringFormatCount = gLawnStringFormatCount;
+        Lawn::Initialize();
+        App::changeDirTo = SelectRuntimeRoot(App::changeDirTo);
 
-#ifndef _WIN32
-	// argv already separates arguments; values may contain spaces or '='.
-	for (int index = 1; index < argc; ++index)
-	{
-		const std::string argument = argv[index];
-		const auto equals = argument.find('=');
-		Lawn::HandleCmdLineParam(argument.substr(0, equals),
-			equals == std::string::npos ? "" : argument.substr(equals + 1));
-	}
-	App::cmdLineParsed = true;
-#endif
+        for (int index = 1; index < argc; ++index)
+        {
+            const std::string argument = argv[index];
+            const auto equals = argument.find('=');
+            Lawn::HandleCmdLineParam(argument.substr(0, equals),
+                equals == std::string::npos ? "" : argument.substr(equals + 1));
+        }
         Lawn::Load();
         App::Start();
         Lawn::Shutdown();
-		App::RethrowLoadingThreadError();
+        App::RethrowLoadingThreadError();
         Lawn::Release();
         return 0;
     } catch (const ResourceManagerException& exception) {

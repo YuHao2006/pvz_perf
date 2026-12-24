@@ -335,7 +335,6 @@ namespace Sexy::App
     float demoMusicVolume{};
     double demoSfxVolume{};
     bool noSoundNeeded{};
-    bool cmdLineParsed{};
     bool allowExtendedChars{};
     static HANDLE mutex{};
     bool onlyAllowOneCopyToRun{};
@@ -713,7 +712,6 @@ void App::Initialize()
 	App::overrideCursor = NULL;
 	App::initialized = false;
 	App::readFromRegistry = false;
-	App::cmdLineParsed = false;
 	App::ctrlDown = false;
 	App::altDown = false;
 	App::altEnterDown = false;
@@ -3858,74 +3856,6 @@ void App::ShowResourceError(bool doExit)
 		App::DoExit(1);
 }
 
-void App::DoParseCmdLine()
-{
-#ifdef _WIN32
-	char* aCmdLine = GetCommandLineA();
-	char* aCmdLinePtr = aCmdLine;
-	if (aCmdLinePtr[0] == '"')
-	{
-		aCmdLinePtr = strchr(aCmdLinePtr + 1, '"');
-		if (aCmdLinePtr != NULL)
-			aCmdLinePtr++;
-	}
-	
-	if (aCmdLinePtr != NULL)
-	{
-		aCmdLinePtr = strchr(aCmdLinePtr, ' ');
-		if (aCmdLinePtr != NULL)
-			App::ParseCmdLine(aCmdLinePtr+1);
-	}
-
-#endif
-	App::cmdLineParsed = true; // Linux main passes argv before Init.
-}
-
-void App::ParseCmdLine(const std::string& theCmdLine)
-{
-	// Command line example:  -play -demofile="game demo.dmo"
-	// Results in Lawn::HandleCmdLineParam("-play", ""); Lawn::HandleCmdLineParam("-demofile", "game demo.dmo");
-	std::string aCurParamName;
-	std::string aCurParamValue;
-
-	//int aSpacePos = 0; // Unused
-	bool inQuote = false;
-	bool onValue = false;
-
-	for (size_t i = 0; i < theCmdLine.length(); i++)
-	{
-		char c = theCmdLine[i];
-		bool atEnd = false;
-		
-		if (c == '"')
-		{
-			inQuote = !inQuote;
-
-			if (!inQuote)
-				atEnd = true;
-		}
-		else if ((c == ' ') && (!inQuote))
-			atEnd = true;
-		else if (c == '=')
-			onValue = true;
-		else if (onValue)
-			aCurParamValue += c;
-		else
-			aCurParamName += c;
-		
-		if (i == theCmdLine.length() - 1)
-			atEnd = true;
-		
-		if (atEnd && !aCurParamName.empty())
-		{
-			Lawn::HandleCmdLineParam(aCurParamName, aCurParamValue);
-			aCurParamName = "";
-			aCurParamValue = "";
-			onValue = false;
-		}	
-	}
-}
-
 static int GetMaxDemoFileNum(const std::string& theDemoPrefix, int theMaxToKeep, bool doErase)
 {
 #ifdef _WIN32
@@ -4021,7 +3951,7 @@ void App::HandleCmdLineParam(const std::string& theParamName, const std::string&
 	{
 		App::recordingDemoBuffer = true;
 		App::playingDemoBuffer = false;
-		App::ArmDemoFlushAtExit();  // ~SexyAppBase 不保证执行（app 对象可泄漏/快速退出），atexit 已验证可靠
+		App::ArmDemoFlushAtExit();  // Exit may bypass the normal shutdown path.
 	}
 	else if (theParamName == "-demofile")
 	{
@@ -4155,8 +4085,6 @@ void App::Load()
 	(void)GetAppDataFolder(); // Resolved before settings/logs, stable across chdir.
 #endif
 	
-	if (!App::cmdLineParsed)
-		App::DoParseCmdLine();
 	if ((App::playingDemoBuffer || App::recordingDemoBuffer) && App::frameTiming.mTargetFps != 100)
 		throw std::runtime_error("Legacy demo recording/playback requires targetFps=100");
 

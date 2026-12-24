@@ -29,10 +29,6 @@
 #include <fstream>
 #include <cstring>
 
-bool (*gGetCurrentLevelName)();
-bool (*gAppHasUsedCheatKeys)();
-bool (*gExtractResourcesByGroup)(class ResourceManager*, int);
-
 struct HarmonyGameSession {
     OHNativeWindow* surface = nullptr;
     std::atomic_bool stopping{false};

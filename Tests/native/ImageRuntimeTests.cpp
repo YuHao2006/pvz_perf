@@ -5105,6 +5105,33 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
     };
     CheckCobCannonGraves(app);
     CheckCobCannonDriveOver(app);
+    enum class TireHit { ButterFirst, SpikeFirst, Frozen };
+    for (auto hit : {TireHit::ButterFirst, TireHit::SpikeFirst, TireHit::Frozen})
+    {
+        clocks.mVisualTimeNs = clocks.mBattleTimeNs = 0;
+        auto board = makeBoard();
+        board->mBackground = BACKGROUND_1_DAY;
+        board->mPlantRow[1] = PLANTROW_NORMAL;
+        auto* vehicle = board->AddZombieInRow(ZOMBIE_CATAPULT, 1, 0);
+        if (hit == TireHit::ButterFirst)
+            vehicle->ApplyButter(0);
+        if (hit == TireHit::Frozen)
+            vehicle->HitIceTrap(0, 0, 0);
+        Require(vehicle->IsImmobilizied(0) == (hit != TireHit::SpikeFirst), "Catapult stun setup");
+        vehicle->TakeDamage(0, 0, 0, 20, 1u << DAMAGE_SPIKE);
+        if (hit == TireHit::SpikeFirst)
+            vehicle->ApplyButter(0);
+        Require(vehicle->mZombiePhase == PHASE_ZOMBIE_DYING, "Catapult tire did not pop");
+        constexpr auto step = 10'000'000LL;
+        for (int tick = 1; tick <= 280; ++tick)
+        {
+            Sexy::ApplySimulationStep(step);
+            const auto now = tick * step;
+            board->mLevelTimeNs = clocks.mVisualTimeNs = clocks.mBattleTimeNs = now;
+            vehicle->Update(now, now, now, step);
+            Require(vehicle->IsDead() == (tick == 280), "Catapult must explode 2.8s after a flat tire");
+        }
+    }
     CheckEquipmentAppearanceSave(app);
     // Capture the visible pose before DropHead hides the head tracks.
     for (const auto type : {ZOMBIE_NORMAL, ZOMBIE_NEWSPAPER, ZOMBIE_PAIL})

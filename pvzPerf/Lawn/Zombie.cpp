@@ -6679,7 +6679,10 @@ void Zombie::CatapultDeath(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         mVelX = 0.0f;
 
         AddAttachedParticle(ownerNowNs, 47, 77, ParticleEffect::PARTICLE_ZAMBONI_SMOKE);
-        mPhaseCounter.Arm(ImmobilizedUntil(ownerNowNs), 280);
+        // Dying vehicles no longer run UpdatePlaying to expire butter or ice.
+        mButteredEndTimeNs = 0;
+        mIceTrapEndTimeNs = 0;
+        mPhaseCounter.Arm(ownerNowNs, 280);
         PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_catapult::anim_bounce, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 100ms, 12.0f);
     }
     else

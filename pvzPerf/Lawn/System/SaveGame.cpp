@@ -1271,7 +1271,6 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 			if (!BoardState::plants.IsAllocated(poolSlot))
 				continue;
 			aPlant = &BoardState::plants[poolSlot];
-			aPlant->mApp = theBoard->mApp;
 			aPlant->mBoard = theBoard;
 		}
 	}
@@ -1282,7 +1281,6 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 			if (!BoardState::zombies.IsAllocated(poolSlot))
 				continue;
 			aZombie = &BoardState::zombies[poolSlot];
-			aZombie->mApp = theBoard->mApp;
 			aZombie->mBoard = theBoard;
 		}
 	}
@@ -1293,7 +1291,6 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 			if (!BoardState::projectiles.IsAllocated(poolSlot))
 				continue;
 			aProjectile = &BoardState::projectiles[poolSlot];
-			aProjectile->mApp = theBoard->mApp;
 			aProjectile->mBoard = theBoard;
 		}
 	}
@@ -1314,7 +1311,6 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 			if (!BoardState::lawnMowers.IsAllocated(poolSlot))
 				continue;
 			aLawnMower = &BoardState::lawnMowers[poolSlot];
-			aLawnMower->mApp = theBoard->mApp;
 			aLawnMower->mBoard = theBoard;
 			SaveClockProjection::Bind(*aLawnMower);
 		}
@@ -1322,15 +1318,11 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	theBoard->mAdvice->mApp = theBoard->mApp;
 	if (theBoard->mAdvice->mEndTimeNs)
 		SaveClockProjection::Bind(*theBoard->mAdvice);
-	theBoard->mCursorObject->mApp = theBoard->mApp;
 	theBoard->mCursorObject->mBoard = theBoard;
-	theBoard->mCursorPreview->mApp = theBoard->mApp;
 	theBoard->mCursorPreview->mBoard = theBoard;
-	theBoard->mSeedBank->mApp = theBoard->mApp;
 	theBoard->mSeedBank->mBoard = theBoard;
 	for (int i = 0; i < SEEDBANK_MAX; i++)
 	{
-		theBoard->mSeedBank->mSeedPackets[i].mApp = theBoard->mApp;
 		theBoard->mSeedBank->mSeedPackets[i].mBoard = theBoard;
 	}
 	SaveClockProjection::Bind(*theBoard->mSeedBank);

@@ -90,7 +90,7 @@ inline void Check(LawnApp& app, Board& board)
     app.mGameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     const auto initialize = [&](Zombie& zombie, float x, bool backwards, bool flat)
     {
-        zombie.mApp = &app; zombie.mBoard = &board;
+        zombie.mBoard = &board;
         zombie.mZombieType = ZombieType::ZOMBIE_ZAMBONI;
         zombie.mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
         zombie.mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -161,7 +161,7 @@ inline void Check(LawnApp& app, Board& board)
         Zombie resumed{};
         initialize(resumed, 0, false, flat);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
-        resumed.mApp = &app; resumed.mBoard = &board;
+        resumed.mBoard = &board;
         Require(State(resumed) == State(original), "Zamboni save lost its speed anchor");
         Schedule(200, 1'173'192'835, [&] { Step(original); });
         board.mLevelTimeNs = savedTime;

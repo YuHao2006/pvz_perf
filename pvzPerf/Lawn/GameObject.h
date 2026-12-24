@@ -13,7 +13,6 @@ class Board;
 
 struct GameObjectPosition
 {
-	LawnApp*                        mApp;
 	Board*                          mBoard;
     float                           mX;
     float                           mY;

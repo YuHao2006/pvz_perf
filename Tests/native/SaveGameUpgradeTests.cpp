@@ -293,7 +293,6 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     // Keep a real pool object with nonzero velocity-segment state so the
     // production writer/reader checks its double origin and integer clock too.
     auto* motionProbe = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
-    motionProbe->mApp = &app;
     motionProbe->mBoard = &board;
     motionProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
     motionProbe->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
@@ -310,7 +309,6 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     // A separate live root walker exercises nonzero v4 root-cycle state. Keep
     // the existing linear probe above: these are independent persistence paths.
     auto* rootProbe = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
-    rootProbe->mApp = &app;
     rootProbe->mBoard = &board;
     rootProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
     rootProbe->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;

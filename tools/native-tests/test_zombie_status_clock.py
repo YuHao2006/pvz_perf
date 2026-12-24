@@ -47,10 +47,10 @@ struct App {
     int sounds = 0;
     void PlayFoley(int) { ++sounds; }
 };
+App* gLawnApp;
 class Zombie {
 public:
     Board* mBoard;
-    App* mApp;
     bool onboard = true, mYuckyFace = false;
     std::int64_t mShotFlashEndTimeNs = 0, mShieldFlashEndTimeNs = 0, mShieldRecoilEndTimeNs = 0;
     std::int64_t mFadeEndTimeNs = -1, mYuckyFaceStartTimeNs = 0;
@@ -80,7 +80,7 @@ void Require(bool value, const char* message) { if(!value) throw std::runtime_er
 int main() {
     Clock clock; Effect effect{&clock}; App app{&effect}; Board board;
     board.mLevelTimeNs = 50'000'000'000;
-    Zombie z; z.mBoard=&board; z.mApp=&app;
+    Zombie z; z.mBoard=&board; gLawnApp=&app;
     z.ApplyChill(static_cast<std::int64_t>(board.mLevelTimeNs), false);
     Require(z.mChilledEndTimeNs == 60'000'000'000 && app.sounds == 1, "chill did not bind to level time");
     board.mLevelTimeNs += 3'000'000'000;

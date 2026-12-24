@@ -2534,7 +2534,7 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
         "Water resume caught up paused Visual time");
     // Exercise actual IceZombies, not a fixture-only write to mDontUpdate.
     Plant ice;
-    ice.mBoard=&board;ice.mApp=&app;
+    ice.mBoard=&board;
     ice.IceZombies(board.mLevelTimeNs,holder.mVisualTimeNs,board.mLevelTimeNs);
     Require(sparkle->mDontUpdate && board.mIceTrapCounter.Pending(board.mFieldTimeNs),
         "Ice-shroom did not freeze pool sparkle like GOTY 1073 0x469EFF");
@@ -11502,7 +11502,6 @@ void LandscapeHudRuntime(TestApp& app)
             if (width >= GameViewport::LandscapeMinimumWidth) {
                 LawnMower mower{};
                 mower.mBoard = &board;
-                mower.mApp = &app;
                 mower.mPosX = -21;
                 mower.mVisible = true;
                 mower.mMowerState = MOWER_READY;

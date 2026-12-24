@@ -51,7 +51,6 @@ struct MowerFixture
     MowerFixture(LawnApp& a, Board& board, LawnMowerType type, int chomp) : app(a)
     {
         scheduleBoard=&board;scheduleApp=&app;
-        mower.mApp = &app;
         mower.mBoard = &board;
         mower.mRow = 2;
         mower.mPosX = -2000.25f; // No accidental pool-edge/board-exit side effects.

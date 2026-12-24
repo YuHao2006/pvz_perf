@@ -75,7 +75,6 @@ inline void SaveContinuation(LawnApp& app, Board& board)
         };
         const auto uninterrupted = sample();
         SaveRecordMapping::ReadSaveRecord(mower, record.data());
-        mower.mApp = &app;
         mower.mBoard = &board;
         board.mLevelTimeNs=savedBoardTime;
         app.mEffectSystem->mReanimationHolder->mVisualTimeNs=savedVisualTime;
@@ -462,7 +461,7 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
             timer.mShootingEndTimeNs = end;
             const auto bytes = SaveRecordMapping::WriteSaveRecord(timer);
             SaveRecordMapping::ReadSaveRecord(timer, bytes.data());
-            timer.mApp = &app; timer.mBoard = &board;
+            timer.mBoard = &board;
             Require(timer.mShootingEndTimeNs == end,
                 "Attack deadline save projection lost activity or remaining time");
             const auto count = BoardState::projectiles.Size();
@@ -772,7 +771,6 @@ inline void GiantBowlingImpact(LawnApp& app, Board& board)
     board.RebuildZombieRowBucket();
     app.mEffectSystem->EffectSystemFreeAll();
     auto* plant = BoardState::plants.DataArrayTryToGet(BoardState::plants.DataArrayAlloc());
-    plant->mApp = &app;
     plant->mBoard = &board;
     plant->mSeedType = SeedType::SEED_GIANT_WALLNUT;
     plant->mState = PlantState::STATE_NOTREADY;
@@ -784,7 +782,6 @@ inline void GiantBowlingImpact(LawnApp& app, Board& board)
     plant->mIsOnBoard = false;
     board.RebuildPlantCellBucket();
     auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
-    zombie->mApp = &app;
     zombie->mBoard = &board;
     zombie->mZombieType = ZombieType::ZOMBIE_NORMAL;
     zombie->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
@@ -1201,7 +1198,6 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
         {
             Plant plant;
             SaveRecordMapping::ClearNativeObject(plant);
-            plant.mApp = &app;
             plant.mBoard = &board;
             plant.ResetTypeState(SEED_MAGNETSHROOM);
             plant.mX = 100.25f;
@@ -1210,7 +1206,6 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
             plant.mRow = 2;
             plant.mBodyReanimID = app.ReanimationGetID(magnet);
             Zombie zombie{};
-            zombie.mApp = &app;
             zombie.mBoard = &board;
             zombie.mZombieType = sample.zombie;
             zombie.mX = 550.125f;
@@ -1263,7 +1258,6 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
     }
     Plant plant;
     SaveRecordMapping::ClearNativeObject(plant);
-    plant.mApp = &app;
     plant.mBoard = &board;
     plant.ResetTypeState(SEED_MAGNETSHROOM);
     plant.mState = STATE_READY;
@@ -1318,7 +1312,6 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
         board.mLevelTimeNs=0;
         Plant plant;
         SaveRecordMapping::ClearNativeObject(plant);
-        plant.mApp = &app;
         plant.mBoard = &board;
         plant.mX = plant.mY = 100;
         plant.ResetTypeState(gold ? SeedType::SEED_GOLD_MAGNET : SeedType::SEED_MAGNETSHROOM);
@@ -1366,7 +1359,6 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
             Require(SaveRecordMapping::ReadMagnetBlock(magnets, nullptr, &pool), "Restoring magnet pool failed");
             SaveRecordMapping::TransferPoolRecord(SaveRecordMapping::PoolFields<true>(saved.data(), saved.size()),
                 plant, nullptr, &pool);
-            plant.mApp = &app;
             plant.mBoard = &board;
             board.mLevelTimeNs=saveTimeNs;
             board.mLevelTimeNs+=Sexy::gUpdateIntervalNs;
@@ -1533,7 +1525,6 @@ inline void SlotMachine(LawnApp& app, Board& board)
         board.mLevelTimeNs = 1;
         Sexy::SRand(0x5191);
         SeedPacket packet;
-        packet.mApp = &app;
         packet.mBoard = &board;
         packet.mPacketType = SeedType::SEED_PEASHOOTER;
         packet.mIndex = 0;
@@ -1570,7 +1561,7 @@ inline void SlotMachine(LawnApp& app, Board& board)
     {
         board.mLevelTimeNs = 1;
         SeedPacket packet;
-        packet.mApp=&app; packet.mBoard=&board; packet.mIndex=0;
+        packet.mBoard=&board; packet.mIndex=0;
         packet.mPacketType=SeedType::SEED_PEASHOOTER; packet.mActive=false;
         packet.SlotMachineStart();
         Schedule(144,4'000'000'000LL,[&](std::int64_t delta){board.mLevelTimeNs+=delta;packet.Update();});
@@ -1583,7 +1574,7 @@ inline void SlotMachine(LawnApp& app, Board& board)
             const auto bytes=SaveRecordMapping::WriteSaveRecord(packet);
             SeedPacket restored;
             SaveRecordMapping::ReadSaveRecord(restored,bytes.data());
-            restored.mApp=&app; restored.mBoard=&board;
+            restored.mBoard=&board;
             SaveClockProjection::Bind(restored);
             Require(restored.mSlotMachineEndTimeNs==packet.mSlotMachineEndTimeNs &&
                 Bits(restored.mSlotMachiningPosition)==Bits(packet.mSlotMachiningPosition),
@@ -1655,7 +1646,7 @@ inline void ChangingVelocity()
 inline void ChangingVelocitySave(LawnApp& app, Board& board)
 {
     Zombie original{};
-    original.mApp = &app; original.mBoard = &board;
+    original.mBoard = &board;
     original.mZombieType = ZombieType::ZOMBIE_NORMAL;
     original.mX = 1'048'576;
     // Save the sub-ULP clock state needed to continue the same-rate segment.
@@ -1664,7 +1655,7 @@ inline void ChangingVelocitySave(LawnApp& app, Board& board)
     const auto record = SaveRecordMapping::WriteSaveRecord(original);
     Zombie resumed{};
     SaveRecordMapping::ReadSaveRecord(resumed, record.data());
-    resumed.mApp = &app; resumed.mBoard = &board;
+    resumed.mBoard = &board;
     const auto state = [](const Zombie& zombie) {
         const auto& motion = zombie.mVelocityX;
         return std::array<std::uint64_t, 5>{Bits(zombie.mX), Bits(motion.origin),

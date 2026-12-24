@@ -53,7 +53,6 @@ inline constexpr std::array Paths{
 
 inline void Initialize(Zombie& zombie, LawnApp& app, Board& board, Path path)
 {
-    zombie.mApp = &app;
     zombie.mBoard = &board;
     zombie.mZombieType = ZombieType::ZOMBIE_NORMAL;
     zombie.mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
@@ -222,7 +221,7 @@ inline void Check(LawnApp& app, Board& board)
         Zombie resumed{};
         Initialize(resumed, app, board, path);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
-        resumed.mApp = &app; resumed.mBoard = &board;
+        resumed.mBoard = &board;
         Require(State(resumed) == State(original), "Zombie save mapping lost its altitude segment");
         const auto resumeTime=board.mLevelTimeNs;
         Schedule(100, 413'192'835, [&] { Step(original, path); });
@@ -312,7 +311,7 @@ inline void Check(LawnApp& app, Board& board)
     Zombie restoredClock{};
     Initialize(restoredClock, app, board, Path::Flyer);
     SaveRecordMapping::ReadSaveRecord(restoredClock, longSave.data());
-    restoredClock.mApp = &app; restoredClock.mBoard = &board;
+    restoredClock.mBoard = &board;
     Sexy::gUpdateIntervalNs = 1; Sexy::gUpdateTicks = 1e-7;
     board.mLevelTimeNs+=1;
     longClock.UpdateZombieFlyer(static_cast<std::int64_t>(longClock.mBoard->mLevelTimeNs), longClock.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(longClock.mBoard->mLevelTimeNs)); restoredClock.UpdateZombieFlyer(static_cast<std::int64_t>(restoredClock.mBoard->mLevelTimeNs), restoredClock.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(restoredClock.mBoard->mLevelTimeNs));
@@ -345,7 +344,7 @@ inline void Check(LawnApp& app, Board& board)
         Zombie resumed{};
         Initialize(resumed, app, board, Path::Imp);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
-        resumed.mApp = &app; resumed.mBoard = &board;
+        resumed.mBoard = &board;
         const auto roofResumeTime=board.mLevelTimeNs;
         Schedule(200, 37'192'835, [&] { zombie.UpdateZombieImp(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); });
         board.mLevelTimeNs=roofResumeTime;

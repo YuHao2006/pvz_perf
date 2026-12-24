@@ -171,7 +171,7 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		}
 		if (aRow.mTrail != ParticleEffect::PARTICLE_NONE)
 		{
-			TodParticleCluster* aParticle = mApp->AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(mBoard->mLevelTimeNs), 0, ParticleOwner::Object);
+			TodParticleCluster* aParticle = gLawnApp->AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(mBoard->mLevelTimeNs), 0, ParticleOwner::Object);
 			AttachParticle(mAttachmentID, aParticle, aRow.mTrailOffX, aRow.mTrailOffY, 1);
 		}
 	}
@@ -420,8 +420,8 @@ bool Projectile::CheckForCollision()
 			aPlant->TakeDamage(aProjectileDef.mDamage);
 			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250'000'000);
 
-			mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
-			mApp->AddTodParticle(mPosX - 3.0f, mPosY + 17.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_PEA_SPLAT, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			gLawnApp->PlayFoley(FoleyType::FOLEY_SPLAT);
+			gLawnApp->AddTodParticle(mPosX - 3.0f, mPosY + 17.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_PEA_SPLAT, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			return FinishFlight();
 		}
 		return false;
@@ -574,7 +574,7 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 	const unsigned flags = (1u << DAMAGE_HITS_SHIELD_AND_BODY) |
 		(mProjectileType == PROJECTILE_WINTERMELON ? 1u << DAMAGE_FREEZE : 0u);
 	const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-	const auto visual = mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+	const auto visual = gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
 	const auto animationNow = now;
 	visit([&](Zombie* target) {
 		if (hit(target))
@@ -598,7 +598,7 @@ bool Projectile::UpdateLobMotion()
 	}
 
 	mVelZ += Sexy::UpdateDelta(mAccZ);
-	if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY)
+	if (gLawnApp->mGameMode == GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY)
 		mVelZ += Sexy::UpdateDelta(mAccZ);
 	mPosX += Sexy::UpdateDelta(mVelX);
 	mPosY += Sexy::UpdateDelta(mVelY);
@@ -683,22 +683,22 @@ bool Projectile::UpdateLobMotion()
 		{
 			if (aUmbrellaPlant->mState == PlantState::STATE_UMBRELLA_REFLECTING)
 			{
-				mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
+				gLawnApp->PlayFoley(FoleyType::FOLEY_SPLAT);
 				auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2);
-				mApp->AddTodParticle(mPosX + 20.0f, mPosY + 20.0f, aPlacement, ParticleEffect::PARTICLE_UMBRELLA_REFLECT, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+				gLawnApp->AddTodParticle(mPosX + 20.0f, mPosY + 20.0f, aPlacement, ParticleEffect::PARTICLE_UMBRELLA_REFLECT, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 				return FinishFlight();
 			}
 			else if (aUmbrellaPlant->mState != PlantState::STATE_UMBRELLA_TRIGGERED)
 			{
-				mApp->PlayFoley(FoleyType::FOLEY_UMBRELLA);
-				aUmbrellaPlant->DoSpecial(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+				gLawnApp->PlayFoley(FoleyType::FOLEY_UMBRELLA);
+				aUmbrellaPlant->DoSpecial(static_cast<std::int64_t>(mBoard->mLevelTimeNs), gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 			}
 		}
 		else
 		{
 			aPlant->TakeDamage(GetProjectileDef().mDamage);
 			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250'000'000);
-			mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
+			gLawnApp->PlayFoley(FoleyType::FOLEY_SPLAT);
 			return FinishFlight();
 		}
 	}
@@ -710,7 +710,7 @@ bool Projectile::UpdateLobMotion()
 		int aAfterGargantuarCount = mBoard->GetLiveGargantuarCount();
 		mBoard->mGargantuarsKillsByCornCob += aBeforeGargantuarCount - aAfterGargantuarCount;
 		if (mBoard->mGargantuarsKillsByCornCob >= 2)
-			ReportAchievement::GiveAchievement(mApp, PopcornParty, true);
+			ReportAchievement::GiveAchievement(gLawnApp, PopcornParty, true);
 
 		return DoImpact(nullptr);
 	}
@@ -725,7 +725,7 @@ namespace
 {
 void ApplyHighGravity(Projectile& shot)
 {
-    if (shot.mApp->mGameMode == GAMEMODE_LIMBO_HIGH_GRAVITY)
+    if (gLawnApp->mGameMode == GAMEMODE_LIMBO_HIGH_GRAVITY)
     {
         shot.mVelZ += Sexy::UpdateDelta(shot.mMotionType == MOTION_FLOAT_OVER ? 0.004f : 0.2f);
         shot.mPosY += Sexy::UpdateDelta(shot.mVelZ);
@@ -850,24 +850,24 @@ void Projectile::PlayImpactSound(Zombie* theZombie)
 	bool aPlaySplatSound = true;
 	if (mProjectileType == ProjectileType::PROJECTILE_KERNEL)
 	{
-		mApp->PlayFoley(FoleyType::FOLEY_KERNEL_SPLAT);
+		gLawnApp->PlayFoley(FoleyType::FOLEY_KERNEL_SPLAT);
 		aPlayHelmSound = false;
 		aPlaySplatSound = false;
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_BUTTER)
 	{
-		mApp->PlayFoley(FoleyType::FOLEY_BUTTER);
+		gLawnApp->PlayFoley(FoleyType::FOLEY_BUTTER);
 		aPlaySplatSound = false;
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_FIREBALL && IsSplashDamage(theZombie))
 	{
-		mApp->PlayFoley(FoleyType::FOLEY_IGNITE);
+		gLawnApp->PlayFoley(FoleyType::FOLEY_IGNITE);
 		aPlayHelmSound = false;
 		aPlaySplatSound = false;
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_MELON || mProjectileType == ProjectileType::PROJECTILE_WINTERMELON)
 	{
-		mApp->PlayFoley(FoleyType::FOLEY_MELONIMPACT);
+		gLawnApp->PlayFoley(FoleyType::FOLEY_MELONIMPACT);
 		aPlaySplatSound = false;
 	}
 
@@ -875,18 +875,18 @@ void Projectile::PlayImpactSound(Zombie* theZombie)
 	{
 		if (theZombie->mHelmType == HELMTYPE_PAIL)
 		{
-			mApp->PlayFoley(FoleyType::FOLEY_SHIELD_HIT);
+			gLawnApp->PlayFoley(FoleyType::FOLEY_SHIELD_HIT);
 			aPlaySplatSound = false;
 		}
 		else if (theZombie->mHelmType == HELMTYPE_TRAFFIC_CONE || theZombie->mHelmType == HELMTYPE_DIGGER || theZombie->mHelmType == HELMTYPE_FOOTBALL)
 		{
-			mApp->PlayFoley(FoleyType::FOLEY_PLASTIC_HIT);
+			gLawnApp->PlayFoley(FoleyType::FOLEY_PLASTIC_HIT);
 		}
 	}
 
 	if (aPlaySplatSound)
 	{
-		mApp->PlayFoley(FoleyType::FOLEY_SPLAT);
+		gLawnApp->PlayFoley(FoleyType::FOLEY_SPLAT);
 	}
 }
 
@@ -907,7 +907,7 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	else if (theZombie)
 	{
 		const unsigned int aDamageFlags = GetNonSplashDamageFlags();
-		theZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs), GetProjectileDef().mDamage, aDamageFlags);
+		theZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs), GetProjectileDef().mDamage, aDamageFlags);
 	}
 
 	float aLastPosX = mPosX - Sexy::UpdateDelta(mVelX);
@@ -963,18 +963,18 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	// 震屏；FIREBALL 溅射命中时加火苗 reanim；BUTTER 命中僵尸上黄油。
 	if (mProjectileType == ProjectileType::PROJECTILE_MELON)
 	{
-		mApp->AddTodParticle(aLastPosX + 30.0f, aLastPosY + 30.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_MELONSPLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		gLawnApp->AddTodParticle(aLastPosX + 30.0f, aLastPosY + 30.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_MELONSPLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_WINTERMELON)
 	{
-		mApp->AddTodParticle(aLastPosX + 30.0f, aLastPosY + 30.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_WINTERMELON, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		gLawnApp->AddTodParticle(aLastPosX + 30.0f, aLastPosY + 30.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_WINTERMELON, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_COBBIG)
 	{
 		auto aPlacement = BoardDrawPlacement::GroundRow(mCob.row, GroundDrawPosition::kIce);
-		mApp->AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, aPlacement, ParticleEffect::PARTICLE_BLASTMARK, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-		mApp->AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_POPCORNSPLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-		mApp->PlaySample(SOUND_DOOMSHROOM);
+		gLawnApp->AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, aPlacement, ParticleEffect::PARTICLE_BLASTMARK, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		gLawnApp->AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_POPCORNSPLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		gLawnApp->PlaySample(SOUND_DOOMSHROOM);
 		mBoard->mShakeCounter.Arm(mBoard->mBoardUiTimeNs, 12);
 		mBoard->mShakeAmountX = 3;
 		mBoard->mShakeAmountY = -4;
@@ -983,8 +983,8 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	{
 		if (IsSplashDamage(theZombie))
 		{
-			Reanimation* aFireReanim = mApp->NewReanimationPtr(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
-			aFireReanim->mReanimationHolder->InsertIndependent(mApp->ReanimationGetID(aFireReanim));
+			Reanimation* aFireReanim = gLawnApp->NewReanimationPtr(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+			aFireReanim->mReanimationHolder->InsertIndependent(gLawnApp->ReanimationGetID(aFireReanim));
 			aFireReanim->Seek(250);
 			aFireReanim->ApplyRate(24.0f);
 			aFireReanim->mOverlayMatrix.m00 = 0.7f;
@@ -1021,7 +1021,7 @@ bool Projectile::DoImpact(Zombie* theZombie)
 		}
 		else
 		{
-			mApp->AddTodParticle(aSplatPosX, aSplatPosY, mDrawPlacement.Position().Shifted(1), aEffect, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			gLawnApp->AddTodParticle(aSplatPosX, aSplatPosY, mDrawPlacement.Position().Shifted(1), aEffect, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		}
 	}
 
@@ -1089,7 +1089,7 @@ bool Projectile::Update()
             mFirstTorchSlot = 0;
     }
 
-	if (mApp->mGameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->ShouldRunUpsellBoard())
+	if (gLawnApp->mGameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->ShouldRunUpsellBoard())
 		return false;
 
 	// 直飞弹种（出生即入弹道渲染层，无 20cs 延迟）：按 ProjectileType 槽位直查。
@@ -1124,8 +1124,8 @@ bool Projectile::Update()
 	AttachmentUpdateAndMoveAt(mAttachmentID, mPosX, mPosY + mPosZ,
 		static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs);
 
-    if (mApp->mGameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT && mMotionType == MOTION_STRAIGHT &&
-        !mBoard->mPaused && mApp->mGameScene == SCENE_PLAYING)
+    if (gLawnApp->mGameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT && mMotionType == MOTION_STRAIGHT &&
+        !mBoard->mPaused && gLawnApp->mGameScene == SCENE_PLAYING)
     {
         CheckPortals();
     }
@@ -1184,7 +1184,7 @@ void Projectile::Draw(Graphics* g)
 	{
 		Graphics theParticleGraphics(*g);
 		MakeParentGraphicsFrame(&theParticleGraphics);
-		AttachmentDraw(mAttachmentID, &theParticleGraphics, false, mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+		AttachmentDraw(mAttachmentID, &theParticleGraphics, false, mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
 	}
 }
 
@@ -1284,7 +1284,7 @@ bool Projectile::FinishFlight()
 
 	if (mProjectileType == ProjectileType::PROJECTILE_PUFF || mProjectileType == ProjectileType::PROJECTILE_SNOWPEA)
 	{
-		const auto now = mBoard ? ProjectileNow(*this) : mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
+		const auto now = mBoard ? ProjectileNow(*this) : gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs;
 		using namespace ParticleEmitters;
 		constexpr ParticleFade puff{PuffShroomTrail::unnamed.slot, PuffShroomTrail::fadeout.definition};
 		constexpr ParticleFade snow{SnowPeaTrail::unnamed.slot, SnowPeaTrail::fadeout.definition};
@@ -1309,11 +1309,11 @@ void Projectile::ConvertToFireball(int theGridX)
 
 	mProjectileType = ProjectileType::PROJECTILE_FIREBALL;
 	mHitTorchwoodGridX = theGridX;
-	mApp->PlayFoley(FoleyType::FOLEY_FIREPEA);
+	gLawnApp->PlayFoley(FoleyType::FOLEY_FIREPEA);
 
 	float aOffsetX = -25.0f;
 	float aOffsetY = -25.0f;
-	Reanimation* aFirePeaReanim = mApp->NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Reanimation* aFirePeaReanim = gLawnApp->NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 	if (mMotionType == ProjectileMotion::MOTION_BACKWARDS)
 	{
 		aFirePeaReanim->mOverlayMatrix.m00 = -1.0f;
@@ -1337,7 +1337,7 @@ void Projectile::ConvertToPea(int theGridX)
 	AttachmentDie(mAttachmentID);
 	mProjectileType = ProjectileType::PROJECTILE_PEA;
 	mHitTorchwoodGridX = theGridX;
-	mApp->PlayFoley(FoleyType::FOLEY_THROW);
+	gLawnApp->PlayFoley(FoleyType::FOLEY_THROW);
 }
 
 ProjectileDefinition& Projectile::GetProjectileDef()

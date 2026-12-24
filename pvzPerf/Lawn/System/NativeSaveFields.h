@@ -244,7 +244,6 @@ visit(offsetof(Type, mAttachmentID), 108, 4, sizeof(Type::mAttachmentID));
 visit(offsetof(Type, mCollectionDistance), 112, 4, sizeof(Type::mCollectionDistance));
 }
 if constexpr (std::is_same_v<Type, LawnMower>) {
-visit(offsetof(Type, mApp), 0, 8, sizeof(Type::mApp));
 visit(offsetof(Type, mBoard), 8, 8, sizeof(Type::mBoard));
 visit(offsetof(Type, mPosX), 16, 4, sizeof(Type::mPosX));
 visit(offsetof(Type, mPosY), 20, 4, sizeof(Type::mPosY));

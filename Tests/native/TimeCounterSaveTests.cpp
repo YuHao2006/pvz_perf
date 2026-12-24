@@ -34,6 +34,7 @@ ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> BoardState::giftPlants;
 using namespace SaveRecordMapping;
 
 // The standalone wire fixture has no application singleton.
+LawnApp* gLawnApp = nullptr;
 GameObject::GameObject() = default;
 Plant::Plant() = default;
 Zombie::~Zombie() { ClearTypeState(); }

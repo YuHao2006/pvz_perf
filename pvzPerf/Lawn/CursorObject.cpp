@@ -28,7 +28,7 @@ CursorObject::CursorObject()
     mReanimCursorID = ReanimationID::REANIMATIONID_NULL;
     mHammerEnd.mEndNs = 0;
     
-    if (mApp->IsWhackAZombieLevel()) EnsureHammerAnimation();
+    if (gLawnApp->IsWhackAZombieLevel()) EnsureHammerAnimation();
 
     mWidth = 80;
     mHeight = 80;
@@ -36,33 +36,33 @@ CursorObject::CursorObject()
 
 Reanimation& CursorObject::EnsureHammerAnimation()
 {
-    if (auto* animation = mApp->ReanimationTryToGet(mReanimCursorID))
+    if (auto* animation = gLawnApp->ReanimationTryToGet(mReanimCursorID))
         return *animation;
 
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_HAMMER, true);
-    Reanimation* animation = mApp->NewReanimationPtr(-25.0f, 16.0f, BoardDrawPlacement::BeforeBackdrop(),
-        ReanimationType::REANIM_HAMMER, mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
+    Reanimation* animation = gLawnApp->NewReanimationPtr(-25.0f, 16.0f, BoardDrawPlacement::BeforeBackdrop(),
+        ReanimationType::REANIM_HAMMER, gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs);
     animation->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
     animation->Seek(1000);
-    mReanimCursorID = mApp->ReanimationGetID(animation);
+    mReanimCursorID = gLawnApp->ReanimationGetID(animation);
     return *animation;
 }
 
 //0x438780
 void CursorObject::Update()
 {
-    if (!mApp->mWidgetManager->mMouseIn)
+    if (!gLawnApp->mWidgetManager->mMouseIn)
     {
         mVisible = false;
         return;
     }
-    Update(mApp->mWidgetManager->mLastMouseX - mBoard->mX,
-        mApp->mWidgetManager->mLastMouseY - mBoard->mY);
+    Update(gLawnApp->mWidgetManager->mLastMouseX - mBoard->mX,
+        gLawnApp->mWidgetManager->mLastMouseY - mBoard->mY);
 }
 
 void CursorObject::Update(int x, int y)
 {
-    if (mApp->mGameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->IsInShovelTutorial())
+    if (gLawnApp->mGameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->IsInShovelTutorial())
     {
         mVisible = false;
         return;
@@ -70,11 +70,11 @@ void CursorObject::Update(int x, int y)
 
     // Canceling a held card can restore the hammer during an active touch.
     Reanimation* aCursorReanim = mCursorType == CURSOR_TYPE_HAMMER
-        ? &EnsureHammerAnimation() : mApp->ReanimationTryToGet(mReanimCursorID);
+        ? &EnsureHammerAnimation() : gLawnApp->ReanimationTryToGet(mReanimCursorID);
     if (aCursorReanim)
     {
-        if (aCursorReanim->UpdateAt(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
-            mApp->ReleaseOwnedReanimation(mReanimCursorID);
+        if (aCursorReanim->UpdateAt(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, Sexy::gUpdateIntervalNs))
+            gLawnApp->ReleaseOwnedReanimation(mReanimCursorID);
     }
 
     mVisible = true;
@@ -85,7 +85,7 @@ void CursorObject::Update(int x, int y)
 
 void CursorObject::Die()
 {
-    mApp->RemoveReanimation(mReanimCursorID);
+    gLawnApp->RemoveReanimation(mReanimCursorID);
     mReanimCursorID = ReanimationID::REANIMATIONID_NULL;
 }
 
@@ -93,8 +93,8 @@ void CursorObject::Die()
 //0x438820
 void CursorObject::Draw(Graphics* g)
 {
-    Draw(g, mApp->mWidgetManager->mLastMouseX - mBoard->mX,
-        mApp->mWidgetManager->mLastMouseY - mBoard->mY);
+    Draw(g, gLawnApp->mWidgetManager->mLastMouseX - mBoard->mX,
+        gLawnApp->mWidgetManager->mLastMouseY - mBoard->mY);
 }
 
 void CursorObject::Draw(Graphics* g, int x, int y)
@@ -103,13 +103,13 @@ void CursorObject::Draw(Graphics* g, int x, int y)
     static constexpr auto CursorDrawCursorTypePlantFromBank = [](CursorObject& c, Graphics* g)
     {
     float aOffsetX = -10.0f;
-    float aOffsetY = PlantDrawHeightOffset(c.mBoard ? static_cast<std::int64_t>(c.mBoard->mLevelTimeNs) : c.mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, c.mBoard, nullptr, c.mType, -1, -1) - 10.0f;
+    float aOffsetY = PlantDrawHeightOffset(c.mBoard ? static_cast<std::int64_t>(c.mBoard->mLevelTimeNs) : gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, c.mBoard, nullptr, c.mType, -1, -1) - 10.0f;
     if (Plant::IsFlying(c.mType) || c.mType == SeedType::SEED_GRAVEBUSTER)
     {
     aOffsetY += 30.0f;
     }
     aOffsetY -= 15.0f;
-    if (c.mApp->IsIZombieLevel())
+    if (gLawnApp->IsIZombieLevel())
     {
     aOffsetX -= 55.0f;
     aOffsetY -= 70.0f;
@@ -131,31 +131,31 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             break;
         case CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE: {
             Plant* aPlant = BoardState::plants.DataArrayGet((unsigned int)this->mGlovePlantID);
-            PottedPlant* aPottedPlant = &this->mApp->mPlayerInfo->mPottedPlant[aPlant->mPottedPlantIndex];
+            PottedPlant* aPottedPlant = &gLawnApp->mPlayerInfo->mPottedPlant[aPlant->mPottedPlantIndex];
             if (this->mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
                 this->mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
             {
-                this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -10.0f,
+                gLawnApp->mZenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -10.0f,
                                                         -10.0f, aPottedPlant, 1.0f, false);
             }
             else
             {
-                this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -22.0f,
+                gLawnApp->mZenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -22.0f,
                                                         -38.0f, aPottedPlant, 1.0f, true);
             }
             break;
         }
         case CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW: {
-            PottedPlant* aPottedPlant = this->mApp->mZenGarden->GetPottedPlantInWheelbarrow();
+            PottedPlant* aPottedPlant = gLawnApp->mZenGarden->GetPottedPlantInWheelbarrow();
             if (this->mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
                 this->mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
             {
-                this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -10.0f,
+                gLawnApp->mZenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -10.0f,
                                                         -10.0f, aPottedPlant, 1.0f, false);
             }
             else
             {
-                this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -22.0f,
+                gLawnApp->mZenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, -22.0f,
                                                         -38.0f, aPottedPlant, 1.0f, true);
             }
             break;
@@ -164,7 +164,7 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             target->DrawImage(IMAGE_SHOVEL, 10, -30);
             break;
         case CursorType::CURSOR_TYPE_HAMMER:
-            if (auto* animation = this->mApp->ReanimationTryToGet(this->mReanimCursorID))
+            if (auto* animation = gLawnApp->ReanimationTryToGet(this->mReanimCursorID))
                 animation->Draw(target);
             break;
         case CursorType::CURSOR_TYPE_COBCANNON_TARGET: {
@@ -178,7 +178,7 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             break;
         }
         case CursorType::CURSOR_TYPE_WATERING_CAN: {
-            if (this->mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_GOLD_WATERINGCAN])
+            if (gLawnApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_GOLD_WATERINGCAN])
             {
                 target->DrawImage(IMAGE_ZEN_GOLDTOOLRETICLE, -62, -37);
                 target->DrawImage(IMAGE_WATERINGCANGOLD, -3, 12);
@@ -208,23 +208,23 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             target->DrawImage(IMAGE_ZEN_MONEYSIGN, -17, -10);
             break;
         case CursorType::CURSOR_TYPE_WHEEELBARROW: {
-            PottedPlant* aPottedPlant = this->mApp->mZenGarden->GetPottedPlantInWheelbarrow();
+            PottedPlant* aPottedPlant = gLawnApp->mZenGarden->GetPottedPlantInWheelbarrow();
             if (aPottedPlant)
             {
                 target->DrawImage(IMAGE_ZEN_WHEELBARROW, -20, -23);
                 if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_SMALL)
                 {
-                    this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 10.0f,
+                    gLawnApp->mZenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 10.0f,
                                                             -35.0f, aPottedPlant, 0.6f, true);
                 }
                 else if (aPottedPlant->mPlantAge == PottedPlantAge::PLANTAGE_MEDIUM)
                 {
-                    this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 15.0f,
+                    gLawnApp->mZenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 15.0f,
                                                             -25.0f, aPottedPlant, 0.5f, true);
                 }
                 else
                 {
-                    this->mApp->mZenGarden->DrawPottedPlant(this->mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 21.0f,
+                    gLawnApp->mZenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, target, 21.0f,
                                                             -15.0f, aPottedPlant, 0.4f, true);
                 }
             }
@@ -244,8 +244,8 @@ void CursorObject::Draw(Graphics* g, int x, int y)
     const unsigned aCursorIndex = static_cast<unsigned>(mCursorType);
     if (aCursorIndex <= static_cast<unsigned>(CursorType::CURSOR_TYPE_TREE_FOOD))
     {
-        if (mApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
-            mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
+        if (gLawnApp->mGameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
+            gLawnApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
         {
             // BeginDraw already applied the stored cursor origin. Refresh only
             // its presentation against this pointer, without shifting plants.
@@ -274,13 +274,13 @@ CursorPreview::CursorPreview()
 //0x438DA0
 void CursorPreview::Update()
 {
-    Update(mApp->mWidgetManager->mLastMouseX - mBoard->mX,
-        mApp->mWidgetManager->mLastMouseY - mBoard->mY);
+    Update(gLawnApp->mWidgetManager->mLastMouseX - mBoard->mX,
+        gLawnApp->mWidgetManager->mLastMouseY - mBoard->mY);
 }
 
 void CursorPreview::Update(int x, int y)
 {
-    if (mApp->mGameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->IsInShovelTutorial())
+    if (gLawnApp->mGameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->IsInShovelTutorial())
     {
         mVisible = false;
         return;
@@ -299,7 +299,7 @@ void CursorPreview::Update(int x, int y)
         }
         else if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_WHEEELBARROW)
         {
-            if (mApp->mZenGarden->GetPottedPlantInWheelbarrow() && mBoard->CanPlantAt(mGridX, mGridY, aSeedType) == PlantingReason::PLANTING_OK)
+            if (gLawnApp->mZenGarden->GetPottedPlantInWheelbarrow() && mBoard->CanPlantAt(mGridX, mGridY, aSeedType) == PlantingReason::PLANTING_OK)
             {
                 aShow = true;
             }
@@ -330,11 +330,11 @@ void CursorPreview::Draw(Graphics* g)
     PottedPlant* aPottedPlant = nullptr;
     if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_WHEEELBARROW || mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW)
     {
-        aPottedPlant = mApp->mZenGarden->GetPottedPlantInWheelbarrow();
+        aPottedPlant = gLawnApp->mZenGarden->GetPottedPlantInWheelbarrow();
     }
     else if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE)
     {
-        aPottedPlant = &mApp->mPlayerInfo->mPottedPlant[BoardState::plants.DataArrayGet((unsigned int)mBoard->mCursorObject->mGlovePlantID)->mPottedPlantIndex];
+        aPottedPlant = &gLawnApp->mPlayerInfo->mPottedPlant[BoardState::plants.DataArrayGet((unsigned int)mBoard->mCursorObject->mGlovePlantID)->mPottedPlantIndex];
     }
 
     if (aPottedPlant)
@@ -344,12 +344,12 @@ void CursorPreview::Draw(Graphics* g)
         {
             aDrawPot = false;
         }
-        mApp->mZenGarden->DrawPottedPlant(mApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, 0.0f, 0.0f, aPottedPlant, 1.0f, aDrawPot);
+        gLawnApp->mZenGarden->DrawPottedPlant(gLawnApp->mEffectSystem->mReanimationHolder->mVisualTimeNs, g, 0.0f, 0.0f, aPottedPlant, 1.0f, aDrawPot);
     }
     else
     {
         float aOffsetX, aOffsetY;
-        if (mApp->IsIZombieLevel())
+        if (gLawnApp->IsIZombieLevel())
         {
             float aHeight = PlantDrawHeightOffset(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mBoard, nullptr, aSeedType, mGridX, mGridY);
             if (aSeedType == SeedType::SEED_ZOMBIE_GARGANTUAR)
@@ -369,7 +369,7 @@ void CursorPreview::Draw(Graphics* g)
         Plant::DrawSeedType(g, mBoard->mCursorObject->mType, mBoard->mCursorObject->mImitaterType, DrawVariation::VARIATION_NORMAL, aOffsetX, aOffsetY);
     }
 
-    if (mApp->mGameMode == GameMode::GAMEMODE_MINIGAME_COLUMN)
+    if (gLawnApp->mGameMode == GameMode::GAMEMODE_MINIGAME_COLUMN)
     {
         for (int y = 0; y < MAX_GRID_SIZE_Y; y++)
         {

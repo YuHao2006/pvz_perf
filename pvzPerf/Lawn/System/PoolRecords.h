@@ -441,7 +441,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
         }
         if constexpr (Reading && !std::is_same_v<Type, Pickup>)
         {
-            if (board) { value.mApp = board->mApp; value.mBoard = board; }
+            if (board) value.mBoard = board;
         }
         if constexpr (!std::is_same_v<Type, Pickup>)
         {

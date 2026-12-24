@@ -15,7 +15,6 @@ using namespace Sexy;
 class LawnMower
 {
 public:
-    LawnApp*            mApp;                   //+0x0
     Board*              mBoard;                 //+0x4
     float               mPosX;                  //+0x8
     float               mPosY;                  //+0xC

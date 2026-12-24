@@ -11,7 +11,6 @@ using namespace Sexy;
 #define MAX_PAGE_SPOTS 8
 #define MAX_PURCHASES 80
 
-class LawnApp;
 class NewLawnButton;
 class LawnDialog;
 
@@ -34,7 +33,6 @@ private:
     };
 
 public:
-	LawnApp*					mApp;                           //+0x150
 	NewLawnButton*				mBackButton;                    //+0x154
 	NewLawnButton*				mPrevButton;                    //+0x158
 	NewLawnButton*				mNextButton;                    //+0x15C
@@ -76,7 +74,7 @@ private:
     int                         WaitForPurchaseDialog(Dialog* dialog);
 
 public:
-    StoreScreen(LawnApp* theApp);
+    StoreScreen();
     virtual ~StoreScreen();
 
     /*inline*/ StoreItem        GetStoreItemType(int theSpotIndex);

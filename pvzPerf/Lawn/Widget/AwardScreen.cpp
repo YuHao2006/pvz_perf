@@ -22,7 +22,7 @@ namespace
 {
 void RefreshAwardLayout(AwardScreen& theScreen)
 {
-	const Rect& aBounds = theScreen.mApp->mScreenBounds;
+	const Rect& aBounds = App::screenBounds;
 	theScreen.Move(aBounds.mX + (aBounds.mWidth - BOARD_WIDTH) / 2,
 		aBounds.mY + (aBounds.mHeight - BOARD_HEIGHT) / 2);
 	theScreen.mMenuButton->mX = aBounds.mX + aBounds.mWidth - theScreen.mX
@@ -34,7 +34,7 @@ void RefreshAwardLayout(AwardScreen& theScreen)
 
 void DrawAwardBackground(Graphics* g, const AwardScreen& theScreen)
 {
-	Rect bounds = theScreen.mApp->mScreenBounds;
+	Rect bounds = App::screenBounds;
 	bounds.Offset(-theScreen.mX, -theScreen.mY);
 	Graphics background(*g);
 	background.ClipRect(bounds);
@@ -67,9 +67,8 @@ void DrawAwardBackground(Graphics* g, const AwardScreen& theScreen)
 
 //0x405780
 // GOTY @Patoke: 0x4063E0
-AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowingAchievements)
+AwardScreen::AwardScreen(AwardType theAwardType, bool theShowingAchievements)
 {
-	mApp = theApp;
 	mClip = false;
 	mFadeInCounter.Arm(mWidgetTimeNs, 180);
 	mAwardType = theAwardType;
@@ -105,7 +104,7 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 				aDestY += 76;
 			}
 
-			mApp->WriteCurrentUserConfig();
+			Profiles::WriteCurrentUserConfig();
 		}
 	}
 
@@ -236,7 +235,7 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 	}
 	else if (aLevel == 1 && Lawn::HasFinishedAdventure()) // 1073: only the wrap after the final level.
 	{
-		ReportAchievement::GiveAchievement(mApp, HomeSecurity, false); // @Patoke: add achievement
+		ReportAchievement::GiveAchievement(HomeSecurity, false); // @Patoke: add achievement
 		mStartButton->mLabel = gStr.CONTINUE_BUTTON;
 		mMenuButton->mBtnNoDraw = true;
 		mMenuButton->mDisabled = true;
@@ -250,11 +249,11 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 
 	// @Patoke: implemented
 	// 1073 00407512: the award-screen grant belongs to non-adventure modes.
-	if (!Lawn::IsAdventureMode() && mApp->EarnedGoldTrophy()) {
-		ReportAchievement::GiveAchievement(mApp, NovelPeasPrize, false);
+	if (!Lawn::IsAdventureMode() && Lawn::EarnedGoldTrophy()) {
+		ReportAchievement::GiveAchievement(NovelPeasPrize, false);
 	}
 
-	if (Lawn::IsFirstTimeAdventureMode() && aLevel == 25 && mApp->IsTrialStageLocked() && !Lawn::playerInfo->mHasSeenUpsell)
+	if (Lawn::IsFirstTimeAdventureMode() && aLevel == 25 && Lawn::IsTrialStageLocked() && !Lawn::playerInfo->mHasSeenUpsell)
 	{
 		mMenuButton->mBtnNoDraw = true;
 		mMenuButton->mDisabled = true;
@@ -309,10 +308,10 @@ void AwardScreen::DrawBottom(Graphics* g, const SexyString& theTitle, const Sexy
 //0x4066A0
 void AwardScreen::DrawAwardSeed(Graphics* g)
 {
-	SeedType aSeedType = mApp->GetAwardSeedForLevel(Lawn::playerInfo->mLevel - 1);
+	SeedType aSeedType = Lawn::GetAwardSeedForLevel(Lawn::playerInfo->mLevel - 1);
 	SexyString aAward = Plant::GetNameString(aSeedType, SEED_NONE);
 	SexyString aMessage;
-	if (mApp->IsTrialStageLocked() && aSeedType >= SEED_SQUASH && aSeedType != SEED_TANGLEKELP)
+	if (Lawn::IsTrialStageLocked() && aSeedType >= SEED_SQUASH && aSeedType != SEED_TANGLEKELP)
 		aMessage = gStr.AVAILABLE_IN_FULL_VERSION;
 	else
 		aMessage = Plant::GetToolTip(aSeedType);
@@ -347,8 +346,8 @@ void AwardScreen::Draw(Graphics* g)
 		g->DrawImage(Sexy::IMAGE_BACKGROUND6BOSS, -900, -400, 2800, 1200);
 		g->mColorizeImages = false;
 		g->mColor = Color(0, 0, 0, 64);
-		g->FillRect(mApp->mScreenBounds.mX - mX, 525,
-			mApp->mScreenBounds.mWidth, BOARD_HEIGHT - 525);
+		g->FillRect(App::screenBounds.mX - mX, 525,
+			App::screenBounds.mWidth, BOARD_HEIGHT - 525);
 		g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE, 75, 60);
 		g->DrawImage(Sexy::IMAGE_CREDITS_ZOMBIENOTE, 149, 103, 475, 325);
 	}
@@ -362,7 +361,7 @@ void AwardScreen::Draw(Graphics* g)
 	{
 		if (!Lawn::IsAdventureMode())
 		{
-			if (mApp->EarnedGoldTrophy())
+			if (Lawn::EarnedGoldTrophy())
 			{
 				DrawBottom(g, gStr.BEAT_GAME_MESSAGE1, gStr.GOLD_SUNFLOWER_TROPHY, gStr.BEAT_GAME_MESSAGE2);
 				TodDrawImageRectCenterScaledF(g, Sexy::IMAGE_SUNFLOWER_TROPHY, 325, 65, Rect(157, 0, 157, 269), 0.6f, 0.6f);
@@ -372,7 +371,7 @@ void AwardScreen::Draw(Graphics* g)
 				const char* aMsgChar;
 				if (Lawn::IsSurvivalMode())
 				{
-					int aNumTrophies = mApp->GetNumTrophies(CHALLENGE_PAGE_SURVIVAL);
+					int aNumTrophies = Lawn::GetNumTrophies(CHALLENGE_PAGE_SURVIVAL);
 					aMsgChar =
 						aNumTrophies <= 7 ? gStr.YOU_UNLOCKED_A_SURVIVAL.c_str() :
 						aNumTrophies == 10 ? gStr.YOU_UNLOCKED_ENDLESS_SURVIVAL.c_str() : gStr.EARN_MORE_TROPHIES_FOR_ENDLESS_SURVIVAL.c_str();
@@ -383,7 +382,7 @@ void AwardScreen::Draw(Graphics* g)
 				else if (Lawn::IsPuzzleMode())
 					aMsgChar = gStr.UNLOCKED_I_ZOMBIE_LEVEL.c_str();
 				else
-					aMsgChar = mApp->GetNumTrophies(CHALLENGE_PAGE_CHALLENGE) <= 17 ? gStr.CHALLENGE_UNLOCKED.c_str() : gStr.GET_MORE_TROPHIES.c_str();
+					aMsgChar = Lawn::GetNumTrophies(CHALLENGE_PAGE_CHALLENGE) <= 17 ? gStr.CHALLENGE_UNLOCKED.c_str() : gStr.GET_MORE_TROPHIES.c_str();
 
 				DrawBottom(g, gStr.GOT_TROPHY, gStr.TROPHY, aMsgChar);
 				g->DrawImage(Sexy::IMAGE_TROPHY_HI_RES, BOARD_WIDTH / 2 - Sexy::IMAGE_TROPHY_HI_RES->mWidth / 2, 137);
@@ -459,7 +458,7 @@ void AwardScreen::Draw(Graphics* g)
 
 	int aFadeInAlpha = TodAnimateCurveNs(1'800'000'000, 0, mFadeInCounter.Remaining(mWidgetTimeNs), 255, 0, Curves::Linear);
 	g->mColor = IsPaperNote() ? Color(0, 0, 0, aFadeInAlpha) : Color(255, 255, 255, aFadeInAlpha);
-	Rect aScreenRect = mApp->mScreenBounds;
+	Rect aScreenRect = App::screenBounds;
 	aScreenRect.Offset(-mX, -mY);
 	g->FillRect(aScreenRect);
 }
@@ -487,7 +486,7 @@ void AwardScreen::Update()
 		}
 	}
 
-	if (mApp->GetDialogCount() > 0)
+	if (App::GetDialogCount() > 0)
     {
         mFadeInCounter.Pause(mWidgetTimeNs, Sexy::gUpdateIntervalNs);
         return;
@@ -495,7 +494,7 @@ void AwardScreen::Update()
     mStartButton->Update();
 	mMenuButton->Update();
 	mContinueButton->Update(); // @Patoke: add call
-	mApp->SetCursor(mStartButton->IsMouseOver() || mMenuButton->IsMouseOver() || mContinueButton->IsMouseOver() ? CURSOR_HAND : CURSOR_POINTER);
+	App::SetCursor(mStartButton->IsMouseOver() || mMenuButton->IsMouseOver() || mContinueButton->IsMouseOver() ? CURSOR_HAND : CURSOR_POINTER);
 	MarkDirty();
 }
 
@@ -510,54 +509,54 @@ void AwardScreen::KeyChar(char theChar)
 // GOTY @Patoke: 0x409530
 void AwardScreen::StartButtonPressed()
 {
-	if (mApp->GetDialog(DIALOG_STORE))
+	if (App::GetDialog(DIALOG_STORE))
 		return;
 
 	if (mAwardType == AWARD_CREDITS_ZOMBIENOTE)
 	{
-		mApp->KillAwardScreen();
-		mApp->ShowCreditScreen();
+		UI::KillAwardScreen();
+		UI::ShowCreditScreen();
 	}
 	else if (mAwardType == AWARD_HELP_ZOMBIENOTE)
 	{
-		mApp->KillAwardScreen();
-		mApp->ShowGameSelector();
+		UI::KillAwardScreen();
+		UI::ShowGameSelector();
 	}
 	else if (Lawn::IsSurvivalMode())
 	{
-		mApp->KillAwardScreen();
-		mApp->ShowChallengeScreen(CHALLENGE_PAGE_SURVIVAL);
+		UI::KillAwardScreen();
+		UI::ShowChallengeScreen(CHALLENGE_PAGE_SURVIVAL);
 	}
 	else if (Lawn::IsPuzzleMode())
 	{
-		mApp->KillAwardScreen();
-		mApp->ShowChallengeScreen(CHALLENGE_PAGE_PUZZLE);
+		UI::KillAwardScreen();
+		UI::ShowChallengeScreen(CHALLENGE_PAGE_PUZZLE);
 	}
 	else if (Lawn::IsChallengeMode())
 	{
-		mApp->KillAwardScreen();
-		mApp->ShowChallengeScreen(CHALLENGE_PAGE_CHALLENGE);
+		UI::KillAwardScreen();
+		UI::ShowChallengeScreen(CHALLENGE_PAGE_CHALLENGE);
 	}
 	else
 	{
 		int aLevel = Lawn::playerInfo->mLevel;
 		if (aLevel == 1)
 		{
-			mApp->KillAwardScreen();
+			UI::KillAwardScreen();
 			if (Lawn::HasFinishedAdventure())
 			{
-				mApp->ShowAwardScreen(AWARD_CREDITS_ZOMBIENOTE, false);
+				UI::ShowAwardScreen(AWARD_CREDITS_ZOMBIENOTE, false);
 			}
 			else
 			{
-				mApp->PreNewGame(GAMEMODE_ADVENTURE, false);
+				Lawn::PreNewGame(GAMEMODE_ADVENTURE, false);
 			}
 		}
 		else
 		{
 			if (aLevel == 15)
 			{
-				mApp->DoAlmanacDialog()->WaitForResult();
+				UI::DoAlmanacDialog()->WaitForResult();
 			}
 			else
 			{
@@ -574,14 +573,14 @@ void AwardScreen::StartButtonPressed()
 					if (aRow.mLevel != aLevel)
 						continue;
 
-					StoreScreen* aStore = mApp->ShowStoreScreen();
+					StoreScreen* aStore = UI::ShowStoreScreen();
 					aStore->SetupForIntro(aRow.mIntro);
 					aStore->WaitForResult(true);
 
 					if (aLevel == 25 && aStore->mPurchasedFullVersion)
 					{
-						mApp->KillAwardScreen();
-						mApp->ShowGameSelector();
+						UI::KillAwardScreen();
+						UI::ShowGameSelector();
 						return;
 					}
 					break;
@@ -590,14 +589,14 @@ void AwardScreen::StartButtonPressed()
 
 			if (aLevel == 45)
 			{
-				mApp->KillAwardScreen();
-				mApp->PreNewGame(GAMEMODE_LIMBO_ZEN_GARDEN, false);
+				UI::KillAwardScreen();
+				Lawn::PreNewGame(GAMEMODE_LIMBO_ZEN_GARDEN, false);
 				Lawn::zenGarden->SetupForZenTutorial();
 				return;
 			}
 
-			mApp->KillAwardScreen();
-			mApp->PreNewGame(GAMEMODE_ADVENTURE, false);
+			UI::KillAwardScreen();
+			Lawn::PreNewGame(GAMEMODE_ADVENTURE, false);
 		}
 	}
 }
@@ -614,7 +613,7 @@ void AwardScreen::MouseDown(int x, int y, int theClickCount)
 		mMenuButton->Update();
 		mContinueButton->Update();
 		if (mStartButton->HitTest(x, y, this) || mMenuButton->HitTest(x, y, this) || mContinueButton->HitTest(x, y, this))
-			mApp->PlaySample(Sexy::SOUND_TAP);
+			Lawn::PlaySample(Sexy::SOUND_TAP);
 	}
 }
 
@@ -633,8 +632,8 @@ void AwardScreen::MouseUp(int x, int y, int theClickCount)
 			AchievementsContinuePressed();
 		if (mMenuButton->HitTest(x, y, this))
 		{
-			mApp->KillAwardScreen();
-			mApp->ShowGameSelector();
+			UI::KillAwardScreen();
+			UI::ShowGameSelector();
 		}
 	}
 }
@@ -646,7 +645,7 @@ void AwardScreen::DrawAchievements(Graphics* g) {
 	g->mColorizeImages = true;
 	// Rect aTextWrap = Rect(0, 0, 0, 77); // unused
 	g->mColor = Color(255, 255, 255);
-	Rect aScreenRect = mApp->mScreenBounds;
+	Rect aScreenRect = App::screenBounds;
 	aScreenRect.Offset(-mX, -mY);
 	g->FillRect(aScreenRect);
 	g->mColorizeImages = false;
@@ -678,8 +677,8 @@ void AwardScreen::DrawAchievements(Graphics* g) {
 void AwardScreen::AchievementsContinuePressed() {
 	// @Patoke: implemented
 	if (mAwardType == AWARD_ACHIEVEMENTONLY) {
-		mApp->KillAwardScreen();
-		mApp->PreNewGame(GAMEMODE_ADVENTURE, false);
+		UI::KillAwardScreen();
+		Lawn::PreNewGame(GAMEMODE_ADVENTURE, false);
 	}
 	else {
 		mStartButton->mBtnNoDraw = !mShowStartButtonAfterAchievements;
@@ -691,8 +690,8 @@ void AwardScreen::AchievementsContinuePressed() {
 		mShowingAchievements = false;
 		int level = Lawn::playerInfo->mLevel;
 		if (Lawn::IsAdventureMode() && level == 1 && Lawn::HasFinishedAdventure()) {
-			mApp->KillAwardScreen();
-			mApp->ShowAwardScreen(AWARD_CREDITS_ZOMBIENOTE, false);
+			UI::KillAwardScreen();
+			UI::ShowAwardScreen(AWARD_CREDITS_ZOMBIENOTE, false);
 		}
 	}
 }

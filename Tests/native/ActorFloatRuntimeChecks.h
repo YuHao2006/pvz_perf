@@ -45,13 +45,13 @@
 
 namespace MowerMotionRuntime
 {
-inline void SaveContinuation(LawnApp& app, Board& board)
+inline void SaveContinuation(Board& board)
 {
     const auto scene = Lawn::gameScene;
     Lawn::gameScene = GameScenes::SCENE_PLAYING;
     for (const bool poolTransition : {false, true})
     {
-        MowerFixture fixture(app, board, LawnMowerType::LAWNMOWER_POOL, 50);
+        MowerFixture fixture(board, LawnMowerType::LAWNMOWER_POOL, 50);
         auto& mower = fixture.mower;
         if (poolTransition)
         {
@@ -112,7 +112,7 @@ void Schedule(int frequency, std::int64_t duration, Step step)
 inline std::uint64_t Bits(float value) { return std::bit_cast<std::uint32_t>(value); }
 inline std::uint64_t Bits(double value) { return std::bit_cast<std::uint64_t>(value); }
 
-inline void PublishTime(LawnApp& app, Board& board, std::int64_t delta)
+inline void PublishTime(Board& board, std::int64_t delta)
 {
     board.mLevelTimeNs += delta;
     auto& clocks = *Effects::animations;
@@ -120,38 +120,32 @@ inline void PublishTime(LawnApp& app, Board& board, std::int64_t delta)
     clocks.mVisualTimeNs = ReanimClock::Add(clocks.mVisualTimeNs, delta);
 }
 
-inline void StinkyGardenReentry(LawnApp& app, Board& board)
+inline void StinkyGardenReentry()
 {
     PlayerInfo profile;
     ZenGarden garden;
     auto& clocks = *Effects::animations;
     struct RestoreStinkyContext {
-        LawnApp& app;
-        Board& board;
         PlayerInfo* profile;
         ZenGarden* garden;
         GameMode mode;
         GameScenes scene;
-        BackgroundType background;
-        std::uint64_t level;
         std::int64_t visual, battle;
         ~RestoreStinkyContext() {
-            board.ClearGridItems();
             Effects::FreeAll();
-            UI::board = &board;
             Lawn::playerInfo = profile;
             Lawn::zenGarden = garden;
             Lawn::gameMode = mode;
             Lawn::gameScene = scene;
-            board.mBackground = background;
-            board.mLevelTimeNs = level;
             auto& clocks = *Effects::animations;
             clocks.mVisualTimeNs = visual;
             clocks.mBattleTimeNs = battle;
         }
-    } restore{app, board, Lawn::playerInfo, Lawn::zenGarden, Lawn::gameMode,
-        Lawn::gameScene, board.mBackground, board.mLevelTimeNs,
-        clocks.mVisualTimeNs, clocks.mBattleTimeNs};
+    } restore{Lawn::playerInfo, Lawn::zenGarden, Lawn::gameMode,
+        Lawn::gameScene, clocks.mVisualTimeNs, clocks.mBattleTimeNs};
+    // Only one live board may own the shared plant and zombie pools.
+    std::optional<Board> level;
+    Board& board = level.emplace();
     Lawn::playerInfo = &profile;
     Lawn::zenGarden = &garden;
     Lawn::gameMode = GAMEMODE_LIMBO_ZEN_GARDEN;
@@ -160,7 +154,6 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
     board.mLevelTimeNs = 0;
     clocks.mBattleTimeNs = 0;
     clocks.mVisualTimeNs = 123'456'789'000;
-    garden.mApp = &app;
     garden.mBoard = &board;
     garden.mGardenType = GARDEN_MAIN;
     garden.RefreshTimeCache();
@@ -203,7 +196,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
     board.ClearGridItems();
     Effects::FreeAll();
     {
-        Board reentered(&app); // A genuinely new Board resets level time, not visual time.
+        Board& reentered = level.emplace();
         reentered.mBackground = BACKGROUND_GREENHOUSE;
         reentered.mLevelTimeNs = 0;
         clocks.mBattleTimeNs = 0;
@@ -236,7 +229,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
             (ordinaryAnim->mStartTimeNs + ordinaryAnim->mFrameAgeNs) == 0 &&
             ordinaryAnim->SamplePlayback().phaseNs == ordinaryPhase,
             "Ordinary grid item advanced while its battle clock was frozen");
-        ordinary.ReleaseEffects(app);
+        ordinary.ReleaseEffects();
         for (const auto invalid : {std::array<int,2>{-4000,300},
                 std::array<int,2>{800,300}, std::array<int,2>{400,600}})
         {
@@ -265,16 +258,14 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
             "Stinky load recovery clamped a legitimate on-canvas coin-chasing position");
         garden.LeaveGarden();
     }
-    UI::board = &board;
     std::cout << "PASS Stinky: visual root ownership, new-Board re-entry, saved-position preservation and invalid-save recovery\n";
 }
 
-inline void TreeOfWisdomEntryPose(LawnApp& app, Board& board)
+inline void TreeOfWisdomEntryPose(Board& board)
 {
     PlayerInfo profile;
     auto& clocks=*Effects::animations;
     struct RestoreTreeContext {
-        LawnApp& app;
         Board& board;
         PlayerInfo* profile;
         GameMode mode;
@@ -293,7 +284,7 @@ inline void TreeOfWisdomEntryPose(LawnApp& app, Board& board)
             clocks.mVisualTimeNs=visual;
             clocks.mBattleTimeNs=battle;
         }
-    } restore{app,board,Lawn::playerInfo,Lawn::gameMode,Lawn::gameScene,
+    } restore{board,Lawn::playerInfo,Lawn::gameMode,Lawn::gameScene,
         Lawn::muteSoundsForCutscene,board.mLevelTimeNs,clocks.mVisualTimeNs,clocks.mBattleTimeNs};
     Lawn::playerInfo=&profile;
     Lawn::gameMode=GAMEMODE_TREE_OF_WISDOM;
@@ -424,7 +415,7 @@ inline void SharedClockConsumers(Board& board)
     std::cout << "PASS raw level-clock consumers: variable-step boundary events, zero-step stability, float drawing\n";
 }
 
-inline void LaunchDeadlines(LawnApp& app, Board& board)
+inline void LaunchDeadlines(Board& board)
 {
     const auto previousMode = Lawn::gameMode;
     const auto previousScene = Lawn::gameScene;
@@ -436,7 +427,6 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
     Lawn::playerInfo = &profile;
     struct RestoreLaunchContext
     {
-        LawnApp& app;
         GameMode mode;
         GameScenes scene;
         PlayerInfo* profile;
@@ -446,14 +436,15 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
             Lawn::gameScene = scene;
             Lawn::playerInfo = profile;
         }
-    } restoreContext{app, previousMode, previousScene, previousProfile};
+    } restoreContext{ previousMode, previousScene, previousProfile};
     Lawn::gameMode = GameMode::GAMEMODE_ADVENTURE;
     Lawn::gameScene = GameScenes::SCENE_PLAYING;
     // The disk field remains a remaining-ns timer: inactive remains inactive,
     // future deadlines are exact, and expired-but-active waits stay active
     // below every shot event boundary. Reload must not re-fire the projectile.
     {
-        Plant timer;
+        Plant timer(board);
+        timer.mHighlighted = false;
         timer.PlantInitialize(0, 0, 0, 3, 2, SeedType::SEED_PEASHOOTER, SeedType::SEED_NONE);
         constexpr std::int64_t now = 10'000'000'000;
         for (const auto end : {std::int64_t(0), now + 123'456'789, now, now - 500'000'000}) {
@@ -478,7 +469,10 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
     const auto run = [&](int frequency) {
         Sexy::SRand(0x601982);
         board.mLevelTimeNs = 0;
-        Plant plant;
+        Plant plant(board);
+        plant.mSquished = false;
+        plant.mIsAsleep = false;
+        plant.mOnBungeeState = NOT_ON_BUNGEE;
         plant.mSeedType = SeedType::SEED_PEASHOOTER;
         plant.mRow = 2;
         plant.mShootingEndTimeNs = 0;
@@ -500,10 +494,9 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
         Require(run(frequency) == expected,
             "Production shooter deadline depends on outer update partition");
 
-    Plant paused;
-    paused.mSeedType = SeedType::SEED_PEASHOOTER;
+    Plant paused(board);
+    paused.PlantInitialize(0, 0, 0, 3, 2, SEED_PEASHOOTER, SEED_NONE);
     paused.mState = PlantState::STATE_READY;
-    paused.mIsOnBoard = true;
     paused.mIsAsleep = true;
     paused.mSquished = true;
     paused.mDisappearEndTimeNs = 11'237'192'835;
@@ -512,7 +505,6 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
     paused.mRecentlyEatenEndTimeNs = 0;
     paused.mEatenFlashEndTimeNs = 0;
     paused.mBeghouledFlashEndTimeNs = 0;
-    paused.mBodyReanimID = ReanimationID::REANIMATIONID_NULL;
     paused.mLaunchWindowStartNs = 1'000'000'000;
     paused.mNextLaunchTimeNs = 1'712'345'678;
     board.mLevelTimeNs = 1'237'192'835;
@@ -537,10 +529,9 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
     Lawn::muteSoundsForCutscene = true;
     struct RestoreMute
     {
-        LawnApp& app;
         bool mute;
         ~RestoreMute() { Lawn::muteSoundsForCutscene = mute; }
-    } restoreMute{app, oldMute};
+    } restoreMute{ oldMute};
     auto* target = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
     target->mZombieType = ZombieType::ZOMBIE_NORMAL;
     target->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
@@ -561,7 +552,8 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
         Effects::FreeAll();
         board.mLevelTimeNs = 0;
         Sexy::SRand(0x601982);
-        Plant gloom;
+        Plant gloom(board);
+        gloom.mHighlighted = false;
         gloom.PlantInitialize(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 3, 2, seed, SeedType::SEED_NONE);
         gloom.mIsAsleep = false;
         gloom.mNextLaunchTimeNs = 100'000'000;
@@ -625,7 +617,8 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
     {
         Effects::FreeAll();
         board.mLevelTimeNs = 0;
-        Plant plant;
+        Plant plant(board);
+        plant.mHighlighted = false;
         plant.PlantInitialize(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 3, 2, seed, SeedType::SEED_NONE);
         plant.mNextLaunchTimeNs = 1'000'000'000;
         plant.mLaunchWindowStartNs = 0;
@@ -648,7 +641,8 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
         board.ClearProjectiles();
         board.mLevelTimeNs = 0;
         Sexy::SRand(0x601982);
-        Plant plant;
+        Plant plant(board);
+        plant.mHighlighted = false;
         plant.PlantInitialize(0, 0, 0, 3, 2, seed, SeedType::SEED_NONE);
         target->mX = seed == SeedType::SEED_LEFTPEATER ? 150 : 340;
         plant.mNextLaunchTimeNs = 1'013'456'789;
@@ -693,7 +687,7 @@ inline void LaunchDeadlines(LawnApp& app, Board& board)
         "Repeater/Cattail secondary deadlines preserve 1073 overlap\n";
 }
 
-inline std::array<std::uint64_t, 8> Bowling(LawnApp& app, Board& board,
+inline std::array<std::uint64_t, 8> Bowling(Board& board,
     int frequency, SeedType seed)
 {
     const auto previousGround = board.mGridSquareType[0][1];
@@ -732,7 +726,7 @@ inline std::array<std::uint64_t, 8> Bowling(LawnApp& app, Board& board,
         animation->RootMotion(scale, duration));
     AdvanceRoot(*plant, *animation, scale, 0);
     Schedule(frequency, duration, [&](std::int64_t delta) {
-        PublishTime(app, board, delta);
+        PublishTime(board, delta);
         animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
         plant->UpdateBowling(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs));
         animation->UpdateAt(Effects::animations->mBattleTimeNs, Sexy::gUpdateIntervalNs);
@@ -755,15 +749,14 @@ inline std::array<std::uint64_t, 8> Bowling(LawnApp& app, Board& board,
         std::uint64_t(animation->SamplePlayback().cycles)};
 }
 
-inline void GiantBowlingImpact(LawnApp& app, Board& board)
+inline void GiantBowlingImpact(Board& board)
 {
     // The game-linked fixture has renderer/resources but no audio device.
     struct RestoreBowlingMute
     {
-        LawnApp& app;
         bool previous;
         ~RestoreBowlingMute() { Lawn::muteSoundsForCutscene = previous; }
-    } restoreMute{app, Lawn::muteSoundsForCutscene};
+    } restoreMute{ Lawn::muteSoundsForCutscene};
     Lawn::muteSoundsForCutscene = true;
     board.ClearPlantPool();
     board.RebuildPlantCellBucket();
@@ -801,7 +794,7 @@ inline void GiantBowlingImpact(LawnApp& app, Board& board)
     for (const std::int64_t delta : {1LL, 1'234'567LL, 900'000'001LL})
     {
         Sexy::gUpdateIntervalNs = delta;
-        PublishTime(app, board, delta);
+        PublishTime(board, delta);
         const int before = zombie->mBodyHealth;
         plant->UpdateBowling(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs));
         Require(plant->mPlantCol == 3 && board.GetCellPlant(2, 3, PLANT_CELL_NORMAL) == plant &&
@@ -818,7 +811,7 @@ inline void GiantBowlingImpact(LawnApp& app, Board& board)
         "including a one-nanosecond step, without a cooldown\n";
 }
 
-inline std::array<std::uint64_t, 6> Walking(LawnApp& app, Board& board, int frequency,
+inline std::array<std::uint64_t, 6> Walking(Board& board, int frequency,
     bool additionalMotion = false)
 {
     Effects::FreeAll();
@@ -845,7 +838,7 @@ inline std::array<std::uint64_t, 6> Walking(LawnApp& app, Board& board, int freq
         (additionalMotion ? 9.5 * duration / 10'000'000.0 : 0.0));
     zombie.mX = CheckedPosition(zombie.RootPosition(*animation, -zombie.mScaleZombie));
     Schedule(frequency, duration, [&](std::int64_t delta) {
-        PublishTime(app, board, delta);
+        PublishTime(board, delta);
         if (additionalMotion) zombie.mPendingAdditionalSpeedX = -0.5f;
         animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
         zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
@@ -866,7 +859,7 @@ inline std::array<std::uint64_t, 6> Walking(LawnApp& app, Board& board, int freq
         std::uint64_t(animation->SamplePlayback().cycles)};
 }
 
-inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
+inline void VaultAndRoofImpSegments(Board& board)
 {
     const auto oldBackground = board.mBackground;
     for (const int frequency : {100, 240, 480})
@@ -875,7 +868,7 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
         {
             Effects::FreeAll();
             Zombie zombie{};
-            ZombieAltitudeRuntime::Initialize(zombie, app, board, ZombieAltitudeRuntime::Path::Imp);
+            ZombieAltitudeRuntime::Initialize(zombie, board, ZombieAltitudeRuntime::Path::Imp);
             zombie.mFromWave = 0;
             zombie.mZombieType = ZombieType::ZOMBIE_POLEVAULTER;
             zombie.mZombiePhase = ZombiePhase::PHASE_POLEVAULTER_PRE_VAULT;
@@ -887,7 +880,7 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
             if (priorWalking)
             {
                 Schedule(frequency, 270'000'000, [&](std::int64_t delta) {
-                    PublishTime(app, board, delta);
+                    PublishTime(board, delta);
                     animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
                     zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
                     animation->UpdateAt(static_cast<std::int64_t>(board.mLevelTimeNs), Sexy::gUpdateIntervalNs);
@@ -908,7 +901,7 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
             zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
             Require(zombie.mX == launchX, "Zero-travel vault reused a root offset as world X");
             Schedule(frequency, 250'000'000, [&](std::int64_t delta) {
-                PublishTime(app, board, delta);
+                PublishTime(board, delta);
                 animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
                 zombie.UpdateZombiePolevaulter(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
                 animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
@@ -925,7 +918,7 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
 
         board.mBackground = BackgroundType::BACKGROUND_5_ROOF;
         Zombie imp{};
-        ZombieAltitudeRuntime::Initialize(imp, app, board, ZombieAltitudeRuntime::Path::Imp);
+        ZombieAltitudeRuntime::Initialize(imp, board, ZombieAltitudeRuntime::Path::Imp);
         imp.mFromWave = 0;
         imp.mX = 667;
         imp.mY = imp.GetPosYBasedOnRow(imp.mRow);
@@ -960,16 +953,15 @@ inline void VaultAndRoofImpSegments(LawnApp& app, Board& board)
     std::cerr << "PASS fresh/moving zero-travel vault and full roof Imp position updates at 100/240/480Hz\n";
 }
 
-inline void Projectiles(LawnApp& app, Board& board)
+inline void Projectiles(Board& board)
 {
     // Use the production mute switch: impact and chill still execute their real
     // gameplay paths without requiring the fixture to initialize an audio device.
     struct RestoreMute
     {
-        LawnApp& app;
         bool previous;
         ~RestoreMute() { Lawn::muteSoundsForCutscene = previous; }
-    } restoreMute{app, Lawn::muteSoundsForCutscene};
+    } restoreMute{ Lawn::muteSoundsForCutscene};
     Lawn::muteSoundsForCutscene = true;
     Sexy::gUpdateIntervalNs = 10'000'000;
     Sexy::gUpdateTicks = 1.0;
@@ -1168,7 +1160,7 @@ inline void Projectiles(LawnApp& app, Board& board)
         "cob transition, portal motion, homing steering/hits, Snowpea/Kernel damage and chill\n";
 }
 
-inline void MagnetTransferOrigins(LawnApp& app, Board& board)
+inline void MagnetTransferOrigins(Board& board)
 {
     using Sprite = MagnetAtlas::Sprite;
     const struct {
@@ -1281,7 +1273,7 @@ inline void MagnetTransferOrigins(LawnApp& app, Board& board)
     std::cerr << "PASS actual magnet equipment transfer: seven source tracks, scaled/mirrored poses, placed ladder\n";
 }
 
-inline void MagnetAttraction(LawnApp& app, Board& board)
+inline void MagnetAttraction(Board& board)
 {
     const auto oldProfile = Lawn::playerInfo;
     const auto oldMute = Lawn::muteSoundsForCutscene;
@@ -1292,7 +1284,6 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
     Lawn::muteSoundsForCutscene = true;
     struct RestoreMagnet
     {
-        LawnApp& app;
         Board& board;
         PlayerInfo* profile;
         bool mute;
@@ -1304,8 +1295,8 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
             board.mCoinsCollected = collected;
             board.mLevelCoinsCollected = levelCoins;
         }
-    } restore{app, board, oldProfile, oldMute, oldCollected, oldLevelCoins};
-    MagnetTransferOrigins(app, board);
+    } restore{ board, oldProfile, oldMute, oldCollected, oldLevelCoins};
+    MagnetTransferOrigins(board);
     auto* animation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_GOLD_MAGNET, Effects::animations->mBattleTimeNs);
     animation->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(animation));
     const auto run = [&](bool gold, int frequency, std::int64_t duration) {
@@ -1382,7 +1373,7 @@ inline void MagnetAttraction(LawnApp& app, Board& board)
     std::cerr << "PASS actual discrete inverse-square magnet / sub-second capture / save continuation\n";
 }
 
-inline void PickupMotion(LawnApp& app, Board& board)
+inline void PickupMotion(Board& board)
 {
     const auto oldProfile = Lawn::playerInfo;
     const auto oldMode = Lawn::gameMode;
@@ -1395,7 +1386,6 @@ inline void PickupMotion(LawnApp& app, Board& board)
     CrazyDave::state = CrazyDaveState::CRAZY_DAVE_OFF;
     struct RestorePickup
     {
-        LawnApp& app;
         Board& board;
         PlayerInfo* profile;
         GameMode mode;
@@ -1411,7 +1401,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
             board.mCoinsCollected = collected;
             board.mLevelCoinsCollected = levelCoins;
         }
-    } restore{app, board, oldProfile, oldMode, oldDave, oldSun, oldCollected, oldLevelCoins};
+    } restore{ board, oldProfile, oldMode, oldDave, oldSun, oldCollected, oldLevelCoins};
     const auto make = [&](PickupType type) {
         board.ClearPickups();
         board.mSunMoney = 100;
@@ -1450,7 +1440,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
                 const float dx = targetX - expectedX, dy = targetY - expectedY;
                 expectedX += (dx / 21.f) * static_cast<float>(double(ns) / 10'000'000);
                 expectedY += (dy / 21.f) * static_cast<float>(double(ns) / 10'000'000);
-                if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
+                if (coin->UpdateCollected(&board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
                 Require(Bits(coin->mX) == Bits(expectedX) && Bits(coin->mY) == Bits(expectedY),
                     "Pickup did not accumulate its current nanosecond step");
             });
@@ -1463,10 +1453,10 @@ inline void PickupMotion(LawnApp& app, Board& board)
 
         auto* savedCoin = make(type);
         setStep(123'456'789);
-        savedCoin->UpdateCollected(*board.mApp, &board);
+        savedCoin->UpdateCollected(&board);
         const auto saved = SaveRecordMapping::WriteSaveRecord(*savedCoin, Effects::animations->mVisualTimeNs);
         const auto continuedState = [&] {
-            savedCoin->UpdateCollected(*board.mApp, &board);
+            savedCoin->UpdateCollected(&board);
             return state(*savedCoin);
         };
         setStep(23'456'789);
@@ -1476,7 +1466,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
         Require(continuedState() == continued, "Pickup changed its discrete state after native save/reload");
         const auto pausedState = state(*savedCoin);
         setStep(0);
-        savedCoin->UpdateCollected(*board.mApp, &board);
+        savedCoin->UpdateCollected(&board);
         Require(state(*savedCoin) == pausedState, "Zero-step pickup advanced");
 
         auto* coin = make(type);
@@ -1485,7 +1475,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
         const auto coinSlot = BoardState::pickups.IndexOf(coin);
         while (BoardState::pickups.IsAllocated(coinSlot) && updates < 200)
         {
-            if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
+            if (coin->UpdateCollected(&board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
             ++updates;
         }
         Require(updates == (type == PickupType::PICKUP_SUN ? 82 : 73),
@@ -1495,11 +1485,11 @@ inline void PickupMotion(LawnApp& app, Board& board)
     }
     auto* coin = make(PickupType::PICKUP_GOLD);
     setStep(123'456'789);
-    if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
+    if (coin->UpdateCollected(&board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
     const auto previousX = coin->mX, previousY = coin->mY;
     Lawn::gameMode = GameMode::GAMEMODE_LIMBO_ZEN_GARDEN;
     setStep(7'192'835);
-    if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
+    if (coin->UpdateCollected(&board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
     const float expectedX = previousX + ((442.f - previousX) / 21.f) *
         static_cast<float>(double(7'192'835) / 10'000'000);
     const float expectedY = previousY + ((558.f - previousY) / 21.f) *
@@ -1510,13 +1500,13 @@ inline void PickupMotion(LawnApp& app, Board& board)
     coin->mDisappearStartTimeNs=Effects::animations->mVisualTimeNs+10'000'000;
     const auto untouched = state(*coin);
     setStep(0);
-    if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
+    if (coin->UpdateCollected(&board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
     Require(BoardState::pickups.IsAllocated(BoardState::pickups.IndexOf(coin)) && state(*coin) == untouched,
         "Zero nanosecond step changed a historical pickup timer or coordinate");
     std::cerr << "PASS actual pickup discrete nanosecond steps / 1073 thresholds / native save continuation / destination changes\n";
 }
 
-inline void SlotMachine(LawnApp& app, Board& board)
+inline void SlotMachine(Board& board)
 {
     const auto oldScene = Lawn::gameScene;
     const auto oldTime = board.mLevelTimeNs;
@@ -1643,7 +1633,7 @@ inline void ChangingVelocity()
         "Linear motion accumulated delta instead of sampling the supplied clock");
 }
 
-inline void ChangingVelocitySave(LawnApp& app, Board& board)
+inline void ChangingVelocitySave(Board& board)
 {
     Zombie original{};
     original.mBoard = &board;
@@ -1684,7 +1674,7 @@ inline void ChangingVelocitySave(LawnApp& app, Board& board)
     }
 }
 
-inline void Check(LawnApp& app)
+inline void Check()
 {
     ChangingVelocity();
     for (int frequency : {30, 60, 100, 144, 200, 240, 1000, 0})
@@ -1709,21 +1699,20 @@ inline void Check(LawnApp& app)
     }
     struct ResourceGroups
     {
-        LawnApp& app;
         bool fonts, images;
         ~ResourceGroups()
         {
-            if (images) app.mResourceManager->DeleteResources(ResourceGroupId::LoadingImages);
-            if (fonts) app.mResourceManager->DeleteResources(ResourceGroupId::LoadingFonts);
-            app.CleanSharedImages();
+            if (images) App::resourceManager->DeleteResources(ResourceGroupId::LoadingImages);
+            if (fonts) App::resourceManager->DeleteResources(ResourceGroupId::LoadingFonts);
+            App::CleanSharedImages();
         }
-    } resourceGroups{app,
-        !app.mResourceManager->IsGroupLoaded(ResourceGroupId::LoadingFonts),
-        !app.mResourceManager->IsGroupLoaded(ResourceGroupId::LoadingImages)};
-    Require(app.mResourceManager->LoadResources(ResourceGroupId::LoadingFonts),
+    } resourceGroups{
+        !App::resourceManager->IsGroupLoaded(ResourceGroupId::LoadingFonts),
+        !App::resourceManager->IsGroupLoaded(ResourceGroupId::LoadingImages)};
+    Require(App::resourceManager->LoadResources(ResourceGroupId::LoadingFonts),
         "Cannot load production fonts for the real Board constructor");
     std::cerr << "PASS actor fixture production fonts\n";
-    Require(app.mResourceManager->LoadResources(ResourceGroupId::LoadingImages) &&
+    Require(App::resourceManager->LoadResources(ResourceGroupId::LoadingImages) &&
         Sexy::IMAGE_SEEDBANK, "Cannot load real SeedBank image required by Board construction");
     std::cerr << "PASS actor fixture production Board images\n";
     const auto previousBoard = UI::board;
@@ -1737,7 +1726,6 @@ inline void Check(LawnApp& app)
     std::cerr << "PASS actor fixture real effect pools\n";
     struct Restore
     {
-        LawnApp& app;
         Board* board;
         GameMode mode;
         double ticks;
@@ -1751,53 +1739,53 @@ inline void Check(LawnApp& app)
             Sexy::gUpdateIntervalNs = delta;
             Sexy::gWholeLegacyTicks = whole;
         }
-    } restore{app, previousBoard, previousMode, previousTicks, previousDelta,
+    } restore{ previousBoard, previousMode, previousTicks, previousDelta,
         previousWholeTicks};
     Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
-    Board board(&app);
+    StinkyGardenReentry();
+    Board board;
     std::cerr << "PASS actor fixture real Board construction\n";
-    TreeOfWisdomEntryPose(app,board);
-    StinkyGardenReentry(app,board);
-    ChangingVelocitySave(app, board);
+    TreeOfWisdomEntryPose(board);
+    ChangingVelocitySave(board);
     std::cerr << "PASS changing-rate linear segments: exact binary oracle, zero steps, "
         "teleport, invalidation, nonlinear handoff and native save continuation\n";
     SharedClockConsumers(board);
     CreditsScrollRuntime::Check();
-    PickupFallRuntime::Check(app,board);
+    PickupFallRuntime::Check(board);
     std::cerr << "PASS actual analytic Pickup/Sun falling and wall events\n";
-    MowerMotionRuntime::Run(app,board);
-    MowerMotionRuntime::SaveContinuation(app,board);
+    MowerMotionRuntime::Run(board);
+    MowerMotionRuntime::SaveContinuation(board);
     std::cerr << "PASS actual analytic mower motion, pool height and brain falling\n";
-    ZombieAltitudeRuntime::Check(app,board);
+    ZombieAltitudeRuntime::Check(board);
     std::cerr << "PASS actual Zombie altitude: 14 paths, roof Imp, combined Balloon, save continuation\n";
-    VaultAndRoofImpSegments(app, board);
-    ZamboniRuntime::Check(app,board);
+    VaultAndRoofImpSegments(board);
+    ZamboniRuntime::Check(board);
     std::cerr << "PASS actual Zamboni discrete movement, timestamp tire speed and save continuation\n";
-    LaunchDeadlines(app, board);
-    SlotMachine(app, board);
-    PickupMotion(app, board);
-    MagnetAttraction(app, board);
+    LaunchDeadlines(board);
+    SlotMachine(board);
+    PickupMotion(board);
+    MagnetAttraction(board);
     for (const auto seed : {SeedType::SEED_WALLNUT, SeedType::SEED_GIANT_WALLNUT})
     {
-        const auto expected = Bowling(app, board, 100, seed);
+        const auto expected = Bowling(board, 100, seed);
         std::cerr << "PASS actor bowling reference: seed " << int(seed) << '\n';
         for (int frequency : {1, 30, 60, 144, 200, 240, 1000, 0})
-            Require(Bowling(app, board, frequency, seed) == expected,
+            Require(Bowling(board, frequency, seed) == expected,
                 "Production bowling depends on outer update partition");
     }
-    GiantBowlingImpact(app, board);
+    GiantBowlingImpact(board);
     board.ClearPlantPool();
     board.RebuildPlantCellBucket();
-    const auto walking = Walking(app, board, 100);
+    const auto walking = Walking(board, 100);
     std::cerr << "PASS actor walking reference\n";
     for (int frequency : {30, 60, 144, 200, 240, 1000, 0})
-        Require(Walking(app, board, frequency) == walking,
+        Require(Walking(board, frequency) == walking,
             "Production zombie walking depends on outer update partition");
-    const auto additionalWalking = Walking(app, board, 100, true);
+    const auto additionalWalking = Walking(board, 100, true);
     for (int frequency : {30, 60, 144, 200, 240, 1000, 0})
-        Require(Walking(app, board, frequency, true) == additionalWalking,
+        Require(Walking(board, frequency, true) == additionalWalking,
             "Production root plus additional movement depends on outer update partition");
-    Projectiles(app, board);
+    Projectiles(board);
     std::cout << "PASS actual Plant bowling / Zombie walking: float coordinates, source roots, "
         "canonical bounce / row bucket, teleport rebinding and exact partition states\n";
 }

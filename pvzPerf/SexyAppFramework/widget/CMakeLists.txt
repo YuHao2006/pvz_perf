@@ -5,7 +5,6 @@ target_sources(${PROJECT_NAME} PRIVATE
     "CheckboxListener.h"
     "Dialog.h"
     "DialogButton.h"
-    "DialogListener.h"
     "EditListener.h"
     "EditWidget.h"
     "HyperlinkWidget.h"

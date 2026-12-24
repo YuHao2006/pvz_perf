@@ -441,7 +441,7 @@ def audit_portable_fix_parity(audit: Audit) -> None:
         read("SexyAppFramework/widget/Dialog.cpp"), "Dialog::WaitForResult"
     )
     kill_dialog = function_body(
-        read("SexyAppFramework/SexyAppBase.cpp"), "SexyAppBase::KillDialog"
+        read("SexyAppFramework/SexyAppBase.cpp"), "App::RemoveDialog"
     )
     audit.require(
         "mResult = 0x7FFFFFFF" in dialog_ctor

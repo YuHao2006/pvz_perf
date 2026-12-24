@@ -13,7 +13,6 @@
 #include <filesystem>
 #include <stdexcept>
 
-bool (*gAppCloseRequest)();
 namespace {
 constexpr int Updates = 2'000'000;
 constexpr long long StepNs = 10'000'000;

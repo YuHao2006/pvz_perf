@@ -7,28 +7,27 @@
 #include "widget/WidgetManager.h"
 #include <stdexcept>
 using namespace Sexy;
-void SexyAppBase::MakeWindow() {
-    if (mNativeWindow || mGpuContext) throw std::logic_error("Browser game window already exists");
+void App::MakeWindow() {
+    if (App::nativeWindow || App::gpuContext) throw std::logic_error("Browser game window already exists");
     NativeWindowConfig config;
-    config.title = mTitle;
+    config.title = App::title;
     config.width = GameViewport::MaximumWidth;
-    config.height = mHeight;
+    config.height = App::height;
     config.visible = false;
     config.callback = QueueNativeWindowEvent;
-    config.callbackContext = this;
-    mNativeWindow = std::make_unique<NativeWindow>(config);
-    mHWnd = mNativeWindow.get();
-    mGpuContext = std::make_unique<GpuContext>(mHWnd, false, false);
-    mUseExternalHWND = false;
-    mExternalHWND = nullptr;
-    mIsPhysWindowed = true;
-    mDDInterface = new DDInterface(this);
-    if (InitDDInterface() != DDInterface::RESULT_OK) throw std::runtime_error("WebGL display initialization failed");
-    mWidgetManager->mImage = mDDInterface->mScreenImage;
-    mWidgetManager->MarkAllDirty();
-    mActive = mNativeWindow->Focused;
-    mPhysMinimized = mMinimized = false;
-    mNativeWindowReady = true;
-    RehupFocus();
-    EnforceCursor();
+    App::nativeWindow = std::make_unique<NativeWindow>(config);
+    App::window = App::nativeWindow.get();
+    App::gpuContext = std::make_unique<GpuContext>(App::window, false, false);
+    App::useExternalHWND = false;
+    App::externalHWND = nullptr;
+    App::isPhysWindowed = true;
+    App::ddInterface = new DDInterface();
+    if (App::InitDDInterface() != DDInterface::RESULT_OK) throw std::runtime_error("WebGL display initialization failed");
+    App::widgetManager->mImage = App::ddInterface->mScreenImage;
+    App::widgetManager->MarkAllDirty();
+    App::active = App::nativeWindow->Focused;
+    App::physMinimized = App::minimized = false;
+    App::nativeWindowReady = true;
+    App::RehupFocus();
+    App::EnforceCursor();
 }

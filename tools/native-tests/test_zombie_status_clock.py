@@ -41,12 +41,10 @@ struct Board {
     unsigned long long mLevelTimeNs = 0;
     int mTimeStopCounter = 0;
 };
-struct App {
+namespace Lawn {
     int sounds = 0;
     void PlayFoley(int) { ++sounds; }
-};
-App* gLawnApp;
-namespace Lawn { void PlayFoley(int type) { gLawnApp->PlayFoley(type); } }
+}
 class Zombie {
 public:
     Board* mBoard;
@@ -87,14 +85,14 @@ public:
         source += r'''
 void Require(bool value, const char* message) { if(!value) throw std::runtime_error(message); }
 int main() {
-    Clock clock; App app; Board board;
+    Clock clock; Board board;
     board.mLevelTimeNs = 50'000'000'000;
-    Zombie z; z.mBoard=&board; gLawnApp=&app;
+    Zombie z; z.mBoard=&board;
     z.ApplyChill(static_cast<std::int64_t>(board.mLevelTimeNs), false);
-    Require(z.mChilledEndTimeNs == 60'000'000'000 && app.sounds == 1, "chill did not bind to level time");
+    Require(z.mChilledEndTimeNs == 60'000'000'000 && Lawn::sounds == 1, "chill did not bind to level time");
     board.mLevelTimeNs += 3'000'000'000;
     z.ApplyChill(static_cast<std::int64_t>(board.mLevelTimeNs), true);
-    Require(z.mChilledEndTimeNs == 73'000'000'000 && app.sounds == 1, "chill extension/sound edge changed");
+    Require(z.mChilledEndTimeNs == 73'000'000'000 && Lawn::sounds == 1, "chill extension/sound edge changed");
     z.mIceTrapEndTimeNs = board.mLevelTimeNs + 7;
     z.mButteredEndTimeNs = board.mLevelTimeNs + 13;
     Require(z.IsImmobilizied(static_cast<std::int64_t>(board.mLevelTimeNs)), "active immobilization missing");

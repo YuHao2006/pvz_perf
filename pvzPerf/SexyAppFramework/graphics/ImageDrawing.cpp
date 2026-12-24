@@ -17,9 +17,9 @@ namespace
 
 bool Image::IsGpuDrawTarget() const noexcept
 {
-	if (!mApp || !mApp->mDDInterface || !mRenderOwner)
+	if (!App::ddInterface || !mRenderOwner)
 		return false;
-	if (this == mApp->mDDInterface->mScreenImage)
+	if (this == App::ddInterface->mScreenImage)
 		return true;
 	return mTexture && mRenderTarget;
 }

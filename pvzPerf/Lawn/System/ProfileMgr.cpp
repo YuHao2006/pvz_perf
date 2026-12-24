@@ -94,7 +94,7 @@ void ProfileMgr::Load()
 
     try
     {
-        if (gSexyAppBase->ReadBufferFromFile(aFileName, &aBuffer, false))
+        if (App::ReadBufferFromFile(aFileName, &aBuffer, false))
         {
             DataReader aReader;
             aReader.OpenMemory(aBuffer.GetDataPtr(), aBuffer.GetDataLen(), false);
@@ -118,7 +118,7 @@ bool ProfileMgr::Save()
 
     MkDir(GetAppDataFolder());
     std::string aFileName = GetAppDataFolder() + "users.dat";
-    if (gSexyAppBase->WriteBytesToFile(aFileName, aWriter.GetDataPtr(), aWriter.GetDataLen()))
+    if (App::WriteBytesToFile(aFileName, aWriter.GetDataPtr(), aWriter.GetDataLen()))
         return true;
     TodErrorMessageBox(("Could not save the player list to " + aFileName).c_str(), "Save failed");
     return false;
@@ -244,7 +244,7 @@ PlayerInfo* ProfileMgr::AddProfile(const SexyString& theName)
     if (!Save()) {
         mProfileMap.erase(slot);
         if (!retired.empty()) mProfileMap.insert(std::move(retired));
-        gSexyAppBase->EraseFile(GetAppDataFolder() + StrFormat("user%u.dat64", player.mId));
+        App::EraseFile(GetAppDataFolder() + StrFormat("user%u.dat64", player.mId));
         return nullptr;
     }
     if (!retired.empty()) retired.mapped().DeleteUserFiles();

@@ -53,7 +53,6 @@ class DaveUpgradeSession
 {
     WidgetLifetimeHold mBoardLifetime;
     CutScene& mCutScene;
-    LawnApp& mApp;
     Board* mBoard;
     std::uint64_t mRevision;
     PlayerInfo* mPlayer;
@@ -62,13 +61,13 @@ class DaveUpgradeSession
     int mMessage;
 public:
     explicit DaveUpgradeSession(CutScene& cutScene)
-        : mBoardLifetime(*cutScene.mBoard), mCutScene(cutScene), mApp(*cutScene.mApp),
+        : mBoardLifetime(*cutScene.mBoard), mCutScene(cutScene),
           mBoard(cutScene.mBoard), mRevision(UI::boardRevision), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0),
           mMessage(CrazyDave::messageIndex) {}
     bool IsCurrent() const
     {
-        return !mApp.mShutdown && !Lawn::closeRequest && UI::board == mBoard &&
+        return !App::shuttingDown && !App::closeRequested && UI::board == mBoard &&
             UI::boardRevision == mRevision && mBoard->mCutScene == &mCutScene &&
             Lawn::playerInfo == mPlayer && mPlayer && mPlayer->mId == mPlayerId &&
             mPlayer->mUseSeq == mPlayerUseSeq && CrazyDave::messageIndex == mMessage;
@@ -77,11 +76,10 @@ public:
 
 struct DaveUpgradeDialog
 {
-    LawnApp& app;
     Dialog* dialog;
     WidgetLifetimeHold lifetime;
-    DaveUpgradeDialog(LawnApp& owner, Dialog* child) : app(owner), dialog(child), lifetime(*child) {}
-    ~DaveUpgradeDialog() { app.SexyAppBase::KillDialog(dialog); }
+    DaveUpgradeDialog(Dialog* child) : dialog(child), lifetime(*child) {}
+    ~DaveUpgradeDialog() { App::RemoveDialog(dialog); }
 };
 }
 
@@ -139,7 +137,6 @@ static const int	TimeLawnMowerStart[6]			= { 6300, 6250, 6200, 6150, 6100, 6050 
 //0x4390E0
 CutScene::CutScene()
 {
-	mApp = (LawnApp*)gSexyAppBase;
 	mBoard = UI::board;
 	mCutsceneTimeNs = 0;
 	mSodTime = 0;
@@ -162,7 +159,7 @@ CutScene::CutScene()
 
 CutScene::~CutScene()
 {
-	if (mApp && Effects::particles)
+	if (Effects::particles)
 		for (auto& id : mVisualParticleIDs)
             Effects::RemoveParticle(id);
 	if (mUpsellChallengeScreen)
@@ -215,7 +212,7 @@ void CutScene::PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY
 	{
 		{ aZombie->mX += (Rand(15) - 20); aZombie->mRootBindingGeneration = 0; }  //RandRangeInt(-20, -6);
 	}
-	else if (theGridY == 4 && (mApp->CanShowAlmanac() || mApp->CanShowStore()))
+	else if (theGridY == 4 && (Lawn::CanShowAlmanac() || Lawn::CanShowStore()))
 	{
 		{ aZombie->mX += (Rand(15)); aZombie->mRootBindingGeneration = 0; }  //RandRangeInt(0, 14);
 	}
@@ -411,7 +408,7 @@ void CutScene::PreloadResources()
 
 	for (SeedType aSeedType = SeedType::SEED_PEASHOOTER; aSeedType < SeedType::NUM_SEED_TYPES; aSeedType = (SeedType)((int)aSeedType + 1))
 	{
-		if (mApp->SeedTypeAvailable(aSeedType))
+		if (Lawn::SeedTypeAvailable(aSeedType))
 		{
 			Plant::PreloadPlantResources(aSeedType);
 		}
@@ -419,7 +416,7 @@ void CutScene::PreloadResources()
 
 	if (Lawn::IsFirstTimeAdventureMode() && mBoard->mLevel <= 50)
 	{
-		Plant::PreloadPlantResources(mApp->GetAwardSeedForLevel(mBoard->mLevel));
+		Plant::PreloadPlantResources(Lawn::GetAwardSeedForLevel(mBoard->mLevel));
 	}
 
 	if (mCrazyDaveDialogStart != -1)
@@ -744,7 +741,7 @@ void CutScene::StartLevelIntro()
 	mPlacedZombies = false;
 	mPreloaded = false;
 	mPlacedLawnItems = false;
-	mApp->mWidgetManager->SetFocus(mBoard);
+	App::widgetManager->SetFocus(mBoard);
 
 	int aLevel = mBoard->mLevel;
 	if (Lawn::IsFirstTimeAdventureMode() && (aLevel == 1 || aLevel == 2 || aLevel == 4))
@@ -932,7 +929,7 @@ void CutScene::StartLevelIntro()
 	if (IsScrolledLeftAtStart())
 	{
 		mBoard->Move(ConstrainSeedChooserCameraX(BOARD_OFFSET,
-			mApp->mScreenBounds.mX, mApp->mScreenBounds.mWidth), 0);
+			App::screenBounds.mX, App::screenBounds.mWidth), 0);
 	}
 	if (IsNonScrollingCutscene() && mCrazyDaveTime == 0)
 	{
@@ -1033,7 +1030,7 @@ void CutScene::CancelIntro()
 		{
 			if (CrazyDave::state == CrazyDaveState::CRAZY_DAVE_OFF)
 			{
-				mApp->CrazyDaveEnter();
+				CrazyDave::Enter();
 			}
 			CrazyDave::messageIndex = mCrazyDaveDialogStart;
 		}
@@ -1056,7 +1053,7 @@ void CutScene::CancelIntro()
 			mBoard->mChallenge->mShowBowlingLine = true;
 		}
 	}
-	mApp->CrazyDaveDie();
+	CrazyDave::Die();
 
 	if (mCutsceneTimeNs > MovieTimeNs(mCrazyDaveTime + TimePanLeftStart) || !mBoard->ChooseSeedsOnCurrentLevel())
 	{
@@ -1177,7 +1174,7 @@ void CutScene::UpdateSeedChooserCamera()
 		return;
 	}
 
-	const Rect& aBounds = mApp->mScreenBounds;
+	const Rect& aBounds = App::screenBounds;
 	const float aChooserX = ConstrainSeedChooserCameraX(BOARD_WIDTH - BOARD_IMAGE_WIDTH_OFFSET,
 		aBounds.mX, aBounds.mWidth);
 	const int aStartX = ConstrainSeedChooserCameraX(IsScrolledLeftAtStart() ? BOARD_OFFSET : 0,
@@ -1231,12 +1228,12 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	{
 		if (reached(TimeEarlyDaveEnterStart))
 		{
-			mApp->CrazyDaveEnter();
+			CrazyDave::Enter();
 		}
 
 		if (reached(TimeEarlyDaveEnterEnd) && mCrazyDaveDialogStart != -1)
 		{
-			mApp->CrazyDaveTalkIndex(mCrazyDaveDialogStart);
+			CrazyDave::TalkIndex(mCrazyDaveDialogStart);
 			mCrazyDaveDialogStart = -1;
 		}
 
@@ -1438,7 +1435,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	{
 		Effects::animations->InsertIndependent(
 		    Effects::NewReanimation(400, 324, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_READYSETPLANT, Effects::animations->mVisualTimeNs));
-		mApp->PlaySample(SOUND_READYSETPLANT);
+		Lawn::PlaySample(SOUND_READYSETPLANT);
 		if (!Lawn::IsFinalBossLevel())
 		{
 			Lawn::music->FadeOut(150);
@@ -1496,7 +1493,7 @@ void CutScene::StartSeedChooser()
 	UI::seedChooserScreen->mMenuButton->mBtnNoDraw = false;
 	UI::seedChooserScreen->mMouseVisible = true;
 	mSeedChoosing = true;
-	mApp->mWidgetManager->SetFocus(UI::seedChooserScreen);
+	App::widgetManager->SetFocus(UI::seedChooserScreen);
 }
 
 void CutScene::EndSeedChooser()
@@ -1504,7 +1501,7 @@ void CutScene::EndSeedChooser()
 	UI::seedChooserScreen->mMouseVisible = false;
 	mSeedChoosing = false;
 	mCutsceneTimeNs = MovieTimeNs(mCrazyDaveTime + TimeSeedChoserSlideOnEnd + 10);
-	mApp->mWidgetManager->SetFocus(mBoard);
+	App::widgetManager->SetFocus(mBoard);
 }
 
 bool CutScene::IsShowingCrazyDave()
@@ -1548,7 +1545,7 @@ void CutScene::Update()
 	// 更新疯狂戴夫
 	if (IsShowingCrazyDave() && !mBoard->mPaused)
 	{
-		mApp->UpdateCrazyDave();
+		CrazyDave::Update();
 	}
 
 	if (mBoard->mPaused)
@@ -1653,7 +1650,7 @@ void CutScene::Update()
 		}
 
 		ShowShovel();
-		mApp->StartPlaying();
+		Lawn::StartPlaying();
 		return;
 	}
 }
@@ -1666,7 +1663,7 @@ void CutScene::StartZombiesWon()
 	mBoard->mShowShovel = false;
 	Lawn::music->StopAllMusic();
 	mBoard->StopAllZombieSounds();
-	mApp->PlaySample(SOUND_LOSEMUSIC);
+	Lawn::PlaySample(SOUND_LOSEMUSIC);
 }
 
 //0x43C410
@@ -1677,7 +1674,7 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 	};
 	// Retail 1073 (0043F650) pans 0 -> 220 with the original easing.
 	// Keep that curve, constrained by the backdrop visible at this width.
-	const Rect& aView = mApp->mScreenBounds;
+	const Rect& aView = App::screenBounds;
 	mBoard->Move(ZombiesWonLayout::CameraX(
 		FloatRoundToInt(CalcPosition(MovieTimeNs(LostTimePanRightStart), MovieTimeNs(LostTimePanRightEnd), 0, BOARD_OFFSET)),
 		aView.mX, aView.mWidth), 0);
@@ -1731,15 +1728,15 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 		if (Lawn::IsSurvivalMode())
 		{
 			int aFlagsCompleted = mBoard->GetSurvivalFlagsCompleted();
-			SexyString aFlagsStr = mApp->Pluralize(aFlagsCompleted, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
+			SexyString aFlagsStr = Lawn::Pluralize(aFlagsCompleted, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
 			SexyString aStr = TodReplaceString(gStr.SURVIVAL_DEATH_MESSAGE, UiTextPlaceholder::Flags, aFlagsStr);
 			GameOverDialog* aDialog = new GameOverDialog(aStr, true);
-			mApp->AddDialog(Dialogs::DIALOG_GAME_OVER, aDialog);
+			App::AddDialog(Dialogs::DIALOG_GAME_OVER, aDialog);
 		}
 		else
 		{
 			GameOverDialog* aDialog = new GameOverDialog((""), false);
-			mApp->AddDialog(Dialogs::DIALOG_GAME_OVER, aDialog);
+			App::AddDialog(Dialogs::DIALOG_GAME_OVER, aDialog);
 		}
 	}
 }
@@ -1755,7 +1752,7 @@ void CutScene::ZombieWonClick()
 {
 	if (IsCutSceneOver() || Cheats::todCheatKeys)
 	{
-		mApp->EndLevel();
+		Lawn::EndLevel();
 	}
 }
 
@@ -1766,14 +1763,14 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 		return;
     // Do not advance the speaker behind his outstanding confirmation.
     // The explicit skip loop must still be able to advance to its terminator.
-    if (!theJustSkipping && mApp->GetDialog(DIALOG_PURCHASE_PACKET_SLOT))
+    if (!theJustSkipping && App::GetDialog(DIALOG_PURCHASE_PACKET_SLOT))
         return;
 
 	// “拿起铲子开始挖吧”
 	if (CrazyDave::messageIndex == 2406 && !theJustSkipping)
 	{
 		mBoard->SetTutorialState(TutorialState::TUTORIAL_SHOVEL_PICKUP);
-		mApp->CrazyDaveLeave();
+		CrazyDave::Leave();
 		return;
 	}
 	// “这是你的智慧树，我会给你一些肥料让你开始的”
@@ -1786,9 +1783,9 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 	}
 
 	// 推进戴夫对话，若不存在下一句则令戴夫退出
-	if (!mApp->AdvanceCrazyDaveText())
+	if (!CrazyDave::AdvanceText())
 	{
-		mApp->CrazyDaveLeave();
+		CrazyDave::Leave();
 		if (Lawn::IsFinalBossLevel() && Lawn::IsAdventureMode())
 		{
 			Reanimation* aCrazyDaveReanim = Effects::ReanimationTryToGet(CrazyDave::reanimID);
@@ -1797,7 +1794,7 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 			Lawn::music->FadeOut(50);
 			if (!theJustSkipping)
 			{
-				mApp->PlaySample(SOUND_BUNGEE_SCREAM);
+				Lawn::PlaySample(SOUND_BUNGEE_SCREAM);
 			}
 		}
 		else if (Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
@@ -1839,16 +1836,16 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 		int aCost = StoreScreen::GetItemCost(StoreItem::STORE_ITEM_PACKET_UPGRADE);
 		int aNumPackets = Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PACKET_UPGRADE];
 		SexyString aBodyString = TodReplaceNumberString(gStr.UPGRADE_DIALOG_BODY, UiTextPlaceholder::Slots, aNumPackets + 7);
-		SexyString aAmountString = mApp->GetMoneyString(aCost);
+		SexyString aAmountString = Lawn::GetMoneyString(aCost);
 		// 创建询问是否升级卡槽格数的对话
-		Dialog* aDialog = mApp->DoDialog(Dialogs::DIALOG_PURCHASE_PACKET_SLOT, true, aAmountString, aBodyString, (""), Dialog::BUTTONS_YES_NO);
-        DaveUpgradeDialog aDialogLifetime(*mApp, aDialog);
+		Dialog* aDialog = UI::DoDialog(Dialogs::DIALOG_PURCHASE_PACKET_SLOT, true, aAmountString, aBodyString, (""), Dialog::BUTTONS_YES_NO);
+        DaveUpgradeDialog aDialogLifetime(aDialog);
 		aDialog->mX += 120;
 		aDialog->mY += 130;
 		mBoard->mCoinBankFadeCount.Arm(mBoard->mBoardUiTimeNs, 100);
 		// 等待返回选择的选项
 		int aResult = aDialog->WaitForResult();
-        if (!aSession.IsCurrent() || mApp->GetDialog(DIALOG_PURCHASE_PACKET_SLOT) ||
+        if (!aSession.IsCurrent() || App::GetDialog(DIALOG_PURCHASE_PACKET_SLOT) ||
             Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE] != aNumPackets ||
             StoreScreen::GetItemCost(STORE_ITEM_PACKET_UPGRADE) != aCost)
             return;
@@ -1858,16 +1855,16 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 		{
 			Lawn::playerInfo->AddCoins(-aCost);
 			Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PACKET_UPGRADE]++;
-			mApp->WriteCurrentUserConfig();
+			Profiles::WriteCurrentUserConfig();
 			mBoard->mSeedBank->UpdateWidth();
 
 			if (aMessageIndex == 1503)
 			{
-				mApp->CrazyDaveTalkIndex(1510);
+				CrazyDave::TalkIndex(1510);
 			}
 			else if (aMessageIndex == 1553)
 			{
-				mApp->CrazyDaveTalkIndex(1560);
+				CrazyDave::TalkIndex(1560);
 			}
 		}
 		else
@@ -1875,11 +1872,11 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 			Lawn::playerInfo->mDidntPurchasePacketUpgrade++;
 			if (aMessageIndex == 1503)
 			{
-				mApp->CrazyDaveTalkIndex(1520);
+				CrazyDave::TalkIndex(1520);
 			}
 			else if (aMessageIndex == 1553)
 			{
-				mApp->CrazyDaveTalkIndex(1570);
+				CrazyDave::TalkIndex(1570);
 			}
 		}
 	}
@@ -2194,7 +2191,7 @@ void CutScene::LoadUpsellBoardFog()
 void CutScene::LoadUpsellChallengeScreen()
 {
 	ClearUpsellBoard();
-	mUpsellChallengeScreen = new ChallengeScreen(mApp, ChallengePage::CHALLENGE_PAGE_CHALLENGE);
+	mUpsellChallengeScreen = new ChallengeScreen(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
 }
 
 //0x43FD90
@@ -2348,25 +2345,25 @@ void CutScene::UpdateIntro(std::int64_t previousNs)
 		AddVisualParticle(400, 300, aPlacement, ParticleEffect::PARTICLE_SCREEN_FLASH);
 
 		Lawn::muteSoundsForCutscene = false;
-		mApp->PlaySample(SOUND_HUGE_WAVE);
+		Lawn::PlaySample(SOUND_HUGE_WAVE);
 		Lawn::muteSoundsForCutscene = true;
 	}
 	if (reached(TimeIntro_FadeOut - 200))
 	{
 		Lawn::muteSoundsForCutscene = false;
-		mApp->PlaySample(SOUND_SIREN);
+		Lawn::PlaySample(SOUND_SIREN);
 		Lawn::muteSoundsForCutscene = true;
 	}
 	if (reached(TimeIntro_End))
 	{
-		mApp->PreNewGame(GameMode::GAMEMODE_ADVENTURE, false);
+		Lawn::PreNewGame(GameMode::GAMEMODE_ADVENTURE, false);
 	}
 }
 
 //0x441590
 void CutScene::DrawIntro(Graphics* g)
 {
-	const Rect& aBounds = mApp->mScreenBounds;
+	const Rect& aBounds = App::screenBounds;
 	const Rect aScreenRect(aBounds.mX - mBoard->mX, aBounds.mY - mBoard->mY,
 		aBounds.mWidth, aBounds.mHeight);
 	if (mCutsceneTimeNs <= MovieTimeNs(TimeIntro_PanRightStart) || mCutsceneTimeNs > MovieTimeNs(TimeIntro_FadeOutEnd))

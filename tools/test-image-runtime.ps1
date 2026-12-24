@@ -45,6 +45,9 @@ $taskExecutable=Join-Path $taskOutput 'image_runtime_tests.exe'
 $taskCompileCommand=$taskCompile[0].Replace($taskMain,$taskTestSource)
 $taskCompileCommand=[regex]::Replace($taskCompileCommand,'/Fo[^ ]+','/Fo"'+$taskObject+'"')
 $taskCompileCommand=[regex]::Replace($taskCompileCommand,'/Fd[^ ]+','/Fd"'+(Join-Path $taskOutput 'compile.pdb')+'"')
+$taskAppSource=Join-Path $taskRoot 'pvzPerf\SexyAppFramework\SexyAppBase.cpp'
+$taskAppObject=Join-Path $taskOutput 'SexyAppBase.cpp.obj'
+$taskAppCompileCommand=$taskCompileCommand.Replace($taskTestSource,$taskAppSource).Replace($taskObject,$taskAppObject)+' /DPVZ_TEST_DIALOG_PUMP'
 $taskOpeningSource=Join-Path $taskRoot 'Tests\native\OpeningFlowRuntimeChecks.cpp'
 $taskOpeningObject=Join-Path $taskOutput 'OpeningFlowRuntimeChecks.cpp.obj'
 $taskOpeningCompileCommand=$taskCompileCommand.Replace($taskTestSource,$taskOpeningSource).Replace($taskObject,$taskOpeningObject)
@@ -57,6 +60,7 @@ $taskEnvironment='call "{0}" >nul && set "PATH={1}\bin\Hostx64\x64;!PATH!" && se
 $taskLinkCommand=$taskLink[0].Substring($taskLink[0].IndexOf(' -- ')+4)
 $taskLinkCommand=($taskLinkCommand -split ' && ',2)[0]
 $taskLinkCommand=$taskLinkCommand.Replace('SexyAppFramework\CMakeFiles\LawnProject.dir\__\main.cpp.obj','"'+$taskObject+'" "'+$taskOpeningObject+'"')
+$taskLinkCommand=$taskLinkCommand.Replace('SexyAppFramework\CMakeFiles\LawnProject.dir\SexyAppBase.cpp.obj','"'+$taskAppObject+'"')
 $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/out:[^ ]+','/out:"'+$taskExecutable+'"','IgnoreCase')
 $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/pdb:[^ ]+','/pdb:"'+(Join-Path $taskOutput 'image_runtime_tests.pdb')+'"','IgnoreCase')
 $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/implib:[^ ]+','/implib:"'+(Join-Path $taskOutput 'image_runtime_tests.lib')+'"','IgnoreCase')
@@ -77,6 +81,9 @@ try {
     & $env:ComSpec /d /v:on /s /c ($taskEnvironment+$taskOpeningCompileCommand) |
         Where-Object { $_ -notmatch '^(Note: including file:|注意: 包含文件:)' }
     if ($LASTEXITCODE -ne 0) { throw 'Opening runtime fixture compilation failed' }
+    & $env:ComSpec /d /v:on /s /c ($taskEnvironment+$taskAppCompileCommand) |
+        Where-Object { $_ -notmatch '^(Note: including file:|注意: 包含文件:)' }
+    if ($LASTEXITCODE -ne 0) { throw 'Application fixture compilation failed' }
     & $env:ComSpec /d /v:on /s /c ($taskEnvironment+$taskLinkCommand)
     if ($LASTEXITCODE -ne 0) { throw 'Image runtime fixture link failed' }
 }
@@ -89,7 +96,7 @@ $taskRuntimeShaders=Join-Path $taskRuntime 'shaders'
 if ((Test-Path -LiteralPath $taskRuntimeShaders) -and !(Test-Path -LiteralPath $taskShaders)) {
     New-Item -ItemType Junction -Path $taskShaders -Target $taskRuntimeShaders | Out-Null
 }
-# Reuse the exact production objects and libraries. Only the entry point differs;
+# The fixture supplies its entry point and nested dialog pump.
 # no game window is shown, no player data is loaded, and no log files are written.
 Push-Location $taskOutput
 try {

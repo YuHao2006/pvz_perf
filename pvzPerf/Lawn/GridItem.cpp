@@ -46,7 +46,7 @@ GridItem::GridItem(Board& board, GridItemType type, int x, int y)
 }
 
 //0x44D000
-void GridItem::ReleaseEffects(LawnApp& app)
+void GridItem::ReleaseEffects()
 {
     Effects::ReleaseOwnedReanimation(mGridItemReanimID);
     Effects::RemoveParticle(mGridItemParticleID);
@@ -537,7 +537,7 @@ bool GridItem::UpdatePortal(Board& board)
 //0x44E520
 void GridItem::UpdateScaryPot(Board& board)
 {
-    const bool revealed = (Cheats::todCheatKeys && board.mApp->mWidgetManager->mKeyDown[(int)KeyCode::KEYCODE_SHIFT]) ||
+    const bool revealed = (Cheats::todCheatKeys && App::widgetManager->mKeyDown[(int)KeyCode::KEYCODE_SHIFT]) ||
         board.HasPlanternNearPot(mGridX, mGridY);
     if(revealed!=mTransparencyIncreasing)
     {

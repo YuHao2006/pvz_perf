@@ -5,33 +5,33 @@
 
 // Caller supplies real loaded resources, definitions, portrait cache and audio.
 // Only isolated fixture profiles/Boards are used; never read player saves.
-inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
+inline void CheckBattleCards() {
     using namespace Sexy;
     const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error(message);};
-    const auto oldBounds=app.mScreenBounds;
-    const auto oldLandscape=app.mLandscapeUI,oldActive=app.mLandscapeUIActive;
+    const auto oldBounds=App::screenBounds;
+    const auto oldLandscape=App::landscapeUI,oldActive=App::landscapeUIActive;
     PoolEffect pool;pool.PoolEffectInitialize();ZenGarden garden;
     auto* oldPool=Lawn::poolEffect;auto* oldGarden=Lawn::zenGarden;
     Lawn::poolEffect=&pool;Lawn::zenGarden=&garden;
-    struct Restore {LawnApp& app;void (*deletes)(LawnApp&);Rect bounds;bool landscape,active;PoolEffect* pool;ZenGarden* garden;
-        ~Restore(){app.KillBoard();deletes(app);app.mScreenBounds=bounds;app.mLandscapeUI=landscape;app.mLandscapeUIActive=active;Lawn::poolEffect=pool;Lawn::zenGarden=garden;}
-    } restore{app,deletes,oldBounds,oldLandscape,oldActive,oldPool,oldGarden};
-    auto& render=*app.mDDInterface->mRenderInterface;
+    struct Restore {Rect bounds;bool landscape,active;PoolEffect* pool;ZenGarden* garden;
+        ~Restore(){Lawn::KillBoard();App::ProcessSafeDeleteList();App::screenBounds=bounds;App::landscapeUI=landscape;App::landscapeUIActive=active;Lawn::poolEffect=pool;Lawn::zenGarden=garden;}
+    } restore{oldBounds,oldLandscape,oldActive,oldPool,oldGarden};
+    auto& render=*App::ddInterface->mRenderInterface;
     for(bool landscape:{false,true}) {
-        app.mLandscapeUI=app.mLandscapeUIActive=landscape;
-        app.mScreenBounds=Rect(-100,0,1000,600);
+        App::landscapeUI=App::landscapeUIActive=landscape;
+        App::screenBounds=Rect(-100,0,1000,600);
         Lawn::playerInfo->mLevel=50;Lawn::playerInfo->mFinishedAdventure=1;
         Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE]=4;
         for(bool conveyor:{false,true}) {
-            app.PreNewGame(conveyor?GAMEMODE_ADVENTURE:GAMEMODE_SURVIVAL_ENDLESS_STAGE_3,false);
-            auto& b=*UI::board;app.KillSeedChooserScreen();
+            Lawn::PreNewGame(conveyor?GAMEMODE_ADVENTURE:GAMEMODE_SURVIVAL_ENDLESS_STAGE_3,false);
+            auto& b=*UI::board;UI::KillSeedChooserScreen();
             require(b.mLandscapeHud==landscape,"Battle card fixture created wrong layout");
             constexpr SeedType seeds[]{SEED_PEASHOOTER,SEED_WINTERMELON,SEED_IMITATER,SEED_TALLNUT,SEED_COBCANNON,SEED_POTATOMINE,SEED_GIANT_WALLNUT,SEED_SUNFLOWER,SEED_CHERRYBOMB,SEED_GLOOMSHROOM};
             if(!conveyor)for(int i=0;i<b.mSeedBank->mNumPackets;++i)b.mSeedBank->mSeedPackets[i].SetPacketType(seeds[i],seeds[i]==SEED_IMITATER?SEED_MELONPULT:SEED_NONE);
-            app.StartPlaying();
+            Lawn::StartPlaying();
             b.mSunMoney = 9990;
             const auto draw = [&](SeedPacket& packet, bool reference) {
-                std::unique_ptr<Image> target(render.CreateRenderImage(90, 80, app.mResolution.height / 600));
+                std::unique_ptr<Image> target(render.CreateRenderImage(90, 80, App::resolution.height / 600));
                 {
                     GpuImageDrawScope scope(render, target.get());
                     Graphics g(target.get());
@@ -98,16 +98,16 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                 b.AddPlant(2, 0, SEED_MELONPULT, SEED_NONE);
                 const auto collectSun = [&](PickupType type) {
                     auto* pickup = b.AddPickup(350, 200, type, PICKUP_MOTION_FROM_SKY);
-                    pickup->Collect(*b.mApp, &b);
+                    pickup->Collect(&b);
                     return pickup;
                 };
                 auto* large = collectSun(PICKUP_LARGESUN);
-                large->Collect(*b.mApp, &b);
+                large->Collect(&b);
                 require(b.mSunMoney == 9990 && b.AvailableSun() == 10040,
                         "Pending sun was capped, displayed early or counted twice");
                 require(b.TakeSunMoney(10040) && b.mSunMoney == -50 && !b.CanTakeSunMoney(1),
                         "Could not spend above the balance cap exactly once");
-                large->ScorePickup(*b.mApp, &b);
+                large->ScorePickup(&b);
                 b.FreePickup(BoardState::pickups.IndexOf(large));
                 require(b.mSunMoney == 0 && b.AvailableSun() == 0, "Pending sun did not settle");
                 auto* smallSun = collectSun(PICKUP_SMALLSUN);
@@ -180,7 +180,7 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                     pending = &BoardState::pickups[poolSlot];
                     if (pending->mIsBeingCollected && pending->IsSun())
                     {
-                        pending->ScorePickup(*b.mApp, &b);
+                        pending->ScorePickup(&b);
                         b.FreePickup(poolSlot);
                     }
                 }
@@ -188,8 +188,8 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
                 checkPrice(SEED_WINTERMELON);
                 b.InitSurvivalStage();
             }
-            app.KillBoard();
-            deletes(app);
+            Lawn::KillBoard();
+            App::ProcessSafeDeleteList();
             std::cout << "PASS battle cards landscape=" << landscape << " conveyor=" << conveyor << std::endl;
         }
     }

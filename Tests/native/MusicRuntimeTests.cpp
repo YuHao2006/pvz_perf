@@ -23,7 +23,6 @@
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
 
-bool (*gAppCloseRequest)() = nullptr;
 static_assert(std::is_same_v<decltype(Music::mBaseBPM), float>);
 static_assert(std::is_same_v<decltype(Music::mBaseModSpeed), float>);
 static_assert(std::is_same_v<decltype(Sexy::BASS_INSTANCE::BASS_ChannelSetAttribute),
@@ -95,16 +94,17 @@ int main(int argc, char** argv)
 {
     // A fixture failure must be returned to its isolated runner without a
     // game crash reporter or Windows Error Reporting dialog. This handler is
-    // installed before LawnApp's constructor installs its own SEH filter.
+    // installed before application initialization installs its own SEH filter.
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     AddVectoredExceptionHandler(1, SuppressFixtureCrashDialogs);
     try
     {
         Require(argc == 2, "Pass the unpacked runtime asset directory");
-        LawnApp app;
-        gLawnApp = &app;
-        app.mReadFromRegistry = false;
-        app.mNoSoundNeeded = false;
+        Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;
+
+        App::readFromRegistry = false;
+        App::noSoundNeeded = false;
         PlayerInfo profile;
         profile.mLevel = 11;
         Lawn::playerInfo = &profile;
@@ -112,16 +112,16 @@ int main(int argc, char** argv)
         FONT_TINYBOLD = &font;
         // Image registration uses DDInterface's critical section even when
         // no renderer/window is initialized.
-        app.mDDInterface = new Sexy::DDInterface(&app);
+        App::ddInterface = new Sexy::DDInterface();
         // SeedBank's constructor reads these two dimensions. The Board test
         // never draws; no resource renderer or resource pack is required.
-        Sexy::Image seedBank(&app);
+        Sexy::Image seedBank;
         seedBank.mWidth = 446;
         seedBank.mHeight = 87;
         IMAGE_SEEDBANK = &seedBank;
         Effects::sessionStorage.emplace();
-        app.mMusicInterface = new Sexy::BassMusicInterface(nullptr);
-        auto& playback = *static_cast<Sexy::BassMusicInterface*>(app.mMusicInterface);
+        App::musicInterface = new Sexy::BassMusicInterface(nullptr);
+        auto& playback = *static_cast<Sexy::BassMusicInterface*>(App::musicInterface);
         // This changes BASS's process-local master gain, never the OS mixer or
         // the running game's separate BASS instance.
         playback.SetVolume(0);
@@ -182,7 +182,6 @@ int main(int argc, char** argv)
         playback.PublishSlots();
         struct DetachFixture
         {
-            LawnApp& app;
             ~DetachFixture()
             {
                 // Application teardown must never try to save this test
@@ -191,10 +190,10 @@ int main(int argc, char** argv)
                 Lawn::playerInfo = nullptr;
                 FONT_TINYBOLD = nullptr;
                 IMAGE_SEEDBANK = nullptr;
-                gLawnApp = nullptr;
+
             }
-        } detach{app};
-        Board board(&app);
+        } detach{};
+        Board board;
         // Ordinary adventure passes through the award's garden theme and the
         // next intro's seed-selection/theme before StartGameMusic. Reuse the
         // same decoder slots, including after the night climax muted its main.
@@ -205,8 +204,8 @@ int main(int argc, char** argv)
             music.MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN);
             music.MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
             music.FadeOut(150);
-            app.mApplicationTimeNs += 750'000'000;
-            music.MusicUpdate(app.mApplicationTimeNs, 750'000'000);
+            App::applicationTimeNs += 750'000'000;
+            music.MusicUpdate(App::applicationTimeNs, 750'000'000);
             Require(Gain(playback, MUSIC_FILE_MAIN_MUSIC) == .5f,
                 "Adventure intro did not apply the previous tune's fade");
             music.MakeSureMusicIsPlaying(tune);
@@ -247,27 +246,27 @@ int main(int argc, char** argv)
         dayRow(0, 31);
         music.mBurstOverride = 1;
         music.StartBurst();
-        app.mApplicationTimeNs = music.mBurstEndTimeNs - 500'000'000;
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        App::applicationTimeNs = music.mBurstEndTimeNs - 500'000'000;
+        music.UpdateMusicBurst(App::applicationTimeNs);
         Require(music.mMusicDrumsState == MUSIC_DRUMS_ON_QUEUED && Gain(playback, MUSIC_FILE_DRUMS) == 0,
             "Real daytime drums did not wait for the next half-pattern");
         dayRow(0, 32);
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        music.UpdateMusicBurst(App::applicationTimeNs);
         Require(music.mMusicDrumsState == MUSIC_DRUMS_ON && Gain(playback, MUSIC_FILE_DRUMS) == 1,
             "Real daytime drums did not enter at decoder row 32");
-        app.mApplicationTimeNs += 1'000'000'000;
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
-        app.mApplicationTimeNs += 9'000'000'000;
+        App::applicationTimeNs += 1'000'000'000;
+        music.UpdateMusicBurst(App::applicationTimeNs);
+        App::applicationTimeNs += 9'000'000'000;
         music.mBurstOverride = 2;
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        music.UpdateMusicBurst(App::applicationTimeNs);
         Require(music.mMusicDrumsState == MUSIC_DRUMS_OFF_QUEUED,
             "Real daytime drums did not queue their release");
         dayRow(1, 0);
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        music.UpdateMusicBurst(App::applicationTimeNs);
         Require(music.mMusicDrumsState == MUSIC_DRUMS_FADING,
             "Real daytime drums did not release across pattern wrap");
-        app.mApplicationTimeNs += 500'000'000;
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        App::applicationTimeNs += 500'000'000;
+        music.UpdateMusicBurst(App::applicationTimeNs);
         Require(music.mMusicDrumsState == MUSIC_DRUMS_OFF && Gain(playback, MUSIC_FILE_DRUMS) == 0,
             "Real daytime drums remained audible after release");
         dayRow(1, 40);
@@ -334,17 +333,17 @@ int main(int argc, char** argv)
             }
             music.mBurstOverride = 1;
             music.StartBurst();
-            music.UpdateMusicBurst(app.mApplicationTimeNs);
+            music.UpdateMusicBurst(App::applicationTimeNs);
             Require(music.mMusicDrumsState == MUSIC_DRUMS_ON_QUEUED, "Production climax was not queued");
             playback.mMusicSlots[MUSIC_FILE_MAIN_MUSIC]->mPlayback.Seek(49, BASS_POS_MUSIC_ORDER);
-            music.UpdateMusicBurst(app.mApplicationTimeNs);
+            music.UpdateMusicBurst(App::applicationTimeNs);
             Require(music.mMusicDrumsState == MUSIC_DRUMS_ON, "Production climax did not start");
             Require(LOWORD(music.GetMusicOrder(MUSIC_FILE_DRUMS)) == 77,
                 "Production climax seek missed order 77");
             for (unsigned i = 0; i < fps * 5; ++i)
             {
-                app.mApplicationTimeNs += static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
-                music.MusicUpdate(app.mApplicationTimeNs, Sexy::gUpdateIntervalNs);
+                App::applicationTimeNs += static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+                music.MusicUpdate(App::applicationTimeNs, Sexy::gUpdateIntervalNs);
             }
             Require(music.mMusicBurstState == MUSIC_BURST_ON, "Production night crossfade stalled");
             Require(Gain(playback, MUSIC_FILE_MAIN_MUSIC) == 0 &&
@@ -377,7 +376,7 @@ int main(int argc, char** argv)
             Require(music.mPaused && !playback.IsPlaying(MUSIC_FILE_DRUMS),
                 "Production pause did not stop the climax");
             music.GameMusicPause(false);
-            music.MusicUpdate(app.mApplicationTimeNs, 0);
+            music.MusicUpdate(App::applicationTimeNs, 0);
             Require(!music.mPaused && playback.IsPlaying(MUSIC_FILE_DRUMS) &&
                 Gain(playback, MUSIC_FILE_DRUMS) == 1, "Production resume lost the climax");
             std::cout << "PASS production Music/BassMusicInterface: night setup, seek, gains, clock, pause/resume at "

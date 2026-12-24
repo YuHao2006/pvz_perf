@@ -19,14 +19,13 @@ void PoolEffect::PoolEffectInitialize()
     if (aSource == nullptr || aSource->mWidth != 256 || aSource->mHeight != 256)
         throw std::runtime_error("PoolEffect: caustic source must be a 256x256 GPU texture");
 
-    auto* aApp = gLawnApp;
-    if (aApp == nullptr || aApp->mDDInterface == nullptr ||
-        aApp->mDDInterface->mRenderInterface == nullptr)
+    if (App::ddInterface == nullptr ||
+        App::ddInterface->mRenderInterface == nullptr)
         throw std::runtime_error("PoolEffect: GPU caustics renderer is required");
-    RenderInterface* anInterface = aApp->mDDInterface->mRenderInterface;
+    RenderInterface* anInterface = App::ddInterface->mRenderInterface;
 
     // The output has metadata only; compute owns all of its pixels.
-    auto* aImage = new Image(aApp);
+    auto* aImage = new Image();
     aImage->mWidth = CAUSTIC_IMAGE_WIDTH;
     aImage->mHeight = CAUSTIC_IMAGE_HEIGHT;
     aImage->mForcedMode = true;
@@ -44,7 +43,6 @@ void PoolEffect::PoolEffectInitialize()
     }
 
     mCausticImage = aImage;
-    mApp = aApp;
     mBirthTimeNs = 0;
     mSampleTimeNs = 0;
     mCausticGPU = true;
@@ -66,7 +64,7 @@ void PoolEffect::PoolEffectDispose()
 
 void PoolEffect::PoolEffectDraw(Sexy::Graphics* g, bool theIsNight)
 {
-    if (!mCausticGPU || mCausticImage == nullptr || mApp == nullptr)
+    if (!mCausticGPU || mCausticImage == nullptr)
         throw std::runtime_error("PoolEffect: drawing requires installed GPU caustics");
     auto* aDestImage = g != nullptr ? g->mDestImage : nullptr;
     if (aDestImage == nullptr || aDestImage->mRenderOwner == nullptr)
@@ -95,8 +93,8 @@ void PoolEffect::PoolEffectDraw(Sexy::Graphics* g, bool theIsNight)
 
 void PoolEffect::PoolEffectUpdate(long long nowNs, unsigned long long activeElapsedNs)
 {
-    if (!mCausticGPU || mCausticImage == nullptr || mApp == nullptr ||
-        mApp->mDDInterface == nullptr || mApp->mDDInterface->mRenderInterface == nullptr)
+    if (!mCausticGPU || mCausticImage == nullptr ||
+        App::ddInterface == nullptr || App::ddInterface->mRenderInterface == nullptr)
         throw std::runtime_error("PoolEffect: updating requires installed GPU caustics");
     if (activeElapsedNs > static_cast<unsigned long long>(INT64_MAX))
         throw std::overflow_error("PoolEffect active interval exceeds clock range");
@@ -113,7 +111,7 @@ void PoolEffect::PoolEffectUpdate(long long nowNs, unsigned long long activeElap
     // No clock delta is accumulated into an age field. Frozen/absent intervals
     // translate birth once on resume; the previous draw sample stays unchanged.
     if (activeNs != 0)
-        mApp->mDDInterface->mRenderInterface->SetCausticsTimeNs(
+        App::ddInterface->mRenderInterface->SetCausticsTimeNs(
             static_cast<unsigned long long>(ageNs));
 }
 

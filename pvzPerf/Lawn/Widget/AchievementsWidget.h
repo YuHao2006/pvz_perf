@@ -5,7 +5,6 @@
 #include "widget/Widget.h"
 #include "widget/InertialScroll.h"
 
-class LawnApp;
 class GameSelector;
 
 using namespace Sexy;
@@ -52,7 +51,6 @@ public:
     void TouchMoved(const TouchEvent& event) override;
     void TouchEnded(const TouchEvent& event) override;
     void TouchCanceled(const TouchEvent& event) override;
-	LawnApp*	mApp;                       //+GOTY @Patoke: 0xA8
 	int			mScrollDirection;			//+GOTY @Patoke: 0xAC
 	Rect		mMoreRockRect;				//+GOTY @Patoke: 0xC0
 	float		mScrollValue;             // Pixels per second.
@@ -60,7 +58,7 @@ public:
 	float		mDefaultScrollValue;      // Maximum pixels per second.
 	bool		mDidPressMoreButton;		//+GOTY @Patoke: 0xBC
 
-	AchievementsWidget(LawnApp* theApp);
+	AchievementsWidget();
 	virtual ~AchievementsWidget();
 
 	virtual void                Update();
@@ -75,7 +73,7 @@ public:
 
 class ReportAchievement {
 public:
-	static bool GiveAchievement(LawnApp* theApp, int theAchievement, bool theForceGive);
+	static bool GiveAchievement(int theAchievement, bool theForceGive);
 	static void AchievementInitForPlayer(GameSelector* theSelector);
 };
 

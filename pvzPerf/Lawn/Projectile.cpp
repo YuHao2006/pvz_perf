@@ -710,7 +710,7 @@ bool Projectile::UpdateLobMotion()
 		int aAfterGargantuarCount = mBoard->GetLiveGargantuarCount();
 		mBoard->mGargantuarsKillsByCornCob += aBeforeGargantuarCount - aAfterGargantuarCount;
 		if (mBoard->mGargantuarsKillsByCornCob >= 2)
-			ReportAchievement::GiveAchievement(gLawnApp, PopcornParty, true);
+			ReportAchievement::GiveAchievement(PopcornParty, true);
 
 		return DoImpact(nullptr);
 	}
@@ -974,7 +974,7 @@ bool Projectile::DoImpact(Zombie* theZombie)
 		auto aPlacement = BoardDrawPlacement::GroundRow(mCob.row, GroundDrawPosition::kIce);
 		Effects::AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, aPlacement, ParticleEffect::PARTICLE_BLASTMARK, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		Effects::AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_POPCORNSPLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-		gLawnApp->PlaySample(SOUND_DOOMSHROOM);
+		Lawn::PlaySample(SOUND_DOOMSHROOM);
 		mBoard->mShakeCounter.Arm(mBoard->mBoardUiTimeNs, 12);
 		mBoard->mShakeAmountX = 3;
 		mBoard->mShakeAmountY = -4;

@@ -6,11 +6,10 @@
 class NewUserDialog : public LawnDialog, public EditListener
 {
 public:
-	LawnApp*			mApp;					//+0x170
 	EditWidget*			mNameEditWidget;		//+0x174
 
 public:
-	NewUserDialog(LawnApp* theApp, bool isRename);
+	NewUserDialog(bool isRename);
 	virtual ~NewUserDialog();
 
 	virtual int			GetPreferredHeight(int theWidth);

@@ -39,7 +39,6 @@ class StorePurchaseSession
 {
     WidgetLifetimeHold mCaller;
     StoreScreen& mStore;
-    LawnApp& mApp;
     Board* mBoard;
     std::uint64_t mBoardRevision;
     PlayerInfo* mPlayer;
@@ -47,13 +46,13 @@ class StorePurchaseSession
     unsigned int mPlayerUseSeq;
 public:
     explicit StorePurchaseSession(StoreScreen& store)
-        : mCaller(store), mStore(store), mApp(*store.mApp), mBoard(UI::board),
+        : mCaller(store), mStore(store), mBoard(UI::board),
           mBoardRevision(UI::boardRevision), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0) {}
     bool IsCurrent() const
     {
-        return !mApp.mShutdown && !Lawn::closeRequest &&
-            mApp.GetDialog(DIALOG_STORE) == &mStore && mStore.mWidgetManager &&
+        return !App::shuttingDown && !App::closeRequested &&
+            App::GetDialog(DIALOG_STORE) == &mStore && mStore.mWidgetManager &&
             mStore.mResult == std::numeric_limits<int>::max() &&
             UI::board == mBoard && UI::boardRevision == mBoardRevision &&
             Lawn::playerInfo == mPlayer && mPlayer &&
@@ -66,12 +65,12 @@ class StorePurchaseDialog final : public LawnDialog
     StoreScreen* mOwner;
     bool IsCurrent() const
     {
-        return mApp->GetDialog(mId) == this && mApp->GetDialog(DIALOG_STORE) == mOwner;
+        return App::GetDialog(mId) == this && App::GetDialog(DIALOG_STORE) == mOwner;
     }
 public:
     StorePurchaseDialog(StoreScreen& owner, int id, const SexyString& header,
         const SexyString& lines, const SexyString& footer, int buttons)
-        : LawnDialog(owner.mApp, id, true, header, lines, footer, buttons), mOwner(&owner) {}
+        : LawnDialog(id, true, header, lines, footer, buttons), mOwner(&owner) {}
     void ButtonDepress(int id) override
     {
         if (IsCurrent()) LawnDialog::ButtonDepress(id);
@@ -87,11 +86,11 @@ LawnDialog* StoreScreen::ShowPurchaseDialog(int id, const SexyString& header,
     const SexyString& lines, const SexyString& footer, int buttons)
 {
     auto dialog = std::make_unique<StorePurchaseDialog>(*this, id, header, lines, footer, buttons);
-    const Rect& bounds = mApp->mScreenBounds;
+    const Rect& bounds = App::screenBounds;
     dialog->Resize(bounds.mX + (bounds.mWidth - dialog->mWidth) / 2,
         bounds.mY + (bounds.mHeight - dialog->mHeight) / 2,
         dialog->mWidth, dialog->mHeight);
-    mApp->AddDialog(dialog.get());
+    App::AddDialog(dialog.get());
     return dialog.release();
 }
 
@@ -112,7 +111,7 @@ int StoreScreen::WaitForPurchaseDialog(Dialog* dialog)
         {
             // Also close on exception unwind; do not leave an orphaned child
             // after dropping the shop's pending-dialog borrow.
-            store.mApp->SexyAppBase::KillDialog(child);
+            App::RemoveDialog(child);
             store.mPurchaseDialog = nullptr;
             store.mWaitForDialog = false;
         }
@@ -145,9 +144,8 @@ void StoreScreenOverlay::Draw(Graphics* g)
 }
 
 //0x489DA0
-StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STORE, true, ("Store"), (""), (""), BUTTONS_NONE)
+StoreScreen::StoreScreen() : Dialog(nullptr, nullptr, DIALOG_STORE, true, ("Store"), (""), (""), BUTTONS_NONE)
 {
-	mApp = theApp;
     mClip = false;
     mStoreTimeNs = 0;
     mBubbleCountDown.Arm(mBubbleTimeNs, 0);
@@ -219,13 +217,13 @@ StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STOR
     mDrawnOnce = false;
     mGoToTreeNow = false;
     mPurchasedFullVersion = false;
-    mTrialLockedWhenStoreOpened = mApp->IsTrialStageLocked();
+    mTrialLockedWhenStoreOpened = Lawn::IsTrialStageLocked();
     RefreshLayout();
 }
 
 void StoreScreen::RefreshLayout()
 {
-    const Rect& bounds = mApp->mScreenBounds;
+    const Rect& bounds = App::screenBounds;
     // Use the actual viewport center, including asymmetrically clamped battle
     // bounds. All authored positions remain local to the same 800-pixel core.
     Move(bounds.mX + (bounds.mWidth - BOARD_WIDTH) / 2,
@@ -260,7 +258,7 @@ StoreItem StoreScreen::GetStoreItemType(int theSpotIndex)
 //0x48A8D0
 bool StoreScreen::IsFullVersionOnly(StoreItem theStoreItem)
 {
-    if (!mApp->IsTrialStageLocked())
+    if (!Lawn::IsTrialStageLocked())
         return false;
 
     if (theStoreItem == STORE_ITEM_PACKET_UPGRADE && Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE] >= 2)
@@ -343,7 +341,7 @@ bool StoreScreen::IsItemUnavailable(StoreItem theStoreItem)
     if (Lawn::HasFinishedAdventure())
         return true;
 
-    bool aTrialStageLocked = mApp->IsTrialStageLocked();
+    bool aTrialStageLocked = Lawn::IsTrialStageLocked();
     int aCurrentLevel = Lawn::playerInfo->mLevel;
     if (theStoreItem == STORE_ITEM_ROOF_CLEANER)
     {
@@ -367,15 +365,15 @@ bool StoreScreen::IsItemUnavailable(StoreItem theStoreItem)
 
     if (theStoreItem == STORE_ITEM_ROOF_CLEANER)
     {
-        return mApp->IsTrialStageLocked() || (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 42);
+        return Lawn::IsTrialStageLocked() || (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 42);
     }
     if (theStoreItem == STORE_ITEM_PLANT_GLOOMSHROOM)
     {
-        return mApp->IsTrialStageLocked() || (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 35);
+        return Lawn::IsTrialStageLocked() || (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 35);
     }
     if (theStoreItem == STORE_ITEM_PLANT_CATTAIL)
     {
-        return mApp->IsTrialStageLocked() || (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 35);
+        return Lawn::IsTrialStageLocked() || (!Lawn::HasFinishedAdventure() && Lawn::playerInfo->mLevel < 35);
     }
     if (theStoreItem == STORE_ITEM_PLANT_SPIKEROCK)
     {
@@ -540,7 +538,7 @@ void StoreScreen::DrawItem(Graphics* g, int theItemPosition, StoreItem theItemTy
     int aPosX, aPosY;
     GetStorePosition(theItemPosition, aPosX, aPosY);
     g->DrawImage(Sexy::IMAGE_STORE_PRICETAG, aPosX - 3, aPosY + 70);
-    SexyString aCostString = LawnApp::GetMoneyString(GetItemCost(theItemType));
+    SexyString aCostString = Lawn::GetMoneyString(GetItemCost(theItemType));
     TodDrawString(g, aCostString, aPosX + 23, aPosY + 85, Sexy::FONT_BRIANNETOD12, Color::Black, DS_ALIGN_CENTER);
     if (IsComingSoon(theItemType))
     {
@@ -580,7 +578,7 @@ void StoreScreen::Draw(Graphics* g)
     mDrawnOnce = true;
 
     const float aStoreSignPosY = TodAnimateCurveNs(500'000'000, 1'100'000'000, mStoreTimeNs, -150.0f, 0.0f, Curves::EaseInOut);
-    if (mApp->IsNight())
+    if (Lawn::IsNight())
     {
         g->DrawImage(Sexy::IMAGE_STORE_BACKGROUNDNIGHT,
             (BOARD_WIDTH - Sexy::IMAGE_STORE_BACKGROUNDNIGHT->mWidth) / 2, 0);
@@ -591,7 +589,7 @@ void StoreScreen::Draw(Graphics* g)
             (BOARD_WIDTH - Sexy::IMAGE_STORE_BACKGROUND->mWidth) / 2, 0);
     }
 
-    const bool night = mApp->IsNight();
+    const bool night = Lawn::IsNight();
     const bool open = mHatchTimer.Due(mHatchTimeNs) && mHatchOpen;
     Image* car = open
         ? (night ? Sexy::IMAGE_STORE_CAR_NIGHT : Sexy::IMAGE_STORE_CAR)
@@ -602,7 +600,7 @@ void StoreScreen::Draw(Graphics* g)
     Graphics gCrazyDave = Graphics(*g);
     gCrazyDave.mTransX -= 42.0f;
     gCrazyDave.mTransY += 68.0f;
-    mApp->DrawCrazyDave(&gCrazyDave);
+    CrazyDave::Draw(&gCrazyDave);
 
     if (open)
     {
@@ -620,7 +618,7 @@ void StoreScreen::Draw(Graphics* g)
     g->DrawImage(Sexy::IMAGE_COINBANK, STORESCREEN_COINBANK_X, STORESCREEN_COINBANK_Y);
     g->mColor = Color(180, 255, 90);
     g->mFont = Sexy::FONT_CONTINUUMBOLD14;
-    SexyString aCoinLabel = mApp->GetMoneyString(Lawn::playerInfo->mCoins);
+    SexyString aCoinLabel = Lawn::GetMoneyString(Lawn::playerInfo->mCoins);
     g->DrawString(aCoinLabel, STORESCREEN_COINBANK_X + 116 - Sexy::FONT_CONTINUUMBOLD14->StringWidth(aCoinLabel), STORESCREEN_COINBANK_Y + 24);
 
     if (!mPrevButton->mDisabled)
@@ -643,14 +641,14 @@ void StoreScreen::Draw(Graphics* g)
 void StoreScreen::DrawOverlay(Graphics* g)
 {
     if (mTacoDiamond)
-        mTacoDiamond->Draw(*mApp, nullptr, g);
+        mTacoDiamond->Draw(nullptr, g);
 }
 
 //0x48BAA0
 // GOTY @Patoke: 0x4578F0
 void StoreScreen::SetBubbleText(int theCrazyDaveMessage, int theTime, bool theClickToContinue)
 {
-    mApp->CrazyDaveTalkIndex(theCrazyDaveMessage);
+    CrazyDave::TalkIndex(theCrazyDaveMessage);
     mBubbleCountDown.Arm(mBubbleTimeNs, theTime);
     mBubbleClickToContinue = theClickToContinue;
 }
@@ -701,7 +699,7 @@ void StoreScreen::UpdateMouse()
 {
     mMouseOverItem = STORE_ITEM_INVALID;
     if (!CanInteractWithButtons()) return;
-    int aMouseX = mApp->mWidgetManager->mLastMouseX - mX, aMouseY = mApp->mWidgetManager->mLastMouseY - mY;
+    int aMouseX = App::widgetManager->mLastMouseX - mX, aMouseY = App::widgetManager->mLastMouseY - mY;
     bool aShowFinger = false;
     for (int aItemPos = 0; aItemPos < MAX_PAGE_SPOTS; aItemPos++)
     {
@@ -744,7 +742,7 @@ void StoreScreen::UpdateMouse()
         }
     }
 
-    mApp->SetCursor(mBackButton->mIsOver || mPrevButton->mIsOver || mNextButton->mIsOver || aShowFinger ? CURSOR_HAND : CURSOR_POINTER);
+    App::SetCursor(mBackButton->mIsOver || mPrevButton->mIsOver || mNextButton->mIsOver || aShowFinger ? CURSOR_HAND : CURSOR_POINTER);
 }
 
 //0x48BE30
@@ -752,7 +750,7 @@ void StoreScreen::StorePreload()
 {
     ReanimatorEnsureDefinitionLoaded(REANIM_CRAZY_DAVE, true);
     ReanimatorEnsureDefinitionLoaded(REANIM_ZENGARDEN_FERTILIZER, true);
-    mApp->CrazyDaveEnter();
+    CrazyDave::Enter();
 
     Plant::PreloadPlantResources(SeedType::SEED_GARLIC);
     Plant::PreloadPlantResources(SeedType::SEED_TWINSUNFLOWER);
@@ -780,9 +778,9 @@ void StoreScreen::Update()
 {
     RefreshLayout();
     Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
-    mApp->UpdateCrazyDave();
+    CrazyDave::Update();
 
-    if (mTacoDiamond && mTacoDiamond->Update(*mApp, nullptr))
+    if (mTacoDiamond && mTacoDiamond->Update(nullptr))
         mTacoDiamond.reset();
 
     if (mWaitForDialog)
@@ -875,7 +873,7 @@ void StoreScreen::Update()
                         if (mPurchaseDialoguePending)
                             AdvanceCrazyDaveDialog();
                         else
-                            mApp->CrazyDaveStopTalking();
+                            CrazyDave::StopTalking();
                     }
                 }
             }
@@ -914,7 +912,7 @@ void StoreScreen::Update()
 
     UpdateMouse();
     // 如果进入商店时为试玩版，而当前为完整版，且可以与按钮进行交互，则可以判断玩家已购买完整版
-    if (CanInteractWithButtons() && mTrialLockedWhenStoreOpened && !mApp->IsTrialStageLocked())
+    if (CanInteractWithButtons() && mTrialLockedWhenStoreOpened && !Lawn::IsTrialStageLocked())
     {
         mPurchasedFullVersion = true;
         mResult = Dialog::ID_OK;
@@ -953,27 +951,27 @@ void StoreScreen::RemovedFromManager(WidgetManager* theWidgetManager)
     }
     // Finish only our own child, never a later dialog reusing the same id.
     if (mPurchaseDialog)
-        mApp->SexyAppBase::KillDialog(mPurchaseDialog);
+        App::RemoveDialog(mPurchaseDialog);
     WidgetContainer::RemovedFromManager(theWidgetManager);
     RemoveWidget(mBackButton);
     RemoveWidget(mPrevButton);
     RemoveWidget(mNextButton);
     RemoveWidget(mOverlayWidget);
-    mApp->CrazyDaveDie();
+    CrazyDave::Die();
 }
 
 //0x48C410
 void StoreScreen::ButtonPress(int theId)
 {
     if (theId != StoreScreen::StoreScreen_Prev && theId != StoreScreen::StoreScreen_Next)
-        mApp->PlaySample(Sexy::SOUND_BUTTONCLICK);
+        Lawn::PlaySample(Sexy::SOUND_BUTTONCLICK);
 }
 
 //0x48C440
 bool StoreScreen::IsPageShown(StorePages thePage)
 {
     // 试玩模式下，仅显示默认页
-    if (mApp->IsTrialStageLocked()) return thePage == STORE_PAGE_SLOT_UPGRADES;
+    if (Lawn::IsTrialStageLocked()) return thePage == STORE_PAGE_SLOT_UPGRADES;
     // 一周目完成后，所有页全解锁
     if (Lawn::HasFinishedAdventure()) return true;
     // 到达或已通过冒险模式 5-2 关卡时，显示紫卡页
@@ -992,9 +990,9 @@ void StoreScreen::ButtonDepress(int theId)
     else if (theId == StoreScreen::StoreScreen_Prev || theId == StoreScreen::StoreScreen_Next)
     {
         mHatchTimer.Arm(mHatchTimeNs, 50);
-        mApp->PlaySample(Sexy::SOUND_HATCHBACK_CLOSE);
+        Lawn::PlaySample(Sexy::SOUND_HATCHBACK_CLOSE);
         mBubbleCountDown.Arm(mBubbleTimeNs, 0);
-        mApp->CrazyDaveStopTalking();
+        CrazyDave::StopTalking();
         EnableButtons(false);
         do
         {
@@ -1094,9 +1092,9 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
     const int aQuotedCost = GetItemCost(theStoreItem);
     const int aQuotedStock = Lawn::playerInfo->mPurchases[theStoreItem];
     PottedPlant aQuotedPlant = mPottedPlantSpecs;
-    mApp->SetCursor(CURSOR_POINTER);
+    App::SetCursor(CURSOR_POINTER);
     mBubbleCountDown.Arm(mBubbleTimeNs, 0);
-    mApp->CrazyDaveStopTalking();
+    CrazyDave::StopTalking();
     if (!CanAffordItem(theStoreItem))
     {
         // @Patoke: fix locals
@@ -1144,7 +1142,7 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
                 SexyString aDialogLines = StrFormat(("Now you can choose to take %d seeds with you per level!"), 6 + Lawn::playerInfo->mPurchases[theStoreItem]);
                 // This is already a completed purchase. Persist before another
                 // modal wait can close the shop or replace the active user.
-                mApp->WriteCurrentUserConfig();
+                Profiles::WriteCurrentUserConfig();
                 Dialog* aDialog = ShowPurchaseDialog(DIALOG_UPGRADED, ("More slots!"), aDialogLines, gStr.DIALOG_BUTTON_OK, BUTTONS_FOOTER);
 
                 WaitForPurchaseDialog(aDialog);
@@ -1191,7 +1189,7 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
                 // 存档 v13 起槽位=GameMode 直下标，即 records[TREE_OF_WISDOM]。
                 Lawn::playerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] = 1;
 
-                mApp->WriteCurrentUserConfig();
+                Profiles::WriteCurrentUserConfig();
                 LawnDialog* aDialog = ShowPurchaseDialog(
                     DIALOG_STORE_PURCHASE, 
                     gStr.VISIT_TREE_HEADER, 
@@ -1238,19 +1236,19 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
             bool aGiveAchievement = theStoreItem >= STORE_ITEM_PLANT_GATLINGPEA &&
                                     theStoreItem <= STORE_ITEM_PLANT_IMITATER;
             for (int aSeedType = SEED_GATLINGPEA; aGiveAchievement && aSeedType <= SEED_IMITATER; aSeedType++) {
-                if (!mApp->SeedTypeAvailable(SeedType(aSeedType)))
+                if (!Lawn::SeedTypeAvailable(SeedType(aSeedType)))
                     aGiveAchievement = false;
             }
 
             if (aGiveAchievement) {
-                ReportAchievement::GiveAchievement(mApp, Morticulturalist, aGiveAchievement); // @Patoke: add achievement
+                ReportAchievement::GiveAchievement(Morticulturalist, aGiveAchievement); // @Patoke: add achievement
                 // 1073 PurchaseItem (00497340): first line is timed, then the
                 // normal click-through continuation takes over.
                 SetBubbleText(4000, 150, false);
                 mPurchaseDialoguePending = true;
             }
 
-            mApp->WriteCurrentUserConfig();
+            Profiles::WriteCurrentUserConfig();
         }
     }
 }
@@ -1266,11 +1264,11 @@ void StoreScreen::AdvanceCrazyDaveDialog()
     {
         mHatchTimer.Arm(mHatchTimeNs, 150);
         mHatchOpen = true;
-        mApp->PlaySample(Sexy::SOUND_HATCHBACK_OPEN);
+        Lawn::PlaySample(Sexy::SOUND_HATCHBACK_OPEN);
     }
-    if (!mApp->AdvanceCrazyDaveText())
+    if (!CrazyDave::AdvanceText())
     {
-        mApp->CrazyDaveStopTalking();
+        CrazyDave::StopTalking();
         mBubbleClickToContinue = false;
         mPurchaseDialoguePending = false;
         mAmbientSpeechCountDown.Arm(mAmbientTimeNs, 500);
@@ -1289,15 +1287,15 @@ void StoreScreen::AdvanceCrazyDaveDialog()
     {
         mHatchTimer.Arm(mHatchTimeNs, 150);
         mHatchOpen = true;
-        mApp->PlaySample(Sexy::SOUND_HATCHBACK_OPEN);
+        Lawn::PlaySample(Sexy::SOUND_HATCHBACK_OPEN);
     }
     else if (aMessage == 603)
     {
         Lawn::playerInfo->mNeedsMagicTacoReward = false;
-        mApp->WriteCurrentUserConfig();
-        mApp->PlaySample(Sexy::SOUND_DIAMOND);
+        Profiles::WriteCurrentUserConfig();
+        Lawn::PlaySample(Sexy::SOUND_DIAMOND);
         Pickup* aCoin = &mTacoDiamond.emplace();
-        aCoin->PickupInitialize(*mApp, nullptr, 80, 520, PICKUP_DIAMOND, PICKUP_MOTION_FROM_PRESENT);
+        aCoin->PickupInitialize(nullptr, 80, 520, PICKUP_DIAMOND, PICKUP_MOTION_FROM_PRESENT);
         aCoin->mVelX = 0;
         aCoin->mVelY = -5;
     }
@@ -1332,7 +1330,7 @@ void StoreScreen::MouseDown(int x, int y, int theClickCount)
             if (IsFullVersionOnly(aItemType))
             {
                 mWaitForDialog = true;
-                mApp->LawnMessageBox(DIALOG_MESSAGE, gStr.GET_FULL_VERSION_TITLE.c_str(), gStr.FULL_VERSION_TO_BUY.c_str(), gStr.DIALOG_BUTTON_OK.c_str(), "", BUTTONS_FOOTER);
+                UI::LawnMessageBox(DIALOG_MESSAGE, gStr.GET_FULL_VERSION_TITLE.c_str(), gStr.FULL_VERSION_TO_BUY.c_str(), gStr.DIALOG_BUTTON_OK.c_str(), "", BUTTONS_FOOTER);
                 mWaitForDialog = false;
             }
             else if(!IsItemSoldOut(aItemType) && !IsItemUnavailable(aItemType) && !IsComingSoon(aItemType))

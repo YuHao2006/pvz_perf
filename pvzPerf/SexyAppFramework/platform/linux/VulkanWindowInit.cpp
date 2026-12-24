@@ -12,35 +12,34 @@
 #include <android/log.h>
 #endif
 using namespace Sexy;
-void SexyAppBase::MakeWindow()
+void App::MakeWindow()
 {
-    if (mNativeWindow || mGpuContext)
+    if (App::nativeWindow || App::gpuContext)
         throw std::logic_error("Linux game window already exists");
 #if !defined(__ANDROID__)
-    if (mScaleHDREnabled)
+    if (App::scaleHDREnabled)
         throw std::logic_error("Linux HDR output is not implemented");
 #endif
     NativeWindowConfig config;
-    config.title = mTitle;
+    config.title = App::title;
     config.width = GameViewport::MaximumWidth;
-    config.height = mHeight;
-    config.minimumWidth = mLandscapeUI ? Sexy::GameViewport::LandscapeMinimumWidth : 800;
+    config.height = App::height;
+    config.minimumWidth = App::landscapeUI ? Sexy::GameViewport::LandscapeMinimumWidth : 800;
     config.minimumHeight = 600;
     config.visible = false;
     config.callback = QueueNativeWindowEvent;
-    config.callbackContext = this;
-    mNativeWindow = std::make_unique<NativeWindow>(config);
+    App::nativeWindow = std::make_unique<NativeWindow>(config);
 #if defined(__ANDROID__)
     // Android：NativeWindowHandle 是裸 ANativeWindow*，由 android_main 在
     // APP_CMD_INIT_WINDOW 挂接；窗口本体归 native_app_glue 所有，不可重建。
-    mHWnd = AttachedAndroidNativeWindow();
+    App::window = AttachedAndroidNativeWindow();
 #elif defined(__OHOS__)
-    mHWnd = static_cast<OHNativeWindow*>(mNativeWindow->SurfaceHandles().surface);
+    App::window = static_cast<OHNativeWindow*>(App::nativeWindow->SurfaceHandles().surface);
 #else
-    mHWnd = mNativeWindow.get(); // NativeWindowHandle, never a Win32 HWND.
+    App::window = App::nativeWindow.get(); // NativeWindowHandle, never a Win32 HWND.
 #endif
     VulkanInitConfig init{};
-    init.resolution = mResolution;
+    init.resolution = App::resolution;
     init.appInfo.pApplicationName = "pvz_perf";
     init.enableValidation = std::getenv("PVZ_VULKAN_VALIDATION") != nullptr;
     VkSwapchainCreateInfoKHR swapchain{
@@ -58,35 +57,35 @@ void SexyAppBase::MakeWindow()
     if (AndroidFrameTimelineAvailable())
         init.desiredPresentTime = &TakeAndroidDesiredPresentTime;
 #if defined(PVZ_ANDROID_HDR_TEST)
-    mScaleHDREnabled=true;
-    mScaleHDRPaperWhite=80.0f;
-    mScaleHDRMaxNits=420.0f;
-    mScaleHDRReinhardPaperNits=150.0f;
-    mScaleHDRStrength=1.0f;
+    App::scaleHDREnabled=true;
+    App::scaleHDRPaperWhite=80.0f;
+    App::scaleHDRMaxNits=420.0f;
+    App::scaleHDRReinhardPaperNits=150.0f;
+    App::scaleHDRStrength=1.0f;
     init.extraExtensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
     swapchain.imageFormat=VK_FORMAT_R16G16B16A16_SFLOAT;
     swapchain.imageColorSpace=VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT;
 #else
     // Android HDR calibration is not ready for the v3.3 release.
-    mScaleHDREnabled = false;
+    App::scaleHDREnabled = false;
 #endif
 #endif
-    mGpuContext = std::make_unique<GpuContext>(init, mHWnd, swapchain);
+    App::gpuContext = std::make_unique<GpuContext>(init, App::window, swapchain);
 #if defined(PVZ_ANDROID_HDR_TEST)
     __android_log_print(ANDROID_LOG_INFO,"pvz_hdr_test","swapchain format=%u colorSpace=%u; paper=80 peak=420 nits",
-        unsigned(mGpuContext->swapchainFormat),unsigned(mGpuContext->swapchainColorSpace));
+        unsigned(App::gpuContext->swapchainFormat),unsigned(App::gpuContext->swapchainColorSpace));
 #endif
-    mUseExternalHWND = false;
-    mExternalHWND = nullptr;
-    mIsPhysWindowed = true;
-    mDDInterface = new DDInterface(this);
-    if (InitDDInterface() != DDInterface::RESULT_OK)
+    App::useExternalHWND = false;
+    App::externalHWND = nullptr;
+    App::isPhysWindowed = true;
+    App::ddInterface = new DDInterface();
+    if (App::InitDDInterface() != DDInterface::RESULT_OK)
         throw std::runtime_error("Linux Vulkan display initialization failed");
-    mWidgetManager->mImage = mDDInterface->mScreenImage;
-    mWidgetManager->MarkAllDirty();
-    mActive = mNativeWindow->Focused;
-    mPhysMinimized = mMinimized = false;
-    mNativeWindowReady = true;
-    RehupFocus();
-    EnforceCursor();
+    App::widgetManager->mImage = App::ddInterface->mScreenImage;
+    App::widgetManager->MarkAllDirty();
+    App::active = App::nativeWindow->Focused;
+    App::physMinimized = App::minimized = false;
+    App::nativeWindowReady = true;
+    App::RehupFocus();
+    App::EnforceCursor();
 }

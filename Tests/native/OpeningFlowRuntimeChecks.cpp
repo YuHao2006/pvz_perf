@@ -36,15 +36,13 @@ void Check(bool value, const char* message)
 
 struct Cleanup
 {
-    LawnApp& app;
     std::function<bool(bool*)>& pump;
-    void (*deletes)(LawnApp&);
     PlayerInfo* player=Lawn::playerInfo;
     ZenGarden* garden=Lawn::zenGarden;
     PoolEffect* pool=Lawn::poolEffect;
     GameMode mode=Lawn::gameMode;
     GameScenes scene=Lawn::gameScene;
-    Rect bounds=app.mScreenBounds;
+    Rect bounds=App::screenBounds;
     BoardResult result=Lawn::boardResult;
     unsigned long long interval=gUpdateIntervalNs, legacyPhase=gLegacyTickPhaseNs;
     int whole=gWholeLegacyTicks;
@@ -55,17 +53,17 @@ struct Cleanup
     void Close()
     {
         pump={};
-        app.KillDialog(DIALOG_PURCHASE_PACKET_SLOT);
-        app.KillDialog(DIALOG_CHOOSER_WARNING);
-        app.KillBoard();
-        deletes(app);
+        UI::KillDialog(DIALOG_PURCHASE_PACKET_SLOT);
+        UI::KillDialog(DIALOG_CHOOSER_WARNING);
+        Lawn::KillBoard();
+        App::ProcessSafeDeleteList();
     }
 
     ~Cleanup()
     {
         Close();
         Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
-        Lawn::gameMode=mode;Lawn::gameScene=scene;app.mScreenBounds=bounds;Lawn::boardResult=result;
+        Lawn::gameMode=mode;Lawn::gameScene=scene;App::screenBounds=bounds;Lawn::boardResult=result;
         gUpdateIntervalNs=interval;gLegacyTickPhaseNs=legacyPhase;gWholeLegacyTicks=whole;
         gUpdateTicks=ticks;gStepsPerLegacyTick=steps;
         Effects::animations->mVisualTimeNs=visual;
@@ -74,17 +72,16 @@ struct Cleanup
 };
 }
 
-void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
-    void (*processDeletes)(LawnApp&))
+void CheckOpeningFlows(std::function<bool(bool*)>& nestedPump)
 {
     using namespace Sexy;
     Check(!UI::board&&!UI::seedChooserScreen,"Opening fixture requires an empty Board route");
-    Cleanup restore{app,nestedPump,processDeletes};
+    Cleanup restore{nestedPump};
     Lawn::reanimatorCache->PrebuildCacheFrames();
     constexpr std::array<unsigned long long,7> jitter{
         1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
     auto& clocks=*Effects::animations;
-    auto& render=*app.mDDInterface->mRenderInterface;
+    auto& render=*App::ddInterface->mRenderInterface;
     struct Target {Image* image;~Target(){delete image;}} target{render.CreateRenderImage(1400,600)};
     bool passed=true;
     int cases=0;
@@ -97,7 +94,7 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
         std::fill(std::begin(profile.mEarnedAchievements),std::end(profile.mEarnedAchievements),true);
         std::fill(std::begin(profile.mShownAchievements),std::end(profile.mShownAchievements),true);
         Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;Lawn::poolEffect=&pool;
-        app.mScreenBounds=Rect(-300,0,1400,600);
+        App::screenBounds=Rect(-300,0,1400,600);
         clocks.mVisualTimeNs=456'789'012'000;clocks.mBattleTimeNs=0;
         gLegacyTickPhaseNs=0;SRand(0x0F1000+level+int(mode)*100);
         int sequence=0,offers=0,warnings=0,dialogue=0,shovels=0;
@@ -105,27 +102,27 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
         const auto nextStep=[&]() {return hz?1'000'000'000ULL/hz:jitter[sequence++%jitter.size()];};
         const auto draw=[&]() {
             GpuImageDrawScope scope(render,target.image);Graphics graphics(target.image);
-            graphics.Translate(UI::board->mX-app.mScreenBounds.mX,UI::board->mY-app.mScreenBounds.mY);
+            graphics.Translate(UI::board->mX-App::screenBounds.mX,UI::board->mY-App::screenBounds.mY);
             UI::board->Draw(&graphics);
         };
         nestedPump=[&](bool* updated) {
             nestedElapsed+=nextStep();
             Check(nestedElapsed<5'000'000'000ULL,"Opening confirmation did not finish within five simulated seconds");
-            auto* dialog=static_cast<LawnDialog*>(app.GetDialog(DIALOG_PURCHASE_PACKET_SLOT));
+            auto* dialog=static_cast<LawnDialog*>(App::GetDialog(DIALOG_PURCHASE_PACKET_SLOT));
             if(dialog) {
                 ++offers;
                 if(answer==2) profile.mCoins=0; // Balance can change while the offer is pending.
                 dialog->ButtonDepress(answer==1?Dialog::ID_NO:Dialog::ID_YES);
-            } else if((dialog=static_cast<LawnDialog*>(app.GetDialog(DIALOG_CHOOSER_WARNING)))) {
+            } else if((dialog=static_cast<LawnDialog*>(App::GetDialog(DIALOG_CHOOSER_WARNING)))) {
                 ++warnings;dialog->ButtonDepress(Dialog::ID_YES);
             } else throw std::runtime_error("Opening waited on an unexpected dialog");
             if(updated) *updated=true;
-            processDeletes(app);return true;
+            App::ProcessSafeDeleteList();return true;
         };
         try {
             std::cout<<"Opening begin mode="<<int(mode)<<" level="<<level<<" replay="<<replay
                 <<" stock="<<stock<<" answer="<<answer<<" Hz="<<hz<<'\n';
-            app.PreNewGame(mode,false);
+            Lawn::PreNewGame(mode,false);
             auto& board=*UI::board;
             auto& movie=*board.mCutScene;
             const int initialDave=movie.mCrazyDaveDialogStart;
@@ -161,15 +158,15 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
                     Check(chooser&&chooser->mMouseVisible,"CutScene chose seeds without its visible chooser");
                     chooserUsed=true;
                     for(int seed=0;seed<NUM_SEEDS_IN_CHOOSER&&chooser->mSeedsInBank<board.mSeedBank->mNumPackets;++seed)
-                        if(app.SeedTypeAvailable(SeedType(seed))&&
+                        if(Lawn::SeedTypeAvailable(SeedType(seed))&&
                            chooser->mChosenSeeds[seed].mSeedState==SEED_IN_CHOOSER&&
                            !chooser->SeedNotAllowedToPick(SeedType(seed)))
                             chooser->ClickedSeedInChooser(chooser->mChosenSeeds[seed]);
                     Check(chooser->mSeedsInBank==board.mSeedBank->mNumPackets,"Available chooser cards cannot fill the bank");
                     if(chooser->mSeedsInFlight==0) chooser->ButtonDepress(chooser->mStartButton->mId);
                 }
-                lastStep=nextStep();ApplySimulationStep(lastStep);app.UpdateFrames();elapsed+=lastStep;
-                processDeletes(app);
+                lastStep=nextStep();ApplySimulationStep(lastStep);Lawn::UpdateFrames();elapsed+=lastStep;
+                App::ProcessSafeDeleteList();
                 Check(UI::board==&board,"Opening replaced its Board unexpectedly");
             }
             if(Lawn::gameScene!=SCENE_PLAYING) {

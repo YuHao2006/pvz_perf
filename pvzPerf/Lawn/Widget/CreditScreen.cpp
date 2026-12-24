@@ -336,9 +336,8 @@ void CreditsOverlay::Draw(Graphics* g)
 
 //0x433A70
 // GOTY @Patoke: 0x4367F0
-CreditScreen::CreditScreen(LawnApp* theApp)
+CreditScreen::CreditScreen()
 {
-	mApp = theApp;
 	mClip = false;
 	mCreditsReanimID = ReanimationID::REANIMATIONID_NULL;
 	mFogParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
@@ -369,7 +368,7 @@ CreditScreen::CreditScreen(LawnApp* theApp)
 	mReplayButton->mTextDownOffsetY = 1;
 	mReplayButton->mColors[ButtonWidget::COLOR_LABEL] = Color(255, 255, 255);
 	mReplayButton->mColors[ButtonWidget::COLOR_LABEL_HILITE] = Color(213, 159, 43);
-	mReplayButton->Resize(mApp->mScreenBounds.mX - mX + 10, 530, 125, 65);
+	mReplayButton->Resize(App::screenBounds.mX - mX + 10, 530, 125, 65);
     mReplayButton->SetVisible(false);
 	mReplayButton->mTextOffsetX = 33;
 	mReplayButton->mTextOffsetY = -5;
@@ -377,10 +376,10 @@ CreditScreen::CreditScreen(LawnApp* theApp)
 	mOverlayWidget = new CreditsOverlay(this);
 	mOverlayWidget->Resize(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
 	
-	mOriginalMusicVolume = mApp->mMusicVolume;
-	if (mApp->mMusicVolume < 0.1)
+	mOriginalMusicVolume = App::musicVolume;
+	if (App::musicVolume < 0.1)
 	{
-		mApp->SetMusicVolume(0.85);
+		App::SetMusicVolume(0.85);
 	}
 
 	// GOTY 1073 004367F0 reads numbered role/name pairs, not the two
@@ -405,7 +404,7 @@ CreditScreen::~CreditScreen()
 {
     Effects::RemoveParticle(mFogParticleID);
     StopPoolSparkles();
-	mApp->SetMusicVolume(mOriginalMusicVolume);
+	App::SetMusicVolume(mOriginalMusicVolume);
 	delete mReplayButton;
 	delete mMainMenuButton;
 	delete mOverlayWidget;
@@ -716,7 +715,7 @@ void CreditScreen::DrawOverlay(Graphics* g)
         if (aFadeAlpha > 0)
         {
             g->mColor = Color(0, 0, 0, aFadeAlpha);
-            Rect screen = mApp->mScreenBounds;
+            Rect screen = App::screenBounds;
             screen.Offset(-mX, -mY);
             g->FillRect(screen);
         }
@@ -773,7 +772,7 @@ void CreditScreen::Draw(Graphics* destination)
     Graphics* g = &movie;
     // Authored movie positions remain relative to the centered widget. Let
     // backgrounds and effects extend into the rest of the actual viewport.
-    Rect screen=mApp->mScreenBounds;
+    Rect screen=App::screenBounds;
     screen.Offset(-mX,-mY);
 
     if (!mPreloaded)
@@ -1095,13 +1094,13 @@ void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
 //0x436A30
 void CreditScreen::Update()
 {
-    const int replayX = mApp->mScreenBounds.mX - mX + 10;
+    const int replayX = App::screenBounds.mX - mX + 10;
     if (mReplayButton->mX != replayX)
         mReplayButton->Move(replayX, mReplayButton->mY);
     Widget::Update();
     if (!mCreditsPaused && !mMainMenuButton->mIsOver && !mReplayButton->mIsOver)
     {
-        mApp->SetCursor(CURSOR_POINTER);
+        App::SetCursor(CURSOR_POINTER);
     }
     if (mDrawCount == 0 || mCreditsPaused)
     {
@@ -1115,7 +1114,7 @@ void CreditScreen::Update()
         PlayReanim(1);
         Lawn::music->MusicCreditScreenInit();
         Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_CREDITS_ZOMBIES_ON_YOUR_LAWN);
-        mApp->ClearUpdateBacklog(false);
+        App::ClearUpdateBacklog(false);
         mTimerSinceStart.Start();
     }
     else if (mDontSync)
@@ -1154,7 +1153,7 @@ void CreditScreen::Update()
         // longer than the target frame interval; reusing its whole delta for
         // every movie iteration would multiply elapsed movie time.
         auto remainingNs = static_cast<std::uint64_t>(std::max(0, aUnsyncedDuration)) * 1'000'000;
-        const auto quantumNs = std::max<std::uint64_t>(1, mApp->mFrameTiming.mIntervalNs);
+        const auto quantumNs = std::max<std::uint64_t>(1, App::frameTiming.mIntervalNs);
         while (remainingNs != 0)
         {
             const auto stepNs = std::min(remainingNs, quantumNs);
@@ -1694,7 +1693,7 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
 
 void CreditScreen::KeyChar(SexyChar theChar)
 {
-    if (mCreditsPaused || !mApp->mDebugKeysEnabled)
+    if (mCreditsPaused || !App::debugKeysEnabled)
         return;
 
     // 原版跳帧键链保留（对拍 2026-10-03：kKeyJumpRows 配对查表 -22~-25%
@@ -1781,12 +1780,12 @@ void CreditScreen::PauseCredits()
 
     WidgetLifetimeHold aPauseLifetime(*this);
     Lawn::soundSystem->StopFoley(FoleyType::FOLEY_SCREAM);
-    mApp->PlaySample(SOUND_PAUSE);
+    Lawn::PlaySample(SOUND_PAUSE);
     mCreditsPaused = true;
     int aDurationOnPause = mTimerSinceStart.GetDuration();
     Lawn::music->GameMusicPause(true);
 
-    const int aResult = mApp->LawnMessageBox(
+    const int aResult = UI::LawnMessageBox(
         Dialogs::DIALOG_MESSAGE, 
         gStr.CREDITS_PAUSE_HEADER.c_str(), 
         gStr.CREDITS_PAUSE_BODY.c_str(), 
@@ -1801,8 +1800,8 @@ void CreditScreen::PauseCredits()
 
     if (aResult == Dialog::ID_NO)
     {
-        mApp->KillCreditScreen();
-        mApp->DoBackToMain();
+        UI::KillCreditScreen();
+        UI::DoBackToMain();
         return; // DoBackToMain starts the menu's own music state.
     }
 
@@ -1828,11 +1827,11 @@ void CreditScreen::ButtonPress(int theId)
 {
     if (theId == CreditScreen::Credits_Button_MainMenu)
     {
-        mApp->PlaySample(SOUND_GRAVEBUTTON);
+        Lawn::PlaySample(SOUND_GRAVEBUTTON);
     }
     else if (theId == CreditScreen::Credits_Button_Replay)
     {
-        mApp->PlaySample(SOUND_TAP);
+        Lawn::PlaySample(SOUND_TAP);
     }
 }
 
@@ -1841,13 +1840,13 @@ void CreditScreen::ButtonDepress(int theId)
 {
     if (theId == CreditScreen::Credits_Button_MainMenu)
     {
-        mApp->KillCreditScreen();
-        mApp->DoBackToMain();
+        UI::KillCreditScreen();
+        UI::DoBackToMain();
     }
     else if (theId == CreditScreen::Credits_Button_Replay)
     {
-        mApp->KillCreditScreen();
-        mApp->ShowCreditScreen();
+        UI::KillCreditScreen();
+        UI::ShowCreditScreen();
     }
 }
 

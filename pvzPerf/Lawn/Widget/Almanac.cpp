@@ -36,7 +36,7 @@ bool PlantPreviewUsesPool(SeedType seed)
 
 void RefreshAlmanacLayout(AlmanacDialog& theDialog)
 {
-	const Rect& aBounds = theDialog.mApp->mScreenBounds;
+	const Rect& aBounds = App::screenBounds;
 	// Battle viewports can be asymmetric while the page remains 800 units wide.
 	theDialog.Move(aBounds.mX + (aBounds.mWidth - theDialog.mWidth) / 2, theDialog.mY);
 	const int aRight = aBounds.mX + aBounds.mWidth;
@@ -155,9 +155,8 @@ void UpdateAlmanacScroll(int theY, const Rect& theDescRect, int& theScroll, int 
 }
 
 //0x401010
-AlmanacDialog::AlmanacDialog(LawnApp* theApp) : LawnDialog(theApp, DIALOG_ALMANAC, true, ("Almanac"), (""), (""), BUTTONS_NONE)
+AlmanacDialog::AlmanacDialog() : LawnDialog(DIALOG_ALMANAC, true, ("Almanac"), (""), (""), BUTTONS_NONE)
 {
-	mApp = theApp;
 	mOpenPage = ALMANAC_PAGE_INDEX;
 	mSelectedSeed = SEED_PEASHOOTER;
 	mSelectedZombie = ZOMBIE_NORMAL;
@@ -265,13 +264,13 @@ void AlmanacDialog::RemovedFromManager(WidgetManager* theWidgetManager)
 void AlmanacDialog::SetupPlant()
 {
     mZombie.reset();
-    mPlant.emplace(*mApp, mSelectedSeed, Effects::animations->mVisualTimeNs);
+    mPlant.emplace(mSelectedSeed, Effects::animations->mVisualTimeNs);
 }
 
 void AlmanacDialog::SetupZombie()
 {
     mPlant.reset();
-    mZombie.emplace(*mApp, mSelectedZombie, Effects::animations->mVisualTimeNs);
+    mZombie.emplace(mSelectedZombie, Effects::animations->mVisualTimeNs);
 }
 
 //0x401BE0
@@ -283,8 +282,8 @@ void AlmanacDialog::SetPage(AlmanacPage thePage)
 
 	if (mOpenPage == AlmanacPage::ALMANAC_PAGE_INDEX)
 	{
-        mPlant.emplace(*mApp, SEED_SUNFLOWER, visualNowNs);
-        mZombie.emplace(*mApp, ZOMBIE_NORMAL, visualNowNs);
+        mPlant.emplace(SEED_SUNFLOWER, visualNowNs);
+        mZombie.emplace(ZOMBIE_NORMAL, visualNowNs);
 
 		mIndexButton->mBtnNoDraw = true;
 		mPlantButton->mBtnNoDraw = false;
@@ -327,19 +326,19 @@ void AlmanacDialog::Update()
 	mIndexButton->Update();
 	mPlantButton->Update();
 	mZombieButton->Update();
-	if (mPlant) mPlant->Update(*mApp, visualNowNs);
+	if (mPlant) mPlant->Update(visualNowNs);
 	if (mZombie) mZombie->Update(visualNowNs);
 
-	int aMouseX = mApp->mWidgetManager->mLastMouseX - mX;
-	int aMouseY = mApp->mWidgetManager->mLastMouseY - mY;
+	int aMouseX = App::widgetManager->mLastMouseX - mX;
+	int aMouseY = App::widgetManager->mLastMouseY - mY;
 	if (SeedHitTest(aMouseX, aMouseY) != SeedType::SEED_NONE || ZombieHitTest(aMouseX, aMouseY) != ZombieType::ZOMBIE_INVALID ||
 		mCloseButton->IsMouseOver() || mIndexButton->IsMouseOver() || mPlantButton->IsMouseOver() || mZombieButton->IsMouseOver())
 	{
-		mApp->SetCursor(CURSOR_HAND);
+		App::SetCursor(CURSOR_HAND);
 	}
 	else
 	{
-		mApp->SetCursor(CURSOR_POINTER);
+		App::SetCursor(CURSOR_POINTER);
 	}
 
 	if (mOpenPage == AlmanacPage::ALMANAC_PAGE_PLANTS && PlantPreviewUsesPool(mSelectedSeed))
@@ -352,7 +351,7 @@ void AlmanacDialog::DrawIndex(Graphics* g)
 {
 	const auto visualNowNs = Effects::animations->mVisualTimeNs;
 	const TextureSource aTexture{AlmanacAtlas::Texture, 0};
-	DrawAlmanacBackground(g, aTexture, mApp->mScreenBounds, mX, AlmanacSprite::ALMANAC_INDEXBACK,
+	DrawAlmanacBackground(g, aTexture, App::screenBounds, mX, AlmanacSprite::ALMANAC_INDEXBACK,
 		AlmanacSprite::ALMANAC_INDEX_FRAME_TL, AlmanacSprite::ALMANAC_INDEXPANELS, 0);
 	Graphics aContentGraphics(*g);
 	aContentGraphics.ClipRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
@@ -370,19 +369,19 @@ void AlmanacDialog::DrawPlants(Graphics* g)
 {
 	const auto visualNowNs = Effects::animations->mVisualTimeNs;
 	const TextureSource aTexture{AlmanacAtlas::Texture, 0};
-	DrawAlmanacBackground(g, aTexture, mApp->mScreenBounds, mX, AlmanacSprite::ALMANAC_PLANTBACK,
-		AlmanacSprite::ALMANAC_PLANT_FRAME_TL, AlmanacSprite::ALMANAC_PLANTDECOR, mApp->mScreenBounds.mX - mX);
+	DrawAlmanacBackground(g, aTexture, App::screenBounds, mX, AlmanacSprite::ALMANAC_PLANTBACK,
+		AlmanacSprite::ALMANAC_PLANT_FRAME_TL, AlmanacSprite::ALMANAC_PLANTDECOR, App::screenBounds.mX - mX);
 	Graphics aContentGraphics(*g);
 	aContentGraphics.ClipRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
 	g = &aContentGraphics;
 	TodDrawString(g, gStr.SUBURBAN_ALMANAC_PLANTS, BOARD_WIDTH / 2, 48, Sexy::FONT_HOUSEOFTERROR20, Color(213, 159, 43), DrawStringJustification::DS_ALIGN_CENTER);
 
-	SeedType aSeedMouseOn = SeedHitTest(mApp->mWidgetManager->mLastMouseX - mX, mApp->mWidgetManager->mLastMouseY - mY);
+	SeedType aSeedMouseOn = SeedHitTest(App::widgetManager->mLastMouseX - mX, App::widgetManager->mLastMouseY - mY);
 	for (SeedType aSeedType = SeedType::SEED_PEASHOOTER; aSeedType < NUM_ALMANAC_SEEDS; aSeedType = (SeedType)(aSeedType + 1))
 	{
 		int aPosX, aPosY;
 		GetSeedPosition(aSeedType, aPosX, aPosY);
-		if (mApp->SeedTypeAvailable(aSeedType))
+		if (Lawn::SeedTypeAvailable(aSeedType))
 		{
 			if (aSeedType == SeedType::SEED_IMITATER)
 			{
@@ -561,14 +560,14 @@ static_assert(sizeof(kAlmanacPortraitOffset) / sizeof(kAlmanacPortraitOffset[0])
 void AlmanacDialog::DrawZombies(Graphics* g)
 {
 	const TextureSource aTexture{AlmanacAtlas::Texture, 0};
-	DrawAlmanacBackground(g, aTexture, mApp->mScreenBounds, mX, AlmanacSprite::ALMANAC_ZOMBIEBACK,
-		AlmanacSprite::ALMANAC_ZOMBIE_FRAME_TL, AlmanacSprite::ALMANAC_ZOMBIEDECOR, mApp->mScreenBounds.mX - mX);
+	DrawAlmanacBackground(g, aTexture, App::screenBounds, mX, AlmanacSprite::ALMANAC_ZOMBIEBACK,
+		AlmanacSprite::ALMANAC_ZOMBIE_FRAME_TL, AlmanacSprite::ALMANAC_ZOMBIEDECOR, App::screenBounds.mX - mX);
 	Graphics aContentGraphics(*g);
 	aContentGraphics.ClipRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
 	g = &aContentGraphics;
 	TodDrawString(g, gStr.SUBURBAN_ALMANAC_ZOMBIES, BOARD_WIDTH / 2, 54, Sexy::FONT_DWARVENTODCRAFT24, Color(0, 196, 0), DS_ALIGN_CENTER);
 
-	ZombieType aZombieMouseOn = ZombieHitTest(mApp->mWidgetManager->mLastMouseX - mX, mApp->mWidgetManager->mLastMouseY - mY);
+	ZombieType aZombieMouseOn = ZombieHitTest(App::widgetManager->mLastMouseX - mX, App::widgetManager->mLastMouseY - mY);
 	for (int i = 0; i < NUM_ALMANAC_ZOMBIES; i++)
 	{
 		ZombieType aZombieType = GetZombieType(i);
@@ -660,7 +659,7 @@ void AlmanacDialog::DrawZombies(Graphics* g)
 	{
 		if (TestBit(aFormat.mFormatFlags, TodStringFormatFlag::TOD_FORMAT_HIDE_UNTIL_MAGNETSHROOM))
 		{
-			if (mApp->HasSeedType(SeedType::SEED_MAGNETSHROOM))
+			if (Lawn::HasSeedType(SeedType::SEED_MAGNETSHROOM))
 			{
 				aFormat.mNewColor.mAlpha = 255;
 				aFormat.mLineSpacingOffset = 0;
@@ -734,7 +733,7 @@ SeedType AlmanacDialog::SeedHitTest(int x, int y)
 			GetSeedPosition(aSeedType, aSeedX, aSeedY);
 			const Rect aSeedRect = aSeedType == SeedType::SEED_IMITATER ? Rect(aSeedX, aSeedY, 34, 46) :
 				Rect(aSeedX, aSeedY, SEED_PACKET_WIDTH, SEED_PACKET_HEIGHT);
-			if (aSeedRect.Contains(x, y) && mApp->SeedTypeAvailable(aSeedType))
+			if (aSeedRect.Contains(x, y) && Lawn::SeedTypeAvailable(aSeedType))
 				return aSeedType;
 		}
 	}
@@ -756,7 +755,7 @@ bool AlmanacDialog::ZombieHasSilhouette(ZombieType theZombieType)
 bool AlmanacDialog::ZombieIsShown(ZombieType theZombieType)
 {
 	// ����ģʽ�£���չʾǱˮ��ʬ����֮ǰ���ֵĽ�ʬ
-	if (mApp->IsTrialStageLocked() && theZombieType > ZombieType::ZOMBIE_SNORKEL)
+	if (Lawn::IsTrialStageLocked() && theZombieType > ZombieType::ZOMBIE_SNORKEL)
 		return false;
 
 	// ����ѩ�˽�ʬ��Ҫ���������ˢ���г��֣��Ѿ���������ð��ģʽ����Ŀ 4-10 �ؿ�����
@@ -848,7 +847,7 @@ void AlmanacDialog::MouseUp(int x, int y, int theClickCount)
 	mDescScrollBarDragging = false;
 	if (mPlantButton->HitTest(x, y, this))		SetPage(ALMANAC_PAGE_PLANTS);
 	else if (mZombieButton->HitTest(x, y, this))	SetPage(ALMANAC_PAGE_ZOMBIES);
-	else if (mCloseButton->HitTest(x, y, this))	mApp->KillAlmanacDialog();
+	else if (mCloseButton->HitTest(x, y, this))	UI::KillAlmanacDialog();
 	else if (mIndexButton->HitTest(x, y, this))	SetPage(ALMANAC_PAGE_INDEX);
 }
 
@@ -872,23 +871,23 @@ void AlmanacDialog::MouseDown(int x, int y, int theClickCount)
 	}
 
 	if (mPlantButton->HitTest(x, y, this) || mCloseButton->HitTest(x, y, this) || mIndexButton->HitTest(x, y, this))
-		mApp->PlaySample(Sexy::SOUND_TAP);
+		Lawn::PlaySample(Sexy::SOUND_TAP);
 	if (mZombieButton->HitTest(x, y, this))
-		mApp->PlaySample(Sexy::SOUND_GRAVEBUTTON);
+		Lawn::PlaySample(Sexy::SOUND_GRAVEBUTTON);
 
 	SeedType aSeedType = SeedHitTest(x, y);
 	if (aSeedType != SeedType::SEED_NONE && aSeedType != mSelectedSeed)
 	{
 		mSelectedSeed = aSeedType;
 		SetupPlant();
-		mApp->PlaySample(Sexy::SOUND_TAP);
+		Lawn::PlaySample(Sexy::SOUND_TAP);
 	}
 	ZombieType aZombieType = ZombieHitTest(x, y);
 	if (aZombieType != ZombieType::ZOMBIE_INVALID && aZombieType != mSelectedZombie)
 	{
 		mSelectedZombie = aZombieType;
 		SetupZombie();
-		mApp->PlaySample(Sexy::SOUND_TAP);
+		Lawn::PlaySample(Sexy::SOUND_TAP);
 	}
 }
 

@@ -190,7 +190,7 @@ static FoleyTypeState InspectFoleyType(TodFoley& system, FoleyType type, bool li
         if (!state.first || instance.mTypeSlot < state.first->mTypeSlot)
             state.first = &instance;
         state.occupied |= 1u << instance.mTypeSlot;
-        if (limitRate && gSexyAppBase->mUpdateCount - instance.mStartTime < 10U)
+        if (limitRate && App::updateCount - instance.mStartTime < 10U)
         {
             state.recent = true;
             break;
@@ -219,7 +219,7 @@ void TodFoley::PlayFoleyPitch(FoleyType theFoleyType, float thePitch)
     if (state.first && TestBit(aFoleyParams->mFoleyFlags, FOLEYFLAGS_ONE_AT_A_TIME))
     {
         ++state.first->mRefCount;
-        state.first->mStartTime = gSexyAppBase->mUpdateCount;
+        state.first->mStartTime = App::updateCount;
         return;
     }
     const int typeSlot = std::countr_one(state.occupied);
@@ -248,7 +248,7 @@ void TodFoley::PlayFoleyPitch(FoleyType theFoleyType, float thePitch)
         if (mActive == UINT32_MAX)
             return;
     }
-    auto* sound = AcquireSoundWithFoleyCleanup(*gSexyAppBase->mSoundManager, this, *aFoleyParams->mSfxID[aVariation]);
+    auto* sound = AcquireSoundWithFoleyCleanup(*App::soundManager, this, *aFoleyParams->mSfxID[aVariation]);
     if (!sound)
         return;
 
@@ -256,7 +256,7 @@ void TodFoley::PlayFoleyPitch(FoleyType theFoleyType, float thePitch)
     auto& instance = mInstances[index];
     instance.mInstance = sound;
     instance.mRefCount = 1;
-    instance.mStartTime = gSexyAppBase->mUpdateCount;
+    instance.mStartTime = App::updateCount;
     instance.mType = static_cast<FoleyInstance::TypeIndex>(theFoleyType);
     instance.mTypeSlot = static_cast<std::uint8_t>(typeSlot);
     instance.mNext = aFoleyData->mHead;
@@ -326,10 +326,10 @@ void TodFoley::CancelPausedFoley()
 //0x515460
 void TodFoley::ApplyMusicVolume(FoleyInstance* theFoleyInstance)
 {
-	if (gSexyAppBase->mSfxVolume < 1e-6)
+	if (App::sfxVolume < 1e-6)
 		theFoleyInstance->mInstance->SetVolume(0.0);
 	else
-		theFoleyInstance->mInstance->SetVolume(gSexyAppBase->mMusicVolume / gSexyAppBase->mSfxVolume);  // 这样得到的音量在乘以音效音量后就与音乐音量相等
+		theFoleyInstance->mInstance->SetVolume(App::musicVolume / App::sfxVolume);  // 这样得到的音量在乘以音效音量后就与音乐音量相等
 }
 
 //0x5154A0

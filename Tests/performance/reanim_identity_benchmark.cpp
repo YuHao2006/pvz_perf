@@ -10,7 +10,6 @@
 #include <stdexcept>
 #include <vector>
 
-bool (*gAppCloseRequest)();
 namespace {
 struct Query { Reanimation* animation; ReanimTrackId id; int expected; };
 volatile unsigned long long sink;
@@ -31,9 +30,10 @@ int main()
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     try {
         if (!SetProcessAffinityMask(GetCurrentProcess(), 0x4000)) throw std::runtime_error("LP14 affinity failed");
-        LawnApp app;
-        gLawnApp = &app;
-        app.mReadFromRegistry = false;
+        Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;
+
+        App::readFromRegistry = false;
         ReanimatorLoadDefinitions(gLawnReanimationArray, NUM_REANIMS);
         Reanimation animations[NUM_REANIMS];
         std::vector<Query> queries;

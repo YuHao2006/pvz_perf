@@ -38,7 +38,6 @@ class SelectorModalSession
 {
     WidgetLifetimeHold mCaller;
     GameSelector& mSelector;
-    LawnApp& mApp;
     PlayerInfo* mPlayer;
     unsigned int mPlayerId;
     unsigned int mPlayerUseSeq;
@@ -48,7 +47,7 @@ class SelectorModalSession
     bool mStarting;
     bool SameSession() const
     {
-        return !mApp.mShutdown && !Lawn::closeRequest && Lawn::gameScene == SCENE_MENU &&
+        return !App::shuttingDown && !App::closeRequested && Lawn::gameScene == SCENE_MENU &&
             Lawn::playerInfo == mPlayer && mPlayer && mPlayer->mId == mPlayerId &&
             mPlayer->mUseSeq == mPlayerUseSeq && UI::board == mBoard &&
             UI::boardRevision == mBoardRevision && mSelector.mProfileRevision == mProfileRevision &&
@@ -56,7 +55,7 @@ class SelectorModalSession
     }
 public:
     explicit SelectorModalSession(GameSelector& selector)
-        : mCaller(selector), mSelector(selector), mApp(*selector.mApp), mPlayer(Lawn::playerInfo),
+        : mCaller(selector), mSelector(selector), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0),
           mBoard(UI::board), mBoardRevision(UI::boardRevision),
           mProfileRevision(selector.mProfileRevision), mStarting(selector.mStartingGame) {}
@@ -86,7 +85,7 @@ int GameSelector::WaitForSelectorDialog(Dialog* dialog)
             : owner(selector), child(dialog), childLifetime(*dialog) { owner.mWaitingDialog = child; }
         ~PendingWait()
         {
-            owner.mApp->SexyAppBase::KillDialog(child);
+            App::RemoveDialog(child);
             owner.mWaitingDialog = nullptr;
         }
     } pending(*this, dialog);
@@ -96,13 +95,13 @@ int GameSelector::WaitForSelectorDialog(Dialog* dialog)
 int GameSelector::SelectorMessageBox(int id, const SexyChar* header, const SexyChar* lines,
     const SexyChar* yes, const SexyChar* no, int buttons)
 {
-    auto* dialog = static_cast<LawnDialog*>(mApp->DoDialog(id, true, header, lines, yes, buttons));
+    auto* dialog = static_cast<LawnDialog*>(UI::DoDialog(id, true, header, lines, yes, buttons));
     // Match LawnMessageBox's visible buttons and modal-stack focus restoration,
     // while recording which child this selector owns during the wait.
     dialog->mRestoreFocusFromModalStack = true;
     if (dialog->mYesButton) dialog->mYesButton->mLabel = yes ? yes : "";
     if (dialog->mNoButton) dialog->mNoButton->mLabel = no ? no : "";
-    mApp->mWidgetManager->SetFocus(dialog);
+    App::widgetManager->SetFocus(dialog);
     return WaitForSelectorDialog(dialog);
 }
 
@@ -127,12 +126,11 @@ GameSelectorOverlay::GameSelectorOverlay(GameSelector* theGameSelector)
 
 //0x448CB0
 // GOTY @Patoke: 0x44B8D0
-GameSelector::GameSelector(LawnApp* theApp)
+GameSelector::GameSelector()
 {
 	unsigned int aCtorStart = SexyGetTickCount();
 	unsigned int aAfterResources = SexyGetTickCount();
 
-	mApp = theApp;
     mClip = false; // The background art extends outside the original menu page.
 	mLevel = 1;
 	mLoading = false;
@@ -229,7 +227,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 		Sexy::IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL_PRESS,
 		Sexy::IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL_PRESS
 	);
-	mAchievementsButton->Resize(20, mApp->mHeight - Sexy::IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL->mHeight - 35, Sexy::IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL->mWidth, Sexy::IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL->mHeight);
+	mAchievementsButton->Resize(20, App::height - Sexy::IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL->mHeight - 35, Sexy::IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL->mWidth, Sexy::IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL->mHeight);
 	mAchievementsButton->mClip = false;
 	mAchievementsButton->mBtnNoDraw = false;
 	mAchievementsButton->mMouseVisible = false;
@@ -396,7 +394,7 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mLeafCounter.Arm(mWidgetTimeNs, 50);
 
 	SyncProfile(false);
-	mApp->PlaySample(Sexy::SOUND_ROLL_IN);
+	Lawn::PlaySample(Sexy::SOUND_ROLL_IN);
 
 	// @Patoke: add new var init
 	mSlideCounter.Arm(mWidgetTimeNs, 0);
@@ -404,8 +402,8 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mStartY = 0;
 	mDestX = 0;
 	mDestY = 0;
-	mAchievementsWidget = new AchievementsWidget(this->mApp);
-	mAchievementsWidget->Move((int)SELECTOR_MAIN_PAGE_X, mApp->mHeight);
+	mAchievementsWidget = new AchievementsWidget();
+	mAchievementsWidget->Move((int)SELECTOR_MAIN_PAGE_X, App::height);
 	unsigned int aAfterWidgets = SexyGetTickCount();
 
 	this->AddWidget(mAdventureButton);
@@ -472,9 +470,9 @@ GameSelector::~GameSelector()
 // GOTY @Patoke: 0x44CDD0
 void GameSelector::SyncButtons()
 {
-	bool aAlmanacAvailable = mApp->CanShowAlmanac() || mUnlockSelectorCheat;
-	bool aStoreOpen = mApp->CanShowStore() || mUnlockSelectorCheat;
-	bool aZenGardenOpen = mApp->CanShowZenGarden() || mUnlockSelectorCheat;
+	bool aAlmanacAvailable = Lawn::CanShowAlmanac() || mUnlockSelectorCheat;
+	bool aStoreOpen = Lawn::CanShowStore() || mUnlockSelectorCheat;
+	bool aZenGardenOpen = Lawn::CanShowZenGarden() || mUnlockSelectorCheat;
 
 	mAlmanacButton->mDisabled = !aAlmanacAvailable;
 	mAlmanacButton->mVisible = aAlmanacAvailable;
@@ -579,15 +577,15 @@ void GameSelector::SyncProfile(bool theShowLoading)
 {
     ++mProfileRevision;
     if (mWaitingDialog)
-        mApp->SexyAppBase::KillDialog(mWaitingDialog);
+        App::RemoveDialog(mWaitingDialog);
 	if (theShowLoading)
 	{
 		mLoading = true;
 
-		mApp->DoDialog(Dialogs::DIALOG_MESSAGE, true, ("Loading..."), (""), (""), Dialog::BUTTONS_NONE);
-		mApp->DrawDirtyStuff();
-		mApp->PreloadForUser();
-		mApp->KillDialog(Dialogs::DIALOG_MESSAGE);
+		UI::DoDialog(Dialogs::DIALOG_MESSAGE, true, ("Loading..."), (""), (""), Dialog::BUTTONS_NONE);
+		App::DrawDirtyStuff();
+		Lawn::PreloadForUser();
+		UI::KillDialog(Dialogs::DIALOG_MESSAGE);
 
 		mLoading = false;
 	}
@@ -605,7 +603,7 @@ void GameSelector::SyncProfile(bool theShowLoading)
 	mMinigamesLocked = true;
 	mPuzzleLocked = true;
 	mSurvivalLocked = true;
-	if (Lawn::playerInfo && !mApp->IsIceDemo())
+	if (Lawn::playerInfo && !Lawn::IsIceDemo())
 	{
 		if (mLevel >= 2)
 			mShowStartButton = false;
@@ -625,7 +623,7 @@ void GameSelector::SyncProfile(bool theShowLoading)
 		if (Lawn::playerInfo->mHasUnlockedSurvivalMode)
 			mSurvivalLocked = false;
 
-		if (mApp->IsTrialStageLocked())
+		if (Lawn::IsTrialStageLocked())
 		{
 			mPuzzleLocked = true;
 			mSurvivalLocked = true;
@@ -633,10 +631,10 @@ void GameSelector::SyncProfile(bool theShowLoading)
 	}
 
 	// Resolve once when refreshing the menu; profile unlock flags stay untouched.
-	if (mApp->mUnlockAllLevels)
+	if (App::unlockAllLevels)
 		mMinigamesLocked = mPuzzleLocked = mSurvivalLocked = false;
 
-	if (Lawn::HasFinishedAdventure() && !mApp->IsTrialStageLocked())
+	if (Lawn::HasFinishedAdventure() && !Lawn::IsTrialStageLocked())
 		mHasTrophy = true;
 	else
 		mHasTrophy = false;
@@ -653,7 +651,7 @@ void GameSelector::SyncProfile(bool theShowLoading)
 // GOTY @Patoke: 0x44D700
 void GameSelector::Draw(Graphics* g)
 {
-	if (mApp->GetDialog(Dialogs::DIALOG_STORE) || mApp->GetDialog(Dialogs::DIALOG_ALMANAC))
+	if (App::GetDialog(Dialogs::DIALOG_STORE) || App::GetDialog(Dialogs::DIALOG_ALMANAC))
 		return;
 
     Graphics sky(*g);
@@ -682,7 +680,7 @@ void GameSelector::Draw(Graphics* g)
 	// {
 	// 	GraphicsAutoState aState(g);
 	// 	g->SetColor(Color::Black);
-	// 	g->FillRect(-mX, -mY, mApp->mWidth, mApp->mHeight);
+	// 	g->FillRect(-mX, -mY, App::width, App::height);
 	// }
 
 	// @Patoke: decided to manually inline these methods as i cannot be arsed to figure out what the name of the 2 functions called in here are
@@ -752,7 +750,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 	if (Lawn::playerInfo == nullptr)
 		return;
 
-	if (!mApp->IsIceDemo() && !mShowStartButton)
+	if (!Lawn::IsIceDemo() && !mShowStartButton)
 	{
 		int aOffsetX, aOffsetY;
 		if (mAdventureButton->mIsDown && mAdventureButton->mIsOver)
@@ -777,7 +775,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 
 		int aStage = ClampInt((mLevel - 1) / 10 + 1, 1, 6);  // 大关
 		int aSub = mLevel - (aStage - 1) * 10;  // 小关
-		if (mApp->IsTrialStageLocked() && (mLevel >= 25 || Lawn::HasFinishedAdventure()))
+		if (Lawn::IsTrialStageLocked() && (mLevel >= 25 || Lawn::HasFinishedAdventure()))
 		{
 			aStage = 3;
 			aSub = 4;
@@ -841,7 +839,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 		if (auto* flower = Effects::ReanimationTryToGet(id))
 			flower->Draw(g);
 
-	if (mApp->mBetaValidate)
+	if (App::betaValidate)
 	{
 		g->mFont = Sexy::FONT_BRIANNETOD16;
 		g->mColor = Color(200, 200, 200);
@@ -862,7 +860,7 @@ void GameSelector::DrawOverlay(Graphics* g)
 	if (mHasTrophy)
 	{
 		// @Patoke: updated pos to match GOTY
-		if (mApp->EarnedGoldTrophy())
+		if (Lawn::EarnedGoldTrophy())
 			TodDrawImageRectF(g, Sexy::IMAGE_SUNFLOWER_TROPHY, aTransformLeft.mTransX + 12.f, aTransformLeft.mTransY + 345.f, Rect(157, 0, 157, 269));
 		else
 			TodDrawImageRectF(g, Sexy::IMAGE_SUNFLOWER_TROPHY, aTransformLeft.mTransX + 12.f, aTransformLeft.mTransY + 345.f, Rect(0, 0, 157, 269));
@@ -886,7 +884,7 @@ void GameSelector::TouchBegan(const TouchEvent& event)
 
 void GameSelector::UpdateTooltip()
 {
-	if (!Lawn::HasFinishedAdventure() || mApp->GetDialog(Dialogs::DIALOG_MESSAGE))
+	if (!Lawn::HasFinishedAdventure() || App::GetDialog(Dialogs::DIALOG_MESSAGE))
 	{
 		mToolTip->Hide();
 		return;
@@ -894,16 +892,16 @@ void GameSelector::UpdateTooltip()
 
 	if (mHasTrophy)
 	{
-        const auto& manager=*mApp->mWidgetManager;
+        const auto& manager=*App::widgetManager;
         const auto origin=mOverlayWidget->GetAbsPos();
         const Rect trophy(50,250,85,225);
         const bool show=mTrophyTouchPinned || (manager.mMouseHoverEnabled && trophy.Contains(
             manager.mLastMouseX-origin.mX,manager.mLastMouseY-origin.mY));
 		if (show)
 		{
-			if (mApp->EarnedGoldTrophy())
+			if (Lawn::EarnedGoldTrophy())
 			{
-				mToolTip->Show(LawnApp::Pluralize(Lawn::playerInfo->mFinishedAdventure, gStr.GOLD_SUNFLOWER_TOOLTIP.c_str(), gStr.GOLD_SUNFLOWER_TOOLTIP_PLURAL.c_str()));
+				mToolTip->Show(Lawn::Pluralize(Lawn::playerInfo->mFinishedAdventure, gStr.GOLD_SUNFLOWER_TOOLTIP.c_str(), gStr.GOLD_SUNFLOWER_TOOLTIP_PLURAL.c_str()));
 				mToolTip->mX = 32;
 				mToolTip->mY = 510;
 			}
@@ -953,39 +951,39 @@ void GameSelector::Update()
 		if (mWidgetTimeNs > mStartGameEndNs)
 		{
 			SelectorModalSession aTransition(*this);
-			mApp->KillGameSelector();
+			UI::KillGameSelector();
 
-			if (mApp->IsIceDemo())
+			if (Lawn::IsIceDemo())
 			{
-				mApp->PreNewGame(GameMode::GAMEMODE_LIMBO_ICE, false);
+				Lawn::PreNewGame(GameMode::GAMEMODE_LIMBO_ICE, false);
 				return;
 			}
-			if (Lawn::IsFirstTimeAdventureMode() && mLevel == 1 && !mApp->SaveFileExists())
+			if (Lawn::IsFirstTimeAdventureMode() && mLevel == 1 && !Lawn::SaveFileExists())
 			{
-				mApp->PreNewGame(GameMode::GAMEMODE_INTRO, false);
+				Lawn::PreNewGame(GameMode::GAMEMODE_INTRO, false);
 				return;
 			}
 			if (Lawn::playerInfo->mNeedsMagicTacoReward && mLevel == 35)
 			{
-				StoreScreen* aStore = mApp->ShowStoreScreen();
+				StoreScreen* aStore = UI::ShowStoreScreen();
 				aStore->SetupForIntro(601);
 				const int aResult = WaitForSelectorDialog(aStore);
 				if (aTransition.IsRetiredTransition())
 				{
 					if (aResult == Dialog::ID_YES)
-						mApp->PreNewGame(GameMode::GAMEMODE_ADVENTURE, false);
+						Lawn::PreNewGame(GameMode::GAMEMODE_ADVENTURE, false);
 					else
-						mApp->ShowGameSelector();
+						UI::ShowGameSelector();
 				}
 				return;
 			}
 			if (ShouldDoZenTuturialBeforeAdventure())
 			{
-				mApp->PreNewGame(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN, false);
+				Lawn::PreNewGame(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN, false);
 				Lawn::zenGarden->SetupForZenTutorial();
 				return;
 			}
-			mApp->PreNewGame(GameMode::GAMEMODE_ADVENTURE, true);
+			Lawn::PreNewGame(GameMode::GAMEMODE_ADVENTURE, true);
 			return;
 		}
 
@@ -993,7 +991,7 @@ void GameSelector::Update()
 		const auto blinkNs = (mWidgetTimeNs - startNs) % Sexy::TicksToNs(20);
 		mAdventureButton->SetColor(ButtonWidget::COLOR_BKG, blinkNs < Sexy::TicksToNs(10) ? Color(80, 80, 80) : Color::White);
 		if (Sexy::CrossedTimeNs(previousNs, mWidgetTimeNs, startNs + Sexy::TicksToNs(125)))
-			mApp->PlaySample(Sexy::SOUND_EVILLAUGH);
+			Lawn::PlaySample(Sexy::SOUND_EVILLAUGH);
 	}
 
 	Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
@@ -1029,7 +1027,7 @@ void GameSelector::Update()
 
 			if (Lawn::playerInfo == nullptr)
 			{
-				mApp->DoCreateUserDialog();
+				UI::DoCreateUserDialog();
 				if (gIsPartnerBuild)
 					AddPreviewProfiles();
 
@@ -1048,7 +1046,7 @@ void GameSelector::Update()
 			{
 				SelectorModalSession aSession(*this);
 				Lawn::playerInfo->mNeedsMessageOnGameSelector = 0;
-				mApp->WriteCurrentUserConfig();
+				Profiles::WriteCurrentUserConfig();
 				SelectorMessageBox(
 					Dialogs::DIALOG_MESSAGE, 
 					gStr.ADVENTURE_COMPLETE_HEADER.c_str(), 
@@ -1063,7 +1061,7 @@ void GameSelector::Update()
 		}
 		break;
 	case SelectorAnimState::SELECTOR_NEW_USER:
-		if (mApp->GetDialog(Dialogs::DIALOG_CREATEUSER) == nullptr)
+		if (App::GetDialog(Dialogs::DIALOG_CREATEUSER) == nullptr)
 		{
 			aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_sign, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 30.0f);
 			mSelectorState = SelectorAnimState::SELECTOR_SHOW_SIGN;
@@ -1186,7 +1184,7 @@ void GameSelector::RemovedFromManager(WidgetManager* theWidgetManager)
         // modal focus stack. Do not let LawnApp's ordinary last-dialog
         // fallback focus the selector again halfway through its removal.
         mWaitingDialog->mRestoreFocusFromModalStack = true;
-        mApp->SexyAppBase::KillDialog(mWaitingDialog);
+        App::RemoveDialog(mWaitingDialog);
     }
 	// SafeDeleteWidget may run after the next screen has reused these slots.
 	ReleaseEffects();
@@ -1211,7 +1209,7 @@ void GameSelector::KeyDown(KeyCode theKey)
 	{
 		Lawn::PlayFoley(FoleyType::FOLEY_POLEVAULT);
 		Cheats::mustacheMode = !Cheats::mustacheMode;
-		ReportAchievement::GiveAchievement(mApp, MustacheMode, false);
+		ReportAchievement::GiveAchievement(MustacheMode, false);
 		return;
 	}
 	if (Cheats::superMowerCheck->Check(theKey) || Cheats::superMowerCheck2->Check(theKey))
@@ -1222,13 +1220,13 @@ void GameSelector::KeyDown(KeyCode theKey)
 	}
 	if (Cheats::futureCheck->Check(theKey))
 	{
-		mApp->PlaySample(Sexy::SOUND_BOING);
+		Lawn::PlaySample(Sexy::SOUND_BOING);
 		Cheats::futureMode = !Cheats::futureMode;
 		return;
 	}
 	if (Cheats::pinataCheck->Check(theKey))
 	{
-		if (mApp->CanDoPinataMode())
+		if (Cheats::CanDoPinataMode())
 		{
 			Lawn::PlayFoley(FoleyType::FOLEY_JUICY);
 			Cheats::pinataMode = !Cheats::pinataMode;
@@ -1236,13 +1234,13 @@ void GameSelector::KeyDown(KeyCode theKey)
 		}
 		else
 		{
-			mApp->PlaySample(Sexy::SOUND_BUZZER);
+			Lawn::PlaySample(Sexy::SOUND_BUZZER);
 			return;
 		}
 	}
 	if (Cheats::danceCheck->Check(theKey))
 	{
-		if (mApp->CanDoDanceMode())
+		if (Cheats::CanDoDanceMode())
 		{
 			Lawn::PlayFoley(FoleyType::FOLEY_DANCER);
 			Cheats::danceMode = !Cheats::danceMode;
@@ -1250,27 +1248,27 @@ void GameSelector::KeyDown(KeyCode theKey)
 		}
 		else
 		{
-			mApp->PlaySample(Sexy::SOUND_BUZZER);
+			Lawn::PlaySample(Sexy::SOUND_BUZZER);
 			return;
 		}
 	}
 	if (Cheats::daisyCheck->Check(theKey))
 	{
-		if (mApp->CanDoDaisyMode())
+		if (Cheats::CanDoDaisyMode())
 		{
-			mApp->PlaySample(Sexy::SOUND_LOADINGBAR_FLOWER);
+			Lawn::PlaySample(Sexy::SOUND_LOADINGBAR_FLOWER);
 			Cheats::daisyMode = !Cheats::daisyMode;
 			return;
 		}
 		else
 		{
-			mApp->PlaySample(Sexy::SOUND_BUZZER);
+			Lawn::PlaySample(Sexy::SOUND_BUZZER);
 			return;
 		}
 	}
 	if (Cheats::sukhbirCheck->Check(theKey))
 	{
-		mApp->PlaySample(Sexy::SOUND_SUKHBIR);
+		Lawn::PlaySample(Sexy::SOUND_SUKHBIR);
 		Cheats::sukhbirMode = !Cheats::sukhbirMode;
 		return;
 	}
@@ -1283,7 +1281,7 @@ void GameSelector::KeyChar(char theChar)
 	if (mStartingGame)
 		return;
 
-	if ((gIsPartnerBuild || mApp->mDebugKeysEnabled) && theChar == 'u' && Lawn::playerInfo)
+	if ((gIsPartnerBuild || App::debugKeysEnabled) && theChar == 'u' && Lawn::playerInfo)
 	{
 		TodTraceAndLog(("Selector cheat key '%c'"), theChar);
 
@@ -1303,10 +1301,10 @@ void GameSelector::KeyChar(char theChar)
 				Lawn::playerInfo->mChallengeRecords[i] = 20;
 		SyncProfile(true);
 
-		mApp->EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, Lawn::playerInfo->mId));
+		App::EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, Lawn::playerInfo->mId));
 	}
 
-	if (mApp->mDebugKeysEnabled)
+	if (App::debugKeysEnabled)
 	{
 		TodTraceAndLog(("Selector cheat key '%c'"), theChar);
 		if (theChar == 'c' || theChar == 'C')
@@ -1358,9 +1356,9 @@ void GameSelector::ButtonPress(int theId)
     mTrophyTouchPinned=false;
 	if (theId == GameSelector::GameSelector_Adventure || theId == GameSelector::GameSelector_Minigame ||
 		theId == GameSelector::GameSelector_Puzzle || theId == GameSelector::GameSelector_Survival)
-		mApp->PlaySample(Sexy::SOUND_GRAVEBUTTON);
+		Lawn::PlaySample(Sexy::SOUND_GRAVEBUTTON);
 	else
-		mApp->PlaySample(Sexy::SOUND_TAP);
+		Lawn::PlaySample(Sexy::SOUND_TAP);
 }
 
 //0x44C590
@@ -1372,7 +1370,7 @@ void GameSelector::ClickedAdventure()
     SelectorModalSession aSession(*this);
     if (!aSession.IsCurrent())
         return;
-	if (mApp->IsTrialStageLocked() && (mLevel >= 25 || Lawn::HasFinishedAdventure()))
+	if (Lawn::IsTrialStageLocked() && (mLevel >= 25 || Lawn::HasFinishedAdventure()))
 	{
 		if (SelectorMessageBox(
 			Dialogs::DIALOG_MESSAGE,
@@ -1385,11 +1383,11 @@ void GameSelector::ClickedAdventure()
 
 		Lawn::playerInfo->mLevel = 24;
 		Lawn::playerInfo->mFinishedAdventure = 0;
-		mApp->EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, Lawn::playerInfo->mId));
+		App::EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, Lawn::playerInfo->mId));
 	}
 
 	Lawn::music->StopAllMusic();
-	mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
+	Lawn::PlaySample(Sexy::SOUND_LOSEMUSIC);
 	mStartingGame = true;
 	mStartGameEndNs = Sexy::Deadline::Add(mWidgetTimeNs, Sexy::TicksToNs(450));
 	mAdventureButton->SetDisabled(true);
@@ -1455,31 +1453,31 @@ void GameSelector::ButtonDepress(int theId)
 	    this->ClickedAdventure();
 	    break;
 	case GameSelector_Minigame: {
-	    this->mApp->KillGameSelector();
-	    this->mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
+	    UI::KillGameSelector();
+	    UI::ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
 	    break;
 	}
 	case GameSelector_Puzzle: {
-	    this->mApp->KillGameSelector();
-	    this->mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE);
+	    UI::KillGameSelector();
+	    UI::ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE);
 	    break;
 	}
 	case GameSelector_Options:
-	    this->mApp->DoNewOptions(true);
+	    UI::DoNewOptions(true);
 	    break;
 	case GameSelector_Help: {
-	    this->mApp->KillGameSelector();
-	    this->mApp->ShowAwardScreen(AwardType::AWARD_HELP_ZOMBIENOTE, false);
+	    UI::KillGameSelector();
+	    UI::ShowAwardScreen(AwardType::AWARD_HELP_ZOMBIENOTE, false);
 	    break;
 	}
 	case GameSelector_Quit:
-	    this->mApp->ConfirmQuit();
+	    UI::ConfirmQuit();
 	    break;
 	case GameSelector_ChangeUser:
-	    this->mApp->DoUserDialog();
+	    UI::DoUserDialog();
 	    break;
 	case GameSelector_Store: {
-	    StoreScreen* aStore = this->mApp->ShowStoreScreen();
+	    StoreScreen* aStore = UI::ShowStoreScreen();
 	    WidgetLifetimeHold aStoreLifetime(*aStore);
 	    const int aResult = this->WaitForSelectorDialog(aStore);
 	    if (!aSession.IsCurrent())
@@ -1488,15 +1486,15 @@ void GameSelector::ButtonDepress(int theId)
 	    }
 	    if (aResult == Dialog::ID_YES && aStore->mGoToTreeNow)
 	    {
-	        this->mApp->KillGameSelector();
-	        this->mApp->PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
+	        UI::KillGameSelector();
+	        Lawn::PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
 	    }
 	    else
 	        Lawn::music->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
 	    break;
 	}
 	case GameSelector_Almanac: {
-	    this->WaitForSelectorDialog(this->mApp->DoAlmanacDialog());
+	    this->WaitForSelectorDialog(UI::DoAlmanacDialog());
 	    if (!aSession.IsCurrent())
 	    {
 	        return;
@@ -1505,15 +1503,15 @@ void GameSelector::ButtonDepress(int theId)
 	    break;
 	}
 	case GameSelector_ZenGarden: {
-	    this->mApp->KillGameSelector();
-	    this->mApp->PreNewGame(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN, false);
+	    UI::KillGameSelector();
+	    Lawn::PreNewGame(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN, false);
 	    if (this->ShouldDoZenTuturialBeforeAdventure())
 	        Lawn::zenGarden->SetupForZenTutorial();
 	    break;
 	}
 	case GameSelector_Survival: {
-	    this->mApp->KillGameSelector();
-	    this->mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
+	    UI::KillGameSelector();
+	    UI::ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
 	    break;
 	}
 	case GameSelector_AchievementsBack:
@@ -1644,6 +1642,6 @@ void GameSelector::SlideTo(int theX, int theY) {
 
 // GOTY @Patoke: 0x450200
 void GameSelector::ShowAchievementsWidget() {
-	SlideTo(-(int)SELECTOR_MAIN_PAGE_X, -mApp->mHeight);
+	SlideTo(-(int)SELECTOR_MAIN_PAGE_X, -App::height);
 	mWidgetManager->SetFocus(mAchievementsWidget);
 }

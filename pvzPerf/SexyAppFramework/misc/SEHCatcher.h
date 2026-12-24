@@ -7,7 +7,6 @@
 namespace Sexy
 {
 
-class SexyAppBase;
 
 #ifdef _WIN32
 typedef BOOL (__stdcall * SYMINITIALIZEPROC)(HANDLE, LPSTR, BOOL);
@@ -32,7 +31,6 @@ typedef BOOL (__stdcall *SYMGETSYMFROMADDRPROC)(HANDLE, uintptr_t, PDWORD, PIMAG
 class SEHCatcher 
 {
 public:	
-	static SexyAppBase*		mApp;
 	static HFONT			mDialogFont;
 	static HFONT			mBoldFont;
 	static NativeWindowHandle	mNoButtonWindow;
@@ -80,7 +78,6 @@ public:
 class SEHCatcher
 {
 public:
-	inline static SexyAppBase* mApp = nullptr;
 	inline static bool mShowUI = true;
 	inline static std::wstring mCrashMessage;
 };

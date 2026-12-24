@@ -17,7 +17,6 @@
 namespace MowerMotionRuntime
 {
 inline Board* scheduleBoard=nullptr;
-inline LawnApp* scheduleApp=nullptr;
 inline void Require(bool ok, const char* text)
 {
     if (!ok) throw std::runtime_error(text);
@@ -46,11 +45,10 @@ inline std::uint32_t Bits(float value) { return std::bit_cast<std::uint32_t>(val
 
 struct MowerFixture
 {
-    LawnApp& app;
     LawnMower mower{};
-    MowerFixture(LawnApp& a, Board& board, LawnMowerType type, int chomp) : app(a)
+    MowerFixture(Board& board, LawnMowerType type, int chomp)
     {
-        scheduleBoard=&board;scheduleApp=&app;
+        scheduleBoard=&board;
         mower.mBoard = &board;
         mower.mRow = 2;
         mower.mPosX = -2000.25f; // No accidental pool-edge/board-exit side effects.
@@ -68,10 +66,10 @@ struct MowerFixture
     ~MowerFixture() { Effects::RemoveReanimation(mower.mReanimID); }
 };
 
-inline void Travel(LawnApp& app, Board& board,
+inline void Travel(Board& board,
     int frequency, LawnMowerType type, int chomp)
 {
-    MowerFixture fixture(app, board, type, chomp);
+    MowerFixture fixture(board, type, chomp);
     auto& mower = fixture.mower;
     const float base = type == LawnMowerType::LAWNMOWER_POOL ? 2.5f : 3.33f;
     float expected = mower.mPosX;
@@ -99,9 +97,9 @@ inline void Travel(LawnApp& app, Board& board,
     Schedule(frequency, 864'197'532, update);
 }
 
-inline void Source100Hz(LawnApp& app, Board& board, LawnMowerType type, int chomp)
+inline void Source100Hz(Board& board, LawnMowerType type, int chomp)
 {
-    MowerFixture fixture(app, board, type, chomp);
+    MowerFixture fixture(board, type, chomp);
     const float base = type == LawnMowerType::LAWNMOWER_POOL ? 2.5f : 3.33f;
     float expected = fixture.mower.mPosX;
     int counter = chomp;
@@ -127,12 +125,12 @@ inline void Source100Hz(LawnApp& app, Board& board, LawnMowerType type, int chom
     }
 }
 
-inline void PoolAltitude(LawnApp& app, Board& board)
+inline void PoolAltitude(Board& board)
 {
     for (bool rising : {false, true})
         for (int frequency : {1, 30, 60, 100, 144, 200, 240, 1000, 0})
         {
-            MowerFixture fixture(app, board, LawnMowerType::LAWNMOWER_POOL, 0);
+            MowerFixture fixture(board, LawnMowerType::LAWNMOWER_POOL, 0);
             auto& mower = fixture.mower;
             mower.mPosX = rising ? 700.f : 100.f;
             mower.mMowerHeight = rising ? MowerHeight::MOWER_HEIGHT_UP_TO_LAND :
@@ -157,11 +155,11 @@ inline void PoolAltitude(LawnApp& app, Board& board)
         }
 }
 
-inline void RepeatedChomp(LawnApp& app, Board& board)
+inline void RepeatedChomp(Board& board)
 {
     for (auto type : {LawnMowerType::LAWNMOWER_LAWN, LawnMowerType::LAWNMOWER_POOL})
     {
-        MowerFixture fixture(app, board, type, 0);
+        MowerFixture fixture(board, type, 0);
         const float base = type == LawnMowerType::LAWNMOWER_POOL ? 2.5f : 3.33f;
         const float speed = TodAnimateCurveNs(500'000'000, 0, 490'000'000,
             base, 1.0f, Curves::BounceSlowMiddle);
@@ -177,7 +175,7 @@ inline void RepeatedChomp(LawnApp& app, Board& board)
     }
 }
 
-inline void Brain(LawnApp& app, Board& board)
+inline void Brain(Board& board)
 {
     const auto money = board.mSunMoney;
     const auto tutorial = board.mTutorialState;
@@ -187,7 +185,8 @@ inline void Brain(LawnApp& app, Board& board)
     board.mTutorialState = TutorialState::TUTORIAL_OFF;
     board.mHelpDisplayed[AdviceType::ADVICE_ZOMBIQUARIUM_COLLECT_SUN] = true;
     // ZombiquariumUpdate only checks this pool's count; no zombie update is run.
-    BoardState::zombies.DataArrayAlloc();
+    Require(BoardState::zombies.DataArrayAlloc() != BoardState::zombies.InvalidID,
+        "Zombiquarium fixture could not allocate its zombie");
     const auto run = [&](int frequency) {
         auto* brain = board.AddGridItem(GridItemType::GRIDITEM_BRAIN, 0, 0);
         const auto brainSlot = BoardState::gridItems.IndexOf(brain);
@@ -212,10 +211,10 @@ inline void Brain(LawnApp& app, Board& board)
     board.mTutorialState = tutorial;
     board.mHelpDisplayed[AdviceType::ADVICE_ZOMBIQUARIUM_COLLECT_SUN] = help;
     board.mProgressMeterWidth = meter;
-    (void)app;
+
 }
 
-inline void Run(LawnApp& app, Board& board)
+inline void Run(Board& board)
 {
     const auto scene = Lawn::gameScene;
     Lawn::gameScene = GameScenes::SCENE_PLAYING;
@@ -226,14 +225,14 @@ inline void Run(LawnApp& app, Board& board)
     {
         for (int chomp : {0, 25, 50})
         {
-            Source100Hz(app, board, type, chomp);
+            Source100Hz(board, type, chomp);
             for (int frequency : {1, 30, 60, 100, 144, 200, 240, 1000, 0})
-                Travel(app, board, frequency, type, chomp);
+                Travel(board, frequency, type, chomp);
         }
     }
-    RepeatedChomp(app, board);
-    PoolAltitude(app, board);
-    Brain(app, board);
+    RepeatedChomp(board);
+    PoolAltitude(board);
+    Brain(board);
     Lawn::gameScene = scene;
     std::cout << "PASS actual mower/brain motion: original 100Hz chomp samples, actual-step accumulation, "
         "repeated-collision resets, direct reposition, pool altitude boundaries and brain behavior; "

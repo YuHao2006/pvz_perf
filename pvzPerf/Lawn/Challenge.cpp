@@ -299,7 +299,6 @@ static constexpr SeedType gArtChallengeStarFruit[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_
 //0x41F1B0
 Challenge::Challenge() : mCloudsCounter{}
 {
-	mApp = (LawnApp*)gSexyAppBase;
 	mBoard = UI::board;
 	mBeghouledMouseCapture = false;
 	mBeghouledMouseDownX = 0;
@@ -1265,7 +1264,7 @@ int Challenge::MouseMove(int x, int y)
 			return true;
 	}
 
-	if (Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN && mApp->mActive)
+	if (Lawn::gameMode == GAMEMODE_LIMBO_ZEN_GARDEN && App::active)
 	{
 		if (mChallengeState == STATECHALLENGE_ZEN_FADING)
 			mChallengeState = STATECHALLENGE_NORMAL;
@@ -1335,9 +1334,9 @@ void Challenge::AdvanceCrazyDaveDialog()
 	if (!mBoard->IsScaryPotterDaveTalking() || CrazyDave::messageIndex == -1)
 		return;
 
-	if (!mApp->AdvanceCrazyDaveText())
+	if (!CrazyDave::AdvanceText())
 	{
-		mApp->CrazyDaveLeave();
+		CrazyDave::Leave();
 		return;
 	}
 
@@ -1389,7 +1388,7 @@ int MouseDownChallengeSlotMachine(Challenge& c, int, int, int, HitResult& hit)
 		board.SetTutorialState(TUTORIAL_SLOT_MACHINE_COMPLETED);
 		board.ClearAdvice(ADVICE_NONE);
 		++c.mSlotMachineRollCount;
-		c.mApp->PlaySample(Sexy::SOUND_SLOT_MACHINE);
+		Lawn::PlaySample(Sexy::SOUND_SLOT_MACHINE);
 	}
 	return true;
 }
@@ -1411,7 +1410,7 @@ int MouseDownChallengeAquarium(Challenge& c, int x, int y, int clicks, HitResult
 	// aquarium space reaches the paid feeding path (00424C5C).
 	if (clicks < 0)
 	{
-		c.mApp->PlaySample(Sexy::SOUND_TAPGLASS);
+		Lawn::PlaySample(Sexy::SOUND_TAPGLASS);
 		return true;
 	}
 	if (hit.mObjectType == OBJECT_TYPE_NONE)
@@ -1508,8 +1507,8 @@ Rect Challenge::SlotMachineGetHandleRect()
 {
 	// MouseHitTest takes Board-local coordinates; the handle belongs to the
 	// viewport's left HUD, so invert the camera only for this HUD rectangle.
-	return Rect(mApp->mScreenBounds.mX - mBoard->mX + mBoard->mSeedBank->mX + 473,
-		mApp->mScreenBounds.mY - mBoard->mY + mBoard->mSeedBank->mY, 55, 80);
+	return Rect(App::screenBounds.mX - mBoard->mX + mBoard->mSeedBank->mX + 473,
+		App::screenBounds.mY - mBoard->mY + mBoard->mSeedBank->mY, 55, 80);
 }
 
 //0x4221E0
@@ -1752,8 +1751,8 @@ void Challenge::UpdateBeghouled()
 
 	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST && mChallengeState == STATECHALLENGE_NORMAL)
 	{
-		if (BeghouledTwistSquareFromMouse(mApp->mWidgetManager->mLastMouseX - mBoard->mX,
-			mApp->mWidgetManager->mLastMouseY - mBoard->mY, mChallengeGridX, mChallengeGridY))
+		if (BeghouledTwistSquareFromMouse(App::widgetManager->mLastMouseX - mBoard->mX,
+			App::widgetManager->mLastMouseY - mBoard->mY, mChallengeGridX, mChallengeGridY))
 		{
 			const int x = mChallengeGridX;
 			const int y = mChallengeGridY;
@@ -2156,10 +2155,10 @@ void Challenge::UpdateRainingSeeds()
 
 	SeedType aSeedType;
 	do
-		aSeedType = (SeedType)Rand(mApp->GetSeedsAvailable());
+		aSeedType = (SeedType)Rand(Lawn::GetSeedsAvailable());
 	while (
 		mBoard->SeedNotRecommendedForLevel(aSeedType) ||
-		!mApp->SeedTypeAvailable(aSeedType) ||
+		!Lawn::SeedTypeAvailable(aSeedType) ||
 		Plant::IsUpgrade(aSeedType) ||
 		aSeedType == SEED_SUNFLOWER ||
 		aSeedType == SEED_TWINSUNFLOWER ||
@@ -2529,7 +2528,7 @@ void Challenge::Update(std::uint64_t theLevelDeltaNs)
 	    if (mBoard->mLevelTimeNs - theLevelDeltaNs < 30'000'000'000 && mBoard->mLevelTimeNs >= 30'000'000'000)
 	    {
 	        Lawn::PlayFoley(FOLEY_FLOOP);
-	        mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
+	        Lawn::PlaySample(Sexy::SOUND_LOSEMUSIC);
 	    }
 
 	    break;
@@ -2595,7 +2594,7 @@ void Challenge::SpawnLevelAward(int theGridX, int theGridY)
 
 	if (Lawn::gameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM)
 	{
-		aPickup->Collect(*mBoard->mApp, mBoard);
+		aPickup->Collect(mBoard);
 	}
 	else if (!Lawn::IsIZombieLevel())
 	{
@@ -2685,8 +2684,8 @@ void Challenge::DrawBeghouled(Graphics* g)
 	if (Lawn::gameMode == GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 	{
 		HitResult aHitResult;
-		mBoard->MouseHitTest(mApp->mWidgetManager->mLastMouseX - mBoard->mX,
-			mApp->mWidgetManager->mLastMouseY - mBoard->mY, &aHitResult);
+		mBoard->MouseHitTest(App::widgetManager->mLastMouseX - mBoard->mX,
+			App::widgetManager->mLastMouseY - mBoard->mY, &aHitResult);
 		if (mChallengeGridX != -1 && mChallengeGridY != -1 && aHitResult.mObjectType != OBJECT_TYPE_PICKUP)
 		{
 			float aPixelX = mBoard->GridToPixelX(mChallengeGridX, mChallengeGridY) + 80;
@@ -2721,8 +2720,8 @@ void Challenge::DrawSlotMachine(Graphics* g)
 		gBoardParent.mColor = GetFlashingColorNs(mBoard->mLevelTimeNs, 750'000'000);
 		gBoardParent.mColorizeImages = true;
 	}
-	gBoardParent.Translate(mApp->mScreenBounds.mX - mBoard->mX + mBoard->mSeedBank->mX,
-		mApp->mScreenBounds.mY - mBoard->mY + mBoard->mSeedBank->mY);
+	gBoardParent.Translate(App::screenBounds.mX - mBoard->mX + mBoard->mSeedBank->mX,
+		App::screenBounds.mY - mBoard->mY + mBoard->mSeedBank->mY);
 	Effects::ReanimationGet(mReanimChallenge)->Draw(&gBoardParent);
 }
 
@@ -4040,7 +4039,7 @@ void Challenge::ZombiquariumDropBrain(int x, int y)
 	aBrain->mPosX = x - 15.0f;
 	aBrain->mPosY = y - 15.0f;
 	aBrain->mRootGeneration = 0;
-	mApp->PlaySample(Sexy::SOUND_TAP);
+	Lawn::PlaySample(Sexy::SOUND_TAP);
 }
 
 //0x428010
@@ -4092,7 +4091,7 @@ void Challenge::ZombiquariumUpdate()
 		mBoard->mTutorialState = TUTORIAL_ZOMBIQUARIUM_BUY_SNORKEL;
 		float aPosX = mBoard->mSeedBank->mX + mBoard->mSeedBank->mSeedPackets[0].mX;
 		float aPosY = mBoard->mSeedBank->mY + mBoard->mSeedBank->mSeedPackets[0].mY;
-        if(mBoard->mLandscapeHud) {const auto card=LandscapeHud::PacketBounds(*mBoard,0);aPosX=card.mX-mApp->mScreenBounds.mX;aPosY=card.mY;}
+        if(mBoard->mLandscapeHud) {const auto card=LandscapeHud::PacketBounds(*mBoard,0);aPosX=card.mX-App::screenBounds.mX;aPosY=card.mY;}
 		mBoard->TutorialArrowShow(aPosX, aPosY);
 		mBoard->DisplayAdvice(gStr.ADVICE_ZOMBIQUARIUM_BUY_SNORKEL, MESSAGE_STYLE_HINT_TALL_FAST, ADVICE_ZOMBIQUARIUM_BUY_SNORKEL);
 	}
@@ -4107,7 +4106,7 @@ void Challenge::ZombiquariumUpdate()
 		mBoard->mTutorialState = TUTORIAL_ZOMBIQUARIUM_CLICK_TROPHY;
 		float aPosX = mBoard->mSeedBank->mX + mBoard->mSeedBank->mSeedPackets[1].mX;
 		float aPosY = mBoard->mSeedBank->mY + mBoard->mSeedBank->mSeedPackets[1].mY;
-        if(mBoard->mLandscapeHud) {const auto card=LandscapeHud::PacketBounds(*mBoard,1);aPosX=card.mX-mApp->mScreenBounds.mX;aPosY=card.mY;}
+        if(mBoard->mLandscapeHud) {const auto card=LandscapeHud::PacketBounds(*mBoard,1);aPosX=card.mX-App::screenBounds.mX;aPosY=card.mY;}
 		mBoard->TutorialArrowShow(aPosX, aPosY);
 		mBoard->DisplayAdvice(gStr.ADVICE_ZOMBIQUARIUM_CLICK_TROPHY, MESSAGE_STYLE_HINT_TALL_FAST, ADVICE_ZOMBIQUARIUM_CLICK_TROPHY);
 	}
@@ -4446,7 +4445,7 @@ void Challenge::ScaryPotterPopulate()
 		ScaryPotterChangePotType(GRIDITEM_STATE_SCARY_POT_LEAF, 2);
 
 		if (mSurvivalStage == 15) // @Patoke: add achievement
-			ReportAchievement::GiveAchievement(mApp, ChinaShop, true);
+			ReportAchievement::GiveAchievement(ChinaShop, true);
 
 	}
 	else
@@ -4657,7 +4656,7 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
 		}
 	}
 
-	mApp->PlaySample(Sexy::SOUND_BONK);
+	Lawn::PlaySample(Sexy::SOUND_BONK);
 	Lawn::PlayFoley(FOLEY_VASE_BREAKING);
 	ParticleEffect anEffect =
 		potState == GRIDITEM_STATE_SCARY_POT_LEAF ? PARTICLE_VASE_SHATTER_LEAF :
@@ -4688,7 +4687,7 @@ void Challenge::ScaryPotterJackExplode(int thePosX, int thePosY)
 // GOTY @Patoke: 0x42C9F0
 void Challenge::PuzzleNextStageClear()
 {
-	mApp->PlaySample(Sexy::SOUND_HUGE_WAVE);
+	Lawn::PlaySample(Sexy::SOUND_HUGE_WAVE);
 	mBoard->mNextSurvivalStageCounter.Arm(mBoard->mEndSequenceTimeNs, 0);
 	mBoard->mProgressMeterWidth = 0;
 	mBoard->mProgressMeterRemainder = 0;
@@ -4735,7 +4734,7 @@ void Challenge::PuzzleNextStageClear()
 			}
 			else
 			{
-				aPickup->TryAutoCollectAfterLevelAward(*mBoard->mApp, mBoard);
+				aPickup->TryAutoCollectAfterLevelAward(mBoard);
 			}
 		}
 	}
@@ -5101,7 +5100,7 @@ void Challenge::IZombieInitLevel()
 		// ENDLESS 动态关表外特例（随机阵型 + 10 关成就）——体逐句保持原
 		// case（内层阵型 switch 随体保留）。
 		if (mSurvivalStage == 10) // @Patoke: add achievement
-			ReportAchievement::GiveAchievement(mApp, BetterOffDead, true);
+			ReportAchievement::GiveAchievement(BetterOffDead, true);
 
 		int aFormationHit = RandRangeInt(0, 4);
 
@@ -5425,7 +5424,7 @@ int Challenge::IZombieEatBrain(Zombie* theZombie)
 	--aBrain->mBrainHealth;
 	if (aBrain->mBrainHealth <= 0)
 	{
-		mApp->PlaySample(Sexy::SOUND_GULP);
+		Lawn::PlaySample(Sexy::SOUND_GULP);
         const int row = aBrain->mGridY;
         const float x = aBrain->mPosX, y = aBrain->mPosY;
         mBoard->FreeGridItem(BoardState::gridItems.IndexOf(aBrain));
@@ -5611,7 +5610,7 @@ bool Challenge::SquirrelFound(GridItem* theSquirrel)
 			int aSquirrelsRemaining = SquirrelCountUncaught();
 			if (aSquirrelsRemaining)
 			{
-				SexyString aMessage = mApp->Pluralize(aSquirrelsRemaining, gStr.ADVICE_SQUIRRELS_ONE_LEFT.c_str(), gStr.ADVICE_SQUIRRELS_LEFT.c_str());
+				SexyString aMessage = Lawn::Pluralize(aSquirrelsRemaining, gStr.ADVICE_SQUIRRELS_ONE_LEFT.c_str(), gStr.ADVICE_SQUIRRELS_LEFT.c_str());
 				mBoard->DisplayAdvice(aMessage, MESSAGE_STYLE_HINT_FAST, ADVICE_NONE);
 			}
 			else
@@ -5712,7 +5711,7 @@ void Challenge::UpdateRain()
 		Effects::animations->InsertIndependent(
 		    Effects::NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, Effects::animations->mVisualTimeNs));
 		const int alpha = RandRangeInt(100, 200);
-        if (mApp->mResolution.height == 600)
+        if (App::resolution.height == 600)
             aSplashReanim->mColorOverride = Color(255, 255, 255, alpha);
 		aScale = RandRangeFloat(0.7f, 1.2f);
 		aSplashReanim->mOverlayMatrix.m00 = aScale;
@@ -5756,7 +5755,7 @@ void Challenge::LastStandUpdate()
 //0x42C6F0
 void Challenge::LastStandCompletedStage()
 {
-	mApp->PlaySample(Sexy::SOUND_HUGE_WAVE);
+	Lawn::PlaySample(Sexy::SOUND_HUGE_WAVE);
 	mChallengeState = STATECHALLENGE_NORMAL;
 	mBoard->mSeedBank->RefreshAllPackets();
 
@@ -5775,7 +5774,7 @@ void Challenge::LastStandCompletedStage()
 		}
 	}
 
-	SexyString aFlagStr = mApp->Pluralize(mBoard->GetSurvivalFlagsCompleted(), gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
+	SexyString aFlagStr = Lawn::Pluralize(mBoard->GetSurvivalFlagsCompleted(), gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
 	SexyString aMsg = TodReplaceString(gStr.SUCCESSFULLY_DEFENDED, UiTextPlaceholder::Flags, aFlagStr);
 	mBoard->DisplayAdvice(aMsg, MESSAGE_STYLE_BIG_MIDDLE_FAST, ADVICE_NONE);
 
@@ -5818,11 +5817,11 @@ int Challenge::TreeOfWisdomGetSize()
 //0x42CA30
 void Challenge::TreeOfWisdomDraw(Graphics* g)
 {
-	int aMouseOn = TreeOfWisdomMouseOn(mApp->mWidgetManager->mLastMouseX - mBoard->mX, mApp->mWidgetManager->mLastMouseY - mBoard->mY);
+	int aMouseOn = TreeOfWisdomMouseOn(App::widgetManager->mLastMouseX - mBoard->mX, App::widgetManager->mLastMouseY - mBoard->mY);
 
 	Reanimation* aReanimTree = Effects::ReanimationGet(mReanimChallenge);
 	aReanimTree->mEnableExtraOverlayDraw = false;
-	const Rect& view = mApp->mScreenBounds;
+	const Rect& view = App::screenBounds;
 	// Ultra uses this same gradient sky; only the backdrop fills the viewport.
 	g->DrawImage(Sexy::IMAGE_REANIM_TREE_BG,
 		Rect(view.mX - mBoard->mX, view.mY - mBoard->mY, view.mWidth, view.mHeight),
@@ -5970,7 +5969,7 @@ void Challenge::TreeOfWisdomGrow()
 	}
 
 	if (aTreeSize == 100) // @Patoke: add achievement
-		ReportAchievement::GiveAchievement(mApp, ToweringWisdom, true);
+		ReportAchievement::GiveAchievement(ToweringWisdom, true);
 }
 
 //0x42D360
@@ -6179,15 +6178,15 @@ void Challenge::TreeOfWisdomLeave()
 void Challenge::TreeOfWisdomNextGarden()
 {
 	TreeOfWisdomLeave();
-	mApp->KillBoard();
-	mApp->PreNewGame(GAMEMODE_LIMBO_ZEN_GARDEN, false);
+	Lawn::KillBoard();
+	Lawn::PreNewGame(GAMEMODE_LIMBO_ZEN_GARDEN, false);
 }
 
 //0x42D8C0
 void Challenge::TreeOfWisdomOpenStore()
 {
 	TreeOfWisdomLeave();
-	StoreScreen* aStore = mApp->ShowStoreScreen();
+	StoreScreen* aStore = UI::ShowStoreScreen();
 	aStore->mBackButton->mLabel = gStr.STORE_BACK_TO_GAME;
 	aStore->mPage = STORE_PAGE_ZEN2;
 	aStore->WaitForResult(true);

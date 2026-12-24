@@ -25,12 +25,11 @@ public:
 };
 namespace Sexy { class MusicInterface; }
 namespace UI { Board* board = nullptr; }
-class LawnApp
+namespace Sexy::App
 {
-public:
-    Sexy::MusicInterface* mMusicInterface = nullptr;
-    std::int64_t mApplicationTimeNs = 0;
-};
+    MusicInterface* musicInterface = nullptr;
+    std::int64_t applicationTimeNs = 0;
+}
 namespace Lawn { GameMode gameMode = GameMode::GAMEMODE_ADVENTURE; }
 static unsigned currentOrder = 48; // Decoder contract: low word order, high word raw row.
 namespace Sexy

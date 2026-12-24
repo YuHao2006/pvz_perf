@@ -84,9 +84,8 @@ namespace MessageLayout
 }
 
 //(0x4081F1)
-MessageWidget::MessageWidget(LawnApp* theApp) : mLabel{}, mLabelNext{}
+MessageWidget::MessageWidget() : mLabel{}, mLabelNext{}
 {
-	mApp = theApp;
 	mEndTimeNs = 0;
 	mDisplayDurationNs = 0;
 	mMessageStyle = MessageStyle::MESSAGE_STYLE_OFF;
@@ -282,7 +281,7 @@ void MessageWidget::DrawReanimatedText(Graphics* g, _Font* font, const Color& co
 	if (!tint.mAlpha)
 		return;
 
-	const auto& bounds = mApp->mScreenBounds;
+	const auto& bounds = App::screenBounds;
 	const float centerOffset = g->mTransX - UI::board->mX + bounds.mX + bounds.mWidth * 0.5f - BOARD_WIDTH * 0.5f;
 	float stretch = 0;
 	if (mDisplayDurationNs - remainingNs < mSlideDurationNs)
@@ -416,8 +415,8 @@ void MessageWidget::Draw(Graphics* g)
 	{
 		// The machine is anchored to the seed bank in viewport coordinates.
 		// Keep its message on that same anchor rather than the old 800-wide origin.
-		aPosX += mApp->mScreenBounds.mX + UI::board->mSeedBank->mX;
-		aPosY += mApp->mScreenBounds.mY - UI::board->mY + UI::board->mSeedBank->mY;
+		aPosX += App::screenBounds.mX + UI::board->mSeedBank->mX;
+		aPosY += App::screenBounds.mY - UI::board->mY + UI::board->mSeedBank->mY;
 	}
 
 	MessageLayout::Prepare(mLabel, mTextReanimID != REANIMATIONID_NULL ? aFont : nullptr);
@@ -445,7 +444,7 @@ void MessageWidget::Draw(Graphics* g)
 		if (aRectHeight > 0)
 		{
 			aOutlineColor = Color(0, 0, 0, 128);
-			const Rect& aBounds = mApp->mScreenBounds;
+			const Rect& aBounds = App::screenBounds;
 			Rect aRect(aBounds.mX - UI::board->mX, aPosY, aBounds.mWidth, aRectHeight);
 			g->mColor = aOutlineColor;
 			g->FillRect(aRect);
@@ -469,7 +468,7 @@ void MessageWidget::Draw(Graphics* g)
 			if (Lawn::IsSurvivalMode() && UI::board->mChallenge->mSurvivalStage > 0)
 			{
 				int aFlags = UI::board->GetNumWavesPerSurvivalStage() * UI::board->mChallenge->mSurvivalStage / UI::board->GetNumWavesPerFlag();
-				SexyString aFlagStr = mApp->Pluralize(aFlags, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
+				SexyString aFlagStr = Lawn::Pluralize(aFlags, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
 				aSubStr = TodReplaceString(gStr.FLAGS_COMPLETED, UiTextPlaceholder::Flags, aFlagStr);
 			}
 

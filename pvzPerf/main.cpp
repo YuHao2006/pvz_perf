@@ -18,25 +18,23 @@
 #endif
 using namespace Sexy;
 
-bool (*gAppCloseRequest)();				//[0x69E6A0]
 
 namespace
 {
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__OHOS__) && !defined(__EMSCRIPTEN__))
-class RendererProbe final : public LawnApp
+void ProbeRenderer()
 {
-public:
-    void Run()
-    {
-        mPrimaryThreadId = CurrentNativeThreadIdentity();
+    Lawn::Initialize();
+    App::primaryThreadId = CurrentNativeThreadIdentity();
 #ifdef _WIN32
-        gHInstance = GetModuleHandle(nullptr);
-        RegisterWindowClasses();
+    gHInstance = GetModuleHandle(nullptr);
+    App::RegisterWindowClasses();
 #endif
-        mWidgetManager->Resize(Rect(0, 0, mWidth, mHeight), Rect(0, 0, mWidth, mHeight));
-        MakeWindow();
-    }
-};
+    const Rect bounds(0, 0, App::width, App::height);
+    App::widgetManager->Resize(bounds, bounds);
+    App::MakeWindow();
+    Lawn::Release();
+}
 #endif
 
 void WriteFatalLog(const char* message)
@@ -98,12 +96,12 @@ int main(int argc, char** argv)
     {
         try
         {
-            RendererProbe aApp;
-            aApp.Run();
+            ProbeRenderer();
             return 0;
         }
         catch (const std::exception& theError)
         {
+            Lawn::Release();
             std::fprintf(stderr, "pvz_perf: %s\n", theError.what());
             return 1;
         }
@@ -117,9 +115,8 @@ int main(int argc, char** argv)
 #endif
 	gTodStringFormats = gLawnStringFormats;
 	gTodStringFormatCount = gLawnStringFormatCount;
-	gAppCloseRequest = LawnGetCloseRequest;
-	gLawnApp = new LawnApp();
-	gLawnApp->mChangeDirTo = SelectRuntimeRoot(gLawnApp->mChangeDirTo);
+	Lawn::Initialize();
+	App::changeDirTo = SelectRuntimeRoot(App::changeDirTo);
 
 #ifndef _WIN32
 	// argv already separates arguments; values may contain spaces or '='.
@@ -127,19 +124,19 @@ int main(int argc, char** argv)
 	{
 		const std::string argument = argv[index];
 		const auto equals = argument.find('=');
-		gLawnApp->HandleCmdLineParam(argument.substr(0, equals),
+		Lawn::HandleCmdLineParam(argument.substr(0, equals),
 			equals == std::string::npos ? "" : argument.substr(equals + 1));
 	}
-	gLawnApp->mCmdLineParsed = true;
+	App::cmdLineParsed = true;
 #endif
-        gLawnApp->Init();
-        gLawnApp->Start();
-        gLawnApp->Shutdown();
-		gLawnApp->RethrowLoadingThreadError();
-        delete gLawnApp;
-        gLawnApp = nullptr;
+        Lawn::Load();
+        App::Start();
+        Lawn::Shutdown();
+		App::RethrowLoadingThreadError();
+        Lawn::Release();
         return 0;
     } catch (const ResourceManagerException& exception) {
+        Lawn::Release();
         const auto& error=exception.error;
 		const auto message=StrFormat("Resource loading failed.\nError code: %u\nPlan record: %u\nValue: %u\nByte offset: %zu",
 			static_cast<unsigned>(error.reason),error.record,error.value,error.offset);
@@ -152,6 +149,7 @@ int main(int argc, char** argv)
 #endif
         return 1;
     } catch (const std::exception& error) {
+        Lawn::Release();
 		WriteFatalLog(error.what());
 #ifdef _WIN32
         MessageBoxA(nullptr,error.what(),"pvz_perf - Fatal error",MB_OK|MB_ICONERROR);

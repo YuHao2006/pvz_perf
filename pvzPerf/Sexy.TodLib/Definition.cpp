@@ -90,7 +90,7 @@ AtlasResource& LoadSharedDefinitionAtlas(const std::string& path,
     }
     if (!path.ends_with(".png"))
         throw std::invalid_argument("Definition atlas requires a PNG path");
-    const int scale = gSexyAppBase ? gSexyAppBase->mResolution.height / 600 : 1;
+    const int scale = App::sessionOpen ? App::resolution.height / 600 : 1;
     ImageLib::Image* decoded=ImageLib::GetImage(path,false);
     try
     {
@@ -126,9 +126,9 @@ void DefinitionFreeAtlasImages()
     }
     for (const auto& entry:images)
         delete entry.second.decoded;
-    if (gSexyAppBase && gSexyAppBase->mDDInterface &&
-        gSexyAppBase->mDDInterface->mRenderInterface)
-        gSexyAppBase->mDDInterface->mRenderInterface->FreeAtlasTextures();
+    if (App::ddInterface &&
+        App::ddInterface->mRenderInterface)
+        App::ddInterface->mRenderInterface->FreeAtlasTextures();
 }
 
 void DefinitionBindAtlasPath(Sexy::GpuTexture*& texture,int width,int height,
@@ -150,11 +150,11 @@ void DefinitionBindAtlasRange(Sexy::GpuTexture** textures,unsigned count,int wid
     // Early loading-screen definitions are loaded on the primary thread.
     // Bind them before their first draw; worker-loaded definitions wait for
     // the loading barrier and never call the graphics API.
-    if (!image.texture && gSexyAppBase &&
-        CurrentNativeThreadIdentity()==gSexyAppBase->mPrimaryThreadId &&
-        gSexyAppBase->mDDInterface && gSexyAppBase->mDDInterface->mRenderInterface &&
-        gSexyAppBase->mDDInterface->mRenderInterface->mRenderer)
-        image.texture=gSexyAppBase->mDDInterface->mRenderInterface->UploadAtlasTexture(image.decoded);
+    if (!image.texture && App::sessionOpen &&
+        CurrentNativeThreadIdentity()==App::primaryThreadId &&
+        App::ddInterface && App::ddInterface->mRenderInterface &&
+        App::ddInterface->mRenderInterface->mRenderer)
+        image.texture=App::ddInterface->mRenderInterface->UploadAtlasTexture(image.decoded);
     if (image.texture)
         std::fill_n(textures,count,image.texture);
     else if (std::none_of(gPendingAtlasBindings.begin(),gPendingAtlasBindings.end(),
@@ -164,10 +164,10 @@ void DefinitionBindAtlasRange(Sexy::GpuTexture** textures,unsigned count,int wid
 
 int DefinitionUploadAtlasImages()
 {
-    if (!gSexyAppBase || CurrentNativeThreadIdentity()!=gSexyAppBase->mPrimaryThreadId ||
-        !gSexyAppBase->mDDInterface || !gSexyAppBase->mDDInterface->mRenderInterface)
+    if (!App::sessionOpen || CurrentNativeThreadIdentity()!=App::primaryThreadId ||
+        !App::ddInterface || !App::ddInterface->mRenderInterface)
         throw std::logic_error("Definition atlas upload requires the primary renderer thread");
-    auto& render=*gSexyAppBase->mDDInterface->mRenderInterface;
+    auto& render=*App::ddInterface->mRenderInterface;
     std::lock_guard lock(gDefinitionAtlasMutex);
     // Do not read globals still being assigned by the resource loading thread.
     if(!gPendingImageBindings.empty()&&!gImageResourcesPublished.load(std::memory_order_acquire))return -1;
@@ -202,9 +202,9 @@ void DefinitionUnbindAtlas(Sexy::GpuTexture*& texture)
 }
 void DefinitionBindImageResource(Sexy::GpuTexture*& texture,Sexy::Image** image) {
     std::lock_guard lock(gDefinitionAtlasMutex);
-    if(gSexyAppBase&&CurrentNativeThreadIdentity()==gSexyAppBase->mPrimaryThreadId&&*image&&
-        gSexyAppBase->mDDInterface&&gSexyAppBase->mDDInterface->mRenderInterface) {
-        texture=gSexyAppBase->mDDInterface->mRenderInterface->CreateImageTexture(*image);return;
+    if(App::sessionOpen&&CurrentNativeThreadIdentity()==App::primaryThreadId&&*image&&
+        App::ddInterface&&App::ddInterface->mRenderInterface) {
+        texture=App::ddInterface->mRenderInterface->CreateImageTexture(*image);return;
     }
     if(std::none_of(gPendingImageBindings.begin(),gPendingImageBindings.end(),
         [&](const auto& binding){return binding.destination==&texture;}))

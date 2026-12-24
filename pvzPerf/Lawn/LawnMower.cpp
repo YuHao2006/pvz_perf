@@ -293,7 +293,7 @@ bool LawnMower::Update()
         aSplashReanim->mOverlayMatrix.m00 = 1.2f;
         aSplashReanim->mOverlayMatrix.m11 = 0.8f;
         Effects::AddTodParticle(mPosX + 50.0f, mPosY + 67.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-        gLawnApp->PlaySample(SOUND_ZOMBIE_ENTERING_WATER);
+        Lawn::PlaySample(SOUND_ZOMBIE_ENTERING_WATER);
         Lawn::soundSystem->StopFoley(FoleyType::FOLEY_LAWNMOWER);
         return true;
     }

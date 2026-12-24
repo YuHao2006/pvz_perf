@@ -1,4 +1,5 @@
 #include "Lawn/System/PendingSaveRecovery.h"
+#include "SexyAppFramework/platform/ApplicationHost.h"
 #include "../../LawnApp.h"
 #include "../../Resources.h"
 #include "../../Sexy.TodLib/TodStringFile.h"
@@ -54,7 +55,6 @@ bool ShowNativeErrorDialog(const char* message, const char* title)
 }
 
 // main.cpp 在 Android 构建中被排除；全局函数指针在此定义（TodCommon.h 声明）。
-bool (*gAppCloseRequest)();
 bool (*gGetCurrentLevelName)();
 bool (*gAppHasUsedCheatKeys)();
 bool (*gExtractResourcesByGroup)(class ResourceManager*, int);
@@ -73,43 +73,30 @@ bool (*gExtractResourcesByGroup)(class ResourceManager*, int);
 using namespace Sexy;
 
 namespace {
-LawnApp* app = nullptr;
-bool started = false;
+bool restoreFixturePending = false;
+}
 
-class AndroidLawnApp : public LawnApp
+void Sexy::HostLoadingThreadCompleted()
 {
-public:
-    void LoadingThreadCompleted() override
-    {
-        if (mDDInterface && mDDInterface->mRenderInterface && mDDInterface->mRenderInterface->mRenderer)
-            mDDInterface->mRenderInterface->mRenderer->SavePipelineCache();
-        LawnApp::LoadingThreadCompleted();
-    }
-};
+    if (App::ddInterface && App::ddInterface->mRenderInterface && App::ddInterface->mRenderInterface->mRenderer)
+        App::ddInterface->mRenderInterface->mRenderer->SavePipelineCache();
+}
 
-// Only benchmark sessions need a transition after the title has prebuilt
-// its render cache. Normal games do not run the benchmark update step.
-class AndroidBenchmarkApp final : public AndroidLawnApp
+void Sexy::HostUpdate()
 {
-public:
-    bool UpdateApp() override
+    Lawn::UpdateApp();
+    if (restoreFixturePending && UI::titleScreen && App::loaded && Lawn::cacheFramesPrebuilt)
     {
-        const bool updated = LawnApp::UpdateApp();
-        if (mRestoreFixture && UI::titleScreen && mLoaded && Lawn::cacheFramesPrebuilt)
-        {
-            mRestoreFixture = false;
-            LoadingCompleted();
-            KillGameSelector();
-            PreNewGame(GAMEMODE_SURVIVAL_ENDLESS_STAGE_3, true);
-            if (!UI::board || !GetDialog(DIALOG_CONTINUE))
-                throw std::runtime_error("GPU benchmark failed to restore the paused fixture");
-        }
-        return updated;
+        restoreFixturePending = false;
+        Lawn::LoadingCompleted();
+        UI::KillGameSelector();
+        Lawn::PreNewGame(GAMEMODE_SURVIVAL_ENDLESS_STAGE_3, true);
+        if (!UI::board || !App::GetDialog(DIALOG_CONTINUE))
+            throw std::runtime_error("GPU benchmark failed to restore the paused fixture");
     }
-private:
-    bool mRestoreFixture = true;
-};
+}
 
+namespace {
 bool ExtractAsset(AAssetManager* manager, const char* name, const std::filesystem::path& destination,
     bool optional = false) {
     if (!manager) throw std::runtime_error("Android asset manager is unavailable");
@@ -290,7 +277,6 @@ void android_main(android_app* state) {
         LogStartup("Game surface ready; preparing settings and assets");
         gTodStringFormats = gLawnStringFormats;
         gTodStringFormatCount = gLawnStringFormatCount;
-        gAppCloseRequest = LawnGetCloseRequest;
         // Test APKs include the perfect profile and canonical endless start.
         // Publish users.dat last; an interrupted first launch can retry without
         // replacing an established profile or a consumed level save.
@@ -334,13 +320,8 @@ void android_main(android_app* state) {
             std::ofstream marker(internal / "endless-reset-token", std::ios::trunc);
             if (!(marker << resetEndless)) throw std::runtime_error("Cannot record completed endless reset");
         }
-        if (restoreGpuFixture)
-            app = new AndroidBenchmarkApp();
-        else
-            app = new AndroidLawnApp();
-        // main.cpp 在安卓构建被排除；gLawnApp（PoolEffect/关卡逻辑依赖）
-        // 必须在此补赋值，否则资源加载在 LoadingThreadCompleted 处终止。
-        gLawnApp = app;
+        restoreFixturePending = restoreGpuFixture;
+        Lawn::Initialize();
         const std::filesystem::path runtimeRoot(state->activity->internalDataPath);
         const auto archivePath = runtimeRoot / "main.pak64";
         LogStartup("Preparing main.pak64");
@@ -364,7 +345,7 @@ void android_main(android_app* state) {
         // libbass.so 不走 assets：数据目录的 so 在 targetSdk 29+ 无法 dlopen，
         // 它随 APK 装进 nativeLibraryDir，由 BassLoader 按 soname 加载。
         SetAndroidRuntimeDirectory(runtimeRoot.string());
-        app->mChangeDirTo = runtimeRoot.string();
+        App::changeDirTo = runtimeRoot.string();
         if (requestedTargetFps!=0) {
             const auto timing=FrameTiming::FromSetting(requestedTargetFps);
             JsonDoc settings;
@@ -374,22 +355,18 @@ void android_main(android_app* state) {
             if (!settings.SaveFile(settingsPath)) throw std::runtime_error("Cannot save settings: "+settingsPath);
         }
         LogStartup("Assets prepared; initializing game and Vulkan");
-        app->Init();
+        Lawn::Load();
         LogStartup("Game initialized; entering game loop");
-        SetAndroidOutputHeightLimit(app->mResolution.height);
-        SetAndroidFrameRatePreference(static_cast<float>(app->mFrameTiming.mTargetFps));
-        started = true;
-        app->Start();
-        app->Shutdown();
-        app->RethrowLoadingThreadError();
-        delete app;
-        app = nullptr;
-        gLawnApp = nullptr;
+        SetAndroidOutputHeightLimit(App::resolution.height);
+        SetAndroidFrameRatePreference(static_cast<float>(App::frameTiming.mTargetFps));
+        App::Start();
+        Lawn::Shutdown();
+        App::RethrowLoadingThreadError();
+        Lawn::Release();
     } catch (const std::exception& error) {
         LogStartup(error.what());
         __android_log_print(ANDROID_LOG_ERROR, "pvz_perf", "%s", error.what());
-        if (app) { app->Shutdown(); delete app; app = nullptr; }
-        gLawnApp = nullptr;
+        Lawn::Release();
     }
     // android_main 返回即 glue 线程终结；finish 的 DESTROY 命令必须先在本
     // 线程泵完，否则 Activity 悬挂、系统报 destroy timeout、进程变僵尸。

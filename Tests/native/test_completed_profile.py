@@ -21,7 +21,7 @@ class CompletedProfileTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<i", self.profile, 8)[0], 13)
 
     def test_all_ten_survival_trophies(self):
-        # LawnApp::HasBeatenChallenge compares completed flags, not a boolean.
+        # Lawn::HasBeatenChallenge compares completed flags, not a boolean.
         normal = self.records[66:71]
         hard = self.records[61:66]
         self.assertEqual(sum(record >= 5 for record in normal), 5)

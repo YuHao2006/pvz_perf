@@ -29,14 +29,13 @@ ImageMetadata::~ImageMetadata()
 {
 }
 
-Image::Image(SexyAppBase* app) : mApp(app ? app : gSexyAppBase)
+Image::Image()
 {
-	if (mApp) mApp->AddGpuImage(this);
+	if (App::ddInterface) App::AddGpuImage(this);
 }
 
 Image::Image(const Image& source) :
 	ImageMetadata(source),
-	mApp(source.mApp),
 	mGpuSamplingFlags(source.mGpuSamplingFlags),
 	mPixelScale(source.mPixelScale),
 	mForcedMode(source.mForcedMode),
@@ -47,14 +46,14 @@ Image::Image(const Image& source) :
 	{
 		if (source.mTexture || source.mPendingDecoded)
 		{
-			if (!mApp || !mApp->mDDInterface || !mApp->mDDInterface->mRenderInterface)
+			if (!App::ddInterface || !App::ddInterface->mRenderInterface)
 				throw GpuImageCpuAccess{};
-			auto* render = mApp->mDDInterface->mRenderInterface;
+			auto* render = App::ddInterface->mRenderInterface;
 			render->CloneUploadedImage(this, source);
 			mHasTrans=source.mHasTrans;
 			mHasAlpha=source.mHasAlpha;
 		}
-		if (mApp) mApp->AddGpuImage(this);
+		if (App::ddInterface) App::AddGpuImage(this);
 	}
 	catch (...)
 	{
@@ -67,7 +66,7 @@ Image::~Image()
 {
 	if (mRenderOwner) mRenderOwner->RemoveImage(this);
 	delete std::exchange(mPendingDecoded, nullptr);
-	if (mApp) mApp->RemoveGpuImage(this);
+	if (App::ddInterface) App::RemoveGpuImage(this);
 }
 
 namespace

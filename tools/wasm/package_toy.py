@@ -191,7 +191,7 @@ def main():
     parser.add_argument('--wasm64-webgl-build', type=Path, help='Memory64 WebGL runtime paired with --webgl-build')
     args = parser.parse_args()
     version_source = (ROOT / 'pvzPerf/LawnApp.cpp').read_text(encoding='utf-8')
-    native_version = re.search(r'mProductVersion\s*=\s*"([^"]+)"', version_source).group(1)
+    native_version = re.search(r'App::productVersion\s*=\s*"([^"]+)"', version_source).group(1)
     version = args.version or native_version
     config = json.loads(args.config.read_text(encoding='utf-8'))
     if not isinstance(config.get('bypassBilibiliChecks'), bool):

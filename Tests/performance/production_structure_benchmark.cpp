@@ -20,7 +20,6 @@
 #include <random>
 #include <stdexcept>
 
-bool (*gAppCloseRequest)();
 namespace {
 volatile unsigned long long sink;
 volatile unsigned int callbacks;
@@ -182,18 +181,19 @@ int main()
         Require(ScanDoor() == DrawDoorIntervals(), "Door intervals changed the draw order");
         Measure("door_scan", 2000, ScanDoor);
         Measure("door_intervals", 2000, DrawDoorIntervals);
-        LawnApp app;
-        gLawnApp = &app;
+        Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;
+
         PlayerInfo profile;
         profile.mLevel = 11;
         Lawn::playerInfo = &profile;
         Lawn::gameMode = GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
         FixtureFont font;
         Sexy::FONT_TINYBOLD = &font;
-        app.mDDInterface = new Sexy::DDInterface(&app);
-        Sexy::Image bank(&app); bank.mWidth = 446; bank.mHeight = 87; Sexy::IMAGE_SEEDBANK = &bank;
+        App::ddInterface = new Sexy::DDInterface();
+        Sexy::Image bank; bank.mWidth = 446; bank.mHeight = 87; Sexy::IMAGE_SEEDBANK = &bank;
         Effects::sessionStorage.emplace();
-        auto* board = new Board(&app);
+        auto* board = new Board();
         for (int i = 0; i < 1024; ++i) {
             auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
             zombie->mRow = i % 6; zombie->mMindControlled = false; zombie->mZombieType = ZOMBIE_NORMAL;

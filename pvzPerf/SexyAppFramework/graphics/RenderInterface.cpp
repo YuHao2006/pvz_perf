@@ -105,12 +105,12 @@ bool RenderInterface::InitGPU()
 #else
     const std::string shaderDir = AddTrailingSlash(GetExecutableDirectory(), true) + "shaders/";
 #endif
-	const GpuHdrParams hdr{gSexyAppBase->mScaleHDRPaperWhite,gSexyAppBase->mScaleHDRMaxNits,
-        gSexyAppBase->mScaleHDRReinhardPaperNits,gSexyAppBase->mScaleHDRStrength};
-    gSexyAppBase->mGpuContext->resolution = gSexyAppBase->mResolution;
+	const GpuHdrParams hdr{App::scaleHDRPaperWhite,App::scaleHDRMaxNits,
+        App::scaleHDRReinhardPaperNits,App::scaleHDRStrength};
+    App::gpuContext->resolution = App::resolution;
     mRenderer = GpuBackendDetail::CreateRenderer<BuildConfig::Graphics, GpuRenderer>(
-        *gSexyAppBase->mGpuContext, mWidth, mHeight,
-        shaderDir, gSexyAppBase->mScaleHDREnabled ? &hdr : nullptr);
+        *App::gpuContext, mWidth, mHeight,
+        shaderDir, App::scaleHDREnabled ? &hdr : nullptr);
 	mRenderer->PrepareLoadingPipelines();
 
 	RenderState::renderer = mRenderer;
@@ -155,7 +155,7 @@ bool RenderInterface::PresentRetainedFrame()
 {
     if (!mRenderer || mSceneBegun)
         throw NativeDisplayError(NativeDisplayOperation::PresentRetainedFrame,DDInterface::RESULT_FAIL);
-    if (gSexyAppBase->mPhysMinimized) return false;
+    if (App::physMinimized) return false;
     // No first scene yet, iconified surface, and an out-of-date acquire are
     // temporary deferrals. Never latch them as permanent renderer failures.
     return mRenderer->PresentRetainedScene();
@@ -167,7 +167,7 @@ bool RenderInterface::PreDraw()
 {
     if (mDrawSurface == nullptr && mScreenDrawDeferred)
         return false;
-	if (gSexyAppBase->mPhysMinimized && mDrawSurface == nullptr)
+	if (App::physMinimized && mDrawSurface == nullptr)
 		return false;
 
 	if (mRenderer == NULL)
@@ -193,7 +193,7 @@ Image* RenderInterface::CreateRenderImage(int width, int height)
 Image* RenderInterface::CreateRenderImage(int width, int height, int pixelScale)
 {
 	RequireImageDimensions(mRenderer, width, height);
-	auto* image = new Image(gSexyAppBase);
+	auto* image = new Image();
 	try
 	{
 	image->mRenderOwner=this;
@@ -216,7 +216,7 @@ Image* RenderInterface::CreateRenderImage(int width, int height, int pixelScale)
 
 Image* RenderInterface::ProcessImage(Image* source,const GpuImageProcessing& processing)
 {
-	if(CurrentNativeThreadIdentity()!=gSexyAppBase->mPrimaryThreadId || !source)
+	if(CurrentNativeThreadIdentity()!=App::primaryThreadId || !source)
 		throw GpuImageCpuAccess{};
 	RequireImageDimensions(mRenderer, processing.width, processing.height);
 	if (processing.x<0 || processing.y<0 || processing.width>source->mWidth ||
@@ -225,7 +225,7 @@ Image* RenderInterface::ProcessImage(Image* source,const GpuImageProcessing& pro
 		throw std::invalid_argument("Image processing rectangle exceeds logical image");
 	auto* original=CreateImageTexture(source);
 	if(!original) throw GpuImageCpuAccess{};
-	auto* image=new Image(gSexyAppBase);
+	auto* image=new Image();
 	try
 	{
 	image->mRenderOwner=this;
@@ -262,7 +262,7 @@ void RenderInterface::RenderFontAtlas(Image* target,Image* source,
 void RenderInterface::SelectDrawSurface(Image* image)
 {
 	GpuTexture* target = nullptr;
-	if (image != nullptr && image != gSexyAppBase->mDDInterface->mScreenImage)
+	if (image != nullptr && image != App::ddInterface->mScreenImage)
 	{
 		if (!image->mRenderTarget || !image->mTexture)
 			throw std::logic_error("Drawing requires a native GPU image target");
@@ -282,11 +282,11 @@ void RenderInterface::SelectDrawSurface(Image* image)
 ///////////////////////////////////////////////////////////////////////////////
 ImagePixels RenderInterface::ReadImagePixels(const Image& image)
 {
-	if (CurrentNativeThreadIdentity()!=gSexyAppBase->mPrimaryThreadId) throw GpuImageCpuAccess{};
+	if (CurrentNativeThreadIdentity()!=App::primaryThreadId) throw GpuImageCpuAccess{};
 	if (mSceneBegun) throw std::logic_error("Image readback requires Flush before snapshot");
-	if (&image==gSexyAppBase->mDDInterface->mScreenImage)
+	if (&image==App::ddInterface->mScreenImage)
 	{
-		if (gSexyAppBase->mDDInterface->mRenderInterface!=this)
+		if (App::ddInterface->mRenderInterface!=this)
 			throw std::invalid_argument("Screen does not belong to this renderer");
 		ImagePixels result(image.mWidth,image.mHeight);
 		result.pixels=mRenderer->ReadScenePixels();
@@ -594,7 +594,7 @@ void TextureSource::BltTransformed(const SexyMatrix3 &theTrans, const TextureReg
 ///////////////////////////////////////////////////////////////////////////////
 GpuTexture* RenderInterface::CreateImageTexture(Image *image)
 {
-	if(CurrentNativeThreadIdentity()!=gSexyAppBase->mPrimaryThreadId) throw GpuImageCpuAccess{};
+	if(CurrentNativeThreadIdentity()!=App::primaryThreadId) throw GpuImageCpuAccess{};
 	// Empty images have no texture; oversized images throw without tiling.
 	if (image == nullptr || image->mWidth <= 0 || image->mHeight <= 0)
 	{
@@ -619,7 +619,7 @@ GpuTexture* RenderInterface::CreateImageTexture(Image *image)
 		throw std::runtime_error("Image upload returned no GPU texture");
 	try
 	{
-		AutoCrit lock(gSexyAppBase->mDDInterface->mCritSect);
+		AutoCrit lock(App::ddInterface->mCritSect);
 		mImageSet.insert(image);
 	}
 	catch (...) { mRenderer->DestroyTexture(texture); throw; }
@@ -636,7 +636,7 @@ GpuTexture* RenderInterface::CreateImageTexture(Image *image)
 
 GpuTexture* RenderInterface::UploadAtlasTexture(ImageLib::Image*& decoded)
 {
-	if (CurrentNativeThreadIdentity()!=gSexyAppBase->mPrimaryThreadId)
+	if (CurrentNativeThreadIdentity()!=App::primaryThreadId)
 		throw GpuImageCpuAccess{};
 	if (!decoded || !decoded->mBits || decoded->HasComposition())
 		throw std::logic_error("Atlas has no plain loading payload");
@@ -747,7 +747,7 @@ bool RenderInterface::InstallCausticsCompute(Image* theImage, Image* source)
 		throw std::runtime_error("Caustics allocation returned no GPU texture");
 	try
 	{
-	AutoCrit aCrit(gSexyAppBase->mDDInterface->mCritSect);
+	AutoCrit aCrit(App::ddInterface->mCritSect);
 	mImageSet.insert(theImage);
 	theImage->mTexture=texture;
 	theImage->mRenderTarget=false;
@@ -784,7 +784,7 @@ void RenderInterface::RemoveImage(Image* image)
 		if (mRenderer) SelectDrawSurface(nullptr);
 		else mDrawSurface=nullptr;
 	}
-	AutoCrit aCrit(gSexyAppBase->mDDInterface->mCritSect);
+	AutoCrit aCrit(App::ddInterface->mCritSect);
 	mImageSet.erase(image);
 	if (image->mTexture) mRenderer->DestroyTexture(image->mTexture);
 	image->mTexture=nullptr;

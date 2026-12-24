@@ -21,8 +21,7 @@ static_assert(Sexy::BassMusicInterface::kMusicSlotCount == (int)MusicFile::NUM_M
 //0x45A260
 Music::Music()
 {
-	mApp = (LawnApp*)gSexyAppBase;
-	mMusicInterface = gSexyAppBase->mMusicInterface;
+	mMusicInterface = App::musicInterface;
 	mCurMusicTune = MusicTune::MUSIC_TUNE_NONE;
 	mCurMusicFileMain = MusicFile::MUSIC_FILE_NONE;
 	mCurMusicFileDrums = MusicFile::MUSIC_FILE_NONE;
@@ -38,7 +37,7 @@ Music::Music()
 	mPauseOffset = 0;
 	mPauseOffsetDrums = 0;
 	mPaused = false;
-    SetMusicDisabled(mApp->mNoSoundNeeded || !BuildConfig::SupportsModuleMusic);
+    SetMusicDisabled(App::noSoundNeeded || !BuildConfig::SupportsModuleMusic);
 	mFadeOutEndTimeNs = 0;
 	mFadeOutDurationNs = 0;
 }
@@ -46,9 +45,9 @@ Music::Music()
 //0x45A2C0
 bool Music::TodLoadMusic(MusicFile theMusicFile, const std::string& theFileName)
 {
-	if (IsMusicDisabled() || mApp->mNoSoundNeeded)
+	if (IsMusicDisabled() || App::noSoundNeeded)
 		return false;
-	return static_cast<BassMusicInterface*>(mApp->mMusicInterface)->LoadMusic(theMusicFile, theFileName);
+	return static_cast<BassMusicInterface*>(App::musicInterface)->LoadMusic(theMusicFile, theFileName);
 }
 
 
@@ -237,21 +236,21 @@ void Music::MusicInit()
 		return;
 
 #ifdef _DEBUG
-	int aNumLoadingTasks = mApp->mCompletedLoadingThreadTasks + GetNumLoadingTasks();
+	int aNumLoadingTasks = App::completedLoadingThreadTasks + GetNumLoadingTasks();
 #endif
 
 	for (const auto& entry : MusicLoading::Files)
 	{
 		LoadSong(entry.file, entry.path);
-		mApp->mCompletedLoadingThreadTasks += MusicLoading::TaskWeight;
+		App::completedLoadingThreadTasks += MusicLoading::TaskWeight;
 	}
 
 	// 装载线程是音乐表唯一写入者：全部曲目装载完成后发布，此后槽位不可变、
 	// 主线程只读零锁（发布前的主线程调用在接口层安全 no-op）。
-	static_cast<BassMusicInterface*>(mApp->mMusicInterface)->PublishSlots();
+	static_cast<BassMusicInterface*>(App::musicInterface)->PublishSlots();
 
 #ifdef _DEBUG
-	if (mApp->mCompletedLoadingThreadTasks != aNumLoadingTasks)
+	if (App::completedLoadingThreadTasks != aNumLoadingTasks)
 		TodTrace("Didn't calculate loading task count correctly!!!!");
 #endif
 }
@@ -262,7 +261,7 @@ void Music::MusicCreditScreenInit()
 	if (IsMusicDisabled())
 		return;
 
-	BassMusicInterface* aBass = (BassMusicInterface*)mApp->mMusicInterface;
+	BassMusicInterface* aBass = (BassMusicInterface*)App::musicInterface;
 	// credits 曲目已在启动装载清单（MusicLoadingPlan）；主线程不再写音乐表
 	//（懒加载分支已随"装载线程唯一写入者"改造删除）。未装载且音乐未禁用 =
 	// 安装损坏/装载失败被吞，按硬错纪律弹错。
@@ -302,7 +301,7 @@ void Music::StopAllMusic()
 //0x45AC20
 HMUSIC Music::GetBassMusicHandle(MusicFile theMusicFile)
 {
-	BassMusicInterface* aBass = (BassMusicInterface*)mApp->mMusicInterface;
+	BassMusicInterface* aBass = (BassMusicInterface*)App::musicInterface;
 	const std::unique_ptr<BassMusicInfo>& aSlot = aBass->mMusicSlots.at((size_t)theMusicFile);
 	TOD_ASSERT(aSlot != nullptr);
 	return aSlot->mHMusic;
@@ -311,7 +310,7 @@ HMUSIC Music::GetBassMusicHandle(MusicFile theMusicFile)
 //0x45AC70
 void Music::PlayFromOffset(MusicFile theMusicFile, int theOffset, float theVolume)
 {
-	BassMusicInterface* aBass = (BassMusicInterface*)mApp->mMusicInterface;
+	BassMusicInterface* aBass = (BassMusicInterface*)App::musicInterface;
 	const std::unique_ptr<BassMusicInfo>& aSlot = aBass->mMusicSlots.at((size_t)theMusicFile);
 	TOD_ASSERT(aSlot != nullptr);
 	BassMusicInfo* aMusicInfo = aSlot.get();
@@ -523,7 +522,7 @@ void Music::PlayMusic(MusicTune theMusicTune, int theOffset, int theDrumsOffset)
 unsigned int Music::GetMusicOrder(MusicFile theMusicFile)
 {
 	TOD_ASSERT(theMusicFile != MusicFile::MUSIC_FILE_NONE);
-	return ((BassMusicInterface*)mApp->mMusicInterface)->GetMusicOrder((int)theMusicFile);
+	return ((BassMusicInterface*)App::musicInterface)->GetMusicOrder((int)theMusicFile);
 }
 
 //0x45B1B0
@@ -567,7 +566,7 @@ void Music::StartBurst()
 	if (mMusicBurstState == MusicBurstState::MUSIC_BURST_OFF)
 	{ 
 		mMusicBurstState = MusicBurstState::MUSIC_BURST_STARTING;
-		mBurstEndTimeNs = ReanimClock::Add(mApp->mApplicationTimeNs, 4000000000LL);
+		mBurstEndTimeNs = ReanimClock::Add(App::applicationTimeNs, 4000000000LL);
 	}
 }
 
@@ -577,7 +576,7 @@ void Music::FadeOut(int theFadeOutDuration)
 	{
 		mFadeOutDurationNs = static_cast<std::int64_t>(theFadeOutDuration) * 10'000'000;
 		mFadeOutEndTimeNs = mFadeOutDurationNs > 0
-			? ReanimClock::Add(mApp->mApplicationTimeNs, mFadeOutDurationNs) : 0;
+			? ReanimClock::Add(App::applicationTimeNs, mFadeOutDurationNs) : 0;
 	}
 }
 

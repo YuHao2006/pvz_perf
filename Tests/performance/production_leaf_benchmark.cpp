@@ -16,7 +16,6 @@
 #include "Lawn/System/PlayerInfo.h"
 #include "SexyAppFramework/misc/ResourceManager.h"
 #include "SexyAppFramework/paklib/PakInterface.h"
-bool (*gAppCloseRequest)();
 #endif
 
 namespace {
@@ -218,18 +217,16 @@ void PrepareWorld()
     }
 }
 #else
-LawnApp* application;
 Plant* plant;
 void Initialize(const char* pak)
 {
-    application = new LawnApp;
-    gLawnApp = application;
+    Lawn::Initialize();
     Lawn::gameMode = GameMode::GAMEMODE_ADVENTURE;
     Lawn::playerInfo = new PlayerInfo;
     for (int i = 0; i < 32; ++i) Lawn::playerInfo->mPurchases[i] = i % 4;
     plant = new Plant;
     if (std::strcmp(pak, "unused") != 0) {
-        if (!Pak::Mount(pak) || !application->mResourceManager->ParseResourcesFile("compiled/resources.compiled"))
+        if (!Pak::Mount(pak) || !App::resourceManager->ParseResourcesFile("compiled/resources.compiled"))
             throw std::runtime_error("Production resource contract does not match paired PAK64");
         std::fprintf(stderr, "PASS paired production NRSC4 resource contract\n");
     }
@@ -354,7 +351,7 @@ int main(int argc, char** argv)
         delete plant;
         delete Lawn::playerInfo;
         Lawn::playerInfo = nullptr;
-        delete application;
+        Lawn::Release();
 #endif
         return 0;
     } catch (const std::exception& error) {

@@ -771,7 +771,7 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 	{
 		if (!mActive)
 		{
-			gLawnApp->PlaySample(SOUND_BUZZER);
+			Lawn::PlaySample(SOUND_BUZZER);
 			if (Lawn::IsFirstTimeAdventureMode() && mBoard->mLevel == 1 && mBoard->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
 			{
 				mBoard->DisplayAdvice(gStr.ADVICE_SEED_REFRESH, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_SEED_REFRESH);
@@ -782,7 +782,7 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 		int aCost = mBoard->GetCurrentPlantCost(mPacketType, mImitaterType);
 		if (!mBoard->CanTakeSunMoney(aCost) && !mBoard->HasConveyorBeltSeedBank())
 		{
-			gLawnApp->PlaySample(SOUND_BUZZER);
+			Lawn::PlaySample(SOUND_BUZZER);
 			mBoard->mOutOfMoneyEndTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 700'000'000LL;
 			if (Lawn::IsFirstTimeAdventureMode() && mBoard->mLevel == 1 && mBoard->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
 			{
@@ -793,7 +793,7 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 
 		if (!mBoard->Met(aUseSeedType))
 		{
-			gLawnApp->PlaySample(SOUND_BUZZER);
+			Lawn::PlaySample(SOUND_BUZZER);
 
 			// B 形态 -> 常量表（上方 kSeedNeedsAdvice）：下标平移
 			// SEED_GATLINGPEA..SEED_COBCANNON 升级种子段；段外落 else =
@@ -837,7 +837,7 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 		mBoard->mCursorObject->mImitaterType = mImitaterType;
 		mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_BANK;
 		mBoard->mCursorObject->mSeedBankIndex = mIndex;
-		gLawnApp->PlaySample(SOUND_SEEDLIFT);
+		Lawn::PlaySample(SOUND_SEEDLIFT);
 
 		switch (mBoard->mTutorialState)
 		{
@@ -957,7 +957,7 @@ void SeedBank::Draw(Graphics* g)
     Graphics* sunGraphics=g;
     Graphics aBankGraphics(*g);
     g = &aBankGraphics;
-    g->Translate(gLawnApp->mScreenBounds.mX-mBoard->mX,-mBoard->mY);
+    g->Translate(App::screenBounds.mX-mBoard->mX,-mBoard->mY);
 
 	if (mBoard->HasConveyorBeltSeedBank())
 	{
@@ -1008,7 +1008,7 @@ void SeedBank::DrawSun(Graphics* graphics)
         labelX += bounds.mX;
         labelY += bounds.mY;
     } else {
-        g.Translate(gLawnApp->mScreenBounds.mX-mBoard->mX,-mBoard->mY);
+        g.Translate(App::screenBounds.mX-mBoard->mX,-mBoard->mY);
         if(Lawn::IsSlotMachineLevel())g.DrawImage(IMAGE_SUNBANK,0,0);
     }
     // Both layouts share one value-change cache and one shortage flash rule.
@@ -1063,7 +1063,7 @@ bool SeedBank::MouseHitTest(int x, int y, HitResult* theHitResult)
     if (localY < first.mY || localY >= first.mY + first.mHeight)
         return false;
 
-    x -= gLawnApp->mScreenBounds.mX - mBoard->mX;
+    x -= App::screenBounds.mX - mBoard->mX;
     const int localX = x - mX;
     const bool inside = mBoard->HasConveyorBeltSeedBank() ? localX >= 90 && localX < 591 : localX <= mWidth - 5;
     if (!inside)
@@ -1078,7 +1078,7 @@ bool SeedBank::MouseHitTest(int x, int y, HitResult* theHitResult)
 bool SeedBank::ContainsPoint(int theX, int theY)
 {
     if(mBoard->mLandscapeHud)return LandscapeHud::BankBounds(*mBoard).Contains(theX,theY);
-	theX -= gLawnApp->mScreenBounds.mX-mBoard->mX;
+	theX -= App::screenBounds.mX-mBoard->mX;
     theY += mBoard->mY;
 	return theX >= mX && theX < mX + mWidth && theY >= mY && theY < mY + mHeight;
 }

@@ -381,7 +381,7 @@ void BassMusicInterface::FadeIn(int theSongId, int theOffset, float theSpeed, bo
 	{
 		aMusicInfo->mFadeOrigin = aMusicInfo->mVolume;
 		aMusicInfo->mFadeTarget = aMusicInfo->mVolumeCap;
-		aMusicInfo->mFadeStartTimeNs = gSexyAppBase->mApplicationTimeNs;
+		aMusicInfo->mFadeStartTimeNs = App::applicationTimeNs;
 		aMusicInfo->mFadeDurationNs = theSpeed > 0.0
 			? static_cast<std::uint64_t>(std::ceil(
 				std::max(0.0f, aMusicInfo->mFadeTarget - aMusicInfo->mFadeOrigin) /
@@ -430,7 +430,7 @@ void BassMusicInterface::FadeOut(int theSongId, bool stopSong, float theSpeed)
 		{
 			aMusicInfo->mFadeOrigin = aMusicInfo->mVolume;
 			aMusicInfo->mFadeTarget = 0.0;
-			aMusicInfo->mFadeStartTimeNs = gSexyAppBase->mApplicationTimeNs;
+			aMusicInfo->mFadeStartTimeNs = App::applicationTimeNs;
 			aMusicInfo->mFadeDurationNs = theSpeed > 0.0
 				? static_cast<std::uint64_t>(std::ceil(
 					aMusicInfo->mFadeOrigin / theSpeed * 10'000'000.0))
@@ -454,7 +454,7 @@ void BassMusicInterface::FadeOutAll(bool stopSong, float theSpeed)
 				
 		aMusicInfo->mFadeOrigin = aMusicInfo->mVolume;
 		aMusicInfo->mFadeTarget = 0.0;
-		aMusicInfo->mFadeStartTimeNs = gSexyAppBase->mApplicationTimeNs;
+		aMusicInfo->mFadeStartTimeNs = App::applicationTimeNs;
 		aMusicInfo->mFadeDurationNs = theSpeed > 0.0
 			? static_cast<std::uint64_t>(std::ceil(
 				aMusicInfo->mFadeOrigin / theSpeed * 10'000'000.0))
@@ -555,7 +555,7 @@ void BassMusicInterface::Update()
 		if (!aSlot)
 			continue;
 		aSlot->mPlayback.Check();
-		ApplyVolumeFade(aSlot.get(), gSexyAppBase->mApplicationTimeNs);
+		ApplyVolumeFade(aSlot.get(), App::applicationTimeNs);
 	}
 }
 

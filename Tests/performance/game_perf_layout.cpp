@@ -18,16 +18,16 @@ int main()
         sizeof(Board::mLevelTimeNs));
     std::printf(",\"plantBytes\":%zu,\"zombieBytes\":%zu,\"reanimTrackBytes\":%zu",
         sizeof(Plant), sizeof(Zombie), sizeof(ReanimatorTrackInstance));
-#define APP(field) std::printf(",\"" #field "\":%zu", offsetof(LawnApp, field))
-    APP(mDrawCount);
-    APP(mUpdateCount);
-    APP(mDialogMap);
-    APP(mLoaded);
-    APP(mHWnd);
-    APP(mActive);
-    APP(mHasFocus);
-    APP(mScreenBounds);
-#undef APP
+    // These symbols belong to the running executable. The layout tool has its
+    // own image base, so it only publishes names for the platform readers.
+    std::printf(R"(,"globals":{"sessionOpen":"Sexy::App::sessionOpen")"
+                R"(,"mDrawCount":"Sexy::App::drawCount","mUpdateCount":"Sexy::App::updateCount")"
+                R"(,"mHWnd":"Sexy::App::window")"
+                R"(,"mHasFocus":"Sexy::App::hasFocus","mScreenBounds":"Sexy::App::screenBounds")"
+                R"(,"mBoard":"UI::board","mCreditScreen":"UI::creditScreen")"
+                R"(,"mGameSelector":"UI::gameSelector","mTitleScreen":"UI::titleScreen")"
+                R"(,"mAwardScreen":"UI::awardScreen")"
+                R"(,"mGameMode":"Lawn::gameMode","mGameScene":"Lawn::gameScene","mPlayerInfo":"Lawn::playerInfo"})");
     std::printf(",\"board\":{\"paused\":%zu,\"counter\":%zu,\"wave\":%zu,"
                 "\"waves\":%zu,\"sun\":%zu},\"selector\":{\"options\":%zu,"
                 "\"survival\":%zu},\"widget\":{\"x\":%zu,\"y\":%zu,"

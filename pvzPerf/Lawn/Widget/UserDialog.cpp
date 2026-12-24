@@ -18,7 +18,7 @@ static int gUserListWidgetColors[][3] = {  //0x69F274
 
 //0x51C760
 // @Patoke: these dialogs don't have localizations
-UserDialog::UserDialog(LawnApp* theApp) : LawnDialog(theApp, Dialogs::DIALOG_USERDIALOG, true, ("WHO ARE YOU?"), (""), (""), Dialog::BUTTONS_OK_CANCEL)
+UserDialog::UserDialog() : LawnDialog(Dialogs::DIALOG_USERDIALOG, true, ("WHO ARE YOU?"), (""), (""), Dialog::BUTTONS_OK_CANCEL)
 {
 	mVerticalCenterText = false;
 	mUserList = new ListWidget(0, FONT_BRIANNETOD16, this);
@@ -152,14 +152,14 @@ void UserDialog::ListClicked(int theId, int theIdx, int theClickCount)
     (void)theId;
     if (theIdx == mNumUsers)
     {
-        mApp->DoCreateUserDialog();
+        UI::DoCreateUserDialog();
     }
     else
     {
         mUserList->SetSelect(theIdx);
         if (theClickCount == 2)  // 左键双击
         {
-            mApp->FinishUserDialog(true);
+            UI::FinishUserDialog(true);
         }
     }
 }
@@ -175,11 +175,11 @@ void UserDialog::ButtonDepress(int theId)
         switch (theId)
         {
         case UserDialog::UserDialog_RenameUser:
-            mApp->DoRenameUserDialog(aSelName);
+            UI::DoRenameUserDialog(aSelName);
             break;
 
         case UserDialog::UserDialog_DeleteUser:
-            mApp->DoConfirmDeleteUserDialog(aSelName);
+            UI::DoConfirmDeleteUserDialog(aSelName);
             break;
         }
     }
@@ -189,7 +189,7 @@ void UserDialog::ButtonDepress(int theId)
 void UserDialog::EditWidgetText(int theId, const SexyString& theString)
 {
     (void)theId;(void)theString;
-    mApp->ButtonDepress(mId + 2000);
+    UI::DialogButtonDepress(mId, Dialog::ID_YES);
 }
 
 //0x51D080

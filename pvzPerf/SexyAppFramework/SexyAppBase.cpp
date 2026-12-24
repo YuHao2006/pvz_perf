@@ -1,4 +1,5 @@
 #include "graphics/GpuBackend.h"
+#include "LawnApp.h"
 #include <stdexcept>
 #include <charconv>
 #include "platform/ApplicationHost.h"
@@ -91,6 +92,16 @@ extern char** environ;
 #endif
 
 using namespace Sexy;
+
+#if defined(PVZ_TEST_SCHEDULER)
+namespace SchedulerProbe {
+    extern bool active;
+    bool Update();
+    bool Draw();
+}
+#elif defined(PVZ_TEST_DIALOG_PUMP)
+extern std::function<bool(bool*)> fixtureNestedPump;
+#endif
 
 namespace
 {
@@ -221,8 +232,8 @@ std::string SettingsPath()
 {
 #ifdef _WIN32
 	if (const char* path = std::getenv("PVZ_SETTINGS_FILE"); path && *path) return path;
-	return gSexyAppBase && !gSexyAppBase->mChangeDirTo.empty()
-		? AddTrailingSlash(gSexyAppBase->mChangeDirTo, true) + "settings.json"
+	return App::sessionOpen && !App::changeDirTo.empty()
+		? AddTrailingSlash(App::changeDirTo, true) + "settings.json"
 		: "settings.json";
 #else
 	static const std::string path = [] {
@@ -264,7 +275,217 @@ const int DEMO_FILE_ID = 0x42BEEF78;
 const int DEMO_VERSION = 2;
 }  // namespace
 
-SexyAppBase* Sexy::gSexyAppBase = NULL;
+namespace Sexy::App
+{
+    bool sessionOpen{};
+    std::atomic<bool> closeRequested{};
+#ifndef _WIN32
+#ifdef __APPLE__
+    std::unique_ptr<MacWindow> nativeWindow{};
+#else
+    std::unique_ptr<NativeWindow> nativeWindow{};
+#endif
+    static int instanceLockFd = -1;
+#endif
+    RenderResolution resolution{};
+    std::unique_ptr<GpuContext> gpuContext{};
+    std::array<HCURSOR, 10> nativeCursors{};
+    int nativeCursorIndex = -1;
+    HCURSOR nativeAppliedCursor = nullptr;
+    bool nativeResizePending = false;
+    uint64_t nativeMonitorGeneration = 0;
+    bool nativeTopologyPending = false;
+    bool nativeWindowReady = false;
+    bool nativeWindowShown = false;
+    int windowClientWidth = 0;
+    int windowClientHeight = 0;
+    bool nativeFullscreen = false;
+    RECT nativeSavedWindowRect{};
+    LONG_PTR nativeSavedWindowStyle = 0;
+    LONG_PTR nativeSavedWindowExStyle = 0;
+#ifdef _WIN32
+    NativeWindowsHdrState nativeHdrState{};
+#endif
+    uint64_t hdrDisplayRevision = 0;
+    uint64_t hdrTopologyGeneration = 0;
+    bool hdrTargetPending=false;
+    std::exception_ptr windowMessageError{};
+    std::array<double, 3> nativeLastClickTime{-1000,-1000,-1000};
+    std::array<double, 3> nativeLastClickX{};
+    std::array<double, 3> nativeLastClickY{};
+    double nativeWheelRemainder = 0;
+    bool nativeTouchOwnsCursor = false;
+    bool nativeMouseMotionPending = false;
+#ifdef _WIN32
+#endif
+    static unsigned int randSeed{};
+    std::string fullCompanyName{};
+    std::string prodName{};
+    SexyString title{};
+    std::string regKey{};
+    std::string changeDirTo{};
+    static double relaxUpdateBacklogCount{};
+    int preferredX{};
+    int preferredY{};
+    int width{};
+    int height{};
+    int fullscreenBits{};
+    float musicVolume{};
+    double sfxVolume{};
+    float demoMusicVolume{};
+    double demoSfxVolume{};
+    bool noSoundNeeded{};
+    bool cmdLineParsed{};
+    bool allowExtendedChars{};
+    static HANDLE mutex{};
+    bool onlyAllowOneCopyToRun{};
+    UINT notifyGameMessage{};
+    bool betaValidate{};
+    WidgetManager* widgetManager{};
+    DialogMap dialogMap{};
+    DialogList dialogList{};
+    NativeThreadId primaryThreadId{};
+    std::thread loadingThread{};
+    bool sehOccurred{};
+    std::atomic<bool> shuttingDown{};
+    bool exitToTop{};
+    bool isWindowed{};
+    bool isPhysWindowed{};
+    bool forceFullscreen{};
+    bool forceWindowed{};
+    bool initialized{};
+    static DWORD timeLoaded{};
+    NativeWindowHandle window{};
+    NativeWindowHandle hiddenWindow{};
+    bool useExternalHWND{};
+    NativeWindowHandle externalHWND{};
+    bool isScreenSaver{};
+    bool allowMonitorPowersave{};
+#ifdef _WIN32
+    WindowsMessageList deferredMessages{};
+#elif defined(__APPLE__)
+    std::deque<MacWindowEvent> deferredMessages{};
+#else
+    std::deque<NativeWindowEvent> deferredMessages{};
+#endif
+    bool noDefer{};
+    bool tabletPC{};
+    DDInterface* ddInterface{};
+    static bool alphaDisabled{};
+    MusicInterface* musicInterface{};
+    bool readFromRegistry{};
+    std::string productVersion{};
+    static Image* cursorImages[NUM_CURSORS]{};
+    HCURSOR overrideCursor{};
+    DWORD lastTimerTime{};
+    DWORD lastBigDelayTime{};
+    static int muteCount{};
+    static int autoMuteCount{};
+    static bool demoMute{};
+    bool muteOnLostFocus{};
+    static GpuImageSet gpuImageSet{};
+    SharedImageMap sharedImageMap{};
+    std::atomic<bool> cleanupSharedImages{};
+    int nonDrawCount{};
+    int frameTime{};
+    FrameTiming frameTiming{};
+    bool autoDetectFrameRate = true;
+    bool unlockAllLevels = false;
+    bool landscapeUI = false;
+    bool landscapeUIActive = false;
+    static bool isDrawing{};
+    static bool redrawInProgress{};
+    static bool lastDrawWasEmpty{};
+    bool hasPendingDraw{};
+    unsigned long long pendingUpdatesAccNs{};
+    unsigned long long updateFTimeAccNs{};
+    unsigned long long framePacingPhaseNs = 0;
+    unsigned long long simulationPhaseNs = 0;
+    FrameDeadline::TimePoint lastTimeCheck{};
+    DWORD lastTime{};
+    DWORD lastUserInputTick{};
+    std::uint32_t drawCount{};
+    std::uint32_t updateCount{};
+    std::int64_t applicationTimeNs = 0;
+    int updateAppState{};
+    static int updateAppDepth{};
+    double updateMultiplier{};
+    bool paused{};
+    std::uint32_t fastForwardToUpdateNum{};
+    bool fastForwardToMarker{};
+    bool fastForwardStep{};
+    static DWORD lastDrawTick{};
+    static DWORD nextDrawTick{};
+    static int stepMode{};
+    int cursorNum{};
+    SoundManager* soundManager{};
+    static WidgetSafeDeleteList safeDeleteList{};
+    bool mouseIn{};
+    static bool running{};
+    bool active{};
+    bool minimized{};
+    bool physMinimized{};
+    bool isDisabled{};
+    bool hasFocus{};
+    bool showFPS{};
+    static int showFPSMode{};
+    bool autoStartLoadingThread{};
+    std::atomic<bool> loadingThreadStarted{};
+    std::atomic<bool> loadingThreadCompleted{};
+    bool loaded{};
+    bool yieldMainThread{};
+    std::atomic<bool> loadingFailed{};
+    bool sysCursor{};
+    bool customCursorsEnabled{};
+    static bool customCursorDirty{};
+    bool isWideWindow{};
+    std::atomic<int> numLoadingThreadTasks{};
+    std::atomic<int> completedLoadingThreadTasks{};
+    bool recordingDemoBuffer{};
+    bool playingDemoBuffer{};
+    bool manualShutdown{};
+    static std::string demoPrefix{};
+    static std::string demoFileName{};
+    Buffer demoBuffer{};
+    std::uint32_t demoLength{};
+    int lastDemoMouseX{};
+    int lastDemoMouseY{};
+    std::uint32_t lastDemoUpdateCnt{};
+    bool demoNeedsCommand{};
+    bool demoIsShortCmd{};
+    int demoCmdNum{};
+    static std::uint32_t demoCmdOrder{};
+    static bool demoLoadingComplete{};
+    static HandleToIntMap handleToIntMap{};
+    static int curHandleNum{};
+    DemoMarkerList demoMarkerList{};
+    bool debugKeysEnabled{};
+    bool ctrlDown{};
+    bool altDown{};
+    bool altEnterDown{};
+    bool switchingScreenMode{};
+    static bool cursorClipActive{};
+    static RECT cursorClipRect{};
+    static int syncRefreshRate{};
+    static bool vSyncUpdates{};
+    static bool vSyncBroken{};
+    static int vSyncBrokenCount{};
+    static DWORD vSyncBrokenTestStartTick{};
+    static DWORD vSyncBrokenTestUpdates{};
+    static bool waitForVSync{};
+    Rect screenBounds{};
+    static bool hdrRequested = false;
+    bool scaleHDREnabled = false;
+    float scaleHDRPaperWhite = 80.0f;
+    float scaleHDRMaxNits = 1000.0f;
+    float scaleHDRReinhardPaperNits = 0.0f;
+    float scaleHDRStrength = 1.0f;
+    ResourceManager* resourceManager{};
+    static std::exception_ptr loadingThreadError{};
+    static unsigned pendingImageDiagnostics = 0;
+    static bool imageDiagnosticsActive = false;
+}
+
 
 namespace Sexy
 {
@@ -284,6 +505,11 @@ GetLastInputInfoFunc gGetLastInputInfoFunc = NULL;
 }  // namespace
 #endif
 static bool gScreenSaverActive = false;
+static PerfTimer gFPSTimer;
+static int gFrameCount;
+static bool gForceDisplay = false;
+static int gFPSDisplay;
+
 
 #ifndef SPI_GETSCREENSAVERRUNNING
 #define SPI_GETSCREENSAVERRUNNING 114
@@ -322,9 +548,69 @@ void* GetSHGetFolderPath(const char* theDLL, HMODULE* theMod)
 
 //////////////////////////////////////////////////////////////////////////
 
-SexyAppBase::SexyAppBase()
+void App::Initialize()
 {
-	gSexyAppBase = this;
+    if (sessionOpen)
+        throw std::logic_error("Application session already initialized");
+
+    sessionOpen = true;
+    closeRequested = false;
+    gScreenSaverActive = false;
+    gForceDisplay = false;
+    gFrameCount = 0;
+    gFPSDisplay = 0;
+    lastTime = 0;
+    lastBigDelayTime = 0;
+    randSeed = 0;
+    regKey.clear();
+    demoBuffer.Clear();
+
+    // A new run in the same process starts with fresh native and timing state.
+#ifndef _WIN32
+    instanceLockFd = -1;
+#endif
+    resolution = {};
+    nativeCursors = {};
+    nativeCursorIndex = -1;
+    nativeAppliedCursor = nullptr;
+    nativeResizePending = false;
+    nativeMonitorGeneration = 0;
+    nativeTopologyPending = false;
+    nativeWindowReady = false;
+    nativeWindowShown = false;
+    windowClientWidth = 0;
+    windowClientHeight = 0;
+    nativeFullscreen = false;
+    nativeSavedWindowRect = {};
+    nativeSavedWindowStyle = 0;
+    nativeSavedWindowExStyle = 0;
+    hdrDisplayRevision = 0;
+    hdrTopologyGeneration = 0;
+    hdrTargetPending = false;
+    nativeLastClickTime.fill(-1000);
+    nativeLastClickX = {};
+    nativeLastClickY = {};
+    nativeWheelRemainder = 0;
+    nativeTouchOwnsCursor = false;
+    nativeMouseMotionPending = false;
+    autoDetectFrameRate = true;
+    unlockAllLevels = false;
+    landscapeUI = false;
+    landscapeUIActive = false;
+    frameTiming = {};
+    simulationPhaseNs = framePacingPhaseNs = 0;
+    applicationTimeNs = 0;
+    demoIsShortCmd = false;
+    hdrRequested = false;
+    scaleHDREnabled = false;
+    scaleHDRPaperWhite = 80.0f;
+    scaleHDRMaxNits = 1000.0f;
+    scaleHDRReinhardPaperNits = 0.0f;
+    scaleHDRStrength = 1.0f;
+    pendingImageDiagnostics = 0;
+    imageDiagnosticsActive = false;
+    screenBounds = {};
+
 
 #ifdef _WIN32
 	gVersionDLL = LoadLibraryA("version.dll");
@@ -334,328 +620,301 @@ SexyAppBase::SexyAppBase()
 
 	//ImageLib::InitJPEG2000();
 
-	mMutex = NULL;
-	mNotifyGameMessage = 0;
+	App::mutex = NULL;
+	App::notifyGameMessage = 0;
 
 #ifdef _DEBUG
-	mOnlyAllowOneCopyToRun = false;
+	App::onlyAllowOneCopyToRun = false;
 #else
-	mOnlyAllowOneCopyToRun = true;
+	App::onlyAllowOneCopyToRun = true;
 #endif
 
 	// Extract product version
 #ifdef _WIN32
 	char aPath[_MAX_PATH];
 	GetModuleFileNameA(NULL, aPath, 256);
-	mProductVersion = GetProductVersion(aPath);	
-	mChangeDirTo = GetFileDir(aPath);
+	App::productVersion = App::GetProductVersion(aPath);
+	App::changeDirTo = GetFileDir(aPath);
 #else
-	mProductVersion = "1.0.0";
-	mChangeDirTo = GetExecutableDirectory();
+	App::productVersion = "1.0.0";
+	App::changeDirTo = GetExecutableDirectory();
 #endif
 
-	mNoDefer = false;	
-	mFullScreenPageFlip = true; // should we page flip in fullscreen?
-	mTimeLoaded = RuntimeTick();
-	mSEHOccured = false;
-	mProdName = "Product";
-	mTitle = ("SexyApp");
-	mShutdown = false;
-	mExitToTop = false;
-	mWidth = 640;
-	mHeight = 480;
-	mFullscreenBits = 16;
-	mIsWindowed = true;
-	mIsPhysWindowed = true;
-	mPreferredX = -1;
-	mPreferredY = -1;
-	mIsScreenSaver = false;
-	mAllowMonitorPowersave = true;
-	mHWnd = NULL;
-	mDDInterface = NULL;	
-	mMusicInterface = NULL;
-	mInvisHWnd = NULL;
-	mUseExternalHWND = false;
-	mExternalHWND = NULL;
-	mFrameTime = 10;
-	mNonDrawCount = 0;
-	mDrawCount = 0;
-	mUpdateCount = 0;	
-	mUpdateAppState = 0;
-	mUpdateAppDepth = 0;
-	mPendingUpdatesAccNs = 0;
-	mUpdateFTimeAccNs = 0;
-	mHasPendingDraw = true;
-	mIsDrawing = false;
-	mRedrawInProgress = false;
-	mLastDrawWasEmpty = false;	
+	App::noDefer = false;
+	App::timeLoaded = RuntimeTick();
+	App::sehOccurred = false;
+	App::prodName = "Product";
+	App::title = ("SexyApp");
+	App::shuttingDown = false;
+	App::exitToTop = false;
+	App::width = 640;
+	App::height = 480;
+	App::fullscreenBits = 16;
+	App::isWindowed = true;
+	App::isPhysWindowed = true;
+	App::preferredX = -1;
+	App::preferredY = -1;
+	App::isScreenSaver = false;
+	App::allowMonitorPowersave = true;
+	App::window = NULL;
+	App::ddInterface = NULL;
+	App::musicInterface = NULL;
+	App::hiddenWindow = NULL;
+	App::useExternalHWND = false;
+	App::externalHWND = NULL;
+	App::frameTime = 10;
+	App::nonDrawCount = 0;
+	App::drawCount = 0;
+	App::updateCount = 0;
+	App::updateAppState = 0;
+	App::updateAppDepth = 0;
+	App::pendingUpdatesAccNs = 0;
+	App::updateFTimeAccNs = 0;
+	App::hasPendingDraw = true;
+	App::isDrawing = false;
+	App::redrawInProgress = false;
+	App::lastDrawWasEmpty = false;
 
-	mLastTimeCheck = {};
-	mUpdateMultiplier = 1;
-	mPaused = false;
-	mFastForwardToUpdateNum = 0;
-	mFastForwardToMarker = false;
-	mFastForwardStep = false;
-	mSoundManager = NULL;
-	mCursorNum = CURSOR_POINTER;		
-	mMouseIn = false;
-	mRunning = false;
-	mActive = true;
-	mProcessInTimer = false;
-	mMinimized = false;	
-	mPhysMinimized = false;
-	mIsDisabled = false;
-	mLoaded = false;	
-	mYieldMainThread = false; 
-	mLoadingFailed = false;
-	mLoadingThreadStarted = false;
-	mAutoStartLoadingThread = true;
-	mLoadingThreadCompleted = false;
-	mNumLoadingThreadTasks = 0;
-	mCompletedLoadingThreadTasks = 0;	
-	mLastDrawTick = SexyGetTickCount();
+	App::lastTimeCheck = {};
+	App::updateMultiplier = 1;
+	App::paused = false;
+	App::fastForwardToUpdateNum = 0;
+	App::fastForwardToMarker = false;
+	App::fastForwardStep = false;
+	App::soundManager = NULL;
+	App::cursorNum = CURSOR_POINTER;
+	App::mouseIn = false;
+	App::running = false;
+	App::active = true;
+	App::minimized = false;
+	App::physMinimized = false;
+	App::isDisabled = false;
+	App::loaded = false;
+	App::yieldMainThread = false;
+	App::loadingFailed = false;
+	App::loadingThreadStarted = false;
+	App::autoStartLoadingThread = true;
+	App::loadingThreadCompleted = false;
+	App::numLoadingThreadTasks = 0;
+	App::completedLoadingThreadTasks = 0;
+	App::lastDrawTick = SexyGetTickCount();
 	// These clocks are read by the first pre-Start frame.  Leaving them
 	// uninitialized lets the screen-saver probe suppress the title screen
-	// before Start() has a chance to establish the real input epoch.
-	mLastUserInputTick = mLastDrawTick;
-	mLastTimerTime = mLastDrawTick;
-	mNextDrawTick = SexyGetTickCount();
-	mSysCursor = true;	
-	mForceFullscreen = false;
-	mForceWindowed = false;
-	mHasFocus = true;			
-	mCustomCursorsEnabled = false;	
-	mCustomCursorDirty = false;
-	mOverrideCursor = NULL;
-	mInitialized = false;	
-	mLastShutdownWasGraceful = true;	
-	mReadFromRegistry = false;	
-	mCmdLineParsed = false;
-	mSkipSignatureChecks = false;	
-	mCtrlDown = false;
-	mAltDown = false;
-	mAltEnterDown = false;
-	mSwitchingScreenMode = false;
-	mCursorClipActive = false;
-	mCursorClipRect = {};
-	mStepMode = 0;
-	mCleanupSharedImages = false;
-	mStandardWordWrap = true;
-	mbAllowExtendedChars = true;
-	mEnableMaximizeButton = false;
-	mMusicVolume = 0.85f;
-	mSfxVolume = 0.85;
-	mDemoMusicVolume = mDemoSfxVolume = 0.0;
-	mMuteCount = 0;	
-	mAutoMuteCount = 0;
-	mDemoMute = false;
-	mMuteOnLostFocus = true;
-	mCurHandleNum = 0;
-	mShowFPS = false;
-	mShowFPSMode = FPS_ShowFPS;
-	mAlphaDisabled = false;	
-	mDebugKeysEnabled = false;
-	mOldWndProc = 0;
-	mNoSoundNeeded = false;
+	// before App::Start() has a chance to establish the real input epoch.
+	App::lastUserInputTick = App::lastDrawTick;
+	App::lastTimerTime = App::lastDrawTick;
+	App::nextDrawTick = SexyGetTickCount();
+	App::sysCursor = true;
+	App::forceFullscreen = false;
+	App::forceWindowed = false;
+	App::hasFocus = true;
+	App::customCursorsEnabled = false;
+	App::customCursorDirty = false;
+	App::overrideCursor = NULL;
+	App::initialized = false;
+	App::readFromRegistry = false;
+	App::cmdLineParsed = false;
+	App::ctrlDown = false;
+	App::altDown = false;
+	App::altEnterDown = false;
+	App::switchingScreenMode = false;
+	App::cursorClipActive = false;
+	App::cursorClipRect = {};
+	App::stepMode = 0;
+	App::cleanupSharedImages = false;
+	App::allowExtendedChars = true;
+	App::musicVolume = 0.85f;
+	App::sfxVolume = 0.85;
+	App::demoMusicVolume = App::demoSfxVolume = 0.0;
+	App::muteCount = 0;
+	App::autoMuteCount = 0;
+	App::demoMute = false;
+	App::muteOnLostFocus = true;
+	App::curHandleNum = 0;
+	App::showFPS = false;
+	App::showFPSMode = FPS_ShowFPS;
+	App::alphaDisabled = false;
+	App::debugKeysEnabled = false;
+	App::noSoundNeeded = false;
 
-	mSyncRefreshRate = 100;
-	mVSyncUpdates = false;
-	mVSyncBroken = false;
-	mVSyncBrokenCount = 0;
-	mVSyncBrokenTestStartTick = 0;
-	mVSyncBrokenTestUpdates = 0;
-	mWaitForVSync = false;
-	mSoftVSyncWait = true;
-	mTest3D = false;
-	mMinVidMemory3D = 6;
-	mRecommendedVidMemory3D = 14;
-	mRelaxUpdateBacklogCount = 0;
-	mWidescreenAware = false;
-	mEnableWindowAspect = false;
-	mWindowAspect.Set(4, 3);
-	mIsWideWindow = false;
+	App::syncRefreshRate = 100;
+	App::vSyncUpdates = false;
+	App::vSyncBroken = false;
+	App::vSyncBrokenCount = 0;
+	App::vSyncBrokenTestStartTick = 0;
+	App::vSyncBrokenTestUpdates = 0;
+	App::waitForVSync = false;
+	App::relaxUpdateBacklogCount = 0;
+	App::isWideWindow = false;
 
-	int i;
+	std::fill_n(App::cursorImages, NUM_CURSORS, nullptr);
 
-	for (i = 0; i < NUM_CURSORS; i++)
-		mCursorImages[i] = NULL;	
+	App::demoPrefix = "popcap";
+	App::betaValidate = false;
+	App::demoFileName = App::demoPrefix + ".dmo";
+	App::playingDemoBuffer = false;
+	App::manualShutdown = false;
+	App::recordingDemoBuffer = false;
+	App::lastDemoMouseX = 0;
+	App::lastDemoMouseY = 0;
+	App::lastDemoUpdateCnt = 0;
+	App::demoNeedsCommand = true;
+	App::demoLoadingComplete = false;
+	App::demoLength = 0;
+	App::demoCmdNum = 0;
+	App::demoCmdOrder = static_cast<std::uint32_t>(-1); // Means we haven't processed any demo commands yet
 
-	for (i = 0; i < 256; i++)
-		mAdd8BitMaxTable[i] = i;
+	App::widgetManager = new WidgetManager();
+	App::resourceManager = new ResourceManager();
 
-	for (i = 256; i < 512; i++)
-		mAdd8BitMaxTable[i] = 255;
-	
-	// Set default strings.  Init could read in overrides from partner.xml
-
-	mDemoPrefix = "popcap";
-	mCompanyName = "PopCap";
-	mBetaValidate = false;
-	mDemoFileName = mDemoPrefix + ".dmo";
-	mPlayingDemoBuffer = false;
-	mManualShutdown = false;
-	mRecordingDemoBuffer = false;
-	mLastDemoMouseX = 0;
-	mLastDemoMouseY = 0;
-	mLastDemoUpdateCnt = 0;
-	mDemoNeedsCommand = true;
-	mDemoLoadingComplete = false;
-	mDemoLength = 0;
-	mDemoCmdNum = 0;
-	mDemoCmdOrder = static_cast<std::uint32_t>(-1); // Means we haven't processed any demo commands yet
-	mDemoCmdBitPos = 0;
-
-	mWidgetManager = new WidgetManager(this);
-	mResourceManager = new ResourceManager(this);
-
-	mPrimaryThreadId = {};
+	App::primaryThreadId = {};
 
 #ifdef _WIN32
 	if (GetSystemMetrics(86)) // check for tablet pc
 	{
-		mTabletPC = true;
-		mFullScreenPageFlip = false; // so that tablet keyboard can show up
+		App::tabletPC = true;
 	}
 	else
-		mTabletPC = false;	
+		App::tabletPC = false;
 #else
-	mTabletPC = false;
+	App::tabletPC = false;
 #endif
-
-	gSEHCatcher.mApp = this;	
-	
-	//std::wifstream stringsFile(_wfopen(L".\\properties\\fstrings", L"rb"));
-	//
-	//if(!stringsFile)
-	//{
-	//	MessageBox(NULL, "file missing: 'install-folder\\properties\\fstrings' Please re-install", "FATAL ERROR", MB_OK);
-	//	DoExit(1);
-	//}
-	//std::getline(stringsFile, mString_HardwareAccelSwitchedOn);
-	//std::getline(stringsFile, mString_HardwareAccelConfirm);
-	//std::getline(stringsFile, mString_HardwareAccelNotWorking);
-	//std::getline(stringsFile, mString_SetColorDepth);
-	//std::getline(stringsFile, mString_FailedInitDirectDrawColon);
-	//std::getline(stringsFile, mString_UnableOpenProperties);
-	//std::getline(stringsFile, mString_SigCheckFailed);
-	//std::getline(stringsFile, mString_InvalidCommandLineParam);
-	//std::getline(stringsFile, mString_RequiresDirectX);
-	//std::getline(stringsFile, mString_YouNeedDirectX);
-	//std::getline(stringsFile, mString_FailedInitDirectDraw);
-	//std::getline(stringsFile, mString_FatalError);
-	//std::getline(stringsFile, mString_UnexpectedErrorOccured);
-	//std::getline(stringsFile, mString_PleaseHelpBy);
-	//std::getline(stringsFile, mString_FailedConnectPopcap);
-	//stringsFile.close();
 }
 
-SexyAppBase::~SexyAppBase()
+void App::Release()
 {
-	WriteDemoBuffer();
-	ReleaseCursorClip();
-	if (mLoadingThreadStarted && !mLoadingThreadCompleted)
-		mLoadingFailed = true;
-	WaitForLoadingThread();
-	Shutdown();
+    if (!sessionOpen)
+        return;
 
-	DialogMap::iterator aDialogItr = mDialogMap.begin();
-	while (aDialogItr != mDialogMap.end())
+	App::WriteDemoBuffer();
+	App::ReleaseCursorClip();
+	if (App::loadingThreadStarted && !App::loadingThreadCompleted)
+		App::loadingFailed = true;
+	App::WaitForLoadingThread();
+	App::Shutdown();
+    App::ProcessSafeDeleteList();
+
+	DialogMap::iterator aDialogItr = App::dialogMap.begin();
+	while (aDialogItr != App::dialogMap.end())
 	{
-		mWidgetManager->RemoveWidget(aDialogItr->second);
+		App::widgetManager->RemoveWidget(aDialogItr->second);
 		delete aDialogItr->second;
 		++aDialogItr;
 	}
-	mDialogMap.clear();
-	mDialogList.clear();
+	App::dialogMap.clear();
+	App::dialogList.clear();
 	
 #ifdef _WIN32
-	if (mInvisHWnd != NULL)
+	if (App::hiddenWindow != NULL)
 	{
-		HWND aWindow = mInvisHWnd;
-		mInvisHWnd = NULL;
-		SetWindowLongPtr(aWindow, GWLP_USERDATA, 0);
+		HWND aWindow = App::hiddenWindow;
+		App::hiddenWindow = NULL;
 		DestroyWindow(aWindow);
 	}	
 #endif
 	
-	delete mWidgetManager;	
-	delete mResourceManager;
+	delete App::widgetManager;
+	App::widgetManager = nullptr;
+	delete App::resourceManager;
+	App::resourceManager = nullptr;
 	delete gFPSImage;
 	gFPSImage = NULL;
 	delete gDemoTimeLeftImage;
 	gDemoTimeLeftImage = nullptr;
 	
-	SharedImageMap::iterator aSharedImageItr = mSharedImageMap.begin();
-	while (aSharedImageItr != mSharedImageMap.end())
+	SharedImageMap::iterator aSharedImageItr = App::sharedImageMap.begin();
+	while (aSharedImageItr != App::sharedImageMap.end())
 	{
 		SharedImage* aSharedImage = &aSharedImageItr->second;
 		DBG_ASSERTE(aSharedImage->mRefCount == 0);		
 		delete (aSharedImage->mImage);
-		mSharedImageMap.erase(aSharedImageItr++);		
+		App::sharedImageMap.erase(aSharedImageItr++);
 	}
 	
-	delete mDDInterface;
-	delete mMusicInterface;
-	delete mSoundManager;			
+	delete App::ddInterface;
+	App::ddInterface = nullptr;
+	delete App::musicInterface;
+	App::musicInterface = nullptr;
+	delete App::soundManager;
+	App::soundManager = nullptr;
 
-	DestroyGameWindow();
+	App::DestroyGameWindow();
 
-	gSexyAppBase = NULL;
-
-	WriteDemoBuffer();
+    sessionOpen = false;
+    initialized = false;
+    active = false;
+    hasFocus = false;
+    applicationTimeNs = 0;
+    windowMessageError = {};
+    loadingThreadError = {};
+    deferredMessages.clear();
+    safeDeleteList.clear();
+    gpuImageSet.clear();
+    handleToIntMap.clear();
+    demoMarkerList.clear();
+    demoBuffer.Clear();
 
 #ifdef _WIN32
-	if (mMutex != NULL)
-		::CloseHandle(mMutex);	
+	if (App::mutex)
+		::CloseHandle(App::mutex);
+    App::mutex = nullptr;
 
-	FreeLibrary(gDSoundDLL);
-	FreeLibrary(gVersionDLL);
+	if (gDSoundDLL) FreeLibrary(gDSoundDLL);
+	if (gVersionDLL) FreeLibrary(gVersionDLL);
+	gDSoundDLL = nullptr;
+	gVersionDLL = nullptr;
 #else
-	if (mInstanceLockFd >= 0) close(mInstanceLockFd);
+	if (App::instanceLockFd >= 0) close(App::instanceLockFd);
+    App::instanceLockFd = -1;
 #endif
 }
 
-void SexyAppBase::ClearUpdateBacklog(bool relaxForASecond)
+void App::DrainWindowMessages()
 {
-	mLastTimeCheck = std::chrono::time_point_cast<std::chrono::nanoseconds>(
+    App::ProcessDeferredMessages(false);
+}
+
+void App::ClearUpdateBacklog(bool relaxForASecond)
+{
+	App::lastTimeCheck = std::chrono::time_point_cast<std::chrono::nanoseconds>(
 		FrameDeadline::Clock::now());
-	mUpdateFTimeAccNs = 0;
-    mPendingUpdatesAccNs = 0;
-    mFramePacingPhaseNs = mSimulationPhaseNs = 0;
+	App::updateFTimeAccNs = 0;
+    App::pendingUpdatesAccNs = 0;
+    App::framePacingPhaseNs = App::simulationPhaseNs = 0;
 
 	if (relaxForASecond)
-		mRelaxUpdateBacklogCount = 1000;
+		App::relaxUpdateBacklogCount = 1000;
 }
 
-bool SexyAppBase::AppCanRestore()
+bool App::AppCanRestore()
 {
-	return !mIsDisabled;
+	return !App::isDisabled;
 }
 
-bool SexyAppBase::ReadDemoBuffer(std::string &theError)
+bool App::ReadDemoBuffer(std::string &theError)
 {
     DemoTools::DemoContainer parsed;
-    if (!DemoTools::ReadDemoContainer(mDemoFileName, mProductVersion, parsed, theError))
+    if (!DemoTools::ReadDemoContainer(App::demoFileName, App::productVersion, parsed, theError))
         return false;
 
     // Commit only a complete v1/v2 container. Buffer owns the allocation directly;
     // no intermediate marker/command buffer and no appending to a prior session.
-    mDemoBuffer.mData.swap(parsed.commands);
-    mDemoBuffer.mDataBitSize = static_cast<int>(mDemoBuffer.mData.size() * 8);
-    mDemoBuffer.mReadBitPos = 0;
-    mDemoBuffer.mWriteBitPos = mDemoBuffer.mDataBitSize;
-    mDemoMarkerList.swap(parsed.markers);
-    mDemoLength = parsed.duration;
-    mRandSeed = parsed.seed;
-    SRand(mRandSeed);
+    App::demoBuffer.mData.swap(parsed.commands);
+    App::demoBuffer.mDataBitSize = static_cast<int>(App::demoBuffer.mData.size() * 8);
+    App::demoBuffer.mReadBitPos = 0;
+    App::demoBuffer.mWriteBitPos = App::demoBuffer.mDataBitSize;
+    App::demoMarkerList.swap(parsed.markers);
+    App::demoLength = parsed.duration;
+    App::randSeed = parsed.seed;
+    SRand(App::randSeed);
     return true;
 }
 
-void SexyAppBase::WriteDemoBuffer()
+void App::WriteDemoBuffer()
 {
-	if (mRecordingDemoBuffer)
+	if (App::recordingDemoBuffer)
 	{
-		FILE* aFP = fopen(mDemoFileName.c_str(), "w+b");
+		FILE* aFP = fopen(App::demoFileName.c_str(), "w+b");
 
 		if (aFP != NULL)
 		{
@@ -665,15 +924,15 @@ void SexyAppBase::WriteDemoBuffer()
 			unsigned int aVersion = DEMO_VERSION;
 			fwrite(&aVersion, 4, 1, aFP);
 			
-			fwrite(&mRandSeed, 4, 1, aFP);
+			fwrite(&App::randSeed, 4, 1, aFP);
 
-			ushort aStrLen = mProductVersion.length();
+			ushort aStrLen = App::productVersion.length();
 			fwrite(&aStrLen, 2, 1, aFP);		
-			fwrite(mProductVersion.c_str(), 1, mProductVersion.length(), aFP);
+			fwrite(App::productVersion.c_str(), 1, App::productVersion.length(), aFP);
 
 			Buffer aMarkerBuffer;
-			aMarkerBuffer.WriteLong(mDemoMarkerList.size());
-			for (DemoMarkerList::iterator aMarkerItr = mDemoMarkerList.begin(); aMarkerItr != mDemoMarkerList.end(); ++aMarkerItr)
+			aMarkerBuffer.WriteLong(App::demoMarkerList.size());
+			for (DemoMarkerList::iterator aMarkerItr = App::demoMarkerList.begin(); aMarkerItr != App::demoMarkerList.end(); ++aMarkerItr)
 			{
 				aMarkerBuffer.WriteString(aMarkerItr->first);
 				aMarkerBuffer.WriteLong(static_cast<std::int32_t>(aMarkerItr->second));
@@ -682,178 +941,170 @@ void SexyAppBase::WriteDemoBuffer()
 			fwrite(&aMarkerBufferSize, 4, 1, aFP);
 			fwrite(aMarkerBuffer.GetDataPtr(), aMarkerBufferSize, 1, aFP);
 
-			const std::uint32_t aDemoLength = mUpdateCount;
+			const std::uint32_t aDemoLength = App::updateCount;
 			fwrite(&aDemoLength, 4, 1, aFP);
 
-			fwrite(mDemoBuffer.GetDataPtr(), 1, mDemoBuffer.GetDataLen(), aFP);
+			fwrite(App::demoBuffer.GetDataPtr(), 1, App::demoBuffer.GetDataLen(), aFP);
 			fclose(aFP);
 		}
-		mRecordingDemoBuffer = false;  // 幂等：Win32 清理分支与析构路径各调一次也只写一盘
+		App::recordingDemoBuffer = false;  // 幂等：Win32 清理分支与析构路径各调一次也只写一盘
 	}
 }
 
-// demo 落盘的 atexit 钩子：~SexyAppBase 不保证执行（app 对象可泄漏或走快速退出，
-// 点窗口叉即如此），而 atexit 已被 perf 日志验证可靠。对象若已析构，其
-// WriteDemoBuffer 因 mRecordingDemoBuffer=false 幂等空转，双保险无害。
-namespace
+// A fast native exit can bypass the normal shutdown path.
+void App::ArmDemoFlushAtExit()
 {
-	SexyAppBase* gDemoFlushTarget = nullptr;
-	void DemoFlushAtExit()
-	{
-		if (gDemoFlushTarget != nullptr)
-			gDemoFlushTarget->WriteDemoBuffer();
-	}
-}
-void SexyAppBase::ArmDemoFlushAtExit()
-{
-	gDemoFlushTarget = this;
-	std::atexit(DemoFlushAtExit);
+    static const int registered = std::atexit([] {
+        if (App::sessionOpen)
+            App::WriteDemoBuffer();
+    });
+    (void)registered;
 }
 
-void SexyAppBase::DemoSyncBuffer(Buffer* theBuffer)
+void App::DemoSyncBuffer(Buffer* theBuffer)
 {
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return;
 
-		RequireDemoCommand(DEMO_SYNC);
+		App::RequireDemoCommand(DEMO_SYNC);
 
-		unsigned int aLen = mDemoBuffer.ReadLong();
+		unsigned int aLen = App::demoBuffer.ReadLong();
 		
 		theBuffer->Clear();
 		for (int i = 0; i < (int) aLen; i++)
-			theBuffer->WriteByte(mDemoBuffer.ReadByte());		
+			theBuffer->WriteByte(App::demoBuffer.ReadByte());
 	}
-	else if (mRecordingDemoBuffer)
+	else if (App::recordingDemoBuffer)
 	{
-		WriteDemoTimingBlock();
-		mDemoBuffer.WriteNumBits(0, 1);
-		mDemoBuffer.WriteNumBits(DEMO_SYNC, 5);		
-		mDemoBuffer.WriteLong(theBuffer->GetDataLen());
-		mDemoBuffer.WriteBytes((uchar*) theBuffer->GetDataPtr(), theBuffer->GetDataLen());
+		App::WriteDemoTimingBlock();
+		App::demoBuffer.WriteNumBits(0, 1);
+		App::demoBuffer.WriteNumBits(DEMO_SYNC, 5);
+		App::demoBuffer.WriteLong(theBuffer->GetDataLen());
+		App::demoBuffer.WriteBytes((uchar*) theBuffer->GetDataPtr(), theBuffer->GetDataLen());
 	}
 }
 
-void SexyAppBase::DemoSyncString(std::string* theString)
+void App::DemoSyncString(std::string* theString)
 {
 	Buffer aBuffer;
 	aBuffer.WriteString(*theString);
-	DemoSyncBuffer(&aBuffer);
+	App::DemoSyncBuffer(&aBuffer);
 	*theString = aBuffer.ReadString();
 }
 
-void SexyAppBase::DemoSyncInt(int* theInt)
+void App::DemoSyncInt(int* theInt)
 {
 	Buffer aBuffer;
 	aBuffer.WriteLong(*theInt);
-	DemoSyncBuffer(&aBuffer);
+	App::DemoSyncBuffer(&aBuffer);
 	*theInt = aBuffer.ReadLong();
 }
 
-void SexyAppBase::DemoSyncBool(bool* theBool)
+void App::DemoSyncBool(bool* theBool)
 {
 	Buffer aBuffer;
 	aBuffer.WriteBoolean(*theBool);
-	DemoSyncBuffer(&aBuffer);
+	App::DemoSyncBuffer(&aBuffer);
 	*theBool = aBuffer.ReadBoolean();
 }
 
-void SexyAppBase::DemoAssertStringEqual(const std::string& theString)
+void App::DemoAssertStringEqual(const std::string& theString)
 {
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return;
 
-		RequireDemoCommand(DEMO_ASSERT_STRING_EQUAL);
+		App::RequireDemoCommand(DEMO_ASSERT_STRING_EQUAL);
 
-		std::string aString = mDemoBuffer.ReadString();
+		std::string aString = App::demoBuffer.ReadString();
 		DBG_ASSERTE(aString == theString);
 	}
-	else if (mRecordingDemoBuffer)
+	else if (App::recordingDemoBuffer)
 	{
-		WriteDemoTimingBlock();
-		mDemoBuffer.WriteNumBits(0, 1);
-		mDemoBuffer.WriteNumBits(DEMO_ASSERT_STRING_EQUAL, 5);				
-		mDemoBuffer.WriteString(theString);
+		App::WriteDemoTimingBlock();
+		App::demoBuffer.WriteNumBits(0, 1);
+		App::demoBuffer.WriteNumBits(DEMO_ASSERT_STRING_EQUAL, 5);
+		App::demoBuffer.WriteString(theString);
 	}
 }
 
-void SexyAppBase::DemoAddMarker(const std::string& theString)
+void App::DemoAddMarker(const std::string& theString)
 {
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		mFastForwardToMarker = false;
+		App::fastForwardToMarker = false;
 	}
-	else if (mRecordingDemoBuffer)
+	else if (App::recordingDemoBuffer)
 	{
-		mDemoMarkerList.push_back(DemoMarker(theString,mUpdateCount));
+		App::demoMarkerList.push_back(DemoMarker(theString,App::updateCount));
 	}
 }
 
-void SexyAppBase::DemoRegisterHandle(HANDLE theHandle)
+void App::DemoRegisterHandle(HANDLE theHandle)
 {
-	if ((mRecordingDemoBuffer) || (mPlayingDemoBuffer))
+	if ((App::recordingDemoBuffer) || (App::playingDemoBuffer))
 	{
 		// Insert the handle into a map with an auto-incrementing number so
 		//  we can match up the auto-incrementing numbers with the handle
 		//  later on, as handles may not be the same between executions
-		std::pair<HandleToIntMap::iterator, bool> aPair = mHandleToIntMap.insert(HandleToIntMap::value_type(theHandle, mCurHandleNum));
+		std::pair<HandleToIntMap::iterator, bool> aPair = App::handleToIntMap.insert(HandleToIntMap::value_type(theHandle, App::curHandleNum));
 		(void)aPair; // unused in Release mode
 		DBG_ASSERT(aPair.second);
-		mCurHandleNum++;
+		App::curHandleNum++;
 	}
 }
 
 #ifdef _WIN32
-void SexyAppBase::DemoWaitForHandle(HANDLE theHandle)
+void App::DemoWaitForHandle(HANDLE theHandle)
 {
 	WaitForSingleObject(theHandle, INFINITE);
 	
-	if ((mRecordingDemoBuffer) || (mPlayingDemoBuffer))
+	if ((App::recordingDemoBuffer) || (App::playingDemoBuffer))
 	{
 		// Remove the handle from our waiting map
-		HandleToIntMap::iterator anItr = mHandleToIntMap.find(theHandle);					
-		DBG_ASSERT(anItr != mHandleToIntMap.end());
-		mHandleToIntMap.erase(anItr);
+		HandleToIntMap::iterator anItr = App::handleToIntMap.find(theHandle);
+		DBG_ASSERT(anItr != App::handleToIntMap.end());
+		App::handleToIntMap.erase(anItr);
 	}
 }
 
-bool SexyAppBase::DemoCheckHandle(HANDLE theHandle)
+bool App::DemoCheckHandle(HANDLE theHandle)
 {
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{	
 		// We only need to try to get the result if we think we are waiting for one	
-		if (gSexyAppBase->PrepareDemoCommand(false))
+		if (App::PrepareDemoCommand(false))
 		{
-			if ((!gSexyAppBase->mDemoIsShortCmd) && (gSexyAppBase->mDemoCmdNum == DEMO_HANDLE_COMPLETE))
+			if ((!App::demoIsShortCmd) && (App::demoCmdNum == DEMO_HANDLE_COMPLETE))
 			{
 				// Find auto-incrementing handle num from handle
-				HandleToIntMap::iterator anItr = mHandleToIntMap.find(theHandle);					
-				DBG_ASSERT(anItr != mHandleToIntMap.end());
+				HandleToIntMap::iterator anItr = App::handleToIntMap.find(theHandle);
+				DBG_ASSERT(anItr != App::handleToIntMap.end());
 
-				int anOldBufferPos = gSexyAppBase->mDemoBuffer.mReadBitPos;
+				int anOldBufferPos = App::demoBuffer.mReadBitPos;
 
 				// Since we don't require a demo result entry to be here, we must verify
 				//  that this is referring to us
-				int aDemoHandleNum = gSexyAppBase->mDemoBuffer.ReadLong();
+				int aDemoHandleNum = App::demoBuffer.ReadLong();
 				
 				if (aDemoHandleNum == anItr->second)
 				{
 					// Alright, this was the handle we were waiting for!
-					gSexyAppBase->mDemoNeedsCommand = true;
+					App::demoNeedsCommand = true;
 
 					// Actually wait for our local buddy to complete
 					WaitForSingleObject(theHandle, INFINITE);
-					mHandleToIntMap.erase(anItr);
+					App::handleToIntMap.erase(anItr);
 
 					return true;
 				}
 				else
 				{
 					// Not us, go back
-					gSexyAppBase->mDemoBuffer.mReadBitPos = anOldBufferPos;
+					App::demoBuffer.mReadBitPos = anOldBufferPos;
 				}
 			}
 		}
@@ -864,18 +1115,18 @@ bool SexyAppBase::DemoCheckHandle(HANDLE theHandle)
 	{
 		if (WaitForSingleObject(theHandle, 0) == WAIT_OBJECT_0)
 		{
-			if (mRecordingDemoBuffer)
+			if (App::recordingDemoBuffer)
 			{
 				// Find auto-incrementing handle num from handle
-				HandleToIntMap::iterator anItr = mHandleToIntMap.find(theHandle);					
-				DBG_ASSERT(anItr != mHandleToIntMap.end());
+				HandleToIntMap::iterator anItr = App::handleToIntMap.find(theHandle);
+				DBG_ASSERT(anItr != App::handleToIntMap.end());
 
-				gSexyAppBase->WriteDemoTimingBlock();
-				gSexyAppBase->mDemoBuffer.WriteNumBits(0, 1);
-				gSexyAppBase->mDemoBuffer.WriteNumBits(DEMO_HANDLE_COMPLETE, 5);
-				gSexyAppBase->mDemoBuffer.WriteLong(anItr->second);
+				App::WriteDemoTimingBlock();
+				App::demoBuffer.WriteNumBits(0, 1);
+				App::demoBuffer.WriteNumBits(DEMO_HANDLE_COMPLETE, 5);
+				App::demoBuffer.WriteLong(anItr->second);
 
-				mHandleToIntMap.erase(anItr);
+				App::handleToIntMap.erase(anItr);
 			}
 
 			return true;
@@ -886,71 +1137,65 @@ bool SexyAppBase::DemoCheckHandle(HANDLE theHandle)
 }
 
 #else
-void SexyAppBase::DemoWaitForHandle(HANDLE)
+void App::DemoWaitForHandle(HANDLE)
 {
 	throw std::logic_error("Win32 demo wait handles are unavailable on Linux; loading uses std::thread");
 }
-bool SexyAppBase::DemoCheckHandle(HANDLE)
+bool App::DemoCheckHandle(HANDLE)
 {
 	throw std::logic_error("Win32 demo wait handles are unavailable on Linux; loading uses std::thread");
 }
 #endif
 
-void SexyAppBase::DemoAssertIntEqual(int theInt)
+void App::DemoAssertIntEqual(int theInt)
 {
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return;
 
-		RequireDemoCommand(DEMO_ASSERT_INT_EQUAL);
+		App::RequireDemoCommand(DEMO_ASSERT_INT_EQUAL);
 
-		int anInt = mDemoBuffer.ReadLong();
+		int anInt = App::demoBuffer.ReadLong();
 		(void)anInt; // unused in Release mode
 		DBG_ASSERTE(anInt == theInt);
 	}
-	else if (mRecordingDemoBuffer)
+	else if (App::recordingDemoBuffer)
 	{		
-		WriteDemoTimingBlock();
-		mDemoBuffer.WriteNumBits(0, 1);
-		mDemoBuffer.WriteNumBits(DEMO_ASSERT_INT_EQUAL, 5);				
-		mDemoBuffer.WriteLong(theInt);
+		App::WriteDemoTimingBlock();
+		App::demoBuffer.WriteNumBits(0, 1);
+		App::demoBuffer.WriteNumBits(DEMO_ASSERT_INT_EQUAL, 5);
+		App::demoBuffer.WriteLong(theInt);
 	}
 }
 
-Dialog* SexyAppBase::NewDialog(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode)
-{	
-	Dialog* aDialog = new Dialog(NULL, NULL, theDialogId, isModal, theDialogHeader,	theDialogLines, theDialogFooter, theButtonMode);		
-	return aDialog;
-}
-
-Dialog* SexyAppBase::DoDialog(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode)
+Dialog* App::OpenDialog(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode)
 {
-	KillDialog(theDialogId);
+	UI::KillDialog(theDialogId);
 
-	Dialog* aDialog = NewDialog(theDialogId, isModal, theDialogHeader, theDialogLines, theDialogFooter, theButtonMode);		
+	Dialog* aDialog = UI::NewDialog(theDialogId, isModal, theDialogHeader, theDialogLines, theDialogFooter, theButtonMode);
 
-	AddDialog(theDialogId, aDialog);
+	App::AddDialog(theDialogId, aDialog);
 
 	return aDialog;
 }
 
 
-Dialog*	SexyAppBase::GetDialog(int theDialogId)
+Dialog*	App::GetDialog(int theDialogId)
 {
-	DialogMap::iterator anItr = mDialogMap.find(theDialogId);
+	DialogMap::iterator anItr = App::dialogMap.find(theDialogId);
 
-	if (anItr != mDialogMap.end())	
+	if (anItr != App::dialogMap.end())
 		return anItr->second;
 
 	return NULL;
 }
 
-bool SexyAppBase::KillDialog(int theDialogId, bool removeWidget, bool deleteWidget)
+bool App::RemoveDialog(int theDialogId, bool removeWidget, bool deleteWidget)
 {
-	DialogMap::iterator anItr = mDialogMap.find(theDialogId);
+	DialogMap::iterator anItr = App::dialogMap.find(theDialogId);
 
-	if (anItr != mDialogMap.end())
+	if (anItr != App::dialogMap.end())
 	{
 		Dialog* aDialog = anItr->second;
 
@@ -959,23 +1204,23 @@ bool SexyAppBase::KillDialog(int theDialogId, bool removeWidget, bool deleteWidg
 		if (aDialog->mResult == 0x7FFFFFFF)
 			aDialog->mResult = 0;
 		
-		DialogList::iterator aListItr = std::find(mDialogList.begin(),mDialogList.end(),aDialog);
-		if (aListItr != mDialogList.end())
-			mDialogList.erase(aListItr);
+		DialogList::iterator aListItr = std::find(App::dialogList.begin(),App::dialogList.end(),aDialog);
+		if (aListItr != App::dialogList.end())
+			App::dialogList.erase(aListItr);
 		
-		mDialogMap.erase(anItr);
+		App::dialogMap.erase(anItr);
 
 		if (removeWidget || deleteWidget)
-		mWidgetManager->RemoveWidget(aDialog);
+		App::widgetManager->RemoveWidget(aDialog);
 
 		if (aDialog->mIsModal)
 		{			
-			ModalClose();
-			mWidgetManager->RemoveBaseModal(aDialog);
+			UI::ModalClose();
+			App::widgetManager->RemoveBaseModal(aDialog);
 		}				
 
 		if (deleteWidget)
-		SafeDeleteWidget(aDialog);
+		App::SafeDeleteWidget(aDialog);
 		
 		return true;
 	}
@@ -983,85 +1228,53 @@ bool SexyAppBase::KillDialog(int theDialogId, bool removeWidget, bool deleteWidg
 	return false;
 }
 
-bool SexyAppBase::KillDialog(int theDialogId)
+bool App::RemoveDialog(int theDialogId)
 {
-	return KillDialog(theDialogId,true,true);
+	return App::RemoveDialog(theDialogId,true,true);
 }
 
-bool SexyAppBase::KillDialog(Dialog* theDialog)
+bool App::RemoveDialog(Dialog* theDialog)
 {
 	// An earlier dialog can remain alive on its waiting caller's stack after
 	// another instance has reused the same id. Close the requested object only.
-	if (GetDialog(theDialog->mId) != theDialog)
+	if (App::GetDialog(theDialog->mId) != theDialog)
 		return false;
-	return KillDialog(theDialog->mId);
+	return UI::KillDialog(theDialog->mId);
 }
 
-int SexyAppBase::GetDialogCount()
+int App::GetDialogCount()
 {
-	return mDialogMap.size();
+	return App::dialogMap.size();
 }
 
-void SexyAppBase::AddDialog(int theDialogId, Dialog* theDialog)
+void App::AddDialog(int theDialogId, Dialog* theDialog)
 {
-	KillDialog(theDialogId);
+	UI::KillDialog(theDialogId);
 
 	if (theDialog->mWidth == 0)
 	{
 		// Set the dialog position ourselves
-		int aWidth = mWidth/2;
-		theDialog->Resize((mWidth - aWidth)/2, mHeight / 5, aWidth, theDialog->GetPreferredHeight(aWidth));
+		int aWidth = App::width/2;
+		theDialog->Resize((App::width - aWidth)/2, App::height / 5, aWidth, theDialog->GetPreferredHeight(aWidth));
 	}
 
-	mDialogMap.insert(DialogMap::value_type(theDialogId, theDialog));
-	mDialogList.push_back(theDialog);
+	App::dialogMap.insert(DialogMap::value_type(theDialogId, theDialog));
+	App::dialogList.push_back(theDialog);
 
-	mWidgetManager->AddWidget(theDialog);
+	App::widgetManager->AddWidget(theDialog);
 	if (theDialog->mIsModal)
 	{
-		mWidgetManager->AddBaseModal(theDialog);
-		ModalOpen();
+		App::widgetManager->AddBaseModal(theDialog);
+		UI::ModalOpen();
 	}
 }
 
-void SexyAppBase::AddDialog(Dialog* theDialog)
+void App::AddDialog(Dialog* theDialog)
 {
-	AddDialog(theDialog->mId, theDialog);
+	App::AddDialog(theDialog->mId, theDialog);
 }
 
-void SexyAppBase::ModalOpen()
-{
-}
-
-void SexyAppBase::ModalClose()
-{
-}
-
-void SexyAppBase::DialogButtonPress(int theDialogId, int theButtonId)
-{	
-	if (theButtonId == Dialog::ID_YES)
-		ButtonPress(2000 + theDialogId);
-	else if (theButtonId == Dialog::ID_NO)
-		ButtonPress(3000 + theDialogId);	
-}
-
-void SexyAppBase::DialogButtonDepress(int theDialogId, int theButtonId)
-{
-	if (theButtonId == Dialog::ID_YES)
-		ButtonDepress(2000 + theDialogId);
-	else if (theButtonId == Dialog::ID_NO)
-		ButtonDepress(3000 + theDialogId);
-}
-
-void SexyAppBase::GotFocus()
-{	
-}
-
-void SexyAppBase::LostFocus()
-{	
-}
-
-std::string SexyAppBase::GetProductVersion(const std::string& thePath)
+std::string App::GetProductVersion(const std::string& thePath)
 {	
 #ifdef _WIN32
 	// Dynamically Load Version.dll
@@ -1069,16 +1282,14 @@ std::string SexyAppBase::GetProductVersion(const std::string& thePath)
 	typedef BOOL (APIENTRY *GetFileVersionInfoFunc)(LPSTR lptstrFilename, DWORD dwHandle, DWORD dwLen, LPVOID lpData);
 	typedef BOOL (APIENTRY *VerQueryValueFunc)(const LPVOID pBlock, LPSTR lpSubBlock, LPVOID * lplpBuffer, PUINT puLen);
 
-	static GetFileVersionInfoSizeFunc aGetFileVersionInfoSizeFunc = NULL;
-	static GetFileVersionInfoFunc aGetFileVersionInfoFunc = NULL;
-	static VerQueryValueFunc aVerQueryValueFunc = NULL;
-
-	if (aGetFileVersionInfoSizeFunc==NULL)
-	{
-		aGetFileVersionInfoSizeFunc = (GetFileVersionInfoSizeFunc)GetProcAddress(gVersionDLL,"GetFileVersionInfoSizeA");
-		aGetFileVersionInfoFunc = (GetFileVersionInfoFunc)GetProcAddress(gVersionDLL,"GetFileVersionInfoA");
-		aVerQueryValueFunc = (VerQueryValueFunc)GetProcAddress(gVersionDLL,"VerQueryValueA");
-	}
+    const auto aGetFileVersionInfoSizeFunc = reinterpret_cast<GetFileVersionInfoSizeFunc>(
+        GetProcAddress(gVersionDLL, "GetFileVersionInfoSizeA"));
+    const auto aGetFileVersionInfoFunc = reinterpret_cast<GetFileVersionInfoFunc>(
+        GetProcAddress(gVersionDLL, "GetFileVersionInfoA"));
+    const auto aVerQueryValueFunc = reinterpret_cast<VerQueryValueFunc>(
+        GetProcAddress(gVersionDLL, "VerQueryValueA"));
+    if (!aGetFileVersionInfoSizeFunc || !aGetFileVersionInfoFunc || !aVerQueryValueFunc)
+        return {};
 
 	// Get Product Version
 	std::string aProductVersion;
@@ -1114,27 +1325,27 @@ std::string SexyAppBase::GetProductVersion(const std::string& thePath)
 #endif
 }
 
-void SexyAppBase::WaitForLoadingThread()
+void App::WaitForLoadingThread()
 {
-	// Destructors also join here; rethrow only at explicit main-thread barriers.
-	if (mLoadingThread.joinable())
-		mLoadingThread.join();
+	// Teardown also joins here. Rethrow only at an explicit main-thread barrier.
+	if (App::loadingThread.joinable())
+		App::loadingThread.join();
 }
 
-void SexyAppBase::SetCursorImage(int theCursorNum, Image* theImage)
+void App::SetCursorImage(int theCursorNum, Image* theImage)
 {
 	if ((theCursorNum >= 0) && (theCursorNum < NUM_CURSORS))
 	{
-		mCursorImages[theCursorNum] = theImage;
-		EnforceCursor();
+		App::cursorImages[theCursorNum] = theImage;
+		App::EnforceCursor();
 	}
 }
 
-void SexyAppBase::TakeScreenshot()
+void App::TakeScreenshot()
 {
-	if (!mDDInterface || !mDDInterface->mRenderInterface || !mDDInterface->mRenderInterface->mRenderer)
+	if (!App::ddInterface || !App::ddInterface->mRenderInterface || !App::ddInterface->mRenderInterface->mRenderer)
 		throw std::logic_error("Screenshot requires an initialized Vulkan scene");
-	auto& render = *mDDInterface->mRenderInterface;
+	auto& render = *App::ddInterface->mRenderInterface;
 	render.Flush();
 	const auto pixels = render.mRenderer->ReadScenePixels();
 	ImageLib::Image image;
@@ -1155,61 +1366,61 @@ void SexyAppBase::TakeScreenshot()
 	}
 	if (!ImageLib::WritePNGImage(path.string(), &image))
 		throw std::runtime_error("Cannot write Vulkan screenshot: " + path.string());
-	ClearUpdateBacklog(false);
+	App::ClearUpdateBacklog(false);
 }
 
-bool SexyAppBase::DeferImageDiagnostics(unsigned request)
+bool App::DeferImageDiagnostics(unsigned request)
 {
-    if (CurrentNativeThreadIdentity() != mPrimaryThreadId)
+    if (CurrentNativeThreadIdentity() != App::primaryThreadId)
         throw std::logic_error("Image diagnostics must run on the application thread");
-    if (!mLoaded || (mLoadingThreadStarted && !mLoadingThreadCompleted.load(std::memory_order_acquire)) ||
-        mLoadingFailed || mShutdown || mIsDrawing || mSwitchingScreenMode || mImageDiagnosticsActive)
+    if (!App::loaded || (App::loadingThreadStarted && !App::loadingThreadCompleted.load(std::memory_order_acquire)) ||
+        App::loadingFailed || App::shuttingDown || App::isDrawing || App::switchingScreenMode || App::imageDiagnosticsActive)
     {
-        mPendingImageDiagnostics |= request;
+        App::pendingImageDiagnostics |= request;
         return true;
     }
     return false;
 }
 
-void SexyAppBase::ProcessPendingImageDiagnostics()
+void App::ProcessPendingImageDiagnostics()
 {
-    if (!mPendingImageDiagnostics || DeferImageDiagnostics(0))
+    if (!App::pendingImageDiagnostics || App::DeferImageDiagnostics(0))
         return;
-    const auto requests = std::exchange(mPendingImageDiagnostics, 0u);
-    if (requests & 1) DumpProgramInfo();
-    if (requests & 2) ShowMemoryUsage();
+    const auto requests = std::exchange(App::pendingImageDiagnostics, 0u);
+    if (requests & 1) App::DumpProgramInfo();
+    if (requests & 2) App::ShowMemoryUsage();
 }
 
-std::optional<std::vector<ImageDiagnosticRecord>> SexyAppBase::CaptureImageDiagnostics(bool includePixels)
+std::optional<std::vector<ImageDiagnosticRecord>> App::CaptureImageDiagnostics(bool includePixels)
 {
-    if (CurrentNativeThreadIdentity() != mPrimaryThreadId || !mLoaded ||
-        (mLoadingThreadStarted && !mLoadingThreadCompleted.load(std::memory_order_acquire)) ||
-        mLoadingFailed || mShutdown || mIsDrawing || mSwitchingScreenMode)
+    if (CurrentNativeThreadIdentity() != App::primaryThreadId || !App::loaded ||
+        (App::loadingThreadStarted && !App::loadingThreadCompleted.load(std::memory_order_acquire)) ||
+        App::loadingFailed || App::shuttingDown || App::isDrawing || App::switchingScreenMode)
         throw std::logic_error("Image diagnostic snapshot requires a loaded, idle application thread");
-    if (!mDDInterface || !mDDInterface->mRenderInterface)
+    if (!App::ddInterface || !App::ddInterface->mRenderInterface)
         throw std::logic_error("Image diagnostic snapshot requires the native renderer");
 
     // Production pixel construction/mutation after loading belongs to the main
     // thread. This lock excludes registry cleanup/removal while values are copied.
     // It is not permission for arbitrary worker threads to mutate live images.
-    AutoCrit lock(mDDInterface->mCritSect);
+    AutoCrit lock(App::ddInterface->mCritSect);
     // Initializers register images before all pixel fields are published.
     // Check readiness while holding the same lock that starts/publishes a cache
     // load; no new initializer can begin between this check and the snapshot.
     // Never wait for a loader while holding its publication/registry lock.
-    for (const auto& entry : mSharedImageMap)
+    for (const auto& entry : App::sharedImageMap)
         if (entry.second.mLoadReady.valid() &&
             entry.second.mLoadReady.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             return std::nullopt;
-    auto& render = *mDDInterface->mRenderInterface;
+    auto& render = *App::ddInterface->mRenderInterface;
     if (includePixels) render.Flush();
     std::vector<ImageDiagnosticRecord> records;
-    records.reserve(mGpuImageSet.size());
-    for (const auto* image : mGpuImageSet)
+    records.reserve(App::gpuImageSet.size());
+    for (const auto* image : App::gpuImageSet)
     {
         ImageDiagnosticRecord record;
         record.path = "<generated GPU image>";
-        for (const auto& entry : mSharedImageMap)
+        for (const auto& entry : App::sharedImageMap)
             if (entry.second.mImage == image) {
                 record.path = entry.first.first;
                 break;
@@ -1220,7 +1431,7 @@ std::optional<std::vector<ImageDiagnosticRecord>> SexyAppBase::CaptureImageDiagn
             (image->mHasTrans ? "trans " : "");
         if (image->mTexture)
             record.gpuTexels = ImageTexelBytes(image->mWidth, image->mHeight);
-        const bool screen = image == mDDInterface->mScreenImage;
+        const bool screen = image == App::ddInterface->mScreenImage;
         if (screen) record.gpuTexels = AddImageBytes(record.gpuTexels, ImageTexelBytes(record.width, record.height));
         if (!includePixels) record.pixelStatus = "metadata only";
         else if (record.width == 0 || record.height == 0) record.pixelStatus = "empty image";
@@ -1240,46 +1451,46 @@ std::optional<std::vector<ImageDiagnosticRecord>> SexyAppBase::CaptureImageDiagn
     return records; // No image references survive beyond the lock.
 }
 
-void SexyAppBase::DumpProgramInfo()
+void App::DumpProgramInfo()
 {
-    if (DeferImageDiagnostics(1)) return;
-    ImageDiagnosticActivity active(mImageDiagnosticsActive);
-    const auto records = CaptureImageDiagnostics(true);
-    if (!records) { mPendingImageDiagnostics |= 1; return; }
+    if (App::DeferImageDiagnostics(1)) return;
+    ImageDiagnosticActivity active(App::imageDiagnosticsActive);
+    const auto records = App::CaptureImageDiagnostics(true);
+    if (!records) { App::pendingImageDiagnostics |= 1; return; }
     WriteImageDiagnosticDump(std::filesystem::path(GetLogFilePath("image-dumps")), *records);
-    ClearUpdateBacklog(false);
+    App::ClearUpdateBacklog(false);
 }
 
-double SexyAppBase::GetLoadingThreadProgress()
+double App::GetLoadingThreadProgress()
 {
-	if (mLoaded)
+	if (App::loaded)
 		return 1.0;
-	if (!mLoadingThreadStarted)
+	if (!App::loadingThreadStarted)
 		return 0.0;
-	if (mNumLoadingThreadTasks == 0)
+	if (App::numLoadingThreadTasks == 0)
 		return 0.0;
-	return std::min(mCompletedLoadingThreadTasks / (double) mNumLoadingThreadTasks, 1.0);
+	return std::min(App::completedLoadingThreadTasks / (double) App::numLoadingThreadTasks, 1.0);
 }
 
 #ifdef _WIN32
-bool SexyAppBase::RegistryWrite(const std::string& theValueName, unsigned int theType, const uchar* theValue, unsigned int theLength)
+bool App::RegistryWrite(const std::string& theValueName, unsigned int theType, const uchar* theValue, unsigned int theLength)
 {
-	if (mRegKey.length() == 0)
+	if (App::regKey.length() == 0)
 		return false;
 
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return true;
 
-		RequireDemoCommand(DEMO_REGISTRY_WRITE);
+		App::RequireDemoCommand(DEMO_REGISTRY_WRITE);
 
-		return mDemoBuffer.ReadNumBits(1, false) != 0;		
+		return App::demoBuffer.ReadNumBits(1, false) != 0;
 	}
 
 	HKEY aGameKey;
 	
-	std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + mRegKey);
+	std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + App::regKey);
 	std::string aValueName;
 
 	int aSlashPos = (int) theValueName.rfind('\\');
@@ -1303,12 +1514,12 @@ bool SexyAppBase::RegistryWrite(const std::string& theValueName, unsigned int th
 
 	if (aResult != ERROR_SUCCESS)
 	{
-		if (mRecordingDemoBuffer)
+		if (App::recordingDemoBuffer)
 		{
-			WriteDemoTimingBlock();
-			mDemoBuffer.WriteNumBits(0, 1);
-			mDemoBuffer.WriteNumBits(DEMO_REGISTRY_WRITE, 5);
-			mDemoBuffer.WriteNumBits(0, 1); // failure
+			App::WriteDemoTimingBlock();
+			App::demoBuffer.WriteNumBits(0, 1);
+			App::demoBuffer.WriteNumBits(DEMO_REGISTRY_WRITE, 5);
+			App::demoBuffer.WriteNumBits(0, 1); // failure
 		}
 
 		return false;
@@ -1317,73 +1528,73 @@ bool SexyAppBase::RegistryWrite(const std::string& theValueName, unsigned int th
 	RegSetValueExA(aGameKey, aValueName.c_str(), 0, theType, theValue, theLength);
 	RegCloseKey(aGameKey);
 
-	if (mRecordingDemoBuffer)
+	if (App::recordingDemoBuffer)
 	{
-		WriteDemoTimingBlock();
-		mDemoBuffer.WriteNumBits(0, 1);
-		mDemoBuffer.WriteNumBits(DEMO_REGISTRY_WRITE, 5);
-		mDemoBuffer.WriteNumBits(1, 1); // success
+		App::WriteDemoTimingBlock();
+		App::demoBuffer.WriteNumBits(0, 1);
+		App::demoBuffer.WriteNumBits(DEMO_REGISTRY_WRITE, 5);
+		App::demoBuffer.WriteNumBits(1, 1); // success
 	}
 
 	return true;
 }
 
-bool SexyAppBase::RegistryWriteString(const std::string& theValueName, const std::string& theString)
+bool App::RegistryWriteString(const std::string& theValueName, const std::string& theString)
 {
-	return RegistryWrite(theValueName, REG_SZ, (uchar*) theString.c_str(), theString.length());
+	return App::RegistryWrite(theValueName, REG_SZ, (uchar*) theString.c_str(), theString.length());
 }
 
-bool SexyAppBase::RegistryWriteInteger(const std::string& theValueName, int theValue)
+bool App::RegistryWriteInteger(const std::string& theValueName, int theValue)
 {
-	return RegistryWrite(theValueName, REG_DWORD, (uchar*) &theValue, sizeof(int));
+	return App::RegistryWrite(theValueName, REG_DWORD, (uchar*) &theValue, sizeof(int));
 }
 
-bool SexyAppBase::RegistryWriteBoolean(const std::string& theValueName, bool theValue)
+bool App::RegistryWriteBoolean(const std::string& theValueName, bool theValue)
 {
 	int aValue = theValue ? 1 : 0;
-	return RegistryWrite(theValueName, REG_DWORD, (uchar*) &aValue, sizeof(int));
+	return App::RegistryWrite(theValueName, REG_DWORD, (uchar*) &aValue, sizeof(int));
 }
 
-bool SexyAppBase::RegistryWriteData(const std::string& theValueName, const uchar* theValue, unsigned int theLength)
+bool App::RegistryWriteData(const std::string& theValueName, const uchar* theValue, unsigned int theLength)
 {
-	return RegistryWrite(theValueName, REG_BINARY, (uchar*) theValue, theLength);
+	return App::RegistryWrite(theValueName, REG_BINARY, (uchar*) theValue, theLength);
 }
 
 #else
-bool SexyAppBase::RegistryWrite(const std::string&, unsigned int, const uchar*, unsigned int) { return false; }
-bool SexyAppBase::RegistryWriteString(const std::string&, const std::string&) { return false; }
-bool SexyAppBase::RegistryWriteInteger(const std::string&, int) { return false; }
-bool SexyAppBase::RegistryWriteBoolean(const std::string&, bool) { return false; }
-bool SexyAppBase::RegistryWriteData(const std::string&, const uchar*, unsigned int) { return false; }
+bool App::RegistryWrite(const std::string&, unsigned int, const uchar*, unsigned int) { return false; }
+bool App::RegistryWriteString(const std::string&, const std::string&) { return false; }
+bool App::RegistryWriteInteger(const std::string&, int) { return false; }
+bool App::RegistryWriteBoolean(const std::string&, bool) { return false; }
+bool App::RegistryWriteData(const std::string&, const uchar*, unsigned int) { return false; }
 #endif
 
-void SexyAppBase::WriteToRegistry()
+void App::WriteToRegistry()
 {
 	JsonDoc aDoc;
 	aDoc.LoadFile(SettingsPath());
-	aDoc.SetInt("targetFps", mFrameTiming.mTargetFps);
-	aDoc.SetBool("autoDetectFrameRate",mAutoDetectFrameRate);
-    aDoc.SetBool("landscapeUI",mLandscapeUI);
-    aDoc.SetBool("hdr",mHdrRequested);
-    aDoc.SetFloat("hdrStrength",mScaleHDRStrength);
-    aDoc.SetBool("unlockAllLevels",mUnlockAllLevels);
+	aDoc.SetInt("targetFps", App::frameTiming.mTargetFps);
+	aDoc.SetBool("autoDetectFrameRate",App::autoDetectFrameRate);
+    aDoc.SetBool("landscapeUI",App::landscapeUI);
+    aDoc.SetBool("hdr",App::hdrRequested);
+    aDoc.SetFloat("hdrStrength",App::scaleHDRStrength);
+    aDoc.SetBool("unlockAllLevels",App::unlockAllLevels);
 #if defined(__ANDROID__)
     aDoc.SetBool("hdr", false);
 #endif
     // Persist slider percentages, not mixer gain. The original SFX slider's
     // full-scale gain is 0.65; both JSON fields still range from 0 to 100.
-    aDoc.SetInt("musicVolume", std::llround(std::clamp(mMusicVolume, 0.0f, 1.0f) * 100.0));
-    aDoc.SetInt("sfxVolume", std::llround(std::clamp(mSfxVolume / 0.65, 0.0, 1.0) * 100.0));
-	aDoc.SetInt("muted", (mMuteCount - mAutoMuteCount > 0) ? 1 : 0);
-	aDoc.SetString("screenMode", mIsWindowed ? "windowed" : "fullscreen");
-	aDoc.SetInt("preferredX", mPreferredX);
+    aDoc.SetInt("musicVolume", std::llround(std::clamp(App::musicVolume, 0.0f, 1.0f) * 100.0));
+    aDoc.SetInt("sfxVolume", std::llround(std::clamp(App::sfxVolume / 0.65, 0.0, 1.0) * 100.0));
+	aDoc.SetInt("muted", (App::muteCount - App::autoMuteCount > 0) ? 1 : 0);
+	aDoc.SetString("screenMode", App::isWindowed ? "windowed" : "fullscreen");
+	aDoc.SetInt("preferredX", App::preferredX);
 #ifdef _WIN32
-    aDoc.SetInt("windowWidth", mWindowClientWidth);
-    aDoc.SetInt("windowHeight", mWindowClientHeight);
+    aDoc.SetInt("windowWidth", App::windowClientWidth);
+    aDoc.SetInt("windowHeight", App::windowClientHeight);
 #endif
-	aDoc.SetInt("preferredY", mPreferredY);
-	aDoc.SetInt("customCursors", mCustomCursorsEnabled ? 1 : 0);
-	aDoc.SetInt("waitForVSync", mWaitForVSync ? 1 : 0);
+	aDoc.SetInt("preferredY", App::preferredY);
+	aDoc.SetInt("customCursors", App::customCursorsEnabled ? 1 : 0);
+	aDoc.SetInt("waitForVSync", App::waitForVSync ? 1 : 0);
 #ifdef _WIN32
 	aDoc.SaveFile(SettingsPath());
 #else
@@ -1393,57 +1604,57 @@ void SexyAppBase::WriteToRegistry()
 }
 
 #ifdef _WIN32
-bool SexyAppBase::RegistryEraseKey(const SexyString& _theKeyName)
+bool App::RegistryEraseKey(const SexyString& _theKeyName)
 {
 	std::string theKeyName = SexyStringToStringFast(_theKeyName);
-	if (mRegKey.length() == 0)
+	if (App::regKey.length() == 0)
 		return false;
 
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return true;
 
-		RequireDemoCommand(DEMO_REGISTRY_ERASE);
+		App::RequireDemoCommand(DEMO_REGISTRY_ERASE);
 
-		return mDemoBuffer.ReadNumBits(1, false) != 0;		
+		return App::demoBuffer.ReadNumBits(1, false) != 0;
 	}	
 	
-	std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + mRegKey) + "\\" + theKeyName;
+	std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + App::regKey) + "\\" + theKeyName;
 
 	int aResult = RegDeleteKeyA(HKEY_CURRENT_USER, aKeyName.c_str());
 	if (aResult != ERROR_SUCCESS)
 	{
-		if (mRecordingDemoBuffer)
+		if (App::recordingDemoBuffer)
 		{
-			WriteDemoTimingBlock();
-			mDemoBuffer.WriteNumBits(0, 1);
-			mDemoBuffer.WriteNumBits(DEMO_REGISTRY_ERASE, 5);
-			mDemoBuffer.WriteNumBits(0, 1); // failure
+			App::WriteDemoTimingBlock();
+			App::demoBuffer.WriteNumBits(0, 1);
+			App::demoBuffer.WriteNumBits(DEMO_REGISTRY_ERASE, 5);
+			App::demoBuffer.WriteNumBits(0, 1); // failure
 		}
 
 		return false;
 	}		
 
-	if (mRecordingDemoBuffer)
+	if (App::recordingDemoBuffer)
 	{
-		WriteDemoTimingBlock();
-		mDemoBuffer.WriteNumBits(0, 1);
-		mDemoBuffer.WriteNumBits(DEMO_REGISTRY_ERASE, 5);
-		mDemoBuffer.WriteNumBits(1, 1); // success
+		App::WriteDemoTimingBlock();
+		App::demoBuffer.WriteNumBits(0, 1);
+		App::demoBuffer.WriteNumBits(DEMO_REGISTRY_ERASE, 5);
+		App::demoBuffer.WriteNumBits(1, 1); // success
 	}
 
 	return true;
 }
 
-void SexyAppBase::RegistryEraseValue(const SexyString& _theValueName)
+void App::RegistryEraseValue(const SexyString& _theValueName)
 {
 	std::string theValueName = SexyStringToStringFast(_theValueName);
-	if (mRegKey.length() == 0)
+	if (App::regKey.length() == 0)
 		return;
 
 	HKEY aGameKey;	
-	std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + mRegKey);
+	std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + App::regKey);
 	std::string aValueName;
 
 	int aSlashPos = (int) theValueName.rfind('\\');
@@ -1465,28 +1676,28 @@ void SexyAppBase::RegistryEraseValue(const SexyString& _theValueName)
 	}
 }
 
-bool SexyAppBase::RegistryGetSubKeys(const std::string& theKeyName, StringVector* theSubKeys)
+bool App::RegistryGetSubKeys(const std::string& theKeyName, StringVector* theSubKeys)
 {
 	theSubKeys->clear();
 
-	if (mRegKey.length() == 0)
+	if (App::regKey.length() == 0)
 		return false;
 
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return true;
 
-		RequireDemoCommand(DEMO_REGISTRY_GETSUBKEYS);
+		App::RequireDemoCommand(DEMO_REGISTRY_GETSUBKEYS);
 
-		bool success = mDemoBuffer.ReadNumBits(1, false) != 0;
+		bool success = App::demoBuffer.ReadNumBits(1, false) != 0;
 		if (!success)
 			return false;
 
-		int aNumKeys = mDemoBuffer.ReadLong();
+		int aNumKeys = App::demoBuffer.ReadLong();
 
 		for (int i = 0; i < aNumKeys; i++)
-			theSubKeys->push_back(mDemoBuffer.ReadString());
+			theSubKeys->push_back(App::demoBuffer.ReadString());
 
 		return true;
 	}
@@ -1494,7 +1705,7 @@ bool SexyAppBase::RegistryGetSubKeys(const std::string& theKeyName, StringVector
 	{
 		HKEY aKey;
 		
-		std::string aKeyName = RemoveTrailingSlash(RemoveTrailingSlash("SOFTWARE\\" + mRegKey) + "\\" + theKeyName);	
+		std::string aKeyName = RemoveTrailingSlash(RemoveTrailingSlash("SOFTWARE\\" + App::regKey) + "\\" + theKeyName);
 		int aResult = RegOpenKeyExA(HKEY_CURRENT_USER, aKeyName.c_str(), 0, KEY_READ, &aKey);
 		
 		if (aResult == ERROR_SUCCESS)
@@ -1512,28 +1723,28 @@ bool SexyAppBase::RegistryGetSubKeys(const std::string& theKeyName, StringVector
 
 			RegCloseKey(aKey);
 
-			if (mRecordingDemoBuffer)
+			if (App::recordingDemoBuffer)
 			{
-				WriteDemoTimingBlock();
-				mDemoBuffer.WriteNumBits(0, 1);
-				mDemoBuffer.WriteNumBits(DEMO_REGISTRY_GETSUBKEYS, 5);
-				mDemoBuffer.WriteNumBits(1, 1); // success
-				mDemoBuffer.WriteLong(theSubKeys->size());
+				App::WriteDemoTimingBlock();
+				App::demoBuffer.WriteNumBits(0, 1);
+				App::demoBuffer.WriteNumBits(DEMO_REGISTRY_GETSUBKEYS, 5);
+				App::demoBuffer.WriteNumBits(1, 1); // success
+				App::demoBuffer.WriteLong(theSubKeys->size());
 
 				for (int i = 0; i < (int) theSubKeys->size(); i++)
-					mDemoBuffer.WriteString((*theSubKeys)[i]);				
+					App::demoBuffer.WriteString((*theSubKeys)[i]);
 			}
 
 			return true;
 		}
 		else
 		{
-			if (mRecordingDemoBuffer)
+			if (App::recordingDemoBuffer)
 			{
-				WriteDemoTimingBlock();
-				mDemoBuffer.WriteNumBits(0, 1);
-				mDemoBuffer.WriteNumBits(DEMO_REGISTRY_GETSUBKEYS, 5);
-				mDemoBuffer.WriteNumBits(0, 1); // failure
+				App::WriteDemoTimingBlock();
+				App::demoBuffer.WriteNumBits(0, 1);
+				App::demoBuffer.WriteNumBits(DEMO_REGISTRY_GETSUBKEYS, 5);
+				App::demoBuffer.WriteNumBits(0, 1); // failure
 			}
 
 			return false;	
@@ -1541,41 +1752,41 @@ bool SexyAppBase::RegistryGetSubKeys(const std::string& theKeyName, StringVector
 	}
 }
 
-bool SexyAppBase::RegistryRead(const std::string& theValueName, unsigned int* theType, uchar* theValue, unsigned int* theLength)
+bool App::RegistryRead(const std::string& theValueName, unsigned int* theType, uchar* theValue, unsigned int* theLength)
 {
-	return RegistryReadKey(theValueName, theType, theValue, theLength, HKEY_CURRENT_USER);
+	return App::RegistryReadKey(theValueName, theType, theValue, theLength, HKEY_CURRENT_USER);
 }
 
-bool SexyAppBase::RegistryReadKey(const std::string& theValueName, unsigned int* theType, uchar* theValue, unsigned int* theLength, HKEY theKey)
+bool App::RegistryReadKey(const std::string& theValueName, unsigned int* theType, uchar* theValue, unsigned int* theLength, HKEY theKey)
 {
-	if (mRegKey.length() == 0)
+	if (App::regKey.length() == 0)
 		return false;
 
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return false;
 
-		RequireDemoCommand(DEMO_REGISTRY_READ);
+		App::RequireDemoCommand(DEMO_REGISTRY_READ);
 
-		bool success = mDemoBuffer.ReadNumBits(1, false) != 0;
+		bool success = App::demoBuffer.ReadNumBits(1, false) != 0;
 		if (!success)
 			return false;
 
-		*theType = mDemoBuffer.ReadLong();
+		*theType = App::demoBuffer.ReadLong();
 
-		unsigned int aLen = mDemoBuffer.ReadLong();
+		unsigned int aLen = App::demoBuffer.ReadLong();
 		*theLength = aLen;
 		
 		if (*theLength >= aLen)
 		{			
-			mDemoBuffer.ReadBytes(theValue, aLen);
+			App::demoBuffer.ReadBytes(theValue, aLen);
 			return true;
 		}
 		else
 		{
 			for (int i = 0; i < (int) aLen; i++)
-				mDemoBuffer.ReadByte();
+				App::demoBuffer.ReadByte();
 			return false;
 		}		
 	}
@@ -1583,7 +1794,7 @@ bool SexyAppBase::RegistryReadKey(const std::string& theValueName, unsigned int*
 	{		
 		HKEY aGameKey;
 
-		std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + mRegKey);
+		std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + App::regKey);
 		std::string aValueName;
 
 		int aSlashPos = (int) theValueName.rfind('\\');
@@ -1606,15 +1817,15 @@ bool SexyAppBase::RegistryReadKey(const std::string& theValueName, unsigned int*
 			*theLength = static_cast<unsigned int>(nativeLength);
 			if (result == ERROR_SUCCESS)
 			{
-				if (mRecordingDemoBuffer)
+				if (App::recordingDemoBuffer)
 				{
-					WriteDemoTimingBlock();
-					mDemoBuffer.WriteNumBits(0, 1);
-					mDemoBuffer.WriteNumBits(DEMO_REGISTRY_READ, 5);
-					mDemoBuffer.WriteNumBits(1, 1); // success
-					mDemoBuffer.WriteLong(*theType);
-					mDemoBuffer.WriteLong(*theLength);
-					mDemoBuffer.WriteBytes(theValue, *theLength);
+					App::WriteDemoTimingBlock();
+					App::demoBuffer.WriteNumBits(0, 1);
+					App::demoBuffer.WriteNumBits(DEMO_REGISTRY_READ, 5);
+					App::demoBuffer.WriteNumBits(1, 1); // success
+					App::demoBuffer.WriteLong(*theType);
+					App::demoBuffer.WriteLong(*theLength);
+					App::demoBuffer.WriteBytes(theValue, *theLength);
 				}
 
 				RegCloseKey(aGameKey);
@@ -1624,12 +1835,12 @@ bool SexyAppBase::RegistryReadKey(const std::string& theValueName, unsigned int*
 			RegCloseKey(aGameKey);
 		}
 
-		if (mRecordingDemoBuffer)
+		if (App::recordingDemoBuffer)
 		{
-			WriteDemoTimingBlock();
-			mDemoBuffer.WriteNumBits(0, 1);
-			mDemoBuffer.WriteNumBits(DEMO_REGISTRY_READ, 5);
-			mDemoBuffer.WriteNumBits(0, 1); // failure
+			App::WriteDemoTimingBlock();
+			App::demoBuffer.WriteNumBits(0, 1);
+			App::demoBuffer.WriteNumBits(DEMO_REGISTRY_READ, 5);
+			App::demoBuffer.WriteNumBits(0, 1); // failure
 		}
 		
 		return false;
@@ -1637,13 +1848,13 @@ bool SexyAppBase::RegistryReadKey(const std::string& theValueName, unsigned int*
 }
 
 // aStr isn't initialised lmao
-bool SexyAppBase::RegistryReadString(const std::string& theKey, std::string* theString)
+bool App::RegistryReadString(const std::string& theKey, std::string* theString)
 {
 	char aStr[1024];
 	
 	unsigned int aType;
 	unsigned int aLen = sizeof(aStr) - 1;
-	if (!RegistryRead(theKey, &aType, (uchar*) aStr, &aLen))
+	if (!App::RegistryRead(theKey, &aType, (uchar*) aStr, &aLen))
 		return false;
 
 	if (aType != REG_SZ)
@@ -1655,12 +1866,12 @@ bool SexyAppBase::RegistryReadString(const std::string& theKey, std::string* the
 	return true;
 }
 
-bool SexyAppBase::RegistryReadInteger(const std::string& theKey, int* theValue)
+bool App::RegistryReadInteger(const std::string& theKey, int* theValue)
 {
 	unsigned int aType;
 	unsigned int aLong;
 	unsigned int aLen = 4;
-	if (!RegistryRead(theKey, &aType, (uchar*) &aLong, &aLen))
+	if (!App::RegistryRead(theKey, &aType, (uchar*) &aLong, &aLen))
 		return false;
 
 	if (aType != REG_DWORD)
@@ -1670,20 +1881,20 @@ bool SexyAppBase::RegistryReadInteger(const std::string& theKey, int* theValue)
 	return true;
 }
 
-bool SexyAppBase::RegistryReadBoolean(const std::string& theKey, bool* theValue)
+bool App::RegistryReadBoolean(const std::string& theKey, bool* theValue)
 {
 	int aValue;
-	if (!RegistryReadInteger(theKey, &aValue))
+	if (!App::RegistryReadInteger(theKey, &aValue))
 		return false;
 	
 	*theValue = aValue != 0;
 	return true;
 }
 
-bool SexyAppBase::RegistryReadData(const std::string& theKey, uchar* theValue, unsigned int* theLength)
+bool App::RegistryReadData(const std::string& theKey, uchar* theValue, unsigned int* theLength)
 {		
 	unsigned int aType;
-	if (!RegistryRead(theKey, &aType, (uchar*) theValue, theLength))
+	if (!App::RegistryRead(theKey, &aType, (uchar*) theValue, theLength))
 		return false;
 
 	if (aType != REG_BINARY)
@@ -1693,47 +1904,47 @@ bool SexyAppBase::RegistryReadData(const std::string& theKey, uchar* theValue, u
 }
 
 #else
-bool SexyAppBase::RegistryEraseKey(const SexyString&) { return false; }
-void SexyAppBase::RegistryEraseValue(const SexyString&) {}
-bool SexyAppBase::RegistryGetSubKeys(const std::string&, StringVector*) { return false; }
-bool SexyAppBase::RegistryRead(const std::string&, unsigned int*, uchar*, unsigned int*) { return false; }
-bool SexyAppBase::RegistryReadString(const std::string&, std::string*) { return false; }
-bool SexyAppBase::RegistryReadInteger(const std::string&, int*) { return false; }
-bool SexyAppBase::RegistryReadBoolean(const std::string&, bool*) { return false; }
-bool SexyAppBase::RegistryReadData(const std::string&, uchar*, unsigned int*) { return false; }
+bool App::RegistryEraseKey(const SexyString&) { return false; }
+void App::RegistryEraseValue(const SexyString&) {}
+bool App::RegistryGetSubKeys(const std::string&, StringVector*) { return false; }
+bool App::RegistryRead(const std::string&, unsigned int*, uchar*, unsigned int*) { return false; }
+bool App::RegistryReadString(const std::string&, std::string*) { return false; }
+bool App::RegistryReadInteger(const std::string&, int*) { return false; }
+bool App::RegistryReadBoolean(const std::string&, bool*) { return false; }
+bool App::RegistryReadData(const std::string&, uchar*, unsigned int*) { return false; }
 #endif
 
 static std::string LowerScaleText(const std::string& theText);
 
-void SexyAppBase::DetectTargetFrameRate()
+void App::DetectTargetFrameRate()
 {
-	if (!mAutoDetectFrameRate) return;
+	if (!App::autoDetectFrameRate) return;
 #ifdef _WIN32
 	MONITORINFOEXW monitorInfo{};
 	monitorInfo.cbSize=sizeof(monitorInfo);
 	DEVMODEW mode{};
 	mode.dmSize=sizeof(mode);
-	const auto monitor=MonitorFromWindow(mHWnd,MONITOR_DEFAULTTONEAREST);
+	const auto monitor=MonitorFromWindow(App::window,MONITOR_DEFAULTTONEAREST);
 	const double refreshRate=monitor && GetMonitorInfoW(monitor,&monitorInfo) &&
 		EnumDisplaySettingsW(monitorInfo.szDevice,ENUM_CURRENT_SETTINGS,&mode)
 		? mode.dmDisplayFrequency : 0;
 #else
-	const double refreshRate=mNativeWindow ? mNativeWindow->RefreshRate() : 0;
+	const double refreshRate=App::nativeWindow ? App::nativeWindow->RefreshRate() : 0;
 #endif
-	mFrameTiming=FrameTiming::FromDisplayRefreshRate(refreshRate);
-	ApplySimulationStep(mFrameTiming.mIntervalNs);
+	App::frameTiming=FrameTiming::FromDisplayRefreshRate(refreshRate);
+	ApplySimulationStep(App::frameTiming.mIntervalNs);
 	JsonDoc settings;
 	if (!settings.LoadFile(SettingsPath())) return;
-	settings.SetInt("targetFps",mFrameTiming.mTargetFps);
+	settings.SetInt("targetFps",App::frameTiming.mTargetFps);
 	settings.SetBool("autoDetectFrameRate",true);
 	if (!settings.SaveFile(SettingsPath()))
 		throw std::runtime_error("Cannot save detected target frame rate: " + SettingsPath());
 }
 
-void SexyAppBase::ReadFromRegistry()
+void App::ReadFromRegistry()
 {
-	mReadFromRegistry = true;
-	mRegKey.clear();
+	App::readFromRegistry = true;
+	App::regKey.clear();
 
 	// Settings live in settings.json next to the executable (self-contained,
 	// no registry / user-profile dependency). 缺失/损坏 → 全默认（沿袭
@@ -1741,16 +1952,16 @@ void SexyAppBase::ReadFromRegistry()
 	JsonDoc aDoc;
 	if (!aDoc.LoadFile(SettingsPath().c_str()))
 		return;
-	mAutoDetectFrameRate=aDoc.GetBool("autoDetectFrameRate",true);
-    mLandscapeUI=aDoc.GetBool("landscapeUI",false);
-    mUnlockAllLevels=aDoc.GetBool("unlockAllLevels",false);
+	App::autoDetectFrameRate=aDoc.GetBool("autoDetectFrameRate",true);
+    App::landscapeUI=aDoc.GetBool("landscapeUI",false);
+    App::unlockAllLevels=aDoc.GetBool("unlockAllLevels",false);
 	bool settingsChanged=!aDoc.Has("autoDetectFrameRate");
 	if (settingsChanged) aDoc.SetBool("autoDetectFrameRate",true);
 
 	if (aDoc.GetType("targetFps") == JsonDoc::Type::Number)
 	{
 		const auto targetFps = aDoc.GetFloat("targetFps", FrameTiming::DefaultTargetFps);
-		mFrameTiming = FrameTiming::FromSetting(targetFps);
+		App::frameTiming = FrameTiming::FromSetting(targetFps);
 		if (targetFps < FrameTiming::MinimumTargetFps)
 		{
 			aDoc.SetInt("targetFps", FrameTiming::MinimumTargetFps);
@@ -1764,39 +1975,39 @@ void SexyAppBase::ReadFromRegistry()
     }
 #endif
 	if (aDoc.Has("musicVolume"))
-        mMusicVolume = static_cast<float>(std::clamp(aDoc.GetInt("musicVolume", 0), 0LL, 100LL)) / 100.0f;
+        App::musicVolume = static_cast<float>(std::clamp(aDoc.GetInt("musicVolume", 0), 0LL, 100LL)) / 100.0f;
 	if (aDoc.Has("sfxVolume"))
-        mSfxVolume = std::clamp(aDoc.GetInt("sfxVolume", 0), 0LL, 100LL) / 100.0 * 0.65;
+        App::sfxVolume = std::clamp(aDoc.GetInt("sfxVolume", 0), 0LL, 100LL) / 100.0 * 0.65;
 	if (aDoc.Has("muted"))
-		mMuteCount = (int)aDoc.GetInt("muted", 0);
+		App::muteCount = (int)aDoc.GetInt("muted", 0);
 	if (aDoc.Has("screenMode"))
-		mIsWindowed = LowerScaleText(aDoc.GetString("screenMode", "")) == "windowed";
+		App::isWindowed = LowerScaleText(aDoc.GetString("screenMode", "")) == "windowed";
 	#ifdef _WIN32
-    mWindowClientWidth = int(std::clamp(aDoc.GetInt("windowWidth", 0), 0LL, 32768LL));
-    mWindowClientHeight = int(std::clamp(aDoc.GetInt("windowHeight", 0), 0LL, 32768LL));
+    App::windowClientWidth = int(std::clamp(aDoc.GetInt("windowWidth", 0), 0LL, 32768LL));
+    App::windowClientHeight = int(std::clamp(aDoc.GetInt("windowHeight", 0), 0LL, 32768LL));
 #endif
     if (aDoc.Has("preferredX"))
-		mPreferredX = (int)aDoc.GetInt("preferredX", 0);
+		App::preferredX = (int)aDoc.GetInt("preferredX", 0);
 	if (aDoc.Has("preferredY"))
-		mPreferredY = (int)aDoc.GetInt("preferredY", 0);
+		App::preferredY = (int)aDoc.GetInt("preferredY", 0);
 	if (aDoc.Has("customCursors"))
-		EnableCustomCursors(aDoc.GetInt("customCursors", 0) != 0);
+		App::EnableCustomCursors(aDoc.GetInt("customCursors", 0) != 0);
 	if (aDoc.Has("waitForVSync"))
-		mWaitForVSync = aDoc.GetInt("waitForVSync", 0) != 0;
+		App::waitForVSync = aDoc.GetInt("waitForVSync", 0) != 0;
 	if (settingsChanged && !aDoc.SaveFile(SettingsPath()))
 		throw std::runtime_error("Cannot normalize frame rate settings: " + SettingsPath());
 }
 
-bool SexyAppBase::WriteBytesToFile(const std::string& theFileName, const void *theData, unsigned int theDataLen)
+bool App::WriteBytesToFile(const std::string& theFileName, const void *theData, unsigned int theDataLen)
 {
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return true;
 
-		RequireDemoCommand(DEMO_FILE_WRITE);
+		App::RequireDemoCommand(DEMO_FILE_WRITE);
 
-		bool success = mDemoBuffer.ReadNumBits(1, false) != 0;
+		bool success = App::demoBuffer.ReadNumBits(1, false) != 0;
 		if (!success)
 			return false;
 
@@ -1809,40 +2020,40 @@ bool SexyAppBase::WriteBytesToFile(const std::string& theFileName, const void *t
 	std::replace(nativePath.begin(), nativePath.end(), '\\', '/');
 #endif
 	const bool success = WriteSaveFile(nativePath, theData, theDataLen);
-	if (mRecordingDemoBuffer)
+	if (App::recordingDemoBuffer)
 	{
-		WriteDemoTimingBlock();
-		mDemoBuffer.WriteNumBits(0, 1);
-		mDemoBuffer.WriteNumBits(DEMO_FILE_WRITE, 5);
-		mDemoBuffer.WriteNumBits(success, 1);
+		App::WriteDemoTimingBlock();
+		App::demoBuffer.WriteNumBits(0, 1);
+		App::demoBuffer.WriteNumBits(DEMO_FILE_WRITE, 5);
+		App::demoBuffer.WriteNumBits(success, 1);
 	}
 	return success;
 }
 
-bool SexyAppBase::WriteBufferToFile(const std::string& theFileName, const Buffer* theBuffer)
+bool App::WriteBufferToFile(const std::string& theFileName, const Buffer* theBuffer)
 {
-	return WriteBytesToFile(theFileName,theBuffer->GetDataPtr(),theBuffer->GetDataLen());
+	return App::WriteBytesToFile(theFileName,theBuffer->GetDataPtr(),theBuffer->GetDataLen());
 }
 
 
-bool SexyAppBase::ReadBufferFromFile(const std::string& theFileName, Buffer* theBuffer, bool dontWriteToDemo)
+bool App::ReadBufferFromFile(const std::string& theFileName, Buffer* theBuffer, bool dontWriteToDemo)
 {
-	if ((mPlayingDemoBuffer) && (!dontWriteToDemo))
+	if ((App::playingDemoBuffer) && (!dontWriteToDemo))
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return false;
 
-		RequireDemoCommand(DEMO_FILE_READ);
+		App::RequireDemoCommand(DEMO_FILE_READ);
 
-		bool success = mDemoBuffer.ReadNumBits(1, false) != 0;
+		bool success = App::demoBuffer.ReadNumBits(1, false) != 0;
 		if (!success)
 			return false;
 
-		unsigned int aLen = mDemoBuffer.ReadLong();
+		unsigned int aLen = App::demoBuffer.ReadLong();
 				
 		theBuffer->Clear();
 		for (int i = 0; i < (int) aLen; i++)
-			theBuffer->WriteByte(mDemoBuffer.ReadByte());
+			theBuffer->WriteByte(App::demoBuffer.ReadByte());
 
 		return true;		
 	}
@@ -1853,12 +2064,12 @@ bool SexyAppBase::ReadBufferFromFile(const std::string& theFileName, Buffer* the
 
 		if (aFP == NULL)
 		{
-			if ((mRecordingDemoBuffer) && (!dontWriteToDemo))
+			if ((App::recordingDemoBuffer) && (!dontWriteToDemo))
 			{
-				WriteDemoTimingBlock();
-				mDemoBuffer.WriteNumBits(0, 1);
-				mDemoBuffer.WriteNumBits(DEMO_FILE_READ, 5);
-				mDemoBuffer.WriteNumBits(0, 1); // failure				
+				App::WriteDemoTimingBlock();
+				App::demoBuffer.WriteNumBits(0, 1);
+				App::demoBuffer.WriteNumBits(DEMO_FILE_READ, 5);
+				App::demoBuffer.WriteNumBits(0, 1); // failure
 			}
 
 			return false;
@@ -1880,42 +2091,42 @@ bool SexyAppBase::ReadBufferFromFile(const std::string& theFileName, Buffer* the
 		theBuffer->Clear();
 		theBuffer->SetData(std::move(aData));
 
-		if ((mRecordingDemoBuffer) && (!dontWriteToDemo))
+		if ((App::recordingDemoBuffer) && (!dontWriteToDemo))
 		{
-			WriteDemoTimingBlock();
-			mDemoBuffer.WriteNumBits(0, 1);
-			mDemoBuffer.WriteNumBits(DEMO_FILE_READ, 5);
-			mDemoBuffer.WriteNumBits(1, 1); // success			
-			mDemoBuffer.WriteLong(aFileSize);
-			mDemoBuffer.WriteBytes(theBuffer->GetDataPtr(), aFileSize);
+			App::WriteDemoTimingBlock();
+			App::demoBuffer.WriteNumBits(0, 1);
+			App::demoBuffer.WriteNumBits(DEMO_FILE_READ, 5);
+			App::demoBuffer.WriteNumBits(1, 1); // success
+			App::demoBuffer.WriteLong(aFileSize);
+			App::demoBuffer.WriteBytes(theBuffer->GetDataPtr(), aFileSize);
 		}
 
 		return true;
 	}
 }
 
-bool SexyAppBase::FileExists(const std::string& theFileName)
+bool App::FileExists(const std::string& theFileName)
 {
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mManualShutdown)
+		if (App::manualShutdown)
 			return true;
 
-		RequireDemoCommand(DEMO_FILE_EXISTS);
+		App::RequireDemoCommand(DEMO_FILE_EXISTS);
 
-		bool success = mDemoBuffer.ReadNumBits(1, false) != 0;		
+		bool success = App::demoBuffer.ReadNumBits(1, false) != 0;
 		return success;
 	}
 	else
 	{
 		PFILE* aFP = p_fopen(theFileName.c_str(), "rb");
 
-		if (mRecordingDemoBuffer)
+		if (App::recordingDemoBuffer)
 		{
-			WriteDemoTimingBlock();
-			mDemoBuffer.WriteNumBits(0, 1);
-			mDemoBuffer.WriteNumBits(DEMO_FILE_EXISTS, 5);
-			mDemoBuffer.WriteNumBits((aFP != NULL) ? 1 : 0, 1); 
+			App::WriteDemoTimingBlock();
+			App::demoBuffer.WriteNumBits(0, 1);
+			App::demoBuffer.WriteNumBits(DEMO_FILE_EXISTS, 5);
+			App::demoBuffer.WriteNumBits((aFP != NULL) ? 1 : 0, 1);
 		}
 
 		if (aFP == NULL)		
@@ -1926,9 +2137,9 @@ bool SexyAppBase::FileExists(const std::string& theFileName)
 	}
 }
 
-bool SexyAppBase::EraseFile(const std::string& theFileName)
+bool App::EraseFile(const std::string& theFileName)
 {
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 		return true;
 
 #ifdef _WIN32
@@ -1940,46 +2151,46 @@ bool SexyAppBase::EraseFile(const std::string& theFileName)
 #endif
 }
 
-void SexyAppBase::ReleaseCursorClip()
+void App::ReleaseCursorClip()
 {
 #ifdef _WIN32
-	if (!mCursorClipActive)
+	if (!App::cursorClipActive)
 		return;
 
 	// ClipCursor is process-global desktop state. Clear it only while the OS
 	// still exposes the exact rectangle installed by this application; if a
 	// different owner replaced it (or the query fails), drop only our claim.
 	RECT anActualClip;
-	if (GetClipCursor(&anActualClip) && EqualRect(&anActualClip, &mCursorClipRect))
+	if (GetClipCursor(&anActualClip) && EqualRect(&anActualClip, &App::cursorClipRect))
 		ClipCursor(nullptr);
-	mCursorClipActive = false;
-	SetRectEmpty(&mCursorClipRect);
+	App::cursorClipActive = false;
+	SetRectEmpty(&App::cursorClipRect);
 #else
-	mCursorClipActive = false; // Linux implicit button grabs belong to NativeWindow.
-	mCursorClipRect = {};
+	App::cursorClipActive = false; // Linux implicit button grabs belong to NativeWindow.
+	App::cursorClipRect = {};
 #endif
 }
 
-void SexyAppBase::UpdateCursorClip()
+void App::UpdateCursorClip()
 {
 #ifdef _WIN32
-	const bool aCanClip = !mIsWindowed && !mUseExternalHWND && mHWnd != NULL &&
-		!mShutdown && !mSEHOccured && !mMinimized && !mPhysMinimized &&
-		!mIsDisabled && mActive && GetForegroundWindow() == mHWnd &&
-		mDDInterface != nullptr;
+	const bool aCanClip = !App::isWindowed && !App::useExternalHWND && App::window != NULL &&
+		!App::shuttingDown && !App::sehOccurred && !App::minimized && !App::physMinimized &&
+		!App::isDisabled && App::active && GetForegroundWindow() == App::window &&
+		App::ddInterface != nullptr;
 	if (!aCanClip)
 	{
-		ReleaseCursorClip();
+		App::ReleaseCursorClip();
 		return;
 	}
 
 	RECT aClientRect;
-	if (!GetClientRect(mHWnd, &aClientRect))
+	if (!GetClientRect(App::window, &aClientRect))
 	{
-		ReleaseCursorClip();
+		App::ReleaseCursorClip();
 		return;
 	}
-	const Rect& aGameRect = mDDInterface->mVisibleGameRect;
+	const Rect& aGameRect = App::ddInterface->mVisibleGameRect;
 	RECT aVisible = {
 		std::max((LONG)aGameRect.mX, aClientRect.left),
 		std::max((LONG)aGameRect.mY, aClientRect.top),
@@ -1988,20 +2199,20 @@ void SexyAppBase::UpdateCursorClip()
 	};
 	if (aVisible.left >= aVisible.right || aVisible.top >= aVisible.bottom)
 	{
-		ReleaseCursorClip();
+		App::ReleaseCursorClip();
 		return;
 	}
 
 	POINT aTopLeft = { aVisible.left, aVisible.top };
 	POINT aBottomRight = { aVisible.right, aVisible.bottom };
-	if (!ClientToScreen(mHWnd, &aTopLeft) || !ClientToScreen(mHWnd, &aBottomRight))
+	if (!ClientToScreen(App::window, &aTopLeft) || !ClientToScreen(App::window, &aBottomRight))
 	{
-		ReleaseCursorClip();
+		App::ReleaseCursorClip();
 		return;
 	}
 	RECT aScreenClip = { aTopLeft.x, aTopLeft.y, aBottomRight.x, aBottomRight.y };
 
-	HMONITOR aMonitor = MonitorFromWindow(mHWnd, MONITOR_DEFAULTTONEAREST);
+	HMONITOR aMonitor = MonitorFromWindow(App::window, MONITOR_DEFAULTTONEAREST);
 	MONITORINFO aMonitorInfo;
 	ZeroMemory(&aMonitorInfo, sizeof(aMonitorInfo));
 	aMonitorInfo.cbSize = sizeof(aMonitorInfo);
@@ -2014,56 +2225,56 @@ void SexyAppBase::UpdateCursorClip()
 	}
 	if (aScreenClip.left >= aScreenClip.right || aScreenClip.top >= aScreenClip.bottom)
 	{
-		ReleaseCursorClip();
+		App::ReleaseCursorClip();
 		return;
 	}
 	RECT anActualClip;
 	if (GetClipCursor(&anActualClip) && EqualRect(&anActualClip, &aScreenClip))
 	{
-		mCursorClipActive = true;
-		mCursorClipRect = aScreenClip;
+		App::cursorClipActive = true;
+		App::cursorClipRect = aScreenClip;
 		return;
 	}
 	if (ClipCursor(&aScreenClip))
 	{
-		mCursorClipActive = true;
-		mCursorClipRect = aScreenClip;
+		App::cursorClipActive = true;
+		App::cursorClipRect = aScreenClip;
 	}
 #endif
 }
 
-void SexyAppBase::SEHOccured()
+void App::SEHOccured()
 {
-	ReleaseCursorClip();
-	SetMusicVolume(0);
+	App::ReleaseCursorClip();
+	App::SetMusicVolume(0);
 #ifdef _WIN32
-	::ShowWindow(mHWnd, SW_HIDE);
+	::ShowWindow(App::window, SW_HIDE);
 #endif
-	mSEHOccured = true;
-	EnforceCursor();
+	App::sehOccurred = true;
+	App::EnforceCursor();
 }
 
-std::string SexyAppBase::GetGameSEHInfo()
+std::string App::GetGameSEHInfo()
 {
-	int aSecLoaded = (RuntimeTick() - mTimeLoaded) / 1000;
+	int aSecLoaded = (RuntimeTick() - App::timeLoaded) / 1000;
 
 	char aTimeStr[16];
 	sprintf(aTimeStr, "%02d:%02d:%02d", (aSecLoaded/60/60), (aSecLoaded/60)%60, aSecLoaded%60);
 	
 	char aThreadIdStr[16];
 #ifdef _WIN32
-	snprintf(aThreadIdStr, sizeof(aThreadIdStr), "%X", mPrimaryThreadId);
+	snprintf(aThreadIdStr, sizeof(aThreadIdStr), "%X", App::primaryThreadId);
 #else
-	snprintf(aThreadIdStr, sizeof(aThreadIdStr), "%zX", std::hash<NativeThreadId>{}(mPrimaryThreadId));
+	snprintf(aThreadIdStr, sizeof(aThreadIdStr), "%zX", std::hash<NativeThreadId>{}(App::primaryThreadId));
 #endif
 
 	std::string anInfoString = 
-		"Product: " + mProdName + "\r\n" +		
-		"Version: " + mProductVersion + "\r\n";			
+		"Product: " + App::prodName + "\r\n" +
+		"Version: " + App::productVersion + "\r\n";
 
 	anInfoString +=
 		"Time Loaded: " + std::string(aTimeStr) + "\r\n"
-		"Fullscreen: " + (mIsWindowed ? std::string("No") : std::string("Yes")) + "\r\n"
+		"Fullscreen: " + (App::isWindowed ? std::string("No") : std::string("Yes")) + "\r\n"
 		"Primary ThreadId: " + aThreadIdStr + "\r\n";	
 
 	anInfoString += "Times Played: 0\r\nBuild Num: " + std::to_string(BuildNumber()) +
@@ -2072,119 +2283,118 @@ std::string SexyAppBase::GetGameSEHInfo()
 }
 
 
-void SexyAppBase::ShutdownHook()
+void App::Shutdown()
 {
-}
-
-void SexyAppBase::Shutdown()
-{
-	WriteDemoBuffer();  // 显式关闭路径最先落盘（atexit 链尾实测不可靠）；幂等可重复调用
-	ReleaseCursorClip();
-	if ((mPrimaryThreadId != NativeThreadId{}) && (CurrentNativeThreadIdentity() != mPrimaryThreadId))
+	App::WriteDemoBuffer();  // 显式关闭路径最先落盘（atexit 链尾实测不可靠）；幂等可重复调用
+	App::ReleaseCursorClip();
+	if ((App::primaryThreadId != NativeThreadId{}) && (CurrentNativeThreadIdentity() != App::primaryThreadId))
 	{
-		mLoadingFailed = true;
+		App::loadingFailed = true;
 	}
-	else if (!mShutdown)
+	else if (!App::shuttingDown)
 	{
-		mExitToTop = true;
-		mShutdown = true;
-		ShutdownHook();
+		App::exitToTop = true;
+		App::shuttingDown = true;
 
-		if (mPlayingDemoBuffer)
+		if (App::playingDemoBuffer)
 		{
 			//if the music/sfx volume is 0, then it means that in playback
 			//someone pressed the "S" key to mute sounds (or that the 
 			//sound volume was set to 0 in the first place). Out of politeness,
 			//return the system sound volume to what it last was in the game.
-			SetMusicVolume(mDemoMusicVolume);
-			SetSfxVolume(mDemoSfxVolume);
+			App::SetMusicVolume(App::demoMusicVolume);
+			App::SetSfxVolume(App::demoSfxVolume);
 		}
 
-	// Blah
-
-	if (mMusicInterface != NULL)
-		mMusicInterface->StopAllMusic();
+		if (App::musicInterface)
+			App::musicInterface->StopAllMusic();
 		
-		if (mHWnd != NULL) 
+		if (App::window != NULL)
 		{
 #ifdef _WIN32
-			ShowWindow(mHWnd, SW_HIDE);			
+			ShowWindow(App::window, SW_HIDE);
 #endif
 		}
 
-		if (mReadFromRegistry)
-			WriteToRegistry();
+		if (App::readFromRegistry)
+			Profiles::WriteToRegistry();
 
-		if (mDDInterface && mDDInterface->mRenderInterface)
-			mDDInterface->mRenderInterface->Flush();
+		if (App::ddInterface && App::ddInterface->mRenderInterface)
+			App::ddInterface->mRenderInterface->Flush();
 #ifdef _WIN32
-        CloseWindowsHdr(mNativeHdrState);
+        CloseWindowsHdr(App::nativeHdrState);
 #endif
 
 		//ImageLib::CloseJPEG2000();
 	}
 }
 
-void SexyAppBase::DoExit(int theCode)
+void App::DoExit(int theCode)
 {
-	ReleaseCursorClip();
+	App::ReleaseCursorClip();
 	exit(theCode);
 }
 
-void SexyAppBase::UpdateFrames()
+void App::UpdateFrames()
 {
-	if (gUpdateIntervalNs > static_cast<unsigned long long>(INT64_MAX - mApplicationTimeNs))
+	if (gUpdateIntervalNs > static_cast<unsigned long long>(INT64_MAX - App::applicationTimeNs))
 		throw std::overflow_error("application clock exceeds nanosecond range");
-	mApplicationTimeNs += static_cast<std::int64_t>(gUpdateIntervalNs);
-	mUpdateCount++;
-	SampleNativeMousePosition();
+	App::applicationTimeNs += static_cast<std::int64_t>(gUpdateIntervalNs);
+	App::updateCount++;
+	App::SampleNativeMousePosition();
 
-	if (!mMinimized)
+	if (!App::minimized)
 	{
-		mWidgetManager->UpdateFrame();
+		App::widgetManager->UpdateFrame();
 	}
 
 	{
-		mMusicInterface->Update();
+		App::musicInterface->Update();
 	}
 	{
-		CleanSharedImages();
+		App::CleanSharedImages();
 	}
 }
 
-void SexyAppBase::DoUpdateFramesF(float theFrac)
+void App::DoUpdateFramesF(float theFrac)
 {
-	if ((mVSyncUpdates) && (!mMinimized))
-		mWidgetManager->UpdateFrameF(theFrac);	
+#if defined(PVZ_TEST_SCHEDULER)
+    if (SchedulerProbe::active) return;
+#endif
+	if ((App::vSyncUpdates) && (!App::minimized))
+		App::widgetManager->UpdateFrameF(theFrac);
 }
 
-bool SexyAppBase::DoUpdateFrames()
+bool App::DoUpdateFrames()
 {
-	RethrowLoadingThreadError();
+#if defined(PVZ_TEST_SCHEDULER)
+    if (SchedulerProbe::active) return SchedulerProbe::Update();
+#endif
+	App::RethrowLoadingThreadError();
 
 	// Linux keeps the inherited scheduling policy throughout loading.
 	// Only Windows has a legacy priority restoration at this transition.
 	if (gScreenSaverActive)
 		return false;
 
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if ((mLoadingThreadCompleted) && (!mLoaded) && (mDemoLoadingComplete))
+		if ((App::loadingThreadCompleted) && (!App::loaded) && (App::demoLoadingComplete))
 		{			
-			mLoaded = true;
+			App::loaded = true;
 #ifdef _WIN32
 			::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_NORMAL);
 #endif
-			mYieldMainThread = false;
-			LoadingThreadCompleted();
+			App::yieldMainThread = false;
+			Lawn::LoadingThreadCompleted();
 		}
 
 		// Allow one update for a queued call-site command; overdue commands fail
 		// explicitly on the next inspection instead of pinning this tick forever.
-		if ((mLoaded == mDemoLoadingComplete) &&
-		    (mUpdateCount != mLastDemoUpdateCnt || DemoTools::HasPendingCallsite(*this)))
+		if ((App::loaded == App::demoLoadingComplete) &&
+		    (App::updateCount != App::lastDemoUpdateCnt || DemoTools::HasPendingCallsite()))
 		{
-			UpdateFrames();		
+			Lawn::UpdateFrames();
 			return true;
 		}
 
@@ -2192,53 +2402,50 @@ bool SexyAppBase::DoUpdateFrames()
 	}
 	else
 	{
-		if ((mLoadingThreadCompleted) && (!mLoaded))
+		if ((App::loadingThreadCompleted) && (!App::loaded))
 		{
 #ifdef _WIN32
 			::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_NORMAL);
 #endif
-			mLoaded = true;
-			mYieldMainThread = false;
-			LoadingThreadCompleted();
+			App::loaded = true;
+			App::yieldMainThread = false;
+			Lawn::LoadingThreadCompleted();
 
-			if (mRecordingDemoBuffer)
+			if (App::recordingDemoBuffer)
 			{
-				WriteDemoTimingBlock();
-				mDemoBuffer.WriteNumBits(0, 1);
-				mDemoBuffer.WriteNumBits(DEMO_LOADING_COMPLETE, 5);	
+				App::WriteDemoTimingBlock();
+				App::demoBuffer.WriteNumBits(0, 1);
+				App::demoBuffer.WriteNumBits(DEMO_LOADING_COMPLETE, 5);
 			}
 		}
 				
-		UpdateFrames();		
+		Lawn::UpdateFrames();
 		return true;
 	}
 }
 
-void SexyAppBase::Redraw(Rect* theClipRect)
+void App::Redraw(Rect* theClipRect)
 {
 
     // Native frame ownership is not a DirectDraw lost-surface state. WSI
     // deferral is handled by GpuContext; real failures propagate to WinMain.
-    if (mIsDrawing || mRedrawInProgress || mSwitchingScreenMode || mShutdown || gScreenSaverActive)
+    if (App::isDrawing || App::redrawInProgress || App::switchingScreenMode || App::shuttingDown || gScreenSaverActive)
         return;
-    if (!mDDInterface)
+    if (!App::ddInterface)
         throw std::logic_error("Redraw without a native display");
-    mRedrawInProgress = true;
-    struct Reset { bool& value; ~Reset() { value = false; } } reset{mRedrawInProgress};
-    mDDInterface->Redraw(theClipRect);
+    App::redrawInProgress = true;
+    struct Reset { bool& value; ~Reset() { value = false; } } reset{App::redrawInProgress};
+    App::ddInterface->Redraw(theClipRect);
 }
 
 ///////////////////////////// FPS Stuff
-static PerfTimer gFPSTimer;
-static int gFrameCount;
-static int gFPSDisplay;
-static bool gForceDisplay = false;
+
 static void CalculateFPS()
 {
 	gFrameCount++;
 
-	_Font* aFont=gSexyAppBase->GetDebugFont();
-	auto& render=*gSexyAppBase->mDDInterface->mRenderInterface;
+	_Font* aFont=UI::GetDebugFont();
+	auto& render=*App::ddInterface->mRenderInterface;
 	if (gFPSImage==NULL)
 		gFPSImage=render.CreateRenderImage(192,aFont->mHeight+4);
 
@@ -2270,8 +2477,8 @@ static void CalculateFPS()
 ///////////////////////////// FPS Stuff to draw mouse coords
 static void FPSDrawCoords(int theX, int theY)
 {
-	_Font* aFont=gSexyAppBase->GetDebugFont();
-	auto& render=*gSexyAppBase->mDDInterface->mRenderInterface;
+	_Font* aFont=UI::GetDebugFont();
+	auto& render=*App::ddInterface->mRenderInterface;
 	if (gFPSImage==NULL)
 		gFPSImage=render.CreateRenderImage(192,aFont->mHeight+4);
 
@@ -2288,25 +2495,25 @@ static void FPSDrawCoords(int theX, int theY)
 ///////////////////////////// Demo TimeLeft Stuff
 static void CalculateDemoTimeLeft()
 {
-	_Font* aFont=gSexyAppBase->GetDebugFont();
-	auto& render=*gSexyAppBase->mDDInterface->mRenderInterface;
+	_Font* aFont=UI::GetDebugFont();
+	auto& render=*App::ddInterface->mRenderInterface;
 	static DWORD aLastTick = 0;
 
 	if (gDemoTimeLeftImage==NULL)
 		gDemoTimeLeftImage=render.CreateRenderImage(192,aFont->mHeight+4);
 
 	DWORD aTick = RuntimeTick();
-	if (aTick - aLastTick < 1000/gSexyAppBase->mUpdateMultiplier)
+	if (aTick - aLastTick < 1000/App::updateMultiplier)
 		return;
 
 	aLastTick = aTick;
 
-	const auto aNumUpdatesLeft = FrameCounterMath::BeforeEnd(gSexyAppBase->mDemoLength, gSexyAppBase->mUpdateCount);
+	const auto aNumUpdatesLeft = FrameCounterMath::BeforeEnd(App::demoLength, App::updateCount);
 	GpuImageDrawScope drawing(render,gDemoTimeLeftImage);
 	Graphics aDrawG(gDemoTimeLeftImage);
 	aDrawG.mFont = aFont;
 
-	const std::uint64_t aTotalSeconds = static_cast<std::uint64_t>(aNumUpdatesLeft) * gSexyAppBase->mFrameTime / 1000;
+	const std::uint64_t aTotalSeconds = static_cast<std::uint64_t>(aNumUpdatesLeft) * App::frameTime / 1000;
 	const auto aSeconds = aTotalSeconds%60;
 	const auto aMinutes = (aTotalSeconds/60)%60;
 	const auto anHours = (aTotalSeconds/3600);
@@ -2321,7 +2528,7 @@ static void CalculateDemoTimeLeft()
 static void UpdateScreenSaverInfo(DWORD theTick)
 {
 #ifdef _WIN32
-	if (gSexyAppBase->mIsScreenSaver || !gSexyAppBase->mIsPhysWindowed)
+	if (App::isScreenSaver || !App::isPhysWindowed)
 		return;
 
 	// Get screen saver timeout		
@@ -2367,14 +2574,14 @@ static void UpdateScreenSaverInfo(DWORD theTick)
 				aLastInput = aNowGetTick;
 
 			DWORD aQpcLastInput = theTick - (aNowGetTick - aLastInput);
-			gSexyAppBase->mLastUserInputTick = std::max(gSexyAppBase->mLastUserInputTick, aQpcLastInput);
+			App::lastUserInputTick = std::max(App::lastUserInputTick, aQpcLastInput);
 		}
 	}
 
 	if (!aScreenSaverEnabled)
 		return;
 
-	DWORD anIdleTime = theTick - gSexyAppBase->mLastUserInputTick;
+	DWORD anIdleTime = theTick - App::lastUserInputTick;
 	if (gScreenSaverActive)
 	{
 		BOOL aBool = FALSE;
@@ -2387,7 +2594,7 @@ static void UpdateScreenSaverInfo(DWORD theTick)
 		if (anIdleTime < aScreenSaverTimeout)
 		{
 			gScreenSaverActive = false;
-			gSexyAppBase->mWidgetManager->MarkAllDirty();
+			App::widgetManager->MarkAllDirty();
 		}
 	}
 	else if (anIdleTime > aScreenSaverTimeout)
@@ -2400,27 +2607,30 @@ static void UpdateScreenSaverInfo(DWORD theTick)
 #endif
 }
 
-bool SexyAppBase::DrawDirtyStuff()
+bool App::DrawDirtyStuff()
 {
+#if defined(PVZ_TEST_SCHEDULER)
+    if (SchedulerProbe::active) return SchedulerProbe::Draw();
+#endif
 	MTAutoDisallowRand aDisallowRand;
     // Each scheduled draw gets one screen admission attempt. Once deferred,
     // no later FPS/overlay primitive may start a partial replacement frame.
-    auto* render = mDDInterface->mRenderInterface;
+    auto* render = App::ddInterface->mRenderInterface;
     render->mScreenDrawDeferred = false;
 
 
-	if (mShowFPS)
+	if (App::showFPS)
 	{
-		switch(mShowFPSMode)
+		switch(App::showFPSMode)
 		{
 			case FPS_ShowFPS: CalculateFPS(); break;
 			case FPS_ShowCoords:
-				if (mWidgetManager!=NULL)
-					FPSDrawCoords(mWidgetManager->mLastMouseX, mWidgetManager->mLastMouseY); 
+				if (App::widgetManager!=NULL)
+					FPSDrawCoords(App::widgetManager->mLastMouseX, App::widgetManager->mLastMouseY);
 				break;
 		}
 
-		if (mPlayingDemoBuffer)
+		if (App::playingDemoBuffer)
 			CalculateDemoTimeLeft();
 	}
 
@@ -2436,79 +2646,79 @@ bool SexyAppBase::DrawDirtyStuff()
 
 	if (gScreenSaverActive)
 	{
-		mHasPendingDraw = false;
-		mLastDrawWasEmpty = true;		
+		App::hasPendingDraw = false;
+		App::lastDrawWasEmpty = true;
 		return false;
 	}
 
-	mIsDrawing = true;
-    bool drewScreen = mWidgetManager->DrawScreen();
-	mIsDrawing = false;
+	App::isDrawing = true;
+    bool drewScreen = App::widgetManager->DrawScreen();
+	App::isDrawing = false;
     if (render->mScreenDrawDeferred)
     {
         // WidgetManager preflights before consuming dirty flags. Keep those
         // flags for the next scheduled draw and do not count an absent frame.
-        mHasPendingDraw = false;
-        mLastDrawWasEmpty = true;
+        App::hasPendingDraw = false;
+        App::lastDrawWasEmpty = true;
         return false;
     }
 
 
-	if ((drewScreen || (aStartTime - mLastDrawTick >= 1000) || (mCustomCursorDirty)) &&
-		((int) (aStartTime - mNextDrawTick) >= 0))
+	if ((drewScreen || (aStartTime - App::lastDrawTick >= 1000) || (App::customCursorDirty)) &&
+		((int) (aStartTime - App::nextDrawTick) >= 0))
 	{
-		mLastDrawWasEmpty = false;
+		App::lastDrawWasEmpty = false;
 
-		mDrawCount++;		
+		App::drawCount++;
 
 
-		if (mShowFPS)
+		if (App::showFPS)
 		{
-			Graphics g(mDDInterface->mScreenImage);
-			g.DrawImage(gFPSImage,mWidth-gFPSImage->mWidth-10,mHeight-gFPSImage->mHeight-10);
+			Graphics g(App::ddInterface->mScreenImage);
+			g.DrawImage(gFPSImage,App::width-gFPSImage->mWidth-10,App::height-gFPSImage->mHeight-10);
 		
-			if (mPlayingDemoBuffer)
-				g.DrawImage(gDemoTimeLeftImage,mWidth-gDemoTimeLeftImage->mWidth-10,mHeight-gFPSImage->mHeight-gDemoTimeLeftImage->mHeight-15);
+			if (App::playingDemoBuffer)
+				g.DrawImage(gDemoTimeLeftImage,App::width-gDemoTimeLeftImage->mWidth-10,App::height-gFPSImage->mHeight-gDemoTimeLeftImage->mHeight-15);
 		}
 
 		DWORD aPreScreenBltTime = SexyGetTickCount();
-		mLastDrawTick = aPreScreenBltTime;
+		App::lastDrawTick = aPreScreenBltTime;
 
-		Redraw(NULL);		
+		App::Redraw(NULL);
 
 		// Capture presentation time; Process also samples before scheduling.
-		UpdateFTimeAcc(); 
+		App::UpdateFTimeAcc();
 
 		DWORD aEndTime = SexyGetTickCount();
 
 
-		if ((mLoadingThreadStarted) && (!mLoadingThreadCompleted))
+		if ((App::loadingThreadStarted) && (!App::loadingThreadCompleted))
 		{
 			int aTotalTime = aEndTime - aStartTime;
 
-			mNextDrawTick += 35 + std::max(aTotalTime, 15);
+			App::nextDrawTick += 35 + std::max(aTotalTime, 15);
 
-			if ((int) (aEndTime - mNextDrawTick) >= 0)			
-				mNextDrawTick = aEndTime;			
+			if ((int) (aEndTime - App::nextDrawTick) >= 0)
+				App::nextDrawTick = aEndTime;
 
 		}
 		else
-			mNextDrawTick = aEndTime;
+			App::nextDrawTick = aEndTime;
 
-		mHasPendingDraw = false;		
-		mCustomCursorDirty = false;
+		App::hasPendingDraw = false;
+		App::customCursorDirty = false;
 
 		return true;
 	}
 	else
 	{		
-		mHasPendingDraw = false;
-		mLastDrawWasEmpty = true;		
+		App::hasPendingDraw = false;
+		App::lastDrawWasEmpty = true;
 		return false;
 	}
 }
 
-void SexyAppBase::LogScreenSaverError(const std::string &theError)
+void App::LogScreenSaverError(const std::string &theError)
 {
 	static bool firstTime = true;
 	char aBuf[512];
@@ -2526,384 +2736,382 @@ void SexyAppBase::LogScreenSaverError(const std::string &theError)
 	}
 }
 
-void SexyAppBase::BeginPopup()
+void App::BeginPopup()
 {
-	ReleaseCursorClip();
-	if (!mIsPhysWindowed)
+	App::ReleaseCursorClip();
+	if (!App::isPhysWindowed)
 	{
-		mNoDefer = true;
+		App::noDefer = true;
 	}
 }
 
-void SexyAppBase::EndPopup()
+void App::EndPopup()
 {
-	if (!mIsPhysWindowed)
-		mNoDefer = false;
+	if (!App::isPhysWindowed)
+		App::noDefer = false;
 
-	ClearUpdateBacklog();
-	ClearKeysDown();
+	App::ClearUpdateBacklog();
+	App::ClearKeysDown();
 
-	if (mWidgetManager->mDownButtons)
+	if (App::widgetManager->mDownButtons)
 	{
-		mWidgetManager->DoMouseUps();
+		App::widgetManager->DoMouseUps();
 #ifdef _WIN32
 		ReleaseCapture();
 #endif
 	}
-	UpdateCursorClip();
+	App::UpdateCursorClip();
 }
 
-int SexyAppBase::MsgBox(const std::string& theText, const std::string& theTitle, int theFlags)
+int App::MsgBox(const std::string& theText, const std::string& theTitle, int theFlags)
 {
-//	if (mDDInterface && mDDInterface->mDD)
-//		mDDInterface->mDD->FlipToGDISurface();
-	if (mIsScreenSaver)
+//	if (App::ddInterface && App::ddInterface->mDD)
+//		App::ddInterface->mDD->FlipToGDISurface();
+	if (App::isScreenSaver)
 	{
-		LogScreenSaverError(theText);
+		App::LogScreenSaverError(theText);
 		return IDOK;
 	}
 
-	BeginPopup();
+	App::BeginPopup();
 #ifdef _WIN32
-	int aResult = MessageBoxA(mHWnd, theText.c_str(), theTitle.c_str(), theFlags);
+	int aResult = MessageBoxA(App::window, theText.c_str(), theTitle.c_str(), theFlags);
 #else
 	(void)theFlags;
 	fprintf(stderr, "%s: %s\n", theTitle.c_str(), theText.c_str());
 	ShowNativeErrorDialog(theText.c_str(), theTitle.c_str());
 	int aResult = IDOK;
 #endif
-	EndPopup();
+	App::EndPopup();
 
 	return aResult;
 }
 
-int SexyAppBase::MsgBox(const std::wstring& theText, const std::wstring& theTitle, int theFlags)
+int App::MsgBox(const std::wstring& theText, const std::wstring& theTitle, int theFlags)
 {
-//	if (mDDInterface && mDDInterface->mDD)
-//		mDDInterface->mDD->FlipToGDISurface();
-	if (mIsScreenSaver)
+//	if (App::ddInterface && App::ddInterface->mDD)
+//		App::ddInterface->mDD->FlipToGDISurface();
+	if (App::isScreenSaver)
 	{
-		LogScreenSaverError(WStringToString(theText));
+		App::LogScreenSaverError(WStringToString(theText));
 		return IDOK;
 	}
 
-	BeginPopup();
+	App::BeginPopup();
 #ifdef _WIN32
-	int aResult = MessageBoxW(mHWnd, theText.c_str(), theTitle.c_str(), theFlags);
+	int aResult = MessageBoxW(App::window, theText.c_str(), theTitle.c_str(), theFlags);
 #else
 	(void)theFlags;
 	fprintf(stderr, "%s: %s\n", WStringToString(theTitle).c_str(), WStringToString(theText).c_str());
 	ShowNativeErrorDialog(WStringToString(theText).c_str(), WStringToString(theTitle).c_str());
 	int aResult = IDOK;
 #endif
-	EndPopup();
+	App::EndPopup();
 
 	return aResult;
 }
 
-void SexyAppBase::Popup(const std::string& theString)
+void App::Popup(const std::string& theString)
 {
-	if (mIsScreenSaver)
+	if (App::isScreenSaver)
 	{
-		LogScreenSaverError(theString);
+		App::LogScreenSaverError(theString);
 		return;
 	}
 
-	BeginPopup();
-	if (!mShutdown)
+	App::BeginPopup();
+	if (!App::shuttingDown)
 #ifdef _WIN32
-		::MessageBoxA(mHWnd, theString.c_str(), SexyStringToString((("FATAL ERROR"))).c_str(), MB_APPLMODAL | MB_ICONSTOP);
+		::MessageBoxA(App::window, theString.c_str(), SexyStringToString((("FATAL ERROR"))).c_str(), MB_APPLMODAL | MB_ICONSTOP);
 #else
 	{
 		fprintf(stderr, "FATAL ERROR: %s\n", theString.c_str());
 		ShowNativeErrorDialog(theString.c_str(), "pvz_perf - Fatal error");
 	}
 #endif
-	EndPopup();
+	App::EndPopup();
 }
 
-void SexyAppBase::Popup(const std::wstring& theString)
+void App::Popup(const std::wstring& theString)
 {
-	if (mIsScreenSaver)
+	if (App::isScreenSaver)
 	{
-		LogScreenSaverError(WStringToString(theString));
+		App::LogScreenSaverError(WStringToString(theString));
 		return;
 	}
 
-	BeginPopup();
-	if (!mShutdown)
+	App::BeginPopup();
+	if (!App::shuttingDown)
 #ifdef _WIN32
-		::MessageBoxW(mHWnd, theString.c_str(), SexyStringToWString((("FATAL ERROR"))).c_str(), MB_APPLMODAL | MB_ICONSTOP);
+		::MessageBoxW(App::window, theString.c_str(), SexyStringToWString((("FATAL ERROR"))).c_str(), MB_APPLMODAL | MB_ICONSTOP);
 #else
 	{
 		fprintf(stderr, "FATAL ERROR: %s\n", WStringToString(theString).c_str());
 		ShowNativeErrorDialog(WStringToString(theString).c_str(), "pvz_perf - Fatal error");
 	}
 #endif
-	EndPopup();
+	App::EndPopup();
 }
 
-void SexyAppBase::SafeDeleteWidget(Widget* theWidget)
+void App::SafeDeleteWidget(Widget* theWidget)
 {
 	WidgetSafeDeleteInfo aWidgetSafeDeleteInfo;
-	aWidgetSafeDeleteInfo.mUpdateAppDepth = mUpdateAppDepth;
+	aWidgetSafeDeleteInfo.mUpdateAppDepth = App::updateAppDepth;
 	aWidgetSafeDeleteInfo.mWidget = theWidget;
-	mSafeDeleteList.push_back(aWidgetSafeDeleteInfo);
+	App::safeDeleteList.push_back(aWidgetSafeDeleteInfo);
 }
 
-void SexyAppBase::HandleNotifyGameMessage(int theType)
+void App::HandleNotifyGameMessage(int theType)
 {
 #ifdef _WIN32
 	if (theType==0) // bring to front message
 	{
 		WINDOWPLACEMENT aWindowPlacement;
 		aWindowPlacement.length = sizeof(WINDOWPLACEMENT);
-		GetWindowPlacement(mHWnd, &aWindowPlacement);		
+		GetWindowPlacement(App::window, &aWindowPlacement);
 
 		if (aWindowPlacement.showCmd == SW_SHOWMINIMIZED)
-			ShowWindow(mHWnd, SW_RESTORE);
+			ShowWindow(App::window, SW_RESTORE);
 
-		::SetForegroundWindow(mHWnd);
+		::SetForegroundWindow(App::window);
 	}
 #else
 	(void)theType;
 #endif
 }
 
-void SexyAppBase::RehupFocus()
+void App::RehupFocus()
 {
-	bool wantHasFocus = mActive && !mMinimized;
+	bool wantHasFocus = App::active && !App::minimized;
 
-	if (wantHasFocus != mHasFocus)
+	if (wantHasFocus != App::hasFocus)
 	{					
-		mHasFocus = wantHasFocus;
+		App::hasFocus = wantHasFocus;
 
-		if (mHasFocus)
+		if (App::hasFocus)
 		{
-			if (mMuteOnLostFocus)
-				Unmute(true);
+			if (App::muteOnLostFocus)
+				App::Unmute(true);
 	
-			mWidgetManager->GotFocus();
-			GotFocus();
+			App::widgetManager->GotFocus();
 		}
 		else
 		{
-			if (mMuteOnLostFocus)
-				Mute(true);
+			if (App::muteOnLostFocus)
+				App::Mute(true);
 	
-			mWidgetManager->LostFocus();
-			LostFocus();
+			App::widgetManager->LostFocus();
+			UI::LostFocus();
 
 #ifdef _WIN32
 			ReleaseCapture();
 #endif
-			mWidgetManager->DoMouseUps();
+			App::widgetManager->DoMouseUps();
 		}
 	}
-	UpdateCursorClip();
+	App::UpdateCursorClip();
 }
 
-void SexyAppBase::ClearKeysDown()
+void App::ClearKeysDown()
 {
-	if (mWidgetManager != NULL) // fix stuck alt-key problem
+	if (App::widgetManager != NULL) // fix stuck alt-key problem
 	{
 		for (int aKeyNum = 0; aKeyNum < 0xFF; aKeyNum++)
-			mWidgetManager->mKeyDown[aKeyNum] = false;
+			App::widgetManager->mKeyDown[aKeyNum] = false;
 	}
-	mCtrlDown = false;
-	mAltDown = false;
+	App::ctrlDown = false;
+	App::altDown = false;
 }
 
-void SexyAppBase::WriteDemoTimingBlock()
+void App::WriteDemoTimingBlock()
 {
-	// Demo writing functions can only be called from the main thread and after SexyAppBase::Init
-	DBG_ASSERTE(CurrentNativeThreadIdentity() == mPrimaryThreadId);
+	// Demo writing functions can only be called from the main thread and after App::Load
+	DBG_ASSERTE(CurrentNativeThreadIdentity() == App::primaryThreadId);
 
-	while (mUpdateCount - mLastDemoUpdateCnt > 15)
+	while (App::updateCount - App::lastDemoUpdateCnt > 15)
 	{
-		mDemoBuffer.WriteNumBits(15, 4);
-		mLastDemoUpdateCnt += 15;
+		App::demoBuffer.WriteNumBits(15, 4);
+		App::lastDemoUpdateCnt += 15;
 
-		mDemoBuffer.WriteNumBits(0, 1);
-		mDemoBuffer.WriteNumBits(DEMO_IDLE, 5);
-		mDemoCmdOrder++;
+		App::demoBuffer.WriteNumBits(0, 1);
+		App::demoBuffer.WriteNumBits(DEMO_IDLE, 5);
+		App::demoCmdOrder++;
 	}
 	
-	mDemoBuffer.WriteNumBits(mUpdateCount - mLastDemoUpdateCnt, 4);
-	mLastDemoUpdateCnt = mUpdateCount;
-	mDemoCmdOrder++;
+	App::demoBuffer.WriteNumBits(App::updateCount - App::lastDemoUpdateCnt, 4);
+	App::lastDemoUpdateCnt = App::updateCount;
+	App::demoCmdOrder++;
 }
 
-bool SexyAppBase::PrepareDemoCommand(bool required)
+bool App::PrepareDemoCommand(bool required)
 {
-    if (mDemoNeedsCommand)
+    if (App::demoNeedsCommand)
     {
-        DemoTools::ReplayBits bits(*this);
+        DemoTools::ReplayBits bits;
         const auto delta = bits.Read(4);
         const bool shortCommand = bits.Read(1) != 0;
         const int command = static_cast<int>(bits.Read(shortCommand ? 1 : 5));
-        DemoTools::ValidatePayload(*this, command, shortCommand, bits);
+        DemoTools::ValidatePayload(command, shortCommand, bits);
 
-        mDemoCmdBitPos = mDemoBuffer.mReadBitPos;
-        mLastDemoUpdateCnt += delta;
-        mDemoIsShortCmd = shortCommand;
-        mDemoCmdNum = command;
-        mDemoBuffer.mReadBitPos = bits.pos;
-        mDemoNeedsCommand = false;
-        ++mDemoCmdOrder;
+        App::lastDemoUpdateCnt += delta;
+        App::demoIsShortCmd = shortCommand;
+        App::demoCmdNum = command;
+        App::demoBuffer.mReadBitPos = bits.pos;
+        App::demoNeedsCommand = false;
+        ++App::demoCmdOrder;
     }
 
     // Positions wrap at 32 bits. A future tick across UINT_MAX is not overdue.
-    const auto elapsed = mUpdateCount - mLastDemoUpdateCnt;
+    const auto elapsed = App::updateCount - App::lastDemoUpdateCnt;
     if (elapsed != 0 && elapsed < 0x80000000U)
-        DemoTools::ReplayError(*this, "unconsumed command passed its recorded tick");
+        DemoTools::ReplayError("unconsumed command passed its recorded tick");
     if (required && elapsed != 0)
-        DemoTools::ReplayError(*this, "caller requested a future command");
+        DemoTools::ReplayError("caller requested a future command");
     return elapsed == 0;
 }
 
-void SexyAppBase::RequireDemoCommand(int expected)
+void App::RequireDemoCommand(int expected)
 {
-    PrepareDemoCommand(true);
-    if (mDemoIsShortCmd || mDemoCmdNum != expected)
-        DemoTools::ReplayError(*this, "wrong caller; expected command " + std::to_string(expected));
-    mDemoNeedsCommand = true;
+    App::PrepareDemoCommand(true);
+    if (App::demoIsShortCmd || App::demoCmdNum != expected)
+        DemoTools::ReplayError("wrong caller; expected command " + std::to_string(expected));
+    App::demoNeedsCommand = true;
 }
 
-void SexyAppBase::ProcessDemo()
+void App::ProcessDemo()
 {
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		while (!mShutdown)
+		while (!App::shuttingDown)
 		{
-			if (mDemoNeedsCommand && mDemoBuffer.AtEnd())
-				DemoTools::ReplayError(*this, "stream ended without a close command");
-			if (PrepareDemoCommand(false))
+			if (App::demoNeedsCommand && App::demoBuffer.AtEnd())
+				DemoTools::ReplayError("stream ended without a close command");
+			if (App::PrepareDemoCommand(false))
 			{
 				// Keep one parsed header; its owner may run after a modal wait.
-				if (DemoTools::HasPendingCallsite(*this))
+				if (DemoTools::HasPendingCallsite())
 					return;
-				mDemoNeedsCommand = true;
+				App::demoNeedsCommand = true;
 				
-				if (mDemoIsShortCmd)
+				if (App::demoIsShortCmd)
 				{
-					switch (mDemoCmdNum)
+					switch (App::demoCmdNum)
 					{
 					case 0:
 						{
-							int aDeltaX = mDemoBuffer.ReadNumBits(6, true);
-							int aDeltaY = mDemoBuffer.ReadNumBits(6, true);
-							mLastDemoMouseX += aDeltaX;
-							mLastDemoMouseY += aDeltaY;
+							int aDeltaX = App::demoBuffer.ReadNumBits(6, true);
+							int aDeltaY = App::demoBuffer.ReadNumBits(6, true);
+							App::lastDemoMouseX += aDeltaX;
+							App::lastDemoMouseY += aDeltaY;
 
-							mWidgetManager->MouseMove(mLastDemoMouseX, mLastDemoMouseY);
+							App::widgetManager->MouseMove(App::lastDemoMouseX, App::lastDemoMouseY);
 						}
 						break;
 					case 1:
 						{
-							bool down = mDemoBuffer.ReadNumBits(1, false) != 0;
-							int aBtnCount = mDemoBuffer.ReadNumBits(3, true);							
+							bool down = App::demoBuffer.ReadNumBits(1, false) != 0;
+							int aBtnCount = App::demoBuffer.ReadNumBits(3, true);
 		
 							if (down)
-								mWidgetManager->MouseDown(mLastDemoMouseX, mLastDemoMouseY, aBtnCount);
+								App::widgetManager->MouseDown(App::lastDemoMouseX, App::lastDemoMouseY, aBtnCount);
 							else
-								mWidgetManager->MouseUp(mLastDemoMouseX, mLastDemoMouseY, aBtnCount);
+								App::widgetManager->MouseUp(App::lastDemoMouseX, App::lastDemoMouseY, aBtnCount);
 						}
 						break;
 					}
 				}
 				else
 				{				
-					switch (mDemoCmdNum)
+					switch (App::demoCmdNum)
 					{
 					case DEMO_MOUSE_POSITION:
 						{
-							mLastDemoMouseX = mDemoBuffer.ReadNumBits(12, false);
-							mLastDemoMouseY = mDemoBuffer.ReadNumBits(12, false);
+							App::lastDemoMouseX = App::demoBuffer.ReadNumBits(12, false);
+							App::lastDemoMouseY = App::demoBuffer.ReadNumBits(12, false);
 
-							mWidgetManager->MouseMove(mLastDemoMouseX, mLastDemoMouseY);						
+							App::widgetManager->MouseMove(App::lastDemoMouseX, App::lastDemoMouseY);
 						}
 						break;
 					case DEMO_ACTIVATE_APP:
 						{
-							mActive = mDemoBuffer.ReadNumBits(1, false) != 0;
+							App::active = App::demoBuffer.ReadNumBits(1, false) != 0;
 
-							RehupFocus();
+							App::RehupFocus();
 							
-							if ((mActive) && (!mIsWindowed))
-								mWidgetManager->MarkAllDirty();
+							if ((App::active) && (!App::isWindowed))
+								App::widgetManager->MarkAllDirty();
 
 						}
 						break;
 					case DEMO_SIZE:
 						{
-							bool isMinimized = mDemoBuffer.ReadBoolean();
+							bool isMinimized = App::demoBuffer.ReadBoolean();
 
-							if ((!mShutdown) && (isMinimized != mMinimized))
+							if ((!App::shuttingDown) && (isMinimized != App::minimized))
 							{
-								mMinimized = isMinimized;
+								App::minimized = isMinimized;
 
 								// We don't want any sounds (or music) playing while its minimized
-								if (mMinimized)
-									Mute(true);
+								if (App::minimized)
+									App::Mute(true);
 								else
 								{
-									Unmute(true);
-									mWidgetManager->MarkAllDirty();
+									App::Unmute(true);
+									App::widgetManager->MarkAllDirty();
 								}
 							}
 
-							RehupFocus();
+							App::RehupFocus();
 						}
 						break;
 					case DEMO_MOUSE_WHEEL:
 						{
-							int aScroll = mDemoBuffer.ReadNumBits(8, true);
-							mWidgetManager->MouseWheel(aScroll);
+							int aScroll = App::demoBuffer.ReadNumBits(8, true);
+							App::widgetManager->MouseWheel(aScroll);
 						}
 						break;
 					case DEMO_KEY_DOWN:
 						{
-							KeyCode aKeyCode = (KeyCode) mDemoBuffer.ReadNumBits(8, false);
-							mWidgetManager->KeyDown(aKeyCode);
+							KeyCode aKeyCode = (KeyCode) App::demoBuffer.ReadNumBits(8, false);
+							App::widgetManager->KeyDown(aKeyCode);
 						}
 						break;
 					case DEMO_KEY_UP:
 						{
-							KeyCode aKeyCode = (KeyCode) mDemoBuffer.ReadNumBits(8, false);
-							mWidgetManager->KeyUp(aKeyCode);
+							KeyCode aKeyCode = (KeyCode) App::demoBuffer.ReadNumBits(8, false);
+							App::widgetManager->KeyUp(aKeyCode);
 						}
 						break;
 					case DEMO_KEY_CHAR:
 						{
-							int sizeMult = (int)mDemoBuffer.ReadNumBits(1, false) + 1; // will be 1 for single, 2 for double
-							SexyChar aChar = (SexyChar) mDemoBuffer.ReadNumBits(8*sizeMult, false);
-							mWidgetManager->KeyChar(aChar);
+							int sizeMult = (int)App::demoBuffer.ReadNumBits(1, false) + 1; // will be 1 for single, 2 for double
+							SexyChar aChar = (SexyChar) App::demoBuffer.ReadNumBits(8*sizeMult, false);
+							App::widgetManager->KeyChar(aChar);
 						}
 						break;
 					case DEMO_CLOSE:
-						Shutdown();
+						Lawn::Shutdown();
 						break;
 					case DEMO_MOUSE_ENTER:
-						mMouseIn = true;
-						EnforceCursor();
+						App::mouseIn = true;
+						App::EnforceCursor();
 						break;
 					case DEMO_MOUSE_EXIT:
-						mWidgetManager->MouseExit(mLastDemoMouseX, mLastDemoMouseY);
-						mMouseIn = false;
-						EnforceCursor();
+						App::widgetManager->MouseExit(App::lastDemoMouseX, App::lastDemoMouseY);
+						App::mouseIn = false;
+						App::EnforceCursor();
 						break;
 					case DEMO_LOADING_COMPLETE:
-						mDemoLoadingComplete = true;
+						App::demoLoadingComplete = true;
 						break;
 					case DEMO_VIDEO_DATA:
-						mIsWindowed = mDemoBuffer.ReadBoolean();
-						mSyncRefreshRate = mDemoBuffer.ReadByte();
+						App::isWindowed = App::demoBuffer.ReadBoolean();
+						App::syncRefreshRate = App::demoBuffer.ReadByte();
 						break;
 					case DEMO_IDLE:
 						break;
 					default:
-						DemoTools::ReplayError(*this, "invalid input command");
+						DemoTools::ReplayError("invalid input command");
 					}
 				}
 			}
@@ -2913,19 +3121,19 @@ void SexyAppBase::ProcessDemo()
 	}
 }
 
-void SexyAppBase::ShowMemoryUsage()
+void App::ShowMemoryUsage()
 {
-    if (DeferImageDiagnostics(2)) return;
-    ImageDiagnosticActivity active(mImageDiagnosticsActive);
-    const auto records = CaptureImageDiagnostics(false);
-    if (!records) { mPendingImageDiagnostics |= 2; return; }
+    if (App::DeferImageDiagnostics(2)) return;
+    ImageDiagnosticActivity active(App::imageDiagnosticsActive);
+    const auto records = App::CaptureImageDiagnostics(false);
+    if (!records) { App::pendingImageDiagnostics |= 2; return; }
     const auto text = std::string("Renderer: Vulkan (native GPU)\r\n\r\n") +
         DescribeImageDiagnostics(*records);
-    MsgBox(text, "Image storage diagnostics", MB_OK);
-    mLastTime = SexyGetTickCount();
+    App::MsgBox(text, "Image storage diagnostics", MB_OK);
+    App::lastTime = SexyGetTickCount();
 }
 
-bool SexyAppBase::IsAltKeyUsed(WPARAM wParam)
+bool App::IsAltKeyUsed(WPARAM wParam)
 {
 	int aChar = tolower(wParam);
 	switch (aChar)
@@ -2938,31 +3146,31 @@ bool SexyAppBase::IsAltKeyUsed(WPARAM wParam)
 	}
 }
 
-void SexyAppBase::DispatchKeyDown(int theKey)
+void App::DispatchKeyDown(int theKey)
 {
 #ifdef __linux__
 	// Ctrl+Alt+D is a desktop shortcut on several Linux desktops. Consume the
 	// replacement chord and only toggle once until D is physically released.
-	if (theKey == 'D' && mWidgetManager->mKeyDown[KEYCODE_CONTROL] &&
-		mWidgetManager->mKeyDown[KEYCODE_SHIFT] && !mWidgetManager->mKeyDown[KEYCODE_MENU])
+	if (theKey == 'D' && App::widgetManager->mKeyDown[KEYCODE_CONTROL] &&
+		App::widgetManager->mKeyDown[KEYCODE_SHIFT] && !App::widgetManager->mKeyDown[KEYCODE_MENU])
 	{
-		if (!mWidgetManager->mKeyDown['D'])
-			mDebugKeysEnabled = !mDebugKeysEnabled;
-		mWidgetManager->mKeyDown['D'] = true;
+		if (!App::widgetManager->mKeyDown['D'])
+			App::debugKeysEnabled = !App::debugKeysEnabled;
+		App::widgetManager->mKeyDown['D'] = true;
 		return;
 	}
 #else
-	if (theKey == 'D' && mWidgetManager->mKeyDown[KEYCODE_CONTROL] &&
-		mWidgetManager->mKeyDown[KEYCODE_MENU])
-		mDebugKeysEnabled = !mDebugKeysEnabled;
+	if (theKey == 'D' && App::widgetManager->mKeyDown[KEYCODE_CONTROL] &&
+		App::widgetManager->mKeyDown[KEYCODE_MENU])
+		App::debugKeysEnabled = !App::debugKeysEnabled;
 #endif
-	if (!mDebugKeysEnabled || !DebugKeyDown(theKey))
-		mWidgetManager->KeyDown(static_cast<KeyCode>(theKey));
+	if (!App::debugKeysEnabled || !App::DebugKeyDown(theKey))
+		App::widgetManager->KeyDown(static_cast<KeyCode>(theKey));
 }
 
-bool SexyAppBase::DebugKeyDown(int theKey)
+bool App::DebugKeyDown(int theKey)
 {
-	if ((theKey == 'R') && (mWidgetManager->mKeyDown[KEYCODE_MENU]))
+	if ((theKey == 'R') && (App::widgetManager->mKeyDown[KEYCODE_MENU]))
 	{	
 #if !defined(RELEASEFINAL) && !defined(SEXY_DISABLE_MODVAL)
 		if (ReparseModValues())
@@ -2971,24 +3179,24 @@ bool SexyAppBase::DebugKeyDown(int theKey)
 		else
 		{
 			for (int aKeyNum = 0; aKeyNum < 0xFF; aKeyNum++) // prevent alt from getting stuck
-				mWidgetManager->mKeyDown[aKeyNum] = false;
+				App::widgetManager->mKeyDown[aKeyNum] = false;
 		}
 #endif
 	}
 	else if (theKey == KEYCODE_F3)
 	{
-		if(mWidgetManager->mKeyDown[KEYCODE_SHIFT])
+		if(App::widgetManager->mKeyDown[KEYCODE_SHIFT])
 		{
-			mShowFPS = true;
-			if (++mShowFPSMode >= Num_FPS_Types)
-				mShowFPSMode = 0;
+			App::showFPS = true;
+			if (++App::showFPSMode >= Num_FPS_Types)
+				App::showFPSMode = 0;
 		}
 		else
-			mShowFPS = !mShowFPS;
+			App::showFPS = !App::showFPS;
 
-		mWidgetManager->MarkAllDirty();
+		App::widgetManager->MarkAllDirty();
 
-		if (mShowFPS)
+		if (App::showFPS)
 		{
 			gFPSTimer.Start();
 			gFrameCount = 0;
@@ -2999,37 +3207,37 @@ bool SexyAppBase::DebugKeyDown(int theKey)
 	else if (theKey == KEYCODE_F8)
 	{
 		// Retain the diagnostic shortcut; there is no software/DX mode to toggle.
-		ShowMemoryUsage();
+		App::ShowMemoryUsage();
 
 		return true;
 	}
 	else if (theKey == KEYCODE_F10)
 	{
 #ifndef RELEASEFINAL
-		if (mWidgetManager->mKeyDown[KEYCODE_CONTROL])
+		if (App::widgetManager->mKeyDown[KEYCODE_CONTROL])
 		{
-			if (mUpdateMultiplier==0.25)
-				mUpdateMultiplier = 1.0;
+			if (App::updateMultiplier==0.25)
+				App::updateMultiplier = 1.0;
 			else
-				mUpdateMultiplier = 0.25;
+				App::updateMultiplier = 0.25;
 		}
-		else if(mWidgetManager->mKeyDown[KEYCODE_SHIFT])
+		else if(App::widgetManager->mKeyDown[KEYCODE_SHIFT])
 		{
-			mStepMode = 0;
-			ClearUpdateBacklog();
+			App::stepMode = 0;
+			App::ClearUpdateBacklog();
 		}
 		else
-			mStepMode = 1;
+			App::stepMode = 1;
 #endif
 
 		return true;
 	}
 	else if (theKey == KEYCODE_F11)
 	{
-		if (mWidgetManager->mKeyDown[KEYCODE_SHIFT])
-			DumpProgramInfo();
+		if (App::widgetManager->mKeyDown[KEYCODE_SHIFT])
+			App::DumpProgramInfo();
 		else
-			TakeScreenshot();
+			App::TakeScreenshot();
 
 		return true;
 	}
@@ -3039,84 +3247,61 @@ bool SexyAppBase::DebugKeyDown(int theKey)
 	return false;
 }
 
-/*
-bool SexyAppBase::DebugKeyDownAsync(int theKey, bool ctrlDown, bool altDown)
-{
-	return false;
-}
-*/
 
-void SexyAppBase::CloseRequestAsync()
-{
-}
-
-void SexyAppBase::Done3dTesting()
-{
-}
-
-void SexyAppBase::LoadingThreadProc()
-{
-}
-
-void SexyAppBase::LoadingThreadCompleted()
-{
-}
-
-void SexyAppBase::LoadingThreadProcStub(void *theArg)
+void App::LoadingThreadProcStub()
 {
 	EnableDenormalFlushForCurrentThread();
-	SexyAppBase* aSexyApp = (SexyAppBase*) theArg;
 	try
 	{
-		aSexyApp->LoadingThreadProc();
+		Lawn::LoadingThreadProc();
 	}
 	catch (...)
 	{
 		// Publish the original exception before completion; never let it escape
 		// std::thread, or mark a failed load as a successful resource barrier.
-		aSexyApp->mLoadingThreadError = std::current_exception();
-		aSexyApp->mLoadingFailed.store(true, std::memory_order_release);
+		App::loadingThreadError = std::current_exception();
+		App::loadingFailed.store(true, std::memory_order_release);
 	}
 
 	// Release publishes every resource initialized by LoadingThreadProc before
 	// the main thread observes completion.
-	aSexyApp->mLoadingThreadCompleted.store(true, std::memory_order_release);
+	App::loadingThreadCompleted.store(true, std::memory_order_release);
 }
 
-void SexyAppBase::RethrowLoadingThreadError()
+void App::RethrowLoadingThreadError()
 {
-	if (mLoadingThreadCompleted.load(std::memory_order_acquire) && mLoadingThreadError)
-		std::rethrow_exception(mLoadingThreadError);
+	if (App::loadingThreadCompleted.load(std::memory_order_acquire) && App::loadingThreadError)
+		std::rethrow_exception(App::loadingThreadError);
 }
 
-void SexyAppBase::StartLoadingThread()
+void App::StartLoadingThread()
 {	
-	if (!mLoadingThreadStarted.exchange(true, std::memory_order_acq_rel))
+	if (!App::loadingThreadStarted.exchange(true, std::memory_order_acq_rel))
 	{
 		// Decode and upload need equal scheduling priority on a single core.
 		// Raising only the main thread can starve the normal-priority loader.
 		try
 		{
-            HostStartLoading(*this, LoadingThreadProcStub);
+            HostStartLoading(App::LoadingThreadProcStub);
 		}
 		catch (...)
 		{
-			mLoadingFailed.store(true, std::memory_order_release);
-			mLoadingThreadCompleted.store(true, std::memory_order_release);
+			App::loadingFailed.store(true, std::memory_order_release);
+			App::loadingThreadCompleted.store(true, std::memory_order_release);
 			throw;
 		}
 	}
 }
 
-void SexyAppBase::RequestScreenMode(bool wantWindowed)
+void App::RequestScreenMode(bool wantWindowed)
 {
-	if (mSwitchingScreenMode)
+	if (App::switchingScreenMode)
 		return;
 
 	bool anEffectiveWindowed = wantWindowed;
-	if (mForceWindowed)
+	if (App::forceWindowed)
 		anEffectiveWindowed = true;
-	else if (mForceFullscreen)
+	else if (App::forceFullscreen)
 		anEffectiveWindowed = false;
 
 
@@ -3124,196 +3309,196 @@ void SexyAppBase::RequestScreenMode(bool wantWindowed)
 	// state cancellation, not a synthetic MouseUp: Alt+Enter while dragging must
 	// not depress the widget that happened to own capture.
 #ifdef _WIN32
-	if (GetCapture() == mHWnd)
+	if (GetCapture() == App::window)
 		ReleaseCapture();
 #endif
-	if (mWidgetManager != nullptr)
-		mWidgetManager->CancelMouseDownState();
-	ClearKeysDown();
+	if (App::widgetManager != nullptr)
+		App::widgetManager->CancelMouseDownState();
+	App::ClearKeysDown();
 
-    SwitchScreenMode(anEffectiveWindowed,false);
-	if (mShutdown)
+    UI::SwitchScreenMode(anEffectiveWindowed,false);
+	if (App::shuttingDown)
 		return;
 
 #ifdef _WIN32
-    if (mHWnd)
-        SetFocus(mHWnd);
+    if (App::window)
+        SetFocus(App::window);
 #endif
-	if (mSoundManager != NULL)
-		mSoundManager->SetCooperativeWindow(mHWnd);
+	if (App::soundManager != NULL)
+		App::soundManager->SetCooperativeWindow(App::window);
 
-	WriteToRegistry();
-	ClearUpdateBacklog(false);
-	UpdateCursorClip();
+	Profiles::WriteToRegistry();
+	App::ClearUpdateBacklog(false);
+	App::UpdateCursorClip();
 }
 
-void SexyAppBase::SwitchScreenMode(bool wantWindowed)
+void App::ApplyScreenMode(bool wantWindowed)
 {
-	RequestScreenMode(wantWindowed);
+	App::RequestScreenMode(wantWindowed);
 }
 
-void SexyAppBase::SwitchScreenMode()
+void App::ApplyScreenMode()
 {
-	SwitchScreenMode(mIsWindowed, true);
+	UI::SwitchScreenMode(App::isWindowed, true);
 }
 
-void SexyAppBase::SetAlphaDisabled(bool isDisabled)
+void App::SetAlphaDisabled(bool isDisabled)
 {
-	if (mAlphaDisabled != isDisabled)
+	if (App::alphaDisabled != isDisabled)
 	{
-		mAlphaDisabled = isDisabled;
-		mDDInterface->mVideoOnlyDraw = mAlphaDisabled;		
-		mWidgetManager->mImage = mDDInterface->mScreenImage;
-		mWidgetManager->MarkAllDirty();
+		App::alphaDisabled = isDisabled;
+		App::ddInterface->mVideoOnlyDraw = App::alphaDisabled;
+		App::widgetManager->mImage = App::ddInterface->mScreenImage;
+		App::widgetManager->MarkAllDirty();
 	}
 }
 
-void SexyAppBase::ProcessSafeDeleteList()
+void App::ProcessSafeDeleteList()
 {
 	MTAutoDisallowRand aDisallowRand;
 
 	std::size_t aKeep = 0;
-	for (std::size_t i = 0; i < mSafeDeleteList.size(); ++i)
+	for (std::size_t i = 0; i < App::safeDeleteList.size(); ++i)
 	{
 		// Widget destruction can append more entries and move the array.
-		const auto anEntry = mSafeDeleteList[i];
-		if (mUpdateAppDepth <= anEntry.mUpdateAppDepth &&
+		const auto anEntry = App::safeDeleteList[i];
+		if (App::updateAppDepth <= anEntry.mUpdateAppDepth &&
 			anEntry.mWidget->mDeferredDeleteHolds == 0)
 		{
 			delete anEntry.mWidget;
 		}
 		else
-			mSafeDeleteList[aKeep++] = anEntry;
+			App::safeDeleteList[aKeep++] = anEntry;
 	}
-	mSafeDeleteList.resize(aKeep);
+	App::safeDeleteList.resize(aKeep);
 }
 
-void SexyAppBase::UpdateFTimeAcc()
+void App::UpdateFTimeAcc()
 {
 	const auto aCurTime = std::chrono::time_point_cast<std::chrono::nanoseconds>(
 		FrameDeadline::Clock::now());
-	if (mLastTimeCheck != FrameDeadline::TimePoint{})
+	if (App::lastTimeCheck != FrameDeadline::TimePoint{})
 	{
 		const auto aDeltaTimeNs = static_cast<unsigned long long>(
 			std::max<std::int64_t>(0,
 				std::chrono::duration_cast<std::chrono::nanoseconds>(
-					aCurTime - mLastTimeCheck).count()));
-		if (mUpdateFTimeAccNs > UINT64_MAX - aDeltaTimeNs)
+					aCurTime - App::lastTimeCheck).count()));
+		if (App::updateFTimeAccNs > UINT64_MAX - aDeltaTimeNs)
 			throw std::overflow_error("wall-clock backlog exceeds nanosecond range");
-		mUpdateFTimeAccNs += aDeltaTimeNs;
+		App::updateFTimeAccNs += aDeltaTimeNs;
 		const double aDeltaTime = double(aDeltaTimeNs) / 1'000'000.0;
 
-		if (mRelaxUpdateBacklogCount > 0)
-			mRelaxUpdateBacklogCount = std::max(mRelaxUpdateBacklogCount - aDeltaTime, 0.0);
+		if (App::relaxUpdateBacklogCount > 0)
+			App::relaxUpdateBacklogCount = std::max(App::relaxUpdateBacklogCount - aDeltaTime, 0.0);
 	}
 
-	mLastTimeCheck = aCurTime;
+	App::lastTimeCheck = aCurTime;
 }
 
-bool SexyAppBase::Process(bool allowSleep)
+bool App::Process(bool allowSleep)
 {
-	if (mLoadingFailed)
+	if (App::loadingFailed)
 	{
-		WaitForLoadingThread();
-		RethrowLoadingThreadError();
-		Shutdown();
+		App::WaitForLoadingThread();
+		App::RethrowLoadingThreadError();
+		Lawn::Shutdown();
 	}
 	
 	unsigned long long aFrameIntervalNs;
 	double anUpdatesPerUpdateF;
 
-	if (mVSyncUpdates)
+	if (App::vSyncUpdates)
 	{
 		aFrameIntervalNs = static_cast<unsigned long long>(std::max(
-			1.0, std::round(1'000'000'000.0 / mSyncRefreshRate / mUpdateMultiplier)));
-		anUpdatesPerUpdateF = 1'000'000'000.0 / (mFrameTiming.mIntervalNs * mSyncRefreshRate);
+			1.0, std::round(1'000'000'000.0 / App::syncRefreshRate / App::updateMultiplier)));
+		anUpdatesPerUpdateF = 1'000'000'000.0 / (App::frameTiming.mIntervalNs * App::syncRefreshRate);
 	}
 	else
 	{
 		aFrameIntervalNs = static_cast<unsigned long long>(std::max(
-			1.0, std::round(double(mFrameTiming.mIntervalNs) / mUpdateMultiplier)));
+			1.0, std::round(double(App::frameTiming.mIntervalNs) / App::updateMultiplier)));
 		anUpdatesPerUpdateF = 1.0;
 	}
 	// Do we need to fast forward?
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
-		if (mUpdateCount < mFastForwardToUpdateNum || mFastForwardToMarker)
+		if (App::updateCount < App::fastForwardToUpdateNum || App::fastForwardToMarker)
 		{
             const auto pendingAdvanceNs = static_cast<unsigned long long>(std::min(
                 double(UINT64_MAX), std::round(anUpdatesPerUpdateF * double(gUpdateIntervalNs))));
-			if (!mDemoMute && !mFastForwardStep)
+			if (!App::demoMute && !App::fastForwardStep)
 			{
-				mDemoMute = true;
-				Mute(true);
+				App::demoMute = true;
+				App::Mute(true);
 			}
 
 			static DWORD aTick = RuntimeTick();
-			while (mUpdateCount < mFastForwardToUpdateNum || mFastForwardToMarker)
+			while (App::updateCount < App::fastForwardToUpdateNum || App::fastForwardToMarker)
 			{
-				ClearUpdateBacklog();
-				const auto aLastUpdateCount = mUpdateCount;
+				App::ClearUpdateBacklog();
+				const auto aLastUpdateCount = App::updateCount;
 								
 				// Actual updating code below
 				//////////////////////////////////////////////////////////////////////////
 				
-				bool hadRealUpdate = DoUpdateFrames();
+				bool hadRealUpdate = App::DoUpdateFrames();
 
 				if (hadRealUpdate)
 				{					
-					mPendingUpdatesAccNs = mPendingUpdatesAccNs > UINT64_MAX - pendingAdvanceNs
-						? UINT64_MAX : mPendingUpdatesAccNs + pendingAdvanceNs;
-					mPendingUpdatesAccNs = mPendingUpdatesAccNs >= gUpdateIntervalNs
-						? mPendingUpdatesAccNs - gUpdateIntervalNs : 0;
-					ProcessSafeDeleteList();
+					App::pendingUpdatesAccNs = App::pendingUpdatesAccNs > UINT64_MAX - pendingAdvanceNs
+						? UINT64_MAX : App::pendingUpdatesAccNs + pendingAdvanceNs;
+					App::pendingUpdatesAccNs = App::pendingUpdatesAccNs >= gUpdateIntervalNs
+						? App::pendingUpdatesAccNs - gUpdateIntervalNs : 0;
+					App::ProcessSafeDeleteList();
 
 					// Process any extra updates
-					while (mPendingUpdatesAccNs >= gUpdateIntervalNs)
+					while (App::pendingUpdatesAccNs >= gUpdateIntervalNs)
 					{						
 						// These should just be IDLE commands we have to clear out
-						ProcessDemo();												
+						App::ProcessDemo();
 
-						bool hasRealUpdate = DoUpdateFrames();
+						bool hasRealUpdate = App::DoUpdateFrames();
 						DBG_ASSERTE(hasRealUpdate);
 
 						if (!hasRealUpdate)
 							break;
 												
-						ProcessSafeDeleteList();
-						mPendingUpdatesAccNs -= gUpdateIntervalNs;
+						App::ProcessSafeDeleteList();
+						App::pendingUpdatesAccNs -= gUpdateIntervalNs;
 					}
 										
-					DoUpdateFramesF((float) anUpdatesPerUpdateF);					
-					ProcessSafeDeleteList();
+					App::DoUpdateFramesF((float) anUpdatesPerUpdateF);
+					App::ProcessSafeDeleteList();
 				}
 
 				//////////////////////////////////////////////////////////////////////////				
 
 				// If the update count doesn't change, its because we are
 				//  playing back a demo and need to read more
-				if (aLastUpdateCount == mUpdateCount)
+				if (aLastUpdateCount == App::updateCount)
 					return true;
 
 				DWORD aNewTick = RuntimeTick();
-				if (aNewTick - aTick >= 1000 || mFastForwardStep) // let the app draw some
+				if (aNewTick - aTick >= 1000 || App::fastForwardStep) // let the app draw some
 				{
-					mFastForwardStep = false;
+					App::fastForwardStep = false;
 					aTick = RuntimeTick();
-					DrawDirtyStuff();
+					App::DrawDirtyStuff();
 					return true;
 				}
 			}
 		}
 
-		if (mDemoMute)
+		if (App::demoMute)
 		{
-			mDemoMute = false;
-			mSoundManager->StopAllSounds();
-			Unmute(true);
+			App::demoMute = false;
+			App::soundManager->StopAllSounds();
+			App::Unmute(true);
 		}
 	}
 
 	// Make sure we're not paused
-	if ((!mPaused) && (mUpdateMultiplier > 0))
+	if ((!App::paused) && (App::updateMultiplier > 0))
 	{
 		unsigned int aStartTime = SexyGetTickCount();
 		
@@ -3322,122 +3507,122 @@ bool SexyAppBase::Process(bool allowSleep)
 		
 		// Sample actual elapsed time independently of presentation pacing.
 		
-		UpdateFTimeAcc();
+		App::UpdateFTimeAcc();
 
 		bool didUpdate = false;
 		
-		if (mUpdateAppState == UPDATESTATE_PROCESS_1)
+		if (App::updateAppState == UPDATESTATE_PROCESS_1)
 		{
-			if (!mShutdown)
+			if (!App::shuttingDown)
 			{
 				bool doUpdate = false;
 				
-				doUpdate = FrameWaitNs(mUpdateFTimeAccNs, aFrameIntervalNs, mFramePacingPhaseNs) == 0;
+				doUpdate = FrameWaitNs(App::updateFTimeAccNs, aFrameIntervalNs, App::framePacingPhaseNs) == 0;
 
 
 				if (doUpdate)
 				{
 					// Do VSyncBroken test.  This test fails if we're in fullscreen and
 					// "don't vsync" has been forced in Advanced settings up Display Properties
-					if ((!mPlayingDemoBuffer) && (mUpdateMultiplier == 1.0))
+					if ((!App::playingDemoBuffer) && (App::updateMultiplier == 1.0))
 					{
-						mVSyncBrokenTestUpdates++;
-						if (mVSyncBrokenTestUpdates >= mFrameTiming.mTargetFps)
+						App::vSyncBrokenTestUpdates++;
+						if (App::vSyncBrokenTestUpdates >= App::frameTiming.mTargetFps)
 						{
 							// It has to be running 33% fast to be "broken" (25% = 1/0.800)
-							if (aStartTime - mVSyncBrokenTestStartTick <= 800)
+							if (aStartTime - App::vSyncBrokenTestStartTick <= 800)
 							{
 								// The test has to fail 3 times in a row before we decide that
 								//  vsync is broken overall
-								mVSyncBrokenCount++;
-								if (mVSyncBrokenCount >= 3)
-									mVSyncBroken = true;
+								App::vSyncBrokenCount++;
+								if (App::vSyncBrokenCount >= 3)
+									App::vSyncBroken = true;
 							}
 							else
-								mVSyncBrokenCount = 0;
+								App::vSyncBrokenCount = 0;
 
-							mVSyncBrokenTestStartTick = aStartTime;
-							mVSyncBrokenTestUpdates = 0;
+							App::vSyncBrokenTestStartTick = aStartTime;
+							App::vSyncBrokenTestUpdates = 0;
 						}
 					}
 					
 					// Wall time controls presentation; unconsumed simulation time
 					// survives the batch. Overshoot shortens the next interval.
-					const auto advanceNs = SimulationTimeFromWallTime(mUpdateFTimeAccNs, mUpdateMultiplier);
-					if (mPendingUpdatesAccNs > UINT64_MAX - advanceNs)
+					const auto advanceNs = SimulationTimeFromWallTime(App::updateFTimeAccNs, App::updateMultiplier);
+					if (App::pendingUpdatesAccNs > UINT64_MAX - advanceNs)
 						throw std::overflow_error("simulation backlog exceeds nanosecond range");
-					mPendingUpdatesAccNs += advanceNs;
-					mFramePacingPhaseNs = (mFramePacingPhaseNs % aFrameIntervalNs +
-						mUpdateFTimeAccNs % aFrameIntervalNs) % aFrameIntervalNs;
-					mUpdateFTimeAccNs = 0;
-					const auto stepNs = TakeSimulationStep(mPendingUpdatesAccNs,
-						mFrameTiming.mIntervalNs, mSimulationPhaseNs);
+					App::pendingUpdatesAccNs += advanceNs;
+					App::framePacingPhaseNs = (App::framePacingPhaseNs % aFrameIntervalNs +
+						App::updateFTimeAccNs % aFrameIntervalNs) % aFrameIntervalNs;
+					App::updateFTimeAccNs = 0;
+					const auto stepNs = TakeSimulationStep(App::pendingUpdatesAccNs,
+						App::frameTiming.mIntervalNs, App::simulationPhaseNs);
 					if (stepNs) ApplySimulationStep(stepNs);
-					bool hadRealUpdate = stepNs == 0 || DoUpdateFrames();
+					bool hadRealUpdate = stepNs == 0 || App::DoUpdateFrames();
 					if (hadRealUpdate)
-						mUpdateAppState = UPDATESTATE_PROCESS_2;					
+						App::updateAppState = UPDATESTATE_PROCESS_2;
 					else
 					{
 						// A refused update must yield to the native message stage.
 						// Otherwise screensaver idle mode pins PROCESS_1 forever:
 						// neither input nor DrawDirtyStuff's idle recheck can run.
-						mUpdateAppState = UPDATESTATE_PROCESS_DONE;
-						ClearUpdateBacklog(false);
+						App::updateAppState = UPDATESTATE_PROCESS_DONE;
+						App::ClearUpdateBacklog(false);
 						if (gScreenSaverActive)
 						{
 							UpdateScreenSaverInfo(SexyGetTickCount());
 							if (allowSleep) HostSleepFor(10);
 						}
-						ProcessSafeDeleteList();
+						App::ProcessSafeDeleteList();
 						return true;
 					}
 
-					mHasPendingDraw = true;
+					App::hasPendingDraw = true;
 					didUpdate = true;
 				}
 			}
 		}
-		else if (mUpdateAppState == UPDATESTATE_PROCESS_2)
+		else if (App::updateAppState == UPDATESTATE_PROCESS_2)
 		{
-			mUpdateAppState = UPDATESTATE_PROCESS_DONE;
+			App::updateAppState = UPDATESTATE_PROCESS_DONE;
 			
-			ProcessSafeDeleteList();
+			App::ProcessSafeDeleteList();
 
 			// The update consumes the full sampled wall interval. No catch-up substeps.
 
 			//aNumCalls++;
-			DoUpdateFramesF((float) anUpdatesPerUpdateF);
-			ProcessSafeDeleteList();		
+			App::DoUpdateFramesF((float) anUpdatesPerUpdateF);
+			App::ProcessSafeDeleteList();
 		
 			// Always present after a batch: an over-budget high-FPS target
 			// must not keep scheduling updates and starve rendering.
-			if (mHasPendingDraw)
-				DrawDirtyStuff();
-			mNonDrawCount = 0;
+			if (App::hasPendingDraw)
+				App::DrawDirtyStuff();
+			App::nonDrawCount = 0;
 
 			didUpdate = true;
 		}
 		
 		if (!didUpdate)
 		{
-			mUpdateAppState = UPDATESTATE_PROCESS_DONE;
+			App::updateAppState = UPDATESTATE_PROCESS_DONE;
 
-			mNonDrawCount = 0;
+			App::nonDrawCount = 0;
 
-			if (mHasPendingDraw)
+			if (App::hasPendingDraw)
 			{
-				DrawDirtyStuff();
+				App::DrawDirtyStuff();
 			}
 			else
 			{
 				// Let us take into account the time it took to draw dirty stuff
 				const auto aTimeToNextFrameNs = FrameWaitNs(
-					mUpdateFTimeAccNs, aFrameIntervalNs, mFramePacingPhaseNs);
+					App::updateFTimeAccNs, aFrameIntervalNs, App::framePacingPhaseNs);
 				if (aTimeToNextFrameNs > 0)
 				{
 					if (!allowSleep)
 						return false;
-					const auto aDeadline = mLastTimeCheck +
+					const auto aDeadline = App::lastTimeCheck +
 						std::chrono::nanoseconds(aTimeToNextFrameNs);
 					const auto aSleepStart = FrameDeadline::Clock::now();
                     HostSleepUntil(aDeadline);
@@ -3448,7 +3633,7 @@ bool SexyAppBase::Process(bool allowSleep)
 			}
 		}
 
-		if (mYieldMainThread)
+		if (App::yieldMainThread)
 		{
 			// This is to make sure that the title screen doesn't take up any more than 
 			// 1/3 of the processor time
@@ -3467,160 +3652,166 @@ bool SexyAppBase::Process(bool allowSleep)
 		}
 	}
 
-	ProcessSafeDeleteList();	
+	App::ProcessSafeDeleteList();
 	return true;
 }
 
-void SexyAppBase::DoMainLoop()
+void App::DoMainLoop()
 {
-    HostRunMainLoop(*this);
+    while (!App::shuttingDown && !App::loadingFailed)
+    {
+        App::exitToTop = false;
+        HostUpdate();
+        HostYield();
+    }
 }
 
-bool SexyAppBase::UpdateAppStep(bool* updated)
+bool App::UpdateAppStep(bool* updated)
 {
-	RethrowLoadingThreadError();
-	if (mUpdateAppDepth == 0) ProcessPendingImageDiagnostics();
+#if defined(PVZ_TEST_DIALOG_PUMP)
+    if (fixtureNestedPump) return fixtureNestedPump(updated);
+#endif
+	App::RethrowLoadingThreadError();
+	if (App::updateAppDepth == 0) App::ProcessPendingImageDiagnostics();
 	if (updated != NULL)
 		*updated = false;
 
-	if (mExitToTop)
+	if (App::exitToTop)
 		return false;
 
-	if (mUpdateAppState == UPDATESTATE_PROCESS_DONE)
-		mUpdateAppState = UPDATESTATE_MESSAGES;
+	if (App::updateAppState == UPDATESTATE_PROCESS_DONE)
+		App::updateAppState = UPDATESTATE_MESSAGES;
 
 	struct UpdateDepth
 	{
 		int& depth;
 		explicit UpdateDepth(int& value) noexcept : depth(value) { ++depth; }
 		~UpdateDepth() { --depth; }
-	} updateDepth(mUpdateAppDepth);
+	} updateDepth(App::updateAppDepth);
 
 	// We update in two stages to avoid doing a Process if our loop termination
 	//  condition has already been met by processing windows messages		
-	if (mUpdateAppState == UPDATESTATE_MESSAGES)
+	if (App::updateAppState == UPDATESTATE_MESSAGES)
 	{
-		PumpWindowEvents();
+		App::PumpWindowEvents();
 
 		{
-			ProcessDemo();
+			App::ProcessDemo();
 		}
 
 		// Drain the native burst in order before advancing the game. Consecutive
 		// motion is coalesced; button and key transitions are never dropped.
 		{
-			while (!mShutdown && !mDeferredMessages.empty())
+			while (!App::shuttingDown && !App::deferredMessages.empty())
 			{
-				ProcessDeferredMessages(true);
+				App::ProcessDeferredMessages(true);
 			}
 		}
 
 		// The 100Hz SetTimer stream is gone; do mouse enter/exit bookkeeping once
 		// per frame instead.
 		{
-			if (!mShutdown)
+			if (!App::shuttingDown)
 #ifdef _WIN32
-				ProcessTimerMessage(mHWnd);
+				App::ProcessTimerMessage(App::window);
 #else
-				SampleNativeMousePosition();
+				App::SampleNativeMousePosition();
 #endif
 		}
 
 		// 鼠标移动抽稀：每帧排水点统一执行一次最新坐标的 MouseMove（对齐
 		// 原版 30fps 节流的吸收效果；悬停/拖动延迟一帧=10ms@100fps，可接受）
 
-		mUpdateAppState = UPDATESTATE_PROCESS_1;
+		App::updateAppState = UPDATESTATE_PROCESS_1;
 
 	}
 	else
 	{
 		// Process changes state by itself
-		if (mStepMode)
+		if (App::stepMode)
 		{
-			if (mStepMode==2)
+			if (App::stepMode==2)
 			{
-				HostSleepFor(mFrameTime);
-				mUpdateAppState = UPDATESTATE_PROCESS_DONE; // skip actual update until next step
+				HostSleepFor(App::frameTime);
+				App::updateAppState = UPDATESTATE_PROCESS_DONE; // skip actual update until next step
 			}
 			else
 			{
-				mStepMode = 2;
-				DoUpdateFrames();
-				DoUpdateFramesF(1.0f);
-				DrawDirtyStuff();
+				App::stepMode = 2;
+				App::DoUpdateFrames();
+				App::DoUpdateFramesF(1.0f);
+				App::DrawDirtyStuff();
 			}
 		}
 		else
 		{
-			const auto anOldUpdateCnt = mUpdateCount;
-			Process();		
+			const auto anOldUpdateCnt = App::updateCount;
+			App::Process();
 			if (updated != NULL)
-				*updated = mUpdateCount != anOldUpdateCnt;			
+				*updated = App::updateCount != anOldUpdateCnt;
 		}
 	}
 
 	return true;
 }
 
-bool SexyAppBase::UpdateApp()
+bool App::UpdateApp()
 {
 	bool updated;
 	for (;;)
 	{
-		if (!UpdateAppStep(&updated))
+		if (!App::UpdateAppStep(&updated))
 			return false;
 		if (updated)
 			return true;
 	}
 }
 
-int SexyAppBase::InitDDInterface()
+int App::InitDDInterface()
 {
-    PreDDInterfaceInitHook();
-    const int result = mDDInterface->Init(mHWnd, mIsWindowed);
+    const int result = App::ddInterface->Init(App::window, App::isWindowed);
     if (result != DDInterface::RESULT_OK) return result;
-    mWidgetManager->Resize(mScreenBounds,mDDInterface->mVisibleGameRect);
-    DemoSyncRefreshRate();
-    PostDDInterfaceInitHook();
+    App::widgetManager->Resize(App::screenBounds,App::ddInterface->mVisibleGameRect);
+    App::DemoSyncRefreshRate();
     return result;
 }
 
-void SexyAppBase::InitializeNativePresentation()
+void App::InitializeNativePresentation()
 {
-    if(mIsWindowed)ResizeWindowClient(mDDInterface->mRenderInterface->mRenderer->sceneWidth,
-        mDDInterface->mRenderInterface->mRenderer->sceneHeight);
-    UpdateWindowGeometry();
+    if(App::isWindowed)App::ResizeWindowClient(App::ddInterface->mRenderInterface->mRenderer->sceneWidth,
+        App::ddInterface->mRenderInterface->mRenderer->sceneHeight);
+    App::UpdateWindowGeometry();
 }
 
 
-void SexyAppBase::Start()
+void App::Start()
 {
-	if (mShutdown)
+	if (App::shuttingDown || App::loadingFailed)
 		return;
 
-	if (mAutoStartLoadingThread)
-		StartLoadingThread();
+	if (App::autoStartLoadingThread)
+		App::StartLoadingThread();
 
     {
-        if (!mIsWindowed) {
-            SetWindowFullscreen(true);
-            UpdateWindowGeometry();
+        if (!App::isWindowed) {
+            App::SetWindowFullscreen(true);
+            App::UpdateWindowGeometry();
         }
     }
     // Without scale warm-up, presenting may defer until the first scene.
-    mDDInterface->mRenderInterface->PresentRetainedFrame();
+    App::ddInterface->mRenderInterface->PresentRetainedFrame();
     {
-        mNativeWindowShown=true;
+        App::nativeWindowShown=true;
 #ifdef _WIN32
-        ShowWindow(mHWnd,SW_SHOW);
-        SetForegroundWindow(mHWnd);
-        SetFocus(mHWnd);
+        ShowWindow(App::window,SW_SHOW);
+        SetForegroundWindow(App::window);
+        SetFocus(App::window);
 #else
-		mNativeWindow->Show();
+		App::nativeWindow->Show();
 #endif
     }
 	// Hidden smoke windows do not activate or take the user's focus.
-	UpdateCursorClip();
+	App::UpdateCursorClip();
 
 #ifdef _WIN32
 	timeBeginPeriod(1);
@@ -3628,26 +3819,26 @@ void SexyAppBase::Start()
 
 	DWORD aStartTime = SexyGetTickCount();		
 
-	mRunning = true;
-	mLastTime = aStartTime;
-	mLastUserInputTick = aStartTime;
-	mLastTimerTime = aStartTime;
-	// Initialization can perform one framework draw before Start().  Never let
+	App::running = true;
+	App::lastTime = aStartTime;
+	App::lastUserInputTick = aStartTime;
+	App::lastTimerTime = aStartTime;
+	// Initialization can perform one framework draw before App::Start().  Never let
 	// that pre-run idle check carry a stale screen-saver state into the game.
 	gScreenSaverActive = false;
 
-	DoMainLoop();
-	if (mLoadingFailed)
+	App::DoMainLoop();
+	if (App::loadingFailed)
 	{
-		WaitForLoadingThread();
-		RethrowLoadingThreadError();
+		App::WaitForLoadingThread();
+		App::RethrowLoadingThreadError();
 	}
 
-	mRunning = false;
+	App::running = false;
 
-	WaitForLoadingThread();
-	RethrowLoadingThreadError();
-	ProcessSafeDeleteList();
+	App::WaitForLoadingThread();
+	App::RethrowLoadingThreadError();
+	App::ProcessSafeDeleteList();
 
 
 #ifdef _WIN32
@@ -3655,29 +3846,19 @@ void SexyAppBase::Start()
 #endif
 
 
-	WriteToRegistry();
+	Profiles::WriteToRegistry();
 }
 
-/*
-bool SexyAppBase::CheckSignature(const Buffer& theBuffer, const std::string& theFileName)
+void App::ShowResourceError(bool doExit)
 {
-	(void)theBuffer;(void)theFileName;
-	// Add your own signature checking code here
-	return false;
-}
-*/
-
-
-void SexyAppBase::ShowResourceError(bool doExit)
-{
-	const auto& error=mResourceManager->mError;
-	Popup(StrFormat("Resource loading failed.\nError code: %u\nPlan record: %u\nValue: %u\nByte offset: %zu",
+	const auto& error=App::resourceManager->mError;
+	App::Popup(StrFormat("Resource loading failed.\nError code: %u\nPlan record: %u\nValue: %u\nByte offset: %zu",
 		static_cast<unsigned>(error.reason),error.record,error.value,error.offset));
 	if (doExit)
-		DoExit(1);
+		App::DoExit(1);
 }
 
-void SexyAppBase::DoParseCmdLine()
+void App::DoParseCmdLine()
 {
 #ifdef _WIN32
 	char* aCmdLine = GetCommandLineA();
@@ -3693,17 +3874,17 @@ void SexyAppBase::DoParseCmdLine()
 	{
 		aCmdLinePtr = strchr(aCmdLinePtr, ' ');
 		if (aCmdLinePtr != NULL)
-			ParseCmdLine(aCmdLinePtr+1);	
+			App::ParseCmdLine(aCmdLinePtr+1);
 	}
 
 #endif
-	mCmdLineParsed = true; // Linux main passes argv before Init.
+	App::cmdLineParsed = true; // Linux main passes argv before Init.
 }
 
-void SexyAppBase::ParseCmdLine(const std::string& theCmdLine)
+void App::ParseCmdLine(const std::string& theCmdLine)
 {
 	// Command line example:  -play -demofile="game demo.dmo"
-	// Results in HandleCmdLineParam("-play", ""); HandleCmdLineParam("-demofile", "game demo.dmo");
+	// Results in Lawn::HandleCmdLineParam("-play", ""); Lawn::HandleCmdLineParam("-demofile", "game demo.dmo");
 	std::string aCurParamName;
 	std::string aCurParamValue;
 
@@ -3737,7 +3918,7 @@ void SexyAppBase::ParseCmdLine(const std::string& theCmdLine)
 		
 		if (atEnd && !aCurParamName.empty())
 		{
-			HandleCmdLineParam(aCurParamName, aCurParamValue);
+			Lawn::HandleCmdLineParam(aCurParamName, aCurParamValue);
 			aCurParamName = "";
 			aCurParamValue = "";
 			onValue = false;
@@ -3795,19 +3976,19 @@ static int GetMaxDemoFileNum(const std::string& theDemoPrefix, int theMaxToKeep,
 #endif
 }
 
-void SexyAppBase::HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue)
+void App::HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue)
 {
 	if (theParamName == "-version")
     {
-        const std::string version = "Product: " + mProdName + "\r\nVersion: " + mProductVersion +
+        const std::string version = "Product: " + App::prodName + "\r\nVersion: " + App::productVersion +
             "\r\nBuild Num: " + std::to_string(BuildNumber()) + "\r\nBuild Date: " + BuildDate();
-        MsgBox(version, "Version Info", MB_ICONINFORMATION | MB_OK);
-        DoExit(0);
+        App::MsgBox(version, "Version Info", MB_ICONINFORMATION | MB_OK);
+        App::DoExit(0);
     }
     else if (theParamName == "-play")
 	{
-		mPlayingDemoBuffer = true;
-		mRecordingDemoBuffer = false;
+		App::playingDemoBuffer = true;
+		App::recordingDemoBuffer = false;
 	}
 	else if (theParamName == "-recnum")
 	{
@@ -3815,15 +3996,15 @@ void SexyAppBase::HandleCmdLineParam(const std::string& theParamName, const std:
 		if (aNum<=0)
 			aNum=5;
 
-		int aDemoFileNum = GetMaxDemoFileNum(mDemoPrefix, aNum, true) + 1;
-		mDemoFileName = SexyStringToString(StrFormat(StringToSexyString(mDemoPrefix + "%d.dmo").c_str(),aDemoFileNum));
-		if (mDemoFileName.length() < 2 || (mDemoFileName[1] != ':' && mDemoFileName[2] != '\\'))
+		int aDemoFileNum = GetMaxDemoFileNum(App::demoPrefix, aNum, true) + 1;
+		App::demoFileName = SexyStringToString(StrFormat(StringToSexyString(App::demoPrefix + "%d.dmo").c_str(),aDemoFileNum));
+		if (App::demoFileName.length() < 2 || (App::demoFileName[1] != ':' && App::demoFileName[2] != '\\'))
 		{
-			mDemoFileName = GetAppDataFolder() + mDemoFileName;
+			App::demoFileName = GetAppDataFolder() + App::demoFileName;
 		}
-		mRecordingDemoBuffer = true;
-		mPlayingDemoBuffer = false;
-		ArmDemoFlushAtExit();
+		App::recordingDemoBuffer = true;
+		App::playingDemoBuffer = false;
+		App::ArmDemoFlushAtExit();
 	}
 	else if (theParamName == "-playnum")
 	{
@@ -3831,23 +4012,23 @@ void SexyAppBase::HandleCmdLineParam(const std::string& theParamName, const std:
 		if (aNum<0)
 			aNum=0;
 
-		int aDemoFileNum = GetMaxDemoFileNum(mDemoPrefix, aNum, false)-aNum;
-		mDemoFileName = SexyStringToString(StrFormat(StringToSexyString(mDemoPrefix + "%d.dmo").c_str(),aDemoFileNum));
-		mRecordingDemoBuffer = false;
-		mPlayingDemoBuffer = true;
+		int aDemoFileNum = GetMaxDemoFileNum(App::demoPrefix, aNum, false)-aNum;
+		App::demoFileName = SexyStringToString(StrFormat(StringToSexyString(App::demoPrefix + "%d.dmo").c_str(),aDemoFileNum));
+		App::recordingDemoBuffer = false;
+		App::playingDemoBuffer = true;
 	}
 	else if (theParamName == "-record")
 	{
-		mRecordingDemoBuffer = true;
-		mPlayingDemoBuffer = false;
-		ArmDemoFlushAtExit();  // ~SexyAppBase 不保证执行（app 对象可泄漏/快速退出），atexit 已验证可靠
+		App::recordingDemoBuffer = true;
+		App::playingDemoBuffer = false;
+		App::ArmDemoFlushAtExit();  // ~SexyAppBase 不保证执行（app 对象可泄漏/快速退出），atexit 已验证可靠
 	}
 	else if (theParamName == "-demofile")
 	{
-		mDemoFileName = theParamValue;
-		if (mDemoFileName.length() < 2 || (mDemoFileName[1] != ':' && mDemoFileName[2] != '\\'))
+		App::demoFileName = theParamValue;
+		if (App::demoFileName.length() < 2 || (App::demoFileName[1] != ':' && App::demoFileName[2] != '\\'))
 		{
-			mDemoFileName = GetAppDataFolder() + mDemoFileName;
+			App::demoFileName = GetAppDataFolder() + App::demoFileName;
 		}
 	}	
 	else if (theParamName == "-crash")
@@ -3858,55 +4039,28 @@ void SexyAppBase::HandleCmdLineParam(const std::string& theParamName, const std:
 	}
 	else if (theParamName == "-nosound")
 	{
-		mNoSoundNeeded = true;
+		App::noSoundNeeded = true;
 	}
 	else if (theParamName == "-screensaver")
 	{
-		mIsScreenSaver = true;
+		App::isScreenSaver = true;
 	}
 	else if (theParamName == "-changedir")
 	{
-		mChangeDirTo = theParamValue;
+		App::changeDirTo = theParamValue;
 	}
 	else
 	{
-		Popup((("Invalid command line parameter: ")) + StringToSexyString(theParamName));
-		DoExit(0);
+		App::Popup((("Invalid command line parameter: ")) + StringToSexyString(theParamName));
+		App::DoExit(0);
 	}
 }
 
-void SexyAppBase::PreDisplayHook()
+MusicInterface* App::CreateMusicInterface()
 {
+    return HostCreateMusic(App::noSoundNeeded, App::hiddenWindow);
 }
 
-_Font* SexyAppBase::GetDebugFont()
-{
-	throw FontNotConfigured{};
-}
-
-void SexyAppBase::PreDDInterfaceInitHook()
-{
-}
-
-void SexyAppBase::PostDDInterfaceInitHook()
-{
-}
-
-bool SexyAppBase::ChangeDirHook(const char *theIntendedPath)
-{
-	(void)theIntendedPath;
-	return false;
-}
-
-MusicInterface* SexyAppBase::CreateMusicInterface()
-{
-    return HostCreateMusic(mNoSoundNeeded, mInvisHWnd);
-}
-
-
-void SexyAppBase::InitHook()
-{
-}
 
 RenderResolution RenderResolution::FromPackage()
 {
@@ -3930,14 +4084,14 @@ RenderResolution RenderResolution::FromPackage()
     throw std::runtime_error("main.pak64: compiled/render-height.txt must contain 600, 1200 or 2400");
 }
 
-void SexyAppBase::Init()
+void App::Load()
 {
 	SEHCatcher::mCrashMessage =
 		L"程序发生错误。诊断信息已保存到程序目录的 log\\crash.txt。";
 
-	mPrimaryThreadId = CurrentNativeThreadIdentity();
+	App::primaryThreadId = CurrentNativeThreadIdentity();
 	
-	if (mShutdown)
+	if (App::shuttingDown)
 		return;
 
 #ifdef _WIN32
@@ -3947,17 +4101,17 @@ void SexyAppBase::Init()
 						(("This application requires a compatible DirectX runtime.")),
 						(("You need DirectX")), 
 						MB_OK | MB_ICONERROR);
-		DoExit(0);
+		App::DoExit(0);
 	}
 #endif
 
-	mIsWindowed = true;
-	ReadFromRegistry();
-	gUpdateTicks = static_cast<double>(mFrameTiming.mIntervalNs) / FrameTiming::LegacyTickNs;
+	App::isWindowed = true;
+	Profiles::ReadFromRegistry();
+	gUpdateTicks = static_cast<double>(App::frameTiming.mIntervalNs) / FrameTiming::LegacyTickNs;
 	gStepsPerLegacyTick = 1.0 / gUpdateTicks;
-	gUpdateIntervalNs = mFrameTiming.mIntervalNs;
+	gUpdateIntervalNs = App::frameTiming.mIntervalNs;
 	gLegacyTickPhaseNs = 0;
-	LoadHdrConfig();
+	App::LoadHdrConfig();
 
 #ifdef _WIN32
 	if (CheckForVista())
@@ -3974,13 +4128,13 @@ void SexyAppBase::Init()
 			char aPath[MAX_PATH];
 			aFunc(NULL, CSIDL_COMMON_APPDATA, NULL, SHGFP_TYPE_CURRENT, aPath);
 
-			std::string aDataPath = RemoveTrailingSlash(aPath) + "\\" + mFullCompanyName + "\\" + mProdName;
+			std::string aDataPath = RemoveTrailingSlash(aPath) + "\\" + App::fullCompanyName + "\\" + App::prodName;
 			SetAppDataFolder(aDataPath + "\\");
 			//MkDir(aDataPath);
 			//AllowAllAccess(aDataPath);
-			if (mDemoFileName.length() < 2 || (mDemoFileName[1] != ':' && mDemoFileName[2] != '\\'))
+			if (App::demoFileName.length() < 2 || (App::demoFileName[1] != ':' && App::demoFileName[2] != '\\'))
 			{
-				mDemoFileName = GetAppDataFolder() + mDemoFileName;
+				App::demoFileName = GetAppDataFolder() + App::demoFileName;
 			}
 
 			FreeLibrary(aMod);
@@ -3995,19 +4149,19 @@ void SexyAppBase::Init()
 	{
 		// Keep the remake self-contained and never mix its native GOTY saves with
 		// files owned by an installed 32-bit release.
-		SetAppDataFolder(AddTrailingSlash(mChangeDirTo, true) + "data\\");
+		SetAppDataFolder(AddTrailingSlash(App::changeDirTo, true) + "data\\");
 	}
 #else
 	(void)GetAppDataFolder(); // Resolved before settings/logs, stable across chdir.
 #endif
 	
-	if (!mCmdLineParsed)
-		DoParseCmdLine();
-	if ((mPlayingDemoBuffer || mRecordingDemoBuffer) && mFrameTiming.mTargetFps != 100)
+	if (!App::cmdLineParsed)
+		App::DoParseCmdLine();
+	if ((App::playingDemoBuffer || App::recordingDemoBuffer) && App::frameTiming.mTargetFps != 100)
 		throw std::runtime_error("Legacy demo recording/playback requires targetFps=100");
 
-	if (mIsScreenSaver)
-		mOnlyAllowOneCopyToRun = false;	
+	if (App::isScreenSaver)
+		App::onlyAllowOneCopyToRun = false;
 
 
 #ifdef _WIN32
@@ -4016,13 +4170,12 @@ void SexyAppBase::Init()
 #endif
 
 	// Change directory
-	if (!ChangeDirHook(mChangeDirTo.c_str()))
 	{
 #ifdef _WIN32
-		chdir(mChangeDirTo.c_str());
+		chdir(App::changeDirTo.c_str());
 #else
-		if (chdir(mChangeDirTo.c_str()) != 0)
-			throw std::runtime_error("Cannot select Linux resource directory: " + mChangeDirTo);
+		if (chdir(App::changeDirTo.c_str()) != 0)
+			throw std::runtime_error("Cannot select Linux resource directory: " + App::changeDirTo);
 #endif
 	}
 
@@ -4032,136 +4185,133 @@ void SexyAppBase::Init()
 	{
 		throw std::runtime_error("missing or invalid plain x64 resource archive: main.pak64");
 	}
-    mResolution = RenderResolution::FromPackage();
+    App::resolution = RenderResolution::FromPackage();
 
 	// Create a message we can use to talk to ourselves inter-process
 #ifdef _WIN32
-	mNotifyGameMessage = RegisterWindowMessageA("pvz_perf.Notify");
+	App::notifyGameMessage = RegisterWindowMessageA("pvz_perf.Notify");
 
 	std::string instanceName="pvz_perf.SingleInstance";
 	::SetLastError(ERROR_SUCCESS);
-	mMutex = ::CreateMutexA(NULL, TRUE, instanceName.c_str());
+	App::mutex = ::CreateMutexA(NULL, TRUE, instanceName.c_str());
 	const DWORD aMutexError = ::GetLastError();
-	if (mMutex == NULL)
+	if (App::mutex == NULL)
 	{
 		throw std::runtime_error("Unable to create pvz_perf instance mutex: "+std::to_string(aMutexError));
 	}
 	if (aMutexError == ERROR_ALREADY_EXISTS)
 	{
-		HandleGameAlreadyRunning();
+		App::HandleGameAlreadyRunning();
 		return;
 	}
 #else
 	// flock lifetime follows the descriptor; a crash releases it automatically.
-	if (mOnlyAllowOneCopyToRun)
+	if (App::onlyAllowOneCopyToRun)
 	{
         const auto path = HostInstanceLockPath();
-		mInstanceLockFd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-		if (mInstanceLockFd < 0)
+		App::instanceLockFd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+		if (App::instanceLockFd < 0)
 			throw std::runtime_error("Cannot open instance lock: " + path);
-		if (flock(mInstanceLockFd, LOCK_EX | LOCK_NB) != 0)
+		if (flock(App::instanceLockFd, LOCK_EX | LOCK_NB) != 0)
 		{
 			if (errno != EWOULDBLOCK && errno != EAGAIN)
 				throw std::runtime_error("Cannot lock instance file: " + path + " (errno " + std::to_string(errno) + ")");
-			HandleGameAlreadyRunning();
+			App::HandleGameAlreadyRunning();
 			return;
 		}
 	}
 #endif
 
-	mRandSeed = RuntimeTick();
-	SRand(mRandSeed);	
+	App::randSeed = RuntimeTick();
+	SRand(App::randSeed);
 
 	// Set up demo recording stuff
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 	{
 		std::string anError;
-		if (!ReadDemoBuffer(anError))
+		if (!App::ReadDemoBuffer(anError))
 		{
-			mPlayingDemoBuffer = false;
-			Popup(anError);
-			DoExit(0);
+			App::playingDemoBuffer = false;
+			App::Popup(anError);
+			App::DoExit(0);
 		}
 	}
 
 	srand(RuntimeTick());
 
 #ifdef _WIN32
-	RegisterWindowClasses();
+	App::RegisterWindowClasses();
 #endif
 		
 	// Let app do something before showing window, or switching to fullscreen mode
-	// NOTE: Moved call to PreDisplayHook above mIsWindowed and GetSystemsMetrics
-	// checks because the checks below use values that could change in PreDisplayHook.
-	// PreDisplayHook must call mWidgetManager->Resize if it changes mWidth or mHeight.
-	PreDisplayHook();
 
-	mWidgetManager->Resize(Rect(0, 0, mWidth, mHeight), Rect(0, 0, mWidth, mHeight));
+
+	App::widgetManager->Resize(Rect(0, 0, App::width, App::height), Rect(0, 0, App::width, App::height));
 
 	// Keep the requested startup mode even when the desktop work area is smaller
 	// than the original 800x600 client area.  A clipped window is recoverable;
 	// silently entering exclusive fullscreen changes the user's display mode.
 
-	MakeWindow();
-	DetectTargetFrameRate();
+	App::MakeWindow();
+	App::DetectTargetFrameRate();
 	// Device/window remain hidden while BOTH native chains are materialized and
 	// warmed. This happens even when the checkbox is initially off.
-	InitializeNativePresentation();
-		if (mPlayingDemoBuffer)
+	App::InitializeNativePresentation();
+		if (App::playingDemoBuffer)
 	{
 		// Get video data
 		
-		RequireDemoCommand(DEMO_VIDEO_DATA);
+		App::RequireDemoCommand(DEMO_VIDEO_DATA);
 
-		mIsWindowed = mDemoBuffer.ReadBoolean();
-		mSyncRefreshRate = mDemoBuffer.ReadByte();
+		App::isWindowed = App::demoBuffer.ReadBoolean();
+		App::syncRefreshRate = App::demoBuffer.ReadByte();
 	}
 
-	if (mSoundManager == NULL)		
-		mSoundManager = new NativeSoundManager(mNoSoundNeeded?NULL:mHWnd);
+	if (App::soundManager == NULL)
+		App::soundManager = new NativeSoundManager(App::noSoundNeeded ? nullptr : App::window);
 
-	SetSfxVolume(mSfxVolume);
+	App::SetSfxVolume(App::sfxVolume);
 	
-	mMusicInterface = CreateMusicInterface();	
+	App::musicInterface = App::CreateMusicInterface();
 
-	SetMusicVolume(mMusicVolume);	
+	App::SetMusicVolume(App::musicVolume);
 
-	if (mIsScreenSaver)
+	if (App::isScreenSaver)
 	{
-		SetCursor(CURSOR_NONE);
+		App::SetCursor(CURSOR_NONE);
 	}
 
-	InitHook();
+	Lawn::InitializeTrial();
 
-	mInitialized = true;
+	App::initialized = true;
 }
 
-void SexyAppBase::HandleGameAlreadyRunning()
+void App::HandleGameAlreadyRunning()
 {
-	if(mOnlyAllowOneCopyToRun)
+	if(App::onlyAllowOneCopyToRun)
 	{
 		// Notify the other window and then shut ourselves down
 #ifdef _WIN32
-		if (mNotifyGameMessage != 0)
-			PostMessage(HWND_BROADCAST, mNotifyGameMessage, 0, 0);
-		DoExit(0);
+		if (App::notifyGameMessage != 0)
+			PostMessage(HWND_BROADCAST, App::notifyGameMessage, 0, 0);
+		App::DoExit(0);
 #else
         throw std::runtime_error("Another game process holds " + HostInstanceLockPath());
 #endif
 	}
 }
 
-void SexyAppBase::CopyToClipboard(const std::string& theString)
+void App::CopyToClipboard(const std::string& theString)
 {
 #ifdef _WIN32
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 		return;
 
 	HGLOBAL				aGlobalHandle;
 	char*				theData;	
 	WCHAR*				theWData;
 
-	if (OpenClipboard(mHWnd))
+	if (OpenClipboard(App::window))
 	{
 		EmptyClipboard();
 
@@ -4184,7 +4334,7 @@ void SexyAppBase::CopyToClipboard(const std::string& theString)
 		CloseClipboard();
 	}
 #else
-	if (!mPlayingDemoBuffer)
+	if (!App::playingDemoBuffer)
 	{
 #ifdef __APPLE__
         MacClipboard(&theString);
@@ -4197,15 +4347,15 @@ void SexyAppBase::CopyToClipboard(const std::string& theString)
 #endif
 }
 
-std::string	SexyAppBase::GetClipboard()
+std::string	App::GetClipboard()
 {
 #ifdef _WIN32
 	HGLOBAL				aGlobalHandle;	
 	std::string			aString;
 
-	if (!mPlayingDemoBuffer)
+	if (!App::playingDemoBuffer)
 	{
-		if (OpenClipboard(mHWnd))
+		if (OpenClipboard(App::window))
 		{
 			aGlobalHandle = GetClipboardData(CF_TEXT);	
 			if (aGlobalHandle != NULL)
@@ -4222,12 +4372,12 @@ std::string	SexyAppBase::GetClipboard()
 		}
 	}
 
-	DemoSyncString(&aString);
+	App::DemoSyncString(&aString);
 
 	return aString;
 #else
 	std::string value;
-	if (!mPlayingDemoBuffer)
+	if (!App::playingDemoBuffer)
 	{
 #ifdef __APPLE__
         value = MacClipboard(nullptr);
@@ -4237,31 +4387,31 @@ std::string	SexyAppBase::GetClipboard()
         ;  // Android：系统剪贴板接入暂缺，空操作
 #endif
 	}
-	DemoSyncString(&value);
+	App::DemoSyncString(&value);
 	return value;
 #endif
 }
 
-void SexyAppBase::SetCursor(int theCursorNum)
+void App::SetCursor(int theCursorNum)
 {
-	mCursorNum = theCursorNum;
-	EnforceCursor();
+	App::cursorNum = theCursorNum;
+	App::EnforceCursor();
 }
 
-void SexyAppBase::EnableCustomCursors(bool enabled)
+void App::EnableCustomCursors(bool enabled)
 {
-	mCustomCursorsEnabled = enabled;
-	EnforceCursor();
+	App::customCursorsEnabled = enabled;
+	App::EnforceCursor();
 }
 
-Sexy::Image* SexyAppBase::GetImage(const std::string& theFileName, bool commitBits, bool lookForAlphaImage)
+Sexy::Image* App::GetImage(const std::string& theFileName, bool commitBits, bool lookForAlphaImage)
 {
 	ImageLib::Image* loaded = ImageLib::GetImage(theFileName, lookForAlphaImage);
 	if (!loaded)
 		return nullptr;
 	Image* image = nullptr;
 	try {
-		image = new Image(this);
+		image = new Image();
 		image->AdoptDecodedImage(std::exchange(loaded, nullptr), commitBits);
 		return image;
 	} catch (...) {
@@ -4271,48 +4421,35 @@ Sexy::Image* SexyAppBase::GetImage(const std::string& theFileName, bool commitBi
 	}
 }
 
-Image* SexyAppBase::CreateColorizedImage(Image* theImage, const Color& theColor)
+Image* App::CreateColorizedImage(Image* theImage, const Color& theColor)
 {
 	auto* source=theImage;
 	if(!source) throw GpuImageCpuAccess{};
 	const GpuImageProcessing processing{0,0,source->mWidth,source->mHeight,
 		theColor.mRed,theColor.mGreen,theColor.mBlue,theColor.mAlpha,GpuImageOperation::Colorize};
-	return mDDInterface->mRenderInterface->ProcessImage(source,processing);
+	return App::ddInterface->mRenderInterface->ProcessImage(source,processing);
 }
 
-Image* SexyAppBase::CopyImage(Image* theImage, const Rect& theRect)
+Image* App::CopyImage(Image* theImage, const Rect& theRect)
 {
 	auto* source=theImage;
 	if(!source) throw GpuImageCpuAccess{};
 	const GpuImageProcessing processing{theRect.mX,theRect.mY,theRect.mWidth,theRect.mHeight,
 		0,0,0,0,GpuImageOperation::Copy};
-	return mDDInterface->mRenderInterface->ProcessImage(source,processing);
+	return App::ddInterface->mRenderInterface->ProcessImage(source,processing);
 }
 
-Image* SexyAppBase::CopyImage(Image* theImage)
+Image* App::CopyImage(Image* theImage)
 {
-	return CopyImage(theImage, Rect(0, 0, theImage->mWidth, theImage->mHeight));
+	return App::CopyImage(theImage, Rect(0, 0, theImage->mWidth, theImage->mHeight));
 }
 
-void SexyAppBase::PlaySample(int theSoundNum)
+void App::PlayPannedSample(int theSoundNum, int thePan)
 {
-	if (!mSoundManager)
+	if (!App::soundManager)
 		return;
 
-	SoundInstance* aSoundInstance = mSoundManager->GetSoundInstance(theSoundNum);
-	if (aSoundInstance != NULL)
-	{
-		aSoundInstance->Play(false, true);
-	}
-}
-
-
-void SexyAppBase::PlaySample(int theSoundNum, int thePan)
-{
-	if (!mSoundManager)
-		return;
-
-	SoundInstance* aSoundInstance = mSoundManager->GetSoundInstance(theSoundNum);
+	SoundInstance* aSoundInstance = App::soundManager->GetSoundInstance(theSoundNum);
 	if (aSoundInstance != NULL)
 	{
 		aSoundInstance->SetPan(thePan);
@@ -4320,85 +4457,85 @@ void SexyAppBase::PlaySample(int theSoundNum, int thePan)
 	}
 }
 
-bool SexyAppBase::IsMuted()
+bool App::IsMuted()
 {
-	return mMuteCount > 0;
+	return App::muteCount > 0;
 }
 
-void SexyAppBase::Mute(bool autoMute)
+void App::Mute(bool autoMute)
 {	
-	mMuteCount++;
+	App::muteCount++;
 	if (autoMute)
-		mAutoMuteCount++;
+		App::autoMuteCount++;
 
-	SetMusicVolume(mMusicVolume);
-	SetSfxVolume(mSfxVolume);
+	App::SetMusicVolume(App::musicVolume);
+	App::SetSfxVolume(App::sfxVolume);
 }
 
-void SexyAppBase::Unmute(bool autoMute)
+void App::Unmute(bool autoMute)
 {	
-	if (mMuteCount > 0)
+	if (App::muteCount > 0)
 	{
-		mMuteCount--;
+		App::muteCount--;
 		if (autoMute)
-			mAutoMuteCount--;
+			App::autoMuteCount--;
 	}
 
-	SetMusicVolume(mMusicVolume);
-	SetSfxVolume(mSfxVolume);
+	App::SetMusicVolume(App::musicVolume);
+	App::SetSfxVolume(App::sfxVolume);
 }
 
 
-void SexyAppBase::SetMusicVolume(float theVolume)
+void App::SetMusicVolume(float theVolume)
 {
-	mMusicVolume = theVolume;
+	App::musicVolume = theVolume;
 
-	if (mMusicInterface != NULL)
-		mMusicInterface->SetVolume((mMuteCount > 0) ? 0.0f : mMusicVolume);
+	if (App::musicInterface != NULL)
+		App::musicInterface->SetVolume((App::muteCount > 0) ? 0.0f : App::musicVolume);
 }
 
-void SexyAppBase::SetSfxVolume(double theVolume)
+void App::SetSfxVolume(double theVolume)
 {
-	mSfxVolume = theVolume;
+	App::sfxVolume = theVolume;
 
-	if (mSoundManager != NULL)
-		mSoundManager->SetVolume((mMuteCount > 0) ? 0.0 : mSfxVolume);
+	if (App::soundManager != NULL)
+		App::soundManager->SetVolume((App::muteCount > 0) ? 0.0 : App::sfxVolume);
 }
 
-void SexyAppBase::AddGpuImage(Image* image)
+void App::AddGpuImage(Image* image)
 {
-	AutoCrit anAutoCrit(mDDInterface->mCritSect);
-	mGpuImageSet.insert(image);
+	AutoCrit anAutoCrit(App::ddInterface->mCritSect);
+	App::gpuImageSet.insert(image);
 }
 
-void SexyAppBase::RemoveGpuImage(Image* image)
+void App::RemoveGpuImage(Image* image)
 {
-	AutoCrit anAutoCrit(mDDInterface->mCritSect);
-	GpuImageSet::iterator anItr = mGpuImageSet.find(image);
-	if (anItr != mGpuImageSet.end())
-		mGpuImageSet.erase(anItr);
+	AutoCrit anAutoCrit(App::ddInterface->mCritSect);
+	GpuImageSet::iterator anItr = App::gpuImageSet.find(image);
+	if (anItr != App::gpuImageSet.end())
+		App::gpuImageSet.erase(anItr);
 
-	Remove3DData(image);
+	App::Remove3DData(image);
 }
 
-void SexyAppBase::Remove3DData(Image* theMemoryImage)
+void App::Remove3DData(Image* theMemoryImage)
 {
-	if (mDDInterface)
-		mDDInterface->Remove3DData(theMemoryImage);
+	if (App::ddInterface)
+		App::ddInterface->Remove3DData(theMemoryImage);
 }
 
-void SexyAppBase::DemoSyncRefreshRate()
+void App::DemoSyncRefreshRate()
 {
-	mSyncRefreshRate = mDDInterface->mRefreshRate;
+	App::syncRefreshRate = App::ddInterface->mRefreshRate;
 
-	if (mRecordingDemoBuffer)
+	if (App::recordingDemoBuffer)
 	{
-		WriteDemoTimingBlock();
-		mDemoBuffer.WriteNumBits(0, 1);
-		mDemoBuffer.WriteNumBits(DEMO_VIDEO_DATA, 5);
-		mDemoBuffer.WriteBoolean(mIsWindowed);
-		uchar aByte = (uchar) mSyncRefreshRate;
-		mDemoBuffer.WriteByte(aByte);		
+		App::WriteDemoTimingBlock();
+		App::demoBuffer.WriteNumBits(0, 1);
+		App::demoBuffer.WriteNumBits(DEMO_VIDEO_DATA, 5);
+		App::demoBuffer.WriteBoolean(App::isWindowed);
+		uchar aByte = (uchar) App::syncRefreshRate;
+		App::demoBuffer.WriteByte(aByte);
 	}
 }
 
@@ -4415,36 +4552,49 @@ static std::string LowerScaleText(const std::string& theText)
 	return aResult;
 }
 
-void SexyAppBase::LoadHdrConfig()
+void App::LoadHdrConfig()
 {
 #if defined(_WIN32) && (defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_D3D12))
     JsonDoc settings;
     settings.LoadFile(SettingsPath());
-    mHdrRequested = settings.GetBool("hdr", false);
+    App::hdrRequested = settings.GetBool("hdr", false);
     double strength = settings.GetFloat("hdrStrength", 1.0);
-    mScaleHDREnabled = mHdrRequested;
+    App::scaleHDREnabled = App::hdrRequested;
     if (!std::isfinite(strength) || strength < 0.0 || strength > 1.0)
         throw std::runtime_error("HDR strength must be a finite number in [0,1]");
-    mScaleHDRStrength = static_cast<float>(strength);
+    App::scaleHDRStrength = static_cast<float>(strength);
 #endif
 }
 
 // Display brightness anchors come from the active display.
-void SexyAppBase::ResolveHDRAutoParams()
+void App::ResolveHDRAutoParams()
 {
 #if (defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU)) || defined(PVZ_GPU_D3D9)
-    mScaleHDREnabled = false;
+    App::scaleHDREnabled = false;
 #elif defined(_WIN32)
-    ResolveWindowsHdr(mNativeHdrState, *this, mScaleHDREnabled ? TargetMonitor() : nullptr);
+    ResolveWindowsHdr(App::nativeHdrState, App::scaleHDREnabled, App::window,
+        App::scaleHDREnabled ? App::TargetMonitor() : nullptr);
+    []<class State>(State& state) {
+        if constexpr (BuildConfig::Windows == BuildConfig::WindowsApi::Win10) {
+            if (!App::scaleHDREnabled) return;
+            const auto snapshot = state.observer->Snapshot();
+            const auto params = snapshot.display.Params(App::scaleHDRStrength);
+            App::scaleHDRPaperWhite = params.paperWhiteNits;
+            App::scaleHDRMaxNits = params.peakNits;
+            App::scaleHDRReinhardPaperNits = params.reinhardPaperNits;
+            App::hdrDisplayRevision = snapshot.revision;
+            App::hdrTopologyGeneration = App::nativeMonitorGeneration;
+        }
+    }(App::nativeHdrState);
 #elif defined(__ANDROID__)
     // v3.3 ships Android in SDR until device HDR calibration is validated.
-    mScaleHDREnabled = false;
+    App::scaleHDREnabled = false;
 #else
-	if (mScaleHDREnabled) throw std::runtime_error("Linux HDR output is not implemented");
+	if (App::scaleHDREnabled) throw std::runtime_error("Linux HDR output is not implemented");
 #endif
 }
 
-SharedImageRef SexyAppBase::LoadSharedImage(const std::string& file, unsigned variant,
+SharedImageRef App::LoadSharedImage(const std::string& file, unsigned variant,
 	bool* isNew, const std::function<Image*()>& load)
 {
 	const SharedImageMap::key_type key(StringToUpper(file), variant);
@@ -4454,8 +4604,8 @@ SharedImageRef SexyAppBase::LoadSharedImage(const std::string& file, unsigned va
 	std::thread::id loaderThread;
 	bool inserted;
 	{
-		AutoCrit lock(mDDInterface->mCritSect);
-		auto [entry, fresh] = mSharedImageMap.try_emplace(key);
+		AutoCrit lock(App::ddInterface->mCritSect);
+		auto [entry, fresh] = App::sharedImageMap.try_emplace(key);
 		inserted = fresh;
 		if (fresh)
 		{
@@ -4467,7 +4617,7 @@ SharedImageRef SexyAppBase::LoadSharedImage(const std::string& file, unsigned va
 			}
 			catch (...)
 			{
-				mSharedImageMap.erase(entry);
+				App::sharedImageMap.erase(entry);
 				throw;
 			}
 		}
@@ -4497,7 +4647,7 @@ SharedImageRef SexyAppBase::LoadSharedImage(const std::string& file, unsigned va
 		// proceed; waiters keep this map node alive through counted references.
 		image = load();
 		{
-			AutoCrit lock(mDDInterface->mCritSect);
+			AutoCrit lock(App::ddInterface->mCritSect);
 			result.mSharedImage->mImage = std::exchange(image, nullptr);
 			result.mImage=result.mSharedImage->mImage;
 			result.mSharedImage->mLoadReady = {};
@@ -4516,18 +4666,18 @@ SharedImageRef SexyAppBase::LoadSharedImage(const std::string& file, unsigned va
 	return result;
 }
 
-SharedImageRef SexyAppBase::SetSharedImage(const std::string& theFileName, unsigned theVariant, Image* theImage, bool* isNew)
+SharedImageRef App::SetSharedImage(const std::string& theFileName, unsigned theVariant, Image* theImage, bool* isNew)
 {
 	// Only the winning insertion adopts the input. A hit never owns/deletes it.
-	return LoadSharedImage(theFileName, theVariant, isNew, [theImage] { return theImage; });
+	return App::LoadSharedImage(theFileName, theVariant, isNew, [theImage] { return theImage; });
 }
 
-SharedImageRef SexyAppBase::GetPreparedSharedImage(const std::string& file, unsigned variant,
+SharedImageRef App::GetPreparedSharedImage(const std::string& file, unsigned variant,
 	bool* isNew, const std::function<void(Image*)>& prepare, bool lookForAlphaImage)
 {
-	return LoadSharedImage(file, variant, isNew, [&]
+	return App::LoadSharedImage(file, variant, isNew, [&]
 	{
-		Image* image = GetImage(file, false, lookForAlphaImage);
+		Image* image = App::GetImage(file, false, lookForAlphaImage);
 		try {
 			if (image && prepare)
 				prepare(image);
@@ -4539,32 +4689,32 @@ SharedImageRef SexyAppBase::GetPreparedSharedImage(const std::string& file, unsi
 	});
 }
 
-SharedImageRef SexyAppBase::GetSharedImage(const std::string& theFileName, unsigned theVariant, bool* isNew)
+SharedImageRef App::GetSharedImage(const std::string& theFileName, unsigned theVariant, bool* isNew)
 {
-	return GetPreparedSharedImage(theFileName, theVariant, isNew, {});
+	return App::GetPreparedSharedImage(theFileName, theVariant, isNew, {});
 }
 
-void SexyAppBase::CleanSharedImages()
+void App::CleanSharedImages()
 {
-	AutoCrit anAutoCrit(mDDInterface->mCritSect);	
+	AutoCrit anAutoCrit(App::ddInterface->mCritSect);
 
 	// Consume this notification before scanning. A final reference released
 	// during the scan must remain queued for the next cleanup pass.
-	if (mCleanupSharedImages.exchange(false))
+	if (App::cleanupSharedImages.exchange(false))
 	{
 		// Delete shared images with reference counts of 0
 		// This doesn't occur in ~SharedImageRef because sometimes we can not only access the image
 		//  through the SharedImageRef returned by GetSharedImage, but also by calling GetSharedImage
 		//  again with the same params -- so we can have instances where we do the 'final' deref on
 		//  an image but immediately re-request it via GetSharedImage
-		SharedImageMap::iterator aSharedImageItr = mSharedImageMap.begin();
-		while (aSharedImageItr != mSharedImageMap.end())
+		SharedImageMap::iterator aSharedImageItr = App::sharedImageMap.begin();
+		while (aSharedImageItr != App::sharedImageMap.end())
 		{
 			SharedImage* aSharedImage = &aSharedImageItr->second;
 			if (aSharedImage->mRefCount == 0)
 			{
 				delete (aSharedImage->mImage);
-				mSharedImageMap.erase(aSharedImageItr++);
+				App::sharedImageMap.erase(aSharedImageItr++);
 			}
 			else
 				++aSharedImageItr;

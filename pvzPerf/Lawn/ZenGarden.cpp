@@ -103,7 +103,6 @@ static_assert(std::size(gAquariumGridPlacement) <= MAX_GRID_SIZE_X * MAX_GRID_SI
 
 ZenGarden::ZenGarden()
 {
-    mApp = (LawnApp*)gSexyAppBase;
     mBoard = nullptr;
     mGardenType = GardenType::GARDEN_MAIN;
 	RefreshTimeCache();
@@ -448,7 +447,7 @@ void ZenGarden::AddPottedPlant(PottedPlant* thePottedPlant)
     if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN && mBoard && aPottedPlant->mWhichZenGarden == mGardenType)
     {
         Plant* aPlant = PlacePottedPlant(aPottedPlantIndex);
-        if (mApp->GetDialog(Dialogs::DIALOG_STORE) == nullptr)
+        if (App::GetDialog(Dialogs::DIALOG_STORE) == nullptr)
         {
             mBoard->DoPlantingEffects(aPottedPlant->mX, aPottedPlant->mY, aPlant);
         }
@@ -514,11 +513,11 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
     int aPrice = GetPlantSellPrice(thePlant);
     if (CrazyDave::state == CrazyDaveState::CRAZY_DAVE_OFF)
     {
-        mApp->CrazyDaveEnter();
+        CrazyDave::Enter();
     }
 
     PottedPlant* aPottedPlant = PottedPlantFromIndex(thePlant->mPottedPlantIndex);
-    SexyString aMessageText = mApp->GetCrazyDaveText(1700);
+    SexyString aMessageText = CrazyDave::GetText(1700);
     const auto pricePos = aMessageText.find(UiTextPlaceholderToken(UiTextPlaceholder::SellPrice));
     if (pricePos != SexyString::npos)
         aMessageText.replace(pricePos, kUiTextControlSize, StrFormat("%d", aPrice));
@@ -536,7 +535,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
     if (plantPos != SexyString::npos)
         aMessageText.replace(plantPos, kUiTextControlSize, EntityTranslate(aPlantName));
 
-    mApp->CrazyDaveTalkMessage(std::move(aMessageText), GetDaveDialogueMetadata(1700));
+    CrazyDave::TalkMessage(std::move(aMessageText), GetDaveDialogueMetadata(1700));
     Reanimation* aCrazyDaveReanim = Effects::ReanimationGet(CrazyDave::reanimID);
     aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_blahblah, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 12.0f);
 
@@ -547,7 +546,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
 	const intptr_t aSaleIndex = thePlant->mPottedPlantIndex;
     const auto aSaleRevision = mSaleRevision;
     const PlayerInfo* aSalePlayer = Lawn::playerInfo;
-    Dialog* aDialog = mApp->DoDialog(Dialogs::DIALOG_ZEN_SELL, true, aHeader, aLines, (""), Dialog::BUTTONS_YES_NO);
+    Dialog* aDialog = UI::DoDialog(Dialogs::DIALOG_ZEN_SELL, true, aHeader, aLines, (""), Dialog::BUTTONS_YES_NO);
     aDialog->mX += 120;
     aDialog->mY += 60;
     mBoard->mCoinBankFadeCount.Arm(mBoard->mBoardUiTimeNs, 1000);
@@ -557,7 +556,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
     // do not commit an old sale against a new garden, even if its ID was reused.
     if (aSaleRevision != mSaleRevision || aSalePlayer != Lawn::playerInfo)
         return;
-    mApp->CrazyDaveLeave();
+    CrazyDave::Leave();
 
     if (aResult == Dialog::ID_YES)
     {
@@ -596,7 +595,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
 
         Lawn::playerInfo->mNumPottedPlants--;
         Lawn::PlayFoley(FoleyType::FOLEY_USE_SHOVEL);
-        //mApp->PlaySample(SOUND_PLANT2);
+        //Lawn::PlaySample(SOUND_PLANT2);
 		RemovePottedPlant(aSellPlant);
     }
 }
@@ -626,7 +625,7 @@ void ZenGarden::PlantFertilized(Plant* thePlant)
 				BoardState::plants.DataArrayGetID(aNewPlant));
 		}
 		thePlant = aNewPlant;
-        mApp->PlaySample(SOUND_LOADINGBAR_FLOWER);
+        Lawn::PlaySample(SOUND_LOADINGBAR_FLOWER);
     }
     else
     {
@@ -1036,7 +1035,7 @@ void ZenGarden::MouseDownWithFeedingTool(int x, int y, CursorType theCursorType)
             Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_CHOCOLATE]--;
 
             Lawn::PlayFoley(FoleyType::FOLEY_WAKEUP);
-            mApp->PlaySample(SOUND_MINDCONTROLLED);
+            Lawn::PlaySample(SOUND_MINDCONTROLLED);
         }
 
         if (aPlantToFeed)
@@ -1247,7 +1246,7 @@ void ZenGarden::MouseDownWithTool(int x, int y, CursorType theCursorType)
         mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE;
         mBoard->mCursorObject->mGlovePlantID = (PlantID)BoardState::plants.DataArrayGetID(aPlant);
         //mBoard->mIgnoreMouseUp = true;
-        mApp->PlaySample(SOUND_TAP);
+        Lawn::PlaySample(SOUND_TAP);
     }
 }
 
@@ -1766,8 +1765,8 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
         aPickup = &BoardState::pickups[poolSlot];
         if (!aPickup->mIsBeingCollected && Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mPosX, theStinky->mPosY) < 20.0f)
         {
-            aPickup->PlayCollectSound(*mBoard->mApp);
-            aPickup->Collect(*mBoard->mApp, mBoard);
+            aPickup->PlayCollectSound();
+            aPickup->Collect(mBoard);
         }
     }
 
@@ -1933,12 +1932,12 @@ void ZenGarden::ZenToolUpdate(GridItem* theZenTool)
 //0x520B30
 void ZenGarden::ZenGardenUpdate()
 {
-    if (mApp->GetDialog(Dialogs::DIALOG_STORE))
+    if (App::GetDialog(Dialogs::DIALOG_STORE))
     {
         return;
     }
 
-    mApp->UpdateCrazyDave();
+    CrazyDave::Update();
     if (mBoard->mCursorObject->mCursorType != CursorType::CURSOR_TYPE_NORMAL)
     {
         mBoard->mChallenge->mChallengeState = ChallengeState::STATECHALLENGE_NORMAL;
@@ -2021,7 +2020,7 @@ void ZenGarden::GotoNextGarden()
 {
     LeaveGarden();
     mBoard->ClearAdvice(AdviceType::ADVICE_NONE);
-	mApp->CrazyDaveDie();
+	CrazyDave::Die();
     mBoard->ClearPlantPool();
     mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
     mBoard->ClearPickups();
@@ -2076,8 +2075,8 @@ void ZenGarden::GotoNextGarden()
     }
     if (aGoToTree)
     {
-        mApp->KillBoard();
-        mApp->PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
+        Lawn::KillBoard();
+        Lawn::PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
         return;
     }
 
@@ -2266,7 +2265,7 @@ void ZenGarden::ShowTutorialArrowOnWateringCan()
 //0x5217A0
 void ZenGarden::AdvanceCrazyDaveDialog()
 {
-    if (CrazyDave::messageIndex == -1 || mApp->GetDialog(Dialogs::DIALOG_STORE) || mApp->GetDialog(Dialogs::DIALOG_ZEN_SELL))
+    if (CrazyDave::messageIndex == -1 || App::GetDialog(Dialogs::DIALOG_STORE) || App::GetDialog(Dialogs::DIALOG_ZEN_SELL))
     {
         return;
     }
@@ -2276,9 +2275,9 @@ void ZenGarden::AdvanceCrazyDaveDialog()
         ShowTutorialArrowOnWateringCan();
     }
 
-    if (!mApp->AdvanceCrazyDaveText())
+    if (!CrazyDave::AdvanceText())
     {
-        mApp->CrazyDaveLeave();
+        CrazyDave::Leave();
         return;
     }
 
@@ -2337,7 +2336,7 @@ bool ZenGarden::MouseDownZenGarden(int x, int y, int theClickCount, HitResult* t
     else if (theHitResult->mObjectType == GameObjectType::OBJECT_TYPE_NONE && mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_NORMAL &&
         mGardenType == GardenType::GARDEN_AQUARIUM && theClickCount <= -1)
     {
-        mApp->PlaySample(SOUND_TAPGLASS);
+        Lawn::PlaySample(SOUND_TAPGLASS);
     }
 
     if (CrazyDave::messageIndex != -1)
@@ -2490,7 +2489,7 @@ void ZenGarden::DrawPlantOverlay(Graphics* g, PottedPlantNeed theNeed)
 void ZenGarden::WakeStinky()
 {
     Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_STINKY_THE_SNAIL] = StinkyTimestamp::EncodeWakeTime(std::time(nullptr));
-    mApp->PlaySample(SOUND_TAP);
+    Lawn::PlaySample(SOUND_TAP);
     mBoard->ClearAdvice(AdviceType::ADVICE_STINKY_SLEEPING);
     Lawn::playerInfo->mHasWokenStinky = TRUE;
 }
@@ -2527,7 +2526,7 @@ bool ZenGarden::ShouldStinkyBeAwake()
 void ZenGarden::OpenStore()
 {
     LeaveGarden();
-    StoreScreen* aStore = mApp->ShowStoreScreen();
+    StoreScreen* aStore = UI::ShowStoreScreen();
     if (mBoard->mTutorialState == TutorialState::TUTORIAL_ZEN_GARDEN_VISIT_STORE)
     {
         aStore->SetupForIntro(2600);
@@ -2539,8 +2538,8 @@ void ZenGarden::OpenStore()
 
     if (aStore->mGoToTreeNow)
     {
-        mApp->KillBoard();
-        mApp->PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
+        Lawn::KillBoard();
+        Lawn::PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
     }
     else
     {
@@ -2566,8 +2565,8 @@ void ZenGarden::SetupForZenTutorial()
     mBoard->mMenuButton->mDisabled = true;
     mBoard->mMenuButton->mBtnNoDraw = true;
 
-    mApp->CrazyDaveEnter();
-    mApp->CrazyDaveTalkIndex(2100);
+    CrazyDave::Enter();
+    CrazyDave::TalkIndex(2100);
 }
 
 //0x5223B0
@@ -2592,7 +2591,7 @@ void ZenGarden::CancelPendingSale()
     // Invalidate even an accepted/unregistered dialog whose WaitForResult has
     // not unwound yet. Closing registered dialogs alone cannot cancel that case.
     ++mSaleRevision;
-    mApp->KillDialog(Dialogs::DIALOG_ZEN_SELL);
+    UI::KillDialog(Dialogs::DIALOG_ZEN_SELL);
 }
 
 //0x5223F0
@@ -2627,7 +2626,7 @@ void ZenGarden::LeaveGarden()
                 continue;
             aPickup = &BoardState::pickups[poolSlot];
             if (aPickup->mIsBeingCollected)
-                aPickup->ScorePickup(*mBoard->mApp, mBoard);
+                aPickup->ScorePickup(mBoard);
             mBoard->FreePickup(poolSlot);
         }
     }

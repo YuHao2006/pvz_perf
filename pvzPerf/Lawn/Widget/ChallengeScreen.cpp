@@ -158,14 +158,13 @@ struct ChallengeScreen::Progress
 
 //0x42DAE0
 // GOTY @Patoke: 0x430810
-ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
+ChallengeScreen::ChallengeScreen(ChallengePage thePage)
 {
 	mLockShakeX = 0;
 	mLockShakeY = 0;
 	mPageIndex = thePage;
-	mApp = theApp;
 	mClip = false;
-	mCheatEnableChallenges = mApp->mUnlockAllLevels;
+	mCheatEnableChallenges = App::unlockAllLevels;
 	mUnlockState = UNLOCK_OFF;
 	mUnlockChallengeIndex = -1;
 	mUnlockStateCounter.Arm(mWidgetTimeNs, 0);
@@ -330,7 +329,7 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex, Progress& progres
 		return 1;
 	if (mCheatEnableChallenges)
 		return 0;
-	if (mApp->IsTrialStageLocked())
+	if (Lawn::IsTrialStageLocked())
 	{
 		if (mPageIndex == CHALLENGE_PAGE_PUZZLE && aDef.mChallengeMode >= GAMEMODE_SCARY_POTTER_4)
 		{
@@ -452,7 +451,7 @@ int ChallengeScreen::AccomplishmentsNeeded(int theChallengeIndex, Progress& prog
 	const int needed = MoreTrophiesNeeded(theChallengeIndex, progress);
 	if (!mCheatEnableChallenges && needed <= 3 &&
 		Lawn::IsSurvivalEndless(GetChallengeDefinition(theChallengeIndex).mChallengeMode) &&
-		Lawn::HasFinishedAdventure() && !mApp->IsTrialStageLocked() &&
+		Lawn::HasFinishedAdventure() && !Lawn::IsTrialStageLocked() &&
 		progress.Count(*this, CHALLENGE_PAGE_SURVIVAL) < 10)
 		return 1;
 	return needed;
@@ -585,7 +584,7 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex, Progress& p
 				}
 				else if (Lawn::IsSurvivalEndless(aDef.mChallengeMode))
 				{
-					SexyString aAchievement = mApp->Pluralize(aRecord, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
+					SexyString aAchievement = Lawn::Pluralize(aRecord, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
 					TodDrawString(g, aAchievement, aPosX + 48, aPosY + 48, Sexy::FONT_CONTINUUMBOLD14OUTLINE, Color::White, DS_ALIGN_CENTER);
 					TodDrawString(g, aAchievement, aPosX + 48, aPosY + 48, Sexy::FONT_CONTINUUMBOLD14, Color(255, 0, 0), DS_ALIGN_CENTER);
 				}
@@ -612,8 +611,8 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex, Progress& p
 //0x42F160
 void ChallengeScreen::Draw(Graphics* g)
 {
-    mBackButton->mX = mApp->mScreenBounds.mX + 18;
-	TodDrawChallengeBackground(g, mApp->mScreenBounds);
+    mBackButton->mX = App::screenBounds.mX + 18;
+	TodDrawChallengeBackground(g, App::screenBounds);
 
 	SexyString aTitleString = 
 		mPageIndex == CHALLENGE_PAGE_SURVIVAL ? gStr.PICK_AREA.c_str() : 
@@ -621,7 +620,7 @@ void ChallengeScreen::Draw(Graphics* g)
 	TodDrawString(g, aTitleString, 400, 58, Sexy::FONT_HOUSEOFTERROR28, Color(220, 220, 220), DS_ALIGN_CENTER);
 
 	Progress progress;
-	const int aRight = mApp->mScreenBounds.mX + mApp->mScreenBounds.mWidth;
+	const int aRight = App::screenBounds.mX + App::screenBounds.mWidth;
 	int aTrophiesTotal = mPageIndex == CHALLENGE_PAGE_SURVIVAL ? 10 : mPageIndex == CHALLENGE_PAGE_CHALLENGE ? 20 : mPageIndex == CHALLENGE_PAGE_PUZZLE ? 18 : 0;
 	if (aTrophiesTotal > 0)
 	{
@@ -643,7 +642,7 @@ void ChallengeScreen::Draw(Graphics* g)
 //0x42F510
 void ChallengeScreen::Update()
 {
-    mBackButton->mX = mApp->mScreenBounds.mX + 18;
+    mBackButton->mX = App::screenBounds.mX + 18;
 	Widget::Update();
 	UpdateToolTip();
 
@@ -695,7 +694,7 @@ void ChallengeScreen::RemovedFromManager(WidgetManager* theWidgetManager)
 void ChallengeScreen::ButtonPress(int theId)
 {
 	(void)theId;
-	mApp->PlaySample(Sexy::SOUND_BUTTONCLICK);
+	Lawn::PlaySample(Sexy::SOUND_BUTTONCLICK);
 }
 
 //0x42F740
@@ -703,8 +702,8 @@ void ChallengeScreen::ButtonDepress(int theId)
 {
 	if (theId == ChallengeScreen::ChallengeScreen_Back)
 	{
-		mApp->KillChallengeScreen();
-		mApp->DoBackToMain();
+		UI::KillChallengeScreen();
+		UI::DoBackToMain();
 	}
 
 	int aChallengeMode = theId - ChallengeScreen::ChallengeScreen_Mode;
@@ -712,10 +711,10 @@ void ChallengeScreen::ButtonDepress(int theId)
 	{
 		if (GetChallengeDefinition(aChallengeMode).mChallengeMode == GAMEMODE_CUSTOM_LEVEL)
 			return;
-		mApp->KillChallengeScreen();
+		UI::KillChallengeScreen();
 		// 行号 → 模式必须走行内字段：原版 index+1 恒等式只在 v1 枚举序下
 		// 成立，v3 改名聚簇后该算术把每个按钮都指去错误的玩法。
-		mApp->PreNewGame(GetChallengeDefinition(aChallengeMode).mChallengeMode, true);
+		Lawn::PreNewGame(GetChallengeDefinition(aChallengeMode).mChallengeMode, true);
 	}
 
 	int aPageIndex = theId - ChallengeScreen::ChallengeScreen_Page;
@@ -729,7 +728,7 @@ void ChallengeScreen::ButtonDepress(int theId)
 //0x42F7E0
 void ChallengeScreen::UpdateToolTip()
 {
-	if (!mApp->mWidgetManager->mMouseIn || !mApp->mActive)
+	if (!App::widgetManager->mMouseIn || !App::active)
 	{
 		mToolTip->Hide();
 		return;
@@ -741,7 +740,7 @@ void ChallengeScreen::UpdateToolTip()
 		ChallengeDefinition& aDef = GetChallengeDefinition(aChallengeMode);
 		ButtonWidget* aChallengeButton = mChallengeButtons[aChallengeMode];
 		if (aChallengeButton->mVisible && aChallengeButton->mDisabled &&
-			aChallengeButton->Contains(mApp->mWidgetManager->mLastMouseX, mApp->mWidgetManager->mLastMouseY) &&
+			aChallengeButton->Contains(App::widgetManager->mLastMouseX, App::widgetManager->mLastMouseY) &&
 			AccomplishmentsNeeded(aChallengeMode, progress) <= 1)
 		{
 			mToolTip->mX = aChallengeButton->mWidth / 2 + aChallengeButton->mX;
@@ -774,7 +773,7 @@ void ChallengeScreen::UpdateToolTip()
 						}
 					}
 				}
-				else if (!Lawn::HasFinishedAdventure() || mApp->IsTrialStageLocked())
+				else if (!Lawn::HasFinishedAdventure() || Lawn::IsTrialStageLocked())
 				{
 					aLabel = gStr.FINISH_ADVENTURE_TOOLTIP;
 				}

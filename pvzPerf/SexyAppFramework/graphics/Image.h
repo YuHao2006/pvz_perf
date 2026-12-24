@@ -25,7 +25,6 @@ class SexyMatrix3;
 class TriVertex;
 class MemoryImage;
 class RenderInterface;
-class SexyAppBase;
 class GraphicsState;
 class GpuImageCpuAccess final : public std::exception {};
 enum class DrawOperation : uint8_t
@@ -60,7 +59,7 @@ protected:
 class Image : public ImageMetadata
 {
 public:
-	explicit Image(SexyAppBase* app = nullptr);
+	Image();
 	// Copies metadata and asks the renderer to clone any live texture.
 	// Copying an uploaded/pending image requires the main renderer thread.
 	Image(const Image& image);
@@ -68,7 +67,6 @@ public:
 	GpuTexture* mTexture = nullptr;
 	ImageLib::Image* mPendingDecoded = nullptr;
 	RenderInterface* mRenderOwner = nullptr;
-	SexyAppBase* mApp = nullptr;
 	std::uint32_t mGpuSamplingFlags = 0;
 	std::uint8_t mPixelScale = 1;
 	bool mRenderTarget = false;

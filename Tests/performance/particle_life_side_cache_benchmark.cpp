@@ -18,7 +18,6 @@
 #include <cstdio>
 #include <stdexcept>
 #include <array>
-bool (*gAppCloseRequest)();
 namespace {
 constexpr std::int64_t SampleTimeNs = 370'000'003;
 float CrossFadeLerp(float theFrom, float theTo, bool theFromIsSet, bool theToIsSet, float theFraction)
@@ -174,7 +173,8 @@ int main() {
     try {
         SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
         if(!SetProcessAffinityMask(GetCurrentProcess(),0x4000))throw std::runtime_error("LP14 affinity failed");
-        LawnApp app; gLawnApp=&app; app.mReadFromRegistry=false;
+        Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;  App::readFromRegistry=false;
         TodParticleData data;data.Initialize();TodParticleHolder holder(&data);
 
         TodEmitterDefinition emitterDefinition{};

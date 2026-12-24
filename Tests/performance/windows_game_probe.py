@@ -145,11 +145,16 @@ class Game:
             if self.layout["executable_sha256"] != self.sha256:
                 self.close()
                 raise ValueError("Layout does not describe this exact executable")
-            self.app_address = self.base + symbol_rva(self.executable)
-            for field, symbol in (("mGameMode", "Lawn::gameMode"), ("mGameScene", "Lawn::gameScene"),
-                                  ("mPlayerInfo", "Lawn::playerInfo"), ("mBoard", "UI::board"),
-                                  ("mCreditScreen", "UI::creditScreen"), ("mGameSelector", "UI::gameSelector"),
-                                  ("mTitleScreen", "UI::titleScreen"), ("mAwardScreen", "UI::awardScreen")):
+            symbols = self.layout.get("globals")
+            if symbols:
+                self.app_address = None
+            else:
+                self.app_address = self.base + symbol_rva(self.executable)
+                symbols = {"mGameMode": "Lawn::gameMode", "mGameScene": "Lawn::gameScene",
+                           "mPlayerInfo": "Lawn::playerInfo", "mBoard": "UI::board",
+                           "mCreditScreen": "UI::creditScreen", "mGameSelector": "UI::gameSelector",
+                           "mTitleScreen": "UI::titleScreen", "mAwardScreen": "UI::awardScreen"}
+            for field, symbol in symbols.items():
                 if field not in self.layout:
                     self.lawn_fields[field] = self.base + symbol_rva(self.executable, symbol)
 
@@ -177,9 +182,15 @@ class Game:
         return allowed.value
 
     def snapshot(self):
-        app = self.pointer(self.app_address)
-        if not app:
-            raise RuntimeError("Application is not constructed")
+        if self.app_address is None:
+            if not self.read(self.lawn_fields["sessionOpen"], "<?"):
+                raise RuntimeError("Game session is not active")
+            app = None
+        else:
+            app = self.pointer(self.app_address)
+            if not app:
+                raise RuntimeError("Application is not constructed")
+
         def address(field):
             return app + self.layout[field] if field in self.layout else self.lawn_fields[field]
 
@@ -205,8 +216,8 @@ class Game:
             finally:
                 if previous_dpi_context:
                     set_thread_dpi_context(previous_dpi_context)
-        if "mScreenBounds" in self.layout:
-            bounds = app + self.layout["mScreenBounds"]
+        if "mScreenBounds" in self.layout or "mScreenBounds" in self.layout.get("globals", {}):
+            bounds = address("mScreenBounds")
             result["scene_width"] = self.read(bounds + 8, "<i")
             result["scene_height"] = self.read(bounds + 12, "<i")
         board = result["mBoard"]

@@ -4,7 +4,7 @@
 // Include after the usual ImageRuntimeTests game headers. Real resources,
 // compiled definitions, portrait caches and dummy audio must be initialized.
 // These are real widget/CutScene calls on isolated Boards, never player files.
-inline void CheckStepUiEvents(LawnApp& app)
+inline void CheckStepUiEvents()
 {
     using namespace Sexy;
     const auto require=[](bool value,const char* message) {
@@ -14,11 +14,11 @@ inline void CheckStepUiEvents(LawnApp& app)
         "UI interval fixture requires no existing Board or seed chooser");
     auto& clocks=*Effects::animations;
     struct Restore {
-        LawnApp& app;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
-        GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;Rect bounds=app.mScreenBounds;
+        PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
+        GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;Rect bounds=App::screenBounds;
         int daveMessage=CrazyDave::messageIndex;
-        bool landscape=app.mLandscapeUI,active=app.mLandscapeUIActive,mute=Lawn::muteSoundsForCutscene;
-        Widget* focus=app.mWidgetManager->mFocusWidget;
+        bool landscape=App::landscapeUI,active=App::landscapeUIActive,mute=Lawn::muteSoundsForCutscene;
+        Widget* focus=App::widgetManager->mFocusWidget;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -28,29 +28,29 @@ inline void CheckStepUiEvents(LawnApp& app)
             UI::board=nullptr;UI::seedChooserScreen=nullptr;
             Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
             CrazyDave::messageIndex=daveMessage;
-            app.mScreenBounds=bounds;app.mLandscapeUI=landscape;app.mLandscapeUIActive=active;
-            Lawn::muteSoundsForCutscene=mute;app.mWidgetManager->SetFocus(focus);
+            App::screenBounds=bounds;App::landscapeUI=landscape;App::landscapeUIActive=active;
+            Lawn::muteSoundsForCutscene=mute;App::widgetManager->SetFocus(focus);
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;
         }
-    } restore{app};
+    } restore{};
     PlayerInfo profile;ZenGarden garden;
     profile.mId=47;profile.mLevel=50;profile.mFinishedAdventure=0;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
-    app.mWidgetManager->SetFocus(nullptr);
+    App::widgetManager->SetFocus(nullptr);
     Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_LEVEL_INTRO;
     CrazyDave::messageIndex=-1;
-    app.mScreenBounds=Rect(-100,0,1000,600);
+    App::screenBounds=Rect(-100,0,1000,600);
     clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
 
     for(const bool landscape:{false,true})
     for(const bool conveyor:{false,true}) {
-        app.mLandscapeUI=app.mLandscapeUIActive=landscape;
+        App::landscapeUI=App::landscapeUIActive=landscape;
         profile.mLevel=conveyor?50:8;
         {
-            Board board(&app);
+            Board board;
             board.mLevel=conveyor?50:8;
             board.mCurrentWave=0;board.mNumWaves=20;
             board.mBackground=BACKGROUND_1_DAY;
@@ -62,11 +62,11 @@ inline void CheckStepUiEvents(LawnApp& app)
             auto& cut=*board.mCutScene;
             SeedChooserScreen chooser;
             UI::seedChooserScreen=&chooser;
-            app.mWidgetManager->AddWidget(&chooser);
+            App::widgetManager->AddWidget(&chooser);
             struct ClearChooser {
-                LawnApp& app;SeedChooserScreen& chooser;
-                ~ClearChooser(){app.mWidgetManager->SetFocus(nullptr);app.mWidgetManager->RemoveWidget(&chooser);UI::seedChooserScreen=nullptr;}
-            } clearChooser{app,chooser};
+                SeedChooserScreen& chooser;
+                ~ClearChooser(){App::widgetManager->SetFocus(nullptr);App::widgetManager->RemoveWidget(&chooser);UI::seedChooserScreen=nullptr;}
+            } clearChooser{chooser};
 
             if(!conveyor) {
                 // The scheduler freezes at this overshot sample as soon as
@@ -75,7 +75,7 @@ inline void CheckStepUiEvents(LawnApp& app)
                 chooser.Move(123,27);chooser.mMenuButton->mY=-23;
                 chooser.mMenuButton->mBtnNoDraw=true;
                 cut.StartSeedChooser();
-                require(cut.mSeedChoosing&&chooser.mY==0&&chooser.mX==app.mScreenBounds.mX&&
+                require(cut.mSeedChoosing&&chooser.mY==0&&chooser.mX==App::screenBounds.mX&&
                     chooser.mMenuButton->mY==-10&&!chooser.mMenuButton->mBtnNoDraw,
                     "Seed chooser froze beyond its slide deadline without committing its endpoint");
                 cut.mSeedChoosing=false;
@@ -122,7 +122,7 @@ inline void CheckStepUiEvents(LawnApp& app)
                 "SeedBank retained a negative slide position after crossing its deadline");
 
             if(!conveyor) {
-                chooser.Move(app.mScreenBounds.mX,3);
+                chooser.Move(App::screenBounds.mX,3);
                 cut.mCutsceneTimeNs=std::int64_t(4650) * 1'000'000;cut.AnimateBoard(cut.mCutsceneTimeNs);
                 const auto beforeSlideNs=cut.mCutsceneTimeNs;
                 cut.mCutsceneTimeNs=std::int64_t(4751) * 1'000'000;cut.AnimateBoard(beforeSlideNs);

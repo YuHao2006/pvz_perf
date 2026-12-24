@@ -4,7 +4,6 @@
 
 #define NUM_MOTION_TRAIL_FRAMES 12
 
-class LawnApp;
 class Board;
 class Zombie;
 namespace Sexy
@@ -95,7 +94,7 @@ public:
 	void					DrawLadder(Board& board, Sexy::Graphics* g);
 	void					DrawCrater(Board& board, Sexy::Graphics* g);
 	void					DrawGraveStone(Board& board, Sexy::Graphics* g);
-	void                    ReleaseEffects(LawnApp& app);
+	void                    ReleaseEffects();
 	void					AddGraveStoneParticles(Board& board);
 	void					DrawGridItem(Board& board, Sexy::Graphics* g);
 	void					DrawChocolateHint(Sexy::Graphics* g);

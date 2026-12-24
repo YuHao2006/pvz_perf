@@ -65,7 +65,7 @@ void SharedImageRef::Release()
 	if (aSharedImage != nullptr)
 	{
 		if (--aSharedImage->mRefCount == 0)
-			gSexyAppBase->mCleanupSharedImages = true;
+			App::cleanupSharedImages = true;
 	}
 }
 

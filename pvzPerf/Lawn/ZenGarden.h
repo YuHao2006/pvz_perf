@@ -11,7 +11,6 @@
 
 constexpr const float STINKY_SLEEP_POS_Y = 461.0f;
 
-class LawnApp;
 class Board;
 class Plant;
 class HitResult;
@@ -34,7 +33,6 @@ public:
 class ZenGarden
 {
 public:
-    LawnApp*                mApp;           //+0x0
     Board*                  mBoard;         //+0x4
     GridItem::SnailTrail    mSnailTrail{};
     GardenType              mGardenType;    //+0x8

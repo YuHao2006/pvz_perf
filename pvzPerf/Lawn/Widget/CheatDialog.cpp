@@ -7,9 +7,8 @@
 #include "Lawn/System/PlayerInfo.h"
 #include "widget/WidgetManager.h"
 
-CheatDialog::CheatDialog(LawnApp* theApp) : LawnDialog(theApp, Dialogs::DIALOG_CHEAT, true, ("CHEAT"), ("Enter New Level:"), (""), Dialog::BUTTONS_OK_CANCEL)
+CheatDialog::CheatDialog() : LawnDialog(Dialogs::DIALOG_CHEAT, true, ("CHEAT"), ("Enter New Level:"), (""), Dialog::BUTTONS_OK_CANCEL)
 {
-	mApp = theApp;
 	mVerticalCenterText = false;
 	mLevelEditWidget = CreateEditWidget(0, this, this);
 	mLevelEditWidget->mMaxChars = 12;
@@ -22,11 +21,11 @@ CheatDialog::CheatDialog(LawnApp* theApp) : LawnDialog(theApp, Dialogs::DIALOG_C
 	}
 	else if (Lawn::HasFinishedAdventure())
 	{
-		aCheatStr = StrFormat(("F%s"), mApp->GetStageString(Lawn::playerInfo->mLevel).c_str());
+		aCheatStr = StrFormat(("F%s"), Lawn::GetStageString(Lawn::playerInfo->mLevel).c_str());
 	}
 	else
 	{
-		aCheatStr = mApp->GetStageString(Lawn::playerInfo->mLevel);
+		aCheatStr = Lawn::GetStageString(Lawn::playerInfo->mLevel);
 	}
 	mLevelEditWidget->SetText(aCheatStr, true);
 
@@ -71,7 +70,7 @@ void CheatDialog::Draw(Graphics* g)
 void CheatDialog::EditWidgetText(int theId, const SexyString& theString)
 {
 	(void)theId;(void)theString;
-	mApp->ButtonDepress(mId + 2000);
+	UI::DialogButtonDepress(mId, Dialog::ID_YES);
 }
 
 bool CheatDialog::AllowChar(int theId, SexyChar theChar)
@@ -117,7 +116,7 @@ bool CheatDialog::ApplyCheat()
 
 	if (aLevel <= 0)
 	{
-		mApp->DoDialog(
+		UI::DoDialog(
 			Dialogs::DIALOG_CHEATERROR, 
 			true, 
 			("Enter Level"), 
@@ -131,6 +130,6 @@ bool CheatDialog::ApplyCheat()
 	Lawn::gameMode = GameMode::GAMEMODE_ADVENTURE;
 	Lawn::playerInfo->mLevel = aLevel;
 	Lawn::playerInfo->mFinishedAdventure = aFinishedAdventure;
-	mApp->WriteCurrentUserConfig();
+	Profiles::WriteCurrentUserConfig();
 	return true;
 }

@@ -6,8 +6,7 @@
 
 //0x45D610
 // GOTY @Patoke: 0x460F20
-NewUserDialog::NewUserDialog(LawnApp* theApp, bool isRename) : LawnDialog(
-	theApp, 
+NewUserDialog::NewUserDialog(bool isRename) : LawnDialog(
 	isRename ? Dialogs::DIALOG_RENAMEUSER : Dialogs::DIALOG_CREATEUSER, 
 	true, 
 	// @Patoke: these locals don't exist
@@ -16,7 +15,6 @@ NewUserDialog::NewUserDialog(LawnApp* theApp, bool isRename) : LawnDialog(
 	gStr.DIALOG_BUTTON_OK, 
 	Dialog::BUTTONS_OK_CANCEL)
 {
-	mApp = theApp;
 	mVerticalCenterText = false;
 	mNameEditWidget = CreateEditWidget(0, this, this);
 	mNameEditWidget->mMaxChars = 12;
@@ -68,7 +66,7 @@ void NewUserDialog::Draw(Graphics* g)
 void NewUserDialog::EditWidgetText(int theId, const SexyString& theString)
 {
 	(void)theId;(void)theString;
-	mApp->ButtonDepress(mId + 2000);
+	UI::DialogButtonDepress(mId, Dialog::ID_YES);
 }
 
 //0x45D9F0

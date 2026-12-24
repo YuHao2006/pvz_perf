@@ -7,7 +7,6 @@
 //using namespace std;
 using namespace Sexy;
 
-class LawnApp;
 struct ReanimSprite;
 namespace Sexy { struct TextureSource; }
 class GameButton
@@ -31,7 +30,6 @@ public:
 	};
 
 public:
-	LawnApp*				mApp;							//+0x0
 	Widget*					mParentWidget;					//+0x4
 	int						mX;								//+0x8
 	int						mY;								//+0xC

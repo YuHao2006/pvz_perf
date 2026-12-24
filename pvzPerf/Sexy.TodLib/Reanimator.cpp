@@ -1286,7 +1286,7 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
     SexyMatrix3 aMatrix;
 #if defined(PVZ_GPU_RECTANGLES)
     const bool instance = aHasImage && g->mDestImage &&
-        g->mDestImage == gSexyAppBase->mDDInterface->mScreenImage &&
+        g->mDestImage == App::ddInterface->mScreenImage &&
         g->mDestImage->mRenderOwner->mTransformStack.empty();
     if (!instance)
 #endif
@@ -2060,7 +2060,7 @@ ReanimationID ReanimationHolder::TryAllocReanimation(float theX, float theY, Boa
 void ReanimatorEnsureDefinitionLoaded(ReanimationType theReanimType, bool theIsPreloading)
 {
 	TOD_ASSERT(theReanimType >= 0 && theReanimType < GeneratedDefinitions::ActiveReanimatorCount);
-	if (theIsPreloading && gSexyAppBase && (gSexyAppBase->mShutdown || gAppCloseRequest()))
+	if (theIsPreloading && App::sessionOpen && (App::shuttingDown || App::closeRequested))
 		return;
 	GeneratedDefinitions::LoadReanimationImages((int)theReanimType);
 }
@@ -2109,9 +2109,9 @@ void ReanimatorPreloadAll()
 
 int ReanimatorUploadAllTexturesToGPU()
 {
-	if (gSexyAppBase == nullptr || gSexyAppBase->mDDInterface == nullptr ||
-		gSexyAppBase->mDDInterface->mRenderInterface == nullptr ||
-		gSexyAppBase->mDDInterface->mRenderInterface->mRenderer == nullptr ||
+	if (App::ddInterface == nullptr ||
+		App::ddInterface->mRenderInterface == nullptr ||
+		App::ddInterface->mRenderInterface->mRenderer == nullptr ||
 		GeneratedDefinitions::ActiveReanimatorCount == 0)
 		return -1;
 	// 就绪门：全量定义装载（装载线程）未完成前禁止遍历（tracks 半写窗口）

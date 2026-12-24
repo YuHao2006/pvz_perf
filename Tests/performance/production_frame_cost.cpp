@@ -30,15 +30,8 @@
 #include <stdexcept>
 #include <thread>
 
-bool (*gAppCloseRequest)();
 
 namespace {
-class FixtureApp : public LawnApp {
-public:
-    void DoParseCmdLine() override { mCmdLineParsed = true; }
-    void Popup(const std::string& text) override { throw std::runtime_error(text); }
-    void Popup(const std::wstring& text) override { throw std::runtime_error(std::string(text.begin(), text.end())); }
-};
 void Require(bool value, const char* message)
 {
     if (!value) throw std::runtime_error(message);
@@ -56,46 +49,43 @@ int main(int argc, char** argv)
         const std::filesystem::path output(argv[2]);
         gTodStringFormats = gLawnStringFormats;
         gTodStringFormatCount = gLawnStringFormatCount;
-        gAppCloseRequest = LawnGetCloseRequest;
-        auto* application = new FixtureApp;
-        auto& app = *application;
-        gLawnApp = application;
-        app.mChangeDirTo = argv[1];
-        app.mReadFromRegistry = false;
-        app.mCmdLineParsed = true;
+        Lawn::Initialize();
+        App::changeDirTo = argv[1];
+        App::readFromRegistry = false;
+        App::cmdLineParsed = true;
         Cheats::todCheatKeys = true;
-        app.mOnlyAllowOneCopyToRun = false;
-        app.mNoSoundNeeded = true;
-        app.mShowFPS = false;
-        app.Init();
-        Require(!app.mLoadingFailed, "Init resource failure");
-        app.StartLoadingThread();
+        App::onlyAllowOneCopyToRun = false;
+        App::noSoundNeeded = true;
+        App::showFPS = false;
+        Lawn::Load();
+        Require(!App::loadingFailed, "Init resource failure");
+        App::StartLoadingThread();
         const auto started = std::chrono::steady_clock::now();
-        while (!app.mLoadingThreadCompleted.load(std::memory_order_acquire)) {
-            app.UpdateApp();
+        while (!App::loadingThreadCompleted.load(std::memory_order_acquire)) {
+            Lawn::UpdateApp();
             Require(std::chrono::steady_clock::now() - started < std::chrono::seconds(120), "Loading timeout");
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        if (app.mLoadingThread.joinable()) app.mLoadingThread.join();
-        app.RethrowLoadingThreadError();
-        app.mLoaded = true;
-        app.LoadingThreadCompleted();
+        if (App::loadingThread.joinable()) App::loadingThread.join();
+        App::RethrowLoadingThreadError();
+        App::loaded = true;
+        Lawn::LoadingThreadCompleted();
         if (!Lawn::playerInfo) Lawn::playerInfo = Profiles::manager->AddProfile("FixedDraw");
         Lawn::playerInfo->mFinishedAdventure = 1;
         Lawn::playerInfo->mLevel = 50;
-        app.LoadingCompleted();
-        app.KillGameSelector();
-        Require(!app.mLoadingFailed, "Runtime resources failed");
+        Lawn::LoadingCompleted();
+        UI::KillGameSelector();
+        Require(!App::loadingFailed, "Runtime resources failed");
         RECT bounds{0, 0, 800, 600};
-        const auto style = static_cast<DWORD>(GetWindowLongPtrW(app.mHWnd, GWL_STYLE));
-        const auto extended = static_cast<DWORD>(GetWindowLongPtrW(app.mHWnd, GWL_EXSTYLE));
-        Require(NativeWindowsWindowApi::AdjustClientRect(bounds, style, extended, app.mHWnd), "Cannot size fixture window");
-        Require(SetWindowPos(app.mHWnd, nullptr, 0, 0, bounds.right - bounds.left, bounds.bottom - bounds.top,
+        const auto style = static_cast<DWORD>(GetWindowLongPtrW(App::window, GWL_STYLE));
+        const auto extended = static_cast<DWORD>(GetWindowLongPtrW(App::window, GWL_EXSTYLE));
+        Require(NativeWindowsWindowApi::AdjustClientRect(bounds, style, extended, App::window), "Cannot size fixture window");
+        Require(SetWindowPos(App::window, nullptr, 0, 0, bounds.right - bounds.left, bounds.bottom - bounds.top,
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE), "Cannot resize fixture window");
-        app.UpdateWindowGeometry();
+        App::UpdateWindowGeometry();
         SRand(0x13579bd);
-        app.PreNewGame(GameMode::GAMEMODE_SURVIVAL_ENDLESS_STAGE_3, false);
-        app.StartPlaying();
+        Lawn::PreNewGame(GameMode::GAMEMODE_SURVIVAL_ENDLESS_STAGE_3, false);
+        Lawn::StartPlaying();
         auto& board = *UI::board;
         board.mLevelTimeNs = 1000ULL * 10000000ULL;
         SRand(0x13579bd);
@@ -112,7 +102,7 @@ int main(int argc, char** argv)
         }
         Lawn::poolEffect->mSampleTimeNs = 2'560'000'000;
         Lawn::poolEffect->mBirthTimeNs = 0;
-        auto& render = *app.mDDInterface->mRenderInterface;
+        auto& render = *App::ddInterface->mRenderInterface;
         auto& gpu = *render.mRenderer;
         Require(gpu.sceneWidth == 800 && gpu.sceneHeight == 600, "Fixture requires 800x600 scene");
         const auto frozenDrawCount = board.mDrawCount;
@@ -132,13 +122,13 @@ int main(int argc, char** argv)
                 SRand(0x2468ace);
             }
             render.Flush();
-            app.mDDInterface->mScreenImage->FillRect(Rect(0, 0, 800, 600), Color::Black, Graphics::DRAWMODE_NORMAL);
-            app.mWidgetManager->MarkAllDirty();
+            App::ddInterface->mScreenImage->FillRect(Rect(0, 0, 800, 600), Color::Black, Graphics::DRAWMODE_NORMAL);
+            App::widgetManager->MarkAllDirty();
             LARGE_INTEGER begin, end;
             ULONG64 first, last;
             QueryThreadCycleTime(GetCurrentThread(), &first);
             QueryPerformanceCounter(&begin);
-            Require(app.mWidgetManager->DrawScreen(), "Widget draw failed");
+            Require(App::widgetManager->DrawScreen(), "Widget draw failed");
             QueryPerformanceCounter(&end);
             QueryThreadCycleTime(GetCurrentThread(), &last);
             render.Flush();
@@ -181,16 +171,16 @@ int main(int argc, char** argv)
                     << ',' << double(last - first) / iterations << '\n';
             }
         };
-        app.mActive = true;
+        App::active = true;
         Sexy::gUpdateIntervalNs = 0;
-        app.mWidgetManager->mLastMouseX = 100;
-        app.mWidgetManager->mLastMouseY = 100;
+        App::widgetManager->mLastMouseX = 100;
+        App::widgetManager->mLastMouseY = 100;
         measure("board_hover", 1000, [&] { board.UpdateMousePosition(); });
         measure("menu_button_update", 1000, [&] { board.mMenuButton->Update(); });
-        app.mNativeWindowShown = true;
-        app.mPhysMinimized = app.mMinimized = app.mSwitchingScreenMode = false;
-        app.mPlayingDemoBuffer = false;
-        measure("native_mouse_poll", 1000, [&] { app.SampleNativeMousePosition(); });
+        App::nativeWindowShown = true;
+        App::physMinimized = App::minimized = App::switchingScreenMode = false;
+        App::playingDemoBuffer = false;
+        measure("native_mouse_poll", 1000, [&] { App::SampleNativeMousePosition(); });
         measure("actors_zero_delta", 256, [&] { board.UpdateGameObjects(0); });
         std::printf("population after phases: %u plants, %u zombies\n", BoardState::plants.Size(), BoardState::zombies.Size());
         Require(BoardState::plants.Size() == plants && BoardState::zombies.Size() == count, "Phase population changed");
@@ -201,9 +191,9 @@ int main(int argc, char** argv)
             Require(board.LoadGame(checkpoint), "Cannot load canonical checkpoint");
             board.mPaused = false;
             Lawn::gameScene = SCENE_PLAYING;
-            app.mActive = true;
-            app.mNativeWindowShown = false; // Keep physical input out of deterministic replay.
-            app.mMinimized = false;
+            App::active = true;
+            App::nativeWindowShown = false; // Keep physical input out of deterministic replay.
+            App::minimized = false;
             Sexy::gUpdateIntervalNs = 4'166'666;
             Sexy::gUpdateTicks = double(Sexy::gUpdateIntervalNs) / 10'000'000;
             Sexy::gStepsPerLegacyTick = 1 / Sexy::gUpdateTicks;
@@ -220,7 +210,7 @@ int main(int argc, char** argv)
                     LARGE_INTEGER begin, end;
                     const auto stepNs = Sexy::gUpdateIntervalNs;
                     QueryPerformanceCounter(&begin);
-                    app.UpdateFrames();
+                    Lawn::UpdateFrames();
                     QueryPerformanceCounter(&end);
                     updateUs += (end.QuadPart - begin.QuadPart) * 1e6 / frequency.QuadPart;
                     drawUs += draw().first;
@@ -236,8 +226,8 @@ int main(int argc, char** argv)
             }
             replay.close();
         }
-        app.Shutdown();
-        delete application;
+        Lawn::Shutdown();
+        Lawn::Release();
         return 0;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "FAIL: %s\n", error.what());

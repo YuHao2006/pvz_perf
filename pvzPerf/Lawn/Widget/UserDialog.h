@@ -24,7 +24,7 @@ public:
 	int					mNumUsers;				//+0x180
 
 public:
-	UserDialog(LawnApp* theApp);
+	UserDialog();
 	virtual ~UserDialog();
 
 	virtual void		Resize(int theX, int theY, int theWidth, int theHeight);

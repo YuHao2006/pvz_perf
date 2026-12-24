@@ -17,9 +17,9 @@ int main()
         // Explicitly instantiate the disabled policy without any HDR observer.
         []<class State>(State& state) {
             if constexpr (BuildConfig::Windows == BuildConfig::WindowsApi::Win7) {
-                struct Settings { bool mScaleHDREnabled = true; } settings;
-                ResolveWindowsHdr(state, settings, nullptr);
-                if (settings.mScaleHDREnabled)
+                bool enabled = true;
+                ResolveWindowsHdr(state, enabled, nullptr, nullptr);
+                if (enabled)
                     throw std::runtime_error("Win7 accepted HDR configuration");
                 CloseWindowsHdr(state);
                 ResetWindowsHdr(state);

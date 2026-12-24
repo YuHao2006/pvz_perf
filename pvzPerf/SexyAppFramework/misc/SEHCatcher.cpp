@@ -8,7 +8,6 @@
 using namespace Sexy;
 
 LPTOP_LEVEL_EXCEPTION_FILTER SEHCatcher::mPreviousFilter;
-SexyAppBase*                SEHCatcher::mApp = NULL;
 HFONT                       SEHCatcher::mDialogFont = NULL;
 HFONT                       SEHCatcher::mBoldFont = NULL;
 bool                        SEHCatcher::mDebugError = false;
@@ -168,8 +167,8 @@ long __stdcall SEHCatcher::UnhandledExceptionFilter(LPEXCEPTION_POINTERS lpExcep
 	__try
 	{
 		WriteCrashMinidump(lpExceptPtr);
-		if (mApp != NULL)
-			mApp->SEHOccured();
+		if (App::sessionOpen)
+			App::SEHOccured();
 		DoHandleDebugEvent(lpExceptPtr);
 	}
 	__except (WriteMinimalExceptionRecord(GetExceptionInformation(), true), EXCEPTION_EXECUTE_HANDLER)
@@ -517,16 +516,16 @@ void SEHCatcher::DoHandleDebugEvent(LPEXCEPTION_POINTERS lpEP)
 	aDebugDump += "\r\n";
 	aDebugDump += GetSysInfo(); 
 
-	if (mApp != NULL)
+	if (App::sessionOpen)
 	{
-		std::string aGameSEHInfo = mApp->GetGameSEHInfo();
+		std::string aGameSEHInfo = App::GetGameSEHInfo();
 		if (aGameSEHInfo.length() > 0)
 		{
 			aDebugDump += "\r\n";
 			aDebugDump += aGameSEHInfo;
 		}
 
-		mApp->CopyToClipboard(aDebugDump);
+		App::CopyToClipboard(aDebugDump);
 	}       
 
 	if (hasImageHelp)
@@ -534,19 +533,19 @@ void SEHCatcher::DoHandleDebugEvent(LPEXCEPTION_POINTERS lpEP)
 
 	WriteToFile(aDebugDump);
 
-	if (mApp != NULL)
+	if (App::sessionOpen)
 	{
 		// Crash diagnostics are deliberately local-only in Legacy.  Keep the
 		// demo recorder state coherent, but never package or transmit it.
-		if (mApp->mRecordingDemoBuffer)
+		if (App::recordingDemoBuffer)
 		{
-			mApp->WriteDemoTimingBlock();
-			mApp->mDemoBuffer.WriteNumBits(0, 1);
-			mApp->mDemoBuffer.WriteNumBits(DEMO_IDLE, 5);
-			mApp->WriteDemoBuffer();
+			App::WriteDemoTimingBlock();
+			App::demoBuffer.WriteNumBits(0, 1);
+			App::demoBuffer.WriteNumBits(DEMO_IDLE, 5);
+			App::WriteDemoBuffer();
 		}
-		mApp->mRecordingDemoBuffer = false;
-		mApp->mPlayingDemoBuffer = false;
+		App::recordingDemoBuffer = false;
+		App::playingDemoBuffer = false;
 	}
 
 	if (mShowUI)
@@ -866,7 +865,7 @@ void SEHCatcher::ShowErrorDialog(const std::string& theErrorTitle, const std::st
 
 	aWindowStyle = WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON | BS_PUSHBUTTON;
 
-	if (mApp == NULL)
+	if (!App::sessionOpen)
 		aWindowStyle |= WS_DISABLED;
 
 	// Legacy has no report-upload path.  The only actions are local close and,
@@ -956,13 +955,13 @@ std::string SEHCatcher::GetSysInfo()
 	HMODULE aMod;
 	char aPath[256];
 
-	if (mApp != NULL)
+	if (App::sessionOpen)
 	{
 		aMod = LoadLibraryA("ddraw.dll");
 		if (aMod != NULL)
 		{
 			GetModuleFileNameA(aMod, aPath, 256);           
-			aDebugDump += "DDraw Ver: " + mApp->GetProductVersion(aPath) + "\r\n";
+			aDebugDump += "DDraw Ver: " + App::GetProductVersion(aPath) + "\r\n";
 			FreeLibrary(aMod);
 		}
 
@@ -970,7 +969,7 @@ std::string SEHCatcher::GetSysInfo()
 		if (aMod != NULL)
 		{
 			GetModuleFileNameA(aMod, aPath, 256);           
-			aDebugDump += "DSound Ver: " + mApp->GetProductVersion(aPath) + "\r\n";
+			aDebugDump += "DSound Ver: " + App::GetProductVersion(aPath) + "\r\n";
 			FreeLibrary(aMod);
 		}
 	}   

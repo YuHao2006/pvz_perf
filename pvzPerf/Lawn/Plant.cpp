@@ -189,7 +189,7 @@ void Plant::ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
     if (mPlantHealth > 0)
         return;
 
-    gLawnApp->PlaySample(SOUND_GULP);
+    Lawn::PlaySample(SOUND_GULP);
     ++mBoard->mPlantsEaten;
     Die(ownerNowNs, visualNowNs, animationNowNs);
     mBoard->mChallenge->ZombieAtePlant(this);
@@ -201,7 +201,7 @@ void Plant::ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
     }
 }
 
-void ActorVisuals::AttachPeaHeads(LawnApp& app, Reanimation& body, SeedType seed, BoardDrawPlacement placement,
+void ActorVisuals::AttachPeaHeads(Reanimation& body, SeedType seed, BoardDrawPlacement placement,
                                   std::int64_t now, ReanimationID* heads)
 {
     body.ApplyRate(RandRangeFloat(15.0f, 20.0f));
@@ -342,7 +342,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
         case SeedType::SEED_THREEPEATER:
         case SeedType::SEED_SPLITPEA:
             if (aBodyReanim)
-                ActorVisuals::AttachPeaHeads(*gLawnApp, *aBodyReanim, mSeedType, DrawPlacement().Shifted(2), animationNowNs, mHeads.ids);
+                ActorVisuals::AttachPeaHeads(*aBodyReanim, mSeedType, DrawPlacement().Shifted(2), animationNowNs, mHeads.ids);
             break;
         case SeedType::SEED_CHERRYBOMB:
         case SeedType::SEED_JALAPENO:
@@ -458,7 +458,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
             }
             if (this->IsInPlay())
             {
-                gLawnApp->PlaySample(Sexy::SOUND_PLANTERN);
+                Lawn::PlaySample(Sexy::SOUND_PLANTERN);
             }
             break;
         }
@@ -1705,7 +1705,7 @@ void Plant::SpikeweedAttack(std::int64_t ownerNowNs)
     if (mState != PlantState::STATE_SPIKEWEED_ATTACKING)
     {
         PlayBodyReanim(ownerNowNs, ReanimActions::Plant::anim_attack(GetPlantDefinition(mSeedType).mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 18.0f);
-        gLawnApp->PlaySample(SOUND_THROW);
+        Lawn::PlaySample(SOUND_THROW);
 
         mState = PlantState::STATE_SPIKEWEED_ATTACKING;
         mStateCountdown.Arm(ownerNowNs, 100);
@@ -1996,7 +1996,7 @@ void Plant::UpdateSquash(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
                     Effects::animations->InsertIndependent(
                         Effects::NewReanimation((mX) - 11, (mY) + 20, DrawPlacement().Shifted(1), ReanimationType::REANIM_SPLASH, visualNowNs));
                     Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
-                    gLawnApp->PlaySample(SOUND_ZOMBIESPLASH);
+                    Lawn::PlaySample(SOUND_ZOMBIESPLASH);
 
                     Die(ownerNowNs, visualNowNs, animationNowNs);
                 }
@@ -2944,7 +2944,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
             if (mSeedType == SeedType::SEED_EXPLODE_O_NUT)
             {
                 Lawn::PlayFoley(FoleyType::FOLEY_CHERRYBOMB);
-                gLawnApp->PlaySample(SOUND_BOWLINGIMPACT2);
+                Lawn::PlaySample(SOUND_BOWLINGIMPACT2);
 
                 int aDamageRangeFlags = GetDamageRangeFlags(PlantWeapon::WEAPON_PRIMARY) | 32U;
                 mBoard->KillAllZombiesInRadius(mRow, aPosX, aPosY, 90, 1, true, aDamageRangeFlags);
@@ -3029,7 +3029,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
                     }
                     if (aRow.mAchv)
                     {
-                        ReportAchievement::GiveAchievement(gLawnApp, RollSomeHeads, true); // @Patoke: add achievement
+                        ReportAchievement::GiveAchievement(RollSomeHeads, true); // @Patoke: add achievement
                     }
                 }
             }
@@ -3592,7 +3592,7 @@ bool Plant::NotOnGround()
 }
 
 //0x463F30
-Reanimation* ActorVisuals::AttachBlink(LawnApp& app, SeedType seed, std::int64_t animationNowNs,
+Reanimation* ActorVisuals::AttachBlink(SeedType seed, std::int64_t animationNowNs,
                                         Reanimation* theReanimBody, const ReanimationID* splitHeads)
 {
     const auto& aPlantDef = GetPlantDefinition(seed);
@@ -3768,7 +3768,7 @@ void Plant::DoBlink(std::int64_t ownerNowNs, std::int64_t animationNowNs)
         mNextBlinkTimeNs = ReanimClock::Add(ownerNowNs, (1000 + Rand(1000)) * 10'000'000LL);
     }
 
-    Reanimation* aBlinkReanim = ActorVisuals::AttachBlink(*gLawnApp, mSeedType, animationNowNs, aBodyReanim,
+    Reanimation* aBlinkReanim = ActorVisuals::AttachBlink(mSeedType, animationNowNs, aBodyReanim,
         mSeedType == SEED_SPLITPEA ? mHeads.ids : nullptr);
     if (aBlinkReanim)
     {
@@ -4821,7 +4821,7 @@ void Plant::BlowAwayFliers()
             zombie->mBlowingAway = true;
     }
 
-    gLawnApp->PlaySample(SOUND_BLOVER);
+    Lawn::PlaySample(SOUND_BLOVER);
     mBoard->mFogBlownCountDown.Arm(mBoard->mFieldTimeNs, 4000);
 }
 
@@ -4872,7 +4872,7 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
 
         if (this->mBoard->KillAllZombiesInRadius(this->mRow, aSpecialLocals.mPosX, aSpecialLocals.mPosY, 115, 1, true,
                                                  aSpecialLocals.mDamageRangeFlags) >= 10)
-            ReportAchievement::GiveAchievement(gLawnApp, Explodonator, true); // @Patoke: add achievement
+            ReportAchievement::GiveAchievement(Explodonator, true); // @Patoke: add achievement
 
         Effects::AddTodParticle(aSpecialLocals.mPosX, aSpecialLocals.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
                                    ParticleEffect::PARTICLE_POWIE, ownerNowNs);
@@ -4887,10 +4887,10 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
         aSpecialLocals.mPosX = (this->mX) + this->mWidth / 2 - 20;
         aSpecialLocals.mPosY = (this->mY) + this->mHeight / 2;
 
-        gLawnApp->PlaySample(SOUND_POTATO_MINE);
+        Lawn::PlaySample(SOUND_POTATO_MINE);
         if (this->mBoard->KillAllZombiesInRadius(this->mRow, aSpecialLocals.mPosX, aSpecialLocals.mPosY, 60, 0, false,
                                                  aSpecialLocals.mDamageRangeFlags) >= 1)
-            ReportAchievement::GiveAchievement(gLawnApp, Spudow, true); // @Patoke: add achievement
+            ReportAchievement::GiveAchievement(Spudow, true); // @Patoke: add achievement
 
         auto aPlacement = BoardDrawPlacement::LawnRow(this->mRow, BoardDrawPlacement::kRowEffect);
         Effects::AddTodParticle(aSpecialLocals.mPosX + 20.0f, aSpecialLocals.mPosY, aPlacement, ParticleEffect::PARTICLE_POTATO_MINE,
@@ -4912,7 +4912,7 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
         break;
     }
     case SeedType::SEED_DOOMSHROOM: {
-        gLawnApp->PlaySample(SOUND_DOOMSHROOM);
+        Lawn::PlaySample(SOUND_DOOMSHROOM);
 
         this->mBoard->KillAllZombiesInRadius(this->mRow, aSpecialLocals.mPosX, aSpecialLocals.mPosY, 250, 3, true,
                                              aSpecialLocals.mDamageRangeFlags);

@@ -801,7 +801,7 @@ Color ColorsMultiply(const Color& theColor1, const Color& theColor2)
 // GOTY @Patoke: inlined 0x51D4C0
 bool TodLoadResources(ResourceGroupId theGroup)
 {
-	return gSexyAppBase->mResourceManager->TodLoadResources(theGroup);
+	return App::resourceManager->TodLoadResources(theGroup);
 }
 
 //0x513140
@@ -838,9 +838,9 @@ void TodQueueTextureWarm(SharedImageRef theRef)
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
             // The web loader runs on the renderer thread. Once preparation has
             // finished, uploading here releases mPendingDecoded before the next image.
-            if (gSexyAppBase && gSexyAppBase->mDDInterface && gSexyAppBase->mDDInterface->mRenderInterface
-                && gSexyAppBase->mDDInterface->mRenderInterface->mRenderer) {
-                gSexyAppBase->mDDInterface->mRenderInterface->CreateImageTexture(aImage);
+            if (App::ddInterface && App::ddInterface->mRenderInterface
+                && App::ddInterface->mRenderInterface->mRenderer) {
+                App::ddInterface->mRenderInterface->CreateImageTexture(aImage);
                 return;
             }
 #endif
@@ -878,8 +878,8 @@ void TodWarmMarkSweepClean()
 
 int TodWarmPump(int theBudgetMs)
 {
-	if (gSexyAppBase == nullptr || gSexyAppBase->mDDInterface == nullptr
-		|| gSexyAppBase->mDDInterface->mRenderInterface == nullptr)
+	if (App::ddInterface == nullptr
+		|| App::ddInterface->mRenderInterface == nullptr)
 		return 0;
 	PerfTimer aTimer;
 	aTimer.Start();
@@ -902,7 +902,7 @@ int TodWarmPump(int theBudgetMs)
 		{
 			continue;  // 排队期间被 purge/重建/抢先上传——跳过
 		}
-		gSexyAppBase->mDDInterface->mRenderInterface->CreateImageTexture(aImage);
+		App::ddInterface->mRenderInterface->CreateImageTexture(aImage);
 		aMade++;
 		if (aTimer.GetDuration() >= theBudgetMs)
 			return aMade;
@@ -915,17 +915,17 @@ int TodWarmPump(int theBudgetMs)
 // whose worker initialization may still be in progress; do not inspect those.
 int TodWarmFinalSweep()
 {
-	if (gSexyAppBase == nullptr || gSexyAppBase->mDDInterface == nullptr
-		|| gSexyAppBase->mDDInterface->mRenderInterface == nullptr)
+	if (App::ddInterface == nullptr
+		|| App::ddInterface->mRenderInterface == nullptr)
 		return 0;
-	AutoCrit lock(gSexyAppBase->mDDInterface->mCritSect);
-	for (const auto& entry:gSexyAppBase->mSharedImageMap)
+	AutoCrit lock(App::ddInterface->mCritSect);
+	for (const auto& entry : App::sharedImageMap)
 		if (entry.second.mLoadReady.valid() &&
 			entry.second.mLoadReady.wait_for(std::chrono::seconds(0))!=std::future_status::ready)
 			return -1; // Work remains; the loading screen must not mark the sweep clean.
-	RenderInterface* aRI = gSexyAppBase->mDDInterface->mRenderInterface;
+	RenderInterface* aRI = App::ddInterface->mRenderInterface;
 	int aSwept = 0;
-	for (const auto& entry:gSexyAppBase->mSharedImageMap)
+	for (const auto& entry : App::sharedImageMap)
 	{
 		Sexy::Image* aImage=entry.second.mImage;
 		if (aImage && aImage->mTexture)
@@ -946,20 +946,20 @@ int TodWarmFinalSweep()
 
 // 主线程阻塞排干+全表清扫（2026-10-09 用户规格"装载=全量物化，首绘路径不得
 // 存在；加载界面可以卡住不放行"）：循环"不限预算泵 + 全表清扫"直到队列空且
-// 清扫 0 补传才返回。调用点=关卡放行门（LawnApp::StartPlaying）。
+// 清扫 0 补传才返回。调用点=关卡放行门（Lawn::StartPlaying）。
 // 【仅主线程】——内部走 Vulkan 上传，装载线程调用=与主线程泵并发的跨线程
 // 竞态（2026-10-07 焦散案同型）。非主线程调用直接空转返回（安全）。
 int TodWarmDrainAll()
 {
-	if (gSexyAppBase == nullptr || gSexyAppBase->mDDInterface == nullptr
-		|| gSexyAppBase->mDDInterface->mRenderInterface == nullptr)
+	if (App::ddInterface == nullptr
+		|| App::ddInterface->mRenderInterface == nullptr)
 		return 0;
 #ifdef _WIN32
 	const NativeThreadId aCurrentThread = GetCurrentThreadId();
 #else
 	const NativeThreadId aCurrentThread = std::this_thread::get_id();
 #endif
-	if (gSexyAppBase->mPrimaryThreadId != NativeThreadId{} && aCurrentThread != gSexyAppBase->mPrimaryThreadId)
+	if (App::primaryThreadId != NativeThreadId{} && aCurrentThread != App::primaryThreadId)
 		return 0;
 	int aTotal = 0;
 	for (;;)
@@ -981,8 +981,8 @@ bool ResourceManager::TodLoadResources(ResourceGroupId theGroup)
 		return true;
 
 	StartLoadResources(theGroup);
-	while (!gSexyAppBase->mShutdown && TodLoadNextResource());
-	if (gSexyAppBase->mShutdown)
+	while (!App::shuttingDown && TodLoadNextResource());
+	if (App::shuttingDown)
 	{
 		DeleteResources(theGroup);
 		return false;
@@ -990,7 +990,7 @@ bool ResourceManager::TodLoadResources(ResourceGroupId theGroup)
 
 	if (HadError() || !FinishLoadResources(theGroup))
 	{
-		gSexyAppBase->ShowResourceError(true);
+		App::ShowResourceError(true);
 		return false;
 	}
 
@@ -999,17 +999,17 @@ bool ResourceManager::TodLoadResources(ResourceGroupId theGroup)
 
 _Font* TodLoadCreditsFont()
 {
-    if (gSexyAppBase == nullptr || gSexyAppBase->mResourceManager == nullptr)
+    if (!App::sessionOpen || App::resourceManager == nullptr)
         return nullptr;
     if (!FONT_BRIANNETOD32PLAIN &&
-        !gSexyAppBase->mResourceManager->TodLoadResources(ResourceGroupId::DelayLoad_Credits))
+        !App::resourceManager->TodLoadResources(ResourceGroupId::DelayLoad_Credits))
         return nullptr;
     return FONT_BRIANNETOD32PLAIN;
 }
 
 bool TodLoadNextResource()
 {
-	return gSexyAppBase->mResourceManager->TodLoadNextResource();
+	return App::resourceManager->TodLoadNextResource();
 }
 
 //0x513660

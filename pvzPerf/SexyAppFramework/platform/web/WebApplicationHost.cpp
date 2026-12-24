@@ -1,7 +1,7 @@
 #include "platform/ApplicationHost.h"
 #include "WebAudio.h"
 #include "Common.h"
-#include "SexyAppBase.h"
+#include "LawnApp.h"
 #include "sound/BassMusicInterface.h"
 #include "sound/DummyMusicInterface.h"
 #include "misc/FloatingPointMode.h"
@@ -28,24 +28,25 @@ void HostYield() {
     // A timer-driven loop can submit several canvas frames between browser
     // paints. Yield to the compositor, not a nested sleep(0) timer. If the
     // scheduler already awaited this browser frame, do not wait a second time.
-    if (gSexyAppBase && gSexyAppBase->mUpdateAppState == UPDATESTATE_PROCESS_2) {
+    if (App::sessionOpen && App::updateAppState == UPDATESTATE_PROCESS_2) {
         if (!browserFrameReady) WaitForBrowserFrame();
         browserFrameReady = false;
     }
 }
-void HostRunMainLoop(SexyAppBase& app)
+void HostUpdate()
 {
-    RunApplicationLoop(app, [](SexyAppBase& current) { current.UpdateApp(); });
+    Lawn::UpdateApp();
 }
+void HostLoadingThreadCompleted() {}
 std::string HostResourceArchivePath() { return "main.pak64"; }
 std::string HostInstanceLockPath() { return GetAppDataFolder() + ".instance.lock"; }
 
-void HostStartLoading(SexyAppBase& app, void (*entry)(void*)) {
+void HostStartLoading(void (*entry)()) {
     EM_ASM({ Module.pvzStartupPhase?.('加载游戏资源'); });
     emscripten_sleep(0);
-    entry(&app);
+    entry();
 }
-void HostFinishResourcePrewarm(SexyAppBase&, const std::atomic<bool>&) {
+void HostFinishResourcePrewarm() {
     EM_ASM({ Module.pvzStartupPhase?.('解码音效与上传纹理'); });
     emscripten_sleep(0);
     FinishWebSoundLoading();

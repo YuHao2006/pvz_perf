@@ -43,10 +43,9 @@ void DrawBakedDialogBody(Graphics* g, const Sexy::TextureSource& texture,
 }
 
 //0x456A80
-LawnDialog::LawnDialog(LawnApp* theApp, int theId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode) :
+LawnDialog::LawnDialog(int theId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode) :
 	Dialog(nullptr, nullptr, theId, isModal, theDialogHeader, theDialogLines, (""), BUTTONS_NONE)
 {
-    mApp = theApp;
     mButtonDelay = -1;
     mReanimation = new ReanimationWidget();
     mReanimation->mLawnDialog = this;
@@ -84,7 +83,7 @@ LawnDialog::LawnDialog(LawnApp* theApp, int theId, bool isModal, const SexyStrin
         mNoButton = nullptr;
     }
 
-    mApp->SetCursor(CURSOR_POINTER);
+    App::SetCursor(CURSOR_POINTER);
     CalcSize(0, 0);
 }
 
@@ -203,7 +202,7 @@ void LawnDialog::Update()
 void LawnDialog::ButtonPress(int theId)
 {
     (void)theId;
-    mApp->PlaySample(Sexy::SOUND_GRAVEBUTTON);
+    Lawn::PlaySample(Sexy::SOUND_GRAVEBUTTON);
 }
 
 //0x457300
@@ -218,7 +217,7 @@ void LawnDialog::ButtonDepress(int theId)
 //0x457320
 void LawnDialog::CheckboxChecked()
 {
-    mApp->PlaySample(Sexy::SOUND_BUTTONCLICK);
+    Lawn::PlaySample(Sexy::SOUND_BUTTONCLICK);
 }
 
 //0x457340
@@ -351,7 +350,6 @@ void LawnDialog::Draw(Graphics* g)
 //0x4579A0
 ReanimationWidget::ReanimationWidget()
 {
-    mApp = (LawnApp*)gSexyAppBase;
     mPosX = 0.0f;
     mPosY = 0.0f;
     mReanim = nullptr;
@@ -418,7 +416,6 @@ void ReanimationWidget::Update()
 
 //0x457BC0
 GameOverDialog::GameOverDialog(const SexyString& theMessage, bool theShowChallengeName) : LawnDialog(
-    gLawnApp, 
     Dialogs::DIALOG_GAME_OVER, 
     true, 
     gStr.GAME_OVER, 
@@ -438,7 +435,7 @@ GameOverDialog::GameOverDialog(const SexyString& theMessage, bool theShowChallen
         mContentInsets.mTop += 15;
     }
     CalcSize(0, 0);
-    const Rect& aView = mApp->mScreenBounds;
+    const Rect& aView = App::screenBounds;
     Resize(ZombiesWonLayout::DialogX(aView.mX, aView.mWidth, mWidth),
         aView.mY + (aView.mHeight - mHeight) / 2, mWidth, mHeight);
     mClip = false;
@@ -461,29 +458,29 @@ void GameOverDialog::ButtonDepress(int theId)
 {
     if (theId == 1)
     {
-        mApp->KillDialog(Dialogs::DIALOG_GAME_OVER);
-        mApp->KillBoard();
+        UI::KillDialog(Dialogs::DIALOG_GAME_OVER);
+        Lawn::KillBoard();
         if (Lawn::IsSurvivalMode())
         {
-            mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
+            UI::ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
         }
         else if (Lawn::IsPuzzleMode())
         {
-            mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE);
+            UI::ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE);
         }
         else if (Lawn::IsAdventureMode())
         {
-            mApp->ShowGameSelector();
+            UI::ShowGameSelector();
         }
         else
         {
-            mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
+            UI::ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
         }
     }
     else if (theId == Dialog::ID_FOOTER)
     {
-        mApp->KillDialog(Dialogs::DIALOG_GAME_OVER);
-        mApp->EndLevel();
+        UI::KillDialog(Dialogs::DIALOG_GAME_OVER);
+        Lawn::EndLevel();
     }
 }
 
@@ -494,7 +491,7 @@ void GameOverDialog::AddedToManager(WidgetManager* theWidgetManager)
     if (mMenuButton)
     {
         // Attachment may follow a viewport resize after construction.
-        const Rect& aView = mApp->mScreenBounds;
+        const Rect& aView = App::screenBounds;
         Resize(ZombiesWonLayout::DialogX(aView.mX, aView.mWidth, mWidth),
             aView.mY + (aView.mHeight - mHeight) / 2, mWidth, mHeight);
         AddWidget(mMenuButton);
@@ -522,7 +519,7 @@ void GameOverDialog::Resize(int theX, int theY, int theWidth, int theHeight)
     LawnDialog::Resize(theX, theY, theWidth, theHeight);
     if (mMenuButton)
     {
-        const Rect& aView = mApp->mScreenBounds;
+        const Rect& aView = App::screenBounds;
         mMenuButton->Resize(ZombiesWonLayout::MenuX(aView.mX, aView.mWidth, mX),
             aView.mY - 10 - mY, 163, 46);
     }
@@ -531,7 +528,7 @@ void GameOverDialog::Resize(int theX, int theY, int theWidth, int theHeight)
 void GameOverDialog::Update()
 {
     LawnDialog::Update();
-    const Rect& aView = mApp->mScreenBounds;
+    const Rect& aView = App::screenBounds;
     // The pinned menu button retains the previous viewport edge. Recenter
     // after a viewport change while preserving ordinary dialog dragging.
     if (mMenuButton && (mX + mMenuButton->mX != aView.mX + aView.mWidth - 165 ||

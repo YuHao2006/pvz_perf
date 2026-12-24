@@ -1341,7 +1341,6 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 			SaveClockProjection::Bind(*aLawnMower);
 		}
 	}
-	theBoard->mAdvice->mApp = theBoard->mApp;
 	if (theBoard->mAdvice->mEndTimeNs)
 		SaveClockProjection::Bind(*theBoard->mAdvice);
 	theBoard->mCursorObject->mBoard = theBoard;
@@ -1352,10 +1351,8 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 		theBoard->mSeedBank->mSeedPackets[i].mBoard = theBoard;
 	}
 	SaveClockProjection::Bind(*theBoard->mSeedBank);
-	theBoard->mChallenge->mApp = theBoard->mApp;
 	theBoard->mChallenge->mBoard = theBoard;
-	Lawn::music->mApp = theBoard->mApp;
-	Lawn::music->mMusicInterface = theBoard->mApp->mMusicInterface;
+	Lawn::music->mMusicInterface = App::musicInterface;
 	SaveClockProjection::Bind(*Lawn::music);
 	if (!rebaseAnimations || theBoard->mLevelTimeNs > std::uint64_t(INT64_MAX))
 		return; // A failed partial read must still leave owner pointers repaired.
@@ -1618,7 +1615,7 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
     theBoard->RebuildPickupDrawOrder();
     Effects::particles->RebuildBoardDrawSlots();
     theBoard->RebuildGridItemCells();
-	// 关卡放行门（与 LawnApp::StartPlaying 同语义，2026-10-09 用户规格
+	// 关卡放行门（与 Lawn::StartPlaying 同语义，2026-10-09 用户规格
 	// "加载界面卡住不放行，首绘路径不得存在"）：存档恢复是另一条进玩游
 	// 路径（Continue 继承局不经 StartPlaying），棋盘相关新加载图必须
 	// 在此排干+清扫到位，不允许首绘在绘制路径上传。
@@ -1630,7 +1627,7 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
 bool LawnLoadGame(Board* theBoard, const std::string& theFilePath)
 {
 	Buffer aFileBuffer;
-	if (!gSexyAppBase->ReadBufferFromFile(theFilePath, &aFileBuffer, false))
+	if (!App::ReadBufferFromFile(theFilePath, &aFileBuffer, false))
 	{
 		return false;
 	}
@@ -1646,5 +1643,5 @@ bool LawnSaveGame(Board* theBoard, const std::string& theFilePath)
 	{
 		return false;
 	}
-	return gSexyAppBase->WriteBufferToFile(theFilePath, &aFileBuffer);
+	return App::WriteBufferToFile(theFilePath, &aFileBuffer);
 }

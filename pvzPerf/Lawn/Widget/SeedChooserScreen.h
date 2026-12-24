@@ -8,7 +8,6 @@
 using namespace Sexy;
 
 class Board;
-class LawnApp;
 class GameButton;
 class ToolTipWidget;
 namespace Sexy
@@ -79,7 +78,6 @@ public:
     GameButton*             mMenuButton;                        //+0x9C
     GameButton*             mImitaterButton;                    //+0xA0
     ChosenSeed              mChosenSeeds[NUM_SEED_TYPES];       //+0xA4
-    LawnApp*                mApp;                               //+0xD10
     Board*                  mBoard;                             //+0xD14
     int                     mNumSeedsToChoose;                  //+0xD18
     int                     mSeedsInFlight;                     //+0xD20

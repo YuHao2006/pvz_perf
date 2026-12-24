@@ -13,7 +13,6 @@
 namespace Sexy
 {
 
-class SexyAppBase;
 class Image;
 
 // Global IDs are assigned offline in lexical order. The authoritative 1073
@@ -93,7 +92,6 @@ class FontData
 public:
 	bool					mInitialized;
 	std::atomic<int>		mRefCount;
-	SexyAppBase*			mApp;		
 
 	int						mDefaultPointSize;
 	CharMap					mCharMap;
@@ -108,7 +106,7 @@ public:
 	bool					GetColorFromDataElement(DataElement *theElement, Color &theColor);
 	bool					DataToLayer(DataElement* theSource, FontLayer** theFontLayer);
 	virtual bool			HandleCommand(const ListDataElement& theParams);
-	bool					LoadTextForTest(SexyAppBase* theSexyApp, const std::string& theFontDescFileName);
+	bool					LoadTextForTest(const std::string& theFontDescFileName);
 	bool					LoadLegacy(Image* theFontImage, const std::string& theFontDescFileName);
 #endif
 
@@ -119,7 +117,7 @@ public:
 	void					Ref();
 	void					DeRef();
 
-	bool					Load(SexyAppBase* theSexyApp, const std::string& theFontDescFileName);
+	bool					Load(const std::string& theFontDescFileName);
 };
 
 
@@ -160,7 +158,7 @@ public:
 	void			DrawStringEx(Graphics* g, int theX, int theY, std::string_view theString, const Color& theColor, RectList* theDrawnAreas, int* theWidth);
 
 public:
-	ImageFont(SexyAppBase* theSexyApp, const std::string& theFontDescFileName);
+	ImageFont(const std::string& theFontDescFileName);
 	ImageFont(Image *theFontImage); // for constructing your own image font without a file descriptor
 	ImageFont(const ImageFont& theImageFont);
 	ImageFont& operator=(const ImageFont& theImageFont) = delete;

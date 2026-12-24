@@ -211,8 +211,8 @@ void TodParticleLoadDefinitions(ParticleParams* theParticleParamArray, int thePa
 	try
 	{
 	GeneratedDefinitions::LoadParticleImages();
-	if (gSexyAppBase)
-		gSexyAppBase->mCompletedLoadingThreadTasks += 6 * theParticleParamArraySize;
+	if (App::sessionOpen)
+		App::completedLoadingThreadTasks += 6 * theParticleParamArraySize;
 	gParticleAllDefinitionDataLoaded.store(true,std::memory_order_release);
 	}
 	catch (...)
@@ -1564,7 +1564,7 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const TodEmitt
         if (!aRegion.mWidth || !aRegion.mHeight) return;
         const TextureSource aSource{aAtlas, Sexy::RenderState::imageSamplingFlags};
 #if defined(PVZ_GPU_RECTANGLES)
-        if (g->mDestImage && g->mDestImage == gSexyAppBase->mDDInterface->mScreenImage &&
+        if (g->mDestImage && g->mDestImage == App::ddInterface->mScreenImage &&
             g->mDestImage->mRenderOwner->mTransformStack.empty())
         {
             const auto* clip = g->mClipRect == Rect(0,0,BOARD_WIDTH,BOARD_HEIGHT) ? nullptr : &g->mClipRect;
@@ -1697,7 +1697,7 @@ void TodParticleCluster::Draw(Graphics* g, std::int64_t nowNs)
 {
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_WEBGPU) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_OPENGL)
     if (mEffectType == ParticleEffect::PARTICLE_SEED_PACKET_PICKUP &&
-        g->mDestImage == gSexyAppBase->mDDInterface->mScreenImage &&
+        g->mDestImage == App::ddInterface->mScreenImage &&
         g->mDestImage->mRenderOwner->mTransformStack.empty())
     {
         DrawAwardLights(*this, g, nowNs);

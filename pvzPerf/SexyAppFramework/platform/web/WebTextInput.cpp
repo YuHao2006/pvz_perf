@@ -31,7 +31,7 @@ int session = 0;
 std::string published;
 }
 void NativeTabletCaret::Begin(NativeWindowHandle) {
-    auto* focus = gSexyAppBase->mWidgetManager->mFocusWidget;
+    auto* focus = App::widgetManager->mFocusWidget;
     editor = dynamic_cast<EditWidget*>(focus);
     ++session; published.clear();
 }
@@ -55,7 +55,7 @@ void ProcessWebTextInput() {
     if (!editor) return; // No mailbox/JS calls in ordinary gameplay frames.
     char text[4096]; int metadata[4];
     if (!WebTakeEdit(text,sizeof(text),metadata) || metadata[0] != session) return;
-    if (gSexyAppBase->mWidgetManager->mFocusWidget != editor) return;
+    if (App::widgetManager->mFocusWidget != editor) return;
     auto* target = editor;
     const std::string old = target->mString;
     const std::string next = text;

@@ -8,7 +8,7 @@
 #import "IosSaveEditor.h"
 #include "../macos/MacWindow.h"
 #include "../macos/MacSystem.h"
-#include "SexyAppFramework/SexyAppBase.h"
+#include "LawnApp.h"
 #include "SexyAppFramework/graphics/metal/MetalContext.h"
 #include "SexyAppFramework/platform/ApplicationHost.h"
 #include "SexyAppFramework/platform/ImportedPak.h"
@@ -17,11 +17,9 @@
 #include "SexyAppFramework/misc/KeyCodes.h"
 #include <exception>
 
-void Sexy::HostRunMainLoop(SexyAppBase& app)
+void Sexy::HostUpdate()
 {
-    RunApplicationLoop(app, [](SexyAppBase& current) {
-        @autoreleasepool { current.UpdateApp(); }
-    });
+    @autoreleasepool { Lawn::UpdateApp(); }
 }
 int PvzIosRun(int argc,char** argv);
 using namespace Sexy;
@@ -137,10 +135,9 @@ void MacWindow::PumpEvents(){
         for (int source = 0; source < maxSourcesPerUpdate; ++source)
             if (CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true) != kCFRunLoopRunHandledSource)
                 break;
-        auto* app=gSexyAppBase;
-        if (app)
-            [impl_->view updateDisplayPreference:static_cast<float>(app->mFrameTiming.mTargetFps) focused:Focused];
-        const bool edit=app&&app->mWidgetManager&&dynamic_cast<EditWidget*>(app->mWidgetManager->mFocusWidget);
+        if (App::sessionOpen)
+            [impl_->view updateDisplayPreference:static_cast<float>(App::frameTiming.mTargetFps) focused:Focused];
+        const bool edit=App::widgetManager&&dynamic_cast<EditWidget*>(App::widgetManager->mFocusWidget);
         if(edit&&!impl_->view.isFirstResponder)[impl_->view becomeFirstResponder];
         if(!edit&&impl_->view.isFirstResponder)[impl_->view resignFirstResponder];
         RethrowCallbackError();

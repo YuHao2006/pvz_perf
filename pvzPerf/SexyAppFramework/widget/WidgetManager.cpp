@@ -16,9 +16,8 @@
 using namespace Sexy;
 //using namespace std;
 
-WidgetManager::WidgetManager(SexyAppBase* theApp)
+WidgetManager::WidgetManager()
 {
-	mApp = theApp;
 
 	mMinDeferredOverlayPriority = 0x7FFFFFFF;
 	mWidgetManager = this;	
@@ -328,8 +327,8 @@ void WidgetManager::RemoveBaseModal(Widget* theWidget)
 void WidgetManager::Resize(const Rect& theMouseDestRect, const Rect& theMouseSourceRect)
 {	
     CancelTouches();
-    mWidth = mApp->mWidth;
-    mHeight = mApp->mHeight;
+    mWidth = App::width;
+    mHeight = App::height;
 	mMouseDestRect = theMouseDestRect;
 	mMouseSourceRect = theMouseSourceRect;
 }
@@ -441,7 +440,7 @@ bool WidgetManager::DrawScreen()
 	
     // Acquire once before DrawAll can clear widget dirty flags. An unavailable
     // swapchain must defer the entire draw, not silently drop its first quads.
-    if (aDirtyCount > 0 && !mApp->mDDInterface->mRenderInterface->PreDraw())
+    if (aDirtyCount > 0 && !App::ddInterface->mRenderInterface->PreDraw())
         return false;
 
 	mMinDeferredOverlayPriority = 0x7FFFFFFF;
@@ -468,15 +467,15 @@ bool WidgetManager::DrawScreen()
                 // Centered, unextended full-screen pages own black sidebars.
                 // Clear them only when that page redraws, so a modal dialog
                 // cannot erase the retained wide scene underneath it.
-                if (mMouseDestRect.mWidth > mApp->mWidth && aWidget->mClip &&
-                    aWidget->mWidth == mApp->mWidth && aWidget->mHeight == mApp->mHeight)
+                if (mMouseDestRect.mWidth > App::width && aWidget->mClip &&
+                    aWidget->mWidth == App::width && aWidget->mHeight == App::height)
                 {
                     Graphics borders(aScrG);
                     borders.mColor = Color::Black;
                     const int pad = -mMouseDestRect.mX;
                     borders.FillRect(0, 0, pad, mImage->mHeight);
-                    borders.FillRect(pad + mApp->mWidth, 0,
-                        mImage->mWidth - pad - mApp->mWidth, mImage->mHeight);
+                    borders.FillRect(pad + App::width, 0,
+                        mImage->mWidth - pad - App::width, mImage->mHeight);
                 }
 				Graphics aClipG(g);
 				aClipG.Translate(aWidget->mX, aWidget->mY);				

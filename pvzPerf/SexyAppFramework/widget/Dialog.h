@@ -5,7 +5,6 @@
 namespace Sexy
 {
 
-class DialogListener;
 class ButtonWidget;
 class DialogButton;
 class _Font;
@@ -45,7 +44,6 @@ public:
 		NUM_COLORS
 	};
 
-	DialogListener*			mDialogListener;
 	Image*					mComponentImage;	
 	DialogButton*			mYesButton;
 	DialogButton*			mNoButton;

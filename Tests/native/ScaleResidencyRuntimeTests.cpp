@@ -6,7 +6,7 @@
 #include <windows.h>
 #include <psapi.h>
 #include "LawnApp.h"
-#include "Sexy.TodLib/TodStringFile.h"
+#include "SexyAppFramework/widget/WidgetManager.h"
 #include "SexyAppFramework/graphics/DDInterface.h"
 #include "SexyAppFramework/graphics/RenderInterface.h"
 #include "SexyAppFramework/platform/windows/WindowApi.h"
@@ -15,21 +15,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-bool (*gAppCloseRequest)();
 namespace {
-class FixtureApp : public LawnApp {
-public:
-    using Sexy::SexyAppBase::ReconfigureScale;
-    void DoParseCmdLine() override { mCmdLineParsed=true; }
-    // Production Init always calls ReadFromRegistry and mode changes always
-    // call WriteToRegistry. Suppress both only in this functional fixture.
-    void ReadFromRegistry() override {}
-    void WriteToRegistry() override {}
-    void Popup(const std::string& text) override { throw std::runtime_error(text); }
-    void Popup(const std::wstring& text) override {
-        throw std::runtime_error(std::string(text.begin(),text.end()));
-    }
-};
 void Require(bool condition,const char* message) {
     if(!condition)throw std::runtime_error(message);
 }
@@ -42,63 +28,68 @@ void Memory(const char* stage) {
         double(counters.WorkingSetSize)/(1024*1024),double(counters.PrivateUsage)/(1024*1024));
     std::fflush(stdout);
 }
-void Check(FixtureApp& app,const char* stage,bool enabled,bool windowed) {
-    auto& renderer=*app.mDDInterface->mRenderInterface->mRenderer;
-    const auto counts=renderer.GetScaleCounts();
-    std::printf("scale,%s,prepared=%u,enabled=%u,windowed=%u,programs=%zu,lookups=%zu,writable_images=%zu\n",
-        stage,unsigned(app.mModernScalePrepared),unsigned(app.mUseCustomScale),unsigned(app.mIsWindowed),
-        counts.programs,counts.lookups,counts.writableImages);
-    Memory(stage);
-    Require(app.mModernScalePrepared==enabled,"scale prepared state differs from enabled state");
-    Require(app.mUseCustomScale==enabled,"scale option differs from requested state");
-    Require(app.mIsWindowed==windowed,"screen mode transaction failed");
-    Require(enabled?counts.writableImages>0:counts.writableImages==0,
-        "scale writable images were missing or retained while disabled");
-    Require(!app.mLoadingThreadStarted,"functional scale fixture started the game loader");
+// The renderer now selects its presentation scale from the package height
+// and client extent. Exercise it with the same hidden entry as --probe-renderer.
+void Check(int height)
+{
+    Lawn::Initialize();
+    Require(!UI::board && !App::window && !App::gpuContext && !App::ddInterface,
+        "A previous session retained native state");
+    Require(!App::closeRequested && !App::shuttingDown && !App::loadingThreadStarted &&
+        !App::loadingThreadCompleted && !App::loaded && !Lawn::cacheFramesPrebuilt &&
+        !App::applicationTimeNs && !App::drawCount && !App::updateCount,
+        "A previous session retained game state");
+    App::primaryThreadId = CurrentNativeThreadIdentity();
+    gHInstance = GetModuleHandle(nullptr);
+    App::resolution.height = height;
+    App::RegisterWindowClasses();
+    const Rect bounds(0, 0, App::width, App::height);
+    App::widgetManager->Resize(bounds, bounds);
+    App::MakeWindow();
+    App::InitializeNativePresentation();
+
+    const auto& renderer = *App::ddInterface->mRenderInterface->mRenderer;
+#if defined(PVZ_GPU_VULKAN)
+    Require(renderer.SceneTargetExtent().height == static_cast<unsigned>(height),
+        "Scene height differs from the resource declaration");
+#endif
+    const auto counts = renderer.GetScaleCounts();
+    std::printf("scale,%d,programs=%zu,lookups=%zu,writable_images=%zu\n",
+        height, counts.programs, counts.lookups, counts.writableImages);
+    Require(!counts.writableImages, "Direct presentation allocated a custom scale chain");
+    Require(!App::nativeWindowShown && !App::loadingThreadStarted,
+        "The renderer probe started a visible game");
+    Memory("initialized");
+
+    // Leave observable state behind so the next run detects stale globals.
+    App::applicationTimeNs = 1'234'000;
+    App::drawCount = 5;
+    App::updateCount = 3;
+    Lawn::cacheFramesPrebuilt = true;
+    Lawn::CloseRequestAsync();
+    Lawn::Release();
+    Require(!App::sessionOpen && !App::window && !App::hiddenWindow && !App::gpuContext &&
+        !App::ddInterface && !App::widgetManager && !App::resourceManager && !Profiles::manager,
+        "Session teardown retained a native resource");
+    Memory("released");
 }
 }
-int main(int argc,char** argv) {
-    SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX|SEM_NOOPENFILEERRORBOX);
-    FixtureApp* application=nullptr;
+
+int main(int argc, char** argv)
+{
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
     try {
-        Require(argc==2,"Pass the paired Release runtime directory");
-        const auto runtime=std::filesystem::absolute(argv[1]);
-        Require(std::filesystem::is_directory(runtime),"Release directory does not exist");
-        Require(std::filesystem::is_regular_file(runtime/"scale.json"),"Release scale.json is required");
-        Require(Sexy::NativeWindowsWindowApi::EnableSystemDpiAwareness(),"Cannot set DPI awareness");
-        const auto profile=std::filesystem::temp_directory_path()/
-            ("pvz-scale-residency-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
-        Require(std::filesystem::create_directory(profile),"Cannot create isolated test profile");
-        Require(_putenv_s("PVZ_APPDATA_DIR",profile.string().c_str())==0,"Cannot set process-local fixture profile");
-        std::printf("fixture_profile,%s\n",profile.string().c_str());
-        gTodStringFormats=gLawnStringFormats;gTodStringFormatCount=gLawnStringFormatCount;
-        gAppCloseRequest=LawnGetCloseRequest;
+        Require(argc == 2, "Pass the paired Release runtime directory");
+        std::filesystem::current_path(std::filesystem::absolute(argv[1]));
+        Require(NativeWindowsWindowApi::EnableSystemDpiAwareness(), "Cannot set DPI awareness");
         Memory("before_init");
-        application=new FixtureApp;
-        auto& app=*application;gLawnApp=application;
-        app.mChangeDirTo=runtime.string();
-        app.mReadFromRegistry=false;app.mUseCustomScale=false;app.mIsWindowed=true;
-        app.mNoSoundNeeded=true;app.mCmdLineParsed=true;app.mOnlyAllowOneCopyToRun=false;
-        Cheats::todCheatKeys=true;app.mShowFPS=false;
-        app.Init();
-        Require(!app.mLoadingFailed,"fixture Init failed");
-        Check(app,"startup_disabled",false,true);
-        app.ReconfigureScale(true); Check(app,"first_enable",true,true);
-        app.ReconfigureScale(false);Check(app,"first_disable",false,true);
-        app.ReconfigureScale(true); Check(app,"second_enable",true,true);
-        app.ReconfigureScale(false);Check(app,"second_disable",false,true);
-        app.RequestScreenMode(false,true);Check(app,"fullscreen_and_enable",true,false);
-        app.RequestScreenMode(true,false);Check(app,"windowed_and_disable",false,true);
-        app.Shutdown();
-        delete application;application=nullptr;
-        Memory("after_destroy");
-        std::puts("PASS scale residency: disabled startup, enable/release/re-enable, combined mode transactions");
+        for (int height : {600, 1200, 2400, 600})
+            Check(height);
+        std::puts("PASS renderer residency across four native sessions");
         return 0;
-    }catch(const std::exception& error){
-        std::fprintf(stderr,"FAIL scale residency: %s\n",error.what());
-        if(application){
-            try{application->Shutdown();delete application;}catch(...){ }
-        }
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "FAIL renderer residency: %s\n", error.what());
+        Lawn::Release();
         return 1;
     }
 }

@@ -23,10 +23,9 @@
 using namespace Sexy;
 
 //0x45C050
-NewOptionsDialog::NewOptionsDialog(LawnApp* theApp, bool theFromGameSelector) : 
+NewOptionsDialog::NewOptionsDialog(bool theFromGameSelector) :
 	Dialog(nullptr, nullptr, Dialogs::DIALOG_NEWOPTIONS, true, ("Options"), (""), (""), Dialog::BUTTONS_NONE)
 {
-    mApp = theApp;
     mFromGameSelector = theFromGameSelector;
     SetColor(Dialog::COLOR_BUTTON_TEXT, Color(255, 255, 100));
     mAlmanacButton = MakeButton(NewOptionsDialog::NewOptionsDialog_Almanac, this, gStr.VIEW_ALMANAC_BUTTON);
@@ -58,26 +57,26 @@ NewOptionsDialog::NewOptionsDialog(LawnApp* theApp, bool theFromGameSelector) :
     mBackToGameButton->mHiliteFont = FONT_DWARVENTODCRAFT36BRIGHTGREENINSET;
     
     mMusicVolumeSlider = new Slider(IMAGE_OPTIONS_SLIDERSLOT, IMAGE_OPTIONS_SLIDERKNOB2, NewOptionsDialog::NewOptionsDialog_MusicVolume, this);
-    double aMusicVolume = theApp->mMusicVolume;
+    double aMusicVolume = App::musicVolume;
     aMusicVolume = std::max(0.0, std::min(1.0, aMusicVolume));
     mMusicVolumeSlider->SetValue(aMusicVolume);
 
     mSfxVolumeSlider = new Slider(IMAGE_OPTIONS_SLIDERSLOT, IMAGE_OPTIONS_SLIDERKNOB2, NewOptionsDialog::NewOptionsDialog_SoundVolume, this);
-    mSfxVolumeSlider->SetValue(theApp->mSfxVolume / 0.65);
+    mSfxVolumeSlider->SetValue(App::sfxVolume / 0.65);
 
 #if defined(__ANDROID__) || defined(PVZ_IOS)
     mFullscreenCheckbox = MakeNewCheckbox(NewOptionsDialog_Fullscreen, this, true);
     mFullscreenCheckbox->mDisabled = true;
 #else
-    mFullscreenCheckbox = MakeNewCheckbox(NewOptionsDialog_Fullscreen, this, !theApp->mIsWindowed);
+    mFullscreenCheckbox = MakeNewCheckbox(NewOptionsDialog_Fullscreen, this, !App::isWindowed);
 #endif
-    mLandscapeCheckbox = MakeNewCheckbox(NewOptionsDialog_Landscape, this, theApp->mLandscapeUI);
+    mLandscapeCheckbox = MakeNewCheckbox(NewOptionsDialog_Landscape, this, App::landscapeUI);
 
     if (mFromGameSelector)
     {
         mRestartButton->SetVisible(false);
         mBackToGameButton->mLabel = gStr.DIALOG_BUTTON_OK;
-        if (Lawn::HasFinishedAdventure() && !mApp->IsTrialStageLocked())
+        if (Lawn::HasFinishedAdventure() && !Lawn::IsTrialStageLocked())
         {
             mBackToMainButton->mLabel = gStr.CREDITS;
         }
@@ -97,7 +96,7 @@ NewOptionsDialog::NewOptionsDialog(LawnApp* theApp, bool theFromGameSelector) :
     {
         mRestartButton->SetVisible(false);
     }
-    if (!mApp->CanShowAlmanac() || 
+    if (!Lawn::CanShowAlmanac() ||
         Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO ||
         Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
         Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM ||
@@ -211,16 +210,16 @@ void NewOptionsDialog::SliderVal(int theId, double theVal)
     switch (theId)
     {
     case NewOptionsDialog::NewOptionsDialog_MusicVolume:
-        mApp->SetMusicVolume(theVal);
+        App::SetMusicVolume(theVal);
         Lawn::soundSystem->RehookupSoundWithMusicVolume();
         break;
 
     case NewOptionsDialog::NewOptionsDialog_SoundVolume:
-        mApp->SetSfxVolume(theVal * 0.65);
+        App::SetSfxVolume(theVal * 0.65);
         Lawn::soundSystem->RehookupSoundWithMusicVolume();
         if (!mSfxVolumeSlider->mDragging)
         {
-            mApp->PlaySample(SOUND_BUTTONCLICK);
+            Lawn::PlaySample(SOUND_BUTTONCLICK);
         }
         break;
     }
@@ -232,19 +231,19 @@ void NewOptionsDialog::CheckboxChecked(int theId, bool checked)
     switch (theId)
     {
     case NewOptionsDialog::NewOptionsDialog_Landscape:
-        LandscapeHud::SetPreference(*mApp, checked);
+        LandscapeHud::SetPreference(checked);
 #ifdef __EMSCRIPTEN__
         EM_ASM({ Module.pvzSetLandscapePreference?.(Boolean($0)); }, checked);
 #endif
-        mApp->WriteToRegistry();
+        Profiles::WriteToRegistry();
         break;
     case NewOptionsDialog::NewOptionsDialog_Fullscreen:
 #if defined(__ANDROID__) || defined(PVZ_IOS)
         break;
 #else
-        if (!checked && mApp->mForceFullscreen)
+        if (!checked && App::forceFullscreen)
         {
-            mApp->DoDialog(
+            UI::DoDialog(
                 Dialogs::DIALOG_COLORDEPTH_EXP, 
                 true, 
                 ("No Windowed Mode"), 
@@ -286,7 +285,7 @@ void NewOptionsDialog::KeyDown(Sexy::KeyCode theKey)
 void NewOptionsDialog::ButtonPress(int theId)
 {
     (void)theId;
-    mApp->PlaySample(SOUND_GRAVEBUTTON);
+    Lawn::PlaySample(SOUND_GRAVEBUTTON);
 }
 
 //0x45D310
@@ -299,7 +298,7 @@ void NewOptionsDialog::ButtonDepress(int theId)
     {
     case NewOptionsDialog::NewOptionsDialog_Almanac:
     {
-        AlmanacDialog* aDialog = mApp->DoAlmanacDialog(SeedType::SEED_NONE, ZombieType::ZOMBIE_INVALID);
+        AlmanacDialog* aDialog = UI::DoAlmanacDialog(SeedType::SEED_NONE, ZombieType::ZOMBIE_INVALID);
         aDialog->WaitForResult(true);
         break;
     }
@@ -308,22 +307,22 @@ void NewOptionsDialog::ButtonDepress(int theId)
     {
         if (mFromGameSelector)
         {
-            mApp->KillNewOptionsDialog();
-            mApp->KillGameSelector();
-            mApp->ShowAwardScreen(AwardType::AWARD_CREDITS_ZOMBIENOTE, false);
+            UI::KillNewOptionsDialog();
+            UI::KillGameSelector();
+            UI::ShowAwardScreen(AwardType::AWARD_CREDITS_ZOMBIENOTE, false);
         }
         else if (UI::board && UI::board->NeedSaveGame())
         {
-            mApp->DoConfirmBackToMain();
+            UI::DoConfirmBackToMain();
         }
         else if (UI::board && UI::board->mCutScene && UI::board->mCutScene->IsSurvivalRepick())
         {
-            mApp->DoConfirmBackToMain();
+            UI::DoConfirmBackToMain();
         }
         else
         {
             Lawn::boardResult = BoardResult::BOARDRESULT_QUIT;
-            mApp->DoBackToMain();
+            UI::DoBackToMain();
         }
         break;
     }
@@ -357,21 +356,21 @@ void NewOptionsDialog::ButtonDepress(int theId)
                 aDialogMessage = gStr.RESTART_LEVEL_BODY;
             }
 
-            LawnDialog* aDialog = (LawnDialog*)mApp->DoDialog(Dialogs::DIALOG_CONFIRM_RESTART, true, aDialogTitle, aDialogMessage, (""), Dialog::BUTTONS_YES_NO);
+            LawnDialog* aDialog = (LawnDialog*)UI::DoDialog(Dialogs::DIALOG_CONFIRM_RESTART, true, aDialogTitle, aDialogMessage, (""), Dialog::BUTTONS_YES_NO);
 		aDialog->mYesButton->mLabel = gStr.RESTART_LEVEL;
             aDialog->mNoButton->mLabel = gStr.DIALOG_BUTTON_CANCEL;
             
             if (aDialog->WaitForResult(true) == Dialog::ID_YES &&
                 aBoardRevision == UI::boardRevision &&
                 aPlayer == Lawn::playerInfo &&
-                mApp->GetDialog(Dialogs::DIALOG_NEWOPTIONS) == this)
+                App::GetDialog(Dialogs::DIALOG_NEWOPTIONS) == this)
             {
                 Lawn::music->StopAllMusic();
                 Lawn::soundSystem->CancelPausedFoley();
-                mApp->KillNewOptionsDialog();
+                UI::KillNewOptionsDialog();
                 Lawn::boardResult = BoardResult::BOARDRESULT_RESTART;
                 Profiles::sawYeti = UI::board->mKilledYeti;
-                mApp->PreNewGame(Lawn::gameMode, false);
+                Lawn::PreNewGame(Lawn::gameMode, false);
             }
         }
         break;

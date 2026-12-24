@@ -51,7 +51,7 @@ inline constexpr std::array Paths{
     Path::PoolIn, Path::DraggedUnder, Path::HighGroundUp, Path::HighGroundDown,
     Path::Falling, Path::VaultFalling, Path::Ladder, Path::Imp, Path::CombinedFlyer};
 
-inline void Initialize(Zombie& zombie, LawnApp& app, Board& board, Path path)
+inline void Initialize(Zombie& zombie, Board& board, Path path)
 {
     zombie.mBoard = &board;
     zombie.mZombieType = ZombieType::ZOMBIE_NORMAL;
@@ -151,7 +151,7 @@ inline auto State(const Zombie& zombie)
         std::uint64_t(zombie.mAltitudeMotion.bound)};
 }
 
-inline void Check(LawnApp& app, Board& board)
+inline void Check(Board& board)
 {
     const auto oldTime = board.mLevelTimeNs;
     struct RestoreClock { Board& board; std::uint64_t time; ~RestoreClock(){board.mLevelTimeNs=time;scheduleBoard=nullptr;} } restoreClock{board,oldTime};
@@ -162,7 +162,6 @@ inline void Check(LawnApp& app, Board& board)
     std::vector<GridItem*> ladders;
     struct Restore
     {
-        LawnApp& app;
         Board& board;
         GameMode mode;
         unsigned long long delta;
@@ -175,7 +174,7 @@ inline void Check(LawnApp& app, Board& board)
             Sexy::gUpdateTicks = ticks;
             for (auto* ladder : ladders) board.FreeGridItem(BoardState::gridItems.IndexOf(ladder));
         }
-    } restore{app, board, oldMode, oldDelta, oldTicks, ladders};
+    } restore{ board, oldMode, oldDelta, oldTicks, ladders};
     for (int column = 0; column < 9; ++column)
         if (!board.GetLadderAt(column, 2)) ladders.push_back(board.AddALadder(column, 2));
     for (const auto path : Paths)
@@ -184,7 +183,7 @@ inline void Check(LawnApp& app, Board& board)
         {
             board.mLevelTimeNs=0;
             Zombie zombie{};
-            Initialize(zombie, app, board, path);
+            Initialize(zombie, board, path);
             Schedule(frequency, duration, [&] { Step(zombie, path); });
             return State(zombie);
         };
@@ -208,18 +207,18 @@ inline void Check(LawnApp& app, Board& board)
             default: break;
             }
             Zombie oracle{};
-            Initialize(oracle, app, board, path);
+            Initialize(oracle, board, path);
             const auto start = oracle.mAltitude;
             Schedule(100, 700'000'000, [&] { Step(oracle, path); });
             Require(oracle.mAltitude == CheckedPosition(double(start) + double(rate) * 70),
                 "Zombie altitude changed the original 10ms branch velocity");
         }
         Zombie original{};
-        Initialize(original, app, board, path);
+        Initialize(original, board, path);
         Schedule(1000, 137'192'835, [&] { Step(original, path); });
         const auto saved = SaveRecordMapping::WriteSaveRecord(original);
         Zombie resumed{};
-        Initialize(resumed, app, board, path);
+        Initialize(resumed, board, path);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
         resumed.mBoard = &board;
         Require(State(resumed) == State(original), "Zombie save mapping lost its altitude segment");
@@ -245,7 +244,7 @@ inline void Check(LawnApp& app, Board& board)
     // before position. This exposes the opposite half-acceleration formula.
     board.mLevelTimeNs=0;
     Zombie imp{};
-    Initialize(imp, app, board, Path::Imp);
+    Initialize(imp, board, Path::Imp);
     const auto initialAltitude = imp.mAltitude;
     const auto initialVelocity = imp.mVelZ;
     const auto initialY = imp.mY;
@@ -265,7 +264,7 @@ inline void Check(LawnApp& app, Board& board)
     {
         board.mLevelTimeNs=0;
         Zombie zombie{};
-        Initialize(zombie, app, board, Path::CombinedFlyer);
+        Initialize(zombie, board, Path::CombinedFlyer);
         zombie.mAltitude = 5;
         Schedule(frequency, 67'123'457, [&] { zombie.UpdateActions(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs)); });
         Require(zombie.mZombieHeight == ZombieHeight::HEIGHT_ZOMBIE_NORMAL,
@@ -287,7 +286,7 @@ inline void Check(LawnApp& app, Board& board)
         {
             board.mLevelTimeNs=0;
             Zombie zombie{};
-            Initialize(zombie, app, board, path);
+            Initialize(zombie, board, path);
             if (path == Path::PoolOut || path == Path::SnorkelOut) zombie.mAltitude = -3.123413f;
             else if (path == Path::HighGroundUp) zombie.mAltitude = HIGH_GROUND_HEIGHT - 3.123413f;
             else zombie.mAltitude = 3.123413f;
@@ -302,14 +301,14 @@ inline void Check(LawnApp& app, Board& board)
             Require(clamped(frequency) == expected, "Zombie clamped altitude state depends on partition");
     }
     Zombie longClock{};
-    Initialize(longClock, app, board, Path::Flyer);
+    Initialize(longClock, board, Path::Flyer);
     longClock.mAltitudeMotion = {1'000'000'000.0, static_cast<std::int64_t>(board.mLevelTimeNs)-9'007'199'254'740'993LL, -.1f, true};
     longClock.mAltitude = CheckedPosition(
         longClock.mAltitudeMotion.origin + double(longClock.mAltitudeMotion.rate) *
         double(ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs), longClock.mAltitudeMotion.startTimeNs)) / 10'000'000);
     const auto longSave = SaveRecordMapping::WriteSaveRecord(longClock);
     Zombie restoredClock{};
-    Initialize(restoredClock, app, board, Path::Flyer);
+    Initialize(restoredClock, board, Path::Flyer);
     SaveRecordMapping::ReadSaveRecord(restoredClock, longSave.data());
     restoredClock.mBoard = &board;
     Sexy::gUpdateIntervalNs = 1; Sexy::gUpdateTicks = 1e-7;
@@ -327,7 +326,7 @@ inline void Check(LawnApp& app, Board& board)
     {
         board.mLevelTimeNs=0;
         Zombie zombie{};
-        Initialize(zombie, app, board, Path::Imp);
+        Initialize(zombie, board, Path::Imp);
         zombie.mFromWave = 0;
         zombie.mX = 370.123413f;
         zombie.mY = zombie.GetPosYBasedOnRow(zombie.mRow);
@@ -342,7 +341,7 @@ inline void Check(LawnApp& app, Board& board)
         Require(zombie.mAltitude == expected, "Roof imp altitude accumulated rounded row-height differences");
         const auto saved = SaveRecordMapping::WriteSaveRecord(zombie);
         Zombie resumed{};
-        Initialize(resumed, app, board, Path::Imp);
+        Initialize(resumed, board, Path::Imp);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
         resumed.mBoard = &board;
         const auto roofResumeTime=board.mLevelTimeNs;

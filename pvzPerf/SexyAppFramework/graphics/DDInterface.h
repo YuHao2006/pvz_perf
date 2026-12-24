@@ -30,7 +30,6 @@ public:
 	}
 };
 
-class SexyAppBase;
 class Image;
 class RenderInterface;
 
@@ -53,7 +52,6 @@ public:
         RESULT_DEFERRED              = 8 // No drawable WSI extent yet; retry later.
 	};
 
-	SexyAppBase*			mApp;
 	RenderInterface*			mRenderInterface;
 
 	CritSect				mCritSect;
@@ -112,7 +110,7 @@ public:
 	void					Cleanup();
 
 public:
-	DDInterface(SexyAppBase* theApp);
+	DDInterface();
 	virtual ~DDInterface();
 
 	bool					SetCursorImage(Image* theImage);

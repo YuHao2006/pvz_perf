@@ -276,9 +276,9 @@ void Widget::ShowFinger(bool on)
 		return;
 
 	if (on)
-		mWidgetManager->mApp->SetCursor(CURSOR_HAND);
+		App::SetCursor(CURSOR_HAND);
 	else
-		mWidgetManager->mApp->SetCursor(CURSOR_POINTER);
+		App::SetCursor(CURSOR_POINTER);
 
 	/*if (on)
 		mWidgetManager->mApplet.setCursor(new Cursor(Cursor.HAND_CURSOR));

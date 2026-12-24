@@ -39,7 +39,7 @@ public:
 ContactScope::ContactScope(Board& target, BoardTouchContact& input, bool selectCursor)
     : board(target), contact(input),
       mouseCursor(target.mCursorObject), mousePreview(target.mCursorPreview),
-      cursorNumber(target.mApp->mCursorNum), cannonDelay(target.mCobCannonCursorEndTimeNs),
+      cursorNumber(App::cursorNum), cannonDelay(target.mCobCannonCursorEndTimeNs),
       cannonX(target.mCobCannonMouseX), cannonY(target.mCobCannonMouseY),
       ignoreUp(target.mIgnoreMouseUp)
 {
@@ -64,7 +64,7 @@ ContactScope::~ContactScope()
     board.mIgnoreMouseUp = ignoreUp;
     board.mCursorObject = mouseCursor;
     board.mCursorPreview = mousePreview;
-    board.mApp->mCursorNum = cursorNumber;
+    App::cursorNum = cursorNumber;
 }
 
 BoardTouchContact* FindContact(Board& board, unsigned long long id)
@@ -78,7 +78,7 @@ BoardTouchContact* FindContact(Board& board, unsigned long long id)
 bool Interactive(const Board& board)
 {
     return !board.mPaused && !board.mTimeStopEnd.Pending(board.mBoardUiTimeNs) &&
-        board.mBoardFadeOutCounter.mEndNs < 0 && board.mApp->GetDialogCount() == 0 &&
+        board.mBoardFadeOutCounter.mEndNs < 0 && App::GetDialogCount() == 0 &&
         (Lawn::gameScene == SCENE_PLAYING || board.mCutScene->IsInShovelTutorial());
 }
 
@@ -97,16 +97,16 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
         if (!BoardState::pickups.IsAllocated(poolSlot))
             continue;
         pickup = &BoardState::pickups[poolSlot];
-        if (pickup->TouchHitTest(*board.mApp, &board, fromX, fromY, toX, toY))
+        if (pickup->TouchHitTest(&board, fromX, fromY, toX, toY))
         {
             const bool award = pickup->IsLevelAward();
-            pickup->MouseDown(*board.mApp, &board, toX, toY, 1);
+            pickup->MouseDown(&board, toX, toY, 1);
             result.collected |= pickup->mIsBeingCollected;
             if (award && pickup->mIsBeingCollected)
             {
                 // A reward may start the next screen or fan out new coins.
                 // Do not continue this scan or commit the held plant/cannon.
-                board.mApp->mWidgetManager->CancelTouches(&board);
+                App::widgetManager->CancelTouches(&board);
                 board.ClearTouchSelection();
                 result.leftBoard = true;
                 return result;
@@ -475,7 +475,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
                 {
                     contact.fieldCardPress = true;
                     RefreshSeedPacketFromCursor();
-                    fieldCard->MouseDown(*mApp, this, event.x, event.y, 1);
+                    fieldCard->MouseDown(this, event.x, event.y, 1);
                 }
                 else contact.fieldCardPress = true;
             }
@@ -623,7 +623,7 @@ void Board::TouchEnded(const Sexy::TouchEvent& event)
             else if (mCursorObject->mCursorType != CURSOR_TYPE_NORMAL &&
                 mCursorObject->mCursorType != CURSOR_TYPE_HAMMER &&
                 !GetShovelButtonRect().Contains(event.x, event.y) &&
-                mApp->mScreenBounds.Contains(event.x + mX, event.y + mY))
+                App::screenBounds.Contains(event.x + mX, event.y + mY))
             {
                 UpdatePointerHighlights(event.x, event.y); // Garden tools consume the current target highlight.
                 MouseDownWithTool(event.x, event.y, 1, mCursorObject->mCursorType);
@@ -717,7 +717,7 @@ void Board::DrawTouchSelection(Sexy::Graphics* g)
     {
         const auto& packet = mSeedBank->mSeedPackets[cursor.mSeedBankIndex];
         bounds = mLandscapeHud ? LandscapeHud::PacketBounds(*this,cursor.mSeedBankIndex) :
-            Sexy::Rect(mApp->mScreenBounds.mX - mX + mSeedBank->mX + packet.mX + packet.mOffsetX,
+            Sexy::Rect(App::screenBounds.mX - mX + mSeedBank->mX + packet.mX + packet.mOffsetX,
             mSeedBank->mY + packet.mY - mY, packet.mWidth, packet.mHeight);
         conveyor=HasConveyorBeltSeedBank();
     }
@@ -732,7 +732,7 @@ void Board::DrawTouchSelection(Sexy::Graphics* g)
             const auto bank=LandscapeHud::BankBounds(*this);
             local.ClipRect(LandscapeHud::ConveyorClip(bank, cursor.mSeedBankIndex));
         }
-        else local.ClipRect(mApp->mScreenBounds.mX-mX+mSeedBank->mX+90,
+        else local.ClipRect(App::screenBounds.mX-mX+mSeedBank->mX+90,
             mSeedBank->mY-mY,501,BOARD_HEIGHT);
     }
     DrawSelectionFrame(local, bounds);

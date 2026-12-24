@@ -215,7 +215,6 @@ FontData::FontData()
 {
 	mInitialized = false;
 
-	mApp = NULL;
 	mRefCount = 0;
 	mDefaultPointSize = 0;
 
@@ -253,7 +252,7 @@ void FontData::DeRef()
 #if defined(SEXY_FONT_TEXT_COMPAT_TEST_ONLY)
 bool FontData::Error(const std::string& theError)
 {
-	if (mApp != NULL)
+	if (App::sessionOpen)
 	{
 		std::string anErrorString = mFontErrorHeader + theError;
 
@@ -262,7 +261,7 @@ bool FontData::Error(const std::string& theError)
 			anErrorString += " on Line " + StrFormat("%d:\r\n\r\n", mCurrentLineNum) + mCurrentLine;
 		}
 
-		mApp->Popup(anErrorString);
+		App::Popup(anErrorString);
 	}
 
 	return false;
@@ -627,7 +626,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 			{
 				std::string aFileName = GetPathFrom(aFileNameString, GetFileDir(mSourceFile));
 
-				SharedImageRef anImage = mApp->GetPreparedSharedImage(aFileName, 0, nullptr,
+				SharedImageRef anImage = App::GetPreparedSharedImage(aFileName, 0, nullptr,
 					[](Image* image) { image->Palletize(); }, true);
 
 				if ((Image*)anImage != NULL)
@@ -1089,12 +1088,11 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 	return true;
 }
 
-bool FontData::LoadTextForTest(SexyAppBase* theSexyApp, const std::string& theFontDescFileName)
+bool FontData::LoadTextForTest(const std::string& theFontDescFileName)
 {
 	if (mInitialized)
 		return false;
 
-	mApp = theSexyApp;
 	mCurrentLine = "";
 
 	mFontErrorHeader = "Font Descriptor Error in " + theFontDescFileName + "\r\n";
@@ -1170,7 +1168,6 @@ bool FontData::LoadLegacy(Image* theFontImage, const std::string& theFontDescFil
 	mCharMap.swap(aCharMap);
 	mSourceFile.swap(aSourceFile);
 	// The source and every scaled atlas belong to the same application.
-	mApp = static_cast<Image*>(theFontImage)->mApp;
 	mInitialized = true;
 
 	return true;
@@ -1251,9 +1248,9 @@ std::string Sexy::ResolveCompiledFontPath(const std::string& theSourcePath)
 	return "compiled/fonts/" + stem + suffix;
 }
 
-bool FontData::Load(SexyAppBase* theSexyApp, const std::string& theFontDescFileName)
+bool FontData::Load(const std::string& theFontDescFileName)
 {
-	if (mInitialized || theSexyApp == nullptr) return false;
+	if (mInitialized || !App::sessionOpen) return false;
 	std::string path = ResolveCompiledFontPath(theFontDescFileName);
 	if (path.empty()) return false;
 	std::unique_ptr<PFILE, decltype(&p_fclose)> file(p_fopen(path.c_str(), "rb"), &p_fclose);
@@ -1345,9 +1342,9 @@ bool FontData::Load(SexyAppBase* theSexyApp, const std::string& theFontDescFileN
 	{
 		const auto& imagePath = imagePaths[index];
 		// Retail font descriptors can name a glyph page stored only as _name.png.
-		layer.mImage = theSexyApp->GetPreparedSharedImage(imagePath, 0, nullptr,
-            [theSexyApp](Image* image) {
-                image->SetPixelScale(theSexyApp->mResolution.height / 600);
+		layer.mImage = App::GetPreparedSharedImage(imagePath, 0, nullptr,
+            [](Image* image) {
+                image->SetPixelScale(App::resolution.height / 600);
             }, true);
 		if (static_cast<Image*>(layer.mImage) == nullptr ||
 			layer.mImage->mWidth<=0 || layer.mImage->mHeight<=0) return false;
@@ -1369,7 +1366,6 @@ bool FontData::Load(SexyAppBase* theSexyApp, const std::string& theFontDescFileN
 	mFontLayerList.swap(layers);
 	mCharMap.swap(charMap);
 	mDefaultPointSize = pointSize;
-	mApp = theSexyApp;
 	mSourceFile.swap(path);
 	mInitialized = true;
 	return true;
@@ -1403,14 +1399,14 @@ ActiveFontLayer::~ActiveFontLayer()
 
 ////
 
-ImageFont::ImageFont(SexyAppBase* theSexyApp, const std::string& theFontDescFileName)
+ImageFont::ImageFont(const std::string& theFontDescFileName)
 {
 	mScale = 1.0;
 	mForceScaledImagesWhite = false;
 	auto aFontData = std::make_unique<FontData>();
 	mFontData = aFontData.get();
 	mFontData->Ref();
-	mFontData->Load(theSexyApp, theFontDescFileName);
+	mFontData->Load(theFontDescFileName);
 	mPointSize = mFontData->mDefaultPointSize;
 	GenerateActiveFontLayers();
 	mActiveListValid = true;
@@ -1422,7 +1418,6 @@ ImageFont::ImageFont(Image* theFontImage)
 	mScale = 1.0;
 	auto aFontData = std::make_unique<FontData>();
 	mFontData = aFontData.get();
-	mFontData->mApp = static_cast<Image*>(theFontImage)->mApp;
 	mFontData->Ref();
 	mFontData->mInitialized = true;
 	mPointSize = mFontData->mDefaultPointSize;
@@ -1612,7 +1607,7 @@ void ImageFont::GenerateActiveFontLayers()
 
 					// Create the image now
 
-					auto& render=*mFontData->mApp->mDDInterface->mRenderInterface;
+					auto& render=*App::ddInterface->mRenderInterface;
 					auto* aMemoryImage=render.CreateRenderImage(aCurX,aMaxHeight);
 					anActiveFontLayer->mScaledImage=aMemoryImage;
 					anActiveFontLayer->mOwnsImage=true;

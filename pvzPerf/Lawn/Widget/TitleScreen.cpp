@@ -16,14 +16,13 @@
 
 //0x48D4B0
 // GOTY @Patoke: 0x498220
-TitleScreen::TitleScreen(LawnApp* theApp)
+TitleScreen::TitleScreen()
 {
 	mCurBarWidth = 0.0f;
 	mTotalBarWidth = 314.0f;
 	mBarVel = 0.2f;
 	mBarStartProgress = 0.0f;
 	mPrevLoadingPercent = 0.0f;
-	mApp = theApp;
     mClip = false;
 	mTitleTimeNs = 0;
 	mRegisterClicked = false;
@@ -62,7 +61,7 @@ void TitleScreen::Draw(Graphics* g)
 	if (mTitleState == TitleState::TITLESTATE_WAITING_FOR_FIRST_DRAW)
 	{
 		g->mColor = Color::Black;
-		g->FillRect(mApp->mScreenBounds);
+		g->FillRect(App::screenBounds);
 
 		if (!mDrawnYet)
 		{
@@ -75,7 +74,7 @@ void TitleScreen::Draw(Graphics* g)
 	if (mTitleState == TitleState::TITLESTATE_POPCAP_LOGO)
 	{
 		g->mColor = Color::Black;
-		g->FillRect(mApp->mScreenBounds);
+		g->FillRect(App::screenBounds);
 
 		int anAlpha = 255;
 		if (mTitleStateCounter.Remaining(mTitleTimeNs) < Sexy::TicksToNs(mTitleStateDuration - 50))
@@ -98,12 +97,12 @@ void TitleScreen::Draw(Graphics* g)
 	if (!mLoaderScreenIsLoaded)
 	{
 		g->mColor = Color::Black;
-		g->FillRect(mApp->mScreenBounds);
+		g->FillRect(App::screenBounds);
 		return;
 	}
 
 	g->mColor = Color::Black;
-	g->FillRect(mApp->mScreenBounds);
+	g->FillRect(App::screenBounds);
 	g->DrawImage(IMAGE_TITLESCREEN, (BOARD_WIDTH - IMAGE_TITLESCREEN->mWidth) / 2, 0);
 	if (mNeedToInit)
 	{
@@ -168,7 +167,7 @@ void TitleScreen::Draw(Graphics* g)
 void TitleScreen::Update()
 {
 	Widget::Update();
-	if (mApp->mShutdown)
+	if (App::shuttingDown)
 	{
 		return;
 	}
@@ -182,7 +181,7 @@ void TitleScreen::Update()
 	if (mTitleState == TitleState::TITLESTATE_WAITING_FOR_FIRST_DRAW)
 	{
 		Lawn::music->MusicTitleScreenInit();
-		mApp->StartLoadingThread();
+		App::StartLoadingThread();
 
 		mTitleState = TitleState::TITLESTATE_POPCAP_LOGO;
 		mTitleStateDuration = 200;
@@ -215,7 +214,7 @@ void TitleScreen::Update()
 		return;
 	}
 
-	float aCurrentProgress = mApp->GetLoadingThreadProgress();
+	float aCurrentProgress = App::GetLoadingThreadProgress();
 	if (mNeedToInit)
 	{
 		mNeedToInit = false;
@@ -307,19 +306,18 @@ void TitleScreen::Update()
 		mPrevLoadingPercent = aLoadingPercent;
 	}
 
-	if (!mLoadingThreadComplete && mApp->mLoadingThreadCompleted)
+	if (!mLoadingThreadComplete && App::loadingThreadCompleted)
 	{
 		// GPU caches must finish on the owning thread before the ready UI is released.
-		mApp->PreloadForUser();
+		Lawn::PreloadForUser();
 		mLoadingThreadComplete = true;
 		mStartButton->SetDisabled(false);
 
-		auto* app = mApp;
-		const auto openChallenge = [app](ChallengePage page)
+		const auto openChallenge = [](ChallengePage page)
 		{
-			app->LoadingCompleted();
-			app->KillGameSelector();
-			app->ShowChallengeScreen(page);
+			Lawn::LoadingCompleted();
+			UI::KillGameSelector();
+			UI::ShowChallengeScreen(page);
 		};
 		switch (static_cast<int>(mQuickLoadKey))
 		{
@@ -327,31 +325,31 @@ void TitleScreen::Update()
 			openChallenge(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
 			break;
 		case 'I':
-			app->LoadingCompleted();
-			app->KillGameSelector();
-			app->PreNewGame(GameMode::GAMEMODE_INTRO, false);
+			Lawn::LoadingCompleted();
+			UI::KillGameSelector();
+			Lawn::PreNewGame(GameMode::GAMEMODE_INTRO, false);
 			break;
 		case 'M':
-			app->LoadingCompleted();
+			Lawn::LoadingCompleted();
 			break;
 		case 'P':
 			openChallenge(ChallengePage::CHALLENGE_PAGE_PUZZLE);
 			break;
 		case 'R':
-			app->LoadingCompleted();
-			app->KillGameSelector();
-			app->ShowCreditScreen();
+			Lawn::LoadingCompleted();
+			UI::KillGameSelector();
+			UI::ShowCreditScreen();
 			break;
 		case 'S':
 			openChallenge(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
 			break;
 		case 'Z':
-			app->FastLoad(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN);
+			Lawn::FastLoad(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN);
 			break;
 		case 'T':
 			if (Cheats::todCheatKeys && Lawn::playerInfo)
 			{
-				app->FastLoad(GameMode::GAMEMODE_ADVENTURE);
+				Lawn::FastLoad(GameMode::GAMEMODE_ADVENTURE);
 				break;
 			}
 			[[fallthrough]];
@@ -405,12 +403,12 @@ void TitleScreen::Update()
 
 			if (i == 4)
 			{
-				mApp->PlaySample(SOUND_LOADINGBAR_FLOWER);
-				mApp->PlaySample(SOUND_LOADINGBAR_ZOMBIE);
+				Lawn::PlaySample(SOUND_LOADINGBAR_FLOWER);
+				Lawn::PlaySample(SOUND_LOADINGBAR_ZOMBIE);
 			}
 			else
 			{
-				mApp->PlaySample(SOUND_LOADINGBAR_FLOWER);
+				Lawn::PlaySample(SOUND_LOADINGBAR_FLOWER);
 			}
 		}
 	}
@@ -439,7 +437,7 @@ void TitleScreen::RemovedFromManager(Sexy::WidgetManager* theWidgetManager)
 void TitleScreen::ButtonPress(int theId)
 {
 	(void)theId;
-	mApp->PlaySample(Sexy::SOUND_BUTTONCLICK);
+	Lawn::PlaySample(Sexy::SOUND_BUTTONCLICK);
 }
 
 //0x48E620
@@ -448,7 +446,7 @@ void TitleScreen::ButtonDepress(int theId)
 	switch (theId)
 	{
 	case TitleScreen::TitleScreen_Start:
-		mApp->LoadingCompleted();
+		Lawn::LoadingCompleted();
 		break;
 
 	case TitleScreen::TitleScreen_Register:
@@ -463,8 +461,8 @@ void TitleScreen::MouseDown(int x, int y, int theClickCount)
 	(void)x;(void)y;(void)theClickCount;
 	if (mLoadingThreadComplete)
 	{
-		mApp->PlaySample(Sexy::SOUND_BUTTONCLICK);
-		mApp->LoadingCompleted();
+		Lawn::PlaySample(Sexy::SOUND_BUTTONCLICK);
+		Lawn::LoadingCompleted();
 	}
 }
 
@@ -473,8 +471,8 @@ void TitleScreen::KeyDown(KeyCode theKey)
 {
 	if (mLoadingThreadComplete)
 	{
-		mApp->PlaySample(Sexy::SOUND_BUTTONCLICK);
-		mApp->LoadingCompleted();
+		Lawn::PlaySample(Sexy::SOUND_BUTTONCLICK);
+		Lawn::LoadingCompleted();
 	}
 
 	if (Cheats::todCheatKeys && Lawn::playerInfo)

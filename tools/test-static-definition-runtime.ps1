@@ -87,6 +87,9 @@ try {
     $taskCompileCommand=$taskCompile[0].Replace($taskMain,$taskSource)
     $taskCompileCommand=[regex]::Replace($taskCompileCommand,'/Fo[^ ]+','/Fo"'+$taskObject+'"')
     $taskCompileCommand=[regex]::Replace($taskCompileCommand,'/Fd[^ ]+','/Fd"'+(Join-Path $taskOutput 'compile.pdb')+'"')
+    $taskAppSource=Join-Path $taskRoot 'pvzPerf\SexyAppFramework\SexyAppBase.cpp'
+    $taskAppObject=Join-Path $taskOutput 'SexyAppBase.cpp.obj'
+    $taskAppCompileCommand=$taskCompileCommand.Replace($taskSource,$taskAppSource).Replace($taskObject,$taskAppObject)+' /DPVZ_TEST_SCHEDULER'
     $taskParticleSource=Join-Path $taskRoot 'Tests\native\ParticleRenderParamsTests.cpp'
     $taskParticleObject=Join-Path $taskOutput 'ParticleRenderParamsTests.cpp.obj'
     $taskParticleCompileCommand=$taskCompileCommand.Replace($taskSource,$taskParticleSource).Replace($taskObject,$taskParticleObject)
@@ -99,6 +102,7 @@ try {
     $taskLinkCommand=$taskLink[0].Substring($taskLink[0].IndexOf(' -- ')+4)
     $taskLinkCommand=($taskLinkCommand -split ' && ',2)[0]
     $taskLinkCommand=$taskLinkCommand.Replace('SexyAppFramework\CMakeFiles\LawnProject.dir\__\main.cpp.obj','"'+$taskObject+'"')
+    $taskLinkCommand=$taskLinkCommand.Replace('SexyAppFramework\CMakeFiles\LawnProject.dir\SexyAppBase.cpp.obj','"'+$taskAppObject+'"')
     $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/out:[^ ]+','/out:"'+$taskExecutable+'"','IgnoreCase')
     $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/pdb:[^ ]+','/pdb:"'+(Join-Path $taskOutput 'static_definition_runtime_tests.pdb')+'"','IgnoreCase')
     $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/implib:[^ ]+','/implib:"'+(Join-Path $taskOutput 'static_definition_runtime_tests.lib')+'"','IgnoreCase')
@@ -119,6 +123,9 @@ try {
             & $env:ComSpec /d /v:on /s /c ($taskEnvironment+$taskParticleCompileCommand) |
                 Where-Object { $_ -notmatch '^(Note: including file:|注意: 包含文件:)' }
             if ($LASTEXITCODE -ne 0) { throw 'Particle render parameter test compilation failed' }
+            & $env:ComSpec /d /v:on /s /c ($taskEnvironment+$taskAppCompileCommand) |
+                Where-Object { $_ -notmatch '^(Note: including file:|注意: 包含文件:)' }
+            if ($LASTEXITCODE -ne 0) { throw 'Application fixture compilation failed' }
             & $env:ComSpec /d /v:on /s /c ($taskEnvironment+$taskLinkCommand)
             if ($LASTEXITCODE -ne 0) { throw 'Static definition runtime test link failed' }
         }

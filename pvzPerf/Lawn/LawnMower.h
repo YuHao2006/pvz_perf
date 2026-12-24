@@ -3,7 +3,6 @@
 #include "ConstEnums.h"
 #include "misc/Rect.h"
 
-class LawnApp;
 class Board;
 class Zombie;
 namespace Sexy

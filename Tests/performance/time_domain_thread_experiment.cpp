@@ -18,7 +18,6 @@
 #include <stdexcept>
 #include <thread>
 #include <vector>
-bool (*gAppCloseRequest)();
 namespace {
 using Clock=std::chrono::steady_clock;
 constexpr int Frames=300;
@@ -107,7 +106,8 @@ int main(int argc,char**argv) {
         VisibleOnly=argc>2 && std::string(argv[2])=="visible";
         const bool unbalanced=argc>3 && std::string(argv[3])=="unbalanced";
         if(pinned&&!SetThreadAffinityMask(GetCurrentThread(),DWORD_PTR(1)<<14))throw std::runtime_error("main affinity failed");
-        LawnApp app;gLawnApp=&app;app.mReadFromRegistry=false;
+        Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;App::readFromRegistry=false;
         ReanimatorLoadDefinitions(gLawnReanimationArray,NUM_REANIMS);
         std::puts("affinity,battle_objects,visual_objects,scope,mode,round,frames,mean_us,p50_us,p95_us,max_us,checksum");
         for(const int count:{4,32,128,512}) {

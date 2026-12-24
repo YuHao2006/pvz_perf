@@ -9,7 +9,6 @@ namespace Sexy
 };
 using namespace Sexy;
 
-class LawnApp;
 inline constexpr size_t IMAGE_VARIATION_COUNT = static_cast<size_t>(VARIATION_AQUARIUM) + 1;
 class ImageVariationTable
 {
@@ -29,7 +28,6 @@ public:
     ImageVariationTable    mImageVariations;
     Image*                mLawnMowers[LawnMowerType::NUM_MOWER_TYPES]{};
     Image*                mZombieImages[ZombieType::NUM_CACHED_ZOMBIE_TYPES]{};
-    LawnApp*                mApp = nullptr;
 
 public:
     ReanimatorCache() = default;

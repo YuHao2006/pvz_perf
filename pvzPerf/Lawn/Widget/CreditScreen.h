@@ -46,7 +46,6 @@ public:
 };
 
 class GameButton;
-class LawnApp;
 class LawnStoneButton;
 class NewLawnButton;
 class Reanimation;
@@ -62,7 +61,6 @@ protected:
 
 public:
 	GameButton*				mCloseButton;				//+0x8C
-	LawnApp*				mApp;						//+0x90
 	CreditsPhase			mCreditsPhase;				//+0x94
 	std::int64_t						mCreditsEndStartNs;		//+0x98
 	ReanimationID			mCreditsReanimID = REANIMATIONID_NULL;			//+0x9C
@@ -85,7 +83,7 @@ public:
 	int						mLastDrawCount;				//+0xF4
 
 public:
-	CreditScreen(LawnApp* theApp);
+	CreditScreen();
 	virtual ~CreditScreen();
 	struct CreditSection
 	{

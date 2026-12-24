@@ -97,11 +97,11 @@ void TodErrorMessageBox(const char* theMessage, const char* theTitle)
 	TodDebugOutput(aLogMessage.c_str());
 	TodLogString(aLogMessage.c_str());
 #ifdef _WIN32
-	HWND hWnd = (gSexyAppBase && gSexyAppBase->mHWnd) ? gSexyAppBase->mHWnd : GetActiveWindow();
+	HWND hWnd = (App::window) ? App::window : GetActiveWindow();
 	MessageBoxA(hWnd, theMessage, theTitle, MB_ICONEXCLAMATION);
 #else
-	if (gSexyAppBase)
-		gSexyAppBase->MsgBox(theMessage, theTitle, MB_OK | MB_ICONERROR);
+	if (App::sessionOpen)
+		App::MsgBox(theMessage, theTitle, MB_OK | MB_ICONERROR);
 #endif
 }
 

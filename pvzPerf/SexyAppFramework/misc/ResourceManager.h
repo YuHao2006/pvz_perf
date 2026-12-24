@@ -57,7 +57,6 @@ public:
     };
     using ResGroupBits=std::bitset<RESOURCE_GROUP_COUNT+1>;
     ResourceError mError;
-    SexyAppBase* mApp;
     ResourceGroupId mCurResGroup=ResourceGroupId::Invalid;
     ResGroupBits mLoadedGroups, mResGroupPresent;
     std::array<GroupPlan,RESOURCE_GROUP_COUNT+1> mGroups{};
@@ -65,7 +64,7 @@ public:
     LoadPlan* mLoadPlan=nullptr; // Borrowed from mPendingPlans while loading.
     unsigned mNextLoadStep=0;
 
-    explicit ResourceManager(SexyAppBase* app);
+    ResourceManager();
     virtual ~ResourceManager();
     bool Fail(ResourceError error);
     bool Fail(ResourceFailure reason,unsigned record=~0u,unsigned value=0,std::size_t offset=0);

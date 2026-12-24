@@ -438,7 +438,6 @@ if(PVZ_WINDOW_BACKEND STREQUAL "WIN32")
 endif()
 
 use_props(${PROJECT_NAME} "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_CXX_PROPS}")
-set(ROOT_NAMESPACE SexyAppBase)
 
 ################################################################################
 # Target name

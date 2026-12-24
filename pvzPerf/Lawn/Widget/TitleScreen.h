@@ -18,7 +18,6 @@ namespace Sexy
 	class HyperlinkWidget;
 }
 
-class LawnApp;
 
 class TitleScreen :public Sexy::Widget, public Sexy::ButtonListener
 {
@@ -48,10 +47,9 @@ public:
 	int						mTitleStateDuration;		//+0xBC
 	bool					mDisplayPartnerLogo;		//+0xC0
 	std::atomic<bool>		mLoaderScreenIsLoaded;		//+0xC1 in the 32-bit reference layout
-	LawnApp*				mApp;						//+0xC4
 
 public:
-	TitleScreen(LawnApp* theApp);
+	TitleScreen();
 	virtual ~TitleScreen();
 
 	virtual void			Update();

@@ -18,10 +18,10 @@ def run(arguments):
 def loading_thread_fixture():
     source = (ROOT / "pvzPerf/SexyAppFramework/SexyAppBase.cpp").read_text(encoding="utf-8-sig")
     signatures = [
-        "void SexyAppBase::WaitForLoadingThread()",
-        "void SexyAppBase::LoadingThreadProcStub(void *theArg)",
-        "void SexyAppBase::StartLoadingThread()",
-        "void SexyAppBase::RethrowLoadingThreadError()",
+        "void App::WaitForLoadingThread()",
+        "void App::LoadingThreadProcStub()",
+        "void App::StartLoadingThread()",
+        "void App::RethrowLoadingThreadError()",
     ]
     definitions = []
     for signature in signatures:
@@ -40,49 +40,54 @@ def loading_thread_fixture():
 #include <string>
 #include <thread>
 struct LoaderFailure final : std::runtime_error { using std::runtime_error::runtime_error; };
-namespace Sexy {
-class SexyAppBase {
-public:
-    std::thread mLoadingThread;
-    std::atomic<bool> mLoadingThreadStarted{false}, mLoadingThreadCompleted{false}, mLoadingFailed{false};
-    std::exception_ptr mLoadingThreadError;
-    unsigned int mTimeLoaded = 0;
-    bool fail = false;
-    void LoadingThreadProc() { if (fail) throw LoaderFailure("original AU loader failure"); }
-    static void LoadingThreadProcStub(void*);
+namespace Sexy::App {
+    std::thread loadingThread;
+    std::atomic<bool> loadingThreadStarted{false}, loadingThreadCompleted{false}, loadingFailed{false};
+    std::exception_ptr loadingThreadError;
+    void LoadingThreadProcStub();
     void StartLoadingThread();
     void WaitForLoadingThread();
     void RethrowLoadingThreadError();
-};
 }
 using namespace Sexy;
-unsigned int RuntimeTick() { return 0; }
-void RuntimeDebugOutput(const char*) {}
+namespace Lawn {
+    bool fail = false;
+    void LoadingThreadProc() { if (fail) throw LoaderFailure("original AU loader failure"); }
+}
+void EnableDenormalFlushForCurrentThread() {}
+void HostStartLoading(void (*entry)()) { App::loadingThread = std::thread(entry); }
+void Reset() {
+    App::loadingThreadStarted = false;
+    App::loadingThreadCompleted = false;
+    App::loadingFailed = false;
+    App::loadingThreadError = {};
+}
 """
     suffix = r"""
 int main() {
     for (int iteration = 0; iteration < 64; ++iteration) {
-        SexyAppBase app;
-        app.fail = iteration % 2 != 0;
-        app.RethrowLoadingThreadError();
-        app.StartLoadingThread();
-        app.WaitForLoadingThread();
-        if (!app.mLoadingThreadCompleted.load(std::memory_order_acquire) ||
-            app.mLoadingFailed.load() != app.fail) return 1;
+        Reset();
+        Lawn::fail = iteration % 2 != 0;
+        App::RethrowLoadingThreadError();
+        App::StartLoadingThread();
+        App::WaitForLoadingThread();
+        if (!App::loadingThreadCompleted.load(std::memory_order_acquire) ||
+            App::loadingFailed.load() != Lawn::fail) return 1;
         for (int attempt = 0; attempt < 2; ++attempt) {
             bool caught = false;
-            try { app.RethrowLoadingThreadError(); }
+            try { App::RethrowLoadingThreadError(); }
             catch (const LoaderFailure& error) {
                 caught = std::string(error.what()) == "original AU loader failure";
             }
-            if (caught != app.fail) return 2;
+            if (caught != Lawn::fail) return 2;
         }
     }
-    SexyAppBase cancellation;
-    cancellation.mLoadingFailed = true;
-    cancellation.StartLoadingThread();
-    cancellation.WaitForLoadingThread();
-    cancellation.RethrowLoadingThreadError();
+    Reset();
+    Lawn::fail = false;
+    App::loadingFailed = true;
+    App::StartLoadingThread();
+    App::WaitForLoadingThread();
+    App::RethrowLoadingThreadError();
     std::cout << "Loading thread: 64 successful/failing runs preserve original exception type/message; "
         "repeated rethrow and cancellation checks passed\n";
 }

@@ -1,4 +1,5 @@
 #include "GameConstants.h"
+#include "SexyAppBase.h"
 #include "Sexy.TodLib/Reanimator.h"
 #include "ReanimClock.h"
 // Standalone production-runtime fixture. Link TodParticle.cpp, Definition.cpp
@@ -35,7 +36,13 @@ void Require(bool value, const char* message)
 namespace Sexy
 {
 std::uint32_t RenderState::imageSamplingFlags = 0;
-SexyAppBase* gSexyAppBase = nullptr;
+namespace App {
+    bool sessionOpen = false;
+    DDInterface* ddInterface = nullptr;
+    std::atomic<int> completedLoadingThreadTasks{};
+    NativeThreadId primaryThreadId{};
+    RenderResolution resolution{};
+}
 unsigned CurrentNativeThreadIdentity() noexcept { return 0; }
 SexyMatrix3::SexyMatrix3() {}
 // The emitter fixture never renders. Award-light and atlas paths reference

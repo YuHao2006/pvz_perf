@@ -2,8 +2,8 @@
 
 // Include after the normal ImageRuntimeTests game headers. Resources, compiled
 // definitions, portrait cache and dummy audio must already be initialized.
-// Invoke CheckStepActorEvents(app); no player files are read or written.
-inline void CheckStepActorEvents(LawnApp& app)
+// Invoke CheckStepActorEvents(); no player files are read or written.
+inline void CheckStepActorEvents()
 {
     using namespace Sexy;
     const auto require=[](bool value,const char* message) {
@@ -11,7 +11,7 @@ inline void CheckStepActorEvents(LawnApp& app)
     };
     auto& clocks=*Effects::animations;
     struct Restore {
-        LawnApp& app;Board* board=UI::board;PlayerInfo* player=Lawn::playerInfo;
+        Board* board=UI::board;PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
@@ -26,7 +26,7 @@ inline void CheckStepActorEvents(LawnApp& app)
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;
         }
-    } restore{app};
+    } restore{};
     PlayerInfo profile;ZenGarden garden;
     profile.mLevel=31;profile.mFinishedAdventure=1;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
@@ -52,7 +52,7 @@ inline void CheckStepActorEvents(LawnApp& app)
     // extend or shorten a prediction, and chill alone must not pause it.
     resetClocks();
     {
-        Board board(&app);
+        Board board;
         initialize(board);
         auto* zombie = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
         zombie->mPhaseCounter.Arm(0, 100);
@@ -113,7 +113,7 @@ inline void CheckStepActorEvents(LawnApp& app)
     for(const auto seed:{SEED_SPIKEWEED,SEED_SPIKEROCK}) {
         resetClocks();
         {
-            Board board(&app);initialize(board);
+            Board board;initialize(board);
             auto* plant=board.NewPlant(3,2,seed,SEED_NONE);
             auto* zombie=board.AddZombieInRow(ZOMBIE_NORMAL,2,0);
             zombie->mX=static_cast<float>(plant->mX);zombie->mRootBindingGeneration=0;
@@ -130,7 +130,7 @@ inline void CheckStepActorEvents(LawnApp& app)
     for(const auto type:{ZOMBIE_PEA_HEAD,ZOMBIE_GATLING_HEAD}) {
         resetClocks();
         {
-            Board board(&app);initialize(board);
+            Board board;initialize(board);
             auto* zombie=board.AddZombieInRow(type,2,0);
             zombie->mPhaseCounter.Arm(0, 110);
             Sexy::ApplySimulationStep(1'100'000'000);
@@ -155,7 +155,7 @@ inline void CheckStepActorEvents(LawnApp& app)
     for(const bool blocked:{false,true}) {
         resetClocks();
         {
-            Board board(&app);initialize(board);
+            Board board;initialize(board);
             Plant* target=blocked?board.NewPlant(5,2,SEED_TALLNUT,SEED_NONE):nullptr;
             auto* zombie=board.AddZombieInRow(type,2,0);
             zombie->mX=target?static_cast<float>(target->mX):500.0f;
@@ -194,7 +194,7 @@ inline void CheckStepActorEvents(LawnApp& app)
     }
     resetClocks();
     {
-        Board board(&app);initialize(board);
+        Board board;initialize(board);
         auto* giant=board.AddZombieInRow(ZOMBIE_GARGANTUAR,2,0);
         giant->mZombiePhase=PHASE_ZOMBIE_DYING;
         giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);

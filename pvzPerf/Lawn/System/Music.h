@@ -4,7 +4,6 @@
 #include <string>
 #include "sound/bass.h"
 
-class LawnApp;
 namespace Sexy
 {
 	class MusicInterface;
@@ -59,7 +58,6 @@ enum MusicDrumsState
 class Music
 {
 public:
-	LawnApp*					mApp;								//+0x0
 	Sexy::MusicInterface*		mMusicInterface;					//+0x4
 	MusicTune					mCurMusicTune;						//+0x8
 	MusicFile					mCurMusicFileMain;					//+0xC

@@ -42,10 +42,32 @@
 
 using namespace std::chrono_literals;
 
-// Replace only the real game's entry point; all application/rendering objects
-// and generated definition objects come from the existing production build.
-bool FixtureCloseRequest() { return false; }
-bool (*gAppCloseRequest)() = FixtureCloseRequest;
+namespace SchedulerProbe
+{
+    bool active = false;
+    bool refuseUpdate = false;
+    unsigned long long timeNs = 0;
+    unsigned long long maxStepNs = 0;
+    unsigned int updates = 0;
+    unsigned int draws = 0;
+
+    bool Update()
+    {
+        if (refuseUpdate) return false;
+        timeNs += Sexy::gUpdateIntervalNs;
+        maxStepNs = std::max(maxStepNs, Sexy::gUpdateIntervalNs);
+        ++updates;
+        ++Sexy::App::updateCount;
+        return true;
+    }
+
+    bool Draw()
+    {
+        ++draws;
+        Sexy::App::hasPendingDraw = false;
+        return true;
+    }
+}
 
 namespace
 {
@@ -71,138 +93,100 @@ LONG CALLBACK SuppressCrashDialogs(EXCEPTION_POINTERS* exception)
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-class TestApp final : public LawnApp
-{
-public:
-    using Sexy::SexyAppBase::Process;
-    bool scheduleProbe = false;
-    bool refuseProbeUpdate = false;
-    unsigned long long probeTimeNs = 0;
-    unsigned long long probeMaxStepNs = 0;
-    unsigned int probeUpdates = 0;
-    unsigned int probeDraws = 0;
-    bool DoUpdateFrames() override
-    {
-        if (!scheduleProbe) return LawnApp::DoUpdateFrames();
-        if (refuseProbeUpdate) return false;
-        probeTimeNs += Sexy::gUpdateIntervalNs;
-        probeMaxStepNs = std::max(probeMaxStepNs, Sexy::gUpdateIntervalNs);
-        ++probeUpdates;
-        ++mUpdateCount;
-        return true;
-    }
-    void DoUpdateFramesF(float fraction) override
-    {
-        if (!scheduleProbe) LawnApp::DoUpdateFramesF(fraction);
-    }
-    bool DrawDirtyStuff() override
-    {
-        if (!scheduleProbe) return LawnApp::DrawDirtyStuff();
-        ++probeDraws;
-        mHasPendingDraw = false;
-        return true;
-    }
-    void ButtonPress(int) override {}
-    void ButtonDepress(int) override {}
-    void ButtonDownTick(int) override {}
-    void ButtonMouseEnter(int) override {}
-    void ButtonMouseLeave(int) override {}
-    void ButtonMouseMove(int, int, int) override {}
-};
 
-void CheckActualScheduler(TestApp& app)
+void CheckActualScheduler()
 {
-    const auto oldTiming = app.mFrameTiming;
+    const auto oldTiming = App::frameTiming;
     const auto oldStep = Sexy::gUpdateIntervalNs;
-    const auto oldCount = app.mUpdateCount;
-    const auto oldLoaded = app.mLoaded;
-    const auto oldYield = app.mYieldMainThread;
-    app.scheduleProbe = true;
-    app.mLoaded = true;
-    app.mYieldMainThread = false;
+    const auto oldCount = App::updateCount;
+    const auto oldLoaded = App::loaded;
+    const auto oldYield = App::yieldMainThread;
+    SchedulerProbe::active = true;
+    App::loaded = true;
+    App::yieldMainThread = false;
     for (const auto [fps, elapsed] : std::vector<std::pair<unsigned int, unsigned long long>>{
              {10000, 6'000'000}, {250, 5'123'456}, {240, 6'000'000}, {100, 12'500'000},
              {100, 17'000'000}, {100, 40'000'000}})
     {
-        app.mFrameTiming = Sexy::FrameTiming::FromTargetFps(fps);
-        app.mUpdateAppState = Sexy::UPDATESTATE_PROCESS_1;
-        app.mNonDrawCount = 0;
-        app.mUpdateFTimeAccNs = 0;
-        app.mPendingUpdatesAccNs = 0;
-        app.mFramePacingPhaseNs = app.mSimulationPhaseNs = 0;
-        app.probeTimeNs = app.probeMaxStepNs = 0;
-        app.probeUpdates = app.probeDraws = 0;
+        App::frameTiming = Sexy::FrameTiming::FromTargetFps(fps);
+        App::updateAppState = Sexy::UPDATESTATE_PROCESS_1;
+        App::nonDrawCount = 0;
+        App::updateFTimeAccNs = 0;
+        App::pendingUpdatesAccNs = 0;
+        App::framePacingPhaseNs = App::simulationPhaseNs = 0;
+        SchedulerProbe::timeNs = SchedulerProbe::maxStepNs = 0;
+        SchedulerProbe::updates = SchedulerProbe::draws = 0;
         const auto origin = std::chrono::time_point_cast<std::chrono::nanoseconds>(
             Sexy::FrameDeadline::Clock::now()) - std::chrono::nanoseconds(elapsed);
-        app.mLastTimeCheck = origin;
-        app.Process(false);
+        App::lastTimeCheck = origin;
+        App::Process(false);
         const auto elapsedUpperBound = static_cast<unsigned long long>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 Sexy::FrameDeadline::Clock::now() - origin).count());
-        Require(app.mUpdateAppState == Sexy::UPDATESTATE_PROCESS_2,
+        Require(App::updateAppState == Sexy::UPDATESTATE_PROCESS_2,
             "Actual scheduler did not start an overdue update");
-        app.Process(false);
-        Require(app.probeTimeNs + app.mPendingUpdatesAccNs >= elapsed &&
-            app.probeTimeNs + app.mPendingUpdatesAccNs <= elapsedUpperBound,
+        App::Process(false);
+        Require(SchedulerProbe::timeNs + App::pendingUpdatesAccNs >= elapsed &&
+            SchedulerProbe::timeNs + App::pendingUpdatesAccNs <= elapsedUpperBound,
             "Actual Process discarded elapsed time or used the target interval");
-        Require(app.probeUpdates == 1 && app.probeMaxStepNs == app.probeTimeNs &&
-            app.probeDraws == 1,
+        Require(SchedulerProbe::updates == 1 && SchedulerProbe::maxStepNs == SchedulerProbe::timeNs &&
+            SchedulerProbe::draws == 1,
             "Actual Process split elapsed time into fixed updates or starved drawing");
-        const auto quantum = app.mFrameTiming.mIntervalNs;
-        Require(app.mPendingUpdatesAccNs < quantum - app.mSimulationPhaseNs,
+        const auto quantum = App::frameTiming.mIntervalNs;
+        Require(App::pendingUpdatesAccNs < quantum - App::simulationPhaseNs,
             "Actual Process left a due logical interval unprocessed");
-        if (fps == 250 && app.probeTimeNs < 8'000'000 && app.mSimulationPhaseNs > 0)
+        if (fps == 250 && SchedulerProbe::timeNs < 8'000'000 && App::simulationPhaseNs > 0)
         {
-            const auto previous = app.probeTimeNs;
-            const auto compensation = quantum - app.mSimulationPhaseNs;
-            app.mUpdateAppState = Sexy::UPDATESTATE_PROCESS_1;
-            app.mLastTimeCheck = std::chrono::time_point_cast<std::chrono::nanoseconds>(
+            const auto previous = SchedulerProbe::timeNs;
+            const auto compensation = quantum - App::simulationPhaseNs;
+            App::updateAppState = Sexy::UPDATESTATE_PROCESS_1;
+            App::lastTimeCheck = std::chrono::time_point_cast<std::chrono::nanoseconds>(
                 Sexy::FrameDeadline::Clock::now()) - std::chrono::nanoseconds(compensation);
-            app.mUpdateFTimeAccNs = 0;
-            app.Process(false);
-            Require(app.mUpdateAppState == Sexy::UPDATESTATE_PROCESS_2,
+            App::updateFTimeAccNs = 0;
+            App::Process(false);
+            Require(App::updateAppState == Sexy::UPDATESTATE_PROCESS_2,
                 "Actual Process ignored the shortened compensated interval");
-            app.Process(false);
-            Require(app.probeTimeNs - previous >= compensation &&
-                app.probeTimeNs - previous < quantum && app.probeDraws == 2,
+            App::Process(false);
+            Require(SchedulerProbe::timeNs - previous >= compensation &&
+                SchedulerProbe::timeNs - previous < quantum && SchedulerProbe::draws == 2,
                 "Actual Process could not execute a short compensation update");
         }
     }
     // DoUpdateFrames also refuses work while the screensaver is active or
     // a demo awaits input. Neither case may strand the native message stage.
-    app.mFrameTiming = Sexy::FrameTiming::FromTargetFps(100);
-    app.mUpdateAppState = Sexy::UPDATESTATE_PROCESS_1;
-    app.mHasPendingDraw = false;
-    app.probeTimeNs = app.probeUpdates = app.probeDraws = 0;
-    app.refuseProbeUpdate = true;
-    app.mLastTimeCheck = std::chrono::time_point_cast<std::chrono::nanoseconds>(
+    App::frameTiming = Sexy::FrameTiming::FromTargetFps(100);
+    App::updateAppState = Sexy::UPDATESTATE_PROCESS_1;
+    App::hasPendingDraw = false;
+    SchedulerProbe::timeNs = SchedulerProbe::updates = SchedulerProbe::draws = 0;
+    SchedulerProbe::refuseUpdate = true;
+    App::lastTimeCheck = std::chrono::time_point_cast<std::chrono::nanoseconds>(
         Sexy::FrameDeadline::Clock::now()) - std::chrono::milliseconds(250);
-    app.Process(false);
-    Require(app.mUpdateAppState == Sexy::UPDATESTATE_PROCESS_DONE &&
-        app.probeUpdates == 0 && app.mPendingUpdatesAccNs == 0 && app.mUpdateFTimeAccNs == 0,
+    App::Process(false);
+    Require(App::updateAppState == Sexy::UPDATESTATE_PROCESS_DONE &&
+        SchedulerProbe::updates == 0 && App::pendingUpdatesAccNs == 0 && App::updateFTimeAccNs == 0,
         "Refused update stranded PROCESS_1 or retained frozen simulation backlog");
     bool updated = true;
-    Require(app.UpdateAppStep(&updated) && !updated &&
-        app.mUpdateAppState == Sexy::UPDATESTATE_PROCESS_1,
+    Require(App::UpdateAppStep(&updated) && !updated &&
+        App::updateAppState == Sexy::UPDATESTATE_PROCESS_1,
         "Refused update did not return through the native message stage");
-    app.refuseProbeUpdate = false;
-    app.mLastTimeCheck = std::chrono::time_point_cast<std::chrono::nanoseconds>(
+    SchedulerProbe::refuseUpdate = false;
+    App::lastTimeCheck = std::chrono::time_point_cast<std::chrono::nanoseconds>(
         Sexy::FrameDeadline::Clock::now()) - std::chrono::milliseconds(10);
-    app.Process(false);
-    Require(app.mUpdateAppState == Sexy::UPDATESTATE_PROCESS_2 && app.probeUpdates == 1,
+    App::Process(false);
+    Require(App::updateAppState == Sexy::UPDATESTATE_PROCESS_2 && SchedulerProbe::updates == 1,
         "Scheduler did not resume after a refused update");
-    app.Process(false);
-    Require(app.probeTimeNs < 30'000'000 && app.probeDraws == 1,
+    App::Process(false);
+    Require(SchedulerProbe::timeNs < 30'000'000 && SchedulerProbe::draws == 1,
         "Scheduler replayed the frozen quarter-second after resuming");
     std::cout << "PASS refused updates: native messages resume, frozen backlog discarded and retry draws\n";
-    app.scheduleProbe = false;
-    app.mFrameTiming = oldTiming;
-    app.mLoaded = oldLoaded;
-    app.mYieldMainThread = oldYield;
-    app.mUpdateCount = oldCount;
-    app.mUpdateAppState = Sexy::UPDATESTATE_PROCESS_DONE;
-    app.mHasPendingDraw = false;
-    app.ClearUpdateBacklog(false);
+    SchedulerProbe::active = false;
+    App::frameTiming = oldTiming;
+    App::loaded = oldLoaded;
+    App::yieldMainThread = oldYield;
+    App::updateCount = oldCount;
+    App::updateAppState = Sexy::UPDATESTATE_PROCESS_DONE;
+    App::hasPendingDraw = false;
+    App::ClearUpdateBacklog(false);
     Sexy::ApplySimulationStep(oldStep);
     std::cout << "PASS actual Process: elapsed-time conservation, uncapped actual steps and per-update drawing\n";
 }
@@ -488,7 +472,7 @@ void CheckReanimationTextures(bool loaded)
             "Global external texture table did not follow resource release/reload");
 }
 
-void CheckSceneTextures(TestApp& app,bool loaded)
+void CheckSceneTextures(bool loaded)
 {
     struct Scene {
         GpuTexture* texture;
@@ -520,7 +504,7 @@ void CheckSceneTextures(TestApp& app,bool loaded)
         }
         if (!loaded) continue;
         Require(textures.insert(scene.texture).second,"Independent scene atlases aliased one GPU allocation");
-        for (const auto& [key,entry]:app.mSharedImageMap)
+        for (const auto& [key,entry] : App::sharedImageMap)
         {
             const auto* image=entry.mImage;
             Require(!image || image->mTexture!=scene.texture,
@@ -542,7 +526,7 @@ std::size_t FontBindingCount()
     return count;
 }
 
-void ReleaseAll(TestApp& app)
+void ReleaseAll()
 {
     FreeSceneAtlases();
     TodParticleFreeDefinitions();
@@ -557,12 +541,12 @@ void ReleaseAll(TestApp& app)
         "Repeated release left published catalogs");
     CheckParticleTextures(false);
     CheckReanimationTextures(false);
-    CheckSceneTextures(app,false);
+    CheckSceneTextures(false);
     Require(!Definitions::Projectiles.mTexture && FontBindingCount() == 0,
         "Full release retained projectile/font bindings");
 }
 
-void LoadAll(TestApp& app)
+void LoadAll()
 {
     // Credits borrow real map images from ResourceManager. Parsing the plans
     // alone does not satisfy the loader's publication contract: these images
@@ -570,14 +554,14 @@ void LoadAll(TestApp& app)
     for (const auto group : {ResourceGroupId::DelayLoad_Background1,
         ResourceGroupId::DelayLoad_Background2, ResourceGroupId::DelayLoad_Background3,
         ResourceGroupId::DelayLoad_Background4, ResourceGroupId::DelayLoad_Background5})
-        Require(app.mResourceManager->LoadResources(group),
+        Require(App::resourceManager->LoadResources(group),
             "Cannot load shared Credits background resource dependencies");
     DefinitionPublishImageResources();
     LoadSceneAtlases();
     // Exercise the consuming upload boundary with every real scene PNG.
     // Definition loading uses this same Image*& contract; it must clear the
     // decode owner immediately, even while the GPU atlas remains drawable.
-    auto& render=*app.mDDInterface->mRenderInterface;
+    auto& render=*App::ddInterface->mRenderInterface;
     for (const auto& extent:SceneAtlasBindings::Extents)
     {
         ImageLib::Image* decoded=ImageLib::GetImage(extent.image,false);
@@ -610,11 +594,11 @@ void LoadAll(TestApp& app)
                 definition.mImageRegionCount - definition.mExternalRegionBegin >= 2,
                 "Credits lost its external maps");
     }
-    const auto tasks = app.mCompletedLoadingThreadTasks.load();
+    const auto tasks = App::completedLoadingThreadTasks.load();
     const auto projectile = Definitions::Projectiles.mTexture;
     const std::array<GpuTexture*,5> scenes{
         MagnetAtlas::Texture,AlmanacAtlas::Texture,AchievementsAtlas::Texture,CommonUIAtlas::Texture,DesktopUIAtlas::Texture};
-    CheckSceneTextures(app,true);
+    CheckSceneTextures(true);
     std::vector<GpuTexture*> textures;
     for (const auto& definition : Definitions::Reanimations) {
         for (unsigned row = 0; row < definition.mVariantCount; ++row)
@@ -641,10 +625,10 @@ void LoadAll(TestApp& app)
         repeated.insert(repeated.end(), definition.mTextures,
             definition.mTextures + definition.mVariantCount);
     Require(repeated == textures && Definitions::Projectiles.mTexture == projectile &&
-        app.mCompletedLoadingThreadTasks == tasks, "Repeated bulk load changed live handles or progress");
+        App::completedLoadingThreadTasks == tasks, "Repeated bulk load changed live handles or progress");
     Require(scenes==std::array<GpuTexture*,5>{MagnetAtlas::Texture,AlmanacAtlas::Texture,
         AchievementsAtlas::Texture,CommonUIAtlas::Texture,DesktopUIAtlas::Texture},"Repeated scene load replaced live GPU pointers");
-    CheckSceneTextures(app,true);
+    CheckSceneTextures(true);
     Require(GeneratedDefinitions::ActiveReanimatorCount == Definitions::ReanimationCount &&
         GeneratedDefinitions::ActiveParticleCount == Definitions::ParticleCount &&
         gParticleAllDefinitionDataLoaded.load(), "Public loaders did not publish the static catalogs");
@@ -715,9 +699,9 @@ void LoadAll(TestApp& app)
         "Real scene consumers failed to draw the complete scene view catalog");
 }
 
-std::vector<unsigned> Sample(TestApp& app, GpuTexture* texture, const TextureRegion& rectangle)
+std::vector<unsigned> Sample(GpuTexture* texture, const TextureRegion& rectangle)
 {
-    auto& render = *app.mDDInterface->mRenderInterface;
+    auto& render = *App::ddInterface->mRenderInterface;
     Require(texture && rectangle.mWidth > 0 && rectangle.mHeight > 0, "Missing shared atlas sample");
     std::unique_ptr<Image> target(render.CreateRenderImage(64, 64));
     {
@@ -738,10 +722,10 @@ std::vector<unsigned> Sample(TestApp& app, GpuTexture* texture, const TextureReg
     return pixels;
 }
 
-std::vector<unsigned> Sample(TestApp& app, GpuTexture* texture, const TodParticleDefinition& definition)
+std::vector<unsigned> Sample(GpuTexture* texture, const TodParticleDefinition& definition)
 {
     Require(definition.mImageRectCount > 0, "Missing shared atlas definition");
-    return Sample(app, texture, definition.mImageRects[0]);
+    return Sample(texture, definition.mImageRects[0]);
 }
 
 void RealConsumers(int reanimationIndex, int particleIndex)
@@ -1111,20 +1095,20 @@ void ReanimationIntegerPlayback()
         "rate continuity, hold, synchronization, and partition-independent events\n";
 }
 
-void PrepareResources(TestApp& app)
+void PrepareResources()
 {
-    Require(app.mResourceManager->ParseResourcesFile("compiled/resources.compiled"),
+    Require(App::resourceManager->ParseResourcesFile("compiled/resources.compiled"),
         "Cannot parse real resource plans for the generated font bindings");
 }
 
-void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationIndex, int particleIndex)
+void Lifecycle(const StaticSnapshot& snapshot, int reanimationIndex, int particleIndex)
 {
-    PrepareResources(app);
+    PrepareResources();
     std::cerr << "PASS lifecycle resource plans\n";
     TextureRegion sharedSample;
     for (int repeat = 0; repeat < 2; ++repeat)
     {
-        LoadAll(app);
+        LoadAll();
         std::cerr << "PASS lifecycle definitions loaded: repeat " << repeat << '\n';
         ParticleRenderParamsChecks();
         std::cerr << "PASS lifecycle authored particle render parameters\n";
@@ -1137,7 +1121,7 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
         // actors; the outer loop separately exercises definition reloads.
         if (repeat == 0)
         {
-            ActorFloatRuntime::Check(app);
+            ActorFloatRuntime::Check();
             std::cerr << "PASS lifecycle actor coordinates\n";
         }
         RealConsumers(reanimationIndex, particleIndex);
@@ -1147,7 +1131,7 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
         auto& particle = Definitions::Particles[particleIndex];
         Require(reanimation.AtlasForRow(0) == particle.mTextures[0],
             "Configured cross-kind atlas was not shared");
-        const auto pixels = Sample(app, particle.mTextures[0], particle);
+        const auto pixels = Sample(particle.mTextures[0], particle);
         const auto sampleRectangle = particle.mImageRects[0];
         sharedSample = sampleRectangle;
         const auto projectile = Definitions::Projectiles.mTexture;
@@ -1155,7 +1139,7 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
         CheckParticleTextures(false);
         CheckReanimationTextures(true);
         Require(Definitions::Projectiles.mTexture == projectile &&
-            Sample(app, reanimation.AtlasForRow(0), sampleRectangle) == pixels,
+            Sample(reanimation.AtlasForRow(0), sampleRectangle) == pixels,
             "Particle-only release invalidated another definition kind");
         TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
         Require(particle.mTextures[0] == reanimation.AtlasForRow(0),
@@ -1165,7 +1149,7 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
         CheckParticleTextures(true);
         Require(!GeneratedDefinitions::ActiveReanimatorCount && FontBindingCount() == 0 &&
             Definitions::Projectiles.mTexture == projectile &&
-            Sample(app, particle.mTextures[0], particle) == pixels,
+            Sample(particle.mTextures[0], particle) == pixels,
             "Reanimation-only release invalidated particle/projectile data");
         ReanimatorLoadDefinitions(gLawnReanimationArray, static_cast<int>(ReanimationType::NUM_REANIMS));
         ReanimatorLoadAllDefinitionData();
@@ -1173,13 +1157,13 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
         Require(!Definitions::Projectiles.mTexture, "Projectile-only release retained its slot");
         CheckParticleTextures(true);
         CheckReanimationTextures(true);
-        Require(Sample(app, particle.mTextures[0], particle) == pixels,
+        Require(Sample(particle.mTextures[0], particle) == pixels,
             "Projectile-only release damaged a shared definition atlas");
         Definitions::LoadProjectileImages();
         Require(Definitions::Projectiles.mTexture == projectile,
             "Projectile reload replaced a still-cached atlas");
         snapshot.Check();
-        ReleaseAll(app);
+        ReleaseAll();
         snapshot.Check();
     }
     // Worker loads create pending GPU assignments. Releasing one kind must
@@ -1207,13 +1191,13 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
     Require(!Definitions::Projectiles.mTexture, "Cancelled projectile assignment was republished");
     auto& reanimation = Definitions::Reanimations[reanimationIndex];
     CheckReanimationTexture(reanimationIndex, true);
-    Sample(app, reanimation.AtlasForRow(0), sharedSample);
+    Sample(reanimation.AtlasForRow(0), sharedSample);
     TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
     CheckParticleTextures(true);
     Require(Definitions::Particles[particleIndex].mTextures[0] == reanimation.AtlasForRow(0),
         "Reload after cancelling a pending assignment lost the shared atlas");
     snapshot.Check();
-    ReleaseAll(app);
+    ReleaseAll();
     snapshot.Check();
     std::cout << "PASS full " << Definitions::ReanimationCount << "/" << Definitions::ParticleCount
         << " catalogs: stable roots/tracks/fields/nodes/rectangles/actions, "
@@ -1221,7 +1205,7 @@ void Lifecycle(TestApp& app, const StaticSnapshot& snapshot, int reanimationInde
         "independent kind release and pixels, pending worker assignment cancellation\n";
 }
 
-void PngFailure(TestApp& app, const StaticSnapshot& snapshot, const std::string& caseName,
+void PngFailure(const StaticSnapshot& snapshot, const std::string& caseName,
     const char* goodPak, const std::string& badPath, int reanimationIndex, int particleIndex)
 {
     auto expectFailure = [&](auto&& load) {
@@ -1248,19 +1232,19 @@ void PngFailure(TestApp& app, const StaticSnapshot& snapshot, const std::string&
     expectFailure([&] {
         ReanimatorEnsureDefinitionLoaded(static_cast<ReanimationType>(reanimationIndex), true);
     });
-    ReleaseAll(app);
+    ReleaseAll();
     snapshot.Check();
     // The fixture owns this in-process mount table. Drop its records only after
     // every definition binding has been released; neither archive is modified.
     Pak::Reset();
     Require(Pak::Mount(goodPak), "Cannot mount the intact package for recovery");
-    PrepareResources(app);
-    LoadAll(app);
+    PrepareResources();
+    LoadAll();
     RealConsumers(reanimationIndex, particleIndex);
-    Sample(app, Definitions::Particles[particleIndex].mTextures[0],
+    Sample(Definitions::Particles[particleIndex].mTextures[0],
         Definitions::Particles[particleIndex]);
     snapshot.Check();
-    ReleaseAll(app);
+    ReleaseAll();
     snapshot.Check();
     std::cout << "PASS " << caseName
         << ": repeated particle rollback, lazy reanimation rejection, clean release, "
@@ -1276,16 +1260,17 @@ int main(int argc, char** argv)
     {
         Require(argc == 7, "Pass fixture ZIP, case, intact PAK, shared reanimation/particle IDs, PNG path");
         HiddenWindow window;
-        TestApp app;
-        gLawnApp = &app;
-        CheckActualScheduler(app);
-        app.mPrimaryThreadId = CurrentNativeThreadIdentity();
-        app.mScaleHDREnabled = false;
-        app.mReadFromRegistry = false;
-        app.mWidth = 800;
-        app.mHeight = 600;
+        Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;
+
+        CheckActualScheduler();
+        App::primaryThreadId = CurrentNativeThreadIdentity();
+        App::scaleHDREnabled = false;
+        App::readFromRegistry = false;
+        App::width = 800;
+        App::height = 600;
 #if defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_D3D9) || defined(PVZ_GPU_D3D12)
-        app.mGpuContext = std::make_unique<GpuContext>(window.handle, false, false);
+        App::gpuContext = std::make_unique<GpuContext>(window.handle, false, false);
 #else
         VulkanInitConfig init{};
         init.appInfo.pApplicationName = "Static definition runtime tests";
@@ -1298,21 +1283,20 @@ int main(int argc, char** argv)
             .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
             .presentMode = VK_PRESENT_MODE_FIFO_KHR,
             .clipped = VK_TRUE};
-        app.mGpuContext = std::make_unique<GpuContext>(init, window.handle, swapchain);
+        App::gpuContext = std::make_unique<GpuContext>(init, window.handle, swapchain);
 #endif
-        app.mDDInterface = new DDInterface(&app);
-        Require(app.mDDInterface->Init(window.handle, true) == DDInterface::RESULT_OK,
+        App::ddInterface = new DDInterface();
+        Require(App::ddInterface->Init(window.handle, true) == DDInterface::RESULT_OK,
             "Cannot initialize the real hidden GPU renderer");
         struct Cleanup
         {
-            TestApp& app;
             ~Cleanup()
             {
-                ReleaseAll(app);
-                app.mResourceManager->DeleteResources();
-                app.CleanSharedImages();
+                ReleaseAll();
+                App::resourceManager->DeleteResources();
+                App::CleanSharedImages();
             }
-        } cleanup{app};
+        } cleanup{};
         Require(Pak::Mount(argv[1]), "Cannot mount isolated test package");
         const int reanimationIndex = std::stoi(argv[4]), particleIndex = std::stoi(argv[5]);
         Require(reanimationIndex >= 0 && reanimationIndex < Definitions::ReanimationCount &&
@@ -1320,9 +1304,9 @@ int main(int argc, char** argv)
             "Shared atlas fixture indices are out of range");
         StaticSnapshot snapshot;
         if (std::string(argv[2]) == "lifecycle")
-            Lifecycle(app, snapshot, reanimationIndex, particleIndex);
+            Lifecycle(snapshot, reanimationIndex, particleIndex);
         else
-            PngFailure(app, snapshot, argv[2], argv[3], argv[6], reanimationIndex, particleIndex);
+            PngFailure(snapshot, argv[2], argv[3], argv[6], reanimationIndex, particleIndex);
     }
     catch (const ResourceManagerException& error)
     {

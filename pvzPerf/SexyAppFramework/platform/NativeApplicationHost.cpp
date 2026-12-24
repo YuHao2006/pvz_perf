@@ -1,7 +1,7 @@
 #include "ApplicationHost.h"
 #include "UserDirectories.h"
 #include "Common.h"
-#include "SexyAppBase.h"
+#include "LawnApp.h"
 #include "sound/BassMusicInterface.h"
 #include "sound/DummyMusicInterface.h"
 #include "Sexy.TodLib/TodCommon.h"
@@ -86,11 +86,15 @@ void HostSleepFor(unsigned int milliseconds) {
 void HostSleepUntil(FrameDeadline::TimePoint deadline) { std::this_thread::sleep_until(deadline); }
 void HostYield() {}
 
-#if !defined(PVZ_IOS)
-void HostRunMainLoop(SexyAppBase& app)
+#if !defined(PVZ_IOS) && !defined(__ANDROID__)
+void HostUpdate()
 {
-    RunApplicationLoop(app, [](SexyAppBase& current) { current.UpdateApp(); });
+    Lawn::UpdateApp();
 }
+#endif
+
+#ifndef __ANDROID__
+void HostLoadingThreadCompleted() {}
 #endif
 
 std::string HostResourceArchivePath()
@@ -127,9 +131,12 @@ std::string HostInstanceLockPath()
     return GetAppDataFolder() + ".instance.lock";
 #endif
 }
-void HostStartLoading(SexyAppBase& app, void (*entry)(void*)) { app.mLoadingThread = std::thread(entry, &app); }
-void HostFinishResourcePrewarm(SexyAppBase& app, const std::atomic<bool>& closeRequest) {
-    while (!TodWarmDrained() && !app.mShutdown && !closeRequest)
+void HostStartLoading(void (*entry)())
+{
+    App::loadingThread = std::thread(entry);
+}
+void HostFinishResourcePrewarm() {
+    while (!TodWarmDrained() && !App::shuttingDown && !App::closeRequested)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
 MusicInterface* HostCreateMusic(bool disabled, NativeWindowHandle window) {

@@ -15,9 +15,8 @@ using namespace Sexy;
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-DDInterface::DDInterface(SexyAppBase* theApp)
-	: mApp(theApp),
-	mRenderInterface(NULL),
+DDInterface::DDInterface()
+	: mRenderInterface(NULL),
 	mInRedraw(false),
 	mWidth(640),
 	mHeight(480),
@@ -110,7 +109,7 @@ bool DDInterface::Redraw(Rect* theClipRect)
 		if (mInitialized)
 		{
 			theX = (theX - mVisibleGameRect.mX) * mWidth / std::max(1, mVisibleGameRect.mWidth)
-                + mApp->mScreenBounds.mX;
+                + App::screenBounds.mX;
 			theY = (theY - mVisibleGameRect.mY) * mHeight / std::max(1, mVisibleGameRect.mHeight);
 		}
 	}
@@ -175,7 +174,7 @@ int DDInterface::Init(NativeWindowHandle theWindow, bool isWindowed)
         return result == RESULT_OK ? ResizePreparedPresent() : result;
     }
     mHWnd = theWindow;
-    mWidth = mApp->mWidth; mHeight = mApp->mHeight;
+    mWidth = App::width; mHeight = App::height;
     mAspect = Ratio(mWidth,mHeight);
     mIsWindowed = isWindowed;
     const auto client = QueryNativeClientExtent(mHWnd);
@@ -185,9 +184,9 @@ int DDInterface::Init(NativeWindowHandle theWindow, bool isWindowed)
 #else
     constexpr bool mobile=false;
 #endif
-    mApp->mLandscapeUIActive=SelectLandscapeUI(mApp->mLandscapeUI,mobile,client.width,client.height);
+    App::landscapeUIActive=SelectLandscapeUI(App::landscapeUI,mobile,client.width,client.height);
     auto viewport = GameViewport::Fit(client.width,client.height);
-    if (mApp->mLandscapeUIActive && viewport.width < GameViewport::LandscapeMinimumWidth)
+    if (App::landscapeUIActive && viewport.width < GameViewport::LandscapeMinimumWidth)
         viewport = GameViewport::Fit(GameViewport::LandscapeMinimumWidth, 600);
     mWidth = viewport.width;
     mHeight = viewport.height;
@@ -209,16 +208,16 @@ int DDInterface::Init(NativeWindowHandle theWindow, bool isWindowed)
         mGreenConvTable[i]=static_cast<unsigned int>(i)<<8;
         mBlueConvTable[i]=static_cast<unsigned int>(i);
     }
-    mScreenImage = new Image(mApp);
+    mScreenImage = new Image();
     mScreenImage->mRenderOwner=mRenderInterface;
     mScreenImage->mWidth=mWidth; mScreenImage->mHeight=mHeight;
     mScreenImage->mForcedMode = true;
     mScreenImage->mHasTrans = false;
     mScreenImage->mHasAlpha = false;
-    mApp->mWidgetManager->mImage=mScreenImage;
+    App::widgetManager->mImage=mScreenImage;
     if (!mRenderInterface->InitFromDDInterface(this)) return RESULT_3D_FAIL;
     UpdateVisibleGameRect();
-    mApp->mScreenBounds=Rect(viewport.left,0,mWidth,mHeight);
+    App::screenBounds=Rect(viewport.left,0,mWidth,mHeight);
     ++mInitCount;
     mInitialized=true;
     return RESULT_OK;
@@ -234,7 +233,7 @@ int DDInterface::PrepareScreenMode(NativeWindowHandle theWindow, bool wantWindow
     mHWnd=theWindow;
     mIsWindowed=wantWindowed;
     const auto [width, height] = QueryNativeClientExtent(mHWnd);
-    if(mApp->mPhysMinimized || width<=0 || height<=0) return RESULT_DEFERRED;
+    if(App::physMinimized || width<=0 || height<=0) return RESULT_DEFERRED;
     return RESULT_OK;
 }
 
@@ -246,10 +245,10 @@ int DDInterface::ResizePreparedPresent()
 		return RESULT_FAIL;
 	}
     const auto [width, height] = QueryNativeClientExtent(mHWnd);
-    if(mApp->mPhysMinimized || width<=0 || height<=0) return RESULT_DEFERRED;
+    if(App::physMinimized || width<=0 || height<=0) return RESULT_DEFERRED;
     if (!mRenderInterface->ResizePresent(width,height)) return RESULT_DEFERRED;
     auto viewport = GameViewport::Fit(width,height);
-    if (mApp->mLandscapeUIActive && viewport.width < GameViewport::LandscapeMinimumWidth)
+    if (App::landscapeUIActive && viewport.width < GameViewport::LandscapeMinimumWidth)
         viewport = GameViewport::Fit(GameViewport::LandscapeMinimumWidth, 600);
     if (viewport.width != mWidth || viewport.height != mHeight) {
         mRenderInterface->ResizeScene(viewport.width, viewport.height);
@@ -268,9 +267,9 @@ int DDInterface::ResizePreparedPresent()
 
 	mRenderInterface->mIsWindowed = mIsWindowed;
 	UpdateVisibleGameRect();
-	mApp->mScreenBounds = Rect(viewport.left, 0, mWidth, mHeight);
-	if (mApp->mWidgetManager != nullptr)
-		mApp->mWidgetManager->mImage = mScreenImage;
+	App::screenBounds = Rect(viewport.left, 0, mWidth, mHeight);
+	if (App::widgetManager != nullptr)
+		App::widgetManager->mImage = mScreenImage;
 	mInitCount++;
 	mInitialized = true;
 	return RESULT_OK;

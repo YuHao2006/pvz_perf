@@ -2,8 +2,8 @@
 
 // Real attack scheduling with immobile durable targets and unadvanced bullets.
 // Include alongside StepActorEventRuntimeChecks.h and call after its resources
-// have been initialized: CheckStepShooterEvents(app).
-inline void CheckStepShooterEvents(LawnApp& app)
+// have been initialized: CheckStepShooterEvents().
+inline void CheckStepShooterEvents()
 {
     using namespace Sexy;
     const auto require=[](bool value,const char* message) {
@@ -11,7 +11,7 @@ inline void CheckStepShooterEvents(LawnApp& app)
     };
     auto& clocks=*Effects::animations;
     struct Restore {
-        LawnApp& app;Board* board=UI::board;PlayerInfo* player=Lawn::playerInfo;
+        Board* board=UI::board;PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
@@ -26,7 +26,7 @@ inline void CheckStepShooterEvents(LawnApp& app)
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;
         }
-    } restore{app};
+    } restore{};
     PlayerInfo profile;ZenGarden garden;
     profile.mLevel=31;profile.mFinishedAdventure=1;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
@@ -43,7 +43,7 @@ inline void CheckStepShooterEvents(LawnApp& app)
         250'000'000ULL,500'000'000ULL,2'000'000'000ULL,3'500'000'000ULL}) {
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Sexy::gLegacyTickPhaseNs=0;
         {
-            Board board(&app);board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
+            Board board;board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
             board.mSeedBank->mNumPackets=0;board.mBackground=BACKGROUND_1_DAY;
             for(int row=0;row<MAX_GRID_SIZE_Y;++row)
                 board.mPlantRow[row]=row==5?PLANTROW_DIRT:PLANTROW_NORMAL;

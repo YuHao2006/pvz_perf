@@ -23,7 +23,6 @@
 #include <cstdio>
 #include <stdexcept>
 
-bool (*gAppCloseRequest)();
 namespace {
 class FixtureFont final : public Sexy::_Font {
 public:
@@ -133,7 +132,7 @@ void BeforeChallenge::UpdateBefore(std::uint64_t theLevelDeltaNs)
 		mBoard->mLevelTimeNs >= 30'000'000'000)
 	{
 		Lawn::PlayFoley(FOLEY_FLOOP);
-		mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
+		Lawn::PlaySample(Sexy::SOUND_LOSEMUSIC);
 	}
 	if (Lawn::gameMode == GAMEMODE_MINIGAME_LAST_STAND)
 	{
@@ -175,14 +174,15 @@ int main() {
     SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX|SEM_NOOPENFILEERRORBOX);
     try {
         Require(SetProcessAffinityMask(GetCurrentProcess(),0x4000)!=0,"Cannot pin LP14");
-        LawnApp app;gLawnApp=&app;
+        Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;
         PlayerInfo profile;profile.mLevel=11;Lawn::playerInfo=&profile;
         Lawn::gameMode=GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
         FixtureFont font;Sexy::FONT_TINYBOLD=&font;
-        app.mDDInterface=new Sexy::DDInterface(&app);
-        Sexy::Image bank(&app);bank.mWidth=446;bank.mHeight=87;Sexy::IMAGE_SEEDBANK=&bank;
+        App::ddInterface=new Sexy::DDInterface();
+        Sexy::Image bank;bank.mWidth=446;bank.mHeight=87;Sexy::IMAGE_SEEDBANK=&bank;
         Effects::sessionStorage.emplace();
-        auto* board=new Board(&app);
+        auto* board=new Board();
         auto* original=board->mChallenge;
         {
             BeforeChallenge challenge;board->mChallenge=&challenge;

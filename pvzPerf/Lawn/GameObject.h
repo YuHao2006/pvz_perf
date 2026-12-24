@@ -8,7 +8,6 @@
 
 using namespace Sexy;
 
-class LawnApp;
 class Board;
 
 struct GameObjectPosition

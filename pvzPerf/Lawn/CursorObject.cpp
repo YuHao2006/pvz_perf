@@ -51,13 +51,13 @@ Reanimation& CursorObject::EnsureHammerAnimation()
 //0x438780
 void CursorObject::Update()
 {
-    if (!gLawnApp->mWidgetManager->mMouseIn)
+    if (!App::widgetManager->mMouseIn)
     {
         mVisible = false;
         return;
     }
-    Update(gLawnApp->mWidgetManager->mLastMouseX - mBoard->mX,
-        gLawnApp->mWidgetManager->mLastMouseY - mBoard->mY);
+    Update(App::widgetManager->mLastMouseX - mBoard->mX,
+        App::widgetManager->mLastMouseY - mBoard->mY);
 }
 
 void CursorObject::Update(int x, int y)
@@ -93,8 +93,8 @@ void CursorObject::Die()
 //0x438820
 void CursorObject::Draw(Graphics* g)
 {
-    Draw(g, gLawnApp->mWidgetManager->mLastMouseX - mBoard->mX,
-        gLawnApp->mWidgetManager->mLastMouseY - mBoard->mY);
+    Draw(g, App::widgetManager->mLastMouseX - mBoard->mX,
+        App::widgetManager->mLastMouseY - mBoard->mY);
 }
 
 void CursorObject::Draw(Graphics* g, int x, int y)
@@ -274,8 +274,8 @@ CursorPreview::CursorPreview()
 //0x438DA0
 void CursorPreview::Update()
 {
-    Update(gLawnApp->mWidgetManager->mLastMouseX - mBoard->mX,
-        gLawnApp->mWidgetManager->mLastMouseY - mBoard->mY);
+    Update(App::widgetManager->mLastMouseX - mBoard->mX,
+        App::widgetManager->mLastMouseY - mBoard->mY);
 }
 
 void CursorPreview::Update(int x, int y)

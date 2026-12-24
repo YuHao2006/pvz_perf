@@ -175,14 +175,13 @@ void EditWidget::Draw(Graphics* g) // Already translated
 
 void EditWidget::UpdateCaretPos()
 {
-	SexyAppBase *anApp = mWidgetManager->mApp;
 
 	Point aPoint = GetAbsPos();
 
 	if (aPoint.mX<10) aPoint.mX = 10;
-	else if (aPoint.mX>anApp->mWidth-10) aPoint.mX = anApp->mWidth-10;
+	else if (aPoint.mX>App::width-10) aPoint.mX = App::width-10;
 	if (aPoint.mY<10) aPoint.mY = 10;
-	else if (aPoint.mY>anApp->mHeight-10) aPoint.mY = anApp->mHeight-10;
+	else if (aPoint.mY>App::height-10) aPoint.mY = App::height-10;
 
 	NativeTabletCaret::Position(aPoint.mX,aPoint.mY);
 }
@@ -193,13 +192,12 @@ void EditWidget::GotFocus()
 #if defined(__ANDROID__)
 	BeginAndroidTextInput(this);
 #endif
-	if (mWidgetManager && mWidgetManager->mApp->mTabletPC)
+	if (mWidgetManager && App::tabletPC)
 	{
-		SexyAppBase *anApp = mWidgetManager->mApp;
 
-		NativeTabletCaret::Begin(anApp->mHWnd);
+		NativeTabletCaret::Begin(App::window);
 		UpdateCaretPos();
-		NativeTabletCaret::Show(anApp->mHWnd);
+		NativeTabletCaret::Show(App::window);
 	}
 	
 	mShowingCursor = true;
@@ -214,9 +212,9 @@ void EditWidget::LostFocus()
 	EndAndroidTextInput(this);
 #endif
 
-	if (mWidgetManager && mWidgetManager->mApp->mTabletPC)
+	if (mWidgetManager && App::tabletPC)
 	{
-		NativeTabletCaret::End(mWidgetManager->mApp->mHWnd);
+		NativeTabletCaret::End(App::window);
 	}
 
 	mShowingCursor = false;	
@@ -232,7 +230,7 @@ void EditWidget::Update()
 
 	if (mHasFocus)
 	{
-		if (mWidgetManager->mApp->mTabletPC)
+		if (App::tabletPC)
 		{
 			UpdateCaretPos();
 		}
@@ -307,9 +305,9 @@ void EditWidget::ProcessKey(KeyCode theKey, SexyChar theChar)
 		if ((mHilitePos != -1) && (mHilitePos != mCursorPos))
 		{
 			if (mCursorPos < mHilitePos)
-				mWidgetManager->mApp->CopyToClipboard(SexyStringToString(GetDisplayString().substr(mCursorPos, mHilitePos)));
+				App::CopyToClipboard(SexyStringToString(GetDisplayString().substr(mCursorPos, mHilitePos)));
 			else
-				mWidgetManager->mApp->CopyToClipboard(SexyStringToString(GetDisplayString().substr(mHilitePos, mCursorPos)));
+				App::CopyToClipboard(SexyStringToString(GetDisplayString().substr(mHilitePos, mCursorPos)));
 		
 			if (theChar == 3)
 			{				
@@ -328,7 +326,7 @@ void EditWidget::ProcessKey(KeyCode theKey, SexyChar theChar)
 	{
 		// Paste selection
 		
-		SexyString aBaseString = StringToSexyString(mWidgetManager->mApp->GetClipboard());
+		SexyString aBaseString = StringToSexyString(App::GetClipboard());
 		
 		if (aBaseString.length() > 0)
 		{	
@@ -486,7 +484,7 @@ void EditWidget::ProcessKey(KeyCode theKey, SexyChar theChar)
 		SexyString aString = SexyString(1, theChar);
 		unsigned int uTheChar = (unsigned int)theChar;
 		unsigned int range = 127;
-		if (gSexyAppBase->mbAllowExtendedChars)
+		if (App::allowExtendedChars)
 		{
 			range = 255;
 		}
@@ -690,14 +688,14 @@ void EditWidget::MouseEnter()
 {
 	Widget::MouseEnter();
 
-	mWidgetManager->mApp->SetCursor(CURSOR_TEXT);
+	App::SetCursor(CURSOR_TEXT);
 }
 
 void EditWidget::MouseLeave()
 {	
 	Widget::MouseLeave();
 
-	mWidgetManager->mApp->SetCursor(CURSOR_POINTER);
+	App::SetCursor(CURSOR_POINTER);
 }
 
 void EditWidget::MarkDirty()

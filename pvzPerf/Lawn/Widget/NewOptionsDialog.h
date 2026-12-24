@@ -3,7 +3,6 @@
 #include "widget/SliderListener.h"
 #include "widget/CheckboxListener.h"
 
-class LawnApp;
 class LawnStoneButton;
 class NewLawnButton;
 namespace Sexy
@@ -28,7 +27,6 @@ protected:
 	};
 
 public:
-	LawnApp*				mApp;								//+0x158
 	Sexy::Slider*			mMusicVolumeSlider;					//+0x15C
 	Sexy::Slider*			mSfxVolumeSlider;					//+0x160
 	Sexy::Checkbox*			mFullscreenCheckbox;				//+0x164
@@ -40,7 +38,7 @@ public:
 	bool					mFromGameSelector;					//+0x17C
 
 public:
-	NewOptionsDialog(LawnApp* theApp, bool theFromGameSelector);
+	NewOptionsDialog(bool theFromGameSelector);
 	~NewOptionsDialog();
 
 	int						GetPreferredHeight(int theWidth);

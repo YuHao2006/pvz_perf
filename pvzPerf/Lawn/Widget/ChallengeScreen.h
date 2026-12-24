@@ -6,7 +6,6 @@ using namespace Sexy;
 
 #define NUM_CHALLENGE_MODES ((int)GameMode::NUM_GAME_MODES - 1)
 
-class LawnApp;
 class ToolTipWidget;
 class NewLawnButton;
 class ChallengeScreen : public Widget, public ButtonListener
@@ -28,7 +27,6 @@ public:
     NewLawnButton*              mBackButton;                                //+0x8C
     ButtonWidget*               mPageButton[MAX_CHALLANGE_PAGES];           //+0x90
     ButtonWidget*               mChallengeButtons[NUM_CHALLENGE_MODES];     //+0xA0
-    LawnApp*                    mApp;                                       //+0x1C0
     ToolTipWidget*              mToolTip;                                   //+0x1C4
     ChallengePage               mPageIndex;                                 //+0x1C8
     bool                        mCheatEnableChallenges;                     //+0x1CC
@@ -39,7 +37,7 @@ public:
     float                       mLockShakeY;                                //+0x1E0
 
 public:
-    ChallengeScreen(LawnApp* theApp, ChallengePage thePage);
+    ChallengeScreen(ChallengePage thePage);
     virtual ~ChallengeScreen();
     void                        SetUnlockChallengeIndex(ChallengePage thePage, bool theIsIZombie = false);
     int                         MoreTrophiesNeeded(int theChallengeIndex);

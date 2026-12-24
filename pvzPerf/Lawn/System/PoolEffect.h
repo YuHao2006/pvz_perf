@@ -12,12 +12,10 @@ namespace Sexy
 	class Graphics;
 };
 
-class LawnApp;
 class PoolEffect
 {
 public:
 	Sexy::Image*	mCausticImage = nullptr;
-	LawnApp*			mApp = nullptr;
 	long long mBirthTimeNs = 0;
     // Timestamp of the published visual sample. Draws reuse it while frozen;
     // gaps between owners/updates shift birth instead of advancing the phase.

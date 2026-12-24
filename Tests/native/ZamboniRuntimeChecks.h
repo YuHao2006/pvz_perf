@@ -55,7 +55,7 @@ inline auto State(const Zombie& zombie)
         std::uint64_t(zombie.mVelocityX.bound), std::uint64_t(zombie.mMindControlled)};
 }
 
-inline void Check(LawnApp& app, Board& board)
+inline void Check(Board& board)
 {
     const auto oldMode = Lawn::gameMode;
     const auto oldDelta = Sexy::gUpdateIntervalNs;
@@ -68,7 +68,6 @@ inline void Check(LawnApp& app, Board& board)
     const auto animationId = Effects::ReanimationGetID(animation);
     struct Restore
     {
-        LawnApp& app;
         Board& board;
         GameMode mode;
         unsigned long long delta;
@@ -86,7 +85,7 @@ inline void Check(LawnApp& app, Board& board)
             std::copy(iceTimer.begin(), iceTimer.end(), board.mIceTimer);
             Effects::RemoveReanimation(animation);
         }
-    } restore{app, board, oldMode, oldDelta, oldTicks, oldTime, oldIceX, oldIceTimer, animationId};
+    } restore{ board, oldMode, oldDelta, oldTicks, oldTime, oldIceX, oldIceTimer, animationId};
     Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     const auto initialize = [&](Zombie& zombie, float x, bool backwards, bool flat)
     {

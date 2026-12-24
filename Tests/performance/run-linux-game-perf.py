@@ -66,17 +66,16 @@ class Reader:
         if not mappings:
             raise RuntimeError('Cannot find the game ELF mapping')
         symbols = subprocess.check_output(['nm', '-C', '--defined-only', str(executable)], text=True)
-        symbol = next((int(s.split()[0], 16) for s in symbols.splitlines()
-                       if len(s.split()) == 3 and s.split()[2] == 'gLawnApp'), None)
-        if symbol is None:
-            raise RuntimeError('The executable must retain its gLawnApp symbol')
-        self.app_pointer = min(mappings) + symbol
-        self.lawn_fields = {}
-        for field, name in (('mGameMode', 'Lawn::gameMode'), ('mGameScene', 'Lawn::gameScene'),
-                            ('mBoard', 'UI::board')):
-            if field not in layout:
-                row = next(line for line in symbols.splitlines() if line.endswith(' ' + name))
-                self.lawn_fields[field] = min(mappings) + int(row.split()[0], 16)
+        names = layout.get('globals') or {
+            'mGameMode': 'Lawn::gameMode', 'mGameScene': 'Lawn::gameScene', 'mBoard': 'UI::board'}
+        required = ('mDrawCount', 'mUpdateCount', 'mGameScene', 'mGameMode', 'mHasFocus', 'mBoard')
+        offsets = {parts[2]: int(parts[0], 16) for line in symbols.splitlines()
+                   if len(parts := line.split(maxsplit=2)) == 3}
+        base = min(mappings)
+        self.app_pointer = None if 'globals' in layout else base + offsets['gLawnApp']
+        self.lawn_fields = {key: base + offsets[names[key]] for key in required if key not in layout}
+        if self.app_pointer is None:
+            self.lawn_fields['sessionOpen'] = base + offsets[names['sessionOpen']]
 
     def read(self, address, fmt):
         size = struct.calcsize(fmt)
@@ -89,20 +88,30 @@ class Reader:
         return struct.unpack(fmt, buffer.raw)[0]
 
     def snapshot(self):
-        app = self.read(self.app_pointer, '<Q')
-        if not app:
-            raise RuntimeError('Game application is not initialized')
-        result = {name: self.read(app + self.layout[name] if name in self.layout else self.lawn_fields[name], '<I')
+        if self.app_pointer is None:
+            if not self.read(self.lawn_fields['sessionOpen'], '<?'):
+                raise RuntimeError('Game session is not active')
+            app = None
+        else:
+            app = self.read(self.app_pointer, '<Q')
+            if not app:
+                raise RuntimeError('Game application is not initialized')
+
+        def address(field):
+            return app + self.layout[field] if field in self.layout else self.lawn_fields[field]
+
+        result = {name: self.read(address(name), '<I')
                   for name in ('mDrawCount', 'mUpdateCount', 'mGameScene', 'mGameMode')}
-        result['focused'] = self.read(app + self.layout['mHasFocus'], '<?')
-        result['board'] = self.read(app + self.layout['mBoard'] if 'mBoard' in self.layout else self.lawn_fields['mBoard'], '<Q')
+        result['focused'] = self.read(address('mHasFocus'), '<?')
+        result['board'] = self.read(address('mBoard'), '<Q')
         if result['mGameScene'] > 7 or result['mGameMode'] > 72:
             raise RuntimeError('Game state contradicts the prepared memory layout')
         result['paused'], result['counter'], result['wave'] = True, None, None
         if result['board']:
             for field in ('paused', 'counter', 'wave'):
                 result[field] = self.read(result['board'] + self.layout['board'][field],
-                                          '<?' if field == 'paused' else '<I')
+                                          '<?' if field == 'paused' else '<Q' if field == 'counter' and
+                                          self.layout.get('boardCounterBytes', 4) == 8 else '<I')
         return result
 
 

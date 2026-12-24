@@ -71,7 +71,6 @@ constexpr int MAX_GRAVE_STONES = MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y;
 #define MAX_POOL_GRID_SIZE 10
 #define PROGRESS_METER_COUNTER 150
 
-class LawnApp;
 class CursorObject;
 class CursorPreview;
 class GameButton;
@@ -158,8 +157,8 @@ namespace BoardState
     extern std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> pickupDrawSlots;
 
     enum class ReleaseMode { Switch, Shutdown };
-    void Initialize(LawnApp& app);
-    void Release(LawnApp& app, ReleaseMode mode);
+    void Initialize();
+    void Release(ReleaseMode mode);
 }
 
 class Board : public Widget, public ButtonListener
@@ -314,7 +313,6 @@ public:
     // Fractional HUD motion only. Saves retain the whole meter width.
     static constexpr unsigned kMeterUnitsPerStep = 200'000'000;
     unsigned mProgressMeterRemainder = 0;
-	LawnApp*						mApp;													//+0x8C
 
     // For slots from this board's pool or its live indexes. Stored references still use IDs.
     bool IsZombieDeadAt(unsigned slot) const noexcept
@@ -454,13 +452,12 @@ public:
 	// native padding and transient timer crossing state never enter a save.
 
 private:
-    friend void BoardState::Initialize(LawnApp& app);
-    Board();
-    void InitializeLevel(LawnApp& app);
+    struct Uninitialized {};
+    explicit Board(Uninitialized);
     void ReleaseLevelState();
 
 public:
-    explicit Board(LawnApp* theApp);
+    Board();
     ~Board() override;
 
 	void							DisposeBoard();

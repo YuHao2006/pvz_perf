@@ -60,7 +60,6 @@ GameButton::GameButton(int theId)
 
 
 
-	mApp = (LawnApp*)gSexyAppBase;
 	mId = theId;
 	mLabelJustify = 0;
 	mFont = nullptr;
@@ -267,9 +266,9 @@ void GameButton::DrawAtlas(Graphics* g, const Sexy::TextureSource& texture, cons
 //0x448130
 bool GameButton::IsMouseOver()
 {
-    if (!mApp->mWidgetManager->mMouseHoverEnabled) return false;
-    return HitTest(mApp->mWidgetManager->mLastMouseX,
-        mApp->mWidgetManager->mLastMouseY);
+    if (!App::widgetManager->mMouseHoverEnabled) return false;
+    return HitTest(App::widgetManager->mLastMouseX,
+        App::widgetManager->mLastMouseY);
 }
 
 bool GameButton::HitTest(int x, int y, Widget* eventOwner)
@@ -279,9 +278,9 @@ bool GameButton::HitTest(int x, int y, Widget* eventOwner)
 
 	// Input can arrive before Update. Hit-test this event without changing any
 	// mouse position or advancing the button's highlight animation.
-	WidgetManager* aManager = mApp->mWidgetManager;
+	WidgetManager* aManager = App::widgetManager;
 	const bool aFocusMatches = aManager->mFocusWidget && aManager->mFocusWidget == mParentWidget;
-	if (!aFocusMatches && mApp->GetDialogCount() > 0)
+	if (!aFocusMatches && App::GetDialogCount() > 0)
 		return false;
 
     if (eventOwner != mParentWidget)
@@ -298,12 +297,12 @@ bool GameButton::HitTest(int x, int y, Widget* eventOwner)
 // GOTY @Patoke: 0x44AF50
 void GameButton::Update()
 {
-	WidgetManager* aManager = mApp->mWidgetManager;
+	WidgetManager* aManager = App::widgetManager;
 	const Point origin = mParentWidget ? mParentWidget->GetAbsPos() : Point(0, 0);
 	const int aMouseX = aManager->mLastMouseX - origin.mX;
 	const int aMouseY = aManager->mLastMouseY - origin.mY;
 
-	if ((aManager->mFocusWidget && aManager->mFocusWidget == mParentWidget) || mApp->GetDialogCount() <= 0)
+	if ((aManager->mFocusWidget && aManager->mFocusWidget == mParentWidget) || App::GetDialogCount() <= 0)
 	{
 		mIsOver = aManager->mMouseHoverEnabled && Rect(mX, mY, mWidth, mHeight).Contains(aMouseX, aMouseY);
 		mIsDown = aManager->mDownButtons & 5;
@@ -330,7 +329,7 @@ void GameButton::Update()
     const double rate = !mIsDown && !mIsOver && mOverAlpha > 0 && mOverAlphaSpeed > 0
         ? -mOverAlphaSpeed : mIsOver && mOverAlphaFadeInSpeed > 0 && mOverAlpha < 1
         ? mOverAlphaFadeInSpeed : 0;
-    const auto nowNs = gSexyAppBase ? gSexyAppBase->mApplicationTimeNs : 0;
+    const auto nowNs = App::sessionOpen ? App::applicationTimeNs : 0;
     if (rate != mOverAlphaRate)
     {
         mOverAlphaOrigin = mOverAlpha;

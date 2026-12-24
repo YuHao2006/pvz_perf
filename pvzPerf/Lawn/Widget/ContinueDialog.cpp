@@ -13,8 +13,7 @@
 //0x4330D0
 // GOTY @Patoke: 0x435E40
 // @Patoke: these dialogs don't have localizations
-ContinueDialog::ContinueDialog(LawnApp* theApp) : LawnDialog(
-	theApp, 
+ContinueDialog::ContinueDialog() : LawnDialog(
 	Dialogs::DIALOG_CONTINUE, 
 	true, 
 	("CONTINUE GAME?"), 
@@ -126,17 +125,17 @@ void ContinueDialog::ButtonDepress(int theId)
         if (UI::board->mNextSurvivalStageCounter.Remaining(UI::board->mEndSequenceTimeNs) != Sexy::TicksToNs(1))
         {
             std::string aFileName = GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId);
-            mApp->EraseFile(aFileName);
+            App::EraseFile(aFileName);
         }
 
         RestartLoopingSounds();
-        mApp->KillDialog(mId);
+        UI::KillDialog(mId);
     }
     else if (theId == ContinueDialog::ContinueDialog_NewGame)
     {
         if (Lawn::IsAdventureMode())
         {
-            LawnDialog* aDialog = (LawnDialog*)mApp->DoDialog(
+            LawnDialog* aDialog = (LawnDialog*)UI::DoDialog(
                 Dialogs::DIALOG_RESTARTCONFIRM, 
                 true, 
                 ("Restart Level?"), 
@@ -149,7 +148,7 @@ void ContinueDialog::ButtonDepress(int theId)
         }
         else
         {
-            LawnDialog* aDialog = (LawnDialog*)mApp->DoDialog(
+            LawnDialog* aDialog = (LawnDialog*)UI::DoDialog(
                 Dialogs::DIALOG_RESTARTCONFIRM, 
                 true, 
                 ("New Game?"), 
@@ -163,29 +162,29 @@ void ContinueDialog::ButtonDepress(int theId)
     }
     else
     {
-        mApp->KillDialog(mId);
+        UI::KillDialog(mId);
         // Record an explicit cancellation. This is not what protects the save:
         // like 1073, TryLoadGame succeeds once this dialog is shown, and normal
         // interruption files are consumed by Continue, not by KillBoard.
         Lawn::boardResult = BoardResult::BOARDRESULT_QUIT;
         if (Lawn::IsAdventureMode())
         {
-            mApp->ShowGameSelector();
+            UI::ShowGameSelector();
         }
         else if (Lawn::IsSurvivalMode())
         {
-            mApp->KillBoard();
-            mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
+            Lawn::KillBoard();
+            UI::ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
         }
         else if (Lawn::IsPuzzleMode())
         {
-            mApp->KillBoard();
-            mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE);
+            Lawn::KillBoard();
+            UI::ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_PUZZLE);
         }
         else
         {
-            mApp->KillBoard();
-            mApp->ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
+            Lawn::KillBoard();
+            UI::ShowChallengeScreen(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
         }
     }
 }

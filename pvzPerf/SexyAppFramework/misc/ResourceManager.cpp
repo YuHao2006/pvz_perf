@@ -64,7 +64,7 @@ public:
 };
 }
 
-ResourceManager::ResourceManager(SexyAppBase* app):mApp(app) {}
+ResourceManager::ResourceManager() = default;
 ResourceManager::~ResourceManager() { DeleteResources(); }
 bool ResourceManager::Fail(ResourceError error)
 {
@@ -159,7 +159,7 @@ bool ResourceManager::ParseNumericResourcesFile(const std::string& filename)
     mError={};
     if (mResGroupPresent.any()) return Fail(ResourceFailure::ManifestHeader);
     Buffer buffer;
-    if (!mApp->ReadBufferFromFile(filename,&buffer,true)) return Fail(ResourceFailure::ManifestMissing);
+    if (!App::ReadBufferFromFile(filename,&buffer,true)) return Fail(ResourceFailure::ManifestMissing);
     NumericResourceReader input(buffer.GetDataPtr(),std::size_t(buffer.GetDataLen()));
     const auto magic=input.U32(),version=input.U32(),images=input.U32(),groups=input.U32();
     const auto records=input.U32(),bindings=input.U32(),checksum=input.U32(),payloadBytes=input.U32();
@@ -317,14 +317,14 @@ bool ResourceManager::LoadImage(ImageRes& metadata,Image*& target,SharedImageRef
     try
     {
         ImageLib::ScopedAlphaComposeColor automatic(metadata.mAlphaColor);
-        auto image=mApp->GetPreparedSharedImage(metadata.mPath,metadata.mVariant,nullptr,
+        auto image=App::GetPreparedSharedImage(metadata.mPath,metadata.mVariant,nullptr,
             [&](Image* decoded) {
                 ImageLib::ScopedAlphaComposeColor explicitAlpha(0xFFFFFF);
                 if ((!metadata.mAlphaImage.empty() && !LoadAlphaImage(&metadata,decoded)) ||
                     (!metadata.mAlphaGridImage.empty() && !LoadAlphaGridImage(&metadata,decoded)))
                     throw ResourceManagerException(mError);
                 // Compute lookup tables have a fixed sample grid at every resolution.
-                const int scale = mApp->mResolution.height / 600;
+                const int scale = App::resolution.height / 600;
                 if (scale > 1 && &target != &IMAGE_POOL_CAUSTIC_EFFECT)
                     decoded->SetPixelScale(scale);
                 decoded->CommitBits();
@@ -350,7 +350,7 @@ bool ResourceManager::LoadFont(FontRes& metadata,_Font*& target)
         if (!metadata.mReference->mFont) return Fail(ResourceFailure::FontReferenceMissing,metadata.mRecord);
         font=metadata.mReference->mFont->Duplicate();
     }
-    else font=new ImageFont(mApp,metadata.mPath);
+    else font=new ImageFont(metadata.mPath);
     if (!font) return Fail(ResourceFailure::FontMissing,metadata.mRecord);
     try
     {
@@ -377,16 +377,16 @@ bool ResourceManager::LoadFont(FontRes& metadata,_Font*& target)
 bool ResourceManager::LoadSound(SoundRes& metadata,int& target)
 {
     if (target>=0 || metadata.mFromProgram || metadata.mUnavailable) return true;
-    const int sound=mApp->mSoundManager->GetFreeSoundId();
+    const int sound=App::soundManager->GetFreeSoundId();
     if (sound<0) return Fail(ResourceFailure::SoundSlotsExhausted,metadata.mRecord);
-    if (!mApp->mSoundManager->LoadSound(sound,metadata.mPath))
+    if (!App::soundManager->LoadSound(sound,metadata.mPath))
     {
-        mApp->mSoundManager->ReleaseSound(sound);
+        App::soundManager->ReleaseSound(sound);
         return Fail(ResourceFailure::SoundMissing,metadata.mRecord);
     }
     target=sound; // Publish ownership before optional setup so group rollback releases it.
-    if (metadata.mVolume>=0) mApp->mSoundManager->SetBaseVolume(sound,metadata.mVolume);
-    if (metadata.mPanning) mApp->mSoundManager->SetBasePan(sound,metadata.mPanning);
+    if (metadata.mVolume>=0) App::soundManager->SetBaseVolume(sound,metadata.mVolume);
+    if (metadata.mPanning) App::soundManager->SetBasePan(sound,metadata.mPanning);
     return true;
 }
 void ResourceManager::ReleaseImage(Image*& target,SharedImageRef& owner)
@@ -398,7 +398,7 @@ void ResourceManager::ReleaseFont(_Font*& target) { delete std::exchange(target,
 void ResourceManager::ReleaseSound(int& target)
 {
     const int sound=std::exchange(target,-1);
-    if (sound>=0 && mApp->mSoundManager) mApp->mSoundManager->ReleaseSound(sound);
+    if (sound>=0 && App::soundManager) App::soundManager->ReleaseSound(sound);
 }
 int ResourceManager::GetNumResources(ResourceGroupId group,ResType type)
 {

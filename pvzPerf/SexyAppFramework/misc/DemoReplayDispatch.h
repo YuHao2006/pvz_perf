@@ -3,11 +3,11 @@
 #include <stdexcept>
 
 namespace Sexy::DemoTools {
-[[noreturn]] inline void ReplayError(const SexyAppBase& app, const std::string& why) {
-    throw std::runtime_error("Demo replay error: tick=" + std::to_string(app.mUpdateCount) +
-        " due=" + std::to_string(app.mLastDemoUpdateCnt) +
-        " command=" + std::to_string(app.mDemoCmdNum) +
-        " bit=" + std::to_string(app.mDemoBuffer.mReadBitPos) + ": " + why);
+[[noreturn]] inline void ReplayError(const std::string& why) {
+    throw std::runtime_error("Demo replay error: tick=" + std::to_string(App::updateCount) +
+        " due=" + std::to_string(App::lastDemoUpdateCnt) +
+        " command=" + std::to_string(App::demoCmdNum) +
+        " bit=" + std::to_string(App::demoBuffer.mReadBitPos) + ": " + why);
 }
 inline bool IsCallsiteCommand(int command) {
     switch (command) {
@@ -19,43 +19,42 @@ inline bool IsCallsiteCommand(int command) {
     default: return false;
     }
 }
-inline bool HasPendingCallsite(const SexyAppBase& app) {
-    return !app.mDemoNeedsCommand && !app.mDemoIsShortCmd &&
-        IsCallsiteCommand(app.mDemoCmdNum) && app.mUpdateCount == app.mLastDemoUpdateCnt;
+inline bool HasPendingCallsite() {
+    return !App::demoNeedsCommand && !App::demoIsShortCmd &&
+        IsCallsiteCommand(App::demoCmdNum) && App::updateCount == App::lastDemoUpdateCnt;
 }
 
 // Read-only lookahead: no Buffer underflow zero-filling, payload copies or input
 // side effects. Respect the declared bit length as well as its backing storage.
 class ReplayBits {
-    const SexyAppBase& app;
 public:
     int pos;
-    explicit ReplayBits(const SexyAppBase& value) : app(value), pos(value.mDemoBuffer.mReadBitPos) {}
+    ReplayBits() : pos(App::demoBuffer.mReadBitPos) {}
     std::uint64_t Remaining() const {
-        const auto& data=app.mDemoBuffer;
+        const auto& data=App::demoBuffer;
         if (pos < 0 || data.mDataBitSize < pos ||
             static_cast<std::uint64_t>(data.mDataBitSize) > data.mData.size()*8ULL)
-            ReplayError(app,"invalid bit cursor");
+            ReplayError("invalid bit cursor");
         return static_cast<std::uint64_t>(data.mDataBitSize-pos);
     }
     void Skip(std::uint64_t bits) {
-        if (bits > Remaining()) ReplayError(app,"truncated command payload");
+        if (bits > Remaining()) ReplayError("truncated command payload");
         pos += static_cast<int>(bits);
     }
     std::uint32_t Read(unsigned count) {
-        if (count>32 || count>Remaining()) ReplayError(app,"truncated command header or payload");
+        if (count>32 || count>Remaining()) ReplayError("truncated command header or payload");
         std::uint32_t value=0;
         for (unsigned i=0;i<count;++i,++pos)
-            value |= static_cast<std::uint32_t>((app.mDemoBuffer.mData[pos/8]>>(pos%8))&1u)<<i;
+            value |= static_cast<std::uint32_t>((App::demoBuffer.mData[pos/8]>>(pos%8))&1u)<<i;
         return value;
     }
     void String() {
         const auto length=Read(16);
-        if (length>0x7fff) ReplayError(app,"negative string length");
+        if (length>0x7fff) ReplayError("negative string length");
         Skip(length*8ULL);
     }
 };
-inline void ValidatePayload(const SexyAppBase& app, int command, bool shortCommand, ReplayBits bits) {
+inline void ValidatePayload(int command, bool shortCommand, ReplayBits bits) {
     if (shortCommand) {bits.Skip(command==0?12:4);return;}
     switch(command) {
     case DEMO_MOUSE_POSITION: bits.Skip(24);break;
@@ -79,11 +78,11 @@ inline void ValidatePayload(const SexyAppBase& app, int command, bool shortComma
     case DEMO_REGISTRY_GETSUBKEYS:
         if (bits.Read(1)) {
             const auto count=bits.Read(32);
-            if (count>bits.Remaining()/16) ReplayError(app,"invalid subkey count");
+            if (count>bits.Remaining()/16) ReplayError("invalid subkey count");
             for(std::uint32_t i=0;i<count;++i) bits.String();
         }
         break;
-    default: ReplayError(app,"unknown command " + std::to_string(command));
+    default: ReplayError("unknown command " + std::to_string(command));
     }
 }
 } // namespace Sexy::DemoTools

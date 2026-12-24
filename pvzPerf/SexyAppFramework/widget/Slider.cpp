@@ -85,7 +85,7 @@ void Slider::MouseDown(int x, int y, int theClickCount)
 
 		if ((x >= aThumbX) && (x < aThumbX + mThumbImage->mWidth))
 		{
-			mWidgetManager->mApp->SetCursor(CURSOR_DRAGGING);
+			App::SetCursor(CURSOR_DRAGGING);
 			mDragging = true;
 			mRelX = x - aThumbX;
 		}
@@ -102,7 +102,7 @@ void Slider::MouseDown(int x, int y, int theClickCount)
 
 		if ((y >= aThumbY) && (y < aThumbY + mThumbImage->mHeight))
 		{
-			mWidgetManager->mApp->SetCursor(CURSOR_DRAGGING);
+			App::SetCursor(CURSOR_DRAGGING);
 			mDragging = true;
 			mRelY = y - aThumbY;
 		}
@@ -122,18 +122,18 @@ void Slider::MouseMove(int x, int y)
 		int aThumbX = (int) (mVal * (mWidth - mThumbImage->mWidth));
 
 		if ((x >= aThumbX) && (x < aThumbX + mThumbImage->mWidth))
-			mWidgetManager->mApp->SetCursor(CURSOR_DRAGGING);
+			App::SetCursor(CURSOR_DRAGGING);
 		else
-			mWidgetManager->mApp->SetCursor(CURSOR_POINTER);
+			App::SetCursor(CURSOR_POINTER);
 	}
 	else
 	{
 		int aThumbY = (int) (mVal * (mHeight - mThumbImage->mHeight));
 
 		if ((y >= aThumbY) && (y < aThumbY + mThumbImage->mHeight))
-			mWidgetManager->mApp->SetCursor(CURSOR_DRAGGING);
+			App::SetCursor(CURSOR_DRAGGING);
 		else
-			mWidgetManager->mApp->SetCursor(CURSOR_POINTER);
+			App::SetCursor(CURSOR_POINTER);
 	}
 }
 
@@ -165,7 +165,7 @@ void Slider::MouseUp(int x, int y)
 {
 	(void)x;(void)y;
 	mDragging = false;
-	mWidgetManager->mApp->SetCursor(CURSOR_POINTER);
+	App::SetCursor(CURSOR_POINTER);
 	mListener->SliderVal(mId, mVal);
 }
 
@@ -177,5 +177,5 @@ void Slider::TouchCanceled(const TouchEvent&)
 void Slider::MouseLeave()
 {
 	if (!mDragging)
-		mWidgetManager->mApp->SetCursor(CURSOR_POINTER);
+		App::SetCursor(CURSOR_POINTER);
 }

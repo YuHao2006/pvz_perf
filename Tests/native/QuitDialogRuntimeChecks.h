@@ -11,9 +11,9 @@
 // LoadingImages and CommonUI atlas. No save, profile or native close is requested.
 // The Quit dialog measures wrapped text without a draw destination. Measurement
 // must share line breaking without entering the glyph draw path.
-inline void CheckQuitDialogRuntime(LawnApp& app, Sexy::Graphics& target)
+inline void CheckQuitDialogRuntime(Sexy::Graphics& target)
 {
-    if (app.GetDialog(Dialogs::DIALOG_QUIT))
+    if (App::GetDialog(Dialogs::DIALOG_QUIT))
         throw std::runtime_error("Quit regression requires no existing Quit dialog");
 
     Sexy::Graphics measure;
@@ -23,8 +23,8 @@ inline void CheckQuitDialogRuntime(LawnApp& app, Sexy::Graphics& target)
     if (height <= 0)
         throw std::runtime_error("Destination-free font measurement returned no height");
 
-    app.ConfirmQuit();
-    auto* dialog = static_cast<LawnDialog*>(app.GetDialog(Dialogs::DIALOG_QUIT));
+    UI::ConfirmQuit();
+    auto* dialog = static_cast<LawnDialog*>(App::GetDialog(Dialogs::DIALOG_QUIT));
     if (!dialog || !dialog->mYesButton || !dialog->mNoButton)
         throw std::runtime_error("ConfirmQuit did not create both real dialog buttons");
     try
@@ -35,8 +35,8 @@ inline void CheckQuitDialogRuntime(LawnApp& app, Sexy::Graphics& target)
     }
     catch (...)
     {
-        app.KillDialog(Dialogs::DIALOG_QUIT);
+        UI::KillDialog(Dialogs::DIALOG_QUIT);
         throw;
     }
-    app.KillDialog(Dialogs::DIALOG_QUIT);
+    UI::KillDialog(Dialogs::DIALOG_QUIT);
 }

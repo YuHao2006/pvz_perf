@@ -23,7 +23,6 @@ constexpr const int STORM_FLASH_TIME = 150;
 
 using namespace Sexy;
 
-class LawnApp;
 class Board;
 class Plant;
 class Zombie;
@@ -56,7 +55,6 @@ class Challenge
 public:
 	using MouseDownFn = int (*)(Challenge&, int, int, int, HitResult&);
 
-	LawnApp*				mApp;                                               //+0x0
 	Board*					mBoard;                                             //+0x4
 	// Independent update phases can stop during dialogs, intros or repicks.
 	std::int64_t mStateTimeNs = 0;

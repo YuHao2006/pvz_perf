@@ -131,8 +131,8 @@ void NativeWindow::PumpEvents() {
         // Apply JS observations only at the normal native event boundary, never
         // re-enter C++ while Asyncify has suspended an update/draw. Retain all
         // wall-time backlog and already simulated time across cadence changes.
-        if (gSexyAppBase && gSexyAppBase->mAutoDetectFrameRate)
-            gSexyAppBase->mFrameTiming = FrameTiming::FromDisplayRefreshRate(pendingRefreshRate);
+        if (App::sessionOpen && App::autoDetectFrameRate)
+            App::frameTiming = FrameTiming::FromDisplayRefreshRate(pendingRefreshRate);
         pendingRefreshRate = 0;
     }
     SDL_Event input;

@@ -1,4 +1,5 @@
 #include "SexyAppBase.h"
+#include "LawnApp.h"
 #include "graphics/DDInterface.h"
 #include "graphics/Image.h"
 #include "graphics/RenderInterface.h"
@@ -23,8 +24,8 @@
 
 using namespace Sexy;
 
-void SexyAppBase::RequestNativeClose() {
-    SendMessageW(mHWnd, WM_CLOSE, 0, 0);
+void App::RequestNativeClose() {
+    SendMessageW(App::window, WM_CLOSE, 0, 0);
 }
 
 namespace {
@@ -76,12 +77,12 @@ RECT ClientRect(HWND window) {
     if(!GetClientRect(window,&rect)) WindowFailure("GetClientRect");
     return rect;
 }
-int MinimumClientWidth(const SexyAppBase& app) {
-    return app.mLandscapeUI ? Sexy::GameViewport::LandscapeMinimumWidth : 800;
+int MinimumClientWidth() {
+    return App::landscapeUI ? Sexy::GameViewport::LandscapeMinimumWidth : 800;
 }
-Point LogicalMouse(SexyAppBase& app,double x,double y) {
+Point LogicalMouse(double x,double y) {
     int sx=0,sy=0;
-    app.MapWindowMouse(x,y,sx,sy);
+    App::MapWindowMouse(x,y,sx,sy);
     return Point(sx,sy);
 }
 void SetStyle(HWND window,int index,LONG_PTR style) {
@@ -95,65 +96,65 @@ GameViewport nativeStartupViewport;
 
 }
 
-void SexyAppBase::MapWindowMouse(double x,double y,int& sx,int& sy) const {
-    const auto client=ClientRect(mHWnd);
+void App::MapWindowMouse(double x,double y,int& sx,int& sy) {
+    const auto client=ClientRect(App::window);
     const int width=client.right,height=client.bottom;
     if(width<=0 || height<=0) {sx=sy=-1;return;}
-    const auto rect=mDDInterface->mRenderInterface->mRenderer->PresentRect(width,height);
+    const auto rect=App::ddInterface->mRenderInterface->mRenderer->PresentRect(width,height);
     const auto point=WindowPointToScene(x,y,width,height,width,height,rect,
-        mScreenBounds.mWidth,mScreenBounds.mHeight);
-    sx=point.x+mScreenBounds.mX;sy=point.y+mScreenBounds.mY;
+        App::screenBounds.mWidth,App::screenBounds.mHeight);
+    sx=point.x+App::screenBounds.mX;sy=point.y+App::screenBounds.mY;
 }
 
-void SexyAppBase::MakeWindow() {
-    if(mHWnd || mGpuContext) throw std::logic_error("Game window already exists");
-    if constexpr (!NativeWindowsWindowApi::HdrOutput) mScaleHDREnabled=false;
-    mTitle="pvz_perf";
+void App::MakeWindow() {
+    if(App::window || App::gpuContext) throw std::logic_error("Game window already exists");
+    if constexpr (!NativeWindowsWindowApi::HdrOutput) App::scaleHDREnabled=false;
+    App::title="pvz_perf";
     const DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|
         WS_THICKFRAME|WS_MAXIMIZEBOX;
     const DWORD exStyle=WS_EX_APPWINDOW;
-    const POINT preferred{mPreferredX < 0 ? 0 : mPreferredX,
-        mPreferredY < 0 ? 0 : mPreferredY};
+    const POINT preferred{App::preferredX < 0 ? 0 : App::preferredX,
+        App::preferredY < 0 ? 0 : App::preferredY};
     const auto monitor = MonitorFromPoint(preferred, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO monitorInfo{sizeof(monitorInfo)};
     if(!monitor || !GetMonitorInfoW(monitor,&monitorInfo)) WindowFailure("GetMonitorInfo(startup)");
     const auto& display = monitorInfo.rcMonitor;
     nativeStartupViewport = GameViewport::Fit(display.right-display.left,display.bottom-display.top);
-    const bool savedSize = mWindowClientWidth > 0 && mWindowClientHeight > 0;
-    if (savedSize || mResolution.height > 600) {
-        const int requestedWidth = savedSize ? mWindowClientWidth : 1920;
-        const int requestedHeight = savedSize ? mWindowClientHeight : 1200;
+    const bool savedSize = App::windowClientWidth > 0 && App::windowClientHeight > 0;
+    if (savedSize || App::resolution.height > 600) {
+        const int requestedWidth = savedSize ? App::windowClientWidth : 1920;
+        const int requestedHeight = savedSize ? App::windowClientHeight : 1200;
         const auto& work = monitorInfo.rcWork;
         RECT border{};
         if (!NativeWindowsWindowApi::AdjustClientRect(border, style, exStyle, nullptr))
             WindowFailure("AdjustClientRect");
         const int maxWidth = work.right - work.left - (border.right - border.left);
         const int maxHeight = work.bottom - work.top - (border.bottom - border.top);
-        nativeStartupViewport.width = std::clamp(requestedWidth, MinimumClientWidth(*this),
-                                                 std::max(MinimumClientWidth(*this), maxWidth));
+        nativeStartupViewport.width = std::clamp(requestedWidth, MinimumClientWidth(),
+                                                 std::max(MinimumClientWidth(), maxWidth));
         nativeStartupViewport.height = std::clamp(requestedHeight, 600, std::max(600, maxHeight));
     }
-    nativeStartupViewport.width = std::max(nativeStartupViewport.width, MinimumClientWidth(*this));
+    nativeStartupViewport.width = std::max(nativeStartupViewport.width, MinimumClientWidth());
     RECT bounds{0,0,nativeStartupViewport.width,nativeStartupViewport.height};
     if(!NativeWindowsWindowApi::AdjustClientRect(bounds,style,exStyle,nullptr))
         WindowFailure("AdjustClientRect");
-    mHWnd=CreateWindowExA(exStyle,MainWindowClass,mTitle.c_str(),style,
-        mPreferredX<0?CW_USEDEFAULT:mPreferredX,mPreferredY<0?CW_USEDEFAULT:mPreferredY,
-        bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,gHInstance,this);
-    if(!mHWnd) WindowFailure("CreateWindowEx");
+    App::window=CreateWindowExA(exStyle,MainWindowClass,App::title.c_str(),style,
+        App::preferredX<0?CW_USEDEFAULT:App::preferredX,App::preferredY<0?CW_USEDEFAULT:App::preferredY,
+        bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,gHInstance,nullptr);
+    if(!App::window) WindowFailure("CreateWindowEx");
 #if defined(PVZ_GPU_D3D9)
-    mScaleHDREnabled=false;
-    mGpuContext=std::make_unique<GpuContext>(mHWnd,false,false);
+    App::scaleHDREnabled=false;
+    App::gpuContext=std::make_unique<GpuContext>(App::window,false,false);
 #elif defined(PVZ_GPU_OPENGL)
-    mScaleHDREnabled=false;
-    mGpuContext=std::make_unique<GpuContext>(mHWnd,
+    App::scaleHDREnabled=false;
+    App::gpuContext=std::make_unique<GpuContext>(App::window,
         getenv("PVZ_OPENGL_VALIDATION")!=nullptr,false);
 #elif defined(PVZ_GPU_D3D12)
-    mGpuContext=std::make_unique<GpuContext>(mHWnd,
-        getenv("PVZ_VULKAN_VALIDATION")!=nullptr,mScaleHDREnabled);
+    App::gpuContext=std::make_unique<GpuContext>(App::window,
+        getenv("PVZ_VULKAN_VALIDATION")!=nullptr,App::scaleHDREnabled);
 #else
     VulkanInitConfig init{};
-    init.resolution = mResolution;
+    init.resolution = App::resolution;
     init.appInfo.pApplicationName="pvz_perf";
     init.enableValidation=getenv("PVZ_VULKAN_VALIDATION")!=nullptr;
     // 不再要求 shaderFloat64：字体内核已是纯整数实现，fp64 是 NVIDIA 有而
@@ -168,35 +169,35 @@ void SexyAppBase::MakeWindow() {
         .presentMode=VK_PRESENT_MODE_MAILBOX_KHR,
         .clipped=VK_TRUE
     };
-    if(mScaleHDREnabled) {
+    if(App::scaleHDREnabled) {
         init.extraExtensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
         swapchain.imageFormat=VK_FORMAT_R16G16B16A16_SFLOAT;
         swapchain.imageColorSpace=VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT;
     }
-    mGpuContext=std::make_unique<GpuContext>(init,mHWnd,swapchain);
-    WriteVulkanDeviceReport(*mGpuContext);
-    mScaleHDREnabled = mScaleHDREnabled &&
-        mGpuContext->swapchainColorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT;
+    App::gpuContext=std::make_unique<GpuContext>(init,App::window,swapchain);
+    WriteVulkanDeviceReport(*App::gpuContext);
+    App::scaleHDREnabled = App::scaleHDREnabled &&
+        App::gpuContext->swapchainColorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT;
 #endif
-    ResolveHDRAutoParams();
-    mUseExternalHWND=false;mExternalHWND=nullptr;mIsPhysWindowed=true;
-    mDDInterface=new DDInterface(this);
-    if(InitDDInterface()!=DDInterface::RESULT_OK)
+    App::ResolveHDRAutoParams();
+    App::useExternalHWND=false;App::externalHWND=nullptr;App::isPhysWindowed=true;
+    App::ddInterface=new DDInterface();
+    if(App::InitDDInterface()!=DDInterface::RESULT_OK)
         throw std::runtime_error("Native Vulkan display initialization failed");
-    mWidgetManager->mImage=mDDInterface->mScreenImage;
-    mWidgetManager->MarkAllDirty();
-    mActive=GetFocus()==mHWnd;
-    mPhysMinimized=mMinimized=false;
-    mNativeWindowReady=true;
+    App::widgetManager->mImage=App::ddInterface->mScreenImage;
+    App::widgetManager->MarkAllDirty();
+    App::active=GetFocus()==App::window;
+    App::physMinimized=App::minimized=false;
+    App::nativeWindowReady=true;
 #if _WIN32_WINNT < 0x0602
-    if (!RegisterTouchWindow(mHWnd, 0)) WindowFailure("RegisterTouchWindow");
+    if (!RegisterTouchWindow(App::window, 0)) WindowFailure("RegisterTouchWindow");
 #endif
-    RehupFocus();
-    EnforceCursor();
+    App::RehupFocus();
+    App::EnforceCursor();
 }
 
-void SexyAppBase::RegisterWindowClasses() {
-    mIsWideWindow=sizeof(SexyChar)==sizeof(wchar_t);
+void App::RegisterWindowClasses() {
+    App::isWideWindow=sizeof(SexyChar)==sizeof(wchar_t);
     WNDCLASSA windowClass{};
     windowClass.style=CS_DBLCLKS;
 #if defined(PVZ_GPU_OPENGL)
@@ -204,19 +205,18 @@ void SexyAppBase::RegisterWindowClasses() {
 #endif
     windowClass.hIcon=LoadIconA(gHInstance,"IDI_MAIN_ICON");
     windowClass.hInstance=gHInstance;
-    windowClass.lpfnWndProc=WindowProc;
+    windowClass.lpfnWndProc=App::WindowProc;
     windowClass.lpszClassName=MainWindowClass;
     if(!RegisterClassA(&windowClass)) WindowFailure("RegisterClass(pvz_perf)");
     windowClass.style=0;windowClass.hIcon=nullptr;
     windowClass.lpszClassName=HiddenWindowClass;
     if(!RegisterClassA(&windowClass)) WindowFailure("RegisterClass(pvz_perf_hidden)");
-    mInvisHWnd=CreateWindowExA(0,HiddenWindowClass,mTitle.c_str(),0,0,0,0,0,
+    App::hiddenWindow=CreateWindowExA(0,HiddenWindowClass,App::title.c_str(),0,0,0,0,0,
         nullptr,nullptr,gHInstance,nullptr);
-    if(!mInvisHWnd) WindowFailure("CreateWindowEx(pvz_perf_hidden)");
-    SetStyle(mInvisHWnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
+    if(!App::hiddenWindow) WindowFailure("CreateWindowEx(pvz_perf_hidden)");
 }
 
-void SexyAppBase::PumpWindowEvents() {
+void App::PumpWindowEvents() {
     MSG message{};
     // The first peek also services the window during loading and idle periods.
     // Leave time for game updates even if input arrives continuously.
@@ -225,46 +225,46 @@ void SexyAppBase::PumpWindowEvents() {
     for (int count = 0; count < maxMessagesPerPump; ++count) {
         if (!PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) break;
         if(message.message==WM_QUIT) {
-            Shutdown();
+            Lawn::Shutdown();
             break;
         }
-        if(message.hwnd==mHWnd &&
+        if(message.hwnd==App::window &&
             (message.message==WM_MOUSEMOVE || message.message==WM_MOUSELEAVE)) {
             if (message.message == WM_MOUSEMOVE && !TouchPromotedMouse()) {
-                mNativeMouseMotionPending = true;
+                App::nativeMouseMotionPending = true;
             }
             if (message.message == WM_MOUSEMOVE && !HIWORD(GetQueueStatus(nonMotion))) break;
             continue;
         }
         TranslateMessage(&message);
         DispatchMessageW(&message);
-        if(mWindowMessageError)
-            std::rethrow_exception(std::exchange(mWindowMessageError,{}));
+        if(App::windowMessageError)
+            std::rethrow_exception(std::exchange(App::windowMessageError,{}));
     }
-    if(mWindowMessageError)
-        std::rethrow_exception(std::exchange(mWindowMessageError,{}));
-    if(mShutdown || !mNativeWindowReady) return;
-    if(mNativeTopologyPending) {
-        UpdateMonitorState();
+    if(App::windowMessageError)
+        std::rethrow_exception(std::exchange(App::windowMessageError,{}));
+    if(App::shuttingDown || !App::nativeWindowReady) return;
+    if(App::nativeTopologyPending) {
+        App::UpdateMonitorState();
     }
     {
-        UpdateHdrDisplay();
+        App::UpdateHdrDisplay();
     }
-    if(mNativeResizePending && !mPhysMinimized && !mSwitchingScreenMode) {
-        UpdateWindowGeometry();
+    if(App::nativeResizePending && !App::physMinimized && !App::switchingScreenMode) {
+        App::UpdateWindowGeometry();
     }
 }
 
-HMONITOR SexyAppBase::TargetMonitor() const {
-    const auto monitor=MonitorFromWindow(mHWnd,MONITOR_DEFAULTTONEAREST);
+HMONITOR App::TargetMonitor() {
+    const auto monitor=MonitorFromWindow(App::window,MONITOR_DEFAULTTONEAREST);
     if(!monitor) WindowFailure("MonitorFromWindow");
     return monitor;
 }
 
-DEVMODEW SexyAppBase::TargetVideoMode() const {
+DEVMODEW App::TargetVideoMode() {
     MONITORINFOEXW info{};
     info.cbSize=sizeof(info);
-    if(!GetMonitorInfoW(TargetMonitor(),&info)) WindowFailure("GetMonitorInfo");
+    if(!GetMonitorInfoW(App::TargetMonitor(),&info)) WindowFailure("GetMonitorInfo");
     DEVMODEW mode{};
     mode.dmSize=sizeof(mode);
     if(!EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode))
@@ -272,256 +272,280 @@ DEVMODEW SexyAppBase::TargetVideoMode() const {
     return mode;
 }
 
-void SexyAppBase::ResizeWindowClient(int width,int height) {
+void App::ResizeWindowClient(int width,int height) {
     if(width<=0 || height<=0) throw std::invalid_argument("Invalid window client size");
-    if(mNativeFullscreen) throw std::logic_error("Cannot resize a fullscreen client as a window");
-    if (!mNativeWindowShown) {
+    if(App::nativeFullscreen) throw std::logic_error("Cannot resize a fullscreen client as a window");
+    if (!App::nativeWindowShown) {
         width = nativeStartupViewport.width;
         height = nativeStartupViewport.height;
     }
-    width = std::max(width, MinimumClientWidth(*this));
+    width = std::max(width, MinimumClientWidth());
     height = std::max(height, 600);
     RECT rect{0,0,width,height};
-    const auto style=DWORD(GetWindowLongPtrW(mHWnd,GWL_STYLE));
-    const auto exStyle=DWORD(GetWindowLongPtrW(mHWnd,GWL_EXSTYLE));
-    if(!NativeWindowsWindowApi::AdjustClientRect(rect,style,exStyle,mHWnd))
+    const auto style=DWORD(GetWindowLongPtrW(App::window,GWL_STYLE));
+    const auto exStyle=DWORD(GetWindowLongPtrW(App::window,GWL_EXSTYLE));
+    if(!NativeWindowsWindowApi::AdjustClientRect(rect,style,exStyle,App::window))
         WindowFailure("AdjustClientRect");
-    if(!SetWindowPos(mHWnd,nullptr,0,0,rect.right-rect.left,rect.bottom-rect.top,
+    if(!SetWindowPos(App::window,nullptr,0,0,rect.right-rect.left,rect.bottom-rect.top,
         SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE)) WindowFailure("SetWindowPos");
-    mNativeResizePending=true;
+    App::nativeResizePending=true;
 }
 
-void SexyAppBase::SetWindowFullscreen(bool fullscreen) {
-    if(fullscreen==mNativeFullscreen) return;
-    const auto currentStyle=GetWindowLongPtrW(mHWnd,GWL_STYLE);
+void App::SetWindowFullscreen(bool fullscreen) {
+    if(fullscreen==App::nativeFullscreen) return;
+    const auto currentStyle=GetWindowLongPtrW(App::window,GWL_STYLE);
     const auto visibility=currentStyle&WS_VISIBLE;
     if(fullscreen) {
         MONITORINFO info{sizeof(info)};
-        if(!GetMonitorInfoW(TargetMonitor(),&info)) WindowFailure("GetMonitorInfo");
-        if(!GetWindowRect(mHWnd,&mNativeSavedWindowRect)) WindowFailure("GetWindowRect");
-        mNativeSavedWindowStyle=currentStyle;
-        mNativeSavedWindowExStyle=GetWindowLongPtrW(mHWnd,GWL_EXSTYLE);
-        SetStyle(mHWnd,GWL_STYLE,WS_POPUP|WS_CLIPSIBLINGS|WS_CLIPCHILDREN|visibility);
-        SetStyle(mHWnd,GWL_EXSTYLE,WS_EX_APPWINDOW);
+        if(!GetMonitorInfoW(App::TargetMonitor(),&info)) WindowFailure("GetMonitorInfo");
+        if(!GetWindowRect(App::window,&App::nativeSavedWindowRect)) WindowFailure("GetWindowRect");
+        App::nativeSavedWindowStyle=currentStyle;
+        App::nativeSavedWindowExStyle=GetWindowLongPtrW(App::window,GWL_EXSTYLE);
+        SetStyle(App::window,GWL_STYLE,WS_POPUP|WS_CLIPSIBLINGS|WS_CLIPCHILDREN|visibility);
+        SetStyle(App::window,GWL_EXSTYLE,WS_EX_APPWINDOW);
         const auto& rect=info.rcMonitor;
-        if(!SetWindowPos(mHWnd,HWND_TOP,rect.left,rect.top,rect.right-rect.left,
+        if(!SetWindowPos(App::window,HWND_TOP,rect.left,rect.top,rect.right-rect.left,
             rect.bottom-rect.top,SWP_FRAMECHANGED|SWP_NOACTIVATE)) WindowFailure("SetWindowPos");
     }else{
-        SetStyle(mHWnd,GWL_STYLE,(mNativeSavedWindowStyle&~LONG_PTR(WS_VISIBLE))|visibility);
-        SetStyle(mHWnd,GWL_EXSTYLE,mNativeSavedWindowExStyle);
-        const auto& rect=mNativeSavedWindowRect;
-        if(!SetWindowPos(mHWnd,nullptr,rect.left,rect.top,rect.right-rect.left,
+        SetStyle(App::window,GWL_STYLE,(App::nativeSavedWindowStyle&~LONG_PTR(WS_VISIBLE))|visibility);
+        SetStyle(App::window,GWL_EXSTYLE,App::nativeSavedWindowExStyle);
+        const auto& rect=App::nativeSavedWindowRect;
+        if(!SetWindowPos(App::window,nullptr,rect.left,rect.top,rect.right-rect.left,
             rect.bottom-rect.top,SWP_FRAMECHANGED|SWP_NOZORDER|SWP_NOACTIVATE))
             WindowFailure("SetWindowPos");
     }
-    mNativeFullscreen=fullscreen;
-    mNativeResizePending=true;
-    mHdrTargetPending=true;
+    App::nativeFullscreen=fullscreen;
+    App::nativeResizePending=true;
+    App::hdrTargetPending=true;
 }
 
-void SexyAppBase::UpdateHdrDisplay() {
+template<class State>
+static void UpdateWindowsHdr(State& state)
+{
+    if constexpr (BuildConfig::Windows == BuildConfig::WindowsApi::Win10) {
+        if (!state.observer || App::shuttingDown || App::physMinimized) return;
+        if (App::hdrTargetPending || App::hdrTopologyGeneration != App::nativeMonitorGeneration) {
+            state.observer->Rebind(App::TargetMonitor(), App::hdrTopologyGeneration != App::nativeMonitorGeneration);
+            App::hdrTopologyGeneration = App::nativeMonitorGeneration;
+            App::hdrTargetPending = false;
+        }
+        if (App::hdrDisplayRevision == state.observer->Revision()) return;
+        const auto snapshot = state.observer->Snapshot();
+        const auto params = snapshot.display.Params(App::scaleHDRStrength);
+        auto& render = *App::ddInterface->mRenderInterface;
+        render.Flush();
+        render.mRenderer->SetHdrParams(params);
+        App::scaleHDRPaperWhite = params.paperWhiteNits;
+        App::scaleHDRMaxNits = params.peakNits;
+        App::scaleHDRReinhardPaperNits = params.reinhardPaperNits;
+        App::hdrDisplayRevision = snapshot.revision;
+        App::widgetManager->MarkAllDirty();
+    }
+}
+
+void App::UpdateHdrDisplay() {
     if constexpr (NativeWindowsWindowApi::HdrOutput) {
-        UpdateWindowsHdr(mNativeHdrState,*this,[this] { return TargetMonitor(); });
+        UpdateWindowsHdr(App::nativeHdrState);
     }
 }
 
 
 
-void SexyAppBase::UpdateMonitorState() {
-    if(mSwitchingScreenMode) return;
-    mSwitchingScreenMode=true;
-    struct Reset {bool& flag;~Reset(){flag=false;}} reset{mSwitchingScreenMode};
-    auto& render=*mDDInterface->mRenderInterface;
+void App::UpdateMonitorState() {
+    if(App::switchingScreenMode) return;
+    App::switchingScreenMode=true;
+    struct Reset {bool& flag;~Reset(){flag=false;}} reset{App::switchingScreenMode};
+    auto& render=*App::ddInterface->mRenderInterface;
     render.Flush();
-    if(mNativeFullscreen) {
+    if(App::nativeFullscreen) {
         MONITORINFO info{sizeof(info)};
-        if(!GetMonitorInfoW(TargetMonitor(),&info)) WindowFailure("GetMonitorInfo");
+        if(!GetMonitorInfoW(App::TargetMonitor(),&info)) WindowFailure("GetMonitorInfo");
         const auto& rect=info.rcMonitor;
-        if(!SetWindowPos(mHWnd,nullptr,rect.left,rect.top,rect.right-rect.left,
+        if(!SetWindowPos(App::window,nullptr,rect.left,rect.top,rect.right-rect.left,
             rect.bottom-rect.top,SWP_NOZORDER|SWP_NOACTIVATE)) WindowFailure("SetWindowPos");
     }
-    UpdateWindowGeometry();
-    mNativeTopologyPending=false;
-    mWidgetManager->MarkAllDirty();
-    ClearUpdateBacklog(false);
+    App::UpdateWindowGeometry();
+    App::nativeTopologyPending=false;
+    App::widgetManager->MarkAllDirty();
+    App::ClearUpdateBacklog(false);
 }
 
-void SexyAppBase::UpdateWindowGeometry() {
-    mNativeResizePending=true;
-    auto& render=*mDDInterface->mRenderInterface;
+void App::UpdateWindowGeometry() {
+    App::nativeResizePending=true;
+    auto& render=*App::ddInterface->mRenderInterface;
     if(render.mSceneBegun) render.Flush();
-    const int prepared=mDDInterface->PrepareScreenMode(mHWnd,mIsWindowed);
+    const int prepared=App::ddInterface->PrepareScreenMode(App::window,App::isWindowed);
     if(prepared==DDInterface::RESULT_DEFERRED) return;
     if(prepared!=DDInterface::RESULT_OK)
         throw NativeDisplayError(NativeDisplayOperation::PrepareScreenMode,prepared);
-    const int resized=mDDInterface->ResizePreparedPresent();
+    const int resized=App::ddInterface->ResizePreparedPresent();
     if(resized==DDInterface::RESULT_DEFERRED) return;
     if(resized!=DDInterface::RESULT_OK)
         throw NativeDisplayError(NativeDisplayOperation::ResizePreparedPresent,resized);
-    if (!mNativeFullscreen && !IsZoomed(mHWnd) && !IsIconic(mHWnd)) {
-        const auto client = ClientRect(mHWnd);
-        mWindowClientWidth = client.right;
-        mWindowClientHeight = client.bottom;
+    if (!App::nativeFullscreen && !IsZoomed(App::window) && !IsIconic(App::window)) {
+        const auto client = ClientRect(App::window);
+        App::windowClientWidth = client.right;
+        App::windowClientHeight = client.bottom;
     }
-    mNativeResizePending=false;
-    mWidgetManager->Resize(mScreenBounds,mDDInterface->mVisibleGameRect);
-    mWidgetManager->MarkAllDirty();
+    App::nativeResizePending=false;
+    App::widgetManager->Resize(App::screenBounds,App::ddInterface->mVisibleGameRect);
+    App::widgetManager->MarkAllDirty();
 }
 
-void SexyAppBase::SwitchScreenMode(bool windowed,bool force) {
-    if(mSwitchingScreenMode) return;
-    if(mForceWindowed) windowed=true;
-    else if(mForceFullscreen) windowed=false;
-    if(mIsWindowed==windowed && !force) return;
-    mSwitchingScreenMode=true;
-    struct Reset {bool& flag;~Reset(){flag=false;}} reset{mSwitchingScreenMode};
-    ReleaseCursorClip();
-    mWidgetManager->CancelMouseDownState();ClearKeysDown();
-    auto& render=*mDDInterface->mRenderInterface;
+void App::ApplyScreenMode(bool windowed,bool force) {
+    if(App::switchingScreenMode) return;
+    if(App::forceWindowed) windowed=true;
+    else if(App::forceFullscreen) windowed=false;
+    if(App::isWindowed==windowed && !force) return;
+    App::switchingScreenMode=true;
+    struct Reset {bool& flag;~Reset(){flag=false;}} reset{App::switchingScreenMode};
+    App::ReleaseCursorClip();
+    App::widgetManager->CancelMouseDownState();App::ClearKeysDown();
+    auto& render=*App::ddInterface->mRenderInterface;
     render.Flush();
-    SetWindowFullscreen(!windowed);
-    mIsWindowed=windowed;mIsPhysWindowed=true;
-    UpdateWindowGeometry();
-    UpdateHdrDisplay();
+    App::SetWindowFullscreen(!windowed);
+    App::isWindowed=windowed;App::isPhysWindowed=true;
+    App::UpdateWindowGeometry();
+    App::UpdateHdrDisplay();
     render.PresentRetainedFrame();
-    ClearUpdateBacklog(false);
+    App::ClearUpdateBacklog(false);
 }
 
-POINT SexyAppBase::ReadNativeMousePosition() {
+POINT App::ReadNativeMousePosition() {
     POINT position{};
     if(!GetCursorPos(&position)) WindowFailure("GetCursorPos");
-    if(!ScreenToClient(mHWnd,&position)) WindowFailure("ScreenToClient");
+    if(!ScreenToClient(App::window,&position)) WindowFailure("ScreenToClient");
     return position;
 }
-void SexyAppBase::SampleNativeMousePosition() {
-    if(mPlayingDemoBuffer || !mActive || mPhysMinimized || mSwitchingScreenMode) return;
-    if(!mNativeWindowShown) return;
-    if (mNativeTouchOwnsCursor && !mNativeMouseMotionPending) return;
-    const auto position = ReadNativeMousePosition();
-    mNativeMouseMotionPending = false;
-    if(mRecordingDemoBuffer && !mShutdown) {
-        const int dx=position.x-mLastDemoMouseX,dy=position.y-mLastDemoMouseY;
+void App::SampleNativeMousePosition() {
+    if(App::playingDemoBuffer || !App::active || App::physMinimized || App::switchingScreenMode) return;
+    if(!App::nativeWindowShown) return;
+    if (App::nativeTouchOwnsCursor && !App::nativeMouseMotionPending) return;
+    const auto position = App::ReadNativeMousePosition();
+    App::nativeMouseMotionPending = false;
+    if(App::recordingDemoBuffer && !App::shuttingDown) {
+        const int dx=position.x-App::lastDemoMouseX,dy=position.y-App::lastDemoMouseY;
         if(std::abs(dx)<32 && std::abs(dy)<32) {
             if(dx || dy) {
-                WriteDemoTimingBlock();
-                mDemoBuffer.WriteNumBits(1,1);
-                mDemoBuffer.WriteNumBits(0,1);
-                mDemoBuffer.WriteNumBits(dx,6);
-                mDemoBuffer.WriteNumBits(dy,6);
+                App::WriteDemoTimingBlock();
+                App::demoBuffer.WriteNumBits(1,1);
+                App::demoBuffer.WriteNumBits(0,1);
+                App::demoBuffer.WriteNumBits(dx,6);
+                App::demoBuffer.WriteNumBits(dy,6);
             }
         } else {
-            WriteDemoTimingBlock();
-            mDemoBuffer.WriteNumBits(0,1);
-            mDemoBuffer.WriteNumBits(DEMO_MOUSE_POSITION,5);
-            mDemoBuffer.WriteNumBits(position.x,12);
-            mDemoBuffer.WriteNumBits(position.y,12);
+            App::WriteDemoTimingBlock();
+            App::demoBuffer.WriteNumBits(0,1);
+            App::demoBuffer.WriteNumBits(DEMO_MOUSE_POSITION,5);
+            App::demoBuffer.WriteNumBits(position.x,12);
+            App::demoBuffer.WriteNumBits(position.y,12);
         }
-        mLastDemoMouseX=position.x;mLastDemoMouseY=position.y;
+        App::lastDemoMouseX=position.x;App::lastDemoMouseY=position.y;
     }
     {
-        NativeMouseMove(position.x,position.y);
+        App::NativeMouseMove(position.x,position.y);
     }
     // Client WM_SETCURSOR is suppressed; the heartbeat owns native application.
-    if(mNativeWindowShown && (mMouseIn || GetCapture()==mHWnd)) {
-        ::SetCursor(mNativeAppliedCursor);
+    if(App::nativeWindowShown && (App::mouseIn || GetCapture()==App::window)) {
+        ::SetCursor(App::nativeAppliedCursor);
     }
 }
-void SexyAppBase::NativeMouseMove(double x,double y) {
-    if(mSwitchingScreenMode) return;
-    mNativeTouchOwnsCursor = false;
-    if(mNativeResizePending && !mPhysMinimized) UpdateWindowGeometry();
-    const auto pos=LogicalMouse(*this,x,y);
-    const auto client=ClientRect(mHWnd);
+void App::NativeMouseMove(double x,double y) {
+    if(App::switchingScreenMode) return;
+    App::nativeTouchOwnsCursor = false;
+    if(App::nativeResizePending && !App::physMinimized) App::UpdateWindowGeometry();
+    const auto pos=LogicalMouse(x,y);
+    const auto client=ClientRect(App::window);
     const bool inside=x>=0 && y>=0 && x<client.right && y<client.bottom &&
-        mScreenBounds.Contains(pos.mX,pos.mY);
-    const bool moved=pos.mX!=mWidgetManager->mLastMouseX ||
-        pos.mY!=mWidgetManager->mLastMouseY || inside!=mMouseIn;
-    mMouseIn=inside;
-    mDDInterface->mNextCursorX = pos.mX;
-    mDDInterface->mNextCursorY = pos.mY;
-    mDDInterface->mCursorX = pos.mX;
-    mDDInterface->mCursorY = pos.mY;
-    if(inside || mWidgetManager->mDownButtons) mWidgetManager->MouseMove(pos.mX,pos.mY);
-    else {mWidgetManager->mLastMouseX=pos.mX;mWidgetManager->mLastMouseY=pos.mY;}
-    if(!inside) mWidgetManager->MouseExit(pos.mX,pos.mY);
-    EnforceCursor();
-    if(moved) mLastUserInputTick=SexyGetTickCount();
+        App::screenBounds.Contains(pos.mX,pos.mY);
+    const bool moved=pos.mX!=App::widgetManager->mLastMouseX ||
+        pos.mY!=App::widgetManager->mLastMouseY || inside!=App::mouseIn;
+    App::mouseIn=inside;
+    App::ddInterface->mNextCursorX = pos.mX;
+    App::ddInterface->mNextCursorY = pos.mY;
+    App::ddInterface->mCursorX = pos.mX;
+    App::ddInterface->mCursorY = pos.mY;
+    if(inside || App::widgetManager->mDownButtons) App::widgetManager->MouseMove(pos.mX,pos.mY);
+    else {App::widgetManager->mLastMouseX=pos.mX;App::widgetManager->mLastMouseY=pos.mY;}
+    if(!inside) App::widgetManager->MouseExit(pos.mX,pos.mY);
+    App::EnforceCursor();
+    if(moved) App::lastUserInputTick=SexyGetTickCount();
 }
-void SexyAppBase::QueueNativeTouch(unsigned int id, unsigned int flags, double x, double y) {
-    if (!mNativeWindowReady || mSwitchingScreenMode) return;
-    mNativeTouchOwnsCursor = true;
-    const auto point = LogicalMouse(*this, x, y);
-    if ((flags & TOUCHEVENTF_DOWN) && !mScreenBounds.Contains(point.mX, point.mY)) return;
+void App::QueueNativeTouch(unsigned int id, unsigned int flags, double x, double y) {
+    if (!App::nativeWindowReady || App::switchingScreenMode) return;
+    App::nativeTouchOwnsCursor = true;
+    const auto point = LogicalMouse( x, y);
+    if ((flags & TOUCHEVENTF_DOWN) && !App::screenBounds.Contains(point.mX, point.mY)) return;
     MSG message{};
-    message.hwnd = mHWnd;
+    message.hwnd = App::window;
     message.message = NativeTouchMessage;
     message.wParam = WPARAM(id) | (WPARAM(flags) << 32);
     message.lParam = LPARAM(static_cast<unsigned int>(point.mX)) |
         LPARAM(static_cast<unsigned long long>(static_cast<unsigned int>(point.mY)) << 32);
-    mDeferredMessages.push_back(message);
-    mNativeTouchOwnsCursor = true;
+    App::deferredMessages.push_back(message);
+    App::nativeTouchOwnsCursor = true;
 }
-void SexyAppBase::NativeMouseLeave() {
-    mMouseIn=false;
-    mWidgetManager->MouseExit(mWidgetManager->mLastMouseX,mWidgetManager->mLastMouseY);
-    EnforceCursor();
+void App::NativeMouseLeave() {
+    App::mouseIn=false;
+    App::widgetManager->MouseExit(App::widgetManager->mLastMouseX,App::widgetManager->mLastMouseY);
+    App::EnforceCursor();
 }
-void SexyAppBase::NativeMouseButton(int button,bool pressed,double x,double y,double time) {
+void App::NativeMouseButton(int button,bool pressed,double x,double y,double time) {
     if(button<0 || button>2) throw std::invalid_argument("Unknown mouse button");
-    if(mSwitchingScreenMode) return;
+    if(App::switchingScreenMode) return;
     const unsigned mask=button==0?1u:button==1?2u:4u;
-    if(!pressed && !((mWidgetManager->mActualDownButtons|mWidgetManager->mDownButtons)&mask)) return;
-    NativeMouseMove(x,y);
-    if(!mMouseIn) {
+    if(!pressed && !((App::widgetManager->mActualDownButtons|App::widgetManager->mDownButtons)&mask)) return;
+    App::NativeMouseMove(x,y);
+    if(!App::mouseIn) {
         if(!pressed) {
-            const auto pos=LogicalMouse(*this,x,y);
-            mWidgetManager->MouseUp(std::clamp(pos.mX,0,mWidth-1),
-                std::clamp(pos.mY,0,mHeight-1),button==1?-1:button==2?3:1);
-            mWidgetManager->CancelMouseDownState();
-            if(GetCapture()==mHWnd) ReleaseCapture();
+            const auto pos=LogicalMouse(x,y);
+            App::widgetManager->MouseUp(std::clamp(pos.mX,0,App::width-1),
+                std::clamp(pos.mY,0,App::height-1),button==1?-1:button==2?3:1);
+            App::widgetManager->CancelMouseDownState();
+            if(GetCapture()==App::window) ReleaseCapture();
         }
         return;
     }
-    const auto pos=LogicalMouse(*this,x,y);
+    const auto pos=LogicalMouse(x,y);
     int count=button==1?-1:button==2?3:1;
     if(pressed) {
-        if(button!=2 && time>=mNativeLastClickTime[button] &&
-            time-mNativeLastClickTime[button]<=GetDoubleClickTime()/1000.0 &&
-            std::abs(x-mNativeLastClickX[button])<=GetSystemMetrics(SM_CXDOUBLECLK)/2.0 &&
-            std::abs(y-mNativeLastClickY[button])<=GetSystemMetrics(SM_CYDOUBLECLK)/2.0) {
-            count*=2;mNativeLastClickTime[button]=-1000;
-        }else mNativeLastClickTime[button]=time;
-        mNativeLastClickX[button]=x;mNativeLastClickY[button]=y;
-        if(mNativeWindowShown) SetCapture(mHWnd);
-        mWidgetManager->MouseDown(pos.mX,pos.mY,count);
+        if(button!=2 && time>=App::nativeLastClickTime[button] &&
+            time-App::nativeLastClickTime[button]<=GetDoubleClickTime()/1000.0 &&
+            std::abs(x-App::nativeLastClickX[button])<=GetSystemMetrics(SM_CXDOUBLECLK)/2.0 &&
+            std::abs(y-App::nativeLastClickY[button])<=GetSystemMetrics(SM_CYDOUBLECLK)/2.0) {
+            count*=2;App::nativeLastClickTime[button]=-1000;
+        }else App::nativeLastClickTime[button]=time;
+        App::nativeLastClickX[button]=x;App::nativeLastClickY[button]=y;
+        if(App::nativeWindowShown) SetCapture(App::window);
+        App::widgetManager->MouseDown(pos.mX,pos.mY,count);
     }else{
-        mWidgetManager->MouseUp(pos.mX,pos.mY,count);
-        if(!mWidgetManager->mDownButtons && GetCapture()==mHWnd) ReleaseCapture();
+        App::widgetManager->MouseUp(pos.mX,pos.mY,count);
+        if(!App::widgetManager->mDownButtons && GetCapture()==App::window) ReleaseCapture();
     }
-    EnforceCursor();
+    App::EnforceCursor();
 }
-void SexyAppBase::NativeMouseWheel(int delta) {
-    mNativeWheelRemainder+=delta/double(WHEEL_DELTA);
-    const int steps=int(mNativeWheelRemainder);
-    mNativeWheelRemainder-=steps;
-    if(steps) mWidgetManager->MouseWheel(steps);
+void App::NativeMouseWheel(int delta) {
+    App::nativeWheelRemainder+=delta/double(WHEEL_DELTA);
+    const int steps=int(App::nativeWheelRemainder);
+    App::nativeWheelRemainder-=steps;
+    if(steps) App::widgetManager->MouseWheel(steps);
 }
-void SexyAppBase::NativeFocusChanged(bool focused) {
-    mActive=focused;
-    if(focused) mHdrTargetPending=true;
+void App::NativeFocusChanged(bool focused) {
+    App::active=focused;
+    if(focused) App::hdrTargetPending=true;
     else {
-        mWidgetManager->CancelTouches();
-        mWidgetManager->CancelMouseDownState();mNativeLastClickTime.fill(-1000);
-        ClearKeysDown();ReleaseCursorClip();NativeMouseLeave();
+        App::widgetManager->CancelTouches();
+        App::widgetManager->CancelMouseDownState();App::nativeLastClickTime.fill(-1000);
+        App::ClearKeysDown();App::ReleaseCursorClip();App::NativeMouseLeave();
     }
-    RehupFocus();
+    App::RehupFocus();
 }
 
-void SexyAppBase::EnforceCursor() { UpdateNativeCursorSelection(); }
-void SexyAppBase::UpdateNativeCursorSelection() {
-    if(!mHWnd) return;
-    const int cursor=(mSEHOccured || !mMouseIn)?CURSOR_POINTER:mCursorNum;
-    const bool overrideCursor=mMouseIn && !mSEHOccured && mOverrideCursor;
+void App::EnforceCursor() { App::UpdateNativeCursorSelection(); }
+void App::UpdateNativeCursorSelection() {
+    if(!App::window) return;
+    const int cursor=(App::sehOccurred || !App::mouseIn)?CURSOR_POINTER:App::cursorNum;
+    const bool overrideCursor=App::mouseIn && !App::sehOccurred && App::overrideCursor;
     const bool hidden=!overrideCursor && (cursor==CURSOR_NONE || cursor==CURSOR_CUSTOM);
     LPCWSTR resource=reinterpret_cast<LPCWSTR>(IDC_ARROW);
     int index=0;
@@ -538,27 +562,31 @@ void SexyAppBase::UpdateNativeCursorSelection() {
     case CURSOR_POINTER:case CURSOR_NONE:case CURSOR_CUSTOM:break;
     default:throw std::invalid_argument("Unknown game cursor");
     }
-    HCURSOR selected=mOverrideCursor;
+    HCURSOR selected=App::overrideCursor;
     if(!overrideCursor) {
-        if(!mNativeCursors[index]) {
-            mNativeCursors[index]=LoadCursorW(nullptr,resource);
-            if(!mNativeCursors[index]) WindowFailure("LoadCursor");
+        if(!App::nativeCursors[index]) {
+            App::nativeCursors[index]=LoadCursorW(nullptr,resource);
+            if(!App::nativeCursors[index]) WindowFailure("LoadCursor");
         }
-        selected=hidden?nullptr:mNativeCursors[index];
+        selected=hidden?nullptr:App::nativeCursors[index];
     }else index=-2;
-    mNativeAppliedCursor=selected;mNativeCursorIndex=index;mSysCursor=!hidden;
+    App::nativeAppliedCursor=selected;App::nativeCursorIndex=index;App::sysCursor=!hidden;
 }
 
-void SexyAppBase::DestroyGameWindow() {
-    mNativeWindowReady=false;mNativeWindowShown=false;
-    ResetWindowsHdr(mNativeHdrState);
-    mGpuContext.reset();
-    if(mHWnd) {
-        SetWindowLongPtrW(mHWnd,GWLP_USERDATA,0);
-        if(!DestroyWindow(mHWnd)) WindowFailure("DestroyWindow");
-        mHWnd=nullptr;
+void App::DestroyGameWindow() {
+    App::nativeWindowReady=false;App::nativeWindowShown=false;
+    ResetWindowsHdr(App::nativeHdrState);
+    App::gpuContext.reset();
+    if(App::window) {
+        if(!DestroyWindow(App::window)) WindowFailure("DestroyWindow");
+        App::window=nullptr;
     }
-    mNativeCursors.fill(nullptr);mNativeAppliedCursor=nullptr;
+    // Both handles are now gone, so a later session can register these classes again.
+    if (gHInstance) {
+        UnregisterClassA(MainWindowClass, gHInstance);
+        UnregisterClassA(HiddenWindowClass, gHInstance);
+    }
+    App::nativeCursors.fill(nullptr);App::nativeAppliedCursor=nullptr;
 }
 
 static INT_PTR CALLBACK MarkerListDialogProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -583,12 +611,12 @@ static INT_PTR CALLBACK MarkerListDialogProc(HWND hwnd, UINT msg, WPARAM wParam,
 			GetTextMetrics(hDCListBox, (LPTEXTMETRIC)&tm); 
 			GetClientRect(hwnd, &aRect);
 			MoveWindow(aListBox,10,10,aRect.right-aRect.left-20,aRect.bottom-aRect.top-20,FALSE);
-			for (SexyAppBase::DemoMarkerList::iterator anItr = gSexyAppBase->mDemoMarkerList.begin(); anItr != gSexyAppBase->mDemoMarkerList.end(); ++anItr)
+			for (App::DemoMarkerList::iterator anItr = App::demoMarkerList.begin(); anItr != App::demoMarkerList.end(); ++anItr)
 			{
-				if (anItr->second <= gSexyAppBase->mUpdateCount)
+				if (anItr->second <= App::updateCount)
 					continue;
 
-				const auto aTotalSeconds = FrameCounterMath::RemainingSeconds(gSexyAppBase->mDemoLength, anItr->second, gSexyAppBase->mFrameTime);
+				const auto aTotalSeconds = FrameCounterMath::RemainingSeconds(App::demoLength, anItr->second, App::frameTime);
 				const auto aSeconds = aTotalSeconds%60;
 				const auto aMinutes = (aTotalSeconds/60)%60;
 				const auto anHours = (aTotalSeconds/3600);
@@ -622,9 +650,9 @@ static INT_PTR CALLBACK MarkerListDialogProc(HWND hwnd, UINT msg, WPARAM wParam,
 					const auto aMarkerData = SendMessage(aListBox,LB_GETITEMDATA,anIndex,0);
 					if (aMarkerData == LB_ERR) return TRUE;
 					const auto anUpdateTime = static_cast<std::uint32_t>(aMarkerData);
-					if (anUpdateTime > gSexyAppBase->mUpdateCount)
+					if (anUpdateTime > App::updateCount)
 					{
-						gSexyAppBase->mFastForwardToUpdateNum = anUpdateTime;
+						App::fastForwardToUpdateNum = anUpdateTime;
 						EndDialog(hwnd,0);
 					}
 				}
@@ -644,8 +672,8 @@ static int ListDemoMarkers()
     const auto* dialog = DemoTools::BuildDialogTemplate(
         storage, DemoTools::DialogKind::Markers);
     const INT_PTR result = DialogBoxIndirect(
-        gHInstance, dialog, gSexyAppBase->mHWnd, MarkerListDialogProc);
-    gSexyAppBase->mLastTime = SexyGetTickCount();
+        gHInstance, dialog, App::window, MarkerListDialogProc);
+    App::lastTime = SexyGetTickCount();
     return static_cast<int>(result);
 }
 
@@ -659,7 +687,7 @@ static INT_PTR CALLBACK JumpToTimeDialogProc(HWND hwnd, UINT msg, WPARAM wParam,
 			HWND anEdit = GetDlgItem(hwnd,100);
 			SendMessage(anEdit, EM_SETLIMITTEXT, 499, 0);
 			HKEY aGameKey;
-			std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + gSexyAppBase->mRegKey);
+			std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + App::regKey);
 			if (RegOpenKeyExA(HKEY_CURRENT_USER, aKeyName.c_str(), 0, KEY_READ | KEY_WRITE, &aGameKey) == ERROR_SUCCESS)
 			{
 				char aBuf[1024];
@@ -691,7 +719,7 @@ static INT_PTR CALLBACK JumpToTimeDialogProc(HWND hwnd, UINT msg, WPARAM wParam,
 					GetWindowTextA(anEdit,aBuf,500);
 					std::optional<std::uint32_t> aTarget;
 					if (GetWindowTextLengthA(anEdit) < 500)
-						aTarget = DemoTools::ParseJumpTarget(aBuf, gSexyAppBase->mDemoLength, gSexyAppBase->mFrameTime);
+						aTarget = DemoTools::ParseJumpTarget(aBuf, App::demoLength, App::frameTime);
 					if (!aTarget) {
 						MessageBoxA(hwnd, "Enter non-negative whole-number time components separated by colons (for example 90 or 1:30). The value must fit in 64 bits.",
 							"Invalid demo time", MB_OK | MB_ICONWARNING);
@@ -699,14 +727,14 @@ static INT_PTR CALLBACK JumpToTimeDialogProc(HWND hwnd, UINT msg, WPARAM wParam,
 					}
 
 					HKEY aGameKey;
-					std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + gSexyAppBase->mRegKey);
+					std::string aKeyName = RemoveTrailingSlash("SOFTWARE\\" + App::regKey);
 					if (RegOpenKeyExA(HKEY_CURRENT_USER, aKeyName.c_str(), 0, KEY_READ | KEY_WRITE, &aGameKey) == ERROR_SUCCESS)
 					{
 						RegSetValueExA(aGameKey, "DemoJumpTime", 0, REG_SZ, (const BYTE*)aBuf, strlen(aBuf)+1);
 						RegCloseKey(aGameKey);
 					}
 
-					gSexyAppBase->mFastForwardToUpdateNum = *aTarget;
+					App::fastForwardToUpdateNum = *aTarget;
 
 
 				}
@@ -726,27 +754,27 @@ static int DemoJumpToTime()
     const auto* dialog = DemoTools::BuildDialogTemplate(
         storage, DemoTools::DialogKind::JumpTime);
     const INT_PTR result = DialogBoxIndirect(
-        gHInstance, dialog, gSexyAppBase->mHWnd, JumpToTimeDialogProc);
-    gSexyAppBase->mLastTime = SexyGetTickCount();
+        gHInstance, dialog, App::window, JumpToTimeDialogProc);
+    App::lastTime = SexyGetTickCount();
     return static_cast<int>(result);
 }
 
 static void ToggleDemoSoundVolume()
 {
-	if (gSexyAppBase->mMusicVolume == 0.0)
-		gSexyAppBase->SetMusicVolume(gSexyAppBase->mDemoMusicVolume);
+	if (App::musicVolume == 0.0)
+		App::SetMusicVolume(App::demoMusicVolume);
 	else
 	{
-		gSexyAppBase->mDemoMusicVolume = gSexyAppBase->mMusicVolume;
-		gSexyAppBase->SetMusicVolume(0.0);
+		App::demoMusicVolume = App::musicVolume;
+		App::SetMusicVolume(0.0);
 	}
 
-	if (gSexyAppBase->mSfxVolume == 0.0)
-		gSexyAppBase->SetSfxVolume(gSexyAppBase->mDemoSfxVolume);
+	if (App::sfxVolume == 0.0)
+		App::SetSfxVolume(App::demoSfxVolume);
 	else
 	{
-		gSexyAppBase->mDemoSfxVolume = gSexyAppBase->mSfxVolume;
-		gSexyAppBase->SetSfxVolume(0.0);
+		App::demoSfxVolume = App::sfxVolume;
+		App::SetSfxVolume(0.0);
 	}
 }
 
@@ -866,7 +894,7 @@ static bool ScreenSaverWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
 			return false;
 	}
 
-	if (gSexyAppBase!=NULL && gSexyAppBase->mHWnd!=hWnd) // wrong window
+	if (App::window!=hWnd) // wrong window
 		return false;
 
 	if (GetTickCount()-gPowerSaveTick < 1000) // powersave just went on so ignore certain messages that seem to come on certain os's at that time
@@ -882,18 +910,18 @@ static bool ScreenSaverWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
 		}
 	}
 
-	if (aPasswordFunc && gSexyAppBase!=NULL && gSexyAppBase->mInitialized) // need to verify password before closing
+	if (aPasswordFunc && App::sessionOpen && App::initialized) // need to verify password before closing
 	{
-		gSexyAppBase->mNoDefer = true;							// so the app doesn't draw over the password dialog
+		App::noDefer = true;							// so the app doesn't draw over the password dialog
 	    
 		gClosed = true; // prevent this function from doing anything while in the password dialog
 		BOOL aPasswordResult = aPasswordFunc(hWnd);
 		gClosed = false; // let this functino work again
 
-		if (gSexyAppBase!=NULL)
+		if (App::sessionOpen)
 		{
-			gSexyAppBase->mNoDefer = false;
-			gSexyAppBase->ClearUpdateBacklog();
+			App::noDefer = false;
+			App::ClearUpdateBacklog();
 		}
 
 		if (!aPasswordResult) // bad password
@@ -926,40 +954,31 @@ static bool ScreenSaverWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lP
 	return false;
 }
 
-LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+LRESULT CALLBACK App::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     if (uMsg >= WM_MOUSEFIRST && uMsg <= WM_MOUSELAST && TouchPromotedMouse()) return 0;
 	if (uMsg == WM_MOUSEMOVE || uMsg == WM_MOUSELEAVE)
 		return 0;
 	if (uMsg == WM_SETCURSOR && LOWORD(lParam) == HTCLIENT)
 		return TRUE;
-	if (gSexyAppBase!=NULL && gSexyAppBase->mIsScreenSaver)
+	if (App::sessionOpen && App::isScreenSaver)
 	{
 		LRESULT aResult;
 		if (ScreenSaverWindowProc(hWnd,uMsg,wParam,lParam,aResult))
 			return aResult;
 	}
 
-	SexyAppBase* aSexyApp = (SexyAppBase*)(intptr_t)GetWindowLongPtr(hWnd, GWLP_USERDATA);
-	if (uMsg == WM_NCCREATE)
-	{
-		const auto* creation = reinterpret_cast<const CREATESTRUCTA*>(lParam);
-		aSexyApp = static_cast<SexyAppBase*>(creation->lpCreateParams);
-		if (aSexyApp)
-			SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(aSexyApp));
-	}
-	// CreateWindow sends messages before MakeWindow has constructed the renderer.
-	if (!aSexyApp)
-	{
-		return DefWindowProc(hWnd, uMsg, wParam, lParam);
-	}
+    // Sizing can run synchronously before CreateWindowEx returns the handle.
+    const bool creatingMain = !App::window && uMsg == WM_GETMINMAXINFO;
+    if (!App::sessionOpen || (!creatingMain && hWnd != App::window && hWnd != App::hiddenWindow))
+        return DefWindowProc(hWnd, uMsg, wParam, lParam);
 
 	try
 	{
 	if (uMsg == WM_GETMINMAXINFO &&
-		!aSexyApp->mNativeFullscreen &&
+		!App::nativeFullscreen &&
 		(GetWindowLongPtrW(hWnd, GWL_STYLE) & WS_THICKFRAME) &&
-		(hWnd == aSexyApp->mHWnd || !aSexyApp->mHWnd))
+		(hWnd == App::window || !App::window))
 	{
 		RECT border{};
 		if (!NativeWindowsWindowApi::AdjustClientRect(border,
@@ -967,16 +986,16 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 			DWORD(GetWindowLongPtrW(hWnd, GWL_EXSTYLE)), hWnd))
 			WindowFailure("AdjustClientRect");
         auto& info = *reinterpret_cast<MINMAXINFO*>(lParam);
-        info.ptMinTrackSize = {MinimumClientWidth(*aSexyApp) + border.right - border.left,
+        info.ptMinTrackSize = {MinimumClientWidth() + border.right - border.left,
                                600 + border.bottom - border.top};
         return 0;
 	}
-	if (!aSexyApp->mNativeWindowReady)
+	if (!App::nativeWindowReady)
 		return DefWindowProc(hWnd, uMsg, wParam, lParam);
 
 #if _WIN32_WINNT >= 0x0602
     if (uMsg == WM_POINTERCAPTURECHANGED) {
-        aSexyApp->QueueNativeTouch(GET_POINTERID_WPARAM(wParam), TouchCancel, 0, 0);
+        App::QueueNativeTouch(GET_POINTERID_WPARAM(wParam), TouchCancel, 0, 0);
         return 0;
     }
     if (uMsg == WM_POINTERDOWN || uMsg == WM_POINTERUPDATE || uMsg == WM_POINTERUP) {
@@ -986,12 +1005,12 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
             POINTER_TOUCH_INFO points[32]{};
             unsigned int count = 32;
             if (!GetPointerFrameTouchInfo(id, &count, points)) {
-                aSexyApp->QueueNativeTouch(0, TouchCancelAll, 0, 0);
+                App::QueueNativeTouch(0, TouchCancelAll, 0, 0);
                 return 0;
             }
             POINT origin{};
             if (!ClientToScreen(hWnd, &origin)) {
-                aSexyApp->QueueNativeTouch(0, TouchCancelAll, 0, 0);
+                App::QueueNativeTouch(0, TouchCancelAll, 0, 0);
                 return 0;
             }
             for (unsigned int i = 0; i < count; ++i) {
@@ -1003,7 +1022,7 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
                 else if (info.pointerFlags & POINTER_FLAG_INCONTACT) flags = TOUCHEVENTF_MOVE;
                 if (!flags) continue;
                 const auto point = info.ptPixelLocation;
-                aSexyApp->QueueNativeTouch(info.pointerId, flags, point.x - origin.x, point.y - origin.y);
+                App::QueueNativeTouch(info.pointerId, flags, point.x - origin.x, point.y - origin.y);
             }
             SkipPointerFrameMessages(id);
             return 0;
@@ -1016,13 +1035,13 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
         TOUCHINPUT points[32]{};
         const unsigned int count = LOWORD(wParam);
         if (count > 32 || !GetTouchInputInfo(handle, count, points, sizeof(TOUCHINPUT))) {
-            aSexyApp->QueueNativeTouch(0, TouchCancelAll, 0, 0);
+            App::QueueNativeTouch(0, TouchCancelAll, 0, 0);
             return 0;
         }
         POINT origin{};
         if (!ClientToScreen(hWnd, &origin)) return 0;
         for (unsigned int i = 0; i < count; ++i)
-            aSexyApp->QueueNativeTouch(points[i].dwID, points[i].dwFlags,
+            App::QueueNativeTouch(points[i].dwID, points[i].dwFlags,
                 points[i].x / 100.0 - origin.x, points[i].y / 100.0 - origin.y);
         return 0;
     }
@@ -1032,16 +1051,16 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 		MSG message{};
 		message.hwnd = hWnd; message.message = uMsg;
 		message.wParam = wParam; message.lParam = lParam;
-		aSexyApp->mDeferredMessages.push_back(message);
+		App::deferredMessages.push_back(message);
 	};
 	switch (uMsg)
 	{
 	case WM_KILLFOCUS:
-		if (aSexyApp != NULL && hWnd == aSexyApp->mHWnd)
+		if (hWnd == App::window)
 		{
-			aSexyApp->mAltEnterDown = false;
-			aSexyApp->mActive = false;
-			aSexyApp->ReleaseCursorClip();
+			App::altEnterDown = false;
+			App::active = false;
+			App::ReleaseCursorClip();
 			deferMessage();
 		}
 		break;
@@ -1050,28 +1069,28 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 		// capture. Capture and ClipCursor are independent state machines: the
 		// application is still the active fullscreen foreground window here, so
 		// cancelling capture must not release its visible-game-area confinement.
-        aSexyApp->mWidgetManager->CancelTouches();
+        App::widgetManager->CancelTouches();
 		break;
 	case WM_SETFOCUS:
-		if (aSexyApp != NULL && hWnd == aSexyApp->mHWnd)
+		if (hWnd == App::window)
 		{
-			aSexyApp->mActive = true;
-			aSexyApp->UpdateCursorClip();
+			App::active = true;
+			App::UpdateCursorClip();
 			deferMessage();
 		}
 		break;
 	case WM_CAPTURECHANGED:
 		if (reinterpret_cast<HWND>(lParam) != hWnd)
         {
-			aSexyApp->mWidgetManager->CancelMouseDownState();
+			App::widgetManager->CancelMouseDownState();
         }
 		break;
 	case WM_DPICHANGED:
-		if (!aSexyApp->mNativeFullscreen)
+		if (!App::nativeFullscreen)
 		{
 			const auto& rect = *reinterpret_cast<const RECT*>(lParam);
 			const auto client = ClientRect(hWnd);
-            RECT bounds{0, 0, std::max<LONG>(client.right, MinimumClientWidth(*aSexyApp)),
+            RECT bounds{0, 0, std::max<LONG>(client.right, MinimumClientWidth()),
                         std::max<LONG>(client.bottom, 600)};
 			if (!NativeWindowsWindowApi::AdjustClientRect(bounds,
 				DWORD(GetWindowLongPtrW(hWnd, GWL_STYLE)),
@@ -1082,17 +1101,17 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 				SWP_NOZORDER | SWP_NOACTIVATE))
 				throw std::runtime_error("WM_DPICHANGED SetWindowPos failed");
 		}
-		aSexyApp->mNativeResizePending = true;
-		aSexyApp->mHdrTargetPending = true;
+		App::nativeResizePending = true;
+		App::hdrTargetPending = true;
 		return 0;
 
 	//  TODO: switch to killfocus/setfocus?
 //	case WM_KILLFOCUS:
 //	case WM_SETFOCUS:
-//	if ((aSexyApp != NULL) && (!aSexyApp->mPlayingDemoBuffer))
+//	if ((!App::playingDemoBuffer))
 //	{
-//		if (hWnd == aSexyApp->mHWnd)
-//			aSexyApp->mActive = uMsg==WM_SETFOCUS;
+//		if (hWnd == App::window)
+//			App::active = uMsg==WM_SETFOCUS;
 //	}
 //	//Fallthrough
 
@@ -1102,20 +1121,20 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 		// deferred queue: a parked timer splits otherwise-consecutive mouse
 		// messages and taxes the deferred drain one 10ms tick per message,
 		// which turns click bursts into visible stutter.
-		if ((aSexyApp != NULL) && (!aSexyApp->mNoDefer))
-			aSexyApp->ProcessTimerMessage(hWnd);
+		if ((!App::noDefer))
+			App::ProcessTimerMessage(hWnd);
 		return 0;
 
 	case WM_ACTIVATEAPP:
-		if ((aSexyApp != NULL) && (!aSexyApp->mPlayingDemoBuffer))
+		if ((!App::playingDemoBuffer))
 		{
-			if (hWnd == aSexyApp->mHWnd)
+			if (hWnd == App::window)
 			{
-				aSexyApp->mActive = wParam != 0;
+				App::active = wParam != 0;
 				if (wParam == 0)
-					aSexyApp->ReleaseCursorClip();
+					App::ReleaseCursorClip();
 				else
-					aSexyApp->UpdateCursorClip();
+					App::UpdateCursorClip();
 			}
 		}
 		//Fallthrough	
@@ -1140,48 +1159,33 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 	case WM_DISPLAYCHANGE:
 	case WM_SYSCOLORCHANGE:
 		{
-/*			if (aSexyApp!=NULL && aSexyApp->mProcessInTimer && !aSexyApp->mShutdown && aSexyApp->mRunning)
-			{
-				if (uMsg==WM_TIMER && wParam==101)
-				{
-					for (int i=0; i<5; i++)
-					{
-						if (GetQueueStatus(QS_INPUT | QS_PAINT))
-							break;
 
-						if (!aSexyApp->Process(false))
-							break;
-					}
-				}
-					
-				break;
-			}*/
 
-			/*if ((aSexyApp != NULL) && (aSexyApp->mNoDefer))
+			/*if ((App::noDefer))
 			{
 				// Check to see if we should be windowed
 				WINDOWPLACEMENT aWindowPlacement;
 				aWindowPlacement.length = sizeof(aWindowPlacement);
-				if (GetWindowPlacement(aSexyApp->mHWnd, &aWindowPlacement))
+				if (GetWindowPlacement(App::window, &aWindowPlacement))
 				{
 					if (aWindowPlacement.showCmd == SW_SHOWMINIMIZED)
 					{
-						aSexyApp->Redraw(NULL);
+						App::Redraw(NULL);
 					}
 				}
 			}*/
 
-			if ((aSexyApp != NULL) && (!aSexyApp->mNoDefer))
+			if ((!App::noDefer))
 			{
-				if (hWnd == aSexyApp->mHWnd)
+				if (hWnd == App::window)
 				{
-					if (uMsg == WM_SIZE) aSexyApp->mNativeResizePending = true;
-					if (uMsg == WM_MOVE) aSexyApp->mHdrTargetPending = true;
+					if (uMsg == WM_SIZE) App::nativeResizePending = true;
+					if (uMsg == WM_MOVE) App::hdrTargetPending = true;
 					if (uMsg == WM_DISPLAYCHANGE)
 					{
-						++aSexyApp->mNativeMonitorGeneration;
-						aSexyApp->mNativeTopologyPending = true;
-						aSexyApp->mHdrTargetPending = true;
+						++App::nativeMonitorGeneration;
+						App::nativeTopologyPending = true;
+						App::hdrTargetPending = true;
 					}
 				}
 				bool keyDown = (uMsg==WM_KEYDOWN) || (uMsg==WM_SYSKEYDOWN);
@@ -1189,46 +1193,43 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 				if ((keyDown) || (uMsg==WM_KEYUP) || (uMsg == WM_SYSKEYUP))
 				{	
 					if (wParam == VK_CONTROL)
-						aSexyApp->mCtrlDown = keyDown;
+						App::ctrlDown = keyDown;
 					if (wParam == VK_MENU)
-						aSexyApp->mAltDown = keyDown;
+						App::altDown = keyDown;
 				}
 
-				/*
-				if ((keyDown) && (aSexyApp->DebugKeyDownAsync(wParam, aSexyApp->mCtrlDown, aSexyApp->mAltDown)))
-					return 0;
-				*/
 				
-				if (aSexyApp->mPlayingDemoBuffer)
+
+				if (App::playingDemoBuffer)
 				{
 					if (uMsg==WM_CHAR)
 					{
 						switch (wParam)
 						{
 						case '+':
-							aSexyApp->mUpdateMultiplier *= 1.5;
+							App::updateMultiplier *= 1.5;
 							break;
 						case '-':
-							aSexyApp->mUpdateMultiplier /= 1.5;
+							App::updateMultiplier /= 1.5;
 							break;
 						case '=':
-							aSexyApp->mUpdateMultiplier = 1;
+							App::updateMultiplier = 1;
 							break;
 						case 'p':
 						case 'P':
-							aSexyApp->mPaused = !aSexyApp->mPaused;
-							aSexyApp->ClearUpdateBacklog();
+							App::paused = !App::paused;
+							App::ClearUpdateBacklog();
 							break;
 
 						case 'n':
 						case 'N':
-							aSexyApp->mFastForwardToUpdateNum = aSexyApp->mUpdateCount+1;
-							aSexyApp->mFastForwardStep = true;
+							App::fastForwardToUpdateNum = App::updateCount+1;
+							App::fastForwardStep = true;
 							break;
 
 						case 'm':
 						case 'M':
-							aSexyApp->mFastForwardToMarker = true;
+							App::fastForwardToMarker = true;
 							break;
 
 						case 'l':
@@ -1248,45 +1249,45 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 
 						case '4':
 							// Fast foward to 120 seconds before it ends
-							aSexyApp->mFastForwardToUpdateNum = FrameCounterMath::BeforeEnd(aSexyApp->mDemoLength, 120000 / aSexyApp->mFrameTime);
+							App::fastForwardToUpdateNum = FrameCounterMath::BeforeEnd(App::demoLength, 120000 / App::frameTime);
 							break;
 						case '5':
 							// Fast foward to 90 seconds before it ends
-							aSexyApp->mFastForwardToUpdateNum = FrameCounterMath::BeforeEnd(aSexyApp->mDemoLength, 90000 / aSexyApp->mFrameTime);
+							App::fastForwardToUpdateNum = FrameCounterMath::BeforeEnd(App::demoLength, 90000 / App::frameTime);
 							break;
 						case '6':
 							// Fast foward to 60 seconds before it ends
-							aSexyApp->mFastForwardToUpdateNum = FrameCounterMath::BeforeEnd(aSexyApp->mDemoLength, 60000 / aSexyApp->mFrameTime);
+							App::fastForwardToUpdateNum = FrameCounterMath::BeforeEnd(App::demoLength, 60000 / App::frameTime);
 							break;
 						case '7':
 							// Fast foward to 30 seconds before it ends
-							aSexyApp->mFastForwardToUpdateNum = FrameCounterMath::BeforeEnd(aSexyApp->mDemoLength, 30000 / aSexyApp->mFrameTime);
+							App::fastForwardToUpdateNum = FrameCounterMath::BeforeEnd(App::demoLength, 30000 / App::frameTime);
 							break;
 						case '8':
 							// Fast foward to 10 seconds before it ends
-							aSexyApp->mFastForwardToUpdateNum = FrameCounterMath::BeforeEnd(aSexyApp->mDemoLength, 10000 / aSexyApp->mFrameTime);
+							App::fastForwardToUpdateNum = FrameCounterMath::BeforeEnd(App::demoLength, 10000 / App::frameTime);
 							break;
 						case '9':
 							// Fast foward to 5 seconds before it ends
-							aSexyApp->mFastForwardToUpdateNum = FrameCounterMath::BeforeEnd(aSexyApp->mDemoLength, 5000 / aSexyApp->mFrameTime);
+							App::fastForwardToUpdateNum = FrameCounterMath::BeforeEnd(App::demoLength, 5000 / App::frameTime);
 							break;
 						case '0':						
 							// Fast forward to the end
-							aSexyApp->mFastForwardToUpdateNum = aSexyApp->mDemoLength;
+							App::fastForwardToUpdateNum = App::demoLength;
 							break;
 
 						}
 					}
 					else if (uMsg==WM_KEYDOWN)
-						aSexyApp->DebugKeyDown(wParam);
+						App::DebugKeyDown(wParam);
 				}
 
 				bool pushMessage = true;
 
-				if (aSexyApp->mDeferredMessages.size() > 0)
+				if (App::deferredMessages.size() > 0)
 				{
 					// Don't add any more messages after WM_CLOSE
-					MSG* aMsg = &aSexyApp->mDeferredMessages.back();
+					MSG* aMsg = &App::deferredMessages.back();
 
 					if (aMsg->message == WM_CLOSE)
 						pushMessage = false;
@@ -1296,8 +1297,8 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 
 					if (pushMessage && (uMsg==WM_SYSCOLORCHANGE || uMsg==WM_DISPLAYCHANGE)) // kill duplicate SysColorChange() events.
 					{
-						WindowsMessageList::iterator aMsgListItr = aSexyApp->mDeferredMessages.begin();
-						while (pushMessage && aMsgListItr != aSexyApp->mDeferredMessages.end())
+						WindowsMessageList::iterator aMsgListItr = App::deferredMessages.begin();
+						while (pushMessage && aMsgListItr != App::deferredMessages.end())
 						{
 							MSG& aMsg = *aMsgListItr;
 
@@ -1312,8 +1313,8 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 					if (uMsg == WM_SYSKEYDOWN && wParam == VK_RETURN)
 					{
 						WindowsMessageList::iterator anItr =
-							aSexyApp->mDeferredMessages.begin();
-						while (anItr != aSexyApp->mDeferredMessages.end())
+							App::deferredMessages.begin();
+						while (anItr != App::deferredMessages.end())
 						{
 							const MSG& aQueuedMsg = *anItr;
 							if (aQueuedMsg.message == WM_SYSKEYDOWN &&
@@ -1338,22 +1339,22 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 					msg.lParam = lParam;
 					msg.wParam = wParam;
 
-					aSexyApp->mDeferredMessages.push_back(msg);
+					App::deferredMessages.push_back(msg);
 				}
 
 				if (uMsg == WM_SIZE)
 				{
-					aSexyApp->mPhysMinimized = wParam == SIZE_MINIMIZED;
-					if (hWnd == aSexyApp->mHWnd && aSexyApp->mGpuContext)
+					App::physMinimized = wParam == SIZE_MINIMIZED;
+					if (hWnd == App::window && App::gpuContext)
 					{
 #if defined(PVZ_GPU_D3D12)
-						aSexyApp->mGpuContext->surfaceSuspended = aSexyApp->mPhysMinimized;
+						App::gpuContext->surfaceSuspended = App::physMinimized;
 #else
-						aSexyApp->mGpuContext->NotifySurfaceSuspended(aSexyApp->mPhysMinimized);
+						App::gpuContext->NotifySurfaceSuspended(App::physMinimized);
 #endif
 					}
-					if (aSexyApp->mPhysMinimized)
-						aSexyApp->ReleaseCursorClip();
+					if (App::physMinimized)
+						App::ReleaseCursorClip();
 				}
 					else if (uMsg == WM_SYSKEYDOWN || uMsg == WM_SYSKEYUP)
 					{
@@ -1368,9 +1369,9 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 
 				else if (uMsg == WM_CLOSE)
 				{
-					aSexyApp->ReleaseCursorClip();
+					App::ReleaseCursorClip();
 					
-					aSexyApp->CloseRequestAsync();
+					Lawn::CloseRequestAsync();
 					return 0;
 				}
 			}			
@@ -1378,33 +1379,31 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 		break;
 
 	case WM_ENABLE:
-		if (aSexyApp != NULL)
 		{
-			aSexyApp->mIsDisabled = wParam == 0;
-			if (aSexyApp->mIsDisabled)
-				aSexyApp->ReleaseCursorClip();
+			App::isDisabled = wParam == 0;
+			if (App::isDisabled)
+				App::ReleaseCursorClip();
 			else
-				aSexyApp->UpdateCursorClip();
+				App::UpdateCursorClip();
 		}
 		break;
 
 	case WM_QUERYOPEN:
-		if ((aSexyApp != NULL) && (!aSexyApp->AppCanRestore()))
+		if (!App::AppCanRestore())
 			return 0;
 		break;
 
 	case WM_SYSCHAR:
-		if ((aSexyApp != NULL) && (aSexyApp->IsAltKeyUsed(wParam)))
+		if (App::IsAltKeyUsed(wParam))
 			return 0;
 		break;
 
 	case WM_NCLBUTTONDOWN:
-		if (aSexyApp!=NULL)
 		{
-//			aSexyApp->mProcessInTimer = true;
+//			App::processInTimer = true;
 			LRESULT aResult = DefWindowProc(hWnd, uMsg, wParam, lParam);
-//			aSexyApp->mProcessInTimer = false;
-			aSexyApp->ClearUpdateBacklog();
+//			App::processInTimer = false;
+			App::ClearUpdateBacklog();
 			return aResult;
 		}
 		break;
@@ -1414,28 +1413,27 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 		if (wParam==SC_MONITORPOWER)
 		{
 			gPowerSaveTick = GetTickCount();
-			if (aSexyApp!=NULL && (!aSexyApp->mAllowMonitorPowersave || !aSexyApp->mLoaded))
+			if (!App::allowMonitorPowersave || !App::loaded)
 				return FALSE;
 		}
-		if (wParam==SC_SCREENSAVE && aSexyApp!=NULL && (!aSexyApp->mLoaded || !aSexyApp->mIsPhysWindowed))
+		if (wParam==SC_SCREENSAVE && (!App::loaded || !App::isPhysWindowed))
 			return FALSE;
 
 		break;
 
 	case WM_DESTROY:
 		{
-			if (aSexyApp != NULL)
-				aSexyApp->ReleaseCursorClip();
+				App::ReleaseCursorClip();
 		}
 		break;	
 	case WM_ERASEBKGND:
 		return TRUE;		
 	case WM_ENDSESSION:
-		aSexyApp->ReleaseCursorClip();
-		aSexyApp->Shutdown();
+		App::ReleaseCursorClip();
+		Lawn::Shutdown();
 		break;
 	case WM_PAINT:
-		if ((aSexyApp->mInitialized) && (!gInAssert) && (!aSexyApp->mSEHOccured))
+		if ((App::initialized) && (!gInAssert) && (!App::sehOccurred))
 		{
 			RECT aClientRect;
 			GetClientRect(hWnd, &aClientRect);			
@@ -1443,7 +1441,7 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 			PAINTSTRUCT ps;
 			BeginPaint(hWnd, &ps);			
 			
-			aSexyApp->mWidgetManager->MarkAllDirty();
+			App::widgetManager->MarkAllDirty();
 
 
 			EndPaint(hWnd, &ps);
@@ -1453,57 +1451,57 @@ LRESULT CALLBACK SexyAppBase::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LP
 		break;
 	}
 
-	if (aSexyApp->mNotifyGameMessage != 0 &&
-		uMsg == aSexyApp->mNotifyGameMessage && hWnd == aSexyApp->mHWnd)
+	if (App::notifyGameMessage != 0 &&
+		uMsg == App::notifyGameMessage && hWnd == App::window)
 	{
 		// Oh, we are trying to open another instance of ourselves.
 		// Bring up the original window instead
-		aSexyApp->HandleNotifyGameMessage(wParam);		
+		App::HandleNotifyGameMessage(wParam);
 		return 0;
 	}
 
-	if (gSexyAppBase->mIsWideWindow)
+	if (App::isWideWindow)
 		return DefWindowProcW(hWnd, uMsg, wParam, lParam);
 	else
 		return DefWindowProcA(hWnd, uMsg, wParam, lParam);
 	}
 	catch (...)
 	{
-		aSexyApp->mWindowMessageError = std::current_exception();
+		App::windowMessageError = std::current_exception();
 		return 0;
 	}
 }
 
 
-void SexyAppBase::ProcessTimerMessage(HWND)
+void App::ProcessTimerMessage(HWND)
 {
     // Mouse position and enter/leave are owned by the logical update heartbeat.
     const DWORD now = SexyGetTickCount();
-    if (now - mLastTimerTime > 500) mLastBigDelayTime = now;
-    mLastTimerTime = now;
+    if (now - App::lastTimerTime > 500) App::lastBigDelayTime = now;
+    App::lastTimerTime = now;
 }
 
 // Widget actions run after the native pump, outside WindowProc. This retains
 // button ordering without re-entering the game from a synchronous OS message.
-void SexyAppBase::ProcessMessageNow(UINT uMsg, WPARAM wParam, LPARAM lParam, HWND hWnd)
+void App::ProcessMessageNow(UINT uMsg, WPARAM wParam, LPARAM lParam, HWND hWnd)
 {
 	// WM_CLOSE must always shut the app down, even while a demo buffer is
 	// playing (the original deferred path handled it outside the demo guard).
 	if (uMsg == WM_CLOSE)
 	{
-		if ((hWnd == mHWnd) || (hWnd == mInvisHWnd))
+		if ((hWnd == App::window) || (hWnd == App::hiddenWindow))
 		{
 			// This should short-circuit all demo calls, otherwise we will get
 			//  all sorts of weird asserts because we are changing
 			//  program flow
-			mManualShutdown = true;
+			App::manualShutdown = true;
 
-			Shutdown();
+			Lawn::Shutdown();
 		}
 		return;
 	}
 
-	if (mPlayingDemoBuffer)
+	if (App::playingDemoBuffer)
 		return;
 
 	switch (uMsg)
@@ -1513,34 +1511,34 @@ void SexyAppBase::ProcessMessageNow(UINT uMsg, WPARAM wParam, LPARAM lParam, HWN
         const TouchEvent event{0x100000000ULL | static_cast<unsigned int>(wParam),
             static_cast<int>(static_cast<unsigned int>(lParam)),
             static_cast<int>(static_cast<unsigned long long>(lParam) >> 32)};
-        mNativeTouchOwnsCursor = true;
-        mLastUserInputTick = SexyGetTickCount();
-        if (flags & TouchCancelAll) mWidgetManager->CancelTouches();
-        else if (flags & TouchCancel) mWidgetManager->TouchCanceled(event);
-        else if (flags & TOUCHEVENTF_DOWN) mWidgetManager->TouchBegan(event);
-        else if (flags & TOUCHEVENTF_UP) mWidgetManager->TouchEnded(event);
-        else if (flags & TOUCHEVENTF_MOVE) mWidgetManager->TouchMoved(event);
+        App::nativeTouchOwnsCursor = true;
+        App::lastUserInputTick = SexyGetTickCount();
+        if (flags & TouchCancelAll) App::widgetManager->CancelTouches();
+        else if (flags & TouchCancel) App::widgetManager->TouchCanceled(event);
+        else if (flags & TOUCHEVENTF_DOWN) App::widgetManager->TouchBegan(event);
+        else if (flags & TOUCHEVENTF_UP) App::widgetManager->TouchEnded(event);
+        else if (flags & TOUCHEVENTF_MOVE) App::widgetManager->TouchMoved(event);
         break;
     }
 	case WM_KILLFOCUS:
-		NativeFocusChanged(false);
+		App::NativeFocusChanged(false);
 		break;
 	case WM_SETFOCUS:
-		NativeFocusChanged(true);
+		App::NativeFocusChanged(true);
 		break;
 	case WM_MOUSELEAVE:
-		NativeMouseLeave();
+		App::NativeMouseLeave();
 		break;
 //  TODO: switch to killfocus/setfocus?
 //	case WM_KILLFOCUS:
 //	case WM_SETFOCUS:
 	case WM_ACTIVATEAPP:
-		if ((hWnd == mHWnd) && (!gInAssert) && (!mSEHOccured) && (!mShutdown))
+		if ((hWnd == App::window) && (!gInAssert) && (!App::sehOccurred) && (!App::shuttingDown))
 		{
-			NativeFocusChanged(wParam != 0);
+			App::NativeFocusChanged(wParam != 0);
 
-			if ((mActive) && (!mIsWindowed))
-				mWidgetManager->MarkAllDirty();
+			if ((App::active) && (!App::isWindowed))
+				App::widgetManager->MarkAllDirty();
 
 		}
 		break;
@@ -1552,59 +1550,59 @@ void SexyAppBase::ProcessMessageNow(UINT uMsg, WPARAM wParam, LPARAM lParam, HWN
 	case WM_LBUTTONUP:
 	case WM_RBUTTONUP:
 	case WM_MBUTTONUP:
-		if ((!gInAssert) && (!mSEHOccured))
+		if ((!gInAssert) && (!App::sehOccurred))
 		{
 			const int x = GET_X_LPARAM(lParam);
 			const int y = GET_Y_LPARAM(lParam);
-			mLastUserInputTick = SexyGetTickCount();
+			App::lastUserInputTick = SexyGetTickCount();
 			const int button=(uMsg==WM_RBUTTONDOWN || uMsg==WM_RBUTTONUP ||
 				uMsg==WM_RBUTTONDBLCLK)?1:(uMsg==WM_MBUTTONDOWN || uMsg==WM_MBUTTONUP)?2:0;
 			const bool pressed=uMsg!=WM_LBUTTONUP && uMsg!=WM_RBUTTONUP && uMsg!=WM_MBUTTONUP;
-			NativeMouseButton(button,pressed,x,y,GetTickCount64()/1000.0);
+			App::NativeMouseButton(button,pressed,x,y,GetTickCount64()/1000.0);
 		}
 		break;
 	case WM_MOUSEWHEEL:
-		NativeMouseWheel(GET_WHEEL_DELTA_WPARAM(wParam));
+		App::NativeMouseWheel(GET_WHEEL_DELTA_WPARAM(wParam));
 		break;
 	case WM_KEYDOWN:
 	case WM_SYSKEYDOWN:
-		mLastUserInputTick = SexyGetTickCount();
+		App::lastUserInputTick = SexyGetTickCount();
 
 		// Alt+Enter is an application-owned fullscreen toggle.  Route it through
 		// the same transaction used by the options checkbox, rather than letting
 		// the focused widget interpret the Return key independently.
 		if (uMsg == WM_SYSKEYDOWN && wParam == VK_RETURN)
 		{
-			if (!mAltEnterDown)
+			if (!App::altEnterDown)
 			{
-				mAltEnterDown = true;
-				RequestScreenMode(!mIsWindowed);
+				App::altEnterDown = true;
+				App::RequestScreenMode(!App::isWindowed);
 			}
 			break;
 		}
 
-		DispatchKeyDown(static_cast<int>(wParam));
+		App::DispatchKeyDown(static_cast<int>(wParam));
 		break;
 
 	case WM_KEYUP:
 	case WM_SYSKEYUP:
-		mLastUserInputTick = SexyGetTickCount();
+		App::lastUserInputTick = SexyGetTickCount();
 		if (uMsg == WM_SYSKEYUP && wParam == VK_RETURN)
 		{
-			mAltEnterDown = false;
+			App::altEnterDown = false;
 			break;
 		}
-		mWidgetManager->KeyUp((KeyCode) wParam);
+		App::widgetManager->KeyUp((KeyCode) wParam);
 		break;
 	case WM_CHAR:
-		mLastUserInputTick = SexyGetTickCount();
+		App::lastUserInputTick = SexyGetTickCount();
 		if constexpr (sizeof(SexyChar) == 1)
 			if (wParam >= 128) break;
-		mWidgetManager->KeyChar((SexyChar) wParam);
+		App::widgetManager->KeyChar((SexyChar) wParam);
 		break;
 	case WM_MOVE:
 		{
-			if ((hWnd == mHWnd) && (mIsWindowed))
+			if ((hWnd == App::window) && (App::isWindowed))
 			{
 				WINDOWPLACEMENT aWindowPlacment;
 				aWindowPlacment.length = sizeof(aWindowPlacment);
@@ -1613,54 +1611,54 @@ void SexyAppBase::ProcessMessageNow(UINT uMsg, WPARAM wParam, LPARAM lParam, HWN
 				if ((aWindowPlacment.showCmd == SW_SHOW) ||
 					(aWindowPlacment.showCmd == SW_SHOWNORMAL))
 				{
-					mPreferredX = aWindowPlacment.rcNormalPosition.left;
-					mPreferredY = aWindowPlacment.rcNormalPosition.top;
+					App::preferredX = aWindowPlacment.rcNormalPosition.left;
+					App::preferredY = aWindowPlacment.rcNormalPosition.top;
 				}
 			}
-			if (hWnd == mHWnd && !mIsWindowed)
-				UpdateCursorClip();
+			if (hWnd == App::window && !App::isWindowed)
+				App::UpdateCursorClip();
 		}
 		break;
 	case WM_SIZE:
 		{
 			bool isMinimized = wParam == SIZE_MINIMIZED;
 
-				if ((hWnd == mHWnd) && (!mShutdown) && (isMinimized != mMinimized))
+				if ((hWnd == App::window) && (!App::shuttingDown) && (isMinimized != App::minimized))
 				{
-					mMinimized = isMinimized;
+					App::minimized = isMinimized;
 
 					// We don't want any sounds (or music) playing while its minimized
-					if (mMinimized)
+					if (App::minimized)
 					{
-						if (mMuteOnLostFocus)
-							Mute(true);
+						if (App::muteOnLostFocus)
+							App::Mute(true);
 					}
 					else
 					{
-						if (mMuteOnLostFocus)
-							Unmute(true);
+						if (App::muteOnLostFocus)
+							App::Unmute(true);
 
-						mWidgetManager->MarkAllDirty();
+						App::widgetManager->MarkAllDirty();
 					}
 				}
 
-				RehupFocus();
-				if (hWnd == mHWnd && !isMinimized && !mIsWindowed)
-					UpdateCursorClip();
+				App::RehupFocus();
+				if (hWnd == App::window && !isMinimized && !App::isWindowed)
+					App::UpdateCursorClip();
 
 
 		}
 		break;
 	case WM_TIMER:
-		ProcessTimerMessage(hWnd);
+		App::ProcessTimerMessage(hWnd);
 		break;
 
 	case WM_SYSCOLORCHANGE:
 	case WM_DISPLAYCHANGE:
-		mWidgetManager->SysColorChangedAll();
-		mWidgetManager->MarkAllDirty();
-		if (uMsg == WM_DISPLAYCHANGE && !mIsWindowed)
-			UpdateCursorClip();
+		App::widgetManager->SysColorChangedAll();
+		App::widgetManager->MarkAllDirty();
+		if (uMsg == WM_DISPLAYCHANGE && !App::isWindowed)
+			App::UpdateCursorClip();
 		break;
 	}
 
@@ -1668,12 +1666,12 @@ void SexyAppBase::ProcessMessageNow(UINT uMsg, WPARAM wParam, LPARAM lParam, HWN
 
 // Why did I defer messages?  Oh, incase a dialog comes up such as a crash
 //  it won't keep crashing and stuff
-bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
+bool App::ProcessDeferredMessages(bool singleMessage)
 {
-	while (mDeferredMessages.size() > 0)
+	while (App::deferredMessages.size() > 0)
 	{
-		MSG aMsg = mDeferredMessages.front();
-		mDeferredMessages.pop_front();
+		MSG aMsg = App::deferredMessages.front();
+		App::deferredMessages.pop_front();
 
 
 
@@ -1682,29 +1680,29 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 		WPARAM wParam = aMsg.wParam;
 		HWND hWnd = aMsg.hwnd;
 
-		if ((mRecordingDemoBuffer) && (!mShutdown))
+		if ((App::recordingDemoBuffer) && (!App::shuttingDown))
 		{
 			switch (uMsg)
 			{
 //  TODO: switch to killfocus/setfocus?
 //			case WM_SETFOCUS:
 //			case WM_KILLFOCUS:
-//				if (hWnd == mHWnd)
+//				if (hWnd == App::window)
 //				{					
-//					WriteDemoTimingBlock();
-//					mDemoBuffer.WriteNumBits(0, 1);
-//					mDemoBuffer.WriteNumBits(DEMO_ACTIVATE_APP, 5);
-//					mDemoBuffer.WriteNumBits(uMsg==WM_SETFOCUS ? 1 : 0, 1);
+//					App::WriteDemoTimingBlock();
+//					App::demoBuffer.WriteNumBits(0, 1);
+//					App::demoBuffer.WriteNumBits(DEMO_ACTIVATE_APP, 5);
+//					App::demoBuffer.WriteNumBits(uMsg==WM_SETFOCUS ? 1 : 0, 1);
 //				}
 //				break;			
 	
 			case WM_ACTIVATEAPP:
-				if (hWnd == mHWnd)
+				if (hWnd == App::window)
 				{					
-					WriteDemoTimingBlock();
-					mDemoBuffer.WriteNumBits(0, 1);
-					mDemoBuffer.WriteNumBits(DEMO_ACTIVATE_APP, 5);
-					mDemoBuffer.WriteNumBits((wParam != 0) ? 1 : 0, 1);
+					App::WriteDemoTimingBlock();
+					App::demoBuffer.WriteNumBits(0, 1);
+					App::demoBuffer.WriteNumBits(DEMO_ACTIVATE_APP, 5);
+					App::demoBuffer.WriteNumBits((wParam != 0) ? 1 : 0, 1);
 				}
 				break;			
 
@@ -1712,10 +1710,10 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 				{
 					bool isMinimized = wParam == SIZE_MINIMIZED;
 
-					WriteDemoTimingBlock();
-					mDemoBuffer.WriteNumBits(0, 1);
-					mDemoBuffer.WriteNumBits(DEMO_SIZE, 5);
-					mDemoBuffer.WriteBoolean(isMinimized);		
+					App::WriteDemoTimingBlock();
+					App::demoBuffer.WriteNumBits(0, 1);
+					App::demoBuffer.WriteNumBits(DEMO_SIZE, 5);
+					App::demoBuffer.WriteBoolean(isMinimized);
 				}
 				break;
 			case WM_LBUTTONDOWN:
@@ -1731,27 +1729,27 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 					int aCurX = (short) LOWORD(lParam);
 					int aCurY = (short) HIWORD(lParam);
 
-					int aDiffX = aCurX - mLastDemoMouseX;
-					int aDiffY = aCurY - mLastDemoMouseY;
+					int aDiffX = aCurX - App::lastDemoMouseX;
+					int aDiffY = aCurY - App::lastDemoMouseY;
 
-					if ((abs(aCurX - mLastDemoMouseX) < 32) && (abs(aCurY - mLastDemoMouseY) < 32))
+					if ((abs(aCurX - App::lastDemoMouseX) < 32) && (abs(aCurY - App::lastDemoMouseY) < 32))
 					{
 						if ((aDiffX != 0) || (aDiffY != 0))
 						{
-							WriteDemoTimingBlock();
-							mDemoBuffer.WriteNumBits(1, 1);
-							mDemoBuffer.WriteNumBits(0, 1);
-							mDemoBuffer.WriteNumBits(aDiffX, 6);
-							mDemoBuffer.WriteNumBits(aDiffY, 6);
+							App::WriteDemoTimingBlock();
+							App::demoBuffer.WriteNumBits(1, 1);
+							App::demoBuffer.WriteNumBits(0, 1);
+							App::demoBuffer.WriteNumBits(aDiffX, 6);
+							App::demoBuffer.WriteNumBits(aDiffY, 6);
 						}						
 					}
 					else
 					{
-						WriteDemoTimingBlock();
-						mDemoBuffer.WriteNumBits(0, 1);
-						mDemoBuffer.WriteNumBits(DEMO_MOUSE_POSITION, 5);
-						mDemoBuffer.WriteNumBits(aCurX, 12);
-						mDemoBuffer.WriteNumBits(aCurY, 12);
+						App::WriteDemoTimingBlock();
+						App::demoBuffer.WriteNumBits(0, 1);
+						App::demoBuffer.WriteNumBits(DEMO_MOUSE_POSITION, 5);
+						App::demoBuffer.WriteNumBits(aCurX, 12);
+						App::demoBuffer.WriteNumBits(aCurY, 12);
 					}
 
 					bool down = true;
@@ -1789,25 +1787,25 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 
 					if (aBtnNum != 0)
 					{
-						WriteDemoTimingBlock();
-						mDemoBuffer.WriteNumBits(1, 1);
-						mDemoBuffer.WriteNumBits(1, 1);
-						mDemoBuffer.WriteNumBits(down ? 1 : 0, 1);
-						mDemoBuffer.WriteNumBits(aBtnNum, 3);
+						App::WriteDemoTimingBlock();
+						App::demoBuffer.WriteNumBits(1, 1);
+						App::demoBuffer.WriteNumBits(1, 1);
+						App::demoBuffer.WriteNumBits(down ? 1 : 0, 1);
+						App::demoBuffer.WriteNumBits(aBtnNum, 3);
 					}
 
-					mLastDemoMouseX = aCurX;
-					mLastDemoMouseY = aCurY;
+					App::lastDemoMouseX = aCurX;
+					App::lastDemoMouseY = aCurY;
 				}
 				break;
 			case WM_MOUSEWHEEL:
 				{
 					int aZDelta = ((short)HIWORD(wParam)) / 120;
 
-					WriteDemoTimingBlock();
-					mDemoBuffer.WriteNumBits(0, 1);
-					mDemoBuffer.WriteNumBits(DEMO_MOUSE_WHEEL, 5);
-					mDemoBuffer.WriteNumBits(aZDelta, 8);
+					App::WriteDemoTimingBlock();
+					App::demoBuffer.WriteNumBits(0, 1);
+					App::demoBuffer.WriteNumBits(DEMO_MOUSE_WHEEL, 5);
+					App::demoBuffer.WriteNumBits(aZDelta, 8);
 				}
 				break;
 			case WM_KEYDOWN:
@@ -1815,10 +1813,10 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 				{
 					KeyCode aKeyCode = (KeyCode) wParam;
 
-					WriteDemoTimingBlock();
-					mDemoBuffer.WriteNumBits(0, 1);
-					mDemoBuffer.WriteNumBits(DEMO_KEY_DOWN, 5);
-					mDemoBuffer.WriteNumBits(aKeyCode, 8);
+					App::WriteDemoTimingBlock();
+					App::demoBuffer.WriteNumBits(0, 1);
+					App::demoBuffer.WriteNumBits(DEMO_KEY_DOWN, 5);
+					App::demoBuffer.WriteNumBits(aKeyCode, 8);
 				}
 				break;
 			case WM_KEYUP:	
@@ -1826,43 +1824,43 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 				{
 					KeyCode aKeyCode = (KeyCode) wParam;
 
-					WriteDemoTimingBlock();
-					mDemoBuffer.WriteNumBits(0, 1);
-					mDemoBuffer.WriteNumBits(DEMO_KEY_UP, 5);
-					mDemoBuffer.WriteNumBits((int) aKeyCode, 8);
+					App::WriteDemoTimingBlock();
+					App::demoBuffer.WriteNumBits(0, 1);
+					App::demoBuffer.WriteNumBits(DEMO_KEY_UP, 5);
+					App::demoBuffer.WriteNumBits((int) aKeyCode, 8);
 				}
 				break;
 			case WM_CHAR:
 				{
 					SexyChar aChar = (SexyChar) wParam;
 
-					WriteDemoTimingBlock();
-					mDemoBuffer.WriteNumBits(0, 1);
-					mDemoBuffer.WriteNumBits(DEMO_KEY_CHAR, 5);
-					mDemoBuffer.WriteNumBits(sizeof(SexyChar) == 2, 1);
-					mDemoBuffer.WriteNumBits(aChar, sizeof(SexyChar)*8);
+					App::WriteDemoTimingBlock();
+					App::demoBuffer.WriteNumBits(0, 1);
+					App::demoBuffer.WriteNumBits(DEMO_KEY_CHAR, 5);
+					App::demoBuffer.WriteNumBits(sizeof(SexyChar) == 2, 1);
+					App::demoBuffer.WriteNumBits(aChar, sizeof(SexyChar)*8);
 				}				
 				break;	
 			case WM_CLOSE:
-				if ((hWnd == mHWnd) || (hWnd == mInvisHWnd))
+				if ((hWnd == App::window) || (hWnd == App::hiddenWindow))
 				{
-					WriteDemoTimingBlock();
-					mDemoBuffer.WriteNumBits(0, 1);
-					mDemoBuffer.WriteNumBits(DEMO_CLOSE, 5);
+					App::WriteDemoTimingBlock();
+					App::demoBuffer.WriteNumBits(0, 1);
+					App::demoBuffer.WriteNumBits(DEMO_CLOSE, 5);
 				}
 				break;
 			}
 
-			// int aBufferSize = mDemoBuffer.GetDataLen(); // Why?
+			// int aBufferSize = App::demoBuffer.GetDataLen(); // Why?
 		}
 
-		if (!mPlayingDemoBuffer || uMsg == WM_CLOSE)
-			ProcessMessageNow(uMsg, wParam, lParam, hWnd);
+		if (!App::playingDemoBuffer || uMsg == WM_CLOSE)
+			App::ProcessMessageNow(uMsg, wParam, lParam, hWnd);
 
 		if (singleMessage)
 			break;
 	}
 
-	return (mDeferredMessages.size() > 0);
+	return (App::deferredMessages.size() > 0);
 }
 

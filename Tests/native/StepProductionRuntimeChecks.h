@@ -8,8 +8,8 @@
 //  * Sun-shroom: 20ms until growth, small sun due at 10ms, update 33ms.
 //    Replacing SMALL before production used to turn that sun into a big sun.
 //  * Boss death: phase .09 -> .72 used to emit one explosion, not thirteen.
-// Include after game headers/resources and call CheckStepProductionEvents(app).
-inline void CheckStepProductionEvents(LawnApp& app)
+// Include after game headers/resources and call CheckStepProductionEvents().
+inline void CheckStepProductionEvents()
 {
     using namespace Sexy;
     const auto require=[](bool value,const char* message) {
@@ -17,7 +17,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
     };
     auto& clocks=*Effects::animations;
     struct Restore {
-        LawnApp& app;Board* board=UI::board;PlayerInfo* player=Lawn::playerInfo;
+        Board* board=UI::board;PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
@@ -32,7 +32,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;
         }
-    } restore{app};
+    } restore{};
     PlayerInfo profile;ZenGarden garden;
     profile.mLevel=31;profile.mFinishedAdventure=1;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
@@ -67,7 +67,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
     for(int suppressed=0;suppressed<4;++suppressed) {
         resetClocks();
         {
-            Board board(&app);initialize(board);
+            Board board;initialize(board);
             auto* plant=board.NewPlant(3,2,seed,SEED_NONE);plant->mIsAsleep=false;
             auto* target=board.AddZombieInRow(ZOMBIE_NORMAL,2,0);
             target->mX=static_cast<float>(plant->mX+20);target->mRootBindingGeneration=0;
@@ -88,7 +88,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
     for(const std::int64_t due:{10'000'000LL,20'000'000LL,25'000'000LL}) {
         resetClocks();
         {
-            Board board(&app);initialize(board);board.mCurrentWave=board.mNumWaves;
+            Board board;initialize(board);board.mCurrentWave=board.mNumWaves;
             auto* plant=board.NewPlant(3,2,SEED_MARIGOLD,SEED_NONE);
             plant->mState=STATE_MARIGOLD_ENDING;plant->mStateCountdown.Arm(0, 2);
             plant->mNextLaunchTimeNs=due;plant->mLaunchWindowStartNs=0;
@@ -106,7 +106,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
     for(const std::int64_t due:{10'000'000LL,20'000'000LL,25'000'000LL}) {
         resetClocks();
         {
-            Board board(&app);initialize(board);
+            Board board;initialize(board);
             auto* plant=board.NewPlant(3,2,SEED_SUNSHROOM,SEED_NONE);plant->mIsAsleep=false;
             plant->mState=STATE_SUNSHROOM_SMALL;plant->mStateCountdown.Arm(0, 2);
             plant->mNextLaunchTimeNs=due;plant->mLaunchWindowStartNs=0;
@@ -123,7 +123,7 @@ inline void CheckStepProductionEvents(LawnApp& app)
     }
     resetClocks();
     {
-        Board board(&app);initialize(board);
+        Board board;initialize(board);
         auto* boss=board.AddZombieInRow(ZOMBIE_BOSS,2,0);
         boss->mZombiePhase=PHASE_ZOMBIE_DYING;
         boss->PlayZombieReanim(0,ReanimActions::Zombie_boss::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);

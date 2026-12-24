@@ -18,7 +18,6 @@ constexpr const int				ALMANAC_INDEXPLANT_POSITION_Y	= 255;
 constexpr const float			ALMANAC_INDEXZOMBIE_POSITION_X	= 535.0f;
 constexpr const float			ALMANAC_INDEXZOMBIE_POSITION_Y	= 215.0f;
 
-class LawnApp;
 class GameButton;
 class AlmanacDialog : public LawnDialog
 {
@@ -32,7 +31,6 @@ private:
 	};
 
 public:
-	LawnApp*					mApp;					//+0x16C
 	GameButton*					mCloseButton;			//+0x170
 	GameButton*					mIndexButton;			//+0x174
 	GameButton*					mPlantButton;			//+0x178
@@ -49,7 +47,7 @@ public:
 	bool						mDescScrollBarDragging;
 	
 public:
-	AlmanacDialog(LawnApp* theApp);
+	AlmanacDialog();
 	virtual ~AlmanacDialog();
 
 	void						ClearPlantsAndZombies();

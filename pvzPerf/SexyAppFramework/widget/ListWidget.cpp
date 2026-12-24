@@ -334,9 +334,9 @@ void ListWidget::OrderInManagerChanged()
 	Widget::OrderInManagerChanged();
 
 	if (mChild != NULL)
-		gSexyAppBase->mWidgetManager->PutInfront(mChild, this);
+		App::widgetManager->PutInfront(mChild, this);
 	if (mScrollbar != NULL)
-		gSexyAppBase->mWidgetManager->PutInfront(mScrollbar, this);
+		App::widgetManager->PutInfront(mScrollbar, this);
 }
 
 void ListWidget::Draw(Graphics *g) 
@@ -451,9 +451,9 @@ void ListWidget::MouseMove(int x, int y)
 		}
 									
 		if (mHiliteIdx == -1 || !mDoFingerWhenHilited) 
-			mWidgetManager->mApp->SetCursor(CURSOR_POINTER);
+			App::SetCursor(CURSOR_POINTER);
 		else 
-			mWidgetManager->mApp->SetCursor(CURSOR_HAND);
+			App::SetCursor(CURSOR_HAND);
 	}
 }
 	
@@ -482,7 +482,7 @@ void ListWidget::MouseLeave()
 		aListWidget = aListWidget->mChild;
 	}
 		
-	mWidgetManager->mApp->SetCursor(CURSOR_POINTER);
+	App::SetCursor(CURSOR_POINTER);
 }
 	
 void ListWidget::SetSelect(int theSelectIdx)

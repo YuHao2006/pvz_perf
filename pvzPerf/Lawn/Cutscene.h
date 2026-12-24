@@ -5,7 +5,6 @@
 #include <vector>
 
 using namespace Sexy;
-class LawnApp;
 class Board;
 class ChallengeScreen;
 
@@ -13,7 +12,6 @@ class CutScene
 {
 public:
     std::vector<ParticleClusterID> mVisualParticleIDs; // Cutscene-owned effects; never part of the level save.
-    LawnApp*                    mApp;                             //+0x0
     Board*                      mBoard;                           //+0x4
     float                       mCameraOffsetX = 0;
     std::int64_t                         mCutsceneTimeNs;                    //+0x8

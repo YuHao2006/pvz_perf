@@ -31,32 +31,32 @@ static_assert(BankHeight <= BOARD_HEIGHT);
 constexpr int OuterTop = Border + (InnerSlots - (SEEDBANK_MAX - InnerSlots)) * Pitch;
 }
 namespace LandscapeHud {
-bool Enabled(const LawnApp& app) {
-    return app.mLandscapeUIActive && Lawn::gameMode != GAMEMODE_MINIGAME_SLOT_MACHINE &&
+bool Enabled() {
+    return App::landscapeUIActive && Lawn::gameMode != GAMEMODE_MINIGAME_SLOT_MACHINE &&
         Lawn::gameMode != GAMEMODE_LIMBO_ZEN_GARDEN && Lawn::gameMode != GAMEMODE_TREE_OF_WISDOM;
 }
 
-void SetPreference(LawnApp& app, bool requested) {
-    app.mLandscapeUI = requested;
-    const int width = app.mDDInterface->mDisplayWidth;
-    const int height = app.mDDInterface->mDisplayHeight;
+void SetPreference(bool requested) {
+    App::landscapeUI = requested;
+    const int width = App::ddInterface->mDisplayWidth;
+    const int height = App::ddInterface->mDisplayHeight;
 #if defined(__ANDROID__) || defined(PVZ_IOS)
     constexpr bool mobile = true;
 #else
     constexpr bool mobile = false;
 #endif
     const bool active = SelectLandscapeUI(requested, mobile, width, height);
-    if (active == app.mLandscapeUIActive) return;
-    app.mLandscapeUIActive = active;
-    if (UI::board && UI::board->mLandscapeHud != Enabled(app)) {
-        UI::board->mLandscapeHud = Enabled(app);
+    if (active == App::landscapeUIActive) return;
+    App::landscapeUIActive = active;
+    if (UI::board && UI::board->mLandscapeHud != Enabled()) {
+        UI::board->mLandscapeHud = Enabled();
         if (UI::seedChooserScreen) UI::seedChooserScreen->RefreshHudLayout();
     }
     // Let the normal window event loop resize the canvas outside the checkbox callback.
     if (width > 0 && height > 0 && GameViewport::Fit(width,height).width < GameViewport::LandscapeMinimumWidth) {
-        app.mNativeResizePending = true;
+        App::nativeResizePending = true;
     }
-    app.mWidgetManager->MarkAllDirty();
+    App::widgetManager->MarkAllDirty();
 }
 
 static float BankSlide(const Board& board) {
@@ -65,7 +65,7 @@ static float BankSlide(const Board& board) {
 Rect BankBounds(const Board& board) {
     // Reuse the existing intro progress, changing its presentation axis only.
     const int slide=static_cast<int>(BankSlide(board));
-    return {board.mApp->mScreenBounds.mX-board.mX+slide,-board.mY,SidebarWidth,BankHeight};
+    return {App::screenBounds.mX-board.mX+slide,-board.mY,SidebarWidth,BankHeight};
 }
 // Project the canonical horizontal bank onto two upward-moving lanes.
 // A card belongs to the overflow lane only while it occupies slot 9 or 10.
@@ -98,7 +98,7 @@ Rect SunBounds(const Board& board) {
     return {bank.mX,bank.mY,IMAGE_SUNBANK->mWidth,IMAGE_SUNBANK->mHeight};
 }
 Rect ShovelBounds(const Board& board) {
-    return {board.mApp->mScreenBounds.mX - board.mX, IMAGE_SUNBANK->mHeight - board.mY, IMAGE_SHOVELBANK->mWidth, IMAGE_SHOVELBANK->mHeight};
+    return {App::screenBounds.mX - board.mX, IMAGE_SUNBANK->mHeight - board.mY, IMAGE_SHOVELBANK->mWidth, IMAGE_SHOVELBANK->mHeight};
 }
 // Keep the end caps and sample the straight part of each PC wood strip
 // between them. Both outside edges use the right edge of SeedBank.png.

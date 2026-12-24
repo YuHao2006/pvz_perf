@@ -184,7 +184,7 @@ bool PlayerInfo::LoadDetails()
 	// 无运行时兼容层）。
 	Buffer aBuffer;
 	std::string aFileName = GetAppDataFolder() + StrFormat("user%d.dat64", mId);
-	if (!gSexyAppBase->ReadBufferFromFile(aFileName, &aBuffer, false))
+	if (!App::ReadBufferFromFile(aFileName, &aBuffer, false))
 	{
 		// Older builds could register a new user before writing its first details.
 		if (FileExists(aFileName) || PendingSaves::Unavailable(aFileName)) mDetailsLoadRejected = true;
@@ -254,7 +254,7 @@ bool PlayerInfo::SaveDetails()
 
 	MkDir(GetAppDataFolder());
 	std::string aFileName = GetAppDataFolder() + StrFormat("user%d.dat64", mId);
-	if (gSexyAppBase->WriteBytesToFile(aFileName, aFileBytes.data(), static_cast<unsigned int>(aFileBytes.size())))
+	if (App::WriteBytesToFile(aFileName, aFileBytes.data(), static_cast<unsigned int>(aFileBytes.size())))
 		return true;
 	TodErrorMessageBox(("Could not save player progress to " + aFileName).c_str(), "Save failed");
 	return false;
@@ -269,15 +269,15 @@ void PlayerInfo::DeleteUserFiles()
 	}
 
 	std::string aFilename = GetAppDataFolder() + StrFormat("user%d.dat64", mId);
-	gSexyAppBase->EraseFile(aFilename);
+	App::EraseFile(aFilename);
 	// 删号时把该档位的旧版 user<ID>.dat 一并清掉：它是同一玩家的遗留数据，
 	// 留在目录里会被批量转换器再度转成 dat64"复活"已删除的档案。
-	gSexyAppBase->EraseFile(GetAppDataFolder() + StrFormat("user%d.dat", mId));
+	App::EraseFile(GetAppDataFolder() + StrFormat("user%d.dat", mId));
 
 	for (int i = 0; i < (int)GameMode::NUM_GAME_MODES; i++)
 	{
 		std::string aFileName = GetSavedGameName((GameMode)i, mId);
-		gSexyAppBase->EraseFile(aFileName);
+		App::EraseFile(aFileName);
 	}
 }
 

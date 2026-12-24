@@ -21,18 +21,10 @@
 #include <stdexcept>
 #include <vector>
 
-bool AwardFixtureCloseRequest() { return false; }
-bool (*gAppCloseRequest)() = AwardFixtureCloseRequest;
 namespace {
 using namespace Sexy;
 constexpr int Width=1333,Height=600;
 void Require(bool value,const char* message) { if(!value) throw std::runtime_error(message); }
-class TestApp final: public LawnApp {
-public:
-    void ButtonPress(int) override {} void ButtonDepress(int) override {}
-    void ButtonDownTick(int) override {} void ButtonMouseEnter(int) override {}
-    void ButtonMouseLeave(int) override {} void ButtonMouseMove(int,int,int) override {}
-};
 struct HiddenWindow {
     HWND handle{};
     HiddenWindow() {
@@ -94,10 +86,10 @@ Coverage Measure(TodParticleCluster& system,int mode,std::ostream& emitterLog,in
     }
     return total;
 }
-double Render(TestApp& app,TodParticleCluster& system,int mode,int second,bool fade,
+double Render(TodParticleCluster& system,int mode,int second,bool fade,
     bool manual,double period,std::uint64_t mask) {
-    auto& render=*app.mDDInterface->mRenderInterface;
-    Graphics graphics(app.mDDInterface->mScreenImage);
+    auto& render=*App::ddInterface->mRenderInterface;
+    Graphics graphics(App::ddInterface->mScreenImage);
     graphics.mColor=Color(25,40,55,255);graphics.FillRect(Rect(0,0,Width,Height));
     // Fixed modest contrast background reveals white/additive appearance without
     // recreating a game's workload. Identical in every case and included in timing.
@@ -115,12 +107,12 @@ double Render(TestApp& app,TodParticleCluster& system,int mode,int second,bool f
         sizeof(ticks),ticks,sizeof(ticks[0]),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS,"GPU queries unavailable");
     return double((ticks[1]-ticks[0])&mask)*period/1000.;
 }
-void Run(TestApp& app,const char* pak,const std::filesystem::path& output,int samples) {
+void Run(const char* pak,const std::filesystem::path& output,int samples) {
     Require(Pak::Mount(pak),"Cannot mount production package");
     TodParticleLoadDefinitions(gLawnParticleArray,ParticleEffect::NUM_PARTICLES);
     struct CatalogCleanup { ~CatalogCleanup(){ TodParticleFreeDefinitions();DefinitionFreeAtlasImages(); } } catalogs;
-    auto& render=*app.mDDInterface->mRenderInterface;render.ResizeScene(Width,Height);
-    app.mDDInterface->mScreenImage->mWidth=Width;app.mDDInterface->mScreenImage->mHeight=Height;
+    auto& render=*App::ddInterface->mRenderInterface;render.ResizeScene(Width,Height);
+    App::ddInterface->mScreenImage->mWidth=Width;App::ddInterface->mScreenImage->mHeight=Height;
     VkPhysicalDeviceProperties properties{};vkGetPhysicalDeviceProperties(VulkanContext::physicalDevice,&properties);
     uint32_t queueCount=0;vkGetPhysicalDeviceQueueFamilyProperties(VulkanContext::physicalDevice,&queueCount,nullptr);
     std::vector<VkQueueFamilyProperties> queues(queueCount);
@@ -147,9 +139,9 @@ void Run(TestApp& app,const char* pak,const std::filesystem::path& output,int sa
     int ageTicks=0;
     for(int second=1;second<=6;++second) {
         while(ageTicks<second*100) {system->Update(10'000'000,static_cast<std::int64_t>(ageTicks+1)*10'000'000,static_cast<std::int64_t>(ageTicks)*10'000'000);++ageTicks;}
-        Render(app,*system,Full,second,false,false,properties.limits.timestampPeriod,mask);
+        Render(*system,Full,second,false,false,properties.limits.timestampPeriod,mask);
         const auto reference=render.mRenderer->ReadScenePixels();
-        Render(app,*system,Full,second,false,true,properties.limits.timestampPeriod,mask);
+        Render(*system,Full,second,false,true,properties.limits.timestampPeriod,mask);
         Require(reference==render.mRenderer->ReadScenePixels(),"Manual emitter traversal differs from system Draw");
         std::cout<<"PASS manual draw equality at "<<second<<"s\n";
         std::array<std::vector<double>,8> timings;
@@ -160,14 +152,14 @@ void Run(TestApp& app,const char* pak,const std::filesystem::path& output,int sa
             // Rotate case order each round to reduce systematic frequency drift.
             for(int k=0;k<8;++k) {
                 const int index=(k+iteration+24)%8,mode=index%4;const bool fade=index>=4;
-                const double us=Render(app,*system,mode,second,fade,true,properties.limits.timestampPeriod,mask);
+                const double us=Render(*system,mode,second,fade,true,properties.limits.timestampPeriod,mask);
                 draws[index]=VulkanRenderer::benchmarkSceneDraws;
                 if(iteration>=0) {timings[index].push_back(us);raw<<second<<','<<Names[mode]<<','<<fade<<','<<iteration<<','<<us<<','<<draws[index]<<'\n';}
             }
         }
         for(int index=0;index<8;++index) {
             const int mode=index%4;const bool fade=index>=4;
-            Render(app,*system,mode,second,fade,true,properties.limits.timestampPeriod,mask);
+            Render(*system,mode,second,fade,true,properties.limits.timestampPeriod,mask);
             const auto pixels=render.mRenderer->ReadScenePixels();
             const auto png=output/(std::to_string(second)+"s_"+Names[mode]+(fade?"_fade.png":".png"));
             Require(ImageLib::WritePNGImage(png.string(),Width,Height,pixels),"Cannot write screenshot");
@@ -184,18 +176,19 @@ int main(int argc,char** argv) {
     SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX|SEM_NOOPENFILEERRORBOX);
     try {
         Require(argc>=3,"Usage: award_gpu_sweep main.pak64 output-directory [samples]");
-        std::filesystem::create_directories(argv[2]);HiddenWindow window;TestApp app;gLawnApp=&app;
-        app.mPrimaryThreadId=CurrentNativeThreadIdentity();app.mScaleHDREnabled=false;app.mReadFromRegistry=false;
-        app.mWidth=Width;app.mHeight=Height;
+        std::filesystem::create_directories(argv[2]);HiddenWindow window;Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;
+        App::primaryThreadId=CurrentNativeThreadIdentity();App::scaleHDREnabled=false;App::readFromRegistry=false;
+        App::width=Width;App::height=Height;
         VulkanInitConfig init{};init.appInfo.pApplicationName="Award GPU sweep";
         VkSwapchainCreateInfoKHR swapchain{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
         swapchain.imageFormat=VK_FORMAT_B8G8R8A8_UNORM;swapchain.imageColorSpace=VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
         swapchain.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;swapchain.compositeAlpha=VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
         swapchain.presentMode=VK_PRESENT_MODE_FIFO_KHR;swapchain.clipped=VK_TRUE;
-        app.mGpuContext=std::make_unique<GpuContext>(init,window.handle,swapchain);
-        app.mDDInterface=new DDInterface(&app);
-        Require(app.mDDInterface->Init(window.handle,true)==DDInterface::RESULT_OK,"Cannot initialize renderer");
-        Run(app,argv[1],argv[2],argc>3?std::max(10,std::atoi(argv[3])):120);
+        App::gpuContext=std::make_unique<GpuContext>(init,window.handle,swapchain);
+        App::ddInterface=new DDInterface();
+        Require(App::ddInterface->Init(window.handle,true)==DDInterface::RESULT_OK,"Cannot initialize renderer");
+        Run(argv[1],argv[2],argc>3?std::max(10,std::atoi(argv[3])):120);
         std::cout<<"PASS Award sweep\n";
     } catch(const std::exception& error) {std::cerr<<"FAIL Award sweep: "<<error.what()<<'\n';return 1;}
 }

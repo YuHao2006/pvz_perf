@@ -4,7 +4,7 @@
 // Actual Board/coin/mower/particle calls on isolated state. The recorder is
 // the existing DecodeOnlySoundManager, so LIGHTFILL observes real PlaySample.
 template<class SoundRecorder>
-inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
+inline void CheckStepBoardTerminalEvents(SoundRecorder& sounds)
 {
     using namespace Sexy;
     const auto require=[](bool value,const char* message) {
@@ -14,7 +14,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
         "Board terminal fixture requires no existing Board or chooser");
     PlayerInfo profile;ZenGarden garden;
     struct Restore {
-        LawnApp& app;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
+        PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         bool mute=Lawn::muteSoundsForCutscene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
@@ -31,7 +31,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;
         }
-    } restore{app};
+    } restore{};
     profile.mId=47;profile.mLevel=11;profile.mFinishedAdventure=1;
     profile.mPurchases[STORE_ITEM_POOL_CLEANER]=1;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
@@ -55,7 +55,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     for(const std::uint64_t step:{6'100'000'000ULL,560'000'000ULL,10'000'000ULL}) {
         profile.mCoins=0;
         {
-            Board board(&app);initialize(board);addMowers(board,6);
+            Board board;initialize(board);addMowers(board,6);
             board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 600);board.mScoreNextMowerCounter.Arm(board.mEndSequenceTimeNs, 200);
             const auto lightBefore=sounds.playbackRequests[SOUND_LIGHTFILL];
             std::uint64_t elapsed=0;
@@ -81,7 +81,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     // The score event exactly at the fade deadline is consumed before retirement.
     profile.mCoins=0;
     {
-        Board board(&app);initialize(board);addMowers(board,1);
+        Board board;initialize(board);addMowers(board,1);
         board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 1);board.mScoreNextMowerCounter.Arm(board.mEndSequenceTimeNs, 1);
         Sexy::ApplySimulationStep(33'333'333);
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=33'333'333;
@@ -95,7 +95,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     // whose deadline falls after the board's own fade deadline.
     profile.mCoins=0;
     {
-        Board board(&app);initialize(board);addMowers(board,1);
+        Board board;initialize(board);addMowers(board,1);
         board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 1);board.mScoreNextMowerCounter.Arm(board.mEndSequenceTimeNs, 2);
         Sexy::ApplySimulationStep(33'333'333);
         board.UpdateLevelEndSequence();
@@ -104,7 +104,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     }
     UI::board=nullptr;
     {
-        Board board(&app);initialize(board);
+        Board board;initialize(board);
         board.mIceTimer[0].Arm(board.mFieldTimeNs, 1);board.mIceMinX[0]=200;
         board.mIceParticleID[0]=ParticleClusterID::PARTICLECLUSTERID_NULL;
         Sexy::ApplySimulationStep(33'333'333);board.mFieldTimeNs += Sexy::gUpdateIntervalNs; board.UpdateIce();

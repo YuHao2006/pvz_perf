@@ -5,7 +5,7 @@
 
 // Include after the ImageRuntimeTests game headers. Actual resource groups,
 // animation definitions and silent sound playback must already be available.
-inline void CheckStepCueEvents(LawnApp& app)
+inline void CheckStepCueEvents()
 {
     using namespace Sexy;
     const auto require=[](bool value,const char* message) {
@@ -19,11 +19,11 @@ inline void CheckStepCueEvents(LawnApp& app)
     PoolEffect pool;pool.PoolEffectInitialize();
     PlayerInfo profile;ZenGarden garden;
     struct Restore {
-        LawnApp& app;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
+        PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
         Music* music=Lawn::music;TodFoley* foley=Lawn::soundSystem;PoolEffect* pool=Lawn::poolEffect;
         GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
-        std::int64_t application=app.mApplicationTimeNs;
-        std::uint64_t targetInterval=app.mFrameTiming.mIntervalNs;
+        std::int64_t application=App::applicationTimeNs;
+        std::uint64_t targetInterval=App::frameTiming.mIntervalNs;
         bool mute=Lawn::muteSoundsForCutscene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
@@ -35,14 +35,14 @@ inline void CheckStepCueEvents(LawnApp& app)
             UI::board=nullptr;UI::creditScreen=nullptr;
             Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::music=music;
             Lawn::soundSystem=foley;Lawn::poolEffect=pool;Lawn::gameMode=mode;Lawn::gameScene=scene;
-            app.mApplicationTimeNs=application;Lawn::muteSoundsForCutscene=mute;
-            app.mFrameTiming.mIntervalNs=targetInterval;
+            App::applicationTimeNs=application;Lawn::muteSoundsForCutscene=mute;
+            App::frameTiming.mIntervalNs=targetInterval;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;
         }
-    } restore{app};
+    } restore{};
     profile.mId=47;profile.mLevel=8;profile.mFinishedAdventure=0;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;Lawn::music=&music;
     Lawn::soundSystem=&foley;Lawn::poolEffect=&pool;Lawn::muteSoundsForCutscene=false;
@@ -56,9 +56,9 @@ inline void CheckStepCueEvents(LawnApp& app)
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
         music.mCurMusicTune=MUSIC_TUNE_NIGHT_MOONGRAINS;
         music.mMusicBurstState=MUSIC_BURST_OFF;music.mBurstEndTimeNs=0;
-        app.mApplicationTimeNs=static_cast<std::int64_t>(step);
+        App::applicationTimeNs=static_cast<std::int64_t>(step);
         {
-            Board board(&app);
+            Board board;
             board.mLevel=8;board.mBackground=BACKGROUND_2_NIGHT;
             board.mCurrentWave=1;board.mNumWaves=20;
             for(auto& wave:board.mZombiesInWave)
@@ -87,7 +87,7 @@ inline void CheckStepCueEvents(LawnApp& app)
     Lawn::gameScene=SCENE_CREDIT;
     clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
     {
-        CreditScreen credits(&app);UI::creditScreen=&credits;
+        CreditScreen credits;UI::creditScreen=&credits;
         auto* movie=credits.PlayReanim(1);
         const auto movieId=credits.mCreditsReanimID;
         const auto frameCount=movie->Definition()->mTracks.frameCount-1;
@@ -145,7 +145,7 @@ inline void CheckStepCueEvents(LawnApp& app)
         credits.mDrawCount=1;credits.mUpdateCount=2;credits.mPreloaded=true;credits.mDontSync=false;
         credits.mTimerSinceStart.Start();credits.mTimerSinceStart.SetStartTime(100);credits.mTimerSinceStart.Stop();
         const auto expectedNs=static_cast<std::int64_t>(credits.mTimerSinceStart.GetDuration())*1'000'000;
-        app.mFrameTiming.mIntervalNs=4'000'000;
+        App::frameTiming.mIntervalNs=4'000'000;
         Sexy::ApplySimulationStep(100'000'000);
         credits.Update();
         require(clocks.mVisualTimeNs==expectedNs&&Sexy::gUpdateIntervalNs==100'000'000,

@@ -18,7 +18,6 @@ size_t PixelCount(int width, int height)
 }
 }
 
-MemoryImage::MemoryImage(SexyAppBase*) {}
 
 MemoryImage::MemoryImage(const MemoryImage& source) :
     ImageMetadata(source),

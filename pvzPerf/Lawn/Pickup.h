@@ -83,16 +83,16 @@ public:
     Pickup();
     ~Pickup();
 
-    void                    PickupInitialize(LawnApp& app, Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion);
+    void                    PickupInitialize(Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion);
     void                    SetDrawPhase(Board* board, PickupDrawPhase thePhase);
-    void                    MouseDown(LawnApp& app, Board* board, int x, int y, int theClickCount);
-    bool                    MouseHitTest(LawnApp& app, Board* board, int theX, int theY, HitResult* theHitResult);
-    bool                    TouchHitTest(LawnApp& app, Board* board, int fromX, int fromY, int toX, int toY);
+    void                    MouseDown(Board* board, int x, int y, int theClickCount);
+    bool                    MouseHitTest(Board* board, int theX, int theY, HitResult* theHitResult);
+    bool                    TouchHitTest(Board* board, int fromX, int fromY, int toX, int toY);
     // False when this update finished the pickup. Inline owners can now destroy it.
     // Returns true when the owner should retire this pickup.
-    [[nodiscard]] bool Update(LawnApp& app, Board* board);
-    void                    Draw(LawnApp& app, Board* board, Graphics* g);
-    void                    Collect(LawnApp& app, Board* board);
+    [[nodiscard]] bool Update(Board* board);
+    void                    Draw(Board* board, Graphics* g);
+    void                    Collect(Board* board);
     inline int              GetSunValue()
     {
         return mType == PickupType::PICKUP_SUN ? 25 : mType == PickupType::PICKUP_SMALLSUN ? 15 : mType == PickupType::PICKUP_LARGESUN ? 50 : 0;
@@ -114,11 +114,11 @@ public:
         return (unsigned)thePickupType < sizeof(kCoinValueRows) / sizeof(kCoinValueRows[0]) ?
             kCoinValueRows[(int)thePickupType] : 0;
     }
-    bool                    UpdateFade(LawnApp& app);
-    void                    UpdateFall(LawnApp& app, Board* board);
-    void                    ScorePickup(LawnApp& app, Board* board);
-    bool                    UpdateCollected(LawnApp& app, Board* board);
-    Color                   GetColor(LawnApp& app);
+    bool                    UpdateFade();
+    void                    UpdateFall(Board* board);
+    void                    ScorePickup(Board* board);
+    bool                    UpdateCollected(Board* board);
+    Color                   GetColor();
     void                    ApplyAttachmentAppearance(const Color& color);
     /*inline*/ bool         IsMoney();
     /*inline*/ bool         IsSun();
@@ -127,17 +127,17 @@ public:
         return mType == PickupType::PICKUP_SMALLSUN ? 0.5f : mType == PickupType::PICKUP_LARGESUN ? 2.0f : 1.0f;
     }
     inline bool             IsOnGround() { return false; }
-    SeedType                GetFinalSeedPacketType(LawnApp& app, Board* board);
+    SeedType                GetFinalSeedPacketType(Board* board);
     bool                    IsLevelAward();
-    bool                    PickupGetsBouncyArrow(LawnApp& app, Board* board);
+    bool                    PickupGetsBouncyArrow(Board* board);
     void                    FanOutCoins(Board* board, PickupType thePickupType, int theNumCoins);
-    int                     GetDisappearTime(LawnApp& app);
-    void                    DroppedUsableSeed(LawnApp& app);
-    void                    PlayCollectSound(LawnApp& app);
-    void                    TryAutoCollectAfterLevelAward(LawnApp& app, Board* board);
+    int                     GetDisappearTime();
+    void                    DroppedUsableSeed();
+    void                    PlayCollectSound();
+    void                    TryAutoCollectAfterLevelAward(Board* board);
     bool                    IsPresentWithAdvice();
-    void                    PlayLaunchSound(LawnApp& app);
-    void                    PlayGroundSound(LawnApp& app);
+    void                    PlayLaunchSound();
+    void                    PlayGroundSound();
 
     static /*inline*/ bool  IsMoney(PickupType theType);
 };

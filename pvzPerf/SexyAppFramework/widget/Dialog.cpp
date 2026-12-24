@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "LawnApp.h"
 #include "Dialog.h"
 #include "DialogButton.h"
 #include "SexyAppBase.h"
@@ -42,7 +43,6 @@ Dialog::Dialog(Image* theComponentImage, Image* theButtonComponentImage, int the
 	mSpaceAfterHeader = 10;
 	mButtonSidePadding = 0;
 	mButtonHorzSpacing = 8;
-	mDialogListener = gSexyAppBase;
 
 	mDialogHeader = theDialogHeader;
 	mDialogFooter = theDialogFooter;
@@ -329,7 +329,7 @@ void Dialog::MouseDown(int x, int y, int theBtnNum, int theClickCount)
 {
 	if (theClickCount == 1)
 	{
-		mWidgetManager->mApp->SetCursor(CURSOR_DRAGGING);
+		App::SetCursor(CURSOR_DRAGGING);
 		mDragging = true;
 		mDragMouseX = x;
 		mDragMouseY = y;
@@ -376,7 +376,7 @@ void Dialog::MouseUp(int x, int y, int theBtnNum, int theClickCount)
 {
 	if (mDragging)
 	{
-		mWidgetManager->mApp->SetCursor(CURSOR_POINTER);		
+		App::SetCursor(CURSOR_POINTER);
 		mDragging = false;
 	}
 	Widget::MouseUp(x,y, theBtnNum, theClickCount);
@@ -392,30 +392,26 @@ void Dialog::Update()
 int Dialog::WaitForResult(bool autoKill)
 {	
 	WidgetLifetimeHold aWaitLifetime(*this);
-	//gSexyAppBase->DoMainLoop(mId);	
+	//App::DoMainLoop(mId);
 
-	while ((gSexyAppBase->UpdateAppStep(NULL)) && (mWidgetManager != NULL) && (mResult == 0x7FFFFFFF)) {
+	while ((App::UpdateAppStep(NULL)) && (mWidgetManager != NULL) && (mResult == 0x7FFFFFFF)) {
         HostYield();
     }
 
 	if (autoKill)
-		gSexyAppBase->KillDialog(this);
+		App::RemoveDialog(this);
 
 	return mResult;
 }
 
-void Dialog::ButtonPress(int theId)
-{
-	if ((theId == ID_YES) || (theId == ID_NO))
-		mDialogListener->DialogButtonPress(mId, theId);
-}
+void Dialog::ButtonPress(int) {}
 
 void Dialog::ButtonDepress(int theId)
 {
 	if ((theId == ID_YES) || (theId == ID_NO))
 	{
 		mResult = theId;		
-		mDialogListener->DialogButtonDepress(mId, theId);
+		UI::DialogButtonDepress(mId, theId);
 	}
 }
 

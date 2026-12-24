@@ -19,7 +19,6 @@ public:
     bool mHasAlpha = false;
 
     MemoryImage() = default;
-    explicit MemoryImage(SexyAppBase*);
     MemoryImage(const MemoryImage& source);
     MemoryImage& operator=(const MemoryImage&) = delete;
     ~MemoryImage();

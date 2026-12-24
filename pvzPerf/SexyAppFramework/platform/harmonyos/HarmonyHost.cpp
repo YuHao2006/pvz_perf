@@ -29,7 +29,6 @@
 #include <fstream>
 #include <cstring>
 
-bool (*gAppCloseRequest)();
 bool (*gGetCurrentLevelName)();
 bool (*gAppHasUsedCheatKeys)();
 bool (*gExtractResourcesByGroup)(class ResourceManager*, int);
@@ -196,18 +195,16 @@ void runApplication(const std::string& directory) {
         setenv("PVZ_APPDATA_DIR", saves.c_str(), 1);
         gTodStringFormats = gLawnStringFormats;
         gTodStringFormatCount = gLawnStringFormatCount;
-        gAppCloseRequest = LawnGetCloseRequest;
-        auto app = std::make_unique<LawnApp>();
-        gLawnApp = app.get();
-        app->mChangeDirTo = directory;
+        Lawn::Initialize();
+        App::changeDirTo = directory;
         stage("04 Initializing game and renderer");
-        app->Init();
+        Lawn::Load();
         stage("05 Starting game loop");
-        app->Start();
-        app->Shutdown();
-        app->RethrowLoadingThreadError();
+        App::Start();
+        Lawn::Shutdown();
+        App::RethrowLoadingThreadError();
     } catch (const std::exception& e) { report(e.what()); }
-    gLawnApp = nullptr;
+    Lawn::Release();
 }
 #if !defined(PVZ_HARMONY_BACKEND_MODULE)
 void runGame(const std::string& directory, VulkanMode requested) {
@@ -453,7 +450,7 @@ void NativeWindow::PumpEvents() {
         if (!session->foreground && !session->stopping) {
             lock.unlock();
             stopOutput();
-            if (gLawnApp) gLawnApp->NativeFocusChanged(false);
+            if (App::sessionOpen) App::NativeFocusChanged(false);
             session->editing = false;
             OH_LOG_Print(LOG_APP, LOG_INFO, 0, "PvZNative", "Background: game and audio suspended");
             lock.lock();
@@ -467,9 +464,9 @@ void NativeWindow::PumpEvents() {
                 session->pointer = {};
             }
             if (!session->stopping) {
-                if (gLawnApp) {
-                    gLawnApp->NativeFocusChanged(true);
-                    gLawnApp->ClearUpdateBacklog(false);
+                if (App::sessionOpen) {
+                    App::NativeFocusChanged(true);
+                    App::ClearUpdateBacklog(false);
                 }
                 startOutput();
                 OH_LOG_Print(LOG_APP, LOG_INFO, 0, "PvZNative", "Foreground: game and audio resumed");
@@ -490,7 +487,7 @@ void NativeWindow::PumpEvents() {
         Height=h;Width=w;NativeWindowEvent e{NativeWindowEventKind::Resize};e.width=w;e.height=h;events.push_back(e);
     }
     for(const auto& e:events)impl_->config.callback(impl_->config.callbackContext,e);
-    const auto* manager = gLawnApp ? gLawnApp->mWidgetManager : nullptr;
+    const auto* manager = App::sessionOpen ? App::widgetManager : nullptr;
     session->editing = manager && dynamic_cast<EditWidget*>(manager->mFocusWidget) != nullptr;
 }
 NativePointerState NativeWindow::SamplePointer() {

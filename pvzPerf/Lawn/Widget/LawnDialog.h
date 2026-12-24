@@ -4,7 +4,6 @@
 
 constexpr const int DIALOG_HEADER_OFFSET = 45;
 
-class LawnApp;
 class LawnDialog;
 class Reanimation;
 class LawnStoneButton;
@@ -22,7 +21,6 @@ using namespace Sexy;
 class ReanimationWidget : public Widget
 {
 public:
-    LawnApp*				mApp;					//+0x88
     Reanimation*			mReanim;				//+0x8C
     LawnDialog*				mLawnDialog;			//+0x90
     float					mPosX;					//+0x94
@@ -41,7 +39,6 @@ public:
 class LawnDialog : public Dialog
 {
 public:
-	LawnApp*				mApp;					//+0x150
 	int						mButtonDelay;			//+0x154
 	ReanimationWidget*		mReanimation;			//+0x158
 	bool					mDrawStandardBack;		//+0x15C
@@ -49,7 +46,7 @@ public:
 	bool					mVerticalCenterText;	//+0x169
 
 public:
-	LawnDialog(LawnApp* theApp, int theId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
+	LawnDialog(int theId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
 	~LawnDialog();
 
 	inline int				GetLeft() { return mContentInsets.mLeft + mBackgroundInsets.mLeft; }

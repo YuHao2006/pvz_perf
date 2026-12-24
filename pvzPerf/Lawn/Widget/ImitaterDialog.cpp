@@ -24,7 +24,7 @@ namespace
 
 //0x482B00
 ImitaterDialog::ImitaterDialog() : 
-	LawnDialog(gLawnApp, Dialogs::DIALOG_IMITATER, true, gStr.CHOOSE_SEED_TO_COPY, (""), gStr.DIALOG_BUTTON_OK, Dialog::BUTTONS_YES_NO)
+	LawnDialog(Dialogs::DIALOG_IMITATER, true, gStr.CHOOSE_SEED_TO_COPY, (""), gStr.DIALOG_BUTTON_OK, Dialog::BUTTONS_YES_NO)
 {
 	CalcSize(IMITATER_DIALOG_WIDTH - mWidth, IMITATER_DIALOG_HEIGHT - mHeight);
 	mToolTip = new ToolTipWidget();
@@ -56,7 +56,7 @@ SeedType ImitaterDialog::SeedHitTest(int x, int y)
 		return SEED_NONE;
 
 	const auto seed = static_cast<SeedType>(index);
-	return mApp->SeedTypeAvailable(seed) ? seed : SEED_NONE;
+	return Lawn::SeedTypeAvailable(seed) ? seed : SEED_NONE;
 }
 
 //0x482DD0
@@ -64,11 +64,11 @@ void ImitaterDialog::UpdateCursor(SeedType aSeedType)
 {
 	if (aSeedType != SeedType::SEED_NONE && !UI::seedChooserScreen->SeedNotAllowedToPick(aSeedType))
 	{
-		mApp->SetCursor(CURSOR_HAND);
+		App::SetCursor(CURSOR_HAND);
 	}
 	else
 	{
-		mApp->SetCursor(CURSOR_POINTER);
+		App::SetCursor(CURSOR_POINTER);
 	}
 }
 
@@ -76,7 +76,7 @@ void ImitaterDialog::UpdateCursor(SeedType aSeedType)
 void ImitaterDialog::Update()
 {
 	LawnDialog::Update();
-	const SeedType aSeedType = SeedHitTest(mApp->mWidgetManager->mLastMouseX - mX, mApp->mWidgetManager->mLastMouseY - mY);
+	const SeedType aSeedType = SeedHitTest(App::widgetManager->mLastMouseX - mX, App::widgetManager->mLastMouseY - mY);
 	ShowToolTip(aSeedType);
 	UpdateCursor(aSeedType);
 }
@@ -95,7 +95,7 @@ void ImitaterDialog::Draw(Graphics* g)
 	std::optional<bool> coffeePicked;
 	for (SeedType aSeedType = (SeedType)0; aSeedType < SeedType::SEED_GATLINGPEA; aSeedType = (SeedType)(aSeedType + 1))
 	{
-		if (mApp->SeedTypeAvailable(aSeedType))
+		if (Lawn::SeedTypeAvailable(aSeedType))
 		{
 			int aSeedX, aSeedY;
 			GetSeedPosition(aSeedType, aSeedX, aSeedY);
@@ -109,7 +109,7 @@ void ImitaterDialog::Draw(Graphics* g)
 //0x483030
 void ImitaterDialog::ShowToolTip(SeedType aSeedType)
 {
-	if (!mApp->mWidgetManager->mMouseIn || !mApp->mActive)
+	if (!App::widgetManager->mMouseIn || !App::active)
 	{
 		mToolTip->Hide();
 		mToolTipSeed = SeedType::SEED_NONE;
@@ -165,7 +165,7 @@ void ImitaterDialog::MouseDown(int x, int y, int theClickCount)
 			aImitater.mY = aSeedChooser->mImitaterButton->mY;
 			aSeedChooser->ClickedSeedInChooser(aImitater);
 			aSeedChooser->UpdateImitaterButton();
-			mApp->KillDialog(mId);
+			UI::KillDialog(mId);
 		}
 	}
 	else

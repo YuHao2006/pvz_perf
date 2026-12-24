@@ -9,7 +9,6 @@
 
 #include <cstdint>
 
-class LawnApp;
 class ToolTipWidget;
 namespace Sexy
 {
@@ -48,7 +47,6 @@ private:
     };
 
 public:
-    LawnApp*                    mApp;                       //+0x8C
     NewLawnButton*              mAdventureButton;           //+0x90
     NewLawnButton*              mMinigameButton;            //+0x94
     NewLawnButton*              mPuzzleButton;              //+0x98
@@ -99,7 +97,7 @@ private:
                                     const SexyChar* yes, const SexyChar* no, int buttons);
 
 public:
-    GameSelector(LawnApp* theApp);
+    GameSelector();
     virtual ~GameSelector();
 
     void                        SyncProfile(bool theShowLoading);

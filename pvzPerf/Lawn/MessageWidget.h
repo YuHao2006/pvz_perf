@@ -7,7 +7,6 @@
 #define MAX_MESSAGE_LENGTH 128
 #define MAX_REANIM_LINES 5
 
-class LawnApp;
 namespace Sexy
 {
 	class _Font;
@@ -17,7 +16,6 @@ namespace Sexy
 class MessageWidget
 {
 public:
-	LawnApp*			mApp;									//+0x0
 	SexyChar			mLabel[MAX_MESSAGE_LENGTH];				//+0x4
 	long long					mDisplayDurationNs;							//+0x84
 	std::int64_t        mEndTimeNs; // INT64_MAX means an indefinite message.								//+0x88
@@ -29,7 +27,7 @@ public:
 	MessageStyle		mMessageStyleNext;						//+0x318
 
 public:
-	MessageWidget(LawnApp* theApp);
+	MessageWidget();
 	~MessageWidget();
 
 	/*inline*/ void		SetLabel(const SexyString& theNewLabel, MessageStyle theMessageStyle);

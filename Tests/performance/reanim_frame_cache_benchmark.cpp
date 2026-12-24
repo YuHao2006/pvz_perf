@@ -19,7 +19,6 @@
 #include <stdexcept>
 #include <vector>
 
-bool (*gAppCloseRequest)();
 namespace {
 constexpr int Updates = 1'000'000;
 constexpr int QueryBatches = 256;
@@ -232,9 +231,10 @@ int main(int argc,char** argv) {
     try {
         Require(argc==2||argc==3,"Pass an existing output directory, optional reverse order");
         Require(SetProcessAffinityMask(GetCurrentProcess(),0x4000),"Cannot pin LP14");
-        LawnApp app; // GameObject constructors borrow gSexyAppBase; no Init/window/game UI.
-        gLawnApp=&app;
-        app.mReadFromRegistry=false;
+        Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;
+
+        App::readFromRegistry=false;
         ReanimatorLoadDefinitions(gLawnReanimationArray,NUM_REANIMS);
         const auto dir=std::filesystem::path(argv[1]);
         FILE* validation=std::fopen((dir/"validation.csv").string().c_str(),"wb");Require(validation,"Cannot open validation output");

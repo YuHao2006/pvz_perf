@@ -9,7 +9,6 @@
 template<class T, class Fn> void VisitNativeSaveFields(Fn&& visit) {
 using Type = std::remove_cv_t<T>;
 if constexpr (std::is_same_v<Type, Board>) {
-visit(offsetof(Type, mApp), 192, 8, sizeof(Type::mApp));
 visit(offsetof(Type, mCursorObject), 440, 8, sizeof(Type::mCursorObject));
 visit(offsetof(Type, mCursorPreview), 448, 8, sizeof(Type::mCursorPreview));
 visit(offsetof(Type, mAdvice), 456, 8, sizeof(Type::mAdvice));
@@ -350,7 +349,6 @@ visit(offsetof(Type, mGridX), 48, 4, sizeof(Type::mGridX));
 visit(offsetof(Type, mGridY), 52, 4, sizeof(Type::mGridY));
 }
 if constexpr (std::is_same_v<Type, MessageWidget>) {
-visit(offsetof(Type, mApp), 0, 8, sizeof(Type::mApp));
 visit(offsetof(Type, mLabel), 8, 128, sizeof(Type::mLabel));
 visit(offsetof(Type, mDisplayDurationNs), 136, 4, sizeof(Type::mDisplayDurationNs));
 visit(offsetof(Type, mEndTimeNs), 140, 4, sizeof(Type::mEndTimeNs));
@@ -383,7 +381,6 @@ visit(offsetof(Type, mCutSceneDarken), 1016, 4, sizeof(Type::mCutSceneDarken));
 visit(offsetof(Type, mBeltPhaseNs), 1020, 4, sizeof(Type::mBeltPhaseNs));
 }
 if constexpr (std::is_same_v<Type, Challenge>) {
-visit(offsetof(Type, mApp), 0, 8, sizeof(Type::mApp));
 visit(offsetof(Type, mBoard), 8, 8, sizeof(Type::mBoard));
 visit(offsetof(Type, mBeghouledMouseCapture), 16, 4, sizeof(Type::mBeghouledMouseCapture));
 visit(offsetof(Type, mBeghouledMouseDownX), 20, 4, sizeof(Type::mBeghouledMouseDownX));
@@ -409,7 +406,6 @@ visit(offsetof(Type, mRainCounter), 188, 4, sizeof(Type::mRainCounter));
 visit(offsetof(Type, mTreeOfWisdomTalkIndex), 192, 4, sizeof(Type::mTreeOfWisdomTalkIndex));
 }
 if constexpr (std::is_same_v<Type, Music>) {
-visit(offsetof(Type, mApp), 0, 8, sizeof(Type::mApp));
 visit(offsetof(Type, mMusicInterface), 8, 8, sizeof(Type::mMusicInterface));
 visit(offsetof(Type, mCurMusicTune), 16, 4, sizeof(Type::mCurMusicTune));
 visit(offsetof(Type, mCurMusicFileMain), 20, 4, sizeof(Type::mCurMusicFileMain));

@@ -37,8 +37,6 @@
 
 using namespace std::chrono_literals;
 
-bool FixtureCloseRequest() { return false; }
-bool (*gAppCloseRequest)() = FixtureCloseRequest;
 namespace
 {
 LONG CALLBACK SuppressFixtureCrashDialogs(EXCEPTION_POINTERS* exception)
@@ -80,21 +78,21 @@ public:
         UnregisterClassW(L"PvzSaveRuntimeTests", GetModuleHandleW(nullptr));
     }
 };
-void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* save, const char* pak,
+void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char* pak,
     bool expectVariantRejection)
 {
     std::cout << "Fixture: initialize native renderer" << std::endl;
-    app.mPrimaryThreadId = CurrentNativeThreadIdentity();
-    app.mScaleHDREnabled = false;
+    App::primaryThreadId = CurrentNativeThreadIdentity();
+    App::scaleHDREnabled = false;
     Require(Pak::Mount(pak), "Cannot mount resource package");
-    app.mResolution = Sexy::RenderResolution::FromPackage();
-    std::cout << "Fixture: pack height " << app.mResolution.height << std::endl;
-    app.mNoSoundNeeded = true;
-    app.mWidth = 800;
-    app.mHeight = 600;
-    app.mScreenBounds = Sexy::Rect(0, 0, 800, 600);
+    App::resolution = Sexy::RenderResolution::FromPackage();
+    std::cout << "Fixture: pack height " << App::resolution.height << std::endl;
+    App::noSoundNeeded = true;
+    App::width = 800;
+    App::height = 600;
+    App::screenBounds = Sexy::Rect(0, 0, 800, 600);
 #if defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_D3D9)
-    app.mGpuContext = std::make_unique<GpuContext>(window.handle, false, false);
+    App::gpuContext = std::make_unique<GpuContext>(window.handle, false, false);
 #else
     VulkanInitConfig init{};
     init.appInfo.pApplicationName = "Save runtime tests";
@@ -107,14 +105,14 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
         .presentMode = VK_PRESENT_MODE_FIFO_KHR,
         .clipped = VK_TRUE};
-    app.mGpuContext = std::make_unique<GpuContext>(init, window.handle, swapchain);
+    App::gpuContext = std::make_unique<GpuContext>(init, window.handle, swapchain);
 #endif
-    app.mDDInterface = new Sexy::DDInterface(&app);
-    Require(app.mDDInterface->Init(window.handle, true) == Sexy::DDInterface::RESULT_OK,
+    App::ddInterface = new Sexy::DDInterface();
+    Require(App::ddInterface->Init(window.handle, true) == Sexy::DDInterface::RESULT_OK,
         "Cannot initialize hidden native renderer");
-    if (!app.mResourceManager->ParseResourcesFile("compiled/resources.compiled"))
+    if (!App::resourceManager->ParseResourcesFile("compiled/resources.compiled"))
     {
-        const auto& error = app.mResourceManager->mError;
+        const auto& error = App::resourceManager->mError;
         std::cerr << "Manifest error: reason=" << int(error.reason) << " record=" << error.record
             << " value=" << error.value << " offset=" << error.offset << '\n';
         throw std::runtime_error("Cannot parse the compiled resource manifest");
@@ -122,19 +120,18 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     std::cout << "Fixture: load resident resources" << std::endl;
     for (auto group : {ResourceGroupId::Init, ResourceGroupId::LoadingFonts, ResourceGroupId::LoadingImages})
     {
-        Require(app.mResourceManager->LoadResources(group), "Cannot load fixture resources");
+        Require(App::resourceManager->LoadResources(group), "Cannot load fixture resources");
     }
-    app.mMusicInterface = new DummyMusicInterface;
+    App::musicInterface = new DummyMusicInterface;
     Lawn::music = new Music;
     Lawn::soundSystem = new TodFoley;
     Effects::sessionStorage.emplace();
     PlayerInfo profile;
     profile.mLevel = 1;
     Lawn::playerInfo = &profile;
-    gLawnApp = &app;
+
     struct Cleanup
     {
-        LawnApp& app;
         ~Cleanup()
         {
             UI::board = nullptr;
@@ -143,9 +140,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
             TodParticleFreeDefinitions();
             ReanimatorFreeDefinitions();
             DefinitionFreeAtlasImages();
-            gLawnApp = nullptr;
+
         }
-    } cleanup{app};
+    } cleanup{};
     std::cout << "Fixture: load reanimation and particle definitions" << std::endl;
     ReanimatorLoadDefinitions(gLawnReanimationArray, ReanimationType::NUM_REANIMS);
     ReanimatorLoadAllDefinitionData();
@@ -154,7 +151,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     std::cout << "Fixture: particle definitions resident; drain textures" << std::endl;
     TodWarmDrainAll();
     std::cout << "Fixture: construct Board and load save" << std::endl;
-    Board board(&app);
+    Board board;
     if (expectVariantRejection)
     {
         Require(!LawnLoadGame(&board, save), "Out-of-range appearance variant was accepted");
@@ -824,8 +821,9 @@ int main(int argc, char** argv)
     {
         Require(argc >= 2 && argc <= 5, "Pass a DAT64 test copy and optionally the resource package, game mode and rejection mode");
         std::unique_ptr<HiddenWindow> window;
-        LawnApp app;
-        app.mReadFromRegistry = false;
+        Lawn::Initialize();
+        struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;
+        App::readFromRegistry = false;
         if (argc >= 3)
         {
             if (argc >= 4)
@@ -836,7 +834,7 @@ int main(int argc, char** argv)
             }
             window = std::make_unique<HiddenWindow>();
             if (argc == 5) Require(std::string(argv[4]) == "reject-variant", "Unknown fixture mode");
-            LoadCurrentWithResources(app, *window, argv[1], argv[2], argc == 5);
+            LoadCurrentWithResources(*window, argv[1], argv[2], argc == 5);
             return 0;
         }
         // A supported old header must be classified before any Board or pool

@@ -41,7 +41,7 @@ void SetPlantPose(Reanimation& body, SeedType seed, float x, float y, bool big)
 }
 }
 
-PlantDemo::PlantDemo(LawnApp& app, SeedType seed, std::int64_t now) : mSeedType(seed)
+PlantDemo::PlantDemo(SeedType seed, std::int64_t now) : mSeedType(seed)
 {
     const auto& def = GetPlantDefinition(seed);
     const auto type = def.mReanimationType;
@@ -67,7 +67,7 @@ PlantDemo::PlantDemo(LawnApp& app, SeedType seed, std::int64_t now) : mSeedType(
         if (Plant::HasPeaHeads(seed))
         {
             ReanimationID heads[3]{};
-            ActorVisuals::AttachPeaHeads(app, *body, seed, BoardDrawPlacement::BeforeBackdrop(), now, heads);
+            ActorVisuals::AttachPeaHeads(*body, seed, BoardDrawPlacement::BeforeBackdrop(), now, heads);
             if (seed == SEED_SPLITPEA)
             {
                 mSplitHeads[0] = heads[0];
@@ -126,7 +126,7 @@ PlantDemo::~PlantDemo()
     Effects::animations->ReleaseOwned(mBodyReanimID);
 }
 
-void PlantDemo::UpdateBlink(LawnApp& app, Reanimation& body, std::int64_t now)
+void PlantDemo::UpdateBlink(Reanimation& body, std::int64_t now)
 {
     if (mBlinkID != REANIMATIONID_NULL)
     {
@@ -143,12 +143,12 @@ void PlantDemo::UpdateBlink(LawnApp& app, Reanimation& body, std::int64_t now)
     mNextBlinkTimeNs = BlinkDeadline(now, 400);
     if (mSeedType == SEED_WALLNUT || mSeedType == SEED_TALLNUT)
         mNextBlinkTimeNs = BlinkDeadline(now, 1000);
-    if (auto* blink = ActorVisuals::AttachBlink(app, mSeedType, now, &body, mSplitHeads))
+    if (auto* blink = ActorVisuals::AttachBlink(mSeedType, now, &body, mSplitHeads))
         mBlinkID = Effects::ReanimationGetID(blink);
     body.ApplyLook(ReanimLook::Blink);
 }
 
-void PlantDemo::Update(LawnApp& app, std::int64_t now)
+void PlantDemo::Update(std::int64_t now)
 {
     auto* body = Effects::ReanimationGet(mBodyReanimID);
     body->PrepareTimeAt(now);
@@ -159,7 +159,7 @@ void PlantDemo::Update(LawnApp& app, std::int64_t now)
         x = RandRangeFloat(-1.0f, 1.0f);
         (void)Sexy::Rand(); // Original vertical shake draw.
     }
-    UpdateBlink(app, *body, now);
+    UpdateBlink(*body, now);
     body->UpdateAt(now, Sexy::gUpdateIntervalNs);
     SetPlantPose(*body, mSeedType, x, PlantDrawHeightOffset(now, nullptr, nullptr, mSeedType, 0, 0),
                  Lawn::gameMode == GAMEMODE_LIMBO_BIG_TIME);
@@ -212,7 +212,7 @@ void DrawDemoShadow(Graphics& g, ZombieType type, ReanimationID body)
 }
 }
 
-ZombieDemo::ZombieDemo(LawnApp& app, ZombieType type, std::int64_t now) : mZombieType(type)
+ZombieDemo::ZombieDemo(ZombieType type, std::int64_t now) : mZombieType(type)
 {
     // Preserve the spawn, groan and speed draws preceding the random idle pose.
     (void)Sexy::Rand();
@@ -233,7 +233,7 @@ ZombieDemo::ZombieDemo(LawnApp& app, ZombieType type, std::int64_t now) : mZombi
         switch (type)
         {
         case ZOMBIE_FLAG:
-            ActorVisuals::AttachFlag(app, *body, now);
+            ActorVisuals::AttachFlag(*body, now);
             break;
         case ZOMBIE_FOOTBALL:
             body->ApplyLook(ReanimLook::Helmet);
@@ -254,7 +254,7 @@ ZombieDemo::ZombieDemo(LawnApp& app, ZombieType type, std::int64_t now) : mZombi
         case ZOMBIE_BALLOON:
             body->SetTruncateDisappearingFramesAll(false);
             body->ApplyRate(RandRangeFloat(8.0f, 10.0f));
-            ActorVisuals::AttachPropeller(app, *body, now);
+            ActorVisuals::AttachPropeller(*body, now);
             break;
         case ZOMBIE_DIGGER:
             body->SetTruncateDisappearingFramesAll(false);
@@ -281,7 +281,7 @@ ZombieDemo::ZombieDemo(LawnApp& app, ZombieType type, std::int64_t now) : mZombi
             break;
         case ZOMBIE_BOSS:
             body->PlayReanim(ReanimActions::Zombie_boss::anim_head_idle, REANIM_LOOP, 0ms, 12);
-            ActorVisuals::AttachDriver(app, *body, now);
+            ActorVisuals::AttachDriver(*body, now);
             break;
         case ZOMBIE_POLEVAULTER:
         case ZOMBIE_YETI:

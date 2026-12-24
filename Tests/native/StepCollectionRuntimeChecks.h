@@ -1,6 +1,6 @@
 #pragma once
 
-inline void CheckStepCollectionEvents(LawnApp& app)
+inline void CheckStepCollectionEvents()
 {
     using namespace Sexy;
     const auto require=[](bool value,const char* message) {
@@ -8,11 +8,10 @@ inline void CheckStepCollectionEvents(LawnApp& app)
     };
     auto& clocks=*Effects::animations;
     struct Restore {
-        LawnApp& app;
         PlayerInfo* player=Lawn::playerInfo;
         GameMode mode=Lawn::gameMode;
         GameScenes scene=Lawn::gameScene;
-        bool landscape=app.mLandscapeUIActive;
+        bool landscape=App::landscapeUIActive;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
@@ -20,31 +19,31 @@ inline void CheckStepCollectionEvents(LawnApp& app)
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             UI::board=nullptr;Lawn::playerInfo=player;Lawn::gameMode=mode;Lawn::gameScene=scene;
-            app.mLandscapeUIActive=landscape;
+            App::landscapeUIActive=landscape;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;
         }
-    } restore{app};
+    } restore{};
     PlayerInfo profile;profile.mLevel=31;profile.mFinishedAdventure=1;
     Lawn::playerInfo=&profile;Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
-    app.mLandscapeUIActive=false;
+    App::landscapeUIActive=false;
     for(const auto type:{PICKUP_SUN,PICKUP_GOLD,PICKUP_PRESENT_PUZZLE_MODE})
     for(const std::uint64_t delta:{10'000'000ULL,133'333'333ULL,420'000'000ULL,2'000'000'000ULL}) {
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
         {
-            Board board(&app);board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
+            Board board;board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
             board.mSeedBank->mNumPackets=0;
             auto* coin=board.AddPickup(600,200,type,PICKUP_MOTION_TOSS);
             coin->mX=600;coin->mY=200;
-            if(type==PICKUP_SUN)coin->Collect(*board.mApp, &board);
+            if(type==PICKUP_SUN)coin->Collect(&board);
             else coin->mIsBeingCollected=true;
             const auto coinSlot = BoardState::pickups.IndexOf(coin);
             const auto sun=board.mSunMoney,coins=profile.mCoins;
             for(int i=0;i<180&&BoardState::pickups.IsAllocated(coinSlot);++i) {
                 Sexy::ApplySimulationStep(delta);clocks.mVisualTimeNs+=delta;
-                if (coin->UpdateCollected(*board.mApp, &board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
+                if (coin->UpdateCollected(&board)) board.FreePickup(BoardState::pickups.IndexOf(coin));
                 if(type==PICKUP_PRESENT_PUZZLE_MODE&&board.mHelpDisplayed[int(ADVICE_UNLOCKED_MODE)])break;
             }
             if(type==PICKUP_PRESENT_PUZZLE_MODE)

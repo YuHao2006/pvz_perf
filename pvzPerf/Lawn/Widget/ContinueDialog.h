@@ -15,7 +15,7 @@ public:
 	DialogButton*		mNewGameButton;		//+0x170
 
 public:
-	ContinueDialog(LawnApp* theApp);
+	ContinueDialog();
 	virtual ~ContinueDialog();
 
 	virtual int			GetPreferredHeight(int theWidth);

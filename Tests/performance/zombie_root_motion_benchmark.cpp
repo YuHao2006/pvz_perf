@@ -15,7 +15,6 @@
 #include <filesystem>
 #include <stdexcept>
 
-bool (*gAppCloseRequest)();
 namespace {
 volatile unsigned long long sink;
 constexpr int Updates = 2'000'000;

@@ -13,7 +13,6 @@ class Widget;
 class Image;
 class Image;
 class Image;
-class SexyAppBase;
 class Graphics;
 
 typedef std::list<Widget*> WidgetList;
@@ -47,7 +46,6 @@ public:
 	Widget*					mDefaultTab;
 	
 	Graphics*				mCurG;
-	SexyAppBase*			mApp;
 	Image*				mImage;
 	Image*			mTransientImage;
 	bool					mLastHadTransients;	
@@ -101,7 +99,7 @@ protected:
 	void					SetBaseModal(Widget* theWidget, const FlagsMod& theBelowFlagsMod);
 
 public:
-	WidgetManager(SexyAppBase* theApplet);
+	WidgetManager();
 	virtual ~WidgetManager();
 	
 	void					FreeResources();		

@@ -164,16 +164,15 @@ int main()
     {
         Sexy::gUpdateIntervalNs = 1'000'000'000ULL / fps;
         Board board;
-        LawnApp app;
+        App::applicationTimeNs = 0;
         UI::board = &board;
         Sexy::BassMusicInterface playback;
-        app.mMusicInterface = &playback;
+        App::musicInterface = &playback;
         Music music;
-        music.mApp = &app;
         music.mMusicInterface = &playback;
         const auto step = [&] {
-            app.mApplicationTimeNs += static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
-            music.UpdateMusicBurst(app.mApplicationTimeNs);
+            App::applicationTimeNs += static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+            music.UpdateMusicBurst(App::applicationTimeNs);
         };
         currentOrder = MAKELONG(48, 20);
         step();
@@ -181,7 +180,7 @@ int main()
         step();
         Require(music.mMusicDrumsState == MUSIC_DRUMS_ON_QUEUED, "Night layer was not queued");
         for (unsigned i = 0; i < fps * 2; ++i) step();
-        Require(music.mBurstEndTimeNs - app.mApplicationTimeNs == 4'000'000'000LL, "Queue wait consumed night crossfade");
+        Require(music.mBurstEndTimeNs - App::applicationTimeNs == 4'000'000'000LL, "Queue wait consumed night crossfade");
         Require(playback.mMusicSlots[2]->mPlayback.seeks == 0, "Night layer jumped before bar boundary");
         currentOrder = MAKELONG(49, 0);
         step();
@@ -193,14 +192,14 @@ int main()
         Require(playback.volume[1] == 0.0 && playback.volume[2] == 1.0,
             "Night climax gains are incorrect");
         board.zombies = 0;
-        app.mApplicationTimeNs = music.mBurstEndTimeNs + 1;
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        App::applicationTimeNs = music.mBurstEndTimeNs + 1;
+        music.UpdateMusicBurst(App::applicationTimeNs);
         Require(music.mMusicDrumsState == MUSIC_DRUMS_FADING && playback.volume[2] == 1,
             "Night release used the expired previous deadline and muted the climax immediately");
-        const auto releaseStart = app.mApplicationTimeNs;
+        const auto releaseStart = App::applicationTimeNs;
         for (const auto elapsed : {1'000'000'000LL, 4'000'000'000LL, 7'000'000'000LL}) {
-            app.mApplicationTimeNs = releaseStart + elapsed;
-            music.UpdateMusicBurst(app.mApplicationTimeNs);
+            App::applicationTimeNs = releaseStart + elapsed;
+            music.UpdateMusicBurst(App::applicationTimeNs);
             Require(music.mMusicDrumsState == MUSIC_DRUMS_FADING && playback.volume[2] > 0,
                 "Night release became silent before the eight-second crossfade finished");
         }
@@ -221,13 +220,13 @@ int main()
         music.mMusicBurstState = MUSIC_BURST_OFF;
         music.StartBurst();
         music.mFadeOutDurationNs = 1'000'000'000;
-        music.mFadeOutEndTimeNs = app.mApplicationTimeNs + music.mFadeOutDurationNs;
-        const auto burstRemaining = music.mBurstEndTimeNs - app.mApplicationTimeNs;
+        music.mFadeOutEndTimeNs = App::applicationTimeNs + music.mFadeOutDurationNs;
+        const auto burstRemaining = music.mBurstEndTimeNs - App::applicationTimeNs;
         board.mPaused = true;
-        app.mApplicationTimeNs += 2'000'000'000;
-        music.MusicUpdate(app.mApplicationTimeNs, 2'000'000'000ULL);
+        App::applicationTimeNs += 2'000'000'000;
+        music.MusicUpdate(App::applicationTimeNs, 2'000'000'000ULL);
         Require(music.mFadeOutEndTimeNs == 0, "Board pause stalled ordinary music fade");
-        Require(music.mBurstEndTimeNs - app.mApplicationTimeNs == burstRemaining,
+        Require(music.mBurstEndTimeNs - App::applicationTimeNs == burstRemaining,
             "Board pause consumed burst controller time");
         board.mPaused = false;
         for (const auto tune : {MUSIC_TUNE_DAY_GRASSWALK, MUSIC_TUNE_POOL_WATERYGRAVES,
@@ -239,19 +238,19 @@ int main()
         board.zombies = 10;
         step();
         // Skip directly over the one-second-remaining boundary. Queue once.
-        app.mApplicationTimeNs = music.mBurstEndTimeNs - 999'999'999;
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        App::applicationTimeNs = music.mBurstEndTimeNs - 999'999'999;
+        music.UpdateMusicBurst(App::applicationTimeNs);
         Require(music.mMusicDrumsState == MUSIC_DRUMS_ON_QUEUED,
             "Day burst missed threshold under an uneven step");
         const auto queuedOrder = music.mQueuedDrumTrackPackedOrder;
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        music.UpdateMusicBurst(App::applicationTimeNs);
         Require(music.mQueuedDrumTrackPackedOrder == queuedOrder,
             "Day burst repeatedly reset queued drum order");
         // Real decoders expose rows 0..63. The controller uses the original
         // quarter-row position contract (128 units = 32 decoder rows).
         currentOrder = MAKELONG(2, 31);
         music.mQueuedDrumTrackPackedOrder = music.GetMusicOrder(MUSIC_FILE_MAIN_MUSIC);
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        music.UpdateMusicBurst(App::applicationTimeNs);
         Require(music.mMusicDrumsState == MUSIC_DRUMS_ON_QUEUED,
             "Day drums started before the half-pattern boundary");
         currentOrder = MAKELONG(2, 32);
@@ -277,8 +276,8 @@ int main()
             "Day hihats did not return to calm");
         board.zombies = 10;
         step();
-        app.mApplicationTimeNs = music.mBurstEndTimeNs - 500'000'000;
-        music.UpdateMusicBurst(app.mApplicationTimeNs);
+        App::applicationTimeNs = music.mBurstEndTimeNs - 500'000'000;
+        music.UpdateMusicBurst(App::applicationTimeNs);
         currentOrder = MAKELONG(3, 32);
         step();
         Require(music.mMusicDrumsState == MUSIC_DRUMS_ON,

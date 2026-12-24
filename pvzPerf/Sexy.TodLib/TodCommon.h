@@ -81,7 +81,7 @@ void					TodWarmMarkSweepClean();
 int						TodWarmFinalSweep();
 // 主线程阻塞排干+全表清扫【仅主线程】（2026-10-09 用户规格"装载=全量
 // 物化，首绘路径不得存在"）：循环不限预算泵+清扫直到队列空且清扫 0 补传
-// 才返回。调用点=关卡放行门（LawnApp::StartPlaying）；非主线程调用空转。
+// 才返回。调用点=关卡放行门（Lawn::StartPlaying）；非主线程调用空转。
 int						TodWarmDrainAll();
 _Font*					TodLoadCreditsFont();
 
@@ -92,8 +92,6 @@ float TodEvaluateCurve(int curve, double progress, float start, float end);
 
 // P5-⑥ 快速三角（见 TodCommon.cpp 实现注释）；域 [-π,π]
 #include "SexyAppFramework/misc/FastMath.h"
-// Host shutdown callback, injected by main.cpp without a LawnApp dependency.
-extern bool (*gAppCloseRequest)();       // 同批下放（原 LawnApp.h，0x69E6A0）
 
 namespace Curves  // 曲线扭曲原语：限定名访问（Curves::Quad），不污染命名池。
 {                 // 定义唯一定义于 TodCommon.cpp（原 1073 地址 0x5118C0/0x5118F0/0x511970/0x5119B0）

@@ -58,8 +58,7 @@ AchievementItem gAchievementList[MAX_ACHIEVEMENTS] = {
 };
 
 // GOTY @Patoke: 0x401000
-AchievementsWidget::AchievementsWidget(LawnApp* theApp) {
-	mApp = theApp;
+AchievementsWidget::AchievementsWidget() {
 	mWidth = BOARD_WIDTH;
 	mClip = false;
 	mMouseInsets.mLeft = -kBackgroundExtension;
@@ -84,7 +83,7 @@ AchievementsWidget::~AchievementsWidget() {
 // GOTY @Patoke: 0x401A10
 void AchievementsWidget::Update() {
     if(mTouchScroll.pressed || mTouchScroll.velocity!=0) {
-        mTouchScroll.Advance(ScrollTimeNs(),2*mApp->mHeight+50-mHeight,static_cast<float>(mApp->mHeight));
+        mTouchScroll.Advance(ScrollTimeNs(),2*App::height+50-mHeight,static_cast<float>(App::height));
         MoveF(mX, mTouchScroll.position);
         MarkDirty();
         return;
@@ -95,8 +94,8 @@ void AchievementsWidget::Update() {
 	const float aSeconds = static_cast<float>(Sexy::gUpdateIntervalNs) * 1.0e-9f;
 	mScrollValue = std::max(0.0f, std::min(mScrollValue, mDefaultScrollValue) - mScrollDecay * aSeconds);
 	const float nextY = mY + mDrawOffsetY + mScrollValue * mScrollDirection * aSeconds;
-	const float minY = 2 * mApp->mHeight + 50 - mHeight;
-	MoveF(mX, std::clamp(nextY, minY, float(mApp->mHeight)));
+	const float minY = 2 * App::height + 50 - mHeight;
+	MoveF(mX, std::clamp(nextY, minY, float(App::height)));
 }
 
 // GOTY @Patoke: 0x401160
@@ -212,10 +211,10 @@ void AchievementsWidget::KeyDown(KeyCode theKey) {
 void AchievementsWidget::MouseDown(int x, int y, int theClickCount) {
 	(void)theClickCount;
 	if (aBackButtonRect.Contains(x, y))
-		mApp->PlaySample(SOUND_GRAVEBUTTON);
+		Lawn::PlaySample(SOUND_GRAVEBUTTON);
 
 	if (mMoreRockRect.Contains(x, y))
-		mApp->PlaySample(SOUND_GRAVEBUTTON);
+		Lawn::PlaySample(SOUND_GRAVEBUTTON);
 }
 
 // GOTY @Patoke: 0x401890
@@ -226,7 +225,7 @@ void AchievementsWidget::MouseUp(int x, int y, int theClickCount) {
         mTouchScroll.Cancel();
 		mScrollValue = 0;
 		mDidPressMoreButton = false;
-		Move(mX, mApp->mHeight);
+		Move(mX, App::height);
 
 		UI::gameSelector->SlideTo(-mX, 0);
 		UI::gameSelector->mWidgetManager->SetFocus(UI::gameSelector);
@@ -276,7 +275,7 @@ void AchievementsWidget::TouchMoved(const TouchEvent& event) {
     if(!mTouchScroll.pressed || mTouchScroll.touchId!=event.id)return;
     const auto origin=GetAbsPos();
     mTouchScroll.Move(event.id,event.x+origin.mX,event.y+origin.mY,ScrollTimeNs(),
-                      2*mApp->mHeight+50-mHeight,static_cast<float>(mApp->mHeight));
+                      2*App::height+50-mHeight,static_cast<float>(App::height));
     MoveF(mX, mTouchScroll.position);
     MarkDirty();
 }
@@ -293,8 +292,8 @@ void AchievementsWidget::TouchCanceled(const TouchEvent& event) {
 }
 
 // GOTY @Patoke: 0x459670
-bool ReportAchievement::GiveAchievement(LawnApp* theApp, int theAchievement, bool theForceGive) {
-	if (!theApp || !Lawn::playerInfo ||
+bool ReportAchievement::GiveAchievement(int theAchievement, bool theForceGive) {
+	if (!Lawn::playerInfo ||
 		theAchievement < 0 || theAchievement >= MAX_ACHIEVEMENTS)
 		return false;
 
@@ -314,40 +313,40 @@ bool ReportAchievement::GiveAchievement(LawnApp* theApp, int theAchievement, boo
 	aAchievementName.append(" Achievement!");
 
 	UI::board->DisplayAdvice(aAchievementName, MESSAGE_STYLE_ACHIEVEMENT, AdviceType::ADVICE_NONE);
-	theApp->PlaySample(SOUND_ACHIEVEMENT);
+	Lawn::PlaySample(SOUND_ACHIEVEMENT);
 
 	return true;
 }
 
 // GOTY @Patoke: 0x44D5B0
 void ReportAchievement::AchievementInitForPlayer(GameSelector* theSelector) {
-	if (!theSelector->mApp || !Lawn::playerInfo)
+	if (!Lawn::playerInfo)
 		return;
 
 	if (Lawn::HasFinishedAdventure()) {
-		GiveAchievement(theSelector->mApp, AchievementId::HomeSecurity, true);
+		GiveAchievement(AchievementId::HomeSecurity, true);
 	}
 
-	if (theSelector->mApp->EarnedGoldTrophy()) {
-		GiveAchievement(theSelector->mApp, AchievementId::NovelPeasPrize, true);
+	if (Lawn::EarnedGoldTrophy()) {
+		GiveAchievement(AchievementId::NovelPeasPrize, true);
 	}
 
 	if (Lawn::CanSpawnYetis()) {
-		GiveAchievement(theSelector->mApp, AchievementId::Zombologist, true);
+		GiveAchievement(AchievementId::Zombologist, true);
 	}
 
 	int aTreeSize = Lawn::playerInfo->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM];  // 存档 v13 直下标
 	if (aTreeSize >= 100) {
-		GiveAchievement(theSelector->mApp, AchievementId::ToweringWisdom, true);
+		GiveAchievement(AchievementId::ToweringWisdom, true);
 	}
 
 	bool aGiveAchievement = true;
 	for (int aSeedType = SEED_GATLINGPEA; aSeedType <= SEED_IMITATER; aSeedType++) {
-		if (!theSelector->mApp->SeedTypeAvailable(SeedType(aSeedType)))
+		if (!Lawn::SeedTypeAvailable(SeedType(aSeedType)))
 			aGiveAchievement = false;
 	}
 
 	if (aGiveAchievement) {
-		GiveAchievement(theSelector->mApp, AchievementId::Morticulturalist, aGiveAchievement);
+		GiveAchievement(AchievementId::Morticulturalist, aGiveAchievement);
 	}
 }

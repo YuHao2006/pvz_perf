@@ -270,7 +270,7 @@ void ButtonWidget::Update()
     const double rate = !mIsDown && !mIsOver && mOverAlpha > 0 && mOverAlphaSpeed > 0
         ? -mOverAlphaSpeed : mIsOver && mOverAlphaFadeInSpeed > 0 && mOverAlpha < 1
         ? mOverAlphaFadeInSpeed : 0;
-    const auto nowNs = gSexyAppBase ? gSexyAppBase->mApplicationTimeNs : 0;
+    const auto nowNs = App::sessionOpen ? App::applicationTimeNs : 0;
     if (rate != mOverAlphaRate)
     {
         mOverAlphaOrigin = mOverAlpha;

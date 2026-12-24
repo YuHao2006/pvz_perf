@@ -10,7 +10,6 @@
 namespace Sexy
 {
 
-class SexyAppBase;
 
 class BassMusicInfo
 {

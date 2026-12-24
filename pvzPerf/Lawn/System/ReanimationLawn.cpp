@@ -105,7 +105,7 @@ void ReanimatorCache::DrawReanimatorFrame(Graphics* g, float thePosX, float theP
 //0x46F280
 Image* ReanimatorCache::MakeBlankRenderImage(int theWidth, int theHeight)
 {
-	return mApp->mDDInterface->mRenderInterface->CreateRenderImage(theWidth, theHeight, mApp->mResolution.height / 600);
+	return App::ddInterface->mRenderInterface->CreateRenderImage(theWidth, theHeight, App::resolution.height / 600);
 }
 namespace
 {
@@ -120,7 +120,7 @@ DrawVariation ImitaterVariation(SeedType seed)
 // Failure propagates to loading; gameplay never repairs a missing cache entry.
 void ReanimatorCache::PrebuildCacheFrames()
 {
-	if (CurrentNativeThreadIdentity() != mApp->mPrimaryThreadId)
+	if (CurrentNativeThreadIdentity() != App::primaryThreadId)
 		throw std::logic_error("ReanimatorCache: prebuild requires the main thread");
 	for (int seed = static_cast<int>(SeedType::SEED_PEASHOOTER);
 		seed < static_cast<int>(SeedType::NUM_SEED_TYPES); ++seed)
@@ -195,7 +195,7 @@ Image* ReanimatorCache::MakeCachedMowerFrame(LawnMowerType theMowerType)
 	Image* aImage = nullptr;
 	try
 	{
-	GpuImageDrawScope drawing(*mApp->mDDInterface->mRenderInterface,nullptr);
+	GpuImageDrawScope drawing(*App::ddInterface->mRenderInterface,nullptr);
 
 	switch (theMowerType)
 	{
@@ -257,7 +257,7 @@ Image* ReanimatorCache::MakeCachedPlantFrame(SeedType theSeedType, DrawVariation
 	Image* aMemoryImage = MakeBlankRenderImage(aWidth, aHeight);
 	try
 	{
-	GpuImageDrawScope drawing(*mApp->mDDInterface->mRenderInterface,
+	GpuImageDrawScope drawing(*App::ddInterface->mRenderInterface,
 		aMemoryImage);
 	Graphics aMemoryGraphics(aMemoryImage);
 
@@ -319,7 +319,7 @@ Image* ReanimatorCache::MakeCachedZombieFrame(ZombieType theZombieType)
 	Image* aMemoryImage = MakeBlankRenderImage(200, 210);
 	try
 	{
-	GpuImageDrawScope drawing(*mApp->mDDInterface->mRenderInterface,
+	GpuImageDrawScope drawing(*App::ddInterface->mRenderInterface,
 		aMemoryImage);
 	Graphics aMemoryGraphics(aMemoryImage);
 
@@ -401,7 +401,6 @@ ReanimatorCache::~ReanimatorCache()
 void ReanimatorCache::ReanimatorCacheInitialize()
 {
 	ReanimatorCacheDispose();
-	mApp = (LawnApp*)gSexyAppBase;
 }
 
 //0x46FED0

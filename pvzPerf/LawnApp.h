@@ -6,7 +6,6 @@
 #include "Sexy.TodLib/TodFoley.h"
 #include "Sexy.TodLib/EffectPools.h"
 #include "Sexy.TodLib/generated/DaveDialogueMetadata.h"
-#include <atomic>
 #include <optional>
 #include <cstdint>
 
@@ -52,6 +51,11 @@ struct LevelStats
 
 namespace Lawn
 {
+    extern bool cacheFramesPrebuilt;
+    extern int randomSeed;
+    extern PopDRMComm* drm;
+    extern TrialType trialType;
+    extern bool debugTrialLocked;
     extern TodFoley* soundSystem;
     extern GameMode gameMode;
     extern GameScenes gameScene;
@@ -97,10 +101,55 @@ namespace Lawn
     bool IsChallengeMode();
     bool IsEndlessIZombie(GameMode theGameMode);
     int GetCurrentChallengeIndex();
+    void Initialize();
+    void Release();
+    void InitializeTrial();
+    void LoadingThreadProc();
+    void LoadingCompleted();
+    void LoadingThreadCompleted();
+    void HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue);
+    void KillBoard();
+    void MakeNewBoard();
+    void StartPlaying();
+    bool TryLoadGame();
+    void NewGame();
+    void PreNewGame(GameMode theGameMode, bool theLookForSavedGame);
+    void Shutdown();
+    void Load();
+    void UpdateFrames();
+    bool UpdateApp();
+    void PlaySample(int theSoundNum);
+    void FastLoad(GameMode theGameMode);
+    SexyString GetStageString(int theLevel);
+    void CheckForGameEnd();
+    void CloseRequestAsync();
+    int GetSeedsAvailable();
+    bool HasSeedType(SeedType theSeedType);
+    bool SeedTypeAvailable(SeedType theSeedType);
+    void EndLevel();
+    bool IsIceDemo();
+    SeedType GetAwardSeedForLevel(int theLevel);
+    bool CanShowAlmanac();
+    bool IsNight();
+    bool CanShowStore();
+    void PreloadForUser();
+    int GetNumPreloadingTasks();
+    SexyString Pluralize(int theCount, const SexyChar* theSingular, const SexyChar* thePlural);
+    int GetNumTrophies(ChallengePage thePage);
+    bool EarnedGoldTrophy();
+    bool CanShowZenGarden();
+    SexyString GetMoneyString(int theAmount);
+    bool CanPauseNow();
+    int TrophiesNeedForGoldSunflower();
+    void LoadGroup(const ResourceGroupId theGroup, int theGroupAveMsToLoad);
+    bool IsTrialStageLocked();
+    void FinishZenGardenToturial();
+    bool SaveFileExists();
 }
 
 namespace Effects
 {
+    extern std::optional<Effects::Session> sessionStorage;
     [[nodiscard]] ReanimationID NewReanimation(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
     [[nodiscard]] Reanimation* NewReanimationPtr(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
     ParticleClusterID AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant = 0, ParticleOwner owner = ParticleOwner::Scene);
@@ -126,6 +175,55 @@ namespace UI
     extern bool firstTimeGameSelector;
     // Invalidate pending modal actions when the board is replaced.
     extern std::uint64_t boardRevision;
+    _Font* GetDebugFont();
+    bool KillNewOptionsDialog();
+    void LostFocus();
+    void ConfirmQuit();
+    void DoUserDialog();
+    void FinishUserDialog(bool isYes);
+    void DoCreateUserDialog();
+    void DoCheatDialog();
+    void FinishCheatDialog(bool isYes);
+    void FinishCreateUserDialog(bool isYes);
+    void DoConfirmDeleteUserDialog(const SexyString& theName);
+    void FinishConfirmDeleteUserDialog(bool isYes);
+    void DoRenameUserDialog(const SexyString& theName);
+    void FinishRenameUserDialog(bool isYes);
+    void FinishNameError(int theId);
+    void FinishRestartConfirmDialog();
+    void DoConfirmSellDialog(const SexyString& theMessage);
+    void FinishTimesUpDialog();
+    void ShowGameSelector();
+    void KillGameSelector();
+    void ShowAwardScreen(AwardType theAwardType, bool theShowAchievements);
+    void KillAwardScreen();
+    void ShowSeedChooserScreen();
+    void KillSeedChooserScreen();
+    void DoBackToMain();
+    void DoConfirmBackToMain();
+    void DoNewOptions(bool theFromGameSelector);
+    void DoContinueDialog();
+    void DoPauseDialog();
+    void FinishModelessDialogs();
+    Dialog* DoDialog(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
+    Dialog* DoDialogDelay(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
+    Dialog* NewDialog(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
+    bool KillDialog(int theDialogId);
+    void ModalOpen();
+    void ModalClose();
+    void DialogButtonDepress(int dialogId, int buttonId);
+    bool NeedPauseGame();
+    void KillChallengeScreen();
+    void ShowChallengeScreen(ChallengePage thePage);
+    AlmanacDialog* DoAlmanacDialog(SeedType theSeedType = SeedType::SEED_NONE, ZombieType theZombieType = ZombieType::ZOMBIE_INVALID);
+    bool KillAlmanacDialog();
+    StoreScreen* ShowStoreScreen();
+    void KillStoreScreen();
+    int LawnMessageBox(int theDialogId, const SexyChar* theHeaderName, const SexyChar* theLinesName, const SexyChar* theButton1Name, const SexyChar* theButton2Name, int theButtonMode);
+    void ShowCreditScreen();
+    void KillCreditScreen();
+    void CenterDialog(Dialog* theDialog, int theWidth, int theHeight);
+    void SwitchScreenMode(bool wantWindowed, bool force);
 }
 
 namespace Cheats
@@ -148,21 +246,11 @@ namespace Cheats
     extern bool danceMode;
     extern bool daisyMode;
     extern bool sukhbirMode;
-}
-
-namespace Effects
-{
-    extern std::optional<Effects::Session> sessionStorage;
-}
-
-namespace Lawn
-{
-    extern bool cacheFramesPrebuilt;
-    extern std::atomic<bool> closeRequest;
-    extern int randomSeed;
-    extern PopDRMComm* drm;
-    extern TrialType trialType;
-    extern bool debugTrialLocked;
+    void ToggleSlowMo();
+    void ToggleFastMo();
+    bool CanDoPinataMode();
+    bool CanDoDanceMode();
+    bool CanDoDaisyMode();
 }
 
 namespace Profiles
@@ -172,6 +260,11 @@ namespace Profiles
     extern int playTimeActiveSession;
     extern int playTimeInactiveSession;
     extern bool sawYeti;
+    void WriteToRegistry();
+    void ReadFromRegistry();
+    bool WriteCurrentUserConfig();
+    void UpdatePlayTimeStats();
+    bool UpdatePlayerProfileForFinishingLevel();
 }
 
 namespace CrazyDave
@@ -184,153 +277,19 @@ namespace CrazyDave
     extern int messageIndex;
     extern SexyString messageText;
     extern DaveDialogueMetadata dialogueMetadata;
+    SexyString GetText(int theMessageIndex);
+    void Enter();
+    void Update();
+    void TalkIndex(int theMessageIndex);
+    void TalkMessage(const SexyString& theMessage);
+    void TalkMessage(SexyString theMessage, const DaveDialogueMetadata& theMetadata);
+    void Leave();
+    void Draw(Graphics* g);
+    void Die();
+    void StopTalking();
+    bool AdvanceText();
+    void DoneHanding();
+    void StopSound();
 }
 
-class LawnApp : public SexyAppBase
-{
-public:
-	_Font* GetDebugFont() override;
-	LawnApp();
-	virtual ~LawnApp();
-
-	bool							KillNewOptionsDialog();
-	virtual void					GotFocus();
-	virtual void					LostFocus();
-	virtual void					InitHook();
-	virtual void					WriteToRegistry();
-	virtual void					ReadFromRegistry();
-	virtual void					LoadingThreadProc();
-	virtual void					LoadingCompleted();
-	virtual void					LoadingThreadCompleted();
-	virtual bool					DebugKeyDown(int theKey);
-	virtual void					HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue);
-	void							ConfirmQuit();
-	void							DoUserDialog();
-	void							FinishUserDialog(bool isYes);
-	void							DoCreateUserDialog();
-	void							DoCheatDialog();
-	void							FinishCheatDialog(bool isYes);
-	void							FinishCreateUserDialog(bool isYes);
-	void							DoConfirmDeleteUserDialog(const SexyString& theName);
-	void							FinishConfirmDeleteUserDialog(bool isYes);
-	void							DoRenameUserDialog(const SexyString& theName);
-	void							FinishRenameUserDialog(bool isYes);
-	void							FinishNameError(int theId);
-	void							FinishRestartConfirmDialog();
-	void							DoConfirmSellDialog(const SexyString& theMessage);
-	void							FinishTimesUpDialog();
-	void							KillBoard();
-	void							MakeNewBoard();
-	void							StartPlaying();
-	bool							TryLoadGame();
-	void							NewGame();
-	void							PreNewGame(GameMode theGameMode, bool theLookForSavedGame);
-	void							ShowGameSelector();
-	void							KillGameSelector();
-	void							ShowAwardScreen(AwardType theAwardType, bool theShowAchievements); // @Patoke: add argument
-	void							KillAwardScreen();
-	void							ShowSeedChooserScreen();
-	void							KillSeedChooserScreen();
-	void							DoHighScoreDialog();
-	void							DoBackToMain();
-	void							DoConfirmBackToMain();
-	void							DoNewOptions(bool theFromGameSelector);
-	/*inline*/ bool					WriteCurrentUserConfig();
-	void							DoContinueDialog();
-	void							DoPauseDialog();
-	void							FinishModelessDialogs();
-	virtual Dialog*					DoDialog(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
-	virtual Dialog*					DoDialogDelay(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
-	virtual void					Shutdown();
-	virtual void					Init();
-	virtual void					Start();
-	virtual Dialog*					NewDialog(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
-	virtual bool					KillDialog(int theDialogId);
-	virtual void					ModalOpen();
-	virtual void					ModalClose();
-
-	virtual bool					ChangeDirHook(const char* theIntendedPath);
-	virtual void					ButtonPress(int theId);
-	virtual void					ButtonDepress(int theId);
-	virtual void					ButtonDownTick(int theId);
-	virtual void					ButtonMouseEnter(int theId);
-	virtual void					ButtonMouseLeave(int theId);
-	virtual void					ButtonMouseMove(int theId, int theX, int theY);
-	virtual void					UpdateFrames();
-	virtual bool					UpdateApp();
-	bool							NeedPauseGame();
-	virtual void					ShowResourceError(bool doExit = false);
-	void							ToggleSlowMo();
-	void							ToggleFastMo();
-	void							PlaySample(int theSoundNum);
-	void							FastLoad(GameMode theGameMode);
-	static SexyString				GetStageString(int theLevel);
-	/*inline*/ void					KillChallengeScreen();
-	void							ShowChallengeScreen(ChallengePage thePage);
-	void							CheckForGameEnd();
-	virtual void					CloseRequestAsync();
-	AlmanacDialog*					DoAlmanacDialog(SeedType theSeedType = SeedType::SEED_NONE, ZombieType theZombieType = ZombieType::ZOMBIE_INVALID);
-	bool							KillAlmanacDialog();
-	int								GetSeedsAvailable();
-	StoreScreen*					ShowStoreScreen();
-	void							KillStoreScreen();
-	bool							HasSeedType(SeedType theSeedType);
-	/*inline*/ bool					SeedTypeAvailable(SeedType theSeedType);
-	/*inline*/ void					EndLevel();
-	inline bool						IsIceDemo() { return false; }
-	static /*inline*/ SeedType		GetAwardSeedForLevel(int theLevel);
-	SexyString						GetCrazyDaveText(int theMessageIndex);
-	/*inline*/ bool					CanShowAlmanac();
-	/*inline*/ bool					IsNight();
-	/*inline*/ bool					CanShowStore();
-	void							CrazyDaveEnter();
-	void							UpdateCrazyDave();
-	void							CrazyDaveTalkIndex(int theMessageIndex);
-	void							CrazyDaveTalkMessage(const SexyString& theMessage);
-	void							CrazyDaveTalkMessage(SexyString theMessage, const DaveDialogueMetadata& theMetadata);
-	void							CrazyDaveLeave();
-	void							DrawCrazyDave(Graphics* g);
-	void							CrazyDaveDie();
-	void							CrazyDaveStopTalking();
-	void							PreloadForUser();
-	int								GetNumPreloadingTasks();
-	int								LawnMessageBox(int theDialogId, const SexyChar* theHeaderName, const SexyChar* theLinesName, const SexyChar* theButton1Name, const SexyChar* theButton2Name, int theButtonMode);
-	void							ShowCreditScreen();
-	void							KillCreditScreen();
-	static SexyString				Pluralize(int theCount, const SexyChar* theSingular, const SexyChar* thePlural);
-	int								GetNumTrophies(ChallengePage thePage);
-	/*inline*/ bool					EarnedGoldTrophy();
-	inline bool						IsExpired() { return false; }
-	inline bool						IsDRMConnected() { return false; }
-	/*inline*/ bool					CanShowZenGarden();
-	static SexyString				GetMoneyString(int theAmount);
-	bool							AdvanceCrazyDaveText();
-	void							UpdatePlayTimeStats();
-	void							BetaAddFile(std::vector<std::string>& theUploadFileList, std::string theFileName, std::string theShortName);
-	bool							CanPauseNow();
-	void							CrazyDaveDoneHanding();
-	inline SexyString				GetCurrentLevelName() { return ("Unknown"); }
-	/*inline*/ int					TrophiesNeedForGoldSunflower();
-	void							LoadGroup(const ResourceGroupId theGroup, int theGroupAveMsToLoad);
-//	void							TraceLoadGroup(const ResourceGroupId theGroup, int theGroupTime, int theTotalGroupWeigth, int theTaskWeight);
-	void							CrazyDaveStopSound();
-	/*inline*/ bool					IsTrialStageLocked();
-	/*inline*/ void					FinishZenGardenToturial();
-	bool							UpdatePlayerProfileForFinishingLevel();
-	bool							SaveFileExists();
-	/*inline*/ bool					CanDoPinataMode();
-	/*inline*/ bool					CanDoDanceMode();
-	/*inline*/ bool					CanDoDaisyMode();
-	static /*inline*/ void			CenterDialog(Dialog* theDialog, int theWidth, int theHeight);
-
-protected:
-	virtual void					SwitchScreenMode(bool wantWindowed, bool force);
-};
-
-bool								LawnGetCloseRequest();
-
-
 extern bool gIsPartnerBuild;
-extern LawnApp* gLawnApp;  //0x6A9EC0
-
-

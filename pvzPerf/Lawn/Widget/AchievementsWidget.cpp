@@ -228,8 +228,8 @@ void AchievementsWidget::MouseUp(int x, int y, int theClickCount) {
 		mDidPressMoreButton = false;
 		Move(mX, mApp->mHeight);
 
-		mApp->mGameSelector->SlideTo(-mX, 0);
-		mApp->mGameSelector->mWidgetManager->SetFocus(mApp->mGameSelector);
+		UI::gameSelector->SlideTo(-mX, 0);
+		UI::gameSelector->mWidgetManager->SetFocus(UI::gameSelector);
 		return;
 	}
 
@@ -306,14 +306,14 @@ bool ReportAchievement::GiveAchievement(LawnApp* theApp, int theAchievement, boo
 	// GOTY 1.2.0.1073 records menu-time reconciliation without trying to
 	// display board advice. Immediate in-level awards also mark the popup as
 	// shown so the award screen does not present the same achievement again.
-	if (!theForceGive || !theApp->mBoard)
+	if (!theForceGive || !UI::board)
 		return true;
 	Lawn::playerInfo->mShownAchievements[theAchievement] = true;
 
 	std::string aAchievementName = gAchievementList[theAchievement].name;
 	aAchievementName.append(" Achievement!");
 
-	theApp->mBoard->DisplayAdvice(aAchievementName, MESSAGE_STYLE_ACHIEVEMENT, AdviceType::ADVICE_NONE);
+	UI::board->DisplayAdvice(aAchievementName, MESSAGE_STYLE_ACHIEVEMENT, AdviceType::ADVICE_NONE);
 	theApp->PlaySample(SOUND_ACHIEVEMENT);
 
 	return true;

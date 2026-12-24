@@ -62,7 +62,7 @@ SeedType ImitaterDialog::SeedHitTest(int x, int y)
 //0x482DD0
 void ImitaterDialog::UpdateCursor(SeedType aSeedType)
 {
-	if (aSeedType != SeedType::SEED_NONE && !mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType))
+	if (aSeedType != SeedType::SEED_NONE && !UI::seedChooserScreen->SeedNotAllowedToPick(aSeedType))
 	{
 		mApp->SetCursor(CURSOR_HAND);
 	}
@@ -99,7 +99,7 @@ void ImitaterDialog::Draw(Graphics* g)
 		{
 			int aSeedX, aSeedY;
 			GetSeedPosition(aSeedType, aSeedX, aSeedY);
-			bool aGrayed = mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType) || mApp->mSeedChooserScreen->SeedNotRecommendedToPick(aSeedType, coffeePicked);
+			bool aGrayed = UI::seedChooserScreen->SeedNotAllowedToPick(aSeedType) || UI::seedChooserScreen->SeedNotRecommendedToPick(aSeedType, coffeePicked);
 			DrawSeedPacket(g, aSeedX, aSeedY, SeedType::SEED_IMITATER, aSeedType, 0, aGrayed ? 115 : 255, true, false);
 		}
 	}
@@ -124,11 +124,11 @@ void ImitaterDialog::ShowToolTip(SeedType aSeedType)
 	else if (aSeedType != mToolTipSeed)
 	{
 		std::string_view warning;
-		if (mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType))  // �������Я��
+		if (UI::seedChooserScreen->SeedNotAllowedToPick(aSeedType))  // �������Я��
 		{
 			warning = gStr.NOT_ALLOWED_ON_THIS_LEVEL;
 		}
-		else if (const auto aRecFlags = mApp->mSeedChooserScreen->SeedNotRecommendedToPick(aSeedType))  // ������Ƽ�Я��
+		else if (const auto aRecFlags = UI::seedChooserScreen->SeedNotRecommendedToPick(aSeedType))  // ������Ƽ�Я��
 		{
 			if (TestBit(aRecFlags, NotRecommend::NOT_RECOMMENDED_NOCTURNAL))
 			{
@@ -155,7 +155,7 @@ void ImitaterDialog::MouseDown(int x, int y, int theClickCount)
 	SeedType aSeedType = SeedHitTest(x, y);
 	if (aSeedType != SeedType::SEED_NONE)
 	{
-		SeedChooserScreen* aSeedChooser = mApp->mSeedChooserScreen;
+		SeedChooserScreen* aSeedChooser = UI::seedChooserScreen;
 		if (!aSeedChooser->SeedNotAllowedToPick(aSeedType))
 		{
 			ChosenSeed& aImitater = aSeedChooser->mChosenSeeds[SeedType::SEED_IMITATER];

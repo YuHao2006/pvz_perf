@@ -626,7 +626,7 @@ bool Pickup::UpdateCollected(LawnApp& app, Board* board)
             aDestX = 662;
             aDestY = 546;
         }
-        else if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || app.mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)
+        else if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || CrazyDave::state != CrazyDaveState::CRAZY_DAVE_OFF)
         {
             aDestX = 442;
         }
@@ -894,7 +894,7 @@ void Pickup::Draw(LawnApp& app, Board* board, Graphics* g)
         // Applying the legacy projection again would shift it off the left edge.
         const bool aOrdinaryMoney = IsMoney() &&
             Lawn::gameMode != GameMode::GAMEMODE_LIMBO_ZEN_GARDEN &&
-            app.mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_OFF;
+            CrazyDave::state == CrazyDaveState::CRAZY_DAVE_OFF;
         const int bankOffset = app.mScreenBounds.mX +
             (board && board->mLandscapeHud ? LandscapeHud::CoinBankShift : 0);
         if (aOrdinaryMoney && bankOffset != 0)

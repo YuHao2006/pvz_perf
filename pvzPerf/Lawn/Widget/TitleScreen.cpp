@@ -289,7 +289,7 @@ void TitleScreen::Update()
 
 		float aMinVelocity = TodAnimateCurveFloat(0, 1, aLoadingPercent, 0.2f, 0.01f, Curves::Linear);
 		float aMaxVelocity = 2;
-		if (mApp->mTodCheatKeys)
+		if (Cheats::todCheatKeys)
 		{
 			aMinVelocity = 0;
 			aMaxVelocity = 100;
@@ -349,7 +349,7 @@ void TitleScreen::Update()
 			app->FastLoad(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN);
 			break;
 		case 'T':
-			if (app->mTodCheatKeys && Lawn::playerInfo)
+			if (Cheats::todCheatKeys && Lawn::playerInfo)
 			{
 				app->FastLoad(GameMode::GAMEMODE_ADVENTURE);
 				break;
@@ -477,7 +477,7 @@ void TitleScreen::KeyDown(KeyCode theKey)
 		mApp->LoadingCompleted();
 	}
 
-	if (mApp->mTodCheatKeys && Lawn::playerInfo)
+	if (Cheats::todCheatKeys && Lawn::playerInfo)
 	{
 		mQuickLoadKey = theKey;
 	}

@@ -48,9 +48,9 @@ void SetPreference(LawnApp& app, bool requested) {
     const bool active = SelectLandscapeUI(requested, mobile, width, height);
     if (active == app.mLandscapeUIActive) return;
     app.mLandscapeUIActive = active;
-    if (app.mBoard && app.mBoard->mLandscapeHud != Enabled(app)) {
-        app.mBoard->mLandscapeHud = Enabled(app);
-        if (app.mSeedChooserScreen) app.mSeedChooserScreen->RefreshHudLayout();
+    if (UI::board && UI::board->mLandscapeHud != Enabled(app)) {
+        UI::board->mLandscapeHud = Enabled(app);
+        if (UI::seedChooserScreen) UI::seedChooserScreen->RefreshHudLayout();
     }
     // Let the normal window event loop resize the canvas outside the checkbox callback.
     if (width > 0 && height > 0 && GameViewport::Fit(width,height).width < GameViewport::LandscapeMinimumWidth) {

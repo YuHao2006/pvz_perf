@@ -93,7 +93,7 @@ NewOptionsDialog::NewOptionsDialog(LawnApp* theApp, bool theFromGameSelector) :
     {
         mRestartButton->SetVisible(false);
     }
-    if (Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && !mApp->mBoard->mCutScene->IsSurvivalRepick())
+    if (Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && !UI::board->mCutScene->IsSurvivalRepick())
     {
         mRestartButton->SetVisible(false);
     }
@@ -267,9 +267,9 @@ void NewOptionsDialog::CheckboxChecked(int theId, bool checked)
 //0x45D290
 void NewOptionsDialog::KeyDown(Sexy::KeyCode theKey)
 {
-    if (mApp->mBoard)
+    if (UI::board)
     {
-        mApp->mBoard->DoTypingCheck(theKey);
+        UI::board->DoTypingCheck(theKey);
     }
 
     if (theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN)
@@ -312,11 +312,11 @@ void NewOptionsDialog::ButtonDepress(int theId)
             mApp->KillGameSelector();
             mApp->ShowAwardScreen(AwardType::AWARD_CREDITS_ZOMBIENOTE, false);
         }
-        else if (mApp->mBoard && mApp->mBoard->NeedSaveGame())
+        else if (UI::board && UI::board->NeedSaveGame())
         {
             mApp->DoConfirmBackToMain();
         }
-        else if (mApp->mBoard && mApp->mBoard->mCutScene && mApp->mBoard->mCutScene->IsSurvivalRepick())
+        else if (UI::board && UI::board->mCutScene && UI::board->mCutScene->IsSurvivalRepick())
         {
             mApp->DoConfirmBackToMain();
         }
@@ -330,9 +330,9 @@ void NewOptionsDialog::ButtonDepress(int theId)
 
     case NewOptionsDialog::NewOptionsDialog_Restart:
     {
-        const auto aBoardRevision = mApp->mBoardRevision;
+        const auto aBoardRevision = UI::boardRevision;
         const auto* aPlayer = Lawn::playerInfo;
-        if (mApp->mBoard)
+        if (UI::board)
         {
             SexyString aDialogTitle;
             SexyString aDialogMessage;
@@ -362,7 +362,7 @@ void NewOptionsDialog::ButtonDepress(int theId)
             aDialog->mNoButton->mLabel = gStr.DIALOG_BUTTON_CANCEL;
             
             if (aDialog->WaitForResult(true) == Dialog::ID_YES &&
-                aBoardRevision == mApp->mBoardRevision &&
+                aBoardRevision == UI::boardRevision &&
                 aPlayer == Lawn::playerInfo &&
                 mApp->GetDialog(Dialogs::DIALOG_NEWOPTIONS) == this)
             {
@@ -370,7 +370,7 @@ void NewOptionsDialog::ButtonDepress(int theId)
                 Lawn::soundSystem->CancelPausedFoley();
                 mApp->KillNewOptionsDialog();
                 Lawn::boardResult = BoardResult::BOARDRESULT_RESTART;
-                mApp->mSawYeti = mApp->mBoard->mKilledYeti;
+                Profiles::sawYeti = UI::board->mKilledYeti;
                 mApp->PreNewGame(Lawn::gameMode, false);
             }
         }

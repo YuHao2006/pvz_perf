@@ -108,13 +108,13 @@ class ChooserModalSession
 public:
     explicit ChooserModalSession(SeedChooserScreen& chooser)
         : mCaller(chooser), mChooser(chooser), mApp(*chooser.mApp), mBoard(chooser.mBoard),
-          mBoardRevision(mApp.mBoardRevision), mPlayer(Lawn::playerInfo),
+          mBoardRevision(UI::boardRevision), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0) {}
     bool IsCurrent() const
     {
-        return !mApp.mShutdown && !mApp.mCloseRequest && mBoard &&
-            mApp.mSeedChooserScreen == &mChooser && mChooser.mMouseVisible &&
-            mApp.mBoard == mBoard && mApp.mBoardRevision == mBoardRevision &&
+        return !mApp.mShutdown && !Lawn::closeRequest && mBoard &&
+            UI::seedChooserScreen == &mChooser && mChooser.mMouseVisible &&
+            UI::board == mBoard && UI::boardRevision == mBoardRevision &&
             Lawn::playerInfo == mPlayer && mPlayer &&
             mPlayer->mId == mPlayerId && mPlayer->mUseSeq == mPlayerUseSeq;
     }
@@ -126,7 +126,7 @@ public:
 SeedChooserScreen::SeedChooserScreen()
 {
 	mApp = (LawnApp*)gSexyAppBase;
-	mBoard = mApp->mBoard;
+	mBoard = UI::board;
     RefreshCardLayout();
 	mClip = false;
 	// 1073 leaves this clock uninitialized. Keep its 15/25-tick animations,
@@ -176,7 +176,7 @@ SeedChooserScreen::SeedChooserScreen()
 	mRandomButton->mWidth = 100;
 	mRandomButton->mHeight = 30;
 	mRandomButton->mParentWidget = this;
-	if (!mApp->mTodCheatKeys)
+	if (!Cheats::todCheatKeys)
 	{
 		mRandomButton->mBtnNoDraw = true;
 		mRandomButton->mDisabled = true;
@@ -1315,9 +1315,9 @@ void SeedChooserScreen::MouseDown(int x, int y, int theClickCount)
                     return;
                 if (aResult == Dialog::ID_YES)
 				{
-					if (mApp->mDRM)
+					if (Lawn::drm)
 					{
-						mApp->mDRM->BuyGame();
+						Lawn::drm->BuyGame();
 					}
 					mApp->DoBackToMain();
 				}
@@ -1385,7 +1385,7 @@ void SeedChooserScreen::KeyChar(SexyChar theChar)
 {
 	if (mChooseState == CHOOSE_VIEW_LAWN && (theChar == ' ' || theChar == '\r' || theChar == '\u001B'))
 		CancelLawnView();
-	else if (mApp->mTodCheatKeys && theChar == '\u001B')
+	else if (Cheats::todCheatKeys && theChar == '\u001B')
 		PickRandomSeeds();
 	else mBoard->KeyChar(theChar);
 }
@@ -1501,7 +1501,7 @@ void SeedChooserScreen::TouchEnded(const TouchEvent& event)
         return;
     }
     if (TouchHitTest(event.x,event.y)!=this) MouseDown(event.x,event.y,1);
-    if (mApp->mSeedChooserScreen==this && mMouseVisible) MouseUp(event.x,event.y,1);
+    if (UI::seedChooserScreen==this && mMouseVisible) MouseUp(event.x,event.y,1);
 }
 void SeedChooserScreen::TouchCanceled(const TouchEvent& event)
 {

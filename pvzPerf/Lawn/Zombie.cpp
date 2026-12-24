@@ -4901,7 +4901,7 @@ void Zombie::UpdatePlaying(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         {
             Lawn::PlayFoleyPitch(FoleyType::FOLEY_BRAINS, aPitch);
         }
-        else if (gLawnApp->mSukhbirMode)
+        else if (Cheats::sukhbirMode)
         {
             Lawn::PlayFoleyPitch(FoleyType::FOLEY_SUKHBIR, aPitch);
         }

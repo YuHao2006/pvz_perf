@@ -2,7 +2,7 @@
 #include "Board.h"
 #include "LawnApp.h"
 
-GameObject::GameObject() : GameObjectPosition{gLawnApp->mBoard, 0, 0},
+GameObject::GameObject() : GameObjectPosition{UI::board, 0, 0},
     mWidth(0), mHeight(0), mVisible(true), mRow(-1)
 {
 }

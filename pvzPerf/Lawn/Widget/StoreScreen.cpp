@@ -47,15 +47,15 @@ class StorePurchaseSession
     unsigned int mPlayerUseSeq;
 public:
     explicit StorePurchaseSession(StoreScreen& store)
-        : mCaller(store), mStore(store), mApp(*store.mApp), mBoard(mApp.mBoard),
-          mBoardRevision(mApp.mBoardRevision), mPlayer(Lawn::playerInfo),
+        : mCaller(store), mStore(store), mApp(*store.mApp), mBoard(UI::board),
+          mBoardRevision(UI::boardRevision), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0) {}
     bool IsCurrent() const
     {
-        return !mApp.mShutdown && !mApp.mCloseRequest &&
+        return !mApp.mShutdown && !Lawn::closeRequest &&
             mApp.GetDialog(DIALOG_STORE) == &mStore && mStore.mWidgetManager &&
             mStore.mResult == std::numeric_limits<int>::max() &&
-            mApp.mBoard == mBoard && mApp.mBoardRevision == mBoardRevision &&
+            UI::board == mBoard && UI::boardRevision == mBoardRevision &&
             Lawn::playerInfo == mPlayer && mPlayer &&
             mPlayer->mId == mPlayerId && mPlayer->mUseSeq == mPlayerUseSeq;
     }
@@ -734,7 +734,7 @@ void StoreScreen::UpdateMouse()
                     TOD_ASSERT(false);
                 }
 
-                if (mApp->mCrazyDaveMessageIndex != aMessageIndex)
+                if (CrazyDave::messageIndex != aMessageIndex)
                     SetBubbleText(aMessageIndex, 100, false);
                 else mBubbleCountDown.Arm(mBubbleTimeNs, 100);
                 if (IsFullVersionOnly(aItemType) || (!IsItemSoldOut(aItemType) && !IsItemUnavailable(aItemType) && !IsComingSoon(aItemType)))
@@ -788,7 +788,7 @@ void StoreScreen::Update()
     if (mWaitForDialog)
         return;
 
-    if (mApp->mCrazyDaveState == CRAZY_DAVE_OFF)
+    if (CrazyDave::state == CRAZY_DAVE_OFF)
     {
         if (mDrawnOnce)
         {
@@ -798,7 +798,7 @@ void StoreScreen::Update()
     }
 
     mStoreTimeNs = Sexy::Deadline::Add(mStoreTimeNs, Sexy::gUpdateIntervalNs);
-    if (mApp->mCrazyDaveState != CRAZY_DAVE_OFF && mApp->mCrazyDaveState != CRAZY_DAVE_ENTERING)
+    if (CrazyDave::state != CRAZY_DAVE_OFF && CrazyDave::state != CRAZY_DAVE_ENTERING)
     {
         if (mHatchTimer.Pending(mHatchTimeNs))
         {
@@ -940,7 +940,7 @@ void StoreScreen::AddedToManager(WidgetManager* theWidgetManager)
 //0x48C3B0
 void StoreScreen::RemovedFromManager(WidgetManager* theWidgetManager)
 {
-    if (mApp->mBoard && mApp->mBoard->mPaused && Effects::animations)
+    if (UI::board && UI::board->mPaused && Effects::animations)
     {
         // Only the Store consumes visual time while the board is paused.
         // Restore inactive background poses before exposing the board, even
@@ -1151,9 +1151,9 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
                 if (!aSession.IsCurrent())
                     return;
 
-                if (mApp->mBoard)
+                if (UI::board)
                 {
-                    mApp->mBoard->mSeedBank->UpdateWidth();
+                    UI::board->mSeedBank->UpdateWidth();
                 }
             }
             else if (theStoreItem == STORE_ITEM_BONUS_LAWN_MOWER)
@@ -1230,9 +1230,9 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
                 SetBubbleText(3400, 800, false);
             }
 
-            if (mApp->mSeedChooserScreen)
+            if (UI::seedChooserScreen)
             {
-                mApp->mSeedChooserScreen->UpdateAfterPurchase();
+                UI::seedChooserScreen->UpdateAfterPurchase();
             }
 
             bool aGiveAchievement = theStoreItem >= STORE_ITEM_PLANT_GATLINGPEA &&
@@ -1262,7 +1262,7 @@ void StoreScreen::AdvanceCrazyDaveDialog()
         return;
 
     // “嘿，我的邻居！我有一些新东西出售啦！”
-    if (mApp->mCrazyDaveMessageIndex == 3100)
+    if (CrazyDave::messageIndex == 3100)
     {
         mHatchTimer.Arm(mHatchTimeNs, 150);
         mHatchOpen = true;
@@ -1281,10 +1281,10 @@ void StoreScreen::AdvanceCrazyDaveDialog()
     }
     else
     {
-        SetBubbleText(mApp->mCrazyDaveMessageIndex, 0, true);
+        SetBubbleText(CrazyDave::messageIndex, 0, true);
     }
 
-    int aMessage = mApp->mCrazyDaveMessageIndex;
+    int aMessage = CrazyDave::messageIndex;
     if (aMessage == 303 || aMessage == 606 || aMessage == 2601)
     {
         mHatchTimer.Arm(mHatchTimeNs, 150);

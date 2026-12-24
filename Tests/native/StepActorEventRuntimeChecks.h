@@ -11,7 +11,7 @@ inline void CheckStepActorEvents(LawnApp& app)
     };
     auto& clocks=*Effects::animations;
     struct Restore {
-        LawnApp& app;Board* board=app.mBoard;PlayerInfo* player=Lawn::playerInfo;
+        LawnApp& app;Board* board=UI::board;PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
         int whole=Sexy::gWholeLegacyTicks;
@@ -19,7 +19,7 @@ inline void CheckStepActorEvents(LawnApp& app)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;

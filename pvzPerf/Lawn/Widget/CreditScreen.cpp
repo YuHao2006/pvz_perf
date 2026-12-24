@@ -1776,7 +1776,7 @@ void CreditScreen::KeyChar(SexyChar theChar)
 //0x438430
 void CreditScreen::PauseCredits()
 {
-    if (mCreditsPaused || mApp->mCreditScreen != this)
+    if (mCreditsPaused || UI::creditScreen != this)
         return;
 
     WidgetLifetimeHold aPauseLifetime(*this);
@@ -1796,7 +1796,7 @@ void CreditScreen::PauseCredits()
 
     // The modal wait pumps updates. Keep this caller alive, but never let its
     // result close a replacement credits screen or resume a new scene's music.
-    if (mApp->mCreditScreen != this)
+    if (UI::creditScreen != this)
         return;
 
     if (aResult == Dialog::ID_NO)

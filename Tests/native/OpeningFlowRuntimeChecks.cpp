@@ -78,7 +78,7 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
     void (*processDeletes)(LawnApp&))
 {
     using namespace Sexy;
-    Check(!app.mBoard&&!app.mSeedChooserScreen,"Opening fixture requires an empty Board route");
+    Check(!UI::board&&!UI::seedChooserScreen,"Opening fixture requires an empty Board route");
     Cleanup restore{app,nestedPump,processDeletes};
     Lawn::reanimatorCache->PrebuildCacheFrames();
     constexpr std::array<unsigned long long,7> jitter{
@@ -105,8 +105,8 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
         const auto nextStep=[&]() {return hz?1'000'000'000ULL/hz:jitter[sequence++%jitter.size()];};
         const auto draw=[&]() {
             GpuImageDrawScope scope(render,target.image);Graphics graphics(target.image);
-            graphics.Translate(app.mBoard->mX-app.mScreenBounds.mX,app.mBoard->mY-app.mScreenBounds.mY);
-            app.mBoard->Draw(&graphics);
+            graphics.Translate(UI::board->mX-app.mScreenBounds.mX,UI::board->mY-app.mScreenBounds.mY);
+            UI::board->Draw(&graphics);
         };
         nestedPump=[&](bool* updated) {
             nestedElapsed+=nextStep();
@@ -126,7 +126,7 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
             std::cout<<"Opening begin mode="<<int(mode)<<" level="<<level<<" replay="<<replay
                 <<" stock="<<stock<<" answer="<<answer<<" Hz="<<hz<<'\n';
             app.PreNewGame(mode,false);
-            auto& board=*app.mBoard;
+            auto& board=*UI::board;
             auto& movie=*board.mCutScene;
             const int initialDave=movie.mCrazyDaveDialogStart;
             const bool expectChooser=board.ChooseSeedsOnCurrentLevel();
@@ -153,11 +153,11 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
                         ++shovels;
                     }
                 }
-                else if(app.mCrazyDaveMessageIndex!=-1&&movie.IsShowingCrazyDave()) {
+                else if(CrazyDave::messageIndex!=-1&&movie.IsShowingCrazyDave()) {
                     movie.KeyDown(KEYCODE_SPACE);++dialogue;
                 }
                 else if(movie.mSeedChoosing) {
-                    auto* chooser=app.mSeedChooserScreen;
+                    auto* chooser=UI::seedChooserScreen;
                     Check(chooser&&chooser->mMouseVisible,"CutScene chose seeds without its visible chooser");
                     chooserUsed=true;
                     for(int seed=0;seed<NUM_SEEDS_IN_CHOOSER&&chooser->mSeedsInBank<board.mSeedBank->mNumPackets;++seed)
@@ -170,16 +170,16 @@ void CheckOpeningFlows(LawnApp& app, std::function<bool(bool*)>& nestedPump,
                 }
                 lastStep=nextStep();ApplySimulationStep(lastStep);app.UpdateFrames();elapsed+=lastStep;
                 processDeletes(app);
-                Check(app.mBoard==&board,"Opening replaced its Board unexpectedly");
+                Check(UI::board==&board,"Opening replaced its Board unexpectedly");
             }
             if(Lawn::gameScene!=SCENE_PLAYING) {
                 std::cerr<<"Opening timeout scene="<<int(Lawn::gameScene)<<" movie="<<movie.mCutsceneTimeNs
-                    <<" dave="<<app.mCrazyDaveMessageIndex<<" tutorial="<<int(board.mTutorialState)
+                    <<" dave="<<CrazyDave::messageIndex<<" tutorial="<<int(board.mTutorialState)
                     <<" choosing="<<movie.mSeedChoosing<<'\n';
                 throw std::runtime_error("Opening failed to reach Playing within sixty simulated seconds");
             }
             Check(chooserUsed==expectChooser,"Opening skipped or invented its seed selection");
-            Check(!app.mSeedChooserScreen,"Opening retained its chooser after StartPlaying");
+            Check(!UI::seedChooserScreen,"Opening retained its chooser after StartPlaying");
             Check(board.mLevelTimeNs<=lastStep*(mode==GAMEMODE_MINIGAME_SPEED?2:1),
                 "Opening leaked the introduction age into Battle time");
             Check(initialDave==-1||dialogue>0,"Opening bypassed its authored Dave dialogue");

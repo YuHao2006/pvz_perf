@@ -111,7 +111,7 @@ void MessageWidget::ClearLabel()
 {
 	if (mReanimType != ReanimationType::REANIM_NONE)
 	{
-		mEndTimeNs = std::min(mEndTimeNs, ReanimClock::Add(static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs), mSlideDurationNs + 1'010'000'000));
+		mEndTimeNs = std::min(mEndTimeNs, ReanimClock::Add(static_cast<std::int64_t>(UI::board->mLevelTimeNs), mSlideDurationNs + 1'010'000'000));
 	}
 	else
 	{
@@ -204,7 +204,7 @@ void MessageWidget::SetLabel(const SexyString& theNewLabel, MessageStyle theMess
 		mEndTimeNs = mDisplayDurationNs >= 100'000'000'000LL ? INT64_MAX : ReanimClock::Add(
 			mMessageStyle == MessageStyle::MESSAGE_STYLE_HOUSE_NAME
 				? Effects::animations->mVisualTimeNs
-				: static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs), mDisplayDurationNs);
+				: static_cast<std::int64_t>(UI::board->mLevelTimeNs), mDisplayDurationNs);
 	}
 }
 
@@ -217,7 +217,7 @@ void MessageWidget::StartWaveAnimation()
 
 	mSlideDurationNs = 1'000'000'000LL + std::int64_t(length) * 10'000'000LL;
 	const auto id = Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(),
-		REANIM_TEXT_FADE_ON, static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs));
+		REANIM_TEXT_FADE_ON, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 	if (id == REANIMATIONID_INVALID)
 		return; // Draw the whole message as plain text when the pool is full.
 
@@ -229,7 +229,7 @@ void MessageWidget::StartWaveAnimation()
 //0x4594B0
 void MessageWidget::Update(std::int64_t nowNs)
 {
-	if (!mApp->mBoard || mApp->mBoard->mPaused || !mEndTimeNs || mEndTimeNs == INT64_MAX)
+	if (!UI::board || UI::board->mPaused || !mEndTimeNs || mEndTimeNs == INT64_MAX)
 		return;
 
 	if (nowNs >= mEndTimeNs)
@@ -283,7 +283,7 @@ void MessageWidget::DrawReanimatedText(Graphics* g, _Font* font, const Color& co
 		return;
 
 	const auto& bounds = mApp->mScreenBounds;
-	const float centerOffset = g->mTransX - mApp->mBoard->mX + bounds.mX + bounds.mWidth * 0.5f - BOARD_WIDTH * 0.5f;
+	const float centerOffset = g->mTransX - UI::board->mX + bounds.mX + bounds.mWidth * 0.5f - BOARD_WIDTH * 0.5f;
 	float stretch = 0;
 	if (mDisplayDurationNs - remainingNs < mSlideDurationNs)
 		stretch = 1.0f - static_cast<float>(static_cast<double>(animation->SamplePlayback().phaseNs) / animation->mPeriodNs);
@@ -351,7 +351,7 @@ void MessageWidget::Draw(Graphics* g)
 {
 	const auto nowNs = mMessageStyle == MessageStyle::MESSAGE_STYLE_HOUSE_NAME
 		? Effects::animations->mVisualTimeNs
-		: static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs);
+		: static_cast<std::int64_t>(UI::board->mLevelTimeNs);
 	const auto remainingNs = mEndTimeNs == INT64_MAX ? 100'000'000'000 :
 		std::max<std::int64_t>(0, mEndTimeNs - nowNs);
 	if (mEndTimeNs == 0 || remainingNs == 0)
@@ -416,8 +416,8 @@ void MessageWidget::Draw(Graphics* g)
 	{
 		// The machine is anchored to the seed bank in viewport coordinates.
 		// Keep its message on that same anchor rather than the old 800-wide origin.
-		aPosX += mApp->mScreenBounds.mX + mApp->mBoard->mSeedBank->mX;
-		aPosY += mApp->mScreenBounds.mY - mApp->mBoard->mY + mApp->mBoard->mSeedBank->mY;
+		aPosX += mApp->mScreenBounds.mX + UI::board->mSeedBank->mX;
+		aPosY += mApp->mScreenBounds.mY - UI::board->mY + UI::board->mSeedBank->mY;
 	}
 
 	MessageLayout::Prepare(mLabel, mTextReanimID != REANIMATIONID_NULL ? aFont : nullptr);
@@ -432,7 +432,7 @@ void MessageWidget::Draw(Graphics* g)
 		if (aMinAlpha != 255)
 		{
 			aColor.mAlpha = TodAnimateCurveNs(750'000'000, 0,
-				static_cast<std::int64_t>(mApp->mBoard->mLevelTimeNs % 750'000'000),
+				static_cast<std::int64_t>(UI::board->mLevelTimeNs % 750'000'000),
 				aMinAlpha, 255, Curves::BounceSlowMiddle);
 			aOutlineColor.mAlpha = aColor.mAlpha;
 		}
@@ -446,7 +446,7 @@ void MessageWidget::Draw(Graphics* g)
 		{
 			aOutlineColor = Color(0, 0, 0, 128);
 			const Rect& aBounds = mApp->mScreenBounds;
-			Rect aRect(aBounds.mX - mApp->mBoard->mX, aPosY, aBounds.mWidth, aRectHeight);
+			Rect aRect(aBounds.mX - UI::board->mX, aPosY, aBounds.mWidth, aRectHeight);
 			g->mColor = aOutlineColor;
 			g->FillRect(aRect);
 
@@ -455,7 +455,7 @@ void MessageWidget::Draw(Graphics* g)
 		}
 		else
 		{
-			Rect aRect(aPosX - mApp->mBoard->mX - BOARD_WIDTH / 2, aPosY - aFont->mAscent, BOARD_WIDTH, BOARD_HEIGHT);
+			Rect aRect(aPosX - UI::board->mX - BOARD_WIDTH / 2, aPosY - aFont->mAscent, BOARD_WIDTH, BOARD_HEIGHT);
 			if (aOutlineFont)
 			{
 				TodDrawStringWrapped(g, aLabelStr, aRect, aOutlineFont, aOutlineColor, DrawStringJustification::DS_ALIGN_CENTER);
@@ -466,9 +466,9 @@ void MessageWidget::Draw(Graphics* g)
 		if (mMessageStyle == MessageStyle::MESSAGE_STYLE_HOUSE_NAME)
 		{
 			SexyString aSubStr;
-			if (Lawn::IsSurvivalMode() && mApp->mBoard->mChallenge->mSurvivalStage > 0)
+			if (Lawn::IsSurvivalMode() && UI::board->mChallenge->mSurvivalStage > 0)
 			{
-				int aFlags = mApp->mBoard->GetNumWavesPerSurvivalStage() * mApp->mBoard->mChallenge->mSurvivalStage / mApp->mBoard->GetNumWavesPerFlag();
+				int aFlags = UI::board->GetNumWavesPerSurvivalStage() * UI::board->mChallenge->mSurvivalStage / UI::board->GetNumWavesPerFlag();
 				SexyString aFlagStr = mApp->Pluralize(aFlags, gStr.ONE_FLAG.c_str(), gStr.COUNT_FLAGS.c_str());
 				aSubStr = TodReplaceString(gStr.FLAGS_COMPLETED, UiTextPlaceholder::Flags, aFlagStr);
 			}
@@ -478,7 +478,7 @@ void MessageWidget::Draw(Graphics* g)
 				TodDrawString(
 					g, 
 					aSubStr, 
-					BOARD_WIDTH / 2 - mApp->mBoard->mX, 
+					BOARD_WIDTH / 2 - UI::board->mX,
 					aPosY + 26, 
 					Sexy::FONT_HOUSEOFTERROR16, 
 					Color(224, 187, 98, aColor.mAlpha),

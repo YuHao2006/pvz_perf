@@ -181,7 +181,7 @@ int main() {
         FixtureFont font;Sexy::FONT_TINYBOLD=&font;
         app.mDDInterface=new Sexy::DDInterface(&app);
         Sexy::Image bank(&app);bank.mWidth=446;bank.mHeight=87;Sexy::IMAGE_SEEDBANK=&bank;
-        app.mEffects.emplace();
+        Effects::sessionStorage.emplace();
         auto* board=new Board(&app);
         auto* original=board->mChallenge;
         {
@@ -229,7 +229,7 @@ int main() {
             }
             board->mChallenge=original;
         }
-        delete board;app.mBoard=nullptr;Lawn::playerInfo=nullptr;
+        delete board;UI::board=nullptr;Lawn::playerInfo=nullptr;
         Sexy::IMAGE_SEEDBANK=nullptr;Sexy::FONT_TINYBOLD=nullptr;
         return 0;
     } catch(const std::exception& error) {std::fprintf(stderr,"FAIL: %s\n",error.what());return 1;}

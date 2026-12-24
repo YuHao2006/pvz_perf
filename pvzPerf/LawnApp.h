@@ -2,7 +2,7 @@
 #include "misc/SimulationTime.h"
 #include "ResourceGroupId.h"
 #include "ConstEnums.h"
-#include "SexyAppFramework/SexyApp.h"
+#include "SexyAppFramework/SexyAppBase.h"
 #include "Sexy.TodLib/TodFoley.h"
 #include "Sexy.TodLib/EffectPools.h"
 #include "Sexy.TodLib/generated/DaveDialogueMetadata.h"
@@ -45,16 +45,9 @@ enum FoleyType;
 
 using namespace Sexy;
 
-typedef std::vector<ButtonWidget*> ButtonList;
-typedef std::vector<Image*> ImageList;
-
-class LevelStats
+struct LevelStats
 {
-public:
-	int								mUnusedLawnMowers;
-
-public:
-	LevelStats() : mUnusedLawnMowers(0) {}
+    int mUnusedLawnMowers = 0;
 };
 
 namespace Lawn
@@ -121,69 +114,83 @@ namespace Effects
     void RemoveParticle(ParticleClusterID& id);
 }
 
-class LawnApp : public SexyApp
+namespace UI
+{
+    extern Board* board;
+    extern TitleScreen* titleScreen;
+    extern GameSelector* gameSelector;
+    extern SeedChooserScreen* seedChooserScreen;
+    extern AwardScreen* awardScreen;
+    extern CreditScreen* creditScreen;
+    extern ChallengeScreen* challengeScreen;
+    extern bool firstTimeGameSelector;
+    // Invalidate pending modal actions when the board is replaced.
+    extern std::uint64_t boardRevision;
+}
+
+namespace Cheats
+{
+    extern bool todCheatKeys;
+    extern TypingCheck* konamiCheck;
+    extern TypingCheck* mustacheCheck;
+    extern TypingCheck* moustacheCheck;
+    extern TypingCheck* superMowerCheck;
+    extern TypingCheck* superMowerCheck2;
+    extern TypingCheck* futureCheck;
+    extern TypingCheck* pinataCheck;
+    extern TypingCheck* danceCheck;
+    extern TypingCheck* daisyCheck;
+    extern TypingCheck* sukhbirCheck;
+    extern bool mustacheMode;
+    extern bool superMowerMode;
+    extern bool futureMode;
+    extern bool pinataMode;
+    extern bool danceMode;
+    extern bool daisyMode;
+    extern bool sukhbirMode;
+}
+
+namespace Effects
+{
+    extern std::optional<Effects::Session> sessionStorage;
+}
+
+namespace Lawn
+{
+    extern bool cacheFramesPrebuilt;
+    extern std::atomic<bool> closeRequest;
+    extern int randomSeed;
+    extern PopDRMComm* drm;
+    extern TrialType trialType;
+    extern bool debugTrialLocked;
+}
+
+namespace Profiles
+{
+    extern ProfileMgr* manager;
+    extern LevelStats lastLevelStats;
+    extern int playTimeActiveSession;
+    extern int playTimeInactiveSession;
+    extern bool sawYeti;
+}
+
+namespace CrazyDave
+{
+    extern ReanimationID reanimID;
+    extern CrazyDaveState state;
+    extern std::int64_t timeNs;
+    extern Sexy::Deadline blinkCounter;
+    extern ReanimationID blinkReanimID;
+    extern int messageIndex;
+    extern SexyString messageText;
+    extern DaveDialogueMetadata dialogueMetadata;
+}
+
+class LawnApp : public SexyAppBase
 {
 public:
 	_Font* GetDebugFont() override;
-	Board* mBoard = nullptr;
-	TitleScreen*					mTitleScreen;									//+0x76C
-	GameSelector*					mGameSelector;									//+0x770
-	SeedChooserScreen*				mSeedChooserScreen;								//+0x774
-	AwardScreen*					mAwardScreen;									//+0x778
-	CreditScreen*					mCreditScreen;									//+0x77C
-	ChallengeScreen*				mChallengeScreen;								//+0x780
-	ButtonList						mControlButtonList;								//+0x788
-	ImageList						mCreatedImageList;								//+0x794
-	bool							mTodCheatKeys;									//+0x7F5
-	bool							mLoadingZombiesThreadCompleted;					//+0x800
-	bool							mFirstTimeGameSelector;							//+0x801
-	int								mGamesPlayed;									//+0x804
-	int								mMaxExecutions;									//+0x808
-	int								mMaxPlays;										//+0x80C
-	int								mMaxTime;										//+0x810
-	std::optional<Effects::Session> mEffects;
-	bool            mCacheFramesPrebuilt = false;  // 缓存帧装载期预建（一次性）								//+0x824
-	ProfileMgr*						mProfileMgr;									//+0x828
-	LevelStats*						mLastLevelStats;								//+0x830
-	std::atomic<bool>			mCloseRequest;									//+0x834 in the 32-bit reference layout
-	ReanimationID					mCrazyDaveReanimID;								//+0x840
-	CrazyDaveState					mCrazyDaveState;								//+0x844
-    std::int64_t mDaveTimeNs = 0;
-	Sexy::Deadline								mCrazyDaveBlinkCounter;							//+0x848
-	ReanimationID					mCrazyDaveBlinkReanimID;						//+0x84C
-	int								mCrazyDaveMessageIndex;							//+0x850
-	SexyString						mCrazyDaveMessageText;							//+0x854
-	int								mAppRandSeed;									//+0x870
-	PopDRMComm*						mDRM;											//+0x878
-	intptr_t						mSessionID;										//+0x87C
-	int								mPlayTimeActiveSession;							//+0x880
-	int								mPlayTimeInactiveSession;						//+0x884
-	bool							mSawYeti;										//+0x88C
-	TypingCheck*					mKonamiCheck;									//+0x890
-	TypingCheck*					mMustacheCheck;									//+0x894
-	TypingCheck*					mMoustacheCheck;								//+0x898
-	TypingCheck*					mSuperMowerCheck;								//+0x89C
-	TypingCheck*					mSuperMowerCheck2;								//+0x8A0
-	TypingCheck*					mFutureCheck;									//+0x8A4
-	TypingCheck*					mPinataCheck;									//+0x8A8
-	TypingCheck*					mDanceCheck;									//+0x8AC
-	TypingCheck*					mDaisyCheck;									//+0x8B0
-	TypingCheck*					mSukhbirCheck;									//+0x8B4
-	bool							mMustacheMode;									//+0x8B8
-	bool							mSuperMowerMode;								//+0x8B9
-	bool							mFutureMode;									//+0x8BA
-	bool							mPinataMode;									//+0x8BB
-	bool							mDanceMode;										//+0x8BC
-	bool							mDaisyMode;										//+0x8BD
-	bool							mSukhbirMode;									//+0x8BE
-	TrialType						mTrialType;										//+0x8C0
-	bool							mDebugTrialLocked;								//+0x8C4
-
-public:
 	LawnApp();
-	// Runtime only: pending modal actions belong to one board lifetime.
-	std::uint64_t mBoardRevision = 0;
-	DaveDialogueMetadata mCrazyDaveDialogueMetadata{};
 	virtual ~LawnApp();
 
 	bool							KillNewOptionsDialog();
@@ -241,7 +248,7 @@ public:
 	virtual bool					KillDialog(int theDialogId);
 	virtual void					ModalOpen();
 	virtual void					ModalClose();
-	virtual void					PreDisplayHook();
+
 	virtual bool					ChangeDirHook(const char* theIntendedPath);
 	virtual void					ButtonPress(int theId);
 	virtual void					ButtonDepress(int theId);

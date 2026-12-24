@@ -584,7 +584,7 @@ void Music::FadeOut(int theFadeOutDuration)
 //0x45B260
 void Music::UpdateMusicBurst(std::int64_t nowNs)
 {
-	if (mApp->mBoard == nullptr)
+	if (UI::board == nullptr)
 		return;
 
 	// 1073 keeps the burst controller inactive during the first-time PopCap
@@ -611,7 +611,7 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 	switch (mMusicBurstState)
 	{
 		case MusicBurstState::MUSIC_BURST_OFF:
-			if (mBurstOverride == 1 || mApp->mBoard->CountZombiesOnScreen() >= 10)
+			if (mBurstOverride == 1 || UI::board->CountZombiesOnScreen() >= 10)
 				StartBurst();
 			break;
 		case MusicBurstState::MUSIC_BURST_STARTING:
@@ -652,7 +652,7 @@ void Music::UpdateMusicBurst(std::int64_t nowNs)
 			aFadeTrackVolume = 1.0f;
 			if (aBurstScheme == 2)
 				aMainTrackVolume = 0.0f;
-			if (burstRemainingNs == 0 && (mBurstOverride == 2 || (mBurstOverride == -1 && mApp->mBoard->CountZombiesOnScreen() < 4)))
+			if (burstRemainingNs == 0 && (mBurstOverride == 2 || (mBurstOverride == -1 && UI::board->CountZombiesOnScreen() < 4)))
 			{
 				if (aBurstScheme == 1)
 				{
@@ -757,7 +757,7 @@ void Music::MusicUpdate(std::int64_t nowNs, std::uint64_t deltaNs)
     // The application clock keeps running through a board pause. Burst/drum
     // controller deadlines are translated; the ordinary song fade continues.
     const bool disabled = IsMusicDisabled();
-    if (disabled || (mApp->mBoard && mApp->mBoard->mPaused))
+    if (disabled || (UI::board && UI::board->mPaused))
     {
         if (mBurstEndTimeNs != 0) mBurstEndTimeNs = ReanimClock::Add(mBurstEndTimeNs, elapsedNs);
         if (mDrumsEndTimeNs != 0) mDrumsEndTimeNs = ReanimClock::Add(mDrumsEndTimeNs, elapsedNs);
@@ -774,7 +774,7 @@ void Music::MusicUpdate(std::int64_t nowNs, std::uint64_t deltaNs)
             mMusicInterface->SetSongVolume(mCurMusicFileMain,
                 TodAnimateCurveNs(mFadeOutDurationNs, 0, remainingNs, 1.0f, 0.0f, Curves::Linear));
     }
-    if (mApp->mBoard == nullptr || !mApp->mBoard->mPaused)
+    if (UI::board == nullptr || !UI::board->mPaused)
     {
         UpdateMusicBurst(nowNs);
         MusicResync();
@@ -795,7 +795,7 @@ void Music::MakeSureMusicIsPlaying(MusicTune theMusicTune)
 //0x45B770
 void Music::StartGameMusic()
 {
-	TOD_ASSERT(mApp->mBoard);
+	TOD_ASSERT(UI::board);
 
 	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_ZEN_GARDEN);
@@ -811,13 +811,13 @@ void Music::StartGameMusic()
 		StopAllMusic();
 	else if (Lawn::IsScaryPotterLevel() || Lawn::IsIZombieLevel())
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_PUZZLE_CEREBRAWL);
-	else if (mApp->mBoard->mBackground == BackgroundType::BACKGROUND_4_FOG)
+	else if (UI::board->mBackground == BackgroundType::BACKGROUND_4_FOG)
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_FOG_RIGORMORMIST);
-	else if (mApp->mBoard->StageIsNight())
+	else if (UI::board->StageIsNight())
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_NIGHT_MOONGRAINS);
-	else if (mApp->mBoard->StageHasPool())
+	else if (UI::board->StageHasPool())
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES);
-	else if (mApp->mBoard->StageHasRoof())
+	else if (UI::board->StageHasRoof())
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_ROOF_GRAZETHEROOF);
 	else
 		MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_DAY_GRASSWALK);

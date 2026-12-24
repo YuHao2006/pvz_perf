@@ -20,7 +20,7 @@ LawnMower::LawnMower(Board& board, int row)
 
 void LawnMower::LawnMowerInitialize(int theRow)
 {
-    Initialize(*gLawnApp->mBoard, theRow);
+    Initialize(*UI::board, theRow);
 }
 
 //0x458000

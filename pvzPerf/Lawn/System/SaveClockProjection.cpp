@@ -38,7 +38,7 @@ template<class T> Kind FieldKind(const T& v,std::size_t p) {
 }
 template<class T> std::int64_t Now(const T& v,std::size_t p) {
     const auto visual=[&]{return Effects::animations ? Effects::animations->mVisualTimeNs : std::int64_t{0};};
-    if constexpr(std::is_same_v<T,MessageWidget>) return v.mMessageStyle==MessageStyle::MESSAGE_STYLE_HOUSE_NAME ? visual() : v.mApp && v.mApp->mBoard ? static_cast<std::int64_t>(v.mApp->mBoard->mLevelTimeNs) : 0;
+    if constexpr(std::is_same_v<T,MessageWidget>) return v.mMessageStyle==MessageStyle::MESSAGE_STYLE_HOUSE_NAME ? visual() : v.mApp && UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
     else if constexpr(std::is_same_v<T,Music>) return v.mApp?v.mApp->mApplicationTimeNs:0;
     else if constexpr(std::is_same_v<T,LawnMower>) return p==offsetof(T,mRollingInStartTimeNs)?visual():v.mBoard?static_cast<std::int64_t>(v.mBoard->mLevelTimeNs):0;
     else return v.mBoard?static_cast<std::int64_t>(v.mBoard->mLevelTimeNs):visual();

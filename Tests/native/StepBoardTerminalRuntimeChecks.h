@@ -10,7 +10,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
     const auto require=[](bool value,const char* message) {
         if(!value)throw std::runtime_error(message);
     };
-    require(!app.mBoard&&!app.mSeedChooserScreen,
+    require(!UI::board&&!UI::seedChooserScreen,
         "Board terminal fixture requires no existing Board or chooser");
     PlayerInfo profile;ZenGarden garden;
     struct Restore {
@@ -23,7 +23,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            Effects::FreeAll();app.mBoard=nullptr;
+            Effects::FreeAll();UI::board=nullptr;
             Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
             Lawn::muteSoundsForCutscene=mute;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
@@ -75,7 +75,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
             require(profile.mCoins==reward&&sounds.playbackRequests[SOUND_LIGHTFILL]==lightBefore+1,
                 "A consumed level-fade terminal event repeated on another update");
         }
-        app.mBoard=nullptr;
+        UI::board=nullptr;
         std::cout<<"PASS real Board fade/mower terminal intervalNs="<<step<<'\n';
     }
     // The score event exactly at the fade deadline is consumed before retirement.
@@ -90,7 +90,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
             profile.mCoins==Pickup::GetCoinValue(PICKUP_GOLD),
             "Mower scoring at the fade deadline was lost by the completion return");
     }
-    app.mBoard=nullptr;
+    UI::board=nullptr;
     // A global step can extend past retirement; do not invent a mower event
     // whose deadline falls after the board's own fade deadline.
     profile.mCoins=0;
@@ -102,7 +102,7 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
         require(board.mLevelComplete&&board.CountUntriggerLawnMowers()==1&&profile.mCoins==0,
             "The terminal interval consumed mower events after the fade deadline");
     }
-    app.mBoard=nullptr;
+    UI::board=nullptr;
     {
         Board board(&app);initialize(board);
         board.mIceTimer[0].Arm(board.mFieldTimeNs, 1);board.mIceMinX[0]=200;
@@ -120,6 +120,6 @@ inline void CheckStepBoardTerminalEvents(LawnApp& app,SoundRecorder& sounds)
             board.mIceParticleID[0]==PARTICLECLUSTERID_NULL && !Effects::ParticleTryToGet(sparkleSlot),
             "Ice expiry failed to retire its live sparkle particle");
     }
-    app.mBoard=nullptr;
+    UI::board=nullptr;
     std::cout<<"PASS real Board ice expiry with absent and live sparkle particles\n";
 }

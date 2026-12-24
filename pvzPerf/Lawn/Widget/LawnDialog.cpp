@@ -224,9 +224,9 @@ void LawnDialog::CheckboxChecked()
 //0x457340
 void LawnDialog::KeyDown(KeyCode theKey)
 {
-    if (mId == DIALOG_PAUSED && mApp->mBoard)
+    if (mId == DIALOG_PAUSED && UI::board)
     {
-        mApp->mBoard->DoTypingCheck(theKey);
+        UI::board->DoTypingCheck(theKey);
     }
 
     if (mId != DIALOG_ALMANAC)
@@ -447,8 +447,8 @@ GameOverDialog::GameOverDialog(const SexyString& theMessage, bool theShowChallen
     mMenuButton->Resize(ZombiesWonLayout::MenuX(aView.mX, aView.mWidth, mX),
         aView.mY - 10 - mY, 163, 46);
 
-    gLawnApp->mBoard->mShowShovel = false;
-    gLawnApp->mBoard->mMenuButton->mBtnNoDraw = true;
+    UI::board->mShowShovel = false;
+    UI::board->mMenuButton->mBtnNoDraw = true;
 }
 
 GameOverDialog::~GameOverDialog()

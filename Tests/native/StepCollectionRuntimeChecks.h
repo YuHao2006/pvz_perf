@@ -19,7 +19,7 @@ inline void CheckStepCollectionEvents(LawnApp& app)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=nullptr;Lawn::playerInfo=player;Lawn::gameMode=mode;Lawn::gameScene=scene;
+            UI::board=nullptr;Lawn::playerInfo=player;Lawn::gameMode=mode;Lawn::gameScene=scene;
             app.mLandscapeUIActive=landscape;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;

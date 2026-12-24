@@ -72,7 +72,8 @@ class Reader:
             raise RuntimeError('The executable must retain its gLawnApp symbol')
         self.app_pointer = min(mappings) + symbol
         self.lawn_fields = {}
-        for field, name in (('mGameMode', 'Lawn::gameMode'), ('mGameScene', 'Lawn::gameScene')):
+        for field, name in (('mGameMode', 'Lawn::gameMode'), ('mGameScene', 'Lawn::gameScene'),
+                            ('mBoard', 'UI::board')):
             if field not in layout:
                 row = next(line for line in symbols.splitlines() if line.endswith(' ' + name))
                 self.lawn_fields[field] = min(mappings) + int(row.split()[0], 16)
@@ -94,7 +95,7 @@ class Reader:
         result = {name: self.read(app + self.layout[name] if name in self.layout else self.lawn_fields[name], '<I')
                   for name in ('mDrawCount', 'mUpdateCount', 'mGameScene', 'mGameMode')}
         result['focused'] = self.read(app + self.layout['mHasFocus'], '<?')
-        result['board'] = self.read(app + self.layout['mBoard'], '<Q')
+        result['board'] = self.read(app + self.layout['mBoard'] if 'mBoard' in self.layout else self.lawn_fields['mBoard'], '<Q')
         if result['mGameScene'] > 7 or result['mGameMode'] > 72:
             raise RuntimeError('Game state contradicts the prepared memory layout')
         result['paused'], result['counter'], result['wave'] = True, None, None

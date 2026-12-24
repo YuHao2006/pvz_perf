@@ -107,21 +107,21 @@ namespace BoardState
 
     void Initialize(LawnApp& app)
     {
-        TOD_ASSERT(!app.mBoard);
+        TOD_ASSERT(!UI::board);
         std::unique_ptr<Board> widget(new Board);
         widget->InitializeLevel(app);
-        app.mBoard = widget.release();
+        UI::board = widget.release();
     }
 
     void Release(LawnApp& app, ReleaseMode mode)
     {
-        auto* board = app.mBoard;
+        auto* board = UI::board;
         if (!board)
             return;
         if (mode == ReleaseMode::Switch)
             board->DisposeBoard();
         app.mWidgetManager->RemoveWidget(board);
-        app.mBoard = nullptr;
+        UI::board = nullptr;
         if (mode == ReleaseMode::Switch)
             app.SafeDeleteWidget(board);
         else
@@ -143,7 +143,7 @@ void Board::InitializeLevel(LawnApp& app)
     mPoolIntroVisual = true;
 	mApp = &app;
     mLandscapeHud = LandscapeHud::Enabled(app);
-    app.mBoard = this;
+    UI::board = this;
     mOwnsLevelState = true;
 
 	// A new board can reuse the previous board's address.
@@ -157,7 +157,7 @@ void Board::InitializeLevel(LawnApp& app)
 	ResetGridItemIndexes();
 
 	Effects::FreeAll();
-	mBoardRandSeed = mApp->mAppRandSeed;
+	mBoardRandSeed = Lawn::randomSeed;
 	if (Lawn::IsSurvivalMode())
 	{
 		mBoardRandSeed = Rand();
@@ -248,13 +248,13 @@ void Board::InitializeLevel(LawnApp& app)
 	mFinalBossKilled = false;
 	mPrevMouseX = -1;
 	mPrevMouseY = -1;
-	mMustacheMode = mApp->mMustacheMode;
-	mSuperMowerMode = mApp->mSuperMowerMode;
-	mFutureMode = mApp->mFutureMode;
-	mPinataMode = mApp->mPinataMode;
-	mDanceMode = mApp->mDanceMode;
-	mDaisyMode = mApp->mDaisyMode;
-	mSukhbirMode = mApp->mSukhbirMode;
+	mMustacheMode = Cheats::mustacheMode;
+	mSuperMowerMode = Cheats::superMowerMode;
+	mFutureMode = Cheats::futureMode;
+	mPinataMode = Cheats::pinataMode;
+	mDanceMode = Cheats::danceMode;
+	mDaisyMode = Cheats::daisyMode;
+	mSukhbirMode = Cheats::sukhbirMode;
 	mShowShovel = false;
 	mToolTip = new ToolTipWidget();
 	mDebugFont = mApp->GetDebugFont()->Duplicate();
@@ -316,8 +316,8 @@ Board::~Board()
 {
     if (mWidgetManager) mWidgetManager->CancelTouches(this);
     DisposeTouchState();
-    if (mOwnsLevelState && mApp->mBoard == this)
-        mApp->mBoard = nullptr;
+    if (mOwnsLevelState && UI::board == this)
+        UI::board = nullptr;
     ReleaseLevelState();
 	delete mAdvice;
 	delete mCursorObject;
@@ -1278,7 +1278,7 @@ void Board::PickZombieWaves()
 			}
 			else if (aIntroZombieType == ZombieType::ZOMBIE_YETI)
 			{
-				if (aWave == mNumWaves / 2 && !mApp->mSawYeti)
+				if (aWave == mNumWaves / 2 && !Profiles::sawYeti)
 				{
 					aSpawnIntro = true;
 				}
@@ -1792,7 +1792,7 @@ void Board::InitZombieWaves()
 
 	mCurrentWave = 0;
 	mTotalSpawnedWaves = 0;
-	mApp->mSawYeti = false;
+	Profiles::sawYeti = false;
 	if (Lawn::IsFirstTimeAdventureMode() && mLevel == 2)
 	{
 		mNextZombieWaveTimeNs = static_cast<long long>(mLevelTimeNs) + (ZOMBIE_COUNTDOWN * 2) * 10'000'000LL;
@@ -2363,7 +2363,7 @@ bool Board::ChooseSeedsOnCurrentLevel()
 void Board::StartLevel()
 {
 	mCoinBankFadeCount.Arm(mBoardUiTimeNs, 0);
-	mApp->mLastLevelStats->mUnusedLawnMowers = 0;
+	Profiles::lastLevelStats.mUnusedLawnMowers = 0;
 	mChallenge->StartLevel();
 
 	if (Lawn::gameMode == GameMode::GAMEMODE_SURVIVAL_ENDLESS_STAGE_1 ||
@@ -2582,7 +2582,7 @@ void Board::FadeOutLevel()
 	if (Lawn::gameScene != GameScenes::SCENE_PLAYING)
 	{
 		RefreshSeedPacketFromCursor();
-		mApp->mLastLevelStats->mUnusedLawnMowers = 0;
+		Profiles::lastLevelStats.mUnusedLawnMowers = 0;
 		mLevelComplete = true;
 	}
 
@@ -2651,7 +2651,7 @@ void Board::FadeOutLevel()
 	if (!IsSurvivalStageWithRepick())
 	{
 		RefreshSeedPacketFromCursor();
-		mApp->mLastLevelStats->mUnusedLawnMowers = CountUntriggerLawnMowers();
+		Profiles::lastLevelStats.mUnusedLawnMowers = CountUntriggerLawnMowers();
 
 		mBoardFadeOutCounter.Arm(mEndSequenceTimeNs, 600);
 		if (mLevel == 9 || mLevel == 19 || mLevel == 29 || mLevel == 39 || mLevel == 49)
@@ -4806,7 +4806,7 @@ void Board::UpdateCursor(PointerQuery& query)
 	bool aShowDrag = false;
 	bool aHideCursor = false;
 
-	if (mApp->mSeedChooserScreen && mApp->mSeedChooserScreen->Contains(aMouseX + mX, aMouseY + mY))
+	if (UI::seedChooserScreen && UI::seedChooserScreen->Contains(aMouseX + mX, aMouseY + mY))
 		return;
 
 	if (mApp->GetDialogCount() > 0)
@@ -5303,9 +5303,9 @@ void Board::UpdateToolTip(PointerQuery& query)
 
 		if (mSeedBank->ContainsPoint(mWidgetManager->mLastMouseX-mX,
 			mWidgetManager->mLastMouseY-mY) ||
-			mApp->mSeedChooserScreen->mAlmanacButton->IsMouseOver() ||
-			mApp->mSeedChooserScreen->mStoreButton->IsMouseOver() ||
-			mApp->mSeedChooserScreen->mImitaterButton->IsMouseOver())
+			UI::seedChooserScreen->mAlmanacButton->IsMouseOver() ||
+			UI::seedChooserScreen->mStoreButton->IsMouseOver() ||
+			UI::seedChooserScreen->mImitaterButton->IsMouseOver())
 		{
 			mToolTip->Hide();
 			return;
@@ -5336,8 +5336,8 @@ void Board::UpdateToolTip(PointerQuery& query)
 
 		// The chooser draws this overlay in Board's frame, including camera pan.
 		mToolTip->mMinLeft = SeedChooserLayout::RebaseX(DesktopUIAtlas::Images[size_t(DesktopUIAtlas::Sprite::SEEDCHOOSER_BACKGROUND)].mWidth,
-			mApp->mSeedChooserScreen->mX, mX);
-		if (mApp->mSeedChooserScreen->mAlmanacButton->mBtnNoDraw && mApp->mSeedChooserScreen->mStoreButton->mBtnNoDraw)
+			UI::seedChooserScreen->mX, mX);
+		if (UI::seedChooserScreen->mAlmanacButton->mBtnNoDraw && UI::seedChooserScreen->mStoreButton->mBtnNoDraw)
 		{
 			mToolTip->mMaxBottom = 600;
 		}
@@ -5345,9 +5345,9 @@ void Board::UpdateToolTip(PointerQuery& query)
 		{
 			mToolTip->mMaxBottom = 570;
 		}
-		if (!mApp->mSeedChooserScreen->mImitaterButton->mBtnNoDraw)
+		if (!UI::seedChooserScreen->mImitaterButton->mBtnNoDraw)
 		{
-			if (mX + mToolTip->mX - mToolTip->mWidth / 2 < mApp->mSeedChooserScreen->mX + 524)
+			if (mX + mToolTip->mX - mToolTip->mWidth / 2 < UI::seedChooserScreen->mX + 524)
 			{
 				mToolTip->mMaxBottom = 503;
 			}
@@ -6394,9 +6394,9 @@ void Board::MouseDown(int x, int y, int theClickCount)
 		}
 	}
 
-	if (Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && mApp->mSeedChooserScreen)
+	if (Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && UI::seedChooserScreen)
 	{
-		mApp->mSeedChooserScreen->CancelLawnView();
+		UI::seedChooserScreen->CancelLawnView();
 	}
 	if (Lawn::gameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
@@ -6408,7 +6408,7 @@ void Board::MouseDown(int x, int y, int theClickCount)
 		mCutScene->MouseDown(x, y);
 	}
 
-	if (mApp->mTodCheatKeys && !Lawn::IsScaryPotterLevel() && mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs))
+	if (Cheats::todCheatKeys && !Lawn::IsScaryPotterLevel() && mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs))
 	{
 		mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 2);
 		for (int i = 0; i < MAX_GRID_SIZE_Y; i++)
@@ -6592,7 +6592,7 @@ bool Board::CanInteractWithBoardButtons()
 	if (mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_ZEN_FADING)
 		return false;
 
-	return mApp->mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_OFF;
+	return CrazyDave::state == CrazyDaveState::CRAZY_DAVE_OFF;
 }
 
 namespace
@@ -10638,7 +10638,7 @@ void Board::DrawCardHud(Graphics* g)
 //0x41A2A0
 void Board::DrawUICoinBank(Graphics* g)
 {
-	if (Lawn::gameScene != GameScenes::SCENE_PLAYING && mApp->mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_OFF)
+	if (Lawn::gameScene != GameScenes::SCENE_PLAYING && CrazyDave::state == CrazyDaveState::CRAZY_DAVE_OFF)
 		return;
 
 	if (mCoinBankFadeCount.Due(mBoardUiTimeNs))
@@ -10646,7 +10646,7 @@ void Board::DrawUICoinBank(Graphics* g)
 
 	int aPosX = 57 + mApp->mScreenBounds.mX + (mLandscapeHud ? LandscapeHud::CoinBankShift : 0);
 	int aPosY = 599 - Sexy::IMAGE_COINBANK->mHeight;
-	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || mApp->mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF)
+	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN || CrazyDave::state != CrazyDaveState::CRAZY_DAVE_OFF)
 	{
 		aPosX = 450 - mX;
 	}
@@ -10808,7 +10808,7 @@ void Board::DrawFog(Graphics* g)
 //0x41AA00
 bool Board::IsScaryPotterDaveTalking()
 {
-	return Lawn::IsScaryPotterLevel() && mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs) && mApp->mCrazyDaveState != CrazyDaveState::CRAZY_DAVE_OFF;
+	return Lawn::IsScaryPotterLevel() && mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs) && CrazyDave::state != CrazyDaveState::CRAZY_DAVE_OFF;
 }
 
 //0x41AA40
@@ -10873,9 +10873,9 @@ void Board::DrawUITop(Graphics* g)
 		mCursorObject->EndDraw(g, aBeforeCursorX, aBeforeCursorY);
 	}
 
-	if (Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && mApp->mSeedChooserScreen &&
+	if (Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && UI::seedChooserScreen &&
 		mCutScene->mSeedChoosing)
-		mApp->mSeedChooserScreen->DrawZombieToolTip(g);
+		UI::seedChooserScreen->DrawZombieToolTip(g);
 	else if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_ZEN_GARDEN ||
 		Lawn::gameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
 		mToolTip->Draw(g, Rect(mApp->mScreenBounds.mX - mX, -mY,
@@ -10925,7 +10925,7 @@ void Board::SetMustacheMode(bool theEnableMustache)
 {
 	Lawn::PlayFoley(FoleyType::FOLEY_POLEVAULT);
 	mMustacheMode = theEnableMustache;
-	mApp->mMustacheMode = theEnableMustache;
+	Cheats::mustacheMode = theEnableMustache;
 	// 1073 SetMustacheMode (0x41D910) grants the immediate in-level popup here.
 	ReportAchievement::GiveAchievement(mApp, MustacheMode, true);
 
@@ -10945,7 +10945,7 @@ void Board::SetFutureMode(bool theEnableFuture)
 {
 	mApp->PlaySample(Sexy::SOUND_BOING);
 	mFutureMode = theEnableFuture;
-	mApp->mFutureMode = theEnableFuture;
+	Cheats::futureMode = theEnableFuture;
 
 	Zombie* aZombie = nullptr;
 	for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
@@ -10963,7 +10963,7 @@ void Board::SetPinataMode(bool theEnablePinata)
 {
 	Lawn::PlayFoley(FoleyType::FOLEY_JUICY);
 	mPinataMode = theEnablePinata;
-	mApp->mPinataMode = theEnablePinata;
+	Cheats::pinataMode = theEnablePinata;
 }
 
 //0x41AFD0
@@ -10971,7 +10971,7 @@ void Board::SetDanceMode(bool theEnableDance)
 {
 	Lawn::PlayFoley(FoleyType::FOLEY_DANCER);
 	mDanceMode = theEnableDance;
-	mApp->mDanceMode = theEnableDance;
+	Cheats::danceMode = theEnableDance;
 
 	Zombie* aZombie = nullptr;
 	for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
@@ -10989,7 +10989,7 @@ void Board::SetSuperMowerMode(bool theEnableSuperMower)
 {
 	Lawn::PlayFoley(FoleyType::FOLEY_ZAMBONI);
 	mSuperMowerMode = theEnableSuperMower;
-	mApp->mSuperMowerMode = theEnableSuperMower;
+	Cheats::superMowerMode = theEnableSuperMower;
 
 	LawnMower* aLawnMower = nullptr;
 	for (unsigned poolSlot = 0; poolSlot < BoardState::lawnMowers.AllocationEnd(); ++poolSlot)
@@ -11005,40 +11005,40 @@ void Board::SetDaisyMode(bool theEnableDaisy)
 {
 	mApp->PlaySample(SOUND_LOADINGBAR_FLOWER);
 	mDaisyMode = theEnableDaisy;
-	mApp->mDaisyMode = theEnableDaisy;
+	Cheats::daisyMode = theEnableDaisy;
 }
 
 void Board::SetSukhbirMode(bool theEnableSukhbir)
 {
 	mApp->PlaySample(Sexy::SOUND_SUKHBIR);
 	mSukhbirMode = theEnableSukhbir;
-	mApp->mSukhbirMode = theEnableSukhbir;
+	Cheats::sukhbirMode = theEnableSukhbir;
 }
 
 //0x41B1D0
 void Board::DoTypingCheck(KeyCode theKey)
 {
-	if (mApp->mKonamiCheck->Check(theKey))
+	if (Cheats::konamiCheck->Check(theKey))
 	{
 		Lawn::PlayFoley(FoleyType::FOLEY_DROP);
 		return;
 	}
-	if (mApp->mMustacheCheck->Check(theKey) || mApp->mMoustacheCheck->Check(theKey))
+	if (Cheats::mustacheCheck->Check(theKey) || Cheats::moustacheCheck->Check(theKey))
 	{
 		SetMustacheMode(!mMustacheMode);
 		return;
 	}
-	if (mApp->mSuperMowerCheck->Check(theKey) || mApp->mSuperMowerCheck2->Check(theKey))
+	if (Cheats::superMowerCheck->Check(theKey) || Cheats::superMowerCheck2->Check(theKey))
 	{
 		SetSuperMowerMode(!mSuperMowerMode);
 		return;
 	}
-	if (mApp->mFutureCheck->Check(theKey))
+	if (Cheats::futureCheck->Check(theKey))
 	{
 		SetFutureMode(!mFutureMode);
 		return;
 	}
-	if (mApp->mPinataCheck->Check(theKey))
+	if (Cheats::pinataCheck->Check(theKey))
 	{
 		if (mApp->CanDoPinataMode())
 		{
@@ -11055,7 +11055,7 @@ void Board::DoTypingCheck(KeyCode theKey)
 			return;
 		}
 	}
-	if (mApp->mDanceCheck->Check(theKey))
+	if (Cheats::danceCheck->Check(theKey))
 	{
 		if (mApp->CanDoDanceMode())
 		{
@@ -11072,7 +11072,7 @@ void Board::DoTypingCheck(KeyCode theKey)
 			return;
 		}
 	}
-	if (mApp->mDaisyCheck->Check(theKey))
+	if (Cheats::daisyCheck->Check(theKey))
 	{
 		if (mApp->CanDoDaisyMode())
 		{
@@ -11089,7 +11089,7 @@ void Board::DoTypingCheck(KeyCode theKey)
 			return;
 		}
 	}
-	if (mApp->mSukhbirCheck->Check(theKey))
+	if (Cheats::sukhbirCheck->Check(theKey))
 	{
 		SetSukhbirMode(!mSukhbirMode);
 		return;
@@ -11109,7 +11109,7 @@ void Board::KeyDown(KeyCode theKey)
 	}
 	else if (theKey == KeyCode::KEYCODE_RETURN || theKey == KeyCode::KEYCODE_SPACE)
 	{
-		if (IsScaryPotterDaveTalking() && mApp->mCrazyDaveMessageIndex != -1)
+		if (IsScaryPotterDaveTalking() && CrazyDave::messageIndex != -1)
 		{
 			mChallenge->AdvanceCrazyDaveDialog();
 		}
@@ -11854,7 +11854,7 @@ void Board::KeyChar(SexyChar theChar)
 		return;
 	}
 
-	if (theChar == ('\3') && mApp->mCtrlDown && mApp->mTodCheatKeys)
+	if (theChar == ('\3') && mApp->mCtrlDown && Cheats::todCheatKeys)
 	{
 		TodCrash();
 	}

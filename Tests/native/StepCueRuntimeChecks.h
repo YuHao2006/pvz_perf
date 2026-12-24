@@ -11,7 +11,7 @@ inline void CheckStepCueEvents(LawnApp& app)
     const auto require=[](bool value,const char* message) {
         if(!value)throw std::runtime_error(message);
     };
-    require(!app.mBoard&&!app.mSeedChooserScreen&&!app.mCreditScreen,
+    require(!UI::board&&!UI::seedChooserScreen&&!UI::creditScreen,
         "Cue interval fixture requires no existing Board, chooser or Credits");
     DummyMusicInterface backend;
     Music music;music.mMusicInterface=&backend;music.SetMusicDisabled(true);
@@ -32,7 +32,7 @@ inline void CheckStepCueEvents(LawnApp& app)
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             Effects::FreeAll();
-            app.mBoard=nullptr;app.mCreditScreen=nullptr;
+            UI::board=nullptr;UI::creditScreen=nullptr;
             Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::music=music;
             Lawn::soundSystem=foley;Lawn::poolEffect=pool;Lawn::gameMode=mode;Lawn::gameScene=scene;
             app.mApplicationTimeNs=application;Lawn::muteSoundsForCutscene=mute;
@@ -80,14 +80,14 @@ inline void CheckStepCueEvents(LawnApp& app)
             require(music.mMusicBurstState==MUSIC_BURST_OFF&&music.mBurstEndTimeNs==burstEnd,
                 "Huge-wave cue repeated without an advancing owner interval");
         }
-        app.mBoard=nullptr;
+        UI::board=nullptr;
         std::cout<<"PASS real huge-wave night cues intervalNs="<<step<<'\n';
     }
 
     Lawn::gameScene=SCENE_CREDIT;
     clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
     {
-        CreditScreen credits(&app);app.mCreditScreen=&credits;
+        CreditScreen credits(&app);UI::creditScreen=&credits;
         auto* movie=credits.PlayReanim(1);
         const auto movieId=credits.mCreditsReanimID;
         const auto frameCount=movie->Definition()->mTracks.frameCount-1;
@@ -150,7 +150,7 @@ inline void CheckStepCueEvents(LawnApp& app)
         credits.Update();
         require(clocks.mVisualTimeNs==expectedNs&&Sexy::gUpdateIntervalNs==100'000'000,
             "Credits catch-up multiplied elapsed time or changed the shared app step");
-        app.mCreditScreen=nullptr;
+        UI::creditScreen=nullptr;
     }
     Effects::FreeAll();
     std::cout<<"PASS real Credits terminal StopFoley and bounded catch-up time budget\n";

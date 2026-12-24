@@ -21,14 +21,8 @@ int main()
 #define APP(field) std::printf(",\"" #field "\":%zu", offsetof(LawnApp, field))
     APP(mDrawCount);
     APP(mUpdateCount);
-    APP(mBoard);
-    APP(mCreditScreen);
-    APP(mGameSelector);
-    APP(mTitleScreen);
-    APP(mAwardScreen);
     APP(mDialogMap);
     APP(mLoaded);
-    APP(mCacheFramesPrebuilt);
     APP(mHWnd);
     APP(mActive);
     APP(mHasFocus);

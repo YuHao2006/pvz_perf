@@ -138,7 +138,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
         ~RestoreStinkyContext() {
             board.ClearGridItems();
             Effects::FreeAll();
-            app.mBoard = &board;
+            UI::board = &board;
             Lawn::playerInfo = profile;
             Lawn::zenGarden = garden;
             Lawn::gameMode = mode;
@@ -265,7 +265,7 @@ inline void StinkyGardenReentry(LawnApp& app, Board& board)
             "Stinky load recovery clamped a legitimate on-canvas coin-chasing position");
         garden.LeaveGarden();
     }
-    app.mBoard = &board;
+    UI::board = &board;
     std::cout << "PASS Stinky: visual root ownership, new-Board re-entry, saved-position preservation and invalid-save recovery\n";
 }
 
@@ -1386,13 +1386,13 @@ inline void PickupMotion(LawnApp& app, Board& board)
 {
     const auto oldProfile = Lawn::playerInfo;
     const auto oldMode = Lawn::gameMode;
-    const auto oldDave = app.mCrazyDaveState;
+    const auto oldDave = CrazyDave::state;
     const auto oldSun = board.mSunMoney;
     const auto oldCollected = board.mCoinsCollected;
     const auto oldLevelCoins = board.mLevelCoinsCollected;
     PlayerInfo profile;
     Lawn::playerInfo = &profile;
-    app.mCrazyDaveState = CrazyDaveState::CRAZY_DAVE_OFF;
+    CrazyDave::state = CrazyDaveState::CRAZY_DAVE_OFF;
     struct RestorePickup
     {
         LawnApp& app;
@@ -1406,7 +1406,7 @@ inline void PickupMotion(LawnApp& app, Board& board)
             board.ClearPickups();
             Lawn::playerInfo = profile;
             Lawn::gameMode = mode;
-            app.mCrazyDaveState = dave;
+            CrazyDave::state = dave;
             board.mSunMoney = sun;
             board.mCoinsCollected = collected;
             board.mLevelCoinsCollected = levelCoins;
@@ -1726,7 +1726,7 @@ inline void Check(LawnApp& app)
     Require(app.mResourceManager->LoadResources(ResourceGroupId::LoadingImages) &&
         Sexy::IMAGE_SEEDBANK, "Cannot load real SeedBank image required by Board construction");
     std::cerr << "PASS actor fixture production Board images\n";
-    const auto previousBoard = app.mBoard;
+    const auto previousBoard = UI::board;
     const auto previousMode = Lawn::gameMode;
     const auto previousTicks = Sexy::gUpdateTicks;
     const auto previousDelta = Sexy::gUpdateIntervalNs;
@@ -1745,7 +1745,7 @@ inline void Check(LawnApp& app)
         int whole;
         ~Restore()
         {
-            app.mBoard = board;
+            UI::board = board;
             Lawn::gameMode = mode;
             Sexy::gUpdateTicks = ticks;
             Sexy::gUpdateIntervalNs = delta;

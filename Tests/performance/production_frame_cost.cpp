@@ -63,7 +63,7 @@ int main(int argc, char** argv)
         app.mChangeDirTo = argv[1];
         app.mReadFromRegistry = false;
         app.mCmdLineParsed = true;
-        app.mTodCheatKeys = true;
+        Cheats::todCheatKeys = true;
         app.mOnlyAllowOneCopyToRun = false;
         app.mNoSoundNeeded = true;
         app.mShowFPS = false;
@@ -80,7 +80,7 @@ int main(int argc, char** argv)
         app.RethrowLoadingThreadError();
         app.mLoaded = true;
         app.LoadingThreadCompleted();
-        if (!Lawn::playerInfo) Lawn::playerInfo = app.mProfileMgr->AddProfile("FixedDraw");
+        if (!Lawn::playerInfo) Lawn::playerInfo = Profiles::manager->AddProfile("FixedDraw");
         Lawn::playerInfo->mFinishedAdventure = 1;
         Lawn::playerInfo->mLevel = 50;
         app.LoadingCompleted();
@@ -96,7 +96,7 @@ int main(int argc, char** argv)
         SRand(0x13579bd);
         app.PreNewGame(GameMode::GAMEMODE_SURVIVAL_ENDLESS_STAGE_3, false);
         app.StartPlaying();
-        auto& board = *app.mBoard;
+        auto& board = *UI::board;
         board.mLevelTimeNs = 1000ULL * 10000000ULL;
         SRand(0x13579bd);
         constexpr std::array<SeedType, 4> seeds{SEED_PEASHOOTER, SEED_SUNFLOWER, SEED_WALLNUT, SEED_SNOWPEA};

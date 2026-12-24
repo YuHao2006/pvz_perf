@@ -1758,12 +1758,12 @@ void BoardlessPlantPreviewRuntime(LawnApp& app)
         Board* board;
         std::int64_t visual, battle;
         ~RestorePreviewContext() {
-            app.mBoard=board;
+            UI::board=board;
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;
         }
-    } restore{app,app.mBoard,holder.mVisualTimeNs,holder.mBattleTimeNs};
-    app.mBoard=nullptr;
+    } restore{app,UI::board,holder.mVisualTimeNs,holder.mBattleTimeNs};
+    UI::board=nullptr;
     auto& render=*app.mDDInterface->mRenderInterface;
     std::unique_ptr<Image> target(render.CreateRenderImage(256,256));
     {
@@ -1824,9 +1824,9 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
         unsigned long long interval;
         double ticks, steps;
         ~RestoreCreditsContext() {
-            app.mCreditScreen=credits;
+            UI::creditScreen=credits;
             Lawn::poolEffect=pool;
-            app.mBoard=board;
+            UI::board=board;
             Lawn::gameScene=scene;
             app.mScreenBounds=bounds;
             Effects::FreeAll();
@@ -1836,17 +1836,17 @@ void CreditsMovieOwnerClockRuntime(TestApp& app)
             Sexy::gUpdateTicks=ticks;
             Sexy::gStepsPerLegacyTick=steps;
         }
-    } restore{app,app.mCreditScreen,Lawn::poolEffect,app.mBoard,Lawn::gameScene,app.mScreenBounds,
+    } restore{app,UI::creditScreen,Lawn::poolEffect,UI::board,Lawn::gameScene,app.mScreenBounds,
         clocks.mVisualTimeNs,clocks.mBattleTimeNs,Sexy::gUpdateIntervalNs,
         Sexy::gUpdateTicks,Sexy::gStepsPerLegacyTick};
     Lawn::poolEffect=&pool;
-    app.mBoard=nullptr;
+    UI::board=nullptr;
     Lawn::gameScene=GameScenes::SCENE_CREDIT;
     Sexy::gUpdateIntervalNs=10'000'000;
     Sexy::gUpdateTicks=1;
     Sexy::gStepsPerLegacyTick=1;
     CreditScreen credits(&app);
-    app.mCreditScreen=&credits;
+    UI::creditScreen=&credits;
     credits.Resize(0,0,800,600);
     auto& render=*app.mDDInterface->mRenderInterface;
     std::unique_ptr<Image> target(render.CreateRenderImage(800,600));
@@ -2149,11 +2149,11 @@ void PottedGiftPickupRuntime(TestApp& app, Board& board)
         PlayerInfo* profile;
         ZenGarden* garden;
         Board* board;
-        ~Restore() { Lawn::playerInfo=profile; Lawn::zenGarden=garden; app.mBoard=board; }
-    } restore{app,Lawn::playerInfo,Lawn::zenGarden,app.mBoard};
+        ~Restore() { Lawn::playerInfo=profile; Lawn::zenGarden=garden; UI::board=board; }
+    } restore{app,Lawn::playerInfo,Lawn::zenGarden,UI::board};
     Lawn::playerInfo=&profile;
     Lawn::zenGarden=&garden;
-    app.mBoard=&board;
+    UI::board=&board;
     garden.mApp=&app;
     garden.mBoard=nullptr; // Normal combat has never entered Zen Garden.
     auto& cache=*Lawn::reanimatorCache;
@@ -2230,17 +2230,17 @@ void SurvivalOwnerClockRuntime(TestApp& app, int hz)
         std::uint64_t interval=Sexy::gUpdateIntervalNs;
         double ticks=Sexy::gUpdateTicks, steps=Sexy::gStepsPerLegacyTick;
         ~Restore() {
-            app.mBoard=board; Lawn::zenGarden=garden; Lawn::gameMode=mode; Lawn::gameScene=scene;
+            UI::board=board; Lawn::zenGarden=garden; Lawn::gameMode=mode; Lawn::gameScene=scene;
             auto& holder=*Effects::animations;
             holder.mVisualTimeNs=visual; holder.mBattleTimeNs=battle;
             Sexy::gUpdateIntervalNs=interval; Sexy::gUpdateTicks=ticks; Sexy::gStepsPerLegacyTick=steps;
         }
-    } restore{app,app.mBoard,Lawn::zenGarden,Lawn::gameMode,Lawn::gameScene,holder.mVisualTimeNs,holder.mBattleTimeNs};
+    } restore{app,UI::board,Lawn::zenGarden,Lawn::gameMode,Lawn::gameScene,holder.mVisualTimeNs,holder.mBattleTimeNs};
     Lawn::zenGarden=&garden;
     Lawn::gameMode=GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
     Lawn::gameScene=SCENE_PLAYING;
     Board board(&app);
-    app.mBoard=&board;
+    UI::board=&board;
     for (const auto& cloud : board.mChallenge->mCloudsCounter)
         Require(cloud.mEndNs == 0, "A fresh survival save inherited a Wisdom Tree cloud deadline");
     board.mLevelTimeNs=123'456'000'000;
@@ -2417,12 +2417,12 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
         std::uint64_t interval=Sexy::gUpdateIntervalNs;
         double ticks=Sexy::gUpdateTicks, steps=Sexy::gStepsPerLegacyTick;
         ~Restore() {
-            app.mBoard=board; Lawn::poolEffect=pool; Lawn::gameMode=mode; Lawn::gameScene=scene;
+            UI::board=board; Lawn::poolEffect=pool; Lawn::gameMode=mode; Lawn::gameScene=scene;
             auto& holder=*Effects::animations;
             holder.mVisualTimeNs=visual; holder.mBattleTimeNs=battle;
             Sexy::gUpdateIntervalNs=interval; Sexy::gUpdateTicks=ticks; Sexy::gStepsPerLegacyTick=steps;
         }
-    } restore{app,app.mBoard,Lawn::poolEffect,Lawn::gameMode,Lawn::gameScene,holder.mVisualTimeNs,holder.mBattleTimeNs};
+    } restore{app,UI::board,Lawn::poolEffect,Lawn::gameMode,Lawn::gameScene,holder.mVisualTimeNs,holder.mBattleTimeNs};
     Lawn::gameMode=GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
     Lawn::gameScene=SCENE_LEVEL_INTRO;
     PoolEffect pool;
@@ -2436,7 +2436,7 @@ void PoolSparkleOwnerClockRuntime(TestApp& app, int hz)
         board.mIceMinX[row]=BOARD_ICE_START;
         board.mIceParticleID[row]=PARTICLECLUSTERID_NULL;
     }
-    app.mBoard=&board;
+    UI::board=&board;
     board.mBackground=BACKGROUND_3_POOL;
     board.mDrawCount=0; // Keep the chooser UI out of this owner-clock fixture.
     holder.mVisualTimeNs=900'000'000'000;
@@ -2578,7 +2578,7 @@ void PauseDialogWallClockRuntime(TestApp& app, Board& board)
             app.KillDialog(Dialogs::DIALOG_PAUSED);
             app.ProcessSafeDeleteList();
             board.Pause(paused);
-            app.mBoard=previousBoard;
+            UI::board=previousBoard;
             auto& clocks=*Effects::animations;
             clocks.mVisualTimeNs=visual;
             clocks.mBattleTimeNs=battle;
@@ -2586,8 +2586,8 @@ void PauseDialogWallClockRuntime(TestApp& app, Board& board)
             Sexy::gUpdateTicks=ticks;
             Sexy::gStepsPerLegacyTick=steps;
         }
-    } restore{app,board,app.mBoard,board.mPaused,clocks.mVisualTimeNs,clocks.mBattleTimeNs};
-    app.mBoard=&board;
+    } restore{app,board,UI::board,board.mPaused,clocks.mVisualTimeNs,clocks.mBattleTimeNs};
+    UI::board=&board;
     clocks.mVisualTimeNs=7'000'000'000;
     clocks.mBattleTimeNs=9'000'000'000;
     const auto before=wallNow();
@@ -2767,14 +2767,14 @@ void MinigameBehaviorRuntime(TestApp& app)
         double ticks=Sexy::gUpdateTicks, steps=Sexy::gStepsPerLegacyTick;
         int mouseX=app.mWidgetManager->mLastMouseX, mouseY=app.mWidgetManager->mLastMouseY;
         ~RestoreBlover() {
-            app.mBoard=board;Lawn::playerInfo=profile;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
+            UI::board=board;Lawn::playerInfo=profile;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
             Lawn::poolEffect=pool;
             app.mWidgetManager->mLastMouseX=mouseX;app.mWidgetManager->mLastMouseY=mouseY;
             auto& clocks=*Effects::animations;
             clocks.mVisualTimeNs=visual;clocks.mBattleTimeNs=battle;
             Sexy::gUpdateIntervalNs=interval;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
         }
-    } restore{app,app.mBoard,Lawn::playerInfo,Lawn::zenGarden,Lawn::poolEffect,Lawn::gameMode,Lawn::gameScene,
+    } restore{app,UI::board,Lawn::playerInfo,Lawn::zenGarden,Lawn::poolEffect,Lawn::gameMode,Lawn::gameScene,
         clocks.mVisualTimeNs,clocks.mBattleTimeNs};
     PlayerInfo profile;
     ZenGarden garden;
@@ -3209,7 +3209,7 @@ void TorchwoodClipRuntime(TestApp& app)
         Sexy::gLegacyTickPhaseNs = 0;
         clocks.mBattleTimeNs = clocks.mVisualTimeNs = 0;
         Board board(&app);
-        app.mBoard = &board;
+        UI::board = &board;
         board.mLevel = 31;
         board.mNumWaves = 20;
         board.mBackground = BACKGROUND_4_FOG;
@@ -3304,7 +3304,7 @@ void TorchwoodClipRuntime(TestApp& app)
         else
             Require(lit && pea && pea->mX > torch->mX + 80 && pea->mHitTorchwoodGridX == 3 &&
                 zombie->mBodyHealth == health, "Torchwood clip lost its live fire pea");
-        app.mBoard = nullptr;
+        UI::board = nullptr;
     }
     std::cout << "PASS Torchwood clip: shooter, torch, single and batched rows at 30/100/240 Hz\n";
 }
@@ -3314,7 +3314,7 @@ void CompactPoolRuntime(TestApp& app)
     using SaveRecordMapping::ReadSaveRecord;
     using SaveRecordMapping::WriteSaveRecord;
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
 
     {
         PlayerInfo profile;
@@ -3493,7 +3493,7 @@ void CompactPoolRuntime(TestApp& app)
             board.FreeGridItem(BoardState::gridItems.IndexOf(pet));
         }
     }
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS compact pools: gift, snail, pot, projectile and attachment pool capacity and reuse\n";
 }
 
@@ -3504,7 +3504,7 @@ void ScaredyLaunchRuntime(TestApp& app)
     Lawn::gameMode = GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS;
     Lawn::gameScene = SCENE_PLAYING;
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 11;
     board.mBackground = BACKGROUND_2_NIGHT;
     for (auto& row : board.mPlantRow)
@@ -3537,7 +3537,7 @@ void ScaredyLaunchRuntime(TestApp& app)
             "Scaredy-shroom fired before standing up");
     }
     Require(BoardState::projectiles.Size() == 1, "Scaredy-shroom failed to resume shooting");
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     Lawn::gameMode = mode;
     Lawn::gameScene = scene;
 }
@@ -3545,7 +3545,7 @@ void ScaredyLaunchRuntime(TestApp& app)
 void DamageAppearanceRuntime(TestApp& app)
 {
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 1;
     board.mBackground = BACKGROUND_1_DAY;
     board.mPlantRow[1] = PLANTROW_NORMAL;
@@ -3604,14 +3604,14 @@ void DamageAppearanceRuntime(TestApp& app)
         Require(Effects::ReanimationGet(fresh->mBodyReanimID)->VariantOption(track) == 2 &&
             clusterSlots.size() == initial + 3 * debris, "A single hit crossing both thresholds");
     }
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS immediate plant damage appearance, thresholds and debris\n";
 }
 
 void CoffeeShovelRuntime(TestApp& app)
 {
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
     board.mBackground = BACKGROUND_3_POOL;
@@ -3656,14 +3656,14 @@ void CoffeeShovelRuntime(TestApp& app)
     board.NewPlant(5, 1, SEED_PUMPKINSHELL, SEED_NONE);
     Require(board.SpecialPlantHitTest(board.GridToPixelX(6, 1), board.GridToPixelY(6, 1) + 40) == right,
         "Overlapping shells used column order instead of slot order");
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS coffee shovel before and after activation\n";
 }
 
 void FirstAidHighlightRuntime(TestApp& app)
 {
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 1;
     board.mBackground = BACKGROUND_1_DAY;
     board.mPlantRow[2] = PLANTROW_NORMAL;
@@ -3702,14 +3702,14 @@ void FirstAidHighlightRuntime(TestApp& app)
         cursor.mCursorType = CURSOR_TYPE_PLANT_FROM_BANK;
     }
     purchased = saved;
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS first aid highlights on stacked nuts and shells\n";
 }
 
 void HeldUpgradeHighlightRuntime(TestApp& app)
 {
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 1;
     board.mBackground = BACKGROUND_1_DAY;
     board.mPlantRow[2] = PLANTROW_NORMAL;
@@ -3782,14 +3782,14 @@ void HeldUpgradeHighlightRuntime(TestApp& app)
     repeater->Die(board.mLevelTimeNs, board.mLevelTimeNs, board.mLevelTimeNs);
     checkBank();
     std::cout << "PASS seed bank bases across draws, imitater, blocked cannon, occupied lily and dead base\n";
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS only the held upgrade highlights its base, including both kernel-pults and cancel\n";
 }
 
 void LightAndSideRuntime(TestApp& app)
 {
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
     board.mBackground = BACKGROUND_4_FOG;
@@ -3851,7 +3851,7 @@ void LightAndSideRuntime(TestApp& app)
             board.NextDamageTarget(0, 1, side, damage) == expected && !board.NextDamageTarget(0, 1, side, damage),
             "Mixed row leaked into side query");
     }
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS overlapping lights, bungee, fog offset, fear and side queries\n";
 }
 
@@ -3860,7 +3860,7 @@ void BiteContactRuntime(TestApp& app)
     const auto savedMode = Lawn::gameMode;
     Lawn::gameMode = GAMEMODE_ADVENTURE;
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
     board.mBackground = BACKGROUND_1_DAY;
@@ -3913,14 +3913,14 @@ void BiteContactRuntime(TestApp& app)
     Require(flower->IsDead() && board.mPlantsEaten == eaten + 1 && BoardState::pickups.Size() == coins + 1,
         "Lethal I-Zombie bite lost its last sun or counted the kill twice");
     Lawn::gameMode = savedMode;
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS bite contact, immunity, chill, nut bonus and lethal sun\n";
 }
 
 void MixedBiteRuntime(TestApp& app)
 {
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
     board.mBackground = BACKGROUND_1_DAY;
@@ -3954,14 +3954,14 @@ void MixedBiteRuntime(TestApp& app)
     Require(charmed->mRow == 1 && charmed->mMindControlled && !board.HasCharmedTarget(0) &&
         board.HasCharmedTarget(1) && board.NormalZombieSlotsInRow(1).empty(),
         "Garlic failed to move the charmed row entry");
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS mixed bite, zombie flash and charmed garlic row change\n";
 }
 
 void IndexCapacityRuntime(TestApp& app)
 {
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     for (unsigned i = 0; i < ZOMBOSS_CAPACITY; ++i)
     {
         auto* boss = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
@@ -4095,14 +4095,14 @@ void IndexCapacityRuntime(TestApp& app)
     Require(board.TryGetTargetRow(1, targets, true) && targets.size() == 1 && targets[0] == 0,
         "Removed zombie remained in the charm segment");
     board.RegisterZombieRowBucket(board.ZombieGetID(converted));
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS full and sparse grid slots, full zombie row and reverse-order moves\n";
 }
 
 void CollisionIndexRuntime(TestApp& app)
 {
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
     board.mBackground = BACKGROUND_4_FOG;
@@ -4366,14 +4366,14 @@ void CollisionIndexRuntime(TestApp& app)
     auto* bottomEdge = board.NewPlant(0, MAX_GRID_SIZE_Y, SEED_PEASHOOTER, SEED_NONE);
     Require(topEdge->mRow == 0 && bottomEdge->mRow == MAX_GRID_SIZE_Y - 1,
         "Direct creation did not clamp plant rows");
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS targeted collision indexes and projectile-owned contacts\n";
 }
 
 void ProjectileRowRuntime(TestApp& app)
 {
     Board board(&app);
-    app.mBoard = &board;
+    UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
     board.mBackground = BACKGROUND_4_FOG;
@@ -4451,7 +4451,7 @@ void ProjectileRowRuntime(TestApp& app)
     Sexy::ApplySimulationStep(previousStep);
     Require(impacted && second->mBodyHealth == health - homing->GetProjectileDef().mDamage,
         "Homing collision missed the locked target after vertical movement");
-    app.mBoard = nullptr;
+    UI::board = nullptr;
     std::cout << "PASS projectile row overlap, slot order and row changes\n";
 }
 
@@ -4460,7 +4460,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
     auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;
@@ -4471,7 +4471,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -4486,7 +4486,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
     Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
     for (const auto step : {4'166'667ULL, 10'000'000ULL, 33'345'678ULL})
     {
-        Board board(&app);app.mBoard=&board;
+        Board board(&app);UI::board=&board;
         constexpr long long birth=31'234'567'890LL;
         board.mLevelTimeNs=birth;clocks.mBattleTimeNs=birth;
         auto* plant=board.AddPlant(2,1,SEED_SUNFLOWER,SEED_NONE);
@@ -4515,7 +4515,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
     std::cout<<"PASS Plant special/blink deadlines: duplicate timestamps, overshot expiry and local sleep at three step sizes\n";
     if(const char* saved=std::getenv("PVZ_V5_BASELINE"))
     {
-        Board board(&app);app.mBoard=&board;
+        Board board(&app);UI::board=&board;
         Require(LawnLoadGame(&board,saved),"Cannot load the offline-converted v5 endless baseline");
         const auto time=board.mLevelTimeNs;
         const auto wave=board.mNextZombieWaveTimeNs;
@@ -4533,7 +4533,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
     }
     if(const char* saved=std::getenv("PVZ_STALLED_PLANT_SAVE"))
     {
-        Board board(&app);app.mBoard=&board;
+        Board board(&app);UI::board=&board;
         Require(LawnLoadGame(&board,saved),"Cannot load reported plant-stall checkpoint");
         board.mPaused=false;
         clocks.mBattleTimeNs=board.mLevelTimeNs;
@@ -4736,7 +4736,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
     CollisionIndexRuntime(app);
     {
         Board board(&app);
-        app.mBoard = &board;
+        UI::board = &board;
         auto* first = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
         auto* boss = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
         auto* removed = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
@@ -4748,11 +4748,11 @@ void PlantAttackCatalogRuntime(TestApp& app)
         removed->DieNoLoot(0, 0, 0);
         Require(next() == last && next() == boss && !next(),
             "Area damage skipped or repeated a slot after a row change or death");
-        app.mBoard = nullptr;
+        UI::board = nullptr;
     }
     {
         Board board(&app);
-        app.mBoard = &board;
+        UI::board = &board;
         auto* star = board.NewPlant(3, 2, SEED_STARFRUIT, SEED_NONE);
         auto* target = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
         target->mVelX = 0;
@@ -4765,11 +4765,11 @@ void PlantAttackCatalogRuntime(TestApp& app)
         dead->mX = target->mX;
         dead->DieNoLoot(0, 0, 0);
         Require(!star->FindStarFruitTarget(0), "Starfruit fired at a pending deletion");
-        app.mBoard = nullptr;
+        UI::board = nullptr;
     }
     {
         Board board(&app);
-        app.mBoard = &board;
+        UI::board = &board;
         auto* shell = board.NewPlant(1, 1, SEED_PUMPKINSHELL, SEED_NONE);
         auto* tall = board.NewPlant(3, 1, SEED_TALLNUT, SEED_NONE);
         auto* cannon = board.NewPlant(5, 1, SEED_COBCANNON, SEED_NONE);
@@ -4793,11 +4793,11 @@ void PlantAttackCatalogRuntime(TestApp& app)
                         board.FindProjectilePlant(1, shot, true) == hit, "Column filtering lost a plant at the overlap boundary");
             }
         }
-        app.mBoard = nullptr;
+        UI::board = nullptr;
     }
     {
         Board board(&app);
-        app.mBoard = &board;
+        UI::board = &board;
         auto* rake = board.AddGridItem(GRIDITEM_RAKE, 5, 1);
         rake->mPosX = board.GridToPixelX(5, 1);
         rake->mPosY = board.GridToPixelY(5, 1);
@@ -4816,7 +4816,7 @@ void PlantAttackCatalogRuntime(TestApp& app)
             "Rake missed a wide hitbox touching the third column");
         first->mX -= 1;
         Require(rake->RakeFindZombie(board) == first, "Rake retained its trigger instead of selecting the first live slot");
-        app.mBoard = nullptr;
+        UI::board = nullptr;
     }
     IndexCapacityRuntime(app);
     MixedBiteRuntime(app);
@@ -5041,7 +5041,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
     auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;
@@ -5053,7 +5053,7 @@ void ZombieBehaviorCatalogRuntime(TestApp& app)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;
             Lawn::dancerClockNs=appCounter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
@@ -5761,7 +5761,7 @@ void MinigameRulesRuntime(TestApp& app)
     auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;
         PoolEffect* pool=Lawn::poolEffect;
@@ -5776,7 +5776,7 @@ void MinigameRulesRuntime(TestApp& app)
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         int mouseX=app.mWidgetManager->mLastMouseX,mouseY=app.mWidgetManager->mLastMouseY;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             app.mWidgetManager->mLastMouseX=mouseX;app.mWidgetManager->mLastMouseY=mouseY;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
@@ -6373,7 +6373,7 @@ void PuzzleRulesRuntime(TestApp& app)
     auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;
@@ -6386,7 +6386,7 @@ void PuzzleRulesRuntime(TestApp& app)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -6939,7 +6939,7 @@ void SurvivalRulesRuntime(TestApp& app)
     auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;
         PoolEffect* pool=Lawn::poolEffect;
@@ -6953,7 +6953,7 @@ void SurvivalRulesRuntime(TestApp& app)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -6964,7 +6964,7 @@ void SurvivalRulesRuntime(TestApp& app)
     PlayerInfo profile;ZenGarden garden;
     profile.mId=42;profile.mLevel=50;profile.mFinishedAdventure=1;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
-    Require(app.mSeedChooserScreen==nullptr,"Survival fixture requires no preexisting chooser");
+    Require(UI::seedChooserScreen==nullptr,"Survival fixture requires no preexisting chooser");
     bool allPassed=true;
     for(int mode=GAMEMODE_SURVIVAL_ENDLESS_STAGE_1;mode<=GAMEMODE_SURVIVAL_NORMAL_STAGE_5;++mode)
     for(const int hz:{100,30,60,240,0})
@@ -7249,7 +7249,7 @@ void SurvivalRulesRuntime(TestApp& app)
             const auto beforeRepick=board.mLevelTimeNs;
             const auto cooldownStart=cooling.mRefreshStartTimeNs;
             app.CheckForGameEnd();
-            Require(challenge.mSurvivalStage==1&&Lawn::gameScene==SCENE_LEVEL_INTRO&&app.mSeedChooserScreen&&
+            Require(challenge.mSurvivalStage==1&&Lawn::gameScene==SCENE_LEVEL_INTRO&&UI::seedChooserScreen&&
                 !board.mLevelComplete&&board.mLevelTimeNs==beforeRepick,"Actual survival completion did not create the next chooser on the same Board");
             Require(board.mAdvice->mMessageStyle==MESSAGE_STYLE_HOUSE_NAME,
                 "Repick intro did not replace the preceding More Zombies banner with its Visual-driven title");
@@ -7262,7 +7262,7 @@ void SurvivalRulesRuntime(TestApp& app)
             Require(board.mLevelTimeNs==beforeRepick&&retainedBody->SamplePlayback().phaseNs==phase&&retained->mNextLaunchTimeNs==deadline,
                 "Survival chooser advanced retained actor time");
             validateWaves();
-            auto* chooser=app.mSeedChooserScreen;
+            auto* chooser=UI::seedChooserScreen;
             Require(board.mSeedBank->mNumPackets==board.GetNumSeedsInBank(),"Repick bank did not restore its selectable capacity");
             const int capacity=board.mSeedBank->mNumPackets;
             board.mCutScene->StartSeedChooser();
@@ -7356,14 +7356,14 @@ void SurvivalRulesRuntime(TestApp& app)
                     board.mNextSurvivalStageCounter.Remaining(board.mEndSequenceTimeNs)==1,
                     "Interrupted More Zombies checkpoint did not regain its pending transition");
                 app.CheckForGameEnd();
-                Require(board.mChallenge->mSurvivalStage==stage&&!app.mSeedChooserScreen,
+                Require(board.mChallenge->mSurvivalStage==stage&&!UI::seedChooserScreen,
                     "Loading a repaired checkpoint advanced past the Continue dialog");
                 board.mPaused=false;
                 Sexy::ApplySimulationStep(16'666'667);
                 board.UpdateLevelEndSequence();
                 Require(board.mLevelComplete,"Repaired interruption did not finish on its first resumed update");
                 app.CheckForGameEnd();
-                Require(board.mChallenge->mSurvivalStage==stage+1&&app.mSeedChooserScreen&&
+                Require(board.mChallenge->mSurvivalStage==stage+1&&UI::seedChooserScreen&&
                     Lawn::gameScene==SCENE_LEVEL_INTRO&&BoardState::plants.Size()==plants&&
                     board.mAdvice->mMessageStyle==MESSAGE_STYLE_HOUSE_NAME,
                     "Reported interruption did not reach the next chooser with its formation preserved");
@@ -7378,7 +7378,7 @@ void SurvivalRulesRuntime(TestApp& app)
                         "Generated chooser save lost its pending transition");
                     board.mPaused=false;Sexy::ApplySimulationStep(16'666'667);
                     board.UpdateLevelEndSequence();app.CheckForGameEnd();
-                    Require(board.mChallenge->mSurvivalStage==generatedStage+1&&app.mSeedChooserScreen&&
+                    Require(board.mChallenge->mSurvivalStage==generatedStage+1&&UI::seedChooserScreen&&
                         board.mAdvice->mMessageStyle==MESSAGE_STYLE_HOUSE_NAME,
                         "Generated chooser save stuck on More Zombies instead of creating the chooser");
                     std::cout<<"PASS independent-generator chooser save: stage="<<board.mChallenge->mSurvivalStage<<'\n';
@@ -7400,7 +7400,7 @@ void AdventureRulesRuntime(TestApp& app)
     auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;
         PoolEffect* pool=Lawn::poolEffect;
@@ -7414,7 +7414,7 @@ void AdventureRulesRuntime(TestApp& app)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -7690,7 +7690,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
     auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;
         PoolEffect* pool=Lawn::poolEffect;
@@ -7704,7 +7704,7 @@ void HiddenRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::poolEffect=pool;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -8001,7 +8001,7 @@ void GardenRulesRuntime(TestApp& app)
     auto& clocks=*Effects::animations;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;
@@ -8014,7 +8014,7 @@ void GardenRulesRuntime(TestApp& app)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
             Lawn::gameMode=mode;Lawn::gameScene=scene;Lawn::boardResult=result;Lawn::dancerClockNs=counter;
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
@@ -8332,18 +8332,18 @@ void MessageTimingRuntime(TestApp& app)
 {
     auto& clocks=*Effects::animations;
     struct Restore {
-        TestApp& app; Board* board=app.mBoard; PlayerInfo* player=Lawn::playerInfo;
+        TestApp& app; Board* board=UI::board; PlayerInfo* player=Lawn::playerInfo;
         GameMode mode=Lawn::gameMode; GameScenes scene=Lawn::gameScene;
         unsigned long long step=Sexy::gUpdateIntervalNs;
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
-        ~Restore() {app.mBoard=board;Lawn::playerInfo=player;Lawn::gameMode=mode;Lawn::gameScene=scene;
+        ~Restore() {UI::board=board;Lawn::playerInfo=player;Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=step;auto& c=*Effects::animations;
             c.mVisualTimeNs=visual;c.mBattleTimeNs=battle;}
     } restore{app};
     PlayerInfo profile;profile.mLevel=50;profile.mFinishedAdventure=1;
     Lawn::playerInfo=&profile;Lawn::gameMode=GAMEMODE_MINIGAME_SLOT_MACHINE;Lawn::gameScene=SCENE_PLAYING;
-    Board board(&app);app.mBoard=&board;board.mPaused=false;
+    Board board(&app);UI::board=&board;board.mPaused=false;
     std::fill(std::begin(board.mHelpDisplayed),std::end(board.mHelpDisplayed),false);
     board.mSunMoney=50;board.mLevelTimeNs=19'000'000'000LL;clocks.mBattleTimeNs=board.mLevelTimeNs;
     clocks.mVisualTimeNs=200'000'000'000LL;
@@ -8444,7 +8444,7 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
-    Require(!app.mBoard&&!app.mSeedChooserScreen,"Intro fixture requires no prior live Board/chooser");
+    Require(!UI::board&&!UI::seedChooserScreen,"Intro fixture requires no prior live Board/chooser");
     bool allPassed=true;
     constexpr std::array<unsigned long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
     for(const int hz:{100,30,240,0})
@@ -8458,17 +8458,17 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         try
         {
             app.PreNewGame(GAMEMODE_INTRO,false);
-            auto* introBoard=app.mBoard;
+            auto* introBoard=UI::board;
             Require(introBoard&&introBoard->mBackground==BACKGROUND_3_POOL&&!introBoard->NeedSaveGame(),"Intro application entry did not create its pool demonstration");
             const auto hugeBefore=sounds.playbackRequests[Sexy::SOUND_HUGE_WAVE],sirenBefore=sounds.playbackRequests[Sexy::SOUND_SIREN];
             int sequence=0;
             unsigned long long elapsed=0;
             const auto update=[&](unsigned long long step) {
                 Sexy::ApplySimulationStep(step);Sexy::BeginTimedUpdate();clocks.mVisualTimeNs+=step;
-                auto* active=app.mBoard;
+                auto* active=UI::board;
                 {WidgetLifetimeHold hold(*active);active->mDrawCount=1;active->Update();}
                 Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
-                if(app.mBoard) app.mBoard->ProcessDeleteQueue();
+                if(UI::board) UI::board->ProcessDeleteQueue();
                 app.ProcessSafeDeleteList();
             };
             auto step=hz?1'000'000'000ULL/hz:jitter[sequence++%jitter.size()];
@@ -8490,8 +8490,8 @@ void IntroRulesRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             while(Lawn::gameMode==GAMEMODE_INTRO&&elapsed<14'000'000'000ULL) {
                 const auto dt=hz?1'000'000'000ULL/hz:jitter[sequence++%jitter.size()];update(dt);elapsed+=dt;
             }
-            Require(Lawn::gameMode==GAMEMODE_ADVENTURE&&app.mBoard&&app.mBoard!=introBoard&&Lawn::gameScene==SCENE_LEVEL_INTRO&&
-                app.mBoard->mLevel==1&&app.mBoard->mLevelTimeNs==0,"Intro did not hand off to a clean first Adventure Board");
+            Require(Lawn::gameMode==GAMEMODE_ADVENTURE&&UI::board&&UI::board!=introBoard&&Lawn::gameScene==SCENE_LEVEL_INTRO&&
+                UI::board->mLevel==1&&UI::board->mLevelTimeNs==0,"Intro did not hand off to a clean first Adventure Board");
             Require(elapsed>=13'890'000'000ULL&&elapsed<13'930'000'000ULL,"Intro movie end time changed with its schedule");
             Require(sounds.playbackRequests[Sexy::SOUND_HUGE_WAVE]==hugeBefore+1&&sounds.playbackRequests[Sexy::SOUND_SIREN]==sirenBefore+1&&
                 !Lawn::muteSoundsForCutscene,"Intro audio events repeated, were missed or left Adventure muted");
@@ -8807,7 +8807,7 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
             Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
-    Require(!app.mBoard&&!app.GetDialog(DIALOG_ALMANAC),"Almanac fixture requires an empty application route");
+    Require(!UI::board&&!app.GetDialog(DIALOG_ALMANAC),"Almanac fixture requires an empty application route");
     Lawn::reanimatorCache->PrebuildCacheFrames();
     // The focused fixture skips LawnApp's full atlas preload. The foot shadow
     // belongs to the credits atlas, independent of the zombie preview.
@@ -8835,8 +8835,8 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
             if(inLevel)
             {
                 app.PreNewGame(GAMEMODE_ADVENTURE,false);
-                app.mBoard->RemoveCutsceneZombies();app.StartPlaying();
-                app.mBoard->NewPlant(0,0,SEED_PEASHOOTER,SEED_NONE);
+                UI::board->RemoveCutsceneZombies();app.StartPlaying();
+                UI::board->NewPlant(0,0,SEED_PEASHOOTER,SEED_NONE);
             }
             const auto initialAnimations=clocks.Size();
             auto* dialog=app.DoAlmanacDialog();
@@ -8845,7 +8845,7 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
                     !clocks.IsIndependent(*Effects::ReanimationGet(dialog->mPlant->mBodyReanimID)) &&
                     !clocks.IsIndependent(*Effects::ReanimationGet(dialog->mZombie->mBodyReanimID)),
                     "Almanac must own both index animations");
-            const auto battle=app.mBoard?app.mBoard->mLevelTimeNs:0;
+            const auto battle=UI::board?UI::board->mLevelTimeNs:0;
             Reanimation* retained=nullptr;
             if(inLevel) {
                 Plant* first=nullptr;
@@ -8901,7 +8901,7 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
             Require(clocks.mVisualTimeNs==start+200'000'000&&
                 Effects::ReanimationGet(dialog->mPlant->mBodyReanimID)->SamplePlayback().phaseNs!=indexPhase,
                 "Actual Almanac index did not animate while its owning battle was paused");
-            if(inLevel) Require(app.mBoard->mPaused&&app.mBoard->mLevelTimeNs==battle,"Almanac advanced the paused battle");
+            if(inLevel) Require(UI::board->mPaused&&UI::board->mLevelTimeNs==battle,"Almanac advanced the paused battle");
             if(clockOnly && !inLevel && width==800 && hz==100) {
                 for(const auto seed:{SEED_PEASHOOTER,SEED_LILYPAD,SEED_SEASHROOM,SEED_TANGLEKELP,SEED_CATTAIL,SEED_SUNFLOWER}) {
                     dialog->ShowPlant(seed);const auto before=Lawn::poolEffect->mSampleTimeNs;
@@ -8976,19 +8976,19 @@ void AlmanacRulesRuntime(TestApp& app, bool clockOnly=false)
             }
             }
             dialog->SetPage(ALMANAC_PAGE_INDEX);advance(100'000'000);capture();
-            if(inLevel) Require(retained->SamplePlayback().phaseNs==retainedPhase&&app.mBoard->mLevelTimeNs==battle,
+            if(inLevel) Require(retained->SamplePlayback().phaseNs==retainedPhase&&UI::board->mLevelTimeNs==battle,
                 "Almanac UI time advanced the retained battle plant");
             app.KillAlmanacDialog();app.ProcessSafeDeleteList();
             Require(!app.GetDialog(DIALOG_ALMANAC),"Almanac close retained its dialog");
             Require(clocks.Size()==initialAnimations,"Almanac leaked animations across page changes");
-            if(inLevel) Require(!app.mBoard->mPaused&&app.mBoard->mLevelTimeNs==battle,"Almanac close changed the paused battle time or failed to resume it");
+            if(inLevel) Require(!UI::board->mPaused&&UI::board->mLevelTimeNs==battle,"Almanac close changed the paused battle time or failed to resume it");
             if(inLevel) {
                 const auto expected=retained->SamplePlaybackAt(static_cast<std::int64_t>(battle)+7'891'011).phaseNs;
                 Sexy::ApplySimulationStep(7'891'011);app.UpdateFrames();
                 std::cout<<"Almanac resume width="<<width<<" Hz="<<hz<<" independentAtBirth="<<retainedIndependent
                     <<" independent="<<clocks.IsIndependent(*retained)
-                    <<" battle="<<app.mBoard->mLevelTimeNs<<" expectedPhase="<<expected<<" actualPhase="<<retained->SamplePlayback().phaseNs<<'\n';
-                Require(app.mBoard->mLevelTimeNs==battle+7'891'011&&retained->SamplePlayback().phaseNs==expected,
+                    <<" battle="<<UI::board->mLevelTimeNs<<" expectedPhase="<<expected<<" actualPhase="<<retained->SamplePlayback().phaseNs<<'\n';
+                Require(UI::board->mLevelTimeNs==battle+7'891'011&&retained->SamplePlayback().phaseNs==expected,
                     "Closing Almanac did not resume with exactly one battle animation step");
             }
             if(clockOnly) std::cout<<"Almanac clock level="<<inLevel<<" width="<<width<<" Hz="<<hz<<" closed=1\n";
@@ -9009,14 +9009,14 @@ void ActorBirthClockRuntime(TestApp& app)
     auto& holder=*Effects::animations;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
+        Board* board=UI::board;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
         unsigned long long interval=Sexy::gUpdateIntervalNs;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
             Sexy::gUpdateIntervalNs=interval;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;
@@ -9132,7 +9132,7 @@ void AwardRulesRuntime(TestApp& app)
             Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
-    Require(!app.mBoard&&!app.mAwardScreen&&!app.mCreditScreen&&!app.mChallengeScreen,"Award fixture requires an empty application route");
+    Require(!UI::board&&!UI::awardScreen&&!UI::creditScreen&&!UI::challengeScreen,"Award fixture requires an empty application route");
     Lawn::reanimatorCache->PrebuildCacheFrames();
     const auto checkGoodMorning = [&](GameMode mode, BackgroundType background, SeedType seed, SeedType copy, bool expected) {
         Lawn::gameMode = mode;
@@ -9144,7 +9144,7 @@ void AwardRulesRuntime(TestApp& app)
         Lawn::zenGarden = &garden;
         Lawn::gameScene = SCENE_PLAYING;
         Board board(&app);
-        app.mBoard = &board;
+        UI::board = &board;
         board.mLevel = 2;
         board.mBackground = background;
         auto* fume = board.AddPlant(1, 1, SEED_FUMESHROOM, SEED_NONE);
@@ -9158,7 +9158,7 @@ void AwardRulesRuntime(TestApp& app)
             board.AddPlant(2, 1, seed, copy);
         }
         board.CheckForPostGameAchievements();
-        app.mBoard = nullptr;
+        UI::board = nullptr;
         Lawn::playerInfo = nullptr;
         Lawn::zenGarden = nullptr;
         Require(profile.mEarnedAchievements[GoodMorning] == expected, "Good Morning eligibility mismatch");
@@ -9220,14 +9220,14 @@ void AwardRulesRuntime(TestApp& app)
             std::cout<<"Award begin level="<<level<<" replay="<<replay<<" Hz="<<hz<<'\n';
             app.PreNewGame(GAMEMODE_ADVENTURE,false);
             app.KillSeedChooserScreen();Lawn::gameScene=SCENE_PLAYING;
-            app.mBoard->mLevelComplete=true;
+            UI::board->mLevelComplete=true;
             app.CheckForGameEnd();app.ProcessSafeDeleteList();
             Require(profile.mLevel==(level==50?1:level+1)&&profile.mFinishedAdventure==(replay?1:0)+(level==50),
                 "Adventure completion did not advance the profile exactly once");
             const bool expectAward=!replay||level==50||level%10==9;
-            Require(bool(app.mAwardScreen)==expectAward,"Adventure completion chose the wrong award route");
+            Require(bool(UI::awardScreen)==expectAward,"Adventure completion chose the wrong award route");
             const auto continueAward=[&]() {
-                auto* award=app.mAwardScreen;Require(award!=nullptr,"Award route lost its screen");
+                auto* award=UI::awardScreen;Require(award!=nullptr,"Award route lost its screen");
                 unsigned long long elapsed=0;
                 while(elapsed<1'900'000'000ULL) {
                     const auto step=std::min<unsigned long long>(nextStep(),1'900'000'000ULL-elapsed);
@@ -9255,18 +9255,18 @@ void AwardRulesRuntime(TestApp& app)
             if(expectAward) continueAward();
             if(level==50)
             {
-                if(app.mAwardScreen) {
-                    Require(!replay&&app.mAwardScreen->mAwardType==AWARD_CREDITS_ZOMBIENOTE,"First completion did not show its Credits note");
+                if(UI::awardScreen) {
+                    Require(!replay&&UI::awardScreen->mAwardType==AWARD_CREDITS_ZOMBIENOTE,"First completion did not show its Credits note");
                     continueAward();
                 }
-                Require(Lawn::gameScene==SCENE_CREDIT&&app.mCreditScreen&&!app.mBoard,"Final Adventure award did not open Credits");
-                draw(*app.mCreditScreen);
+                Require(Lawn::gameScene==SCENE_CREDIT&&UI::creditScreen&&!UI::board,"Final Adventure award did not open Credits");
+                draw(*UI::creditScreen);
             }
             else if(!replay&&level==44)
-                Require(Lawn::gameMode==GAMEMODE_LIMBO_ZEN_GARDEN&&app.mBoard&&app.mBoard->mBackground==BACKGROUND_GREENHOUSE&&
-                    app.mCrazyDaveMessageIndex==2100,"Watering-can award did not enter the Garden tutorial");
+                Require(Lawn::gameMode==GAMEMODE_LIMBO_ZEN_GARDEN&&UI::board&&UI::board->mBackground==BACKGROUND_GREENHOUSE&&
+                    CrazyDave::messageIndex==2100,"Watering-can award did not enter the Garden tutorial");
             else
-                Require(Lawn::gameMode==GAMEMODE_ADVENTURE&&app.mBoard&&app.mBoard->mLevel==level+1&&
+                Require(Lawn::gameMode==GAMEMODE_ADVENTURE&&UI::board&&UI::board->mLevel==level+1&&
                     Lawn::gameScene==SCENE_LEVEL_INTRO,"Adventure award did not enter the next level");
             const int expectedStore=!replay?(level==24?301:level==34?601:level==41?3100:-1):-1;
             Require(sawAlmanac==int(!replay&&level==14)&&sawStore==expectedStore,
@@ -9316,7 +9316,7 @@ void LateLifecycleRuntime(TestApp& app)
             Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
-    Require(!app.mBoard && !app.mGameSelector, "Lifecycle fixture requires an empty route");
+    Require(!UI::board && !UI::gameSelector, "Lifecycle fixture requires an empty route");
     {
         PlayerInfo player;
         ZenGarden garden;
@@ -9324,30 +9324,30 @@ void LateLifecycleRuntime(TestApp& app)
         Lawn::zenGarden = &garden;
         Lawn::gameMode = GAMEMODE_ADVENTURE;
         app.MakeNewBoard();
-        auto* first = app.mBoard;
+        auto* first = UI::board;
         first->mPlantsEaten = 42;
         first->AddProjectile(300, 120, BoardDrawPlacement::BeforeBackdrop(), 1, PROJECTILE_PEA);
         {
             WidgetLifetimeHold hold(*first);
             app.MakeNewBoard();
             app.ProcessSafeDeleteList();
-            Require(app.mBoard != first && first->mPlantsEaten == 42,
+            Require(UI::board != first && first->mPlantsEaten == 42,
                 "A held board was overwritten during a level switch");
         }
         Require(BoardState::projectiles.Size() == 0,
             "The new level inherited an old projectile");
-        auto* next = app.mBoard;
+        auto* next = UI::board;
         next->AddProjectile(300, 120, BoardDrawPlacement::BeforeBackdrop(), 1, PROJECTILE_PEA);
         next->mPlantsEaten = 7;
         app.ProcessSafeDeleteList();
-        Require(app.mBoard == next && next->mPlantsEaten == 7 && BoardState::projectiles.Size() == 1,
+        Require(UI::board == next && next->mPlantsEaten == 7 && BoardState::projectiles.Size() == 1,
             "Deferred board destruction invalidated its successor");
         app.MakeNewBoard();
-        Require(app.mBoard->mPlantsEaten == 0 && BoardState::projectiles.Size() == 0,
+        Require(UI::board->mPlantsEaten == 0 && BoardState::projectiles.Size() == 0,
             "New board did not start with clean pools");
         app.KillBoard();
         app.ProcessSafeDeleteList();
-        Require(!app.mBoard, "A retired board remained active");
+        Require(!UI::board, "A retired board remained active");
         Lawn::playerInfo = restore.player;
         Lawn::zenGarden = restore.garden;
         Lawn::gameMode = restore.mode;
@@ -9361,8 +9361,8 @@ void LateLifecycleRuntime(TestApp& app)
         // The challenge list can return to the menu without creating a board
         // or clearing the global pools. The old widget may still await deletion.
         app.ShowGameSelector();
-        app.mGameSelector->AddTrophySparkle();
-        for (const auto id : app.mGameSelector->mFlowerReanimID)
+        UI::gameSelector->AddTrophySparkle();
+        for (const auto id : UI::gameSelector->mFlowerReanimID)
         {
             auto* flower = clocks.Find(id);
             Require(flower && !clocks.IsIndependent(*flower), "Menu flower lost its track owner");
@@ -9374,7 +9374,7 @@ void LateLifecycleRuntime(TestApp& app)
             "Retired selector left effects in the shared pools");
         app.ShowGameSelector();
         app.ProcessSafeDeleteList();
-        for (const auto id : app.mGameSelector->mFlowerReanimID)
+        for (const auto id : UI::gameSelector->mFlowerReanimID)
             Require(clocks.Find(id), "Deferred selector destruction removed a successor flower");
         app.KillGameSelector();
         app.ProcessSafeDeleteList();
@@ -9444,7 +9444,7 @@ void LateLifecycleRuntime(TestApp& app)
                 allPassed=false;std::cerr<<"Lifecycle boss failed mode="<<int(mode)<<" Hz="<<hz<<" message="<<error.what()<<'\n';
             }
         }
-        app.mBoard=nullptr;
+        UI::board=nullptr;
     }
     for(const int hz:{100,30,240,0})
     for(const bool accept:{false,true})
@@ -9474,7 +9474,7 @@ void LateLifecycleRuntime(TestApp& app)
         try {
             app.PreNewGame(GAMEMODE_LIMBO_ZEN_GARDEN,false);
             app.KillSeedChooserScreen();app.StartPlaying();
-            auto& board=*app.mBoard;
+            auto& board=*UI::board;
             Plant* sale=nullptr;Plant* item=nullptr;
             for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
             {
@@ -9538,7 +9538,7 @@ void WhackGraveBusterTouchRuntime(TestApp& app)
     clocks.mVisualTimeNs=123'456'789'000; clocks.mBattleTimeNs=0;
     Sexy::gLegacyTickPhaseNs=0; Sexy::ApplySimulationStep(10'000'000); Sexy::SRand(0x6A8E5);
     app.PreNewGame(GAMEMODE_ADVENTURE,false); app.KillSeedChooserScreen(); app.StartPlaying();
-    auto& board=*app.mBoard;
+    auto& board=*UI::board;
     auto tick=[&]() { clocks.mVisualTimeNs+=10'000'000; board.Update(); board.ProcessDeleteQueue();  };
     Require(board.mLevel==15&&Lawn::IsWhackAZombieLevel(),"Missing 2-5 adventure setup");
     for(int frame=0;frame<4000&&BoardState::zombies.Size()==0;++frame) tick();
@@ -9623,7 +9623,7 @@ void GraveSpawnRulesRuntime(TestApp& app)
             Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;auto& clocks=*Effects::animations;
             clocks.mVisualTimeNs=visual;clocks.mBattleTimeNs=battle;}
     } restore{app};
-    Require(!app.mBoard,"Grave rules fixture requires an empty application Board route");
+    Require(!UI::board,"Grave rules fixture requires an empty application Board route");
     constexpr std::array<unsigned long long,7> jitter{1'234'567,18'765'433,4'000'003,32'333'333,7'891'011,5'432'109,11'111'111};
     bool passed=true;
     for(const auto mode:{GAMEMODE_ADVENTURE,GAMEMODE_SURVIVAL_NORMAL_STAGE_2,
@@ -9638,7 +9638,7 @@ void GraveSpawnRulesRuntime(TestApp& app)
         clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;Sexy::gLegacyTickPhaseNs=0;Sexy::SRand(0x6A8E+variant);
         try {
             app.PreNewGame(mode,false);app.KillSeedChooserScreen();app.StartPlaying();
-            auto& board=*app.mBoard;
+            auto& board=*UI::board;
             Require(board.mBackground==BACKGROUND_2_NIGHT&&board.mEnableGraveStones,"Grave mode did not enter a live night battle");
             const int limit=mode==GAMEMODE_SURVIVAL_NORMAL_STAGE_2?8:12;
             if(mode!=GAMEMODE_ADVENTURE) {
@@ -9676,7 +9676,7 @@ void GraveSpawnRulesRuntime(TestApp& app)
         clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;Sexy::gLegacyTickPhaseNs=0;Sexy::SRand(0x6A8E5);
         try {
             app.PreNewGame(mode,false);app.KillSeedChooserScreen();app.StartPlaying();
-            auto& board=*app.mBoard;
+            auto& board=*UI::board;
             Require(board.GetGraveStonesCount()==9,"Whack initial grave count differs from retail");
             if(depleted) {
                 int keep=0;GridItem* grave=nullptr;
@@ -9781,7 +9781,7 @@ void HudAndGraveSeamsRuntime(TestApp& app)
             Sexy::gWholeLegacyTicks=whole;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             auto& c=*Effects::animations;c.mVisualTimeNs=visual;c.mBattleTimeNs=battle;}
     } restore{app};
-    Require(!app.mBoard,"HUD seam fixture requires an empty Board route");
+    Require(!UI::board,"HUD seam fixture requires an empty Board route");
     PlayerInfo profile;ZenGarden garden;PoolEffect pool;pool.PoolEffectInitialize();
     profile.mId=56;profile.mLevel=11;profile.mFinishedAdventure=1;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;Lawn::poolEffect=&pool;
@@ -9794,7 +9794,7 @@ void HudAndGraveSeamsRuntime(TestApp& app)
     {
         app.mScreenBounds=Rect(0,0,800,600);clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;
         app.PreNewGame(GAMEMODE_MINIGAME_SLOT_MACHINE,false);app.KillSeedChooserScreen();app.StartPlaying();
-        app.mScreenBounds=bounds;auto& board=*app.mBoard;board.mX=boardX;board.mY=17;
+        app.mScreenBounds=bounds;auto& board=*UI::board;board.mX=boardX;board.mY=17;
         board.mSeedBank->mY=bankY;board.mChallenge->mSlotMachineRollCount=3;
         // Playing normally has camera X=0. For synthetic camera positions,
         // isolate the handle from unrelated seed-card hit regions.
@@ -9825,7 +9825,7 @@ void HudAndGraveSeamsRuntime(TestApp& app)
     }
     app.mScreenBounds=Rect(0,0,800,600);clocks.mVisualTimeNs=123'456'789'000;clocks.mBattleTimeNs=0;
     app.PreNewGame(GAMEMODE_ADVENTURE,false);app.KillSeedChooserScreen();app.StartPlaying();
-    auto& board=*app.mBoard;board.ClearGridItems();board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (100000) * 10'000'000LL;board.mSunCountDown.Arm(board.mFieldTimeNs, 100000);
+    auto& board=*UI::board;board.ClearGridItems();board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (100000) * 10'000'000LL;board.mSunCountDown.Arm(board.mFieldTimeNs, 100000);
     auto* grave=board.AddAGraveStone(3,1);grave->mStateStartTimeNs=-1'000'000'000;
     auto* plant=board.NewPlant(3,1,SEED_GRAVEBUSTER,SEED_NONE);
     constexpr std::array<unsigned long long,24> samples{0,100'000'000,200'000'000,300'000'000,500'000'000,660'000'000,750'000'000,1'000'000'000,
@@ -9879,7 +9879,7 @@ void LossRulesRuntime(TestApp& app)
             Effects::animations->mBattleTimeNs=battle;
         }
     } restore{app};
-    Require(!app.mBoard&&!app.mGameSelector&&!app.mChallengeScreen,"Loss fixture requires an empty application route");
+    Require(!UI::board&&!UI::gameSelector&&!UI::challengeScreen,"Loss fixture requires an empty application route");
     Lawn::reanimatorCache->PrebuildCacheFrames();
     struct Entry {GameMode mode;int level;bool cutscene;};
     constexpr Entry entries[]{
@@ -9909,8 +9909,8 @@ void LossRulesRuntime(TestApp& app)
         try
         {
             std::cout<<"Loss begin mode="<<int(entry.mode)<<" level="<<entry.level<<" width="<<width<<" Hz="<<hz<<" retry="<<retry<<'\n';
-            app.PreNewGame(entry.mode,false);app.mBoard->RemoveCutsceneZombies();app.StartPlaying();
-            auto* board=app.mBoard;board->mDrawCount=1;board->mLevelTimeNs=31'234'567'890ULL;clocks.mBattleTimeNs=board->mLevelTimeNs;
+            app.PreNewGame(entry.mode,false);UI::board->RemoveCutsceneZombies();app.StartPlaying();
+            auto* board=UI::board;board->mDrawCount=1;board->mLevelTimeNs=31'234'567'890ULL;clocks.mBattleTimeNs=board->mLevelTimeNs;
             Zombie* intruder=nullptr;
             Zombie* frozenZombie=nullptr;
             Plant* frozenPlant=nullptr;
@@ -9967,13 +9967,13 @@ void LossRulesRuntime(TestApp& app)
             {WidgetLifetimeHold hold(*dialog);dialog->ButtonDepress(retry?Dialog::ID_FOOTER:1);}
             app.ProcessSafeDeleteList();
             Require(!app.GetDialog(DIALOG_GAME_OVER)&&profile.mLevel==entry.level,"Loss action retained its dialog or advanced Adventure progress");
-            if(retry) Require(app.mBoard&&app.mBoard!=board&&Lawn::gameMode==entry.mode&&Lawn::gameScene==SCENE_LEVEL_INTRO&&
-                app.mBoard->mLevelTimeNs==0&&Lawn::boardResult==BOARDRESULT_NONE,"Retry did not create a clean replacement level");
+            if(retry) Require(UI::board&&UI::board!=board&&Lawn::gameMode==entry.mode&&Lawn::gameScene==SCENE_LEVEL_INTRO&&
+                UI::board->mLevelTimeNs==0&&Lawn::boardResult==BOARDRESULT_NONE,"Retry did not create a clean replacement level");
             else if(entry.mode==GAMEMODE_ADVENTURE)
-                Require(!app.mBoard&&app.mGameSelector&&Lawn::gameScene==SCENE_MENU,"Adventure loss did not return to the selector");
+                Require(!UI::board&&UI::gameSelector&&Lawn::gameScene==SCENE_MENU,"Adventure loss did not return to the selector");
             else {
                 const auto page=Lawn::IsSurvivalMode()?CHALLENGE_PAGE_SURVIVAL:Lawn::IsPuzzleMode()?CHALLENGE_PAGE_PUZZLE:CHALLENGE_PAGE_CHALLENGE;
-                Require(!app.mBoard&&app.mChallengeScreen&&app.mChallengeScreen->mPageIndex==page,"Loss returned to a wrong challenge page");
+                Require(!UI::board&&UI::challengeScreen&&UI::challengeScreen->mPageIndex==page,"Loss returned to a wrong challenge page");
             }
             ++checked;std::cout<<"Loss primary mode="<<int(entry.mode)<<" level="<<entry.level<<" width="<<width<<" Hz="<<hz
                 <<" retry="<<retry<<" cutscene="<<entry.cutscene<<" movieNs="<<elapsed<<" ok=1\n";
@@ -10592,11 +10592,11 @@ void TouchAquariumRuntime(TestApp& app)
     auto& manager=*app.mWidgetManager;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         GameMode mode=Lawn::gameMode;
         GameScenes scene=Lawn::gameScene;
         Rect bounds=app.mScreenBounds;
-        ~Restore(){app.mBoard=board;Lawn::gameMode=mode;Lawn::gameScene=scene;
+        ~Restore(){UI::board=board;Lawn::gameMode=mode;Lawn::gameScene=scene;
             app.mScreenBounds=bounds;app.mWidgetManager->Resize(bounds,bounds);}
     } restore{app};
     Lawn::gameMode=GAMEMODE_MINIGAME_ZOMBIQUARIUM;Lawn::gameScene=SCENE_PLAYING;
@@ -10663,16 +10663,16 @@ void TouchGardenRuntime(TestApp& app)
     auto& manager=*app.mWidgetManager;
     struct Restore {
         TestApp& app;
-        Board* board=app.mBoard;
+        Board* board=UI::board;
         PlayerInfo* player=Lawn::playerInfo;
         ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;
         GameScenes scene=Lawn::gameScene;
         Rect bounds=app.mScreenBounds;
-        int daveMessage=app.mCrazyDaveMessageIndex;
+        int daveMessage=CrazyDave::messageIndex;
         ~Restore() {
-            app.mBoard=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
-            Lawn::gameMode=mode;Lawn::gameScene=scene;app.mCrazyDaveMessageIndex=daveMessage;
+            UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;
+            Lawn::gameMode=mode;Lawn::gameScene=scene;CrazyDave::messageIndex=daveMessage;
             app.mScreenBounds=bounds;app.mWidgetManager->Resize(bounds,bounds);
         }
     } restore{app};
@@ -10688,7 +10688,7 @@ void TouchGardenRuntime(TestApp& app)
     for(const auto item:{STORE_ITEM_FERTILIZER,STORE_ITEM_BUG_SPRAY,STORE_ITEM_CHOCOLATE,STORE_ITEM_TREE_FOOD})
         profile.mPurchases[item]=PURCHASE_COUNT_OFFSET+10;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
-    Lawn::gameMode=GAMEMODE_LIMBO_ZEN_GARDEN;Lawn::gameScene=SCENE_PLAYING;app.mCrazyDaveMessageIndex=-1;
+    Lawn::gameMode=GAMEMODE_LIMBO_ZEN_GARDEN;Lawn::gameScene=SCENE_PLAYING;CrazyDave::messageIndex=-1;
     app.mScreenBounds=Rect(0,0,800,600);manager.Resize(app.mScreenBounds,app.mScreenBounds);
     Board board(&app);board.InitLevel();board.StartLevel();board.Resize(0,0,800,600);
     struct Remove {WidgetManager& manager;Board& board;~Remove(){
@@ -10984,10 +10984,10 @@ void TouchInputRuntime(TestApp& app)
     struct Restore {TestApp& app;Board& board;~Restore(){
         app.mWidgetManager->CancelTouches(&board);
         app.mWidgetManager->RemoveWidget(&board);app.mWidgetManager->CancelMouseDownState();
-        app.mBoard=nullptr;
+        UI::board=nullptr;
     }} restore{app,board};
     board.Resize(0,0,800,600);Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
-    app.mCrazyDaveState=CRAZY_DAVE_OFF;Lawn::easyPlantingCheat=false;
+    CrazyDave::state=CRAZY_DAVE_OFF;Lawn::easyPlantingCheat=false;
     Lawn::playerInfo->mLevel=12; // Adventure predicates read the profile, not Board::mLevel.
     board.mLevel=12;board.mBackground=BACKGROUND_1_DAY;board.mSunMoney=9990;
     // This fixture saves before normal level initialization builds the wave list.
@@ -11235,7 +11235,7 @@ void TouchInputRuntime(TestApp& app)
         app.mScreenBounds=bounds;manager.Resize(bounds,bounds);
         Lawn::gameScene=SCENE_LEVEL_INTRO;board.mCutScene->mSeedChoosing=true;
         SeedChooserScreen chooser;
-        app.mSeedChooserScreen=&chooser;
+        UI::seedChooserScreen=&chooser;
         chooser.Resize(bounds.mX,0,width,600);chooser.mMouseVisible=true;
         chooser.MouseUp(-2000,-2000,1); // Settle its real responsive layout, without activating a button.
         manager.AddWidget(&chooser);manager.SetFocus(&chooser);
@@ -11258,7 +11258,7 @@ void TouchInputRuntime(TestApp& app)
         manager.MouseDown(menuX,menuY,1);manager.MouseUp(menuX,menuY,1);
         Require(app.GetDialog(DIALOG_NEWOPTIONS),"Chooser Menu mouse event did not open actual options");
         app.KillDialog(DIALOG_NEWOPTIONS);app.ProcessSafeDeleteList();
-        manager.RemoveWidget(&chooser);app.mSeedChooserScreen=nullptr;
+        manager.RemoveWidget(&chooser);UI::seedChooserScreen=nullptr;
     }
     app.mScreenBounds=Rect(0,0,800,600);manager.Resize(app.mScreenBounds,app.mScreenBounds);
     Lawn::gameScene=SCENE_PLAYING;board.mCutScene->mSeedChoosing=false;board.Pause(false);
@@ -11429,7 +11429,7 @@ void LandscapeHudRuntime(TestApp& app)
     const bool oldLandscapeActive=app.mLandscapeUIActive;
     struct Restore {TestApp& app;Rect bounds;GameMode mode;bool landscape;bool active;
         ~Restore(){app.mWidgetManager->CancelTouches();app.mWidgetManager->CancelMouseDownState();
-            app.mBoard=nullptr;app.mScreenBounds=bounds;Lawn::gameMode=mode;app.mLandscapeUI=landscape;app.mLandscapeUIActive=active;}
+            UI::board=nullptr;app.mScreenBounds=bounds;Lawn::gameMode=mode;app.mLandscapeUI=landscape;app.mLandscapeUIActive=active;}
     } restore{app,oldBounds,oldMode,oldLandscape,oldLandscapeActive};
     app.mLandscapeUI=true;app.mLandscapeUIActive=true;Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
     Lawn::playerInfo->mLevel=12;Lawn::playerInfo->mFinishedAdventure=2;
@@ -11706,8 +11706,8 @@ void LandscapeHudRuntime(TestApp& app)
             Require(x==20&&y==505,"Chooser flight endpoint disagrees with the tenth bank card");
             Require(chooser.mStartButton->mWidth==156&&chooser.mImitaterButton->mWidth==50,
                 "Desktop button art/hit size was not configured");
-            app.mSeedChooserScreen=&chooser;
-            struct ClearChooser {TestApp& app;~ClearChooser(){app.mSeedChooserScreen=nullptr;}} clearChooser{app};
+            UI::seedChooserScreen=&chooser;
+            struct ClearChooser {TestApp& app;~ClearChooser(){UI::seedChooserScreen=nullptr;}} clearChooser{app};
             {
                 NewOptionsDialog options(&app, false);
                 const int selected = chooser.mSeedsInBank;
@@ -11865,7 +11865,7 @@ void LandscapeHudRuntime(TestApp& app)
             bank.mSeedPackets[8].mPacketType==tenth && LandscapeHud::PacketBounds(board,7).mY==576 &&
             LandscapeHud::PacketBounds(board,8).mY==505, "Conveyor overflow did not refill the inner lane");
         Lawn::gameMode=GAMEMODE_ADVENTURE;
-        app.mBoard=nullptr;
+        UI::board=nullptr;
         std::cout<<"PASS landscape HUD width="<<width<<": ten cards, teaching cooldown, sun-independent cooldown pixels, touch selection/cancel, conveyor, chooser, DAT64\n";
     }
     {
@@ -11880,10 +11880,10 @@ void LandscapeHudRuntime(TestApp& app)
             g.DrawImage(IMAGE_SUNBANK,0,0);}
         render.Flush();const auto a=render.ReadImagePixels(*actual),b=render.ReadImagePixels(*expected);
         Require(std::equal(a.pixels.begin(),a.pixels.begin()+78*55,b.pixels.begin()),"Slot machine lost the PC sun panel");
-        delete actual;delete expected;app.mBoard=nullptr;
+        delete actual;delete expected;UI::board=nullptr;
     }
     for(auto mode:{GAMEMODE_MINIGAME_SLOT_MACHINE,GAMEMODE_LIMBO_ZEN_GARDEN,GAMEMODE_TREE_OF_WISDOM}) {
-        Lawn::gameMode=mode;Board board(&app);Require(!board.mLandscapeHud,"Special mode unexpectedly changed tool/reel layout");app.mBoard=nullptr;
+        Lawn::gameMode=mode;Board board(&app);Require(!board.mLandscapeHud,"Special mode unexpectedly changed tool/reel layout");UI::board=nullptr;
     }
 }
 
@@ -11920,7 +11920,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         ~RestoreWorld() {
             app.KillStoreScreen();
             app.ProcessSafeDeleteList();
-            app.mBoard=nullptr;
+            UI::board=nullptr;
             Lawn::playerInfo=profile;
             Lawn::music=music;
             Lawn::soundSystem=foley;
@@ -12098,7 +12098,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         CheckStepProductionEvents(app);
         {
             Board board(&app);
-            app.mBoard = &board;
+            UI::board = &board;
             int row = 0;
             const auto original = BoardState::lawnMowers.Alloc(board, row);
             board.mBonusLawnMowersRemaining = 1;
@@ -12110,7 +12110,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 BoardState::lawnMowers[original].mRow == row &&
                 BoardState::lawnMowers[original].mMowerState == MOWER_ROLLING_IN && !board.mBonusLawnMowersRemaining,
                 "Spare mower must reuse the released slot and roll in exactly once");
-            app.mBoard = nullptr;
+            UI::board = nullptr;
         }
         Effects::FreeAll();
         CheckStepBoardTerminalEvents(app,sounds);
@@ -12350,11 +12350,11 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             app.PreNewGame(GAMEMODE_SURVIVAL_ENDLESS_STAGE_3,false);
             sample("endless_chooser_created");
             app.KillSeedChooserScreen();app.StartPlaying();
-            {GpuImageDrawScope scope(render,target);Graphics graphics(target);app.mBoard->Draw(&graphics);}
+            {GpuImageDrawScope scope(render,target);Graphics graphics(target);UI::board->Draw(&graphics);}
             sample("endless_started_empty_formation");
             app.KillBoard();app.ProcessSafeDeleteList();sample("board_closed");
             app.PreNewGame(GAMEMODE_ADVENTURE,false);app.KillSeedChooserScreen();app.StartPlaying();
-            {GpuImageDrawScope scope(render,target);Graphics graphics(target);app.mBoard->Draw(&graphics);}
+            {GpuImageDrawScope scope(render,target);Graphics graphics(target);UI::board->Draw(&graphics);}
             sample("boss_conveyor_started");
         }
         sample("all_boards_closed");
@@ -12538,7 +12538,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
         for (const bool inLevel:{false,true})
         {
             std::cerr<<"Store clock fixture: opening "<<(inLevel ? "level" : "menu")<<" Store\n";
-            app.mBoard=inLevel ? &board : nullptr;
+            UI::board=inLevel ? &board : nullptr;
             auto* store=app.ShowStoreScreen();
             std::cerr<<"Store clock fixture: drawing Store\n";
             Require(board.mPaused==inLevel,"Store modal did not preserve the expected board pause");
@@ -12553,7 +12553,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
                 try { app.UpdateFrames(); }
                 catch (...) { std::cerr<<"Store entry update failed at frame "<<frame<<'\n'; throw; }
             }
-            Require(app.mCrazyDaveState!=CRAZY_DAVE_ENTERING && app.mCrazyDaveState!=CRAZY_DAVE_OFF,
+            Require(CrazyDave::state!=CRAZY_DAVE_ENTERING && CrazyDave::state!=CRAZY_DAVE_OFF,
                 "Store Crazy Dave did not complete his entry animation");
             std::cerr<<"Store clock fixture: entry completed, navigating\n";
             for (const int button:{store->mNextButton->mId,store->mPrevButton->mId})
@@ -12596,7 +12596,7 @@ void StorePauseClockRuntime(TestApp& app, DecodeOnlySoundManager& sounds)
             // before measuring the next paused in-level interval.
             background->RebaseTime(holder.mVisualTimeNs);
         }
-        app.mBoard=&board;
+        UI::board=&board;
         std::cout<<"PASS Store clocks "<<hz<<" Hz: menu/level Dave entry, next/prev hatch, pause/resume poses and battle clock\n";
     }
 }
@@ -12632,7 +12632,7 @@ void ProjectileAtlasPixels(LawnApp& app)
         LawnApp& app;
         PlayerInfo* previousProfile;
         ~RestoreWorld() {
-            app.mBoard=nullptr;
+            UI::board=nullptr;
             Lawn::playerInfo=previousProfile;
         }
     } restoreWorld{app,previousProfile};

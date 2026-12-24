@@ -477,7 +477,6 @@ public:
 	virtual MusicInterface*	CreateMusicInterface();
 	virtual void			InitHook();
 	virtual void			ShutdownHook();	
-	virtual void			PreTerminate();
 	virtual void			LoadingThreadProc();
 	virtual void			WriteToRegistry();
 	virtual void			ReadFromRegistry();
@@ -593,7 +592,6 @@ public:
 	virtual bool			DrawDirtyStuff();
 	virtual void			Redraw(Rect* theClipRect);
 
-	virtual void			InitPropertiesHook();
 
 	// Resource access methods
 	void					ShowResourceError(bool doExit = false);

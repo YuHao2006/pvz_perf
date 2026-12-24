@@ -165,7 +165,7 @@ int main()
         Sexy::gUpdateIntervalNs = 1'000'000'000ULL / fps;
         Board board;
         LawnApp app;
-        app.mBoard = &board;
+        UI::board = &board;
         Sexy::BassMusicInterface playback;
         app.mMusicInterface = &playback;
         Music music;

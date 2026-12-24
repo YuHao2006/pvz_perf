@@ -264,8 +264,6 @@ target_sources(${PROJECT_NAME} PRIVATE
     "widget/InertialScroll.h"
     "misc/FloatingPointMode.cpp"
     "misc/FloatingPointMode.h"
-    "SexyApp.cpp"
-    "SexyApp.h"
     "SexyAppBase.cpp"
     "platform/SaveFileWriter.cpp"
     "SexyAppBase.h"

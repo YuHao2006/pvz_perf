@@ -95,13 +95,13 @@ public:
     bool UpdateApp() override
     {
         const bool updated = LawnApp::UpdateApp();
-        if (mRestoreFixture && mTitleScreen && mLoaded && mCacheFramesPrebuilt)
+        if (mRestoreFixture && UI::titleScreen && mLoaded && Lawn::cacheFramesPrebuilt)
         {
             mRestoreFixture = false;
             LoadingCompleted();
             KillGameSelector();
             PreNewGame(GAMEMODE_SURVIVAL_ENDLESS_STAGE_3, true);
-            if (!mBoard || !GetDialog(DIALOG_CONTINUE))
+            if (!UI::board || !GetDialog(DIALOG_CONTINUE))
                 throw std::runtime_error("GPU benchmark failed to restore the paused fixture");
         }
         return updated;

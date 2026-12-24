@@ -300,7 +300,7 @@ static constexpr SeedType gArtChallengeStarFruit[MAX_GRID_SIZE_Y][MAX_GRID_SIZE_
 Challenge::Challenge() : mCloudsCounter{}
 {
 	mApp = (LawnApp*)gSexyAppBase;
-	mBoard = mApp->mBoard;
+	mBoard = UI::board;
 	mBeghouledMouseCapture = false;
 	mBeghouledMouseDownX = 0;
 	mBeghouledMouseDownY = 0;
@@ -325,7 +325,7 @@ Challenge::Challenge() : mCloudsCounter{}
 	for (int i = 0; i < (int)BeghouledUpgrade::NUM_BEGHOULED_UPGRADES; i++)
 		mBeghouledPurcasedUpgrade[i] = false;
 
-	if (mApp->mBoard && Lawn::gameMode == GAMEMODE_MINIGAME_SLOT_MACHINE)
+	if (UI::board && Lawn::gameMode == GAMEMODE_MINIGAME_SLOT_MACHINE)
 	{
 		ReanimatorEnsureDefinitionLoaded(REANIM_SLOT_MACHINE_HANDLE, true);
 		// The authored handle origin is local to the seed bank, independent of
@@ -1332,7 +1332,7 @@ void Challenge::MouseDownWhackAZombie(int theX, int theY)
 //0x421E10
 void Challenge::AdvanceCrazyDaveDialog()
 {
-	if (!mBoard->IsScaryPotterDaveTalking() || mApp->mCrazyDaveMessageIndex == -1)
+	if (!mBoard->IsScaryPotterDaveTalking() || CrazyDave::messageIndex == -1)
 		return;
 
 	if (!mApp->AdvanceCrazyDaveText())
@@ -1342,7 +1342,7 @@ void Challenge::AdvanceCrazyDaveDialog()
 	}
 
 	// “来，我会给你更多花瓶的。” || “这应该他们最后一波了。”
-	if (mApp->mCrazyDaveMessageIndex == 2702 || mApp->mCrazyDaveMessageIndex == 2801)
+	if (CrazyDave::messageIndex == 2702 || CrazyDave::messageIndex == 2801)
 	{
 		ScaryPotterPopulate();
 		Lawn::PlayFoley(FOLEY_PLANT);
@@ -1457,7 +1457,7 @@ int MouseDownChallengePlaying(Challenge& c, int x, int y, int clicks, HitResult&
 	// bypasses this wrapper, just as it preceded the original scene guard.
 	if (Lawn::gameScene != SCENE_PLAYING)
 		return false;
-	if (c.mBoard->IsScaryPotterDaveTalking() && c.mApp->mCrazyDaveMessageIndex != -1)
+	if (c.mBoard->IsScaryPotterDaveTalking() && CrazyDave::messageIndex != -1)
 	{
 		c.AdvanceCrazyDaveDialog();
 		return true;

@@ -24,10 +24,10 @@ public:
     int CountZombiesOnScreen() const { return zombies; }
 };
 namespace Sexy { class MusicInterface; }
+namespace UI { Board* board = nullptr; }
 class LawnApp
 {
 public:
-    Board* mBoard = nullptr;
     Sexy::MusicInterface* mMusicInterface = nullptr;
     std::int64_t mApplicationTimeNs = 0;
 };

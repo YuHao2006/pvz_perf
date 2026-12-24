@@ -119,7 +119,7 @@ int main(int argc, char** argv)
         seedBank.mWidth = 446;
         seedBank.mHeight = 87;
         IMAGE_SEEDBANK = &seedBank;
-        app.mEffects.emplace();
+        Effects::sessionStorage.emplace();
         app.mMusicInterface = new Sexy::BassMusicInterface(nullptr);
         auto& playback = *static_cast<Sexy::BassMusicInterface*>(app.mMusicInterface);
         // This changes BASS's process-local master gain, never the OS mixer or
@@ -187,7 +187,7 @@ int main(int argc, char** argv)
             {
                 // Application teardown must never try to save this test
                 // board, including when Board construction itself fails.
-                app.mBoard = nullptr;
+                UI::board = nullptr;
                 Lawn::playerInfo = nullptr;
                 FONT_TINYBOLD = nullptr;
                 IMAGE_SEEDBANK = nullptr;

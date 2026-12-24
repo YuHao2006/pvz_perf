@@ -24,7 +24,7 @@ inline void CheckBattleCards(LawnApp& app,void (*deletes)(LawnApp&)) {
         Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE]=4;
         for(bool conveyor:{false,true}) {
             app.PreNewGame(conveyor?GAMEMODE_ADVENTURE:GAMEMODE_SURVIVAL_ENDLESS_STAGE_3,false);
-            auto& b=*app.mBoard;app.KillSeedChooserScreen();
+            auto& b=*UI::board;app.KillSeedChooserScreen();
             require(b.mLandscapeHud==landscape,"Battle card fixture created wrong layout");
             constexpr SeedType seeds[]{SEED_PEASHOOTER,SEED_WINTERMELON,SEED_IMITATER,SEED_TALLNUT,SEED_COBCANNON,SEED_POTATOMINE,SEED_GIANT_WALLNUT,SEED_SUNFLOWER,SEED_CHERRYBOMB,SEED_GLOOMSHROOM};
             if(!conveyor)for(int i=0;i<b.mSeedBank->mNumPackets;++i)b.mSeedBank->mSeedPackets[i].SetPacketType(seeds[i],seeds[i]==SEED_IMITATER?SEED_MELONPULT:SEED_NONE);

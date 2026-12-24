@@ -537,7 +537,7 @@ bool GridItem::UpdatePortal(Board& board)
 //0x44E520
 void GridItem::UpdateScaryPot(Board& board)
 {
-    const bool revealed = (board.mApp->mTodCheatKeys && board.mApp->mWidgetManager->mKeyDown[(int)KeyCode::KEYCODE_SHIFT]) ||
+    const bool revealed = (Cheats::todCheatKeys && board.mApp->mWidgetManager->mKeyDown[(int)KeyCode::KEYCODE_SHIFT]) ||
         board.HasPlanternNearPot(mGridX, mGridY);
     if(revealed!=mTransparencyIncreasing)
     {

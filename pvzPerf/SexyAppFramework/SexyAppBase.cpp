@@ -7,6 +7,8 @@
 #include "misc/FloatingPointMode.h"
 #include <optional>
 #include "misc/SEHCatcher.h"
+#include <cstring>
+#include <cstdlib>
 #include "widget/WidgetManager.h"
 #include "widget/Widget.h"
 #include "misc/Debug.h"
@@ -89,6 +91,28 @@ extern char** environ;
 #endif
 
 using namespace Sexy;
+
+namespace
+{
+// Groups of 80-byte data
+const char DYNAMIC_DATA_BLOCK[400] =
+	"DYN00000PACPOPPOPCAPPACPOPPOPCAPBUILDINFOMARKERPACPOPPOPCAPPACPOPPOPCAPXXXXXXXXX"
+	"00000000PACPOPPOPCAPPACPOPPOPCAPBUILDINFOMARKERPACPOPPOPCAPPACPOPPOPCAPXXXXXXXXX";
+
+const char* BUILD_INFO_MARKER		= DYNAMIC_DATA_BLOCK + 80;
+
+int BuildNumber()
+{
+    char digits[9]{};
+    std::memcpy(digits, BUILD_INFO_MARKER, 8);
+    return std::atoi(digits);
+}
+
+std::string BuildDate()
+{
+    return BuildNumber() ? BUILD_INFO_MARKER + 8 : "";
+}
+}
 
 namespace
 {
@@ -464,7 +488,9 @@ SexyAppBase::SexyAppBase()
 	
 	// Set default strings.  Init could read in overrides from partner.xml
 
-	mDemoPrefix = "sexyapp";
+	mDemoPrefix = "popcap";
+	mCompanyName = "PopCap";
+	mBetaValidate = false;
 	mDemoFileName = mDemoPrefix + ".dmo";
 	mPlayingDemoBuffer = false;
 	mManualShutdown = false;
@@ -2040,7 +2066,9 @@ std::string SexyAppBase::GetGameSEHInfo()
 		"Fullscreen: " + (mIsWindowed ? std::string("No") : std::string("Yes")) + "\r\n"
 		"Primary ThreadId: " + aThreadIdStr + "\r\n";	
 
-	return anInfoString;						
+	anInfoString += "Times Played: 0\r\nBuild Num: " + std::to_string(BuildNumber()) +
+        "\r\nBuild Date: " + BuildDate() + "\r\n";
+    return anInfoString;
 }
 
 
@@ -3564,9 +3592,6 @@ void SexyAppBase::InitializeNativePresentation()
     UpdateWindowGeometry();
 }
 
-void SexyAppBase::PreTerminate()
-{
-}
 
 void SexyAppBase::Start()
 {
@@ -3629,7 +3654,6 @@ void SexyAppBase::Start()
 	timeEndPeriod(1);
 #endif
 
-	PreTerminate();
 
 	WriteToRegistry();
 }
@@ -3773,7 +3797,14 @@ static int GetMaxDemoFileNum(const std::string& theDemoPrefix, int theMaxToKeep,
 
 void SexyAppBase::HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue)
 {
-	if (theParamName == "-play")
+	if (theParamName == "-version")
+    {
+        const std::string version = "Product: " + mProdName + "\r\nVersion: " + mProductVersion +
+            "\r\nBuild Num: " + std::to_string(BuildNumber()) + "\r\nBuild Date: " + BuildDate();
+        MsgBox(version, "Version Info", MB_ICONINFORMATION | MB_OK);
+        DoExit(0);
+    }
+    else if (theParamName == "-play")
 	{
 		mPlayingDemoBuffer = true;
 		mRecordingDemoBuffer = false;
@@ -3872,9 +3903,6 @@ MusicInterface* SexyAppBase::CreateMusicInterface()
     return HostCreateMusic(mNoSoundNeeded, mInvisHWnd);
 }
 
-void SexyAppBase::InitPropertiesHook()
-{
-}
 
 void SexyAppBase::InitHook()
 {
@@ -3904,6 +3932,9 @@ RenderResolution RenderResolution::FromPackage()
 
 void SexyAppBase::Init()
 {
+	SEHCatcher::mCrashMessage =
+		L"程序发生错误。诊断信息已保存到程序目录的 log\\crash.txt。";
+
 	mPrimaryThreadId = CurrentNativeThreadIdentity();
 	
 	if (mShutdown)
@@ -3920,7 +3951,7 @@ void SexyAppBase::Init()
 	}
 #endif
 
-	InitPropertiesHook();
+	mIsWindowed = true;
 	ReadFromRegistry();
 	gUpdateTicks = static_cast<double>(mFrameTiming.mIntervalNs) / FrameTiming::LegacyTickNs;
 	gStepsPerLegacyTick = 1.0 / gUpdateTicks;

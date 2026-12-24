@@ -440,11 +440,11 @@ void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedTyp
 	{
 		int aCost;
 		bool aPlus;
-		if (gLawnApp->mBoard && gLawnApp->mBoard->PlantUsesAcceleratedPricing(aSeedType))
+		if (UI::board && UI::board->PlantUsesAcceleratedPricing(aSeedType))
 		{
 			if (theUseCurrentCost)
 			{
-				aCost = gLawnApp->mBoard->GetCurrentPlantCost(theSeedType, theImitaterType);
+				aCost = UI::board->GetCurrentPlantCost(theSeedType, theImitaterType);
 				aPlus = false;
 			}
 			else

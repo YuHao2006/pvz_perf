@@ -48,28 +48,28 @@ class SelectorModalSession
     bool mStarting;
     bool SameSession() const
     {
-        return !mApp.mShutdown && !mApp.mCloseRequest && Lawn::gameScene == SCENE_MENU &&
+        return !mApp.mShutdown && !Lawn::closeRequest && Lawn::gameScene == SCENE_MENU &&
             Lawn::playerInfo == mPlayer && mPlayer && mPlayer->mId == mPlayerId &&
-            mPlayer->mUseSeq == mPlayerUseSeq && mApp.mBoard == mBoard &&
-            mApp.mBoardRevision == mBoardRevision && mSelector.mProfileRevision == mProfileRevision &&
+            mPlayer->mUseSeq == mPlayerUseSeq && UI::board == mBoard &&
+            UI::boardRevision == mBoardRevision && mSelector.mProfileRevision == mProfileRevision &&
             mSelector.mStartingGame == mStarting;
     }
 public:
     explicit SelectorModalSession(GameSelector& selector)
         : mCaller(selector), mSelector(selector), mApp(*selector.mApp), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0),
-          mBoard(mApp.mBoard), mBoardRevision(mApp.mBoardRevision),
+          mBoard(UI::board), mBoardRevision(UI::boardRevision),
           mProfileRevision(selector.mProfileRevision), mStarting(selector.mStartingGame) {}
     bool IsCurrent() const
     {
-        return SameSession() && mApp.mGameSelector == &mSelector && mSelector.mWidgetManager;
+        return SameSession() && UI::gameSelector == &mSelector && mSelector.mWidgetManager;
     }
     bool IsRetiredTransition() const
     {
         // 1073 removes the selector before waiting in the 3-5 taco shop.
         // That deliberate handoff is valid only while no successor scene
         // or user has taken its place.
-        return SameSession() && !mApp.mGameSelector && !mSelector.mWidgetManager;
+        return SameSession() && !UI::gameSelector && !mSelector.mWidgetManager;
     }
 };
 }
@@ -1202,36 +1202,36 @@ void GameSelector::OrderInManagerChanged()
 // GOTY @Patoke: 0x44EB11
 void GameSelector::KeyDown(KeyCode theKey)
 {
-	if (mApp->mKonamiCheck->Check(theKey))
+	if (Cheats::konamiCheck->Check(theKey))
 	{
 		Lawn::PlayFoley(FoleyType::FOLEY_DROP);
 		return;
 	}
-	if (mApp->mMustacheCheck->Check(theKey) || mApp->mMoustacheCheck->Check(theKey))
+	if (Cheats::mustacheCheck->Check(theKey) || Cheats::moustacheCheck->Check(theKey))
 	{
 		Lawn::PlayFoley(FoleyType::FOLEY_POLEVAULT);
-		mApp->mMustacheMode = !mApp->mMustacheMode;
+		Cheats::mustacheMode = !Cheats::mustacheMode;
 		ReportAchievement::GiveAchievement(mApp, MustacheMode, false);
 		return;
 	}
-	if (mApp->mSuperMowerCheck->Check(theKey) || mApp->mSuperMowerCheck2->Check(theKey))
+	if (Cheats::superMowerCheck->Check(theKey) || Cheats::superMowerCheck2->Check(theKey))
 	{
 		Lawn::PlayFoley(FoleyType::FOLEY_ZAMBONI);
-		mApp->mSuperMowerMode = !mApp->mSuperMowerMode;
+		Cheats::superMowerMode = !Cheats::superMowerMode;
 		return;
 	}
-	if (mApp->mFutureCheck->Check(theKey))
+	if (Cheats::futureCheck->Check(theKey))
 	{
 		mApp->PlaySample(Sexy::SOUND_BOING);
-		mApp->mFutureMode = !mApp->mFutureMode;
+		Cheats::futureMode = !Cheats::futureMode;
 		return;
 	}
-	if (mApp->mPinataCheck->Check(theKey))
+	if (Cheats::pinataCheck->Check(theKey))
 	{
 		if (mApp->CanDoPinataMode())
 		{
 			Lawn::PlayFoley(FoleyType::FOLEY_JUICY);
-			mApp->mPinataMode = !mApp->mPinataMode;
+			Cheats::pinataMode = !Cheats::pinataMode;
 			return;
 		}
 		else
@@ -1240,12 +1240,12 @@ void GameSelector::KeyDown(KeyCode theKey)
 			return;
 		}
 	}
-	if (mApp->mDanceCheck->Check(theKey))
+	if (Cheats::danceCheck->Check(theKey))
 	{
 		if (mApp->CanDoDanceMode())
 		{
 			Lawn::PlayFoley(FoleyType::FOLEY_DANCER);
-			mApp->mDanceMode = !mApp->mDanceMode;
+			Cheats::danceMode = !Cheats::danceMode;
 			return;
 		}
 		else
@@ -1254,12 +1254,12 @@ void GameSelector::KeyDown(KeyCode theKey)
 			return;
 		}
 	}
-	if (mApp->mDaisyCheck->Check(theKey))
+	if (Cheats::daisyCheck->Check(theKey))
 	{
 		if (mApp->CanDoDaisyMode())
 		{
 			mApp->PlaySample(Sexy::SOUND_LOADINGBAR_FLOWER);
-			mApp->mDaisyMode = !mApp->mDaisyMode;
+			Cheats::daisyMode = !Cheats::daisyMode;
 			return;
 		}
 		else
@@ -1268,10 +1268,10 @@ void GameSelector::KeyDown(KeyCode theKey)
 			return;
 		}
 	}
-	if (mApp->mSukhbirCheck->Check(theKey))
+	if (Cheats::sukhbirCheck->Check(theKey))
 	{
 		mApp->PlaySample(Sexy::SOUND_SUKHBIR);
-		mApp->mSukhbirMode = !mApp->mSukhbirMode;
+		Cheats::sukhbirMode = !Cheats::sukhbirMode;
 		return;
 	}
 }
@@ -1335,7 +1335,7 @@ void GameSelector::MouseDown(int x, int y, int theClickCount)
 		}
 	}
 
-	if (mApp->mTodCheatKeys && mStartingGame && mWidgetTimeNs < mStartGameEndNs)
+	if (Cheats::todCheatKeys && mStartingGame && mWidgetTimeNs < mStartGameEndNs)
 		mStartGameEndNs = mWidgetTimeNs;
 }
 
@@ -1533,14 +1533,14 @@ void GameSelector::AddPreviewProfiles()
 {
 	PlayerInfo* aProfile;
 
-	aProfile = mApp->mProfileMgr->AddProfile(("2 Night"));
+	aProfile = Profiles::manager->AddProfile(("2 Night"));
 	if (aProfile)
 	{
 		aProfile->mLevel = 11;
 		aProfile->SaveDetails();
 	}
 
-	aProfile = mApp->mProfileMgr->AddProfile(("3 Pool"));
+	aProfile = Profiles::manager->AddProfile(("3 Pool"));
 	if (aProfile)
 	{
 		aProfile->mLevel = 21;
@@ -1550,7 +1550,7 @@ void GameSelector::AddPreviewProfiles()
 		aProfile->SaveDetails();
 	}
 
-	aProfile = mApp->mProfileMgr->AddProfile(("4 Fog"));
+	aProfile = Profiles::manager->AddProfile(("4 Fog"));
 	if (aProfile)
 	{
 		aProfile->mLevel = 31;
@@ -1562,7 +1562,7 @@ void GameSelector::AddPreviewProfiles()
 		aProfile->SaveDetails();
 	}
 
-	aProfile = mApp->mProfileMgr->AddProfile(("5 Roof"));
+	aProfile = Profiles::manager->AddProfile(("5 Roof"));
 	if (aProfile)
 	{
 		aProfile->mLevel = 41;
@@ -1575,7 +1575,7 @@ void GameSelector::AddPreviewProfiles()
 		aProfile->SaveDetails();
 	}
 
-	aProfile = mApp->mProfileMgr->AddProfile(("Complete"));
+	aProfile = Profiles::manager->AddProfile(("Complete"));
 	if (aProfile)
 	{
 		aProfile->mLevel = 1;
@@ -1590,7 +1590,7 @@ void GameSelector::AddPreviewProfiles()
 		aProfile->SaveDetails();
 	}
 
-	aProfile = mApp->mProfileMgr->AddProfile(("Full Unlock"));
+	aProfile = Profiles::manager->AddProfile(("Full Unlock"));
 	if (aProfile)
 	{
 		aProfile->mLevel = 1;

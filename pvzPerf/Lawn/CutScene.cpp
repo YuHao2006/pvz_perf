@@ -63,15 +63,15 @@ class DaveUpgradeSession
 public:
     explicit DaveUpgradeSession(CutScene& cutScene)
         : mBoardLifetime(*cutScene.mBoard), mCutScene(cutScene), mApp(*cutScene.mApp),
-          mBoard(cutScene.mBoard), mRevision(mApp.mBoardRevision), mPlayer(Lawn::playerInfo),
+          mBoard(cutScene.mBoard), mRevision(UI::boardRevision), mPlayer(Lawn::playerInfo),
           mPlayerId(mPlayer ? mPlayer->mId : 0), mPlayerUseSeq(mPlayer ? mPlayer->mUseSeq : 0),
-          mMessage(mApp.mCrazyDaveMessageIndex) {}
+          mMessage(CrazyDave::messageIndex) {}
     bool IsCurrent() const
     {
-        return !mApp.mShutdown && !mApp.mCloseRequest && mApp.mBoard == mBoard &&
-            mApp.mBoardRevision == mRevision && mBoard->mCutScene == &mCutScene &&
+        return !mApp.mShutdown && !Lawn::closeRequest && UI::board == mBoard &&
+            UI::boardRevision == mRevision && mBoard->mCutScene == &mCutScene &&
             Lawn::playerInfo == mPlayer && mPlayer && mPlayer->mId == mPlayerId &&
-            mPlayer->mUseSeq == mPlayerUseSeq && mApp.mCrazyDaveMessageIndex == mMessage;
+            mPlayer->mUseSeq == mPlayerUseSeq && CrazyDave::messageIndex == mMessage;
     }
 };
 
@@ -140,7 +140,7 @@ static const int	TimeLawnMowerStart[6]			= { 6300, 6250, 6200, 6150, 6100, 6050 
 CutScene::CutScene()
 {
 	mApp = (LawnApp*)gSexyAppBase;
-	mBoard = mApp->mBoard;
+	mBoard = UI::board;
 	mCutsceneTimeNs = 0;
 	mSodTime = 0;
 	mFogTime = 0;
@@ -736,9 +736,9 @@ void CutScene::StartLevelIntro()
 	mBoard->mSeedBank->mX = SEED_BANK_OFFSET_X;
 	mBoard->mSeedBank->mY = -IMAGE_SEEDBANK->mHeight;
 	mBoard->mMenuButton->mBtnNoDraw = true;
-	mApp->mSeedChooserScreen->mMouseVisible = false;
-	mApp->mSeedChooserScreen->MovePanel(mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y);
-	mApp->mSeedChooserScreen->mMenuButton->mBtnNoDraw = true;
+	UI::seedChooserScreen->mMouseVisible = false;
+	UI::seedChooserScreen->MovePanel(mBoard->mLandscapeHud ? BOARD_HEIGHT : SEED_CHOOSER_OFFSET_Y);
+	UI::seedChooserScreen->mMenuButton->mBtnNoDraw = true;
 	mBoard->mShowShovel = false;
 	mBoard->mSeedBank->mCutSceneDarken = 255;
 	mPlacedZombies = false;
@@ -1031,13 +1031,13 @@ void CutScene::CancelIntro()
 
 		if (mCrazyDaveDialogStart != -1)
 		{
-			if (mApp->mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_OFF)
+			if (CrazyDave::state == CrazyDaveState::CRAZY_DAVE_OFF)
 			{
 				mApp->CrazyDaveEnter();
 			}
-			mApp->mCrazyDaveMessageIndex = mCrazyDaveDialogStart;
+			CrazyDave::messageIndex = mCrazyDaveDialogStart;
 		}
-		while (mApp->mCrazyDaveMessageIndex != -1)
+		while (CrazyDave::messageIndex != -1)
 		{
 			AdvanceCrazyDaveDialog(true);
 		}
@@ -1183,7 +1183,7 @@ void CutScene::UpdateSeedChooserCamera()
 	const int aStartX = ConstrainSeedChooserCameraX(IsScrolledLeftAtStart() ? BOARD_OFFSET : 0,
 		aBounds.mX, aBounds.mWidth);
 	float aCameraX;
-	const SeedChooserScreen* aChooser = mApp->mSeedChooserScreen;
+	const SeedChooserScreen* aChooser = UI::seedChooserScreen;
 	if (mSeedChoosing && aChooser && aChooser->mChooseState == CHOOSE_VIEW_LAWN)
 	{
 		const auto nowNs = Effects::animations->mVisualTimeNs;
@@ -1261,7 +1261,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	{
 		int aTimeSeedChoserSlideOnStart = TimeSeedChoserSlideOnStart + mCrazyDaveTime;
 		int aTimeSeedChoserSlideOnEnd = TimeSeedChoserSlideOnEnd + mCrazyDaveTime;
-		SeedChooserScreen* aSeedChoser = mApp->mSeedChooserScreen;
+		SeedChooserScreen* aSeedChoser = UI::seedChooserScreen;
 		// ====================================================================================================
 		// △ 选卡界面滑出
 		// ====================================================================================================
@@ -1455,7 +1455,7 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	// ====================================================================================================
 	// ▲ 将选卡界面移动至顶层显示
 	// ====================================================================================================
-	mApp->mSeedChooserScreen->mParent->BringToFront(mApp->mSeedChooserScreen);
+	UI::seedChooserScreen->mParent->BringToFront(UI::seedChooserScreen);
 }
 
 //0x43C140
@@ -1490,18 +1490,18 @@ void CutScene::StartSeedChooser()
 {
 	// Selecting freezes the intro clock immediately, possibly just beyond the
 	// slide interval. Commit its endpoint before handing the widget its input.
-	mApp->mSeedChooserScreen->MovePanel(0);
-	mApp->mSeedChooserScreen->mMenuButton->mY = -10;
-	mApp->mSeedChooserScreen->mMenuOffsetY = 0;
-	mApp->mSeedChooserScreen->mMenuButton->mBtnNoDraw = false;
-	mApp->mSeedChooserScreen->mMouseVisible = true;
+	UI::seedChooserScreen->MovePanel(0);
+	UI::seedChooserScreen->mMenuButton->mY = -10;
+	UI::seedChooserScreen->mMenuOffsetY = 0;
+	UI::seedChooserScreen->mMenuButton->mBtnNoDraw = false;
+	UI::seedChooserScreen->mMouseVisible = true;
 	mSeedChoosing = true;
-	mApp->mWidgetManager->SetFocus(mApp->mSeedChooserScreen);
+	mApp->mWidgetManager->SetFocus(UI::seedChooserScreen);
 }
 
 void CutScene::EndSeedChooser()
 {
-	mApp->mSeedChooserScreen->mMouseVisible = false;
+	UI::seedChooserScreen->mMouseVisible = false;
 	mSeedChoosing = false;
 	mCutsceneTimeNs = MovieTimeNs(mCrazyDaveTime + TimeSeedChoserSlideOnEnd + 10);
 	mApp->mWidgetManager->SetFocus(mBoard);
@@ -1584,7 +1584,7 @@ void CutScene::Update()
 
 	// 选卡之前的更新
 	bool aCutsceneTimeStop = false;
-	if (mSeedChoosing || mApp->mCrazyDaveMessageIndex != -1 || IsInShovelTutorial())
+	if (mSeedChoosing || CrazyDave::messageIndex != -1 || IsInShovelTutorial())
 	{
 		aCutsceneTimeStop = true;
 	}
@@ -1623,7 +1623,7 @@ void CutScene::Update()
 	}
 	const bool aChooserReached = chooseSeeds && Sexy::CrossedTimeNs(previousNs, mCutsceneTimeNs, MovieTimeNs(aChooserTime));
 	AnimateBoard(previousNs);
-	if (mApp->mCrazyDaveMessageIndex != -1 || IsInShovelTutorial())
+	if (CrazyDave::messageIndex != -1 || IsInShovelTutorial())
 	{
 		return;
 	}
@@ -1753,7 +1753,7 @@ bool CutScene::IsCutSceneOver()
 //0x43C910
 void CutScene::ZombieWonClick()
 {
-	if (IsCutSceneOver() || mApp->mTodCheatKeys)
+	if (IsCutSceneOver() || Cheats::todCheatKeys)
 	{
 		mApp->EndLevel();
 	}
@@ -1762,7 +1762,7 @@ void CutScene::ZombieWonClick()
 //0x43C950
 void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 {
-	if (mApp->mCrazyDaveMessageIndex == -1)
+	if (CrazyDave::messageIndex == -1)
 		return;
     // Do not advance the speaker behind his outstanding confirmation.
     // The explicit skip loop must still be able to advance to its terminator.
@@ -1770,14 +1770,14 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
         return;
 
 	// “拿起铲子开始挖吧”
-	if (mApp->mCrazyDaveMessageIndex == 2406 && !theJustSkipping)
+	if (CrazyDave::messageIndex == 2406 && !theJustSkipping)
 	{
 		mBoard->SetTutorialState(TutorialState::TUTORIAL_SHOVEL_PICKUP);
 		mApp->CrazyDaveLeave();
 		return;
 	}
 	// “这是你的智慧树，我会给你一些肥料让你开始的”
-	if (mApp->mCrazyDaveMessageIndex == 3200)
+	if (CrazyDave::messageIndex == 3200)
 	{
 		// GOTY 1073 (0043FB90): profile +0x258 is tree food (28), not first aid (29).
 		Lawn::playerInfo->mPurchases[STORE_ITEM_TREE_FOOD] = PURCHASE_COUNT_OFFSET + 5;
@@ -1791,7 +1791,7 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 		mApp->CrazyDaveLeave();
 		if (Lawn::IsFinalBossLevel() && Lawn::IsAdventureMode())
 		{
-			Reanimation* aCrazyDaveReanim = Effects::ReanimationTryToGet(mApp->mCrazyDaveReanimID);
+			Reanimation* aCrazyDaveReanim = Effects::ReanimationTryToGet(CrazyDave::reanimID);
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_grab, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 18.0f);
 
 			Lawn::music->FadeOut(50);
@@ -1819,7 +1819,7 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 	}
 
 	// 更新为最新的一句话的编号
-	int aMessageIndex = mApp->mCrazyDaveMessageIndex;
+	int aMessageIndex = CrazyDave::messageIndex;
 	// Now_Unused
 	if (aMessageIndex == 107 || aMessageIndex == 2407)
 	{
@@ -1893,7 +1893,7 @@ void CutScene::MouseDown(int theX, int theY)
 	{
 		AdvanceCrazyDaveDialog(false);
 	}
-	else if (mApp->mTodCheatKeys)
+	else if (Cheats::todCheatKeys)
 	{
 		CancelIntro();
 	}
@@ -1906,7 +1906,7 @@ void CutScene::KeyDown(KeyCode theKey)
 	{
 		AdvanceCrazyDaveDialog(false);
 	}
-	else if (mApp->mTodCheatKeys && (theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN || theKey == KeyCode::KEYCODE_ESCAPE))
+	else if (Cheats::todCheatKeys && (theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN || theKey == KeyCode::KEYCODE_ESCAPE))
 	{
 		CancelIntro();
 	}

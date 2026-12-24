@@ -11,14 +11,14 @@
 bool (*gAppCloseRequest)();
 extern "C" {
 EMSCRIPTEN_KEEPALIVE int pvz_web_scene() { return gLawnApp ? static_cast<int>(Lawn::gameScene) : -1; }
-EMSCRIPTEN_KEEPALIVE int pvz_web_has_board() { return gLawnApp && gLawnApp->mBoard ? 1 : 0; }
-EMSCRIPTEN_KEEPALIVE int pvz_web_paused() { return gLawnApp && gLawnApp->mBoard && gLawnApp->mBoard->mPaused; }
+EMSCRIPTEN_KEEPALIVE int pvz_web_has_board() { return gLawnApp && UI::board ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int pvz_web_paused() { return gLawnApp && UI::board && UI::board->mPaused; }
 EMSCRIPTEN_KEEPALIVE int pvz_web_active() { return gLawnApp && gLawnApp->mActive; }
 EMSCRIPTEN_KEEPALIVE unsigned int pvz_web_updates() { return gLawnApp ? gLawnApp->mUpdateCount : 0; }
 EMSCRIPTEN_KEEPALIVE unsigned int pvz_web_draws() { return gLawnApp ? gLawnApp->mDrawCount : 0; }
 EMSCRIPTEN_KEEPALIVE int pvz_web_loading_complete() {
     return gLawnApp && gLawnApp->mLoadingThreadCompleted.load(std::memory_order_acquire)
-        && gLawnApp->mCacheFramesPrebuilt;
+        && Lawn::cacheFramesPrebuilt;
 }
 }
 int main() {

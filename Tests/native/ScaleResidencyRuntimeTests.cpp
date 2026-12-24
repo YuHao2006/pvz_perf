@@ -79,7 +79,7 @@ int main(int argc,char** argv) {
         app.mChangeDirTo=runtime.string();
         app.mReadFromRegistry=false;app.mUseCustomScale=false;app.mIsWindowed=true;
         app.mNoSoundNeeded=true;app.mCmdLineParsed=true;app.mOnlyAllowOneCopyToRun=false;
-        app.mTodCheatKeys=true;app.mShowFPS=false;
+        Cheats::todCheatKeys=true;app.mShowFPS=false;
         app.Init();
         Require(!app.mLoadingFailed,"fixture Init failed");
         Check(app,"startup_disabled",false,true);

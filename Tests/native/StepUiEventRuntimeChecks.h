@@ -10,13 +10,13 @@ inline void CheckStepUiEvents(LawnApp& app)
     const auto require=[](bool value,const char* message) {
         if(!value)throw std::runtime_error(message);
     };
-    require(!app.mBoard&&!app.mSeedChooserScreen,
+    require(!UI::board&&!UI::seedChooserScreen,
         "UI interval fixture requires no existing Board or seed chooser");
     auto& clocks=*Effects::animations;
     struct Restore {
         LawnApp& app;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;Rect bounds=app.mScreenBounds;
-        int daveMessage=app.mCrazyDaveMessageIndex;
+        int daveMessage=CrazyDave::messageIndex;
         bool landscape=app.mLandscapeUI,active=app.mLandscapeUIActive,mute=Lawn::muteSoundsForCutscene;
         Widget* focus=app.mWidgetManager->mFocusWidget;
         unsigned long long interval=Sexy::gUpdateIntervalNs,phase=Sexy::gLegacyTickPhaseNs;
@@ -25,9 +25,9 @@ inline void CheckStepUiEvents(LawnApp& app)
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
-            app.mBoard=nullptr;app.mSeedChooserScreen=nullptr;
+            UI::board=nullptr;UI::seedChooserScreen=nullptr;
             Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
-            app.mCrazyDaveMessageIndex=daveMessage;
+            CrazyDave::messageIndex=daveMessage;
             app.mScreenBounds=bounds;app.mLandscapeUI=landscape;app.mLandscapeUIActive=active;
             Lawn::muteSoundsForCutscene=mute;app.mWidgetManager->SetFocus(focus);
             Sexy::gUpdateIntervalNs=interval;Sexy::gLegacyTickPhaseNs=phase;
@@ -41,7 +41,7 @@ inline void CheckStepUiEvents(LawnApp& app)
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
     app.mWidgetManager->SetFocus(nullptr);
     Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_LEVEL_INTRO;
-    app.mCrazyDaveMessageIndex=-1;
+    CrazyDave::messageIndex=-1;
     app.mScreenBounds=Rect(-100,0,1000,600);
     clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
 
@@ -61,11 +61,11 @@ inline void CheckStepUiEvents(LawnApp& app)
                 "UI interval fixture did not create its requested conveyor rule");
             auto& cut=*board.mCutScene;
             SeedChooserScreen chooser;
-            app.mSeedChooserScreen=&chooser;
+            UI::seedChooserScreen=&chooser;
             app.mWidgetManager->AddWidget(&chooser);
             struct ClearChooser {
                 LawnApp& app;SeedChooserScreen& chooser;
-                ~ClearChooser(){app.mWidgetManager->SetFocus(nullptr);app.mWidgetManager->RemoveWidget(&chooser);app.mSeedChooserScreen=nullptr;}
+                ~ClearChooser(){app.mWidgetManager->SetFocus(nullptr);app.mWidgetManager->RemoveWidget(&chooser);UI::seedChooserScreen=nullptr;}
             } clearChooser{app,chooser};
 
             if(!conveyor) {
@@ -98,11 +98,11 @@ inline void CheckStepUiEvents(LawnApp& app)
                 // Existing Dave and shovel interactions must also prevent a
                 // delayed update from starting the level behind their UI.
                 cut.mCutsceneTimeNs=std::int64_t(5900) * 1'000'000;
-                app.mCrazyDaveMessageIndex=123;
+                CrazyDave::messageIndex=123;
                 cut.Update();
                 require(cut.mCutsceneTimeNs==std::int64_t(5900) * 1'000'000&&
                     Lawn::gameScene==SCENE_LEVEL_INTRO,"Intro crossed an active Dave dialogue barrier");
-                app.mCrazyDaveMessageIndex=-1;
+                CrazyDave::messageIndex=-1;
                 board.mTutorialState=TUTORIAL_SHOVEL_PICKUP;
                 cut.Update();
                 require(cut.mCutsceneTimeNs==std::int64_t(5900) * 1'000'000&&
@@ -142,7 +142,7 @@ inline void CheckStepUiEvents(LawnApp& app)
                     "View Lawn returned to selection without committing its final pose and input state");
             }
         }
-        app.mBoard=nullptr;
+        UI::board=nullptr;
         std::cout<<"PASS real UI interval endpoints landscape="<<landscape<<" conveyor="<<conveyor<<'\n';
     }
 }

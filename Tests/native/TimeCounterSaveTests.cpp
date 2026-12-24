@@ -30,6 +30,7 @@
 
 // The standalone save projection fixture has no active visual clock.
 ReanimationHolder* Effects::animations = nullptr;
+namespace UI { Board* board = nullptr; }
 
 // The standalone target links the wire codec without the game widget.
 Plant::MagnetPool BoardState::magnetItems;

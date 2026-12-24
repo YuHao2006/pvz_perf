@@ -231,7 +231,7 @@ AlmanacDialog::AlmanacDialog(LawnApp* theApp) : LawnDialog(theApp, DIALOG_ALMANA
 
 	SetPage(ALMANAC_PAGE_INDEX);
 	RefreshAlmanacLayout(*this);
-	if (!mApp->mBoard || !mApp->mBoard->mPaused)
+	if (!UI::board || !UI::board->mPaused)
 		Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
 }
 

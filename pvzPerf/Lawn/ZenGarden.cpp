@@ -312,7 +312,7 @@ PottedPlant* ZenGarden::PottedPlantFromIndex(intptr_t thePottedPlantIndex)
 void ZenGarden::ZenGardenInitLevel()
 {
     CancelPendingSale();
-    mBoard = mApp->mBoard;
+    mBoard = UI::board;
     // Placement uses the clock before the first ZenGardenUpdate of this visit.
     RefreshTimeCache();
     for (int i = 0; i < Lawn::playerInfo->mNumPottedPlants; i++)
@@ -358,7 +358,7 @@ bool ZenGarden::IsZenGardenFull(bool theIncludeDroppedPresents)
 
     // ZenGarden::mBoard is bound only during garden visits. Live battle
     // gifts reserve space until pickup, when the profile takes over.
-    Board* board = mApp->mBoard;
+    Board* board = UI::board;
     if (!theIncludeDroppedPresents || !board ||
         occupied + BoardState::giftPlants.Size() < GARDEN_GIFT_CAPACITY)
         return false;
@@ -379,7 +379,7 @@ bool ZenGarden::IsZenGardenFull(bool theIncludeDroppedPresents)
 bool ZenGarden::CanDropPottedPlantLoot()
 {
     return Lawn::HasFinishedAdventure() &&
-        (!mApp->mBoard || BoardState::giftPlants.Size() < GARDEN_GIFT_CAPACITY) &&
+        (!UI::board || BoardState::giftPlants.Size() < GARDEN_GIFT_CAPACITY) &&
         !IsZenGardenFull(true);
 }
 
@@ -393,7 +393,7 @@ void ZenGarden::FindOpenZenGardenSpot(int& theSpotX, int& theSpotY)
     {
         for (int y = 0; y < ZEN_MAX_GRIDSIZE_Y; y++)
         {
-            if (mApp->mCrazyDaveMessageIndex != -1 && (x < 2 || y < 1))
+            if (CrazyDave::messageIndex != -1 && (x < 2 || y < 1))
             {
                 goto _m_skip_plant_pick;  // 忽略被戴夫遮挡住的部分
             }
@@ -512,7 +512,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
     SexyString aHeader = gStr.ZEN_SELL_HEADER;
     SexyString aLines = gStr.ZEN_SELL_LINES;
     int aPrice = GetPlantSellPrice(thePlant);
-    if (mApp->mCrazyDaveState == CrazyDaveState::CRAZY_DAVE_OFF)
+    if (CrazyDave::state == CrazyDaveState::CRAZY_DAVE_OFF)
     {
         mApp->CrazyDaveEnter();
     }
@@ -537,7 +537,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
         aMessageText.replace(plantPos, kUiTextControlSize, EntityTranslate(aPlantName));
 
     mApp->CrazyDaveTalkMessage(std::move(aMessageText), GetDaveDialogueMetadata(1700));
-    Reanimation* aCrazyDaveReanim = Effects::ReanimationGet(mApp->mCrazyDaveReanimID);
+    Reanimation* aCrazyDaveReanim = Effects::ReanimationGet(CrazyDave::reanimID);
     aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_blahblah, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 12.0f);
 
 	const PlantID aPlantID = static_cast<PlantID>(
@@ -1189,15 +1189,15 @@ void ZenGarden::DoFeedingTool(int x, int y, GridItemState theToolType)
         {
             if (AllPlantsHaveBeenFertilized())
             {
-                mApp->mBoard->mTutorialState = TutorialState::TUTORIAL_ZEN_GARDEN_COMPLETED;
-                mApp->mBoard->DisplayAdvice(gStr.ADVICE_ZEN_GARDEN_CONTINUE_ADVENTURE, MessageStyle::MESSAGE_STYLE_HINT_TALL_FAST, AdviceType::ADVICE_NONE);
+                UI::board->mTutorialState = TutorialState::TUTORIAL_ZEN_GARDEN_COMPLETED;
+                UI::board->DisplayAdvice(gStr.ADVICE_ZEN_GARDEN_CONTINUE_ADVENTURE, MessageStyle::MESSAGE_STYLE_HINT_TALL_FAST, AdviceType::ADVICE_NONE);
                 mBoard->mMenuButton->mDisabled = false;
                 mBoard->mMenuButton->mBtnNoDraw = false;
             }
             else if (Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_FERTILIZER] == PURCHASE_COUNT_OFFSET)
             {
                 Lawn::playerInfo->mPurchases[(int)StoreItem::STORE_ITEM_FERTILIZER] = PURCHASE_COUNT_OFFSET + 5;
-                mApp->mBoard->DisplayAdvice(gStr.ADVICE_ZEN_GARDEN_NEED_MORE_FERTILIZER, MessageStyle::MESSAGE_STYLE_HINT_TALL_FAST, AdviceType::ADVICE_NONE);
+                UI::board->DisplayAdvice(gStr.ADVICE_ZEN_GARDEN_NEED_MORE_FERTILIZER, MessageStyle::MESSAGE_STYLE_HINT_TALL_FAST, AdviceType::ADVICE_NONE);
             }
         }
     }
@@ -1597,7 +1597,7 @@ void ZenGarden::StinkyFinishFallingAsleep(GridItem* theStinky, std::chrono::nano
     theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_SLEEPING;
     if (!Lawn::playerInfo->mHasWokenStinky)
     {
-        mApp->mBoard->DisplayAdvice(gStr.ADVICE_STINKY_SLEEPING, MessageStyle::MESSAGE_STYLE_HINT_LONG, AdviceType::ADVICE_STINKY_SLEEPING);
+        UI::board->DisplayAdvice(gStr.ADVICE_STINKY_SLEEPING, MessageStyle::MESSAGE_STYLE_HINT_LONG, AdviceType::ADVICE_STINKY_SLEEPING);
     }
 }
 
@@ -1944,7 +1944,7 @@ void ZenGarden::ZenGardenUpdate()
         mBoard->mChallenge->mChallengeState = ChallengeState::STATECHALLENGE_NORMAL;
         mBoard->mChallenge->mChallengeStateCounter.Arm(mBoard->mChallenge->mStateTimeNs, 3000);
     }
-    else if (mApp->mBoard->mTutorialState == TutorialState::TUTORIAL_OFF)
+    else if (UI::board->mTutorialState == TutorialState::TUTORIAL_OFF)
     {
         auto& stateTime = mBoard->mChallenge->mStateTimeNs;
         stateTime = Sexy::Deadline::Add(stateTime, Sexy::gUpdateIntervalNs);
@@ -2266,12 +2266,12 @@ void ZenGarden::ShowTutorialArrowOnWateringCan()
 //0x5217A0
 void ZenGarden::AdvanceCrazyDaveDialog()
 {
-    if (mApp->mCrazyDaveMessageIndex == -1 || mApp->GetDialog(Dialogs::DIALOG_STORE) || mApp->GetDialog(Dialogs::DIALOG_ZEN_SELL))
+    if (CrazyDave::messageIndex == -1 || mApp->GetDialog(Dialogs::DIALOG_STORE) || mApp->GetDialog(Dialogs::DIALOG_ZEN_SELL))
     {
         return;
     }
 
-    if (mApp->mCrazyDaveMessageIndex == 2104)
+    if (CrazyDave::messageIndex == 2104)
     {
         ShowTutorialArrowOnWateringCan();
     }
@@ -2282,7 +2282,7 @@ void ZenGarden::AdvanceCrazyDaveDialog()
         return;
     }
 
-    if (mApp->mCrazyDaveMessageIndex == 2102 && Lawn::playerInfo->mNumPottedPlants == 0)
+    if (CrazyDave::messageIndex == 2102 && Lawn::playerInfo->mNumPottedPlants == 0)
     {
         for (int i = 0; i < 2; i++)
         {
@@ -2340,7 +2340,7 @@ bool ZenGarden::MouseDownZenGarden(int x, int y, int theClickCount, HitResult* t
         mApp->PlaySample(SOUND_TAPGLASS);
     }
 
-    if (mApp->mCrazyDaveMessageIndex != -1)
+    if (CrazyDave::messageIndex != -1)
     {
         AdvanceCrazyDaveDialog();
         return true;

@@ -110,7 +110,7 @@ void ContinueDialog::RestartLoopingSounds()
         if (!BoardState::zombies.IsAllocated(poolSlot))
             continue;
         aZombie = &BoardState::zombies[poolSlot];
-        if (mApp->mBoard->IsZombieDeadAt(poolSlot)) continue;
+        if (UI::board->IsZombieDeadAt(poolSlot)) continue;
         if (aZombie->mPlayingSong)
         {
             aZombie->StartZombieSound();
@@ -123,7 +123,7 @@ void ContinueDialog::ButtonDepress(int theId)
 {
     if (theId == ContinueDialog::ContinueDialog_Continue)
     {
-        if (mApp->mBoard->mNextSurvivalStageCounter.Remaining(mApp->mBoard->mEndSequenceTimeNs) != Sexy::TicksToNs(1))
+        if (UI::board->mNextSurvivalStageCounter.Remaining(UI::board->mEndSequenceTimeNs) != Sexy::TicksToNs(1))
         {
             std::string aFileName = GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId);
             mApp->EraseFile(aFileName);

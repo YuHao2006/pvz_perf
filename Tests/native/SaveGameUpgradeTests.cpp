@@ -127,7 +127,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     app.mMusicInterface = new DummyMusicInterface;
     Lawn::music = new Music;
     Lawn::soundSystem = new TodFoley;
-    app.mEffects.emplace();
+    Effects::sessionStorage.emplace();
     PlayerInfo profile;
     profile.mLevel = 1;
     Lawn::playerInfo = &profile;
@@ -137,9 +137,9 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
         LawnApp& app;
         ~Cleanup()
         {
-            app.mBoard = nullptr;
+            UI::board = nullptr;
             Lawn::playerInfo = nullptr;
-            app.mEffects.reset();
+            Effects::sessionStorage.reset();
             TodParticleFreeDefinitions();
             ReanimatorFreeDefinitions();
             DefinitionFreeAtlasImages();

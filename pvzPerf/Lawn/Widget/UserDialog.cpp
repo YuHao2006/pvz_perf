@@ -37,7 +37,7 @@ UserDialog::UserDialog(LawnApp* theApp) : LawnDialog(theApp, Dialogs::DIALOG_USE
         mNumUsers++;
     }
 
-    const ProfileMap& aMap = theApp->mProfileMgr->mProfileMap;
+    const ProfileMap& aMap = Profiles::manager->mProfileMap;
     for (ProfileMap::const_iterator anItr = aMap.begin(); anItr != aMap.end(); anItr++)
     {
         if (Lawn::playerInfo && anItr->second.mName == Lawn::playerInfo->mName)

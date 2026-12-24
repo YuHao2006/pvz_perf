@@ -412,7 +412,7 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex, Progress& progres
 //0x42E6E0
 bool ChallengeScreen::ShowPageButtons()
 {
-	return (mCheatEnableChallenges || mApp->mTodCheatKeys) && mPageIndex != CHALLENGE_PAGE_SURVIVAL && mPageIndex != CHALLENGE_PAGE_PUZZLE;
+	return (mCheatEnableChallenges || Cheats::todCheatKeys) && mPageIndex != CHALLENGE_PAGE_SURVIVAL && mPageIndex != CHALLENGE_PAGE_PUZZLE;
 }
 
 //0x42E710

@@ -147,7 +147,9 @@ class Game:
                 raise ValueError("Layout does not describe this exact executable")
             self.app_address = self.base + symbol_rva(self.executable)
             for field, symbol in (("mGameMode", "Lawn::gameMode"), ("mGameScene", "Lawn::gameScene"),
-                                  ("mPlayerInfo", "Lawn::playerInfo")):
+                                  ("mPlayerInfo", "Lawn::playerInfo"), ("mBoard", "UI::board"),
+                                  ("mCreditScreen", "UI::creditScreen"), ("mGameSelector", "UI::gameSelector"),
+                                  ("mTitleScreen", "UI::titleScreen"), ("mAwardScreen", "UI::awardScreen")):
                 if field not in self.layout:
                     self.lawn_fields[field] = self.base + symbol_rva(self.executable, symbol)
 

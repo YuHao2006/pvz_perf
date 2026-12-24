@@ -350,7 +350,7 @@ Json CheckFloatUploads(SourceManager& manager, Bass& bass)
         Check(buffer->Unlock(storage, length, nullptr, 0), "Float upload release");
         Require(equal, "Float sound samples changed during decode/upload");
     };
-    for (const auto& [key, entry] : gPakInterface->mPakRecordMap) {
+    for (const auto& [key, entry] : Pak::Records()) {
         const std::string name = entry.mFileName;
         const auto dot = name.find_last_of('.');
         if (dot == std::string::npos) continue;
@@ -800,7 +800,7 @@ int main(int argc, char** argv)
             }
             ~Apartment() { if (active) CoUninitialize(); }
         } apartment(options.outputCheck);
-        Require(gPakInterface->AddPakFile(options.pak.string()), "Cannot open source main.pak64");
+        Require(Pak::Mount(options.pak.string()), "Cannot open source main.pak64");
         Require(_wputenv_s(L"PVZ_BASS_DLL",
             std::filesystem::absolute(options.dll).c_str()) == 0, "BASS test path");
         gDSoundDLL = LoadLibraryW(L"dsound.dll");

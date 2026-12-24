@@ -40,8 +40,7 @@ int main() {
         // The Wasm instance and mounted save filesystem survive Quit. App-owned
         // GPU/audio resources are gone; release the package mapping so the next
         // app cannot accumulate a second mapping of the same preloaded bytes.
-        delete gPakInterface;
-        gPakInterface = new PakInterface;
+        Pak::Reset();
         EM_ASM({ Module.pvzOnQuit?.(); });
     } catch (const std::exception& error) {
         emscripten_log(EM_LOG_ERROR, "pvz_perf Web: %s", error.what());

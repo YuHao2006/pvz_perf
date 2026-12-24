@@ -1251,8 +1251,8 @@ void PngFailure(TestApp& app, const StaticSnapshot& snapshot, const std::string&
     snapshot.Check();
     // The fixture owns this in-process mount table. Drop its records only after
     // every definition binding has been released; neither archive is modified.
-    gPakInterface->mPakRecordMap.clear();
-    Require(gPakInterface->AddPakFile(goodPak), "Cannot mount the intact package for recovery");
+    Pak::Reset();
+    Require(Pak::Mount(goodPak), "Cannot mount the intact package for recovery");
     PrepareResources(app);
     LoadAll(app);
     RealConsumers(reanimationIndex, particleIndex);
@@ -1312,7 +1312,7 @@ int main(int argc, char** argv)
                 app.CleanSharedImages();
             }
         } cleanup{app};
-        Require(gPakInterface && gPakInterface->AddPakFile(argv[1]), "Cannot mount isolated test package");
+        Require(Pak::Mount(argv[1]), "Cannot mount isolated test package");
         const int reanimationIndex = std::stoi(argv[4]), particleIndex = std::stoi(argv[5]);
         Require(reanimationIndex >= 0 && reanimationIndex < Definitions::ReanimationCount &&
             particleIndex >= 0 && particleIndex < Definitions::ParticleCount,

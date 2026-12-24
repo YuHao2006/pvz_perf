@@ -6,13 +6,13 @@
 #include <string_view>
 
 // The renderer uses compiled UVs. A valid height alone also accepts older atlas layouts.
-inline bool MatchesSceneAtlas(PakInterface& archive, const SceneAtlasBindings::Extent& extent, unsigned scale)
+inline bool MatchesSceneAtlas(Pak::Archive& archive, const SceneAtlasBindings::Extent& extent, unsigned scale)
 {
     PFILE* file = archive.FOpen(extent.image, "rb");
     if (!file) return false;
     unsigned char header[24];
-    const auto count = archive.FRead(header, 1, sizeof(header), file);
-    archive.FClose(file);
+    const auto count = p_fread(header, 1, sizeof(header), file);
+    p_fclose(file);
     constexpr char signature[] = "\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR";
     if (count != sizeof(header) || std::memcmp(header, signature, sizeof(signature) - 1) != 0)
         return false;
@@ -26,16 +26,16 @@ inline bool MatchesSceneAtlas(PakInterface& archive, const SceneAtlasBindings::E
 // Validate the staged copy with the game's ZIP reader before replacing the live archive.
 inline bool IsUsableImportedPak(const std::string& path)
 {
-    PakInterface archive;
+    Pak::Archive archive;
     if (!archive.AddPakFile(path)) return false;
-    const auto resources = archive.mPakRecordMap.find("COMPILED\\RESOURCES.COMPILED");
-    if (resources == archive.mPakRecordMap.end() || resources->second.mSize <= 0) return false;
+    const auto resources = archive.Records().find("COMPILED\\RESOURCES.COMPILED");
+    if (resources == archive.Records().end() || resources->second.mSize <= 0) return false;
 
     PFILE* file = archive.FOpen("compiled/render-height.txt", "rb");
     if (!file) return false;
     char bytes[32];
-    const auto count = archive.FRead(bytes, 1, sizeof(bytes), file);
-    archive.FClose(file);
+    const auto count = p_fread(bytes, 1, sizeof(bytes), file);
+    p_fclose(file);
     std::string_view height(bytes, count);
     const auto start = height.find_first_not_of(" \t\r\n");
     if (count == sizeof(bytes) || start == std::string_view::npos) return false;

@@ -13155,7 +13155,7 @@ void ResourceLoadingShutdown(SexyAppBase& app)
 
 void ParticleDefinitionsAndFrames(SexyAppBase& app, const char* pakPath)
 {
-    Require(!pakPath || (gPakInterface && gPakInterface->AddPakFile(pakPath)),
+    Require(!pakPath || (Pak::Mount(pakPath)),
         "Cannot mount the production particle package");
     AllResourceGroups(app);
     if(gStepEventsOnly||gBattleCardsOnly||gVramOnly||gPlantCatalogOnly||gZombieCatalogOnly||gMinigameRulesOnly||gPuzzleRulesOnly||gSurvivalRulesOnly||gAdventureRulesOnly||gHiddenRulesOnly||gGardenRulesOnly||gIntroRulesOnly||gUiRulesOnly||gAwardRulesOnly||gAlmanacClockOnly||gActorBirthOnly||gCreditsOnly||gLossRulesOnly||gOpeningRulesOnly||gLifecycleRulesOnly||gGraveRulesOnly||gHudSeamsOnly||gTouchOnly) return;
@@ -13709,7 +13709,7 @@ int main(int argc, char** argv)
             gAlmanacClockOnly || gGardenRulesOnly || gMinigameRulesOnly || gPuzzleRulesOnly || gAwardLightOnly ||
             gZombieCatalogOnly;
         if (loadPackageFirst) {
-            Require(gPakInterface && gPakInterface->AddPakFile(argv[1]), "Cannot mount test package");
+            Require(Pak::Mount(argv[1]), "Cannot mount test package");
             app.mResolution = RenderResolution::FromPackage();
         }
         app.mWidth=800;app.mHeight=600;

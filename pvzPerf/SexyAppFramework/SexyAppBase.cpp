@@ -3997,7 +3997,7 @@ void SexyAppBase::Init()
 
 	// The x64 build has exactly one packaged-resource format: the converter's
 	// plain main.pak64.  Never mount the official 32-bit/XOR main.pak here.
-	if (!gPakInterface->AddPakFile(HostResourceArchivePath()))
+	if (!Pak::Mount(HostResourceArchivePath()))
 	{
 		throw std::runtime_error("missing or invalid plain x64 resource archive: main.pak64");
 	}

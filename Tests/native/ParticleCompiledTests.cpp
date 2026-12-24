@@ -27,7 +27,6 @@ template<class T> void Append(std::vector<unsigned char>& bytes, T value)
 void Word(std::vector<unsigned char>& bytes, unsigned value) { Append(bytes, value); }
 }
 void TodParticleFreeGpuDefinition(TodParticleDefinition&) {}
-bool PakPathRequiresArchive(const char*) { return false; }
 void DefinitionBindAtlasPath(Sexy::GpuTexture*& texture, int width, int height, const char* path)
 {
     Require(width > 0 && height > 0 && path[0]);

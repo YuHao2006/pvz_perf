@@ -86,7 +86,7 @@ void LoadCurrentWithResources(LawnApp& app, HiddenWindow& window, const char* sa
     std::cout << "Fixture: initialize native renderer" << std::endl;
     app.mPrimaryThreadId = CurrentNativeThreadIdentity();
     app.mScaleHDREnabled = false;
-    Require(gPakInterface && gPakInterface->AddPakFile(pak), "Cannot mount resource package");
+    Require(Pak::Mount(pak), "Cannot mount resource package");
     app.mResolution = Sexy::RenderResolution::FromPackage();
     std::cout << "Fixture: pack height " << app.mResolution.height << std::endl;
     app.mNoSoundNeeded = true;

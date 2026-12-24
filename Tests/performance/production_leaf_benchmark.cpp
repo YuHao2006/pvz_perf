@@ -229,7 +229,7 @@ void Initialize(const char* pak)
     for (int i = 0; i < 32; ++i) application->mPlayerInfo->mPurchases[i] = i % 4;
     plant = new Plant;
     if (std::strcmp(pak, "unused") != 0) {
-        if (!gPakInterface->AddPakFile(pak) || !application->mResourceManager->ParseResourcesFile("compiled/resources.compiled"))
+        if (!Pak::Mount(pak) || !application->mResourceManager->ParseResourcesFile("compiled/resources.compiled"))
             throw std::runtime_error("Production resource contract does not match paired PAK64");
         std::fprintf(stderr, "PASS paired production NRSC4 resource contract\n");
     }

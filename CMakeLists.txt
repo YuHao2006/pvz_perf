@@ -515,7 +515,8 @@ if(BUILD_TESTING)
         pvzPerf/SexyAppFramework/graphics/Color.cpp)
     add_executable(pvz_particle_compiled_tests EXCLUDE_FROM_ALL
         Tests/native/ParticleCompiledTests.cpp
-        pvzPerf/Sexy.TodLib/ParticleDefinitionCompiled.cpp)
+        pvzPerf/Sexy.TodLib/ParticleDefinitionCompiled.cpp
+        pvzPerf/SexyAppFramework/paklib/PakInterface.cpp)
     target_link_libraries(pvz_particle_compiled_tests PRIVATE pvz_source_headers)
     target_compile_features(pvz_particle_compiled_tests PRIVATE cxx_std_23)
     if(PVZ_RENDER_BACKEND STREQUAL "VULKAN")

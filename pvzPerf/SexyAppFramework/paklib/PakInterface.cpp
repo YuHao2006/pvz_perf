@@ -51,7 +51,57 @@ enum
 	FILEFLAGS_END = 0x80
 };
 
-PakInterface* gPakInterface = new PakInterface();
+namespace Pak
+{
+    static Archive mounted;
+
+    bool Mount(const std::string& path)
+    {
+        return mounted.AddPakFile(path);
+    }
+
+    void Reset()
+    {
+        mounted.Reset();
+    }
+
+    const PakRecordMap& Records()
+    {
+        return mounted.Records();
+    }
+
+    const PakRecordMap& Archive::Records() const
+    {
+        return mPakRecordMap;
+    }
+
+    Archive::~Archive()
+    {
+        Reset();
+    }
+
+    void Archive::Reset()
+    {
+        mPakRecordMap.clear();
+        for (auto& collection : mPakCollectionList)
+        {
+#ifdef _WIN32
+            UnmapViewOfFile(collection.mDataPtr);
+            CloseHandle(collection.mMappingHandle);
+            CloseHandle(collection.mFileHandle);
+#else
+            if (collection.mMappingSize) munmap(collection.mDataPtr, collection.mMappingSize);
+            if (collection.mFileHandle >= 0) close(collection.mFileHandle);
+#endif
+        }
+        mPakCollectionList.clear();
+    }
+}
+
+PFILE* p_fopen(const char* path, const char* access)
+{
+    return Pak::mounted.FOpen(path, access);
+}
 
 static std::string StringToUpper(const std::string& theString)
 {
@@ -76,7 +126,7 @@ static unsigned int ReadPakU32(const unsigned char* theData)
 		((unsigned int)theData[3] << 24);
 }
 
-static bool AddPakFileZipOnly(PakInterface* theInterface, const std::string& theFileName)
+bool Pak::Archive::AddPakFile(const std::string& theFileName)
 {
 #ifdef __EMSCRIPTEN__
 	const auto aName = std::filesystem::path(theFileName).lexically_normal().generic_string();
@@ -139,9 +189,9 @@ static bool AddPakFileZipOnly(PakInterface* theInterface, const std::string& the
 	std::vector<std::string> aInsertedKeys;
 	auto aFail = [&]() {
 		for (const std::string& aKey : aInsertedKeys)
-			theInterface->mPakRecordMap.erase(aKey);
+			mPakRecordMap.erase(aKey);
 		if (aCollectionAdded)
-			theInterface->mPakCollectionList.pop_back();
+			mPakCollectionList.pop_back();
 #ifdef __EMSCRIPTEN__
 		if (aNewWebPackage)
 		{
@@ -177,9 +227,9 @@ static bool AddPakFileZipOnly(PakInterface* theInterface, const std::string& the
 	if ((unsigned long long)aCentralOffset + aCentralSize > aFileSize)
 		return aFail();
 
-	theInterface->mPakCollectionList.push_back(PakCollection());
+	mPakCollectionList.push_back(PakCollection());
 	aCollectionAdded = true;
-	PakCollection* aCollection = &theInterface->mPakCollectionList.back();
+	PakCollection* aCollection = &mPakCollectionList.back();
 	aCollection->mFileHandle = aFileHandle;
 #ifdef _WIN32
 	aCollection->mMappingHandle = aFileMapping;
@@ -216,7 +266,7 @@ static bool AddPakFileZipOnly(PakInterface* theInterface, const std::string& the
 			if (aName[j] == '/')
 				aName[j] = '\\';
 		PakFileTime aFileTime = {};
-		PakRecordMap::iterator aRecordItr = theInterface->mPakRecordMap.insert(PakRecordMap::value_type(StringToUpper(aName), PakRecord())).first;
+		PakRecordMap::iterator aRecordItr = mPakRecordMap.insert(PakRecordMap::value_type(StringToUpper(aName), PakRecord())).first;
 		if (aRecordItr->second.mCollection == nullptr)
 		{
 			PakRecord* aRecord = &aRecordItr->second;
@@ -235,149 +285,6 @@ static bool AddPakFileZipOnly(PakInterface* theInterface, const std::string& the
 	if (aNewWebPackage) WebPackageReleaseSource(theFileName.c_str(), aFileSize);
 #endif
 	return true;
-}
-
-PakInterface::PakInterface()
-{
-	if (GetPakPtr() == NULL)
-		*gPakInterfaceP = this;
-}
-
-PakInterface::~PakInterface()
-{
-#ifndef _WIN32
-	for (auto& collection : mPakCollectionList)
-	{
-		if (collection.mMappingSize != 0) munmap(collection.mDataPtr, collection.mMappingSize);
-		if (collection.mFileHandle >= 0) close(collection.mFileHandle);
-	}
-	if (*gPakInterfaceP == this) *gPakInterfaceP = nullptr;
-#endif
-}
-
-bool PakInterface::AddPakFile(const std::string& theFileName)
-{
-	return AddPakFileZipOnly(this, theFileName);
-	/* Legacy custom PAK parser retained below only as historical reference. */
-	#if 0
-	HANDLE aFileHandle = CreateFile(theFileName.c_str(), GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-
-	if (aFileHandle == INVALID_HANDLE_VALUE)
-		return false;
-
-	int aFileSize = GetFileSize(aFileHandle, 0);
-
-	HANDLE aFileMapping = CreateFileMapping(aFileHandle, NULL, PAGE_READONLY, 0, aFileSize, NULL);
-	if (aFileMapping == NULL)
-	{
-		CloseHandle(aFileHandle);
-		return false;
-	}
-
-	void* aPtr = MapViewOfFile(aFileMapping, FILE_MAP_READ, 0, 0, aFileSize);
-	if (aPtr == NULL)
-	{
-		CloseHandle(aFileMapping);
-		CloseHandle(aFileHandle);
-		return false;
-	}
-
-	mPakCollectionList.push_back(PakCollection());
-	PakCollection* aPakCollection = &mPakCollectionList.back();
-
-	aPakCollection->mFileHandle = aFileHandle;
-	aPakCollection->mMappingHandle = aFileMapping;
-	aPakCollection->mDataPtr = aPtr;
-
-	// Legacy x64 accepts only the converter's unobfuscated PAK64 format.  The
-	// official XOR-obfuscated 32-bit PAK is an input to the standalone converter,
-	// never a runtime dependency.
-	const unsigned int kPakMagic = 0xBAC04AC0u;
-	unsigned int aStoredMagic = 0;
-	if (aFileSize >= (int)sizeof(aStoredMagic))
-		memcpy(&aStoredMagic, aPtr, sizeof(aStoredMagic));
-	if (aStoredMagic != kPakMagic)
-	{
-		UnmapViewOfFile(aPtr);
-		CloseHandle(aFileMapping);
-		CloseHandle(aFileHandle);
-		mPakCollectionList.pop_back();
-		return false;
-	}
-	
-	PakRecordMap::iterator aRecordItr = mPakRecordMap.insert(PakRecordMap::value_type(StringToUpper(theFileName), PakRecord())).first;
-	PakRecord* aPakRecord = &(aRecordItr->second);
-	aPakRecord->mCollection = aPakCollection;
-	aPakRecord->mFileName = theFileName;
-	aPakRecord->mStartPos = 0;
-	aPakRecord->mSize = aFileSize;
-	
-	PFILE* aFP = FOpen(theFileName.c_str(), "rb");
-	if (aFP == NULL)
-		return false;
-
-	unsigned int aMagic = 0;
-	FRead(&aMagic, sizeof(unsigned int), 1, aFP);
-	if (aMagic != 0xBAC04AC0)
-	{
-		FClose(aFP);
-		return false;
-	}
-
-	unsigned int aVersion = 0;
-	FRead(&aVersion, sizeof(unsigned int), 1, aFP);
-	if (aVersion > 0)
-	{
-		FClose(aFP);
-		return false;
-	}
-
-	int aPos = 0;
-
-	for (;;)
-	{
-		uchar aFlags = 0;
-		int aCount = FRead(&aFlags, 1, 1, aFP);
-		if ((aFlags & FILEFLAGS_END) || (aCount == 0))
-			break;
-
-		uchar aNameWidth = 0;
-		char aName[256];
-		FRead(&aNameWidth, 1, 1, aFP);
-		FRead(aName, 1, aNameWidth, aFP);
-		aName[aNameWidth] = 0;
-		int aSrcSize = 0;
-		FRead(&aSrcSize, sizeof(int), 1, aFP);
-		FILETIME aFileTime;
-		FRead(&aFileTime, sizeof(FILETIME), 1, aFP);
-
-		PakRecordMap::iterator aRecordItr = mPakRecordMap.insert(PakRecordMap::value_type(StringToUpper(aName), PakRecord())).first;
-		PakRecord* aPakRecord = &(aRecordItr->second);
-		aPakRecord->mCollection = aPakCollection;
-		aPakRecord->mFileName = aName;
-		aPakRecord->mStartPos = aPos;
-		aPakRecord->mSize = aSrcSize;
-		aPakRecord->mFileTime = aFileTime;
-
-		aPos += aSrcSize;
-	}
-
-	int anOffset = FTell(aFP);
-
-	// Now fix file starts
-	aRecordItr = mPakRecordMap.begin();
-	while (aRecordItr != mPakRecordMap.end())
-	{
-		PakRecord* aPakRecord = &(aRecordItr->second);
-		if (aPakRecord->mCollection == aPakCollection)
-			aPakRecord->mStartPos += anOffset;
-		++aRecordItr;
-	}
-
-	FClose(aFP);
-
-	return true;
-	#endif
 }
 
 // 1073 FUN_0063A400 used unchecked 256-byte cwd/output buffers and treated
@@ -409,13 +316,13 @@ static std::string NormalizePakPath(const char* theFileName)
 	return aResult;
 }
 
-bool PakPathRequiresArchive(const char* path)
+static bool PakPathRequiresArchive(const char* path)
 {
 	return NormalizePakPath(path).starts_with("COMPILED\\");
 }
 
 //0x5D85C0
-PFILE* PakInterface::FOpen(const char* theFileName, const char* anAccess)
+PFILE* Pak::Archive::FOpen(const char* theFileName, const char* anAccess)
 {
 	if ((stricmp(anAccess, "r") == 0) || (stricmp(anAccess, "rb") == 0) || (stricmp(anAccess, "rt") == 0))
 	{
@@ -450,7 +357,7 @@ PFILE* PakInterface::FOpen(const char* theFileName, const char* anAccess)
 }
 
 //0x5D8780
-int PakInterface::FClose(PFILE* theFile)
+int p_fclose(PFILE* theFile)
 {
 	if (theFile->mRecord == NULL)
 		fclose(theFile->mFP);
@@ -459,7 +366,7 @@ int PakInterface::FClose(PFILE* theFile)
 }
 
 //0x5D87B0
-int PakInterface::FSeek(PFILE* theFile, long theOffset, int theOrigin)
+int p_fseek(PFILE* theFile, long theOffset, int theOrigin)
 {
 	if (theFile->mRecord != NULL)
 	{
@@ -479,7 +386,7 @@ int PakInterface::FSeek(PFILE* theFile, long theOffset, int theOrigin)
 }
 
 //0x5D8830
-int PakInterface::FTell(PFILE* theFile)
+int p_ftell(PFILE* theFile)
 {
 	if (theFile->mRecord != NULL)
 		return theFile->mPos;
@@ -488,10 +395,10 @@ int PakInterface::FTell(PFILE* theFile)
 }
 
 //0x5D8850
-size_t PakInterface::FRead(void* thePtr, int theElemSize, int theCount, PFILE* theFile)
+size_t p_fread(void* thePtr, int theElemSize, int theCount, PFILE* theFile)
 {
 	if (theElemSize < 0 || theCount < 0)
-		throw std::invalid_argument("PakInterface::FRead: negative element size or count");
+		throw std::invalid_argument("p_fread: negative element size or count");
 	if (theElemSize == 0 || theCount == 0)
 		return 0;
 
@@ -517,7 +424,7 @@ size_t PakInterface::FRead(void* thePtr, int theElemSize, int theCount, PFILE* t
 	return fread(thePtr, theElemSize, theCount, theFile->mFP);	
 }
 
-int PakInterface::FGetC(PFILE* theFile)
+int p_fgetc(PFILE* theFile)
 {
 	if (theFile->mRecord != NULL)
 	{
@@ -534,7 +441,7 @@ int PakInterface::FGetC(PFILE* theFile)
 	return fgetc(theFile->mFP);
 }
 
-int PakInterface::UnGetC(int theChar, PFILE* theFile)
+int p_ungetc(int theChar, PFILE* theFile)
 {
 	if (theFile->mRecord != NULL)
 	{
@@ -546,7 +453,7 @@ int PakInterface::UnGetC(int theChar, PFILE* theFile)
 	return ungetc(theChar, theFile->mFP);
 }
 
-char* PakInterface::FGetS(char* thePtr, int theSize, PFILE* theFile)
+char* p_fgets(char* thePtr, int theSize, PFILE* theFile)
 {
 	if (thePtr == nullptr || theFile == nullptr || theSize <= 0)
 		return nullptr;
@@ -575,7 +482,7 @@ char* PakInterface::FGetS(char* thePtr, int theSize, PFILE* theFile)
 	return fgets(thePtr, theSize, theFile->mFP);
 }
 
-int PakInterface::FEof(PFILE* theFile)
+int p_feof(PFILE* theFile)
 {
 	if (theFile->mRecord != NULL)
 		return theFile->mPos >= theFile->mRecord->mSize;
@@ -583,22 +490,30 @@ int PakInterface::FEof(PFILE* theFile)
 		return feof(theFile->mFP);
 }
 
-bool PakInterface::PFindNext(PFindData* theFindData, PakFindResultPtr lpFindFileData)
+size_t p_fwrite(const void* thePtr, int theSize, int theCount, PFILE* theFile)
 {
-	PakRecordMap::iterator anItr;
+	if (theFile->mFP == NULL)
+		return 0;
+	return fwrite(thePtr, theSize, theCount, theFile->mFP);
+}
+
+static bool PFindNext(PFindData* theFindData, PakFindResultPtr lpFindFileData)
+{
+	const auto& records = Pak::Records();
+	PakRecordMap::const_iterator anItr;
 	if (theFindData->mLastFind.size() == 0)
-		anItr = mPakRecordMap.begin();
+		anItr = records.begin();
 	else
 	{
-		anItr = mPakRecordMap.find(theFindData->mLastFind);
-		if (anItr != mPakRecordMap.end())
+		anItr = records.find(theFindData->mLastFind);
+		if (anItr != records.end())
 			anItr++;
 	}
 
-	while (anItr != mPakRecordMap.end())
+	while (anItr != records.end())
 	{
 		const char* aFileName = anItr->first.c_str();
-		PakRecord* aPakRecord = &anItr->second;
+		const PakRecord* aPakRecord = &anItr->second;
 
 		int aStarPos = (int) theFindData->mFindCriteria.find('*');
 		if (aStarPos != -1)
@@ -669,7 +584,7 @@ bool NextLooseFile(PFindData& state, PakFindResult& result)
 }
 #endif
 
-PakFindHandle PakInterface::FindFirstFile(const char* lpFileName, PakFindResultPtr lpFindFileData)
+PakFindHandle p_FindFirstFile(const char* lpFileName, PakFindResultPtr lpFindFileData)
 {
 	const std::string anUpperName = NormalizePakPath(lpFileName);
 	PFindData* aFindData = new PFindData;
@@ -703,7 +618,7 @@ PakFindHandle PakInterface::FindFirstFile(const char* lpFileName, PakFindResultP
 	return INVALID_HANDLE_VALUE;
 }
 
-BOOL PakInterface::FindNextFile(PakFindHandle hFindFile, PakFindResultPtr lpFindFileData)
+BOOL p_FindNextFile(PakFindHandle hFindFile, PakFindResultPtr lpFindFileData)
 {
 	PFindData* aFindData = (PFindData*) hFindFile;
 
@@ -727,7 +642,7 @@ BOOL PakInterface::FindNextFile(PakFindHandle hFindFile, PakFindResultPtr lpFind
 #endif
 }
 
-BOOL PakInterface::FindClose(PakFindHandle hFindFile)
+BOOL p_FindClose(PakFindHandle hFindFile)
 {
 	PFindData* aFindData = (PFindData*) hFindFile;
 

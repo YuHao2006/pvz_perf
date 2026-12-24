@@ -116,7 +116,7 @@ double Render(TestApp& app,TodParticleCluster& system,int mode,int second,bool f
     return double((ticks[1]-ticks[0])&mask)*period/1000.;
 }
 void Run(TestApp& app,const char* pak,const std::filesystem::path& output,int samples) {
-    Require(gPakInterface && gPakInterface->AddPakFile(pak),"Cannot mount production package");
+    Require(Pak::Mount(pak),"Cannot mount production package");
     TodParticleLoadDefinitions(gLawnParticleArray,ParticleEffect::NUM_PARTICLES);
     struct CatalogCleanup { ~CatalogCleanup(){ TodParticleFreeDefinitions();DefinitionFreeAtlasImages(); } } catalogs;
     auto& render=*app.mDDInterface->mRenderInterface;render.ResizeScene(Width,Height);

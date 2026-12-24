@@ -117,17 +117,18 @@ def function_body(text: str, qualified_name: str) -> str:
     raise ValueError(f"unterminated function: {qualified_name}")
 
 
+def ordered(body: str, *parts: str) -> bool:
+    offset = 0
+    for part in parts:
+        start = body.find(part, offset)
+        if start == -1:
+            return False
+        offset = start + len(part)
+    return True
+
+
 def audit_draw_ranges(audit: Audit) -> None:
     """Check order where one owner draws distinct parts around another object."""
-    def ordered(body: str, *parts: str) -> bool:
-        offset = 0
-        for part in parts:
-            start = body.find(part, offset)
-            if start == -1:
-                return False
-            offset = start + len(part)
-        return True
-
     sources = {
         "reanim": read("Sexy.TodLib/Reanimator.cpp"),
         "attachment": read("Sexy.TodLib/Attachment.cpp"),
@@ -151,18 +152,30 @@ def audit_draw_ranges(audit: Audit) -> None:
 
     izombie_update = function_body(sources["challenge"], "Challenge::IZombieUpdate")
     audit.require(
-        ordered(izombie_update, "poolSlot < mBoard->mPickups.AllocationEnd()", "!mBoard->mPickups.IsAllocated(poolSlot)", "pickup = &mBoard->mPickups[poolSlot]", "mBoard->IsPickupDeadAt(poolSlot)",
-                "pickup->IsSun()", "sun += pickup->GetSunValue()"),
+        # Pickups are freed immediately, so the pool's allocation bit is the live check.
+        ordered(izombie_update, "int sun = mBoard->mSunMoney",
+                "poolSlot < BoardState::pickups.AllocationEnd()",
+                "if (!BoardState::pickups.IsAllocated(poolSlot))", "continue;",
+                "pickup = &BoardState::pickups[poolSlot]", "if (pickup->IsSun())",
+                "sun += pickup->GetSunValue()", "if (sun >= 50)"),
         "I, Zombie loss detection must count live pickups at their exact sun value",
     )
     reanim = sources["reanim"]
     draw = function_body(reanim, "Reanimation::Draw")
-    audit.require(ordered(draw, "IsDead()", "definition->mTracks.count", "DrawRanges("),
+    audit.require(ordered(draw, "if (!definition || !definition->mTracks.count)", "return;",
+                          "ReanimRange all{0, static_cast<std::uint8_t>(definition->mTracks.count)}",
+                          "DrawRanges(g, {&all, 1}, frame)"),
                   "Generic drawing must submit the full live track interval")
     audit.require(ordered(reanim, "void Reanimation::DrawRanges", "DrawSampledTrack(g, track, context)",
                           "AttachmentDraw(attachment, g, !drawn"),
                   "Attachments must follow the sampled track and respect its visibility")
-    audit.require("aReanimation->Draw(g)" in function_body(sources["attachment"], "AttachEffect::Draw"),
+    attachments = function_body(sources["attachment"], "AttachEffect::Draw")
+    draw_effect = function_body(sources["attachment"], "AttachEffect::DrawSingle")
+    audit.require(ordered(attachments, "older[--count]->DrawSingle(g, theParentHidden, nowNs);",
+                          "DrawSingle(g, theParentHidden, nowNs);"),
+                  "Older attachments must draw before the current attachment")
+    audit.require(ordered(draw_effect, "mEffectType == EFFECT_REANIM",
+                          "animation = Effects::animations->Find(mEffectID)", "animation->Draw(g)"),
                   "Attached animations must draw their full appearance")
 
     board = function_body(sources["board"], "Board::DrawGameObjects")
@@ -295,7 +308,9 @@ def audit_portable_fix_parity(audit: Audit) -> None:
         read("Lawn/Board.cpp"), "Board::GetLiveGargantuarCount"
     )
     audit.require(
-        ordered(gargantuar_count, "poolSlot < mZombies.AllocationEnd()", "!mZombies.IsAllocated(poolSlot)", "giant = &mZombies[poolSlot]", "IsZombieDeadAt(poolSlot)", "giant->mHasHead", "!giant->IsDeadOrDying()"),
+        ordered(gargantuar_count, "poolSlot < BoardState::zombies.AllocationEnd()",
+                "!BoardState::zombies.IsAllocated(poolSlot)", "giant = &BoardState::zombies[poolSlot]",
+                "IsZombieDeadAt(poolSlot)", "giant->mHasHead", "!giant->IsDeadOrDying()"),
         "live Gargantuar counting no longer applies GOTY 1073's !mDead test",
     )
     audit.require(
@@ -419,8 +434,8 @@ def audit_portable_fix_parity(audit: Audit) -> None:
         read("Lawn/Widget/StoreScreen.cpp"), "StoreScreen::UpdateMouse"
     )
     audit.require(
-        "ClampInt(mApp->mPlayerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE] + 2011, 2011, 2014)"
-        in store_mouse,
+        ordered(store_mouse, "const int aCount = Lawn::playerInfo->mPurchases[STORE_ITEM_PACKET_UPGRADE]",
+                "aMessageIndex = aCount == 0 ? 2011 : aCount == 1 ? 2012 : aCount == 2 ? 2013 : 2014"),
         "store packet-upgrade description can escape the GOTY 2011..2014 range",
     )
     store_methods_evidence = read(
@@ -584,7 +599,7 @@ def audit_portable_fix_parity(audit: Audit) -> None:
     audit.require(
         "aSeedType = SEED_GATLINGPEA" in achievements
         and "aSeedType <= SEED_IMITATER" in achievements
-        and "!theSelector->mApp->SeedTypeAvailable(SeedType(aSeedType))" in achievements,
+        and "!Lawn::SeedTypeAvailable(SeedType(aSeedType))" in achievements,
         "Morticulturalist initialization no longer checks the nine GOTY shop plants",
     )
     audit.require(
@@ -601,7 +616,7 @@ def audit_portable_fix_parity(audit: Audit) -> None:
     audit.require(
         "aSeedType = SEED_GATLINGPEA" in purchase
         and "aSeedType <= SEED_IMITATER" in purchase
-        and "!mApp->SeedTypeAvailable(SeedType(aSeedType))" in purchase,
+        and "!Lawn::SeedTypeAvailable(SeedType(aSeedType))" in purchase,
         "store Morticulturalist check no longer verifies ownership of all nine shop plants",
     )
 
@@ -610,7 +625,7 @@ def audit_portable_fix_parity(audit: Audit) -> None:
         "AwardScreen::AchievementsContinuePressed",
     )
     audit.require(
-        "mApp->IsAdventureMode() && level == 1 && mApp->HasFinishedAdventure()" in continue_pressed,
+        "Lawn::IsAdventureMode() && level == 1 && Lawn::HasFinishedAdventure()" in continue_pressed,
         "achievement exit can show the adventure credits note from a non-adventure mode",
     )
 
@@ -911,11 +926,13 @@ def audit_portable_fix_parity(audit: Audit) -> None:
         "mBoardFadeOutCounter >= 0" in can_interact,
         "board buttons can be activated during the GOTY reward fade-out",
     )
-    update_spawning = function_body(read("Lawn/Board.cpp"), "Board::UpdateZombieSpawning")
+    board = read("Lawn/Board.cpp")
+    update_spawning = function_body(board, "Board::UpdateZombieSpawning")
+    scheduler = function_body(board, "Board::UpdateZombieWaveScheduler")
     audit.require(
-        "IsFlagWave(mCurrentWave) && !(mApp->IsWallnutBowlingLevel() || "
-        "mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_LAST_STAND)"
-        in update_spawning,
+        "return UpdateZombieWaveScheduler(aHugeWaveReady)" in update_spawning
+        and "IsFlagWave(mCurrentWave) && !(Lawn::IsWallnutBowlingLevel() || "
+        "Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND)" in scheduler,
         "flag-wave countdown exclusions differ from GOTY 1073",
     )
     board_button_evidence = read("tools/ghidra_output/board_buttons_search_1073.c.txt")

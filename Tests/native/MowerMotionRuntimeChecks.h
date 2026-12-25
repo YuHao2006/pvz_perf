@@ -185,7 +185,7 @@ inline void Brain(Board& board)
     board.mTutorialState = TutorialState::TUTORIAL_OFF;
     board.mHelpDisplayed[AdviceType::ADVICE_ZOMBIQUARIUM_COLLECT_SUN] = true;
     // ZombiquariumUpdate only checks this pool's count; no zombie update is run.
-    Require(BoardState::zombies.DataArrayAlloc() != BoardState::zombies.InvalidID,
+    Require(BoardState::zombies.Alloc() != BoardState::zombies.InvalidID,
         "Zombiquarium fixture could not allocate its zombie");
     const auto run = [&](int frequency) {
         auto* brain = board.AddGridItem(GridItemType::GRIDITEM_BRAIN, 0, 0);

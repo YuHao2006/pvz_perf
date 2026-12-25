@@ -236,7 +236,7 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
         aPot->SetGardenDrawPosition((aPot->mY));
         aPot->mStateCountdown.Arm(mBoard->mLevelTimeNs, 0);
 
-        Reanimation* aPotReanim = Effects::ReanimationGet(aPot->mBodyReanimID);
+        Reanimation* aPotReanim = aPot->BodyReanim();
         if (Plant::IsAquatic(aSeedType))
         {
             aPotReanim->SetFramesForLayer(ReanimActions::Pot::anim_waterplants);
@@ -252,7 +252,7 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
     aPlant->SetGardenDrawPosition((aPlant->mY) + 1);
     aPlant->mStateCountdown.Arm(mBoard->mLevelTimeNs, 0);
 
-    Reanimation* aPlantReanim = Effects::ReanimationTryToGet(aPlant->mBodyReanimID);
+    Reanimation* aPlantReanim = aPlant->BodyReanim();
     if (aPlantReanim)
     {
         if (aSeedType == SeedType::SEED_SPROUT)
@@ -282,8 +282,10 @@ Plant* ZenGarden::PlacePottedPlant(intptr_t thePottedPlantIndex)
 //0x51D5C0
 void ZenGarden::RemovePottedPlant(Plant* thePlant)
 {
+    const int col = thePlant->mPlantCol;
+    const int row = thePlant->mRow;
     thePlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-    Plant* aPot = mBoard->GetTopPlantAt(thePlant->mPlantCol, thePlant->mRow, PlantPriority::TOPPLANT_ONLY_UNDER_PLANT);
+    Plant* aPot = mBoard->GetTopPlantAt(col, row, PlantPriority::TOPPLANT_ONLY_UNDER_PLANT);
     if (aPot)
     {
         aPot->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
@@ -540,7 +542,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
     aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_blahblah, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 12.0f);
 
 	const PlantID aPlantID = static_cast<PlantID>(
-		BoardState::plants.DataArrayGetID(thePlant));
+		BoardState::plants.IDOf(thePlant));
 	// 身份快照：记录索引随植物对象存活，槽位复用/施肥重放置都会换对象。
 	// 确认时除 ID 外还要求解析出的植物仍持有同一记录索引（防卖错无辜记录）。
 	const intptr_t aSaleIndex = thePlant->mPottedPlantIndex;
@@ -560,7 +562,7 @@ void ZenGarden::MouseDownWithMoneySign(Plant* thePlant)
 
     if (aResult == Dialog::ID_YES)
     {
-		Plant* aSellPlant = BoardState::plants.DataArrayTryToGet(
+		Plant* aSellPlant = BoardState::plants.Find(
 			static_cast<unsigned int>(aPlantID));
 		if (aSellPlant == nullptr || aSellPlant->IsDead() ||
 			aSellPlant->mPottedPlantIndex != aSaleIndex ||
@@ -613,7 +615,7 @@ void ZenGarden::PlantFertilized(Plant* thePlant)
     {
 		const intptr_t aPottedPlantIndex = thePlant->mPottedPlantIndex;
 		const PlantID anOldPlantID = static_cast<PlantID>(
-			BoardState::plants.DataArrayGetID(thePlant));
+			BoardState::plants.IDOf(thePlant));
         RemovePottedPlant(thePlant);
 		Plant* aNewPlant = PlacePottedPlant(aPottedPlantIndex);
 		if (!aNewPlant)
@@ -622,7 +624,7 @@ void ZenGarden::PlantFertilized(Plant* thePlant)
 			mBoard->mCursorObject->mGlovePlantID == anOldPlantID)
 		{
 			mBoard->mCursorObject->mGlovePlantID = static_cast<PlantID>(
-				BoardState::plants.DataArrayGetID(aNewPlant));
+				BoardState::plants.IDOf(aNewPlant));
 		}
 		thePlant = aNewPlant;
         Lawn::PlaySample(SOUND_LOADINGBAR_FLOWER);
@@ -792,7 +794,7 @@ void ZenGarden::UpdatePlantEffectState(Plant* thePlant, PottedPlant* aPottedPlan
     Plant* aFlowerPot = mBoard->GetTopPlantAt(thePlant->mPlantCol, thePlant->mRow, PlantPriority::TOPPLANT_ONLY_UNDER_PLANT);
     if (aFlowerPot && !Plant::IsAquatic(thePlant->mSeedType))
     {
-        Reanimation* aPotReanim = Effects::ReanimationGet(aFlowerPot->mBodyReanimID);
+        Reanimation* aPotReanim = aFlowerPot->BodyReanim();
         if (thePlant->mState == PlantState::STATE_ZEN_GARDEN_WATERED ||
             thePlant->mState == PlantState::STATE_ZEN_GARDEN_NEEDY ||
             thePlant->mState == PlantState::STATE_ZEN_GARDEN_HAPPY)
@@ -1244,7 +1246,7 @@ void ZenGarden::MouseDownWithTool(int x, int y, CursorType theCursorType)
         mBoard->mCursorObject->mType = aPlant->mSeedType;
         mBoard->mCursorObject->mImitaterType = aPlant->mImitaterType;
         mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE;
-        mBoard->mCursorObject->mGlovePlantID = (PlantID)BoardState::plants.DataArrayGetID(aPlant);
+        mBoard->mCursorObject->mGlovePlantID = (PlantID)BoardState::plants.IDOf(aPlant);
         //mBoard->mIgnoreMouseUp = true;
         Lawn::PlaySample(SOUND_TAP);
     }
@@ -1567,7 +1569,7 @@ void ZenGarden::StinkyWakeUp(GridItem* theStinky)
     aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_out, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 6.0f * kGardenGridAnimationRateScale);
     theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_WAKING_UP;
 
-    Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->Tracks()[ReanimTracks::Stinky::shell].mAttachmentID);
+    Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->Tracks()[ReanimTracks::Stinky::shell].mAttachments.reanim);
     Effects::RemoveReanimation(Effects::ReanimationGetID(aSleepingReanim));
 
     Lawn::playerInfo->mHasWokenStinky = TRUE;
@@ -1588,7 +1590,7 @@ void ZenGarden::StinkyFinishFallingAsleep(GridItem* theStinky, std::chrono::nano
     aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_out, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, blendDuration, 0.0f);
     aStinkyReanim->ApplyRate(0.0f);
 
-    Reanimation* aSleepingReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, Effects::animations->mVisualTimeNs);
+    Reanimation* aSleepingReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SLEEPING, Effects::animations->mVisualTimeNs);
     aSleepingReanim->ApplyRate(3.0f * kGardenGridAnimationRateScale);
     aSleepingReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
     aStinkyReanim->AttachReanimToTrack(ReanimTrackId::shell, aSleepingReanim, 34.0f, 39.0f);
@@ -1689,7 +1691,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
 
     if (theStinky->mGridItemState == GridItemState::GRIDITEM_STINKY_SLEEPING)
     {
-        Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->Tracks()[ReanimTracks::Stinky::shell].mAttachmentID);
+        Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->Tracks()[ReanimTracks::Stinky::shell].mAttachments.reanim);
         TOD_ASSERT(aSleepingReanim);
 
         if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_CHOCOLATE)
@@ -1766,7 +1768,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
         if (!aPickup->mIsBeingCollected && Distance2D(aPickup->mX, aPickup->mY + 30.0f, theStinky->mPosX, theStinky->mPosY) < 20.0f)
         {
             aPickup->PlayCollectSound();
-            aPickup->Collect(mBoard);
+            aPickup->Collect(mBoard, poolSlot);
         }
     }
 
@@ -2024,6 +2026,7 @@ void ZenGarden::GotoNextGarden()
     mBoard->ClearPlantPool();
     mBoard->RebuildPlantCellBucket();  // 格桶：池清空后桶必须同步清
     mBoard->ClearPickups();
+    mBoard->ClearSceneAnimationReferences();
     Effects::FreeAll();
 
     bool aGoToTree = false;
@@ -2324,7 +2327,7 @@ bool ZenGarden::MouseDownZenGarden(int x, int y, int theClickCount, HitResult* t
             }
             if (cursor->mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE && !potted)
             {
-                if (auto* plant = BoardState::plants.DataArrayTryToGet(cursor->mGlovePlantID))
+                if (auto* plant = BoardState::plants.Find(cursor->mGlovePlantID))
                 {
                     MouseDownWithEmptyWheelBarrow(plant);
                     mBoard->ClearCursor();
@@ -2351,7 +2354,7 @@ bool ZenGarden::MouseDownZenGarden(int x, int y, int theClickCount, HitResult* t
 //0x521AC0
 void ZenGarden::SetPlantAnimSpeed(Plant* thePlant, bool aPlantHighOnChocolate)
 {
-    Reanimation* aBodyReanim = Effects::ReanimationGet(thePlant->mBodyReanimID);
+    Reanimation* aBodyReanim = thePlant->BodyReanim();
     bool aPlantAtHighRate = aBodyReanim->mAnimRate >= 25.0f;
     if (aPlantAtHighRate == aPlantHighOnChocolate)
     {

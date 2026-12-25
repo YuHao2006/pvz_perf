@@ -76,14 +76,15 @@ inline void CheckStepProductionEvents()
             advance(board,*plant,10'000'000);
             require(plant->mState==STATE_DOINGSPECIAL&&plant->mSpecialEndTimeNs==1'000'000'000,
                 "Special/removal fixture did not arm the real one-second action");
-            if(suppressed==1)plant->mSquished=true;
+            if (suppressed == 1) { plant->RemoveEffects(); plant->SetSquished(true); }
             if(suppressed==2)plant->mIsAsleep=true;
             if(suppressed==3)plant->mOnBungeeState=RISING_WITH_BUNGEE;
+            const auto id = BoardState::plants.IDOf(plant);
             advance(board,*plant,2'100'000'000);
             const bool effect=seed==SEED_DOOMSHROOM
                 ?board.GetCraterAt(3,2)!=nullptr:target->mIceTrapEndTimeNs>static_cast<std::int64_t>(board.mLevelTimeNs);
             require(effect==(suppressed==0),"Auto-removal swallowed an earlier special, or revived a suppressed special");
-            require(plant->IsDead(),"Expired special plant was retained after its removal point");
+            require(!BoardState::plants.Find(id),"Expired special plant was retained after its removal point");
         }
     }
     for(const std::int64_t due:{10'000'000LL,20'000'000LL,25'000'000LL}) {
@@ -128,13 +129,13 @@ inline void CheckStepProductionEvents()
         auto* boss=board.AddZombieInRow(ZOMBIE_BOSS,2,0);
         boss->mZombiePhase=PHASE_ZOMBIE_DYING;
         boss->PlayZombieReanim(0,ReanimActions::Zombie_boss::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);
-        auto* animation=Effects::ReanimationGet(boss->mBodyReanimID);animation->SeekRatio(.09f);
+        auto* animation=Effects::ReanimationGet(boss->BodyReanimID());animation->SeekRatio(.09f);
         const auto delta=static_cast<std::uint64_t>(std::ceil(.63*animation->mPeriodNs));
         Sexy::ApplySimulationStep(delta);board.mLevelTimeNs=delta;
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=delta;animation->PrepareTimeAt(delta);
         const auto explosions=[&] {
             int count=0;TodParticleCluster* system=nullptr;
-            for (const auto poolSlot : Effects::particles->mClusterSlots)
+            for (const auto poolSlot : Effects::particles->mClusters.mLiveSlots)
             {
                 system = &Effects::particles->mClusters[poolSlot];
                 count+=system->mEffectType==PARTICLE_BOSS_EXPLOSION;

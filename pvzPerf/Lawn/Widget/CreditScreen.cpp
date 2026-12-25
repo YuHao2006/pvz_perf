@@ -590,11 +590,8 @@ Reanimation* CreditScreen::PlayReanim(int aIndex)
 {
     Effects::RemoveParticle(mFogParticleID);
     StopPoolSparkles();
-    Reanimation* aCreditsReanim = Effects::ReanimationTryToGet(mCreditsReanimID);
-    if (aCreditsReanim)
-    {
-        Effects::RemoveReanimation(mCreditsReanimID);
-    }
+    Effects::ReleaseOwnedReanimation(mCreditsReanimID);
+    Reanimation* aCreditsReanim = nullptr;
 
     if (aIndex == 1)
     {
@@ -1016,7 +1013,7 @@ void CreditScreen::Draw(Graphics* destination)
     aCreditsReanim->DrawRanges(g, layers.foreground);
 
     TodParticleCluster* aParticle = nullptr;
-    for (const auto poolSlot : Effects::particles->mClusterSlots)
+    for (const auto poolSlot : Effects::particles->mClusters.mLiveSlots)
     {
         aParticle = &Effects::particles->mClusters[poolSlot];
         if (!aParticle->mIsAttachment)
@@ -1045,7 +1042,7 @@ Reanimation* CreditScreen::FindSubReanim(Reanimation* theReanim, ReanimationType
 
     for (int i = 0; i < theReanim->Definition()->mTracks.count; i++)
     {
-        Reanimation* aReanimation = FindReanimAttachment(theReanim->Tracks()[i].mAttachmentID);
+        Reanimation* aReanimation = FindReanimAttachment(theReanim->Tracks()[i].mAttachments.reanim);
         if (aReanimation != nullptr)
         {
             Reanimation* aSubReanim = FindSubReanim(aReanimation, theReanimType);
@@ -1083,7 +1080,7 @@ void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
             }
         }
 
-        Reanimation* aBlinkReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUNFLOWER, Effects::animations->mVisualTimeNs);
+        Reanimation* aBlinkReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUNFLOWER, Effects::animations->mVisualTimeNs);
         aBlinkReanim->SetFramesForLayer(ReanimActions::SunFlower::anim_blink);
         aBlinkReanim->ApplyRate(15.0f);
         aBlinkReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_FULL_LAST_FRAME);
@@ -1560,7 +1557,7 @@ void CreditScreen::TurnOffTongues(Reanimation* theReanim, bool showTongue)
     const auto& tracks = theReanim->Definition()->mTracks;
     for (int i = 0; i < tracks.count; ++i)
     {
-        if (auto* child = FindReanimAttachment(theReanim->Tracks()[i].mAttachmentID))
+        if (auto* child = FindReanimAttachment(theReanim->Tracks()[i].mAttachments.reanim))
             TurnOffTongues(child, tracks.tracks[i].mDrawTag == 1);
     }
 }
@@ -1572,6 +1569,7 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
     mReplayButton->SetVisible(false);
     mCreditsEndStartNs = 0;
     mFogParticleID = mPoolSparklyParticleID = PARTICLECLUSTERID_NULL;
+    mCreditsReanimID = REANIMATIONID_NULL;
     Effects::FreeAll();
 
     Reanimation* aReanim;

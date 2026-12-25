@@ -123,7 +123,7 @@ PlantDemo::PlantDemo(SeedType seed, std::int64_t now) : mSeedType(seed)
 
 PlantDemo::~PlantDemo()
 {
-    Effects::animations->ReleaseOwned(mBodyReanimID);
+    Effects::animations->Release(mBodyReanimID);
 }
 
 void PlantDemo::UpdateBlink(Reanimation& body, std::int64_t now)
@@ -307,7 +307,7 @@ ZombieDemo::ZombieDemo(ZombieType type, std::int64_t now) : mZombieType(type)
 
 ZombieDemo::~ZombieDemo()
 {
-    Effects::animations->ReleaseOwned(mBodyReanimID);
+    Effects::animations->Release(mBodyReanimID);
 }
 
 void ZombieDemo::Update(std::int64_t now)

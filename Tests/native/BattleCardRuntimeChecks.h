@@ -98,11 +98,11 @@ inline void CheckBattleCards() {
                 b.AddPlant(2, 0, SEED_MELONPULT, SEED_NONE);
                 const auto collectSun = [&](PickupType type) {
                     auto* pickup = b.AddPickup(350, 200, type, PICKUP_MOTION_FROM_SKY);
-                    pickup->Collect(&b);
+                    pickup->Collect(&b, BoardState::pickups.IndexOf(pickup));
                     return pickup;
                 };
                 auto* large = collectSun(PICKUP_LARGESUN);
-                large->Collect(&b);
+                large->Collect(&b, BoardState::pickups.IndexOf(large));
                 require(b.mSunMoney == 9990 && b.AvailableSun() == 10040,
                         "Pending sun was capped, displayed early or counted twice");
                 require(b.TakeSunMoney(10040) && b.mSunMoney == -50 && !b.CanTakeSunMoney(1),
@@ -142,20 +142,31 @@ inline void CheckBattleCards() {
                         if (!holder.IsAllocated(poolSlot))
                             continue;
                         animation = &holder[poolSlot];
-                        owners.emplace_back(holder.IDOf(animation),
+                        owners.emplace_back(poolSlot,
                             holder.IsIndependent(*animation));
                     }
                     return owners;
                 };
                 const auto sunId = Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN,
                     Effects::animations->mVisualTimeNs);
-                const auto charredId = Effects::NewReanimation(0, 0,
+                // A paused parent may still hold the deleted child's ID when
+                // the slot is reused and a save is requested in the same tick.
+                auto& animations = *Effects::animations;
+                auto* sunAnimation = animations.Find(sunId);
+                auto* child = Effects::NewAttachedReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(),
+                    REANIM_SUN, animations.mVisualTimeNs);
+                const auto removed = animations.IDOf(child);
+                require(sunAnimation && child && sunAnimation->AttachReanimToTrackIndex(0, child, 0, 0),
+                        "Cannot attach save/reuse probe");
+                Effects::RemoveReanimation(removed);
+                const auto charredId = animations.TryAllocAttached(0, 0,
                     BoardDrawPlacement::BeforeBackdrop(), REANIM_ZOMBIE_CHARRED_GARGANTUAR, Effects::animations->mVisualTimeNs);
                 // The board keeps a control ID, while the scene advances the flame.
                 const auto flameId = Effects::NewReanimation(0, 0,
                     BoardDrawPlacement::BeforeBackdrop(), REANIM_JALAPENO_FIRE,
                     Effects::animations->mVisualTimeNs);
-                auto& animations = *Effects::animations;
+                require(removed != charredId && ReanimationHolder::SlotOf(removed) == ReanimationHolder::SlotOf(charredId),
+                        "Save probe did not reuse the retired animation slot");
                 require(animations.InsertIndependent(sunId) && animations.InsertIndependent(charredId) &&
                         animations.InsertIndependent(flameId), "Cannot insert independent save probes");
                 b.mFwooshID[0][0] = flameId;
@@ -164,13 +175,21 @@ inline void CheckBattleCards() {
                 b.ClearPickups();
                 require(LawnLoadGame(&b, save) && b.mSunMoney == -150 && b.AvailableSun() == 0,
                         "Loaded sun credit did not match the pending pickups");
-                const auto* charred = Effects::ReanimationTryToGet(charredId);
+                require(!animations.Find(charredId), "Load retained an old attachment generation");
+                const auto* charred = animations.Find(animations.PackedID(ReanimationHolder::SlotOf(charredId)));
                 require(charred && charred->mStartTimeNs + charred->mFrameAgeNs == Effects::animations->mVisualTimeNs,
                         "Loaded charred gargantuar lost its visual timestamp");
                 auto* flame = Effects::ReanimationTryToGet(b.mFwooshID[0][0]);
-                require(b.mFwooshID[0][0] == flameId && flame && Effects::animations->IsIndependent(*flame),
+                require(b.mFwooshID[0][0] == flameId && flameId < animations.Capacity &&
+                        flame && flame->mReanimationType == REANIM_JALAPENO_FIRE && animations.IsIndependent(*flame),
                         "Restoring a board control ID changed the flame's update owner");
                 require(animationOwners() == beforeLoad, "Load changed animation ownership");
+                auto& restoredSun = animations[sunId];
+                require(!FindReanimAttachment(restoredSun.Tracks()[0].mAttachments.reanim),
+                        "Load rebound a stale attachment to the replacement");
+                const auto restoredCharred = animations.IDOf(charred);
+                animations.Release(animations.IDOf(&restoredSun));
+                require(animations.Find(restoredCharred) == charred, "Parent cleanup destroyed an unrelated animation");
                 std::filesystem::remove(save);
                 Pickup* pending = nullptr;
                 for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)

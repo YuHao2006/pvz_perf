@@ -148,7 +148,14 @@ public:
     bool                            mInPool;                                    //+0xBD
     bool                            mOnHighGround;                              //+0xBE
     ZombieHeight                    mZombieHeight;                              //+0x64
-    ReanimationID                   mBodyReanimID = REANIMATIONID_NULL;                              //+0x118
+    // Pooled actors store their owner index. Standalone actors can borrow a
+    // complete generation-tagged animation handle in this same word.
+    unsigned mActorSlot = UINT32_MAX;
+    void BindPoolSlot(unsigned slot) noexcept { mActorSlot = slot; }
+    void BindStandaloneBody(ReanimationID id);
+    ReanimationID BodyReanimID() const;
+    Reanimation* BodyReanim() const;
+    void ReleaseBody();
     Rect                            mZombieRect;                                //+0x8C
     Rect                            mZombieAttackRect;                          //+0x9C
 
@@ -190,7 +197,7 @@ public:
     std::int64_t                             mShieldRecoilEndTimeNs;                       //+0x5C
 
     ReanimationID                   mMoweredReanimID = REANIMATIONID_NULL;                           //+0x150
-    AttachmentID                    mAttachmentID = ATTACHMENTID_NULL;                              //+0x110
+    AttachmentHeads                    mAttachments;                              //+0x110
     int                             mAnimFrames;                                //+0x44
     int                             mFrame;                                     //+0x48
     std::int64_t                             mSpritePhaseNs;                               //+0x38
@@ -302,7 +309,7 @@ public:
     void                            CheckIfPreyCaught(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            EatZombie(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Zombie* theZombie);
     void                            EatPlant(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* thePlant);
-    void                            Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t ownerDeltaNs);
+    bool                            Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t ownerDeltaNs);
     void                            DieNoLoot(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     /*inline*/ void                 DieWithLoot(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            Draw(std::int64_t ownerNowNs, Graphics* g);

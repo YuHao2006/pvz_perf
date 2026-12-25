@@ -6,20 +6,17 @@
 class TodParticleData;
 class TodParticleHolder;
 class ReanimationHolder;
-class AttachmentHolder;
 
 namespace Effects
 {
 // Borrowed by the active scene. Detached holders never replace these bindings.
 extern TodParticleHolder* particles;
 extern ReanimationHolder* animations;
-extern AttachmentHolder* attachments;
 
-// The application and isolated fixtures own the lifetime of the three pools.
+// The application and isolated fixtures own the lifetime of the pools.
 // Publish all bindings together after preparation and clear them before disposal.
 class Session
 {
-    std::unique_ptr<AttachmentHolder> mAttachments;
     std::unique_ptr<ReanimationHolder> mAnimations;
     std::unique_ptr<TodParticleHolder> mParticles;
     std::unique_ptr<TodParticleData> mParticleData;

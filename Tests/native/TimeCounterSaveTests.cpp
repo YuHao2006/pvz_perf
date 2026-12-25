@@ -31,6 +31,10 @@
 // The standalone save projection fixture has no active visual clock.
 ReanimationHolder* Effects::animations = nullptr;
 namespace UI { Board* board = nullptr; }
+bool Board::HasConveyorBeltSeedBank() const
+{
+    throw std::logic_error("Standalone save fixture has no board");
+}
 namespace Sexy::App { std::int64_t applicationTimeNs = 0; }
 
 // The standalone target links the wire codec without the game widget.
@@ -41,7 +45,13 @@ ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> BoardState::giftPlants;
 using namespace SaveRecordMapping;
 
 // The standalone wire fixture has no application singleton.
-Plant::Plant() = default;
+// Standalone records have no live animation holder.
+bool Plant::IsSquished() const { return mActorSlot == UINT32_MAX - 1; }
+void Plant::SetSquished(bool squished) { if (squished) mActorSlot = UINT32_MAX - 1; }
+void Plant::BindStandaloneBody(ReanimationID id) { mActorSlot = id; }
+void Zombie::BindStandaloneBody(ReanimationID id) { mActorSlot = id; }
+ReanimationID Plant::BodyReanimID() const { return static_cast<ReanimationID>(mActorSlot); }
+ReanimationID Zombie::BodyReanimID() const { return static_cast<ReanimationID>(mActorSlot); }
 Zombie::~Zombie() { ClearTypeState(); }
 // Drawing is outside the standalone timer fixture.
 int Zombie::LegacyPlacementOrder() const { return 0; }
@@ -226,12 +236,19 @@ void CheckLiveSave()
 {
     // These two particle record types have ordinary aggregate lifetimes, so
     // their actual save functions can run without constructing game/UI objects.
-    T source{};
+    using Record = std::conditional_t<std::is_same_v<T, TodParticle>, ParticleSlot, T>;
+    const auto payload = [](Record& record) -> T& {
+        if constexpr (std::is_same_v<T, TodParticle>) return std::get<TodParticle>(record);
+        else return record;
+    };
+    Record sourceRecord{};
+    auto& source = payload(sourceRecord);
     if constexpr (std::is_same_v<T, TodParticle>)
     {
         source.mAnimationBirthTimeNs = 0 - (123'456'789'012);
         source.mAnimationSampleIntegral = 987'654'321;
         source.mRandomSeed = 0x71234567U;
+        std::get<ParticleLinks>(sourceRecord) = {3, 4, 125, 7};
     }
     else if constexpr (std::is_same_v<T, TodParticleEmitter>)
     {
@@ -249,13 +266,21 @@ void CheckLiveSave()
         const auto offset = NativeTimeOffset<T>(field);
         std::memcpy(ObjectBytes(source) + offset, &ns, 8);
     }
-    const auto original = WriteSaveRecord(source);
-    Require(original.size() == PoolRecordBytes<T>, "Unexpected particle pool record width");
+    const auto original = WriteSaveRecord(sourceRecord);
+    Require(original.size() == PoolRecordBytes<Record>, "Unexpected particle pool record width");
     for (const unsigned fps : {60u, 100u, 144u, 240u, 250u, 1000u})
     {
         Configure(fps);
-        T restored{};
-        ReadSaveRecord(restored, original.data());
+        Record restoredRecord{};
+        auto& restored = payload(restoredRecord);
+        ReadSaveRecord(restoredRecord, original.data());
+        if constexpr (std::is_same_v<T, TodParticle>)
+        {
+            const auto& links = std::get<ParticleLinks>(restoredRecord);
+            Require(links.fadeSource == 125 && links.fadeTarget == NO_PARTICLE_SLOT &&
+                links.previous == NO_PARTICLE_SLOT && links.next == NO_PARTICLE_SLOT,
+                "Only the fade source belongs in a saved particle record");
+        }
         if constexpr (std::is_same_v<T, TodParticleEmitter>)
             Require(source.mInterpolationSeed == restored.mInterpolationSeed &&
                 source.mSpawnRemainder == restored.mSpawnRemainder &&
@@ -266,7 +291,7 @@ void CheckLiveSave()
             Require(source.mRandomSeed == restored.mRandomSeed &&
                 source.mAnimationBirthTimeNs == restored.mAnimationBirthTimeNs &&
                 source.mAnimationSampleIntegral == restored.mAnimationSampleIntegral, "Particle state changed");
-        Require(WriteSaveRecord(restored) == original,
+        Require(WriteSaveRecord(restoredRecord) == original,
             "Real native v2 save/load lost sub-tick nanoseconds across FPS");
         for (const auto& field : fields)
         {

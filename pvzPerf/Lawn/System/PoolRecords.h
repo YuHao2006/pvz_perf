@@ -17,7 +17,7 @@ namespace SaveRecordMapping
 // The first word is the type. For magnet plants and gifts the next word is the
 // raw pool slot. The remaining union bytes are zero-filled.
 template<class T> inline constexpr size_t PoolRecordBytes = 0;
-template<> inline constexpr size_t PoolRecordBytes<TodParticle> = 76;
+template<> inline constexpr size_t PoolRecordBytes<ParticleSlot> = 76;
 template<> inline constexpr size_t PoolRecordBytes<TodParticleEmitter> = 98;
 template<> inline constexpr size_t PoolRecordBytes<TodParticleCluster> = 19;
 template<> inline constexpr size_t PoolRecordBytes<Reanimation> = 187;
@@ -33,12 +33,21 @@ template<> inline constexpr size_t PoolRecordBytes<Zombie::ZomBossState> = 65;
 static_assert(std::endian::native == std::endian::little);
 static_assert(sizeof(MagnetItem) == 28 && std::is_trivially_copyable_v<MagnetItem>);
 
+inline unsigned SavedAttachmentHead(const AttachmentHeads& heads)
+{
+    if (heads.reanim != AttachReanimID::None) return static_cast<unsigned>(heads.reanim);
+    if (heads.particle != AttachParticleID::None)
+        return ReanimationHolder::AttachedCapacity + static_cast<unsigned>(heads.particle);
+    return UINT32_MAX;
+}
+
 template<bool Reading>
 class PoolFields
 {
     using Byte = std::conditional_t<Reading, const unsigned char, unsigned char>;
     Byte* cursor;
     Byte* end;
+    unsigned (*savedSlot)(unsigned);
 
     template<class T> void Field(T& value)
     {
@@ -54,20 +63,40 @@ class PoolFields
             if constexpr (std::is_floating_point_v<Value>)
                 if (!std::isfinite(value)) throw std::runtime_error("Invalid saved coordinate or rate");
         }
+        else if constexpr (std::is_same_v<Value, AttachmentHeads>)
+        {
+            const auto head = SavedAttachmentHead(value);
+            std::memcpy(cursor, &head, sizeof(head));
+        }
+        else if constexpr (std::is_same_v<std::remove_all_extents_t<Value>, ReanimationID>)
+        {
+            if constexpr (std::is_array_v<Value>)
+            {
+                for (auto id : value)
+                    Field(id);
+                return;
+            }
+            else
+            {
+                const unsigned slot = savedSlot ? savedSlot(value) : static_cast<unsigned>(value);
+                std::memcpy(cursor, &slot, sizeof(slot));
+            }
+        }
         else
             std::memcpy(cursor, &value, sizeof(value));
         cursor += sizeof(value);
     }
 
 public:
-    PoolFields(Byte* bytes, size_t length) : cursor(bytes), end(bytes + length) {}
+    PoolFields(Byte* bytes, size_t length, unsigned (*slot)(unsigned) = nullptr)
+        : cursor(bytes), end(bytes + length), savedSlot(slot) {}
 
     template<class... T> void operator()(T&&... fields) { (Field(fields), ...); }
 
     PoolFields Payload(size_t size)
     {
         if (size_t(end - cursor) < size) throw std::logic_error("Pool payload overflow");
-        PoolFields fields(cursor, size);
+        PoolFields fields(cursor, size, savedSlot);
         if constexpr (!Reading) std::memset(cursor, 0, size);
         cursor += size;
         return fields;
@@ -83,7 +112,8 @@ public:
 
 template<bool Reading, class T>
 void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nullptr,
-    Plant::MagnetPool* detachedMagnets = nullptr, std::int64_t sampleTime = 0)
+    Plant::MagnetPool* detachedMagnets = nullptr, std::int64_t sampleTime = 0,
+    ReanimationID* restoredBody = nullptr)
 {
     using Type = std::remove_const_t<T>;
     // These clocks may belong to a visual timeline that restarts on load.
@@ -110,25 +140,33 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             value.mTargetCol, value.mBossMode, value.driver, value.mBossFireBallReanimID,
             value.mFireballRow, value.mIsFireBall);
     }
-    else if constexpr (std::is_same_v<Type, TodParticle>)
+    else if constexpr (std::is_same_v<Type, ParticleSlot>)
     {
+        auto& [particle, links] = value;
         std::int64_t birth = 0, animationBirth = 0;
+        std::uint32_t source = UINT32_MAX;
         if constexpr (!Reading)
         {
-            birth = ReanimClock::Subtract(value.mBirthTimeNs, sampleTime);
-            animationBirth = ReanimClock::Subtract(value.mAnimationBirthTimeNs, sampleTime);
+            birth = ReanimClock::Subtract(particle.mBirthTimeNs, sampleTime);
+            animationBirth = ReanimClock::Subtract(particle.mAnimationBirthTimeNs, sampleTime);
+            if (links.fadeSource != NO_PARTICLE_SLOT)
+                source = links.fadeSource;
         }
-        fields(value.mParticleDurationNs, birth, animationBirth, value.mAnimationSampleIntegral,
-            value.mRandomSeed, value.mVelocity.x, value.mVelocity.y, value.mPosition.x, value.mPosition.y,
-            value.mImageFrame, value.mSpinPosition, value.mSpinVelocity, value.mCrossFadeParticleID,
-            value.mCrossFadeDurationNs);
+        fields(particle.mParticleDurationNs, birth, animationBirth, particle.mAnimationSampleIntegral,
+            particle.mRandomSeed, particle.mVelocity.x, particle.mVelocity.y, particle.mPosition.x, particle.mPosition.y,
+            particle.mImageFrame, particle.mSpinPosition, particle.mSpinVelocity, source, particle.mCrossFadeDurationNs);
         if constexpr (Reading)
         {
-            if (animationBirth > 0 || value.mAnimationSampleIntegral < 0 ||
-                value.mAnimationSampleIntegral >= ParticleClock::Cycle)
+            if (animationBirth > 0 || particle.mAnimationSampleIntegral < 0 ||
+                particle.mAnimationSampleIntegral >= ParticleClock::Cycle)
                 throw std::runtime_error("Invalid particle animation clock");
-            value.mBirthTimeNs = birth;
-            value.mAnimationBirthTimeNs = animationBirth;
+            if (source != UINT32_MAX && source >= PARTICLE_POOL_CAPACITY)
+                throw std::runtime_error("Invalid particle fade source");
+            particle.mBirthTimeNs = birth;
+            particle.mAnimationBirthTimeNs = animationBirth;
+            links = {};
+            if (source != UINT32_MAX)
+                links.fadeSource = static_cast<std::uint16_t>(source);
         }
     }
     else if constexpr (std::is_same_v<Type, TodParticleEmitter>)
@@ -291,16 +329,26 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             }
             if (value.IsBowlingNut() && value.mBowling.arrivalTimeNs < 0)
                 throw std::runtime_error("Invalid saved bowling arrival");
+            ReanimationID body = REANIMATIONID_NULL;
+            if constexpr (!Reading) body = value.BodyReanimID();
+            bool squished = false;
+            if constexpr (!Reading) squished = value.IsSquished();
             fields(value.mPlantCol, value.mState, value.mPlantHealth, value.mPlantMaxHealth,
                 value.mOnBungeeState, value.mImitaterType, value.mPottedPlantIndex,
-                value.mShakeOffsetX, value.mShakeOffsetY, value.mSquished,
+                value.mShakeOffsetX, value.mShakeOffsetY, squished,
                 value.mIsAsleep, value.mIsOnBoard, value.mHighlighted, value.mLaunchClockActive,
                 value.mStateCountdown.mEndNs, value.mDisappearEndTimeNs, value.mSpecialEndTimeNs,
                 value.mShootingEndTimeNs, value.mNextLaunchTimeNs, value.mLaunchWindowStartNs,
                 value.mLaunchPeriodNs, value.mNextBlinkTimeNs, value.mRecentlyEatenEndTimeNs,
                 value.mEatenFlashEndTimeNs, value.mBeghouledFlashEndTimeNs, value.mWakeUpEndTimeNs,
-                value.mZenProductionCountdown.mEndNs, value.mBodyReanimID, value.mBlinkReanimID,
+                value.mZenProductionCountdown.mEndNs, body, value.mBlinkReanimID,
                 value.mSleepingReanimID, value.mParticleID);
+            if constexpr (Reading)
+            {
+                if (restoredBody) *restoredBody = body;
+                else if (value.mActorSlot >= PLANT_POOL_CAPACITY) value.BindStandaloneBody(body);
+                value.SetSquished(squished);
+            }
         }
         else if constexpr (std::is_same_v<Type, Pickup>)
         {
@@ -354,7 +402,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             float translationX = 0, translationY = 0;
             int row = -1;
             fields(value.mX, value.mY, value.mVelX, value.mVelY, value.mScale, value.mGroundY,
-                motion, value.mAttachmentID, value.mCollectionDistance, value.mDrawPhase,
+                motion, value.mAttachments, value.mCollectionDistance, value.mDrawPhase,
                 collecting, needsArrow, hasArrow, landed,
                 translationX, translationY, width, height, visible, row);
             if constexpr (Reading)
@@ -375,7 +423,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
         {
             fields(value.mCreationTimeNs, value.mPosX, value.mPosY, value.mPosZ, value.mVelX,
                 value.mVelY, value.mVelZ, value.mAccZ, value.mShadowY, value.mRotation, value.mRotationSpeed,
-                value.mMotionType, value.mProjectileType, value.mDamageRangeFlags, value.mAttachmentID,
+                value.mMotionType, value.mProjectileType, value.mDamageRangeFlags, value.mAttachments,
                 value.mLastPortalX, value.mFirstTorchSlot, value.mOnHighGround);
             auto payload = fields.Payload(8);
             if (value.mProjectileType == PROJECTILE_COBBIG)
@@ -415,6 +463,8 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             else if (type == ZOMBIE_SQUASH_HEAD) payload(value.mLaunchedSquashID);
             else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT) payload(value.mFlatTires);
             else if (type == ZOMBIE_DANCER || type == ZOMBIE_BOBSLED) payload(value.mFollowerZombieID);
+            ReanimationID body = REANIMATIONID_NULL;
+            if constexpr (!Reading) body = value.BodyReanimID();
             fields(value.mZombiePhase, value.mZombieRect, value.mZombieAttackRect,
                 value.mMindControlled, value.mIsEating, value.mHasHead, value.mHasArm, value.mHasObject,
                 value.mInPool, value.mOnHighGround, value.mBlowingAway, value.mYuckyFace,
@@ -423,13 +473,18 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 value.mOriginalAnimRate, value.mBodyHealth, value.mBodyMaxHealth, value.mHelmType,
                 value.mHelmHealth, value.mHelmMaxHealth, value.mShieldType, value.mShieldHealth,
                 value.mShieldMaxHealth, value.mFlyingHealth, value.mUseLadderCol, value.mLastPortalX,
-                value.mRelatedZombieID, value.mBodyReanimID, value.mMoweredReanimID, value.mAttachmentID,
+                value.mRelatedZombieID, body, value.mMoweredReanimID, value.mAttachments,
                 value.mAnimFrames, value.mFrame, value.mPhaseCounter.mEndNs, value.mSpritePhaseNs,
                 value.mGroanCounter.mEndNs, value.mSummonCounter.mEndNs, value.mSpriteFramePeriodNs,
                 value.mBirthTimeNs, value.mFadeEndTimeNs, value.mChilledEndTimeNs, value.mButteredEndTimeNs,
                 value.mIceTrapEndTimeNs, value.mYuckyFaceStartTimeNs, value.mShotFlashEndTimeNs,
                 value.mShieldFlashEndTimeNs, value.mShieldRecoilEndTimeNs,
                 value.mRootOriginX, value.mRootBindingGeneration, value.mRootScale);
+            if constexpr (Reading)
+            {
+                if (restoredBody) *restoredBody = body;
+                else if (value.mActorSlot >= ZOMBIE_POOL_CAPACITY) value.BindStandaloneBody(body);
+            }
             if constexpr (Reading)
             {
                 if (type == ZOMBIE_SQUASH_HEAD && value.mHasHead && value.mLaunchedSquashID != REANIMATIONID_NULL)
@@ -514,8 +569,16 @@ inline void WriteMagnetBlock(const MagnetPool& pool, const MagnetHeads& heads, s
 struct SavedOwners
 {
     std::bitset<PARTICLE_POOL_CAPACITY> particles;
+    struct ParticleFade
+    {
+        std::uint16_t source = NO_PARTICLE_SLOT;
+        std::uint16_t cluster = NO_PARTICLE_SLOT;
+    };
+    std::vector<ParticleFade> particleFades;
     std::bitset<PARTICLE_CLUSTER_CAPACITY> boardClusters;
-    std::bitset<PARTICLE_CLUSTER_CAPACITY> attachedClusters;
+    // Earlier DAT64 6.9 builds used a separate upper range for attached clusters.
+    static constexpr unsigned ClusterIdLimit = 2 * PARTICLE_CLUSTER_CAPACITY;
+    std::bitset<ClusterIdLimit> attachedClusters;
 
     bool RegisterBoardCluster(unsigned slot)
     {

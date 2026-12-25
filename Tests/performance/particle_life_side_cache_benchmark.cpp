@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <array>
+#include <memory>
 namespace {
 constexpr std::int64_t SampleTimeNs = 370'000'003;
 float CrossFadeLerp(float theFrom, float theTo, bool theFromIsSet, bool theToIsSet, float theFraction)
@@ -82,7 +83,6 @@ static bool UncachedRender(TodParticle* theParticle, ParticleRenderParams* thePa
 		FloatTrackIsSet(aDef->mEmitterBoxY);
 
 	const auto& aHolder = *aEmitter->mParticleCluster->mParticleHolder;
-	const auto& aData = *aHolder.mData;
 	const float aSystemTime = (aEmitter->mSystemDurationNs > 0 ? static_cast<float>(double(ParticleLifeAgeAt(SampleTimeNs,aEmitter->mBirthTimeNs,aEmitter->mSystemDurationNs))/double(aEmitter->mSystemDurationNs)) : 0.0f);
 	const float aParticleTime = (theParticle->mParticleDurationNs > 0 ? static_cast<float>(double(ParticleLifeAgeAt(SampleTimeNs,theParticle->mBirthTimeNs,theParticle->mParticleDurationNs))/double(theParticle->mParticleDurationNs)) : 0.0f);
 	const auto systemEvaluate = [aEmitter, aSystemTime](const FloatParameterTrack& track,
@@ -117,8 +117,8 @@ static bool UncachedRender(TodParticle* theParticle, ParticleRenderParams* thePa
 	theParams->mSpinPosition = theParticle->mSpinPosition;
 
 	// 交叉混合：把源粒子的渲染参数按比例混入（源→本粒子方向）
-	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->FindParticle(
-		(unsigned int)theParticle->mCrossFadeParticleID);
+	const auto& links = std::get<ParticleLinks>(aHolder.mParticles[aHolder.mParticles.IndexOf(theParticle)]);
+	TodParticle* aCrossFadeParticle = aHolder.FindParticle(links.fadeSource);
 	if (theDepth < 32 && aCrossFadeParticle != nullptr &&
 		aCrossFadeParticle->mCrossFadeDurationNs > 0)
 	{
@@ -175,7 +175,9 @@ int main() {
         if(!SetProcessAffinityMask(GetCurrentProcess(),0x4000))throw std::runtime_error("LP14 affinity failed");
         Lawn::Initialize();
         struct ReleaseSession { ~ReleaseSession() { Lawn::Release(); } } releaseSession;  App::readFromRegistry=false;
-        TodParticleData data;data.Initialize();TodParticleHolder holder(&data);
+        auto data = std::make_unique<TodParticleData>();
+        data->Initialize();
+        TodParticleHolder holder(data.get());
 
         TodEmitterDefinition emitterDefinition{};
         FloatParameterTrackNode nodes[]{{0,1,1,1,1},{1,.25f,.25f,1,1}};
@@ -186,15 +188,16 @@ int main() {
         definition.mEmitterDefs = &emitterDefinition;
         definition.mEmitterDefCount = 1;
         definition.mVariantCount = 1;
-        auto* system = holder.AllocParticleClusterFromDef(0, 0, BoardDrawPlacement::BeforeBackdrop(),
+        const auto id = holder.AllocParticleClusterFromDef(0, 0, BoardDrawPlacement::BeforeBackdrop(),
             &definition, PARTICLE_NONE, 0, 0, ParticleOwner::Object);
+        auto* system = holder.FindCluster(id);
         if (!system) throw std::runtime_error("Cannot allocate the benchmark emitter");
         auto* emitter = system->EmitterRosterEmitterAt(0);
         emitter->mSystemDurationNs=1'000'000'000;emitter->mBirthTimeNs=0;
         emitter->mScaleOverride=1;emitter->mColorOverride=Color::White;
         RefreshParticleLifeFraction(*emitter,SampleTimeNs);
         for(unsigned i=0;i<Count;++i) {
-            auto* p=&holder.mParticles[holder.mParticles.Alloc()];particles[i]=p;p->mParticleEmitter=emitter;
+            auto* p=holder.FindParticle(holder.mParticles.Alloc());particles[i]=p;p->mParticleEmitter=emitter;
             p->mParticleDurationNs=900'000'000+i*10'003;p->mBirthTimeNs=-static_cast<long long>(i*3'017);
             p->mPosition={float(i%29),float(i%17)};p->mSpinPosition=float(i%11)*.01f;
             RefreshParticleLifeFraction(*p,SampleTimeNs);
@@ -226,7 +229,7 @@ int main() {
             }
         }
         for(auto* p:particles)holder.mParticles.Free(holder.mParticles.IndexOf(p));
-        holder.FreeParticleCluster(system);
+        holder.FreeParticleCluster(id);
         return 0;
     }catch(const std::exception& error){std::fprintf(stderr,"FAIL: %s\n",error.what());return 1;}
 }

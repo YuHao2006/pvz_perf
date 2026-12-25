@@ -64,7 +64,7 @@ inline void CheckStepShooterEvents()
                 Sexy::ApplySimulationStep(delta);board.mLevelTimeNs+=delta;
                 const auto now=static_cast<std::int64_t>(board.mLevelTimeNs);
                 clocks.mVisualTimeNs=clocks.mBattleTimeNs=now;
-                for(const auto id:{plant->mBodyReanimID,plant->HeadID(0),plant->HeadID(1),plant->HeadID(2)})
+                for(const auto id:{plant->BodyReanimID(),plant->HeadID(0),plant->HeadID(1),plant->HeadID(2)})
                     if(auto* animation=Effects::ReanimationTryToGet(id))animation->PrepareTimeAt(now);
                 plant->UpdateAbilities(now,now,now,delta);
                 int actual=0,expected=0;Projectile* projectile=nullptr;

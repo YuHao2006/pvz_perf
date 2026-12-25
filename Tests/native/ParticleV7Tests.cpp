@@ -136,6 +136,12 @@ void StepSystem(TodParticleCluster* system, std::uint64_t delta, std::int64_t no
     OwnerTime(system) = now;
 }
 
+const ParticleLinks& Links(const TodParticle* particle)
+{
+    auto& pool = particle->mParticleEmitter->mParticleCluster->mParticleHolder->mParticles;
+    return std::get<ParticleLinks>(pool[pool.IndexOf(particle)]);
+}
+
 struct Scene
 {
     FloatParameterTrackNode values[12]{
@@ -225,6 +231,8 @@ std::vector<std::uint64_t> Snapshot(const Scene& scene)
     auto integer = [&](auto n) { result.push_back(static_cast<std::uint64_t>(n)); };
     auto number = [&](float n) { integer(std::bit_cast<std::uint32_t>(n)); };
     auto vector = [&](const SexyVector2& n) { number(n.x); number(n.y); };
+    const auto& emitters = scene.holder.mEmitters;
+    const auto& particles = scene.holder.mParticles;
     integer(scene.system->mRandomState);
     integer(!scene.holder.FindCluster(scene.system->ID()));
     integer(scene.system->EmitterRosterCount());
@@ -234,7 +242,9 @@ std::vector<std::uint64_t> Snapshot(const Scene& scene)
         integer(ParticleLifeAgeAt(OwnerTime(emitter.mParticleCluster), emitter.mBirthTimeNs, emitter.mSystemDurationNs));
         integer(emitter.mSystemDurationNs);
         const auto emitterAge = ParticleLifeAgeAt(OwnerTime(scene.system), emitter.mBirthTimeNs, emitter.mSystemDurationNs);
-        Require(emitter.mParticleCluster->mParticleHolder->mData->mEmitterLifeFractions[emitter.mParticleCluster->mParticleHolder->mEmitters.IndexOf(&emitter)] == (emitterAge < 0 ? -1.0 : double(emitterAge)/std::max<std::int64_t>(1,emitter.mSystemDurationNs)), "stale emitter life cache");
+        Require(emitters.mLifeFractions[emitters.IndexOf(&emitter)] ==
+            (emitterAge < 0 ? -1.0 : double(emitterAge) / std::max<std::int64_t>(1, emitter.mSystemDurationNs)),
+            "stale emitter life cache");
         integer(std::bit_cast<std::uint64_t>(emitter.mSystemPositionOriginX));
         integer(std::bit_cast<std::uint64_t>(emitter.mSystemPositionOriginY));
         integer(emitter.mSystemPositionBound);
@@ -248,7 +258,9 @@ std::vector<std::uint64_t> Snapshot(const Scene& scene)
             const auto& particle = *emitter.ParticleRosterParticleAt(p);
             integer(particle.mParticleDurationNs);
             const auto particleAge = ParticleLifeAgeAt(OwnerTime(scene.system), particle.mBirthTimeNs, particle.mParticleDurationNs);
-            Require(particle.mParticleEmitter->mParticleCluster->mParticleHolder->mData->mParticleLifeFractions[particle.mParticleEmitter->mParticleCluster->mParticleHolder->mParticles.IndexOf(&particle)] == (particleAge < 0 ? -1.0 : double(particleAge)/std::max<std::int64_t>(1,particle.mParticleDurationNs)), "stale particle life cache");
+            Require(particles.mLifeFractions[particles.IndexOf(&particle)] ==
+                (particleAge < 0 ? -1.0 : double(particleAge) / std::max<std::int64_t>(1, particle.mParticleDurationNs)),
+                "stale particle life cache");
             integer(ParticleLifeAgeAt(OwnerTime(particle.mParticleEmitter->mParticleCluster), particle.mBirthTimeNs, particle.mParticleDurationNs));
             integer(ReanimClock::Subtract(OwnerTime(particle.mParticleEmitter->mParticleCluster), particle.mAnimationBirthTimeNs));
             integer(particle.mAnimationSampleIntegral);
@@ -497,7 +509,7 @@ void TestLifetimesAndTracks()
     Field(random, FIELD_MAX_VELOCITY, 0.125f, 0.125f);
     auto* r = random.Spawn();
     const double life = double(OwnerTime(random.system) - r->mBirthTimeNs) / r->mParticleDurationNs;
-    Require(random.data.mParticleLifeFractions[random.holder.mParticles.IndexOf(r)] == life,
+    Require(random.data.mParticles.mLifeFractions[random.holder.mParticles.IndexOf(r)] == life,
         "random initial age missing from the birth sample");
     Near(r->mVelocity.x, 0.125f, "birth velocity limit was skipped");
     Near(r->mSpinPosition, float((3 + 10 * life) * 0.017453292), "birth spin ignored random initial age");
@@ -609,7 +621,7 @@ void TestEmission()
             const auto birth = (i * 1'000'000'000LL + 149) / 150;
             auto* p = emitter->ParticleRosterParticleAt(i - 1);
             Require(p->mBirthTimeNs == birth && p->mAnimationBirthTimeNs == birth &&
-                timed.data.mParticleLifeFractions[timed.holder.mParticles.IndexOf(p)] ==
+                timed.data.mParticles.mLifeFractions[timed.holder.mParticles.IndexOf(p)] ==
                     double(100'000'000 - birth) / p->mParticleDurationNs,
                 "rate birth or first lifetime sample depends on step partition");
         }
@@ -635,7 +647,7 @@ void TestEmission()
         StepSystem(trail.system, 50'000'000, i * 50'000'000LL);
         auto* e = trail.Emitter();
         Require(e->ParticleRosterCount() == std::min(i, 4) &&
-            e->mParticleFirst == (i - 1) % 4 && trail.holder.mParticles[e->mParticleFirst].mBirthTimeNs == i * 50'000'000LL,
+            e->mParticleFirst == (i - 1) % 4 && std::get<TodParticle>(trail.holder.mParticles[e->mParticleFirst]).mBirthTimeNs == i * 50'000'000LL,
             "fixed lifetime trail failed to reuse the expired slot");
     }
 }
@@ -725,7 +737,7 @@ void TestCrossfade()
     for (int i = 0; i < 4; ++i)
     {
         auto* p = targetEmitter->ParticleRosterParticleAt(i);
-        Require((p->mCrossFadeParticleID != PARTICLEID_NULL) == (i >= 2) &&
+        Require((Links(p).fadeSource != NO_PARTICLE_SLOT) == (i >= 2) &&
             ParticleLifeAgeAt(OwnerTime(existing.system), p->mBirthTimeNs, p->mParticleDurationNs) ==
                 (i == 0 ? 10'000'000 : 0), "fade or continuous birth advanced twice");
     }
@@ -816,18 +828,20 @@ void TestSystemPositionDeltas()
 void TestLifeFractionRefresh()
 {
     Scene scene;
+    const auto& emitters = scene.holder.mEmitters;
+    const auto& particles = scene.holder.mParticles;
     auto& particle = *scene.Spawn();
     particle.mBirthTimeNs=1'000; particle.mParticleDurationNs=3'000;
     RefreshParticleLifeFraction(particle,2'000);
-    Require(particle.mParticleEmitter->mParticleCluster->mParticleHolder->mData->mParticleLifeFractions[particle.mParticleEmitter->mParticleCluster->mParticleHolder->mParticles.IndexOf(&particle)] == 1.0/3.0, "particle cache lost double precision");
+    Require(particles.mLifeFractions[particles.IndexOf(&particle)] == 1.0/3.0, "particle cache lost double precision");
     RefreshParticleLifeFraction(particle,10'000);
-    Require(particle.mParticleEmitter->mParticleCluster->mParticleHolder->mData->mParticleLifeFractions[particle.mParticleEmitter->mParticleCluster->mParticleHolder->mParticles.IndexOf(&particle)] == 1.0, "particle cache failed endpoint clamp");
+    Require(particles.mLifeFractions[particles.IndexOf(&particle)] == 1.0, "particle cache failed endpoint clamp");
     RefreshParticleLifeFraction(particle,999);
-    Require(particle.mParticleEmitter->mParticleCluster->mParticleHolder->mData->mParticleLifeFractions[particle.mParticleEmitter->mParticleCluster->mParticleHolder->mParticles.IndexOf(&particle)] == -1.0, "particle cache failed prebirth sentinel");
+    Require(particles.mLifeFractions[particles.IndexOf(&particle)] == -1.0, "particle cache failed prebirth sentinel");
     auto& emitter = *scene.Emitter();
     emitter.mBirthTimeNs=particle.mBirthTimeNs; emitter.mSystemDurationNs=3'000;
     RefreshParticleLifeFraction(emitter,2'000);
-    Require(emitter.mParticleCluster->mParticleHolder->mData->mEmitterLifeFractions[emitter.mParticleCluster->mParticleHolder->mEmitters.IndexOf(&emitter)] == 1.0/3.0, "emitter cache lost double precision");
+    Require(emitters.mLifeFractions[emitters.IndexOf(&emitter)] == 1.0/3.0, "emitter cache lost double precision");
 }
 
 void TestBoardDrawSlots()
@@ -851,13 +865,15 @@ void TestBoardDrawSlots()
         scene.system = holder.FindCluster(holder.AllocParticleClusterFromDef(100, 200,
             BoardDrawPlacement::LawnRow(4, BoardDrawPlacement::kProjectile),
             &scene.definition, PARTICLE_WALLNUT_EAT_SMALL, 0, 0, owner));
-        Require(scene.system && scene.system->mSlot == slot, "Crumb did not reuse its slot");
+        Require(scene.system && scene.system->mSlot == slot, "Owners did not reuse the same cluster slot");
     };
     createCrumb(ParticleOwner::Object);
     Require(holder.BoardDrawSlots().empty() && holder.NutCrumbDrawSlots(4).empty(),
         "attached crumb still draws through Board");
     scene.system->ReturnToScene();
-    Require(holder.NutCrumbDrawSlots(4).size() == 1, "detached crumb was not returned to its row");
+    Require(holder.NutCrumbDrawSlots(4).size() == 1 &&
+        holder.NutCrumbDrawSlots(4).front() == slot,
+        "Detached crumb changed slot when returned to its row");
     createCrumb(ParticleOwner::Cutscene);
     holder.RebuildBoardDrawSlots();
     Require(holder.BoardDrawSlots().size() == 1 && holder.NutCrumbDrawSlots(4).empty(),
@@ -919,11 +935,16 @@ void TestParticleHoles()
     emitter->CollectParticleIDs(ids);
     Require(pool.Size() == 6 && scene.data.mLiveParticles == 6 && emitter->mParticleFirst == ids[5],
         "Births must prepend individual slots");
-    emitter->DeleteParticle(&pool[ids[2]]);
+    emitter->DeleteParticle(scene.holder.FindParticle(ids[2]));
     Require(!scene.holder.FindParticle(ids[2]) && scene.data.mLiveParticles == 5,
         "Released particle is still visible");
-    Require(scene.Spawn() == &pool[ids[2]], "Lowest hole not reused");
-    Require(emitter->mParticleFirst == ids[2], "Reused slot was not prepended");
+    Require(std::get<ParticleLinks>(pool[ids[3]]).next == ids[1] &&
+        std::get<ParticleLinks>(pool[ids[1]]).previous == ids[3], "Middle deletion broke the roster");
+    auto* reused = scene.Spawn();
+    Require(reused && pool.IndexOf(reused) == ids[2], "Lowest hole not reused");
+    Require(emitter->mParticleFirst == ids[2] && Links(reused).previous == NO_PARTICLE_SLOT &&
+        Links(reused).next == ids[5] && std::get<ParticleLinks>(pool[ids[5]]).previous == ids[2],
+        "Reused slot was not prepended");
     for (int i = 0; i < 5; ++i)
         Require(emitter->ParticleRosterIDAt(i) == ids[i < 2 ? i : i + 1], "Survivor changed order");
     const auto duration = emitter->ParticleRosterParticleAt(0)->mParticleDurationNs;
@@ -983,7 +1004,12 @@ void TestPendingParticleDeletion()
     source->CrossFadeEmitter(0, 0);
     Require(target->ParticleRosterCount() == 6, "crossfade lost particles");
     for (int i = 0; i < 6; ++i)
-        Require(target->ParticleRosterParticleAt(i)->mCrossFadeParticleID == ids[5 - i], "fade order changed");
+    {
+        auto* destination = target->ParticleRosterParticleAt(i);
+        auto* fading = scene.holder.FindParticle(ids[5 - i]);
+        Require(Links(destination).fadeSource == ids[5 - i] &&
+            Links(fading).fadeTarget == scene.holder.mParticles.IndexOf(destination), "fade order changed");
+    }
 
     target->ParticleRosterParticleAt(0)->mParticleDurationNs = 10'000'000;
     StepSystem(scene.system, 10'000'000, 10'000'000);
@@ -991,20 +1017,40 @@ void TestPendingParticleDeletion()
     Require(!scene.holder.FindParticle(ids[5]) && source->ParticleRosterCount() == 5, "pending tail survived expiry");
     for (int i = 0; i < 5; ++i)
     {
-        auto* survivor = &pool[ids[i]];
-        Require(scene.data.mParticleLifeFractions[pool.IndexOf(survivor)] ==
+        auto* survivor = scene.holder.FindParticle(ids[i]);
+        Require(pool.mLifeFractions[pool.IndexOf(survivor)] ==
             10'000'000.0 / survivor->mParticleDurationNs, "pending survivor skipped after tail deletion");
     }
 
-    auto* fading = &pool[ids[0]];
+    auto* fading = scene.holder.FindParticle(ids[0]);
     auto* destination = target->ParticleRosterParticleAt(4);
-    Require(destination->mCrossFadeParticleID == ids[0], "Missing fade pair");
+    Require(Links(destination).fadeSource == ids[0], "Missing fade pair");
     source->DeleteParticle(fading);
+    Require(Links(destination).fadeSource == NO_PARTICLE_SLOT, "Source deletion left a stale link");
     auto* replacement = source->SpawnParticle(0, 1, 10'000'000);
-    Require(replacement && pool.IndexOf(replacement) == ids[0] &&
-        destination->mCrossFadeParticleID == PARTICLEID_NULL, "Source slot was reused with a stale fade link");
+    Require(replacement && scene.holder.FindParticle(ids[0]) == replacement &&
+        Links(replacement).fadeTarget == NO_PARTICLE_SLOT, "Reused particle inherited an old fade");
+    const auto replacementID = pool.IndexOf(replacement);
+    auto* remaining = target->ParticleRosterParticleAt(3);
+    source->DeleteParticle(scene.holder.FindParticle(ids[1]));
+    Require(Links(remaining).fadeSource == NO_PARTICLE_SLOT && target->UpdateParticle(remaining, 1, 10'000'001),
+        "A removed fade source must unlink without killing its target");
     target->DeleteParticle(destination);
-    Require(scene.holder.FindParticle(ids[0]) == replacement, "Old fade target destroyed a reused particle");
+    Require(scene.holder.FindParticle(replacementID) == replacement, "Old fade target destroyed a reused particle");
+
+    // A second fade can lead back to the original emitter through a different particle.
+    auto* middle = target->ParticleRosterParticleAt(0);
+    const auto middleSlot = pool.IndexOf(middle);
+    const auto original = Links(middle).fadeSource;
+    const auto before = pool.Size();
+    scene.definitions[1].mCrossFadeDuration = {scene.values, 1};
+    Require(original != NO_PARTICLE_SLOT && target->CrossFadeParticle(middle, source, 10'000'001),
+        "Cannot extend the fade chain");
+    const auto last = Links(middle).fadeTarget;
+    source->DeleteParticle(scene.holder.FindParticle(last));
+    Require(!pool.IsAllocated(last) && !pool.IsAllocated(middleSlot) && !pool.IsAllocated(original) &&
+        pool.Size() == before - 2 && scene.holder.FindParticle(replacementID) == replacement,
+        "Cascade deleted the wrong particles");
 }
 
 void TestParticleCapacity()
@@ -1055,7 +1101,7 @@ void TestParticleCapacity()
     Require(!holder.FindParticle(expired) && last->ParticleRosterIDAt(31) == surviving,
             "Shrinking a roster changed particle identity");
     Require(last->SpawnParticle(0, 1, 0) && last->ParticleRosterIDAt(31) == surviving &&
-        last->mParticleFirst == expired, "Filling a lower hole moved a surviving particle");
+        last->mParticleFirst == expired && holder.FindParticle(expired), "Filling a lower hole moved a surviving particle");
     (void)cluster->Update(1, 1, 0);
     holder.FreeParticleCluster(cluster->ID());
     Require(!holder.mParticles.Size() &&
@@ -1071,10 +1117,10 @@ void TestEmitterSlotOrder()
     for (auto& def : defs)
         def = scene.emitter;
     scene.definition.mEmitterDefs = defs;
-    auto create = [&](int count) {
+    auto create = [&](int count, ParticleOwner owner = ParticleOwner::Scene) {
         scene.definition.mEmitterDefCount = count;
         return scene.holder.FindCluster(scene.holder.AllocParticleClusterFromDef(100, 200, BoardDrawPlacement::BeforeBackdrop(),
-            &scene.definition, ParticleEffect::PARTICLE_NONE, 0));
+            &scene.definition, ParticleEffect::PARTICLE_NONE, 0, 0, owner));
     };
     for (unsigned count = 1; count <= MAX_EMITTERS_PER_CLUSTER; ++count)
     {
@@ -1090,8 +1136,13 @@ void TestEmitterSlotOrder()
     }
 
     for (unsigned i = 0; i < PARTICLE_CLUSTER_CAPACITY; ++i)
-        Require(create(1), "Cluster capacity lost");
-    Require(!create(1) && pool.Size() == PARTICLE_CLUSTER_CAPACITY, "Cluster overflow");
+        Require(create(1, i % 2 ? ParticleOwner::Object : ParticleOwner::Scene), "Cluster capacity lost");
+    Require(!create(1) && !create(1, ParticleOwner::Object) &&
+        pool.Size() == PARTICLE_CLUSTER_CAPACITY, "Cluster owners exceeded the shared limit");
+    scene.holder.FreeParticleCluster(static_cast<ParticleClusterID>(1));
+    auto* reused = create(1);
+    Require(reused && reused->mSlot == 1 && !reused->mIsAttachment && !reused->mIncoming,
+        "An independent cluster could not reuse the released attachment slot");
     scene.holder.ClearParticleClusters();
     for (unsigned i = 0; i < PARTICLE_EMITTER_CAPACITY; ++i)
         Require(pool.Alloc() == i, "Emitter capacity lost");
@@ -1156,7 +1207,7 @@ void TestEmitterSlotOrder()
     Require(!pool.Size() && scene.holder.BoardDrawSlots().empty(), "Clearing skipped a dead emitter head");
 }
 
-void TestLifeFractionSideTableOwnership()
+void TestParticleColumnOwnership()
 {
     Scene first, second;
     auto* a=first.Spawn(); auto* b=second.Spawn();
@@ -1167,31 +1218,38 @@ void TestLifeFractionSideTableOwnership()
     a->mBirthTimeNs=-100; a->mParticleDurationNs=1'000;
     b->mBirthTimeNs=-700; b->mParticleDurationNs=1'000;
     RefreshParticleLifeFraction(*a,0); RefreshParticleLifeFraction(*b,0);
-    Require(ah.mData->mParticleLifeFractions[as]==.1 && bh.mData->mParticleLifeFractions[bs]==.7,
-        "independent particle pools shared side cache");
+    Require(ah.mParticles.mLifeFractions[as]==.1 && bh.mParticles.mLifeFractions[bs]==.7,
+        "independent particle pools shared a life fraction column");
     auto* ae=first.Emitter(); auto* be=second.Emitter();
     ae->mBirthTimeNs=-200; ae->mSystemDurationNs=1'000;
     be->mBirthTimeNs=-800; be->mSystemDurationNs=1'000;
     RefreshParticleLifeFraction(*ae,0); RefreshParticleLifeFraction(*be,0);
-    Require(ah.mData->mEmitterLifeFractions[ah.mEmitters.IndexOf(ae)]==.2 &&
-        bh.mData->mEmitterLifeFractions[bh.mEmitters.IndexOf(be)]==.8,
-        "independent emitter pools shared side cache");
+    Require(ah.mEmitters.mLifeFractions[ah.mEmitters.IndexOf(ae)]==.2 &&
+        bh.mEmitters.mLifeFractions[bh.mEmitters.IndexOf(be)]==.8,
+        "independent emitter pools shared a life fraction column");
     TodParticleHolder alias(ah.mData);
+    Require(alias.mClusters.mLiveSlots.contains(first.system->ID()) &&
+        &alias.mParticles.mInterpolation[as] == &a->Interpolation() &&
+        &alias.mEmitters.mInterpolation[ah.mEmitters.IndexOf(ae)] == &ae->Interpolation() &&
+        &a->Interpolation() != &b->Interpolation() && &ae->Interpolation() != &be->Interpolation(),
+        "Runtime columns lost their pool ownership");
     first.system->mParticleHolder=&alias;
     RefreshParticleLifeFraction(*a,400);
     first.system->mParticleHolder=&ah;
-    Require(ah.mData->mParticleLifeFractions[as]==.5,
+    Require(ah.mParticles.mLifeFractions[as]==.5,
         "holders borrowing the same pool did not share cache");
     first.Emitter()->DeleteAll();
     auto* recycled=first.Spawn();
     Require(ah.mParticles.IndexOf(recycled)==as &&
-        ah.mData->mParticleLifeFractions[as]==0,
+        ah.mParticles.mLifeFractions[as]==0,
         "recycled particle slot retained old life cache");
     const auto emitterSlot=ah.mEmitters.IndexOf(first.Emitter());
     ah.FreeParticleCluster(first.system->ID());
+    Require(!alias.mClusters.mLiveSlots.size() && alias.mClusters.mCustomDefinitions.empty() &&
+        alias.BoardDrawSlots().empty(), "Cluster release left borrowed indexes populated");
     first.system=ah.FindCluster(ah.AllocParticleClusterFromDef(100,200,BoardDrawPlacement::BeforeBackdrop(),&first.definition,ParticleEffect::PARTICLE_NONE, 0));
     Require(ah.mEmitters.IndexOf(first.Emitter())==emitterSlot &&
-        ah.mData->mEmitterLifeFractions[emitterSlot]==0,
+        ah.mEmitters.mLifeFractions[emitterSlot]==0,
         "recycled emitter slot retained old life cache");
 }
 
@@ -1254,7 +1312,7 @@ void TestContinuation()
     std::vector<ParticleID> roster(to->ParticleRosterCount());
     to->CollectParticleIDs(roster.data());
     for (const auto id : roster)
-        resumed.holder.mParticles[id].Interpolation() = {};
+        resumed.holder.FindParticle(id)->Interpolation() = {};
     to->RestoreInterpolation(roster);
     const auto& expected = from->Interpolation();
     const auto& actual = to->Interpolation();
@@ -1319,7 +1377,7 @@ int main()
         TestContinuation();
         TestAbsoluteBirthClock();
         TestLifeFractionRefresh();
-        TestLifeFractionSideTableOwnership();
+        TestParticleColumnOwnership();
         TestCustomParticleTracks();
         TestParticleHoles();
         TestMinimumActiveAtExpiry();

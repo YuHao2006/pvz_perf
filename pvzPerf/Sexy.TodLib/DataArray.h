@@ -6,19 +6,21 @@ struct DataArrayFreeStack
 {
 	using Index = std::uint16_t;
 	unsigned count = 0;
+    unsigned pending = Capacity;
 	std::array<Index, Capacity> slots;
 
 	static void Destroy(auto& pool, unsigned slot)
 	{
 		std::destroy_at(pool.mBlock + slot);
+		pool.ReleaseColumns(slot);
 		pool.mKeys.Set(slot, 0);
 		--pool.mSize;
 	}
 };
 
-template<class T, unsigned Capacity = 1024>
+template<class T, unsigned Capacity = 1024, class... Columns>
 	requires (Capacity > 0 && Capacity <= DATA_ARRAY_MAX_SIZE)
-class DataArray final : public DataArrayStorage<T, Capacity, DataArrayFreeStack<Capacity>>
+class DataArray final : public DataArrayStorage<T, Capacity, DataArrayFreeStack<Capacity>, Columns...>
 {
 	using Index = typename DataArrayFreeStack<Capacity>::Index;
 public:

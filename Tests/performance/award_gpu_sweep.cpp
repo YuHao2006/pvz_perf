@@ -14,6 +14,7 @@
 #include "Sexy.TodLib/Definition.h"
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -131,14 +132,25 @@ void Run(const char* pak,const std::filesystem::path& output,int samples) {
         <<"\ncoverage=unclipped quad sum and sum of viewport-clipped rotated AABB areas; overlap counted repeatedly"
         <<"\nGPU=TOP to BOTTOM offscreen elapsed, includes pipeline stalls, excludes WSI; frequency not locked"
         <<"\nbackground=fixed dark color and vertical bars; no live game scene\n";
-    TodParticleData data;data.Initialize();TodParticleHolder holder(&data);
-    struct PoolCleanup {TodParticleData& data;~PoolCleanup(){data.Dispose();}} poolCleanup{data};
+    auto data = std::make_unique<TodParticleData>();
+    data->Initialize();
+    TodParticleHolder holder(data.get());
     Sexy::SRand(123456);
-    auto* system=holder.AllocParticleCluster(Width*.5f,Height*.5f,BoardDrawPlacement::BeforeBackdrop(),ParticleEffect::PARTICLE_SEED_PACKET_PICKUP,0);
+    const auto id = holder.AllocParticleCluster(Width*.5f, Height*.5f, BoardDrawPlacement::BeforeBackdrop(),
+        ParticleEffect::PARTICLE_SEED_PACKET_PICKUP, 0);
+    auto* system = holder.FindCluster(id);
     Require(system!=nullptr,"Cannot allocate Award");
     int ageTicks=0;
     for(int second=1;second<=6;++second) {
-        while(ageTicks<second*100) {system->Update(10'000'000,static_cast<std::int64_t>(ageTicks+1)*10'000'000,static_cast<std::int64_t>(ageTicks)*10'000'000);++ageTicks;}
+        while (ageTicks < second * 100) {
+            constexpr std::int64_t step = 10'000'000;
+            const auto previous = ageTicks * step;
+            if (system->Update(step, previous + step, previous)) {
+                holder.FreeParticleCluster(id);
+                throw std::runtime_error("Award expired before the last sample");
+            }
+            ++ageTicks;
+        }
         Render(*system,Full,second,false,false,properties.limits.timestampPeriod,mask);
         const auto reference=render.mRenderer->ReadScenePixels();
         Render(*system,Full,second,false,true,properties.limits.timestampPeriod,mask);
@@ -169,6 +181,7 @@ void Run(const char* pak,const std::filesystem::path& output,int samples) {
         }
         std::cout<<"Finished frozen "<<second<<"s state\n";
     }
+    holder.FreeParticleCluster(id);
 }
 }
 int main(int argc,char** argv) {

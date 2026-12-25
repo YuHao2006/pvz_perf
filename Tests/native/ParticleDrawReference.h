@@ -21,6 +21,12 @@
 
 namespace ParticleDrawReference
 {
+inline ParticleLinks& Links(TodParticle* particle)
+{
+    auto& pool = particle->mParticleEmitter->mParticleCluster->mParticleHolder->mParticles;
+    return std::get<ParticleLinks>(pool[pool.IndexOf(particle)]);
+}
+
 // A test-owned copy keeps input mutations separate from the runtime definition.
 struct ScopedDefinition
 {
@@ -42,7 +48,7 @@ struct ScopedDefinition
         group.mSlot = fixtureSlot;
         group.mHasCustomDefinition = true;
         group.mVariant = original ? original->mVariant : 0;
-        owner.mCustomDefinitions.emplace_back(fixtureSlot, &local);
+        owner.mClusters.mCustomDefinitions.emplace_back(fixtureSlot, &local);
         emitter.mParticleCluster = &group;
         emitter.mDefinitionIndex = group.EmitterIndex(0);
     }
@@ -51,7 +57,7 @@ struct ScopedDefinition
     {
         emitter.mParticleCluster = original;
         emitter.mDefinitionIndex = index;
-        group.mParticleHolder->mCustomDefinitions.pop_back();
+        group.mParticleHolder->mClusters.mCustomDefinitions.pop_back();
     }
 };
 
@@ -255,7 +261,7 @@ inline bool GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theP
 	theParams->mParticleScale = aParticleScale * aEmitter->mScaleOverride;
 	theParams->mSpinPosition = theParticle->mSpinPosition;
 
-	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->FindParticle((unsigned int)theParticle->mCrossFadeParticleID);
+	TodParticle* aCrossFadeParticle = aEmitter->mParticleCluster->mParticleHolder->FindParticle(Links(theParticle).fadeSource);
 	if (aCrossFadeParticle != nullptr)  // 当存在交叉混合的粒子时，将二者的渲染参数进行混合（从 aCrossFadeParticle 至 theParticle 的交叉混合）
 	{
 		ParticleRenderParams aCrossFadeParams;

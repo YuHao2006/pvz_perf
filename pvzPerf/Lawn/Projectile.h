@@ -58,7 +58,7 @@ public:
     float                   mShadowY;
     float                   mRotation;
     float                   mRotationSpeed;
-    AttachmentID            mAttachmentID = ATTACHMENTID_NULL;
+    AttachmentHeads            mAttachments;
     std::int64_t            mCreationTimeNs;
 
     struct CobTarget { float x; int row; };

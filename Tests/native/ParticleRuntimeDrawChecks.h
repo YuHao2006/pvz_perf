@@ -48,7 +48,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     params.mPosX += graphics.mTransX; params.mPosY += graphics.mTransY;
                     auto* source = &particle;
                     if (!source->mParticleEmitter->EmitterDefinition()->mImageRectCount)
-                        source = holder.FindParticle(source->mCrossFadeParticleID);
+                        source = holder.FindParticle(ParticleDrawReference::Links(source).fadeSource);
                     TodQuadGroup triangles;
                     if (source && color.mAlpha > 0)
                         ParticleDrawReference::RenderParticle(&graphics, source, color, &params, &triangles, 0);
@@ -113,7 +113,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
             emitter.mFrameOverride = -1;
             for (std::size_t i = 0; i < std::size(emitter.Interpolation().mTracks); ++i)
                 emitter.Interpolation().mTracks[i] = float((i*7+3)%31)/31;
-            auto& particle = holder.mParticles[holder.mParticles.Alloc()];
+            auto& particle = *holder.FindParticle(holder.mParticles.Alloc());
             particle.mParticleEmitter = &emitter;
             particle.mPosition = {128.25f,127.75f}; particle.mSpinPosition = .37f;
             particle.mParticleDurationNs = 1'000'000'000;
@@ -167,9 +167,9 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     emitter.mColorOverride=Color::White;emitter.mScaleOverride=1;emitter.mFrameOverride=-1;
                     std::fill_n(emitter.Interpolation().mTracks,ParticleClusterTracks::NUM_SYSTEM_TRACKS,.37f);
                 }
-                auto& rootParticle=holder.mParticles[holder.mParticles.Alloc()];
-                auto* middle=&holder.mParticles[holder.mParticles.Alloc()];
-                auto* older=&holder.mParticles[holder.mParticles.Alloc()];
+                auto& rootParticle=*holder.FindParticle(holder.mParticles.Alloc());
+                auto* middle=holder.FindParticle(holder.mParticles.Alloc());
+                auto* older=holder.FindParticle(holder.mParticles.Alloc());
                 TodParticle* particles[]{&rootParticle,middle,older};
                 for(int i=0;i<3;++i)
                 {
@@ -179,12 +179,15 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     p.mParticleDurationNs=1'000'000'000;p.mBirthTimeNs = 0 - (250'000'003);
                     RefreshParticleLifeFraction(p, 0);
                     p.mAnimationBirthTimeNs = 0 - (1'234'567'891);
-                    p.mCrossFadeParticleID=ParticleID::PARTICLEID_NULL;
                     p.mCrossFadeDurationNs=i?1'000'000'000:0;
                     std::fill_n(p.Interpolation().mTracks,ParticleTracks::NUM_PARTICLE_TRACKS,.41f);
                 }
-                rootParticle.mCrossFadeParticleID=static_cast<ParticleID>(holder.mParticles.IndexOf(middle));
-                middle->mCrossFadeParticleID=static_cast<ParticleID>(holder.mParticles.IndexOf(older));
+                const auto link = [&](TodParticle* destination, TodParticle* source) {
+                    ParticleDrawReference::Links(destination).fadeSource = holder.mParticles.IndexOf(source);
+                    ParticleDrawReference::Links(source).fadeTarget = holder.mParticles.IndexOf(destination);
+                };
+                link(&rootParticle, middle);
+                link(middle, older);
                 compare(rootParticle,"chain "+std::to_string(d)+(fallback?" source-frame fallback":""),true);
                 holder.mParticles.Free(holder.mParticles.IndexOf(&rootParticle));
                 holder.mParticles.Free(holder.mParticles.IndexOf(middle));

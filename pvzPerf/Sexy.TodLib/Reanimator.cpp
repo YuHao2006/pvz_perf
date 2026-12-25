@@ -246,7 +246,7 @@ ReanimatorTrackInstance::ReanimatorTrackInstance()
 	mShakeOverride = 0.0f;
 	mShakeX = 0.0f;
 	mShakeY = 0.0f;
-	mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
+	mAttachments = {};
 	mIgnoreClipRect = false;
 	mTruncateDisappearingFrames = true;
 	mTrackColor = Color::White;
@@ -312,13 +312,19 @@ Reanimation::Reanimation(ReanimationHolder& owner, ReanimationType type, float x
     SetBoardDrawPlacement(placement);
 }
 
-// Only non-catalog animations need a borrowed definition. The binding lasts
-// until their tracks are released and has no portable save identity.
-static std::vector<std::pair<const Reanimation*, ReanimatorDefinition*>> gCustomAnimations;
+// Custom timelines borrow a definition until their tracks are released.
+// A standalone preview can borrow the holder's track allocator without a slot.
+CustomAnimationBindings& Reanimation::CustomBindings() const noexcept
+{
+    if (mReanimationHolder)
+        return mReanimationHolder->mCustomDefinitions;
+    static CustomAnimationBindings standalone;
+    return standalone;
+}
 
 ReanimatorDefinition* Reanimation::CustomDefinition() const noexcept
 {
-    for (const auto& [animation, definition] : gCustomAnimations)
+    for (const auto& [animation, definition] : CustomBindings())
         if (animation == this) return definition;
     return nullptr;
 }
@@ -330,7 +336,7 @@ static void KillTrackAttachments(Reanimation& animation)
         return;
     if (const auto* definition = animation.Definition())
         for (int i = 0; i < definition->mTracks.count; ++i)
-            AttachmentDie(tracks[i].mAttachmentID);
+            AttachmentDie(tracks[i].mAttachments);
 }
 
 //0x471A20
@@ -347,43 +353,27 @@ void ReanimatorTrackInstance::InitializeRun(ReanimatorTrackInstance* first, unsi
     std::uninitialized_copy_n(defaults.begin(), count, first);
 }
 
-void Reanimation::AllocateTracks(unsigned count)
+// Standalone previews and board animations share the same slot namespace.
+ReanimationHolder::TrackPool ReanimationHolder::sTracks;
+
+ReanimatorTrackInstance* Reanimation::Tracks() const noexcept
 {
-    TOD_ASSERT(!Tracks());
-    if (count > kReanimActiveMaskCapacityBits)
-        throw std::length_error("Animation exceeds active track capacity");
-    if (!count)
-        return;
-    if (mReanimationHolder)
-    {
-        auto& pool = *mReanimationHolder->mTracks;
-        const auto first = pool.Alloc(count);
-        if (first != pool.InvalidID)
-        {
-            mTrackInstances = &pool[first];
-            return;
-        }
-    }
-    // Standalone previews and overflow runs have the same array lifetime.
-    // Large definitions can exhaust aligned blocks before animation slots.
-    mTrackInstances = new ReanimatorTrackInstance[count];
+    return mTrackID == ReanimationHolder::TrackPool::InvalidID ? nullptr : &ReanimationHolder::sTracks[mTrackID];
+}
+
+bool Reanimation::AllocateTracks(unsigned count)
+{
+    TOD_ASSERT(mTrackID == ReanimationHolder::TrackPool::InvalidID);
+    if (count == 0) return true;
+    mTrackID = ReanimationHolder::sTracks.Alloc(count);
+    return mTrackID != ReanimationHolder::TrackPool::InvalidID;
 }
 
 void Reanimation::FreeTracks()
 {
-    auto* tracks = std::exchange(mTrackInstances, nullptr);
-    if (!tracks) return;
-    if (mReanimationHolder)
-    {
-        auto& pool = *mReanimationHolder->mTracks;
-        const auto first = pool.IndexOf(tracks);
-        if (first != pool.InvalidID)
-        {
-            pool.Free(first);
-            return;
-        }
-    }
-    delete[] tracks;
+    const auto first = std::exchange(mTrackID, ReanimationHolder::TrackPool::InvalidID);
+    if (first != ReanimationHolder::TrackPool::InvalidID)
+        ReanimationHolder::sTracks.Free(first);
 }
 
 void Reanimation::ReanimationDelete()
@@ -391,7 +381,7 @@ void Reanimation::ReanimationDelete()
     FreeTracks();
     if (mHasCustomDefinition)
     {
-        std::erase_if(gCustomAnimations, [this](const auto& entry) { return entry.first == this; });
+        std::erase_if(CustomBindings(), [this](const auto& entry) { return entry.first == this; });
         mHasCustomDefinition = false;
     }
 }
@@ -428,7 +418,7 @@ void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefini
 	mOverlayMatrix.m12 = theY;
     if (Definition() != theDefinition)
     {
-        gCustomAnimations.emplace_back(this, theDefinition);
+        CustomBindings().emplace_back(this, theDefinition);
         mHasCustomDefinition = true;
     }
 	mVariant = 0;
@@ -439,7 +429,8 @@ void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefini
     if (timeline.count)
     {
         mFrameCount = static_cast<std::uint16_t>(timeline.frameCount);
-        AllocateTracks(timeline.count);
+        if (!AllocateTracks(timeline.count))
+            throw std::bad_alloc();
     }
     else
         mFrameCount = 0;
@@ -631,10 +622,11 @@ void Reanimation::RefreshBlendDeadline(std::int64_t beforeNs, std::int64_t delta
 {
     mNextBlendTrack = 0;
     const int count = Definition()->mTracks.count;
+    auto* instances = Tracks();
     std::int64_t next = 0;
     for (int i = 0; i < count; ++i)
     {
-        auto& endNs = Tracks()[i].mBlendEndTimeNs;
+        auto& endNs = instances[i].mBlendEndTimeNs;
         if (!endNs)
             continue;
         if (endNs <= beforeNs)
@@ -668,10 +660,7 @@ void Reanimation::RebaseTime(std::int64_t nowNs)
             {
                 const auto track = base + static_cast<int>(std::countr_zero(word));
                 word &= word - 1;
-                if (Effects::attachments)
-                    if (auto* attachment = Effects::attachments->Find(
-                            static_cast<unsigned int>(Tracks()[track].mAttachmentID)))
-                        attachment->RebaseClock(beforeNs, nowNs);
+                AttachmentRebaseClock(Tracks()[track].mAttachments, beforeNs, nowNs);
             }
             base += 64;
         }
@@ -935,9 +924,8 @@ bool Reanimation::AdvanceAt(std::int64_t nowNs, std::uint64_t& deltaNs)
     return mFrameCount && AdvanceLiveAt(nowNs, deltaNs);
 }
 
-bool Reanimation::UpdateTrackEffects(int index)
+bool Reanimation::UpdateTrackEffects(ReanimatorTrackInstance& track)
 {
-    auto& track = Tracks()[index];
     const float shake = track.mShakeOverride;
     if (shake != 0.0f)
     {
@@ -949,8 +937,8 @@ bool Reanimation::UpdateTrackEffects(int index)
 
 void ReanimationHolder::UpdateSlot(unsigned slot, std::int64_t nowNs, std::uint64_t deltaNs)
 {
-    if (mSlots[slot].UpdateAt(nowNs, deltaNs))
-        ReleaseSlot(slot);
+    if ((*this)[slot].UpdateAt(nowNs, deltaNs))
+        Release(slot < Capacity ? slot : PackedID(slot));
 }
 
 bool Reanimation::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
@@ -965,15 +953,16 @@ bool Reanimation::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
 void Reanimation::UpdateActiveTracks(std::int64_t nowNs, std::uint64_t deltaNs)
 {
     std::array<std::uint64_t, kReanimActiveMaskWords> active;
+    auto* instances = Tracks();
     std::copy_n(mActiveMask, active.size(), active.begin());
     for (int word = 0; word < kReanimActiveMaskWords; ++word)
     {
         for (auto bits = active[word]; bits; bits &= bits - 1)
         {
             const int track = word * 64 + std::countr_zero(bits);
-            const bool busy = UpdateTrackEffects(track);
-            auto& id = Tracks()[track].mAttachmentID;
-            if (id != AttachmentID::ATTACHMENTID_NULL)
+            const bool busy = UpdateTrackEffects(instances[track]);
+            auto& id = instances[track].mAttachments;
+            if (id)
             {
                 SexyTransform2D overlay;
                 GetAttachmentOverlayMatrix(track, overlay);
@@ -989,7 +978,8 @@ void Reanimation::RebuildTrackActivityMasks()
 {
     for (auto& word : mActiveMask)
         word = 0;
-    if (!Tracks())
+    const auto* instances = Tracks();
+    if (!instances)
     {
         mNextBlendTrack = 0;
         return;
@@ -998,8 +988,8 @@ void Reanimation::RebuildTrackActivityMasks()
     const int count = Definition()->mTracks.count;
     for (int i = 0; i < count; ++i)
     {
-        const auto& track = Tracks()[i];
-        if (track.mShakeOverride != 0.0f || track.mAttachmentID != ATTACHMENTID_NULL)
+        const auto& track = instances[i];
+        if (track.mShakeOverride != 0.0f || track.mAttachments)
             ReanimSetActiveBit(*this, i);
     }
 }
@@ -1150,6 +1140,7 @@ struct Reanimation::DrawContext
     const ReanimatorFrameTime& frame;
     const ReanimatorSourceTransform* before;
     const ReanimatorSourceTransform* after;
+    ReanimatorTrackInstance* instances;
 
     DrawContext(const Reanimation& animation, const ReanimatorFrameTime& time)
         : definition(animation.Definition()),
@@ -1157,7 +1148,8 @@ struct Reanimation::DrawContext
               FactoredAppearance::Get(static_cast<unsigned>(animation.mReanimationType)).tracks),
           image(animation.ImageVariant()), whiteTint(ColorsMultiply(Color::White, animation.mColorOverride)), frame(time),
           before(definition ? definition->mTracks.Frame(time.mAnimFrameBeforeInt) : nullptr),
-          after(definition ? definition->mTracks.Frame(time.mAnimFrameAfterInt) : nullptr)
+          after(definition ? definition->mTracks.Frame(time.mAnimFrameAfterInt) : nullptr),
+          instances(animation.Tracks())
     {
     }
 };
@@ -1178,7 +1170,7 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 {
     const auto* definition = context.definition;
     const auto* theFrameTime = &context.frame;
-    auto* aTrackInstance = &Tracks()[theTrackIndex];
+    auto* aTrackInstance = &context.instances[theTrackIndex];
     const auto& aBefore = context.before[theTrackIndex];
     const auto& aAfter = context.after[theTrackIndex];
     // Frame/image/text metadata comes from the preceding keyframe even during
@@ -1474,9 +1466,11 @@ void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, c
         for (int track = begin; track < end; ++track)
         {
             const bool drawn = context.before[track].mFrame >= 0 && DrawSampledTrack(g, track, context);
-            auto& attachment = Tracks()[track].mAttachmentID;
-            if (attachment != AttachmentID::ATTACHMENTID_NULL)
-                AttachmentDraw(attachment, g, !drawn, mStartTimeNs + mFrameAgeNs);
+            auto& attachment = context.instances[track].mAttachments;
+            if (attachment.reanim != AttachReanimID::None)
+                DrawAttachedReanims(attachment.reanim, g, !drawn);
+            if (attachment.particle != AttachParticleID::None)
+                DrawAttachedParticles(attachment.particle, g, !drawn, mStartTimeNs + mFrameAgeNs);
         }
     };
 
@@ -1555,36 +1549,36 @@ ReanimTrackId Reanimation::GetTrackId(int theTrackIndex) const
 	return definition->mTracks.tracks[theTrackIndex].mTrackId;
 }
 
-AttachEffect* Reanimation::AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y)
+AttachReanim* Reanimation::AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y)
 {
 	return AttachReanimToTrackIndex(FindTrackIndex(track), child, x, y);
 }
 
-AttachEffect* Reanimation::AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y)
+AttachReanim* Reanimation::AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y)
 {
 	TOD_ASSERT(static_cast<unsigned>(index) < static_cast<unsigned>(Definition()->mTracks.count));
-	auto* effect = AttachReanim(Tracks()[index].mAttachmentID, child, x, y);
+	auto* effect = LinkReanim(Tracks()[index].mAttachments, child, x, y);
 	if (effect)
 		ReanimSetActiveBit(*this, index);
 	return effect;
 }
 
-AttachEffect* Reanimation::AttachParticleToTrackIndex(int index, ParticleClusterID particle, float x, float y)
+TodParticleCluster* Reanimation::AttachParticleToTrackIndex(int index, ParticleClusterID particle, float x, float y)
 {
 	TOD_ASSERT(static_cast<unsigned>(index) < static_cast<unsigned>(Definition()->mTracks.count));
-	auto* effect = AttachParticle(Tracks()[index].mAttachmentID, particle, x, y);
+	auto* effect = LinkParticle(Tracks()[index].mAttachments, particle, x, y);
 	if (effect)
 		ReanimSetActiveBit(*this, index);
 	return effect;
 }
 
 //0x472F80
-bool Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId)
+bool Reanimation::AttachToAnotherReanimation(Reanimation* theAttachReanim, ReanimTrackId theTrackId, ReanimationID childID)
 {
     if (theAttachReanim->Definition()->mTracks.count > 0)
         return AttachToAnotherReanimation(theAttachReanim, theAttachReanim->FindTrackIndex(theTrackId));
     if (mReanimationHolder)
-        mReanimationHolder->InsertIndependent(mReanimationHolder->IDOf(this));
+        mReanimationHolder->InsertIndependent(childID);
     return true;
 }
 
@@ -1632,7 +1626,7 @@ void Reanimation::GetTrackBasePoseMatrix(int theTrackIndex, SexyTransform2D& the
 }
 
 //0x473070
-AttachEffect* Reanimation::AttachParticleToTrack(ReanimTrackId theTrackId, ParticleClusterID theParticleCluster, float thePosX, float thePosY)
+TodParticleCluster* Reanimation::AttachParticleToTrack(ReanimTrackId theTrackId, ParticleClusterID theParticleCluster, float thePosX, float thePosY)
 {
 	int aTrackIndex = FindTrackIndex(theTrackId);
 	SexyTransform2D aBasePoseMatrix;
@@ -1782,12 +1776,13 @@ void Reanimation::StartBlend(std::chrono::nanoseconds blendDuration)
     std::int64_t next = 0;
     mNextBlendTrack = 0;
     const auto* current = tracks.Frame(time.mAnimFrameBeforeInt);
+    auto* instances = Tracks();
     const auto* following = tracks.Frame(time.mAnimFrameAfterInt);
     for (int i = 0; i < tracks.count; ++i)
     {
         const auto& before = current[i];
         const auto& after = following[i];
-        auto& track = Tracks()[i];
+        auto& track = instances[i];
         if (before.mFrame >= 0 && !(after.mFrame == -1 && time.mFraction > 0 && track.mTruncateDisappearingFrames))
         {
             ReanimatorBlendTransform pose;
@@ -1892,83 +1887,200 @@ void Reanimation::SetTruncateDisappearingFramesAll(bool theTruncateDisappearingF
 		Tracks()[aTrackIndex].mTruncateDisappearingFrames = theTruncateDisappearingFrames;
 }
 
-ReanimationHolder::ReanimationHolder() : mTracks(std::make_unique<TrackPool>())
+ReanimationHolder::ReanimationHolder() = default;
+
+AttachReanim::AttachReanim(ReanimationHolder& holder, ReanimationType type, float x, float y,
+    BoardDrawPlacement placement, std::int64_t nowNs) : mAnimation(holder, type, x, y, placement, nowNs)
 {
 }
 
-unsigned ReanimationHolder::Size() const { return mSlots.Size(); }
-unsigned ReanimationHolder::AllocationEnd() const { return mSlots.AllocationEnd(); }
-unsigned ReanimationHolder::MaxSize() { return Capacity; }
-ObjectPool<Reanimation, ReanimationHolder::Capacity>& ReanimationHolder::SaveSlots() { return mSlots; }
+ReanimationHolder::BodyPool* ReanimationHolder::BodyPoolFor(unsigned slot) const
+{
+    if (slot < PlantBase || slot >= PickupBase) return nullptr;
+    return slot < ZombieBase ? mPlantBodies : mZombieBodies;
+}
+
+unsigned ReanimationHolder::Size() const
+{
+    return mSlots.Size() + mAttached.Size() + (mPlantBodies ? mPlantBodies->Size() : 0)
+        + (mZombieBodies ? mZombieBodies->Size() : 0)
+        + (mPickupBodies ? mPickupBodies->Size() : 0);
+}
+unsigned ReanimationHolder::AllocationEnd() const
+{
+    if (mPickupBodies && mPickupBodies->Size()) return PickupBase + mPickupBodies->AllocationEnd();
+    if (mZombieBodies && mZombieBodies->Size()) return ZombieBase + mZombieBodies->AllocationEnd();
+    if (mPlantBodies && mPlantBodies->Size()) return PlantBase + mPlantBodies->AllocationEnd();
+    return mAttached.Size() ? Capacity + mAttached.AllocationEnd() : mSlots.AllocationEnd();
+}
+
+unsigned ReanimationHolder::MaxSize() { return SlotCount; }
+unsigned ReanimationHolder::SlotOf(unsigned id) { return id & DATA_ARRAY_INDEX_MASK; }
+
 unsigned ReanimationHolder::IndexOf(const Reanimation* item) const
 {
     const auto slot = mSlots.IndexOf(item);
-    return slot == mSlots.InvalidID ? UINT32_MAX : slot;
+    if (slot < Capacity) return slot;
+    const auto start = reinterpret_cast<std::uintptr_t>(item) - offsetof(AttachReanim, mAnimation);
+    const auto attached = mAttached.IndexOf(reinterpret_cast<const AttachReanim*>(start));
+    if (attached < AttachedCapacity) return Capacity + attached;
+    if (mPlantBodies)
+    {
+        const auto index = mPlantBodies->IndexOf(item);
+        if (index < BodyCapacity) return PlantBase + index;
+    }
+    if (mZombieBodies)
+    {
+        const auto index = mZombieBodies->IndexOf(item);
+        if (index < BodyCapacity) return ZombieBase + index;
+    }
+    if (mPickupBodies)
+    {
+        const auto index = mPickupBodies->IndexOf(item);
+        if (index < PickupCapacity) return PickupBase + index;
+    }
+    return InvalidID;
 }
-bool ReanimationHolder::IsAllocated(unsigned slot) const { return mSlots.IsAllocated(slot); }
-Reanimation& ReanimationHolder::operator[](unsigned slot) { return mSlots[slot]; }
+
+bool ReanimationHolder::IsAllocated(unsigned slot) const
+{
+    if (slot < Capacity) return mSlots.IsAllocated(slot);
+    if (slot < PlantBase) return mAttached.IsAllocated(slot - Capacity);
+    if (slot >= PickupBase) return mPickupBodies && mPickupBodies->IsAllocated(slot - PickupBase);
+    auto* bodies = BodyPoolFor(slot);
+    return bodies && bodies->IsAllocated(slot % BodyCapacity);
+}
+
+Reanimation& ReanimationHolder::operator[](unsigned slot)
+{
+    if (slot < Capacity) return mSlots[slot];
+    if (slot < PlantBase) return mAttached[slot - Capacity].mAnimation;
+    if (slot >= PickupBase) return (*mPickupBodies)[slot - PickupBase];
+    return (*BodyPoolFor(slot))[slot % BodyCapacity];
+}
+
+// Only the low 16 bits name a slot. The attached range is wider than
+// its starting offset, so setting a tag bit would alias two different IDs.
+static unsigned AttachedID(unsigned local)
+{
+    return local == ReanimationHolder::AttachedPool::InvalidID
+        ? ReanimationHolder::InvalidID : local + ReanimationHolder::Capacity;
+}
+
+unsigned ReanimationHolder::PackedID(unsigned slot) const
+{
+    if (slot < Capacity || slot >= PlantBase) return IsAllocated(slot) ? slot : InvalidID;
+    return AttachedID(mAttached.PackedID(slot - Capacity));
+}
+
+unsigned ReanimationHolder::RestoreAt(unsigned slot)
+{
+    if (slot < Capacity)
+        return mSlots.RestoreAt(slot) == AnimationPool::InvalidID ? InvalidID : slot;
+    if (slot < PlantBase) return AttachedID(mAttached.RestoreAt(slot - Capacity));
+    if (slot >= PickupBase)
+        return mPickupBodies && mPickupBodies->AllocAt(slot - PickupBase) != PickupBodies::InvalidID ? slot : InvalidID;
+    auto* bodies = BodyPoolFor(slot);
+    if (!bodies || bodies->AllocAt(slot % BodyCapacity) == BodyPool::InvalidID)
+        return InvalidID;
+    return slot;
+}
 
 ReanimationID ReanimationHolder::IDOf(const Reanimation* animation) const
 {
-    return static_cast<ReanimationID>(IndexOf(animation));
+    return static_cast<ReanimationID>(PackedID(IndexOf(animation)));
 }
 
-Reanimation* ReanimationHolder::Find(unsigned slot)
+Reanimation* ReanimationHolder::Find(unsigned id)
 {
-    return mSlots.IsAllocated(slot) ? &mSlots[slot] : nullptr;
-}
-
-void ReanimationHolder::ReleaseSlot(unsigned slot)
-{
-    mIndependentSlots.set(slot, false);
-    mSlots.Free(slot);
-}
-
-bool ReanimationHolder::ReleaseOwned(unsigned id)
-{
-    if (!Find(id)) return false;
-    ReleaseSlot(id);
-    return true;
+    if (id < Capacity) return mSlots.IsAllocated(id) ? &mSlots[id] : nullptr;
+    if (id >= PickupBase && id < SlotCount)
+        return IsAllocated(id) ? &(*mPickupBodies)[id - PickupBase] : nullptr;
+    if (auto* bodies = BodyPoolFor(id))
+    {
+        const unsigned slot = id % BodyCapacity;
+        return bodies->IsAllocated(slot) ? &(*bodies)[slot] : nullptr;
+    }
+    auto* node = mAttached.Find(id - Capacity);
+    return node ? &node->mAnimation : nullptr;
 }
 
 bool ReanimationHolder::Release(unsigned id)
 {
-    if (!Find(id)) return false;
-    // An explicit removal can target a child while its parent is paused.
-    if (!mIndependentSlots.contains(id) && Effects::animations == this && Effects::attachments)
+    if (id < Capacity)
     {
-        auto& attachments = *Effects::attachments;
-        auto& pool = attachments.mAttachments;
-        for (unsigned slot = 0; slot < pool.AllocationEnd(); ++slot)
-        {
-            if (!pool.IsAllocated(slot)) continue;
-            auto& effect = pool[slot];
-            if (effect.mEffectType == EFFECT_REANIM && effect.mEffectID == id)
-                effect.mEffectID = REANIMATIONID_NULL;
-        }
+        if (!mSlots.Free(id)) return false;
     }
-    ReleaseSlot(id);
+    else if (id >= PickupBase && id < SlotCount)
+        return mPickupBodies && mPickupBodies->Free(id - PickupBase);
+    else if (auto* bodies = BodyPoolFor(id))
+        return bodies->Free(id % BodyCapacity);
+    else
+    {
+        const auto child = id - Capacity;
+        auto* node = mAttached.Find(child);
+        if (!node) return false;
+        node->Unlink();
+        mAttached.Free(child);
+    }
+    mIndependentSlots.set(SlotOf(id), false);
     return true;
 }
 
 void ReanimationHolder::ReleaseAll()
 {
+    while (mPickupBodies && mPickupBodies->Size())
+        mPickupBodies->Free(mPickupBodies->AllocationEnd() - 1);
+    for (auto* bodies : {mPlantBodies, mZombieBodies})
+        while (bodies && bodies->Size())
+            bodies->Free(bodies->AllocationEnd() - 1);
     while (mSlots.Size())
-        ReleaseSlot(mSlots.AllocationEnd() - 1);
+        Release(mSlots.AllocationEnd() - 1);
+    while (mAttached.Size())
+        Release(AttachedID(mAttached.PackedID(mAttached.AllocationEnd() - 1)));
+}
+
+Reanimation* ReanimationHolder::CreateBody(unsigned id, float y, BoardDrawPlacement placement,
+    ReanimationType type, std::int64_t nowNs)
+{
+    auto* bodies = BodyPoolFor(id);
+    if (!bodies) throw std::logic_error("Actor animation pool is not bound");
+    const auto slot = id % BodyCapacity;
+    bodies->Free(slot);
+    if (bodies->AllocAt(slot) == BodyPool::InvalidID) throw std::bad_alloc();
+    auto& body = (*bodies)[slot];
+    body.mReanimationHolder = this;
+    try
+    {
+        body.ReanimationInitializeType(0, y, type, nowNs);
+        body.SetBoardDrawPlacement(placement);
+        return &body;
+    }
+    catch (...)
+    {
+        bodies->Free(slot);
+        throw;
+    }
+}
+
+ReanimationID ReanimationHolder::TryAllocAttached(float x, float y, BoardDrawPlacement placement,
+    ReanimationType type, std::int64_t nowNs)
+{
+    const auto id = mAttached.Alloc(*this, type, x, y, placement, nowNs);
+    return static_cast<ReanimationID>(AttachedID(id));
 }
 
 ReanimationID ReanimationHolder::AllocateBlank()
 {
-    const auto slot = mSlots.Alloc();
-    if (slot == mSlots.InvalidID) return REANIMATIONID_INVALID;
-    mSlots[slot].mReanimationHolder = this;
-    return static_cast<ReanimationID>(slot);
+    const auto id = mSlots.Alloc();
+    if (id == AnimationPool::InvalidID) return REANIMATIONID_INVALID;
+    mSlots[id].mReanimationHolder = this;
+    return static_cast<ReanimationID>(id);
 }
 
 void ReanimationHolder::DisposeHolder()
 {
 	ReleaseAll();
-    TOD_ASSERT(mTracks->Size() == 0);
 }
 
 //0x473500
@@ -2042,18 +2154,25 @@ bool ReanimationHolder::IsIndependent(const Reanimation& animation) const
 bool ReanimationHolder::InsertIndependent(ReanimationID id)
 {
     const auto* animation = Find(id);
-    if (!animation)
-        return false;
-    mIndependentSlots.set(id, true);
+    if (!animation) return false;
+    const unsigned slot = SlotOf(id);
+    if (slot >= PlantBase || (slot >= Capacity && mAttached[slot - Capacity].mIncoming)) return false;
+    mIndependentSlots.set(slot, true);
     return true;
 }
 
 //0x473590
 ReanimationID ReanimationHolder::TryAllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs)
 {
-	const auto slot = mSlots.Alloc(*this, theReanimationType, theX, theY, thePlacement, nowNs);
-    if (slot == mSlots.InvalidID) return REANIMATIONID_INVALID;
-    return static_cast<ReanimationID>(slot);
+    try
+    {
+        const auto slot = mSlots.Alloc(*this, theReanimationType, theX, theY, thePlacement, nowNs);
+        return slot == AnimationPool::InvalidID ? REANIMATIONID_INVALID : static_cast<ReanimationID>(slot);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return REANIMATIONID_INVALID;
+    }
 }
 
 //0x4735E0
@@ -2182,7 +2301,7 @@ void Reanimation::PropogateColorToAttachments()
 {
 	for (int i = 0; i < Definition()->mTracks.count; i++)
 		AttachmentPropogateColor(
-			Tracks()[i].mAttachmentID, mColorOverride, mEnableExtraAdditiveDraw, mExtraAdditiveColor, mEnableExtraOverlayDraw, mExtraOverlayColor
+			Tracks()[i].mAttachments, mColorOverride, mEnableExtraAdditiveDraw, mExtraAdditiveColor, mEnableExtraOverlayDraw, mExtraOverlayColor
 		);
 }
 
@@ -2231,7 +2350,7 @@ Reanimation* Reanimation::FindSubReanim(ReanimationType theReanimType)
 
 	for (int i = 0; i < Definition()->mTracks.count; i++)
 	{
-		Reanimation* aReanimation = FindReanimAttachment(Tracks()[i].mAttachmentID);
+		Reanimation* aReanimation = FindReanimAttachment(Tracks()[i].mAttachments.reanim);
 		if (aReanimation != nullptr)
 		{
 			Reanimation* aSubReanim = aReanimation->FindSubReanim(theReanimType);

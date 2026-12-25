@@ -107,6 +107,8 @@ try {
     $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/pdb:[^ ]+','/pdb:"'+(Join-Path $taskOutput 'static_definition_runtime_tests.pdb')+'"','IgnoreCase')
     $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/implib:[^ ]+','/implib:"'+(Join-Path $taskOutput 'static_definition_runtime_tests.lib')+'"','IgnoreCase')
     $taskLinkCommand=[regex]::Replace($taskLinkCommand,'/subsystem:windows','/subsystem:console','IgnoreCase')
+    # The playback fixture creates two holders with inline animation and attachment pools.
+    $taskLinkCommand += ' /STACK:8388608'
     $taskLinkMatch=[regex]::Match($taskLinkCommand,'^(?:"[^"]+link.exe"|\S*link.exe)')
     if (!$taskLinkMatch.Success) { throw 'Cannot identify the runtime linker' }
     $taskLinkCommand+=' "'+$taskParticleObject+'"'

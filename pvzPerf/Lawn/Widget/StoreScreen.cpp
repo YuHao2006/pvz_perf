@@ -641,7 +641,7 @@ void StoreScreen::Draw(Graphics* g)
 void StoreScreen::DrawOverlay(Graphics* g)
 {
     if (mTacoDiamond)
-        mTacoDiamond->Draw(nullptr, g);
+        mTacoDiamond->Draw(nullptr, g, UINT32_MAX);
 }
 
 //0x48BAA0
@@ -780,7 +780,7 @@ void StoreScreen::Update()
     Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
     CrazyDave::Update();
 
-    if (mTacoDiamond && mTacoDiamond->Update(nullptr))
+    if (mTacoDiamond && mTacoDiamond->Update(nullptr, UINT32_MAX))
         mTacoDiamond.reset();
 
     if (mWaitForDialog)

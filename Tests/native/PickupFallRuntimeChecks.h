@@ -47,7 +47,7 @@ inline void Initialize(Pickup& pickup, Board& board, PickupMotion motion)
     pickup.mWidth = pickup.mHeight = 60;
     pickup.mGroundY = 10000;
     pickup.mScale = 1;
-    pickup.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
+    pickup.mAttachments = {};
     pickup.mNeedsBouncyArrow = pickup.mHasBouncyArrow = false;
     pickup.mHitGround = false;
     pickup.mIsBeingCollected = false;

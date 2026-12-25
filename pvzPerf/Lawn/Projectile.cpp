@@ -78,7 +78,7 @@ Projectile::Projectile(int x, int y, BoardDrawPlacement placement, int row, Proj
 
 Projectile::~Projectile()
 {
-	AttachmentDie(mAttachmentID);
+	AttachmentDie(mAttachments);
 }
 
 //0x46C730
@@ -105,7 +105,7 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 	mRow = theRow;
 	mDamageRangeFlags = 0;
 
-	mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
+	mAttachments = {};
 	mOnHighGround = UI::board->mGridSquareType[aGridX][theRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND;
 	// GOTY 1.2.0.1073 only raises the projectile shadow on the left roof slope.
 	if (UI::board->StageHasRoof() && theX < 480)
@@ -172,7 +172,7 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		if (aRow.mTrail != ParticleEffect::PARTICLE_NONE)
 		{
 			const auto aParticle = Effects::AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, mCreationTimeNs, 0, ParticleOwner::Object);
-			AttachParticle(mAttachmentID, aParticle, aRow.mTrailOffX, aRow.mTrailOffY);
+			LinkParticle(mAttachments, aParticle, aRow.mTrailOffX, aRow.mTrailOffY);
 		}
 	}
 
@@ -519,6 +519,7 @@ unsigned int Projectile::GetNonSplashDamageFlags() const
 //0x46D390
 void Projectile::DoSplashDamage(Zombie* theZombie)
 {
+	const BoardState::ActorAction damagePass;
 	const bool fire = mProjectileType == PROJECTILE_FIREBALL;
 	const auto side = DamageSide(mDamageRangeFlags);
 	const int reach = fire ? 0 : 1;
@@ -536,7 +537,7 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 	};
 
 	// Damage can change a later target's eligibility, but dead slots remain
-	// indexed until ProcessDeleteQueue. Reuse row spans, not hit results.
+	// indexed throughout this impact. Reuse row spans, not hit results.
 	std::span<const uint16_t> rows[3];
 	const auto bosses = UI::board->BossZombieSlots();
 	int candidates = static_cast<int>(bosses.size());
@@ -892,6 +893,7 @@ void Projectile::PlayImpactSound(Zombie* theZombie)
 //0x46E000
 bool Projectile::DoImpact(Zombie* theZombie)
 {
+	const BoardState::ActorAction impact;
 	PlayImpactSound(theZombie);
 
 	if (IsSplashDamage(theZombie))
@@ -1120,7 +1122,7 @@ bool Projectile::Update()
 	mRotation += Sexy::UpdateDelta(mRotationSpeed);
 
     if (UpdateMotion()) return true;
-	AttachmentUpdateAndMoveAt(mAttachmentID, mPosX, mPosY + mPosZ,
+	AttachmentUpdateAndMoveAt(mAttachments, mPosX, mPosY + mPosZ,
 		static_cast<std::int64_t>(UI::board->mLevelTimeNs), Sexy::gUpdateIntervalNs);
 
     if (Lawn::gameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT && mMotionType == MOTION_STRAIGHT &&
@@ -1179,11 +1181,12 @@ void Projectile::Draw(Graphics* g)
 		}
 	}
 
-	if (mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
+	if (mAttachments)
 	{
 		Graphics theParticleGraphics(*g);
 		theParticleGraphics.TranslateF(-mX, -mY);
-		AttachmentDraw(mAttachmentID, &theParticleGraphics, false, UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : Effects::animations->mVisualTimeNs);
+		DrawAttachedReanims(mAttachments.reanim, &theParticleGraphics, false);
+		DrawAttachedParticles(mAttachments.particle, &theParticleGraphics, false, UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : Effects::animations->mVisualTimeNs);
 	}
 }
 
@@ -1278,7 +1281,7 @@ void Projectile::DrawShadow(Graphics* g)
 //0x46EB20
 bool Projectile::FinishFlight()
 {
-    if (mAttachmentID == AttachmentID::ATTACHMENTID_NULL)
+    if (!mAttachments)
 		return true;
 
 	if (mProjectileType == ProjectileType::PROJECTILE_PUFF || mProjectileType == ProjectileType::PROJECTILE_SNOWPEA)
@@ -1289,11 +1292,11 @@ bool Projectile::FinishFlight()
 		constexpr ParticleFade snow{SnowPeaTrail::unnamed.slot, SnowPeaTrail::fadeout.definition};
 		const auto previous = std::max(mCreationTimeNs,
 			ReanimClock::Subtract(now, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)));
-		AttachmentDetach(mAttachmentID, previous, now, mProjectileType == PROJECTILE_PUFF ? puff : snow);
+		AttachmentDetach(mAttachments, previous, now, mProjectileType == PROJECTILE_PUFF ? puff : snow);
 	}
 	else
 	{
-		AttachmentDie(mAttachmentID);
+		AttachmentDie(mAttachments);
 	}
     return true;
 }
@@ -1312,7 +1315,7 @@ void Projectile::ConvertToFireball(int theGridX)
 
 	float aOffsetX = -25.0f;
 	float aOffsetY = -25.0f;
-	Reanimation* aFirePeaReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
+	Reanimation* aFirePeaReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 	if (mMotionType == ProjectileMotion::MOTION_BACKWARDS)
 	{
 		aFirePeaReanim->mOverlayMatrix.m00 = -1.0f;
@@ -1324,7 +1327,7 @@ void Projectile::ConvertToFireball(int theGridX)
 	aFirePeaReanim->mOverlayMatrix.m12 = mPosY + aOffsetY;
 	aFirePeaReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
 	aFirePeaReanim->ApplyRate(RandRangeFloat(50.0f, 80.0f));
-	AttachReanim(mAttachmentID, aFirePeaReanim, aOffsetX, aOffsetY);
+	LinkReanim(mAttachments, aFirePeaReanim, aOffsetX, aOffsetY);
 }
 
 //0x46EE00
@@ -1333,7 +1336,7 @@ void Projectile::ConvertToPea(int theGridX)
 	if (mHitTorchwoodGridX == theGridX)
 		return;
 
-	AttachmentDie(mAttachmentID);
+	AttachmentDie(mAttachments);
 	mProjectileType = ProjectileType::PROJECTILE_PEA;
 	mHitTorchwoodGridX = theGridX;
 	Lawn::PlayFoley(FoleyType::FOLEY_THROW);

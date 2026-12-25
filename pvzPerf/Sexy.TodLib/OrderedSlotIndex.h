@@ -1,6 +1,11 @@
 #pragma once
 
-#include "DataArray.h"
+#include <array>
+#include <cstdint>
+#include <type_traits>
+#include <algorithm>
+#include "SlotKeys.h"
+#include "TodDebug.h"
 
 template<unsigned Capacity>
 class OrderedSlotIndex
@@ -66,18 +71,3 @@ public:
 		}
 	}
 };
-
-// These are owner operations. The allocator has no reference to any index.
-inline bool FreeIndexed(auto& pool, auto& slots, unsigned id)
-{
-	if (!pool.DataArrayFree(id))
-		return false;
-	slots.set(pool.SlotOf(id), false);
-	return true;
-}
-
-inline void ClearIndexed(auto& pool, auto& slots)
-{
-	pool.DataArrayFreeAll();
-	slots.clear();
-}

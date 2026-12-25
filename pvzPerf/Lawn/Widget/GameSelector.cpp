@@ -376,7 +376,7 @@ GameSelector::GameSelector()
 
 	for (int i = 0; i < 3; i++)
 	{
-		Reanimation* aFlowerReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
+		Reanimation* aFlowerReanim = Effects::NewAttachedReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
 		static constexpr ReanimAction aFlowerLayers[] = {
 			ReanimActions::SelectorScreen::anim_flower1, ReanimActions::SelectorScreen::anim_flower2, ReanimActions::SelectorScreen::anim_flower3};
 		aFlowerReanim->PlayReanim(aFlowerLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);

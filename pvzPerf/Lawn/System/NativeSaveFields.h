@@ -170,9 +170,8 @@ visit(offsetof(Type, mShieldMaxHealth), 236, 4, sizeof(Type::mShieldMaxHealth));
 visit(offsetof(Type, mFlyingHealth), 240, 4, sizeof(Type::mFlyingHealth));
 visit(offsetof(Type, mRelatedZombieID), 252, 4, sizeof(Type::mRelatedZombieID));
 visit(offsetof(Type, mPlayingSong), 272, 1, sizeof(Type::mPlayingSong));
-visit(offsetof(Type, mAttachmentID), 284, 4, sizeof(Type::mAttachmentID));
+visit(offsetof(Type, mAttachments), 284, 4, sizeof(Type::mAttachments));
 visit(offsetof(Type, mSummonCounter), 288, 4, sizeof(Type::mSummonCounter));
-visit(offsetof(Type, mBodyReanimID), 292, 4, sizeof(Type::mBodyReanimID));
 visit(offsetof(Type, mScaleZombie), 296, 4, sizeof(Type::mScaleZombie));
 visit(offsetof(Type, mVelZ), 300, 4, sizeof(Type::mVelZ));
 visit(offsetof(Type, mOriginalAnimRate), 304, 4, sizeof(Type::mOriginalAnimRate));
@@ -192,7 +191,6 @@ visit(offsetof(Type, mZenProductionCountdown), 100, 4, sizeof(Type::mZenProducti
 visit(offsetof(Type, mLaunchPeriodNs), 104, 4, sizeof(Type::mLaunchPeriodNs));
 visit(offsetof(Type, mParticleID), 152, 4, sizeof(Type::mParticleID));
 visit(offsetof(Type, mShootingEndTimeNs), 156, 4, sizeof(Type::mShootingEndTimeNs));
-visit(offsetof(Type, mBodyReanimID), 160, 4, sizeof(Type::mBodyReanimID));
 visit(offsetof(Type, mBlinkReanimID), 176, 4, sizeof(Type::mBlinkReanimID));
 visit(offsetof(Type, mSleepingReanimID), 184, 4, sizeof(Type::mSleepingReanimID));
 visit(offsetof(Type, mNextBlinkTimeNs), 188, 4, sizeof(Type::mNextBlinkTimeNs));
@@ -205,7 +203,6 @@ visit(offsetof(Type, mWakeUpEndTimeNs), 316, 4, sizeof(Type::mWakeUpEndTimeNs));
 visit(offsetof(Type, mOnBungeeState), 320, 4, sizeof(Type::mOnBungeeState));
 visit(offsetof(Type, mImitaterType), 324, 4, sizeof(Type::mImitaterType));
 visit(offsetof(Type, mPottedPlantIndex), 328, 4, sizeof(Type::mPottedPlantIndex));
-visit(offsetof(Type, mSquished), 334, 1, sizeof(Type::mSquished));
 visit(offsetof(Type, mIsAsleep), 335, 1, sizeof(Type::mIsAsleep));
 visit(offsetof(Type, mIsOnBoard), 336, 1, sizeof(Type::mIsOnBoard));
 visit(offsetof(Type, mHighlighted), 337, 1, sizeof(Type::mHighlighted));
@@ -225,7 +222,7 @@ visit(offsetof(Type, mRotation), 116, 4, sizeof(Type::mRotation));
 visit(offsetof(Type, mRotationSpeed), 120, 4, sizeof(Type::mRotationSpeed));
 visit(offsetof(Type, mOnHighGround), 124, 1, sizeof(Type::mOnHighGround));
 visit(offsetof(Type, mDamageRangeFlags), 128, 4, sizeof(Type::mDamageRangeFlags));
-visit(offsetof(Type, mAttachmentID), 136, 4, sizeof(Type::mAttachmentID));
+visit(offsetof(Type, mAttachments), 136, 4, sizeof(Type::mAttachments));
 visit(offsetof(Type, mLastPortalX), 152, 4, sizeof(Type::mLastPortalX));
 }
 if constexpr (std::is_same_v<Type, Pickup>) {
@@ -239,7 +236,7 @@ visit(offsetof(Type, mGroundY), 84, 4, sizeof(Type::mGroundY));
 visit(offsetof(Type, mBirthTimeNs), 88, 4, sizeof(Type::mBirthTimeNs));
 visit(offsetof(Type, mDisappearStartTimeNs), 96, 4, sizeof(Type::mDisappearStartTimeNs));
 visit(offsetof(Type, mPickupMotion), 104, 4, sizeof(Type::mPickupMotion));
-visit(offsetof(Type, mAttachmentID), 108, 4, sizeof(Type::mAttachmentID));
+visit(offsetof(Type, mAttachments), 108, 4, sizeof(Type::mAttachments));
 visit(offsetof(Type, mCollectionDistance), 112, 4, sizeof(Type::mCollectionDistance));
 }
 if constexpr (std::is_same_v<Type, LawnMower>) {
@@ -309,7 +306,7 @@ visit(offsetof(Type, mPosition), 36, 8, sizeof(Type::mPosition));
 visit(offsetof(Type, mImageFrame), 44, 4, sizeof(Type::mImageFrame));
 visit(offsetof(Type, mSpinPosition), 48, 4, sizeof(Type::mSpinPosition));
 visit(offsetof(Type, mSpinVelocity), 52, 4, sizeof(Type::mSpinVelocity));
-visit(offsetof(Type, mCrossFadeParticleID), 56, 4, sizeof(Type::mCrossFadeParticleID));
+// The fade source is stored in ParticleLinks and transferred with ParticleSlot.
 visit(offsetof(Type, mCrossFadeDurationNs), 60, 4, sizeof(Type::mCrossFadeDurationNs));
 }
 if constexpr (std::is_same_v<Type, Reanimation>) {
@@ -322,7 +319,7 @@ visit(offsetof(Type, mFrameCount), 36, 4, sizeof(Type::mFrameCount));
 visit(offsetof(Type, mFrameBasePose), 40, 4, sizeof(Type::mFrameBasePose));
 visit(offsetof(Type, mOverlayMatrix), 44, 36, sizeof(Type::mOverlayMatrix));
 visit(offsetof(Type, mColorOverride), 80, 16, sizeof(Type::mColorOverride));
-visit(offsetof(Type, mTrackInstances), 96, 8, sizeof(Type::mTrackInstances));
+// Legacy track pointer at offset 96 is transient. Rebuild the run on load.
 visit(offsetof(Type, mLoopCount), 104, 4, sizeof(Type::mLoopCount));
 visit(offsetof(Type, mReanimationHolder), 112, 8, sizeof(Type::mReanimationHolder));
 visit(offsetof(Type, mExtraAdditiveColor), 128, 16, sizeof(Type::mExtraAdditiveColor));
@@ -435,7 +432,7 @@ visit(offsetof(Type, mBlendTransform), 8, 32, 32);
 visit(offsetof(Type, mShakeOverride), 64, 4, sizeof(Type::mShakeOverride));
 visit(offsetof(Type, mShakeX), 68, 4, sizeof(Type::mShakeX));
 visit(offsetof(Type, mShakeY), 72, 4, sizeof(Type::mShakeY));
-visit(offsetof(Type, mAttachmentID), 76, 4, sizeof(Type::mAttachmentID));
+visit(offsetof(Type, mAttachments), 76, 4, sizeof(Type::mAttachments));
 visit(offsetof(Type, mTrackColor), 84, 16, sizeof(Type::mTrackColor));
 visit(offsetof(Type, mIgnoreClipRect), 100, 1, sizeof(Type::mIgnoreClipRect));
 visit(offsetof(Type, mTruncateDisappearingFrames), 101, 1, sizeof(Type::mTruncateDisappearingFrames));

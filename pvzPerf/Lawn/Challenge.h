@@ -111,7 +111,7 @@ public:
     void                   UpdateBeghouledPlant(Plant* thePlant, std::optional<float>& maxStep);
     void                    BeghouledFallIntoSquare(int theGridX, int theGridY, BeghouledBoardState* theBoardState);
     void                    BeghouledMakePlantsFall(BeghouledBoardState* theBoardState);
-    void                    ZombieAtePlant(/*Zombie* theZombie,*/ Plant* thePlant);
+    void                    ZombieAtePlant(int col, int row);
     void                    DrawBackdrop(Graphics* g);
     void                    DrawArtChallenge(Graphics* g);
     void                    CheckForCompleteArtChallenge(int theGridX, int theGridY);

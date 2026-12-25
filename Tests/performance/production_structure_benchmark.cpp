@@ -65,12 +65,12 @@ void SeedTracks(bool populated)
             auto& track = tracks[r][t];
             track.mBlendEndTimeNs = 0;
             track.mBlendDurationNs = 0;
-            track.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
+            track.mAttachments = {};
             track.mShakeOverride = 0;
             track.mBlendTransform.mTransX = static_cast<float>(r + t);
             track.mBlendTransform.mTransY = static_cast<float>(r - t);
             if (populated && ((r * 31 + t * 7) % 1000) < 50) {
-                track.mAttachmentID = static_cast<AttachmentID>(0x10000 | t);
+                track.mAttachments.reanim = static_cast<AttachReanimID>(t);
                 active[r] |= 1ULL << t;
             }
         }
@@ -82,7 +82,7 @@ unsigned long long Visit(int r, unsigned int t)
     unsigned long long result = 0;
     if (track.mBlendEndTimeNs > 0) ++result;
     if (track.mShakeOverride != 0) { track.mShakeX = 1; ++result; }
-    if (track.mAttachmentID != AttachmentID::ATTACHMENTID_NULL) { AttachmentHook(static_cast<unsigned int>(track.mAttachmentID)); ++result; }
+    if (track.mAttachments) { AttachmentHook(static_cast<unsigned int>(track.mAttachments.reanim)); ++result; }
     return result;
 }
 __declspec(noinline) unsigned long long ScanTracks()
@@ -196,7 +196,7 @@ int main()
         BoardState::Initialize();
         auto* board = UI::board;
         for (int i = 0; i < 1024; ++i) {
-            auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
+            auto* zombie = BoardState::zombies.Find(BoardState::zombies.Alloc());
             zombie->mRow = i % 6; zombie->mMindControlled = false; zombie->mZombieType = ZOMBIE_NORMAL;
         }
         board->RebuildZombieRowBucket();
@@ -232,11 +232,11 @@ int main()
                 const int layer = type == 1 ? 0 : type == 2 ? 2 : type == 3 ? 3 : 1;
                 if (occupied[y][x][layer]) continue;
                 if (type == 4 && (x + 1 >= 9 || occupied[y][x+1][1])) continue;
-                auto* plant = BoardState::plants.DataArrayTryToGet(BoardState::plants.DataArrayAlloc());
+                auto* plant = BoardState::plants.Find(BoardState::plants.Alloc());
                 plant->mRow = y; plant->mPlantCol = x;
                 const SeedType seeds[]{SEED_PEASHOOTER, SEED_FLOWERPOT, SEED_PUMPKINSHELL, SEED_INSTANT_COFFEE, SEED_COBCANNON};
                 plant->mSeedType = seeds[type]; plant->mImitaterType = SEED_NONE; plant->mIsOnBoard = true;
-                board->RegisterPlantCellBucket(static_cast<PlantID>(BoardState::plants.DataArrayGetID(plant)));
+                board->RegisterPlantCellBucket(static_cast<PlantID>(BoardState::plants.IDOf(plant)));
                 occupied[y][x][layer] = true;
                 if (type == 4) occupied[y][x+1][1] = true;
                 return;

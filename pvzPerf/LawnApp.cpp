@@ -148,11 +148,11 @@ namespace Profiles
 
 namespace CrazyDave
 {
-    ReanimationID reanimID{};
+    ReanimationID reanimID = REANIMATIONID_NULL;
     CrazyDaveState state{};
     std::int64_t timeNs{};
     Sexy::Deadline blinkCounter{};
-    ReanimationID blinkReanimID{};
+    ReanimationID blinkReanimID = REANIMATIONID_NULL;
     int messageIndex{};
     SexyString messageText{};
     DaveDialogueMetadata dialogueMetadata{};
@@ -1705,9 +1705,6 @@ void Lawn::UpdateFrames()
 	for (int i = 0; i < aUpdateCount; i++)
 	{
 		Sexy::BeginTimedUpdate();
-		// Retire cross-phase owners before any object can sample the next tick.
-		if (UI::board)
-			UI::board->ProcessDeleteQueue();
         const auto previousVisualNowNs = Effects::animations ? Effects::animations->mVisualTimeNs : 0;
 		// Store dialogue and Almanac previews keep their UI clock while the
 		// modal pauses the battle. Ordinary board pauses still freeze Visual.
@@ -2492,6 +2489,16 @@ ReanimationID Effects::NewReanimation(float x, float y, BoardDrawPlacement place
     return Effects::animations->TryAllocReanimation(x, y, placement, type, nowNs);
 }
 
+Reanimation* Effects::NewAttachedReanimation(float x, float y, BoardDrawPlacement placement,
+    ReanimationType type, std::int64_t nowNs, ReanimationID* outID)
+{
+    const auto id = animations->TryAllocAttached(x, y, placement, type, nowNs);
+    auto* child = animations->Find(id);
+    if (!child) throw std::bad_alloc();
+    if (outID) *outID = id;
+    return child;
+}
+
 Reanimation* Effects::NewReanimationPtr(float x, float y, BoardDrawPlacement placement, ReanimationType type,
     std::int64_t nowNs)
 {
@@ -2538,9 +2545,9 @@ void Effects::ReleaseOwnedReanimation(ReanimationID& id)
 {
     if (id == REANIMATIONID_NULL)
         return;
-    const auto slot = id;
+    const auto released = id;
     id = REANIMATIONID_NULL;
-    Effects::animations->ReleaseOwned(slot);
+    Effects::animations->Release(released);
 }
 
 //0x453CF0
@@ -2744,7 +2751,7 @@ void CrazyDave::DoneHanding()
 {
 	Reanimation* aCrazyDaveReanim = Effects::ReanimationGet(CrazyDave::reanimID);
 	ReanimatorTrackInstance* aHandTrackInstance = &aCrazyDaveReanim->Tracks()[ReanimTracks::CrazyDave::Dave_handinghand];
-	AttachmentDie(aHandTrackInstance->mAttachmentID);
+	AttachmentDie(aHandTrackInstance->mAttachments);
 }
 
 //0x454520
@@ -2842,14 +2849,14 @@ void CrazyDave::TalkMessage(SexyString theMessage, const DaveDialogueMetadata& t
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aWallnutReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, Effects::animations->mVisualTimeNs);
+			Reanimation* aWallnutReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, Effects::animations->mVisualTimeNs);
 			aWallnutReanim->PlayReanim(ReanimActions::Wallnut::anim_idle, ReanimLoopType::REANIM_LOOP, 0ms, 12.0f);
 
-			AttachEffect* aAttachEffect = aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aWallnutReanim, 100.0f, 393.0f);
-			if (aAttachEffect)
+			auto* attachment = aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aWallnutReanim, 100.0f, 393.0f);
+			if (attachment)
 			{
-				aAttachEffect->mOffset.m00 = 1.2f;
-				aAttachEffect->mOffset.m11 = 1.2f;
+				attachment->mOffset.m00 = 1.2f;
+				attachment->mOffset.m11 = 1.2f;
 			}
 
 			if (aCrazyDaveReanim->UpdateAt(Effects::animations->mVisualTimeNs, Sexy::gUpdateIntervalNs))
@@ -2869,15 +2876,15 @@ void CrazyDave::TalkMessage(SexyString theMessage, const DaveDialogueMetadata& t
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aHammerReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_HAMMER, Effects::animations->mVisualTimeNs);
+			Reanimation* aHammerReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_HAMMER, Effects::animations->mVisualTimeNs);
 			aHammerReanim->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aHammerReanim->Seek(1000);
 
-			AttachEffect* aAttachEffect = aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aHammerReanim, 62.0f, 445.0f);
-			if (aAttachEffect)
+			auto* attachment = aCrazyDaveReanim->AttachReanimToTrackIndex(ReanimTracks::CrazyDave::Dave_handinghand, aHammerReanim, 62.0f, 445.0f);
+			if (attachment)
 			{
-				aAttachEffect->mOffset.m00 = 1.5f;
-				aAttachEffect->mOffset.m11 = 1.5f;
+				attachment->mOffset.m00 = 1.5f;
+				attachment->mOffset.m11 = 1.5f;
 			}
 
 			if (aCrazyDaveReanim->UpdateAt(Effects::animations->mVisualTimeNs, Sexy::gUpdateIntervalNs))
@@ -2897,7 +2904,7 @@ void CrazyDave::TalkMessage(SexyString theMessage, const DaveDialogueMetadata& t
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aFertilizerReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, Effects::animations->mVisualTimeNs);
+			Reanimation* aFertilizerReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, Effects::animations->mVisualTimeNs);
 			aFertilizerReanim->PlayReanim(ReanimActions::ZenGarden_fertilizer::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aFertilizerReanim->ApplyRate(0.0f);
 
@@ -2919,7 +2926,7 @@ void CrazyDave::TalkMessage(SexyString theMessage, const DaveDialogueMetadata& t
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aTreeFoodReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_TREEOFWISDOM_TREEFOOD, Effects::animations->mVisualTimeNs);
+			Reanimation* aTreeFoodReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_TREEOFWISDOM_TREEFOOD, Effects::animations->mVisualTimeNs);
 			aTreeFoodReanim->PlayReanim(ReanimActions::TreeFood::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aTreeFoodReanim->ApplyRate(0.0f);
 
@@ -2941,7 +2948,7 @@ void CrazyDave::TalkMessage(SexyString theMessage, const DaveDialogueMetadata& t
 		{
 			aCrazyDaveReanim->PlayReanim(ReanimActions::CrazyDave::anim_talk_handing, ReanimLoopType::REANIM_LOOP, 500ms, 12.0f);
 
-			Reanimation* aMoneyBagReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, Effects::animations->mVisualTimeNs);
+			Reanimation* aMoneyBagReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZENGARDEN_FERTILIZER, Effects::animations->mVisualTimeNs);
 			aMoneyBagReanim->PlayReanim(ReanimActions::ZenGarden_fertilizer::bag, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
 			aMoneyBagReanim->ApplyRate(0.0f);
 			aMoneyBagReanim->SetVariantOption(ReanimTrackId::bag, ReanimOptions::ZenGarden_fertilizer::bag::MONEYBAG);
@@ -3089,15 +3096,16 @@ void CrazyDave::Update()
 		if (CrazyDave::blinkCounter.Due(CrazyDave::timeNs))
 		{
 			CrazyDave::blinkCounter.Arm(CrazyDave::timeNs, RandRangeInt(400, 800));
-			Reanimation* aBlinkReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CRAZY_DAVE, Effects::animations->mVisualTimeNs);
+			ReanimationID blinkID;
+			Reanimation* aBlinkReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CRAZY_DAVE, Effects::animations->mVisualTimeNs, &blinkID);
 			aBlinkReanim->SetFramesForLayer(ReanimActions::CrazyDave::anim_blink);
 			aBlinkReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_FULL_LAST_FRAME_AND_HOLD);
 			aBlinkReanim->ApplyRate(15.0f);
-			if (!aBlinkReanim->AttachToAnotherReanimation(aCrazyDaveReanim, ReanimTrackId::Dave_head))
+			if (!aBlinkReanim->AttachToAnotherReanimation(aCrazyDaveReanim, ReanimTrackId::Dave_head, blinkID))
 				return;
 			aBlinkReanim->mColorOverride = aCrazyDaveReanim->mColorOverride;
 			aCrazyDaveReanim->ApplyLook(ReanimLook::DaveBlink);
-			CrazyDave::blinkReanimID = Effects::ReanimationGetID(aBlinkReanim);
+			CrazyDave::blinkReanimID = blinkID;
 		}
 	}
 

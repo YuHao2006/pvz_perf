@@ -66,7 +66,7 @@ inline void Initialize(Zombie& zombie, Board& board, Path path)
     zombie.mVelX = .7137289f;
     zombie.mVelZ = 2.375f;
     zombie.mAltitude = 10000.123f;
-    zombie.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
+    zombie.mAttachments = {};
     Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     switch (path)
     {

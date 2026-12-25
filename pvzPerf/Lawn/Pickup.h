@@ -59,7 +59,7 @@ public:
     float                   mVelY{};
     float                   mScale{};
     int                     mGroundY{};
-    AttachmentID            mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
+    AttachmentHeads            mAttachments;
     float                   mCollectionDistance{};
     std::int64_t            mFadeEndTimeNs{};
     std::int64_t            mBirthTimeNs{};
@@ -85,16 +85,16 @@ public:
     Pickup();
     ~Pickup();
 
-    void                    PickupInitialize(Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs = -1);
-    void                    SetDrawPhase(Board* board, PickupDrawPhase thePhase);
-    void                    MouseDown(Board* board, int x, int y, int theClickCount);
+    void                    PickupInitialize(Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs = -1, unsigned slot = UINT32_MAX);
+    void                    SetDrawPhase(Board* board, PickupDrawPhase thePhase, unsigned slot);
+    void                    MouseDown(Board* board, int x, int y, int theClickCount, unsigned slot);
     bool                    MouseHitTest(Board* board, int theX, int theY, HitResult* theHitResult);
     bool                    TouchHitTest(Board* board, int fromX, int fromY, int toX, int toY);
     // False when this update finished the pickup. Inline owners can now destroy it.
     // Returns true when the owner should retire this pickup.
-    [[nodiscard]] bool Update(Board* board);
-    void                    Draw(Board* board, Graphics* g);
-    void                    Collect(Board* board);
+    [[nodiscard]] bool Update(Board* board, unsigned slot);
+    void                    Draw(Board* board, Graphics* g, unsigned slot);
+    void                    Collect(Board* board, unsigned slot);
     inline int              GetSunValue()
     {
         return mType == PickupType::PICKUP_SUN ? 25 : mType == PickupType::PICKUP_SMALLSUN ? 15 : mType == PickupType::PICKUP_LARGESUN ? 50 : 0;
@@ -117,11 +117,11 @@ public:
             kCoinValueRows[(int)thePickupType] : 0;
     }
     bool                    UpdateFade();
-    void                    UpdateFall(Board* board);
+    void                    UpdateFall(Board* board, unsigned slot = UINT32_MAX);
     void                    ScorePickup(Board* board);
     bool                    UpdateCollected(Board* board);
     Color                   GetColor();
-    void                    ApplyAttachmentAppearance(const Color& color);
+    void                    ApplyAttachmentAppearance(const Color& color, unsigned slot = UINT32_MAX);
     /*inline*/ bool         IsMoney();
     /*inline*/ bool         IsSun();
     inline float            GetSunScale()
@@ -136,7 +136,7 @@ public:
     int                     GetDisappearTime();
     void                    DroppedUsableSeed();
     void                    PlayCollectSound();
-    void                    TryAutoCollectAfterLevelAward(Board* board);
+    void                    TryAutoCollectAfterLevelAward(Board* board, unsigned slot);
     bool                    IsPresentWithAdvice();
     void                    PlayLaunchSound();
     void                    PlayGroundSound();

@@ -100,7 +100,7 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
         if (pickup->TouchHitTest(&board, fromX, fromY, toX, toY))
         {
             const bool award = pickup->IsLevelAward();
-            pickup->MouseDown(&board, toX, toY, 1);
+            pickup->MouseDown(&board, toX, toY, 1, poolSlot);
             result.collected |= pickup->mIsBeingCollected;
             if (award && pickup->mIsBeingCollected)
             {
@@ -197,7 +197,7 @@ Plant* ReadyCannonAt(Board& board, int x, int y)
 
 bool CannonClaimed(Board& board, Plant& cannon)
 {
-    const auto id = static_cast<PlantID>(BoardState::plants.DataArrayGetID(&cannon));
+    const auto id = static_cast<PlantID>(BoardState::plants.IDOf(&cannon));
     const auto& mouse = *board.mTouchState->mouseCursor;
     if (mouse.mCursorType == CURSOR_TYPE_COBCANNON_TARGET && mouse.mCobCannonPlantID == id)
         return true;
@@ -218,7 +218,7 @@ void ValidateSelection(Board& board)
     else if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_GLOVE ||
         cursor.mCursorType == CURSOR_TYPE_COBCANNON_TARGET)
     {
-        const auto* plant = BoardState::plants.DataArrayTryToGet(cursor.mCursorType ==
+        const auto* plant = BoardState::plants.Find(cursor.mCursorType ==
             CURSOR_TYPE_PLANT_FROM_GLOVE ? cursor.mGlovePlantID : cursor.mCobCannonPlantID);
         if (!plant || plant->IsDead() || (cursor.mCursorType == CURSOR_TYPE_COBCANNON_TARGET &&
             plant->mState != STATE_COBCANNON_READY)) board.ClearCursor();
@@ -389,7 +389,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
             }
         }
         bool selectsCard = false, selectsShovel = false, boardButton = false;
-        Pickup* fieldCard = nullptr;
+        PickupID fieldCard = PICKUPID_NULL;
         GameObjectType gardenControl = OBJECT_TYPE_NONE;
         if (mTouchState->selection == &contact)
         {
@@ -412,7 +412,7 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
             }
         }
         // An explicitly selectable card covers a cannon; swept sun/money do not.
-        if (auto* cannon = fieldCard ? nullptr : ReadyCannonAt(*this, event.x, event.y))
+        if (auto* cannon = fieldCard != PICKUPID_NULL ? nullptr : ReadyCannonAt(*this, event.x, event.y))
         {
             if (CannonClaimed(*this, *cannon))
             {
@@ -464,18 +464,18 @@ void Board::TouchBegan(const Sexy::TouchEvent& event)
                     }
                 }
             }
-            else if (fieldCard)
+            else if (fieldCard != PICKUPID_NULL)
             {
-                const auto id = static_cast<PickupID>(BoardState::pickups.IndexOf(fieldCard));
+                auto& card = BoardState::pickups[fieldCard];
                 contact.toggleSelectionOnRelease = mCursorObject->mCursorType == CURSOR_TYPE_PLANT_FROM_PICKUP &&
-                    mCursorObject->mPickupID == id;
-                if (fieldCard->mIsBeingCollected && !contact.toggleSelectionOnRelease)
+                    mCursorObject->mPickupID == fieldCard;
+                if (card.mIsBeingCollected && !contact.toggleSelectionOnRelease)
                     contact.ignoreUp = mIgnoreMouseUp = true; // Another input owns the visible top card.
                 else if (!contact.toggleSelectionOnRelease)
                 {
                     contact.fieldCardPress = true;
                     RefreshSeedPacketFromCursor();
-                    fieldCard->MouseDown(this, event.x, event.y, 1);
+                    card.MouseDown(this, event.x, event.y, 1, fieldCard);
                 }
                 else contact.fieldCardPress = true;
             }

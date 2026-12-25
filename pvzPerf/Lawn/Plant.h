@@ -34,6 +34,8 @@ enum PlantOnBungeeState
     RISING_WITH_BUNGEE
 };
 
+enum class PlantPose : std::uint8_t { Normal, Squished };
+
 enum PlantState
 {
     STATE_NOTREADY,
@@ -192,13 +194,19 @@ public:
     int                     mPlantCol;                      //+0x28
     PlantState              mState;                         //+0x3C
     int                     mPlantHealth;                   //+0x40
-    bool                    mSquished;                      //+0x142
     bool                    mIsAsleep;                      //+0x143
     bool                    mIsOnBoard = false;                     //+0x144
     bool                    mHighlighted;                   //+0x145
     bool                    mLaunchClockActive = false;
     PlantOnBungeeState      mOnBungeeState;                 //+0x134
-    ReanimationID           mBodyReanimID = REANIMATIONID_NULL;                  //+0x94
+    // Pooled actors store their owner index. Standalone actors can borrow a
+    // complete generation-tagged animation handle in this same word.
+    unsigned mActorSlot = UINT32_MAX;
+    void BindPoolSlot(unsigned slot) noexcept { mActorSlot = slot; }
+    void BindStandaloneBody(ReanimationID id);
+    ReanimationID BodyReanimID() const;
+    Reanimation* BodyReanim() const;
+    void ReleaseBody();
     ReanimationID           mBlinkReanimID = REANIMATIONID_NULL;                 //+0xA4
     ReanimationID           mSleepingReanimID = REANIMATIONID_NULL;              //+0xAC
     ParticleClusterID        mParticleID;                    //+0x8C
@@ -237,6 +245,8 @@ public:
     int                     mPottedPlantIndex;              //+0x13C
 
     bool IsDead() const;
+    bool IsSquished() const;
+    void SetSquished(bool squished);
     // Contact precedes the attacker's chill gate. Only a damaging tick calls ReceiveBite.
     [[nodiscard]] bool BeginBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
@@ -317,13 +327,13 @@ public:
     std::span<MagnetItem> MagnetItems() noexcept;
     std::span<const MagnetItem> MagnetItems() const noexcept;
 
-    Plant();
+    Plant() = default;
     ~Plant() { ClearTypeState(); }
     Plant(const Plant&) = delete;
     Plant& operator=(const Plant&) = delete;
 
     void                    PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, MagnetPool* magnetPool = nullptr);
-    void                    Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t theLevelDeltaNs, const PlantHighlight* highlight = nullptr);
+    bool                    Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t theLevelDeltaNs, const PlantHighlight* highlight = nullptr);
     void                    Animate(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::uint64_t deltaNs);
     void                    Draw(std::int64_t ownerNowNs, Graphics* g);
     void                    DrawInCell(std::int64_t ownerNowNs, Graphics* g, Plant* backShell);

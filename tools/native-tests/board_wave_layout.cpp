@@ -45,7 +45,8 @@ int main()
         offsetof(Zombie, mX), offsetof(Zombie, mY), offsetof(Zombie, mVelX),
         offsetof(Zombie, mBirthTimeNs), offsetof(Zombie, mZombiePhase),
         offsetof(Zombie, mFromWave), offsetof(Zombie, mBodyHealth),
-        offsetof(Zombie, mVisible), offsetof(Zombie, mBodyReanimID),
+        // The historical DAT64 v1 record stores the animation ID here.
+        offsetof(Zombie, mVisible), std::size_t{292},
         offsetof(Zombie, mIceTrapEndTimeNs), offsetof(Zombie, mButteredEndTimeNs),
         offsetof(Zombie, mYuckyFace), offsetof(Zombie, mYuckyFaceStartTimeNs),
         offsetof(Zombie, mOriginalAnimRate), offsetof(Zombie, mScaleZombie),

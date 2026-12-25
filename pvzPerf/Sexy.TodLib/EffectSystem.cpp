@@ -15,7 +15,6 @@ namespace Effects
 {
 TodParticleHolder* particles = nullptr;
 ReanimationHolder* animations = nullptr;
-AttachmentHolder* attachments = nullptr;
 
 Session::Session()
 {
@@ -26,19 +25,16 @@ Session::Session()
     mParticleData->Initialize();
     mParticles = std::make_unique<TodParticleHolder>(mParticleData.get());
     mAnimations = std::make_unique<ReanimationHolder>();
-    mAttachments = std::make_unique<AttachmentHolder>();
     mAnimations->InitializeHolder();
 
     particles = mParticles.get();
     animations = mAnimations.get();
-    attachments = mAttachments.get();
 }
 
 Session::~Session()
 {
     // Track destructors may still need both the attachment and particle pools.
     FreeAll();
-    attachments = nullptr;
     animations = nullptr;
     particles = nullptr;
 }
@@ -48,7 +44,6 @@ void FreeAll()
 {
     particles->ClearParticleClusters();
     animations->ReleaseAll();
-    attachments->FreeAll();
 }
 
 //0x445890

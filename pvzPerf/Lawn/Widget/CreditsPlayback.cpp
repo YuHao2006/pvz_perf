@@ -44,7 +44,7 @@ static void SyncWalk(Reanimation& movie, int track, Reanimation& child, const Cu
         child.ApplyRate(0);
         return;
     }
-    if (auto* effect = FindFirstAttachment(movie.Tracks()[track].mAttachmentID))
+    if (auto* effect = FirstReanim(movie.Tracks()[track].mAttachments.reanim))
     {
         ReanimatorFrameTime frame;
         child.GetFrameTime(&frame);
@@ -65,7 +65,7 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
     // A disappearing interpolated key can cut the child before the next whole frame.
     if (pose.mFrame == -1)
     {
-        AttachmentDie(instance.mAttachmentID);
+        AttachmentDie(instance.mAttachments);
         return;
     }
     for (const auto& cue : cues)
@@ -74,15 +74,15 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
             continue;
         if (cue.type == REANIM_NONE)
         {
-            AttachmentDie(instance.mAttachmentID);
+            AttachmentDie(instance.mAttachments);
             return;
         }
         const auto now = movie.mStartTimeNs + movie.mFrameAgeNs;
-        auto* child = FindReanimAttachment(instance.mAttachmentID);
+        auto* child = FindReanimAttachment(instance.mAttachments.reanim);
         if (!child || child->mReanimationType != cue.type)
         {
-            AttachmentDie(instance.mAttachmentID);
-            const auto childID = movie.mReanimationHolder->TryAllocReanimation(0, 0,
+            AttachmentDie(instance.mAttachments);
+            const auto childID = movie.mReanimationHolder->TryAllocAttached(0, 0,
                 BoardDrawPlacement::BeforeBackdrop(), cue.type, now);
             child = movie.mReanimationHolder->Find(childID);
             if (!child) return;
@@ -109,7 +109,7 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
         }
         Color color = ColorsMultiply(movie.mColorOverride, instance.mTrackColor);
         color.mAlpha = ClampInt(FloatRoundToInt(pose.mAlpha * color.mAlpha), 0, 255);
-        AttachmentPropogateColor(instance.mAttachmentID, color, movie.mEnableExtraAdditiveDraw,
+        AttachmentPropogateColor(instance.mAttachments, color, movie.mEnableExtraAdditiveDraw,
             movie.mExtraAdditiveColor, movie.mEnableExtraOverlayDraw, movie.mExtraOverlayColor);
         return;
     }
@@ -124,9 +124,10 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
     std::copy_n(movie.mActiveMask, active.size(), active.begin());
     ReanimatorFrameTime frame;
     bool sampled = false;
+    auto* instances = movie.Tracks();
     auto visit = [&](int track, std::span<const Cue> cues)
     {
-        const bool busy = movie.UpdateTrackEffects(track);
+        const bool busy = movie.UpdateTrackEffects(instances[track]);
         if (!cues.empty())
         {
             if (!sampled)
@@ -136,15 +137,15 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
             }
             PlayTrack(movie, track, frame, cues);
         }
-        auto& id = movie.Tracks()[track].mAttachmentID;
-        if (id != AttachmentID::ATTACHMENTID_NULL)
+        auto& id = instances[track].mAttachments;
+        if (id)
         {
             SexyTransform2D overlay;
             movie.GetAttachmentOverlayMatrix(track, overlay);
-            auto* effects = UpdateAttachmentEffects(id, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
+            UpdateAttachmentEffects(id, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
                 return Update(child, now, delta);
             });
-            if (effects) effects->SetMatrix(overlay);
+            AttachmentSetMatrix(id, overlay);
         }
         else if (!busy)
             movie.mActiveMask[track / 64] &= ~(1ull << (track % 64));

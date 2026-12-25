@@ -247,7 +247,7 @@ void ParticleRenderParamsChecks()
             RefreshParticleLifeFraction(emitter, 0);
             emitter.mBirthTimeNs = 0 - (std::int64_t(37) * 10'000'000);
             RefreshParticleLifeFraction(emitter, 0);
-            auto& particle = holder.mParticles[holder.mParticles.Alloc()];
+            auto& particle = *holder.FindParticle(holder.mParticles.Alloc());
             particle.mParticleEmitter = &emitter;
             particle.mParticleDurationNs = std::int64_t(100) * 10'000'000;
             RefreshParticleLifeFraction(particle, 0);

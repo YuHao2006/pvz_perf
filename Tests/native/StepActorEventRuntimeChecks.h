@@ -168,7 +168,7 @@ inline void CheckStepActorEvents()
                 REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},24.0f);
             if(blocked)require(zombie->FindPlantTarget(ATTACKTYPE_VAULT)==target,
                 "Large-step jump fixture failed to align its Tall-nut target");
-            auto* animation=Effects::ReanimationGet(zombie->mBodyReanimID);
+            auto* animation=Effects::ReanimationGet(zombie->BodyReanimID());
             const auto now=interval(board,*animation,type==ZOMBIE_POLEVAULTER?.59f:.2f,
                 complete?1.01f:(type==ZOMBIE_POLEVAULTER?.72f:.6f));
             const auto oldX=zombie->mX;
@@ -199,7 +199,7 @@ inline void CheckStepActorEvents()
         auto* giant=board.AddZombieInRow(ZOMBIE_GARGANTUAR,2,0);
         giant->mZombiePhase=PHASE_ZOMBIE_DYING;
         giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);
-        auto* animation=Effects::ReanimationGet(giant->mBodyReanimID);
+        auto* animation=Effects::ReanimationGet(giant->BodyReanimID());
         const auto now=interval(board,*animation,.88f,.995f);
         giant->UpdateDeath(now,now,now);
         require(board.mShakeAmountY==1,"Gargantuar death discarded its later, smaller shake event");

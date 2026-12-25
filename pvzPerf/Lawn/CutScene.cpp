@@ -191,7 +191,7 @@ void CutScene::PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY
 
 	if (aPutOnDuckyTube)
 	{
-		Effects::ReanimationGet(aZombie->mBodyReanimID)->ApplyLook(ReanimLook::Tube);
+		aZombie->BodyReanim()->ApplyLook(ReanimLook::Tube);
 	}
 	if (mBoard->StageHasRoof())
 	{
@@ -1951,6 +1951,7 @@ void CutScene::ClearUpsellBoard()
 	mBoard->ClearGridItems();
 	mBoard->ClearLawnMowers();
 
+	mBoard->ClearSceneAnimationReferences();
 	mVisualParticleIDs.clear();
     mBoard->mTutorialParticleID = PARTICLECLUSTERID_NULL;
     for (auto& ice : mBoard->mIceParticleID)
@@ -1965,7 +1966,7 @@ void CutScene::ClearUpsellBoard()
 		aReanim = &animations[poolSlot];
 		// 1073 preserves the animation type, not just the app's two Dave IDs.
 		if (aReanim->mReanimationType != ReanimationType::REANIM_CRAZY_DAVE)
-			animations.Release(poolSlot);
+			animations.Release(animations.IDOf(aReanim));
 	}
 	mBoard->mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 

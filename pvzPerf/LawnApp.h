@@ -151,6 +151,7 @@ namespace Effects
 {
     extern std::optional<Effects::Session> sessionStorage;
     [[nodiscard]] ReanimationID NewReanimation(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
+    [[nodiscard]] Reanimation* NewAttachedReanimation(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs, ReanimationID* outID = nullptr);
     [[nodiscard]] Reanimation* NewReanimationPtr(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
     ParticleClusterID AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant = 0, ParticleOwner owner = ParticleOwner::Scene);
     TodParticleCluster* ParticleGet(ParticleClusterID theParticleID);

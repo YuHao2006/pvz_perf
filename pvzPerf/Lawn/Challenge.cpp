@@ -1716,7 +1716,7 @@ static bool HasBeghouledPlant(Board& board, int col, int row)
 	{
 		for (Plant* plant = board.FirstCellAnchor(row, col, layer); plant; plant = board.NextCellAnchor(plant))
 		{
-			if (!plant->IsDead() && (!last || plant > last))
+			if (!plant->IsDead() && (!last || plant->mActorSlot > last->mActorSlot))
 				last = plant;
 		}
 	}
@@ -2358,13 +2358,12 @@ void Challenge::BeghouledCheckStuckState()
 }
 
 //0x424590
-void Challenge::ZombieAtePlant(/*Zombie* theZombie,*/ Plant* thePlant)
+void Challenge::ZombieAtePlant(int col, int row)
 {
-	// theZombie 参数在原版中被优化删去，此处参考内测版将其保留。注意：传入的 theZombie 可能为 nullptr
 	if (Lawn::gameMode != GAMEMODE_MINIGAME_BEGHOULED && Lawn::gameMode != GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 		return;
 
-	mBeghouledEated[thePlant->mPlantCol][thePlant->mRow] = true;
+	mBeghouledEated[col][row] = true;
 
 	if (mBoard->mSeedBank->mNumPackets == 4)
 	{
@@ -2609,7 +2608,7 @@ void Challenge::SpawnLevelAward(int theGridX, int theGridY, std::int64_t birthNs
 
 	if (Lawn::gameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM)
 	{
-		aPickup->Collect(mBoard);
+		if (aPickup) aPickup->Collect(mBoard, BoardState::pickups.IndexOf(aPickup));
 	}
 	else if (!Lawn::IsIZombieLevel())
 	{
@@ -3951,8 +3950,10 @@ void Challenge::BeghouledPacketClicked(SeedPacket* theSeedPacket)
 			if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 			if (aPlant->mSeedType == aUpgradeRow->mBaseSeedType)
 			{
+				const int col = aPlant->mPlantCol;
+				const int row = aPlant->mRow;
 				aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-				mBoard->AddPlant(aPlant->mPlantCol, aPlant->mRow, theSeedPacket->mPacketType, SEED_NONE);
+				mBoard->AddPlant(col, row, theSeedPacket->mPacketType, SEED_NONE);
 			}
 		}
 		theSeedPacket->SetActivate(false);
@@ -4766,7 +4767,7 @@ void Challenge::PuzzleNextStageClear()
 			}
 			else
 			{
-				aPickup->TryAutoCollectAfterLevelAward(mBoard);
+				aPickup->TryAutoCollectAfterLevelAward(mBoard, poolSlot);
 			}
 		}
 	}
@@ -4884,7 +4885,7 @@ void Challenge::IZombieMouseDownWithZombie(int theX, int theY, int theClickCount
 void Challenge::IZombieSetupPlant(Plant* thePlant)
 {
 	const auto animationNowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-	Reanimation* aBodyReanim = Effects::ReanimationTryToGet(thePlant->mBodyReanimID);
+	Reanimation* aBodyReanim = thePlant->BodyReanim();
 	Reanimation* aHeadReanim = Effects::ReanimationTryToGet(thePlant->HeadID(0));
 	Reanimation* aHeadReanim2 = Effects::ReanimationTryToGet(thePlant->HeadID(1));
 	Reanimation* aHeadReanim3 = Effects::ReanimationTryToGet(thePlant->HeadID(2));
@@ -5306,7 +5307,7 @@ void Challenge::IZombieUpdate()
 	}
 
 	TodParticleCluster* particle = nullptr;
-	for (const auto poolSlot : Effects::particles->mClusterSlots)
+	for (const auto poolSlot : Effects::particles->mClusters.mLiveSlots)
 	{
 		particle = &Effects::particles->mClusters[poolSlot];
 		if (particle->mEffectType == PARTICLE_POTATO_MINE)
@@ -5350,7 +5351,7 @@ int Challenge::IsZombieSeedType(SeedType theSeedType)
 // GOTY @Patoke: 0x42E280
 void Challenge::IZombieSetPlantFilterEffect(Plant* thePlant, FilterEffect theFilterEffect)
 {
-	Reanimation* aBodyReanim = Effects::ReanimationTryToGet(thePlant->mBodyReanimID);
+	Reanimation* aBodyReanim = thePlant->BodyReanim();
 	Reanimation* aHeadReanim = Effects::ReanimationTryToGet(thePlant->HeadID(0));
 	Reanimation* aHeadReanim2 = Effects::ReanimationTryToGet(thePlant->HeadID(1));
 	Reanimation* aHeadReanim3 = Effects::ReanimationTryToGet(thePlant->HeadID(2));
@@ -5364,7 +5365,7 @@ void Challenge::IZombieSetPlantFilterEffect(Plant* thePlant, FilterEffect theFil
 // GOTY @Patoke: 0x42E3D4
 void Challenge::IZombieDrawPlant(Graphics* g, Plant* thePlant)
 {
-	Reanimation* aReanim = Effects::ReanimationTryToGet(thePlant->mBodyReanimID);
+	Reanimation* aReanim = thePlant->BodyReanim();
 	if (aReanim)
 	{
 		IZombieSetPlantFilterEffect(thePlant, FILTER_EFFECT_WHITE);

@@ -26,6 +26,9 @@ template<class T> void ClearNativeObject(T& value)
     else if constexpr (std::is_same_v<T, GridItem>)
         value.ResetTypeState(GRIDITEM_NONE);
     std::memset(ObjectBytes(value), 0, sizeof(T));
+    // Slot zero is live storage. The loader allocates the run after reading the definition.
+    if constexpr (std::is_same_v<T, Reanimation>)
+        value.mTrackID = UINT32_MAX;
 }
 
 // These mappings retain frozen wire coordinates before nanosecond expansion,

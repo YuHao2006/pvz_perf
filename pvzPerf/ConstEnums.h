@@ -340,14 +340,6 @@ enum DrawVariation
     VARIATION_IMITATER_LESS,
     VARIATION_AQUARIUM
 };
-enum EffectType
-{
-    EFFECT_PARTICLE = 0,
-    EFFECT_TRAIL = 1,
-    EFFECT_REANIM = 2,
-    EFFECT_ATTACHMENT = 3,  // 退役：Trail 系统唯一消费者；全库零 CreateEffectAttachment 调用
-    EFFECT_OTHER = 4
-};
 enum EmitterType
 {
     EMITTER_CIRCLE = 0,
@@ -1594,8 +1586,6 @@ enum ZombieType
 
 //////////////////////////////
 // Enums are not supposed to have invalid values, a typedef is much more appropriate
-//typedef unsigned int AttachmentID;
-//const AttachmentID ATTACHMENTID_NULL = 0;
 //
 //
 //typedef unsigned int ParticleID;
@@ -1616,7 +1606,17 @@ enum ZombieType
 //typedef unsigned int ZombieID;
 //const ZombieID ZOMBIEID_NULL = 0;
 
-enum AttachmentID      : unsigned int { ATTACHMENTID_NULL = ~0u };
+enum class AttachReanimID : unsigned short { None = 0xffff };
+enum class AttachParticleID : unsigned short { None = 0xffff };
+
+struct AttachmentHeads
+{
+    AttachReanimID reanim = AttachReanimID::None;
+    AttachParticleID particle = AttachParticleID::None;
+
+    explicit operator bool() const noexcept;
+};
+static_assert(sizeof(AttachmentHeads) == 4);
 enum PickupID            : unsigned int { PICKUPID_NULL = 0xffffffffu };
 enum ParticleID        : unsigned int { PARTICLEID_NULL = ~0u };
 enum ParticleEmitterID : unsigned int { PARTICLEEMITTERID_NULL };

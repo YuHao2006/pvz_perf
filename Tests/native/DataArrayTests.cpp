@@ -1,5 +1,6 @@
 #include "Sexy.TodLib/MemoryPool.h"
 #include "Sexy.TodLib/ObjectPool.h"
+#include "Sexy.TodLib/OptimizedDataArray.h"
 #include "GameConstants.h"
 #include "Lawn/System/PlayerInfo.h"
 #include "Sexy.TodLib/OrderedSlotIndex.h"
@@ -231,18 +232,18 @@ void TestBuddyObjectPool()
 
 void CheckAttachmentPool()
 {
-    AttachmentPool pool;
-    for (unsigned i = 0; i < ATTACH_EFFECT_CAPACITY; ++i)
+    ParticleClusterPool pool;
+    for (unsigned i = 0; i < pool.MaxSize(); ++i)
     {
         Require(pool.Alloc() == i);
-        Require(!pool[i].mNumEffects && pool[i].mNext == UINT16_MAX);
+        Require(!pool[i].mIncoming && pool[i].mNext == AttachParticleID::None);
     }
     Require(pool.Alloc() == pool.InvalidID);
-    pool[5].mNext = 3;
-    pool[5].mNumEffects = 2;
+    pool[5].mNext = static_cast<AttachParticleID>(3);
+    pool[5].mDontDrawIfParentHidden = true;
     Require(pool.Free(5) && pool.Alloc() == 5);
-    Require(!pool[5].mNumEffects && pool[5].mNext == UINT16_MAX);
-    for (unsigned i = 0; i < ATTACH_EFFECT_CAPACITY; ++i)
+    Require(!pool[5].mDontDrawIfParentHidden && pool[5].mNext == AttachParticleID::None);
+    for (unsigned i = 0; i < pool.MaxSize(); ++i)
         Require(pool.Free(i));
     Require(!pool.Size() && !pool.AllocationEnd());
 }
@@ -296,47 +297,44 @@ void CheckSlotBoundaries()
 
 void CheckDeferredFree()
 {
-    DataArray<Item, 128> pool;
-    OrderedSlotIndex<128> pending;
+    DataArray<Item, 128, unsigned> pool;
     pool.DataArrayInitialize();
     for (unsigned slot = 0; slot < 128; ++slot)
         Require(pool.SlotOf(pool.DataArrayAlloc()) == slot);
 
     const auto release = [&] {
-        for (auto slot : pending)
-            Require(pool.DataArrayFree(pool.PackedID(slot)));
-        pending.clear();
+        pool.CollectPending([](unsigned, Item&) {});
     };
-    pending.set(9, true);
-    pending.set(2, true);
-    pending.set(9, true);
-    Require(pending.size() == 2 && pending.contains(9) && !pending.contains(3));
+    pool.Column<unsigned>()[9] = 77;
+    Require(pool.DeferFree(pool.PackedID(9)) && pool.DeferFree(pool.PackedID(2)));
+    Require(!pool.DeferFree(pool.PackedID(9)) && pool.IsPending(9) && !pool.IsPending(3));
+    Require(pool.DataArrayAlloc() == pool.InvalidID && pool.Column<unsigned>()[9] == 77);
     const auto old = pool.PackedID(9);
     Require(pool.Size() == 128 && pool.DataArrayTryToGet(old));
     release();
-    Require(!pool.DataArrayTryToGet(old) && !pending.size());
+    Require(!pool.DataArrayTryToGet(old) && !pool.HasPending() && pool.Column<unsigned>()[9] == 0);
     Require(pool.SlotOf(pool.DataArrayAlloc()) == 9 && pool.SlotOf(pool.DataArrayAlloc()) == 2);
 
-    pending.set(4, true);
-    pending.set(5, true);
-    Require(FreeIndexed(pool, pending, pool.PackedID(4)));
+    pool.DeferFree(pool.PackedID(4));
+    pool.DeferFree(pool.PackedID(5));
+    Require(pool.DataArrayFree(pool.PackedID(4)));
     const auto replacement = pool.DataArrayAlloc();
-    Require(pool.SlotOf(replacement) == 4 && pending.size() == 1 && pending.contains(5));
+    Require(pool.SlotOf(replacement) == 4 && !pool.IsPending(4) && pool.IsPending(5));
     release();
     Require(pool.DataArrayTryToGet(replacement) && pool.SlotOf(pool.DataArrayAlloc()) == 5);
 
     for (unsigned count : {0u, 1u, 10u, 11u, 95u, 128u})
     {
         for (unsigned i = 0; i < count; ++i)
-            pending.set((i * 53 + 63) % 128, true);
+            pool.DeferFree(pool.PackedID((i * 53 + 63) % 128));
         release();
         const auto slots = pool.FreeSlots();
         Require(slots.size() == count && std::is_sorted(slots.begin(), slots.end()));
         for (unsigned i = count; i > 0; --i)
             Require(pool.SlotOf(pool.DataArrayAlloc()) == slots[i - 1]);
     }
-    pending.set(0, true);
-    ClearIndexed(pool, pending);
+    pool.DeferFree(pool.PackedID(0));
+    pool.DataArrayFreeAll();
     pool.BeginLoad(1, 2);
     pool.DataArrayPrepareItemForLoad(0, 0x10000U);
     release();
@@ -394,6 +392,66 @@ void CheckOwnerUpdates()
 		}
 	}
 	Require(count == 3 && visited == std::array<unsigned, 3>{0, 2, 3});
+}
+
+template<unsigned Capacity>
+struct Positions
+{
+    std::array<float, Capacity> x{};
+};
+
+template<unsigned Capacity>
+struct Velocities
+{
+    std::array<float, Capacity> dx{};
+};
+
+void CheckOptimizedDataArray()
+{
+    using Pool = OptimizedDataArray<unsigned, 4096, Positions, Velocities>;
+    static_assert(!std::is_polymorphic_v<Pool> && !std::has_virtual_destructor_v<Pool>);
+    static_assert(!std::is_convertible_v<Pool*, ObjectPool<unsigned, 4096>*>);
+    Pool pool;
+    const auto first = pool.Alloc();
+    const auto second = pool.Alloc();
+    const auto tail = pool.RestoreAt(4095);
+    constexpr unsigned generationStep = 1u << DATA_ARRAY_KEY_SHIFT;
+    Require(first == generationStep && second == first + 1 && tail == first + 4095);
+    Require(pool.Size() == 3 && pool.AllocationEnd() == 4096);
+    Require(pool.RestoreAt(4095) == Pool::InvalidID && pool.Find(tail));
+    pool.x[Pool::SlotOf(tail)] = 4;
+    pool.dx[Pool::SlotOf(tail)] = 5;
+    Require(pool.Free(first) && pool.Free(second));
+    Require(!pool.Find(first + generationStep) && !pool.Free(first + generationStep),
+        "A vacant slot accepted its upcoming generation");
+    auto next = pool.Alloc();
+    Require(next == first + generationStep && pool.PackedID(0) == next);
+    Require(!pool.Find(0) && !pool.Find(first) && !pool.Free(first) && pool.Find(next));
+    Require(!pool.Find(Pool::InvalidID) && pool.PackedID(1) == Pool::InvalidID);
+    Require(pool.x[4095] + pool.dx[4095] == 9);
+    Require(pool.Free(tail) && pool.AllocationEnd() == 1);
+    const auto restored = pool.RestoreAt(4095);
+    Require(restored == tail + generationStep && !pool.Find(tail) && pool.Free(restored),
+        "Tail trimming or restoration reset a slot generation");
+
+    // Cycle slot 0 through the wrap while slot 1 stays vacant.
+    for (unsigned generation = 2; generation <= UINT16_MAX; ++generation)
+    {
+        Require(next == generation * generationStep && pool.Free(next));
+        next = pool.Alloc();
+    }
+    Require(next == first && pool.Find(next), "A wrapping generation must skip zero");
+    const auto cold = pool.Alloc();
+    Require(cold == second + generationStep && !pool.Find(second) && pool.Free(cold),
+        "Reusing another slot advanced the idle slot generation");
+    Require(pool.Free(next) && !pool.AllocationEnd());
+
+    std::array<unsigned, 4096> ids;
+    for (auto& id : ids)
+        id = pool.Alloc();
+    Require(pool.Alloc() == Pool::InvalidID && pool.Size() == ids.size());
+    for (auto id : ids)
+        Require(pool.Free(id));
 }
 
 void CheckObjectPoolGroups()
@@ -498,6 +556,7 @@ int main()
 {
     CheckObjectPool();
     CheckObjectPoolGroups();
+    CheckOptimizedDataArray();
 	CheckAllocationFrontier();
 	TestBuddyObjectPool();
 	CheckAttachmentPool();

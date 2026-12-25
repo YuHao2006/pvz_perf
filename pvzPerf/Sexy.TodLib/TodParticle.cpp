@@ -237,7 +237,7 @@ ParticleClusterID TodParticleCluster::ID() const
 
 TodParticleDefinition* TodParticleCluster::CustomDefinition() const noexcept
 {
-    for (const auto& [slot, definition] : mParticleHolder->mCustomDefinitions)
+    for (const auto& [slot, definition] : mParticleHolder->mClusters.mCustomDefinitions)
         if (slot == mSlot) return definition;
     return nullptr;
 }
@@ -356,7 +356,7 @@ bool TodParticleCluster::TodParticleInitializeFromDef(float theX, float theY, Bo
 	mEffectType = theEffectType;
     if (Definition() != theDefinition)
     {
-        mParticleHolder->mCustomDefinitions.emplace_back(static_cast<std::uint16_t>(mSlot), theDefinition);
+        mParticleHolder->mClusters.mCustomDefinitions.emplace_back(static_cast<std::uint16_t>(mSlot), theDefinition);
         mHasCustomDefinition = true;
     }
 	mVariant = theVariant;
@@ -395,13 +395,13 @@ bool TodParticleCluster::TodParticleInitializeFromDef(float theX, float theY, Bo
 ParticleInterpolation& TodParticle::Interpolation() const
 {
     auto& holder = *mParticleEmitter->mParticleCluster->mParticleHolder;
-    return holder.mData->mInterpolation->mParticles[holder.mParticles.IndexOf(this)];
+    return holder.mParticles.mInterpolation[holder.mParticles.IndexOf(this)];
 }
 
 EmitterInterpolation& TodParticleEmitter::Interpolation() const
 {
     auto& holder = *mParticleCluster->mParticleHolder;
-    return holder.mData->mInterpolation->mEmitters[holder.mEmitters.IndexOf(this)];
+    return holder.mEmitters.mInterpolation[holder.mEmitters.IndexOf(this)];
 }
 
 void TodParticleEmitter::RestoreInterpolation(std::span<const ParticleID> roster)
@@ -411,7 +411,7 @@ void TodParticleEmitter::RestoreInterpolation(std::span<const ParticleID> roster
     SampleInterpolation(Interpolation(), emitterDef->mSystemFields.count, state);
     for (const auto id : roster)
     {
-        auto* particle = &mParticleCluster->mParticleHolder->mParticles[id];
+        auto* particle = mParticleCluster->mParticleHolder->FindParticle(id);
         // The saved shake seed follows fields, tracks, duration, speed and two offsets.
         state = particle->mRandomSeed;
         const int fields = emitterDef->mParticleFields.count;
@@ -511,15 +511,30 @@ template<class F>
 void VisitParticles(const TodParticleEmitter& emitter, F visit)
 {
     auto& pool = emitter.mParticleCluster->mParticleHolder->mParticles;
-    for (auto slot = emitter.mParticleFirst; slot != NO_PARTICLE_SLOT; slot = pool[slot].mNextParticle)
-        visit(pool[slot], slot);
+    for (auto slot = emitter.mParticleFirst; slot != NO_PARTICLE_SLOT; )
+    {
+        auto& [particle, links] = pool[slot];
+        visit(particle, slot);
+        slot = links.next;
+    }
 }
+}
+
+void TodParticleEmitter::PrependParticle(std::uint16_t slot)
+{
+    auto& pool = mParticleCluster->mParticleHolder->mParticles;
+    auto& links = std::get<ParticleLinks>(pool[slot]);
+    links.next = mParticleFirst;
+    if (mParticleFirst != NO_PARTICLE_SLOT)
+        std::get<ParticleLinks>(pool[mParticleFirst]).previous = slot;
+    mParticleFirst = slot;
+    ++mParticleCount;
 }
 
 TodParticle* TodParticleEmitter::SpawnParticle(int index, int total, std::int64_t nowNs)
 {
 	const auto& holder = *mParticleCluster->mParticleHolder;
-	const double time = holder.mData->mEmitterLifeFractions[holder.mEmitters.IndexOf(this)];
+	const double time = holder.mEmitters.mLifeFractions[holder.mEmitters.IndexOf(this)];
 	return SpawnOne(index, total, nowNs, *EmitterDefinition(), time);
 }
 
@@ -543,24 +558,21 @@ TodParticle* TodParticleEmitter::SpawnOne(int index, int total, std::int64_t now
         pool.Free(slot);
         throw;
     }
-    pool[slot].mNextParticle = mParticleFirst;
-    mParticleFirst = slot;
+    PrependParticle(slot);
     data.mPeakParticleSlots = std::max(data.mPeakParticleSlots, pool.Size());
-	++mParticleCount;
 	++mParticlesSpawned;
 	++data.mLiveParticles;
 	data.mPeakParticles = std::max(data.mPeakParticles, data.mLiveParticles);
-	return &pool[slot];
+	return &std::get<TodParticle>(pool[slot]);
 }
 
 void TodParticleEmitter::InitializeParticle(unsigned slot, int theIndex, int theSpawnCount, std::int64_t nowNs,
 	const TodEmitterDefinition& definition, double aSystemTime)
 {
 	const auto& aHolder = *mParticleCluster->mParticleHolder;
-	auto& aData = *aHolder.mData;
-	auto* aParticle = &aHolder.mParticles[slot];
+	auto* aParticle = &std::get<TodParticle>(aHolder.mParticles[slot]);
 	aParticle->mParticleEmitter = this;
-	auto& samples = aData.mInterpolation->mParticles[slot];
+	auto& samples = aHolder.mParticles.mInterpolation[slot];
 	SampleInterpolation(samples, definition.mParticleFields.count, mParticleCluster->mRandomState);
 
 	float aParticleDurationInterp = RandomFloat(1.0f);
@@ -680,12 +692,11 @@ void TodParticleEmitter::InitializeParticle(unsigned slot, int theIndex, int the
 		aParticle->mSpinPosition = 0.0f;  // 默认无初始旋转
 	aParticle->mSpinVelocity = 0.0f;
 	aParticle->mCrossFadeDurationNs = 0;
-	aParticle->mCrossFadeParticleID = ParticleID::PARTICLEID_NULL;
 
 	// Position, shake and velocity limits can affect a particle even at age zero.
 	// Leave time integration to the first nonzero update.
 	const double life = LifeFraction(initialAgeNs, aParticle->mParticleDurationNs);
-	aData.mParticleLifeFractions[slot] = life;
+	aHolder.mParticles.mLifeFractions[slot] = life;
 	const ParticleStep initial{-1, initialAgeNs, -1.0, life};
 	for (int i = 0; i < definition.mParticleFields.count; ++i)
 	{
@@ -895,15 +906,12 @@ bool TodParticleEmitter::UpdateParticleAt(TodParticle& particle, unsigned slot, 
 {
 	// Publish the final sample before a duration callback can start a fade.
 	const auto& holder = *mParticleCluster->mParticleHolder;
-	holder.mData->mParticleLifeFractions[slot] = step.fraction;
+	holder.mParticles.mLifeFractions[slot] = step.fraction;
 	if (step.age >= particle.mParticleDurationNs && particle.mCrossFadeDurationNs <= 0 &&
 		!CrossFadeParticleToDef(&particle, nowNs, definition.mOnDurationEmitterIndex))
 		return false;
-	if (particle.mCrossFadeParticleID != ParticleID::PARTICLEID_NULL &&
-		holder.FindParticle(particle.mCrossFadeParticleID) == nullptr)
-		return false;  // 当粒子不存在交叉混合时，可以删除粒子
 
-	const auto& samples = holder.mData->mInterpolation->mParticles[slot];
+	const auto& samples = holder.mParticles.mInterpolation[slot];
 	const int aParticleFieldCount = definition.mParticleFields.count;  // 装载后 def 只读，场数外提免逐场重载
 	// 所有力场、位移和旋转统一按当前逻辑步长逐帧累加。
 	for (int i = 0; i < aParticleFieldCount; ++i)
@@ -946,10 +954,9 @@ void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowN
 	// A fade uses the target's spawn policy, but births still belong to this emitter.
 	const auto& spawnDef = aCrossFadeEmitter ? *aCrossFadeEmitter->EmitterDefinition() : definition;
 	const auto& aHolder = *aSpawningEmitter->mParticleCluster->mParticleHolder;
-	const auto& aData = *aHolder.mData;
 	const auto slot = aHolder.mEmitters.IndexOf(aSpawningEmitter);
-	const double aSystemTime = aData.mEmitterLifeFractions[slot];
-	const auto systemEvaluate = [&systemSamples = aData.mInterpolation->mEmitters[slot], aSystemTime](const FloatParameterTrack& track, ParticleClusterTracks index) {
+	const double aSystemTime = aHolder.mEmitters.mLifeFractions[slot];
+	const auto systemEvaluate = [&systemSamples = aHolder.mEmitters.mInterpolation[slot], aSystemTime](const FloatParameterTrack& track, ParticleClusterTracks index) {
 		return FloatTrackEvaluate(track, aSystemTime, systemSamples.mTracks[int(index)]);
 	};
 	const auto rate = systemEvaluate(
@@ -1003,7 +1010,7 @@ void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowN
 	const unsigned timed = std::min(countToSpawn, static_cast<unsigned>(scheduled));
 	const auto lastCrossing = std::min(scheduled, aSpawnCount);
 	const double birthPhase = aCrossFadeEmitter
-		? aData.mEmitterLifeFractions[aHolder.mEmitters.IndexOf(this)] : aSystemTime;
+		? aHolder.mEmitters.mLifeFractions[aHolder.mEmitters.IndexOf(this)] : aSystemTime;
 	for (unsigned i = 0; i < countToSpawn; ++i)
 	{
 		std::uint64_t ageNs = 0;
@@ -1032,29 +1039,18 @@ void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowN
 void TodParticleEmitter::DeleteNonCrossFading()
 {
     auto& pool = mParticleCluster->mParticleHolder->mParticles;
-    auto* link = &mParticleFirst;
-    while (*link != NO_PARTICLE_SLOT)
+    auto slot = mParticleFirst;
+    while (slot != NO_PARTICLE_SLOT)
     {
-        auto& particle = pool[*link];
-        if (particle.mCrossFadeDurationNs == 0)
-            DeleteLinkedParticle(*link);
-        else
-            link = &particle.mNextParticle;
+        const auto& [particle, links] = pool[slot];
+        slot = particle.mCrossFadeDurationNs == 0 ? DeleteLinkedParticle(slot) : links.next;
     }
 }
 
 void TodParticleEmitter::DeleteAll()
 {
-    if (!mParticleCount) return;
-    auto& holder = *mParticleCluster->mParticleHolder;
-    holder.mData->mLiveParticles -= mParticleCount;
     while (mParticleFirst != NO_PARTICLE_SLOT)
-    {
-        const auto slot = mParticleFirst;
-        mParticleFirst = holder.mParticles[slot].mNextParticle;
-        holder.mParticles.Free(slot);
-    }
-    mParticleCount = 0;
+        DeleteLinkedParticle(mParticleFirst);
 }
 
 //0x517370
@@ -1117,7 +1113,6 @@ bool TodParticleCluster::Update(std::uint64_t deltaNs, std::int64_t nowNs, std::
 bool TodParticleEmitter::CrossFadeParticle(TodParticle* theParticle, TodParticleEmitter* theToEmitter, std::int64_t nowNs)
 {
 	const auto& aHolder = *mParticleCluster->mParticleHolder;
-	const auto& aData = *aHolder.mData;
 	if (theParticle->mCrossFadeDurationNs > 0)  // 粒子已处于交叉混合的过程中
 	{
 		TodTrace("We don't support cross fading more than one at a time\n");
@@ -1129,7 +1124,11 @@ bool TodParticleEmitter::CrossFadeParticle(TodParticle* theParticle, TodParticle
 		TodTrace("Can't cross fade to emitter that doesn't have CrossFadeDuration");
 		return false;
 	}
-	TOD_ASSERT(theToEmitter != this && theToEmitter->mParticleCluster == mParticleCluster);  // 不能交叉混合至自身
+    if (theToEmitter == this || theToEmitter->mParticleCluster != mParticleCluster || theParticle->mParticleEmitter != this)
+        return false;
+    auto& pool = aHolder.mParticles;
+    const auto source = pool.IndexOf(theParticle);
+    if (source == ParticlePool::InvalidID) return false;
 
 	TodParticle* aToParticle = theToEmitter->SpawnParticle(0, 1, nowNs);
 	if (aToParticle == nullptr)
@@ -1140,7 +1139,7 @@ bool TodParticleEmitter::CrossFadeParticle(TodParticle* theParticle, TodParticle
 	{
 		float aCrossFadeDurationInterp = RandomFloat(1.0f);
 		theParticle->mCrossFadeDurationNs = Sexy::TicksToNs(FloatTrackEvaluate(targetDef.mCrossFadeDuration,
-			aData.mEmitterLifeFractions[aHolder.mEmitters.IndexOf(this)], aCrossFadeDurationInterp));
+			aHolder.mEmitters.mLifeFractions[aHolder.mEmitters.IndexOf(this)], aCrossFadeDurationInterp));
 		theParticle->mCrossFadeDurationNs = std::max(ParticleSourceIntervalNs, theParticle->mCrossFadeDurationNs);
 	}
 	if (!FloatTrackIsSet(targetDef.mParticleDuration))  // 如果目标发射器未定义粒子持续时间
@@ -1148,49 +1147,53 @@ bool TodParticleEmitter::CrossFadeParticle(TodParticle* theParticle, TodParticle
 		aToParticle->mParticleDurationNs = theParticle->mCrossFadeDurationNs;  // 目标粒子的持续时间等于交叉混合的时间
 		RefreshParticleLifeFraction(*aToParticle, nowNs);
 	}
-	aToParticle->mCrossFadeParticleID = (ParticleID)mParticleCluster->mParticleHolder->mParticles.IndexOf(theParticle);  // 赋值交叉混合来源的粒子编号
+    const auto target = theToEmitter->mParticleFirst;
+    std::get<ParticleLinks>(pool[source]).fadeTarget = target;
+    std::get<ParticleLinks>(pool[target]).fadeSource = source;
 	return true;
 }
 
 //0x517490
-void TodParticleEmitter::DeleteParticle(TodParticle* theParticle)
+void TodParticleEmitter::DeleteParticle(TodParticle* particle)
 {
-	if (!theParticle || theParticle->mParticleEmitter != this)
-		return;
-	auto& pool = mParticleCluster->mParticleHolder->mParticles;
-    auto* link = &mParticleFirst;
-    while (*link != NO_PARTICLE_SLOT && &pool[*link] != theParticle)
-        link = &pool[*link].mNextParticle;
-    if (*link != NO_PARTICLE_SLOT)
-        DeleteLinkedParticle(*link);
+    if (!particle || particle->mParticleEmitter != this) return;
+    const auto slot = mParticleCluster->mParticleHolder->mParticles.IndexOf(particle);
+    if (slot != ParticlePool::InvalidID)
+        DeleteLinkedParticle(slot);
 }
 
-void TodParticleEmitter::DeleteLinkedParticle(std::uint16_t& link)
+// A target owns its fading source. Removing a source independently only
+// disconnects its target. A fade chain may lead back into this emitter.
+std::uint16_t TodParticleEmitter::DeleteLinkedParticle(std::uint16_t slot)
 {
     auto& holder = *mParticleCluster->mParticleHolder;
     auto& pool = holder.mParticles;
-    const auto slot = link;
-    auto* theParticle = &pool[slot];
-    const auto source = theParticle->mCrossFadeParticleID;
-    link = theParticle->mNextParticle;
-	// A fade normally ends when its target releases the source below.
-	// For explicit source removal, disarm the target before reusing this slot.
-	if (theParticle->mCrossFadeDurationNs > 0)
-	{
-        for (auto& emitter : mParticleCluster->Emitters())
-            VisitParticles(emitter, [&](TodParticle& target, unsigned) {
-				if (target.mCrossFadeParticleID == slot)
-					target.mCrossFadeParticleID = PARTICLEID_NULL;
-			});
-	}
-    --mParticleCount;
-    --holder.mData->mLiveParticles;
-    pool.Free(slot);
-	if (auto* fading = mParticleCluster->mParticleHolder->FindParticle(source))
-	{
-		fading->mCrossFadeDurationNs = 0;
-		fading->mParticleEmitter->DeleteParticle(fading);
-	}
+    auto resume = slot;
+    while (slot != NO_PARTICLE_SLOT)
+    {
+        auto& [particle, links] = pool[slot];
+        auto& emitter = *particle.mParticleEmitter;
+        if (slot == resume)
+            resume = links.next;
+        if (links.previous == NO_PARTICLE_SLOT)
+            emitter.mParticleFirst = links.next;
+        else
+            std::get<ParticleLinks>(pool[links.previous]).next = links.next;
+        if (links.next != NO_PARTICLE_SLOT)
+            std::get<ParticleLinks>(pool[links.next]).previous = links.previous;
+
+        if (links.fadeTarget != NO_PARTICLE_SLOT)
+            std::get<ParticleLinks>(pool[links.fadeTarget]).fadeSource = NO_PARTICLE_SLOT;
+        const auto source = links.fadeSource;
+        if (source != NO_PARTICLE_SLOT)
+            std::get<ParticleLinks>(pool[source]).fadeTarget = NO_PARTICLE_SLOT;
+
+        --emitter.mParticleCount;
+        --holder.mData->mLiveParticles;
+        pool.Free(slot);
+        slot = source;
+    }
+    return resume;
 }
 
 //0x517550
@@ -1203,7 +1206,6 @@ bool TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 
 	const auto& definition = *EmitterDefinition();
 	const auto& aHolder = *mParticleCluster->mParticleHolder;
-	const auto& aData = *aHolder.mData;
 	const bool loops = TestBit(definition.mParticleFlags, PARTICLE_CLUSTER_LOOPS);
 	const bool crossFading = mCrossFadeEmitterID != ParticleEmitterID::PARTICLEEMITTERID_NULL;
 	auto spawnDelta = deltaNs;
@@ -1240,22 +1242,22 @@ bool TodParticleEmitter::UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs
 	}
 
 	if (definition.mSystemFields.count)
-		SampleSystemPosition(aData.mEmitterLifeFractions[aHolder.mEmitters.IndexOf(this)], definition);
-    auto* link = &mParticleFirst;
-    while (*link != NO_PARTICLE_SLOT)
+		SampleSystemPosition(aHolder.mEmitters.mLifeFractions[aHolder.mEmitters.IndexOf(this)], definition);
+    auto slot = mParticleFirst;
+    while (slot != NO_PARTICLE_SLOT)
     {
-        auto& particle = aHolder.mParticles[*link];
-        if (particle.mCrossFadeParticleID == PARTICLEID_NULL || particle.mAnimationBirthTimeNs != nowNs)
+        auto& [particle, links] = aHolder.mParticles[slot];
+        if (links.fadeSource == NO_PARTICLE_SLOT || particle.mAnimationBirthTimeNs != nowNs)
         {
             const auto previousAge = ParticleLifeAgeAt(previousNowNs, particle.mBirthTimeNs, particle.mParticleDurationNs);
             const auto step = ParticleStep::Sample(particle, definition, nowNs, previousAge);
-            if (!UpdateParticleAt(particle, *link, definition, step, deltaNs, nowNs))
+            if (!UpdateParticleAt(particle, slot, definition, step, deltaNs, nowNs))
             {
-                DeleteLinkedParticle(*link);
+                slot = DeleteLinkedParticle(slot);
                 continue;
             }
         }
-        link = &particle.mNextParticle;
+        slot = links.next;
     }
 	// 到期后普通新粒子会在下方立即清除。交叉淡出的最后一段仍可能给目标发射器生成粒子。
 	if (spawnDelta != 0 && (!aDie || crossFading))
@@ -1293,9 +1295,8 @@ EmitterColors SampleEmitterColors(const TodParticleEmitter& emitter, const TodEm
 {
 	const auto& holder = *emitter.mParticleCluster->mParticleHolder;
 	const auto slot = holder.mEmitters.IndexOf(&emitter);
-	const auto& data = *holder.mData;
-	const float time = emitter.mSystemDurationNs > 0 ? static_cast<float>(data.mEmitterLifeFractions[slot]) : 0.0f;
-	const auto& samples = data.mInterpolation->mEmitters[slot].mTracks;
+	const float time = emitter.mSystemDurationNs > 0 ? static_cast<float>(holder.mEmitters.mLifeFractions[slot]) : 0.0f;
+	const auto& samples = holder.mEmitters.mInterpolation[slot].mTracks;
 	return {
 		FloatTrackEvaluate(def.mSystemRed, time, samples[TRACK_SYSTEM_RED]),
 		FloatTrackEvaluate(def.mSystemGreen, time, samples[TRACK_SYSTEM_GREEN]),
@@ -1332,7 +1333,7 @@ void SetChannelFlags(const TodParticleEmitter* aEmitter, const TodEmitterDefinit
 		FloatTrackIsSet(aDef->mEmitterBoxY);
 }
 
-bool EvaluateParticleParams(TodParticle* theParticle, ParticleRenderParams* theParams, int theDepth,
+bool EvaluateParticleParams(TodParticle* theParticle, unsigned slot, ParticleRenderParams* theParams, int theDepth,
 	std::int64_t nowNs, const TodEmitterDefinition* aDef, const EmitterColors* sharedColors)
 {
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
@@ -1362,15 +1363,14 @@ bool EvaluateParticleParams(TodParticle* theParticle, ParticleRenderParams* theP
 	}
 
 	// 普通批量绘制只消费数值。交叉混合和单独查询还需要区分哪些通道有定义。
-	if (!sharedColors || theParticle->mCrossFadeParticleID != PARTICLEID_NULL)
-		SetChannelFlags(aEmitter, aDef, theParams);
+    auto& aHolder = *aEmitter->mParticleCluster->mParticleHolder;
+    const auto source = std::get<ParticleLinks>(aHolder.mParticles[slot]).fadeSource;
+    if (!sharedColors || source != NO_PARTICLE_SLOT)
+        SetChannelFlags(aEmitter, aDef, theParams);
 
 	const auto colors = sharedColors ? *sharedColors : SampleEmitterColors(*aEmitter, *aDef);
-	auto& aHolder = *aEmitter->mParticleCluster->mParticleHolder;
-	const auto& aData = *aHolder.mData;
-	const auto slot = aHolder.mParticles.IndexOf(theParticle);
-	const float aParticleTime = theParticle->mParticleDurationNs > 0 ? static_cast<float>(aData.mParticleLifeFractions[slot]) : 0.0f;
-	const auto particleEvaluate = [&samples = aData.mInterpolation->mParticles[slot], aParticleTime](const FloatParameterTrack& track,
+	const float aParticleTime = theParticle->mParticleDurationNs > 0 ? static_cast<float>(aHolder.mParticles.mLifeFractions[slot]) : 0.0f;
+	const auto particleEvaluate = [&samples = aHolder.mParticles.mInterpolation[slot], aParticleTime](const FloatParameterTrack& track,
 		ParticleTracks index) {
 		return FloatTrackEvaluate(track, aParticleTime, samples.mTracks[int(index)]);
 	};
@@ -1394,15 +1394,15 @@ bool EvaluateParticleParams(TodParticle* theParticle, ParticleRenderParams* theP
 
 	// 交叉混合：把源粒子的渲染参数按比例混入（源→本粒子方向）
 	// 限制连环交叉混合的递归深度，避免雾天无尽的长链或环耗尽栈空间。
-	if (theDepth >= 32 || theParticle->mCrossFadeParticleID == ParticleID::PARTICLEID_NULL)
+	if (theDepth >= 32 || source == NO_PARTICLE_SLOT)
 		return true;
-	auto* aCrossFadeParticle = aHolder.FindParticle(theParticle->mCrossFadeParticleID);
+	auto* aCrossFadeParticle = aHolder.FindParticle(source);
 	if (aCrossFadeParticle && aCrossFadeParticle->mCrossFadeDurationNs > 0)
 	{
 		ParticleRenderParams aCrossFadeParams;
 		// 淡出的源粒子可能属于另一个发射器，按它自己的曲线和寿命取样。
 		const auto* sourceDef = aCrossFadeParticle->mParticleEmitter->EmitterDefinition();
-		if (EvaluateParticleParams(aCrossFadeParticle, &aCrossFadeParams, theDepth + 1, nowNs, sourceDef, nullptr))
+		if (EvaluateParticleParams(aCrossFadeParticle, source, &aCrossFadeParams, theDepth + 1, nowNs, sourceDef, nullptr))
 		{
 			float aFraction = aCrossFadeParticle->mCrossFadeDurationNs > 1
 				? static_cast<float>(double(ParticleLifeAgeAt(nowNs, theParticle->mBirthTimeNs, theParticle->mParticleDurationNs)) / double(aCrossFadeParticle->mCrossFadeDurationNs - 1))
@@ -1441,7 +1441,9 @@ bool TodParticleEmitter::GetRenderParams(TodParticle* theParticle, ParticleRende
 
 bool TodParticleEmitter::GetRenderParamsDepth(TodParticle* theParticle, ParticleRenderParams* theParams, int theDepth, std::int64_t nowNs)
 {
-	return EvaluateParticleParams(theParticle, theParams, theDepth, nowNs,
+	const auto slot = theParticle->mParticleEmitter->mParticleCluster->mParticleHolder->mParticles.IndexOf(theParticle);
+	if (slot == ParticlePool::InvalidID) return false;
+	return EvaluateParticleParams(theParticle, slot, theParams, theDepth, nowNs,
 		theParticle->mParticleEmitter->EmitterDefinition(), nullptr);
 }
 
@@ -1499,7 +1501,7 @@ static void ClipParticle(const ParticleRegion& sprite, TextureRegion& aRegion, f
 
 // 求值完成的粒子 → 一个变换后的贴图三角形（v2.0 RenderParticle 语义，
 // 图源从 Image cel 网格改为编译图集的逐帧 TextureRegion）。
-static void RenderParticle(Graphics* g, TodParticle* theParticle, const TodEmitterDefinition* aEmitterDef,
+static void RenderParticle(Graphics* g, TodParticle* theParticle, unsigned slot, const TodEmitterDefinition* aEmitterDef,
 	const Color& theColor, ParticleRenderParams* theParams, TodQuadGroup* theQuadGroup, std::int64_t nowNs, float targetScale)
 {
 	if (!aEmitterDef->mImageRectCount) return;
@@ -1510,12 +1512,10 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const TodEmitt
 	if (!aAtlas) return;
 
 	const auto& aHolder = *aSystem.mParticleHolder;
-	const auto& aData = *aHolder.mData;
 	const bool needsClip = aEmitterDef->mClipTop.mCountNodes || aEmitterDef->mClipBottom.mCountNodes ||
 		aEmitterDef->mClipLeft.mCountNodes || aEmitterDef->mClipRight.mCountNodes;
 	const bool sampleLife = needsClip || (aEmitter->mFrameOverride == -1 && aEmitterDef->mAnimated);
-	const auto slot = sampleLife ? aHolder.mParticles.IndexOf(theParticle) : 0;
-	const float life = sampleLife && theParticle->mParticleDurationNs > 0 ? static_cast<float>(aData.mParticleLifeFractions[slot]) : 0.0f;
+	const float life = sampleLife && theParticle->mParticleDurationNs > 0 ? static_cast<float>(aHolder.mParticles.mLifeFractions[slot]) : 0.0f;
 	int aFrame = aEmitter->mFrameOverride;
 	if (aFrame == -1)
 	{
@@ -1538,7 +1538,7 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const TodEmitt
 	float localX = sprite.mLocalX, localY = sprite.mLocalY;
 	TextureRegion aRegion = sprite;
 	if (needsClip)
-		ClipParticle(sprite, aRegion, localX, localY, aData.mInterpolation->mParticles[slot], aEmitterDef, life, theParams);
+		ClipParticle(sprite, aRegion, localX, localY, aHolder.mParticles.mInterpolation[slot], aEmitterDef, life, theParams);
 
 	if (TestBit(aEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_ALIGN_TO_PIXELS))
 	{
@@ -1597,14 +1597,14 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, const TodEmitt
 	}
 }
 
-static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, TodQuadGroup* theQuadGroup,
+static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, unsigned slot, TodQuadGroup* theQuadGroup,
 	std::int64_t nowNs, float targetScale, const TodEmitterDefinition* definition, const EmitterColors* sharedColors)
 {
 	if (theParticle->mCrossFadeDurationNs > 0)  // 交叉混合的源粒子不直接绘制
 		return;
 
 	ParticleRenderParams aParams{};
-	if (EvaluateParticleParams(theParticle, &aParams, 0, nowNs, definition, sharedColors))
+	if (EvaluateParticleParams(theParticle, slot, &aParams, 0, nowNs, definition, sharedColors))
 	{
 		Color aColor(
 			ClampInt(FloatRoundToInt(aParams.mRed), 0, 255),
@@ -1620,19 +1620,22 @@ static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, TodQuadGr
 			{
 				// A textureless fade target draws the source's sprite with the blended parameters.
 				auto& holder = *theParticle->mParticleEmitter->mParticleCluster->mParticleHolder;
-				theParticle = holder.FindParticle(theParticle->mCrossFadeParticleID);
+				slot = std::get<ParticleLinks>(holder.mParticles[slot]).fadeSource;
+				theParticle = holder.FindParticle(slot);
 				if (!theParticle)
 					return;
 				definition = theParticle->mParticleEmitter->EmitterDefinition();
 			}
-			RenderParticle(g, theParticle, definition, aColor, &aParams, theQuadGroup, nowNs, targetScale);
+			RenderParticle(g, theParticle, slot, definition, aColor, &aParams, theQuadGroup, nowNs, targetScale);
 		}
 	}
 }
 
 void TodParticleEmitter::DrawParticle(Graphics* g, TodParticle* theParticle, TodQuadGroup* theQuadGroup, std::int64_t nowNs, float targetScale)
 {
-	DrawSampledParticle(g, theParticle, theQuadGroup, nowNs, targetScale, theParticle->mParticleEmitter->EmitterDefinition(), nullptr);
+	const auto slot = mParticleCluster->mParticleHolder->mParticles.IndexOf(theParticle);
+	if (slot == ParticlePool::InvalidID) return;
+	DrawSampledParticle(g, theParticle, slot, theQuadGroup, nowNs, targetScale, theParticle->mParticleEmitter->EmitterDefinition(), nullptr);
 }
 
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_WEBGPU) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_OPENGL)
@@ -1727,10 +1730,10 @@ void TodParticleEmitter::Draw(Graphics* g, std::int64_t nowNs, float targetScale
 		group->mQuadArray.reserve(MAX_PARTICLES_PER_EMITTER);
 	}
 
-	// Descending slots keep survivors in the same draw order across hole reuse.
+	// Walk the birth list so reusing a lower slot cannot reorder survivors.
 	const auto colors = SampleEmitterColors(*this, definition);
-	VisitParticles(*this, [&](TodParticle& particle, unsigned) {
-		DrawSampledParticle(g, &particle, group.get(), nowNs, targetScale, &definition, &colors);
+	VisitParticles(*this, [&](TodParticle& particle, unsigned slot) {
+		DrawSampledParticle(g, &particle, slot, group.get(), nowNs, targetScale, &definition, &colors);
 	});
 	group->DrawGroup(g);
 	group->mTexture = {};
@@ -1789,7 +1792,6 @@ void TodParticleCluster::OverrideScale(float scale)
 void TodParticleEmitter::CrossFadeEmitter(int targetSlot, std::int64_t nowNs)
 {
 	const auto& aHolder = *mParticleCluster->mParticleHolder;
-	const auto& aData = *aHolder.mData;
 	if (mCrossFadeEndTimeNs > nowNs)
 	{
 		TodTraceAndLog("We don't support cross fading emitters more than one at a time\n");
@@ -1807,7 +1809,7 @@ void TodParticleEmitter::CrossFadeEmitter(int targetSlot, std::int64_t nowNs)
 
 	float aCrossFadeDurationInterp = RandomFloat(1.0f);
 	const auto durationNs = std::max(ParticleSourceIntervalNs, Sexy::TicksToNs(
-		FloatTrackEvaluate(target.mCrossFadeDuration, aData.mEmitterLifeFractions[aHolder.mEmitters.IndexOf(this)], aCrossFadeDurationInterp)));
+		FloatTrackEvaluate(target.mCrossFadeDuration, aHolder.mEmitters.mLifeFractions[aHolder.mEmitters.IndexOf(this)], aCrossFadeDurationInterp)));
 	mCrossFadeEndTimeNs = ReanimClock::Add(nowNs, durationNs);
 	mCrossFadeEmitterID = static_cast<ParticleEmitterID>(targetSlot + 1);
 	if (!FloatTrackIsSet(target.mSystemDuration))
@@ -1841,6 +1843,21 @@ void TodParticleCluster::FadeEmitterTo(int sourceSlot, unsigned targetDefinition
     source->CrossFadeEmitter(target.mLocalSlot, nowNs);
 }
 
+TodParticleCluster* TodParticleCluster::Next() const
+{
+    return mNext == AttachParticleID::None ? nullptr :
+        &mParticleHolder->mClusters[static_cast<unsigned>(mNext)];
+}
+
+void TodParticleCluster::Unlink()
+{
+    if (!mIncoming) return;
+    *mIncoming = mNext;
+    if (auto* next = Next()) next->mIncoming = mIncoming;
+    mIncoming = nullptr;
+    mNext = AttachParticleID::None;
+}
+
 TodParticleCluster* TodParticleHolder::FindCluster(unsigned id) const
 {
     return mClusters.IsAllocated(id) ? &mClusters[id] : nullptr;
@@ -1870,13 +1887,14 @@ void TodParticleHolder::FreeParticleCluster(ParticleClusterID id)
     const auto slot = cluster->mSlot;
     if (cluster->mBoardDrawGroup)
     {
-        auto& slots = mData->mBoardDrawSlots[cluster->mBoardDrawGroup - 1];
+        auto& slots = mClusters.mBoardDrawSlots[cluster->mBoardDrawGroup - 1];
         const auto pos = std::lower_bound(slots.begin(), slots.end(), slot);
         if (pos != slots.end() && *pos == slot)
             slots.erase(pos);
     }
+    cluster->Unlink();
     ReleaseClusterResources(*cluster);
-    mClusterSlots.set(slot, false);
+    mClusters.mLiveSlots.set(slot, false);
     mClusters.Free(slot);
 }
 
@@ -1886,16 +1904,22 @@ void TodParticleHolder::ReleaseClusterResources(TodParticleCluster& cluster)
         cluster.StopEmitters();
     if (cluster.mHasCustomDefinition)
     {
-        auto& custom = cluster.mParticleHolder->mCustomDefinitions;
+        auto& custom = cluster.mParticleHolder->mClusters.mCustomDefinitions;
         const auto slot = cluster.mSlot;
         std::erase_if(custom, [slot](const auto& entry) { return entry.first == slot; });
     }
 }
 
+unsigned TodParticleHolder::AttachedClusterCount() const
+{
+    return static_cast<unsigned>(std::count_if(mClusters.mLiveSlots.begin(), mClusters.mLiveSlots.end(),
+        [&](unsigned slot) { return mClusters[slot].mIncoming != nullptr; }));
+}
+
 void TodParticleHolder::ClearParticleClusters()
 {
-    while (mClusterSlots.size())
-        FreeParticleCluster(static_cast<ParticleClusterID>(mClusterSlots[mClusterSlots.size() - 1]));
+    while (mClusters.mLiveSlots.size())
+        FreeParticleCluster(static_cast<ParticleClusterID>(mClusters.mLiveSlots[mClusters.mLiveSlots.size() - 1]));
 }
 
 TodParticleData::TodParticleData() = default;
@@ -1953,7 +1977,7 @@ unsigned TodParticleCluster::PrependEmitter()
 
 TodParticle* TodParticleHolder::FindParticle(unsigned id) const
 {
-    return mParticles.IsAllocated(id) ? &mParticles[id] : nullptr;
+    return mParticles.IsAllocated(id) ? &std::get<TodParticle>(mParticles[id]) : nullptr;
 }
 
 void TodParticleEmitter::RestoreParticles(std::span<const ParticleID> slots)
@@ -1961,12 +1985,12 @@ void TodParticleEmitter::RestoreParticles(std::span<const ParticleID> slots)
     auto& holder = *mParticleCluster->mParticleHolder;
     for (auto it = slots.rbegin(); it != slots.rend(); ++it)
     {
-        auto& particle = holder.mParticles[*it];
-        particle.mParticleEmitter = this;
-        particle.mNextParticle = mParticleFirst;
-        mParticleFirst = static_cast<std::uint16_t>(*it);
+        auto* particle = holder.FindParticle(*it);
+        if (!particle)
+            throw std::runtime_error("Invalid particle roster ID");
+        particle->mParticleEmitter = this;
+        PrependParticle(static_cast<std::uint16_t>(*it));
     }
-	mParticleCount = static_cast<std::uint16_t>(slots.size());
 	auto& data = *holder.mData;
 	data.mLiveParticles += mParticleCount;
 	data.mPeakParticles = std::max(data.mPeakParticles, data.mLiveParticles);
@@ -1985,7 +2009,7 @@ void TodParticleEmitter::CollectParticleIDs(ParticleID* output) const
 TodParticle* TodParticleEmitter::ParticleRosterParticleAt(int index) const
 {
 	const auto id = ParticleRosterIDAt(index);
-	return id == PARTICLEID_NULL ? nullptr : &mParticleCluster->mParticleHolder->mParticles[id];
+	return mParticleCluster->mParticleHolder->FindParticle(id);
 }
 
 ParticleID TodParticleEmitter::ParticleRosterIDAt(int index) const
@@ -1995,40 +2019,40 @@ ParticleID TodParticleEmitter::ParticleRosterIDAt(int index) const
     auto& pool = mParticleCluster->mParticleHolder->mParticles;
     auto slot = mParticleFirst;
     for (int i = mParticleCount - 1; i > index; --i)
-        slot = pool[slot].mNextParticle;
+        slot = std::get<ParticleLinks>(pool[slot]).next;
     return static_cast<ParticleID>(slot);
 }
 
 //0x518900
 void TodParticleData::Initialize()
 {
-    mInterpolation = std::make_unique<InterpolationTables>();
-	mParticleLifeFractions.fill(0);
-	mEmitterLifeFractions.fill(0);
+    mParticles.mInterpolation.fill({});
+    mEmitters.mInterpolation.fill({});
+    mParticles.mLifeFractions.fill(0);
+    mEmitters.mLifeFractions.fill(0);
 	mLiveParticles = mPeakParticles = mPeakParticleSlots = 0;
 }
 
 //0x5189A0
 void TodParticleData::Dispose()
 {
-	for (auto& slots : mBoardDrawSlots)
+	for (auto& slots : mClusters.mBoardDrawSlots)
 		slots.clear();
 	mAwardLightBuffer.reset();
 	mDrawGroup.reset();
-    mInterpolation.reset();
 	mLiveParticles = 0;
-	mParticleLifeFractions.fill(0);
-	mEmitterLifeFractions.fill(0);
+    mParticles.mLifeFractions.fill(0);
+    mEmitters.mLifeFractions.fill(0);
 }
 
 std::span<const std::uint16_t> TodParticleHolder::BoardDrawSlots() const
 {
-	return mData->mBoardDrawSlots[0];
+	return mClusters.mBoardDrawSlots[0];
 }
 
 std::span<const std::uint16_t> TodParticleHolder::NutCrumbDrawSlots(unsigned theRow) const
 {
-	return mData->mBoardDrawSlots[theRow + 1];
+	return mClusters.mBoardDrawSlots[theRow + 1];
 }
 
 void TodParticleHolder::RefreshBoardDrawSlot(TodParticleCluster& theSystem)
@@ -2047,12 +2071,12 @@ void TodParticleHolder::RefreshBoardDrawSlot(TodParticleCluster& theSystem)
 		return;
 	if (aGroup)
 	{
-		auto& aSlots = mData->mBoardDrawSlots[aGroup - 1];
+		auto& aSlots = mClusters.mBoardDrawSlots[aGroup - 1];
 		aSlots.insert(std::lower_bound(aSlots.begin(), aSlots.end(), aSlot), aSlot);
 	}
 	if (aPreviousGroup)
 	{
-		auto& aSlots = mData->mBoardDrawSlots[aPreviousGroup - 1];
+		auto& aSlots = mClusters.mBoardDrawSlots[aPreviousGroup - 1];
 		aSlots.erase(std::lower_bound(aSlots.begin(), aSlots.end(), aSlot));
 	}
 	theSystem.mBoardDrawGroup = aGroup;
@@ -2060,7 +2084,7 @@ void TodParticleHolder::RefreshBoardDrawSlot(TodParticleCluster& theSystem)
 
 void TodParticleHolder::RebuildBoardDrawSlots()
 {
-	for (auto& aSlots : mData->mBoardDrawSlots)
+	for (auto& aSlots : mClusters.mBoardDrawSlots)
 		aSlots.clear();
 	ForEachCluster([this](TodParticleCluster& group) {
 		group.mBoardDrawGroup = 0;
@@ -2082,9 +2106,9 @@ ParticleClusterID TodParticleHolder::AllocParticleClusterFromDef(float theX, flo
     const auto first = mClusters.Alloc();
     if (first == ParticleClusterPool::InvalidID)
         return PARTICLECLUSTERID_NULL;
-    mClusterSlots.set(first, true);
+    mClusters.mLiveSlots.set(first, true);
     auto* cluster = &mClusters[first];
-	cluster->mSlot = first;
+	cluster->mSlot = static_cast<std::uint16_t>(first);
 	cluster->mParticleHolder = this;
 	cluster->mIsAttachment = owner == ParticleOwner::Object || owner == ParticleOwner::Cutscene;
     cluster->mUpdatedByOwner = owner == ParticleOwner::Board;

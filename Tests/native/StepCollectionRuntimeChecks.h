@@ -38,7 +38,7 @@ inline void CheckStepCollectionEvents()
             board.mSeedBank->mNumPackets=0;
             auto* coin=board.AddPickup(600,200,type,PICKUP_MOTION_TOSS);
             coin->mX=600;coin->mY=200;
-            if(type==PICKUP_SUN)coin->Collect(&board);
+            if(type==PICKUP_SUN)coin->Collect(&board, BoardState::pickups.IndexOf(coin));
             else coin->mIsBeingCollected=true;
             const auto coinSlot = BoardState::pickups.IndexOf(coin);
             const auto sun=board.mSunMoney,coins=profile.mCoins;

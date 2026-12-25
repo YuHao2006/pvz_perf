@@ -4,8 +4,9 @@
 #include "misc/SimulationTime.h"
 #include "ConstEnums.h"
 #include "Sexy.TodLib/OrderedSlotIndex.h"
-#include "Sexy.TodLib/DataArray.h"
+#include "Sexy.TodLib/OptimizedDataArray.h"
 #include "Sexy.TodLib/ObjectPool.h"
+#include "Sexy.TodLib/Reanimator.h"
 #include "System/PlayerInfo.h"
 #include "Sexy.TodLib/TodCommon.h"
 #include "widget/Widget.h"
@@ -61,7 +62,7 @@ static_assert(PLANT_POOL_CAPACITY >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y * 4,
 // Includes preview zombies and retired slots awaiting the next cleanup.
 constexpr int ZOMBIE_POOL_CAPACITY = 256;
 constexpr unsigned PROJECTILE_POOL_CAPACITY = 1024;
-constexpr unsigned PICKUP_POOL_CAPACITY = 1024;
+constexpr unsigned PICKUP_POOL_CAPACITY = ReanimationHolder::PickupCapacity;
 constexpr unsigned LAWNMOWER_POOL_CAPACITY = 32;
 constexpr unsigned GRID_ITEM_POOL_CAPACITY = 128;
 #define MAX_ZOMBIES_IN_WAVE 50
@@ -96,6 +97,7 @@ class HitResult
 public:
 	void*							mObject;
 	GameObjectType					mObjectType;
+    PickupID mPickupID = PICKUPID_NULL;
 };
 
 struct ZombiePicker
@@ -138,31 +140,88 @@ class Board;
 
 namespace BoardState
 {
+    template<class T, unsigned Capacity>
+    struct ActorColumns
+    {
+        ReanimationHolder::BodyPool bodies;
+    };
+
+    template<unsigned Capacity>
+    struct ActorColumns<Plant, Capacity>
+    {
+        ReanimationHolder::BodyPool bodies;
+        std::array<PlantPose, Capacity> poses{};
+    };
+
+    // Only the current action can borrow a dying actor. ObjectPool alone owns
+    // the holes and the allocation frontier.
+    template<class T, unsigned Capacity>
+    class ActorPool final : public OptimizedDataArray<T, Capacity>, public ActorColumns<T, Capacity>
+    {
+        static_assert(Capacity == ReanimationHolder::BodyCapacity);
+        using Base = OptimizedDataArray<T, Capacity>;
+        OrderedSlotIndex<Capacity> pending;
+
+    public:
+        bool HasPending() const noexcept;
+        bool IsPending(unsigned slot) const noexcept;
+        void Retire(const T& actor);
+        void Collect(Board& board);
+        void Clear();
+        bool Free(unsigned id);
+    };
+
+    template<unsigned Capacity>
+    struct GridItemCells
+    {
+        std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> mCellHeads;
+        std::array<std::int16_t, Capacity> mCellNext;
+        std::array<std::uint16_t, MAX_GRID_SIZE_Y> mColumns;
+    };
+
+    template<unsigned>
+    struct PickupDrawSlots
+    {
+        ReanimationHolder::PickupBodies bodies;
+        std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mDrawSlots;
+    };
+
+    using GridItemPool = ObjectPool<GridItem, GRID_ITEM_POOL_CAPACITY, GridItemCells>;
+    using PickupPool = ObjectPool<Pickup, PICKUP_POOL_CAPACITY, PickupDrawSlots>;
+
     extern std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> zomBossStates;
     extern Plant::MagnetPool magnetItems;
     extern ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> giftPlants;
-    extern DataArray<Plant, PLANT_POOL_CAPACITY> plants;
-    extern DataArray<Zombie, ZOMBIE_POOL_CAPACITY> zombies;
+    extern ActorPool<Plant, PLANT_POOL_CAPACITY> plants;
+    extern ActorPool<Zombie, ZOMBIE_POOL_CAPACITY> zombies;
     extern ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY> projectiles;
-    extern ObjectPool<Pickup, PICKUP_POOL_CAPACITY> pickups;
-    extern ObjectPool<GridItem, GRID_ITEM_POOL_CAPACITY> gridItems;
+    extern PickupPool pickups;
+    extern GridItemPool gridItems;
     extern ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY> lawnMowers;
-    extern OrderedSlotIndex<PLANT_POOL_CAPACITY> retiredPlants;
-    extern OrderedSlotIndex<ZOMBIE_POOL_CAPACITY> retiredZombies;
-    extern std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> gridItemCellHeads;
-    extern std::array<std::int16_t, GRID_ITEM_POOL_CAPACITY> gridItemCellNext;
-    extern std::array<std::uint16_t, MAX_GRID_SIZE_Y> gridItemColumns;
     extern std::uint16_t zombiesOnScreen;
     extern int sunBeingCollected;
     extern std::array<int, SEEDBANK_MAX> upgradePrices;
     extern bool upgradePricesValid;
-    extern std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> pickupDrawSlots;
 
     enum class ReleaseMode { Switch, Shutdown };
     void Initialize();
     void Release(ReleaseMode mode);
     void Initialize(Board& board);
     void Release(Board& board);
+    // Nested kills may still use the caller's target or row index. Release
+    // their slots as soon as the outermost action returns.
+    class ActorAction final
+    {
+    public:
+        ActorAction() noexcept;
+        ~ActorAction();
+        ActorAction(const ActorAction&) = delete;
+        ActorAction& operator=(const ActorAction&) = delete;
+        void FinishActor(bool ownerDied = false) const;
+    };
+
+    void ReleaseDeadPlants(Board& board);
+    void ReleaseDeadZombies(Board& board);
 }
 
 class Board : public Widget, public ButtonListener
@@ -262,24 +321,26 @@ class Board : public Widget, public ButtonListener
     void SetPickupDrawSlot(unsigned slot, bool present);
     void DetachFieldCard(unsigned slot);
     // Higher phases win, then higher slots. The predicate must not change draw order.
-    Pickup* TopPickupMatching(auto matches)
+    PickupID TopPickupMatching(auto matches)
     {
         if (BoardState::pickups.Size() == 0)
-            return nullptr;
+            return PICKUPID_NULL;
 
-        for (const auto& slots : BoardState::pickupDrawSlots | std::views::reverse)
+        for (const auto& slots : BoardState::pickups.mDrawSlots | std::views::reverse)
         {
             for (const auto poolSlot : slots | std::views::reverse)
             {
                 auto& pickup = BoardState::pickups[poolSlot];
                 if (matches(pickup))
-                    return &pickup;
+                    return static_cast<PickupID>(poolSlot);
             }
         }
-        return nullptr;
+        return PICKUPID_NULL;
     }
     friend class Plant;
     friend class Zombie;
+    void RetirePlant(const Plant& plant);
+    void RetireZombie(const Zombie& zombie);
     friend class Pickup;
     std::array<std::vector<PlantForegroundDraw>, MAX_GRID_SIZE_Y> mPlantLaunchProjectileSlots;
     std::array<std::array<OrderedDrawCache<PlantForegroundDraw>, PLANT_FOREGROUND_CACHED_SOURCES>, MAX_GRID_SIZE_Y>
@@ -319,13 +380,13 @@ public:
     bool IsZombieDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(BoardState::zombies.IsAllocated(slot));
-        return BoardState::retiredZombies.contains(slot);
+        return BoardState::zombies.IsPending(slot);
     }
 
     bool IsPlantDeadAt(unsigned slot) const noexcept
     {
         TOD_ASSERT(BoardState::plants.IsAllocated(slot));
-        return BoardState::retiredPlants.contains(slot);
+        return BoardState::plants.IsPending(slot);
     }
 
 	CursorObject*					mCursorObject = nullptr;											//+0x138
@@ -483,10 +544,9 @@ public:
     void                            ClearProjectiles();
     void                            ClearLawnMowers();
     Pickup* PickupAtSlot(unsigned slot);
-    void RetirePlant(const Plant& plant);
-    void RetireZombie(const Zombie& zombie);
     void ClearPlantPool();
     void ClearZombiePool();
+    void ClearSceneAnimationReferences();
     void FreePickup(unsigned slot);
     void FreeLawnMower(unsigned slot);
     void FreeGridItem(unsigned slot);
@@ -552,7 +612,6 @@ public:
 	void							TryToSaveGame();
 	/*inline*/ bool					NeedSaveGame();
 	/*inline*/ bool					RowCanHaveZombies(int theRow);
-	void							ProcessDeleteQueue();
 	bool							ChooseSeedsOnCurrentLevel();
 	int								GetNumSeedsInBank();
 	/*inline*/ bool					StageIsNight();
@@ -806,7 +865,7 @@ public:
 	GridItem*						GetGridItemAt(GridItemType theGridItemType, int theGridX, int theGridY);
     unsigned OccupiedGridItemColumns(int row) const
     {
-        return static_cast<unsigned>(row) < MAX_GRID_SIZE_Y ? BoardState::gridItemColumns[row] : 0;
+        return static_cast<unsigned>(row) < MAX_GRID_SIZE_Y ? BoardState::gridItems.mColumns[row] : 0;
     }
     GridItem* OpenPortalAt(int col, int row, int afterSlot = -1);
     GridItem*                       GridItemAtSlot(unsigned slot);
@@ -895,6 +954,7 @@ public:
     }
 
     void ActivateTorchwood(Plant& plant);
+    static void ForgetTorchwood(Board& owner, unsigned slot);
     std::uint16_t FirstTorchSlot() const { return nextPlantSlot; }
     Plant* NextTorchwood(int row, const Rect& box, unsigned first, int lastCol) const;
     bool UpdatingPlants() const { return !plantsReady; }
@@ -919,14 +979,10 @@ public:
 
 inline bool Plant::IsDead() const
 {
-    if (!BoardState::retiredPlants.size()) return false;
-    const auto slot = BoardState::plants.TryIndexOf(this);
-    return slot && BoardState::retiredPlants.contains(*slot);
+    return BoardState::plants.IsPending(mActorSlot);
 }
 
 inline bool Zombie::IsDead() const
 {
-    if (!BoardState::retiredZombies.size()) return false;
-    const auto slot = BoardState::zombies.TryIndexOf(this);
-    return slot && BoardState::retiredZombies.contains(*slot);
+    return BoardState::zombies.IsPending(mActorSlot);
 }

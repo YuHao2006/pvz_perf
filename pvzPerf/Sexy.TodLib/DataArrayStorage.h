@@ -18,45 +18,24 @@
 #include <utility>
 #include "TodDebug.h"
 
-enum
+#include "SlotKeys.h"
+
+template<class Value, unsigned Capacity>
+struct DataArrayColumn
 {
-	DATA_ARRAY_INDEX_MASK = 65535,
-	DATA_ARRAY_KEY_MASK = -65536,
-	DATA_ARRAY_KEY_SHIFT = 16,
-	DATA_ARRAY_MAX_SIZE = 65536,
-	DATA_ARRAY_KEY_FIRST = 1
+    std::array<Value, Capacity> values{};
+    void ReleaseSlot(unsigned slot) { values[slot] = Value{}; }
 };
 
-// A zero generation marks an unused slot.
-template<unsigned Capacity>
-struct SlotKeys
-{
-	std::array<std::uint16_t, Capacity> generation;
-	std::uint16_t next = 1;
-
-	void Reset()
-	{
-		generation.fill(0);
-		next = 1001;
-	}
-	std::uint16_t NextKey() const { return next; }
-	void RestoreNextKey(std::uint16_t key) { next = key; }
-	std::uint16_t TakeKey()
-	{
-		const auto key = next;
-		if (++next == 0)
-			next = 1;
-		return key;
-	}
-	std::uint16_t Get(unsigned slot) const { return generation[slot]; }
-	bool Matches(unsigned slot, unsigned key) const { return generation[slot] == key; }
-	void Set(unsigned slot, std::uint16_t key) { generation[slot] = key; }
-};
-
-template<class T, unsigned Capacity, class Storage>
-class DataArrayStorage
+template<class T, unsigned Capacity, class Storage, class... Columns>
+class DataArrayStorage : public DataArrayColumn<Columns, Capacity>...
 {
 	friend Storage;
+
+	void ReleaseColumns(unsigned slot)
+	{
+		(DataArrayColumn<Columns, Capacity>::ReleaseSlot(slot), ...);
+	}
 
 protected:
 	// std::allocator reserves a T array without constructing its elements.
@@ -69,6 +48,11 @@ protected:
 	SlotKeys<Capacity> mKeys;
 
 public:
+    template<class Value>
+    auto& Column() noexcept { return DataArrayColumn<Value, Capacity>::values; }
+    template<class Value>
+    const auto& Column() const noexcept { return DataArrayColumn<Value, Capacity>::values; }
+
 	static constexpr std::uint32_t InvalidID = 0u;
 
 	static constexpr unsigned SlotOf(unsigned id) noexcept
@@ -92,10 +76,17 @@ protected:
 		// Clear reused storage once before construction, never on release.
 		void* storage = mBlock + index;
 		std::memset(storage, 0, sizeof(T));
-		if constexpr (sizeof...(Args) == 0)
-			return ::new (storage) T;
-		else
-			return std::construct_at(mBlock + index, std::forward<Args>(args)...);
+        T* item;
+        if constexpr (sizeof...(Args) == 0)
+            item = ::new (storage) T;
+        else
+            item = std::construct_at(mBlock + index, std::forward<Args>(args)...);
+        if constexpr (requires { item->BindPoolSlot(index); })
+        {
+            static_assert(noexcept(item->BindPoolSlot(index)));
+            item->BindPoolSlot(index);
+        }
+        return item;
 	}
 
 public:
@@ -158,6 +149,11 @@ public:
 
 	unsigned int DataArrayIndexOf(const T* theItem) const
 	{
+        if constexpr (requires { theItem->mActorSlot; })
+        {
+            TOD_ASSERT(theItem && theItem->mActorSlot < Capacity && &mBlock[theItem->mActorSlot] == theItem);
+            return theItem->mActorSlot;
+        }
 		const std::uintptr_t aBlockAddress =
 			reinterpret_cast<std::uintptr_t>(mBlock);
 		const std::uintptr_t anItemAddress =
@@ -177,11 +173,58 @@ public:
 		return slot && mKeys.Get(*slot) ? PackedID(*slot) : InvalidID;
 	}
 
+    bool HasPending() const noexcept { return mFree.pending != Capacity; }
+
+    bool IsPending(unsigned slot) const noexcept
+    {
+        return HasPending() && std::binary_search(mFree.slots.begin() + mFree.pending, mFree.slots.end(), slot);
+    }
+
+    // Both ends grow into the same array. The sorted suffix stays live until
+    // collection so its slots cannot be handed out by DataArrayAlloc.
+    bool DeferFree(unsigned id)
+    {
+        if (!DataArrayTryToGet(id)) return false;
+        const auto slot = SlotOf(id);
+        auto first = mFree.slots.begin() + mFree.pending;
+        auto end = mFree.slots.end();
+        auto pos = std::lower_bound(first, end, slot);
+        if (pos != end && *pos == slot) return false;
+        TOD_ASSERT(mFree.pending > mFree.count);
+        std::move(first, pos, first - 1);
+        *(pos - 1) = static_cast<typename Storage::Index>(slot);
+        --mFree.pending;
+        return true;
+    }
+
+    template<class BeforeFree>
+    void CollectPending(BeforeFree beforeFree)
+    {
+        while (HasPending())
+        {
+            const auto slot = mFree.slots[mFree.pending];
+            beforeFree(slot, mBlock[slot]);
+            ++mFree.pending;
+            mFree.Destroy(*this, slot);
+            mFree.slots[mFree.count++] = slot;
+        }
+    }
+
 	bool DataArrayFree(unsigned id)
 	{
 		if (!DataArrayTryToGet(id))
 			return false;
 		const unsigned slot = SlotOf(id);
+        if (HasPending())
+        {
+            auto first = mFree.slots.begin() + mFree.pending;
+            auto pos = std::lower_bound(first, mFree.slots.end(), slot);
+            if (pos != mFree.slots.end() && *pos == slot)
+            {
+                std::move_backward(first, pos, pos + 1);
+                ++mFree.pending;
+            }
+        }
 		mFree.Destroy(*this, slot);
 		mFree.slots[mFree.count++] = static_cast<typename Storage::Index>(slot);
 		return true;
@@ -197,6 +240,7 @@ public:
 		}
 
 		mFree.count = 0;
+        mFree.pending = Capacity;
 		mMaxUsedCount = 0U;
 		mSize = 0U;
 	}

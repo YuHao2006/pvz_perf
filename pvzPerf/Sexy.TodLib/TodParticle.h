@@ -12,6 +12,7 @@
 #include "GameConstants.h"
 #include "OrderedSlotIndex.h"
 #include "ObjectPool.h"
+#include <tuple>
 #include "TodCommon.h"
 #include "DefinitionImageRegion.h"
 #include "graphics/TextureRegion.h"
@@ -331,9 +332,16 @@ public:
 	float							mPosY;
 };
 
-using ParticleClusterPool = ObjectPool<TodParticleCluster, PARTICLE_CLUSTER_CAPACITY>;
-using ParticleEmitterPool = ObjectPool<TodParticleEmitter, PARTICLE_EMITTER_CAPACITY>;
-using ParticlePool = ObjectPool<TodParticle, PARTICLE_POOL_CAPACITY>;
+template<unsigned Capacity>
+struct ClusterIndexes
+{
+    OrderedSlotIndex<Capacity> mLiveSlots;
+    std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y + 2> mBoardDrawSlots;
+    // Only custom effects borrow definitions outside the catalog.
+    std::vector<std::pair<std::uint16_t, TodParticleDefinition*>> mCustomDefinitions;
+};
+
+using ParticleClusterPool = ObjectPool<TodParticleCluster, PARTICLE_CLUSTER_CAPACITY, ClusterIndexes>;
 inline constexpr std::uint16_t NO_PARTICLE_SLOT = UINT16_MAX;
 
 // Stable random samples for one slot. Only the active fields consume random numbers.
@@ -347,11 +355,53 @@ struct InterpolationCache
 using ParticleInterpolation = InterpolationCache<NUM_PARTICLE_TRACKS>;
 using EmitterInterpolation = InterpolationCache<NUM_SYSTEM_TRACKS>;
 
-struct InterpolationTables
+// Runtime columns use the payload slot. Restore builds them from clocks and seeds.
+template<unsigned Capacity, class Samples>
+struct ParticleSampleColumns
 {
-    std::array<ParticleInterpolation, PARTICLE_POOL_CAPACITY> mParticles{};
-    std::array<EmitterInterpolation, PARTICLE_EMITTER_CAPACITY> mEmitters{};
+    std::array<double, Capacity> mLifeFractions;
+    std::array<Samples, Capacity> mInterpolation;
 };
+
+template<unsigned Capacity>
+using ParticleSamples = ParticleSampleColumns<Capacity, ParticleInterpolation>;
+template<unsigned Capacity>
+using EmitterSamples = ParticleSampleColumns<Capacity, EmitterInterpolation>;
+
+using ParticleEmitterPool = ObjectPool<TodParticleEmitter, PARTICLE_EMITTER_CAPACITY, EmitterSamples>;
+
+class TodParticle
+{
+public:
+    ParticleInterpolation& Interpolation() const;
+	TodParticleEmitter* mParticleEmitter = nullptr;
+	std::int64_t mParticleDurationNs = 0;
+	std::int64_t mBirthTimeNs = 0; // Loop-local lifetime origin; random initial age may precede creation.
+	SexyVector2 mVelocity{0, 0};
+	SexyVector2 mPosition{0, 0};
+	float mSpinPosition = 0;
+	float mSpinVelocity = 0;
+	int mImageFrame = 0;
+	unsigned int mRandomSeed = 0;
+
+	std::int64_t mAnimationBirthTimeNs = 0; // Independent image-animation origin; lifetime loops do not reset it.
+	std::int64_t mAnimationSampleIntegral = 0; // Initial phase for constant rate; sampled integral otherwise.
+	std::int64_t mCrossFadeDurationNs = 0;
+};
+
+// All four references are local to one holder. Roster order and the inverse
+// fade link are rebuilt from the saved emitter rosters and fade sources.
+struct ParticleLinks
+{
+    std::uint16_t previous = NO_PARTICLE_SLOT;
+    std::uint16_t next = NO_PARTICLE_SLOT;
+    std::uint16_t fadeSource = NO_PARTICLE_SLOT;
+    std::uint16_t fadeTarget = NO_PARTICLE_SLOT;
+};
+
+using ParticleSlot = std::tuple<TodParticle, ParticleLinks>;
+using ParticlePool = ObjectPool<ParticleSlot, PARTICLE_POOL_CAPACITY, ParticleSamples>;
+static_assert(sizeof(ParticleSlot) == 88);
 
 class TodParticleData;
 
@@ -359,17 +409,12 @@ class TodParticleData;
 class TodParticleHolder
 {
 public:
-    OrderedSlotIndex<PARTICLE_CLUSTER_CAPACITY> mClusterSlots;
     ParticleClusterPool& mClusters;
 	ParticleEmitterPool&	mEmitters;
 	ParticlePool&			mParticles;
 
-public:
 	TodParticleData* const			mData;
-    // Non-catalog definitions are supported by the standalone runtime fixtures and mods.
-    std::vector<std::pair<std::uint16_t, TodParticleDefinition*>> mCustomDefinitions;
 
-public:
 	explicit TodParticleHolder(TodParticleData* theData);
 	TodParticleHolder(const TodParticleHolder&) = delete;
 	TodParticleHolder& operator=(const TodParticleHolder&) = delete;
@@ -384,6 +429,7 @@ public:
     void ForEachCluster(Visitor&& visit) const;
     void FreeParticleCluster(ParticleClusterID id);
     void ClearParticleClusters();
+    unsigned AttachedClusterCount() const;
     void UpdateOwned(ParticleClusterID& id, std::int64_t nowNs, std::uint64_t deltaNs);
     void ReleaseOwned(ParticleClusterID& id);
     /*inline*/ bool					IsOverLoaded();
@@ -397,27 +443,6 @@ private:
 };
 
 
-class TodParticle
-{
-public:
-    ParticleInterpolation& Interpolation() const;
-	TodParticleEmitter* mParticleEmitter = nullptr;
-	std::int64_t mParticleDurationNs = 0;
-	std::int64_t mBirthTimeNs = 0; // Loop-local lifetime origin; random initial age may precede creation.
-	SexyVector2 mVelocity{0, 0};
-	SexyVector2 mPosition{0, 0};
-	float mSpinPosition = 0;
-	float mSpinVelocity = 0;
-	int mImageFrame = 0;
-	ParticleID mCrossFadeParticleID = ParticleID::PARTICLEID_NULL;
-	unsigned int mRandomSeed = 0;
-    std::uint16_t mNextParticle = NO_PARTICLE_SLOT;
-
-	std::int64_t mAnimationBirthTimeNs = 0; // Independent image-animation origin; lifetime loops do not reset it.
-	std::int64_t mAnimationSampleIntegral = 0; // Initial phase for constant rate; sampled integral otherwise.
-	std::int64_t mCrossFadeDurationNs = 0;
-};
-
 bool TodParticleConstantAnimationRate(const FloatParameterTrack& track);
 
 // Lifetime clamps at the endpoint; looping updates rebase the birth timestamp.
@@ -428,7 +453,6 @@ void RefreshParticleLifeFraction(TodParticleEmitter& emitter, std::int64_t nowNs
 // Shared by drawing and explicit legacy save projection. Units are 10^-12 cycles.
 std::int64_t TodParticleAnimationPhase(const TodParticle& particle, const FloatParameterTrack& track, std::int64_t nowNs);
 
-// Group state lives inside the first emitter. It has no independent pool or lifetime.
 enum class ParticleDrawPhase : std::uint8_t
 {
     Boundary, Ground, LawnApproach,
@@ -453,17 +477,25 @@ public:
     bool                            mUpdatedByOwner : 1 = false;
     bool                            mDontUpdate = false;
     std::uint8_t mEmitterCount = 0;
+    bool mDontDrawIfParentHidden : 1 = false;
+    bool mDontPropogateColor : 1 = false;
     std::uint16_t mFirstEmitter = NO_PARTICLE_SLOT;
     static_assert(PARTICLE_EMITTER_CAPACITY <= 65536 && MAX_GRID_SIZE_Y + 2 <= 15);
     std::uint16_t                   mSlot = 0; // Cluster slot and draw tie-breaker.
+    AttachParticleID mNext = AttachParticleID::None;
     int                             mDrawPosition = 0;
     std::uint32_t                   mRandomState = 0;
+    SexyVector2 mOffset{0, 0};
+    // Points to the owner's head or the preceding cluster's next link while attached.
+    AttachParticleID* mIncoming = nullptr;
 
 private:
     friend class TodParticleHolder;
     void StopEmitters();
 
 public:
+    TodParticleCluster* Next() const;
+    void Unlink();
     ParticleClusterID ID() const;
     void                            SetBoardDrawOrder(int theLegacyOrder);
     void                            SetBoardDrawPlacement(BoardDrawPlacement thePlacement);
@@ -514,7 +546,7 @@ public:
     void                            FadeEmitterTo(int sourceSlot, unsigned targetDefinition, std::int64_t nowNs);
 };
 
-static_assert(sizeof(TodParticleCluster) <= 40);
+static_assert(sizeof(TodParticleCluster) <= 56);
 
 class TodParticleEmitter
 {
@@ -563,7 +595,8 @@ public:
 private:
 	friend class TodParticleCluster;
 	[[nodiscard]] bool UpdatePending(std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousNowNs);
-	void DeleteLinkedParticle(std::uint16_t& link);
+    void PrependParticle(std::uint16_t slot);
+    std::uint16_t DeleteLinkedParticle(std::uint16_t slot);
 	struct ParticleStep;
 	void InitializeParticle(unsigned slot, int index, int count, std::int64_t nowNs,
 		const TodEmitterDefinition& definition, double systemTime);
@@ -607,19 +640,14 @@ public:
     ParticleClusterPool mClusters;
 	ParticleEmitterPool mEmitters;
 	ParticlePool			mParticles;
-    std::unique_ptr<InterpolationTables> mInterpolation;
 	unsigned mLiveParticles = 0;
 	unsigned mPeakParticles = 0;
 	unsigned mPeakParticleSlots = 0;
-	std::array<double, PARTICLE_POOL_CAPACITY> mParticleLifeFractions{};
-	std::array<double, PARTICLE_EMITTER_CAPACITY> mEmitterLifeFractions{};
 	std::unique_ptr<Sexy::Image> mAwardLightBuffer;
 
 private:
 	friend class TodParticleEmitter;
-	friend class TodParticleHolder;
 	std::unique_ptr<TodQuadGroup> mDrawGroup;
-	std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y + 2> mBoardDrawSlots;
 
 public:
 	TodParticleData();
@@ -634,10 +662,10 @@ public:
 template<class Visitor>
 void TodParticleHolder::ForEachCluster(Visitor&& visit) const
 {
-    for (unsigned pos = 0; pos < mClusterSlots.size(); )
+    for (unsigned pos = 0; pos < mClusters.mLiveSlots.size(); )
     {
-        const auto slot = mClusterSlots[pos];
+        const auto slot = mClusters.mLiveSlots[pos];
         visit(mClusters[slot]);
-        pos = mClusterSlots.after(pos, slot);
+        pos = mClusters.mLiveSlots.after(pos, slot);
     }
 }

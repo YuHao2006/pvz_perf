@@ -470,7 +470,7 @@ inline void LaunchDeadlines(Board& board)
         board.mLevelTimeNs = 0;
         Plant plant;
         plant.mIsOnBoard = true;
-        plant.mSquished = false;
+        plant.SetSquished(false);
         plant.mIsAsleep = false;
         plant.mOnBungeeState = NOT_ON_BUNGEE;
         plant.mSeedType = SeedType::SEED_PEASHOOTER;
@@ -499,7 +499,8 @@ inline void LaunchDeadlines(Board& board)
     paused.PlantInitialize(0, 0, 0, 3, 2, SEED_PEASHOOTER, SEED_NONE);
     paused.mState = PlantState::STATE_READY;
     paused.mIsAsleep = true;
-    paused.mSquished = true;
+    paused.RemoveEffects();
+    paused.SetSquished(true);
     paused.mDisappearEndTimeNs = 11'237'192'835;
     paused.mWakeUpEndTimeNs = 0;
     paused.mPlantHealth = 300;
@@ -533,7 +534,7 @@ inline void LaunchDeadlines(Board& board)
         bool mute;
         ~RestoreMute() { Lawn::muteSoundsForCutscene = mute; }
     } restoreMute{ oldMute};
-    auto* target = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
+    auto* target = BoardState::zombies.Find(BoardState::zombies.Alloc());
     target->mZombieType = ZombieType::ZOMBIE_NORMAL;
     target->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     target->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -572,7 +573,7 @@ inline void LaunchDeadlines(Board& board)
             const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
             auto& clocks = *Effects::animations;
             clocks.mVisualTimeNs = clocks.mBattleTimeNs = now;
-            for (const auto id : {gloom.mBodyReanimID, gloom.HeadID(0), gloom.HeadID(1), gloom.HeadID(2)})
+            for (const auto id : {gloom.BodyReanimID(), gloom.HeadID(0), gloom.HeadID(1), gloom.HeadID(2)})
                 if (auto* animation = Effects::ReanimationTryToGet(id)) animation->PrepareTimeAt(now);
             const int health = target->mBodyHealth;
             const auto projectiles = BoardState::projectiles.Size();
@@ -630,7 +631,7 @@ inline void LaunchDeadlines(Board& board)
         const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
         auto& clocks = *Effects::animations;
         clocks.mVisualTimeNs = clocks.mBattleTimeNs = now;
-        for (const auto id : {plant.mBodyReanimID, plant.HeadID(0), plant.HeadID(1), plant.HeadID(2)})
+        for (const auto id : {plant.BodyReanimID(), plant.HeadID(0), plant.HeadID(1), plant.HeadID(2)})
             if (auto* animation = Effects::ReanimationTryToGet(id)) animation->PrepareTimeAt(now);
         plant.UpdateShooter(now, now, now);
         Require(plant.mShootingEndTimeNs - static_cast<std::int64_t>(board.mLevelTimeNs) ==
@@ -659,7 +660,7 @@ inline void LaunchDeadlines(Board& board)
             const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
             auto& clocks = *Effects::animations;
             clocks.mVisualTimeNs = clocks.mBattleTimeNs = now;
-            for (const auto id : {plant.mBodyReanimID, plant.HeadID(0), plant.HeadID(1), plant.HeadID(2)})
+            for (const auto id : {plant.BodyReanimID(), plant.HeadID(0), plant.HeadID(1), plant.HeadID(2)})
                 if (auto* animation = Effects::ReanimationTryToGet(id)) animation->PrepareTimeAt(now);
             const auto due = plant.mNextLaunchTimeNs;
             plant.UpdateShooter(now, now, now);
@@ -708,7 +709,7 @@ inline std::array<std::uint64_t, 8> Bowling(Board& board,
     board.mLevelTimeNs = 0;
     Effects::animations->mBattleTimeNs = 0;
     Effects::animations->mVisualTimeNs = 0;
-    auto* plant = BoardState::plants.DataArrayTryToGet(BoardState::plants.DataArrayAlloc());
+    auto* plant = BoardState::plants.Find(BoardState::plants.Alloc());
     plant->mSeedType = seed;
     plant->mState = PlantState::STATE_BOWLING_UP;
     plant->mRow = 2;
@@ -718,11 +719,10 @@ inline std::array<std::uint64_t, 8> Bowling(Board& board,
     plant->mWidth = plant->mHeight = 80;
     plant->mIsOnBoard = false;
     board.RebuildPlantCellBucket();
-    auto* animation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, Effects::animations->mBattleTimeNs);
+    auto* animation = Effects::animations->CreateBody(ReanimationHolder::PlantBase + plant->mActorSlot, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_WALLNUT, Effects::animations->mBattleTimeNs);
     animation->SetRootMotionRange();
     animation->ApplyRate(15.3072289f);
     animation->SeekRatio(0.3372819f);
-    plant->mBodyReanimID = Effects::ReanimationGetID(animation);
     const auto scale = seed == SeedType::SEED_GIANT_WALLNUT ? -2.0f : -1.0f;
     const auto initialRoot = animation->RootMotion(scale);
     constexpr std::int64_t duration = 1'234'567'891;
@@ -767,7 +767,7 @@ inline void GiantBowlingImpact(Board& board)
     board.ClearZombiePool();
     board.RebuildZombieRowBucket();
     Effects::FreeAll();
-    auto* plant = BoardState::plants.DataArrayTryToGet(BoardState::plants.DataArrayAlloc());
+    auto* plant = BoardState::plants.Find(BoardState::plants.Alloc());
     plant->mSeedType = SeedType::SEED_GIANT_WALLNUT;
     plant->mState = PlantState::STATE_NOTREADY;
     plant->mRow = 2;
@@ -777,7 +777,7 @@ inline void GiantBowlingImpact(Board& board)
     plant->mWidth = plant->mHeight = 80;
     plant->mIsOnBoard = false;
     board.RebuildPlantCellBucket();
-    auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
+    auto* zombie = BoardState::zombies.Find(BoardState::zombies.Alloc());
     zombie->mZombieType = ZombieType::ZOMBIE_NORMAL;
     zombie->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     zombie->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -832,7 +832,7 @@ inline std::array<std::uint64_t, 6> Walking(Board& board, int frequency,
     auto* animation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, static_cast<std::int64_t>(board.mLevelTimeNs));
     animation->PlayReanim(ReanimActions::ZombieBody::anim_walk(animation->mReanimationType), ReanimLoopType::REANIM_LOOP, std::chrono::milliseconds{0}, 13.3072289f);
     animation->SeekRatio(0.3372819f);
-    zombie.mBodyReanimID = Effects::ReanimationGetID(animation);
+    zombie.BindStandaloneBody(Effects::ReanimationGetID(animation));
     const auto initialRoot = animation->RootMotion(-zombie.mScaleZombie);
     constexpr std::int64_t duration = 2'718'281'829;
     const auto expectedX = CheckedPosition((double(zombie.mX) - initialRoot) +
@@ -878,7 +878,7 @@ inline void VaultAndRoofImpSegments(Board& board)
             zombie.mVelX = .67f;
             auto* animation = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_POLEVAULTER, static_cast<std::int64_t>(board.mLevelTimeNs));
             animation->PlayReanim(ReanimActions::Zombie_polevaulter::anim_run, ReanimLoopType::REANIM_LOOP, std::chrono::milliseconds{0}, 12);
-            zombie.mBodyReanimID = Effects::ReanimationGetID(animation);
+            zombie.BindStandaloneBody(Effects::ReanimationGetID(animation));
             if (priorWalking)
             {
                 Schedule(frequency, 270'000'000, [&](std::int64_t delta) {
@@ -1077,7 +1077,7 @@ inline void Projectiles(Board& board)
             movedRect.mX > initialRect.mX,
             "Production projectile collision rectangle did not follow motion");
 
-        auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
+        auto* zombie = BoardState::zombies.Find(BoardState::zombies.Alloc());
         zombie->mZombieType = ZombieType::ZOMBIE_NORMAL;
         zombie->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
         zombie->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -1123,7 +1123,7 @@ inline void Projectiles(Board& board)
     board.ClearGridItems();
     board.ClearProjectiles();
     board.mLevelTimeNs = 0;
-    auto* homingTarget = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
+    auto* homingTarget = BoardState::zombies.Find(BoardState::zombies.Alloc());
     homingTarget->mZombieType = ZombieType::ZOMBIE_NORMAL;
     homingTarget->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     homingTarget->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -1197,12 +1197,12 @@ inline void MagnetTransferOrigins(Board& board)
             plant.mY = 200.75f;
             plant.mPlantCol = 1;
             plant.mRow = 2;
-            plant.mBodyReanimID = Effects::ReanimationGetID(magnet);
+            plant.BindStandaloneBody(Effects::ReanimationGetID(magnet));
             Zombie zombie{};
             zombie.mZombieType = sample.zombie;
             zombie.mX = 550.125f;
             zombie.mY = 190.625f;
-            zombie.mBodyReanimID = Effects::ReanimationGetID(body);
+            zombie.BindStandaloneBody(Effects::ReanimationGetID(body));
             zombie.mScaleZombie = std::abs(scale);
             zombie.mHasArm = zombie.mHasObject = zombie.mHasHead = true;
             zombie.mZombieHeight = HEIGHT_ZOMBIE_NORMAL;
@@ -1256,7 +1256,7 @@ inline void MagnetTransferOrigins(Board& board)
     plant.mY = 200;
     plant.mPlantCol = 1;
     plant.mRow = 2;
-    plant.mBodyReanimID = Effects::ReanimationGetID(magnet);
+    plant.BindStandaloneBody(Effects::ReanimationGetID(magnet));
     const auto ladderSlot = BoardState::gridItems.IndexOf(board.AddALadder(2, 2));
     const float ladderX = board.GridToPixelX(2, 2) + 25.0f;
     const float ladderY = board.GridToPixelY(2, 2) - 4.0f;
@@ -1306,7 +1306,7 @@ inline void MagnetAttraction(Board& board)
         plant.ResetTypeState(gold ? SeedType::SEED_GOLD_MAGNET : SeedType::SEED_MAGNETSHROOM);
         plant.mState = PlantState::STATE_MAGNETSHROOM_CHARGING;
         plant.mStateCountdown.Arm(0, 100);
-        plant.mBodyReanimID = Effects::ReanimationGetID(animation);
+        plant.BindStandaloneBody(Effects::ReanimationGetID(animation));
         Require(plant.EnsureMagnetItems(), "Magnet flight fixture allocation failed");
         auto& item = plant.MagnetItems()[0];
         item.mPosX = 900;
@@ -1408,7 +1408,7 @@ inline void PickupMotion(Board& board)
         Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
         auto* coin = board.PickupAtSlot(BoardState::pickups.Alloc());
         coin->mType = type;
-        coin->mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
+        coin->mAttachments = {};
         coin->mIsBeingCollected = true;
         coin->mOrigin.x = coin->mX = type == PickupType::PICKUP_SUN ? 415.0f : 439.0f;
         coin->mOrigin.y = coin->mY = type == PickupType::PICKUP_SUN ? 0.0f : 558.0f;

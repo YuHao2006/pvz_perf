@@ -130,7 +130,9 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             CursorDrawCursorTypePlantFromBank(*this, target);
             break;
         case CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE: {
-            Plant* aPlant = BoardState::plants.DataArrayGet((unsigned int)this->mGlovePlantID);
+            Plant* aPlant = BoardState::plants.Find(mGlovePlantID);
+            if (!aPlant)
+                break;
             PottedPlant* aPottedPlant = &Lawn::playerInfo->mPottedPlant[aPlant->mPottedPlantIndex];
             if (UI::board->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
                 UI::board->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
@@ -334,7 +336,10 @@ void CursorPreview::Draw(Graphics* g)
     }
     else if (UI::board->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE)
     {
-        aPottedPlant = &Lawn::playerInfo->mPottedPlant[BoardState::plants.DataArrayGet((unsigned int)UI::board->mCursorObject->mGlovePlantID)->mPottedPlantIndex];
+        auto* plant = BoardState::plants.Find(UI::board->mCursorObject->mGlovePlantID);
+        if (!plant)
+            return;
+        aPottedPlant = &Lawn::playerInfo->mPottedPlant[plant->mPottedPlantIndex];
     }
 
     if (aPottedPlant)

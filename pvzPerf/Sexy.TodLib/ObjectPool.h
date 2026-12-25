@@ -3,12 +3,20 @@
 #include <array>
 #include <cstdint>
 #include <type_traits>
+#include <tuple>
+
+// Columns are keyed by physical slot and share the same allocation bitmap.
+// Only the payload type and its constructors need out-of-line instantiation.
+template<class T, unsigned Capacity, template<unsigned> class... Columns>
+class ObjectPool : public ObjectPool<T, Capacity>, public Columns<Capacity>...
+{
+};
 
 // A single owner releases each slot immediately. An old slot number cannot
 // distinguish a replacement object. Owners must Free each object before teardown.
 // Instantiate each supported type and constructor signature in ObjectPool.cpp.
 template<class T, unsigned Capacity>
-class ObjectPool
+class ObjectPool<T, Capacity>
 {
     static_assert(Capacity > 0 && Capacity <= 64 * 64);
     // Inactive slots contain no T. Allocation and restore start its lifetime.
@@ -55,6 +63,10 @@ public:
     T& operator[](unsigned index);
     const T& operator[](unsigned index) const;
     SlotIndex IndexOf(const T* value) const noexcept;
+    template<class Member> requires requires(T& slot) { std::get<Member>(slot); }
+    SlotIndex IndexOf(const Member* member) const noexcept;
     bool Free(unsigned index);
     SlotIndex RestoreAt(unsigned index);
+    // A companion column follows the owner's slot even when it fills a hole.
+    SlotIndex AllocAt(unsigned index) requires std::is_default_constructible_v<T>;
 };

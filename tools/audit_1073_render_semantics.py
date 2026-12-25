@@ -167,16 +167,23 @@ def audit_draw_ranges(audit: Audit) -> None:
                           "DrawRanges(g, {&all, 1}, frame)"),
                   "Generic drawing must submit the full live track interval")
     audit.require(ordered(reanim, "void Reanimation::DrawRanges", "DrawSampledTrack(g, track, context)",
-                          "AttachmentDraw(attachment, g, !drawn"),
+                          "DrawAttachedReanims(attachment.reanim, g, !drawn",
+                          "DrawAttachedParticles(attachment.particle, g, !drawn"),
                   "Attachments must follow the sampled track and respect its visibility")
-    attachments = function_body(sources["attachment"], "AttachEffect::Draw")
-    draw_effect = function_body(sources["attachment"], "AttachEffect::DrawSingle")
-    audit.require(ordered(attachments, "older[--count]->DrawSingle(g, theParentHidden, nowNs);",
-                          "DrawSingle(g, theParentHidden, nowNs);"),
-                  "Older attachments must draw before the current attachment")
-    audit.require(ordered(draw_effect, "mEffectType == EFFECT_REANIM",
-                          "animation = Effects::animations->Find(mEffectID)", "animation->Draw(g)"),
-                  "Attached animations must draw their full appearance")
+    for name, first, draw in (("DrawAttachedReanims", "FirstReanim", "node->mAnimation.Draw(g)"),
+                              ("DrawAttachedParticles", "FirstParticle", "node->Draw(g, nowNs)")):
+        body = function_body(sources["attachment"], name)
+        audit.require(ordered(body, first + "(head)", "node = node->Next()", "mDontDrawIfParentHidden", draw),
+                      name + " must walk forward and honor parent visibility")
+
+    # Each owner fixes the layer order at the call site.
+    for owner in ("Pickup", "Projectile"):
+        draw_owner = function_body(read(f"Lawn/{owner}.cpp"), f"{owner}::Draw")
+        audit.require(ordered(draw_owner, "DrawAttachedReanims(", "DrawAttachedParticles("),
+                      owner + " must draw attached particles over its animation")
+    audit.require(ordered(function_body(sources["zombie"], "Zombie::Draw"),
+                          "DrawAttachedParticles(", "DrawAttachedReanims("),
+                  "Zombie surprise marks must stay visible over particles")
 
     board = function_body(sources["board"], "Board::DrawGameObjects")
     audit.require("aPlant.mOnBungeeState != NOT_ON_BUNGEE" in board,

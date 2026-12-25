@@ -101,8 +101,8 @@ inline void Check(Board& board)
         zombie.mMindControlled = backwards;
         zombie.mHasHead = true;
         zombie.mBodyHealth = zombie.mBodyMaxHealth = 1000;
-        zombie.mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-        zombie.mBodyReanimID = animationId;
+        zombie.mAttachments = {};
+        zombie.BindStandaloneBody(animationId);
     };
     // Normal speed is selected from the pre-move integer X, then integrated
     // once using the actual nanosecond step. Different partitions may differ.

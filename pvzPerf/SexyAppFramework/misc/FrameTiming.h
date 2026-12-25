@@ -9,9 +9,9 @@ namespace Sexy
 struct FrameTiming
 {
     static constexpr unsigned int DefaultTargetFps = 100;
+    static constexpr unsigned long long MaxSimulationStepNs = 100'000'000ULL;
 #ifdef SEXY_WINDOW_BROWSER
     static constexpr unsigned int MinimumTargetFps = 10;
-    static constexpr unsigned long long MaxSimulationStepNs = 100'000'000ULL;
 #else
     static constexpr unsigned int MinimumTargetFps = 30;
 #endif

@@ -54,6 +54,7 @@
 #include "widget/Checkbox.h"
 #include "Lawn/Widget/TitleScreen.h"
 #include "Lawn/Widget/CreditScreen.h"
+#include "Lawn/Widget/ContinueDialog.h"
 #include "Lawn/Widget/LawnDialog.h"
 #include "Lawn/Widget/AchievementsWidget.h"
 #include "Lawn/Widget/Almanac.h"
@@ -181,6 +182,60 @@ void Require(bool value, const char* message)
     if (!value) throw std::runtime_error(message);
 }
 
+void SurvivalCheckpointRestart()
+{
+    const auto interval = Sexy::gUpdateIntervalNs;
+    Lawn::PreNewGame(GAMEMODE_SURVIVAL_ENDLESS_STAGE_3, false);
+    auto& board = *UI::board;
+    for (int i = 0; i < board.mSeedBank->mNumPackets; ++i)
+        board.mSeedBank->mSeedPackets[i].SetPacketType(static_cast<SeedType>(i), SEED_NONE);
+    Lawn::StartPlaying();
+    board.mLevelTimeNs = 2'291'960'000'000ULL;
+    Effects::animations->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
+    const auto checkpointTime = board.mLevelTimeNs;
+    const int stage = board.mChallenge->mSurvivalStage;
+
+    // A normal interruption during the banner must resume the remaining wait.
+    board.mNextSurvivalStageCounter.Arm(board.mEndSequenceTimeNs, 250);
+    board.TryToSaveGame();
+    Lawn::KillBoard();
+    App::ProcessSafeDeleteList();
+    const auto resume = [] {
+        Require(Lawn::TryLoadGame(), "Survival checkpoint missing or invalid");
+        auto* dialog = static_cast<ContinueDialog*>(App::GetDialog(DIALOG_CONTINUE));
+        Require(dialog, "Survival checkpoint skipped the continue dialog");
+        dialog->ButtonDepress(ContinueDialog::ContinueDialog_Continue);
+    };
+    resume();
+    Require(Lawn::gameScene == SCENE_PLAYING && !UI::seedChooserScreen &&
+        UI::board->mNextSurvivalStageCounter.Remaining(UI::board->mEndSequenceTimeNs) == Sexy::TicksToNs(250),
+        "Continue skipped the active survival banner");
+
+    // A delayed native frame can cross more than the whole browser step limit.
+    Sexy::gUpdateIntervalNs = 250'000'000;
+    UI::board->mNextSurvivalStageCounter.Arm(UI::board->mEndSequenceTimeNs, 20);
+    UI::board->UpdateLevelEndSequence();
+    Lawn::CheckForGameEnd();
+    for (auto step : {4'166'667ULL, 10'000'000ULL, 33'333'333ULL})
+    {
+        Lawn::KillBoard();
+        App::ProcessSafeDeleteList();
+        Sexy::gUpdateIntervalNs = step;
+        resume();
+        Require(UI::seedChooserScreen && Lawn::gameScene == SCENE_LEVEL_INTRO &&
+            UI::board->mChallenge->mSurvivalStage == stage + 1, "Continue did not enter the next chooser");
+        UI::board->Update();
+        Require(UI::board->mLevelTimeNs == checkpointTime &&
+            Effects::animations->mBattleTimeNs == static_cast<std::int64_t>(checkpointTime),
+            "Continuing the same checkpoint advanced the battle clock");
+        UI::board->TryToSaveGame();
+    }
+    Lawn::KillBoard();
+    App::ProcessSafeDeleteList();
+    Sexy::gUpdateIntervalNs = interval;
+    std::cout << "PASS repeated survival Continue preserves the checkpoint clock across frame rates\n";
+}
+
 // Run the production loader with the fixture's own command line. In particular,
 // the archive path and case name must never be parsed as game options.
 void SessionRestart(const char* archive, const std::filesystem::path& userData)
@@ -224,6 +279,7 @@ void SessionRestart(const char* archive, const std::filesystem::path& userData)
             Lawn::LoadingCompleted();
             UI::KillGameSelector();
             App::ProcessSafeDeleteList();
+            SurvivalCheckpointRestart();
             UI::ShowCreditScreen();
             auto& credits = *UI::creditScreen;
             auto* movie = credits.PlayReanim(1);
@@ -7273,9 +7329,9 @@ void SurvivalRulesRuntime()
                 const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(checkpoint)),{});
                 const auto counter=52+SaveRecordMapping::RecordOffset<Board>(0x5604-0x164);
                 const auto complete=52+SaveRecordMapping::RecordOffset<Board>(22184-528);
-                Require(Dat64TimeSchema::Read(bytes,counter,8)>0&&
+                Require(Dat64TimeSchema::Read(bytes,counter,8)==Sexy::TicksToNs(1)&&
                     Dat64TimeSchema::Read(bytes,complete,1)==0,
-                    "Survival automatic checkpoint stored an expired unfinished transition");
+                    "Survival checkpoint did not store the frame-rate-independent repick marker");
             }
             const auto beforeRepick=board.mLevelTimeNs;
             const auto cooldownStart=cooling.mRefreshStartTimeNs;

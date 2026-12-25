@@ -836,7 +836,7 @@ public:
 	
 	/*inline*/ Reanimation*			CreateRakeReanim(float theRakeX, float theRakeY);
 	void							CompleteEndLevelSequenceForSaving();
-	void							RemoveZombiesForRepick();
+	void							CompleteSurvivalStage();
 	int								GetGraveStonesCount();
 	/*inline*/ bool					IsSurvivalStageWithRepick();
 	/*inline*/ bool					IsLastStandStageWithRepick();

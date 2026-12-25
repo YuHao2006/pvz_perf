@@ -2429,15 +2429,14 @@ void Board::UpdateLevelEndSequence()
 	{
 		if (!IsScaryPotterDaveTalking())
 		{
-			// Save the last still-pending state, not an expired counter whose
-			// completion flag has not been committed yet. The legacy == 1
-			// comparison also matches a threshold crossed by a larger step;
-			// testing it after decrement could therefore save counter=0 and
-			// mLevelComplete=false, permanently stranding a reloaded endless.
-			if (Lawn::IsSurvivalMode() &&
-				mNextSurvivalStageCounter.Remaining(mEndSequenceTimeNs) <= static_cast<long long>(Sexy::gUpdateIntervalNs))
+			// Combat has already run for this step. Persist the legacy one-tick
+			// repick marker even when a long native update crossed the deadline.
+			if (Lawn::IsSurvivalMode() && mNextSurvivalStageCounter.Due(next))
 			{
+				const auto deadline = mNextSurvivalStageCounter;
+				mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 1);
 				TryToSaveGame();
+				mNextSurvivalStageCounter = deadline;
 			}
 			mEndSequenceTimeNs = next;
 			if (Lawn::IsAdventureMode() && Lawn::IsScaryPotterLevel() && mNextSurvivalStageCounter.Crossed(mEndSequenceTimeNs, 300))
@@ -2473,8 +2472,7 @@ void Board::UpdateLevelEndSequence()
 			}
 			else
 			{
-				mLevelComplete = true;
-				RemoveZombiesForRepick();
+				CompleteSurvivalStage();
 			}
 			return;
 		}
@@ -4477,8 +4475,9 @@ void Board::RemoveAllZombies()
 }
 
 //0x40DF00
-void Board::RemoveZombiesForRepick()
+void Board::CompleteSurvivalStage()
 {
+	mLevelComplete = true;
 	Zombie* aZombie = nullptr;
 	for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
 	{

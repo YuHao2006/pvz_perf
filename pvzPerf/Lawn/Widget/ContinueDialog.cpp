@@ -4,6 +4,7 @@
 #include "Lawn/Zombie.h"
 #include "GameButton.h"
 #include "LawnApp.h"
+#include "SexyAppFramework/misc/FrameTiming.h"
 #include "ContinueDialog.h"
 #include "Resources.h"
 #include "Sexy.TodLib/TodFoley.h"
@@ -122,7 +123,14 @@ void ContinueDialog::ButtonDepress(int theId)
 {
     if (theId == ContinueDialog::ContinueDialog_Continue)
     {
-        if (UI::board->mNextSurvivalStageCounter.Remaining(UI::board->mEndSequenceTimeNs) != Sexy::TicksToNs(1))
+        auto& board = *UI::board;
+        const auto remaining = board.mNextSurvivalStageCounter.Remaining(board.mEndSequenceTimeNs);
+        // New checkpoints store one legacy tick. Older saves kept a variable
+        // remainder; recognize up to the browser step limit across frame rates.
+        const bool repick = remaining > 0 &&
+            static_cast<std::uint64_t>(remaining) <= FrameTiming::MaxSimulationStepNs &&
+            board.IsSurvivalStageWithRepick();
+        if (!repick && remaining != Sexy::TicksToNs(1))
         {
             std::string aFileName = GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId);
             App::EraseFile(aFileName);
@@ -130,6 +138,12 @@ void ContinueDialog::ButtonDepress(int theId)
 
         RestartLoopingSounds();
         UI::KillDialog(mId);
+        if (repick)
+        {
+            board.mEndSequenceTimeNs = board.mNextSurvivalStageCounter.mEndNs;
+            board.CompleteSurvivalStage();
+            Lawn::CheckForGameEnd();
+        }
     }
     else if (theId == ContinueDialog::ContinueDialog_NewGame)
     {

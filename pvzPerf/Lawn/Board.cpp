@@ -3,6 +3,7 @@
 #include <functional>
 #include <optional>
 #include <memory>
+#include <stdexcept>
 #include <bit>
 #include <initializer_list>
 #include <ranges>
@@ -107,8 +108,67 @@ namespace BoardState
 
     void Initialize()
     {
-        TOD_ASSERT(!UI::board);
-        UI::board = new Board();
+        auto board = std::unique_ptr<Board>(new Board());
+        Initialize(*board);
+        board.release();
+    }
+
+    void Initialize(Board& board)
+    {
+        if (UI::board)
+            throw std::logic_error("A level is already active");
+
+        UI::board = &board;
+        try
+        {
+            MeterText::tag = -1;
+            LevelText::mode = GameMode::NUM_GAME_MODES;
+            zombies.DataArrayInitialize();
+            plants.DataArrayInitialize();
+            board.RebuildPlantCellBucket();
+            board.RebuildZombieRowBucket();
+            board.ResetGridItemIndexes();
+            Effects::FreeAll();
+            board.InitializeLevel();
+        }
+        catch (...)
+        {
+            Release(board);
+            throw;
+        }
+    }
+
+    void Release(Board& board)
+    {
+        if (UI::board && UI::board != &board)
+            return;
+        if (board.mWidgetManager)
+            board.mWidgetManager->CancelTouches(&board);
+        board.DisposeTouchState();
+        if (board.mAdvice)
+            board.mAdvice->ClearReanim();
+        if (board.mCutScene)
+            board.mCutScene->mVisualParticleIDs.clear();
+
+        board.ClearPickups();
+        zombies.DataArrayDispose();
+        plants.DataArrayDispose();
+        board.ClearProjectiles();
+        board.ClearLawnMowers();
+        board.ClearGridItems();
+        retiredPlants.clear();
+        retiredZombies.clear();
+        for (auto& slots : pickupDrawSlots)
+            slots.clear();
+        while (giftPlants.Size())
+            giftPlants.Free(giftPlants.AllocationEnd() - 1);
+        while (magnetItems.Size())
+            magnetItems.Free(magnetItems.AllocationEnd() - 1);
+        zomBossStates = {};
+        upgradePrices = {};
+        upgradePricesValid = false;
+        zombiesOnScreen = 0;
+        UI::board = nullptr;
     }
 
     void Release(ReleaseMode mode)
@@ -118,8 +178,12 @@ namespace BoardState
             return;
         if (mode == ReleaseMode::Switch)
             board->DisposeBoard();
+
+        // The widget can outlive the level when a nested dialog holds it.
+        Release(*board);
+        if (mode == ReleaseMode::Switch)
+            Effects::FreeAll();
         App::widgetManager->RemoveWidget(board);
-        UI::board = nullptr;
         if (mode == ReleaseMode::Switch)
             App::SafeDeleteWidget(board);
         else
@@ -129,27 +193,12 @@ namespace BoardState
 
 //0x407B50
 // GOTY @Patoke: 0x40A3C0
-Board::Board(Uninitialized) {}
+Board::Board() = default;
 
-// Delegate so a partially initialized level is released if setup fails.
-Board::Board() : Board(Uninitialized{})
+void Board::InitializeLevel()
 {
     mPoolIntroVisual = true;
     mLandscapeHud = LandscapeHud::Enabled();
-    UI::board = this;
-    mOwnsLevelState = true;
-
-	// A new board can reuse the previous board's address.
-	MeterText::tag = -1;
-	LevelText::mode = GameMode::NUM_GAME_MODES;
-	BoardState::zombies.DataArrayInitialize();
-	BoardState::plants.DataArrayInitialize();
-	// The active board owns the contents of both shared indexes.
-	RebuildPlantCellBucket();
-	RebuildZombieRowBucket();
-	ResetGridItemIndexes();
-
-	Effects::FreeAll();
 	mBoardRandSeed = Lawn::randomSeed;
 	if (Lawn::IsSurvivalMode())
 	{
@@ -307,11 +356,6 @@ Board::Board() : Board(Uninitialized{})
 //0x408670、0x408690
 Board::~Board()
 {
-    if (mWidgetManager) mWidgetManager->CancelTouches(this);
-    DisposeTouchState();
-    if (mOwnsLevelState && UI::board == this)
-        UI::board = nullptr;
-    ReleaseLevelState();
 	delete mAdvice;
 	delete mCursorObject;
 	delete mCursorPreview;
@@ -336,32 +380,6 @@ Board::~Board()
 	delete mChallenge;
 }
 
-// A retired widget can outlive the battle. It must never release its successor's pools.
-void Board::ReleaseLevelState()
-{
-    if (!mOwnsLevelState)
-        return;
-    mOwnsLevelState = false;
-    ClearPickups();
-    BoardState::zombies.DataArrayDispose();
-    BoardState::plants.DataArrayDispose();
-    ClearProjectiles();
-    ClearLawnMowers();
-    ClearGridItems();
-    BoardState::retiredPlants.clear();
-    BoardState::retiredZombies.clear();
-    for (auto& slots : BoardState::pickupDrawSlots)
-        slots.clear();
-    while (BoardState::giftPlants.Size())
-        BoardState::giftPlants.Free(BoardState::giftPlants.AllocationEnd() - 1);
-    while (BoardState::magnetItems.Size())
-        BoardState::magnetItems.Free(BoardState::magnetItems.AllocationEnd() - 1);
-    BoardState::zomBossStates = {};
-    BoardState::upgradePrices = {};
-    BoardState::upgradePricesValid = false;
-    BoardState::zombiesOnScreen = 0;
-}
-
 //0x408A70
 // GOTY @Patoke: 0x40B320
 void Board::DisposeBoard()
@@ -374,16 +392,6 @@ void Board::DisposeBoard()
 	Lawn::soundSystem->StopFoley(FoleyType::FOLEY_RAIN);
 	Lawn::zenGarden->mBoard = nullptr;
 	CrazyDave::Die();
-
-	// SafeDeleteWidget can defer ~Board until the next screen has reused
-	// these raw effect slots. Retire their owners before resetting the pools.
-	if (mWidgetManager)
-		mWidgetManager->CancelTouches(this);
-	DisposeTouchState();
-	mAdvice->ClearReanim();
-	mCutScene->mVisualParticleIDs.clear();
-    ReleaseLevelState();
-	Effects::FreeAll();
 }
 
 //0x408B00

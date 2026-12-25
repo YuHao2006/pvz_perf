@@ -2,7 +2,7 @@
 // Included by the game-linked static-definition fixture. These checks execute
 // real Plant/Zombie methods, real Board pools/buckets and real source animation.
 #include "GameConstants.h"
-#include "Lawn/Board.h"
+#include "ScopedBoard.h"
 #include "Resources.h"
 #include "Lawn/Plant.h"
 #include "Lawn/PlantLaunchClock.h"
@@ -144,7 +144,7 @@ inline void StinkyGardenReentry()
     } restore{Lawn::playerInfo, Lawn::zenGarden, Lawn::gameMode,
         Lawn::gameScene, clocks.mVisualTimeNs, clocks.mBattleTimeNs};
     // Only one live board may own the shared plant and zombie pools.
-    std::optional<Board> level;
+    std::optional<ScopedBoard> level;
     Board& board = level.emplace();
     Lawn::playerInfo = &profile;
     Lawn::zenGarden = &garden;
@@ -1743,7 +1743,7 @@ inline void Check()
         previousWholeTicks};
     Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     StinkyGardenReentry();
-    Board board;
+    ScopedBoard board;
     std::cerr << "PASS actor fixture real Board construction\n";
     TreeOfWisdomEntryPose(board);
     ChangingVelocitySave(board);

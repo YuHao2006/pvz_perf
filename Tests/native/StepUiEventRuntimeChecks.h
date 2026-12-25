@@ -1,4 +1,5 @@
 #pragma once
+#include "ScopedBoard.h"
 #include "GameConstants.h"
 
 // Include after the usual ImageRuntimeTests game headers. Real resources,
@@ -50,7 +51,7 @@ inline void CheckStepUiEvents()
         App::landscapeUI=App::landscapeUIActive=landscape;
         profile.mLevel=conveyor?50:8;
         {
-            Board board;
+            ScopedBoard board;
             board.mLevel=conveyor?50:8;
             board.mCurrentWave=0;board.mNumWaves=20;
             board.mBackground=BACKGROUND_1_DAY;

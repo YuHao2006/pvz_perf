@@ -1,5 +1,5 @@
 #include "LawnApp.h"
-#include "Lawn/Board.h"
+#include "ScopedBoard.h"
 #include "Lawn/System/Music.h"
 #include "Lawn/System/PlayerInfo.h"
 #include "Sexy.TodLib/Attachment.h"
@@ -193,7 +193,7 @@ int main(int argc, char** argv)
 
             }
         } detach{};
-        Board board;
+        ScopedBoard board;
         // Ordinary adventure passes through the award's garden theme and the
         // next intro's seed-selection/theme before StartGameMusic. Reuse the
         // same decoder slots, including after the night climax muted its main.

@@ -5,7 +5,7 @@
 #include "Lawn/System/LevelSaveFormat.h"
 #include "Lawn/System/Music.h"
 #include "Lawn/System/PlayerInfo.h"
-#include "Lawn/Board.h"
+#include "ScopedBoard.h"
 #include "Lawn/Plant.h"
 #include "Lawn/Projectile.h"
 #include "Lawn/Zombie.h"
@@ -151,7 +151,8 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     std::cout << "Fixture: particle definitions resident; drain textures" << std::endl;
     TodWarmDrainAll();
     std::cout << "Fixture: construct Board and load save" << std::endl;
-    Board board;
+    ScopedBoard level;
+    Board& board = level;
     if (expectVariantRejection)
     {
         Require(!LawnLoadGame(&board, save), "Out-of-range appearance variant was accepted");

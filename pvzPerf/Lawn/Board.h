@@ -134,6 +134,8 @@ struct BungeeDropGrid
 	int								mGridArrayCount;
 };
 
+class Board;
+
 namespace BoardState
 {
     extern std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> zomBossStates;
@@ -159,6 +161,8 @@ namespace BoardState
     enum class ReleaseMode { Switch, Shutdown };
     void Initialize();
     void Release(ReleaseMode mode);
+    void Initialize(Board& board);
+    void Release(Board& board);
 }
 
 class Board : public Widget, public ButtonListener
@@ -298,9 +302,6 @@ class Board : public Widget, public ButtonListener
     void CollectProjectileDraws();
     void AppendProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint16_t theSlot);
     void AppendProjectileShadowSlot(int theRow, std::uint16_t theSlot);
-
-    // ReadSaveRecord clears the entire tail beginning at mPaused.
-    bool mOwnsLevelState = false;
 
 public:
 	inline static bool sShownMoreSunTutorial = false;
@@ -452,15 +453,18 @@ public:
 	// native padding and transient timer crossing state never enter a save.
 
 private:
-    struct Uninitialized {};
-    explicit Board(Uninitialized);
-    void ReleaseLevelState();
+    friend void BoardState::Initialize();
+    friend void BoardState::Initialize(Board&);
+    friend void BoardState::Release(BoardState::ReleaseMode);
+    void InitializeLevel();
+    void DisposeBoard();
+
+protected:
+    Board();
 
 public:
-    Board();
     ~Board() override;
 
-	void							DisposeBoard();
 	int CountSunBeingCollected() const { return BoardState::sunBeingCollected; }
 	int AvailableSun() const { return mSunMoney + BoardState::sunBeingCollected; }
 	void							DrawGameObjects(Graphics* g);

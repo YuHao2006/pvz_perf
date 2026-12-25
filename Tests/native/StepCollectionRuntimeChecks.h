@@ -1,4 +1,5 @@
 #pragma once
+#include "ScopedBoard.h"
 
 inline void CheckStepCollectionEvents()
 {
@@ -33,7 +34,7 @@ inline void CheckStepCollectionEvents()
     for(const std::uint64_t delta:{10'000'000ULL,133'333'333ULL,420'000'000ULL,2'000'000'000ULL}) {
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
         {
-            Board board;board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
+            ScopedBoard board;board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
             board.mSeedBank->mNumPackets=0;
             auto* coin=board.AddPickup(600,200,type,PICKUP_MOTION_TOSS);
             coin->mX=600;coin->mY=200;

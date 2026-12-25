@@ -182,7 +182,8 @@ int main() {
         App::ddInterface=new Sexy::DDInterface();
         Sexy::Image bank;bank.mWidth=446;bank.mHeight=87;Sexy::IMAGE_SEEDBANK=&bank;
         Effects::sessionStorage.emplace();
-        auto* board=new Board();
+        BoardState::Initialize();
+        auto* board = UI::board;
         auto* original=board->mChallenge;
         {
             BeforeChallenge challenge;board->mChallenge=&challenge;
@@ -229,7 +230,7 @@ int main() {
             }
             board->mChallenge=original;
         }
-        delete board;UI::board=nullptr;Lawn::playerInfo=nullptr;
+        BoardState::Release(BoardState::ReleaseMode::Shutdown);Lawn::playerInfo=nullptr;
         Sexy::IMAGE_SEEDBANK=nullptr;Sexy::FONT_TINYBOLD=nullptr;
         return 0;
     } catch(const std::exception& error) {std::fprintf(stderr,"FAIL: %s\n",error.what());return 1;}

@@ -193,7 +193,8 @@ int main()
         App::ddInterface = new Sexy::DDInterface();
         Sexy::Image bank; bank.mWidth = 446; bank.mHeight = 87; Sexy::IMAGE_SEEDBANK = &bank;
         Effects::sessionStorage.emplace();
-        auto* board = new Board();
+        BoardState::Initialize();
+        auto* board = UI::board;
         for (int i = 0; i < 1024; ++i) {
             auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
             zombie->mRow = i % 6; zombie->mMindControlled = false; zombie->mZombieType = ZOMBIE_NORMAL;
@@ -266,8 +267,7 @@ int main()
             std::printf("%s,%d,%d,%.6f,%llu\n", indexed ? "plants_actual_bucket_48" : "plants_actual_pool_48", round, Queries,
                 (end.QuadPart - begin.QuadPart) * 1e9 / frequency.QuadPart / Queries, hash);
         }
-        delete board;
-        UI::board = nullptr;
+        BoardState::Release(BoardState::ReleaseMode::Shutdown);
         Lawn::playerInfo = nullptr;
         Sexy::IMAGE_SEEDBANK = nullptr;
         Sexy::FONT_TINYBOLD = nullptr;

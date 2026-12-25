@@ -1,4 +1,5 @@
 #pragma once
+#include "ScopedBoard.h"
 
 // Real-object reproductions of the pre-fix ordering failures:
 //  * Doom/Ice: update 10ms, then 2100ms. The 2s auto-removal used to
@@ -67,7 +68,7 @@ inline void CheckStepProductionEvents()
     for(int suppressed=0;suppressed<4;++suppressed) {
         resetClocks();
         {
-            Board board;initialize(board);
+            ScopedBoard board;initialize(board);
             auto* plant=board.NewPlant(3,2,seed,SEED_NONE);plant->mIsAsleep=false;
             auto* target=board.AddZombieInRow(ZOMBIE_NORMAL,2,0);
             target->mX=static_cast<float>(plant->mX+20);target->mRootBindingGeneration=0;
@@ -88,7 +89,7 @@ inline void CheckStepProductionEvents()
     for(const std::int64_t due:{10'000'000LL,20'000'000LL,25'000'000LL}) {
         resetClocks();
         {
-            Board board;initialize(board);board.mCurrentWave=board.mNumWaves;
+            ScopedBoard board;initialize(board);board.mCurrentWave=board.mNumWaves;
             auto* plant=board.NewPlant(3,2,SEED_MARIGOLD,SEED_NONE);
             plant->mState=STATE_MARIGOLD_ENDING;plant->mStateCountdown.Arm(0, 2);
             plant->mNextLaunchTimeNs=due;plant->mLaunchWindowStartNs=0;
@@ -106,7 +107,7 @@ inline void CheckStepProductionEvents()
     for(const std::int64_t due:{10'000'000LL,20'000'000LL,25'000'000LL}) {
         resetClocks();
         {
-            Board board;initialize(board);
+            ScopedBoard board;initialize(board);
             auto* plant=board.NewPlant(3,2,SEED_SUNSHROOM,SEED_NONE);plant->mIsAsleep=false;
             plant->mState=STATE_SUNSHROOM_SMALL;plant->mStateCountdown.Arm(0, 2);
             plant->mNextLaunchTimeNs=due;plant->mLaunchWindowStartNs=0;
@@ -123,7 +124,7 @@ inline void CheckStepProductionEvents()
     }
     resetClocks();
     {
-        Board board;initialize(board);
+        ScopedBoard board;initialize(board);
         auto* boss=board.AddZombieInRow(ZOMBIE_BOSS,2,0);
         boss->mZombiePhase=PHASE_ZOMBIE_DYING;
         boss->PlayZombieReanim(0,ReanimActions::Zombie_boss::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);

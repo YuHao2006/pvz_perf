@@ -1,4 +1,5 @@
 #pragma once
+#include "ScopedBoard.h"
 #include "GameConstants.h"
 
 // Actual Board/coin/mower/particle calls on isolated state. The recorder is
@@ -55,7 +56,7 @@ inline void CheckStepBoardTerminalEvents(SoundRecorder& sounds)
     for(const std::uint64_t step:{6'100'000'000ULL,560'000'000ULL,10'000'000ULL}) {
         profile.mCoins=0;
         {
-            Board board;initialize(board);addMowers(board,6);
+            ScopedBoard board;initialize(board);addMowers(board,6);
             board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 600);board.mScoreNextMowerCounter.Arm(board.mEndSequenceTimeNs, 200);
             const auto lightBefore=sounds.playbackRequests[SOUND_LIGHTFILL];
             std::uint64_t elapsed=0;
@@ -81,7 +82,7 @@ inline void CheckStepBoardTerminalEvents(SoundRecorder& sounds)
     // The score event exactly at the fade deadline is consumed before retirement.
     profile.mCoins=0;
     {
-        Board board;initialize(board);addMowers(board,1);
+        ScopedBoard board;initialize(board);addMowers(board,1);
         board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 1);board.mScoreNextMowerCounter.Arm(board.mEndSequenceTimeNs, 1);
         Sexy::ApplySimulationStep(33'333'333);
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=33'333'333;
@@ -95,7 +96,7 @@ inline void CheckStepBoardTerminalEvents(SoundRecorder& sounds)
     // whose deadline falls after the board's own fade deadline.
     profile.mCoins=0;
     {
-        Board board;initialize(board);addMowers(board,1);
+        ScopedBoard board;initialize(board);addMowers(board,1);
         board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, 1);board.mScoreNextMowerCounter.Arm(board.mEndSequenceTimeNs, 2);
         Sexy::ApplySimulationStep(33'333'333);
         board.UpdateLevelEndSequence();
@@ -104,7 +105,7 @@ inline void CheckStepBoardTerminalEvents(SoundRecorder& sounds)
     }
     UI::board=nullptr;
     {
-        Board board;initialize(board);
+        ScopedBoard board;initialize(board);
         board.mIceTimer[0].Arm(board.mFieldTimeNs, 1);board.mIceMinX[0]=200;
         board.mIceParticleID[0]=ParticleClusterID::PARTICLECLUSTERID_NULL;
         Sexy::ApplySimulationStep(33'333'333);board.mFieldTimeNs += Sexy::gUpdateIntervalNs; board.UpdateIce();

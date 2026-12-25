@@ -26,7 +26,7 @@
 #include "Sexy.TodLib/generated/SceneAtlasData.h"
 #include "Resources.h"
 #include "LawnApp.h"
-#include "Lawn/Board.h"
+#include "ScopedBoard.h"
 #include "Lawn/MessageWidget.h"
 #include "Lawn/Challenge.h"
 #include "Lawn/CutScene.h"
@@ -2280,7 +2280,7 @@ void SurvivalOwnerClockRuntime(int hz)
     Lawn::zenGarden=&garden;
     Lawn::gameMode=GAMEMODE_SURVIVAL_ENDLESS_STAGE_3;
     Lawn::gameScene=SCENE_PLAYING;
-    Board board;
+    ScopedBoard board;
     UI::board=&board;
     for (const auto& cloud : board.mChallenge->mCloudsCounter)
         Require(cloud.mEndNs == 0, "A fresh survival save inherited a Wisdom Tree cloud deadline");
@@ -2468,7 +2468,7 @@ void PoolSparkleOwnerClockRuntime(int hz)
     PoolEffect pool;
     pool.PoolEffectInitialize();
     Lawn::poolEffect=&pool;
-    Board board;
+    ScopedBoard board;
     // These focused fixtures skip InitLevel; initialize its ice rows explicitly
     // rather than interpreting recycled Board storage as an active ice trail.
     for (int row=0;row<MAX_GRID_SIZE_Y;++row) {
@@ -2817,7 +2817,7 @@ void MinigameBehaviorRuntime()
     ZenGarden garden;
     profile.mLevel=11;profile.mCoins=0;profile.mFinishedAdventure=0;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
-    Board board;
+    ScopedBoard board;
     {
         const bool originalLayout = App::landscapeUI;
         NewOptionsDialog options(false);
@@ -3048,7 +3048,7 @@ void PlantSpecialCatalogRuntime()
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
         Lawn::gameMode=(seed==SEED_EXPLODE_O_NUT||seed==SEED_GIANT_WALLNUT)?GAMEMODE_MINIGAME_WALLNUT_BOWLING:
             seed==SEED_SPROUT?GAMEMODE_LIMBO_ZEN_GARDEN:GAMEMODE_ADVENTURE;
-        Board board;
+        ScopedBoard board;
         board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;board.mTotalSpawnedWaves=0;
         board.mSeedBank->mNumPackets=0;
         board.mBackground=seed==SEED_INSTANT_COFFEE?BACKGROUND_3_POOL:BACKGROUND_4_FOG;
@@ -3245,7 +3245,7 @@ void TorchwoodClipRuntime()
         Sexy::SRand(4811);
         Sexy::gLegacyTickPhaseNs = 0;
         clocks.mBattleTimeNs = clocks.mVisualTimeNs = 0;
-        Board board;
+        ScopedBoard board;
         UI::board = &board;
         board.mLevel = 31;
         board.mNumWaves = 20;
@@ -3350,7 +3350,7 @@ void CompactPoolRuntime()
 {
     using SaveRecordMapping::ReadSaveRecord;
     using SaveRecordMapping::WriteSaveRecord;
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
 
     {
@@ -3538,7 +3538,7 @@ void ScaredyLaunchRuntime()
     const auto scene = Lawn::gameScene;
     Lawn::gameMode = GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS;
     Lawn::gameScene = SCENE_PLAYING;
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 11;
     board.mBackground = BACKGROUND_2_NIGHT;
@@ -3579,7 +3579,7 @@ void ScaredyLaunchRuntime()
 
 void DamageAppearanceRuntime()
 {
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 1;
     board.mBackground = BACKGROUND_1_DAY;
@@ -3645,7 +3645,7 @@ void DamageAppearanceRuntime()
 
 void CoffeeShovelRuntime()
 {
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
@@ -3697,7 +3697,7 @@ void CoffeeShovelRuntime()
 
 void FirstAidHighlightRuntime()
 {
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 1;
     board.mBackground = BACKGROUND_1_DAY;
@@ -3743,7 +3743,7 @@ void FirstAidHighlightRuntime()
 
 void HeldUpgradeHighlightRuntime()
 {
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 1;
     board.mBackground = BACKGROUND_1_DAY;
@@ -3823,7 +3823,7 @@ void HeldUpgradeHighlightRuntime()
 
 void LightAndSideRuntime()
 {
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
@@ -3894,7 +3894,7 @@ void BiteContactRuntime()
 {
     const auto savedMode = Lawn::gameMode;
     Lawn::gameMode = GAMEMODE_ADVENTURE;
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
@@ -3954,7 +3954,7 @@ void BiteContactRuntime()
 
 void MixedBiteRuntime()
 {
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
@@ -3995,7 +3995,7 @@ void MixedBiteRuntime()
 
 void IndexCapacityRuntime()
 {
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     for (unsigned i = 0; i < ZOMBOSS_CAPACITY; ++i)
     {
@@ -4136,7 +4136,7 @@ void IndexCapacityRuntime()
 
 void CollisionIndexRuntime()
 {
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
@@ -4407,7 +4407,7 @@ void CollisionIndexRuntime()
 
 void ProjectileRowRuntime()
 {
-    Board board;
+    ScopedBoard board;
     UI::board = &board;
     board.mLevel = 31;
     board.mNumWaves = 20;
@@ -4520,7 +4520,7 @@ void PlantAttackCatalogRuntime()
     Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
     for (const auto step : {4'166'667ULL, 10'000'000ULL, 33'345'678ULL})
     {
-        Board board;UI::board=&board;
+        ScopedBoard board;UI::board=&board;
         constexpr long long birth=31'234'567'890LL;
         board.mLevelTimeNs=birth;clocks.mBattleTimeNs=birth;
         auto* plant=board.AddPlant(2,1,SEED_SUNFLOWER,SEED_NONE);
@@ -4549,7 +4549,7 @@ void PlantAttackCatalogRuntime()
     std::cout<<"PASS Plant special/blink deadlines: duplicate timestamps, overshot expiry and local sleep at three step sizes\n";
     if(const char* saved=std::getenv("PVZ_V5_BASELINE"))
     {
-        Board board;UI::board=&board;
+        ScopedBoard board;UI::board=&board;
         Require(LawnLoadGame(&board,saved),"Cannot load the offline-converted v5 endless baseline");
         const auto time=board.mLevelTimeNs;
         const auto wave=board.mNextZombieWaveTimeNs;
@@ -4567,7 +4567,7 @@ void PlantAttackCatalogRuntime()
     }
     if(const char* saved=std::getenv("PVZ_STALLED_PLANT_SAVE"))
     {
-        Board board;UI::board=&board;
+        ScopedBoard board;UI::board=&board;
         Require(LawnLoadGame(&board,saved),"Cannot load reported plant-stall checkpoint");
         board.mPaused=false;
         clocks.mBattleTimeNs=board.mLevelTimeNs;
@@ -4661,7 +4661,7 @@ void PlantAttackCatalogRuntime()
         Sexy::SRand(0x4A715);
         clocks.mVisualTimeNs=0;clocks.mBattleTimeNs=0;
         Sexy::gLegacyTickPhaseNs=0;
-        Board board;
+        ScopedBoard board;
         board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;board.mTotalSpawnedWaves=0;
         board.mSeedBank->mNumPackets=0;
         board.mBackground=BACKGROUND_4_FOG;
@@ -4769,7 +4769,7 @@ void PlantAttackCatalogRuntime()
     ProjectileRowRuntime();
     CollisionIndexRuntime();
     {
-        Board board;
+        ScopedBoard board;
         UI::board = &board;
         auto* first = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
         auto* boss = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
@@ -4785,7 +4785,7 @@ void PlantAttackCatalogRuntime()
         UI::board = nullptr;
     }
     {
-        Board board;
+        ScopedBoard board;
         UI::board = &board;
         auto* star = board.NewPlant(3, 2, SEED_STARFRUIT, SEED_NONE);
         auto* target = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
@@ -4802,7 +4802,7 @@ void PlantAttackCatalogRuntime()
         UI::board = nullptr;
     }
     {
-        Board board;
+        ScopedBoard board;
         UI::board = &board;
         auto* shell = board.NewPlant(1, 1, SEED_PUMPKINSHELL, SEED_NONE);
         auto* tall = board.NewPlant(3, 1, SEED_TALLNUT, SEED_NONE);
@@ -4830,7 +4830,7 @@ void PlantAttackCatalogRuntime()
         UI::board = nullptr;
     }
     {
-        Board board;
+        ScopedBoard board;
         UI::board = &board;
         auto* rake = board.AddGridItem(GRIDITEM_RAKE, 5, 1);
         rake->mPosX = board.GridToPixelX(5, 1);
@@ -4870,7 +4870,7 @@ void CheckCobCannonGraves()
     for (bool whack : {false, true})
     for (int col : {7, 8})
     {
-        Board board;
+        ScopedBoard board;
         board.mLevel = 11;
         board.mBackground = BACKGROUND_2_NIGHT;
         constexpr int row = 2;
@@ -4896,7 +4896,7 @@ void CheckCobCannonDriveOver()
 {
     for (auto vehicle : {ZOMBIE_ZAMBONI, ZOMBIE_CATAPULT})
     {
-        Board board;
+        ScopedBoard board;
         board.mLevel = 41;
         board.mBackground = BACKGROUND_5_ROOF;
         constexpr int row = 2;
@@ -4937,7 +4937,7 @@ void CheckCobCannonDriveOver()
 
 void CheckEquipmentAppearanceSave()
 {
-    Board board;
+    ScopedBoard board;
     board.InitLevel();
     board.StartLevel();
     const auto now = board.mLevelTimeNs;
@@ -5103,7 +5103,7 @@ void ZombieBehaviorCatalogRuntime()
     // Keep these large boards on the heap as in the game. MSVC reserves stack
     // space for multiple scoped boards in this single catalog function.
     auto makeBoard = [] {
-        auto board = std::make_unique<Board>();
+        auto board = std::make_unique<ScopedBoard>();
         // These cases skip level initialization. Imp throws and boss summons
         // both pick a spawn row before applying their own placement rules.
         for (int row = 0; row < MAX_GRID_SIZE_Y; ++row)
@@ -5836,7 +5836,7 @@ void MinigameRulesRuntime()
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Lawn::dancerClockNs=0;
         Lawn::gameMode=static_cast<GameMode>(mode);Lawn::gameScene=SCENE_PLAYING;Lawn::boardResult=BOARDRESULT_NONE;
         PoolEffect pool;pool.PoolEffectInitialize();Lawn::poolEffect=&pool;
-        Board board;
+        ScopedBoard board;
         try
         {
         board.InitLevel();
@@ -6436,7 +6436,7 @@ void PuzzleRulesRuntime()
         Sexy::SRand(0xB68A0+mode);Sexy::gLegacyTickPhaseNs=0;
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Lawn::dancerClockNs=0;
         Lawn::gameMode=static_cast<GameMode>(mode);Lawn::gameScene=SCENE_PLAYING;Lawn::boardResult=BOARDRESULT_NONE;
-        Board board;
+        ScopedBoard board;
         try
         {
             board.InitLevel();board.StartLevel();
@@ -6796,7 +6796,8 @@ void PuzzleRulesRuntime()
         Lawn::gameMode = GAMEMODE_PUZZLE_I_ZOMBIE_1;
         Lawn::gameScene = SCENE_PLAYING;
         Lawn::boardResult = BOARDRESULT_NONE;
-        Board board;
+        ScopedBoard level;
+        Board& board = level;
         board.InitLevel();
         board.StartLevel();
         auto* flower = board.NewPlant(7, 2, SEED_SUNFLOWER);
@@ -6916,7 +6917,7 @@ void PuzzleRulesRuntime()
         Sexy::SRand(0xE380+int(mode)*83+stage);
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Lawn::dancerClockNs=0;
         Lawn::gameMode=mode;Lawn::gameScene=SCENE_PLAYING;Lawn::boardResult=BOARDRESULT_NONE;
-        Board board;
+        ScopedBoard board;
         board.mChallenge->mSurvivalStage=stage;
         board.InitLevel();board.StartLevel();
         auto& challenge=*board.mChallenge;
@@ -7006,7 +7007,7 @@ void SurvivalRulesRuntime()
         PoolEffect pool;pool.PoolEffectInitialize();Lawn::poolEffect=&pool;
         Require(BoardState::lawnMowers.Size() == 0 && BoardState::plants.Size() == 0 &&
                 BoardState::zombies.Size() == 0, "Survival pools survived the preceding level");
-        Board board;
+        ScopedBoard board;
         try
         {
             board.InitLevel();board.StartLevel();
@@ -7468,7 +7469,7 @@ void AdventureRulesRuntime()
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Lawn::dancerClockNs=0;
         Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_LEVEL_INTRO;Lawn::boardResult=BOARDRESULT_NONE;
         PoolEffect pool;pool.PoolEffectInitialize();Lawn::poolEffect=&pool;
-        Board board;
+        ScopedBoard board;
         try
         {
             // Exercise both HUDs through real seed pickup, cooldown and planting.
@@ -7754,7 +7755,7 @@ void HiddenRulesRuntime(DecodeOnlySoundManager& sounds)
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Lawn::dancerClockNs=0;
         Lawn::gameMode=static_cast<GameMode>(mode);Lawn::gameScene=SCENE_PLAYING;Lawn::boardResult=BOARDRESULT_NONE;
         PoolEffect pool;pool.PoolEffectInitialize();Lawn::poolEffect=&pool;
-        Board board;
+        ScopedBoard board;
         try
         {
             board.InitLevel();board.StartLevel();auto& challenge=*board.mChallenge;
@@ -7982,7 +7983,7 @@ void HighlightCapacityRuntime()
     Lawn::zenGarden = &garden;
     Lawn::gameMode = GAMEMODE_LIMBO_ZEN_GARDEN;
     Lawn::gameScene = SCENE_PLAYING;
-    Board board;
+    ScopedBoard board;
     board.InitLevel();
     board.StartLevel();
     board.mCursorObject->mCursorType = CURSOR_TYPE_WATERING_CAN;
@@ -8075,7 +8076,7 @@ void GardenRulesRuntime()
         profile.mStinkyPosX=400;profile.mStinkyPosY=300;
         Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
         Lawn::gameMode=GAMEMODE_LIMBO_ZEN_GARDEN;Lawn::gameScene=SCENE_PLAYING;Lawn::boardResult=BOARDRESULT_NONE;
-        Board board;
+        ScopedBoard board;
         try
         {
             board.InitLevel();board.StartLevel();
@@ -8305,7 +8306,7 @@ void GardenRulesRuntime()
         profile.mPurchases[STORE_ITEM_TREE_FOOD]=PURCHASE_COUNT_OFFSET+3;
         Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;Lawn::gameMode=GAMEMODE_TREE_OF_WISDOM;
         Lawn::gameScene=SCENE_LEVEL_INTRO;Lawn::boardResult=BOARDRESULT_NONE;
-        Board board;
+        ScopedBoard board;
         try
         {
             board.InitLevel();auto& challenge=*board.mChallenge;
@@ -8370,7 +8371,7 @@ void MessageTimingRuntime()
     } restore{};
     PlayerInfo profile;profile.mLevel=50;profile.mFinishedAdventure=1;
     Lawn::playerInfo=&profile;Lawn::gameMode=GAMEMODE_MINIGAME_SLOT_MACHINE;Lawn::gameScene=SCENE_PLAYING;
-    Board board;UI::board=&board;board.mPaused=false;
+    ScopedBoard board;UI::board=&board;board.mPaused=false;
     std::fill(std::begin(board.mHelpDisplayed),std::end(board.mHelpDisplayed),false);
     board.mSunMoney=50;board.mLevelTimeNs=19'000'000'000LL;clocks.mBattleTimeNs=board.mLevelTimeNs;
     clocks.mVisualTimeNs=200'000'000'000LL;
@@ -9055,7 +9056,7 @@ void ActorBirthClockRuntime()
     for(int type=0;type<(group==0?NUM_SEED_TYPES:NUM_ZOMBIE_TYPES);++type)
     {
         Lawn::gameScene=scene;Sexy::SRand(0xB1700+type);
-        Board board;board.mLevel=31;board.mBackground=BACKGROUND_3_POOL;
+        ScopedBoard board;board.mLevel=31;board.mBackground=BACKGROUND_3_POOL;
         board.mCurrentWave=5;board.mNumWaves=20;board.mTotalSpawnedWaves=0;board.mSeedBank->mNumPackets=0;
         board.mLevelTimeNs=born;holder.mBattleTimeNs=born;holder.mVisualTimeNs=123'456'789'000+born;
         for(int row=0;row<MAX_GRID_SIZE_Y;++row) {
@@ -9165,7 +9166,7 @@ void AwardRulesRuntime()
         Lawn::playerInfo = &profile;
         Lawn::zenGarden = &garden;
         Lawn::gameScene = SCENE_PLAYING;
-        Board board;
+        ScopedBoard board;
         UI::board = &board;
         board.mLevel = 2;
         board.mBackground = background;
@@ -9344,8 +9345,25 @@ void LateLifecycleRuntime()
         Lawn::playerInfo = &player;
         Lawn::zenGarden = &garden;
         Lawn::gameMode = GAMEMODE_ADVENTURE;
+        // Missing debug font fails after the cursor and seed bank have been built.
+        {
+            struct RestoreFont
+            {
+                _Font* saved = std::exchange(FONT_TINYBOLD, nullptr);
+                ~RestoreFont() { FONT_TINYBOLD = saved; }
+            } restoreFont;
+            bool failed = false;
+            try { BoardState::Initialize(); }
+            catch (const FontNotConfigured&) { failed = true; }
+            Require(failed && !UI::board && !BoardState::plants.Size() && !BoardState::zombies.Size(),
+                "Failed level initialization left a board or shared pools active");
+        }
         Lawn::MakeNewBoard();
         auto* first = UI::board;
+        bool rejected = false;
+        try { BoardState::Initialize(); }
+        catch (const std::logic_error&) { rejected = true; }
+        Require(rejected && UI::board == first, "Duplicate initialization replaced an active board");
         first->mPlantsEaten = 42;
         first->AddProjectile(300, 120, BoardDrawPlacement::BeforeBackdrop(), 1, PROJECTILE_PEA);
         {
@@ -9369,6 +9387,12 @@ void LateLifecycleRuntime()
         Lawn::KillBoard();
         App::ProcessSafeDeleteList();
         Require(!UI::board, "A retired board remained active");
+
+        BoardState::Initialize();
+        UI::board->AddProjectile(300, 120, BoardDrawPlacement::BeforeBackdrop(), 1, PROJECTILE_PEA);
+        BoardState::Release(BoardState::ReleaseMode::Shutdown);
+        BoardState::Release(BoardState::ReleaseMode::Shutdown);
+        Require(!UI::board && !BoardState::projectiles.Size(), "Shutdown retained level state");
         Lawn::playerInfo = restore.player;
         Lawn::zenGarden = restore.garden;
         Lawn::gameMode = restore.mode;
@@ -9412,7 +9436,7 @@ void LateLifecycleRuntime()
         Lawn::gameMode=mode;Lawn::gameScene=SCENE_PLAYING;Lawn::boardResult=BOARDRESULT_NONE;
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Sexy::gLegacyTickPhaseNs=0;Sexy::SRand(0xB05517);
         {
-            Board board;
+            ScopedBoard board;
             try {
                 board.mLevel=50;board.mBackground=BACKGROUND_5_ROOF;
                 board.mCurrentWave=6;board.mNumWaves=20;board.mTotalSpawnedWaves=0;
@@ -10619,7 +10643,7 @@ void TouchAquariumRuntime()
     } restore{};
     Lawn::gameMode=GAMEMODE_MINIGAME_ZOMBIQUARIUM;Lawn::gameScene=SCENE_PLAYING;
     App::screenBounds=Rect(0,0,800,600);manager.Resize(App::screenBounds,App::screenBounds);
-    Board board;board.InitLevel();board.StartLevel();board.Resize(0,0,800,600);
+    ScopedBoard board;board.InitLevel();board.StartLevel();board.Resize(0,0,800,600);
     board.mSeedBank->mX=board.mSeedBank->mY=0;
     struct Remove {WidgetManager& manager;Board& board;~Remove(){
         manager.CancelTouches(&board);manager.RemoveWidget(&board);manager.CancelMouseDownState();
@@ -10707,7 +10731,7 @@ void TouchGardenRuntime()
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;
     Lawn::gameMode=GAMEMODE_LIMBO_ZEN_GARDEN;Lawn::gameScene=SCENE_PLAYING;CrazyDave::messageIndex=-1;
     App::screenBounds=Rect(0,0,800,600);manager.Resize(App::screenBounds,App::screenBounds);
-    Board board;board.InitLevel();board.StartLevel();board.Resize(0,0,800,600);
+    ScopedBoard board;board.InitLevel();board.StartLevel();board.Resize(0,0,800,600);
     struct Remove {WidgetManager& manager;Board& board;~Remove(){
         manager.CancelTouches(&board);manager.RemoveWidget(&board);manager.CancelMouseDownState();
     }} remove{manager,board};
@@ -10978,8 +11002,7 @@ void TouchInputRuntime()
     Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
     App::screenBounds=Rect(0,0,800,600);
     manager.Resize(Rect(0,0,800,600),Rect(0,0,800,600));
-    struct TouchBoard : Board {
-        using Board::Board;
+    struct TouchBoard : ScopedBoard {
         bool saveOnDown=false;
         bool touchDispatch=false;
         int mouseX=0,mouseY=0;
@@ -11364,7 +11387,7 @@ void ConveyorSelectionRuntime()
         Lawn::gameMode=GAMEMODE_MINIGAME_COLUMN;Lawn::gameScene=SCENE_PLAYING;
         App::landscapeUIActive=landscape;
         App::screenBounds=Rect(SelectGameViewport(width,600,landscape).left,0,width,600);
-        Board board;board.mLandscapeHud=landscape;board.mX=camera;board.mY=-7;
+        ScopedBoard board;board.mLandscapeHud=landscape;board.mX=camera;board.mY=-7;
         board.mPaused=false;board.mTimeStopEnd.mEndNs = 0;board.mBoardFadeOutCounter.Arm(board.mEndSequenceTimeNs, -1);
         auto& bank=*board.mSeedBank;bank.mX=0;bank.mY=camera?-43:0;bank.mVisible=true;bank.mNumPackets=1;
         auto& packet=bank.mSeedPackets[0];packet.mX=91;packet.mY=8;packet.mPacketType=SEED_PEASHOOTER;
@@ -11457,7 +11480,7 @@ void LandscapeHudRuntime()
     for(const int width:{800,900,950,1000,1067,1333,1400}) {
         App::screenBounds=Rect(SelectGameViewport(width,600,true).left,0,width,600);
         auto& manager=*App::widgetManager;manager.Resize(App::screenBounds,App::screenBounds);
-        Board board;board.Resize(App::screenBounds.mX,0,width,600);
+        ScopedBoard board;board.Resize(App::screenBounds.mX,0,width,600);
         board.mX=0;board.mY=0;board.mLevel=12;board.mBackground=BACKGROUND_1_DAY;
         // This isolated HUD fixture skips InitLevel, but DAT64 needs a defined wave list.
         board.mCurrentWave=0;
@@ -11887,7 +11910,7 @@ void LandscapeHudRuntime()
     }
     {
         Lawn::gameMode=GAMEMODE_MINIGAME_SLOT_MACHINE;Lawn::gameScene=SCENE_PLAYING;
-        Board slot;slot.mSeedBank->mX=slot.mSeedBank->mY=0;slot.mSunMoney=50;
+        ScopedBoard slot;slot.mSeedBank->mX=slot.mSeedBank->mY=0;slot.mSunMoney=50;
         Require(!slot.mLandscapeHud&&App::landscapeUIActive,"Slot machine changed card layout instead of only using the global sunlight UI");
         auto& render=*App::ddInterface->mRenderInterface;
         auto* actual=render.CreateRenderImage(78,87);auto* expected=render.CreateRenderImage(78,87);
@@ -11900,7 +11923,7 @@ void LandscapeHudRuntime()
         delete actual;delete expected;UI::board=nullptr;
     }
     for(auto mode:{GAMEMODE_MINIGAME_SLOT_MACHINE,GAMEMODE_LIMBO_ZEN_GARDEN,GAMEMODE_TREE_OF_WISDOM}) {
-        Lawn::gameMode=mode;Board board;Require(!board.mLandscapeHud,"Special mode unexpectedly changed tool/reel layout");UI::board=nullptr;
+        Lawn::gameMode=mode;ScopedBoard board;Require(!board.mLandscapeHud,"Special mode unexpectedly changed tool/reel layout");UI::board=nullptr;
     }
 }
 
@@ -12113,7 +12136,8 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
         }
         CheckStepProductionEvents();
         {
-            Board board;
+            ScopedBoard level;
+            Board& board = level;
             UI::board = &board;
             int row = 0;
             const auto original = BoardState::lawnMowers.Alloc(board, row);
@@ -12220,7 +12244,7 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
         // Exercise the pickup attachment and board fade through their ordinary entry points.
         Lawn::gameMode = GAMEMODE_ADVENTURE;
         Lawn::gameScene = SCENE_PLAYING;
-        Board board;
+        ScopedBoard board;
         board.mLevel = 4;
         board.mLevelTimeNs = 0;
         auto* reward = board.AddPickup(360, 280, PICKUP_AWARD_MONEY_BAG, PICKUP_MOTION_FROM_SKY);
@@ -12460,7 +12484,7 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
     CheckOpeningFlows(fixtureNestedPump);
     LateLifecycleRuntime();
     GraveSpawnRulesRuntime();
-    Board board;
+    ScopedBoard board;
     std::cerr<<"Store clock fixture: board initialized\n";
     Lawn::gameScene=GameScenes::SCENE_PLAYING;
     PauseDialogWallClockRuntime(board);
@@ -12651,7 +12675,7 @@ void ProjectileAtlasPixels()
             Lawn::playerInfo=previousProfile;
         }
     } restoreWorld{previousProfile};
-    Board board;
+    ScopedBoard board;
     Projectile projectile;
     projectile.mAttachmentID=AttachmentID::ATTACHMENTID_NULL;
     projectile.ProjectileInitialize(120,120,BoardDrawPlacement::BeforeBackdrop(),0,ProjectileType::PROJECTILE_PEA);

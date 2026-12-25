@@ -1,4 +1,5 @@
 #pragma once
+#include "ScopedBoard.h"
 #include "Lawn/System/Music.h"
 #include "Lawn/Widget/CreditScreen.h"
 #include "SexyAppFramework/sound/SoundInstance.h"
@@ -58,7 +59,7 @@ inline void CheckStepCueEvents()
         music.mMusicBurstState=MUSIC_BURST_OFF;music.mBurstEndTimeNs=0;
         App::applicationTimeNs=static_cast<std::int64_t>(step);
         {
-            Board board;
+            ScopedBoard board;
             board.mLevel=8;board.mBackground=BACKGROUND_2_NIGHT;
             board.mCurrentWave=1;board.mNumWaves=20;
             for(auto& wave:board.mZombiesInWave)

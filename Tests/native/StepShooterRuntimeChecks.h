@@ -1,4 +1,5 @@
 #pragma once
+#include "ScopedBoard.h"
 
 // Real attack scheduling with immobile durable targets and unadvanced bullets.
 // Include alongside StepActorEventRuntimeChecks.h and call after its resources
@@ -43,7 +44,7 @@ inline void CheckStepShooterEvents()
         250'000'000ULL,500'000'000ULL,2'000'000'000ULL,3'500'000'000ULL}) {
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Sexy::gLegacyTickPhaseNs=0;
         {
-            Board board;board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
+            ScopedBoard board;board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;
             board.mSeedBank->mNumPackets=0;board.mBackground=BACKGROUND_1_DAY;
             for(int row=0;row<MAX_GRID_SIZE_Y;++row)
                 board.mPlantRow[row]=row==5?PLANTROW_DIRT:PLANTROW_NORMAL;

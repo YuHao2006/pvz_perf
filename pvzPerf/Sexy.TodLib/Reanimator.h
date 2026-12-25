@@ -384,7 +384,6 @@ public:
     void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, const ReanimatorFrameTime& frame);
     bool                            DrawTrack(Graphics* g, int theTrackIndex,
         const ReanimatorFrameTime* theFrameTime = nullptr);
-    void                            GetTransformAtNs(int track, std::int64_t sampleNs, ReanimatorTransform* transform);
     void                            GetCurrentTransform(int theTrackIndex, ReanimatorTransform* theTransformCurrent, const ReanimatorFrameTime* theFrameTime = nullptr);
     void                            GetTransformAtTime(int theTrackIndex, ReanimatorTransform* theTransform, const ReanimatorFrameTime* theFrameTime);
     void                            GetFrameTime(ReanimatorFrameTime* theFrameTime);
@@ -437,7 +436,6 @@ public:
     void                            SetBasePoseFromAnim(ReanimAction range);
     Reanimation*                    FindSubReanim(ReanimationType theReanimType);
 private:
-    void                            GetFrameTimeAt(std::int64_t now, ReanimatorFrameTime* frame);
     struct DrawContext;
     bool                            DrawSampledTrack(Graphics* g, int index, const DrawContext& context);
     void                            SetFrameRange(int start, int count);

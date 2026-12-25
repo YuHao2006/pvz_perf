@@ -1,18 +1,9 @@
 #include "Motion.h"
-#include "misc/SimulationTime.h"
 #include "Sexy.TodLib/ReanimClock.h"
 
 #include <cmath>
 #include <limits>
 #include <stdexcept>
-
-std::uint64_t MotionStepNs(std::int64_t nowNs, std::int64_t birthNs, std::uint64_t stepNs)
-{
-    // In 1073 the projectile/pickup pass already takes one step on the firing
-    // tick. Only the part after that event belongs to the delayed update.
-    const auto ageNs = static_cast<std::uint64_t>(nowNs) - static_cast<std::uint64_t>(birthNs);
-    return ageNs < stepNs ? ageNs + Sexy::LegacyTickDurationNs : stepNs;
-}
 
 float CheckedPosition(double value)
 {

@@ -10,9 +10,6 @@ struct TimedLinearMotion
     bool bound = false;
 };
 
-// For actors created by an earlier pass of the same update.
-std::uint64_t MotionStepNs(std::int64_t nowNs, std::int64_t birthNs, std::uint64_t stepNs);
-
 float CheckedPosition(double value);
 
 // Rebase when an input changes; constant velocity is sampled from total integer

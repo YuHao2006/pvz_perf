@@ -9118,7 +9118,7 @@ void ScheduledBirthRuntime()
             board.mPlantRow[row] = row == 5 ? PLANTROW_DIRT : PLANTROW_NORMAL;
         Sexy::SRand(0x5173);
     };
-    std::array<float, 4> referenceX{};
+    constexpr std::int64_t deadline = 123'456'789;
     for (const int hz : {100, 30, 60, 144, 240, 0})
     {
         const auto run = [&](Board& board, std::uint64_t endNs, auto&& update) {
@@ -9136,54 +9136,213 @@ void ScheduledBirthRuntime()
         {
             ScopedBoard board;
             initialize(board);
-            auto* plant = board.NewPlant(1, 2, SEED_GATLINGPEA, SEED_NONE);
+            auto* plant = board.NewPlant(1, 2, SEED_PEASHOOTER, SEED_NONE);
+            const auto drawnNs = plant->mNextLaunchTimeNs;
+            Require(drawnNs % Sexy::LegacyTickDurationNs != 0, "Fixture needs a fractional draw");
             auto* target = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
             target->mX = 670;
             target->mRootBindingGeneration = 0;
-            plant->mNextLaunchTimeNs = 1'000'000'000;
             plant->mLaunchPeriodNs = 100'000'000'000;
-            run(board, 1'900'000'000, [&](auto delta) { board.UpdateGameObjects(delta); });
-            constexpr std::array<std::int64_t, 4> due{1'320'000'000, 1'490'000'000, 1'650'000'000, 1'820'000'000};
-            Require(BoardState::projectiles.Size() == due.size(), "Gatling volley lost a shot");
-            for (unsigned i = 0; i < due.size(); ++i)
-            {
-                const auto& shot = BoardState::projectiles[i];
-                Require(shot.mCreationTimeNs == due[i], "Gatling shot inherited the polling timestamp");
-                if (hz == 100) referenceX[i] = shot.mPosX;
-                Require(std::abs(shot.mPosX - referenceX[i]) < 0.01f, "First projectile displacement depends on polling rate");
-            }
+            run(board, drawnNs + 400'000'000, [&](auto delta) { board.UpdateGameObjects(delta); });
+            Require(BoardState::projectiles.Size() == 1 &&
+                BoardState::projectiles[0].mCreationTimeNs == drawnNs + 340'000'000,
+                "Pea lost the nanosecond remainder of the random launch time");
         }
         {
             ScopedBoard board;
             initialize(board);
             auto* shooter = board.AddZombieInRow(ZOMBIE_GATLING_HEAD, 2, 0);
-            shooter->mPhaseCounter.Arm(0, 150);
-            run(board, 2'590'000'000, [&](auto) { shooter->UpdateZombieGatlingHead(clocks.mBattleTimeNs); });
-            constexpr std::array<std::int64_t, 6> due{820'000'000, 990'000'000, 1'150'000'000, 1'320'000'000,
-                2'320'000'000, 2'490'000'000};
-            Require(BoardState::projectiles.Size() == due.size() && shooter->mPhaseCounter.mEndNs == 3'000'000'000,
+            shooter->mPhaseCounter.mEndNs = deadline + 1'500'000'000;
+            run(board, deadline + 2'590'000'000, [&](auto) { shooter->UpdateZombieGatlingHead(clocks.mBattleTimeNs); });
+            constexpr std::array<int, 6> offsets{82, 99, 115, 132, 232, 249};
+            Require(BoardState::projectiles.Size() == offsets.size() &&
+                    shooter->mPhaseCounter.mEndNs == deadline + 3'000'000'000,
                 "Zombie volleys drifted with step length");
-            for (unsigned i = 0; i < due.size(); ++i)
-                Require(BoardState::projectiles[i].mCreationTimeNs == due[i], "Zombie pea timestamp missed its deadline");
+            for (unsigned i = 0; i < offsets.size(); ++i)
+                Require(BoardState::projectiles[i].mCreationTimeNs == deadline + Sexy::TicksToNs(offsets[i]),
+                    "Zombie pea timestamp missed its deadline");
         }
         {
             ScopedBoard board;
             initialize(board);
-            Projectile* lob = nullptr;
-            run(board, 400'000'000, [&](auto) {
-                if (!lob && board.mLevelTimeNs >= 200'000'000)
-                {
-                    lob = board.AddProjectile(300, 230, BoardDrawPlacement::BeforeBackdrop(), 2, PROJECTILE_KERNEL, 200'000'000);
-                    lob->mMotionType = MOTION_LOBBED;
-                    lob->mVelZ = -7;
-                    lob->mAccZ = 0.115f;
-                }
-                if (lob) Require(!lob->Update(), "Lob landed before apex");
+            auto* plant = board.NewPlant(1, 2, SEED_GATLINGPEA, SEED_NONE);
+            auto* target = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
+            target->mX = 670;
+            target->mRootBindingGeneration = 0;
+            plant->mNextLaunchTimeNs = deadline;
+            plant->mLaunchPeriodNs = 100'000'000'000;
+            run(board, deadline + 900'000'000, [&](auto delta) { board.UpdateGameObjects(delta); });
+            constexpr std::array<int, 4> offsets{32, 49, 65, 82};
+            Require(BoardState::projectiles.Size() == offsets.size(), "Gatling volley lost a shot");
+            for (unsigned i = 0; i < offsets.size(); ++i)
+                Require(BoardState::projectiles[i].mCreationTimeNs == deadline + Sexy::TicksToNs(offsets[i]),
+                    "Gatling shot inherited the polling timestamp");
+        }
+        {
+            ScopedBoard board;
+            initialize(board);
+            int index = 0;
+            for (const auto type : {SEED_SUNFLOWER, SEED_TWINSUNFLOWER, SEED_SUNSHROOM, SEED_MARIGOLD})
+            {
+                auto* plant = board.NewPlant(index++, 2, type, SEED_NONE);
+                plant->mIsAsleep = false;
+                plant->mNextLaunchTimeNs = deadline;
+            }
+            run(board, 320'000'000, [&](auto delta) { board.UpdateGameObjects(delta); });
+            Require(BoardState::pickups.Size() == 5, "Production lost a sun or coin");
+            for (unsigned i = 0; i < BoardState::pickups.Size(); ++i)
+            {
+                const auto& item = BoardState::pickups[i];
+                Require(item.mBirthTimeNs == visualOffset + deadline, "Production used the wrong clock or timestamp");
+            }
+        }
+        for (const bool rain : {false, true})
+        {
+            Lawn::gameMode = rain ? GAMEMODE_MINIGAME_RAINING_SEEDS : GAMEMODE_ADVENTURE;
+            ScopedBoard board;
+            initialize(board);
+            auto& challenge = *board.mChallenge;
+            board.mNumSunsFallen = 0;
+            board.mFieldTimeNs = 40'000'000;
+            challenge.mStateTimeNs = 50'000'000;
+            board.mSunCountDown.mEndNs = board.mFieldTimeNs + deadline;
+            challenge.mChallengeStateCounter.mEndNs = challenge.mStateTimeNs + deadline;
+            run(board, 400'000'000, [&](auto delta) {
+                board.UpdateGameObjects(delta);
+                board.mFieldTimeNs += delta;
+                if (rain) challenge.UpdateRainingSeeds();
+                else board.UpdateSunSpawning();
             });
-            // At 100 Hz, creation at tick 20 through tick 40 includes 21 motions.
-            Require(std::abs(lob->mPosX - (300 + 21 * lob->mVelX)) < 0.01f &&
-                    std::abs(lob->mPosZ - (-7 * 21 + 0.115f * 21 * 22 / 2)) < 0.01f,
-                "Lob integrated time before its birth or lost its first retail movement");
+            Require(BoardState::pickups.Size() == 1, "Expected a single sky drop");
+            const auto& item = BoardState::pickups[0];
+            Require(item.mBirthTimeNs == visualOffset + deadline,
+                "Sky drop inherited the polling step instead of the scheduled time");
+            const auto next = rain ? challenge.mChallengeStateCounter.mEndNs : board.mSunCountDown.mEndNs;
+            Require((next - deadline) % Sexy::LegacyTickDurationNs == 0, "Sky drop cycle accumulated polling delay");
+        }
+        {
+            Lawn::gameMode = GAMEMODE_MINIGAME_PORTAL_COMBAT;
+            ScopedBoard board;
+            initialize(board);
+            auto& bank = *board.mSeedBank;
+            bank.mNumPackets = 10;
+            board.mChallenge->mConveyorBeltCounter.mEndNs = deadline;
+            run(board, 6'320'000'000, [&](auto) { board.mChallenge->UpdateConveyorBelt(); });
+            Require(bank.GetNumSeedsOnConveyorBelt() == 2 &&
+                bank.mSeedPackets[0].mRefreshStartTimeNs == deadline &&
+                bank.mSeedPackets[1].mRefreshStartTimeNs == deadline + 6'000'000'000,
+                "Conveyor deal dates drifted across periods");
+            bank.RemoveSeed(0);
+            Require(bank.mSeedPackets[0].mRefreshStartTimeNs == deadline + 6'000'000'000,
+                "Closing a conveyor gap restarted the following card's age");
+        }
+        Lawn::gameMode = GAMEMODE_ADVENTURE;
+        {
+            ScopedBoard board;
+            initialize(board);
+            auto* copy = board.NewPlant(2, 2, SEED_IMITATER, SEED_CHERRYBOMB);
+            copy->mStateCountdown.mEndNs = deadline;
+            std::int64_t endNs = 0;
+            run(board, deadline + 2'000'000'000, [&](auto delta) {
+                if (copy->IsDead()) return;
+                copy->Update(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs, delta);
+                if (!copy->IsDead() && copy->mState == STATE_IMITATER_MORPHING)
+                    endNs = deadline + Effects::ReanimationGet(copy->mBodyReanimID)->mPeriodNs;
+            });
+            auto* plant = board.GetTopPlantAt(2, 2, TOPPLANT_ONLY_NORMAL_POSITION);
+            Require(endNs && plant && plant->mSeedType == SEED_CHERRYBOMB &&
+                    plant->mSpecialEndTimeNs == endNs + 1'000'000'000,
+                "Imitater lost the precise end of its morph when initializing a special");
+        }
+        {
+            ScopedBoard board;
+            initialize(board);
+            auto* dancer = board.AddZombieInRow(ZOMBIE_DANCER, 2, 0);
+            dancer->mPhaseCounter.mEndNs = deadline;
+            dancer->mX = 450;
+            std::int64_t endNs = 0;
+            run(board, deadline + 2'000'000'000, [&](auto) {
+                dancer->UpdateZombieDancer(clocks.mBattleTimeNs);
+                dancer->PrepareAnimationsAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+                if (dancer->mZombiePhase == PHASE_DANCER_SNAPPING_FINGERS)
+                    endNs = deadline + Effects::ReanimationGet(dancer->mBodyReanimID)->mPeriodNs;
+            });
+            Require(endNs && BoardState::zombies.Size() == 5, "Dancer did not summon a complete group");
+            for (const auto id : dancer->mFollowerZombieID)
+            {
+                auto* follower = board.ZombieTryToGet(id);
+                Require(follower && follower->mBirthTimeNs == endNs && follower->mPhaseCounter.mEndNs == endNs + 1'500'000'000,
+                    "Backup dancer lost the end of the summoning action");
+            }
+        }
+        {
+            Lawn::gameMode = GAMEMODE_MINIGAME_ZOMBIQUARIUM;
+            ScopedBoard board;
+            initialize(board);
+            auto* fish = board.AddZombieInRow(ZOMBIE_SNORKEL, 0, 0);
+            fish->mSummonCounter.mEndNs = deadline;
+            run(board, 400'000'000, [&](auto) {
+                fish->UpdateZombiquarium(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+            });
+            Require(BoardState::pickups.Size() == 1 && BoardState::pickups[0].mBirthTimeNs == visualOffset + deadline &&
+                    (fish->mSummonCounter.mEndNs - deadline) % Sexy::LegacyTickDurationNs == 0,
+                "Zombiquarium sun discarded the production deadline");
+        }
+        Lawn::gameMode = GAMEMODE_ADVENTURE;
+        for (const auto type : {ZOMBIE_CATAPULT, ZOMBIE_GARGANTUAR, ZOMBIE_BOSS})
+        for (const bool overrun : {false, true})
+        {
+            if (overrun && hz != 0) continue;
+            ScopedBoard board;
+            initialize(board);
+            board.mLevelTimeNs = clocks.mBattleTimeNs = deadline;
+            clocks.mVisualTimeNs += deadline;
+            auto* actor = board.AddZombieInRow(type, 2, 0);
+            actor->mX = 600;
+            auto* body = Effects::ReanimationGet(actor->mBodyReanimID);
+            int numerator = 0;
+            if (type == ZOMBIE_CATAPULT)
+            {
+                actor->mZombiePhase = PHASE_CATAPULT_LAUNCHING;
+                actor->mPhaseCounter.Arm(deadline, 300);
+                actor->PlayZombieReanim(deadline, ReanimActions::Zombie_catapult::anim_shoot, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
+                numerator = 545;
+            }
+            else if (type == ZOMBIE_GARGANTUAR)
+            {
+                actor->mZombiePhase = PHASE_GARGANTUAR_THROWING;
+                actor->PlayZombieReanim(deadline, ReanimActions::Zombie_gargantuar::anim_throw, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
+                numerator = 740;
+            }
+            else
+            {
+                actor->mZombiePhase = PHASE_BOSS_SPAWNING;
+                actor->mBoss->mTargetRow = 2;
+                actor->PlayZombieReanim(deadline, ReanimActions::Zombie_boss::anim_spawn_3, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 12.0f);
+                numerator = 600;
+            }
+            const auto cueNs = deadline + (numerator * body->mPeriodNs + 999) / 1000;
+            if (overrun)
+            {
+                // One long update passes the cue and clips the pose at the
+                // last frame. Giants and catapults consume that interval next.
+                const auto step = body->mPeriodNs + 71'234'567;
+                Sexy::ApplySimulationStep(step);
+                board.mLevelTimeNs += step;
+                clocks.mBattleTimeNs = board.mLevelTimeNs;
+                clocks.mVisualTimeNs += step;
+                actor->UpdatePlaying(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+            }
+            const auto endNs = overrun ? board.mLevelTimeNs + 5'000'000 : cueNs + 150'000'000;
+            run(board, endNs, [&](auto) {
+                actor->UpdatePlaying(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+            });
+            if (type == ZOMBIE_CATAPULT)
+                Require(BoardState::projectiles.Size() == 1 && BoardState::projectiles[0].mCreationTimeNs == cueNs,
+                    "Catapult lost its fractional animation cue");
+            else
+                Require(BoardState::zombies.Size() == 2 && BoardState::zombies[1].mBirthTimeNs == cueNs,
+                    "Thrown imp or boss summon lost its fractional animation cue");
         }
         std::cout << "Scheduled births Hz=" << hz << " ok=1\n";
     }

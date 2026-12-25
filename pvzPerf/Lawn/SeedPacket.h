@@ -92,7 +92,7 @@ public:
     void			    Draw(Graphics* g);
     bool			    MouseHitTest(int x, int y, HitResult* theHitResult);
     bool			    ContainsPoint(int theX, int theY);
-    void			    AddSeed(SeedType theSeedType, bool thePlaceOnLeft = false);
+    void			    AddSeed(SeedType theSeedType, bool thePlaceOnLeft = false, std::int64_t birthNs = -1);
     void			    RemoveSeed(int theIndex);
     int				    GetNumSeedsOnConveyorBelt();
     /*inline*/ int		CountOfTypeOnConveyorBelt(SeedType theSeedType);

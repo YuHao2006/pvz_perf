@@ -108,7 +108,7 @@ Pickup::~Pickup()
 
 
 //0x42FF60
-void Pickup::PickupInitialize(Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion)
+void Pickup::PickupInitialize(Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs)
 {
 	mX = theX;
 	mY = theY;
@@ -121,7 +121,11 @@ void Pickup::PickupInitialize(Board* board, int theX, int theY, PickupType thePi
 	mIsBeingCollected = false;
 	mFadeEndTimeNs = 0;
 	mPickupMotion = thePickupMotion;
-	mBirthTimeNs = Effects::animations->mVisualTimeNs;
+	const auto visualNowNs = Effects::animations->mVisualTimeNs;
+	const auto nowNs = board ? static_cast<std::int64_t>(board->mLevelTimeNs) : visualNowNs;
+	if (birthNs < 0) birthNs = nowNs;
+	const auto lateNs = nowNs - birthNs;
+	mBirthTimeNs = ReanimClock::Subtract(visualNowNs, lateNs);
 	mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
 	mDrawPhase = PickupDrawPhase::Bank;
     mScale = 1.0f;
@@ -136,7 +140,7 @@ void Pickup::PickupInitialize(Board* board, int theX, int theY, PickupType thePi
     {
         float aPosX = mWidth * 0.5f;
         float aPosY = mHeight * 0.5f;
-        Reanimation* aSunReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
+        Reanimation* aSunReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUN, birthNs);
         aSunReanim->mOverlayMatrix.m02 = mX + aPosX;
         aSunReanim->mOverlayMatrix.m12 = mY + aPosY;
         aSunReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -150,7 +154,7 @@ void Pickup::PickupInitialize(Board* board, int theX, int theY, PickupType thePi
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
+        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_SILVER, birthNs);
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -165,7 +169,7 @@ void Pickup::PickupInitialize(Board* board, int theX, int theY, PickupType thePi
 
         float aPosX = 9.0f;
         float aPosY = 9.0f;
-        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
+        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_COIN_GOLD, birthNs);
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
@@ -180,7 +184,7 @@ void Pickup::PickupInitialize(Board* board, int theX, int theY, PickupType thePi
 
         float aPosX = -3.0f;
         float aPosY = 4.0f;
-        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, (board ? static_cast<std::int64_t>(board->mLevelTimeNs) : Effects::animations->mVisualTimeNs));
+        Reanimation* aCoinReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_DIAMOND, birthNs);
         aCoinReanim->mOverlayMatrix.m02 = mX + aPosX;
         aCoinReanim->mOverlayMatrix.m12 = mY + aPosY;
         aCoinReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);

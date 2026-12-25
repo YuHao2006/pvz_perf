@@ -2509,9 +2509,12 @@ void Board::UpdateLevelEndSequence()
 				mScoreNextMowerCounter.Arm(mEndSequenceTimeNs, 40);
 				break;
 			}
+			// End-sequence time stops at the fade boundary, but battle time
+			// has already consumed the whole update through next.
+			const auto birthNs = static_cast<std::int64_t>(mLevelTimeNs) - (next - mScoreNextMowerCounter.mEndNs);
 			mScoreNextMowerCounter.mEndNs = Sexy::Deadline::Add(mScoreNextMowerCounter.mEndNs, 400'000'000);
 			auto* aLawnMower = &BoardState::lawnMowers[slot];
-			AddPickup(aLawnMower->mPosX + 40, aLawnMower->mPosY + 40, PickupType::PICKUP_GOLD, PickupMotion::PICKUP_MOTION_LAWNMOWER_COIN);
+			AddPickup(aLawnMower->mPosX + 40, aLawnMower->mPosY + 40, PICKUP_GOLD, PICKUP_MOTION_LAWNMOWER_COIN, birthNs);
 			SoundInstance* aSoundInstance = AcquireSoundWithFoleyCleanup(*App::soundManager, Lawn::soundSystem, Sexy::SOUND_POINTS);
 			if (aSoundInstance)
 			{
@@ -2821,7 +2824,7 @@ void Board::RebuildPickupDrawOrder()
 }
 
 //0x40CB10
-Pickup* Board::AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion)
+Pickup* Board::AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs)
 {
     if (Pickup::HasGift(thePickupType) && BoardState::giftPlants.Size() >= GARDEN_GIFT_CAPACITY)
         return nullptr;
@@ -2831,7 +2834,7 @@ Pickup* Board::AddPickup(int theX, int theY, PickupType thePickupType, PickupMot
         return nullptr;
 	try
 	{
-		aPickup->PickupInitialize(this, theX, theY, thePickupType, thePickupMotion);
+		aPickup->PickupInitialize(this, theX, theY, thePickupType, thePickupMotion, birthNs);
 	}
 	catch (...)
 	{
@@ -2914,14 +2917,15 @@ bool Board::IsPoolSquare(int theGridX, int theGridY)
 }
 
 //0x40CE20
-Plant* Board::NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType)
+Plant* Board::NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, std::int64_t birthNs)
 {
 	const auto seed = theSeedType == SEED_IMITATER ? theImitaterType : theSeedType;
 	if (!PlantFitsColumns(theGridX, seed))
 		return nullptr;
 	theGridY = std::clamp(theGridY, 0, MAX_GRID_SIZE_Y - 1);
-	const auto visualNowNs = Effects::animations->mVisualTimeNs;
-	const auto animationNowNs = static_cast<std::int64_t>(mLevelTimeNs);
+	const auto nowNs = static_cast<std::int64_t>(mLevelTimeNs);
+	if (birthNs < 0) birthNs = nowNs;
+	const auto visualBirthNs = ReanimClock::Subtract(Effects::animations->mVisualTimeNs, nowNs - birthNs);
 	const auto id = BoardState::plants.DataArrayAlloc();
 	Plant* aPlant = BoardState::plants.DataArrayTryToGet(id);
 	if (!aPlant)
@@ -2929,7 +2933,7 @@ Plant* Board::NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedTyp
 	try
 	{
 		aPlant->mIsOnBoard = true;
-		aPlant->PlantInitialize(static_cast<std::int64_t>(mLevelTimeNs), visualNowNs, animationNowNs, theGridX, theGridY, theSeedType, theImitaterType, &BoardState::magnetItems);
+		aPlant->PlantInitialize(birthNs, visualBirthNs, birthNs, theGridX, theGridY, theSeedType, theImitaterType, &BoardState::magnetItems);
 	}
 	catch (...)
 	{
@@ -2947,8 +2951,9 @@ Plant* Board::NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedTyp
 // 音效/粒子，不同格找植物）——桶化名单所列"种植特效找同格植物"形态
 // 不存在，无改造对象。AddPlant 内 NewPlant 先注册进链再调本函数的
 // 时序问题随之不适用。
-void Board::DoPlantingEffects(int theGridX, int theGridY, Plant* thePlant)
+void Board::DoPlantingEffects(int theGridX, int theGridY, Plant* thePlant, std::int64_t birthNs)
 {
+	if (birthNs < 0) birthNs = static_cast<std::int64_t>(mLevelTimeNs);
 	int aXPos = GridToPixelX(theGridX, theGridY) + 41;
 	int aYPos = GridToPixelY(theGridX, theGridY) + 74;
 	if (thePlant)
@@ -2982,23 +2987,23 @@ void Board::DoPlantingEffects(int theGridX, int theGridY, Plant* thePlant)
 	if (IsPoolSquare(theGridX, theGridY))
 	{
 		Lawn::PlayFoley(FoleyType::FOLEY_PLANT_WATER);
-		Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mLevelTimeNs));
+		Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_PLANTING_POOL, birthNs);
 	}
 	else
 	{
 		Lawn::PlayFoley(FoleyType::FOLEY_PLANT);
-		Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_PLANTING, static_cast<std::int64_t>(mLevelTimeNs));
+		Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_PLANTING, birthNs);
 	}
 }
 
 //0x40D120
 // GOTY @Patoke: 0x40FA10
-Plant* Board::AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType)
+Plant* Board::AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, std::int64_t birthNs)
 {
-	Plant* aPlant = NewPlant(theGridX, theGridY, theSeedType, theImitaterType);
+	Plant* aPlant = NewPlant(theGridX, theGridY, theSeedType, theImitaterType, birthNs);
 	if (!aPlant)
 		return nullptr;
-	DoPlantingEffects(theGridX, aPlant->mRow, aPlant);
+	DoPlantingEffects(theGridX, aPlant->mRow, aPlant, birthNs);
 	mChallenge->PlantAdded(aPlant);
 
 	// 1073 0x40FADF records the copied seed even before the imitater transforms.
@@ -7450,14 +7455,6 @@ bool Board::HasLevelAwardDropped()
 	return mLevelAwardSpawned || mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs) || mBoardFadeOutCounter.mEndNs >= 0;
 }
 
-// Only compensate deadlines crossed in this step. A disabled scheduler can
-// resume with a stale deadline from before the pause.
-static std::int64_t ScheduledTimeNs(std::int64_t nowNs, std::int64_t deadlineNs)
-{
-	return deadlineNs >= 0 && deadlineNs >= nowNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)
-		? deadlineNs : nowNs;
-}
-
 //0x413A70
 void Board::UpdateSunSpawning()
 {
@@ -7487,10 +7484,13 @@ void Board::UpdateSunSpawning()
 	if (mSunCountDown.Pending(mFieldTimeNs))
 		return;
 
-	mNumSunsFallen++;
-	mSunCountDown.Arm(ScheduledTimeNs(mFieldTimeNs, mSunCountDown.mEndNs), std::min(SUN_COUNTDOWN_MAX, SUN_COUNTDOWN + mNumSunsFallen * 10) + Rand(SUN_COUNTDOWN_RANGE));
-	PickupType aSunType = Lawn::gameMode == GameMode::GAMEMODE_LIMBO_SUNNY_DAY ? PickupType::PICKUP_LARGESUN : PickupType::PICKUP_SUN;
-	AddPickup(RandRangeInt(100, 649), 60, aSunType, PickupMotion::PICKUP_MOTION_FROM_SKY);
+	const auto dueNs = ScheduledTimeNs(mFieldTimeNs, mSunCountDown.mEndNs);
+	++mNumSunsFallen;
+	const int interval = std::min(SUN_COUNTDOWN_MAX, SUN_COUNTDOWN + mNumSunsFallen * 10) + Rand(SUN_COUNTDOWN_RANGE);
+	mSunCountDown.Arm(dueNs, interval);
+	const auto birthNs = static_cast<std::int64_t>(mLevelTimeNs) - (mFieldTimeNs - dueNs);
+	const auto sun = Lawn::gameMode == GAMEMODE_LIMBO_SUNNY_DAY ? PICKUP_LARGESUN : PICKUP_SUN;
+	AddPickup(RandRangeInt(100, 649), 60, sun, PICKUP_MOTION_FROM_SKY, birthNs);
 }
 
 //0x413C00

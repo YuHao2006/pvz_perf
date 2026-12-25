@@ -12,6 +12,14 @@
 #include "misc/SexyMatrix.h"
 #include "widget/Checkbox.h"
 
+// Only compensate deadlines crossed in this step. A disabled scheduler can
+// resume with a stale deadline from before the pause.
+std::int64_t ScheduledTimeNs(std::int64_t nowNs, std::int64_t deadlineNs)
+{
+	return deadlineNs >= 0 && deadlineNs >= nowNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)
+		? deadlineNs : nowNs;
+}
+
 ActorDrawScope::ActorDrawScope(Graphics& g, float x, float y)
     : graphics(g), parentX(g.mTransX), parentY(g.mTransY)
 {

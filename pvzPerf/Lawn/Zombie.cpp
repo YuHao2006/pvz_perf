@@ -6,6 +6,7 @@
 #include "Board.h"
 #include "Zombie.h"
 #include "Motion.h"
+#include "LawnCommon.h"
 #include "CatapultState.h"
 #include "ZombieFlags.h"
 #include "Cutscene.h"
@@ -1465,8 +1466,54 @@ void Zombie::UpdateZombiePogo(std::int64_t ownerNowNs)
     }
 }
 
+namespace
+{
+// These phases have no independent countdown. Keep the exact end on the
+// owner, since a held pose loses overshoot when a step passes its endpoint.
+bool TracksSpawnDeadline(ZombiePhase phase)
+{
+    return phase == PHASE_GARGANTUAR_THROWING || phase == PHASE_BOSS_SPAWNING ||
+        phase == PHASE_BOSS_BUNGEES_ENTER || phase == PHASE_BOSS_HEAD_SPIT ||
+        phase == PHASE_DANCER_SNAPPING_FINGERS || phase == PHASE_DANCER_SNAPPING_FINGERS_WITH_LIGHT;
+}
+
+std::int64_t ActionEndNs(const Reanimation& action)
+{
+    const auto frameNs = std::int64_t(action.mCurrentFrame) * action.mFramePeriodNs;
+    return ReanimClock::Add(action.mStartTimeNs, action.mPeriodNs - frameNs);
+}
+
+constexpr int CatapultReloadTicks = 300;
+
+// The action pass can consume the previous animation interval. Its sampled
+// phase identifies the cue exactly even when successive step lengths differ.
+std::optional<std::int64_t> SpawnCueTimeNs(const Zombie& owner, const ReanimEventInterval& events, float fraction)
+{
+    if (!events.Crossed(fraction))
+        return std::nullopt;
+
+    const auto& action = events.animation;
+    const auto cueNs = ReanimClock::CeilMulDiv(ReanimClock::EventNumerator(fraction),
+        action.mPeriodNs, ReanimClock::EventScale);
+    auto endNs = ActionEndNs(action);
+    if (action.mLoopCount > 0)
+    {
+        auto deadline = owner.mPhaseCounter.mEndNs;
+        if (owner.mZombiePhase == PHASE_CATAPULT_LAUNCHING)
+        {
+            // The catapult's timer belongs to the reload, which starts with the shot.
+            const auto launchNs = deadline - Sexy::TicksToNs(CatapultReloadTicks);
+            deadline = launchNs >= 0 ? Sexy::Deadline::Add(launchNs, action.mPeriodNs) : 0;
+        }
+        if (deadline > 0)
+            endNs = std::min(endNs, deadline);
+    }
+    return std::max<std::int64_t>(0, endNs - (action.mPeriodNs - cueNs));
+}
+}
+
 //0x525730
-void Zombie::ZombieCatapultFire(Plant* thePlant)
+void Zombie::ZombieCatapultFire(Plant* thePlant, std::int64_t birthNs)
 {
     float aOriginX = (mX) + 113.0f;
     float aOriginY = (mY) - 44.0f;
@@ -1484,7 +1531,7 @@ void Zombie::ZombieCatapultFire(Plant* thePlant)
 
     Lawn::PlayFoley(FoleyType::FOLEY_BASKETBALL);
 
-    Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement(), mRow, ProjectileType::PROJECTILE_BASKETBALL);
+    Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement(), mRow, ProjectileType::PROJECTILE_BASKETBALL, birthNs);
     if (!aProjectile)
         return;
     float aRangeX = aOriginX - aTargetX - 20.0f;
@@ -1541,18 +1588,15 @@ void Zombie::UpdateZombieCatapult(std::int64_t ownerNowNs)
         if (mX <= 650 && mSummonCounter.mEndNs > 0 && FindCatapultTarget())
         {
             mZombiePhase = ZombiePhase::PHASE_CATAPULT_LAUNCHING;
-            mPhaseCounter.Arm(ImmobilizedUntil(ownerNowNs), 300);
+            mPhaseCounter.Arm(ImmobilizedUntil(ownerNowNs), CatapultReloadTicks);
             PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_catapult::anim_shoot, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
         }
     }
     else if (mZombiePhase == ZombiePhase::PHASE_CATAPULT_LAUNCHING)
     {
         Reanimation* aBodyReanim = Effects::ReanimationGet(mBodyReanimID);
-        if (aBodyReanim->ShouldTriggerTimedEvent(CatapultCycle::ProjectileEvent))
-        {
-            Plant* aPlant = FindCatapultTarget();
-            ZombieCatapultFire(aPlant);
-        }
+        if (const auto birthNs = SpawnCueTimeNs(*this, aBodyReanim->EventsThisStep(), CatapultCycle::ProjectileEvent))
+            ZombieCatapultFire(FindCatapultTarget(), *birthNs);
         if (aBodyReanim->mLoopCount > 0)
         {
             // Catapult reuses this timer slot as an ammunition count. One
@@ -1593,8 +1637,10 @@ void Zombie::UpdateZombieCatapult(std::int64_t ownerNowNs)
         if (aPlant)
         {
             mZombiePhase = ZombiePhase::PHASE_CATAPULT_LAUNCHING;
-            mPhaseCounter.Arm(ImmobilizedUntil(ownerNowNs), 300);
+            const auto launchNs = ScheduledTimeNs(ownerNowNs, mPhaseCounter.mEndNs);
+            mPhaseCounter.Arm(ImmobilizedUntil(launchNs), CatapultReloadTicks);
             PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_catapult::anim_shoot, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 24.0f);
+            Effects::ReanimationGet(mBodyReanimID)->RebaseTime(launchNs);
         }
         else
         {
@@ -2223,13 +2269,13 @@ void Zombie::UpdateZombieGargantuar(std::int64_t ownerNowNs, std::int64_t visual
     if (mZombiePhase == ZombiePhase::PHASE_GARGANTUAR_THROWING)
     {
         Reanimation* aBodyReanim = Effects::ReanimationGet(mBodyReanimID);
-        if (aBodyReanim->ShouldTriggerTimedEvent(0.74f))
+        if (const auto birthNs = SpawnCueTimeNs(*this, aBodyReanim->EventsThisStep(), 0.74f))
         {
             mHasObject = false;
             SetBodyAppearance(ReanimLook::ThrownImp);
             Lawn::PlayFoley(FoleyType::FOLEY_SWING);
 
-            Zombie* aZombieImp = UI::board->AddZombie(ZombieType::ZOMBIE_IMP, mFromWave);
+            Zombie* aZombieImp = UI::board->AddZombie(ZombieType::ZOMBIE_IMP, mFromWave, *birthNs);
             if (aZombieImp == nullptr)
                 return;
 
@@ -2277,7 +2323,7 @@ void Zombie::UpdateZombieGargantuar(std::int64_t ownerNowNs, std::int64_t visual
 #endif
             aZombieImp->mChilledEndTimeNs = mChilledEndTimeNs;
             aZombieImp->mVelZ = 0.5f * (aThrowingDistance / aZombieImp->mVelX) * THOWN_ZOMBIE_GRAVITY;
-            aZombieImp->PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_imp::anim_thrown, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 18.0f);
+            aZombieImp->PlayZombieReanim(*birthNs, ReanimActions::Zombie_imp::anim_thrown, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 18.0f);
             aZombieImp->UpdateReanim(ownerNowNs, visualNowNs, animationNowNs);
             Lawn::PlayFoley(FoleyType::FOLEY_IMP);
         }
@@ -2428,16 +2474,9 @@ void FireZombiePea(Zombie& zombie, std::int64_t shotNs, bool gatling)
 {
     Lawn::PlayFoley(FoleyType::FOLEY_THROW);
     auto* body = Effects::ReanimationGet(zombie.mBodyReanimID);
-    // The zombie action pass sees the pose and world position before walking.
-    const auto poseNs = shotNs - Sexy::LegacyTickDurationNs;
     ReanimatorTransform pose;
-    body->GetTransformAtNs(ReanimTracks::Zombie::anim_head1, poseNs, &pose);
+    body->GetCurrentTransform(ReanimTracks::Zombie::anim_head1, &pose);
     float originX = zombie.mX + pose.mTransX - 9.0f;
-    if (zombie.mRootBindingGeneration && zombie.mRootBindingGeneration == body->mPlaybackGeneration)
-    {
-        const auto offset = poseNs - (body->mStartTimeNs + body->mFrameAgeNs);
-        originX += static_cast<float>(body->RootMotion(zombie.mRootScale, offset) - body->RootMotion(zombie.mRootScale));
-    }
     const float originY = zombie.mY + pose.mTransY + 6.0f - (gatling ? 0.0f : zombie.mAltitude);
 #ifdef DO_FIX_BUGS
     if (zombie.mMindControlled)
@@ -2457,48 +2496,31 @@ void UpdateZombieShooter(Zombie& zombie, std::int64_t nowNs, bool gatling)
     if (!zombie.mHasHead)
         return;
 
-    const auto previousNs = nowNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
     auto& timer = zombie.mPhaseCounter;
-    // A disabled/expired timer starts a fresh cycle when actions resume.
-    if (timer.mEndNs <= 0 || timer.mEndNs < previousNs)
-        timer.mEndNs = nowNs;
-    for (;;)
+    if (timer.Crossed(nowNs, gatling ? 100 : 35))
     {
-        const auto dueNs = timer.mEndNs;
-        const auto prepareNs = dueNs - Sexy::TicksToNs(gatling ? 100 : 35);
-        if (Sexy::CrossedTimeNs(previousNs, nowNs, prepareNs))
-        {
-            if (auto* head = zombie.ZombotanyHead())
-            {
-                head->PlayReanim(ReanimActions::Plant::anim_shooting(head->mReanimationType),
-                    REANIM_PLAY_ONCE_AND_HOLD, 200ms, gatling ? 38.0f : 35.0f);
-                head->RebaseTime(prepareNs - Sexy::LegacyTickDurationNs);
-            }
-        }
-        if (gatling)
-        {
-            for (const int offset : {68, 51, 35, 18})
-            {
-                const auto shotNs = dueNs - Sexy::TicksToNs(offset);
-                if (Sexy::CrossedTimeNs(previousNs, nowNs, shotNs))
-                    FireZombiePea(zombie, shotNs, true);
-            }
-        }
-        if (dueNs > nowNs)
-            return;
-
         if (auto* head = zombie.ZombotanyHead())
-        {
-            head->PlayReanim(ReanimActions::Plant::anim_head_idle(head->mReanimationType),
-                REANIM_PLAY_ONCE_AND_HOLD, 200ms, 15.0f);
-            head->RebaseTime(dueNs - Sexy::LegacyTickDurationNs);
-        }
-        if (!gatling)
-            FireZombiePea(zombie, dueNs, false);
-        timer.Arm(zombie.ImmobilizedUntil(dueNs), 150);
-        if (timer.mEndNs - Sexy::TicksToNs(gatling ? 100 : 35) > nowNs)
-            return;
+            head->PlayReanim(ReanimActions::Plant::anim_shooting(head->mReanimationType),
+                REANIM_PLAY_ONCE_AND_HOLD, 200ms, gatling ? 38.0f : 35.0f);
     }
+    if (gatling)
+    {
+        // The existing chronological dispatch can emit several shots in one
+        // update. Each has its own birth, relative to the same volley end.
+        for (const int offset : {68, 51, 35, 18})
+            if (timer.Crossed(nowNs, offset))
+                FireZombiePea(zombie, timer.mEndNs - Sexy::TicksToNs(offset), true);
+    }
+    if (!timer.Due(nowNs))
+        return;
+
+    if (auto* head = zombie.ZombotanyHead())
+        head->PlayReanim(ReanimActions::Plant::anim_head_idle(head->mReanimationType),
+            REANIM_PLAY_ONCE_AND_HOLD, 200ms, 15.0f);
+    const auto dueNs = ScheduledTimeNs(nowNs, timer.mEndNs);
+    if (!gatling)
+        FireZombiePea(zombie, dueNs, false);
+    timer.Arm(zombie.ImmobilizedUntil(dueNs), 150);
 }
 }
 
@@ -2959,7 +2981,7 @@ ZombieID Zombie::SummonBackupDancer(std::int64_t ownerNowNs, int theRow, int the
     if (!UI::board->RowCanHaveZombieType(theRow, ZombieType::ZOMBIE_BACKUP_DANCER))
         return ZombieID::ZOMBIEID_NULL;
 
-    Zombie* aZombie = UI::board->AddZombie(ZombieType::ZOMBIE_BACKUP_DANCER, mFromWave);
+    Zombie* aZombie = UI::board->AddZombie(ZombieType::ZOMBIE_BACKUP_DANCER, mFromWave, ownerNowNs);
     if (aZombie == nullptr)
         return ZombieID::ZOMBIEID_NULL;
 
@@ -3058,6 +3080,8 @@ void Zombie::PlayZombieReanim(std::int64_t ownerNowNs, ReanimAction range, Reani
         mOriginalAnimRate = theAnimRate;
     }
     UpdateAnimSpeed(ownerNowNs);
+    if (theLoopType == REANIM_PLAY_ONCE_AND_HOLD && TracksSpawnDeadline(mZombiePhase))
+        mPhaseCounter.mEndNs = ActionEndNs(*aBodyReanim);
 }
 
 
@@ -3123,12 +3147,18 @@ void Zombie::UpdateZombieDancer(std::int64_t ownerNowNs)
         return;
     }
 
+    const auto startSummon = [&](std::int64_t startNs) {
+        PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_disco::anim_point, REANIM_PLAY_ONCE_AND_HOLD, 200ms, 24.0f);
+        auto* body = Effects::ReanimationGet(mBodyReanimID);
+        body->RebaseTime(startNs);
+        mPhaseCounter.mEndNs = Sexy::Deadline::Add(startNs, body->mPeriodNs);
+    };
     if (mSummonCounter.Crossed(ownerNowNs))
     {
         if (GetDancerFrame(ownerNowNs) == 12 && mHasHead && (mX) < 700.0f)
         {
             mZombiePhase = ZombiePhase::PHASE_DANCER_SNAPPING_FINGERS_WITH_LIGHT;
-            PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_disco::anim_point, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 24.0f);
+            startSummon(mSummonCounter.mEndNs);
         }
         else
         {
@@ -3141,7 +3171,7 @@ void Zombie::UpdateZombieDancer(std::int64_t ownerNowNs)
         if (mHasHead && mPhaseCounter.Due(ownerNowNs))
         {
             mZombiePhase = ZombiePhase::PHASE_DANCER_SNAPPING_FINGERS;
-            PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_disco::anim_point, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 24.0f);
+            startSummon(ScheduledTimeNs(ownerNowNs, mPhaseCounter.mEndNs));
             PickRandomSpeed(ownerNowNs);
         }
     }
@@ -3155,9 +3185,10 @@ void Zombie::UpdateZombieDancer(std::int64_t ownerNowNs)
                 Lawn::PlayFoley(FoleyType::FOLEY_DANCER);
             }
 
-            SummonBackupDancers(ownerNowNs);
+            const auto birthNs = mPhaseCounter.mEndNs > 0 ? std::min(mPhaseCounter.mEndNs, ownerNowNs) : ownerNowNs;
+            SummonBackupDancers(birthNs);
             mZombiePhase = ZombiePhase::PHASE_DANCER_SNAPPING_FINGERS_HOLD;
-            mPhaseCounter.Arm(ImmobilizedUntil(ownerNowNs), 200);
+            mPhaseCounter.Arm(ImmobilizedUntil(birthNs), 200);
         }
     }
     else
@@ -3425,8 +3456,9 @@ void Zombie::UpdateZombiquarium(std::int64_t ownerNowNs, std::int64_t visualNowN
         if (mSummonCounter.Crossed(ownerNowNs))
         {
             Lawn::PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
-            UI::board->AddPickup((mX) + 50, (mY) + 40, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT);
-            mSummonCounter.Arm(ImmobilizedUntil(ownerNowNs), RandRangeInt(1000, 1500));
+            const auto birthNs = mSummonCounter.mEndNs;
+            UI::board->AddPickup(mX + 50, mY + 40, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT, birthNs);
+            mSummonCounter.Arm(ImmobilizedUntil(birthNs), RandRangeInt(1000, 1500));
         }
 
         if (ZombieAgeCrossedPeriod(aStatusNowNs-mBirthTimeNs, Sexy::gUpdateIntervalNs, 1'000'000'000))
@@ -6776,7 +6808,12 @@ void Zombie::SetAnimRate(std::int64_t ownerNowNs, float theAnimRate)
 //0x52EFF0
 void Zombie::ApplyAnimRate(Reanimation& body, std::int64_t ownerNowNs, float theAnimRate)
 {
-    body.ApplyRate(IsMovingAtChilledSpeed(ownerNowNs) ? theAnimRate * 0.5f : theAnimRate);
+    const float rate = IsMovingAtChilledSpeed(ownerNowNs) ? theAnimRate * 0.5f : theAnimRate;
+    if (rate == body.mAnimRate)
+        return;
+    body.ApplyRate(rate);
+    if (rate > 0 && body.mLoopCount == 0 && TracksSpawnDeadline(mZombiePhase))
+        mPhaseCounter.mEndNs = ActionEndNs(body);
 }
 
 static bool UsesFixedWalkRate(Zombie& zombie, std::int64_t now)
@@ -10105,7 +10142,7 @@ void Zombie::BossSpawnContact(std::int64_t ownerNowNs)
         aZombieType = TodPickFromArray(gBossZombieList, aZombieTypeCount);
     }
 
-    Zombie* aZombie = UI::board->AddZombieInRow(aZombieType, mBoss->mTargetRow, 0);
+    Zombie* aZombie = UI::board->AddZombieInRow(aZombieType, mBoss->mTargetRow, 0, ownerNowNs);
     if (!aZombie) return;
     { aZombie->mX = (600.0f); aZombie->mRootBindingGeneration = 0; }
 }
@@ -10193,7 +10230,7 @@ void Zombie::BossBungeeSpawn(std::int64_t ownerNowNs, std::int64_t visualNowNs, 
 
     for (int i = 0; i < NUM_BOSS_BUNGEES; i++)
     {
-        Zombie* aZombie = UI::board->AddZombieInRow(ZombieType::ZOMBIE_BUNGEE, 0, 0);
+        Zombie* aZombie = UI::board->AddZombieInRow(ZombieType::ZOMBIE_BUNGEE, 0, 0, ownerNowNs);
         if (!aZombie)
         {
             mBoss->mFollowerZombieID[i] = ZOMBIEID_NULL;
@@ -10600,10 +10637,8 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
         break;
     }
     case ZombiePhase::PHASE_BOSS_SPAWNING: {
-        if (aBodyReanim->ShouldTriggerTimedEvent(0.6f))
-        {
-            this->BossSpawnContact(ownerNowNs);
-        }
+        if (const auto birthNs = SpawnCueTimeNs(*this, aBodyReanim->EventsThisStep(), 0.6f))
+            BossSpawnContact(*birthNs);
 
         if (aBodyReanim->mLoopCount > 0)
         {
@@ -10629,10 +10664,8 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
         break;
     }
     case ZombiePhase::PHASE_BOSS_BUNGEES_ENTER:
-        if (aBodyReanim->ShouldTriggerTimedEvent(0.4f))
-        {
-            this->BossBungeeSpawn(ownerNowNs, visualNowNs, animationNowNs);
-        }
+        if (const auto birthNs = SpawnCueTimeNs(*this, aBodyReanim->EventsThisStep(), 0.4f))
+            BossBungeeSpawn(*birthNs, visualNowNs - (ownerNowNs - *birthNs), *birthNs);
         break;
     case ZombiePhase::PHASE_BOSS_BUNGEES_DROP:
         if (this->BossAreBungeesDone())
@@ -10703,15 +10736,10 @@ void Zombie::UpdateBoss(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::
     }
     case ZombiePhase::PHASE_BOSS_HEAD_SPIT: {
         const auto events = aBodyReanim->EventsThisStep();
-        if (events.Crossed(0.37f))
-        {
-            this->BossHeadSpitEffect(ownerNowNs);
-        }
-
-        if (events.Crossed(0.42f))
-        {
-            this->BossHeadSpitContact(ownerNowNs, visualNowNs, animationNowNs);
-        }
+        if (const auto birthNs = SpawnCueTimeNs(*this, events, 0.37f))
+            BossHeadSpitEffect(*birthNs);
+        if (const auto birthNs = SpawnCueTimeNs(*this, events, 0.42f))
+            BossHeadSpitContact(*birthNs, visualNowNs - (ownerNowNs - *birthNs), *birthNs);
 
         if (aBodyReanim->mLoopCount > 0)
         {

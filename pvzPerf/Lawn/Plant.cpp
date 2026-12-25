@@ -7,6 +7,7 @@
 #include "Pickup.h"
 #include "Plant.h"
 #include "PlantLaunchClock.h"
+#include "LawnCommon.h"
 #include "Motion.h"
 #include "MagnetMotion.h"
 #include "PlantFlags.h"
@@ -1322,7 +1323,8 @@ void Plant::UpdateProductionPlant(std::int64_t ownerNowNs)
     int aEvents = 0;
     while (mNextLaunchTimeNs <= aNow && aEvents++ < PlantLaunchClock::MaxEventsPerUpdate)
     {
-        mNextLaunchTimeNs = PlantLaunchClock::Add(mNextLaunchTimeNs,
+        const auto birthNs = mNextLaunchTimeNs;
+        mNextLaunchTimeNs = PlantLaunchClock::Add(birthNs,
             PlantLaunchClock::Uniform(mLaunchPeriodNs - 150 * PlantLaunchClock::Tick,
                 mLaunchPeriodNs, [] { return Sexy::Rand(); }));
         Lawn::PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
@@ -1422,7 +1424,7 @@ void Plant::UpdateProductionPlant(std::int64_t ownerNowNs)
                 }
                 for (int i = 0; i < aRow.mCount; i++)
                 {
-                    UI::board->AddPickup((mX), (mY), aCoin, aRow.mMotion);
+                    UI::board->AddPickup((mX), (mY), aCoin, aRow.mMotion, birthNs);
                 }
             }
         }
@@ -1431,11 +1433,11 @@ void Plant::UpdateProductionPlant(std::int64_t ownerNowNs)
         {
             if (mSeedType == SeedType::SEED_SUNFLOWER)
             {
-                UI::board->AddPickup((mX), (mY), PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT);
+                UI::board->AddPickup((mX), (mY), PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_FROM_PLANT, birthNs);
             }
             else if (mSeedType == SeedType::SEED_MARIGOLD)
             {
-                UI::board->AddPickup((mX), (mY), PickupType::PICKUP_SILVER, PickupMotion::PICKUP_MOTION_TOSS);
+                UI::board->AddPickup((mX), (mY), PickupType::PICKUP_SILVER, PickupMotion::PICKUP_MOTION_TOSS, birthNs);
             }
         }
     }
@@ -3973,7 +3975,9 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         }
         else
         {
-            Fire(shotTime(1), visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
+            // Fume damage resolves against the current lawn and has no projectile.
+            const auto timeNs = mSeedType == SEED_FUMESHROOM ? ownerNowNs : shotTime(1);
+            Fire(timeNs, visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
         }
 
         // A variable step can cross both the shot threshold and expiry. Keep
@@ -4372,7 +4376,7 @@ void Plant::GetPeaHeadOffset(std::int64_t ownerNowNs, int& theOffsetX, int& theO
     }
 
     ReanimatorTransform aTransform;
-    aBodyReanim->GetTransformAtNs(aTrackIndex, ownerNowNs, &aTransform);
+    aBodyReanim->GetCurrentTransform(aTrackIndex, &aTransform);
     theOffsetX = aTransform.mTransX;
     theOffsetY = aTransform.mTransY;
 }
@@ -4984,8 +4988,9 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
 //0x466B80
 void Plant::ImitaterMorph(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
 {
+    const auto birthNs = mStateCountdown.mEndNs > 0 ? std::min(mStateCountdown.mEndNs, ownerNowNs) : ownerNowNs;
     Die(ownerNowNs, visualNowNs, animationNowNs);
-    Plant* aPlant = UI::board->AddPlant(mPlantCol, mRow, mImitaterType, SeedType::SEED_IMITATER);
+    Plant* aPlant = UI::board->AddPlant(mPlantCol, mRow, mImitaterType, SeedType::SEED_IMITATER, birthNs);
     if (!aPlant)
         return;
 
@@ -5025,8 +5030,15 @@ void Plant::UpdateImitater(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
     {
         if (mStateCountdown.Due(ownerNowNs))
         {
+            const auto startNs = ScheduledTimeNs(ownerNowNs, mStateCountdown.mEndNs);
             mState = PlantState::STATE_IMITATER_MORPHING;
             PlayBodyReanim(ownerNowNs, ReanimActions::Imitater::anim_explode, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 26.0f);
+            // A held end pose discards its overshoot. Keep the exact end of
+            // the morph in the now-consumed state timer for the replacement.
+            auto* body = Effects::ReanimationGet(mBodyReanimID);
+            mStateCountdown.mEndNs = Sexy::Deadline::Add(startNs, body->mPeriodNs);
+            if (startNs < ownerNowNs)
+                body->RebaseTime(animationNowNs - (ownerNowNs - startNs));
         }
     }
     else

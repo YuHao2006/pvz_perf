@@ -21,6 +21,8 @@ namespace Sexy
 	class CheckboxListener;
 }
 
+std::int64_t ScheduledTimeNs(std::int64_t nowNs, std::int64_t deadlineNs);
+
 class ActorDrawScope
 {
     Graphics& graphics;

@@ -87,10 +87,10 @@ public:
     void                    DrawShadow(Graphics* g);
     bool                    FinishFlight();
     bool                    DoImpact(Zombie* theZombie);
-    bool                    UpdateMotion(float ticks = static_cast<float>(Sexy::gUpdateTicks));
+    bool                    UpdateMotion();
     bool                    CheckForCollision();
     [[nodiscard]] Zombie*                 FindCollisionTarget();
-    bool                    UpdateLobMotion(float ticks = static_cast<float>(Sexy::gUpdateTicks));
+    bool                    UpdateLobMotion();
     bool                    CheckForHighGround();
     bool                    CantHitHighGround();
     void                    DoSplashDamage(Zombie* theZombie);
@@ -142,7 +142,7 @@ public:
         const int aHeight = aRow.mH > 0 ? aRow.mH : mHeight - aRow.mH;
         return Rect(mX + aRow.mDX, mY + aRow.mDY, aWidth, aHeight);
     }
-    bool                    UpdateNormalMotion(float ticks = static_cast<float>(Sexy::gUpdateTicks));
+    bool                    UpdateNormalMotion();
     [[nodiscard]] Plant*                  FindCollisionTargetPlant();
     void                    ConvertToFireball(int theGridX);
     void                    ConvertToPea(int theGridX);

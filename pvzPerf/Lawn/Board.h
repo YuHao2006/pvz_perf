@@ -477,9 +477,9 @@ public:
 	void							InitLevel();
 	void							DisplayAdvice(const SexyString& theAdvice, MessageStyle theMessageStyle, AdviceType theHelpIndex);
 	void							StartLevel();
-	Plant*							AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
+	Plant*							AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE, std::int64_t birthNs = -1);
 	Projectile*						AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs = -1);
-	Pickup*							AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion);
+	Pickup*							AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs = -1);
     void                            ClearProjectiles();
     void                            ClearLawnMowers();
     Pickup* PickupAtSlot(unsigned slot);
@@ -769,8 +769,8 @@ public:
 	Rect							GetShovelButtonRect();
 	void							GetZenButtonRect(GameObjectType theObjectType, Rect& theRect);
 	GameObjectType                  ZenToolAt(int x, int y);
-	Plant*							NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
-	void							DoPlantingEffects(int theGridX, int theGridY, Plant* thePlant);
+	Plant*							NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE, std::int64_t birthNs = -1);
+	void							DoPlantingEffects(int theGridX, int theGridY, Plant* thePlant, std::int64_t birthNs = -1);
 	bool							IsFinalSurvivalStage();
 	void							SurvivalSaveScore();
 	int								CountZombiesOnScreen() const { return BoardState::zombiesOnScreen; }

@@ -2008,6 +2008,7 @@ void Challenge::UpdateConveyorBelt()
 	mBeltTimeNs = Sexy::Deadline::Add(mBeltTimeNs, Sexy::gUpdateIntervalNs);
 	if (mConveyorBeltCounter.Pending(mBeltTimeNs))
 		return;
+	const auto dueNs = ScheduledTimeNs(mBeltTimeNs, mConveyorBeltCounter.mEndNs);
 
 	// 表外特例（保留原链）：速度倍率判别式混排——IsShovelLevel 谓词与 PORTAL_COMBAT 模式
 	// 在同一支内 || 复合，且 IsFinalBossLevel 为模式+关卡复合谓词，不并入下方出卡数据表。
@@ -2030,7 +2031,8 @@ void Challenge::UpdateConveyorBelt()
 		aConveyorSpeedMultiplier = 3.0f;
 	}
 	int aNumSeedsOnConveyor = mBoard->mSeedBank->GetNumSeedsOnConveyorBelt();
-	mConveyorBeltCounter.Arm(mBeltTimeNs, aConveyorSpeedMultiplier * (aNumSeedsOnConveyor > 8 ? 1000 : aNumSeedsOnConveyor > 6 ? 500 : aNumSeedsOnConveyor > 4 ? 425 : 400));
+	const int delay = aNumSeedsOnConveyor > 8 ? 1000 : aNumSeedsOnConveyor > 6 ? 500 : aNumSeedsOnConveyor > 4 ? 425 : 400;
+	mConveyorBeltCounter.Arm(dueNs, aConveyorSpeedMultiplier * delay);
 
 	TodWeightedArray aSeedPickArray[20];
 	int aSeedPickCount = 0;
@@ -2136,7 +2138,8 @@ void Challenge::UpdateConveyorBelt()
 	}
 
 	SeedType aSeedType = (SeedType)TodPickFromWeightedArray(aSeedPickArray, aSeedPickCount);
-	mBoard->mSeedBank->AddSeed(aSeedType);
+	const auto birthNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs) - (mBeltTimeNs - dueNs);
+	mBoard->mSeedBank->AddSeed(aSeedType, false, birthNs);
 	mLastConveyorSeedType = aSeedType;
 }
 
@@ -2145,13 +2148,15 @@ void Challenge::UpdateRainingSeeds()
 {
 	if (mBoard->HasLevelAwardDropped())
         return;
-    mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
-    if (mChallengeStateCounter.Pending(mStateTimeNs))
+	mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
+	if (mChallengeStateCounter.Pending(mStateTimeNs))
 		return;
-
-	mChallengeStateCounter.Arm(mStateTimeNs, RandRangeInt(500, 999));
-
-	Pickup* aPickup = mBoard->AddPickup(RandRangeInt(100, 649), 60, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_FROM_SKY_SLOW);
+	const auto dueNs = ScheduledTimeNs(mStateTimeNs, mChallengeStateCounter.mEndNs);
+	mChallengeStateCounter.Arm(dueNs, RandRangeInt(500, 999));
+	const auto birthNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs) - (mStateTimeNs - dueNs);
+	Pickup* aPickup = mBoard->AddPickup(RandRangeInt(100, 649), 60, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_FROM_SKY_SLOW, birthNs);
+	if (!aPickup)
+		return;
 
 	SeedType aSeedType;
 	do

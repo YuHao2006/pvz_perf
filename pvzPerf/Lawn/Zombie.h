@@ -450,7 +450,7 @@ public:
     bool                            CanTargetPlant(Plant* thePlant, ZombieAttackType theAttackType);
     void                            UpdateZombieCatapult(std::int64_t ownerNowNs);
     [[nodiscard]] Plant*                          FindCatapultTarget();
-    void                            ZombieCatapultFire(Plant* thePlant);
+    void                            ZombieCatapultFire(Plant* thePlant, std::int64_t birthNs);
     void                            UpdateClimbingLadder(std::int64_t ownerNowNs);
     void                            UpdateZombieGargantuar(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     int                             GetBodyDamageIndex();

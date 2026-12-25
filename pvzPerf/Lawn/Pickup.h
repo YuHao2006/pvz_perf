@@ -85,7 +85,7 @@ public:
     Pickup();
     ~Pickup();
 
-    void                    PickupInitialize(Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion);
+    void                    PickupInitialize(Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs = -1);
     void                    SetDrawPhase(Board* board, PickupDrawPhase thePhase);
     void                    MouseDown(Board* board, int x, int y, int theClickCount);
     bool                    MouseHitTest(Board* board, int theX, int theY, HitResult* theHitResult);

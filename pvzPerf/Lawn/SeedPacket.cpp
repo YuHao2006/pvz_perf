@@ -875,7 +875,10 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 		}
 
 		mActive = false;
-		mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
+		// Conveyor cards have no recharge. Their start time follows the
+		// original deal even if the player picks up and cancels the card.
+		if (!UI::board->HasConveyorBeltSeedBank())
+			mRefreshStartTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs);
 		mCooldownDurationNs = 0;
 		mRefreshing = false;
 	}
@@ -1083,7 +1086,7 @@ bool SeedBank::ContainsPoint(int theX, int theY)
 }
 
 //0x489A50
-void SeedBank::AddSeed(SeedType theSeedType, bool thePlaceOnLeft)
+void SeedBank::AddSeed(SeedType theSeedType, bool thePlaceOnLeft, std::int64_t birthNs)
 {
 	TOD_ASSERT(UI::board->HasConveyorBeltSeedBank());
 	TOD_ASSERT(theSeedType != SeedType::SEED_NONE);
@@ -1096,7 +1099,7 @@ void SeedBank::AddSeed(SeedType theSeedType, bool thePlaceOnLeft)
 
 	SeedPacket* aSeedPacket = &mSeedPackets[aNumSeeds];
 	aSeedPacket->mPacketType = theSeedType;
-	aSeedPacket->mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
+	aSeedPacket->mRefreshStartTimeNs = birthNs >= 0 ? birthNs : static_cast<std::int64_t>(UI::board->mLevelTimeNs);
 	aSeedPacket->mCooldownDurationNs = 0;
 	aSeedPacket->mRefreshing = false;
 	aSeedPacket->mActive = true;
@@ -1132,16 +1135,17 @@ void SeedBank::RemoveSeed(int theIndex)
 		if (i == mNumPackets - 1)
 		{
 			aSeedPacket->mPacketType = SeedType::SEED_NONE;
+			aSeedPacket->mRefreshStartTimeNs = 0;
 			aSeedPacket->mOffsetX = 0;
 		}
 		else
 		{
 			SeedPacket* aNextPacket = &mSeedPackets[i + 1];
 			aSeedPacket->mPacketType = aNextPacket->mPacketType;
+			aSeedPacket->mRefreshStartTimeNs = aNextPacket->mRefreshStartTimeNs;
 			aSeedPacket->mOffsetX = aNextPacket->mOffsetX + SEED_PACKET_WIDTH + 1;
 		}
 
-		aSeedPacket->mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 		aSeedPacket->mCooldownDurationNs = 0;
 		aSeedPacket->mRefreshing = false;
 		aSeedPacket->mActive = true;

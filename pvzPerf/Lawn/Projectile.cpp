@@ -6,6 +6,7 @@
 #include "ZombieFlags.h"
 #include "Cutscene.h"
 #include "Projectile.h"
+#include "Motion.h"
 #include "LawnApp.h"
 #include "Resources.h"
 #include "GameConstants.h"
@@ -35,8 +36,9 @@ std::int64_t ProjectileNow()
 }
 double ProjectileAge(const Projectile& projectile)
 {
-	return static_cast<double>(ReanimClock::Subtract(ProjectileNow(), projectile.mCreationTimeNs)) /
-		10'000'000.0;
+	// 1073 increments the age before checking flight and collision thresholds.
+	return 1.0 + static_cast<double>(ReanimClock::Subtract(ProjectileNow(), projectile.mCreationTimeNs)) /
+		Sexy::LegacyTickDurationNs;
 }
 }
 
@@ -71,9 +73,9 @@ Projectile::Projectile()
 {
 }
 
-Projectile::Projectile(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type)
+Projectile::Projectile(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type, std::int64_t birthNs)
 {
-    ProjectileInitialize(x, y, placement, row, type);
+    ProjectileInitialize(x, y, placement, row, type, birthNs);
 }
 
 Projectile::~Projectile()
@@ -82,8 +84,9 @@ Projectile::~Projectile()
 }
 
 //0x46C730
-void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType)
+void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs)
 {
+	mCreationTimeNs = birthNs < 0 ? ProjectileNow() : birthNs;
 	int aGridX = UI::board->PixelToGridXKeepOnBoard(theX, theY);
 	mProjectileType = theProjectileType;
 	mPosX = theX;
@@ -170,7 +173,7 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		}
 		if (aRow.mTrail != ParticleEffect::PARTICLE_NONE)
 		{
-			const auto aParticle = Effects::AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(UI::board->mLevelTimeNs), 0, ParticleOwner::Object);
+			const auto aParticle = Effects::AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, mCreationTimeNs, 0, ParticleOwner::Object);
 			AttachParticle(mAttachmentID, aParticle, aRow.mTrailOffX, aRow.mTrailOffY);
 		}
 	}
@@ -181,7 +184,6 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		TOD_ASSERT(false);
 	}
 
-	mCreationTimeNs = ProjectileNow();
 	mX = (int)mPosX;
 	mY = (int)mPosY;
 }
@@ -583,7 +585,7 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 
 //0x46D490
 // GOTY @Patoke: 0x471B41
-bool Projectile::UpdateLobMotion()
+bool Projectile::UpdateLobMotion(float ticks)
 {
 	if (mProjectileType == ProjectileType::PROJECTILE_COBBIG && mVelZ < 0.0f && mPosZ < -700.0f)
 	{
@@ -596,12 +598,15 @@ bool Projectile::UpdateLobMotion()
 		mRotation = -PI / 2;
 	}
 
-	mVelZ += Sexy::UpdateDelta(mAccZ);
-	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY)
-		mVelZ += Sexy::UpdateDelta(mAccZ);
-	mPosX += Sexy::UpdateDelta(mVelX);
-	mPosY += Sexy::UpdateDelta(mVelY);
-	mPosZ += Sexy::UpdateDelta(mVelZ);
+	// Acceleration precedes movement in 1073. Integrate the same arithmetic
+	// progression over fractional steps, including a partially elapsed launch.
+	const bool highGravity = Lawn::gameMode == GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY;
+	mVelZ += mAccZ * ticks;
+	if (highGravity)
+		mVelZ += mAccZ * ticks;
+	mPosX += mVelX * ticks;
+	mPosY += mVelY * ticks;
+	mPosZ += (mVelZ - mAccZ * (highGravity ? 1.0f : 0.5f) * (ticks - 1.0f)) * ticks;
 
 	const bool isRising = mVelZ < 0.0f;
 	if (isRising && (mProjectileType == ProjectileType::PROJECTILE_BASKETBALL || mProjectileType == ProjectileType::PROJECTILE_COBBIG))
@@ -722,16 +727,17 @@ bool Projectile::UpdateLobMotion()
 
 namespace
 {
-void ApplyHighGravity(Projectile& shot)
+void ApplyHighGravity(Projectile& shot, float ticks)
 {
     if (Lawn::gameMode == GAMEMODE_LIMBO_HIGH_GRAVITY)
     {
-        shot.mVelZ += Sexy::UpdateDelta(shot.mMotionType == MOTION_FLOAT_OVER ? 0.004f : 0.2f);
-        shot.mPosY += Sexy::UpdateDelta(shot.mVelZ);
+        const float gravity = shot.mMotionType == MOTION_FLOAT_OVER ? 0.004f : 0.2f;
+        shot.mVelZ += gravity * ticks;
+        shot.mPosY += (shot.mVelZ - 0.5f * gravity * (ticks - 1.0f)) * ticks;
     }
 }
 
-bool UpdateHomingMotion(Projectile& shot)
+bool UpdateHomingMotion(Projectile& shot, float ticks)
 {
     const HomingTarget target(shot);
     if (target.zombie)
@@ -741,18 +747,18 @@ bool UpdateHomingMotion(Projectile& shot)
         const SexyVector2 origin(shot.mPosX + shot.mWidth / 2, shot.mPosY + shot.mHeight / 2);
         const SexyVector2 toTarget = (center - origin).Normalize();
         SexyVector2 motion(shot.mVelX, shot.mVelY);
-        motion += toTarget * Sexy::UpdateDelta(0.001f * static_cast<float>(ProjectileAge(shot)));
+        motion += toTarget * (0.001f * static_cast<float>(ProjectileAge(shot)) * ticks);
         motion = motion.Normalize() * 2.0f;
         shot.mVelX = motion.x;
         shot.mVelY = motion.y;
         shot.mRotation = -atan2(shot.mVelY, shot.mVelX);
     }
 
-    shot.mPosY += Sexy::UpdateDelta(shot.mVelY);
-    shot.mPosX += Sexy::UpdateDelta(shot.mVelX);
-    shot.mShadowY += Sexy::UpdateDelta(shot.mVelY);
+    shot.mPosY += shot.mVelY * ticks;
+    shot.mPosX += shot.mVelX * ticks;
+    shot.mShadowY += shot.mVelY * ticks;
     shot.mRow = UI::board->PixelToGridYKeepOnBoard(shot.mPosX, shot.mPosY);
-    ApplyHighGravity(shot);
+    ApplyHighGravity(shot, ticks);
     if (OutsideBoard(shot))
         return shot.FinishFlight();
     return target.CheckImpact(shot);
@@ -760,36 +766,36 @@ bool UpdateHomingMotion(Projectile& shot)
 }
 
 //0x46D890
-bool Projectile::UpdateNormalMotion()
+bool Projectile::UpdateNormalMotion(float ticks)
 {
     switch (mMotionType)
     {
     case ProjectileMotion::MOTION_THREEPEATER: {
-        this->mPosX += Sexy::UpdateDelta(this->mVelX);
-        this->mPosY += Sexy::UpdateDelta(this->mVelY);
-        this->mVelY *= std::max(0.0f, 1.0f - Sexy::UpdateDelta(0.03f));
-        this->mShadowY += Sexy::UpdateDelta(this->mVelY);
+        this->mPosX += this->mVelX * ticks;
+        this->mPosY += this->mVelY * ticks;
+        this->mVelY *= std::max(0.0f, 1.0f - 0.03f * ticks);
+        this->mShadowY += this->mVelY * ticks;
         break;
     }
     case ProjectileMotion::MOTION_BEE: {
         if (ProjectileAge(*this) < 60)
-            this->mPosY -= Sexy::UpdateDelta(0.5f);
-        this->mPosX += Sexy::UpdateDelta(this->mVelX);
+            this->mPosY -= 0.5f * ticks;
+        this->mPosX += this->mVelX * ticks;
         break;
     }
     case ProjectileMotion::MOTION_BEE_BACKWARDS: {
         if (ProjectileAge(*this) < 60)
-            this->mPosY -= Sexy::UpdateDelta(0.5f);
-        this->mPosX -= Sexy::UpdateDelta(std::fabs(this->mVelX));
+            this->mPosY -= 0.5f * ticks;
+        this->mPosX -= std::fabs(mVelX) * ticks;
         break;
     }
     case ProjectileMotion::MOTION_BACKWARDS:
-        this->mPosX -= Sexy::UpdateDelta(std::fabs(this->mVelX));
+        this->mPosX -= std::fabs(mVelX) * ticks;
         break;
     case ProjectileMotion::MOTION_STAR: {
-        this->mPosY += Sexy::UpdateDelta(this->mVelY);
-        this->mPosX += Sexy::UpdateDelta(this->mVelX);
-        this->mShadowY += Sexy::UpdateDelta(this->mVelY);
+        this->mPosY += this->mVelY * ticks;
+        this->mPosX += this->mVelX * ticks;
+        this->mShadowY += this->mVelY * ticks;
 
         if (this->mVelY != 0.0f)
         {
@@ -800,31 +806,31 @@ bool Projectile::UpdateNormalMotion()
     case ProjectileMotion::MOTION_FLOAT_OVER: {
         if (this->mVelZ < 0.0f)
         {
-            this->mVelZ += Sexy::UpdateDelta(0.002f);
+            this->mVelZ += 0.002f * ticks;
             this->mVelZ = std::min(this->mVelZ, 0.0f);
-            this->mPosY += Sexy::UpdateDelta(this->mVelZ);
+            this->mPosY += this->mVelZ * ticks;
             this->mRotation = 0.3f - 0.7f * this->mVelZ * PI * 0.25f;
         }
-        this->mPosX += Sexy::UpdateDelta(0.4f);
+        this->mPosX += 0.4f * ticks;
         break;
     }
     case ProjectileMotion::MOTION_HOMING:
-        return UpdateHomingMotion(*this) || CheckForHighGround();
+        return UpdateHomingMotion(*this, ticks) || CheckForHighGround();
     default:
-        mPosX += Sexy::UpdateDelta(mVelX);
+        mPosX += mVelX * ticks;
         break;
     }
 
-	ApplyHighGravity(*this);
+	ApplyHighGravity(*this, ticks);
 	return CheckForCollision() || CheckForHighGround();
 }
 
 //0x46DC70
-bool Projectile::UpdateMotion()
+bool Projectile::UpdateMotion(float ticks)
 {
 	const int oldRow = mRow;
 	const float oldRoofY = UI::board->GetPosYBasedOnRow(mPosX, oldRow);
-    const bool finished = mMotionType == MOTION_LOBBED ? UpdateLobMotion() : UpdateNormalMotion();
+    const bool finished = mMotionType == MOTION_LOBBED ? UpdateLobMotion(ticks) : UpdateNormalMotion(ticks);
 
 	const float roofDelta = mProjectileType == ProjectileType::PROJECTILE_COBBIG ? 0.0f :
 		UI::board->GetPosYBasedOnRow(mPosX, oldRow) - oldRoofY;
@@ -909,8 +915,9 @@ bool Projectile::DoImpact(Zombie* theZombie)
 		theZombie->TakeDamage(static_cast<std::int64_t>(UI::board->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs), GetProjectileDef().mDamage, aDamageFlags);
 	}
 
-	float aLastPosX = mPosX - Sexy::UpdateDelta(mVelX);
-	float aLastPosY = mPosY + mPosZ - Sexy::UpdateDelta(mVelY + mVelZ);
+	const auto ticks = static_cast<float>(MotionStepNs(ProjectileNow(), mCreationTimeNs, Sexy::gUpdateIntervalNs) / 10'000'000.0);
+	float aLastPosX = mPosX - mVelX * ticks;
+	float aLastPosY = mPosY + mPosZ - (mVelY + mVelZ) * ticks;
 	ParticleEffect aEffect = ParticleEffect::PARTICLE_NONE;
 
 	float aSplatPosX = mPosX + 12.0f;
@@ -1117,11 +1124,13 @@ bool Projectile::Update()
 		SetFlightDrawRow(mRow);
 	}
 
-	mRotation += Sexy::UpdateDelta(mRotationSpeed);
+	const auto nowNs = ProjectileNow();
+	const auto stepNs = MotionStepNs(nowNs, mCreationTimeNs, Sexy::gUpdateIntervalNs);
+	const float ticks = static_cast<float>(stepNs / 10'000'000.0);
+	mRotation += mRotationSpeed * ticks;
 
-    if (UpdateMotion()) return true;
-	AttachmentUpdateAndMoveAt(mAttachmentID, mPosX, mPosY + mPosZ,
-		static_cast<std::int64_t>(UI::board->mLevelTimeNs), Sexy::gUpdateIntervalNs);
+	if (UpdateMotion(ticks)) return true;
+	AttachmentUpdateAndMoveAt(mAttachmentID, mPosX, mPosY + mPosZ, nowNs, stepNs);
 
     if (Lawn::gameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT && mMotionType == MOTION_STRAIGHT &&
         !UI::board->mPaused && Lawn::gameScene == SCENE_PLAYING)

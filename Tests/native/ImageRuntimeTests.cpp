@@ -9098,6 +9098,97 @@ void AlmanacRulesRuntime(bool clockOnly=false)
     else std::cout<<"PASS actual Almanac: all49 plants/all26 zombies, icon input, visible previews, menu/paused-battle clocks and close at two widths/four schedules\n";
 }
 
+// Cross the same event on either side of a frame boundary. The visual clock
+// deliberately has a different origin from the battle clock.
+void ScheduledBirthRuntime()
+{
+    auto& clocks = *Effects::animations;
+    constexpr std::int64_t visualOffset = 12'345'678'901;
+    constexpr std::array<std::uint64_t, 6> jitter{4'123'456, 26'000'001, 9'345'678, 51'000'003, 2'100'100, 7'321'099};
+    Lawn::gameScene = SCENE_PLAYING;
+    const auto initialize = [&](Board& board) {
+        board.mLevel = 31;
+        board.mCurrentWave = 6;
+        board.mNumWaves = 20;
+        board.mSeedBank->mNumPackets = 0;
+        board.mBackground = BACKGROUND_1_DAY;
+        board.mLevelTimeNs = clocks.mBattleTimeNs = 0;
+        clocks.mVisualTimeNs = visualOffset;
+        for (int row = 0; row < MAX_GRID_SIZE_Y; ++row)
+            board.mPlantRow[row] = row == 5 ? PLANTROW_DIRT : PLANTROW_NORMAL;
+        Sexy::SRand(0x5173);
+    };
+    std::array<float, 4> referenceX{};
+    for (const int hz : {100, 30, 60, 144, 240, 0})
+    {
+        const auto run = [&](Board& board, std::uint64_t endNs, auto&& update) {
+            for (unsigned i = 0; board.mLevelTimeNs < endNs; ++i)
+            {
+                const auto interval = hz ? 1'000'000'000ULL / hz : jitter[i % jitter.size()];
+                const auto delta = std::min<std::uint64_t>(interval, endNs - board.mLevelTimeNs);
+                Sexy::ApplySimulationStep(delta);
+                board.mLevelTimeNs += delta;
+                clocks.mBattleTimeNs = board.mLevelTimeNs;
+                clocks.mVisualTimeNs = visualOffset + clocks.mBattleTimeNs;
+                update(delta);
+            }
+        };
+        {
+            ScopedBoard board;
+            initialize(board);
+            auto* plant = board.NewPlant(1, 2, SEED_GATLINGPEA, SEED_NONE);
+            auto* target = board.AddZombieInRow(ZOMBIE_NORMAL, 2, 0);
+            target->mX = 670;
+            target->mRootBindingGeneration = 0;
+            plant->mNextLaunchTimeNs = 1'000'000'000;
+            plant->mLaunchPeriodNs = 100'000'000'000;
+            run(board, 1'900'000'000, [&](auto delta) { board.UpdateGameObjects(delta); });
+            constexpr std::array<std::int64_t, 4> due{1'320'000'000, 1'490'000'000, 1'650'000'000, 1'820'000'000};
+            Require(BoardState::projectiles.Size() == due.size(), "Gatling volley lost a shot");
+            for (unsigned i = 0; i < due.size(); ++i)
+            {
+                const auto& shot = BoardState::projectiles[i];
+                Require(shot.mCreationTimeNs == due[i], "Gatling shot inherited the polling timestamp");
+                if (hz == 100) referenceX[i] = shot.mPosX;
+                Require(std::abs(shot.mPosX - referenceX[i]) < 0.01f, "First projectile displacement depends on polling rate");
+            }
+        }
+        {
+            ScopedBoard board;
+            initialize(board);
+            auto* shooter = board.AddZombieInRow(ZOMBIE_GATLING_HEAD, 2, 0);
+            shooter->mPhaseCounter.Arm(0, 150);
+            run(board, 2'590'000'000, [&](auto) { shooter->UpdateZombieGatlingHead(clocks.mBattleTimeNs); });
+            constexpr std::array<std::int64_t, 6> due{820'000'000, 990'000'000, 1'150'000'000, 1'320'000'000,
+                2'320'000'000, 2'490'000'000};
+            Require(BoardState::projectiles.Size() == due.size() && shooter->mPhaseCounter.mEndNs == 3'000'000'000,
+                "Zombie volleys drifted with step length");
+            for (unsigned i = 0; i < due.size(); ++i)
+                Require(BoardState::projectiles[i].mCreationTimeNs == due[i], "Zombie pea timestamp missed its deadline");
+        }
+        {
+            ScopedBoard board;
+            initialize(board);
+            Projectile* lob = nullptr;
+            run(board, 400'000'000, [&](auto) {
+                if (!lob && board.mLevelTimeNs >= 200'000'000)
+                {
+                    lob = board.AddProjectile(300, 230, BoardDrawPlacement::BeforeBackdrop(), 2, PROJECTILE_KERNEL, 200'000'000);
+                    lob->mMotionType = MOTION_LOBBED;
+                    lob->mVelZ = -7;
+                    lob->mAccZ = 0.115f;
+                }
+                if (lob) Require(!lob->Update(), "Lob landed before apex");
+            });
+            // At 100 Hz, creation at tick 20 through tick 40 includes 21 motions.
+            Require(std::abs(lob->mPosX - (300 + 21 * lob->mVelX)) < 0.01f &&
+                    std::abs(lob->mPosZ - (-7 * 21 + 0.115f * 21 * 22 / 2)) < 0.01f,
+                "Lob integrated time before its birth or lost its first retail movement");
+        }
+        std::cout << "Scheduled births Hz=" << hz << " ok=1\n";
+    }
+}
+
 void ActorBirthClockRuntime()
 {
     auto& holder=*Effects::animations;
@@ -9190,6 +9281,7 @@ void ActorBirthClockRuntime()
             allPassed=false;std::cerr<<"Actor birth failed group="<<group<<" type="<<type<<" scene="<<scene<<" born="<<born<<" message="<<error.what()<<'\n';
         }
     }
+    ScheduledBirthRuntime();
     // Two scenes, two birth times, one plant group and three zombie groups.
     constexpr int expectedCases = 2 * 2 * (NUM_SEED_TYPES + 3 * NUM_ZOMBIE_TYPES);
     Require(allPassed && checked == expectedCases, "Actor birth clock cases failed or the catalog is incomplete");

@@ -426,7 +426,7 @@ public:
     void                    UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateBlover(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateCactus(std::int64_t ownerNowNs);
-    void                    StarFruitFire();
+    void                    StarFruitFire(std::int64_t birthNs);
     void                    UpdateTanglekelp(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    UpdateReanimColor(std::int64_t ownerNowNs, const PlantHighlight* highlight = nullptr);
     static constexpr SeedType UpgradeBase(SeedType upgrade)

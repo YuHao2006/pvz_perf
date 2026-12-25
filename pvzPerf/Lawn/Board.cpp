@@ -4096,9 +4096,9 @@ bool Board::HasValidCobCannonSpot()
 }
 
 //0x40D620
-Projectile* Board::AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType)
+Projectile* Board::AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs)
 {
-	const auto id = BoardState::projectiles.Alloc(theX, theY, thePlacement, theRow, theProjectileType);
+	const auto id = BoardState::projectiles.Alloc(theX, theY, thePlacement, theRow, theProjectileType, birthNs);
 	return id == BoardState::projectiles.InvalidID ? nullptr : &BoardState::projectiles[id];
 }
 

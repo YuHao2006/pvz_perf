@@ -74,10 +74,10 @@ public:
 
 
     Projectile();
-    Projectile(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type);
+    Projectile(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type, std::int64_t birthNs = -1);
     ~Projectile();
 
-    void                    ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType);
+    void                    ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs = -1);
     void                    RestoreLegacyPlacementOrder(int theOrder);
     int                     LegacyPlacementOrder() const { return mDrawPlacement.LegacyOrder(); }
     void                    SetDrawPlacement(BoardDrawPlacement thePlacement);
@@ -87,10 +87,10 @@ public:
     void                    DrawShadow(Graphics* g);
     bool                    FinishFlight();
     bool                    DoImpact(Zombie* theZombie);
-    bool                    UpdateMotion();
+    bool                    UpdateMotion(float ticks = static_cast<float>(Sexy::gUpdateTicks));
     bool                    CheckForCollision();
     [[nodiscard]] Zombie*                 FindCollisionTarget();
-    bool                    UpdateLobMotion();
+    bool                    UpdateLobMotion(float ticks = static_cast<float>(Sexy::gUpdateTicks));
     bool                    CheckForHighGround();
     bool                    CantHitHighGround();
     void                    DoSplashDamage(Zombie* theZombie);
@@ -142,7 +142,7 @@ public:
         const int aHeight = aRow.mH > 0 ? aRow.mH : mHeight - aRow.mH;
         return Rect(mX + aRow.mDX, mY + aRow.mDY, aWidth, aHeight);
     }
-    bool                    UpdateNormalMotion();
+    bool                    UpdateNormalMotion(float ticks = static_cast<float>(Sexy::gUpdateTicks));
     [[nodiscard]] Plant*                  FindCollisionTargetPlant();
     void                    ConvertToFireball(int theGridX);
     void                    ConvertToPea(int theGridX);

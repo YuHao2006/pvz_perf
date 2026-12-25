@@ -1068,6 +1068,20 @@ static inline void ApplyActiveBlend(auto& pose, const ReanimatorTrackInstance& t
     pose.mSkewY = blendAngle(pose.mSkewY, previous.mSkewY);
 }
 
+// Sample a delayed muzzle without advancing, rewinding or consuming animation events.
+void Reanimation::GetTransformAtNs(int track, std::int64_t sampleNs, ReanimatorTransform* transform)
+{
+    ReanimatorFrameTime frame;
+    GetFrameTimeAt(sampleNs, &frame);
+    GetTransformAtTime(track, transform, &frame);
+    if (transform->mFrame >= 0)
+    {
+        const auto& instance = Tracks()[track];
+        if (instance.mBlendEndTimeNs)
+            ApplyActiveBlend(*transform, instance, std::max<std::int64_t>(sampleNs, instance.mBlendEndTimeNs - instance.mBlendDurationNs));
+    }
+}
+
 //0x471F90
 // GOTY @Patoke: 0x476580
 void Reanimation::GetCurrentTransform(int theTrackIndex, ReanimatorTransform* theTransformCurrent, const ReanimatorFrameTime* theFrameTime)
@@ -1420,9 +1434,13 @@ void Reanimation::GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix)
 //0x472D90
 void Reanimation::GetFrameTime(ReanimatorFrameTime* theFrameTime)
 {
+    GetFrameTimeAt(mStartTimeNs + mFrameAgeNs, theFrameTime);
+}
+
+void Reanimation::GetFrameTimeAt(std::int64_t now, ReanimatorFrameTime* theFrameTime)
+{
 	auto* const definition = Definition();
 	TOD_ASSERT(mFrameStart + mFrameCount <= definition->mTracks.frameCount);
-    const auto now = (mStartTimeNs + mFrameAgeNs);
     const auto position = SampleFrameAt(now);
     int frame; double fraction;
     FrameCoordinates(*this, position, frame, fraction);

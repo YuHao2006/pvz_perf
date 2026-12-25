@@ -2422,53 +2422,90 @@ void Zombie::PrepareAnimationsAt(std::int64_t visualNowNs, std::int64_t animatio
         holder.PrepareTimeAt(mBoss->mBossFireBallReanimID, animationNowNs);
 }
 
+namespace
+{
+void FireZombiePea(Zombie& zombie, std::int64_t shotNs, bool gatling)
+{
+    Lawn::PlayFoley(FoleyType::FOLEY_THROW);
+    auto* body = Effects::ReanimationGet(zombie.mBodyReanimID);
+    // The zombie action pass sees the pose and world position before walking.
+    const auto poseNs = shotNs - Sexy::LegacyTickDurationNs;
+    ReanimatorTransform pose;
+    body->GetTransformAtNs(ReanimTracks::Zombie::anim_head1, poseNs, &pose);
+    float originX = zombie.mX + pose.mTransX - 9.0f;
+    if (zombie.mRootBindingGeneration && zombie.mRootBindingGeneration == body->mPlaybackGeneration)
+    {
+        const auto offset = poseNs - (body->mStartTimeNs + body->mFrameAgeNs);
+        originX += static_cast<float>(body->RootMotion(zombie.mRootScale, offset) - body->RootMotion(zombie.mRootScale));
+    }
+    const float originY = zombie.mY + pose.mTransY + 6.0f - (gatling ? 0.0f : zombie.mAltitude);
+#ifdef DO_FIX_BUGS
+    if (zombie.mMindControlled)
+    {
+        originX += 90.0f * zombie.mScaleZombie;
+        if (auto* shot = UI::board->AddProjectile(originX, originY, zombie.DrawPlacement(), zombie.mRow, PROJECTILE_PEA, shotNs))
+            shot->mDamageRangeFlags = 1;
+        return;
+    }
+#endif
+    if (auto* shot = UI::board->AddProjectile(originX, originY, zombie.DrawPlacement(), zombie.mRow, PROJECTILE_ZOMBIE_PEA, shotNs))
+        shot->mMotionType = MOTION_BACKWARDS;
+}
+
+void UpdateZombieShooter(Zombie& zombie, std::int64_t nowNs, bool gatling)
+{
+    if (!zombie.mHasHead)
+        return;
+
+    const auto previousNs = nowNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+    auto& timer = zombie.mPhaseCounter;
+    // A disabled/expired timer starts a fresh cycle when actions resume.
+    if (timer.mEndNs <= 0 || timer.mEndNs < previousNs)
+        timer.mEndNs = nowNs;
+    for (;;)
+    {
+        const auto dueNs = timer.mEndNs;
+        const auto prepareNs = dueNs - Sexy::TicksToNs(gatling ? 100 : 35);
+        if (Sexy::CrossedTimeNs(previousNs, nowNs, prepareNs))
+        {
+            if (auto* head = zombie.ZombotanyHead())
+            {
+                head->PlayReanim(ReanimActions::Plant::anim_shooting(head->mReanimationType),
+                    REANIM_PLAY_ONCE_AND_HOLD, 200ms, gatling ? 38.0f : 35.0f);
+                head->RebaseTime(prepareNs - Sexy::LegacyTickDurationNs);
+            }
+        }
+        if (gatling)
+        {
+            for (const int offset : {68, 51, 35, 18})
+            {
+                const auto shotNs = dueNs - Sexy::TicksToNs(offset);
+                if (Sexy::CrossedTimeNs(previousNs, nowNs, shotNs))
+                    FireZombiePea(zombie, shotNs, true);
+            }
+        }
+        if (dueNs > nowNs)
+            return;
+
+        if (auto* head = zombie.ZombotanyHead())
+        {
+            head->PlayReanim(ReanimActions::Plant::anim_head_idle(head->mReanimationType),
+                REANIM_PLAY_ONCE_AND_HOLD, 200ms, 15.0f);
+            head->RebaseTime(dueNs - Sexy::LegacyTickDurationNs);
+        }
+        if (!gatling)
+            FireZombiePea(zombie, dueNs, false);
+        timer.Arm(zombie.ImmobilizedUntil(dueNs), 150);
+        if (timer.mEndNs - Sexy::TicksToNs(gatling ? 100 : 35) > nowNs)
+            return;
+    }
+}
+}
+
 //0x5273D0
 void Zombie::UpdateZombiePeaHead(std::int64_t ownerNowNs)
 {
-    if (!mHasHead)
-        return;
-
-    if (mPhaseCounter.Crossed(ownerNowNs, 35))
-    {
-        if (auto* aHeadReanim = ZombotanyHead())
-            aHeadReanim->PlayReanim(ReanimActions::Plant::anim_shooting(aHeadReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 35.0f);
-    }
-    // Preparation and firing can both be due in the same owner interval.
-    if (mPhaseCounter.Due(ownerNowNs))
-    {
-        if (auto* aHeadReanim = ZombotanyHead())
-            aHeadReanim->PlayReanim(ReanimActions::Plant::anim_head_idle(aHeadReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 15.0f);
-        Lawn::PlayFoley(FoleyType::FOLEY_THROW);
-
-        Reanimation* aBodyReanim = Effects::ReanimationGet(mBodyReanimID);
-        int aTrackIndex = ReanimTracks::Zombie::anim_head1;
-        ReanimatorTransform aTransform;
-        aBodyReanim->GetCurrentTransform(aTrackIndex, &aTransform);
-
-        float aOriginX = (mX) + aTransform.mTransX - 9.0f;
-        float aOriginY = (mY) + aTransform.mTransY + 6.0f - mAltitude;
-#ifdef DO_FIX_BUGS
-        if (mMindControlled)  // 魅惑修复
-        {
-            aOriginX += 90.0f * mScaleZombie;
-            Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement(), mRow, ProjectileType::PROJECTILE_PEA);
-            if (aProjectile)
-                aProjectile->mDamageRangeFlags = 1;
-        }
-        else
-        {
-            Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement(), mRow, ProjectileType::PROJECTILE_ZOMBIE_PEA);
-            if (aProjectile)
-                aProjectile->mMotionType = ProjectileMotion::MOTION_BACKWARDS;
-        }
-#else
-        Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement(), mRow, ProjectileType::PROJECTILE_ZOMBIE_PEA);
-        if (aProjectile)
-            aProjectile->mMotionType = ProjectileMotion::MOTION_BACKWARDS;
-#endif
-
-        mPhaseCounter.Arm(ImmobilizedUntil(ownerNowNs), 150);
-    }
+    UpdateZombieShooter(*this, ownerNowNs, false);
 }
 
 void Zombie::BurnRow(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow)  // 此函数专用于在定义了 DO_FIX_BUGS 时修复火爆辣椒僵尸的 Bug
@@ -2551,55 +2588,7 @@ void Zombie::UpdateZombieJalapenoHead(std::int64_t ownerNowNs, std::int64_t visu
 //0x527750
 void Zombie::UpdateZombieGatlingHead(std::int64_t ownerNowNs)
 {
-    if (!mHasHead)
-        return;
-
-    if (mPhaseCounter.Crossed(ownerNowNs, 100))
-    {
-        if (auto* aHeadReanim = ZombotanyHead())
-            aHeadReanim->PlayReanim(ReanimActions::Plant::anim_shooting(aHeadReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 38.0f);
-    }
-    // Descending countdown order is chronological. Do not merge these into an
-    // OR expression: each crossed point emits its own projectile before expiry.
-    for (const int aFireCounter : {68, 51, 35, 18})
-    {
-        if (!mPhaseCounter.Crossed(ownerNowNs, aFireCounter))
-            continue;
-        Lawn::PlayFoley(FoleyType::FOLEY_THROW);
-
-        Reanimation* aBodyReanim = Effects::ReanimationGet(mBodyReanimID);
-        int aTrackIndex = ReanimTracks::Zombie::anim_head1;
-        ReanimatorTransform aTransform;
-        aBodyReanim->GetCurrentTransform(aTrackIndex, &aTransform);
-
-        float aOriginX = (mX) + aTransform.mTransX - 9.0f;
-        float aOriginY = (mY) + aTransform.mTransY + 6.0f;
-#ifdef DO_FIX_BUGS
-        if (mMindControlled)  // 魅惑修复
-        {
-            aOriginX += 90.0f * mScaleZombie;
-            Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement(), mRow, ProjectileType::PROJECTILE_PEA);
-            if (aProjectile)
-                aProjectile->mDamageRangeFlags = 1;
-        }
-        else
-        {
-            Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement(), mRow, ProjectileType::PROJECTILE_ZOMBIE_PEA);
-            if (aProjectile)
-                aProjectile->mMotionType = ProjectileMotion::MOTION_BACKWARDS;
-        }
-#else
-        Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement(), mRow, ProjectileType::PROJECTILE_ZOMBIE_PEA);
-        if (aProjectile)
-            aProjectile->mMotionType = ProjectileMotion::MOTION_BACKWARDS;
-#endif
-    }
-    if (mPhaseCounter.Due(ownerNowNs))
-    {
-        if (auto* aHeadReanim = ZombotanyHead())
-            aHeadReanim->PlayReanim(ReanimActions::Plant::anim_head_idle(aHeadReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 15.0f);
-        mPhaseCounter.Arm(ImmobilizedUntil(ownerNowNs), 150);
-    }
+    UpdateZombieShooter(*this, ownerNowNs, true);
 }
 
 //0x527AA0

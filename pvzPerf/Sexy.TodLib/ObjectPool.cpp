@@ -265,6 +265,8 @@ template std::uint16_t ObjectPool<GridItem, GRID_ITEM_POOL_CAPACITY>::Alloc(Boar
 template class ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY>;
 template std::uint16_t ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY>::Alloc(
     int&, int&, BoardDrawPlacement&, int&, ProjectileType&);
+template std::uint16_t ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY>::Alloc(
+    int&, int&, BoardDrawPlacement&, int&, ProjectileType&, std::int64_t&);
 template class ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY>;
 template std::uint16_t ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY>::Alloc(Board&, int&);
 template std::uint16_t ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY>::Alloc<>();

@@ -1107,7 +1107,7 @@ void Plant::LaunchStarFruit(std::int64_t ownerNowNs)
 }
 
 //0x45F720
-void Plant::StarFruitFire()
+void Plant::StarFruitFire(std::int64_t birthNs)
 {
     Lawn::PlayFoley(FoleyType::FOLEY_THROW);
 
@@ -1115,7 +1115,7 @@ void Plant::StarFruitFire()
     float aShootAngleY = sin(DEG_TO_RAD(30.0f)) * 3.33f;
     for (int i = 0; i < 5; i++)
     {
-        Projectile* aProjectile = UI::board->AddProjectile((mX) + 25, (mY) + 25, DrawPlacement().Shifted(-1), mRow, ProjectileType::PROJECTILE_STAR);
+        Projectile* aProjectile = UI::board->AddProjectile((mX) + 25, (mY) + 25, DrawPlacement().Shifted(-1), mRow, ProjectileType::PROJECTILE_STAR, birthNs);
         if (!aProjectile)
             break;
         aProjectile->mDamageRangeFlags = GetDamageRangeFlags(PlantWeapon::WEAPON_PRIMARY);
@@ -3868,15 +3868,17 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
     // is inactive; old invalid checkpoints are repaired in DevTools only.
     const auto beforeNs = intervalStartNs==INT64_MIN
         ? ownerNowNs-static_cast<std::int64_t>(Sexy::gUpdateIntervalNs) : intervalStartNs;
-    const auto crossed = [&](std::int64_t remainingUnits) {
-        const auto eventNs = mShootingEndTimeNs - remainingUnits * PlantLaunchClock::Tick;
-        return beforeNs < eventNs && eventNs <= ownerNowNs;
+    const auto shotTime = [&](int remainingUnits) {
+        return mShootingEndTimeNs - remainingUnits * PlantLaunchClock::Tick;
+    };
+    const auto crossed = [&](int remainingUnits) {
+        return Sexy::CrossedTimeNs(beforeNs, ownerNowNs, shotTime(remainingUnits));
     };
 
     if (mSeedType == SeedType::SEED_FUMESHROOM && crossed(15))
     {
         auto aPlacement = BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kRowEffect);
-        AddAttachedParticle(ownerNowNs, (mX) + 85, (mY) + 31, aPlacement, ParticleEffect::PARTICLE_FUMECLOUD);
+        AddAttachedParticle(shotTime(15), (mX) + 85, (mY) + 31, aPlacement, ParticleEffect::PARTICLE_FUMECLOUD);
     }
 
     if (mSeedType == SeedType::SEED_GLOOMSHROOM)
@@ -3884,7 +3886,7 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
         for (const auto offset : {136, 108, 80, 52}) if (crossed(offset))
         {
             auto aPlacement = BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kRowEffect);
-            AddAttachedParticle(ownerNowNs, (mX) + 40, (mY) + 40, aPlacement, ParticleEffect::PARTICLE_GLOOMCLOUD);
+            AddAttachedParticle(shotTime(offset), (mX) + 40, (mY) + 40, aPlacement, ParticleEffect::PARTICLE_GLOOMCLOUD);
         }
         for (const auto offset : {126, 98, 70, 42}) if (crossed(offset))
         {
@@ -3895,7 +3897,7 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
     {
         for (const auto offset : {68, 51, 35, 18}) if (crossed(offset))
         {
-            Fire(ownerNowNs, visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
+            Fire(shotTime(offset), visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
         }
     }
     else if (mSeedType == SeedType::SEED_CATTAIL)
@@ -3905,7 +3907,7 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
             Zombie* aZombie = FindTargetZombie(mRow, PlantWeapon::WEAPON_PRIMARY);
             if (aZombie)
             {
-                Fire(ownerNowNs, visualNowNs, animationNowNs, aZombie, mRow, PlantWeapon::WEAPON_PRIMARY);
+                Fire(shotTime(19), visualNowNs, animationNowNs, aZombie, mRow, PlantWeapon::WEAPON_PRIMARY);
             }
         }
     }
@@ -3924,15 +3926,15 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
 
             if (aHeadReanim1->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD)
             {
-                Fire(ownerNowNs, visualNowNs, animationNowNs, nullptr, rowBelow, PlantWeapon::WEAPON_PRIMARY);
+                Fire(shotTime(1), visualNowNs, animationNowNs, nullptr, rowBelow, PlantWeapon::WEAPON_PRIMARY);
             }
             if (aHeadReanim2->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD)
             {
-                Fire(ownerNowNs, visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
+                Fire(shotTime(1), visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
             }
             if (aHeadReanim3->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD)
             {
-                Fire(ownerNowNs, visualNowNs, animationNowNs, nullptr, rowAbove, PlantWeapon::WEAPON_PRIMARY);
+                Fire(shotTime(1), visualNowNs, animationNowNs, nullptr, rowAbove, PlantWeapon::WEAPON_PRIMARY);
             }
         }
         else if (mSeedType == SeedType::SEED_SPLITPEA)
@@ -3943,16 +3945,16 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
 
             if (aHeadFrontReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD)
             {
-                Fire(ownerNowNs, visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
+                Fire(shotTime(1), visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
             }
             if (aHeadBackReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD)
             {
-                Fire(ownerNowNs, visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_SECONDARY);
+                Fire(shotTime(1), visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_SECONDARY);
             }
         }
         else if (mState == PlantState::STATE_CACTUS_LOW)
         {
-            Fire(ownerNowNs, visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_SECONDARY);
+            Fire(shotTime(1), visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_SECONDARY);
         }
         else if (UsesLobbedAim(mSeedType))
         {
@@ -3967,11 +3969,11 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
             }
 
             Zombie* aZombie = FindTargetZombie(mRow, aPlantWeapon);
-            Fire(ownerNowNs, visualNowNs, animationNowNs, aZombie, mRow, aPlantWeapon);
+            Fire(shotTime(1), visualNowNs, animationNowNs, aZombie, mRow, aPlantWeapon);
         }
         else
         {
-            Fire(ownerNowNs, visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
+            Fire(shotTime(1), visualNowNs, animationNowNs, nullptr, mRow, PlantWeapon::WEAPON_PRIMARY);
         }
 
         // A variable step can cross both the shot threshold and expiry. Keep
@@ -4370,7 +4372,7 @@ void Plant::GetPeaHeadOffset(std::int64_t ownerNowNs, int& theOffsetX, int& theO
     }
 
     ReanimatorTransform aTransform;
-    aBodyReanim->GetCurrentTransform(aTrackIndex, &aTransform);
+    aBodyReanim->GetTransformAtNs(aTrackIndex, ownerNowNs, &aTransform);
     theOffsetX = aTransform.mTransX;
     theOffsetY = aTransform.mTransY;
 }
@@ -5076,7 +5078,7 @@ void Plant::Fire(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t
     }
     if (mSeedType == SeedType::SEED_STARFRUIT)
     {
-        StarFruitFire();
+        StarFruitFire(ownerNowNs);
         return;
     }
 
@@ -5295,7 +5297,7 @@ void Plant::Fire(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t
         Effects::AddTodParticle(aOriginX + 27, aOriginY + 13, aPlacement, ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE, ownerNowNs);
     }
 
-    Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement().Shifted(-1), theRow, aProjectileType);
+    Projectile* aProjectile = UI::board->AddProjectile(aOriginX, aOriginY, DrawPlacement().Shifted(-1), theRow, aProjectileType, ownerNowNs);
     if (!aProjectile)
         return;
     aProjectile->mDamageRangeFlags = GetDamageRangeFlags(thePlantWeapon);

@@ -497,10 +497,11 @@ public:
 	ZombieType						PickZombieType(int theZombiePoints, int theWaveIndex, ZombiePicker* theZombiePicker);
 	int								PickRowForNewZombie(ZombieType theZombieType);
 	/*inline*/ Zombie*				AddZombie(ZombieType theZombieType, int theFromWave);
-	void							SpawnZombieWave();
+	/*inline*/ Zombie*				AddZombie(ZombieType theZombieType, int theFromWave, std::int64_t spawnNs);
+	void							SpawnZombieWave(std::int64_t spawnNs);
 	void							RemoveAllZombies();
 	void							RemoveCutsceneZombies();
-	void							SpawnZombiesFromGraves();
+	void							SpawnZombiesFromGraves(std::int64_t spawnNs);
 	PlantingReason					CanPlantAt(int theGridX, int theGridY, SeedType theSeedType);	virtual void					MouseMove(int x, int y);
 	virtual void					MouseDrag(int x, int y);
     void TouchBegan(const Sexy::TouchEvent& event) override;
@@ -679,6 +680,7 @@ public:
 	int								CountUntriggerLawnMowers();
 
 	/*inline*/ Zombie*				AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave);
+	/*inline*/ Zombie*				AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave, std::int64_t spawnNs);
 	/*inline*/ bool					IsPoolSquare(int theGridX, int theGridY);
 	void							PickZombieWaves();
 	void							StopAllZombieSounds();
@@ -754,13 +756,13 @@ public:
 	Zombie*                         FindBossBungeeOwner(ZombieID theBungeeId);
 	bool							HasConveyorBeltSeedBank() const;
 	/*inline*/ bool					StageHasRoof();
-	void							SpawnZombiesFromPool();
-	void							SpawnZombiesFromSky();
+	void							SpawnZombiesFromPool(std::int64_t spawnNs);
+	void							SpawnZombiesFromSky(std::int64_t spawnNs);
 	void							PickUpTool(GameObjectType theObjectType);
 	void							TutorialArrowShow(int theX, int theY);
 	void							TutorialArrowRemove();
 	int								CountCoinsBeingCollected();
-	void							BungeeDropZombie(BungeeDropGrid* theBungeeDropGrid, ZombieType theZombieType);
+	void							BungeeDropZombie(BungeeDropGrid* theBungeeDropGrid, ZombieType theZombieType, std::int64_t spawnNs);
 	void							SetupBungeeDrop(BungeeDropGrid* theBungeeDropGrid);
 	/*inline*/ void					PutZombieInWave(ZombieType theZombieType, int theWaveNumber, ZombiePicker* theZombiePicker);
 	/*inline*/ void					PutInMissingZombies(int theWaveNumber, ZombiePicker* theZombiePicker);

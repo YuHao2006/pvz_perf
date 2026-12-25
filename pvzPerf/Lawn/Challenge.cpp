@@ -3098,21 +3098,27 @@ void Challenge::WhackAZombieSpawning()
 	{
 		mBoard->NextWaveComing();
 	}
-	if (now >= mBoard->mNextZombieWaveTimeNs)
-	{
-		mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 20'000'000'000LL;
-		mBoard->mZombieWaveCountdownDurationNs = mBoard->mNextZombieWaveTimeNs - static_cast<long long>(mBoard->mLevelTimeNs);
-		mBoard->mCurrentWave++;
-		mChallengeStateCounter.Arm(mStateTimeNs, mBoard->mCurrentWave == mBoard->mNumWaves ? 300 : 1);
-	}
-	else if (mBoard->mNextZombieWaveTimeNs - now < 3'000'000'000LL)
-	{
+	const bool newWave = now >= mBoard->mNextZombieWaveTimeNs;
+	if (!newWave && mBoard->mNextZombieWaveTimeNs - now < 3'000'000'000LL)
 		return;
-	}
 
 	mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
-	if (mChallengeStateCounter.Crossed(mStateTimeNs))
+	if (newWave)
 	{
+		const auto waveNs = mBoard->mNextZombieWaveTimeNs >= previous ? mBoard->mNextZombieWaveTimeNs : now;
+		mBoard->mZombieWaveCountdownDurationNs = 20'000'000'000LL;
+		mBoard->mNextZombieWaveTimeNs = waveNs + mBoard->mZombieWaveCountdownDurationNs;
+		mBoard->mCurrentWave++;
+		// Retail consumes the first of 1/300 ticks on the wave boundary itself.
+		const auto waveStateNs = mStateTimeNs - (now - waveNs);
+		mChallengeStateCounter.mEndNs = waveStateNs;
+		if (mBoard->mCurrentWave == mBoard->mNumWaves)
+			mChallengeStateCounter.Arm(waveStateNs, 299);
+	}
+	if ((newWave && mBoard->mCurrentWave < mBoard->mNumWaves) || mChallengeStateCounter.Crossed(mStateTimeNs))
+	{
+		const auto dueNs = mChallengeStateCounter.mEndNs;
+		const auto spawnNs = now - (mStateTimeNs - dueNs);
 		// 根据当前波数计算当前处于的阶段
 		int aPhase = ClampInt((mBoard->mCurrentWave - 1) * 6 / 12, 0, 5);
 		// 在不同阶段下出现路障、铁桶僵尸及出现二、三只僵尸的权重
@@ -3192,19 +3198,19 @@ void Challenge::WhackAZombieSpawning()
 				aMaxSpeed = 2;
 			}
 
-			Zombie* aZombie = mBoard->AddZombie(aZombieType, mBoard->mCurrentWave);
+			Zombie* aZombie = mBoard->AddZombie(aZombieType, mBoard->mCurrentWave, spawnNs);
 			if (aZombie == nullptr)
 				break;
 
-			aZombie->RiseFromGrave(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs), aGraveStone->mGridX, aGraveStone->mGridY);
-			aZombie->mPhaseCounter.Arm(aZombie->ImmobilizedUntil(mBoard->mLevelTimeNs), 50);
+			aZombie->RiseFromGrave(spawnNs, Effects::animations->mVisualTimeNs, spawnNs, aGraveStone->mGridX, aGraveStone->mGridY);
+			aZombie->mPhaseCounter.Arm(aZombie->ImmobilizedUntil(spawnNs), 50);
 			aZombie->mVelX = RandRangeFloat(0.5f, aMaxSpeed);
-			aZombie->UpdateAnimSpeed(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			aZombie->UpdateAnimSpeed(spawnNs);
 		}
 
 		int aStateCounterMin = TodAnimateCurve(1, 12, mBoard->mCurrentWave, 100, 30, Curves::Linear);
 		int aStateCounterMax = TodAnimateCurve(1, 12, mBoard->mCurrentWave, 200, 60, Curves::Linear);
-		mChallengeStateCounter.Arm(mStateTimeNs, RandRangeInt(aStateCounterMin, aStateCounterMax));
+		mChallengeStateCounter.Arm(dueNs, RandRangeInt(aStateCounterMin, aStateCounterMax));
 		if (aIsFinalWave)
 		{
 			mBoard->mNextZombieWaveTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 0LL;
@@ -3278,7 +3284,7 @@ void Challenge::GraveDangerSpawnRandomGrave()
 }
 
 //0x426850
-void Challenge::SpawnZombieWave()
+void Challenge::SpawnZombieWave(std::int64_t spawnNs)
 {
 	if (Lawn::IsContinuousChallenge() && mBoard->mCurrentWave == mBoard->mNumWaves)
 	{
@@ -3302,7 +3308,7 @@ void Challenge::SpawnZombieWave()
 	{
 		if (aIsFlagWave)
 		{
-			mBoard->SpawnZombiesFromGraves();
+			mBoard->SpawnZombiesFromGraves(spawnNs);
 		}
 		else if (mBoard->mCurrentWave > 5)
 		{

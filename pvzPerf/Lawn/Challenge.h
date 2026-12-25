@@ -136,7 +136,7 @@ public:
     void                    DrawStormNight(Graphics* g);
     void                    UpdateStormyNight();
     void                    InitLevel();
-    void                    SpawnZombieWave();
+    void                    SpawnZombieWave(std::int64_t spawnNs);
     void                    GraveDangerSpawnRandomGrave();
     void                    GraveDangerSpawnGraveAt(int theGridX, int theGridY);
     void                    SpawnLevelAward(int theGridX, int theGridY);

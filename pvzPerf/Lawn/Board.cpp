@@ -4387,6 +4387,11 @@ bool Board::CanAddBobSled()
 // GOTY @Patoke: 0x410700
 Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave)
 {
+	return AddZombieInRow(theZombieType, theRow, theFromWave, mLevelTimeNs);
+}
+
+Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave, std::int64_t spawnNs)
+{
 	if (ZombieFlagsOf(theZombieType) & ZombieFlags::Boss)
 	{
 		if (ZombieIndex::bossCount >= std::size(ZombieIndex::bosses))
@@ -4409,7 +4414,7 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 
 	bool aVariant = !Rand(5);
 	const auto visualNowNs = Effects::animations->mVisualTimeNs;
-	const auto ownerNowNs = preview ? visualNowNs : static_cast<std::int64_t>(mLevelTimeNs);
+	const auto ownerNowNs = preview ? visualNowNs : spawnNs;
 	const auto animationNowNs = ownerNowNs;
 	const auto id = BoardState::zombies.DataArrayAlloc();
 	Zombie* aZombie = BoardState::zombies.DataArrayTryToGet(id);
@@ -4452,7 +4457,12 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 
 Zombie* Board::AddZombie(ZombieType theZombieType, int theFromWave)
 {
-	return AddZombieInRow(theZombieType, PickRowForNewZombie(theZombieType), theFromWave);
+	return AddZombie(theZombieType, theFromWave, mLevelTimeNs);
+}
+
+Zombie* Board::AddZombie(ZombieType theZombieType, int theFromWave, std::int64_t spawnNs)
+{
+	return AddZombieInRow(theZombieType, PickRowForNewZombie(theZombieType), theFromWave, spawnNs);
 }
 
 //0x40DEA0
@@ -6824,7 +6834,7 @@ void Board::PickSpecialGraveStone()
 }
 
 //0x4128F0
-void Board::SpawnZombiesFromPool()
+void Board::SpawnZombiesFromPool(std::int64_t spawnNs)
 {
 	if (mIceTrapCounter.Pending(mFieldTimeNs))
 		return;
@@ -6850,13 +6860,13 @@ void Board::SpawnZombiesFromPool()
 		aGrid->mWeight = 0;
 
 		ZombieType aZombieType = PickGraveRisingZombieType();
-		Zombie* aZombie = AddZombieInRow(aZombieType, aGrid->mY, mCurrentWave);
+		Zombie* aZombie = AddZombieInRow(aZombieType, aGrid->mY, mCurrentWave, spawnNs);
 		if (aZombie == nullptr)
 		{
 			return;
 		}
 
-		aZombie->RiseFromGrave(static_cast<std::int64_t>(mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mLevelTimeNs), aGrid->mX, aGrid->mY);
+		aZombie->RiseFromGrave(spawnNs, Effects::animations->mVisualTimeNs, spawnNs, aGrid->mX, aGrid->mY);
 	}
 }
 
@@ -6879,7 +6889,7 @@ void Board::SetupBungeeDrop(BungeeDropGrid* theBungeeDropGrid)
 }
 
 //0x412B60
-void Board::BungeeDropZombie(BungeeDropGrid* theBungeeDropGrid, ZombieType theZombieType)
+void Board::BungeeDropZombie(BungeeDropGrid* theBungeeDropGrid, ZombieType theZombieType, std::int64_t spawnNs)
 {
 	const unsigned passengers = theZombieType == ZOMBIE_BOBSLED ? MAX_ZOMBIE_FOLLOWERS : 1;
 	if (BoardState::zombies.Size() + 1 + passengers > BoardState::zombies.MaxSize())
@@ -6888,21 +6898,21 @@ void Board::BungeeDropZombie(BungeeDropGrid* theBungeeDropGrid, ZombieType theZo
 	TodWeightedGridArray* aGrid = TodPickFromWeightedGridArray(theBungeeDropGrid->mGridArray, theBungeeDropGrid->mGridArrayCount);
 	aGrid->mWeight = 1;
 
-	Zombie* aBungeeZombie = AddZombie(ZombieType::ZOMBIE_BUNGEE, mCurrentWave);
+	Zombie* aBungeeZombie = AddZombie(ZombieType::ZOMBIE_BUNGEE, mCurrentWave, spawnNs);
 	if (!aBungeeZombie)
 		return;
-	Zombie* aZombie = AddZombie(theZombieType, mCurrentWave);
+	Zombie* aZombie = AddZombie(theZombieType, mCurrentWave, spawnNs);
 	if (!aZombie)
 	{
 		aBungeeZombie->DieNoLoot(mLevelTimeNs, Effects::animations->mVisualTimeNs, mLevelTimeNs);
 		return;
 	}
 
-	aBungeeZombie->BungeeDropZombie(static_cast<std::int64_t>(mLevelTimeNs), aZombie, aGrid->mX, aGrid->mY);
+	aBungeeZombie->BungeeDropZombie(spawnNs, aZombie, aGrid->mX, aGrid->mY);
 }
 
 //0x412C30
-void Board::SpawnZombiesFromSky()
+void Board::SpawnZombiesFromSky(std::int64_t spawnNs)
 {
 	if (mIceTrapCounter.Pending(mFieldTimeNs))
 		return;
@@ -6913,23 +6923,23 @@ void Board::SpawnZombiesFromSky()
 	for (int i = 0; i < aCount; i++)
 	{
 		ZombieType aZombieType = PickGraveRisingZombieType();
-		BungeeDropZombie(&aBungeeDropGrid, aZombieType);
+		BungeeDropZombie(&aBungeeDropGrid, aZombieType, spawnNs);
 	}
 }
 
 //0x412CE0
-void Board::SpawnZombiesFromGraves()
+void Board::SpawnZombiesFromGraves(std::int64_t spawnNs)
 {
 	if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_WAR_AND_PEAS || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_WAR_AND_PEAS_2)
 		return;
 
 	if (StageHasRoof())
 	{
-		SpawnZombiesFromSky();
+		SpawnZombiesFromSky(spawnNs);
 	}
 	else if (StageHasPool())
 	{
-		SpawnZombiesFromPool();
+		SpawnZombiesFromPool(spawnNs);
 		return;
 	}
 
@@ -6939,7 +6949,7 @@ void Board::SpawnZombiesFromGraves()
 		if (!BoardState::gridItems.IsAllocated(gridSlot))
 			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
-		if (aGridItem->mGridItemType != GridItemType::GRIDITEM_GRAVESTONE || static_cast<std::int64_t>(mLevelTimeNs) - aGridItem->mStateStartTimeNs < 1'000'000'000)
+		if (aGridItem->mGridItemType != GridItemType::GRIDITEM_GRAVESTONE || spawnNs - aGridItem->mStateStartTimeNs < 1'000'000'000)
 		{
 			continue;
 		}
@@ -6949,13 +6959,13 @@ void Board::SpawnZombiesFromGraves()
 		}
 
 		ZombieType aZombieType = PickGraveRisingZombieType();
-		Zombie* aZombie = AddZombie(aZombieType, mCurrentWave);
+		Zombie* aZombie = AddZombie(aZombieType, mCurrentWave, spawnNs);
 		if (aZombie == nullptr)
 		{
 			return;
 		}
 
-		aZombie->RiseFromGrave(static_cast<std::int64_t>(mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mLevelTimeNs), aGridItem->mGridX, aGridItem->mGridY);
+		aZombie->RiseFromGrave(spawnNs, Effects::animations->mVisualTimeNs, spawnNs, aGridItem->mGridX, aGridItem->mGridY);
 	}
 }
 
@@ -6980,13 +6990,13 @@ int Board::TotalZombiesHealthInWave(int theWaveIndex)
 }
 
 //0x412EE0
-void Board::SpawnZombieWave()
+void Board::SpawnZombieWave(std::int64_t spawnNs)
 {
 	// Whack-a-Zombie owns its countdown, wave index, and grave-bound spawns.
 	// Reaching the ordinary wave builder here means the dispatch contract was violated.
 	TOD_ASSERT(!Lawn::IsWhackAZombieLevel());
 
-	mChallenge->SpawnZombieWave();
+	mChallenge->SpawnZombieWave(spawnNs);
 	if (Lawn::IsBungeeBlitzLevel())
 	{
 		BungeeDropGrid aBungeeDropGrid;
@@ -6999,11 +7009,11 @@ void Board::SpawnZombieWave()
 
 			if (aZombieType == ZombieType::ZOMBIE_BUNGEE || aZombieType == ZombieType::ZOMBIE_ZAMBONI)
 			{
-				AddZombie(aZombieType, mCurrentWave);
+				AddZombie(aZombieType, mCurrentWave, spawnNs);
 			}
 			else
 			{
-				BungeeDropZombie(&aBungeeDropGrid, aZombieType);
+				BungeeDropZombie(&aBungeeDropGrid, aZombieType, spawnNs);
 			}
 		}
 	}
@@ -7020,24 +7030,26 @@ void Board::SpawnZombieWave()
 			{
 				for (int i = 0; i < MAX_ZOMBIE_FOLLOWERS; i++)
 				{
-					AddZombie(ZombieType::ZOMBIE_NORMAL, mCurrentWave);  // 生成 4 只普通僵尸以代替雪橇僵尸小队
+					AddZombie(ZombieType::ZOMBIE_NORMAL, mCurrentWave, spawnNs);  // 生成 4 只普通僵尸以代替雪橇僵尸小队
 				}
 			}
 			else
 			{
-				AddZombie(aZombieType, mCurrentWave);
+				AddZombie(aZombieType, mCurrentWave, spawnNs);
 			}
 		}
 	}
 
+	const auto lateNs = static_cast<std::int64_t>(mLevelTimeNs) - spawnNs;
+	const auto fieldSpawnNs = mFieldTimeNs - std::min(mFieldTimeNs, lateNs);
 	if (mCurrentWave == mNumWaves - 1 && !Lawn::IsContinuousChallenge())
 	{
 		// GOTY 1.2.0.1073 Board::SpawnZombieWave @ 0x00415870.
-		mRiseFromGraveCounter.Arm(mFieldTimeNs, 200);
+		mRiseFromGraveCounter.Arm(fieldSpawnNs, 200);
 	}
 	if (IsFlagWave(mCurrentWave))
 	{
-		mFlagRaiseCounter.Arm(mFieldTimeNs, FLAG_RAISE_TIME);
+		mFlagRaiseCounter.Arm(fieldSpawnNs, FLAG_RAISE_TIME);
 	}
 	mCurrentWave++;
 	mTotalSpawnedWaves++;
@@ -7438,6 +7450,14 @@ bool Board::HasLevelAwardDropped()
 	return mLevelAwardSpawned || mNextSurvivalStageCounter.Pending(mEndSequenceTimeNs) || mBoardFadeOutCounter.mEndNs >= 0;
 }
 
+// Only compensate deadlines crossed in this step. A disabled scheduler can
+// resume with a stale deadline from before the pause.
+static std::int64_t ScheduledTimeNs(std::int64_t nowNs, std::int64_t deadlineNs)
+{
+	return deadlineNs >= 0 && deadlineNs >= nowNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)
+		? deadlineNs : nowNs;
+}
+
 //0x413A70
 void Board::UpdateSunSpawning()
 {
@@ -7468,7 +7488,7 @@ void Board::UpdateSunSpawning()
 		return;
 
 	mNumSunsFallen++;
-	mSunCountDown.Arm(mFieldTimeNs, std::min(SUN_COUNTDOWN_MAX, SUN_COUNTDOWN + mNumSunsFallen * 10) + Rand(SUN_COUNTDOWN_RANGE));
+	mSunCountDown.Arm(ScheduledTimeNs(mFieldTimeNs, mSunCountDown.mEndNs), std::min(SUN_COUNTDOWN_MAX, SUN_COUNTDOWN + mNumSunsFallen * 10) + Rand(SUN_COUNTDOWN_RANGE));
 	PickupType aSunType = Lawn::gameMode == GameMode::GAMEMODE_LIMBO_SUNNY_DAY ? PickupType::PICKUP_LARGESUN : PickupType::PICKUP_SUN;
 	AddPickup(RandRangeInt(100, 649), 60, aSunType, PickupMotion::PICKUP_MOTION_FROM_SKY);
 }
@@ -7530,8 +7550,9 @@ std::optional<int> Board::UpdateZombieSpawning()
 
 	if (mRiseFromGraveCounter.mEndNs > 0 && mRiseFromGraveCounter.Due(mFieldTimeNs))
 	{
+		const auto lateNs = mFieldTimeNs - ScheduledTimeNs(mFieldTimeNs, mRiseFromGraveCounter.mEndNs);
 		mRiseFromGraveCounter.mEndNs = 0;
-		SpawnZombiesFromGraves();
+		SpawnZombiesFromGraves(static_cast<std::int64_t>(mLevelTimeNs) - lateNs);
 	}
 
 	bool aHugeWaveReady = false;
@@ -7609,7 +7630,9 @@ std::optional<int> Board::UpdateZombieWaveScheduler(bool theHugeWaveReady)
 		return std::nullopt;
 	}
 
-	if (remaining > 2'000'000'000LL && mZombieWaveCountdownDurationNs - remaining > 4'000'000'000LL)
+	// 1073 checks elapsed ticks > 400 after decrementing the countdown.
+	constexpr auto firstHealthCheckNs = 401LL * 10'000'000;
+	if (remaining > 2'000'000'000LL && mZombieWaveCountdownDurationNs - remaining >= firstHealthCheckNs)
 	{
 		const int health = TotalZombiesHealthInWave(mCurrentWave - 1);
 		if (health <= mZombieHealthToNextWave)
@@ -7617,47 +7640,48 @@ std::optional<int> Board::UpdateZombieWaveScheduler(bool theHugeWaveReady)
 		// Even a shortened deadline is still well before the 50 ms warning.
 		return health;
 	}
-	if (!theHugeWaveReady && now >= mNextZombieWaveTimeNs - 50'000'000LL &&
-		now - static_cast<long long>(Sexy::gUpdateIntervalNs) < mNextZombieWaveTimeNs - 50'000'000LL)
+	const auto warningNs = mNextZombieWaveTimeNs - 50'000'000LL;
+	if (!theHugeWaveReady && now >= warningNs && now - static_cast<long long>(Sexy::gUpdateIntervalNs) < warningNs)
 	{
 		if (IsFlagWave(mCurrentWave))
 		{
 			ClearAdviceImmediately();
 			DisplayAdviceAgain(gStr.ADVICE_HUGE_WAVE, MessageStyle::MESSAGE_STYLE_HUGE_WAVE, AdviceType::ADVICE_HUGE_WAVE);
 			mHugeWaveCueLimitNs = 7'500'000'000LL;
-			mNextZombieWaveTimeNs = now + 7'500'000'000LL;
+			mNextZombieWaveTimeNs = warningNs + mHugeWaveCueLimitNs;
 			return std::nullopt;
 		}
 		NextWaveComing();
 	}
 	if (now >= mNextZombieWaveTimeNs)
 	{
-		SpawnZombieWave();
+		const auto spawnNs = ScheduledTimeNs(now, mNextZombieWaveTimeNs);
+		SpawnZombieWave(spawnNs);
 		mZombieHealthWaveStart = TotalZombiesHealthInWave(mCurrentWave - 1);
 
 		if (mCurrentWave == mNumWaves && Lawn::IsSurvivalMode())
 		{
 			mZombieHealthToNextWave = 0;
-			mNextZombieWaveTimeNs = now + (ZOMBIE_COUNTDOWN_BEFORE_REPICK + 1LL) * 10'000'000LL;
+			mNextZombieWaveTimeNs = spawnNs + (ZOMBIE_COUNTDOWN_BEFORE_REPICK + 1LL) * 10'000'000LL;
 		}
 		else if (IsFlagWave(mCurrentWave) && !(Lawn::IsWallnutBowlingLevel() || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND))
 		{
 			mZombieHealthToNextWave = 0;
-			mNextZombieWaveTimeNs = static_cast<long long>(mLevelTimeNs) + (ZOMBIE_COUNTDOWN_BEFORE_FLAG) * 10'000'000LL;
+			mNextZombieWaveTimeNs = spawnNs + (ZOMBIE_COUNTDOWN_BEFORE_FLAG) * 10'000'000LL;
 		}
 		else
 		{
 			mZombieHealthToNextWave = RandRangeFloat(0.5f, 0.65f) * mZombieHealthWaveStart;
 			if (Lawn::IsLittleTroubleLevel() || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_COLUMN || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND)
 			{
-				mNextZombieWaveTimeNs = static_cast<long long>(mLevelTimeNs) + 7'500'000'000LL;
+				mNextZombieWaveTimeNs = spawnNs + 7'500'000'000LL;
 			}
 			else
 			{
-				mNextZombieWaveTimeNs = now + (ZOMBIE_COUNTDOWN + Rand(ZOMBIE_COUNTDOWN_RANGE)) * 10'000'000LL;
+				mNextZombieWaveTimeNs = spawnNs + (ZOMBIE_COUNTDOWN + Rand(ZOMBIE_COUNTDOWN_RANGE)) * 10'000'000LL;
 			}
 		}
-		mZombieWaveCountdownDurationNs = mNextZombieWaveTimeNs - static_cast<long long>(mLevelTimeNs);
+		mZombieWaveCountdownDurationNs = mNextZombieWaveTimeNs - spawnNs;
 		return mZombieHealthWaveStart;
 	}
 	return std::nullopt;
@@ -11610,7 +11634,7 @@ void Board::KeyChar(SexyChar theChar)
 				int aWavesRemaining = std::min(mNumWaves - mCurrentWave, 20);
 				while (aWavesRemaining)
 				{
-					SpawnZombieWave();
+					SpawnZombieWave(mLevelTimeNs);
 					aWavesRemaining--;
 				}
 			}
@@ -11807,7 +11831,7 @@ void Board::KeyChar(SexyChar theChar)
 	}
 	if (theChar == ('r'))
 	{
-		SpawnZombiesFromGraves();
+		SpawnZombiesFromGraves(mLevelTimeNs);
 		return;
 	}
 	if (theChar == ('0'))

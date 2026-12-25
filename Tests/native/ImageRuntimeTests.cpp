@@ -6255,6 +6255,7 @@ void MinigameRulesRuntime()
             challenge.Update(0);
             Require(board.mSeedBank->mY==-1,"Paused challenge dispatched its seed-bank slide");
             board.mPaused=false;board.mSeedBank->mY=0;
+            const auto firstWhackDue = board.mNextZombieWaveTimeNs;
             advance(2'500'000'000);
             Zombie* zombie=nullptr;
             for (unsigned slot = 0; slot < BoardState::zombies.AllocationEnd(); ++slot)
@@ -6266,6 +6267,8 @@ void MinigameRulesRuntime()
                 break;
             }
             Require(zombie,"Whack mode did not spawn its first zombie");
+            Require(zombie->mBirthTimeNs==firstWhackDue && board.mNextZombieWaveTimeNs==firstWhackDue+20'000'000'000LL,
+                "Whack first spawn or following wave drifted with the polling step");
             const auto id=board.ZombieGetID(zombie);
             const auto rect=zombie->GetZombieRect();
             HitResult hit;hit.mObjectType=OBJECT_TYPE_NONE;hit.mObject=nullptr;
@@ -7208,7 +7211,9 @@ void SurvivalRulesRuntime()
             retained->mNextLaunchTimeNs=100'000'000'000LL;
             board.mSunMoney=375;
             auto* retainedBody=Effects::ReanimationGet(retained->mBodyReanimID);
-            board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (1) * 10'000'000LL;advance(100'000'000);
+            const auto firstDue = static_cast<std::int64_t>(board.mLevelTimeNs) + 200'000'000;
+            board.mNextZombieWaveTimeNs = firstDue;
+            advance(240'000'000);
             Require(board.mCurrentWave==1&&BoardState::zombies.Size()>0,"Survival did not spawn its first scheduled wave");
             Zombie* enemy=nullptr;
             for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
@@ -7217,6 +7222,7 @@ void SurvivalRulesRuntime()
                     continue;
                 enemy = &BoardState::zombies[poolSlot];
                 if (enemy->IsDead()) continue;
+                Require(enemy->mBirthTimeNs == firstDue, "Scheduled zombie inherited the polling step's lateness");
                 Require(enemy->mRow>=0&&enemy->mRow<(board.StageHasPool()?6:5),"Survival spawned a zombie outside its rows");
             }
             removeEnemies();
@@ -7232,7 +7238,8 @@ void SurvivalRulesRuntime()
                     board.mNextZombieWaveTimeNs = static_cast<long long>(board.mLevelTimeNs) + (6) * 10'000'000LL;
                     board.mZombieWaveCountdownDurationNs=45'000'000'000LL;
                     board.mZombieHealthToNextWave=-1;
-                    unsigned long long elapsed=0,warningStart=0;
+                    const auto waveDue = board.mNextZombieWaveTimeNs - 50'000'000LL + 7'500'000'000LL;
+                    unsigned long long elapsed=0;
                     bool warned=false;
                     while(board.mCurrentWave==wave&&elapsed<8'000'000'000ULL) {
                         const auto step=hz?1'000'000'000ULL/hz:
@@ -7240,19 +7247,20 @@ void SurvivalRulesRuntime()
                         Sexy::ApplySimulationStep(step);
                         board.mLevelTimeNs+=step;board.UpdateZombieSpawning();elapsed+=step;
                         if(!warned&&board.mHugeWaveCueLimitNs>0) {
-                            warned=true;warningStart=elapsed;
+                            warned=true;
+                            Require(board.mNextZombieWaveTimeNs==waveDue, "Huge-wave warning drifted with the polling step");
                         }
-                        if(warned&&elapsed-warningStart<7'500'000'000ULL)
+                        if(warned&&static_cast<long long>(board.mLevelTimeNs)<waveDue)
                             Require(board.mCurrentWave==wave,
                                 "Huge-wave voice cue advanced the held wave countdown");
                     }
                     Require(warned&&board.mCurrentWave==wave+1&&
-                        elapsed-warningStart>=7'500'000'000ULL,
+                        static_cast<long long>(board.mLevelTimeNs)>=waveDue,
                         "Huge wave did not spawn after its full warning");
                     Require(board.mHugeWaveCueLimitNs==0&&board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs),
                         "Huge-wave warning remained active after spawning");
                     if(wave==19) {
-                        Require(board.mNextZombieWaveTimeNs-static_cast<long long>(board.mLevelTimeNs)==55'000'000'000LL,
+                        Require(board.mNextZombieWaveTimeNs-waveDue==55'000'000'000LL,
                             "Final wave did not retain its original repick timeout");
                         for(unsigned long long held=0;held<10'000'000'000ULL;) {
                             const auto step=std::min<unsigned long long>(hz?1'000'000'000ULL/hz:
@@ -7260,7 +7268,7 @@ void SurvivalRulesRuntime()
                             Sexy::ApplySimulationStep(step);board.mLevelTimeNs+=step;board.UpdateZombieSpawning();held+=step;
                         }
                         Require(board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs)&&
-                            board.mNextZombieWaveTimeNs-static_cast<long long>(board.mLevelTimeNs)==45'000'000'000LL,
+                            board.mNextZombieWaveTimeNs-waveDue==55'000'000'000LL,
                             "Final wave entered repick while its timeout and zombies remained");
                     }
                     // Do not invoke death callbacks while staging the next case.
@@ -7279,10 +7287,14 @@ void SurvivalRulesRuntime()
                 board.UpdateZombieSpawning();
                 Require(board.mNextZombieWaveTimeNs==26'000'000'000LL,
                     "Wave health acceleration ignored its strict four-second guard");
+                board.mLevelTimeNs=5'009'999'999ULL;
+                board.UpdateZombieSpawning();
+                Require(board.mNextZombieWaveTimeNs==26'000'000'000LL,
+                    "Wave health acceleration ran before retail tick 401");
                 board.mLevelTimeNs+=1;
                 board.UpdateZombieSpawning();
                 const auto shortened=board.mNextZombieWaveTimeNs;
-                Require(shortened==7'000'000'001LL&&board.mZombieWaveCountdownDurationNs==25'000'000'000LL,
+                Require(shortened==7'010'000'000LL&&board.mZombieWaveCountdownDurationNs==25'000'000'000LL,
                     "Wave health acceleration did not schedule exactly two seconds after first eligibility");
                 board.UpdateZombieSpawning();
                 Require(board.mNextZombieWaveTimeNs==shortened,
@@ -7291,7 +7303,9 @@ void SurvivalRulesRuntime()
                 Require(board.mNextZombieWaveTimeNs==shortened&&board.mCurrentWave==1,
                     "Wave health acceleration slid its deadline forward each update");
                 board.mLevelTimeNs=shortened+12'345'678ULL;board.UpdateZombieSpawning();
-                const auto nextInterval=board.mNextZombieWaveTimeNs-static_cast<long long>(board.mLevelTimeNs);
+                const auto nextInterval=board.mNextZombieWaveTimeNs-shortened;
+                Require(nextInterval==board.mZombieWaveCountdownDurationNs && nextInterval%10'000'000==0,
+                    "Late spawn shifted the next wave's deadline");
                 Require(board.mCurrentWave==2&&nextInterval>=25'000'000'000LL&&nextInterval<31'000'000'000LL,
                     "Due small wave failed to spawn or schedule its original random interval");
                 board.mCurrentWave=0;removeEnemies();
@@ -7397,7 +7411,7 @@ void SurvivalRulesRuntime()
                 Require(!board.IsFinalSurvivalStage(),"Survival ended before its fifth stage");
                 challenge.mSurvivalStage=4;board.InitZombieWaves();
                 Require(board.IsFinalSurvivalStage()&&!board.IsSurvivalStageWithRepick(),"Survival did not end at five/ten flags");
-                board.mCurrentWave=board.mNumWaves-1;board.SpawnZombieWave();removeEnemies();
+                board.mCurrentWave=board.mNumWaves-1;board.SpawnZombieWave(board.mLevelTimeNs);removeEnemies();
                 Require(board.HasLevelAwardDropped()&&board.mNextSurvivalStageCounter.Due(board.mEndSequenceTimeNs)&&Lawn::boardResult==BOARDRESULT_WON,
                     "Final survival stage attempted another chooser instead of an award");
             }
@@ -7868,7 +7882,7 @@ void HiddenRulesRuntime(DecodeOnlySoundManager& sounds)
                     "Big Time did not apply its larger visual size");
             }
             else if(mode==GAMEMODE_LIMBO_BUNGEE_BLITZ) {
-                board.mCurrentWave=9;board.SpawnZombieWave();int count=0;Zombie* enemy=nullptr;
+                board.mCurrentWave=9;board.SpawnZombieWave(board.mLevelTimeNs);int count=0;Zombie* enemy=nullptr;
                 for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
                 {
                     if (!BoardState::zombies.IsAllocated(poolSlot))
@@ -7887,7 +7901,7 @@ void HiddenRulesRuntime(DecodeOnlySoundManager& sounds)
                 challenge.GraveDangerSpawnGraveAt(4,0);
                 Require(nut->IsDead()&&shell->IsDead()&&board.GetGridItemAt(GRIDITEM_GRAVESTONE,4,0)&&board.GetGraveStonesCount()==graves+1,
                     "Grave Danger did not replace every plant layer in the chosen cell");
-                board.ProcessDeleteQueue();board.mCurrentWave=6;challenge.SpawnZombieWave();
+                board.ProcessDeleteQueue();board.mCurrentWave=6;challenge.SpawnZombieWave(board.mLevelTimeNs);
                 Require(board.GetGraveStonesCount()==graves+2,"Grave Danger did not add a grave after its sixth wave");
             }
             else if(mode==GAMEMODE_LIMBO_HIGH_GRAVITY) {
@@ -9748,10 +9762,10 @@ void GraveSpawnRulesRuntime()
                 Require(board.GetGraveStonesCount()==requested,"Grave fixture could not establish its intended limit boundary");
             }
             const int initial=board.GetGraveStonesCount();
-            board.mCurrentWave=0;board.SpawnZombieWave();
+            board.mCurrentWave=0;board.SpawnZombieWave(board.mLevelTimeNs);
             Require(board.GetGraveStonesCount()==initial,"An ordinary early wave unexpectedly grew a grave");
             board.RemoveAllZombies();board.ProcessDeleteQueue();
-            board.mCurrentWave=board.mNumWaves-1;board.SpawnZombieWave();
+            board.mCurrentWave=board.mNumWaves-1;board.SpawnZombieWave(board.mLevelTimeNs);
             const int expected=initial+int(mode!=GAMEMODE_ADVENTURE&&initial<limit);
             Require(board.GetGraveStonesCount()==expected,"Final night wave grave count differs from the retail rule");
             if(expected>initial) {
@@ -9797,7 +9811,7 @@ void GraveSpawnRulesRuntime()
                 Require(Lawn::gameScene==SCENE_PLAYING,"Whack timing fixture unexpectedly left battle");
             }
             Require(events.size()==3,"Whack did not grow graves three times during its first 62 seconds");
-            const unsigned long long tolerance=(hz?1'000'000'000ULL/hz:32'333'333)*4;
+            const unsigned long long tolerance=hz?1'000'000'000ULL/hz:32'333'333;
             for(int event=0;event<3;++event) {
                 const unsigned long long expected=21'000'000'000ULL+event*20'000'000'000ULL;
                 Require(events[event]>=expected&&events[event]-expected<=tolerance,"Whack grave growth does not follow the retail 21/41/61-second schedule");

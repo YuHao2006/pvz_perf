@@ -68,9 +68,13 @@ template<class T, class Fn> void VisitSaveMembers(Fn&& visit)
             if (wire == 56) return; // Packet array is mapped recursively below.
         visit(native, wire - base, oldSize, newSize);
     });
-    if constexpr (std::is_base_of_v<GameObject, T>)
+    if constexpr (std::is_same_v<T, CursorObject> || std::is_same_v<T, CursorPreview> ||
+                  std::is_same_v<T, SeedPacket> || std::is_same_v<T, SeedBank>)
     {
-        visit(offsetof(T, mX), 16, 16, 16);
+        visit(offsetof(T, mX), 16, 4, 4);
+        visit(offsetof(T, mY), 20, 4, 4);
+        visit(offsetof(T, mWidth), 24, 4, 4);
+        visit(offsetof(T, mHeight), 28, 4, 4);
         visit(offsetof(T, mVisible), 32, 1, 1);
         visit(offsetof(T, mRow), 36, 4, 4);
     }

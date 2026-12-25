@@ -6,10 +6,14 @@
 #include <stdexcept>
 #include <algorithm>
 #include "misc/SimulationTime.h"
-#include "GameObject.h"
+#include "ConstEnums.h"
+#include "graphics/Graphics.h"
 #include "Motion.h"
 #include "GameConstants.h"
 #include "Sexy.TodLib/ReanimLookup.h"
+
+using namespace Sexy;
+class Board;
 
 #define MAX_ZOMBIE_FOLLOWERS 4
 #define NUM_BOBSLED_FOLLOWERS 3
@@ -92,11 +96,16 @@ public:
 class Plant;
 class Reanimation;
 class TodParticleCluster;
-class Zombie : public GameObject
+class Zombie
 {
-    // This inherited slot is used by other actor types and is not zombie state.
-
 public:
+    float mX = 0;
+    float mY = 0;
+    int mWidth = 0;
+    int mHeight = 0;
+    int mRow = -1;
+    bool mVisible = true;
+
     enum
     {
         ZOMBIE_WAVE_DEBUG = -1,
@@ -284,7 +293,6 @@ public:
     double RootPosition(const Reanimation& animation, float signedScale, const ReanimatorRootMotion* track = nullptr);
     // Pool value-initialization must clear reused state before animation setup.
     Zombie() = default;
-    explicit Zombie(Board& board) : GameObject(board) {}
     ~Zombie();
     Zombie(const Zombie&) = delete;
     Zombie& operator=(const Zombie&) = delete;

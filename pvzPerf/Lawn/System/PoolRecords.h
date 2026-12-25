@@ -444,10 +444,6 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             for (auto* motion : {&value.mVelocityX, &value.mVelocityY, &value.mAltitudeMotion})
                 fields(motion->origin, motion->startTimeNs, motion->rate, motion->bound);
         }
-        if constexpr (Reading && !std::is_same_v<Type, Pickup>)
-        {
-            if (board) value.mBoard = board;
-        }
         if constexpr (!std::is_same_v<Type, Pickup>)
         {
             fields(value.mX, value.mY, value.mWidth, value.mHeight, value.mVisible, value.mRow);

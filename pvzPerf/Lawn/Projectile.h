@@ -1,7 +1,7 @@
 #pragma once
 #include "misc/SimulationTime.h"
 #include "ConstEnums.h"
-#include "GameObject.h"
+#include "graphics/Graphics.h"
 #include "GameConstants.h"
 
 class Plant;
@@ -34,9 +34,16 @@ struct ProjectileDrawPlacement
     int LegacyOrder() const { return Position().LegacyOrder(); }
 };
 
-class Projectile : public GameObject
+class Projectile
 {
 public:
+    float mX = 0;
+    float mY = 0;
+    int mWidth = 0;
+    int mHeight = 0;
+    int mRow = -1;
+    bool mVisible = true;
+
     ProjectileDrawPlacement mDrawPlacement;
     float                   mPosX;
     float                   mPosY;
@@ -67,7 +74,7 @@ public:
 
 
     Projectile();
-    Projectile(Board& board, int x, int y, BoardDrawPlacement placement, int row, ProjectileType type);
+    Projectile(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type);
     ~Projectile();
 
     void                    ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType);

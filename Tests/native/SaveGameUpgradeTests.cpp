@@ -288,7 +288,6 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     // Keep a real pool object with nonzero velocity-segment state so the
     // production writer/reader checks its double origin and integer clock too.
     auto* motionProbe = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
-    motionProbe->mBoard = &board;
     motionProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
     motionProbe->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     motionProbe->mRow = 2;
@@ -304,7 +303,6 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     // A separate live root walker exercises nonzero v4 root-cycle state. Keep
     // the existing linear probe above: these are independent persistence paths.
     auto* rootProbe = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
-    rootProbe->mBoard = &board;
     rootProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
     rootProbe->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     rootProbe->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -348,7 +346,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     {
         int x = 121, y = 151, row = 1;
         auto placement = BoardDrawPlacement::BeforeBackdrop();
-        const auto slot = BoardState::projectiles.Alloc(board, x, y, placement, row, type);
+        const auto slot = BoardState::projectiles.Alloc(x, y, placement, row, type);
         Require(slot != BoardState::projectiles.InvalidID, "Projectile probe allocation failed");
         auto* shot = &BoardState::projectiles[slot];
         const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);

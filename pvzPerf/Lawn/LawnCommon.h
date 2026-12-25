@@ -21,6 +21,19 @@ namespace Sexy
 	class CheckboxListener;
 }
 
+class ActorDrawScope
+{
+    Graphics& graphics;
+    float parentX;
+    float parentY;
+
+public:
+    ActorDrawScope(Graphics& g, float x, float y);
+    ~ActorDrawScope();
+    ActorDrawScope(const ActorDrawScope&) = delete;
+    ActorDrawScope& operator=(const ActorDrawScope&) = delete;
+};
+
 class LawnEditWidget : public EditWidget
 {
 public:

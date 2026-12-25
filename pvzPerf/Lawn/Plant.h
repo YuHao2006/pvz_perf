@@ -5,10 +5,13 @@
 #include <span>
 #include "Sexy.TodLib/ObjectPool.h"
 #include <string>
-#include "GameObject.h"
+#include "ConstEnums.h"
+#include "graphics/Graphics.h"
 #include "GameConstants.h"
 #include "Sexy.TodLib/ReanimLookup.h"
 
+using namespace Sexy;
+class Board;
 
 #define MAX_MAGNET_ITEMS 5
 
@@ -150,12 +153,19 @@ struct PlantHighlight
     explicit PlantHighlight(Board& board);
 };
 
-class Plant : public GameObject
+class Plant
 {
     BoardDrawPlacement mDrawPlacement{BoardDrawPlacement::Stage::Screen, static_cast<std::uint8_t>(ScreenDrawPass::LawnTop), 1};
     bool DrawsAfter(const Plant& theOther) const;
 
 public:
+    float mX = 0;
+    float mY = 0;
+    int mWidth = 0;
+    int mHeight = 0;
+    int mRow = -1;
+    bool mVisible = true;
+
     struct BowlingState
     {
         double mRootOriginX;
@@ -184,7 +194,7 @@ public:
     int                     mPlantHealth;                   //+0x40
     bool                    mSquished;                      //+0x142
     bool                    mIsAsleep;                      //+0x143
-    bool                    mIsOnBoard;                     //+0x144
+    bool                    mIsOnBoard = false;                     //+0x144
     bool                    mHighlighted;                   //+0x145
     bool                    mLaunchClockActive = false;
     PlantOnBungeeState      mOnBungeeState;                 //+0x134
@@ -308,7 +318,6 @@ public:
     std::span<const MagnetItem> MagnetItems() const noexcept;
 
     Plant();
-    explicit Plant(Board& board) : GameObject(board), mIsOnBoard(true) {}
     ~Plant() { ClearTypeState(); }
     Plant(const Plant&) = delete;
     Plant& operator=(const Plant&) = delete;

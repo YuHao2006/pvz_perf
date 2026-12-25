@@ -27,15 +27,15 @@ namespace
 auto& gProjectileResources = GeneratedDefinitions::Projectiles;
 static_assert((int)ProjectileType::NUM_PROJECTILES == 14);
 
-std::int64_t ProjectileNow(const Projectile& projectile)
+std::int64_t ProjectileNow()
 {
-	const auto now = projectile.mBoard->mLevelTimeNs;
+	const auto now = UI::board->mLevelTimeNs;
 	if (now > INT64_MAX) throw std::overflow_error("projectile timestamp exceeds clock range");
 	return static_cast<std::int64_t>(now);
 }
 double ProjectileAge(const Projectile& projectile)
 {
-	return static_cast<double>(ReanimClock::Subtract(ProjectileNow(projectile), projectile.mCreationTimeNs)) /
+	return static_cast<double>(ReanimClock::Subtract(ProjectileNow(), projectile.mCreationTimeNs)) /
 		10'000'000.0;
 }
 }
@@ -71,8 +71,7 @@ Projectile::Projectile()
 {
 }
 
-Projectile::Projectile(Board& board, int x, int y, BoardDrawPlacement placement, int row, ProjectileType type)
-    : GameObject(board)
+Projectile::Projectile(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type)
 {
     ProjectileInitialize(x, y, placement, row, type);
 }
@@ -85,7 +84,7 @@ Projectile::~Projectile()
 //0x46C730
 void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType)
 {
-	int aGridX = mBoard->PixelToGridXKeepOnBoard(theX, theY);
+	int aGridX = UI::board->PixelToGridXKeepOnBoard(theX, theY);
 	mProjectileType = theProjectileType;
 	mPosX = theX;
 	mPosY = theY;
@@ -94,8 +93,8 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 	mVelY = 0.0f;
 	mVelZ = 0.0f;
 	mAccZ = 0.0f;
-	mShadowY = mBoard->GridToPixelY(aGridX, theRow) + 67.0f;
-    const auto* pass = PlantCollisionPass::ForBoard(*mBoard);
+	mShadowY = UI::board->GridToPixelY(aGridX, theRow) + 67.0f;
+    const auto* pass = PlantCollisionPass::ForBoard(*UI::board);
     mFirstTorchSlot = pass ? pass->FirstTorchSlot() : 0;
     if (theProjectileType == PROJECTILE_COBBIG)
         mCob = {};
@@ -106,9 +105,9 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 	mDamageRangeFlags = 0;
 
 	mAttachmentID = AttachmentID::ATTACHMENTID_NULL;
-	mOnHighGround = mBoard->mGridSquareType[aGridX][theRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND;
+	mOnHighGround = UI::board->mGridSquareType[aGridX][theRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND;
 	// GOTY 1.2.0.1073 only raises the projectile shadow on the left roof slope.
-	if (mBoard->StageHasRoof() && theX < 480)
+	if (UI::board->StageHasRoof() && theX < 480)
 	{
 		mShadowY -= 12.0f;
 	}
@@ -171,7 +170,7 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		}
 		if (aRow.mTrail != ParticleEffect::PARTICLE_NONE)
 		{
-			const auto aParticle = Effects::AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(mBoard->mLevelTimeNs), 0, ParticleOwner::Object);
+			const auto aParticle = Effects::AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, static_cast<std::int64_t>(UI::board->mLevelTimeNs), 0, ParticleOwner::Object);
 			AttachParticle(mAttachmentID, aParticle, aRow.mTrailOffX, aRow.mTrailOffY);
 		}
 	}
@@ -182,7 +181,7 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		TOD_ASSERT(false);
 	}
 
-	mCreationTimeNs = ProjectileNow(*this);
+	mCreationTimeNs = ProjectileNow();
 	mX = (int)mPosX;
 	mY = (int)mPosY;
 }
@@ -190,7 +189,7 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 //0x46CAA0
 Plant* Projectile::FindCollisionTargetPlant()
 {
-	return mBoard->FindProjectilePlant(mRow, GetProjectileRect(), mProjectileType == PROJECTILE_ZOMBIE_PEA);
+	return UI::board->FindProjectilePlant(mRow, GetProjectileRect(), mProjectileType == PROJECTILE_ZOMBIE_PEA);
 }
 
 void Projectile::CheckTorchwoods(const PlantCollisionPass& pass)
@@ -205,7 +204,7 @@ void Projectile::CheckTorchwoods(const PlantCollisionPass& pass)
         TouchTorchwood(plant->mPlantCol, plant->GetPlantAttackRect());
         if (mProjectileType == PROJECTILE_FIREBALL)
             return;
-        first = mBoard->PlantSlotOf(plant) + 1;
+        first = UI::board->PlantSlotOf(plant) + 1;
     }
 }
 
@@ -232,7 +231,7 @@ void Projectile::CheckPortals()
 {
     // A portal accepts centers within 40 px of 80*col + 55, including both
     // cells at the exact midpoint. Ties follow the original grid-item slot order.
-    const unsigned occupied = mBoard->OccupiedGridItemColumns(mRow);
+    const unsigned occupied = UI::board->OccupiedGridItemColumns(mRow);
     if (!occupied)
         return;
     const Rect box = GetProjectileRect();
@@ -254,7 +253,7 @@ void Projectile::CheckPortals()
             const int x = std::countr_zero(bits);
             if (x == mLastPortalX)
                 continue;
-            if (auto* item = mBoard->OpenPortalAt(x, mRow, previous))
+            if (auto* item = UI::board->OpenPortalAt(x, mRow, previous))
             {
                 const int slot = BoardState::gridItems.IndexOf(item);
                 if (slot < next)
@@ -266,7 +265,7 @@ void Projectile::CheckPortals()
         }
         if (!entrance)
             return;
-        if (auto* exit = mBoard->mChallenge->GetOtherPortal(entrance))
+        if (auto* exit = UI::board->mChallenge->GetOtherPortal(entrance))
         {
             // Arrival is at 80*exitCol + 60, inside only the just-used column.
             CheckPortal(*entrance, *exit);
@@ -299,7 +298,7 @@ bool Projectile::PeaAboutToHitTorchwood(const Rect& rect) const
 	if (mProjectileType != ProjectileType::PROJECTILE_PEA && mProjectileType != ProjectileType::PROJECTILE_SNOWPEA)
 		return false;
 
-	return mBoard->PeaOverlapsTorchwood(mRow, mHitTorchwoodGridX, rect);
+	return UI::board->PeaOverlapsTorchwood(mRow, mHitTorchwoodGridX, rect);
 }
 
 //0x46CD40
@@ -317,7 +316,7 @@ Zombie* Projectile::FindCollisionTarget()
 	const auto consider = [&](Zombie& zombie)
 	{
 		if (aBestZombie && (zombie.mX > aMinX ||
-			(zombie.mX == aMinX && mBoard->ZombieSlotOf(&zombie) > mBoard->ZombieSlotOf(aBestZombie))))
+			(zombie.mX == aMinX && UI::board->ZombieSlotOf(&zombie) > UI::board->ZombieSlotOf(aBestZombie))))
 			return;
 		if (ignoreDigger && zombie.mZombieType == ZOMBIE_DIGGER)
 			return;
@@ -335,13 +334,13 @@ Zombie* Projectile::FindCollisionTarget()
 	if (static_cast<unsigned>(mRow) >= MAX_GRID_SIZE_Y)
 		return nullptr;
 	const bool charmed = DamageSide(mDamageRangeFlags) == ZombieSide::Charmed;
-	for (const auto slot : mBoard->ZombieSlotsInRow(mRow, charmed))
+	for (const auto slot : UI::board->ZombieSlotsInRow(mRow, charmed))
 	{
 		auto& zombie = BoardState::zombies[slot];
 		if (zombie.MayOverlapX(aProjectileRect.mX, right))
 			consider(zombie);
 	}
-	for (const auto slot : mBoard->BossZombieSlots())
+	for (const auto slot : UI::board->BossZombieSlots())
 	{
 		auto& boss = BoardState::zombies[slot];
 		if (boss.MayOverlapX(aProjectileRect.mX, right))
@@ -364,7 +363,7 @@ struct HomingTarget
     Rect bounds;
 
     explicit HomingTarget(const Projectile& shot)
-        : zombie(shot.mBoard->ZombieTryToGet(shot.mTargetZombieID))
+        : zombie(UI::board->ZombieTryToGet(shot.mTargetZombieID))
     {
         if (zombie && zombie->EffectedByDamage(static_cast<unsigned>(shot.mDamageRangeFlags)))
             bounds = zombie->GetZombieRect();
@@ -418,10 +417,10 @@ bool Projectile::CheckForCollision()
 		{
 			const ProjectileDefinition& aProjectileDef = GetProjectileDef();
 			aPlant->TakeDamage(aProjectileDef.mDamage);
-			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250'000'000);
+			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250'000'000);
 
 			Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
-			Effects::AddTodParticle(mPosX - 3.0f, mPosY + 17.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_PEA_SPLAT, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			Effects::AddTodParticle(mPosX - 3.0f, mPosY + 17.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_PEA_SPLAT, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 			return FinishFlight();
 		}
 		return false;
@@ -484,8 +483,8 @@ bool Projectile::CheckForHighGround()
 
 	if (CantHitHighGround())
 	{
-		int aGridX = mBoard->PixelToGridXKeepOnBoard(mPosX + 30, mPosY);
-		if (mBoard->mGridSquareType[aGridX][mRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND)
+		int aGridX = UI::board->PixelToGridXKeepOnBoard(mPosX + 30, mPosY);
+		if (UI::board->mGridSquareType[aGridX][mRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND)
 		{
 			return DoImpact(nullptr);
 		}
@@ -539,11 +538,11 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 	// Damage can change a later target's eligibility, but dead slots remain
 	// indexed until ProcessDeleteQueue. Reuse row spans, not hit results.
 	std::span<const uint16_t> rows[3];
-	const auto bosses = mBoard->BossZombieSlots();
+	const auto bosses = UI::board->BossZombieSlots();
 	int candidates = static_cast<int>(bosses.size());
 	for (int row = firstRow; row <= lastRow; ++row)
 	{
-		const auto slots = mBoard->ZombieSlotsInRow(row, side == ZombieSide::Charmed);
+		const auto slots = UI::board->ZombieSlotsInRow(row, side == ZombieSide::Charmed);
 		rows[row - firstRow] = slots;
 		candidates += static_cast<int>(slots.size());
 	}
@@ -573,7 +572,7 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 
 	const unsigned flags = (1u << DAMAGE_HITS_SHIELD_AND_BODY) |
 		(mProjectileType == PROJECTILE_WINTERMELON ? 1u << DAMAGE_FREEZE : 0u);
-	const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+	const auto now = static_cast<std::int64_t>(UI::board->mLevelTimeNs);
 	const auto visual = Effects::animations->mVisualTimeNs;
 	const auto animationNow = now;
 	visit([&](Zombie* target) {
@@ -591,8 +590,8 @@ bool Projectile::UpdateLobMotion()
 		mVelZ = 8.0f;
 		mRow = mCob.row;
 		mPosX = mCob.x;
-		const int column = mBoard->PixelToGridXKeepOnBoard(mCob.x, 0);
-		mPosY = mBoard->GridToPixelY(column, mCob.row);
+		const int column = UI::board->PixelToGridXKeepOnBoard(mCob.x, 0);
+		mPosY = UI::board->GridToPixelY(column, mCob.row);
 		mShadowY = mPosY + 67.0f;
 		mRotation = -PI / 2;
 	}
@@ -643,7 +642,7 @@ bool Projectile::UpdateLobMotion()
 		{
 			aMinCollisionZ = kProjMinCollisionZ[(int)mProjectileType];
 		}
-		if (mBoard->mPlantRow[mRow] == PlantRowType::PLANTROW_POOL)
+		if (UI::board->mPlantRow[mRow] == PlantRowType::PLANTROW_POOL)
 		{
 			aMinCollisionZ += 40.0f;
 		}
@@ -678,26 +677,26 @@ bool Projectile::UpdateLobMotion()
 
 	if (aPlant)
 	{
-		Plant* aUmbrellaPlant = mBoard->FindUmbrellaPlant(aPlant->mPlantCol, aPlant->mRow);
+		Plant* aUmbrellaPlant = UI::board->FindUmbrellaPlant(aPlant->mPlantCol, aPlant->mRow);
 		if (aUmbrellaPlant)
 		{
 			if (aUmbrellaPlant->mState == PlantState::STATE_UMBRELLA_REFLECTING)
 			{
 				Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
 				auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2);
-				Effects::AddTodParticle(mPosX + 20.0f, mPosY + 20.0f, aPlacement, ParticleEffect::PARTICLE_UMBRELLA_REFLECT, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+				Effects::AddTodParticle(mPosX + 20.0f, mPosY + 20.0f, aPlacement, ParticleEffect::PARTICLE_UMBRELLA_REFLECT, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 				return FinishFlight();
 			}
 			else if (aUmbrellaPlant->mState != PlantState::STATE_UMBRELLA_TRIGGERED)
 			{
 				Lawn::PlayFoley(FoleyType::FOLEY_UMBRELLA);
-				aUmbrellaPlant->DoSpecial(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+				aUmbrellaPlant->DoSpecial(static_cast<std::int64_t>(UI::board->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 			}
 		}
 		else
 		{
 			aPlant->TakeDamage(GetProjectileDef().mDamage);
-			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250'000'000);
+			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250'000'000);
 			Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
 			return FinishFlight();
 		}
@@ -705,11 +704,11 @@ bool Projectile::UpdateLobMotion()
 	else if (mProjectileType == ProjectileType::PROJECTILE_COBBIG)
 	{
 		// @Patoke: implemented
-		int aBeforeGargantuarCount = mBoard->GetLiveGargantuarCount();
-		mBoard->KillAllZombiesInRadius(mRow, mPosX + 80, mPosY + 40, 115, 1, true, mDamageRangeFlags);
-		int aAfterGargantuarCount = mBoard->GetLiveGargantuarCount();
-		mBoard->mGargantuarsKillsByCornCob += aBeforeGargantuarCount - aAfterGargantuarCount;
-		if (mBoard->mGargantuarsKillsByCornCob >= 2)
+		int aBeforeGargantuarCount = UI::board->GetLiveGargantuarCount();
+		UI::board->KillAllZombiesInRadius(mRow, mPosX + 80, mPosY + 40, 115, 1, true, mDamageRangeFlags);
+		int aAfterGargantuarCount = UI::board->GetLiveGargantuarCount();
+		UI::board->mGargantuarsKillsByCornCob += aBeforeGargantuarCount - aAfterGargantuarCount;
+		if (UI::board->mGargantuarsKillsByCornCob >= 2)
 			ReportAchievement::GiveAchievement(PopcornParty, true);
 
 		return DoImpact(nullptr);
@@ -752,7 +751,7 @@ bool UpdateHomingMotion(Projectile& shot)
     shot.mPosY += Sexy::UpdateDelta(shot.mVelY);
     shot.mPosX += Sexy::UpdateDelta(shot.mVelX);
     shot.mShadowY += Sexy::UpdateDelta(shot.mVelY);
-    shot.mRow = shot.mBoard->PixelToGridYKeepOnBoard(shot.mPosX, shot.mPosY);
+    shot.mRow = UI::board->PixelToGridYKeepOnBoard(shot.mPosX, shot.mPosY);
     ApplyHighGravity(shot);
     if (OutsideBoard(shot))
         return shot.FinishFlight();
@@ -794,7 +793,7 @@ bool Projectile::UpdateNormalMotion()
 
         if (this->mVelY != 0.0f)
         {
-            this->mRow = this->mBoard->PixelToGridYKeepOnBoard(this->mPosX, this->mPosY);
+            this->mRow = UI::board->PixelToGridYKeepOnBoard(this->mPosX, this->mPosY);
         }
         break;
     }
@@ -824,11 +823,11 @@ bool Projectile::UpdateNormalMotion()
 bool Projectile::UpdateMotion()
 {
 	const int oldRow = mRow;
-	const float oldRoofY = mBoard->GetPosYBasedOnRow(mPosX, oldRow);
+	const float oldRoofY = UI::board->GetPosYBasedOnRow(mPosX, oldRow);
     const bool finished = mMotionType == MOTION_LOBBED ? UpdateLobMotion() : UpdateNormalMotion();
 
 	const float roofDelta = mProjectileType == ProjectileType::PROJECTILE_COBBIG ? 0.0f :
-		mBoard->GetPosYBasedOnRow(mPosX, oldRow) - oldRoofY;
+		UI::board->GetPosYBasedOnRow(mPosX, oldRow) - oldRoofY;
 	if (mMotionType == ProjectileMotion::MOTION_FLOAT_OVER)
 		mPosY += roofDelta;
 	if (mMotionType == ProjectileMotion::MOTION_LOBBED)
@@ -899,7 +898,7 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	{
 		if (mProjectileType == ProjectileType::PROJECTILE_FIREBALL && theZombie)
 		{
-			theZombie->RemoveColdEffects(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			theZombie->RemoveColdEffects(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 		}
 
 		DoSplashDamage(theZombie);
@@ -907,7 +906,7 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	else if (theZombie)
 	{
 		const unsigned int aDamageFlags = GetNonSplashDamageFlags();
-		theZombie->TakeDamage(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs), GetProjectileDef().mDamage, aDamageFlags);
+		theZombie->TakeDamage(static_cast<std::int64_t>(UI::board->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs), GetProjectileDef().mDamage, aDamageFlags);
 	}
 
 	float aLastPosX = mPosX - Sexy::UpdateDelta(mVelX);
@@ -963,21 +962,21 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	// 震屏；FIREBALL 溅射命中时加火苗 reanim；BUTTER 命中僵尸上黄油。
 	if (mProjectileType == ProjectileType::PROJECTILE_MELON)
 	{
-		Effects::AddTodParticle(aLastPosX + 30.0f, aLastPosY + 30.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_MELONSPLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Effects::AddTodParticle(aLastPosX + 30.0f, aLastPosY + 30.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_MELONSPLASH, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_WINTERMELON)
 	{
-		Effects::AddTodParticle(aLastPosX + 30.0f, aLastPosY + 30.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_WINTERMELON, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Effects::AddTodParticle(aLastPosX + 30.0f, aLastPosY + 30.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_WINTERMELON, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_COBBIG)
 	{
 		auto aPlacement = BoardDrawPlacement::GroundRow(mCob.row, GroundDrawPosition::kIce);
-		Effects::AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, aPlacement, ParticleEffect::PARTICLE_BLASTMARK, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-		Effects::AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_POPCORNSPLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Effects::AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, aPlacement, ParticleEffect::PARTICLE_BLASTMARK, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
+		Effects::AddTodParticle(mPosX + 80.0f, mPosY + 40.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_POPCORNSPLASH, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 		Lawn::PlaySample(SOUND_DOOMSHROOM);
-		mBoard->mShakeCounter.Arm(mBoard->mBoardUiTimeNs, 12);
-		mBoard->mShakeAmountX = 3;
-		mBoard->mShakeAmountY = -4;
+		UI::board->mShakeCounter.Arm(UI::board->mBoardUiTimeNs, 12);
+		UI::board->mShakeAmountX = 3;
+		UI::board->mShakeAmountY = -4;
 	}
 	else if (mProjectileType == ProjectileType::PROJECTILE_FIREBALL)
 	{
@@ -994,7 +993,7 @@ bool Projectile::DoImpact(Zombie* theZombie)
 
 	if (mProjectileType == ProjectileType::PROJECTILE_BUTTER && theZombie)
 	{
-		theZombie->ApplyButter(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		theZombie->ApplyButter(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 	}
 
 	if (aEffect != ParticleEffect::PARTICLE_NONE)
@@ -1017,11 +1016,11 @@ bool Projectile::DoImpact(Zombie* theZombie)
 			}
 
 			aPosY = ClampFloat(aPosY, 20.0f, 100.0f);
-			theZombie->AddAttachedParticle(static_cast<std::int64_t>(mBoard->mLevelTimeNs), aPosX, aPosY, aEffect);
+			theZombie->AddAttachedParticle(static_cast<std::int64_t>(UI::board->mLevelTimeNs), aPosX, aPosY, aEffect);
 		}
 		else
 		{
-			Effects::AddTodParticle(aSplatPosX, aSplatPosY, mDrawPlacement.Position().Shifted(1), aEffect, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			Effects::AddTodParticle(aSplatPosX, aSplatPosY, mDrawPlacement.Position().Shifted(1), aEffect, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 		}
 	}
 
@@ -1083,13 +1082,13 @@ bool Projectile::Update()
 {
     if (mProjectileType == PROJECTILE_PEA || mProjectileType == PROJECTILE_SNOWPEA)
     {
-        if (auto* pass = PlantCollisionPass::ForBoard(*mBoard); pass && pass->FirstTorchSlot() != 0)
+        if (auto* pass = PlantCollisionPass::ForBoard(*UI::board); pass && pass->FirstTorchSlot() != 0)
             CheckTorchwoods(*pass);
         else
             mFirstTorchSlot = 0;
     }
 
-	if (Lawn::gameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->ShouldRunUpsellBoard())
+	if (Lawn::gameScene != GameScenes::SCENE_PLAYING && !UI::board->mCutScene->ShouldRunUpsellBoard())
 		return false;
 
 	// 直飞弹种（出生即入弹道渲染层，无 20cs 延迟）：按 ProjectileType 槽位直查。
@@ -1122,10 +1121,10 @@ bool Projectile::Update()
 
     if (UpdateMotion()) return true;
 	AttachmentUpdateAndMoveAt(mAttachmentID, mPosX, mPosY + mPosZ,
-		static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs);
+		static_cast<std::int64_t>(UI::board->mLevelTimeNs), Sexy::gUpdateIntervalNs);
 
     if (Lawn::gameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT && mMotionType == MOTION_STRAIGHT &&
-        !mBoard->mPaused && Lawn::gameScene == SCENE_PLAYING)
+        !UI::board->mPaused && Lawn::gameScene == SCENE_PLAYING)
     {
         CheckPortals();
     }
@@ -1140,7 +1139,7 @@ void Projectile::Draw(Graphics* g)
 	if (mProjectileType == ProjectileType::PROJECTILE_PUFF)
 	{
 		aScale = TodAnimateCurveNs(0, 300'000'000,
-			ReanimClock::Subtract(ProjectileNow(*this), mCreationTimeNs), 0.3f, 1.0f, Curves::Linear) *
+			ReanimClock::Subtract(ProjectileNow(), mCreationTimeNs), 0.3f, 1.0f, Curves::Linear) *
 			(aVisual.mScale / 0.3f);
 	}
 
@@ -1183,8 +1182,8 @@ void Projectile::Draw(Graphics* g)
 	if (mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
 	{
 		Graphics theParticleGraphics(*g);
-		MakeParentGraphicsFrame(&theParticleGraphics);
-		AttachmentDraw(mAttachmentID, &theParticleGraphics, false, mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : Effects::animations->mVisualTimeNs);
+		theParticleGraphics.TranslateF(-mX, -mY);
+		AttachmentDraw(mAttachmentID, &theParticleGraphics, false, UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : Effects::animations->mVisualTimeNs);
 	}
 }
 
@@ -1197,9 +1196,9 @@ void Projectile::DrawShadow(Graphics* g)
 	float aOffsetX = mPosX - mX;
 	float aOffsetY = mPosY - mY;
 
-	int aGridX = mBoard->PixelToGridXKeepOnBoard(mX, mY);
+	int aGridX = UI::board->PixelToGridXKeepOnBoard(mX, mY);
 	bool isHighGround = false;
-	if (mBoard->mGridSquareType[aGridX][mRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND)
+	if (UI::board->mGridSquareType[aGridX][mRow] == GridSquareType::GRIDSQUARE_HIGH_GROUND)
 	{
 		isHighGround = true;
 	}
@@ -1212,7 +1211,7 @@ void Projectile::DrawShadow(Graphics* g)
 		aOffsetY -= HIGH_GROUND_HEIGHT;
 	}
 
-	if (mBoard->StageIsNight())
+	if (UI::board->StageIsNight())
 	{
 		aShadowFrame = 1;
 	}
@@ -1284,7 +1283,7 @@ bool Projectile::FinishFlight()
 
 	if (mProjectileType == ProjectileType::PROJECTILE_PUFF || mProjectileType == ProjectileType::PROJECTILE_SNOWPEA)
 	{
-		const auto now = mBoard ? ProjectileNow(*this) : Effects::animations->mVisualTimeNs;
+		const auto now = UI::board ? ProjectileNow() : Effects::animations->mVisualTimeNs;
 		using namespace ParticleEmitters;
 		constexpr ParticleFade puff{PuffShroomTrail::unnamed.slot, PuffShroomTrail::fadeout.definition};
 		constexpr ParticleFade snow{SnowPeaTrail::unnamed.slot, SnowPeaTrail::fadeout.definition};
@@ -1313,7 +1312,7 @@ void Projectile::ConvertToFireball(int theGridX)
 
 	float aOffsetX = -25.0f;
 	float aOffsetY = -25.0f;
-	Reanimation* aFirePeaReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Reanimation* aFirePeaReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 	if (mMotionType == ProjectileMotion::MOTION_BACKWARDS)
 	{
 		aFirePeaReanim->mOverlayMatrix.m00 = -1.0f;

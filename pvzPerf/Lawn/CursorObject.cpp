@@ -56,13 +56,13 @@ void CursorObject::Update()
         mVisible = false;
         return;
     }
-    Update(App::widgetManager->mLastMouseX - mBoard->mX,
-        App::widgetManager->mLastMouseY - mBoard->mY);
+    Update(App::widgetManager->mLastMouseX - UI::board->mX,
+        App::widgetManager->mLastMouseY - UI::board->mY);
 }
 
 void CursorObject::Update(int x, int y)
 {
-    if (Lawn::gameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->IsInShovelTutorial())
+    if (Lawn::gameScene != GameScenes::SCENE_PLAYING && !UI::board->mCutScene->IsInShovelTutorial())
     {
         mVisible = false;
         return;
@@ -93,8 +93,8 @@ void CursorObject::Die()
 //0x438820
 void CursorObject::Draw(Graphics* g)
 {
-    Draw(g, App::widgetManager->mLastMouseX - mBoard->mX,
-        App::widgetManager->mLastMouseY - mBoard->mY);
+    Draw(g, App::widgetManager->mLastMouseX - UI::board->mX,
+        App::widgetManager->mLastMouseY - UI::board->mY);
 }
 
 void CursorObject::Draw(Graphics* g, int x, int y)
@@ -103,7 +103,7 @@ void CursorObject::Draw(Graphics* g, int x, int y)
     static constexpr auto CursorDrawCursorTypePlantFromBank = [](CursorObject& c, Graphics* g)
     {
     float aOffsetX = -10.0f;
-    float aOffsetY = PlantDrawHeightOffset(c.mBoard ? static_cast<std::int64_t>(c.mBoard->mLevelTimeNs) : Effects::animations->mVisualTimeNs, c.mBoard, nullptr, c.mType, -1, -1) - 10.0f;
+    float aOffsetY = PlantDrawHeightOffset(UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : Effects::animations->mVisualTimeNs, UI::board, nullptr, c.mType, -1, -1) - 10.0f;
     if (Plant::IsFlying(c.mType) || c.mType == SeedType::SEED_GRAVEBUSTER)
     {
     aOffsetY += 30.0f;
@@ -132,8 +132,8 @@ void CursorObject::Draw(Graphics* g, int x, int y)
         case CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE: {
             Plant* aPlant = BoardState::plants.DataArrayGet((unsigned int)this->mGlovePlantID);
             PottedPlant* aPottedPlant = &Lawn::playerInfo->mPottedPlant[aPlant->mPottedPlantIndex];
-            if (this->mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
-                this->mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
+            if (UI::board->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
+                UI::board->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
             {
                 Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, target, -10.0f,
                                                         -10.0f, aPottedPlant, 1.0f, false);
@@ -147,8 +147,8 @@ void CursorObject::Draw(Graphics* g, int x, int y)
         }
         case CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW: {
             PottedPlant* aPottedPlant = Lawn::zenGarden->GetPottedPlantInWheelbarrow();
-            if (this->mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
-                this->mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
+            if (UI::board->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
+                UI::board->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
             {
                 Lawn::zenGarden->DrawPottedPlant(Effects::animations->mVisualTimeNs, target, -10.0f,
                                                         -10.0f, aPottedPlant, 1.0f, false);
@@ -169,7 +169,7 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             break;
         case CursorType::CURSOR_TYPE_COBCANNON_TARGET: {
             HitResult aHitResult;
-            this->mBoard->MouseHitTest(this->mX + 25, this->mY + 35, &aHitResult);
+            UI::board->MouseHitTest(this->mX + 25, this->mY + 35, &aHitResult);
             if (aHitResult.mObjectType == GameObjectType::OBJECT_TYPE_NONE && this->mY + 35 >= 80)
             {
                 target->DrawImage(IMAGE_COBCANNON_TARGET, -11, 7,
@@ -274,32 +274,32 @@ CursorPreview::CursorPreview()
 //0x438DA0
 void CursorPreview::Update()
 {
-    Update(App::widgetManager->mLastMouseX - mBoard->mX,
-        App::widgetManager->mLastMouseY - mBoard->mY);
+    Update(App::widgetManager->mLastMouseX - UI::board->mX,
+        App::widgetManager->mLastMouseY - UI::board->mY);
 }
 
 void CursorPreview::Update(int x, int y)
 {
-    if (Lawn::gameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->IsInShovelTutorial())
+    if (Lawn::gameScene != GameScenes::SCENE_PLAYING && !UI::board->mCutScene->IsInShovelTutorial())
     {
         mVisible = false;
         return;
     }
 
-    SeedType aSeedType = mBoard->GetSeedTypeInCursor();
-    const auto cell = mBoard->PlantingPixelToGrid(x, y, aSeedType);
+    SeedType aSeedType = UI::board->GetSeedTypeInCursor();
+    const auto cell = UI::board->PlantingPixelToGrid(x, y, aSeedType);
     mGridX = cell.mX;
     mGridY = cell.mY;
     if (mGridX >= 0 && mGridX < MAX_GRID_SIZE_X && mGridY >= 0 && mGridY < MAX_GRID_SIZE_Y)
     {
         bool aShow = false;
-        if (mBoard->IsPlantInCursor() && mBoard->CanPlantAt(mGridX, mGridY, aSeedType) == PlantingReason::PLANTING_OK)
+        if (UI::board->IsPlantInCursor() && UI::board->CanPlantAt(mGridX, mGridY, aSeedType) == PlantingReason::PLANTING_OK)
         {
             aShow = true;
         }
-        else if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_WHEEELBARROW)
+        else if (UI::board->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_WHEEELBARROW)
         {
-            if (Lawn::zenGarden->GetPottedPlantInWheelbarrow() && mBoard->CanPlantAt(mGridX, mGridY, aSeedType) == PlantingReason::PLANTING_OK)
+            if (Lawn::zenGarden->GetPottedPlantInWheelbarrow() && UI::board->CanPlantAt(mGridX, mGridY, aSeedType) == PlantingReason::PLANTING_OK)
             {
                 aShow = true;
             }
@@ -307,8 +307,8 @@ void CursorPreview::Update(int x, int y)
 
         if (aShow)
         {
-            mX = mBoard->GridToPixelX(mGridX, mGridY);
-            mY = mBoard->GridToPixelY(mGridX, mGridY);
+            mX = UI::board->GridToPixelX(mGridX, mGridY);
+            mY = UI::board->GridToPixelY(mGridX, mGridY);
             mVisible = true;
             return;
         }
@@ -320,7 +320,7 @@ void CursorPreview::Update(int x, int y)
 //0x438EB0
 void CursorPreview::Draw(Graphics* g)
 {
-    SeedType aSeedType = mBoard->GetSeedTypeInCursor();
+    SeedType aSeedType = UI::board->GetSeedTypeInCursor();
     if (aSeedType == SeedType::SEED_NONE)
         return;
 
@@ -328,19 +328,19 @@ void CursorPreview::Draw(Graphics* g)
     g->mColor = Color(255, 255, 255, 100);
 
     PottedPlant* aPottedPlant = nullptr;
-    if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_WHEEELBARROW || mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW)
+    if (UI::board->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_WHEEELBARROW || UI::board->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_WHEEL_BARROW)
     {
         aPottedPlant = Lawn::zenGarden->GetPottedPlantInWheelbarrow();
     }
-    else if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE)
+    else if (UI::board->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_PLANT_FROM_GLOVE)
     {
-        aPottedPlant = &Lawn::playerInfo->mPottedPlant[BoardState::plants.DataArrayGet((unsigned int)mBoard->mCursorObject->mGlovePlantID)->mPottedPlantIndex];
+        aPottedPlant = &Lawn::playerInfo->mPottedPlant[BoardState::plants.DataArrayGet((unsigned int)UI::board->mCursorObject->mGlovePlantID)->mPottedPlantIndex];
     }
 
     if (aPottedPlant)
     {
         bool aDrawPot = true;
-        if (mBoard->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN || mBoard->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
+        if (UI::board->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN || UI::board->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
         {
             aDrawPot = false;
         }
@@ -351,7 +351,7 @@ void CursorPreview::Draw(Graphics* g)
         float aOffsetX, aOffsetY;
         if (Lawn::IsIZombieLevel())
         {
-            float aHeight = PlantDrawHeightOffset(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mBoard, nullptr, aSeedType, mGridX, mGridY);
+            float aHeight = PlantDrawHeightOffset(static_cast<std::int64_t>(UI::board->mLevelTimeNs), UI::board, nullptr, aSeedType, mGridX, mGridY);
             if (aSeedType == SeedType::SEED_ZOMBIE_GARGANTUAR)
             {
                 aHeight -= 30.0f;
@@ -362,21 +362,21 @@ void CursorPreview::Draw(Graphics* g)
         }
         else
         {
-            aOffsetY = PlantDrawHeightOffset(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mBoard, nullptr, aSeedType, mGridX, mGridY);
+            aOffsetY = PlantDrawHeightOffset(static_cast<std::int64_t>(UI::board->mLevelTimeNs), UI::board, nullptr, aSeedType, mGridX, mGridY);
             aOffsetX = 0.0f;
         }
 
-        Plant::DrawSeedType(g, mBoard->mCursorObject->mType, mBoard->mCursorObject->mImitaterType, DrawVariation::VARIATION_NORMAL, aOffsetX, aOffsetY);
+        Plant::DrawSeedType(g, UI::board->mCursorObject->mType, UI::board->mCursorObject->mImitaterType, DrawVariation::VARIATION_NORMAL, aOffsetX, aOffsetY);
     }
 
     if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_COLUMN)
     {
         for (int y = 0; y < MAX_GRID_SIZE_Y; y++)
         {
-            if (y != mGridY && mBoard->CanPlantAt(mGridX, y, aSeedType) == PlantingReason::PLANTING_OK)
+            if (y != mGridY && UI::board->CanPlantAt(mGridX, y, aSeedType) == PlantingReason::PLANTING_OK)
             {
-                float aOffsetY = 85.0f * (y - mGridY) + PlantDrawHeightOffset(static_cast<std::int64_t>(mBoard->mLevelTimeNs), mBoard, nullptr, aSeedType, mGridX, y);
-                Plant::DrawSeedType(g, mBoard->mCursorObject->mType, mBoard->mCursorObject->mImitaterType, DrawVariation::VARIATION_NORMAL, 0.0f, aOffsetY);
+                float aOffsetY = 85.0f * (y - mGridY) + PlantDrawHeightOffset(static_cast<std::int64_t>(UI::board->mLevelTimeNs), UI::board, nullptr, aSeedType, mGridX, y);
+                Plant::DrawSeedType(g, UI::board->mCursorObject->mType, UI::board->mCursorObject->mImitaterType, DrawVariation::VARIATION_NORMAL, 0.0f, aOffsetY);
             }
         }
     }

@@ -2922,12 +2922,13 @@ Plant* Board::NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedTyp
 	theGridY = std::clamp(theGridY, 0, MAX_GRID_SIZE_Y - 1);
 	const auto visualNowNs = Effects::animations->mVisualTimeNs;
 	const auto animationNowNs = static_cast<std::int64_t>(mLevelTimeNs);
-	const auto id = BoardState::plants.DataArrayAlloc(*this);
+	const auto id = BoardState::plants.DataArrayAlloc();
 	Plant* aPlant = BoardState::plants.DataArrayTryToGet(id);
 	if (!aPlant)
 	    return nullptr;
 	try
 	{
+		aPlant->mIsOnBoard = true;
 		aPlant->PlantInitialize(static_cast<std::int64_t>(mLevelTimeNs), visualNowNs, animationNowNs, theGridX, theGridY, theSeedType, theImitaterType, &BoardState::magnetItems);
 	}
 	catch (...)
@@ -4097,7 +4098,7 @@ bool Board::HasValidCobCannonSpot()
 //0x40D620
 Projectile* Board::AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType)
 {
-	const auto id = BoardState::projectiles.Alloc(*this, theX, theY, thePlacement, theRow, theProjectileType);
+	const auto id = BoardState::projectiles.Alloc(theX, theY, thePlacement, theRow, theProjectileType);
 	return id == BoardState::projectiles.InvalidID ? nullptr : &BoardState::projectiles[id];
 }
 
@@ -4410,7 +4411,7 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 	const auto visualNowNs = Effects::animations->mVisualTimeNs;
 	const auto ownerNowNs = preview ? visualNowNs : static_cast<std::int64_t>(mLevelTimeNs);
 	const auto animationNowNs = ownerNowNs;
-	const auto id = BoardState::zombies.DataArrayAlloc(*this);
+	const auto id = BoardState::zombies.DataArrayAlloc();
 	Zombie* aZombie = BoardState::zombies.DataArrayTryToGet(id);
 	if (!aZombie)
 	    return nullptr;
@@ -4436,7 +4437,7 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 	{
 		for (unsigned i = 1; i < required; ++i)
 		{
-			const auto followerID = BoardState::zombies.DataArrayAlloc(*this);
+			const auto followerID = BoardState::zombies.DataArrayAlloc();
 			Zombie* aFollower = BoardState::zombies.DataArrayTryToGet(followerID);
 			if (!aFollower)
 			    break;
@@ -8364,11 +8365,10 @@ static BossLegDrawRows GetBossLegDrawRows(Zombie& theBoss)
 
 static void DrawBoardPlant(Plant& thePlant, Graphics* g, std::int64_t theNow, Plant* backShell)
 {
-	const float x = g->mTransX, y = g->mTransY;
-	if (thePlant.BeginDraw(g))
+	if (thePlant.mVisible)
 	{
+		ActorDrawScope translation(*g, thePlant.mX, thePlant.mY);
 		thePlant.DrawInCell(theNow, g, backShell);
-		thePlant.EndDraw(g, x, y);
 	}
 }
 
@@ -8376,30 +8376,28 @@ static void DrawBoardZombie(Board& theBoard, Zombie& theZombie, Graphics* g)
 {
 	const auto aNow = theZombie.IsOnBoard() ? static_cast<std::int64_t>(theBoard.mLevelTimeNs) :
 		Effects::animations->mVisualTimeNs;
-	const float x = g->mTransX, y = g->mTransY;
-	if (theZombie.BeginDraw(g))
+	if (theZombie.mVisible)
 	{
+		ActorDrawScope translation(*g, theZombie.mX, theZombie.mY);
 		theZombie.Draw(aNow, g);
-		theZombie.EndDraw(g, x, y);
 	}
 }
 
 static void DrawBoardBossPart(Zombie& theBoss, Graphics* g, std::int64_t theNow, BossPart thePart)
 {
-	const float x = g->mTransX, y = g->mTransY;
-	if (theBoss.BeginDraw(g))
+	if (theBoss.mVisible)
 	{
+		ActorDrawScope translation(*g, theBoss.mX, theBoss.mY);
 		theBoss.DrawBossPart(theNow, g, thePart);
-		theBoss.EndDraw(g, x, y);
 	}
 }
 
 static void DrawBoardBossBody(Zombie& theBoss, Graphics* g, std::int64_t theNow)
 {
-	const float x = g->mTransX, y = g->mTransY;
-	if (!theBoss.BeginDraw(g))
+	if (!theBoss.mVisible)
 		return;
 
+	ActorDrawScope translation(*g, theBoss.mX, theBoss.mY);
 	theBoss.DrawBossPart(theNow, g, BOSS_PART_BACK_LEG);
 	if (theBoss.IsDeadOrDying())
 		theBoss.DrawBossPart(theNow, g, BOSS_PART_BACK_ARM);
@@ -8407,16 +8405,14 @@ static void DrawBoardBossBody(Zombie& theBoss, Graphics* g, std::int64_t theNow)
 	theBoss.DrawBossPart(theNow, g, BOSS_PART_MAIN);
 	if (!theBoss.IsDeadOrDying())
 		theBoss.DrawBossPart(theNow, g, BOSS_PART_BACK_ARM);
-	theBoss.EndDraw(g, x, y);
 }
 
 static void DrawBoardZombieShadow(Zombie& theZombie, Graphics* g)
 {
-	const float x = g->mTransX, y = g->mTransY;
-	if (theZombie.BeginDraw(g))
+	if (theZombie.mVisible)
 	{
+		ActorDrawScope translation(*g, theZombie.mX, theZombie.mY);
 		theZombie.DrawShadow(g);
-		theZombie.EndDraw(g, x, y);
 	}
 }
 
@@ -9020,14 +9016,13 @@ void Board::DrawGameObjects(Graphics* g)
     const auto drawProjectile = [g](unsigned slot, bool theShadow)
     {
         auto& theProjectile = BoardState::projectiles[slot];
-        const float aParentX = g->mTransX, aParentY = g->mTransY;
-        if (theProjectile.BeginDraw(g))
+        if (theProjectile.mVisible)
         {
+            ActorDrawScope translation(*g, theProjectile.mX, theProjectile.mY);
             if (theShadow)
                 theProjectile.DrawShadow(g);
             else
                 theProjectile.Draw(g);
-            theProjectile.EndDraw(g, aParentX, aParentY);
         }
     };
     const auto drawProjectileRow = [&](int theRow, bool theShadow)
@@ -9087,11 +9082,10 @@ void Board::DrawGameObjects(Graphics* g)
 	const auto drawPlantNeed = [&](const PlantNeedDraw& theDraw)
 	{
 		auto* aPlant = PlantAtSlot(theDraw.mSlot);
-		const float x = g->mTransX, y = g->mTransY;
-		if (aPlant->BeginDraw(g))
+		if (aPlant->mVisible)
 		{
+			ActorDrawScope translation(*g, aPlant->mX, aPlant->mY);
 			ZenGarden::DrawPlantOverlay(g, theDraw.mNeed);
-			aPlant->EndDraw(g, x, y);
 		}
 	};
 	const auto aNow = static_cast<std::int64_t>(mLevelTimeNs);
@@ -9253,11 +9247,10 @@ void Board::DrawGameObjects(Graphics* g)
 					comesBefore(anArmorSource, Draw{0, aArmor.front()}, aFirst, aEntries[aFirst].front())))
 				{
 					auto* aPlant = PlantAtSlot(aArmor.front());
-					const float x = g->mTransX, y = g->mTransY;
-					if (aPlant->BeginDraw(g))
+					if (aPlant->mVisible)
 					{
+						ActorDrawScope translation(*g, aPlant->mX, aPlant->mY);
 						aPlant->DrawMagnetItems(aNow, g);
-						aPlant->EndDraw(g, x, y);
 					}
 					aArmor = aArmor.subspan(1);
 				}
@@ -9389,11 +9382,10 @@ void Board::DrawGameObjects(Graphics* g)
 				break;
 			case Source::CursorPreview:
 			{
-				const float x = g->mTransX, y = g->mTransY;
-				if (mCursorPreview->BeginDraw(g))
+				if (mCursorPreview->mVisible)
 				{
+					ActorDrawScope translation(*g, mCursorPreview->mX, mCursorPreview->mY);
 					mCursorPreview->Draw(g);
-					mCursorPreview->EndDraw(g, x, y);
 				}
 				DrawTouchPreviews(g);
 				break;
@@ -10617,11 +10609,10 @@ void Board::DrawCardHud(Graphics* g)
 {
 	if (Lawn::gameScene != GameScenes::SCENE_ZOMBIES_WON)
 	{
-		const float aBeforeSeedBankX = g->mTransX, aBeforeSeedBankY = g->mTransY;
-		if (mSeedBank->BeginDraw(g))
+		if (mSeedBank->mVisible)
 		{
+			ActorDrawScope translation(*g, mSeedBank->mX, mSeedBank->mY);
 			mSeedBank->Draw(g);
-			mSeedBank->EndDraw(g, aBeforeSeedBankX, aBeforeSeedBankY);
 		}
 
 		if (mAdvice->mMessageStyle == MessageStyle::MESSAGE_STYLE_SLOT_MACHINE)
@@ -10865,12 +10856,11 @@ void Board::DrawUITop(Graphics* g)
 		mAdvice->Draw(g);
 	}
 
-	const float aBeforeCursorX = g->mTransX, aBeforeCursorY = g->mTransY;
     DrawTouchCursors(g);
-	if (!mTimeStopEnd.Pending(mBoardUiTimeNs) && mCursorObject->BeginDraw(g))
+	if (!mTimeStopEnd.Pending(mBoardUiTimeNs) && mCursorObject->mVisible)
 	{
+		ActorDrawScope translation(*g, mCursorObject->mX, mCursorObject->mY);
 		mCursorObject->Draw(g);
-		mCursorObject->EndDraw(g, aBeforeCursorX, aBeforeCursorY);
 	}
 
 	if (Lawn::gameScene == GameScenes::SCENE_LEVEL_INTRO && UI::seedChooserScreen &&

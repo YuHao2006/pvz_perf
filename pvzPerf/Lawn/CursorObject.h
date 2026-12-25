@@ -1,12 +1,23 @@
 #pragma once
 #include "misc/SimulationTime.h"
-#include "GameObject.h"
+#include "ConstEnums.h"
+#include "graphics/Graphics.h"
+
+using namespace Sexy;
+class Board;
 
 class Reanimation;
 
-class CursorObject : public GameObject
+class CursorObject
 {
 public:
+    float mX = 0;
+    float mY = 0;
+    int mWidth = 0;
+    int mHeight = 0;
+    int mRow = -1;
+    bool mVisible = true;
+
 	int						mSeedBankIndex;			//+0x24
 	SeedType				mType;					//+0x28
 	SeedType				mImitaterType;			//+0x2C
@@ -29,9 +40,16 @@ public:
 	void					Die();
 };
 
-class CursorPreview : public GameObject
+class CursorPreview
 {
 public:
+    float mX = 0;
+    float mY = 0;
+    int mWidth = 0;
+    int mHeight = 0;
+    int mRow = -1;
+    bool mVisible = true;
+
 	int						mGridX;
 	int						mGridY;
 

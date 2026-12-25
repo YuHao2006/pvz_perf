@@ -41,7 +41,7 @@ template<class T> std::int64_t Now(const T& v,std::size_t p) {
     if constexpr(std::is_same_v<T,MessageWidget>) return v.mMessageStyle==MessageStyle::MESSAGE_STYLE_HOUSE_NAME ? visual() : UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
     else if constexpr(std::is_same_v<T,Music>) return App::applicationTimeNs;
     else if constexpr(std::is_same_v<T,LawnMower>) return p==offsetof(T,mRollingInStartTimeNs)?visual():v.mBoard?static_cast<std::int64_t>(v.mBoard->mLevelTimeNs):0;
-    else return v.mBoard?static_cast<std::int64_t>(v.mBoard->mLevelTimeNs):visual();
+    else return UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : visual();
 }
 template<class T> std::int64_t EncodeAt(const T& v,std::size_t p,std::int64_t raw, std::int64_t now) {
     const auto k=FieldKind(v,p);

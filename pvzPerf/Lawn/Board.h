@@ -917,14 +917,14 @@ public:
 
 inline bool Plant::IsDead() const
 {
-    if (!mBoard || !BoardState::retiredPlants.size()) return false;
+    if (!BoardState::retiredPlants.size()) return false;
     const auto slot = BoardState::plants.TryIndexOf(this);
-    return slot && mBoard->IsPlantDeadAt(*slot);
+    return slot && BoardState::retiredPlants.contains(*slot);
 }
 
 inline bool Zombie::IsDead() const
 {
-    if (!mBoard || !BoardState::retiredZombies.size()) return false;
+    if (!BoardState::retiredZombies.size()) return false;
     const auto slot = BoardState::zombies.TryIndexOf(this);
-    return slot && mBoard->IsZombieDeadAt(*slot);
+    return slot && BoardState::retiredZombies.contains(*slot);
 }

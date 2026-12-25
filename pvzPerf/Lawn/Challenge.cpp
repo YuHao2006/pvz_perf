@@ -1590,8 +1590,8 @@ void Challenge::BeghouledFlashPlant(int theFlashX, int theFlashY, int theFromX, 
 	}
 
 	Plant* aFlashPlant = mBoard->GetTopPlantAt(theFlashX, theFlashY, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
-	if (aFlashPlant && std::max<std::int64_t>(0, aFlashPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(aFlashPlant->mBoard->mLevelTimeNs)) <= 3000000000LL)
-		aFlashPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(aFlashPlant->mBoard->mLevelTimeNs) + 3000000000LL;
+	if (aFlashPlant && std::max<std::int64_t>(0, aFlashPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) <= 3000000000LL)
+		aFlashPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 3000000000LL;
 }
 
 //0x422510
@@ -1603,9 +1603,9 @@ int Challenge::BeghouledTwistFlashMatch(BeghouledBoardState* theBoardState, int 
 	for (int i = 0; i < 4; i++)
 	{
 		Plant* aPlant = mBoard->GetTopPlantAt(theGridX + (i % 2), theGridY + (i / 2), PlantPriority::TOPPLANT_ANY);
-		if (aPlant && std::max<std::int64_t>(0, aPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs)) <= 3000000000LL)
+		if (aPlant && std::max<std::int64_t>(0, aPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) <= 3000000000LL)
 		{
-			aPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 3000000000LL;
+			aPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 3000000000LL;
 		}
 	}
 	return true;
@@ -1670,8 +1670,8 @@ void Challenge::BeghouledCancelMatchFlashing()
 			continue;
 		aPlant = &BoardState::plants[poolSlot];
 		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
-		if (std::max<std::int64_t>(0, aPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs)) >= 250000000LL)
-			aPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250000000LL;
+		if (std::max<std::int64_t>(0, aPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) >= 250000000LL)
+			aPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250000000LL;
 	}
 }
 
@@ -5538,8 +5538,8 @@ void Challenge::SquirrelChew(GridItem* theSquirrel)
 		float aPosY = mBoard->GridToPixelY(theSquirrel->mGridX, theSquirrel->mGridY);
 		Effects::AddTodParticle(aPosX + 40, aPosY + 40, aPlant->DrawPlacement().Shifted(1), PARTICLE_WALLNUT_EAT_SMALL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 
-		if (std::max<std::int64_t>(0, aPlant->mEatenFlashEndTimeNs - static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs)) <= 250000000LL)
-			aPlant->mEatenFlashEndTimeNs = static_cast<std::int64_t>(aPlant->mBoard->mLevelTimeNs) + 250000000LL;
+		if (std::max<std::int64_t>(0, aPlant->mEatenFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) <= 250000000LL)
+			aPlant->mEatenFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250000000LL;
 	}
 }
 

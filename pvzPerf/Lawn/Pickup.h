@@ -1,9 +1,11 @@
 #pragma once
 #include "misc/SimulationTime.h"
-#include "GameObject.h"
+#include "ConstEnums.h"
+#include "graphics/Graphics.h"
 #include "GameConstants.h"
 #include "System/PlayerInfo.h"
 
+class Board;
 class HitResult;
 namespace Sexy
 {

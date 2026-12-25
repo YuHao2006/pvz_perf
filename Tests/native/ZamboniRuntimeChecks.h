@@ -41,9 +41,9 @@ inline void Step(Zombie& zombie)
 {
     // This is their production ordering in UpdatePlaying: the type action
     // computes speed/ice using the old position, then walking moves the actor.
-    zombie.mBoard->mLevelTimeNs += Sexy::gUpdateIntervalNs;
-    zombie.UpdateZamboni(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
-    zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
+    UI::board->mLevelTimeNs += Sexy::gUpdateIntervalNs;
+    zombie.UpdateZamboni(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
+    zombie.UpdateZombieWalking(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
 }
 
 inline auto State(const Zombie& zombie)
@@ -89,7 +89,6 @@ inline void Check(Board& board)
     Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     const auto initialize = [&](Zombie& zombie, float x, bool backwards, bool flat)
     {
-        zombie.mBoard = &board;
         zombie.mZombieType = ZombieType::ZOMBIE_ZAMBONI;
         zombie.mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
         zombie.mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -160,7 +159,6 @@ inline void Check(Board& board)
         Zombie resumed{};
         initialize(resumed, 0, false, flat);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
-        resumed.mBoard = &board;
         Require(State(resumed) == State(original), "Zamboni save lost its speed anchor");
         Schedule(200, 1'173'192'835, [&] { Step(original); });
         board.mLevelTimeNs = savedTime;

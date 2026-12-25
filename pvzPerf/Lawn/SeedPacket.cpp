@@ -29,7 +29,7 @@ SeedPacket::SeedPacket()
 	mSlotMachiningNextSeed = SeedType::SEED_NONE;
 	mWidth = SEED_PACKET_WIDTH;
 	mHeight = SEED_PACKET_HEIGHT;
-	mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
+	mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 	mCooldownDurationNs = 0;
 	mRefreshing = false;
 	mActive = true;
@@ -43,7 +43,7 @@ SeedPacket::SeedPacket()
 //0x487070
 void SeedPacket::PickNextSlotMachineSeed()
 {
-	int aPeasCount = mBoard->CountPlantByType(SeedType::SEED_PEASHOOTER);
+	int aPeasCount = UI::board->CountPlantByType(SeedType::SEED_PEASHOOTER);
 
 	SeedType SLOT_SEED_TYPES[] = {
 		SeedType::SEED_SUNFLOWER,
@@ -72,7 +72,7 @@ void SeedPacket::PickNextSlotMachineSeed()
 
 		if (mIndex == 2 && aSeedType != SeedType::SEED_SLOT_MACHINE_DIAMOND)
 		{
-			if (aSeedType == mBoard->mSeedBank->mSeedPackets[0].mSlotMachiningNextSeed || aSeedType == mBoard->mSeedBank->mSeedPackets[1].mSlotMachiningNextSeed)
+			if (aSeedType == UI::board->mSeedBank->mSeedPackets[0].mSlotMachiningNextSeed || aSeedType == UI::board->mSeedBank->mSeedPackets[1].mSlotMachiningNextSeed)
 			{
 				aWeight += aWeight / 2;
 			}
@@ -88,7 +88,7 @@ void SeedPacket::PickNextSlotMachineSeed()
 
 void SeedPacket::SlotMachineStart()
 {
-	mSlotMachineEndTimeNs = ReanimClock::Add(static_cast<std::int64_t>(mBoard->mLevelTimeNs), SlotMachineMotion::DurationNs);
+	mSlotMachineEndTimeNs = ReanimClock::Add(static_cast<std::int64_t>(UI::board->mLevelTimeNs), SlotMachineMotion::DurationNs);
 	mSlotMachiningPosition = 0;
 	PickNextSlotMachineSeed();
 }
@@ -98,24 +98,24 @@ void SeedPacket::FlashIfReady()
 {
 	if (!CanPickUp() || Lawn::easyPlantingCheat)
 		return;
-    if (!mBoard->HasConveyorBeltSeedBank()) {
-        const auto position = mBoard->mLandscapeHud ? LandscapeHud::PacketBounds(*mBoard, mIndex)
-            : Rect(mX + mBoard->mSeedBank->mX, mY + mBoard->mSeedBank->mY, mWidth, mHeight);
+    if (!UI::board->HasConveyorBeltSeedBank()) {
+        const auto position = UI::board->mLandscapeHud ? LandscapeHud::PacketBounds(*UI::board, mIndex)
+            : Rect(mX + UI::board->mSeedBank->mX, mY + UI::board->mSeedBank->mY, mWidth, mHeight);
         Effects::AddTodParticle(position.mX, position.mY, BoardDrawPlacement::BeforeGround(1),
-            ParticleEffect::PARTICLE_SEED_PACKET_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+            ParticleEffect::PARTICLE_SEED_PACKET_FLASH, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
     }
 
-	if (mBoard->mTutorialState == TutorialState::TUTORIAL_LEVEL_1_REFRESH_PEASHOOTER)
+	if (UI::board->mTutorialState == TutorialState::TUTORIAL_LEVEL_1_REFRESH_PEASHOOTER)
 	{
-		mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER);
+		UI::board->SetTutorialState(TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER);
 	}
-	else if (mBoard->mTutorialState == TutorialState::TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER && mPacketType == SeedType::SEED_SUNFLOWER)
+	else if (UI::board->mTutorialState == TutorialState::TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER && mPacketType == SeedType::SEED_SUNFLOWER)
 	{
-		mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER);
+		UI::board->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER);
 	}
-	else if (mBoard->mTutorialState == TutorialState::TUTORIAL_MORESUN_REFRESH_SUNFLOWER && mPacketType == SeedType::SEED_SUNFLOWER)
+	else if (UI::board->mTutorialState == TutorialState::TUTORIAL_MORESUN_REFRESH_SUNFLOWER && mPacketType == SeedType::SEED_SUNFLOWER)
 	{
-		mBoard->SetTutorialState(TutorialState::TUTORIAL_MORESUN_PICK_UP_SUNFLOWER);
+		UI::board->SetTutorialState(TutorialState::TUTORIAL_MORESUN_PICK_UP_SUNFLOWER);
 	}
 }
 
@@ -134,7 +134,7 @@ void SeedPacket::SetActivate(bool theActive)
 	else
 	{
 		mActive = false;
-		mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
+		mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 		mCooldownDurationNs = 0;
 		mRefreshing = false;
 	}
@@ -148,16 +148,16 @@ void SeedPacket::Update()
 		return;
 	}
 
-	if (mBoard->mLevelTimeNs == 0)
+	if (UI::board->mLevelTimeNs == 0)
 	{
 		FlashIfReady();
 	}
 
 	if (!mActive && mRefreshing)
 	{
-		if (static_cast<std::int64_t>(mBoard->mLevelTimeNs) - mRefreshStartTimeNs > mCooldownDurationNs)
+		if (static_cast<std::int64_t>(UI::board->mLevelTimeNs) - mRefreshStartTimeNs > mCooldownDurationNs)
 		{
-			mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
+			mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 			mRefreshing = false;
 			Activate();
 			FlashIfReady();
@@ -166,7 +166,7 @@ void SeedPacket::Update()
 
 	if (mSlotMachineEndTimeNs > 0)
 	{
-		const auto nowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+		const auto nowNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs);
 		const auto remainingNs = std::max<std::int64_t>(0, mSlotMachineEndTimeNs - nowNs);
 		const float speed = SlotMachineMotion::Speed(remainingNs);
 		// Position is deliberately simulated. At 100Hz this is the original
@@ -527,7 +527,7 @@ float SeedPacket::ConveyorDrawOffset() const
     // The simulation advances one logical pixel per period. Render the fraction
     // already travelled, including on the last step into a stationary slot.
     constexpr auto period = Sexy::TicksToNs(CONVEYOR_SPEED);
-    const auto elapsed = mBoard->mSeedBank->mBeltPhaseNs % period;
+    const auto elapsed = UI::board->mSeedBank->mBeltPhaseNs % period;
     return mOffsetX - static_cast<float>(elapsed) / period;
 }
 
@@ -594,8 +594,8 @@ void SeedPacket::Draw(Graphics* g, UpgradeBases* bases)
 	const auto selected = [&](const CursorObject* cursor) {
 		return cursor && cursor->mCursorType == CURSOR_TYPE_PLANT_FROM_BANK && cursor->mSeedBankIndex == mIndex;
 	};
-	const bool held = selected(mBoard->mCursorObject) || (mBoard->mTouchState && mBoard->mTouchState->selection &&
-		selected(&*mBoard->mTouchState->selection->cursor));
+	const bool held = selected(UI::board->mCursorObject) || (UI::board->mTouchState && UI::board->mTouchState->selection &&
+		selected(&*UI::board->mTouchState->selection->cursor));
 	if (!mActive && !held)
 	{
 		if (mCooldownDurationNs == 0)
@@ -605,7 +605,7 @@ void SeedPacket::Draw(Graphics* g, UpgradeBases* bases)
 		else
 		{
 			aPercentDark = static_cast<float>(double(mCooldownDurationNs -
-				(static_cast<std::int64_t>(mBoard->mLevelTimeNs) - mRefreshStartTimeNs)) / mCooldownDurationNs);
+				(static_cast<std::int64_t>(UI::board->mLevelTimeNs) - mRefreshStartTimeNs)) / mCooldownDurationNs);
 		}
 	}
 
@@ -624,7 +624,7 @@ void SeedPacket::Draw(Graphics* g, UpgradeBases* bases)
 		const SeedType aUseSeedType = EffectiveSeed();
 
 		bool aDrawCost = true;
-		if (mBoard->HasConveyorBeltSeedBank() || Lawn::IsSlotMachineLevel())
+		if (UI::board->HasConveyorBeltSeedBank() || Lawn::IsSlotMachineLevel())
 		{
 			aDrawCost = false;
 		}
@@ -636,24 +636,24 @@ void SeedPacket::Draw(Graphics* g, UpgradeBases* bases)
 		}
 		else if (Lawn::gameScene != GameScenes::SCENE_PLAYING)
 		{
-			aGrayness = mBoard->mSeedBank->mCutSceneDarken;
+			aGrayness = UI::board->mSeedBank->mCutSceneDarken;
 			aPercentDark = 0.0f;
 		}
-		else if (mBoard->mTutorialState == TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER && mBoard->mTutorialTimer.mEndNs < 0 && mPacketType == SeedType::SEED_PEASHOOTER)
+		else if (UI::board->mTutorialState == TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER && UI::board->mTutorialTimer.mEndNs < 0 && mPacketType == SeedType::SEED_PEASHOOTER)
 		{
-			aGrayness = GetFlashingColorNs(mBoard->mLevelTimeNs, 750'000'000).mRed;
+			aGrayness = GetFlashingColorNs(UI::board->mLevelTimeNs, 750'000'000).mRed;
 		}
-		else if (mBoard->mTutorialState == TutorialState::TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER && mPacketType == SeedType::SEED_SUNFLOWER)
+		else if (UI::board->mTutorialState == TutorialState::TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER && mPacketType == SeedType::SEED_SUNFLOWER)
 		{
-			aGrayness = GetFlashingColorNs(mBoard->mLevelTimeNs, 750'000'000).mRed;
+			aGrayness = GetFlashingColorNs(UI::board->mLevelTimeNs, 750'000'000).mRed;
 		}
-		else if (mBoard->mTutorialState == TutorialState::TUTORIAL_MORESUN_PICK_UP_SUNFLOWER && mPacketType == SeedType::SEED_SUNFLOWER)
+		else if (UI::board->mTutorialState == TutorialState::TUTORIAL_MORESUN_PICK_UP_SUNFLOWER && mPacketType == SeedType::SEED_SUNFLOWER)
 		{
-			aGrayness = GetFlashingColorNs(mBoard->mLevelTimeNs, 750'000'000).mRed;
+			aGrayness = GetFlashingColorNs(UI::board->mLevelTimeNs, 750'000'000).mRed;
 		}
-		else if (mBoard->mTutorialState == TutorialState::TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED)
+		else if (UI::board->mTutorialState == TutorialState::TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED)
 		{
-			aGrayness = GetFlashingColorNs(mBoard->mLevelTimeNs, 750'000'000).mRed;
+			aGrayness = GetFlashingColorNs(UI::board->mLevelTimeNs, 750'000'000).mRed;
 		}
 		else if (Lawn::easyPlantingCheat)
 		{
@@ -664,14 +664,14 @@ void SeedPacket::Draw(Graphics* g, UpgradeBases* bases)
 			// Cooldown has one appearance, independent of the current sun balance.
 			aGrayness = 128;
 		}
-		else if ((aDrawCost && !mBoard->CanTakeSunMoney(mBoard->GetCurrentPlantCost(mPacketType, mImitaterType))) ||
-			!(bases ? bases->Met(*mBoard, mIndex, aUseSeedType) : mBoard->Met(aUseSeedType)))
+		else if ((aDrawCost && !UI::board->CanTakeSunMoney(UI::board->GetCurrentPlantCost(mPacketType, mImitaterType))) ||
+			!(bases ? bases->Met(*UI::board, mIndex, aUseSeedType) : UI::board->Met(aUseSeedType)))
 		{
 			aGrayness = 128;
 		}
 
         Graphics card(*g);
-        if (mBoard->mLandscapeHud)
+        if (UI::board->mLandscapeHud)
         {
             DrawSeedPacket(&card, 0, 0, mPacketType, mImitaterType, aPercentDark, aGrayness, aDrawCost, true);
         }
@@ -689,7 +689,7 @@ void SeedPacket::Draw(Graphics* g, UpgradeBases* bases)
 //0x488500
 bool SeedPacket::CanPickUp()
 {
-	if (mBoard->mPaused || Lawn::gameScene != GameScenes::SCENE_PLAYING || mPacketType == SeedType::SEED_NONE)
+	if (UI::board->mPaused || Lawn::gameScene != GameScenes::SCENE_PLAYING || mPacketType == SeedType::SEED_NONE)
 	{
 		return false;
 	}
@@ -708,13 +708,13 @@ bool SeedPacket::CanPickUp()
 			return false;
 		}
 
-		int aCost = mBoard->GetCurrentPlantCost(mPacketType, mImitaterType);
-		if (!mBoard->CanTakeSunMoney(aCost) && !mBoard->HasConveyorBeltSeedBank())
+		int aCost = UI::board->GetCurrentPlantCost(mPacketType, mImitaterType);
+		if (!UI::board->CanTakeSunMoney(aCost) && !UI::board->HasConveyorBeltSeedBank())
 		{
 			return false;
 		}
 
-		if (!mBoard->Met(aUseSeedType))
+		if (!UI::board->Met(aUseSeedType))
 		{
 			return false;
 		}
@@ -750,18 +750,18 @@ static_assert(sizeof(kSeedNeedsAdvice) / sizeof(kSeedNeedsAdvice[0]) ==
 void SeedPacket::MouseDown(int x, int y, int theClickCount)
 {
 	(void)x;(void)y;(void)theClickCount;
-	if (mBoard->mPaused || Lawn::gameScene != GameScenes::SCENE_PLAYING || mPacketType == SeedType::SEED_NONE)
+	if (UI::board->mPaused || Lawn::gameScene != GameScenes::SCENE_PLAYING || mPacketType == SeedType::SEED_NONE)
 	{
 		return;
 	}
 
 	if (Lawn::IsSlotMachineLevel())
 	{
-		if (!mBoard->mAdvice->IsBeingDisplayed())
+		if (!UI::board->mAdvice->IsBeingDisplayed())
 		{
-			mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_PULL, MessageStyle::MESSAGE_STYLE_HINT_TALL_FAST, AdviceType::ADVICE_NONE);
+			UI::board->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_PULL, MessageStyle::MESSAGE_STYLE_HINT_TALL_FAST, AdviceType::ADVICE_NONE);
 		}
-		mBoard->mChallenge->mSlotMachineRollCount = std::min(mBoard->mChallenge->mSlotMachineRollCount, 2);
+		UI::board->mChallenge->mSlotMachineRollCount = std::min(UI::board->mChallenge->mSlotMachineRollCount, 2);
 		return;
 	}
 
@@ -772,26 +772,26 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 		if (!mActive)
 		{
 			Lawn::PlaySample(SOUND_BUZZER);
-			if (Lawn::IsFirstTimeAdventureMode() && mBoard->mLevel == 1 && mBoard->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
+			if (Lawn::IsFirstTimeAdventureMode() && UI::board->mLevel == 1 && UI::board->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
 			{
-				mBoard->DisplayAdvice(gStr.ADVICE_SEED_REFRESH, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_SEED_REFRESH);
+				UI::board->DisplayAdvice(gStr.ADVICE_SEED_REFRESH, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_SEED_REFRESH);
 			}
 			return;
 		}
 
-		int aCost = mBoard->GetCurrentPlantCost(mPacketType, mImitaterType);
-		if (!mBoard->CanTakeSunMoney(aCost) && !mBoard->HasConveyorBeltSeedBank())
+		int aCost = UI::board->GetCurrentPlantCost(mPacketType, mImitaterType);
+		if (!UI::board->CanTakeSunMoney(aCost) && !UI::board->HasConveyorBeltSeedBank())
 		{
 			Lawn::PlaySample(SOUND_BUZZER);
-			mBoard->mOutOfMoneyEndTimeNs = static_cast<long long>(mBoard->mLevelTimeNs) + 700'000'000LL;
-			if (Lawn::IsFirstTimeAdventureMode() && mBoard->mLevel == 1 && mBoard->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
+			UI::board->mOutOfMoneyEndTimeNs = static_cast<long long>(UI::board->mLevelTimeNs) + 700'000'000LL;
+			if (Lawn::IsFirstTimeAdventureMode() && UI::board->mLevel == 1 && UI::board->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
 			{
-				mBoard->DisplayAdvice(gStr.ADVICE_CANT_AFFORD_PLANT, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_CANT_AFFORD_PLANT);
+				UI::board->DisplayAdvice(gStr.ADVICE_CANT_AFFORD_PLANT, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_CANT_AFFORD_PLANT);
 			}
 			return;
 		}
 
-		if (!mBoard->Met(aUseSeedType))
+		if (!UI::board->Met(aUseSeedType))
 		{
 			Lawn::PlaySample(SOUND_BUZZER);
 
@@ -801,7 +801,7 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 			const int anUpgradeIndex = (int)aUseSeedType - (int)SeedType::SEED_GATLINGPEA;
 			if ((unsigned)anUpgradeIndex < sizeof(kSeedNeedsAdvice) / sizeof(kSeedNeedsAdvice[0]))
 			{
-				mBoard->DisplayAdvice(*kSeedNeedsAdvice[anUpgradeIndex].mStr,
+				UI::board->DisplayAdvice(*kSeedNeedsAdvice[anUpgradeIndex].mStr,
 					MessageStyle::MESSAGE_STYLE_HINT_LONG, kSeedNeedsAdvice[anUpgradeIndex].mAdvice);
 			}
 			else
@@ -813,69 +813,69 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 		}
 	}
 
-	mBoard->ClearAdvice(AdviceType::ADVICE_CANT_AFFORD_PLANT);
-	mBoard->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_REPEATER);
-	mBoard->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_MELONPULT);
-	mBoard->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_SUNFLOWER);
-	mBoard->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_KERNELPULT);
-	mBoard->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_SPIKEWEED);
-	mBoard->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_MAGNETSHROOM);
-	mBoard->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_FUMESHROOM);
-	mBoard->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_LILYPAD);
+	UI::board->ClearAdvice(AdviceType::ADVICE_CANT_AFFORD_PLANT);
+	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_REPEATER);
+	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_MELONPULT);
+	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_SUNFLOWER);
+	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_KERNELPULT);
+	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_SPIKEWEED);
+	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_MAGNETSHROOM);
+	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_FUMESHROOM);
+	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_LILYPAD);
 
 	if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED_TWIST)
 	{
-		mBoard->mChallenge->BeghouledPacketClicked(this);
+		UI::board->mChallenge->BeghouledPacketClicked(this);
 	}
 	else if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_ZOMBIQUARIUM)
 	{
-		mBoard->mChallenge->ZombiquariumPacketClicked(this);
+		UI::board->mChallenge->ZombiquariumPacketClicked(this);
 	}
 	else
 	{
-		mBoard->mCursorObject->mType = mPacketType;
-		mBoard->mCursorObject->mImitaterType = mImitaterType;
-		mBoard->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_BANK;
-		mBoard->mCursorObject->mSeedBankIndex = mIndex;
+		UI::board->mCursorObject->mType = mPacketType;
+		UI::board->mCursorObject->mImitaterType = mImitaterType;
+		UI::board->mCursorObject->mCursorType = CursorType::CURSOR_TYPE_PLANT_FROM_BANK;
+		UI::board->mCursorObject->mSeedBankIndex = mIndex;
 		Lawn::PlaySample(SOUND_SEEDLIFT);
 
-		switch (mBoard->mTutorialState)
+		switch (UI::board->mTutorialState)
 		{
 		case TutorialState::TUTORIAL_LEVEL_1_PICK_UP_PEASHOOTER:
-		    this->mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_1_PLANT_PEASHOOTER);
+		    UI::board->SetTutorialState(TutorialState::TUTORIAL_LEVEL_1_PLANT_PEASHOOTER);
 		    break;
 		case TutorialState::TUTORIAL_LEVEL_2_PICK_UP_SUNFLOWER: {
 		    if (this->mPacketType == SeedType::SEED_SUNFLOWER)
 		    {
-		        this->mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_PLANT_SUNFLOWER);
+		        UI::board->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_PLANT_SUNFLOWER);
 		    }
 		    else
 		    {
-		        this->mBoard->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER);
+		        UI::board->SetTutorialState(TutorialState::TUTORIAL_LEVEL_2_REFRESH_SUNFLOWER);
 		    }
 		    break;
 		}
 		case TutorialState::TUTORIAL_MORESUN_PICK_UP_SUNFLOWER: {
 		    if (this->mPacketType == SeedType::SEED_SUNFLOWER)
 		    {
-		        this->mBoard->SetTutorialState(TutorialState::TUTORIAL_MORESUN_PLANT_SUNFLOWER);
+		        UI::board->SetTutorialState(TutorialState::TUTORIAL_MORESUN_PLANT_SUNFLOWER);
 		    }
 		    else
 		    {
-		        this->mBoard->SetTutorialState(TutorialState::TUTORIAL_MORESUN_REFRESH_SUNFLOWER);
+		        UI::board->SetTutorialState(TutorialState::TUTORIAL_MORESUN_REFRESH_SUNFLOWER);
 		    }
 		    break;
 		}
 		case TutorialState::TUTORIAL_WHACK_A_ZOMBIE_BEFORE_PICK_SEED:
 		case TutorialState::TUTORIAL_WHACK_A_ZOMBIE_PICK_SEED:
-		    this->mBoard->SetTutorialState(TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED);
+		    UI::board->SetTutorialState(TutorialState::TUTORIAL_WHACK_A_ZOMBIE_COMPLETED);
 		    break;
 		default:
 		    break;
 		}
 
 		mActive = false;
-		mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
+		mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 		mCooldownDurationNs = 0;
 		mRefreshing = false;
 	}
@@ -886,18 +886,18 @@ void SeedPacket::WasPlanted()
 {
 	TOD_ASSERT(mPacketType != SeedType::SEED_NONE);
 
-	if (mBoard->HasConveyorBeltSeedBank())
+	if (UI::board->HasConveyorBeltSeedBank())
 	{
-		mBoard->mSeedBank->RemoveSeed(mIndex);
+		UI::board->mSeedBank->RemoveSeed(mIndex);
 	}
 	else if (Lawn::IsSlotMachineLevel())
 	{
 		mActive = false;
-		mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
+		mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 		mCooldownDurationNs = 0;
 		mRefreshing = false;
 	}
-	else if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND && mBoard->mChallenge->mChallengeState != ChallengeState::STATECHALLENGE_LAST_STAND_ONSLAUGHT)
+	else if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND && UI::board->mChallenge->mChallengeState != ChallengeState::STATECHALLENGE_LAST_STAND_ONSLAUGHT)
 	{
 		mTimesUsed++;
 		mActive = true;
@@ -907,7 +907,7 @@ void SeedPacket::WasPlanted()
 	{
 		mTimesUsed++;
 		mRefreshing = true;
-		mRefreshStartTimeNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+		mRefreshStartTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs);
 		mCooldownDurationNs = (Plant::GetRefreshTime(mPacketType, mImitaterType)) * 10'000'000LL;
 	}
 }
@@ -948,18 +948,18 @@ SeedBank::SeedBank()
 //0x489630
 void SeedBank::Draw(Graphics* g)
 {
-	if (mBoard->mCutScene && mBoard->mCutScene->IsBeforePreloading())
+	if (UI::board->mCutScene && UI::board->mCutScene->IsBeforePreloading())
 	{
 		return;
 	}
 
-    if (mBoard->mLandscapeHud) { LandscapeHud::DrawBank(*this,g); return; }
+    if (UI::board->mLandscapeHud) { LandscapeHud::DrawBank(*this,g); return; }
     Graphics* sunGraphics=g;
     Graphics aBankGraphics(*g);
     g = &aBankGraphics;
-    g->Translate(App::screenBounds.mX-mBoard->mX,-mBoard->mY);
+    g->Translate(App::screenBounds.mX-UI::board->mX,-UI::board->mY);
 
-	if (mBoard->HasConveyorBeltSeedBank())
+	if (UI::board->HasConveyorBeltSeedBank())
 	{
 		g->DrawImage(IMAGE_CONVEYORBELT_BACKDROP, 83, 0);
 		g->DrawImage(IMAGE_CONVEYORBELT, 90, 63, Rect(0, (Sexy::NsToTicks(mBeltPhaseNs) / 4 % 6) * 16, 502, 16));
@@ -967,7 +967,7 @@ void SeedBank::Draw(Graphics* g)
 	}
 	else if (!Lawn::IsSlotMachineLevel())
 	{
-		int aExtraWidth = mBoard->GetSeedBankExtraWidth();
+		int aExtraWidth = UI::board->GetSeedBankExtraWidth();
 		Rect theSrcRect(IMAGE_SEEDBANK->mWidth - aExtraWidth - 12, 0, aExtraWidth + 12, IMAGE_SEEDBANK->mHeight);
 		g->DrawImage(IMAGE_SEEDBANK, 0, 0);
 		g->DrawImage(IMAGE_SEEDBANK, IMAGE_SEEDBANK->mWidth - 12, 0, theSrcRect);
@@ -977,11 +977,10 @@ void SeedBank::Draw(Graphics* g)
 	for (int i = 0; i < mNumPackets; i++)
 	{
 		SeedPacket* aSeedPacket = &mSeedPackets[i];
-		const float aParentTransX = g->mTransX, aParentTransY = g->mTransY;
-		if (aSeedPacket->mPacketType != SeedType::SEED_NONE && aSeedPacket->BeginDraw(g))
+		if (aSeedPacket->mPacketType != SeedType::SEED_NONE && aSeedPacket->mVisible)
 		{
+			ActorDrawScope translation(*g, aSeedPacket->mX, aSeedPacket->mY);
 			aSeedPacket->Draw(g, &bases);
-			aSeedPacket->EndDraw(g, aParentTransX, aParentTransY);
 		}
 	}
 
@@ -996,30 +995,30 @@ void SeedBank::Draw(Graphics* g)
 
 void SeedBank::DrawSun(Graphics* graphics)
 {
-    if (mBoard->HasConveyorBeltSeedBank()) return;
+    if (UI::board->HasConveyorBeltSeedBank()) return;
     Graphics g(*graphics);
     int labelX=34,labelY=78;
-    if(mBoard->mLandscapeHud) {
+    if(UI::board->mLandscapeHud) {
         g.TranslateF(-mX,-mY);
-        const auto bounds=LandscapeHud::SunBounds(*mBoard);
+        const auto bounds=LandscapeHud::SunBounds(*UI::board);
         g.mColorizeImages=false;
         // Use the joined left end of the desktop bank, including its divider.
         g.DrawImage(IMAGE_SEEDBANK,bounds.mX,bounds.mY,Rect(0,0,bounds.mWidth,bounds.mHeight));
         labelX += bounds.mX;
         labelY += bounds.mY;
     } else {
-        g.Translate(App::screenBounds.mX-mBoard->mX,-mBoard->mY);
+        g.Translate(App::screenBounds.mX-UI::board->mX,-UI::board->mY);
         if(Lawn::IsSlotMachineLevel())g.DrawImage(IMAGE_SUNBANK,0,0);
     }
     // Both layouts share one value-change cache and one shortage flash rule.
-    const int value = std::max(mBoard->mSunMoney, 0);
+    const int value = std::max(UI::board->mSunMoney, 0);
     if (value != SeedText::lastSun)
     {
         char buffer[16];
         SeedText::sun.assign(FormatInt(buffer, value));
         SeedText::lastSun = value;
     }
-    const auto remainingNs=mBoard->mOutOfMoneyEndTimeNs-static_cast<long long>(mBoard->mLevelTimeNs);
+    const auto remainingNs=UI::board->mOutOfMoneyEndTimeNs-static_cast<long long>(UI::board->mLevelTimeNs);
     const auto color=remainingNs>0&&remainingNs%200'000'000LL<100'000'000LL?
         Color(255,0,0):Color::Black;
     TodDrawString(&g, SeedText::sun, labelX, labelY, FONT_CONTINUUMBOLD14, color, DS_ALIGN_CENTER);
@@ -1033,13 +1032,13 @@ bool SeedBank::MouseHitTest(int x, int y, HitResult* theHitResult)
     if (mNumPackets <= 0)
         return false;
 
-    if (mBoard->mLandscapeHud)
+    if (UI::board->mLandscapeHud)
     {
-        const auto bounds = LandscapeHud::BankBounds(*mBoard);
+        const auto bounds = LandscapeHud::BankBounds(*UI::board);
         if (!bounds.Contains(x, y))
             return false;
 
-        const bool conveyor = mBoard->HasConveyorBeltSeedBank();
+        const bool conveyor = UI::board->HasConveyorBeltSeedBank();
         for (int i = 0; i < mNumPackets; ++i)
         {
             auto& packet = mSeedPackets[i];
@@ -1058,14 +1057,14 @@ bool SeedBank::MouseHitTest(int x, int y, HitResult* theHitResult)
     }
 
     // Desktop packets share a row, including during the intro slide and conveyor motion.
-    const int localY = static_cast<int>(y + mBoard->mY - mY);
+    const int localY = static_cast<int>(y + UI::board->mY - mY);
     const auto& first = mSeedPackets[0];
     if (localY < first.mY || localY >= first.mY + first.mHeight)
         return false;
 
-    x -= App::screenBounds.mX - mBoard->mX;
+    x -= App::screenBounds.mX - UI::board->mX;
     const int localX = x - mX;
-    const bool inside = mBoard->HasConveyorBeltSeedBank() ? localX >= 90 && localX < 591 : localX <= mWidth - 5;
+    const bool inside = UI::board->HasConveyorBeltSeedBank() ? localX >= 90 && localX < 591 : localX <= mWidth - 5;
     if (!inside)
         return false;
     for (auto& packet : mSeedPackets)
@@ -1077,16 +1076,16 @@ bool SeedBank::MouseHitTest(int x, int y, HitResult* theHitResult)
 //0x489A20
 bool SeedBank::ContainsPoint(int theX, int theY)
 {
-    if(mBoard->mLandscapeHud)return LandscapeHud::BankBounds(*mBoard).Contains(theX,theY);
-	theX -= App::screenBounds.mX-mBoard->mX;
-    theY += mBoard->mY;
+    if(UI::board->mLandscapeHud)return LandscapeHud::BankBounds(*UI::board).Contains(theX,theY);
+	theX -= App::screenBounds.mX-UI::board->mX;
+    theY += UI::board->mY;
 	return theX >= mX && theX < mX + mWidth && theY >= mY && theY < mY + mHeight;
 }
 
 //0x489A50
 void SeedBank::AddSeed(SeedType theSeedType, bool thePlaceOnLeft)
 {
-	TOD_ASSERT(mBoard->HasConveyorBeltSeedBank());
+	TOD_ASSERT(UI::board->HasConveyorBeltSeedBank());
 	TOD_ASSERT(theSeedType != SeedType::SEED_NONE);
 
 	int aNumSeeds = GetNumSeedsOnConveyorBelt();
@@ -1097,7 +1096,7 @@ void SeedBank::AddSeed(SeedType theSeedType, bool thePlaceOnLeft)
 
 	SeedPacket* aSeedPacket = &mSeedPackets[aNumSeeds];
 	aSeedPacket->mPacketType = theSeedType;
-	aSeedPacket->mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
+	aSeedPacket->mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 	aSeedPacket->mCooldownDurationNs = 0;
 	aSeedPacket->mRefreshing = false;
 	aSeedPacket->mActive = true;
@@ -1119,7 +1118,7 @@ void SeedBank::AddSeed(SeedType theSeedType, bool thePlaceOnLeft)
 //0x489AC0
 void SeedBank::RemoveSeed(int theIndex)
 {
-	TOD_ASSERT(mBoard->HasConveyorBeltSeedBank());
+	TOD_ASSERT(UI::board->HasConveyorBeltSeedBank());
 	TOD_ASSERT(theIndex >= 0 && theIndex < GetNumSeedsOnConveyorBelt());
 
 	for (int i = theIndex; i < mNumPackets; i++)
@@ -1142,12 +1141,12 @@ void SeedBank::RemoveSeed(int theIndex)
 			aSeedPacket->mOffsetX = aNextPacket->mOffsetX + SEED_PACKET_WIDTH + 1;
 		}
 
-		aSeedPacket->mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
+		aSeedPacket->mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 		aSeedPacket->mCooldownDurationNs = 0;
 		aSeedPacket->mRefreshing = false;
 		aSeedPacket->mActive = true;
 	}
-    mBoard->ReindexTouchConveyorCards(theIndex);
+    UI::board->ReindexTouchConveyorCards(theIndex);
 }
 
 //0x489B20
@@ -1179,11 +1178,11 @@ int SeedBank::CountOfTypeOnConveyorBelt(SeedType theSeedType)
 //0x489B50
 void SeedPacket::SetPacketType(SeedType theSeedType, SeedType theImitaterType)
 {
-	if (mBoard)
+	if (UI::board)
 		BoardState::upgradePricesValid = false;
 	mPacketType = theSeedType;
 	mImitaterType = theImitaterType;
-	mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
+	mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 	mCooldownDurationNs = 0;
 	mRefreshing = false;
 	mActive = true;
@@ -1196,7 +1195,7 @@ void SeedPacket::SetPacketType(SeedType theSeedType, SeedType theImitaterType)
 
 	if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED_TWIST ||
 		Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_ZOMBIQUARIUM || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_LAST_STAND ||
-		Lawn::IsIZombieLevel() || Lawn::IsScaryPotterLevel() || Lawn::IsWhackAZombieLevel() || (Lawn::IsSurvivalMode() && mBoard->mChallenge->mSurvivalStage > 0))
+		Lawn::IsIZombieLevel() || Lawn::IsScaryPotterLevel() || Lawn::IsWhackAZombieLevel() || (Lawn::IsSurvivalMode() && UI::board->mChallenge->mSurvivalStage > 0))
 		return;
 
 	if ((Plant::IsUpgrade(aUseSeedType) && !Lawn::IsSurvivalMode()) || Plant::GetRefreshTime(mPacketType, mImitaterType) == 5000)
@@ -1236,18 +1235,18 @@ void SeedBank::UpdateConveyorBelt()
 			}
 		}
 
-		mBoard->UpdateToolTip();
+		UI::board->UpdateToolTip();
 	}
 }
 
 //0x489CD0
 void SeedBank::UpdateWidth()
 {
-	mNumPackets = mBoard->GetNumSeedsInBank();
-	mWidth = IMAGE_SEEDBANK->mWidth + mBoard->GetSeedBankExtraWidth();
+	mNumPackets = UI::board->GetNumSeedsInBank();
+	mWidth = IMAGE_SEEDBANK->mWidth + UI::board->GetSeedBankExtraWidth();
 	for (int i = 0; i < mNumPackets; i++)
 	{
-		mSeedPackets[i].mX = mBoard->GetSeedPacketPositionX(i);
+		mSeedPackets[i].mX = UI::board->GetSeedPacketPositionX(i);
 	}
 }
 
@@ -1264,7 +1263,7 @@ void SeedBank::RefreshAllPackets()
 
 		if (aSeedPacket->mRefreshing)
 		{
-			aSeedPacket->mRefreshStartTimeNs = mBoard ? static_cast<std::int64_t>(mBoard->mLevelTimeNs) : 0;
+			aSeedPacket->mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
 			aSeedPacket->mRefreshing = false;
 			aSeedPacket->mActive = true;
 			aSeedPacket->FlashIfReady();

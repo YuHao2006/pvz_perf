@@ -41,7 +41,6 @@ ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> BoardState::giftPlants;
 using namespace SaveRecordMapping;
 
 // The standalone wire fixture has no application singleton.
-GameObject::GameObject() = default;
 Plant::Plant() = default;
 Zombie::~Zombie() { ClearTypeState(); }
 // Drawing is outside the standalone timer fixture.
@@ -144,8 +143,8 @@ void CheckRuntime()
     static_assert(sizeof(Board::mEffectTimeNs) == 8);
     static_assert(sizeof(Board::mPlayTimeActiveNs) == 8);
     static_assert(std::is_same_v<decltype(Board::mLevelTimeNs), std::uint64_t>);
-    static_assert(std::is_same_v<decltype(GameObject::mX), float>);
-    static_assert(std::is_same_v<decltype(GameObject::mY), float>);
+    static_assert(std::is_same_v<decltype(Plant::mX), float>);
+    static_assert(std::is_same_v<decltype(Plant::mY), float>);
     static_assert(std::is_same_v<decltype(Plant::mZenProductionCountdown), Sexy::Deadline>);
     for (const unsigned fps : {100u, 144u, 240u, 250u, 1000u})
     {
@@ -320,7 +319,7 @@ void CheckObjectCoordinateSave()
     if constexpr (std::is_same_v<T, SeedPacket>)
         Require(restored.mSlotMachineEndTimeNs == source.mSlotMachineEndTimeNs,
             "Slot-machine integer nanosecond phase did not survive serialization");
-    Require(WriteSaveRecord(restored) == bytes, "GameObject coordinate save was not stable after reload");
+    Require(WriteSaveRecord(restored) == bytes, "Actor coordinate save was not stable after reload");
 }
 
 void CheckPoolRecordSizes()
@@ -522,8 +521,7 @@ void CheckEpochClockProjection()
         "Seed timers serialized absolute clock values into elapsed/remaining slots");
     auto packetRestored = std::bit_cast<SeedPacket>(std::array<std::byte, sizeof(SeedPacket)>{});
     ReadSaveRecord(packetRestored, packetWire.data());
-    Require(packetRestored.mBoard == nullptr &&
-        packetRestored.mRefreshStartTimeNs == -123'456'789 &&
+    Require(packetRestored.mRefreshStartTimeNs == -123'456'789 &&
         packetRestored.mSlotMachineEndTimeNs == 1'234'567'891 &&
         packetRestored.mIndex == packet.mIndex &&
         packetRestored.mSlotMachiningPosition == packet.mSlotMachiningPosition,

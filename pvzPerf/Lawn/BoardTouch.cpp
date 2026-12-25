@@ -680,7 +680,8 @@ void Board::DrawTouchCursors(Sexy::Graphics* g)
         {
             ContactScope scope(*this, contact);
             Sexy::Graphics local(*g);
-            if (contact.cursor->BeginDraw(&local)) contact.cursor->Draw(&local, contact.x, contact.y);
+            local.TranslateF(contact.cursor->mX, contact.cursor->mY);
+            contact.cursor->Draw(&local, contact.x, contact.y);
         }
 }
 
@@ -694,7 +695,11 @@ void Board::DrawTouchPreviews(Sexy::Graphics* g)
             ContactScope scope(*this, contact);
             Sexy::Graphics local(*g);
             DrawTouchGuides(*this, contact, local);
-            if (contact.preview->BeginDraw(&local)) contact.preview->Draw(&local);
+            if (contact.preview->mVisible)
+            {
+                local.TranslateF(contact.preview->mX, contact.preview->mY);
+                contact.preview->Draw(&local);
+            }
         }
 }
 

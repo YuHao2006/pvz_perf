@@ -1879,7 +1879,7 @@ void BoardlessPlantPreviewRuntime()
             Plant preview;
             preview.mIsOnBoard=false;
             preview.PlantInitialize(start,start,start,0,0,seed,SEED_NONE);
-            Require(preview.mBoard==nullptr && !preview.mIsOnBoard,
+            Require(UI::board==nullptr && !preview.mIsOnBoard,
                 "Boardless preview unexpectedly acquired a Board");
             auto* body=Effects::ReanimationGet(preview.mBodyReanimID);
             Require((body->mStartTimeNs + body->mFrameAgeNs)==start && !holder.IsIndependent(*body),
@@ -1894,7 +1894,7 @@ void BoardlessPlantPreviewRuntime()
                 preview.Draw(now,&graphics);
                 if (seed==SEED_MAGNETSHROOM)
                     preview.DrawMagnetItems(now,&graphics);
-                Require(preview.mBoard==nullptr && (body->mStartTimeNs + body->mFrameAgeNs)==now &&
+                Require(UI::board==nullptr && (body->mStartTimeNs + body->mFrameAgeNs)==now &&
                     !holder.IsIndependent(*body),
                     "Boardless preview update/draw did not retain its explicit visual timeline");
             }
@@ -2618,7 +2618,6 @@ void PoolSparkleOwnerClockRuntime(int hz)
         "Water resume caught up paused Visual time");
     // Exercise actual IceZombies, not a fixture-only write to mDontUpdate.
     Plant ice;
-    ice.mBoard=&board;
     ice.IceZombies(board.mLevelTimeNs,holder.mVisualTimeNs,board.mLevelTimeNs);
     Require(sparkle->mDontUpdate && board.mIceTrapCounter.Pending(board.mFieldTimeNs),
         "Ice-shroom did not freeze pool sparkle like GOTY 1073 0x469EFF");
@@ -6896,7 +6895,7 @@ void PuzzleRulesRuntime()
             int y = 150, row = 0;
             auto placement = BoardDrawPlacement::BeforeBackdrop();
             auto type = PROJECTILE_PEA;
-            return BoardState::projectiles.Alloc(board, x, y, placement, row, type);
+            return BoardState::projectiles.Alloc(x, y, placement, row, type);
         };
         const auto pendingID = addProbe(170);
         const auto laterID = addProbe(180);
@@ -9945,8 +9944,11 @@ void HudAndGraveSeamsRuntime()
         GpuImageDrawScope scope(render,gallery.image);Graphics graphics(gallery.image);
         graphics.Translate(int(index%8)*160+40-board.GridToPixelX(3,1),int(index/8)*160+50-board.GridToPixelY(3,1));
         grave->DrawGraveStone(board, &graphics);
-        const float x=graphics.mTransX,y=graphics.mTransY;
-        if(plant->BeginDraw(&graphics)){plant->Draw(board.mLevelTimeNs,&graphics);plant->EndDraw(&graphics,x,y);}
+        if (plant->mVisible)
+        {
+            ActorDrawScope translation(graphics, plant->mX, plant->mY);
+            plant->Draw(board.mLevelTimeNs, &graphics);
+        }
     }
     const auto pixels=render.ReadImagePixels(*gallery.image);
     Require(ImageLib::WritePNGImage("gravebuster-seam-gallery.png",1280,480,pixels.pixels),"Cannot write Gravebuster seam gallery");

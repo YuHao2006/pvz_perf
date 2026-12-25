@@ -1291,36 +1291,6 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 {
 	{
-		Plant* aPlant = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
-		{
-			if (!BoardState::plants.IsAllocated(poolSlot))
-				continue;
-			aPlant = &BoardState::plants[poolSlot];
-			aPlant->mBoard = theBoard;
-		}
-	}
-	{
-		Zombie* aZombie = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
-		{
-			if (!BoardState::zombies.IsAllocated(poolSlot))
-				continue;
-			aZombie = &BoardState::zombies[poolSlot];
-			aZombie->mBoard = theBoard;
-		}
-	}
-	{
-		Projectile* aProjectile = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)
-		{
-			if (!BoardState::projectiles.IsAllocated(poolSlot))
-				continue;
-			aProjectile = &BoardState::projectiles[poolSlot];
-			aProjectile->mBoard = theBoard;
-		}
-	}
-	{
 		Pickup* aPickup = nullptr;
 		for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
 		{
@@ -1343,13 +1313,6 @@ void FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations)
 	}
 	if (theBoard->mAdvice->mEndTimeNs)
 		SaveClockProjection::Bind(*theBoard->mAdvice);
-	theBoard->mCursorObject->mBoard = theBoard;
-	theBoard->mCursorPreview->mBoard = theBoard;
-	theBoard->mSeedBank->mBoard = theBoard;
-	for (int i = 0; i < SEEDBANK_MAX; i++)
-	{
-		theBoard->mSeedBank->mSeedPackets[i].mBoard = theBoard;
-	}
 	SaveClockProjection::Bind(*theBoard->mSeedBank);
 	theBoard->mChallenge->mBoard = theBoard;
 	Lawn::music->mMusicInterface = App::musicInterface;

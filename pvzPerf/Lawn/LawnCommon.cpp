@@ -12,6 +12,19 @@
 #include "misc/SexyMatrix.h"
 #include "widget/Checkbox.h"
 
+ActorDrawScope::ActorDrawScope(Graphics& g, float x, float y)
+    : graphics(g), parentX(g.mTransX), parentY(g.mTransY)
+{
+    graphics.TranslateF(x, y);
+}
+
+ActorDrawScope::~ActorDrawScope()
+{
+    // Subtracting the actor offset would lose fractional parent coordinates.
+    graphics.mTransX = parentX;
+    graphics.mTransY = parentY;
+}
+
 namespace
 {
 int gLawnEditWidgetColors[][4] = {

@@ -29,7 +29,7 @@ template<std::size_t Bytes>
 struct Actor<Bytes, true>
 {
     float x, y;
-    // Put the cache next to the source, as it would be in GameObject; placing
+    // Put the cache next to the source, as it would be in an actor; placing
     // it at the tail would unfairly add a second distant cache-line read.
     int pixelX, pixelY;
     std::array<std::byte, Bytes - 2 * sizeof(float)> other{};
@@ -199,8 +199,8 @@ int main(int argc, char** argv)
     }
     if (argc == 2 && std::strcmp(argv[1], "--layout") == 0)
     {
-        std::printf("GameObject=%zu Plant=%zu Zombie=%zu TimedLinearMotion=%zu Deadline=%zu\n",
-            sizeof(GameObject), sizeof(Plant), sizeof(Zombie),
+        std::printf("Plant=%zu Zombie=%zu TimedLinearMotion=%zu Deadline=%zu\n",
+            sizeof(Plant), sizeof(Zombie),
             sizeof(TimedLinearMotion), sizeof(Sexy::Deadline));
         std::printf("Plant launch flag span=%zu Zombie pending tail=%zu LawnMower unused timer=%zu\n",
             offsetof(Plant, mLaunchPeriodNs) - offsetof(Plant, mLaunchClockActive),

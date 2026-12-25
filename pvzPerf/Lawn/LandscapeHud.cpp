@@ -179,7 +179,7 @@ static void DrawVerticalBelt(Graphics& g, const Rect& bank, int frame, bool oute
 }
 
 void DrawBank(SeedBank& bank,Graphics* graphics) {
-    auto& board=*bank.mBoard;
+    auto& board=*UI::board;
     Graphics g(*graphics);
     const float slide=BankSlide(board);
     g.TranslateF(-bank.mX + (slide-static_cast<int>(slide)), -bank.mY);

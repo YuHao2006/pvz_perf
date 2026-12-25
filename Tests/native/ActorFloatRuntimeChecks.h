@@ -3,6 +3,7 @@
 // real Plant/Zombie methods, real Board pools/buckets and real source animation.
 #include "GameConstants.h"
 #include "ScopedBoard.h"
+#include "Lawn/LawnCommon.h"
 #include "Resources.h"
 #include "Lawn/Plant.h"
 #include "Lawn/PlantLaunchClock.h"
@@ -388,16 +389,15 @@ inline void SharedClockConsumers(Board& board)
     board.mFlagRaiseCounter = oldFlag;
     board.mFieldTimeNs -= 1;
 
-    GameObject object;
-    object.mX = 12.25f;
-    object.mY = -3.5f;
     Sexy::Graphics graphics;
     const auto x = graphics.mTransX, y = graphics.mTransY;
-    Require(object.BeginDraw(&graphics) && graphics.mTransX == x + object.mX &&
-        graphics.mTransY == y + object.mY, "GameObject drawing discarded fractional coordinates");
-    object.EndDraw(&graphics, x, y);
+    {
+        ActorDrawScope translation(graphics, 12.25f, -3.5f);
+        Require(graphics.mTransX == x + 12.25f && graphics.mTransY == y - 3.5f,
+            "Actor drawing discarded fractional coordinates");
+    }
     Require(graphics.mTransX == x && graphics.mTransY == y,
-        "GameObject drawing did not restore its floating-point translation");
+        "Actor drawing did not restore its floating-point translation");
     // A fractional parent translation is lost by (parent + large offset) -
     // large offset. Later objects must still see the original float bits.
     graphics.mTransX = 0.1f;
@@ -405,10 +405,9 @@ inline void SharedClockConsumers(Board& board)
     const float parentX = graphics.mTransX, parentY = graphics.mTransY;
     for (int i = 0; i < 1024; ++i)
     {
-        object.mX = i % 2 ? 8192.25f : -16384.5f;
-        object.mY = i % 2 ? -32768.25f : 4096.125f;
-        Require(object.BeginDraw(&graphics), "Visible object failed to begin drawing");
-        object.EndDraw(&graphics, parentX, parentY);
+        {
+            ActorDrawScope translation(graphics, i % 2 ? 8192.25f : -16384.5f, i % 2 ? -32768.25f : 4096.125f);
+        }
         Require(graphics.mTransX == parentX && graphics.mTransY == parentY,
             "Repeated object drawing accumulated parent translation rounding");
     }
@@ -443,7 +442,8 @@ inline void LaunchDeadlines(Board& board)
     // future deadlines are exact, and expired-but-active waits stay active
     // below every shot event boundary. Reload must not re-fire the projectile.
     {
-        Plant timer(board);
+        Plant timer;
+        timer.mIsOnBoard = true;
         timer.mHighlighted = false;
         timer.PlantInitialize(0, 0, 0, 3, 2, SeedType::SEED_PEASHOOTER, SeedType::SEED_NONE);
         constexpr std::int64_t now = 10'000'000'000;
@@ -452,7 +452,6 @@ inline void LaunchDeadlines(Board& board)
             timer.mShootingEndTimeNs = end;
             const auto bytes = SaveRecordMapping::WriteSaveRecord(timer);
             SaveRecordMapping::ReadSaveRecord(timer, bytes.data());
-            timer.mBoard = &board;
             Require(timer.mShootingEndTimeNs == end,
                 "Attack deadline save projection lost activity or remaining time");
             const auto count = BoardState::projectiles.Size();
@@ -469,7 +468,8 @@ inline void LaunchDeadlines(Board& board)
     const auto run = [&](int frequency) {
         Sexy::SRand(0x601982);
         board.mLevelTimeNs = 0;
-        Plant plant(board);
+        Plant plant;
+        plant.mIsOnBoard = true;
         plant.mSquished = false;
         plant.mIsAsleep = false;
         plant.mOnBungeeState = NOT_ON_BUNGEE;
@@ -494,7 +494,8 @@ inline void LaunchDeadlines(Board& board)
         Require(run(frequency) == expected,
             "Production shooter deadline depends on outer update partition");
 
-    Plant paused(board);
+    Plant paused;
+    paused.mIsOnBoard = true;
     paused.PlantInitialize(0, 0, 0, 3, 2, SEED_PEASHOOTER, SEED_NONE);
     paused.mState = PlantState::STATE_READY;
     paused.mIsAsleep = true;
@@ -552,7 +553,8 @@ inline void LaunchDeadlines(Board& board)
         Effects::FreeAll();
         board.mLevelTimeNs = 0;
         Sexy::SRand(0x601982);
-        Plant gloom(board);
+        Plant gloom;
+        gloom.mIsOnBoard = true;
         gloom.mHighlighted = false;
         gloom.PlantInitialize(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 3, 2, seed, SeedType::SEED_NONE);
         gloom.mIsAsleep = false;
@@ -617,7 +619,8 @@ inline void LaunchDeadlines(Board& board)
     {
         Effects::FreeAll();
         board.mLevelTimeNs = 0;
-        Plant plant(board);
+        Plant plant;
+        plant.mIsOnBoard = true;
         plant.mHighlighted = false;
         plant.PlantInitialize(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 3, 2, seed, SeedType::SEED_NONE);
         plant.mNextLaunchTimeNs = 1'000'000'000;
@@ -641,7 +644,8 @@ inline void LaunchDeadlines(Board& board)
         board.ClearProjectiles();
         board.mLevelTimeNs = 0;
         Sexy::SRand(0x601982);
-        Plant plant(board);
+        Plant plant;
+        plant.mIsOnBoard = true;
         plant.mHighlighted = false;
         plant.PlantInitialize(0, 0, 0, 3, 2, seed, SeedType::SEED_NONE);
         target->mX = seed == SeedType::SEED_LEFTPEATER ? 150 : 340;
@@ -764,7 +768,6 @@ inline void GiantBowlingImpact(Board& board)
     board.RebuildZombieRowBucket();
     Effects::FreeAll();
     auto* plant = BoardState::plants.DataArrayTryToGet(BoardState::plants.DataArrayAlloc());
-    plant->mBoard = &board;
     plant->mSeedType = SeedType::SEED_GIANT_WALLNUT;
     plant->mState = PlantState::STATE_NOTREADY;
     plant->mRow = 2;
@@ -775,7 +778,6 @@ inline void GiantBowlingImpact(Board& board)
     plant->mIsOnBoard = false;
     board.RebuildPlantCellBucket();
     auto* zombie = BoardState::zombies.DataArrayTryToGet(BoardState::zombies.DataArrayAlloc());
-    zombie->mBoard = &board;
     zombie->mZombieType = ZombieType::ZOMBIE_NORMAL;
     zombie->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     zombie->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
@@ -841,7 +843,7 @@ inline std::array<std::uint64_t, 6> Walking(Board& board, int frequency,
         PublishTime(board, delta);
         if (additionalMotion) zombie.mPendingAdditionalSpeedX = -0.5f;
         animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
-        zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
+        zombie.UpdateZombieWalking(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
         animation->UpdateAt(static_cast<std::int64_t>(board.mLevelTimeNs), Sexy::gUpdateIntervalNs);
     });
     Require(zombie.mX == expectedX,
@@ -852,7 +854,7 @@ inline std::array<std::uint64_t, 6> Walking(Board& board, int frequency,
     const auto teleported = zombie.mX;
     Sexy::gUpdateIntervalNs = 0;
     animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
-    zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
+    zombie.UpdateZombieWalking(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
     Require(zombie.mX == teleported, "Root binding erased an explicit teleport");
     return {Bits(zombie.mX), Bits(zombie.mY), Bits(zombie.mRootOriginX),
         Bits(zombie.mRootScale), std::uint64_t(animation->SamplePlayback().phaseNs),
@@ -882,7 +884,7 @@ inline void VaultAndRoofImpSegments(Board& board)
                 Schedule(frequency, 270'000'000, [&](std::int64_t delta) {
                     PublishTime(board, delta);
                     animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
-                    zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
+                    zombie.UpdateZombieWalking(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
                     animation->UpdateAt(static_cast<std::int64_t>(board.mLevelTimeNs), Sexy::gUpdateIntervalNs);
                 });
                 Require(zombie.mRootBindingGeneration && zombie.mVelocityX.bound &&
@@ -898,20 +900,20 @@ inline void VaultAndRoofImpSegments(Board& board)
                 ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, std::chrono::milliseconds{0}, 24);
             Sexy::gUpdateIntervalNs = 1'000'000'000 / frequency;
             animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
-            zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
+            zombie.UpdateZombieWalking(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
             Require(zombie.mX == launchX, "Zero-travel vault reused a root offset as world X");
             Schedule(frequency, 250'000'000, [&](std::int64_t delta) {
                 PublishTime(board, delta);
                 animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
-                zombie.UpdateZombiePolevaulter(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
+                zombie.UpdateZombiePolevaulter(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
                 animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
-                zombie.UpdateZombieWalking(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
+                zombie.UpdateZombieWalking(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
                 animation->UpdateAt(static_cast<std::int64_t>(board.mLevelTimeNs), Sexy::gUpdateIntervalNs);
                 Require(zombie.mX == launchX, "Zero-travel vault lost its world-position segment");
             });
             animation->mLoopCount = 1;
             animation->PrepareTimeAt(static_cast<std::int64_t>(board.mLevelTimeNs));
-            zombie.UpdateZombiePolevaulter(static_cast<std::int64_t>(zombie.mBoard->mLevelTimeNs));
+            zombie.UpdateZombiePolevaulter(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
             Require(zombie.mX == launchX - 150 && zombie.mX > -150,
                 "Vault landing used the offset origin and crossed the house edge");
         }
@@ -933,8 +935,8 @@ inline void VaultAndRoofImpSegments(Board& board)
             board.mLevelTimeNs += delta;
             // Both production calls are required: the previous isolated
             // altitude checks could not expose the stale row-approach origin.
-            imp.UpdateZombieImp(static_cast<std::int64_t>(imp.mBoard->mLevelTimeNs));
-            imp.UpdateZombiePosition(static_cast<std::int64_t>(imp.mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(imp.mBoard->mLevelTimeNs));
+            imp.UpdateZombieImp(static_cast<std::int64_t>(UI::board->mLevelTimeNs));
+            imp.UpdateZombiePosition(static_cast<std::int64_t>(UI::board->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
             const double ticks = double(elapsed) / 10'000'000;
             const double rowY = imp.GetPosYBasedOnRow(imp.mRow);
             const auto expectedAltitude = CheckedPosition(88 - initialY + rowY +
@@ -1190,7 +1192,6 @@ inline void MagnetTransferOrigins(Board& board)
         {
             Plant plant;
             SaveRecordMapping::ClearNativeObject(plant);
-            plant.mBoard = &board;
             plant.ResetTypeState(SEED_MAGNETSHROOM);
             plant.mX = 100.25f;
             plant.mY = 200.75f;
@@ -1198,7 +1199,6 @@ inline void MagnetTransferOrigins(Board& board)
             plant.mRow = 2;
             plant.mBodyReanimID = Effects::ReanimationGetID(magnet);
             Zombie zombie{};
-            zombie.mBoard = &board;
             zombie.mZombieType = sample.zombie;
             zombie.mX = 550.125f;
             zombie.mY = 190.625f;
@@ -1250,7 +1250,6 @@ inline void MagnetTransferOrigins(Board& board)
     }
     Plant plant;
     SaveRecordMapping::ClearNativeObject(plant);
-    plant.mBoard = &board;
     plant.ResetTypeState(SEED_MAGNETSHROOM);
     plant.mState = STATE_READY;
     plant.mX = 100;
@@ -1303,7 +1302,6 @@ inline void MagnetAttraction(Board& board)
         board.mLevelTimeNs=0;
         Plant plant;
         SaveRecordMapping::ClearNativeObject(plant);
-        plant.mBoard = &board;
         plant.mX = plant.mY = 100;
         plant.ResetTypeState(gold ? SeedType::SEED_GOLD_MAGNET : SeedType::SEED_MAGNETSHROOM);
         plant.mState = PlantState::STATE_MAGNETSHROOM_CHARGING;
@@ -1350,7 +1348,6 @@ inline void MagnetAttraction(Board& board)
             Require(SaveRecordMapping::ReadMagnetBlock(magnets, nullptr, &pool), "Restoring magnet pool failed");
             SaveRecordMapping::TransferPoolRecord(SaveRecordMapping::PoolFields<true>(saved.data(), saved.size()),
                 plant, nullptr, &pool);
-            plant.mBoard = &board;
             board.mLevelTimeNs=saveTimeNs;
             board.mLevelTimeNs+=Sexy::gUpdateIntervalNs;
             if (gold) plant.UpdateGoldMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs)); else plant.UpdateMagnetShroom(static_cast<std::int64_t>(board.mLevelTimeNs));
@@ -1515,7 +1512,6 @@ inline void SlotMachine(Board& board)
         board.mLevelTimeNs = 1;
         Sexy::SRand(0x5191);
         SeedPacket packet;
-        packet.mBoard = &board;
         packet.mPacketType = SeedType::SEED_PEASHOOTER;
         packet.mIndex = 0;
         packet.mActive = false;
@@ -1551,7 +1547,7 @@ inline void SlotMachine(Board& board)
     {
         board.mLevelTimeNs = 1;
         SeedPacket packet;
-        packet.mBoard=&board; packet.mIndex=0;
+        packet.mIndex=0;
         packet.mPacketType=SeedType::SEED_PEASHOOTER; packet.mActive=false;
         packet.SlotMachineStart();
         Schedule(144,4'000'000'000LL,[&](std::int64_t delta){board.mLevelTimeNs+=delta;packet.Update();});
@@ -1564,7 +1560,6 @@ inline void SlotMachine(Board& board)
             const auto bytes=SaveRecordMapping::WriteSaveRecord(packet);
             SeedPacket restored;
             SaveRecordMapping::ReadSaveRecord(restored,bytes.data());
-            restored.mBoard=&board;
             SaveClockProjection::Bind(restored);
             Require(restored.mSlotMachineEndTimeNs==packet.mSlotMachineEndTimeNs &&
                 Bits(restored.mSlotMachiningPosition)==Bits(packet.mSlotMachiningPosition),
@@ -1636,7 +1631,6 @@ inline void ChangingVelocity()
 inline void ChangingVelocitySave(Board& board)
 {
     Zombie original{};
-    original.mBoard = &board;
     original.mZombieType = ZombieType::ZOMBIE_NORMAL;
     original.mX = 1'048'576;
     // Save the sub-ULP clock state needed to continue the same-rate segment.
@@ -1645,7 +1639,6 @@ inline void ChangingVelocitySave(Board& board)
     const auto record = SaveRecordMapping::WriteSaveRecord(original);
     Zombie resumed{};
     SaveRecordMapping::ReadSaveRecord(resumed, record.data());
-    resumed.mBoard = &board;
     const auto state = [](const Zombie& zombie) {
         const auto& motion = zombie.mVelocityX;
         return std::array<std::uint64_t, 5>{Bits(zombie.mX), Bits(motion.origin),

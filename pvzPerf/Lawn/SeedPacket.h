@@ -2,9 +2,13 @@
 #include <bitset>
 #include <cstdint>
 #include "misc/SimulationTime.h"
-#include "GameObject.h"
+#include "ConstEnums.h"
+#include "graphics/Graphics.h"
 #include "GameConstants.h"
 #include "SlotMachineMotion.h"
+
+using namespace Sexy;
+class Board;
 
 constexpr const int CONVEYOR_SPEED = 4;
 
@@ -20,9 +24,16 @@ public:
 };
 
 class HitResult;
-class SeedPacket : public GameObject
+class SeedPacket
 {
 public:
+    float mX = 0;
+    float mY = 0;
+    int mWidth = 0;
+    int mHeight = 0;
+    int mRow = -1;
+    bool mVisible = true;
+
     SeedType            mPacketType;                                //+0x34
     SeedType            mImitaterType;                              //+0x38
     int                 mIndex;                                     //+0x2C
@@ -59,9 +70,16 @@ public:
     void                SetPacketType(SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
 };
 
-class SeedBank : public GameObject
+class SeedBank
 {
 public:
+    float mX = 0;
+    float mY = 0;
+    int mWidth = 0;
+    int mHeight = 0;
+    int mRow = -1;
+    bool mVisible = true;
+
     int				    mNumPackets;                    //+0x24
     SeedPacket		    mSeedPackets[SEEDBANK_MAX];     //+0x28
     int				    mCutSceneDarken;                //+0x348

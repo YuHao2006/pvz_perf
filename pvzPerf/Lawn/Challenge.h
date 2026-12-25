@@ -137,9 +137,9 @@ public:
     void                    UpdateStormyNight();
     void                    InitLevel();
     void                    SpawnZombieWave(std::int64_t spawnNs);
-    void                    GraveDangerSpawnRandomGrave();
-    void                    GraveDangerSpawnGraveAt(int theGridX, int theGridY);
-    void                    SpawnLevelAward(int theGridX, int theGridY);
+    void                    GraveDangerSpawnRandomGrave(std::int64_t birthNs = -1);
+    void                    GraveDangerSpawnGraveAt(int theGridX, int theGridY, std::int64_t birthNs = -1);
+    void                    SpawnLevelAward(int theGridX, int theGridY, std::int64_t birthNs = -1);
     void                    BeghouledScore(int theGridX, int theGridY, int theNumPlants, int theIsHorizontal);
     void                    DrawStormFlash(Graphics* g, std::int64_t theTimeNs, int theMaxAmount);
     void                    UpdateRainingSeeds();
@@ -162,7 +162,7 @@ public:
     bool                    CanTargetZombieWithPortals(const Plant& plant, const Zombie& zombie, PortalTargetPath& path);
     GridItem*               GetPortalToRight(int theGridX, int theGridY);
     GridItem*               GetPortalAt(int theGridX, int theGridY);
-    void                    MoveAPortal();
+    void                    MoveAPortal(std::int64_t birthNs);
     int                     GetPortalDistanceToMower(int theGridY);
     GridItem*               GetPortalToLeft(int theGridX, int theGridY);
     void                    BeghouledPacketClicked(SeedPacket* theSeedPacket);
@@ -178,8 +178,8 @@ public:
     void                    ScaryPotterPlacePot(ScaryPotType theScaryPotType, ZombieType theZombieType, SeedType theSeedType, int theCount, TodWeightedGridArray* theGridArray, int theGridArrayCount);
     void                    ScaryPotterStart();
     void                    ScaryPotterUpdate();
-    void                    ScaryPotterOpenPot(GridItem* theScaryPot);
-    void                    ScaryPotterJackExplode(int thePosX, int thePosY);
+    void                    ScaryPotterOpenPot(GridItem* theScaryPot, std::int64_t birthNs = -1);
+    void                    ScaryPotterJackExplode(int thePosX, int thePosY, std::int64_t birthNs);
     int                    ScaryPotterIsCompleted();
     void                    ScaryPotterChangePotType(GridItemState thePotType, int theCount);
     void                    ScaryPotterPopulate();
@@ -214,11 +214,11 @@ public:
     void                    BeghouledFlashPlant(int theFlashX, int theFlashY, int theFromX, int theFromY, int theToX, int theToY);
     void                    BeghouledFlashAMatch();
     int                    BeghouledFlashFromBoardState(BeghouledBoardState* theBoardState, int theFromX, int theFromY, int theToX, int theToY);
-    void                    IZombiePlantDropRemainingSun(Plant* thePlant, int healthAfter = 0);
-    void                    IZombieSquishBrain(GridItem* theBrain);
-    void                    IZombieScoreBrain(int row, float x, float y);
+    void                    IZombiePlantDropRemainingSun(Plant* thePlant, int healthAfter = 0, std::int64_t birthNs = -1);
+    void                    IZombieSquishBrain(GridItem* theBrain, std::int64_t birthNs = -1);
+    void                    IZombieScoreBrain(int row, float x, float y, std::int64_t birthNs = -1);
     void                    LastStandUpdate();
-    void                    WhackAZombiePlaceGraves(int theGraveCount);
+    void                    WhackAZombiePlaceGraves(int theGraveCount, std::int64_t birthNs = -1);
     int                    BeghouledTwistSquareFromMouse(int theX, int theY, int& theGridX, int& theGridY);
     int                    BeghouledTwistValidMove(int theGridX, int theGridY, BeghouledBoardState* theBoardState);
     void                    BeghouledTwistMouseDown(int x, int y);
@@ -229,7 +229,7 @@ public:
     void                    BeghouledFillHoles(BeghouledBoardState* theBoardState, int theAllowMatches);
     /*inline*/ void         BeghouledMakeStartBoard();
     void                    BeghouledCreatePlants(BeghouledBoardState* theOldBoardState, BeghouledBoardState* theNewBoardState);
-    void                    PuzzlePhaseComplete(int theGridX, int theGridY);
+    void                    PuzzlePhaseComplete(int theGridX, int theGridY, std::int64_t birthNs = -1);
     /*inline*/ int         PuzzleIsAwardStage();
     void                    IZombiePlaceZombie(ZombieType theZombieType, int theGridX, int theGridY);
     void                    WhackAZombieUpdate();

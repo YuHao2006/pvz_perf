@@ -9235,8 +9235,126 @@ void ScheduledBirthRuntime()
             bank.RemoveSeed(0);
             Require(bank.mSeedPackets[0].mRefreshStartTimeNs == deadline + 6'000'000'000,
                 "Closing a conveyor gap restarted the following card's age");
+            const auto saved = SaveRecordMapping::WriteSaveRecord(bank);
+            SaveRecordMapping::ReadSaveRecord(bank, saved.data());
+            SaveClockProjection::Bind(bank);
+            Require(bank.mSeedPackets[0].mRefreshStartTimeNs == deadline + 6'000'000'000,
+                "Saving a non-recharging conveyor card reset its deal time");
+        }
+        {
+            Lawn::gameMode = GAMEMODE_MINIGAME_PORTAL_COMBAT;
+            ScopedBoard board;
+            initialize(board);
+            auto& challenge = *board.mChallenge;
+            challenge.PortalStart();
+            challenge.mStateTimeNs = 33'333'333;
+            challenge.mChallengeStateCounter.mEndNs = challenge.mStateTimeNs + deadline;
+            run(board, deadline + 80'000'000, [&](auto) { challenge.UpdatePortalCombat(); });
+            Require(BoardState::gridItems.Size() == 5 &&
+                    challenge.mChallengeStateCounter.mEndNs == 33'333'333 + deadline + 60'000'000'000,
+                "Portal relocation accumulated polling delay");
+            auto& portal = BoardState::gridItems[4];
+            const auto pulseNs = deadline + Effects::ReanimationGet(portal.mGridItemReanimID)->mPeriodNs;
+            Require(portal.mStateEndTimeNs == pulseNs, "Portal appearance lost its start");
+            run(board, pulseNs + 50'000'000, [&](auto) { Require(!portal.Update(board), "New portal closed"); });
+            auto* particles = Effects::ParticleTryToGet(portal.mGridItemParticleID);
+            Require(particles && particles->EmitterRosterEmitterAt(0)->mBirthTimeNs == pulseNs,
+                "Portal pulse started at the polling time");
+        }
+        for (auto mode : {GAMEMODE_MINIGAME_WHACK_A_ZOMBIE, GAMEMODE_LIMBO_GRAVE_DANGER})
+        {
+            Lawn::gameMode = mode;
+            ScopedBoard board;
+            initialize(board);
+            board.mEnableGraveStones = true;
+            board.mBackground = BACKGROUND_2_NIGHT;
+            board.mNextZombieWaveTimeNs = deadline + 1'000'000'000;
+            for (int x = 0; x < MAX_GRID_SIZE_X; ++x)
+                for (int y = 0; y < 5; ++y)
+                    board.mGridSquareType[x][y] = GRIDSQUARE_GRASS;
+            run(board, deadline + 50'000'000, [&](auto delta) {
+                if (mode == GAMEMODE_MINIGAME_WHACK_A_ZOMBIE)
+                    board.mChallenge->WhackAZombieSpawning();
+                else if (board.mLevelTimeNs >= deadline && board.mLevelTimeNs - delta < deadline)
+                    board.mChallenge->SpawnZombieWave(deadline);
+            });
+            Require(board.GetGraveStonesCount() == (mode == GAMEMODE_MINIGAME_WHACK_A_ZOMBIE ? 5 : 1),
+                "Timed grave fixture failed to grow graves");
+            for (unsigned i = 0; i < BoardState::gridItems.Size(); ++i)
+            {
+                const auto delay = BoardState::gridItems[i].mStateStartTimeNs - deadline;
+                Require(delay >= 0 && delay < 500'000'000 && delay % Sexy::LegacyTickDurationNs == 0,
+                    "Grave appearance delay lost the wave's nanosecond remainder");
+            }
+        }
+        {
+            Lawn::gameMode = GAMEMODE_MINIGAME_SLOT_MACHINE;
+            ScopedBoard board;
+            initialize(board);
+            auto& challenge = *board.mChallenge;
+            challenge.mChallengeState = STATECHALLENGE_SLOT_MACHINE_ROLLING;
+            board.mSeedBank->mNumPackets = 3;
+            auto* cards = board.mSeedBank->mSeedPackets;
+            cards[0].mPacketType = cards[1].mPacketType = cards[2].mPacketType = SEED_SLOT_MACHINE_SUN;
+            // The last 1/256 turn at two turns/s takes exactly 1,953,125 ns.
+            cards[0].mSlotMachineEndTimeNs = deadline;
+            cards[0].mSlotMachiningNextSeed = SEED_SLOT_MACHINE_SUN;
+            cards[0].mSlotMachiningPosition = 255.0f / 256.0f;
+            board.mLevelTimeNs = deadline;
+            run(board, deadline + 160'000'000, [&](auto) {
+                cards[0].Update();
+                challenge.UpdateSlotMachine();
+            });
+            Require(BoardState::pickups.Size() == 20, "Slot jackpot did not pay out");
+            for (unsigned i = 0; i < BoardState::pickups.Size(); ++i)
+                Require(BoardState::pickups[i].mBirthTimeNs == visualOffset + deadline + 1'953'125,
+                    "Slot prize must follow the simulated reel wrap");
+        }
+        {
+            Lawn::gameMode = GAMEMODE_SCARY_POTTER_1;
+            ScopedBoard board;
+            initialize(board);
+            auto* pot = board.AddGridItem(GRIDITEM_SCARY_POT, 3, 2);
+            pot->mPot.type = SCARYPOT_ZOMBIE;
+            pot->mPot.zombie = ZOMBIE_NORMAL;
+            auto& challenge = *board.mChallenge;
+            board.mLevelTimeNs = clocks.mBattleTimeNs = deadline;
+            clocks.mVisualTimeNs += deadline;
+            challenge.ScaryPotterMalletPot(pot);
+            auto* hammer = Effects::ReanimationGet(challenge.mReanimChallenge);
+            const auto hit = deadline + hammer->mPeriodNs;
+            run(board, hit + 60'000'000, [&](auto delta) {
+                if (challenge.mReanimChallenge == REANIMATIONID_NULL) return;
+                Require(!hammer->UpdateAt(clocks.mVisualTimeNs, delta), "Hammer unexpectedly retired");
+                challenge.ScaryPotterUpdate();
+            });
+            Require(BoardState::zombies.Size() == 1 && BoardState::zombies[0].mBirthTimeNs == hit,
+                "Hammer opened a vase at the polling time or on the wrong clock");
         }
         Lawn::gameMode = GAMEMODE_ADVENTURE;
+        {
+            ScopedBoard board;
+            initialize(board);
+            auto* doom = board.NewPlant(3, 2, SEED_DOOMSHROOM, SEED_NONE);
+            auto* coffee = board.NewPlant(3, 2, SEED_INSTANT_COFFEE, SEED_NONE);
+            coffee->mSpecialEndTimeNs = deadline;
+            Require(doom->mIsAsleep, "Daytime doom-shroom did not fall asleep");
+            run(board, deadline + 2'100'000'000, [&](auto delta) { board.UpdateGameObjects(delta); });
+            auto* crater = board.GetCraterAt(3, 2);
+            Require(crater && crater->mStateEndTimeNs == deadline + 182'000'000'000,
+                "Coffee, wake, explosion and crater accumulated polling delay");
+        }
+        {
+            ScopedBoard board;
+            initialize(board);
+            board.mEnableGraveStones = true;
+            board.AddAGraveStone(3, 2);
+            auto* buster = board.NewPlant(3, 2, SEED_GRAVEBUSTER, SEED_NONE);
+            const auto drop = Effects::ReanimationGet(buster->mBodyReanimID)->mPeriodNs + 4'000'000'000;
+            run(board, drop + 70'000'000, [&](auto delta) { board.UpdateGameObjects(delta); });
+            Require(BoardState::pickups.Size() == 1 && BoardState::pickups[0].mBirthTimeNs == visualOffset + drop,
+                "Grave Buster loot lost the end of the landing or eating action");
+        }
         {
             ScopedBoard board;
             initialize(board);
@@ -9343,6 +9461,163 @@ void ScheduledBirthRuntime()
             else
                 Require(BoardState::zombies.Size() == 2 && BoardState::zombies[1].mBirthTimeNs == cueNs,
                     "Thrown imp or boss summon lost its fractional animation cue");
+        }
+        {
+            ScopedBoard board;
+            initialize(board);
+            board.mBackground = BACKGROUND_2_NIGHT;
+            auto* shroom = board.NewPlant(1, 2, SEED_SUNSHROOM, SEED_NONE);
+            shroom->mStateCountdown.mEndNs = deadline;
+            shroom->mNextLaunchTimeNs = deadline + 7'654'321;
+            std::int64_t resumeNs = 0;
+            run(board, deadline + 5'000'000'000, [&](auto delta) {
+                board.UpdateGameObjects(delta);
+                if (shroom->mState == STATE_SUNSHROOM_GROWING)
+                    resumeNs = deadline + Effects::ReanimationGet(shroom->mBodyReanimID)->mPeriodNs;
+            });
+            Require(resumeNs && BoardState::pickups.Size() == 1 &&
+                    BoardState::pickups[0].mBirthTimeNs == visualOffset + resumeNs + 7'654'321,
+                "Sun-shroom froze more than its actual growth duration");
+        }
+        {
+            ScopedBoard board;
+            initialize(board);
+            auto* boss = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
+            boss->mZombiePhase = PHASE_BOSS_IDLE;
+            boss->mPhaseCounter.mEndNs = deadline;
+            boss->mSummonCounter.mEndNs = deadline - 1;
+            boss->mBoss->mBossStompCounter.mEndNs = -1;
+            boss->mBoss->mBossBungeeCounter.mEndNs = -1;
+            boss->mBoss->mBossHeadCounter.mEndNs = -1;
+            std::int64_t cueNs = 0;
+            run(board, deadline + 4'000'000'000, [&](auto) {
+                if (BoardState::zombies.Size() > 1) return;
+                boss->PrepareAnimationsAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+                boss->UpdateBoss(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+                if (boss->mZombiePhase == PHASE_BOSS_SPAWNING)
+                    cueNs = deadline + (3 * Effects::ReanimationGet(boss->mBodyReanimID)->mPeriodNs + 4) / 5;
+            });
+            Require(cueNs && BoardState::zombies.Size() == 2 && BoardState::zombies[1].mBirthTimeNs == cueNs,
+                "Boss spawn animation started late after its idle deadline");
+        }
+        {
+            Lawn::gameMode = GAMEMODE_SCARY_POTTER_1;
+            ScopedBoard board;
+            initialize(board);
+            auto* pot = board.AddGridItem(GRIDITEM_SCARY_POT, 3, 2);
+            pot->mPot.type = SCARYPOT_SUN;
+            pot->mPot.sunCount = 2;
+            board.AddGridItem(GRIDITEM_SCARY_POT, 8, 4);
+            auto* jack = board.AddZombieInRow(ZOMBIE_JACK_IN_THE_BOX, 2, 0);
+            jack->mX = board.GridToPixelX(3, 2);
+            jack->mY = board.GridToPixelY(3, 2);
+            jack->mPhaseCounter.mEndNs = deadline;
+            run(board, deadline + 1'300'000'000, [&](auto) {
+                if (!jack->IsDead())
+                    jack->UpdateZombieJackInTheBox(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+            });
+            Require(BoardState::pickups.Size() == 2 &&
+                    BoardState::pickups[1].mBirthTimeNs == visualOffset + deadline + 1'100'000'000,
+                "Jack-in-the-box vase contents lost the explosion time");
+        }
+        {
+            Lawn::gameMode = GAMEMODE_PUZZLE_I_ZOMBIE_1;
+            ScopedBoard board;
+            initialize(board);
+            board.NewPlant(3, 2, SEED_SUNFLOWER, SEED_NONE);
+            auto* thief = board.AddZombieInRow(ZOMBIE_BUNGEE, 2, 0);
+            thief->SetRow(2);
+            thief->mBungee.mTargetCol = 3;
+            thief->mZombiePhase = PHASE_BUNGEE_AT_BOTTOM;
+            thief->mPhaseCounter.mEndNs = deadline;
+            std::int64_t liftNs = 0;
+            run(board, deadline + 3'000'000'000, [&](auto) {
+                if (thief->mZombiePhase == PHASE_BUNGEE_RISING) return;
+                thief->PrepareAnimationsAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+                thief->UpdateZombieBungee(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+                if (thief->mZombiePhase == PHASE_BUNGEE_GRABBING)
+                    liftNs = deadline + Effects::ReanimationGet(thief->mBodyReanimID)->mPeriodNs;
+            });
+            Require(liftNs && BoardState::pickups.Size() > 0 && BoardState::pickups[0].mBirthTimeNs == visualOffset + liftNs,
+                "Bungee sunflower loot lost the end of the grab");
+        }
+        {
+            Lawn::gameMode = GAMEMODE_SCARY_POTTER_1;
+            ScopedBoard board;
+            initialize(board);
+            auto* pot = board.AddGridItem(GRIDITEM_SCARY_POT, 3, 2);
+            pot->mPot.type = SCARYPOT_SEED;
+            pot->mPot.seed = SEED_PEASHOOTER;
+            board.AddGridItem(GRIDITEM_SCARY_POT, 8, 4);
+            board.mLevelTimeNs = clocks.mBattleTimeNs = deadline;
+            clocks.mVisualTimeNs += deadline;
+            auto* giant = board.AddZombieInRow(ZOMBIE_GARGANTUAR, 2, 0);
+            giant->mX = board.GridToPixelX(3, 2) + 40;
+            giant->mY = board.GridToPixelY(3, 2) + 40;
+            giant->mZombiePhase = PHASE_GARGANTUAR_SMASHING;
+            giant->PlayZombieReanim(deadline, ReanimActions::Zombie_gargantuar::anim_smash,
+                REANIM_PLAY_ONCE_AND_HOLD, 0ms, 16.0f);
+            const auto hitNs = deadline + (64 * Effects::ReanimationGet(giant->mBodyReanimID)->mPeriodNs + 99) / 100;
+            run(board, hitNs + 100'000'000, [&](auto) {
+                giant->UpdateZombieGargantuar(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+                giant->PrepareAnimationsAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+            });
+            Require(BoardState::pickups.Size() == 1 && BoardState::pickups[0].mBirthTimeNs == visualOffset + hitNs,
+                "Gargantuar smash lost the vase card's impact time");
+        }
+        {
+            Lawn::gameMode = GAMEMODE_MINIGAME_FINAL_BOSS;
+            ScopedBoard board;
+            initialize(board);
+            auto* boss = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
+            boss->mZombiePhase = PHASE_BOSS_IDLE;
+            boss->mPhaseCounter.mEndNs = deadline;
+            boss->mBoss->mBossHeadCounter.mEndNs = deadline;
+            boss->mBoss->mBossStompCounter.mEndNs = -1;
+            boss->mBoss->mBossBungeeCounter.mEndNs = -1;
+            boss->mSummonCounter.mEndNs = -1;
+            auto* body = Effects::ReanimationGet(boss->mBodyReanimID);
+            std::int64_t spitNs = 0;
+            std::int64_t birthNs = 0;
+            run(board, 20'000'000'000, [&](auto) {
+                if (boss->mBoss->mBossFireBallReanimID != REANIMATIONID_NULL) return;
+                boss->PrepareAnimationsAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+                boss->UpdateBoss(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+                if (boss->mZombiePhase == PHASE_BOSS_HEAD_ENTER)
+                    spitNs = deadline + body->mPeriodNs + 5'000'000'000;
+                if (boss->mZombiePhase == PHASE_BOSS_HEAD_SPIT)
+                    birthNs = spitNs + (42 * body->mPeriodNs + 99) / 100;
+            });
+            auto* ball = Effects::ReanimationTryToGet(boss->mBoss->mBossFireBallReanimID);
+            Require(spitNs && ball && ball->mStartTimeNs == birthNs, "Boss spit accumulated wait or animation delay");
+        }
+        Lawn::gameMode = GAMEMODE_ADVENTURE;
+        for (auto type : {ZOMBIE_CATAPULT, ZOMBIE_ZAMBONI, ZOMBIE_BOSS})
+        {
+            ScopedBoard board;
+            initialize(board);
+            board.mCurrentWave = board.mNumWaves;
+            board.mLevelTimeNs = clocks.mBattleTimeNs = deadline;
+            clocks.mVisualTimeNs += deadline;
+            auto* actor = board.AddZombieInRow(type, 2, 0);
+            board.ExcludeFromScreenCount(*actor);
+            actor->mZombiePhase = PHASE_ZOMBIE_DYING;
+            auto endNs = deadline + 2'800'000'000;
+            if (type == ZOMBIE_BOSS)
+            {
+                actor->PlayZombieReanim(deadline, ReanimActions::Zombie_boss::anim_death,
+                    REANIM_PLAY_ONCE_AND_HOLD, 0ms, 18.0f);
+                endNs = deadline + Effects::ReanimationGet(actor->mBodyReanimID)->mPeriodNs;
+            }
+            else
+                actor->mPhaseCounter.mEndNs = endNs;
+            run(board, endNs + 90'000'000, [&](auto) {
+                if (actor->IsDead() || actor->mDroppedLoot) return;
+                actor->UpdateDeath(clocks.mBattleTimeNs, clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+                if (!actor->IsDead()) actor->PrepareAnimationsAt(clocks.mVisualTimeNs, clocks.mBattleTimeNs);
+            });
+            Require(BoardState::pickups.Size() == 1 && BoardState::pickups[0].mBirthTimeNs == visualOffset + endNs,
+                "Final vehicle or boss reward lost its death time");
         }
         std::cout << "Scheduled births Hz=" << hz << " ok=1\n";
     }

@@ -43,11 +43,26 @@ template<class T> std::int64_t Now(const T& v,std::size_t p) {
     else if constexpr(std::is_same_v<T,LawnMower>) return p==offsetof(T,mRollingInStartTimeNs)?visual():v.mBoard?static_cast<std::int64_t>(v.mBoard->mLevelTimeNs):0;
     else return UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : visual();
 }
+bool StoresPacketTime(const SeedPacket& packet)
+{
+    // A conveyor card stores its deal time in the otherwise unused recharge clock.
+    return packet.mRefreshing || (packet.mPacketType != SEED_NONE && UI::board && UI::board->HasConveyorBeltSeedBank());
+}
 template<class T> std::int64_t EncodeAt(const T& v,std::size_t p,std::int64_t raw, std::int64_t now) {
     const auto k=FieldKind(v,p);
     if(k==Kind::None||k==Kind::Raw)return raw;
-    if constexpr(std::is_same_v<T,SeedPacket>) if(k==Kind::Refresh&&!v.mRefreshing)return 0;
-    if constexpr(std::is_same_v<T,SeedBank>) if(k==Kind::Refresh && !v.mSeedPackets[(p-offsetof(T,mSeedPackets))/sizeof(SeedPacket)].mRefreshing)return 0;
+    if (k == Kind::Refresh)
+    {
+        if constexpr (std::is_same_v<T, SeedPacket>)
+        {
+            if (!StoresPacketTime(v)) return 0;
+        }
+        else if constexpr (std::is_same_v<T, SeedBank>)
+        {
+            const auto index = (p - offsetof(T, mSeedPackets)) / sizeof(SeedPacket);
+            if (!StoresPacketTime(v.mSeedPackets[index])) return 0;
+        }
+    }
     if(k==Kind::Start||k==Kind::Refresh||k==Kind::DormantStart) return k==Kind::DormantStart&&raw==INT64_MAX?0:ReanimClock::Subtract(now,raw);
     if(k==Kind::InfiniteEnd&&raw==INT64_MAX)return 100'000'000'000LL;
     // Zero is inactive. Preserve signed remaining time for an expired slot

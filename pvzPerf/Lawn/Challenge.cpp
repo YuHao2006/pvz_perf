@@ -1802,7 +1802,9 @@ void Challenge::UpdateBeghouled()
 			}
 			else if (mChallengeState == STATECHALLENGE_BEGHOULED_NO_MATCHES)
 			{
-				Effects::AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+				const auto lateNs = mStateTimeNs - mChallengeStateCounter.mEndNs;
+				Effects::AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
+					PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs) - lateNs);
 				BeghouledShuffle();
 			}
 		}
@@ -2269,7 +2271,11 @@ void Challenge::UpdateSlotMachine()
 	}
 	else if (mBoard->mSeedBank->mSeedPackets[0].mSlotMachineEndTimeNs == 0)
 	{
-		Effects::ReanimationGet(mReanimChallenge)->PlayReanim(ReanimActions::SlotMachine::anim_return, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
+		const auto nowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+		const auto birthNs = ScheduledTimeNs(nowNs, mBoard->mSeedBank->mSeedPackets[0].mRefreshStartTimeNs);
+		auto* handle = Effects::ReanimationGet(mReanimChallenge);
+		handle->PlayReanim(ReanimActions::SlotMachine::anim_return, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
+		handle->RebaseTime(birthNs);
 		mChallengeState = STATECHALLENGE_NORMAL;
 
 		SeedType aPacket1 = mBoard->mSeedBank->mSeedPackets[0].mPacketType;
@@ -2284,20 +2290,21 @@ void Challenge::UpdateSlotMachine()
 				if (aSeedType == SEED_SLOT_MACHINE_DIAMOND)
 				{
 					mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_2_DIAMONDS, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
-					mBoard->AddPickup(360, 85, PICKUP_DIAMOND, PICKUP_MOTION_TOSS);
+					mBoard->AddPickup(360, 85, PICKUP_DIAMOND, PICKUP_MOTION_TOSS, birthNs);
 				}
 				else if (aSeedType == SEED_SLOT_MACHINE_SUN)
 				{
 					mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_2_SUNS, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
 					for (int i = 0; i < 4; i++)
 					{
-						mBoard->AddPickup(320 + i * 15, 85, PICKUP_SUN, PICKUP_MOTION_TOSS);
+						mBoard->AddPickup(320 + i * 15, 85, PICKUP_SUN, PICKUP_MOTION_TOSS, birthNs);
 					}
 				}
 				else
 				{
 					mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_2_OF_A_KIND, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
-					mBoard->AddPickup(360, 85, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_TOSS)->mCard.seed = aSeedType;
+					if (auto* card = mBoard->AddPickup(360, 85, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_TOSS, birthNs))
+						card->mCard.seed = aSeedType;
 				}
 			}
 		}
@@ -2309,7 +2316,7 @@ void Challenge::UpdateSlotMachine()
 				mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_DIAMOND_JACKPOT, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
 				for (int i = 0; i < 5; i++)
 				{
-					mBoard->AddPickup(320 + i * 12, 85, PICKUP_DIAMOND, PICKUP_MOTION_TOSS);
+					mBoard->AddPickup(320 + i * 12, 85, PICKUP_DIAMOND, PICKUP_MOTION_TOSS, birthNs);
 				}
 			}
 			else if (aPacket1 == SEED_SLOT_MACHINE_SUN)
@@ -2317,7 +2324,7 @@ void Challenge::UpdateSlotMachine()
 				mBoard->DisplayAdvice(gStr.ADVICE_SLOT_MACHINE_SUN_JACKPOT, MESSAGE_STYLE_SLOT_MACHINE, ADVICE_NONE);
 				for (int i = 0; i < 20; i++)
 				{
-					mBoard->AddPickup(320 + i * 3, 85, PICKUP_SUN, PICKUP_MOTION_TOSS);
+					mBoard->AddPickup(320 + i * 3, 85, PICKUP_SUN, PICKUP_MOTION_TOSS, birthNs);
 				}
 			}
 			else
@@ -2326,7 +2333,8 @@ void Challenge::UpdateSlotMachine()
 				// @Patoke: fix silly bug XD
 				for (int i = 0; i < 3; i++)
 				{
-					mBoard->AddPickup(320 + i * 20, 85, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_TOSS)->mCard.seed = aPacket1;
+					if (auto* card = mBoard->AddPickup(320 + i * 20, 85, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_TOSS, birthNs))
+						card->mCard.seed = aPacket1;
 				}
 			}
 		}
@@ -2580,11 +2588,13 @@ SeedType Challenge::GetArtChallengeSeed(int theGridX, int theGridY)
 }
 
 //0x424A40
-void Challenge::SpawnLevelAward(int theGridX, int theGridY)
+void Challenge::SpawnLevelAward(int theGridX, int theGridY, std::int64_t birthNs)
 {
 	if (mBoard->HasLevelAwardDropped())
 		return;
 
+	if (birthNs < 0)
+		birthNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
 	float aPosX = mBoard->GridToPixelX(theGridX, theGridY) + 40;
 	float aPosY = mBoard->GridToPixelY(theGridX, theGridY) + 40;
 	PickupType aPickupType =
@@ -2594,8 +2604,8 @@ void Challenge::SpawnLevelAward(int theGridX, int theGridY)
 	mBoard->mLevelAwardSpawned = true;
 	Lawn::boardResult = BOARDRESULT_WON;
 	Lawn::PlayFoley(FOLEY_SPAWN_SUN);
-	Pickup* aPickup = mBoard->AddPickup(aPosX, aPosY, aPickupType, PICKUP_MOTION_TOSS);
-	Effects::AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Pickup* aPickup = mBoard->AddPickup(aPosX, aPosY, aPickupType, PICKUP_MOTION_TOSS, birthNs);
+	Effects::AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, birthNs);
 
 	if (Lawn::gameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM)
 	{
@@ -3047,7 +3057,7 @@ void Challenge::InitZombieWaves()
 }
 
 //0x425DA0
-void Challenge::WhackAZombiePlaceGraves(int theGraveCount)
+void Challenge::WhackAZombiePlaceGraves(int theGraveCount, std::int64_t birthNs)
 {
 	int aPickCount = 0;
 	TodWeightedGridArray aPicks[36];
@@ -3076,7 +3086,7 @@ void Challenge::WhackAZombiePlaceGraves(int theGraveCount)
 	{
 		TodWeightedGridArray* aPick = TodPickFromWeightedGridArray(aPicks, aPickCount);
 		mBoard->ClearPlantsForGrave(aPick->mX, aPick->mY);
-		mBoard->AddAGraveStone(aPick->mX, aPick->mY);
+		mBoard->AddAGraveStone(aPick->mX, aPick->mY, birthNs);
 		aPick->mWeight = 0;
 	}
 }
@@ -3092,11 +3102,11 @@ void Challenge::WhackAZombieSpawning()
 	if (mBoard->mCurrentWave == mBoard->mNumWaves && now >= mBoard->mNextZombieWaveTimeNs)
 		return;
 
-	if (now >= mBoard->mNextZombieWaveTimeNs - 1'000'000'000LL &&
-		previous < mBoard->mNextZombieWaveTimeNs - 1'000'000'000LL && mBoard->mCurrentWave > 0)
+	const auto graveNs = mBoard->mNextZombieWaveTimeNs - 1'000'000'000LL;
+	if (mBoard->mCurrentWave > 0 && Sexy::CrossedTimeNs(previous, now, graveNs))
 	{
 		int aNumGraves = 5 - mBoard->GetGraveStonesCount();
-		WhackAZombiePlaceGraves(std::max(1, aNumGraves));
+		WhackAZombiePlaceGraves(std::max(1, aNumGraves), graveNs);
 	}
 	if (now >= mBoard->mNextZombieWaveTimeNs - 50'000'000LL &&
 		previous < mBoard->mNextZombieWaveTimeNs - 50'000'000LL)
@@ -3250,19 +3260,21 @@ ZombieSpawningUpdateResult Challenge::UpdateZombieSpawning()
 }
 
 //0x426620
-void Challenge::GraveDangerSpawnGraveAt(int theGridX, int theGridY)
+void Challenge::GraveDangerSpawnGraveAt(int theGridX, int theGridY, std::int64_t birthNs)
 {
 	mBoard->ClearPlantsForGrave(theGridX, theGridY);
 	mBoard->mEnableGraveStones = true;
-	GridItem* aGraveStone = mBoard->AddAGraveStone(theGridX, theGridY);
+	if (birthNs < 0)
+		birthNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+	GridItem* aGraveStone = mBoard->AddAGraveStone(theGridX, theGridY, birthNs);
 	if (aGraveStone)
 	{
-		aGraveStone->AddGraveStoneParticles(*mBoard);
+		aGraveStone->AddGraveStoneParticles(*mBoard, birthNs);
 	}
 }
 
 //0x4266C0
-void Challenge::GraveDangerSpawnRandomGrave()
+void Challenge::GraveDangerSpawnRandomGrave(std::int64_t birthNs)
 {
 	int aPickCount = 0;
 	TodWeightedGridArray aPicks[30];
@@ -3284,7 +3296,7 @@ void Challenge::GraveDangerSpawnRandomGrave()
 	if (aPickCount)
 	{
 		TodWeightedGridArray* aPick = TodPickFromWeightedGridArray(aPicks, aPickCount);
-		GraveDangerSpawnGraveAt(aPick->mX, aPick->mY);
+		GraveDangerSpawnGraveAt(aPick->mX, aPick->mY, birthNs);
 	}
 }
 
@@ -3317,7 +3329,7 @@ void Challenge::SpawnZombieWave(std::int64_t spawnNs)
 		}
 		else if (mBoard->mCurrentWave > 5)
 		{
-			GraveDangerSpawnRandomGrave();
+			GraveDangerSpawnRandomGrave(spawnNs);
 		}
 	}
 	if (Lawn::IsSurvivalMode() && mBoard->mBackground == BACKGROUND_2_NIGHT && mBoard->mCurrentWave == mBoard->mNumWaves - 1)
@@ -3326,7 +3338,7 @@ void Challenge::SpawnZombieWave(std::int64_t spawnNs)
 		const int aGraveLimit = Lawn::IsSurvivalNormal(Lawn::gameMode) ? 8 : 12;
 		if (aNumGraves < aGraveLimit)
 		{
-			GraveDangerSpawnRandomGrave();
+			GraveDangerSpawnRandomGrave(spawnNs);
 		}
 	}
 	if (Lawn::IsBungeeBlitzLevel() && aIsFlagWave)
@@ -3647,7 +3659,7 @@ GridItem* Challenge::GetPortalAt(int theGridX, int theGridY)
 }
 
 //0x427470
-void Challenge::MoveAPortal()
+void Challenge::MoveAPortal(std::int64_t birthNs)
 {
 	TodWeightedArray aPickArray[MAX_PORTALS];
 	int aNumpicks = 0;
@@ -3694,8 +3706,8 @@ void Challenge::MoveAPortal()
 
 	TodWeightedGridArray* aGrid = TodPickFromWeightedGridArray(aGridArray, aGridArrayCount);
 	GridItem* aNewPortal = mBoard->AddGridItem(aPortal->mGridItemType, aGrid->mX, aGrid->mY);
-	aNewPortal->OpenPortal(*mBoard);
-	aPortal->ClosePortal(*mBoard);
+	aNewPortal->OpenPortal(*mBoard, birthNs);
+	aPortal->ClosePortal(*mBoard, birthNs);
 }
 
 //0x4275E0
@@ -3710,15 +3722,16 @@ void Challenge::UpdatePortalCombat()
 	else
 	{
 		mStateTimeNs = Sexy::Deadline::Add(mStateTimeNs, Sexy::gUpdateIntervalNs);
-		if (mChallengeStateCounter.Crossed(mStateTimeNs, 500))
-		{
-			mBoard->DisplayAdviceAgain(gStr.ADVICE_PORTAL_RELOCATING, MESSAGE_STYLE_HINT_FAST, ADVICE_PORTAL_RELOCATING);
-		}
-		else if (mChallengeStateCounter.Due(mStateTimeNs))
+		if (mChallengeStateCounter.Due(mStateTimeNs))
 		{
 			mBoard->ClearAdvice(ADVICE_PORTAL_RELOCATING);
-			mChallengeStateCounter.Arm(mStateTimeNs, 6000);
-			MoveAPortal();
+			const auto dueNs = ScheduledTimeNs(mStateTimeNs, mChallengeStateCounter.mEndNs);
+			mChallengeStateCounter.Arm(dueNs, 6000);
+			MoveAPortal(static_cast<std::int64_t>(mBoard->mLevelTimeNs) - (mStateTimeNs - dueNs));
+		}
+		else if (mChallengeStateCounter.Crossed(mStateTimeNs, 500))
+		{
+			mBoard->DisplayAdviceAgain(gStr.ADVICE_PORTAL_RELOCATING, MESSAGE_STYLE_HINT_FAST, ADVICE_PORTAL_RELOCATING);
 		}
 	}
 }
@@ -4525,7 +4538,9 @@ void Challenge::ScaryPotterUpdate()
 			GridItem* aScaryPot = mBoard->GetGridItemAt(GRIDITEM_SCARY_POT, mChallengeGridX, mChallengeGridY);
 			if (aScaryPot)
 			{
-				ScaryPotterOpenPot(aScaryPot);
+				const auto nowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
+				const auto hitNs = aScaryPot->mStateEndTimeNs;
+				ScaryPotterOpenPot(aScaryPot, hitNs > 0 ? std::min(hitNs, nowNs) : nowNs);
 			}
 
 			mChallengeGridX = 0;
@@ -4548,6 +4563,9 @@ void Challenge::ScaryPotterMalletPot(GridItem* theScaryPot)
 		BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), REANIM_HAMMER, Effects::animations->mVisualTimeNs);
 	// 1073 0042C432 selects the real anim_open_pot track, not a missing-name fallback.
 	aMalletReanim->PlayReanim(ReanimActions::Hammer::anim_open_pot, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 40.0f);
+	// The hammer runs on visual time. Keep the corresponding battle deadline
+	// on its target to survive a held last frame and a save during the swing.
+	theScaryPot->mStateEndTimeNs = Sexy::Deadline::Add(mBoard->mLevelTimeNs, aMalletReanim->mPeriodNs);
 	mReanimChallenge = Effects::ReanimationGetID(aMalletReanim);
 	aMalletReanim->mReanimationHolder->InsertIndependent(mReanimChallenge);
 	mChallengeState = STATECHALLENGE_SCARY_POTTER_MALLETING;
@@ -4585,7 +4603,7 @@ int Challenge::PuzzleIsAwardStage()
 }
 
 //0x429980
-void Challenge::PuzzlePhaseComplete(int theGridX, int theGridY)
+void Challenge::PuzzlePhaseComplete(int theGridX, int theGridY, std::int64_t birthNs)
 {
 	if (PuzzleIsAwardStage())
 	{
@@ -4606,7 +4624,7 @@ void Challenge::PuzzlePhaseComplete(int theGridX, int theGridY)
 
 		int aPosX = mBoard->GridToPixelX(theGridX, theGridY) + 40;
 		int aPosY = mBoard->GridToPixelY(theGridX, theGridY) + 40;
-		mBoard->AddPickup(aPosX, aPosY, aPickupType, PICKUP_MOTION_TOSS);
+		mBoard->AddPickup(aPosX, aPosY, aPickupType, PICKUP_MOTION_TOSS, birthNs);
 	}
 	else
 	{
@@ -4615,18 +4633,21 @@ void Challenge::PuzzlePhaseComplete(int theGridX, int theGridY)
 }
 
 //0x429AC0
-void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
+void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot, std::int64_t birthNs)
 {
+	if (birthNs < 0)
+		birthNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
 	int aXPos = mBoard->GridToPixelX(theScaryPot->mGridX, theScaryPot->mGridY);
 	int aYPos = mBoard->GridToPixelY(theScaryPot->mGridX, theScaryPot->mGridY);
 	switch (theScaryPot->mPot.type)
 	{
 	case SCARYPOT_SEED:
-		mBoard->AddPickup(aXPos + 20, aYPos, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_FROM_PLANT)->mCard.seed = theScaryPot->mPot.seed;
+		if (auto* card = mBoard->AddPickup(aXPos + 20, aYPos, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_FROM_PLANT, birthNs))
+			card->mCard.seed = theScaryPot->mPot.seed;
 		break;
 	case SCARYPOT_ZOMBIE:
 		{
-			auto* zombie = mBoard->AddZombieInRow(theScaryPot->mPot.zombie, theScaryPot->mGridY, 0);
+			auto* zombie = mBoard->AddZombieInRow(theScaryPot->mPot.zombie, theScaryPot->mGridY, 0, birthNs);
 			if (!zombie) break;
 			zombie->mX = aXPos;
 			zombie->mRootBindingGeneration = 0;
@@ -4637,7 +4658,7 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
 		int aSunCount = theScaryPot->mPot.sunCount;
 		for (int i = 0; i < aSunCount; i++)
 		{
-			mBoard->AddPickup(aXPos + 15 * i, aYPos, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT);
+			mBoard->AddPickup(aXPos + 15 * i, aYPos, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT, birthNs);
 		}
 		break;
 	}
@@ -4659,11 +4680,11 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
 	{
 		if (Lawn::IsScaryPotterLevel() && !mBoard->IsFinalScaryPotterStage())
 		{
-			PuzzlePhaseComplete(column, row);
+			PuzzlePhaseComplete(column, row, birthNs);
 		}
 		else
 		{
-			SpawnLevelAward(column, row);
+			SpawnLevelAward(column, row, birthNs);
 		}
 	}
 
@@ -4673,11 +4694,11 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot)
 		potState == GRIDITEM_STATE_SCARY_POT_LEAF ? PARTICLE_VASE_SHATTER_LEAF :
 		potState == GRIDITEM_STATE_SCARY_POT_ZOMBIE ? PARTICLE_VASE_SHATTER_ZOMBIE :
 		PARTICLE_VASE_SHATTER;
-	Effects::AddTodParticle(aXPos + 20, aYPos, BoardDrawPlacement::GroundRow(0, 0), anEffect, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Effects::AddTodParticle(aXPos + 20, aYPos, BoardDrawPlacement::GroundRow(0, 0), anEffect, birthNs);
 }
 
 //0x429DB0
-void Challenge::ScaryPotterJackExplode(int thePosX, int thePosY)
+void Challenge::ScaryPotterJackExplode(int thePosX, int thePosY, std::int64_t birthNs)
 {
 	const auto [aGridX, aGridY] = mBoard->PixelToGrid(thePosX, thePosY);
 
@@ -4689,7 +4710,7 @@ void Challenge::ScaryPotterJackExplode(int thePosX, int thePosY)
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT && GridInRange(aGridItem->mGridX, aGridItem->mGridY, aGridX, aGridY, 1, 1))
 		{
-			ScaryPotterOpenPot(aGridItem);
+			ScaryPotterOpenPot(aGridItem, birthNs);
 		}
 	}
 }
@@ -5401,7 +5422,7 @@ GridItem* Challenge::IZombieGetBrainTarget(Zombie* theZombie)
 }
 
 //0x42B8B0
-void Challenge::IZombieScoreBrain(int row, float x, float y)
+void Challenge::IZombieScoreBrain(int row, float x, float y, std::int64_t birthNs)
 {
 	mBoard->mChallenge->mChallengeScore++;
 	mBoard->mProgressMeterWidth = TodAnimateCurve(0, I_ZOMBIE_WINNING_SCORE, mBoard->mChallenge->mChallengeScore, 0, PROGRESS_METER_COUNTER, Curves::Linear);
@@ -5410,17 +5431,17 @@ void Challenge::IZombieScoreBrain(int row, float x, float y)
 	{
 		if (Lawn::IsEndlessIZombie(Lawn::gameMode))
 		{
-			PuzzlePhaseComplete(0, row);
+			PuzzlePhaseComplete(0, row, birthNs);
 		}
 		else
 		{
-			mBoard->mChallenge->SpawnLevelAward(0, row);
+			mBoard->mChallenge->SpawnLevelAward(0, row, birthNs);
 		}
 	}
 
 	if (mBoard->mChallenge->mChallengeScore != I_ZOMBIE_WINNING_SCORE || !PuzzleIsAwardStage())
 	{
-		mBoard->DropLootPiece(x + 40, y - 50, 12);
+		mBoard->DropLootPiece(x + 40, y - 50, 12, birthNs);
 	}
 }
 
@@ -5450,22 +5471,24 @@ static int RemainingSun(int health)
 	return health > 0 ? health / 40 + 1 : 0;
 }
 
-void Challenge::IZombiePlantDropRemainingSun(Plant* thePlant, int healthAfter)
+void Challenge::IZombiePlantDropRemainingSun(Plant* thePlant, int healthAfter, std::int64_t birthNs)
 {
 	if (thePlant->mSeedType != SEED_SUNFLOWER)
 		return;
 	const int count = RemainingSun(thePlant->mPlantHealth) - RemainingSun(healthAfter);
 	for (int i = 0; i < count; ++i)
-		mBoard->AddPickup(thePlant->mX + 5 * i, thePlant->mY, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT);
+		mBoard->AddPickup(thePlant->mX + 5 * i, thePlant->mY, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT, birthNs);
 }
 
 //0x42BA30
-void Challenge::IZombieSquishBrain(GridItem* theBrain)
+void Challenge::IZombieSquishBrain(GridItem* theBrain, std::int64_t birthNs)
 {
+	if (birthNs < 0)
+		birthNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
 	theBrain->mGridItemState = GRIDITEM_STATE_BRAIN_SQUISHED;
-	theBrain->mStateEndTimeNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs)+5'000'000'000;
+	theBrain->mStateEndTimeNs = Sexy::Deadline::Add(birthNs, 5'000'000'000);
 	Lawn::PlayFoley(FOLEY_SQUISH);
-	IZombieScoreBrain(theBrain->mGridY, theBrain->mPosX, theBrain->mPosY);
+	IZombieScoreBrain(theBrain->mGridY, theBrain->mPosX, theBrain->mPosY, birthNs);
 }
 
 static bool IsUncaughtSquirrel(const GridItem& item)
@@ -5540,17 +5563,17 @@ void Challenge::SquirrelStart()
 // GOTY 1073: 0042E9B0
 void Challenge::SquirrelChew(GridItem* theSquirrel)
 {
-	theSquirrel->mStateEndTimeNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs)+static_cast<std::int64_t>(RandRangeInt(100, 500))*10'000'000;
+	const auto chewNs = ScheduledTimeNs(mBoard->mLevelTimeNs, theSquirrel->mStateEndTimeNs);
+	theSquirrel->mStateEndTimeNs = Sexy::Deadline::Add(chewNs, Sexy::TicksToNs(RandRangeInt(100, 500)));
 
 	Plant* aPlant = mBoard->GetTopPlantAt(theSquirrel->mGridX, theSquirrel->mGridY, TOPPLANT_EATING_ORDER);
 	if (aPlant)
 	{
 		float aPosX = mBoard->GridToPixelX(theSquirrel->mGridX, theSquirrel->mGridY);
 		float aPosY = mBoard->GridToPixelY(theSquirrel->mGridX, theSquirrel->mGridY);
-		Effects::AddTodParticle(aPosX + 40, aPosY + 40, aPlant->DrawPlacement().Shifted(1), PARTICLE_WALLNUT_EAT_SMALL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Effects::AddTodParticle(aPosX + 40, aPosY + 40, aPlant->DrawPlacement().Shifted(1), PARTICLE_WALLNUT_EAT_SMALL, chewNs);
 
-		if (std::max<std::int64_t>(0, aPlant->mEatenFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) <= 250000000LL)
-			aPlant->mEatenFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250000000LL;
+		aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, Sexy::Deadline::Add(chewNs, 250'000'000));
 	}
 }
 
@@ -5651,7 +5674,7 @@ bool Challenge::SquirrelUpdateOne(GridItem* theSquirrel)
 		{
 			if (Rand(2) && aState != GRIDITEM_STATE_SQUIRREL_ZOMBIE)
 			{
-				theSquirrel->mStateEndTimeNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs)+500'000'000;
+				aCounter = Sexy::Deadline::Add(ScheduledTimeNs(nowNs, aCounter), 500'000'000);
 				theSquirrel->mGridItemState = GRIDITEM_STATE_SQUIRREL_PEEKING;
 			}
 			else
@@ -5664,7 +5687,7 @@ bool Challenge::SquirrelUpdateOne(GridItem* theSquirrel)
 	if (aState >= GRIDITEM_STATE_SQUIRREL_PEEKING && aState <= GRIDITEM_STATE_SQUIRREL_RUNNING_RIGHT && aCounter <= nowNs)
 	{
 		aState = GRIDITEM_STATE_SQUIRREL_WAITING;
-		aCounter = nowNs+static_cast<std::int64_t>(RandRangeInt(100, 500))*10'000'000;
+		aCounter = Sexy::Deadline::Add(ScheduledTimeNs(nowNs, aCounter), Sexy::TicksToNs(RandRangeInt(100, 500)));
 	}
     return aState == GRIDITEM_STATE_SQUIRREL_CAUGHT && aCounter <= nowNs;
 }
@@ -5698,9 +5721,11 @@ void Challenge::UpdateRain()
 	mWeatherTimeNs = Sexy::Deadline::Add(mWeatherTimeNs, Sexy::gUpdateIntervalNs);
 	if (mRainCounter.mEndNs < mWeatherTimeNs && !mBoard->mCutScene->IsBeforePreloading())
 	{
+		const auto dueNs = ScheduledTimeNs(mWeatherTimeNs, mRainCounter.mEndNs);
+		const auto birthNs = Effects::animations->mVisualTimeNs - (mWeatherTimeNs - dueNs);
 		float aPosX = RandRangeFloat(40.0f, 740.0f);
 		float aPosY = RandRangeFloat(90.0f, 240.0f);
-		Reanimation* aSplashReanim = Effects::NewReanimationPtr(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, Effects::animations->mVisualTimeNs);
+		Reanimation* aSplashReanim = Effects::NewReanimationPtr(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, birthNs);
 		aSplashReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aSplashReanim));
         // HD impact textures already include 100/255 opacity. Keep the original RNG sequence.
         (void)RandRangeInt(100, 200);
@@ -5711,7 +5736,7 @@ void Challenge::UpdateRain()
 		aPosX = RandRangeFloat(40.0f, 740.0f);
 		aPosY = RandRangeFloat(290.0f, 410.0f);
 		Effects::animations->InsertIndependent(
-		    Effects::NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_CIRCLE, Effects::animations->mVisualTimeNs));
+		    Effects::NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_CIRCLE, birthNs));
 		(void)RandRangeInt(50, 150);
 		aScale = RandRangeFloat(0.7f, 1.1f);
 		aSplashReanim->mOverlayMatrix.m00 = aScale;
@@ -5720,7 +5745,7 @@ void Challenge::UpdateRain()
 		aPosX = RandRangeFloat(40.0f, 740.0f);
 		aPosY = RandRangeFloat(450.0f, 580.0f);
 		Effects::animations->InsertIndependent(
-		    Effects::NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, Effects::animations->mVisualTimeNs));
+		    Effects::NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, birthNs));
 		const int alpha = RandRangeInt(100, 200);
         if (App::resolution.height == 600)
             aSplashReanim->mColorOverride = Color(255, 255, 255, alpha);
@@ -5728,7 +5753,7 @@ void Challenge::UpdateRain()
 		aSplashReanim->mOverlayMatrix.m00 = aScale;
 		aSplashReanim->mOverlayMatrix.m11 = aScale;
 
-        mRainCounter.Arm(mWeatherTimeNs, RandRangeInt(10, 20));
+        mRainCounter.Arm(dueNs, RandRangeInt(10, 20));
 	}
 }
 

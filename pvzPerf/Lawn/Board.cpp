@@ -782,14 +782,18 @@ GridItem* Board::AddACrater(int theGridX, int theGridY)
 	return aCrater;
 }
 
-GridItem* Board::AddAGraveStone(int theGridX, int theGridY)
+GridItem* Board::AddAGraveStone(int theGridX, int theGridY, std::int64_t birthNs)
 {
 	GridItem* aGraveStone = AddGridItem(GridItemType::GRIDITEM_GRAVESTONE, theGridX, theGridY);
-	aGraveStone->mStateStartTimeNs = static_cast<std::int64_t>(mLevelTimeNs) + static_cast<std::int64_t>(Rand(50)) * 10'000'000;
+	if (!aGraveStone)
+		return nullptr;
+	if (birthNs < 0)
+		birthNs = static_cast<std::int64_t>(mLevelTimeNs);
+	aGraveStone->mStateStartTimeNs = Sexy::Deadline::Add(birthNs, Sexy::TicksToNs(Rand(50)));
 	// Before the intro enables runtime graves, scenery is already fully risen.
 	// Keep the random draw above so later gameplay RNG is unchanged.
 	if (!mEnableGraveStones)
-		aGraveStone->mStateStartTimeNs = static_cast<std::int64_t>(mLevelTimeNs) - 1'000'000'000;
+		aGraveStone->mStateStartTimeNs = birthNs - 1'000'000'000;
 	return aGraveStone;
 }
 
@@ -12654,7 +12658,7 @@ PickupType PickLoot(int hit, int factor, int range)
 }  // namespace
 
 // 0x41CDB0, GOTY 1073 0x41FB70.
-void Board::DropLootPiece(int thePosX, int thePosY, int theDropFactor)
+void Board::DropLootPiece(int thePosX, int thePosY, int theDropFactor, std::int64_t birthNs)
 {
 	const bool firstAdventure = Lawn::IsFirstTimeAdventureMode();
 	if (firstAdventure)
@@ -12662,13 +12666,13 @@ void Board::DropLootPiece(int thePosX, int thePosY, int theDropFactor)
 		if (mLevel == 22 && mCurrentWave > 5 && !Lawn::playerInfo->mHasUnlockedMinigames && CountPickupByType(PickupType::PICKUP_PRESENT_MINIGAMES) == 0)
 		{
 			Lawn::PlayFoley(FoleyType::FOLEY_ART_CHALLENGE);
-			AddPickup(thePosX, thePosY, PickupType::PICKUP_PRESENT_MINIGAMES, PickupMotion::PICKUP_MOTION_TOSS);
+			AddPickup(thePosX, thePosY, PickupType::PICKUP_PRESENT_MINIGAMES, PickupMotion::PICKUP_MOTION_TOSS, birthNs);
 			return;
 		}
 		if (mLevel == 36 && mCurrentWave > 5 && !Lawn::playerInfo->mHasUnlockedPuzzleMode && CountPickupByType(PickupType::PICKUP_PRESENT_PUZZLE_MODE) == 0)
 		{
 			Lawn::PlayFoley(FoleyType::FOLEY_ART_CHALLENGE);
-			AddPickup(thePosX, thePosY, PickupType::PICKUP_PRESENT_PUZZLE_MODE, PickupMotion::PICKUP_MOTION_TOSS);
+			AddPickup(thePosX, thePosY, PickupType::PICKUP_PRESENT_PUZZLE_MODE, PickupMotion::PICKUP_MOTION_TOSS, birthNs);
 			return;
 		}
 	}
@@ -12688,9 +12692,9 @@ void Board::DropLootPiece(int thePosX, int thePosY, int theDropFactor)
 		if (aDropHit >= sunBegin && aDropHit < sunEnd)
 		{
 			Lawn::PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
-			AddPickup(thePosX - 20, thePosY, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_TOSS);
-			AddPickup(thePosX - 40, thePosY, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_TOSS);
-			AddPickup(thePosX - 60, thePosY, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_TOSS);
+			AddPickup(thePosX - 20, thePosY, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_TOSS, birthNs);
+			AddPickup(thePosX - 40, thePosY, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_TOSS, birthNs);
+			AddPickup(thePosX - 60, thePosY, PickupType::PICKUP_SUN, PickupMotion::PICKUP_MOTION_TOSS, birthNs);
 			return;
 		}
 
@@ -12722,7 +12726,7 @@ void Board::DropLootPiece(int thePosX, int thePosY, int theDropFactor)
 	}
 
 	Lawn::PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
-	AddPickup(thePosX - 40, thePosY, aPickupType, PickupMotion::PICKUP_MOTION_TOSS);
+	AddPickup(thePosX - 40, thePosY, aPickupType, PickupMotion::PICKUP_MOTION_TOSS, birthNs);
 	mDroppedFirstCoin = true;
 }
 
@@ -12787,8 +12791,10 @@ Plant* Board::FindUmbrellaPlant(int theGridX, int theGridY)
 }
 
 //0x41D450
-void Board::DoFwoosh(int theRow)
+void Board::DoFwoosh(int theRow, std::int64_t birthNs)
 {
+	const auto lateNs = static_cast<std::int64_t>(mLevelTimeNs) - birthNs;
+	const auto visualBirthNs = ReanimClock::Subtract(Effects::animations->mVisualTimeNs, lateNs);
 	auto aPlacement = BoardDrawPlacement::LawnRow(theRow, BoardDrawPlacement::kRowEffect + 1);
 	for (int i = 0; i < 12; i++)
 	{
@@ -12800,7 +12806,7 @@ void Board::DoFwoosh(int theRow)
 
 		float aPosX = 750.0f * i / 11.0f + 10.0f;
 		float aPosY = GetPosYBasedOnRow(aPosX + 10.0f, theRow) - 10.0f;
-		Reanimation* aFwoosh = Effects::NewReanimationPtr(aPosX, aPosY, aPlacement, ReanimationType::REANIM_JALAPENO_FIRE, Effects::animations->mVisualTimeNs);
+		Reanimation* aFwoosh = Effects::NewReanimationPtr(aPosX, aPosY, aPlacement, ReanimationType::REANIM_JALAPENO_FIRE, visualBirthNs);
 		aFwoosh->SetFramesForLayer(ReanimActions::fire::anim_flame);
 		aFwoosh->ChangeLoopType(ReanimLoopType::REANIM_LOOP_FULL_LAST_FRAME);
 		aFwoosh->ApplyRate(aFwoosh->mAnimRate * RandRangeFloat(0.7f, 1.3f));
@@ -12813,7 +12819,9 @@ void Board::DoFwoosh(int theRow)
 		mFwooshID[theRow][i] = Effects::ReanimationGetID(aFwoosh);
 		aFwoosh->mReanimationHolder->InsertIndependent(mFwooshID[theRow][i]);
 	}
-	mFwooshCountDown.Arm(mFieldTimeNs, 100);
+	// UpdateGame advances the field clock after the actors.
+	const auto fieldNowNs = Sexy::Deadline::Add(mFieldTimeNs, Sexy::gUpdateIntervalNs);
+	mFwooshCountDown.Arm(fieldNowNs - lateNs, 100);
 }
 
 //0x41D630

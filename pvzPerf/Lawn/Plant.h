@@ -331,7 +331,7 @@ public:
     Plant*                  PumpkinContents();
     static void             DrawBody(Graphics* g, Reanimation& body);
     void                    MouseDown(int x, int y, int theClickCount);
-    void                    DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
+    void                    DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::int64_t birthNs = -1);
     void                    Fire(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Zombie* theTargetZombie, int theRow, PlantWeapon thePlantWeapon = PlantWeapon::WEAPON_PRIMARY);
 private:
     template<bool FirstMatch>
@@ -406,8 +406,8 @@ public:
     std::uint8_t            MagnetItemMask() const;
     void                    DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g);
     void                    DrawMagnetItems(std::int64_t ownerNowNs, Graphics* g, std::uint8_t theItems);
-    void                    UpdateDoomShroom(std::int64_t ownerNowNs);
-    void                    UpdateIceShroom(std::int64_t ownerNowNs);
+    void                    UpdateDoomShroom(std::int64_t activeStartNs);
+    void                    UpdateIceShroom(std::int64_t activeStartNs);
     void                    UpdatePotato(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                    RefreshDrawPlacement();
     const BoardDrawPlacement& DrawPlacement() const { return mDrawPlacement; }

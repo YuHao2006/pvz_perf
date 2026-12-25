@@ -16,8 +16,8 @@
 // resume with a stale deadline from before the pause.
 std::int64_t ScheduledTimeNs(std::int64_t nowNs, std::int64_t deadlineNs)
 {
-	return deadlineNs >= 0 && deadlineNs >= nowNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)
-		? deadlineNs : nowNs;
+	const auto stepStartNs = nowNs - static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+	return deadlineNs >= 0 && deadlineNs >= stepStartNs && deadlineNs <= nowNs ? deadlineNs : nowNs;
 }
 
 ActorDrawScope::ActorDrawScope(Graphics& g, float x, float y)

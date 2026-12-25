@@ -446,19 +446,21 @@ void GridItem::DrawSquirrel(Board& board, Graphics* g)
 */
 
 //0x44E090
-void GridItem::AddGraveStoneParticles(Board& board)
+void GridItem::AddGraveStoneParticles(Board& board, std::int64_t birthNs)
 {
     int aXOffset = board.mGridCelOffset[mGridX][mGridY][0];
     int aYOffset = board.mGridCelOffset[mGridX][mGridY][1];
     int aXPos = board.GridToPixelX(mGridX, mGridY) + 14 + aXOffset;
     int aYPos = board.GridToPixelY(mGridX, mGridY) + 78 + aYOffset;
-    Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::LawnRow(mGridY, LawnApproachPosition::kGraveRise), ParticleEffect::PARTICLE_GRAVE_STONE_RISE, static_cast<std::int64_t>(board.mLevelTimeNs));
+    Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::LawnRow(mGridY, LawnApproachPosition::kGraveRise), ParticleEffect::PARTICLE_GRAVE_STONE_RISE, birthNs);
     Lawn::PlayFoley(FoleyType::FOLEY_DIRT_RISE);
 }
 
 //0x44E1B0
-void GridItem::OpenPortal(Board& board)
+void GridItem::OpenPortal(Board& board, std::int64_t birthNs)
 {
+    if (birthNs < 0)
+        birthNs = static_cast<std::int64_t>(board.mLevelTimeNs);
     float aXPos = mGridX * 80.0f - 6.0f;
     float aYPos = board.GridToPixelY(0, mGridY) - 65.0f;
     Reanimation* aPortalReanim = Effects::ReanimationTryToGet(mGridItemReanimID);
@@ -471,11 +473,12 @@ void GridItem::OpenPortal(Board& board)
             aXPos -= 4.0f;
             aReanimType = ReanimationType::REANIM_PORTAL_SQUARE;
         }
-        aPortalReanim = Effects::NewReanimationPtr(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, static_cast<std::int64_t>(board.mLevelTimeNs));
+        aPortalReanim = Effects::NewReanimationPtr(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, birthNs);
         mGridItemReanimID = Effects::ReanimationGetID(aPortalReanim);
     }
     else
     {
+        aPortalReanim->RebaseTime(birthNs);
         aPortalReanim->mOverlayMatrix.m02 = aXPos;
         aPortalReanim->mOverlayMatrix.m12 = aYPos;
     }
@@ -483,15 +486,17 @@ void GridItem::OpenPortal(Board& board)
     Effects::RemoveParticle(mGridItemParticleID);
 
     aPortalReanim->PlayReanim(ReanimActions::Portal::anim_appear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 12.0f);
+    mStateEndTimeNs = Sexy::Deadline::Add(birthNs, aPortalReanim->mPeriodNs);
     Lawn::PlayFoley(FoleyType::FOLEY_PORTAL);
 }
 
 //0x44E360
-void GridItem::ClosePortal(Board& board)
+void GridItem::ClosePortal(Board& board, std::int64_t birthNs)
 {
     Reanimation* aPortalReanim = Effects::ReanimationTryToGet(mGridItemReanimID);
     if (aPortalReanim)
     {
+        aPortalReanim->RebaseTime(birthNs < 0 ? static_cast<std::int64_t>(board.mLevelTimeNs) : birthNs);
         // 1073 0045167B passes "anim_dissapear"; this is a live closing track.
         aPortalReanim->PlayReanim(ReanimActions::Portal::anim_dissapear(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 12.0f);
     }
@@ -516,6 +521,9 @@ bool GridItem::UpdatePortal(Board& board)
 
     if (aPortalReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aPortalReanim->mLoopCount > 0)
     {
+        const auto nowNs = static_cast<std::int64_t>(board.mLevelTimeNs);
+        const auto pulseNs = mStateEndTimeNs > 0 ? std::min(mStateEndTimeNs, nowNs) : nowNs;
+        aPortalReanim->RebaseTime(pulseNs);
         aPortalReanim->PlayReanim(ReanimActions::Portal::anim_pulse(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 12.0f);
 
         ParticleEffect aEffect = ParticleEffect::PARTICLE_PORTAL_CIRCLE;
@@ -529,7 +537,7 @@ bool GridItem::UpdatePortal(Board& board)
         }
 
         mGridItemParticleID = Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(),
-            aEffect, static_cast<std::int64_t>(board.mLevelTimeNs), 0, ParticleOwner::Board);
+            aEffect, pulseNs, 0, ParticleOwner::Board);
     }
     return false;
 }

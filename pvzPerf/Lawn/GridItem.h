@@ -95,12 +95,12 @@ public:
 	void					DrawCrater(Board& board, Sexy::Graphics* g);
 	void					DrawGraveStone(Board& board, Sexy::Graphics* g);
 	void                    ReleaseEffects();
-	void					AddGraveStoneParticles(Board& board);
+	void					AddGraveStoneParticles(Board& board, std::int64_t birthNs);
 	void					DrawGridItem(Board& board, Sexy::Graphics* g);
 	void					DrawChocolateHint(Sexy::Graphics* g);
-	void					OpenPortal(Board& board);
+	void					OpenPortal(Board& board, std::int64_t birthNs = -1);
 	[[nodiscard]] bool Update(Board& board);
-	void					ClosePortal(Board& board);
+	void					ClosePortal(Board& board, std::int64_t birthNs = -1);
 	void					DrawScaryPot(Board& board, Sexy::Graphics* g);
 	void					UpdateScaryPot(Board& board);
 	[[nodiscard]] bool UpdatePortal(Board& board);

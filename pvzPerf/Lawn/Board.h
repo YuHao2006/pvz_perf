@@ -708,7 +708,7 @@ public:
 	bool							HasPlanternNearPot(int col, int row);
 	/*inline*/ int					LeftFogColumn();
 	static /*inline*/ bool			IsZombieTypePoolOnly(ZombieType theZombieType);
-	void							DropLootPiece(int thePosX, int thePosY, int theDropFactor);
+	void							DropLootPiece(int thePosX, int thePosY, int theDropFactor, std::int64_t birthNs = -1);
 	void							UpdateLevelEndSequence();
 	unsigned GetBottomLawnMowerSlot();
 	bool							CanDropLoot();
@@ -722,7 +722,7 @@ public:
 	/*inline*/ int					PlantingPixelToGridY(int theX, int theY, SeedType theSeedType);
 	[[nodiscard]] Plant*							FindUmbrellaPlant(int theGridX, int theGridY);
 	void							SetTutorialState(TutorialState theTutorialState);
-	void							DoFwoosh(int theRow);
+	void							DoFwoosh(int theRow, std::int64_t birthNs);
 	void							UpdateFwoosh();
 	Plant*							SpecialPlantHitTest(int x, int y);
 	void							UpdateMousePosition();
@@ -730,7 +730,7 @@ public:
 	/*inline*/ Plant*				ToolHitTest(int theX, int theY);
 	bool							CanAddGraveStoneAt(int theGridX, int theGridY);
 	void							UpdateGridItems();
-	/*inline*/ GridItem*			AddAGraveStone(int theGridX, int theGridY);
+	/*inline*/ GridItem*			AddAGraveStone(int theGridX, int theGridY, std::int64_t birthNs = -1);
 	int								GetSurvivalFlagsCompleted();
 	bool							HasProgressMeter();
 	void							UpdateCursor();

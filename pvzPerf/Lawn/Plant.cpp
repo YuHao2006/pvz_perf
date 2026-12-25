@@ -419,6 +419,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
                 aBodyReanim->SetFramesForLayer(ReanimActions::Gravebuster::anim_land);
                 aBodyReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 
+                mStateCountdown.mEndNs = Sexy::Deadline::Add(ownerNowNs, aBodyReanim->mPeriodNs);
                 this->mState = PlantState::STATE_GRAVEBUSTER_LANDING;
                 Lawn::PlayFoley(FoleyType::FOLEY_GRAVEBUSTERCHOMP);
             }
@@ -1465,6 +1466,8 @@ void Plant::UpdateSunShroom(std::int64_t ownerNowNs)
             if (mNextLaunchTimeNs < aGrowNs)
                 UpdateProductionPlant(ReanimClock::Subtract(aGrowNs, 1));
             PlayBodyReanim(ownerNowNs, ReanimActions::SunShroom::anim_grow, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 100ms, 12.0f);
+            aBodyReanim->RebaseTime(aGrowNs);
+            mStateCountdown.mEndNs = Sexy::Deadline::Add(aGrowNs, aBodyReanim->mPeriodNs);
             mState = PlantState::STATE_SUNSHROOM_GROWING;
             Lawn::PlayFoley(FoleyType::FOLEY_PLANTGROW);
             // At the exact growth instant 1073 already selects the large sun.
@@ -1472,9 +1475,8 @@ void Plant::UpdateSunShroom(std::int64_t ownerNowNs)
             UpdateProductionPlant(aGrowNs);
             if (mLaunchClockActive)
             {
-                const auto aFrozenNs = ReanimClock::Subtract(ownerNowNs, aGrowNs);
-                mNextLaunchTimeNs = PlantLaunchClock::Add(mNextLaunchTimeNs, aFrozenNs);
-                mLaunchWindowStartNs = PlantLaunchClock::Add(mLaunchWindowStartNs, aFrozenNs);
+                mLaunchWindowStartNs = std::min(ownerNowNs, mStateCountdown.mEndNs);
+                mNextLaunchTimeNs = PlantLaunchClock::Add(mNextLaunchTimeNs, mLaunchWindowStartNs - aGrowNs);
             }
             return;
         }
@@ -1487,6 +1489,15 @@ void Plant::UpdateSunShroom(std::int64_t ownerNowNs)
         {
             PlayBodyReanim(ownerNowNs, ReanimActions::SunShroom::anim_bigidle, ReanimLoopType::REANIM_LOOP, 100ms, RandRangeFloat(12.0f, 15.0f));
             mState = PlantState::STATE_SUNSHROOM_BIG;
+            // Earlier growth steps already advanced the inactive launch window.
+            // Only the part up to the exact end of the animation is still frozen.
+            const auto resumeNs = std::min(ownerNowNs, mStateCountdown.mEndNs);
+            if (resumeNs > mLaunchWindowStartNs)
+            {
+                mNextLaunchTimeNs = PlantLaunchClock::Add(mNextLaunchTimeNs, resumeNs - mLaunchWindowStartNs);
+                mLaunchWindowStartNs = resumeNs;
+            }
+            UpdateProductionPlant(ownerNowNs);
         }
     }
     else
@@ -1502,10 +1513,11 @@ void Plant::UpdateGraveBuster(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     {
         if (Effects::ReanimationGet(mBodyReanimID)->mLoopCount > 0)
         {
+            const auto landingNs = ScheduledTimeNs(ownerNowNs, mStateCountdown.mEndNs);
             PlayBodyReanim(ownerNowNs, ReanimActions::Gravebuster::anim_idle, ReanimLoopType::REANIM_LOOP, 100ms, 12.0f);
-            mStateCountdown.Arm(ownerNowNs, 400);
+            mStateCountdown.Arm(landingNs, 400);
             mState = PlantState::STATE_GRAVEBUSTER_EATING;
-            AddAttachedParticle(ownerNowNs, (mX) + 40, (mY) + 40, DrawPlacement().Shifted(4), ParticleEffect::PARTICLE_GRAVE_BUSTER);
+            AddAttachedParticle(landingNs, (mX) + 40, (mY) + 40, DrawPlacement().Shifted(4), ParticleEffect::PARTICLE_GRAVE_BUSTER);
         }
     }
     else if (mState == PlantState::STATE_GRAVEBUSTER_EATING && mStateCountdown.Due(ownerNowNs))
@@ -1517,9 +1529,10 @@ void Plant::UpdateGraveBuster(std::int64_t ownerNowNs, std::int64_t visualNowNs,
             UI::board->mGravesCleared++;
         }
 
-        Effects::AddTodParticle((mX) + 40, (mY) + 40, DrawPlacement().Shifted(4), ParticleEffect::PARTICLE_GRAVE_BUSTER_DIE, ownerNowNs);
+        const auto birthNs = mStateCountdown.mEndNs;
+        Effects::AddTodParticle((mX) + 40, (mY) + 40, DrawPlacement().Shifted(4), ParticleEffect::PARTICLE_GRAVE_BUSTER_DIE, birthNs);
         Die(ownerNowNs, visualNowNs, animationNowNs);
-        UI::board->DropLootPiece((mX) + 40, (mY), 12);
+        UI::board->DropLootPiece((mX) + 40, (mY), 12, birthNs);
     }
 }
 
@@ -2027,13 +2040,13 @@ void Plant::UpdateSquash(std::int64_t ownerNowNs, std::int64_t visualNowNs, std:
 }
 
 //0x460DD0
-void Plant::UpdateDoomShroom(std::int64_t ownerNowNs)
+void Plant::UpdateDoomShroom(std::int64_t activeStartNs)
 {
     if (mIsAsleep || mState == PlantState::STATE_DOINGSPECIAL)
         return;
 
     mState = PlantState::STATE_DOINGSPECIAL;
-    mSpecialEndTimeNs = ReanimClock::Add(ownerNowNs - static_cast<long long>(Sexy::gUpdateIntervalNs), 1'000'000'000LL);
+    mSpecialEndTimeNs = ReanimClock::Add(activeStartNs, 1'000'000'000LL);
 
     Reanimation* aBodyReanim = Effects::ReanimationTryToGet(mBodyReanimID);
 
@@ -2048,12 +2061,12 @@ void Plant::UpdateDoomShroom(std::int64_t ownerNowNs)
     Lawn::PlayFoley(FoleyType::FOLEY_REVERSE_EXPLOSION);
 }
 
-void Plant::UpdateIceShroom(std::int64_t ownerNowNs)
+void Plant::UpdateIceShroom(std::int64_t activeStartNs)
 {
     if (!mIsAsleep && mState != PlantState::STATE_DOINGSPECIAL)
     {
         mState = PlantState::STATE_DOINGSPECIAL;
-        mSpecialEndTimeNs = ReanimClock::Add(ownerNowNs - static_cast<long long>(Sexy::gUpdateIntervalNs), 1'000'000'000LL);
+        mSpecialEndTimeNs = ReanimClock::Add(activeStartNs, 1'000'000'000LL);
     }
 }
 
@@ -2950,7 +2963,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
 
                 int aDamageRangeFlags = GetDamageRangeFlags(PlantWeapon::WEAPON_PRIMARY) | 32U;
                 UI::board->KillAllZombiesInRadius(mRow, aPosX, aPosY, 90, 1, true, aDamageRangeFlags);
-                Effects::AddTodParticle(aPosX, aPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_POWIE, ownerNowNs);
+                Effects::AddTodParticle(aPosX, aPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), ParticleEffect::PARTICLE_POWIE, eventTime);
                 UI::board->mShakeCounter.Arm(UI::board->mBoardUiTimeNs, 12);
                 UI::board->mShakeAmountX = 3;
                 UI::board->mShakeAmountY = -4;
@@ -3027,7 +3040,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
                     Lawn::PlayFoley(FoleyType::FOLEY_SPAWN_SUN);
                     for (int i = 0; i < aRow.mCount; i++)
                     {
-                        UI::board->AddPickup(aPosX + aRow.mOffsets[i], aPosY, aRow.mCoin, PickupMotion::PICKUP_MOTION_TOSS);
+                        UI::board->AddPickup(aPosX + aRow.mOffsets[i], aPosY, aRow.mCoin, PickupMotion::PICKUP_MOTION_TOSS, eventTime);
                     }
                     if (aRow.mAchv)
                     {
@@ -3132,8 +3145,9 @@ void Plant::UpdateAbilities(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
                 mOnBungeeState == PlantOnBungeeState::NOT_ON_BUNGEE &&
                 mSpecialEndTimeNs != 0 && mSpecialEndTimeNs <= mDisappearEndTimeNs)
             {
+                const auto eventNs = mSpecialEndTimeNs;
                 mSpecialEndTimeNs = 0;
-                DoSpecial(ownerNowNs, visualNowNs, animationNowNs);
+                DoSpecial(ownerNowNs, visualNowNs, animationNowNs, eventNs);
                 if (IsDead())
                     return;
             }
@@ -3151,7 +3165,17 @@ void Plant::UpdateAbilities(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
             Lawn::PlayFoley(FoleyType::FOLEY_WAKEUP);
         if (nowNs >= mWakeUpEndTimeNs)
         {
+            // The dormant part of this step still delays the first shot or
+            // harvest. Doom and Ice also start their fuses at this boundary.
+            const auto wakeNs = mWakeUpEndTimeNs;
             mWakeUpEndTimeNs = 0;
+            if (mIsAsleep && wakeNs > mLaunchWindowStartNs)
+            {
+                const auto asleepNs = wakeNs - mLaunchWindowStartNs;
+                mNextLaunchTimeNs = PlantLaunchClock::Add(mNextLaunchTimeNs, asleepNs);
+                mStateCountdown.Pause(wakeNs, asleepNs);
+                mLaunchWindowStartNs = wakeNs;
+            }
             SetSleeping(ownerNowNs, animationNowNs, false);
         }
     }
@@ -3212,10 +3236,10 @@ void Plant::UpdateAbilities(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
         UpdateScaredyShroom(ownerNowNs);
         break;
     case SeedType::SEED_ICESHROOM:
-        UpdateIceShroom(ownerNowNs);
+        UpdateIceShroom(mLaunchWindowStartNs);
         break;
     case SeedType::SEED_DOOMSHROOM:
-        UpdateDoomShroom(ownerNowNs);
+        UpdateDoomShroom(mLaunchWindowStartNs);
         break;
     case SeedType::SEED_LILYPAD:
         UpdateLilypad(ownerNowNs);
@@ -3269,8 +3293,9 @@ void Plant::UpdateAbilities(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     }
     if (mSpecialEndTimeNs != 0 && ownerNowNs >= mSpecialEndTimeNs)
     {
+        const auto eventNs = mSpecialEndTimeNs;
         mSpecialEndTimeNs = 0; // Consume before callbacks can schedule another action.
-        DoSpecial(ownerNowNs, visualNowNs, animationNowNs);
+        DoSpecial(ownerNowNs, visualNowNs, animationNowNs, eventNs);
     }
 }
 
@@ -4863,8 +4888,10 @@ struct PlantSpecialLocals
 
 //0x4666A0
 // GOTY @Patoke: 0x46A110
-void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs)
+void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::int64_t birthNs)
 {
+    if (birthNs < 0)
+        birthNs = ownerNowNs;
     int aPosX = (mX) + mWidth / 2;
     int aPosY = (mY) + mHeight / 2;
     int aDamageRangeFlags = GetDamageRangeFlags(PlantWeapon::WEAPON_PRIMARY);
@@ -4881,7 +4908,7 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
             ReportAchievement::GiveAchievement(Explodonator, true); // @Patoke: add achievement
 
         Effects::AddTodParticle(aSpecialLocals.mPosX, aSpecialLocals.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
-                                   ParticleEffect::PARTICLE_POWIE, ownerNowNs);
+                                   ParticleEffect::PARTICLE_POWIE, birthNs);
         UI::board->mShakeCounter.Arm(UI::board->mBoardUiTimeNs, 12);
         UI::board->mShakeAmountX = 3;
         UI::board->mShakeAmountY = -4;
@@ -4912,7 +4939,7 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
         Lawn::PlayFoley(FoleyType::FOLEY_FROZEN);
         this->IceZombies(ownerNowNs, visualNowNs, animationNowNs);
         Effects::AddTodParticle(aSpecialLocals.mPosX, aSpecialLocals.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
-                                   ParticleEffect::PARTICLE_ICE_TRAP, ownerNowNs);
+                                   ParticleEffect::PARTICLE_ICE_TRAP, birthNs);
 
         this->Die(ownerNowNs, visualNowNs, animationNowNs);
         break;
@@ -4925,8 +4952,9 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
         this->KillAllPlantsNearDoom(ownerNowNs, visualNowNs, animationNowNs);
 
         Effects::AddTodParticle(aSpecialLocals.mPosX, aSpecialLocals.mPosY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1),
-                                   ParticleEffect::PARTICLE_DOOM, ownerNowNs);
-        UI::board->AddACrater(this->mPlantCol, this->mRow)->mStateEndTimeNs = ownerNowNs + 180'000'000'000LL;
+                                   ParticleEffect::PARTICLE_DOOM, birthNs);
+        if (auto* crater = UI::board->AddACrater(mPlantCol, mRow))
+            crater->mStateEndTimeNs = Sexy::Deadline::Add(birthNs, 180'000'000'000LL);
         UI::board->mShakeCounter.Arm(UI::board->mBoardUiTimeNs, 12);
         UI::board->mShakeAmountX = 3;
         UI::board->mShakeAmountY = -4;
@@ -4938,7 +4966,7 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
         Lawn::PlayFoley(FoleyType::FOLEY_JALAPENO_IGNITE);
         Lawn::PlayFoley(FoleyType::FOLEY_JUICY);
 
-        UI::board->DoFwoosh(this->mRow);
+        UI::board->DoFwoosh(mRow, birthNs);
         UI::board->mShakeCounter.Arm(UI::board->mBoardUiTimeNs, 12);
         UI::board->mShakeAmountX = 3;
         UI::board->mShakeAmountY = -4;
@@ -4961,7 +4989,7 @@ void Plant::DoSpecial(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
         Plant* aPlant = UI::board->GetTopPlantAt(this->mPlantCol, this->mRow, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
         if (aPlant && aPlant->mIsAsleep)
         {
-            aPlant->mWakeUpEndTimeNs = ownerNowNs + 1'000'000'000;
+            aPlant->mWakeUpEndTimeNs = Sexy::Deadline::Add(birthNs, 1'000'000'000);
         }
 
         this->mState = PlantState::STATE_DOINGSPECIAL;

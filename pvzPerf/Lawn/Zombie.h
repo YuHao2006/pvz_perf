@@ -342,8 +342,8 @@ public:
     void                            UpdateZombieHighGround(std::int64_t ownerNowNs);
     void                            CheckForHighGround();
     bool                            IsOnHighGround();
-    void                            DropLoot();
-    bool                            TrySpawnLevelAward();
+    void                            DropLoot(std::int64_t birthNs = -1);
+    bool                            TrySpawnLevelAward(std::int64_t birthNs = -1);
     /*inline*/ void                 StartZombieSound();
     void                            StopZombieSound();
     void                            UpdateZombieJackInTheBox(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);

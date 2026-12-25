@@ -1,5 +1,6 @@
 #include "ReanimClock.h"
 #include <array>
+#include <cmath>
 #include "Sexy.TodLib/EffectSystem.h"
 #include "Sexy.TodLib/Reanimator.h"
 #include "Board.h"
@@ -171,6 +172,7 @@ void SeedPacket::Update()
 		const float speed = SlotMachineMotion::Speed(remainingNs);
 		// Position is deliberately simulated. At 100Hz this is the original
 		// float addition and decrement-before-speed order; other step sizes may differ.
+		const float startPosition = mSlotMachiningPosition;
 		mSlotMachiningPosition += speed * static_cast<float>(
 			static_cast<double>(Sexy::gUpdateIntervalNs) / 1'000'000'000.0);
 		while (mSlotMachiningPosition >= 1.0f)
@@ -178,6 +180,11 @@ void SeedPacket::Update()
 			mPacketType = mSlotMachiningNextSeed;
 			if (remainingNs == 0)
 			{
+				// The reel stops on the first full turn at or after expiry.
+				// Record the crossing for this step's prize, before clearing the timer.
+				const auto toWrapNs = static_cast<std::int64_t>(std::ceil((1.0 - startPosition) * 1e9 / speed));
+				const auto lateNs = std::max<std::int64_t>(0, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs) - toWrapNs);
+				mRefreshStartTimeNs = std::max(mSlotMachineEndTimeNs, nowNs - lateNs);
 				mSlotMachiningPosition = 0;
 				mSlotMachineEndTimeNs = 0;
 				Activate();

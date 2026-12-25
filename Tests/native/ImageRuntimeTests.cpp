@@ -9110,12 +9110,25 @@ void ScheduledBirthRuntime()
         board.mLevel = 31;
         board.mCurrentWave = 6;
         board.mNumWaves = 20;
+        // ScopedBoard skips InitLevel. Supply its economy and row state so a
+        // preceding fixture cannot trigger an award or suppress a loot roll.
+        board.mSunMoney = 50;
+        board.mNumSunsFallen = 0;
+        board.mTotalSpawnedWaves = 0;
+        board.mLastBungeeWave = 0;
         board.mSeedBank->mNumPackets = 0;
         board.mBackground = BACKGROUND_1_DAY;
         board.mLevelTimeNs = clocks.mBattleTimeNs = 0;
         clocks.mVisualTimeNs = visualOffset;
         for (int row = 0; row < MAX_GRID_SIZE_Y; ++row)
+        {
             board.mPlantRow[row] = row == 5 ? PLANTROW_DIRT : PLANTROW_NORMAL;
+            board.mRowPickingArray[row] = {};
+            board.mRowPickingArray[row].mItem = row;
+            board.mWaveRowGotLawnMowered[row] = -100;
+            board.mIceMinX[row] = BOARD_ICE_START;
+            board.mIceTimer[row].Arm(board.mFieldTimeNs, 0);
+        }
         Sexy::SRand(0x5173);
     };
     constexpr std::int64_t deadline = 123'456'789;
@@ -9202,7 +9215,6 @@ void ScheduledBirthRuntime()
             ScopedBoard board;
             initialize(board);
             auto& challenge = *board.mChallenge;
-            board.mNumSunsFallen = 0;
             board.mFieldTimeNs = 40'000'000;
             challenge.mStateTimeNs = 50'000'000;
             board.mSunCountDown.mEndNs = board.mFieldTimeNs + deadline;
@@ -9292,6 +9304,7 @@ void ScheduledBirthRuntime()
             ScopedBoard board;
             initialize(board);
             auto& challenge = *board.mChallenge;
+            board.mSunMoney = 25; // Balance after paying for the first spin.
             challenge.mChallengeState = STATECHALLENGE_SLOT_MACHINE_ROLLING;
             board.mSeedBank->mNumPackets = 3;
             auto* cards = board.mSeedBank->mSeedPackets;
@@ -9305,7 +9318,8 @@ void ScheduledBirthRuntime()
                 cards[0].Update();
                 challenge.UpdateSlotMachine();
             });
-            Require(BoardState::pickups.Size() == 20, "Slot jackpot did not pay out");
+            Require(!board.HasLevelAwardDropped() && BoardState::pickups.Size() == 20 &&
+                    board.CountPickupByType(PICKUP_SUN) == 20, "Expected twenty jackpot suns and no level award");
             for (unsigned i = 0; i < BoardState::pickups.Size(); ++i)
                 Require(BoardState::pickups[i].mBirthTimeNs == visualOffset + deadline + 1'953'125,
                     "Slot prize must follow the simulated reel wrap");
@@ -9629,12 +9643,16 @@ void ActorBirthClockRuntime()
     struct Restore {
         Board* board=UI::board;PlayerInfo* player=Lawn::playerInfo;ZenGarden* garden=Lawn::zenGarden;
         GameMode mode=Lawn::gameMode;GameScenes scene=Lawn::gameScene;
-        unsigned long long interval=Sexy::gUpdateIntervalNs;
+        BoardResult result=Lawn::boardResult;
+        unsigned long long interval=Sexy::gUpdateIntervalNs, phase=Sexy::gLegacyTickPhaseNs;
+        int whole=Sexy::gWholeLegacyTicks;
         double ticks=Sexy::gUpdateTicks,steps=Sexy::gStepsPerLegacyTick;
         std::int64_t visual=Effects::animations->mVisualTimeNs;
         std::int64_t battle=Effects::animations->mBattleTimeNs;
         ~Restore() {
             UI::board=board;Lawn::playerInfo=player;Lawn::zenGarden=garden;Lawn::gameMode=mode;Lawn::gameScene=scene;
+            Lawn::boardResult=result;
+            Sexy::gLegacyTickPhaseNs=phase;Sexy::gWholeLegacyTicks=whole;
             Sexy::gUpdateIntervalNs=interval;Sexy::gUpdateTicks=ticks;Sexy::gStepsPerLegacyTick=steps;
             Effects::animations->mVisualTimeNs=visual;
             Effects::animations->mBattleTimeNs=battle;

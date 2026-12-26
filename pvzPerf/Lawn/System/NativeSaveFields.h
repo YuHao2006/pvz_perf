@@ -327,7 +327,6 @@ visit(offsetof(Type, mEnableExtraAdditiveDraw), 144, 1, sizeof(Type::mEnableExtr
 visit(offsetof(Type, mExtraOverlayColor), 148, 16, sizeof(Type::mExtraOverlayColor));
 visit(offsetof(Type, mEnableExtraOverlayDraw), 164, 1, sizeof(Type::mEnableExtraOverlayDraw));
 visit(offsetof(Type, mFilterEffect), 172, 4, sizeof(Type::mFilterEffect));
-visit(offsetof(Type, mActiveMask), 176, 32, sizeof(Type::mActiveMask));
 }
 if constexpr (std::is_same_v<Type, CursorObject>) {
 visit(offsetof(Type, mSeedBankIndex), 48, 4, sizeof(Type::mSeedBankIndex));

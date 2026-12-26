@@ -1027,7 +1027,7 @@ void ReanimationAppearancePixels()
     child->mReanimationType=ReanimationType::REANIM_GARLIC;
     child->ReanimationInitialize(0,4,&definition, 0);
     auto* attachment=animation.AttachReanimToTrackIndex(face, child, 0, 0);
-    Require(attachment && (animation.mActiveMask[face / 64] & (1ull << (face % 64))),
+    Require(attachment && animation.mHasActiveTrackEffects,
         "A parent outside the animation pool failed to activate its attachment track");
     attachment->mDontDrawIfParentHidden=true;
     animation.SetVariantOption(ReanimTrackId::anim_face,1);
@@ -1705,7 +1705,7 @@ void CheckInterruptedBlendDeadlines()
         animation.UpdateAt(2 * start + 5 * tick, 4 * tick);
         Require(!animation.ReadTrack(earlyIndex).mBlendEndTimeNs && animation.ReadTrack(lateIndex).mBlendEndTimeNs == 2 * start + 30 * tick,
             "The first blend deadline did not expire independently");
-        animation.RebuildTrackActivityMasks();
+        animation.RebuildTrackActivity();
         animation.UpdateAt(2 * start + 30 * tick, 25 * tick);
         Require(!animation.mTrackCount, "Rebuilding activity lost the remaining blend deadline");
 
@@ -3040,10 +3040,10 @@ void MinigameBehaviorRuntime()
         animation->ApplyRate(6);
         animation->ChangeLoopType(REANIM_LOOP);
     }
-    Require(independent->AttachReanimToTrackIndex(0, child, 0, 0) && (independent->mActiveMask[0] & 1),
+    Require(independent->AttachReanimToTrackIndex(0, child, 0, 0) && independent->mHasActiveTrackEffects,
         "Child animation did not activate its parent track");
     auto* childParticle=Effects::ParticleTryToGet(Effects::AddTodParticle(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_POOL_SPARKLY,0, 0, ParticleOwner::Object));
-    Require(child->AttachParticleToTrackIndex(0, childParticle->ID(), 0, 0) && (child->mActiveMask[0] & 1),
+    Require(child->AttachParticleToTrackIndex(0, childParticle->ID(), 0, 0) && child->mHasActiveTrackEffects,
         "Child particle did not activate its parent track");
     Require(!clocks.IsIndependent(*child) && childParticle->mIsAttachment &&
         !std::ranges::binary_search(Effects::particles->BoardDrawSlots(), childParticle->mSlot),
@@ -12997,34 +12997,43 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
             for (unsigned i = 90; i > 0; --i)
                 credits->SetTrackClipOverride(i - 1, true);
             Require(credits->mTrackCount == 90 && credits->ReadTrack(89).mIgnoreClipRect,
-                "Sparse track index did not cross the first mask word");
+                "High sparse track index was truncated");
             pool.ReleaseAll();
             Require(ReanimationHolder::TrackInstanceCount() == initial, "Releasing credits leaked tracks");
 
             auto* doom = allocate(REANIM_DOOMSHROOM);
             constexpr auto head = ReanimTrackId::DoomShroom_head1;
             const auto index = doom->FindTrackIndex(head);
+            auto& attachments = *Effects::animations;
+            const auto blink = attachments.TryAllocAttached(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
+            Require(blink != REANIMATIONID_INVALID &&
+                doom->AttachReanimToTrackIndex(0, attachments.Find(blink), 0, 0), "Missing temporary child");
             doom->SetShakeOverride(head, 1.0f);
+            Require(attachments.Release(blink), "Failed to unlink temporary child");
             doom->UpdateAt(10'000'000, 10'000'000);
+            Require(doom->mTrackCount == 1 && !doom->FindTrack(0) && doom->mHasActiveTrackEffects,
+                "Unlinking the first track skipped the next active track during inline demotion");
             const auto sample = doom->ReadTrack(index);
             doom->SetShakeOverride(head, 0.0f);
             doom->UpdateAt(20'000'000, 10'000'000);
             const auto& stopped = doom->ReadTrack(index);
             Require(stopped.mShakeOverride == 0 && stopped.mShakeX == sample.mShakeX &&
-                stopped.mShakeY == sample.mShakeY && !doom->mActiveMask[index / 64],
+                stopped.mShakeY == sample.mShakeY && !doom->mHasActiveTrackEffects,
                 "Stopping a shake changed the cached offset or kept it ticking");
             pool.ReleaseAll();
 
-            // Fill all 16-bit slots, including 0xffff. Failure must leave the
-            // inline entry usable and the next successful promotion intact.
+            // Fill all pages, including slots beyond the old 16-bit boundary.
+            constexpr unsigned capacity = 512u * 256u;
             auto* single = allocate(REANIM_CREDITS_ANYHOUR);
             single->SetTrackClipOverride(1, true);
             auto* held = single->FindTrack(1);
             Reanimation* last = nullptr;
-            while (ReanimationHolder::TrackInstanceCount() < 65536)
+            while (ReanimationHolder::TrackInstanceCount() < capacity)
             {
-                last = allocate(REANIM_CREDITS_ANYHOUR);
-                const auto count = std::min(90u, 65536u - ReanimationHolder::TrackInstanceCount());
+                const auto id = holder.TryAllocAttached(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_CREDITS_ANYHOUR, 0);
+                Require(id != REANIMATIONID_INVALID, "Ran out of track state owners");
+                last = holder.Find(id);
+                const auto count = std::min(90u, capacity - ReanimationHolder::TrackInstanceCount());
                 for (unsigned i = 0; i < count; ++i)
                     last->SetTrackClipOverride(i, true);
             }
@@ -13038,13 +13047,17 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                 Require(single->mTrackCount == 1 && single->FindTrack(1) == held,
                     "Failed promotion lost the original state");
             }
-            last->SetTrackClipOverride(0, false);
+            const auto high = last->StoredTracks().back();
+            Require(high.slot == capacity - 1 && last->ReadTrack(high.index).mIgnoreClipRect,
+                "Highest track slot was truncated");
+            last->SetTrackClipOverride(high.index, false);
             single->SetTrackClipOverride(0, true);
-            Require(single->FindTrack(1) == held && ReanimationHolder::TrackInstanceCount() == 65536,
+            Require(single->StoredTracks().front().slot == high.slot && single->FindTrack(1) == held &&
+                ReanimationHolder::TrackInstanceCount() == capacity,
                 "A freed high track slot could not be reused");
             pool.ReleaseAll();
             Require(ReanimationHolder::TrackInstanceCount() == initial, "Full track pool leaked states");
-            std::cout << "PASS sparse tracks: shared defaults, frozen shake, 65536 slots, rollback and reuse\n";
+            std::cout << "PASS sparse tracks: shared defaults, frozen shake, 131072 slots, rollback and reuse\n";
         }
         {
             auto& holder = *Effects::animations;

@@ -1202,7 +1202,7 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
         theReanimation->mFrameBasePose >= aDefinition->mTracks.frameCount ||
         theReanimation->mFrameStart + theReanimation->mFrameCount >
             (aTrackCount ? aDefinition->mTracks.frameCount : 0) ||
-        aTrackCount > kReanimActiveMaskCapacityBits)
+        aTrackCount > kReanimTrackCapacity)
 	{
 		theContext.mFailed = true;
 		return;
@@ -1222,7 +1222,7 @@ void SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameConte
 	if (theContext.mReading)
 	{
 		pending.release();
-		theReanimation->RebuildTrackActivityMasks();  // P4：派生掩码随轨道段重建（不入盘）
+		theReanimation->RebuildTrackActivity();
 	}
 }
 

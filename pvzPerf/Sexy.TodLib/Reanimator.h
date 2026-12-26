@@ -185,7 +185,7 @@ extern ReanimationParams gLawnReanimationArray[(int)ReanimationType::NUM_REANIMS
 constexpr const int NO_BASE_POSE = -2;
 
 class ReanimatorTrackInstance;
-static constexpr int kReanimActiveMaskCapacityBits = 128;
+static constexpr int kReanimTrackCapacity = 128;
 
 class ReanimationHolder;
 
@@ -276,9 +276,6 @@ struct ReanimPlaybackPosition
     std::int64_t phaseNs;
 };
 
-// Shake and attachments participate in per-track updates.
-static constexpr int kReanimActiveMaskWords = kReanimActiveMaskCapacityBits / 64;
-
 enum class ReanimationDrawPhase : std::uint8_t
 {
     Boundary, Ground, ScreenForeground, PostFlight, ProjectileImpact,
@@ -287,9 +284,10 @@ enum class ReanimationDrawPhase : std::uint8_t
 
 struct ReanimTrackEntry
 {
-    std::uint16_t slot;
-    std::uint8_t index;
+    std::uint32_t slot : 24;
+    std::uint32_t index : 8;
 };
+static_assert(sizeof(ReanimTrackEntry) == 4);
 
 class Reanimation
 {
@@ -306,6 +304,8 @@ public:
     unsigned char                   mPendingTiming : 2; // bit 0: prepared pose; bit 1: pending child interval
     unsigned char                   mHasCustomDefinition : 1 = false;
     unsigned char                   mKeepDisappearingFrames : 1 = false;
+    // Set on attachment or shake, refreshed after the next effects pass.
+    unsigned char                   mHasActiveTrackEffects : 1 = false;
     // Earliest pending blend, track index + 1. Zero means idle. Rebuilt after loading.
     std::uint8_t                    mNextBlendTrack = 0;
     bool                            mHasLastFrame;
@@ -313,8 +313,6 @@ public:
     bool                            mEnableExtraOverlayDraw;
     ReanimationDrawPhase            mBoardDrawPhase;
     ReanimationType                 mReanimationType;
-    // Only attachments and shake need per-update work.
-    uint64_t                        mActiveMask[kReanimActiveMaskWords];
 
     ReanimationHolder*              mReanimationHolder;
     // A single entry lives here. With two or more entries, slot names the sorted index.
@@ -356,11 +354,6 @@ public:
     ReanimatorDefinition* CustomDefinition() const noexcept;
 
 private:
-    bool HasActiveTrackEffects() const noexcept
-    {
-        static_assert(kReanimActiveMaskWords == 2);
-        return (mActiveMask[0] | mActiveMask[1]) != 0;
-    }
     void RefreshBlendDeadline(std::int64_t beforeNs, std::int64_t deltaNs = 0);
     void RemoveTrackAt(unsigned position);
     const ReanimatorTrackInstance& DefaultTrack() const;
@@ -372,7 +365,7 @@ public:
     ~Reanimation();
 
     // Rebuild derived activity after loading or directly editing a track.
-    void                            RebuildTrackActivityMasks();
+    void                            RebuildTrackActivity();
 
     void                            SetBoardDrawOrder(int theLegacyOrder);
     void                            SetBoardDrawPlacement(BoardDrawPlacement thePlacement);

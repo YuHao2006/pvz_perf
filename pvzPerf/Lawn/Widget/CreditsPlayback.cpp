@@ -1,8 +1,6 @@
 #include "CreditsPlayback.h"
 #include "Sexy.TodLib/UpdateAttachment.inl"
 #include <chrono>
-#include <array>
-#include <bit>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -121,8 +119,9 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
 {
     if (!movie.mFrameCount) return false;
     const bool finished = movie.AdvanceAt(nowNs, deltaNs);
-    std::array<std::uint64_t, kReanimActiveMaskWords> active;
-    std::copy_n(movie.mActiveMask, active.size(), active.begin());
+    const bool hadEffects = movie.mHasActiveTrackEffects;
+    bool hasEffects = false;
+    unsigned pos = 0;
     ReanimatorFrameTime frame;
     bool sampled = false;
     auto visit = [&](int track, std::span<const Cue> cues)
@@ -149,37 +148,35 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
             });
             AttachmentSetMatrix(id, overlay);
         }
-        if (!busy && (!state || !state->mAttachments))
-        {
-            movie.mActiveMask[track / 64] &= ~(1ull << (track % 64));
-            if (state) movie.ReleaseDefaultTrack(track);
-        }
+        if (busy || (state && state->mAttachments))
+            hasEffects = true;
+        else if (state)
+            movie.ReleaseDefaultTrack(track);
+
+        // A cue may have inserted or removed its own entry.
+        if (pos < movie.mTrackCount && movie.StoredTracks()[pos].index == track)
+            ++pos;
     };
 
-    // Interleave ordinary active tracks and explicit cues in source order.
-    int word = 0;
+    // Merge explicit cues with the sparse entries in physical track order.
     auto advanceTo = [&](int limit)
     {
-        for (; word < kReanimActiveMaskWords; ++word)
+        while (hadEffects && pos < movie.mTrackCount)
         {
-            while (active[word])
-            {
-                int track = word * 64 + std::countr_zero(active[word]);
-                if (track >= limit)
-                    return;
-                active[word] &= active[word] - 1;
-                visit(track, {});
-            }
+            const int track = movie.StoredTracks()[pos].index;
+            if (track >= limit)
+                break;
+            visit(track, {});
         }
     };
     auto play = [&](int track, std::span<const Cue> cues)
     {
         advanceTo(track);
-        active[track / 64] &= ~(1ull << (track % 64));
         visit(track, cues);
     };
 #include "CreditsChoreography.inl"
-    advanceTo(kReanimActiveMaskCapacityBits);
+    advanceTo(kReanimTrackCapacity);
+    movie.mHasActiveTrackEffects = hasEffects;
     return finished;
 }
 }

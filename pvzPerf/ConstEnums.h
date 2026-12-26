@@ -1598,13 +1598,11 @@ enum ZombieType
 //const ParticleClusterID PARTICLECLUSTERID_NULL = 0;
 //
 //typedef unsigned int PlantID;
-//const PlantID PLANTID_NULL = 0;
 //
 //typedef unsigned int ReanimationID;
 //const ReanimationID REANIMATIONID_NULL = 0;
 //
 //typedef unsigned int ZombieID;
-//const ZombieID ZOMBIEID_NULL = 0;
 
 enum class AttachReanimID : unsigned short { None = 0xffff };
 enum class AttachParticleID : unsigned short { None = 0xffff };
@@ -1621,11 +1619,11 @@ enum PickupID            : unsigned int { PICKUPID_NULL = 0xffffffffu };
 enum ParticleID        : unsigned int { PARTICLEID_NULL = ~0u };
 enum ParticleEmitterID : unsigned int { PARTICLEEMITTERID_NULL };
 enum ParticleClusterID  : unsigned int { PARTICLECLUSTERID_NULL = 0xFFFFFFFFu };
-enum PlantID           : unsigned int { PLANTID_NULL };
+enum PlantID           : unsigned int { PLANTID_NULL = 0xffffffffu };
 enum ReanimationID     : unsigned int { REANIMATIONID_NULL = ~0u, REANIMATIONID_INVALID = REANIMATIONID_NULL };
 
 // Cutscenes advance their own particles while the board still draws them.
 // Scene updates and draws globally. Object draws with its parent.
 // Cutscene and Board use the global draw passes but advance on the owner's clock.
 enum class ParticleOwner { Scene, Object, Cutscene, Board };
-enum ZombieID          : unsigned int { ZOMBIEID_NULL };
+enum ZombieID          : unsigned int { ZOMBIEID_NULL = 0xffffffffu };

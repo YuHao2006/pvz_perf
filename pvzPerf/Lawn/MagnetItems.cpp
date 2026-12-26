@@ -51,7 +51,11 @@ bool Plant::EnsureMagnetItems()
 
     auto& pool = *mMagnet.pool;
     if (count == 1)
+    {
+        if (pool.Size() == MagnetCapacity)
+            return false;
         mMagnet.runID = pool.Alloc();
+    }
     else
     {
         // A full tail is a normal retry condition. Leave all coins on the board.
@@ -59,7 +63,7 @@ bool Plant::EnsureMagnetItems()
             return false;
         mMagnet.runID = pool.AllocContiguous(static_cast<unsigned>(count));
     }
-    return mMagnet.runID != MagnetPool::InvalidID;
+    return true;
 }
 
 std::span<MagnetItem> Plant::MagnetItems() noexcept

@@ -57,6 +57,6 @@ public:
     std::span<T> Run(unsigned first);
     unsigned Append(unsigned first);
     unsigned IndexOf(const T* item) const noexcept;
-    T& operator[](unsigned slot) noexcept;
-    const T& operator[](unsigned slot) const noexcept;
+    T& operator[](unsigned slot);
+    const T& operator[](unsigned slot) const;
 };

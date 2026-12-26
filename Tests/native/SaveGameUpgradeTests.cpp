@@ -518,11 +518,10 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             if (!holder->IsAllocated(poolSlot))
                 continue;
             animation = &(*holder)[poolSlot];
-            if (animation->Definition() && animation->Tracks())
-                for (int track = 0; track < animation->Definition()->mTracks.count; ++track)
-                    for (auto* node = FirstParticle(animation->Tracks()[track].mAttachments.particle);
-                         node; node = node->Next())
-                        particleTimes[node->mSlot] = animation->mStartTimeNs + animation->mFrameAgeNs;
+            for (auto entry : animation->StoredTracks())
+                for (auto* node = FirstParticle(animation->ReadTrack(entry.index).mAttachments.particle);
+                     node; node = node->Next())
+                    particleTimes[node->mSlot] = animation->mStartTimeNs + animation->mFrameAgeNs;
         }
     };
     resetParticleTimes();

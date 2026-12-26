@@ -68,6 +68,20 @@ static constexpr float BoardIntervalFps(std::int32_t draws, std::int32_t elapsed
 
 namespace
 {
+// Only slot allocation is optional. Initialization failures still unwind
+// the reserved actor and propagate to the level owner.
+unsigned TryAllocateActor(auto& pool)
+{
+    try
+    {
+        return pool.Alloc();
+    }
+    catch (const std::bad_alloc&)
+    {
+        return pool.InvalidID;
+    }
+}
+
 namespace MeterText
 {
 	int tag = -1;
@@ -88,13 +102,13 @@ namespace BoardState
 {
     std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> zomBossStates;
     Plant::MagnetPool magnetItems;
-    ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> giftPlants;
+    ObjectPool<GARDEN_GIFT_CAPACITY, Objects<PottedPlant>::Column> giftPlants;
     ActorPool<Plant, PLANT_POOL_CAPACITY> plants;
     ActorPool<Zombie, ZOMBIE_POOL_CAPACITY> zombies;
-    ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY> projectiles;
+    ObjectPool<PROJECTILE_POOL_CAPACITY, Objects<Projectile>::Column> projectiles;
     PickupPool pickups;
     GridItemPool gridItems;
-    ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY> lawnMowers;
+    ObjectPool<LAWNMOWER_POOL_CAPACITY, Objects<LawnMower>::Column> lawnMowers;
     std::uint16_t zombiesOnScreen;
     int sunBeingCollected;
     std::array<int, SEEDBANK_MAX> upgradePrices;
@@ -627,6 +641,8 @@ void Board::SetGridItemCell(unsigned id, bool thePresent)
 
 GridItem* Board::AddGridItem(GridItemType theType, int theGridX, int theGridY)
 {
+    if (BoardState::gridItems.Size() == GRID_ITEM_POOL_CAPACITY)
+        return nullptr;
 	const auto id = BoardState::gridItems.Alloc(*this, theType, theGridX, theGridY);
 	auto* aGridItem = GridItemAtSlot(id);
 	if (aGridItem)
@@ -2374,9 +2390,9 @@ void Board::InitLawnMowers()
 			(Lawn::IsAdventureMode() && mLevel == 35) ||   // 这里原版没有对于行的判断，故冒险模式 4-5 关卡有 6 行小推车
 			(!Lawn::IsScaryPotterLevel() && mPlantRow[aRow] != PlantRowType::PLANTROW_DIRT))  // 除冒险模式 4-5 关卡外的破罐者模式关卡无小推车
 		{
-			const auto id = BoardState::lawnMowers.Alloc(*this, aRow);
-			if (id == BoardState::lawnMowers.InvalidID)
+			if (BoardState::lawnMowers.Size() == LAWNMOWER_POOL_CAPACITY)
 			    return;
+			const auto id = BoardState::lawnMowers.Alloc(*this, aRow);
 			BoardState::lawnMowers[id].mVisible = false;
 		}
 	}
@@ -2828,8 +2844,6 @@ void Board::FreeLawnMower(unsigned slot)
     if (mBonusLawnMowersRemaining > 0 && !HasLevelAwardDropped())
     {
         const auto id = BoardState::lawnMowers.Alloc(*this, row);
-        if (id == BoardState::lawnMowers.InvalidID)
-            return;
         BoardState::lawnMowers[id].mMowerState = MOWER_ROLLING_IN;
         --mBonusLawnMowersRemaining;
     }
@@ -2872,12 +2886,11 @@ void Board::RebuildPickupDrawOrder()
 //0x40CB10
 Pickup* Board::AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs)
 {
-    if (Pickup::HasGift(thePickupType) && BoardState::giftPlants.Size() >= GARDEN_GIFT_CAPACITY)
+    if (BoardState::pickups.Size() == PICKUP_POOL_CAPACITY ||
+        (Pickup::HasGift(thePickupType) && BoardState::giftPlants.Size() >= GARDEN_GIFT_CAPACITY))
         return nullptr;
-	const auto id = BoardState::pickups.Alloc();
-	Pickup* aPickup = PickupAtSlot(id);
-    if (!aPickup)
-        return nullptr;
+    const auto id = BoardState::pickups.Alloc();
+    Pickup* aPickup = &BoardState::pickups[id];
 	try
 	{
 		aPickup->PickupInitialize(this, theX, theY, thePickupType, thePickupMotion, birthNs, id);
@@ -2972,7 +2985,7 @@ Plant* Board::NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedTyp
 	const auto nowNs = static_cast<std::int64_t>(mLevelTimeNs);
 	if (birthNs < 0) birthNs = nowNs;
 	const auto visualBirthNs = ReanimClock::Subtract(Effects::animations->mVisualTimeNs, nowNs - birthNs);
-	const auto id = BoardState::plants.Alloc();
+	const auto id = TryAllocateActor(BoardState::plants);
 	Plant* aPlant = BoardState::plants.Find(id);
 	if (!aPlant)
 	    return nullptr;
@@ -4159,8 +4172,10 @@ bool Board::HasValidCobCannonSpot()
 //0x40D620
 Projectile* Board::AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs)
 {
-	const auto id = BoardState::projectiles.Alloc(theX, theY, thePlacement, theRow, theProjectileType, birthNs);
-	return id == BoardState::projectiles.InvalidID ? nullptr : &BoardState::projectiles[id];
+    if (BoardState::projectiles.Size() == PROJECTILE_POOL_CAPACITY)
+        return nullptr;
+    const auto id = BoardState::projectiles.Alloc(theX, theY, thePlacement, theRow, theProjectileType, birthNs);
+    return &BoardState::projectiles[id];
 }
 
 void Board::AppendProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint16_t theSlot)
@@ -4477,7 +4492,7 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 	const auto visualNowNs = Effects::animations->mVisualTimeNs;
 	const auto ownerNowNs = preview ? visualNowNs : spawnNs;
 	const auto animationNowNs = ownerNowNs;
-	const auto id = BoardState::zombies.Alloc();
+	const auto id = TryAllocateActor(BoardState::zombies);
 	Zombie* aZombie = BoardState::zombies.Find(id);
 	if (!aZombie)
 	    return nullptr;
@@ -4507,7 +4522,7 @@ Zombie* Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
 	{
 		for (unsigned i = 1; i < required; ++i)
 		{
-			const auto followerID = BoardState::zombies.Alloc();
+			const auto followerID = TryAllocateActor(BoardState::zombies);
 			Zombie* aFollower = BoardState::zombies.Find(followerID);
 			if (!aFollower)
 			    break;
@@ -7471,7 +7486,7 @@ void Board::ZombiesWon(Zombie* theZombie)
 	Reanimation* aReanim = Effects::NewReanimationPtr(-BOARD_OFFSET, 0, BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade), ReanimationType::REANIM_ZOMBIES_WON, Effects::animations->mVisualTimeNs);
 	aReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aReanim));
 	aReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-	aReanim->Tracks()[ReanimTracks::ZombiesWon::fullscreen].mTrackColor = Color::Black;
+	aReanim->SetTrackColor(ReanimTracks::ZombiesWon::fullscreen, Color::Black);
 	aReanim->SetFramesForLayer(ReanimActions::ZombiesWon::anim_screen);
 }
 

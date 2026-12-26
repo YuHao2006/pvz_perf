@@ -91,8 +91,6 @@ void Pickup::ResetTypeState(Board* board, PickupType type)
             throw std::length_error("No free garden gift slot");
         auto& pool = BoardState::giftPlants;
         mGiftID = pool.Alloc();
-        if (mGiftID == pool.InvalidID)
-            throw std::length_error("No free garden gift slot");
     }
     else if (type == PICKUP_USABLE_SEED_PACKET)
         mCard = {SEED_NONE, 0};

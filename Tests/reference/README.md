@@ -5,6 +5,7 @@
 
 | 目录 | 用途 |
 | --- | --- |
+| legacy-data-array | 旧 DataArray 的全池代数、双端回收栈和读档行为，供 DataArrayTests 对照 |
 | render-groups | 旧渲染分组代码的源码对照，供 audit_1073_render_semantics.py 读取 |
 | legacy1073-resources | 旧 1073 精简资源包及其原始生成清单，供旧格式资源审计使用 |
 | microbenchmarks | 历史小基准源码、提取片段和下游桩，附逐文件哈希及复测范围说明 |

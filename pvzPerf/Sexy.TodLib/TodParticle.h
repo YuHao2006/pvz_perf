@@ -341,7 +341,7 @@ struct ClusterIndexes
     std::vector<std::pair<std::uint16_t, TodParticleDefinition*>> mCustomDefinitions;
 };
 
-using ParticleClusterPool = ObjectPool<TodParticleCluster, PARTICLE_CLUSTER_CAPACITY, ClusterIndexes>;
+using ParticleClusterPool = ObjectPool<PARTICLE_CLUSTER_CAPACITY, Objects<TodParticleCluster>::Column, ClusterIndexes>;
 inline constexpr std::uint16_t NO_PARTICLE_SLOT = UINT16_MAX;
 
 // Stable random samples for one slot. Only the active fields consume random numbers.
@@ -368,7 +368,7 @@ using ParticleSamples = ParticleSampleColumns<Capacity, ParticleInterpolation>;
 template<unsigned Capacity>
 using EmitterSamples = ParticleSampleColumns<Capacity, EmitterInterpolation>;
 
-using ParticleEmitterPool = ObjectPool<TodParticleEmitter, PARTICLE_EMITTER_CAPACITY, EmitterSamples>;
+using ParticleEmitterPool = ObjectPool<PARTICLE_EMITTER_CAPACITY, Objects<TodParticleEmitter>::Column, EmitterSamples>;
 
 class TodParticle
 {
@@ -400,7 +400,7 @@ struct ParticleLinks
 };
 
 using ParticleSlot = std::tuple<TodParticle, ParticleLinks>;
-using ParticlePool = ObjectPool<ParticleSlot, PARTICLE_POOL_CAPACITY, ParticleSamples>;
+using ParticlePool = ObjectPool<PARTICLE_POOL_CAPACITY, Objects<ParticleSlot>::Column, ParticleSamples>;
 static_assert(sizeof(ParticleSlot) == 88);
 
 class TodParticleData;

@@ -40,7 +40,7 @@ namespace Sexy::App { std::int64_t applicationTimeNs = 0; }
 // The standalone target links the wire codec without the game widget.
 Plant::MagnetPool BoardState::magnetItems;
 std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> BoardState::zomBossStates;
-ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> BoardState::giftPlants;
+ObjectPool<GARDEN_GIFT_CAPACITY, Objects<PottedPlant>::Column> BoardState::giftPlants;
 
 using namespace SaveRecordMapping;
 

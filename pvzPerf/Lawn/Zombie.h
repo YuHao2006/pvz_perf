@@ -120,7 +120,7 @@ public:
         Sexy::Deadline    mBossBungeeCounter{-10'000'000};
         Sexy::Deadline    mBossStompCounter{-10'000'000};
         Sexy::Deadline    mBossHeadCounter{-10'000'000};
-        ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{};
+        ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{ZOMBIEID_NULL, ZOMBIEID_NULL, ZOMBIEID_NULL, ZOMBIEID_NULL};
         int mTargetRow = -1;
         int mTargetCol = -1;
         int mBossMode = 0;
@@ -171,7 +171,7 @@ public:
     ZombieSceneDrawSlot             mSceneDrawSlot = ZombieSceneDrawSlot::None;
     ZombieEffectPlacement           mEffectPlacement = ZombieEffectPlacement::Lawn;
     int                             mBodyMaxHealth;                             //+0xCC
-    ZombieID                        mRelatedZombieID;                           //+0xF0
+    ZombieID                        mRelatedZombieID = ZOMBIEID_NULL;           //+0xF0
 
     Sexy::Deadline                                mPhaseCounter;                              //+0x68
     std::int64_t                             mChilledEndTimeNs;                            //+0xAC
@@ -216,7 +216,7 @@ public:
     enum class HitKind { Normal, Helm, Shield };
     union
     {
-        ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{};
+        ZombieID mFollowerZombieID[MAX_ZOMBIE_FOLLOWERS]{ZOMBIEID_NULL, ZOMBIEID_NULL, ZOMBIEID_NULL, ZOMBIEID_NULL};
         BungeeState mBungee;
         ZomBossState* mBoss;
         ReanimationID mLaunchedSquashID; // Only while the squash is detached from its body.

@@ -934,7 +934,7 @@ void Zombie::ReanimIgnoreClipRect(ReanimTrackId theTrackId, bool theIgnoreClipRe
     {
         if (aBodyReanim->GetTrackId(i) == theTrackId)
         {
-            aBodyReanim->Tracks()[i].mIgnoreClipRect = theIgnoreClipRect;
+            aBodyReanim->SetTrackClipOverride(i, theIgnoreClipRect);
         }
     }
 }
@@ -946,10 +946,8 @@ void Zombie::ReanimReenableClipping()
     if (aBodyReanim == nullptr)
         return;
 
-    for (int i = 0; i < aBodyReanim->Definition()->mTracks.count; i++)
-    {
-        aBodyReanim->Tracks()[i].mIgnoreClipRect = false;
-    }
+    for (unsigned pos = aBodyReanim->mTrackCount; pos; --pos)
+        aBodyReanim->SetTrackClipOverride(aBodyReanim->StoredTracks()[pos - 1].index, false);
 }
 
 //0x524370
@@ -2459,7 +2457,7 @@ Reanimation* Zombie::ZombotanyHead() const
     auto* body = BodyReanim();
     if (!body || body->mReanimationType != REANIM_ZOMBIE)
         return nullptr;
-    return FindReanimAttachment(body->Tracks()[ZombotanyHeadTrack(mZombieType)].mAttachments.reanim);
+    return FindReanimAttachment(body->ReadTrack(ZombotanyHeadTrack(mZombieType)).mAttachments.reanim);
 }
 
 void Zombie::RemoveLaunchedSquash()
@@ -2646,10 +2644,11 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
             head->mOverlayMatrix.m12 = mY - 21.0f;
 
             auto* body = BodyReanim();
-            auto& track = body->Tracks()[ZombotanyHeadTrack(mZombieType)];
+            const auto index = ZombotanyHeadTrack(mZombieType);
             const auto previous = body->mStartTimeNs + body->mFrameAgeNs -
                 ((body->mPendingTiming & 2) ? static_cast<std::int64_t>(Sexy::gUpdateIntervalNs) : 0);
-            AttachmentDetach(track.mAttachments, previous, ownerNowNs);
+            AttachmentDetach(body->EditTrack(index).mAttachments, previous, ownerNowNs);
+            body->ReleaseDefaultTrack(index);
             mLaunchedSquashID = Effects::ReanimationGetID(head);
             head->mOverlayMatrix.m00 = 0.75f;
             head->mOverlayMatrix.m11 = 0.75f;
@@ -3634,7 +3633,14 @@ void Zombie::DropFlag(std::int64_t ownerNowNs)
         return;
 
     if (auto* body = BodyReanim())
-        AttachmentReanimTypeDie(body->Tracks()[ReanimTracks::Zombie::Zombie_flaghand].mAttachments.reanim, REANIM_FLAG);
+    {
+        constexpr auto index = ReanimTracks::Zombie::Zombie_flaghand;
+        if (auto* state = body->FindTrack(index))
+        {
+            AttachmentReanimTypeDie(state->mAttachments.reanim, REANIM_FLAG);
+            body->ReleaseDefaultTrack(index);
+        }
+    }
     SetBodyAppearance(ReanimLook::LostFlag);
     mHasObject = false;
 
@@ -3748,8 +3754,9 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
         if (auto* head = ZombotanyHead())
         {
             auto* body = BodyReanim();
-            auto& id = body->Tracks()[ZombotanyHeadTrack(mZombieType)].mAttachments;
-            AttachmentReanimTypeDie(id.reanim, head->mReanimationType);
+            const auto index = ZombotanyHeadTrack(mZombieType);
+            AttachmentReanimTypeDie(body->EditTrack(index).mAttachments.reanim, head->mReanimationType);
+            body->ReleaseDefaultTrack(index);
         }
         return;
     }
@@ -3988,7 +3995,7 @@ void Zombie::SetupReanimForLostArm(std::int64_t ownerNowNs, unsigned int theDama
             }
             else if (mZombieType == ZombieType::ZOMBIE_FLAG)
             {
-                auto& hand = aBodyReanim->Tracks()[ReanimTracks::Zombie::Zombie_flaghand];
+                auto& hand = aBodyReanim->ReadTrack(ReanimTracks::Zombie::Zombie_flaghand);
                 if (auto* flag = FindReanimAttachment(hand.mAttachments.reanim))
                 {
                     flag->SetVariantOptionAt(ReanimTracks::Zombie_flagpole::Zombie_flag, ReanimOptions::Zombie_flagpole::Zombie_flag::ZOMBIE_FLAG3);
@@ -8331,7 +8338,7 @@ float Zombie::GetPosYBasedOnRow(int theRow)
 //0x531930
 void Zombie::BindStandaloneBody(ReanimationID id)
 {
-    mActorSlot = id < ReanimationHolder::Capacity ? ZOMBIE_POOL_CAPACITY + id : static_cast<unsigned>(id);
+    mActorSlot = id == REANIMATIONID_NULL ? UINT32_MAX : ZOMBIE_POOL_CAPACITY + id;
 }
 
 ReanimationID Zombie::BodyReanimID() const
@@ -8340,8 +8347,7 @@ ReanimationID Zombie::BodyReanimID() const
         return BoardState::zombies.bodies.IsAllocated(mActorSlot)
             ? static_cast<ReanimationID>(ReanimationHolder::ZombieBase + mActorSlot) : REANIMATIONID_NULL;
     if (mActorSlot >= UINT32_MAX - 1) return REANIMATIONID_NULL;
-    return static_cast<ReanimationID>(mActorSlot < ZOMBIE_POOL_CAPACITY + ReanimationHolder::Capacity
-        ? mActorSlot - ZOMBIE_POOL_CAPACITY : mActorSlot);
+    return static_cast<ReanimationID>(mActorSlot - ZOMBIE_POOL_CAPACITY);
 }
 
 Reanimation* Zombie::BodyReanim() const
@@ -8804,8 +8810,8 @@ bool Zombie::IsFireResistant()
 void Zombie::BalloonPropellerHatSpin(bool theSpinning)
 {
     Reanimation* aBodyReanim = BodyReanim();
-    ReanimatorTrackInstance* aHatTrackInstance = &aBodyReanim->Tracks()[ReanimTracks::Zombie_balloon::hat];
-    Reanimation* aPropellerReanim = FindReanimAttachment(aHatTrackInstance->mAttachments.reanim);
+    const auto& hat = aBodyReanim->ReadTrack(ReanimTracks::Zombie_balloon::hat);
+    Reanimation* aPropellerReanim = FindReanimAttachment(hat.mAttachments.reanim);
     if (aPropellerReanim)
     {
         if (theSpinning)
@@ -9071,7 +9077,7 @@ void Zombie::ApplyBurn(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::i
         if (mZombieType == ZOMBIE_FLAG && mHasObject)
         {
             if (auto* body = BodyReanim())
-                if (auto* flag = FindReanimAttachment(body->Tracks()[ReanimTracks::Zombie::Zombie_flaghand].mAttachments.reanim))
+                if (auto* flag = FindReanimAttachment(body->ReadTrack(ReanimTracks::Zombie::Zombie_flaghand).mAttachments.reanim))
                     flag->ApplyRate(0.0f);
         }
         else if (auto* head = ZombotanyHead())
@@ -11045,9 +11051,13 @@ void Zombie::PreloadZombieResources(ZombieType theZombieType)
 void Zombie::ApplyBossSmokeParticles(std::int64_t ownerNowNs, bool theEnable)
 {
     Reanimation* aBodyReanim = BodyReanim();
-    ReanimatorTrackInstance* aTrackInstance = &aBodyReanim->Tracks()[ReanimTracks::Zombie_boss::Boss_head];
     // This track holds only the current smoke set. Retire it before replacing it in the same tick.
-    AttachmentDie(aTrackInstance->mAttachments);
+    constexpr auto index = ReanimTracks::Zombie_boss::Boss_head;
+    if (auto* state = aBodyReanim->FindTrack(index))
+    {
+        AttachmentDie(state->mAttachments);
+        aBodyReanim->ReleaseDefaultTrack(index);
+    }
 
     if (theEnable)
     {
@@ -11175,7 +11185,7 @@ void Zombie::EnableDance(std::int64_t ownerNowNs)
 void Zombie::SetupWaterTrack(ReanimTrackId theTrackId)
 {
     Reanimation* aBodyReanim = BodyReanim();
-    ReanimatorTrackInstance* aTrackInstance = aBodyReanim->GetTrackInstanceByName(theTrackId);
+    auto* aTrackInstance = &aBodyReanim->EditTrack(aBodyReanim->FindTrackIndex(theTrackId));
     aTrackInstance->mIgnoreExtraAdditiveColor = true;
     aTrackInstance->mIgnoreColorOverride = true;
     aTrackInstance->mIgnoreClipRect = true;

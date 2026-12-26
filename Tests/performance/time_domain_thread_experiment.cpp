@@ -29,7 +29,6 @@ struct Snapshot {
         a.mReanimationType=ReanimationType::REANIM_ZOMBIE;
 
         GeneratedDefinitions::ActiveReanimatorCount = GeneratedDefinitions::ReanimationCount;
-        if (!a.AllocateTracks(a.Definition()->mTracks.count)) throw std::bad_alloc();
         const auto walk = ReanimActions::ZombieBody::anim_walk(a.mReanimationType);
         a.mFrameStart = walk.start;
         a.mFrameCount = walk.count;

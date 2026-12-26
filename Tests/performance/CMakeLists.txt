@@ -2,8 +2,7 @@ add_executable(pvz_data_array_tests EXCLUDE_FROM_ALL
     "${CMAKE_CURRENT_SOURCE_DIR}/../native/DataArrayTests.cpp"
     "${PVZ_GAME_SOURCE_DIR}/SexyAppFramework/misc/SexyMatrix.cpp"
     "${PVZ_GAME_SOURCE_DIR}/SexyAppFramework/graphics/Color.cpp"
-    "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/BuddyObjectPool.cpp"
-    "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/ObjectPool.cpp")
+    "${PVZ_GAME_SOURCE_DIR}/Sexy.TodLib/BuddyObjectPool.cpp")
 target_link_libraries(pvz_data_array_tests PRIVATE pvz_source_headers)
 target_compile_features(pvz_data_array_tests PRIVATE cxx_std_23)
 target_compile_definitions(pvz_data_array_tests PRIVATE PVZ_GIFT_POOL_ONLY=1 PVZ_TEST_BUDDY_OBJECT_POOL=1)

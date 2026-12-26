@@ -3,12 +3,11 @@
 #include <bit>
 #include <chrono>
 #include <span>
-#include "BuddyObjectPool.h"
 #include <memory>
 #include <vector>
 #include "misc/SimulationTime.h"
 #include "OrderedSlotIndex.h"
-#include "OptimizedDataArray.h"
+#include "DataArray.h"
 #include "TodCommon.h"
 #include "FilterEffect.h"
 #include "misc/SexyMatrix.h"
@@ -251,7 +250,7 @@ public:
     ReanimatorBlendTransform        mBlendTransform;
 
     ReanimatorTrackInstance();
-    static void InitializeRun(ReanimatorTrackInstance* first, unsigned count) noexcept;
+    bool IsDefault(bool truncate) const noexcept;
 };
 
 struct ReanimFramePosition
@@ -286,6 +285,12 @@ enum class ReanimationDrawPhase : std::uint8_t
     LawnApproach, PlantForeground, ZombieForeground
 };
 
+struct ReanimTrackEntry
+{
+    std::uint16_t slot;
+    std::uint8_t index;
+};
+
 class Reanimation
 {
 public:
@@ -300,6 +305,7 @@ public:
     std::uint16_t                   mFrameCount;
     unsigned char                   mPendingTiming : 2; // bit 0: prepared pose; bit 1: pending child interval
     unsigned char                   mHasCustomDefinition : 1 = false;
+    unsigned char                   mKeepDisappearingFrames : 1 = false;
     // Earliest pending blend, track index + 1. Zero means idle. Rebuilt after loading.
     std::uint8_t                    mNextBlendTrack = 0;
     bool                            mHasLastFrame;
@@ -311,15 +317,22 @@ public:
     uint64_t                        mActiveMask[kReanimActiveMaskWords];
 
     ReanimationHolder*              mReanimationHolder;
-    std::uint32_t                   mTrackID = UINT32_MAX;
+    // A single entry lives here. With two or more entries, slot names the sorted index.
+    ReanimTrackEntry                mTrackEntry{};
 
-    ReanimatorTrackInstance* Tracks() const noexcept;
-    [[nodiscard]] bool AllocateTracks(unsigned count);
+    std::span<const ReanimTrackEntry> StoredTracks() const;
+    const ReanimatorTrackInstance& ReadTrack(unsigned index) const;
+    ReanimatorTrackInstance* FindTrack(unsigned index);
+    ReanimatorTrackInstance& EditTrack(unsigned index);
+    void ReleaseDefaultTrack(unsigned index);
+    void SetTrackColor(unsigned index, const Color& color);
+    void SetTrackClipOverride(unsigned index, bool ignore);
     void FreeTracks();
     // Low 16 bits select textures. Two optional bytes select authored BLANK combinations.
     std::uint32_t                   mVariant;
     std::uint16_t                   mFrameStart;
     std::uint8_t                    mBoardDrawRowOrScreenPass;
+    std::uint8_t                    mTrackCount = 0;
     SexyTransform2D                 mOverlayMatrix;
     Color                           mColorOverride;
     FilterEffect                    mFilterEffect;
@@ -349,6 +362,8 @@ private:
         return (mActiveMask[0] | mActiveMask[1]) != 0;
     }
     void RefreshBlendDeadline(std::int64_t beforeNs, std::int64_t deltaNs = 0);
+    void RemoveTrackAt(unsigned position);
+    const ReanimatorTrackInstance& DefaultTrack() const;
 
 public:
     Reanimation();
@@ -433,7 +448,6 @@ public:
     void                            SetTruncateDisappearingFramesAll(bool theTruncateDisappearingFrames);  // 全轨道（原 nullptr 重载）
     /*inline*/ void                 PlayReanim(ReanimAction range, ReanimLoopType theLoopType, std::chrono::nanoseconds blendDuration, float theAnimRate);
     void                            ReanimationDelete();
-    ReanimatorTrackInstance*        GetTrackInstanceByName(ReanimTrackId theTrackId);
     void                            GetFramesForTrackIndex(int theTrackIndex, int& theFrameStart, int& theFrameCount);
     ReanimTrackId                   GetTrackId(int theTrackIndex) const;  // 轨道索引 -> 枚举（诊断/专用判断）
     /*inline*/ bool                 IsAnimPlaying(ReanimAction range);
@@ -442,7 +456,7 @@ public:
 private:
     CustomAnimationBindings& CustomBindings() const noexcept;
     struct DrawContext;
-    bool                            DrawSampledTrack(Graphics* g, int index, const DrawContext& context);
+    bool                            DrawSampledTrack(Graphics* g, int index, const DrawContext& context, const ReanimatorTrackInstance& state);
     void                            SetFrameRange(int start, int count);
     friend class ReanimationHolder;
     // Only natural completion of a non-holding one-shot returns true.
@@ -474,8 +488,8 @@ class ReanimationHolder
 public:
     static constexpr unsigned Capacity = 1024;
     static constexpr unsigned AttachedCapacity = 2048;
-    using AnimationPool = ObjectPool<Reanimation, Capacity>;
-    using AttachedPool = OptimizedDataArray<AttachReanim, AttachedCapacity>;
+    using AnimationPool = ObjectPool<Capacity, Objects<Reanimation>::Column>;
+    using AttachedPool = DataArray<AttachedCapacity, Objects<AttachReanim>::Column>;
     // Ordinary IDs are raw slots. Attached IDs retain their generation and
     // add Capacity to the local slot, even after detaching.
     static constexpr unsigned BodyCapacity = 256;
@@ -484,11 +498,11 @@ public:
     static constexpr unsigned PickupBase = ZombieBase + BodyCapacity;
     static constexpr unsigned PickupCapacity = 512;
     static constexpr unsigned SlotCount = PickupBase + PickupCapacity;
-    using PickupBodies = ObjectPool<Reanimation, PickupCapacity>;
+    using PickupBodies = ObjectPool<PickupCapacity, Objects<Reanimation>::Column>;
     PickupBodies* mPickupBodies = nullptr;
     static_assert(SlotCount <= DATA_ARRAY_MAX_SIZE);
     static_assert(PlantBase % BodyCapacity == 0 && SlotCount <= DATA_ARRAY_MAX_SIZE);
-    using BodyPool = ObjectPool<Reanimation, BodyCapacity>;
+    using BodyPool = ObjectPool<BodyCapacity, Objects<Reanimation>::Column>;
     BodyPool* mPlantBodies = nullptr;
     BodyPool* mZombieBodies = nullptr;
     Reanimation* CreateBody(unsigned id, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
@@ -496,8 +510,7 @@ public:
     static constexpr unsigned InvalidID = UINT32_MAX;
     using value_type = Reanimation;
     AttachedPool mAttached;
-    using TrackPool = BuddyObjectPool<ReanimatorTrackInstance, 65536, kReanimActiveMaskCapacityBits>;
-    static TrackPool sTracks;
+    static unsigned TrackInstanceCount() noexcept;
     std::int64_t                    mVisualTimeNs = 0;
     std::int64_t                    mBattleTimeNs = 0;
 

@@ -1569,7 +1569,7 @@ void ZenGarden::StinkyWakeUp(GridItem* theStinky)
     aStinkyReanim->PlayReanim(ReanimActions::Stinky::anim_out, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 200ms, 6.0f * kGardenGridAnimationRateScale);
     theStinky->mGridItemState = GridItemState::GRIDITEM_STINKY_WAKING_UP;
 
-    Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->Tracks()[ReanimTracks::Stinky::shell].mAttachments.reanim);
+    Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->ReadTrack(ReanimTracks::Stinky::shell).mAttachments.reanim);
     Effects::RemoveReanimation(Effects::ReanimationGetID(aSleepingReanim));
 
     Lawn::playerInfo->mHasWokenStinky = TRUE;
@@ -1691,7 +1691,7 @@ void ZenGarden::StinkyUpdate(GridItem* theStinky)
 
     if (theStinky->mGridItemState == GridItemState::GRIDITEM_STINKY_SLEEPING)
     {
-        Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->Tracks()[ReanimTracks::Stinky::shell].mAttachments.reanim);
+        Reanimation* aSleepingReanim = FindReanimAttachment(aStinkyReanim->ReadTrack(ReanimTracks::Stinky::shell).mAttachments.reanim);
         TOD_ASSERT(aSleepingReanim);
 
         if (mBoard->mCursorObject->mCursorType == CursorType::CURSOR_TYPE_CHOCOLATE)

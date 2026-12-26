@@ -1,10 +1,10 @@
 #include "Sexy.TodLib/MemoryPool.h"
 #include "Sexy.TodLib/ObjectPool.h"
-#include "Sexy.TodLib/OptimizedDataArray.h"
+#include "Sexy.TodLib/PagedPool.inl"
 #include "GameConstants.h"
 #include "Lawn/System/PlayerInfo.h"
 #include "Sexy.TodLib/OrderedSlotIndex.h"
-#include "Sexy.TodLib/DataArray.h"
+#include "../reference/legacy-data-array/DataArray.h"
 #include "Sexy.TodLib/Attachment.h"
 #include "Sexy.TodLib/BuddyObjectPool.h"
 
@@ -48,7 +48,7 @@ struct ForwardedItem
 };
 
 template<class... Args>
-concept CanAllocateForwarded = requires(DataArray<ForwardedItem, 1>& pool, Args&&... args)
+concept CanAllocateForwarded = requires(legacy::DataArray<ForwardedItem, 1>& pool, Args&&... args)
 {
 	pool.DataArrayAlloc(std::forward<Args>(args)...);
 };
@@ -59,7 +59,7 @@ static_assert(!CanAllocateForwarded<int&, std::unique_ptr<int>&>);
 
 void CheckForwardedConstruction()
 {
-	DataArray<ForwardedItem, 1> pool;
+	legacy::DataArray<ForwardedItem, 1> pool;
 	pool.DataArrayInitialize();
 	int owner = 0;
 	auto payload = std::make_unique<int>(42);
@@ -89,7 +89,7 @@ struct ThrowingItem
 
 struct ReentrantItem
 {
-	static inline DataArray<ReentrantItem, 3>* sPool = nullptr;
+	static inline legacy::DataArray<ReentrantItem, 3>* sPool = nullptr;
 	static inline bool sFailAfterAllocating = false;
 
 	ReentrantItem()
@@ -156,10 +156,22 @@ void CheckMemoryPool()
 		aligned.Free(item);
 }
 
+void CheckMissingStorage(auto& pool, unsigned slot)
+{
+    try
+    {
+        (void)pool[slot];
+        std::abort();
+    }
+    catch (const std::out_of_range&) {}
+}
+
 void TestBuddyObjectPool()
 {
     auto storage = std::make_unique<BuddyObjectPool<std::uint64_t, 65536, 64>>();
     auto& pool = *storage;
+    CheckMissingStorage(pool, pool.MaxSize());
+    CheckMissingStorage(std::as_const(pool), UINT32_MAX);
     Require(!pool.AllocationEnd() && !pool.Size(), "Pool must start empty");
     Require(pool.Alloc(4) == 0 && pool.Alloc(4) == 4 && !pool.GrowInPlace(0, 8) &&
         !pool.GrowInPlace(4, 8) && pool.Size() == 8, "Growth overlapped a live buddy");
@@ -230,6 +242,22 @@ void TestBuddyObjectPool()
     Require(!pool.AllocationEnd(), "Nonzero final watermark");
 }
 
+void CheckFullPool(auto& pool)
+{
+    Require(pool.Size() == pool.MaxSize());
+    try
+    {
+        (void)pool.Alloc();
+        std::abort();
+    }
+    catch (const std::bad_alloc&)
+    {
+        Require(pool.Size() == pool.MaxSize());
+        if constexpr (requires { pool.AllocationEnd(); })
+            Require(pool.AllocationEnd() == pool.MaxSize());
+    }
+}
+
 void CheckAttachmentPool()
 {
     ParticleClusterPool pool;
@@ -238,7 +266,7 @@ void CheckAttachmentPool()
         Require(pool.Alloc() == i);
         Require(!pool[i].mIncoming && pool[i].mNext == AttachParticleID::None);
     }
-    Require(pool.Alloc() == pool.InvalidID);
+    CheckFullPool(pool);
     pool[5].mNext = static_cast<AttachParticleID>(3);
     pool[5].mDontDrawIfParentHidden = true;
     Require(pool.Free(5) && pool.Alloc() == 5);
@@ -249,24 +277,24 @@ void CheckAttachmentPool()
 }
 
 template<unsigned Capacity>
-concept CanFormOrdinaryPool = requires { typename DataArray<Item, Capacity>; };
+concept CanFormOrdinaryPool = requires { typename legacy::DataArray<Item, Capacity>; };
 
 static_assert(CanFormOrdinaryPool<65536>);
 static_assert(!CanFormOrdinaryPool<0>);
 static_assert(!CanFormOrdinaryPool<65537>);
-static_assert(std::is_same_v<DataArray<Item, 37>::FreeStorage, DataArrayFreeStack<37>>);
+static_assert(std::is_same_v<legacy::DataArray<Item, 37>::FreeStorage, legacy::DataArrayFreeStack<37>>);
 template <typename T>
 void CheckLayout()
 {
-	using SmallPool = DataArray<T, 32>;
-	static_assert(std::is_same_v<typename SmallPool::FreeStorage, DataArrayFreeStack<32>>);
+	using SmallPool = legacy::DataArray<T, 32>;
+	static_assert(std::is_same_v<typename SmallPool::FreeStorage, legacy::DataArrayFreeStack<32>>);
 	static_assert(std::is_same_v<typename SmallPool::value_type*, T*>);
 	static_assert(std::is_standard_layout_v<SmallPool>);
 }
 
 void CheckAllocationFrontier()
 {
-	DataArray<Item, 16> pool;
+	legacy::DataArray<Item, 16> pool;
 	pool.DataArrayInitialize();
 	for (unsigned i = 0; i < 16; ++i)
 		Require(pool.DataArrayAlloc());
@@ -274,13 +302,13 @@ void CheckAllocationFrontier()
 		Require(pool.DataArrayFree(pool.PackedID(i)));
 	Require(pool.AllocationEnd() == 16 && pool.FreeSlots().size() == 14);
 	for (unsigned i = 16; i-- > 2;)
-		Require((pool.DataArrayAlloc() & DATA_ARRAY_INDEX_MASK) == i);
+		Require((pool.DataArrayAlloc() & legacy::DATA_ARRAY_INDEX_MASK) == i);
 }
 
 void CheckSlotBoundaries()
 {
 	constexpr unsigned high = 65536;
-	using Ordinary = DataArray<Item, high>;
+	using Ordinary = legacy::DataArray<Item, high>;
 	static_assert(Ordinary::TracksGenerations && Ordinary::InvalidID == 0);
 	auto pool = std::make_unique<Ordinary>();
 	pool->DataArrayInitialize();
@@ -297,7 +325,7 @@ void CheckSlotBoundaries()
 
 void CheckDeferredFree()
 {
-    DataArray<Item, 128, unsigned> pool;
+    legacy::DataArray<Item, 128, unsigned> pool;
     pool.DataArrayInitialize();
     for (unsigned slot = 0; slot < 128; ++slot)
         Require(pool.SlotOf(pool.DataArrayAlloc()) == slot);
@@ -343,7 +371,7 @@ void CheckDeferredFree()
 
 void CheckIndexed()
 {
-	DataArray<Item, 8> pool;
+	legacy::DataArray<Item, 8> pool;
 	pool.DataArrayInitialize();
 	auto* first = pool.DataArrayGet(pool.DataArrayAlloc());
 	auto* gap = pool.DataArrayGet(pool.DataArrayAlloc());
@@ -361,11 +389,11 @@ void CheckIndexed()
 
 template<class Pool>
 concept HasAllocationCheck = requires(const Pool& pool) { pool.IsAllocated(0); };
-static_assert(HasAllocationCheck<DataArray<Item, 8>>);
+static_assert(HasAllocationCheck<legacy::DataArray<Item, 8>>);
 
 void CheckOwnerUpdates()
 {
-	DataArray<Item, 8> pool;
+	legacy::DataArray<Item, 8> pool;
 	pool.DataArrayInitialize();
 	const auto first = pool.DataArrayAlloc();
 	const auto gap = pool.DataArrayAlloc();
@@ -406,17 +434,303 @@ struct Velocities
     std::array<float, Capacity> dx{};
 };
 
-void CheckOptimizedDataArray()
+template<unsigned Capacity>
+struct Counters
 {
-    using Pool = OptimizedDataArray<unsigned, 4096, Positions, Velocities>;
+    std::array<unsigned, Capacity> counters{};
+    unsigned active = 0;
+    void Construct(unsigned slot)
+    {
+        ++active;
+        counters[slot] = 10;
+    }
+    void Destroy(unsigned slot) noexcept
+    {
+        --active;
+        counters[slot] = 0;
+    }
+};
+
+void CheckEqualColumns()
+{
+    ObjectPool<16, Positions, Velocities> motion;
+    const auto slot = motion.Alloc();
+    motion.x[slot] = 2;
+    motion.dx[slot] = 3;
+    Require(motion.x[slot] + motion.dx[slot] == 5 && motion.Free(slot));
+
+    DataArray<16, Velocities, Positions> checked;
+    const auto id = checked.Alloc();
+    checked.x[checked.SlotOf(id)] = 4;
+    Require(checked.IsValid(id) && checked.Free(id) && !checked.IsValid(id));
+
+    using Pool = ObjectPool<8, Counters, Objects<ForwardedItem>::Column, Positions>;
+    Pool pool;
+    int owner = 0;
+    try
+    {
+        (void)pool.Alloc<Objects<ForwardedItem>::Column>(owner, std::unique_ptr<int>{});
+        std::abort();
+    }
+    catch (const std::runtime_error&)
+    {
+        Require(!pool.Size() && !pool.AllocationEnd() && !pool.active && !pool.counters[0]);
+    }
+    const auto item = pool.Alloc<Objects<ForwardedItem>::Column>(owner, std::make_unique<int>(42));
+    Require(item == 0 && pool.active == 1 && pool.counters[item] == 10);
+    Require(*pool[item].payload == 42 && pool.Free(item) && !pool.active);
+
+    ObjectPool<8, Objects<unsigned>::Column, Objects<int>::Column> numbers;
+    const auto pair = numbers.Alloc<Objects<int>::Column>(-19);
+    Require(*static_cast<Objects<unsigned>::Column<8>&>(numbers).Address(pair) == 0);
+    Require(*static_cast<Objects<int>::Column<8>&>(numbers).Address(pair) == -19);
+    Require(numbers.Free(pair));
+
+    ObjectPool<8, Counters, Objects<RunItem>::Column> run;
+    RunItem::failAt = 2;
+    try
+    {
+        run.AllocContiguous(5);
+        std::abort();
+    }
+    catch (const std::runtime_error&)
+    {
+        Require(!run.Size() && !run.AllocationEnd() && !run.active && !RunItem::live);
+    }
+    RunItem::failAt = -1;
+}
+
+template<class Pool>
+concept HasFind = requires(Pool& pool) { pool.Find(0u); };
+
+template<class Pool>
+void CheckDirectAccess()
+{
+    static_assert(HasFind<Pool> == Pool::TracksGenerations);
+    static_assert(HasFind<const Pool> == Pool::TracksGenerations);
+    static_assert(std::is_same_v<decltype(std::declval<Pool&>()[0]), unsigned&>);
+    static_assert(std::is_same_v<decltype(std::declval<const Pool&>()[0]), const unsigned&>);
+    Pool pool;
+    const auto id = pool.Alloc();
+    const unsigned slot = pool.SlotOf(id);
+    const auto& readOnly = std::as_const(pool);
+    pool[slot] = 42;
+    Require(readOnly[slot] == 42);
+    // Trivial storage already exists above the watermark in the first allocation.
+    pool[3] = 17;
+    Require(readOnly[3] == 17 && !pool.IsAllocated(3) && pool.AllocationEnd() == 1);
+    CheckMissingStorage(pool, pool.MaxSize());
+    CheckMissingStorage(readOnly, UINT32_MAX);
+    Require(pool.Free(id));
+    const auto next = pool.Alloc();
+    Require(pool.SlotOf(next) == slot);
+    if constexpr (Pool::TracksGenerations)
+    {
+        Require(!pool.Find(id) && !readOnly.Find(id));
+        Require(pool.Find(next) == &pool[slot] && readOnly.Find(next) == &readOnly[slot]);
+    }
+    Require(pool.Free(next));
+}
+
+template<class Pool>
+void CheckPageDirectory()
+{
+    constexpr unsigned pageSize = Pool::SlotCount / 256;
+    static_assert(!std::is_base_of_v<ObjectPool<pageSize>, Pool>);
+    Pool pool;
+    Require(!pool.Size() && !pool.AllocationEnd());
+    CheckMissingStorage(pool, 0);
+    Require(!pool.Free(UINT32_MAX) && !pool.IsValid(UINT32_MAX));
+    try
+    {
+        (void)pool.PackedID(0);
+        std::abort();
+    }
+    catch (const std::out_of_range&)
+    {
+        Require(!pool.Size());
+    }
+    std::vector<std::uint32_t> ids(Pool::SlotCount);
+    for (unsigned i = 0; i < ids.size(); ++i)
+    {
+        const auto id = pool.Alloc();
+        ids[i] = id;
+        Require(pool.SlotOf(id) == i && pool.AllocationEnd() == i + 1);
+        Require(pool.PackedID(i) == id && pool.IsValid(id));
+        pool[i] = i;
+    }
+    CheckFullPool(pool);
+    constexpr unsigned groups = Pool::SlotCount / 64;
+    for (unsigned group = 0; group < groups; ++group)
+        Require(pool.AllocatedMask(group) == UINT64_MAX);
+    Require(!pool.AllocatedMask(groups) && !pool.AllocatedMask(UINT32_MAX));
+    Require(!pool.IsValid(UINT32_MAX) && !pool.Free(UINT32_MAX));
+    if constexpr (Pool::TracksGenerations)
+    {
+        constexpr auto last = (255u << 12) | (pageSize - 1);
+        Require(ids[0] == 0 && ids.back() == last && ids[pageSize] == (1u << 12));
+        if constexpr (pageSize < 4096)
+            Require(!pool.Find(pageSize) && !pool.Free(pageSize));
+        for (unsigned generation = 1; generation <= 4095; ++generation)
+        {
+            const auto previous = ids.back();
+            Require(pool.Free(previous));
+            ids.back() = pool.Alloc();
+            Require(ids.back() == ((generation << 20) | last));
+            Require(pool.Find(ids.back()) == &pool[Pool::SlotCount - 1] && !pool.Find(previous));
+            Require(pool.PackedID(Pool::SlotCount - 1) == ids.back());
+        }
+        if constexpr (pageSize == 4096)
+            Require(ids.back() == UINT32_MAX && pool.IsValid(UINT32_MAX));
+        *pool.Find(ids.back()) = 99;
+        CheckFullPool(pool);
+        Require(*pool.Find(ids.back()) == 99 && pool.Free(ids.back()));
+        ids.back() = pool.Alloc();
+        Require(ids.back() == last && !pool.IsValid(UINT32_MAX) && !pool.Free(UINT32_MAX));
+    }
+    else
+    {
+        Require(ids[pageSize] == pageSize && ids.back() == Pool::SlotCount - 1);
+        Require(!pool.IsValid(Pool::SlotCount) && !pool.Free(Pool::SlotCount));
+    }
+
+    constexpr auto middle = 127u * pageSize + pageSize / 2;
+    for (auto index : {Pool::SlotCount - 1, middle, 0u})
+        Require(pool.Free(ids[index]));
+    Require(pool.AllocationEnd() == Pool::SlotCount - 1);
+    for (auto index : {0u, middle, Pool::SlotCount - 1})
+    {
+        const auto previous = ids[index];
+        ids[index] = pool.Alloc();
+        Require(pool.SlotOf(ids[index]) == index);
+        if constexpr (Pool::TracksGenerations)
+            Require(!pool.IsValid(previous));
+    }
+    CheckFullPool(pool);
+    auto& high = pool[Pool::SlotCount - 1];
+    high = 77;
+    const auto releasePage = [&](unsigned page) {
+        for (unsigned i = page * pageSize; i < (page + 1) * pageSize; ++i)
+            Require(pool.Free(ids[i]));
+    };
+    releasePage(18);
+    releasePage(2);
+    CheckMissingStorage(pool, 18 * pageSize);
+    Require(!pool.IsValid(ids[18 * pageSize]));
+    for (unsigned p : {2u, 18u})
+    {
+        for (unsigned i = p * pageSize; i < (p + 1) * pageSize; ++i)
+        {
+            const auto previous = ids[i];
+            ids[i] = pool.Alloc();
+            Require(pool.SlotOf(ids[i]) == i);
+            if constexpr (Pool::TracksGenerations)
+                Require(!pool.Find(previous));
+        }
+    }
+    // Physical page 18 was recreated later than page 20.
+    releasePage(20);
+    releasePage(18);
+    CheckMissingStorage(pool, 18 * pageSize);
+    Require(&std::as_const(pool)[Pool::SlotCount - 1] == &high && high == 77);
+    for (unsigned i = 0; i < pool.AllocationEnd(); ++i)
+    {
+        const bool occupied = i / pageSize != 20 && i / pageSize != 18;
+        Require(pool.IsAllocated(i) == occupied);
+        Require(((pool.AllocatedMask(i / 64) >> (i % 64)) & 1u) == occupied);
+    }
+    for (unsigned i = 0; i < ids.size(); ++i)
+        if (pool.IsAllocated(i))
+            Require(pool.Free(ids[i]));
+    Require(!pool.Size() && !pool.AllocationEnd());
+    CheckMissingStorage(pool, pageSize);
+}
+
+struct BoundSlot
+{
+    unsigned slot;
+    void BindPoolSlot(unsigned value) noexcept { slot = value; }
+};
+
+template<class Motion>
+void CheckMotionFields()
+{
+    Motion motion;
+    const auto first = motion.Alloc();
+    const auto second = motion.Alloc();
+    const auto slot = motion.SlotOf(second);
+    motion.Field(slot, &Motion::Fields::x) = 1;
+    motion.Field(slot, &Motion::Fields::dx) = 3;
+    const auto& view = std::as_const(motion);
+    Require(view.Field(slot, &Motion::Fields::x) + view.Field(slot, &Motion::Fields::dx) == 4);
+    Require(view.Field(0, &Motion::Fields::x) == 0);
+    Require(motion.Free(second) && motion.AllocationEnd() == 1 && motion.Free(first));
+}
+
+void CheckPagedColumns()
+{
+    CheckDirectAccess<ObjectPool<8, Objects<unsigned>::Column>>();
+    CheckDirectAccess<DataArray<8, Objects<unsigned>::Column>>();
+    CheckDirectAccess<PagedObjectPool<8, Objects<unsigned>::Column>>();
+    CheckDirectAccess<PagedDataArray<8, Objects<unsigned>::Column>>();
+    CheckPageDirectory<PagedObjectPool<4096, Objects<unsigned>::Column>>();
+    CheckPageDirectory<PagedDataArray<4096, Objects<unsigned>::Column>>();
+    CheckPageDirectory<PagedObjectPool<65, Objects<unsigned>::Column>>();
+    CheckPageDirectory<PagedDataArray<65, Objects<unsigned>::Column>>();
+    CheckPageDirectory<PagedObjectPool<1, Objects<unsigned>::Column>>();
+    CheckPageDirectory<PagedDataArray<1, Objects<unsigned>::Column>>();
+    CheckMotionFields<DataArray<8, Positions, Velocities>>();
+    CheckMotionFields<PagedDataArray<1, Positions, Velocities>>();
+    PagedDataArray<1024, Positions, Velocities> motion;
+    for (unsigned generation = 0; generation <= 4096; ++generation)
+    {
+        const auto id = motion.Alloc();
+        Require(id == ((generation & 4095u) << 20) && motion.IsValid(id));
+        Require(motion.Free(id) && !motion.IsValid(id));
+    }
+
+    PagedDataArray<3, Objects<BoundSlot>::Column> bound;
+    const auto first = bound.Alloc();
+    const auto second = bound.Alloc();
+    const auto third = bound.Alloc();
+    const auto fourth = bound.Alloc();
+    Require(bound.Find(fourth)->slot == 3);
+    Require(bound.Free(first) && bound.Free(second) && bound.Free(third) && bound.Free(fourth));
+
+    PagedObjectPool<4096, Counters, Objects<RunItem>::Column> objects;
+    RunItem::failAt = 4095;
+    for (unsigned i = 0; i < 4095; ++i)
+        Require(objects.Alloc() == i);
+    try
+    {
+        (void)objects.Alloc();
+        std::abort();
+    }
+    catch (const std::runtime_error&)
+    {
+        Require(objects.Size() == 4095 && objects.AllocationEnd() == 4095 && RunItem::live == 4095);
+    }
+    RunItem::failAt = -1;
+    Require(objects.Alloc() == 4095);
+    for (unsigned i = 0; i < 4096; ++i)
+        Require(objects.Free(i));
+    Require(!RunItem::live);
+}
+
+void CheckDataArray()
+{
+    using Pool = DataArray<4096, Positions, Objects<unsigned>::Column, Velocities>;
     static_assert(!std::is_polymorphic_v<Pool> && !std::has_virtual_destructor_v<Pool>);
-    static_assert(!std::is_convertible_v<Pool*, ObjectPool<unsigned, 4096>*>);
+    static_assert(!std::is_convertible_v<Pool*, ObjectPool<4096, Objects<unsigned>::Column>*>);
     Pool pool;
     const auto first = pool.Alloc();
     const auto second = pool.Alloc();
     const auto tail = pool.RestoreAt(4095);
     constexpr unsigned generationStep = 1u << DATA_ARRAY_KEY_SHIFT;
-    Require(first == generationStep && second == first + 1 && tail == first + 4095);
+    static_assert(PLANTID_NULL == UINT32_MAX && ZOMBIEID_NULL == UINT32_MAX);
+    Require(first == 0 && second == 1 && tail == 4095 && pool.Find(0) == &pool[0]);
+    for (auto padding : {0x1000u, 0x10000000u, 0xf000f000u})
+        Require(!pool.Find(padding) && !pool.Free(padding) && pool.Find(0) == &pool[0]);
     Require(pool.Size() == 3 && pool.AllocationEnd() == 4096);
     Require(pool.RestoreAt(4095) == Pool::InvalidID && pool.Find(tail));
     pool.x[Pool::SlotOf(tail)] = 4;
@@ -435,28 +749,40 @@ void CheckOptimizedDataArray()
         "Tail trimming or restoration reset a slot generation");
 
     // Cycle slot 0 through the wrap while slot 1 stays vacant.
-    for (unsigned generation = 2; generation <= UINT16_MAX; ++generation)
+    for (unsigned generation = 1; generation <= DATA_ARRAY_GENERATION_MASK; ++generation)
     {
         Require(next == generation * generationStep && pool.Free(next));
         next = pool.Alloc();
     }
-    Require(next == first && pool.Find(next), "A wrapping generation must skip zero");
+    Require(next == 0 && pool.Find(next), "The 12-bit generation must wrap to zero");
     const auto cold = pool.Alloc();
     Require(cold == second + generationStep && !pool.Find(second) && pool.Free(cold),
         "Reusing another slot advanced the idle slot generation");
     Require(pool.Free(next) && !pool.AllocationEnd());
 
+    Require(pool.RestoreID(0x10000000u) == Pool::InvalidID &&
+            pool.RestoreID(0x00001000u) == Pool::InvalidID && !pool.Size());
+    Require(pool.RestoreID(0) == 0 && pool.RestoreID(0x0fff0fffu) == 0x0fff0fffu);
+    Require(pool.Find(0) && pool.Find(0x0fff0fffu) && pool.Free(0x0fff0fffu));
+    Require(pool.RestoreAt(4095) == 4095 && pool.Free(4095) && pool.Free(0));
+
     std::array<unsigned, 4096> ids;
     for (auto& id : ids)
         id = pool.Alloc();
-    Require(pool.Alloc() == Pool::InvalidID && pool.Size() == ids.size());
+    CheckFullPool(pool);
+    for (auto id : ids)
+        Require(pool.Find(id) && pool.PackedID(Pool::SlotOf(id)) == id);
+    const auto released = ids[123];
+    Require(pool.Free(released));
+    ids[123] = pool.Alloc();
+    Require(Pool::SlotOf(ids[123]) == 123 && !pool.Find(released) && pool.Find(ids[123]));
     for (auto id : ids)
         Require(pool.Free(id));
 }
 
 void CheckObjectPoolGroups()
 {
-    ObjectPool<unsigned, 4096> pool;
+    ObjectPool<4096, Objects<unsigned>::Column> pool;
     static_assert(std::is_same_v<decltype(pool.Alloc()), std::uint16_t>);
     Require(pool.SlotOf(65536) == pool.InvalidID && pool.RestoreAt(65536) == pool.InvalidID);
     Require(pool.AllocContiguous(63) == 0);
@@ -481,7 +807,7 @@ void CheckObjectPoolGroups()
     }
     for (unsigned i = 0; i < 4095; ++i)
         Require(pool.Alloc() == i);
-    Require(pool.Alloc() == pool.InvalidID);
+    CheckFullPool(pool);
     for (unsigned i : {4094u, 4032u, 127u, 64u, 63u, 0u})
         Require(pool.Free(i) && !pool.Free(i));
     for (unsigned i : {0u, 63u, 64u, 127u, 4032u, 4094u})
@@ -499,10 +825,10 @@ void CheckObjectPoolGroups()
 
 void CheckObjectPool()
 {
-    ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> pool;
+    ObjectPool<GARDEN_GIFT_CAPACITY, Objects<PottedPlant>::Column> pool;
     for (unsigned i = 0; i < GARDEN_GIFT_CAPACITY; ++i)
         Require(pool.Alloc() == i);
-    Require(pool.Alloc() == pool.InvalidID);
+    CheckFullPool(pool);
     Require(pool.Free(1) && !pool.Free(1) && !pool.Free(pool.InvalidID));
     Require(pool.Size() == GARDEN_GIFT_CAPACITY - 1 && pool.Alloc() == 1);
 
@@ -556,7 +882,9 @@ int main()
 {
     CheckObjectPool();
     CheckObjectPoolGroups();
-    CheckOptimizedDataArray();
+    CheckDataArray();
+    CheckEqualColumns();
+    CheckPagedColumns();
 	CheckAllocationFrontier();
 	TestBuddyObjectPool();
 	CheckAttachmentPool();
@@ -569,7 +897,7 @@ int main()
 	CheckMemoryPool();
 	CheckLayout<ByteItem>();
 	static_assert(std::endian::native == std::endian::little);
-	DataArray<Item, 8> pool;
+	legacy::DataArray<Item, 8> pool;
 	static_assert(decltype(pool)::MaxSize() == 8);
 	Require(!pool.IsInitialized() && !pool.DataArrayTryToGet(0x10000u));
 	pool.DataArrayInitialize();
@@ -582,7 +910,7 @@ int main()
 	Require(pool.DataArrayTryToGet(secondID) == second);
 	pool.DataArrayFree(pool.DataArrayGetID(first));
 	Require(pool.DataArrayTryToGet(firstID) == nullptr);
-	Require(pool.LegacyFreeHead() == 0 && (pool.PackedID(0) & DATA_ARRAY_KEY_MASK) == 0);
+	Require(pool.LegacyFreeHead() == 0 && (pool.PackedID(0) & legacy::DATA_ARRAY_KEY_MASK) == 0);
 	Item* reused = pool.DataArrayGet(pool.DataArrayAlloc());
 	Require(reused == first && reused->value == 17);
 	Require(pool.DataArrayGetID(reused) == (1003U << 16));
@@ -601,11 +929,11 @@ int main()
 	Require(pool.Size() == 1 && pool.DataArrayTryToGet(0x12340000U));
 	Require(pool.DataArrayPrepareItemForLoad(2, 0xabcd0002U) != nullptr);
 	Require(pool.PackedID(0) == 0x12340000U);
-	Require(!(pool.PackedID(1) & DATA_ARRAY_KEY_MASK));
+	Require(!(pool.PackedID(1) & legacy::DATA_ARRAY_KEY_MASK));
 	Require(pool.PackedID(2) == 0xabcd0002U);
 	pool.DataArrayRepairAfterFailedLoad();
 	Require(pool.Size() == 2 && pool.LegacyFreeHead() == 1);
-	Require(!(pool.PackedID(1) & DATA_ARRAY_KEY_MASK));
+	Require(!(pool.PackedID(1) & legacy::DATA_ARRAY_KEY_MASK));
 	Require(pool.DataArrayGet(pool.DataArrayAlloc()) == &pool[1]);
 	pool.BeginLoad(5, pool.NextKey());
 	Require(pool.DataArrayPrepareItemForLoad(0, 0x12340000U) != nullptr);
@@ -629,7 +957,7 @@ int main()
 	pool.DataArrayFreeAll();
 	Require(pool.AllocationEnd() == 0);
 
-	DataArray<ThrowingItem, 2> throwing;
+	legacy::DataArray<ThrowingItem, 2> throwing;
 	throwing.DataArrayInitialize();
 	try
 	{
@@ -639,10 +967,10 @@ int main()
 	catch (const std::runtime_error&)
 	{
 		Require(throwing.Size() == 0 && throwing.AllocationEnd() == 0);
-		Require((throwing.PackedID(0) & DATA_ARRAY_KEY_MASK) == 0);
+		Require((throwing.PackedID(0) & legacy::DATA_ARRAY_KEY_MASK) == 0);
 	}
 
-	DataArray<ReentrantItem, 3> reentrant;
+	legacy::DataArray<ReentrantItem, 3> reentrant;
 	reentrant.DataArrayInitialize();
 	ReentrantItem::sPool = &reentrant;
 	ReentrantItem::sFailAfterAllocating = true;
@@ -656,5 +984,5 @@ int main()
 		Require(reentrant.Size() == 1 && reentrant.AllocationEnd() == 2 && reentrant.LegacyFreeHead() == 0);
 		Require(reentrant.DataArrayGet(reentrant.DataArrayAlloc()) == &reentrant[0]);
 	}
-	std::puts("PASS: contiguous runs, layouts, IDs, generation wrap, LIFO, legacy load and reentrant failed construction");
+	std::puts("PASS: flat and paged columns, rollback, ID wrap, contiguous runs, LIFO and legacy load");
 }

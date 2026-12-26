@@ -733,7 +733,7 @@ void RealConsumers(int reanimationIndex, int particleIndex)
     Reanimation animation;
     animation.ReanimationInitializeType(0, 0, static_cast<ReanimationType>(reanimationIndex), 0);
     Require(animation.Definition() == &Definitions::Reanimations[reanimationIndex] &&
-        animation.Tracks(), "Real reanimation did not borrow the static definition");
+        animation.StoredTracks().empty(), "Static definition did not initialize with default track state");
     auto particleStorage = std::make_unique<TodParticleData>();
     auto& data = *particleStorage;
     data.Initialize();

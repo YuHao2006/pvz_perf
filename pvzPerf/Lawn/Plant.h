@@ -178,7 +178,7 @@ public:
     static_assert(sizeof(BowlingState) == 24);
     static constexpr unsigned MagnetRunSize = MAX_MAGNET_ITEMS;
     static constexpr unsigned MagnetCapacity = 128;
-    using MagnetPool = ObjectPool<MagnetItem, MagnetCapacity>;
+    using MagnetPool = ObjectPool<MagnetCapacity, Objects<MagnetItem>::Column>;
     struct MagnetState
     {
         MagnetPool* pool;

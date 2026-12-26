@@ -1,11 +1,8 @@
 #include "BuddyObjectPool.h"
-#ifndef PVZ_TEST_BUDDY_OBJECT_POOL
-#include "Reanimator.h"
-#endif
 #include <algorithm>
-#include <cassert>
 #include <cstring>
 #include <memory>
+#include <stdexcept>
 
 template<class T, unsigned N, unsigned M>
 BuddyObjectPool<T, N, M>::BuddyObjectPool()
@@ -300,21 +297,21 @@ unsigned BuddyObjectPool<T, N, M>::IndexOf(const T* item) const noexcept
 }
 
 template<class T, unsigned N, unsigned M>
-T& BuddyObjectPool<T, N, M>::operator[](unsigned slot) noexcept
+T& BuddyObjectPool<T, N, M>::operator[](unsigned slot)
 {
-    assert(slot < mEnd);
+    if (slot >= N) [[unlikely]]
+        throw std::out_of_range("Buddy pool slot out of range");
     return *Address(slot);
 }
 
 template<class T, unsigned N, unsigned M>
-const T& BuddyObjectPool<T, N, M>::operator[](unsigned slot) const noexcept
+const T& BuddyObjectPool<T, N, M>::operator[](unsigned slot) const
 {
-    assert(slot < mEnd);
+    if (slot >= N) [[unlikely]]
+        throw std::out_of_range("Buddy pool slot out of range");
     return *reinterpret_cast<const T*>(mStorage + sizeof(T) * slot);
 }
 
 #ifdef PVZ_TEST_BUDDY_OBJECT_POOL
 template class BuddyObjectPool<std::uint64_t, 65536, 64>;
-#else
-template class BuddyObjectPool<ReanimatorTrackInstance, ReanimationHolder::TrackPool::MaxSize(), kReanimActiveMaskCapacityBits>;
 #endif

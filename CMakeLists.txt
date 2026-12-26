@@ -543,6 +543,7 @@ if(BUILD_TESTING)
         pvzPerf/SexyAppFramework/misc/SexyMatrix.cpp
         pvzPerf/Lawn/MagnetItems.cpp
         pvzPerf/Lawn/System/SaveClockProjection.cpp
+        pvzPerf/Lawn/System/PoolRecords.cpp
         pvzPerf/Lawn/SlotMachineMotion.cpp
         pvzPerf/Sexy.TodLib/ParticleLifetime.cpp
         pvzPerf/SexyAppFramework/graphics/Color.cpp)

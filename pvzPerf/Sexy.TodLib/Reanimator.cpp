@@ -7,6 +7,7 @@
 #include "TodCommon.h"
 #include "Definition.h"
 #include "Reanimator.h"
+#include "PagedPool.inl"
 #include "ReanimSprite.h"
 #include "graphics/AtlasDraw.h"
 #include <chrono>
@@ -329,51 +330,176 @@ ReanimatorDefinition* Reanimation::CustomDefinition() const noexcept
     return nullptr;
 }
 
-static void KillTrackAttachments(Reanimation& animation)
+namespace
 {
-    auto* tracks = animation.Tracks();
-    if (!tracks)
-        return;
-    if (const auto* definition = animation.Definition())
-        for (int i = 0; i < definition->mTracks.count; ++i)
-            AttachmentDie(tracks[i].mAttachments);
+// Only the small index moves. Attachment back-links into a live state stay valid.
+struct TrackList
+{
+    ReanimTrackEntry entries[kReanimActiveMaskCapacityBits];
+    TrackList() noexcept {} // Entries are written before the count includes them.
+};
+
+PagedObjectPool<256, Objects<ReanimatorTrackInstance>::Column> trackStates;
+PagedObjectPool<128, Objects<TrackList>::Column> trackLists;
+static_assert(decltype(trackStates)::SlotCount == 65536);
+static_assert(decltype(trackLists)::SlotCount * 2 == decltype(trackStates)::SlotCount);
+
+unsigned TrackPosition(std::span<const ReanimTrackEntry> entries, unsigned index)
+{
+    if (entries.empty() || entries.back().index < index)
+        return static_cast<unsigned>(entries.size());
+    const auto pos = std::lower_bound(entries.begin(), entries.end(), index,
+        [](const ReanimTrackEntry& entry, unsigned key) { return entry.index < key; });
+    return static_cast<unsigned>(pos - entries.begin());
 }
 
-//0x471A20
+ReanimatorTrackInstance* LookupTrack(const Reanimation& animation, unsigned index)
+{
+    if (!animation.mTrackCount)
+        return nullptr;
+    if (animation.mTrackCount == 1)
+        return animation.mTrackEntry.index == index ? &trackStates[animation.mTrackEntry.slot] : nullptr;
+    const auto entries = animation.StoredTracks();
+    const auto pos = TrackPosition(entries, index);
+    return pos < entries.size() && entries[pos].index == index ? &trackStates[entries[pos].slot] : nullptr;
+}
+
+void KillTrackAttachments(Reanimation& animation)
+{
+    for (auto entry : animation.StoredTracks())
+        AttachmentDie(trackStates[entry.slot].mAttachments);
+}
+}
+
 Reanimation::~Reanimation()
 {
     KillTrackAttachments(*this);
     ReanimationDelete();
 }
 
-void ReanimatorTrackInstance::InitializeRun(ReanimatorTrackInstance* first, unsigned count) noexcept
+unsigned ReanimationHolder::TrackInstanceCount() noexcept
 {
-    static_assert(std::is_trivially_copyable_v<ReanimatorTrackInstance>);
-    static const std::array<ReanimatorTrackInstance, kReanimActiveMaskCapacityBits> defaults{};
-    std::uninitialized_copy_n(defaults.begin(), count, first);
+    return trackStates.Size();
 }
 
-// Standalone previews and board animations share the same slot namespace.
-ReanimationHolder::TrackPool ReanimationHolder::sTracks;
-
-ReanimatorTrackInstance* Reanimation::Tracks() const noexcept
+bool ReanimatorTrackInstance::IsDefault(bool truncate) const noexcept
 {
-    return mTrackID == ReanimationHolder::TrackPool::InvalidID ? nullptr : &ReanimationHolder::sTracks[mTrackID];
+    return !mBlendEndTimeNs && !mAttachments && !mIgnoreClipRect &&
+        mTruncateDisappearingFrames == truncate && !mIgnoreColorOverride && !mIgnoreExtraAdditiveColor &&
+        !std::bit_cast<unsigned>(mShakeOverride) && !std::bit_cast<unsigned>(mShakeX) &&
+        !std::bit_cast<unsigned>(mShakeY) && mTrackColor == Color::White;
 }
 
-bool Reanimation::AllocateTracks(unsigned count)
+std::span<const ReanimTrackEntry> Reanimation::StoredTracks() const
 {
-    TOD_ASSERT(mTrackID == ReanimationHolder::TrackPool::InvalidID);
-    if (count == 0) return true;
-    mTrackID = ReanimationHolder::sTracks.Alloc(count);
-    return mTrackID != ReanimationHolder::TrackPool::InvalidID;
+    if (mTrackCount <= 1)
+        return {&mTrackEntry, mTrackCount};
+    return {trackLists[mTrackEntry.slot].entries, mTrackCount};
+}
+
+const ReanimatorTrackInstance& Reanimation::DefaultTrack() const
+{
+    static const ReanimatorTrackInstance normal;
+    static const ReanimatorTrackInstance keep = [] {
+        ReanimatorTrackInstance state;
+        state.mTruncateDisappearingFrames = false;
+        return state;
+    }();
+    return mKeepDisappearingFrames ? keep : normal;
+}
+
+const ReanimatorTrackInstance& Reanimation::ReadTrack(unsigned index) const
+{
+    if (auto* state = LookupTrack(*this, index))
+        return *state;
+    return DefaultTrack();
+}
+
+ReanimatorTrackInstance* Reanimation::FindTrack(unsigned index)
+{
+    return LookupTrack(*this, index);
+}
+
+ReanimatorTrackInstance& Reanimation::EditTrack(unsigned index)
+{
+    if (index >= kReanimActiveMaskCapacityBits || !Definition() || index >= unsigned(Definition()->mTracks.count))
+        throw std::out_of_range("Invalid animation track");
+
+    const auto entries = StoredTracks();
+    const unsigned pos = TrackPosition(entries, index);
+    if (pos < mTrackCount && entries[pos].index == index)
+        return trackStates[entries[pos].slot];
+
+    const auto slot = trackStates.Alloc();
+    auto& state = trackStates[slot];
+    state.mTruncateDisappearingFrames = !mKeepDisappearingFrames;
+    const ReanimTrackEntry entry{static_cast<std::uint16_t>(slot), static_cast<std::uint8_t>(index)};
+    if (mTrackCount == 0)
+        mTrackEntry = entry;
+    else
+    {
+        if (mTrackCount == 1)
+        {
+            unsigned list;
+            try
+            {
+                list = trackLists.Alloc();
+            }
+            catch (...)
+            {
+                trackStates.Free(slot);
+                throw;
+            }
+            trackLists[list].entries[0] = mTrackEntry;
+            mTrackEntry.slot = static_cast<std::uint16_t>(list);
+        }
+        auto* data = trackLists[mTrackEntry.slot].entries;
+        std::move_backward(data + pos, data + mTrackCount, data + mTrackCount + 1);
+        data[pos] = entry;
+    }
+    ++mTrackCount;
+    return state;
+}
+
+void Reanimation::RemoveTrackAt(unsigned position)
+{
+    const auto entry = StoredTracks()[position];
+    ReanimClearActiveBit(*this, entry.index);
+    trackStates.Free(entry.slot);
+    if (mTrackCount == 2)
+    {
+        const auto list = mTrackEntry.slot;
+        mTrackEntry = trackLists[list].entries[1 - position];
+        trackLists.Free(list);
+    }
+    else if (mTrackCount > 2)
+    {
+        auto* data = trackLists[mTrackEntry.slot].entries;
+        std::move(data + position + 1, data + mTrackCount, data + position);
+    }
+    --mTrackCount;
+}
+
+void Reanimation::ReleaseDefaultTrack(unsigned index)
+{
+    const auto entries = StoredTracks();
+    const auto pos = TrackPosition(entries, index);
+    if (pos < entries.size() && entries[pos].index == index &&
+        trackStates[entries[pos].slot].IsDefault(!mKeepDisappearingFrames))
+        RemoveTrackAt(pos);
 }
 
 void Reanimation::FreeTracks()
 {
-    const auto first = std::exchange(mTrackID, ReanimationHolder::TrackPool::InvalidID);
-    if (first != ReanimationHolder::TrackPool::InvalidID)
-        ReanimationHolder::sTracks.Free(first);
+    for (auto entry : StoredTracks())
+        trackStates.Free(entry.slot);
+    if (mTrackCount > 1)
+        trackLists.Free(mTrackEntry.slot);
+    mTrackCount = 0;
+    mNextBlendTrack = 0;
+    mKeepDisappearingFrames = false;
+    for (auto& word : mActiveMask)
+        word = 0;
 }
 
 void Reanimation::ReanimationDelete()
@@ -404,7 +530,7 @@ void ReanimationPreload(ReanimationType theReanimationType)
 
 void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefinition* theDefinition, std::int64_t nowNs)
 {
-	TOD_ASSERT(Tracks() == nullptr);
+	TOD_ASSERT(mTrackCount == 0);
     if (!theDefinition)
         throw std::invalid_argument("Missing animation definition");
     const auto& timeline = theDefinition->mTracks;
@@ -426,14 +552,8 @@ void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefini
 	mLastFrameNs = 0;
 	mHasLastFrame = false;
 
-    if (timeline.count)
-    {
-        mFrameCount = static_cast<std::uint16_t>(timeline.frameCount);
-        if (!AllocateTracks(timeline.count))
-            throw std::bad_alloc();
-    }
-    else
-        mFrameCount = 0;
+    mFrameCount = timeline.count ? static_cast<std::uint16_t>(timeline.frameCount) : 0;
+    mKeepDisappearingFrames = false;
 	ConfigureFramePeriod(*this, ReanimClock::PeriodFromRate(mFrameCount, mAnimRate == 0 ? 12.0f : mAnimRate));
 	mStartTimeNs = nowNs;
     mFrameAgeNs = 0;
@@ -621,25 +741,28 @@ ReanimPlaybackPosition Reanimation::SamplePlaybackAt(std::int64_t nowNs, std::in
 void Reanimation::RefreshBlendDeadline(std::int64_t beforeNs, std::int64_t deltaNs)
 {
     mNextBlendTrack = 0;
-    const int count = Definition()->mTracks.count;
-    auto* instances = Tracks();
     std::int64_t next = 0;
-    for (int i = 0; i < count; ++i)
+    // Walk backwards so expiring a run of blends removes the tail first.
+    for (unsigned pos = mTrackCount; pos; --pos)
     {
-        auto& endNs = instances[i].mBlendEndTimeNs;
+        const auto entry = StoredTracks()[pos - 1];
+        auto& track = trackStates[entry.slot];
+        auto& endNs = track.mBlendEndTimeNs;
         if (!endNs)
             continue;
         if (endNs <= beforeNs)
         {
             endNs = 0;
+            if (track.IsDefault(!mKeepDisappearingFrames))
+                RemoveTrackAt(pos - 1);
             continue;
         }
         if (deltaNs)
             endNs = ReanimClock::Add(endNs, deltaNs);
-        if (endNs && (!next || endNs < next))
+        if (endNs && (!next || endNs <= next))
         {
             next = endNs;
-            mNextBlendTrack = static_cast<std::uint8_t>(i + 1);
+            mNextBlendTrack = static_cast<std::uint8_t>(entry.index + 1);
         }
     }
 }
@@ -649,7 +772,7 @@ void Reanimation::RebaseTime(std::int64_t nowNs)
     const auto beforeNs = mStartTimeNs + mFrameAgeNs;
     const auto deltaNs = ReanimClock::Subtract(nowNs, beforeNs);
     mStartTimeNs = ReanimClock::Add(mStartTimeNs, deltaNs);
-    if (deltaNs && Tracks())
+    if (deltaNs && mTrackCount)
     {
         if (mNextBlendTrack)
             RefreshBlendDeadline(beforeNs, deltaNs);
@@ -660,7 +783,8 @@ void Reanimation::RebaseTime(std::int64_t nowNs)
             {
                 const auto track = base + static_cast<int>(std::countr_zero(word));
                 word &= word - 1;
-                AttachmentRebaseClock(Tracks()[track].mAttachments, beforeNs, nowNs);
+                if (auto* state = FindTrack(track))
+                    AttachmentRebaseClock(state->mAttachments, beforeNs, nowNs);
             }
             base += 64;
         }
@@ -914,7 +1038,7 @@ bool Reanimation::AdvanceLiveAt(std::int64_t nowNs, std::uint64_t& deltaNs)
     if (!(mPendingTiming & 2) && !newTime)
         deltaNs = 0;
     mPendingTiming = 0;
-    if (mNextBlendTrack && Tracks()[mNextBlendTrack - 1].mBlendEndTimeNs <= nowNs)
+    if (mNextBlendTrack && ReadTrack(mNextBlendTrack - 1).mBlendEndTimeNs <= nowNs)
         RefreshBlendDeadline(nowNs);
     return finished;
 }
@@ -953,23 +1077,31 @@ bool Reanimation::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs)
 void Reanimation::UpdateActiveTracks(std::int64_t nowNs, std::uint64_t deltaNs)
 {
     std::array<std::uint64_t, kReanimActiveMaskWords> active;
-    auto* instances = Tracks();
     std::copy_n(mActiveMask, active.size(), active.begin());
     for (int word = 0; word < kReanimActiveMaskWords; ++word)
     {
         for (auto bits = active[word]; bits; bits &= bits - 1)
         {
             const int track = word * 64 + std::countr_zero(bits);
-            const bool busy = UpdateTrackEffects(instances[track]);
-            auto& id = instances[track].mAttachments;
+            auto* state = FindTrack(track);
+            if (!state)
+            {
+                ReanimClearActiveBit(*this, track);
+                continue;
+            }
+            const bool busy = UpdateTrackEffects(*state);
+            auto& id = state->mAttachments;
             if (id)
             {
                 SexyTransform2D overlay;
                 GetAttachmentOverlayMatrix(track, overlay);
                 AttachmentUpdateAndSetMatrixAt(id, overlay, nowNs, deltaNs);
             }
-            else if (!busy)
+            if (!id && !busy)
+            {
                 ReanimClearActiveBit(*this, track);
+                ReleaseDefaultTrack(track);
+            }
         }
     }
 }
@@ -978,19 +1110,12 @@ void Reanimation::RebuildTrackActivityMasks()
 {
     for (auto& word : mActiveMask)
         word = 0;
-    const auto* instances = Tracks();
-    if (!instances)
-    {
-        mNextBlendTrack = 0;
-        return;
-    }
     RefreshBlendDeadline(mStartTimeNs + mFrameAgeNs);
-    const int count = Definition()->mTracks.count;
-    for (int i = 0; i < count; ++i)
+    for (auto entry : StoredTracks())
     {
-        const auto& track = instances[i];
+        const auto& track = trackStates[entry.slot];
         if (track.mShakeOverride != 0.0f || track.mAttachments)
-            ReanimSetActiveBit(*this, i);
+            ReanimSetActiveBit(*this, entry.index);
     }
 }
 
@@ -1069,8 +1194,8 @@ void Reanimation::GetCurrentTransform(int theTrackIndex, ReanimatorTransform* th
 		theFrameTime = &aFrameTime;
 	}
 	GetTransformAtTime(theTrackIndex, theTransformCurrent, theFrameTime);  // 结合两帧之间的自然补间取得基础变换
-    if (theTransformCurrent->mFrame >= 0)
-        ApplyActiveBlend(*theTransformCurrent, Tracks()[theTrackIndex], mStartTimeNs + mFrameAgeNs);
+    if (mNextBlendTrack && theTransformCurrent->mFrame >= 0)
+        ApplyActiveBlend(*theTransformCurrent, ReadTrack(theTrackIndex), mStartTimeNs + mFrameAgeNs);
 }
 
 //0x472020
@@ -1087,7 +1212,7 @@ void Reanimation::GetTransformAtTime(int theTrackIndex, ReanimatorTransform* the
     theTransform->mFont = text ? text[theFrameTime->mAnimFrameBeforeInt].mFont : nullptr;
     theTransform->mText = text ? text[theFrameTime->mAnimFrameBeforeInt].mText : nullptr;
 
-	if (aTransBefore.mFrame != -1.0f && aTransAfter.mFrame == -1.0f && theFrameTime->mFraction > 0.0f && Tracks()[theTrackIndex].mTruncateDisappearingFrames)
+	if (aTransBefore.mFrame != -1.0f && aTransAfter.mFrame == -1.0f && theFrameTime->mFraction > 0.0f && ReadTrack(theTrackIndex).mTruncateDisappearingFrames)
 		theTransform->mFrame = -1.0f;  // 当从一个非空白帧过渡至空白帧时，若轨道设置了截断消失帧，则删去过渡的过程
 	else
 		theTransform->mFrame = aTransBefore.mFrame;
@@ -1140,7 +1265,7 @@ struct Reanimation::DrawContext
     const ReanimatorFrameTime& frame;
     const ReanimatorSourceTransform* before;
     const ReanimatorSourceTransform* after;
-    ReanimatorTrackInstance* instances;
+    const ReanimatorTrackInstance& defaults;
 
     DrawContext(const Reanimation& animation, const ReanimatorFrameTime& time)
         : definition(animation.Definition()),
@@ -1149,7 +1274,7 @@ struct Reanimation::DrawContext
           image(animation.ImageVariant()), whiteTint(ColorsMultiply(Color::White, animation.mColorOverride)), frame(time),
           before(definition ? definition->mTracks.Frame(time.mAnimFrameBeforeInt) : nullptr),
           after(definition ? definition->mTracks.Frame(time.mAnimFrameAfterInt) : nullptr),
-          instances(animation.Tracks())
+          defaults(animation.DefaultTrack())
     {
     }
 };
@@ -1163,14 +1288,15 @@ bool Reanimation::DrawTrack(Graphics* g, int index, const ReanimatorFrameTime* t
         time = &frame;
     }
     const DrawContext context(*this, *time);
-    return context.before[index].mFrame >= 0 && DrawSampledTrack(g, index, context);
+    return context.before[index].mFrame >= 0 && DrawSampledTrack(g, index, context, ReadTrack(index));
 }
 
-bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawContext& context)
+bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawContext& context,
+    const ReanimatorTrackInstance& state)
 {
     const auto* definition = context.definition;
     const auto* theFrameTime = &context.frame;
-    auto* aTrackInstance = &context.instances[theTrackIndex];
+    const auto* aTrackInstance = &state;
     const auto& aBefore = context.before[theTrackIndex];
     const auto& aAfter = context.after[theTrackIndex];
     // Frame/image/text metadata comes from the preceding keyframe even during
@@ -1388,7 +1514,7 @@ ReanimCanvas Reanimation::TrackCanvas(unsigned imageSlot) const
 //0x472C00
 void Reanimation::GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix)
 {
-	ReanimatorTrackInstance* aTrackInstance = &Tracks()[theTrackIndex];
+	const auto* aTrackInstance = &ReadTrack(theTrackIndex);
 	ReanimatorTransform aTransform;
 	GetCurrentTransform(theTrackIndex, &aTransform);
 	int aImageFrame = FloatRoundToInt(aTransform.mFrame);
@@ -1462,11 +1588,20 @@ void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, c
     const DrawContext context(*this, frame);
     if (!context.definition)
         return;
+    const auto entries = StoredTracks();
     const auto draw = [&](int begin, int end) {
+        unsigned pos = TrackPosition(entries, begin);
         for (int track = begin; track < end; ++track)
         {
-            const bool drawn = context.before[track].mFrame >= 0 && DrawSampledTrack(g, track, context);
-            auto& attachment = context.instances[track].mAttachments;
+            if (pos == entries.size() || entries[pos].index != track)
+            {
+                if (context.before[track].mFrame >= 0)
+                    DrawSampledTrack(g, track, context, context.defaults);
+                continue;
+            }
+            const auto& state = trackStates[entries[pos++].slot];
+            const bool drawn = context.before[track].mFrame >= 0 && DrawSampledTrack(g, track, context, state);
+            const auto& attachment = state.mAttachments;
             if (attachment.reanim != AttachReanimID::None)
                 DrawAttachedReanims(attachment.reanim, g, !drawn);
             if (attachment.particle != AttachParticleID::None)
@@ -1535,11 +1670,6 @@ int Reanimation::FindTrackIndex(ReanimTrackId theTrackId)
 }
 
 // GOTY @Patoke: 0x464B18
-ReanimatorTrackInstance* Reanimation::GetTrackInstanceByName(ReanimTrackId theTrackId)
-{
-	return &Tracks()[FindTrackIndex(theTrackId)];
-}
-
 ReanimTrackId Reanimation::GetTrackId(int theTrackIndex) const
 {
 	auto* const definition = Definition();
@@ -1557,18 +1687,22 @@ AttachReanim* Reanimation::AttachReanimToTrack(ReanimTrackId track, Reanimation*
 AttachReanim* Reanimation::AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y)
 {
 	TOD_ASSERT(static_cast<unsigned>(index) < static_cast<unsigned>(Definition()->mTracks.count));
-	auto* effect = LinkReanim(Tracks()[index].mAttachments, child, x, y);
+	auto* effect = LinkReanim(EditTrack(index).mAttachments, child, x, y);
 	if (effect)
 		ReanimSetActiveBit(*this, index);
+	else
+		ReleaseDefaultTrack(index);
 	return effect;
 }
 
 TodParticleCluster* Reanimation::AttachParticleToTrackIndex(int index, ParticleClusterID particle, float x, float y)
 {
 	TOD_ASSERT(static_cast<unsigned>(index) < static_cast<unsigned>(Definition()->mTracks.count));
-	auto* effect = LinkParticle(Tracks()[index].mAttachments, particle, x, y);
+	auto* effect = LinkParticle(EditTrack(index).mAttachments, particle, x, y);
 	if (effect)
 		ReanimSetActiveBit(*this, index);
+	else
+		ReleaseDefaultTrack(index);
 	return effect;
 }
 
@@ -1776,27 +1910,39 @@ void Reanimation::StartBlend(std::chrono::nanoseconds blendDuration)
     std::int64_t next = 0;
     mNextBlendTrack = 0;
     const auto* current = tracks.Frame(time.mAnimFrameBeforeInt);
-    auto* instances = Tracks();
     const auto* following = tracks.Frame(time.mAnimFrameAfterInt);
     for (int i = 0; i < tracks.count; ++i)
     {
         const auto& before = current[i];
         const auto& after = following[i];
-        auto& track = instances[i];
-        if (before.mFrame >= 0 && !(after.mFrame == -1 && time.mFraction > 0 && track.mTruncateDisappearingFrames))
+        auto* track = FindTrack(i);
+        const bool truncate = track ? track->mTruncateDisappearingFrames : !mKeepDisappearingFrames;
+        if (before.mFrame >= 0 && !(after.mFrame == -1 && time.mFraction > 0 && truncate))
         {
+            if (!end)
+            {
+                if (track)
+                {
+                    track->mBlendEndTimeNs = 0;
+                    ReleaseDefaultTrack(i);
+                }
+                continue;
+            }
             ReanimatorBlendTransform pose;
             pose.mFrame = static_cast<float>(before.mFrame);
             InterpolatePose(pose, before, after, time.mFraction);
-            ApplyActiveBlend(pose, track, mStartTimeNs + mFrameAgeNs);
-            track.mBlendTransform = pose;
-            track.mBlendDurationNs = duration;
-            track.mBlendEndTimeNs = end;
+            if (track)
+                ApplyActiveBlend(pose, *track, mStartTimeNs + mFrameAgeNs);
+            else
+                track = &EditTrack(i);
+            track->mBlendTransform = pose;
+            track->mBlendDurationNs = duration;
+            track->mBlendEndTimeNs = end;
         }
         // Hidden tracks retain their previous pose and possibly an earlier deadline.
-        if (track.mBlendEndTimeNs && (!next || track.mBlendEndTimeNs < next))
+        if (track && track->mBlendEndTimeNs && (!next || track->mBlendEndTimeNs < next))
         {
-            next = track.mBlendEndTimeNs;
+            next = track->mBlendEndTimeNs;
             mNextBlendTrack = static_cast<std::uint8_t>(i + 1);
         }
     }
@@ -1805,9 +1951,42 @@ void Reanimation::StartBlend(std::chrono::nanoseconds blendDuration)
 //0x4733F0
 void Reanimation::SetShakeOverride(ReanimTrackId theTrackId, float theShakeAmount)
 {
-	const int aTrackIndex = FindTrackIndex(theTrackId);
-	Tracks()[aTrackIndex].mShakeOverride = theShakeAmount;
-	ReanimSetActiveBit(*this, aTrackIndex);  // P4：置位；归零由 Update 自愈
+    const int index = FindTrackIndex(theTrackId);
+    if (theShakeAmount != 0.0f)
+    {
+        EditTrack(index).mShakeOverride = theShakeAmount;
+        ReanimSetActiveBit(*this, index);
+    }
+    else if (auto* state = FindTrack(index))
+    {
+        state->mShakeOverride = 0;
+        // Stopping freezes the last sampled X/Y offsets until the track is destroyed.
+        if (!state->mAttachments)
+            ReanimClearActiveBit(*this, index);
+        ReleaseDefaultTrack(index);
+    }
+}
+
+void Reanimation::SetTrackColor(unsigned index, const Color& color)
+{
+    if (color != Color::White)
+        EditTrack(index).mTrackColor = color;
+    else if (auto* state = FindTrack(index))
+    {
+        state->mTrackColor = color;
+        ReleaseDefaultTrack(index);
+    }
+}
+
+void Reanimation::SetTrackClipOverride(unsigned index, bool ignore)
+{
+    if (ignore)
+        EditTrack(index).mIgnoreClipRect = true;
+    else if (auto* state = FindTrack(index))
+    {
+        state->mIgnoreClipRect = false;
+        ReleaseDefaultTrack(index);
+    }
 }
 
 std::uint32_t Reanimation::AppearanceStateCount(ReanimationType type, const ReanimatorDefinition& definition)
@@ -1878,13 +2057,26 @@ std::uint32_t Reanimation::VariantOption(ReanimTrackId theTrackId)
 //0x4734B0
 void Reanimation::SetTruncateDisappearingFrames(ReanimTrackId theTrackId, bool theTruncateDisappearingFrames)
 {
-	GetTrackInstanceByName(theTrackId)->mTruncateDisappearingFrames = theTruncateDisappearingFrames;
+    const int index = FindTrackIndex(theTrackId);
+    if (theTruncateDisappearingFrames == mKeepDisappearingFrames)
+        EditTrack(index).mTruncateDisappearingFrames = theTruncateDisappearingFrames;
+    else if (auto* state = FindTrack(index))
+    {
+        state->mTruncateDisappearingFrames = theTruncateDisappearingFrames;
+        ReleaseDefaultTrack(index);
+    }
 }
 
 void Reanimation::SetTruncateDisappearingFramesAll(bool theTruncateDisappearingFrames)
 {
-	for (int aTrackIndex = 0; aTrackIndex < Definition()->mTracks.count; aTrackIndex++)  // 依次设置每一轨道
-		Tracks()[aTrackIndex].mTruncateDisappearingFrames = theTruncateDisappearingFrames;
+    mKeepDisappearingFrames = !theTruncateDisappearingFrames;
+    for (unsigned pos = mTrackCount; pos; --pos)
+    {
+        auto& state = trackStates[StoredTracks()[pos - 1].slot];
+        state.mTruncateDisappearingFrames = theTruncateDisappearingFrames;
+        if (state.IsDefault(theTruncateDisappearingFrames))
+            RemoveTrackAt(pos - 1);
+    }
 }
 
 ReanimationHolder::ReanimationHolder() = default;
@@ -1915,7 +2107,7 @@ unsigned ReanimationHolder::AllocationEnd() const
 }
 
 unsigned ReanimationHolder::MaxSize() { return SlotCount; }
-unsigned ReanimationHolder::SlotOf(unsigned id) { return id & DATA_ARRAY_INDEX_MASK; }
+unsigned ReanimationHolder::SlotOf(unsigned id) { return AttachedPool::SlotOf(id); }
 
 unsigned ReanimationHolder::IndexOf(const Reanimation* item) const
 {
@@ -2066,14 +2258,21 @@ Reanimation* ReanimationHolder::CreateBody(unsigned id, float y, BoardDrawPlacem
 ReanimationID ReanimationHolder::TryAllocAttached(float x, float y, BoardDrawPlacement placement,
     ReanimationType type, std::int64_t nowNs)
 {
-    const auto id = mAttached.Alloc(*this, type, x, y, placement, nowNs);
-    return static_cast<ReanimationID>(AttachedID(id));
+    try
+    {
+        const auto id = mAttached.Alloc(*this, type, x, y, placement, nowNs);
+        return static_cast<ReanimationID>(AttachedID(id));
+    }
+    catch (const std::bad_alloc&)
+    {
+        return REANIMATIONID_INVALID;
+    }
 }
 
 ReanimationID ReanimationHolder::AllocateBlank()
 {
+    if (mSlots.Size() == mSlots.SlotCount) return REANIMATIONID_INVALID;
     const auto id = mSlots.Alloc();
-    if (id == AnimationPool::InvalidID) return REANIMATIONID_INVALID;
     mSlots[id].mReanimationHolder = this;
     return static_cast<ReanimationID>(id);
 }
@@ -2167,7 +2366,7 @@ ReanimationID ReanimationHolder::TryAllocReanimation(float theX, float theY, Boa
     try
     {
         const auto slot = mSlots.Alloc(*this, theReanimationType, theX, theY, thePlacement, nowNs);
-        return slot == AnimationPool::InvalidID ? REANIMATIONID_INVALID : static_cast<ReanimationID>(slot);
+        return static_cast<ReanimationID>(slot);
     }
     catch (const std::bad_alloc&)
     {
@@ -2299,9 +2498,9 @@ bool Reanimation::ValidAppearance() const
 
 void Reanimation::PropogateColorToAttachments()
 {
-	for (int i = 0; i < Definition()->mTracks.count; i++)
+	for (auto entry : StoredTracks())
 		AttachmentPropogateColor(
-			Tracks()[i].mAttachments, mColorOverride, mEnableExtraAdditiveDraw, mExtraAdditiveColor, mEnableExtraOverlayDraw, mExtraOverlayColor
+			trackStates[entry.slot].mAttachments, mColorOverride, mEnableExtraAdditiveDraw, mExtraAdditiveColor, mEnableExtraOverlayDraw, mExtraOverlayColor
 		);
 }
 
@@ -2348,9 +2547,9 @@ Reanimation* Reanimation::FindSubReanim(ReanimationType theReanimType)
 	if (mReanimationType == theReanimType)
 		return this;
 
-	for (int i = 0; i < Definition()->mTracks.count; i++)
+	for (auto entry : StoredTracks())
 	{
-		Reanimation* aReanimation = FindReanimAttachment(Tracks()[i].mAttachments.reanim);
+		Reanimation* aReanimation = FindReanimAttachment(trackStates[entry.slot].mAttachments.reanim);
 		if (aReanimation != nullptr)
 		{
 			Reanimation* aSubReanim = aReanimation->FindSubReanim(theReanimType);

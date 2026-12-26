@@ -29,10 +29,10 @@ public:
         return std::binary_search(begin(), end(), slot);
     }
 
-	// Register only after allocation succeeds. Zero is the invalid ID.
+	// Register only after allocation succeeds. Slot and generation zero are valid.
 	unsigned record(unsigned id)
 	{
-		if (id)
+		if (id != UINT32_MAX)
 			set(id & DATA_ARRAY_INDEX_MASK, true);
 		return id;
 	}

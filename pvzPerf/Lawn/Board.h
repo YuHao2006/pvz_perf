@@ -4,7 +4,7 @@
 #include "misc/SimulationTime.h"
 #include "ConstEnums.h"
 #include "Sexy.TodLib/OrderedSlotIndex.h"
-#include "Sexy.TodLib/OptimizedDataArray.h"
+#include "Sexy.TodLib/DataArray.h"
 #include "Sexy.TodLib/ObjectPool.h"
 #include "Sexy.TodLib/Reanimator.h"
 #include "System/PlayerInfo.h"
@@ -140,26 +140,30 @@ class Board;
 
 namespace BoardState
 {
-    template<class T, unsigned Capacity>
-    struct ActorColumns
+    template<unsigned Capacity>
+    struct ActorBodies
     {
+        static_assert(Capacity == ReanimationHolder::BodyCapacity);
         ReanimationHolder::BodyPool bodies;
     };
 
     template<unsigned Capacity>
-    struct ActorColumns<Plant, Capacity>
+    struct PlantPoses
     {
-        ReanimationHolder::BodyPool bodies;
         std::array<PlantPose, Capacity> poses{};
     };
+
+    template<class T, unsigned Capacity>
+    using ActorStorage = std::conditional_t<std::is_same_v<T, Plant>,
+        DataArray<Capacity, Objects<Plant>::Column, ActorBodies, PlantPoses>,
+        DataArray<Capacity, Objects<Zombie>::Column, ActorBodies>>;
 
     // Only the current action can borrow a dying actor. ObjectPool alone owns
     // the holes and the allocation frontier.
     template<class T, unsigned Capacity>
-    class ActorPool final : public OptimizedDataArray<T, Capacity>, public ActorColumns<T, Capacity>
+    class ActorPool final : public ActorStorage<T, Capacity>
     {
-        static_assert(Capacity == ReanimationHolder::BodyCapacity);
-        using Base = OptimizedDataArray<T, Capacity>;
+        using Base = ActorStorage<T, Capacity>;
         OrderedSlotIndex<Capacity> pending;
 
     public:
@@ -186,18 +190,18 @@ namespace BoardState
         std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mDrawSlots;
     };
 
-    using GridItemPool = ObjectPool<GridItem, GRID_ITEM_POOL_CAPACITY, GridItemCells>;
-    using PickupPool = ObjectPool<Pickup, PICKUP_POOL_CAPACITY, PickupDrawSlots>;
+    using GridItemPool = ObjectPool<GRID_ITEM_POOL_CAPACITY, Objects<GridItem>::Column, GridItemCells>;
+    using PickupPool = ObjectPool<PICKUP_POOL_CAPACITY, Objects<Pickup>::Column, PickupDrawSlots>;
 
     extern std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> zomBossStates;
     extern Plant::MagnetPool magnetItems;
-    extern ObjectPool<PottedPlant, GARDEN_GIFT_CAPACITY> giftPlants;
+    extern ObjectPool<GARDEN_GIFT_CAPACITY, Objects<PottedPlant>::Column> giftPlants;
     extern ActorPool<Plant, PLANT_POOL_CAPACITY> plants;
     extern ActorPool<Zombie, ZOMBIE_POOL_CAPACITY> zombies;
-    extern ObjectPool<Projectile, PROJECTILE_POOL_CAPACITY> projectiles;
+    extern ObjectPool<PROJECTILE_POOL_CAPACITY, Objects<Projectile>::Column> projectiles;
     extern PickupPool pickups;
     extern GridItemPool gridItems;
-    extern ObjectPool<LawnMower, LAWNMOWER_POOL_CAPACITY> lawnMowers;
+    extern ObjectPool<LAWNMOWER_POOL_CAPACITY, Objects<LawnMower>::Column> lawnMowers;
     extern std::uint16_t zombiesOnScreen;
     extern int sunBeingCollected;
     extern std::array<int, SEEDBANK_MAX> upgradePrices;

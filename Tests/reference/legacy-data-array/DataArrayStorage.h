@@ -16,10 +16,12 @@
 #include <ranges>
 #include <concepts>
 #include <utility>
-#include "TodDebug.h"
+#include "Sexy.TodLib/TodDebug.h"
 
 #include "SlotKeys.h"
 
+namespace legacy
+{
 template<class Value, unsigned Capacity>
 struct DataArrayColumn
 {
@@ -285,3 +287,4 @@ public:
 		return mBlock + SlotOf(theId);
 	}
 };
+}

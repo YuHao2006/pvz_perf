@@ -71,11 +71,11 @@ inline void Initialize(Zombie& zombie, Board& board, Path path)
     switch (path)
     {
     case Path::BungeeDown:
-        zombie.mZombieType = ZombieType::ZOMBIE_BUNGEE;
+        zombie.ResetTypeState(ZombieType::ZOMBIE_BUNGEE);
         zombie.mZombiePhase = ZombiePhase::PHASE_BUNGEE_DIVING;
         break;
     case Path::BungeeUp:
-        zombie.mZombieType = ZombieType::ZOMBIE_BUNGEE;
+        zombie.ResetTypeState(ZombieType::ZOMBIE_BUNGEE);
         zombie.mZombiePhase = ZombiePhase::PHASE_BUNGEE_RISING;
         zombie.mAltitude = -10000.123f;
         break;

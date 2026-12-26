@@ -2750,8 +2750,12 @@ void CrazyDave::TalkIndex(int theMessageIndex)
 void CrazyDave::DoneHanding()
 {
 	Reanimation* aCrazyDaveReanim = Effects::ReanimationGet(CrazyDave::reanimID);
-	ReanimatorTrackInstance* aHandTrackInstance = &aCrazyDaveReanim->Tracks()[ReanimTracks::CrazyDave::Dave_handinghand];
-	AttachmentDie(aHandTrackInstance->mAttachments);
+    constexpr auto index = ReanimTracks::CrazyDave::Dave_handinghand;
+    if (auto* state = aCrazyDaveReanim->FindTrack(index))
+    {
+        AttachmentDie(state->mAttachments);
+        aCrazyDaveReanim->ReleaseDefaultTrack(index);
+    }
 }
 
 //0x454520

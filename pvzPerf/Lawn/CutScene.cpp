@@ -1699,7 +1699,7 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 			0, aPlacement, ReanimationType::REANIM_ZOMBIES_WON, Effects::animations->mVisualTimeNs);
 		aReanimation->ApplyRate(12.0f);
 		aReanimation->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-		aReanimation->Tracks()[ReanimTracks::ZombiesWon::fullscreen].mTrackColor = Color::Black;
+		aReanimation->SetTrackColor(ReanimTracks::ZombiesWon::fullscreen, Color::Black);
 		mZombiesWonReanimID = Effects::ReanimationGetID(aReanimation);
 		aReanimation->mReanimationHolder->InsertIndependent(mZombiesWonReanimID);
 		aReanimation->SetFramesForLayer(ReanimActions::ZombiesWon::ZombiesWon);

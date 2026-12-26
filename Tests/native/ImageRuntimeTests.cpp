@@ -1113,7 +1113,7 @@ void ReanimationAppearancePixels()
         glyph.mImageRect={0,0,1,1,3,1}; glyph.mWidth=3;
         const auto original=transforms[face];
         const auto originalVariant=animation.mVariant;
-        const bool originalTruncation=animation.Tracks()[face].mTruncateDisappearingFrames;
+        const bool originalTruncation=animation.ReadTrack(face).mTruncateDisappearingFrames;
         ReanimatorFrameTime time{0,0,0};
         const auto check=[&](bool expected,const char* message) {
             {
@@ -1155,13 +1155,13 @@ void ReanimationAppearancePixels()
         fade[trackCount+face].mFrame=-1;
         definition.mTracks={tracks.data(),trackCount,2,fade.data()};
         time={.5f,0,1};
-        animation.Tracks()[face].mTruncateDisappearingFrames=true;
+        animation.EditTrack(face).mTruncateDisappearingFrames=true;
         check(false,"Disappearing truncated track incorrectly reports visible");
-        animation.Tracks()[face].mTruncateDisappearingFrames=false;
+        animation.EditTrack(face).mTruncateDisappearingFrames=false;
         check(true,"Nontruncated disappearing track lost its visible frame");
         definition.mTracks={tracks.data(),trackCount,1,transforms.data()};
         animation.SelectVariant(originalVariant);
-        animation.Tracks()[face].mTruncateDisappearingFrames=originalTruncation;
+        animation.EditTrack(face).mTruncateDisappearingFrames=originalTruncation;
     }
     // A genuinely hidden track must still hide this same attachment, so the
     // visible child above cannot pass merely because parentHidden was ignored.
@@ -1284,7 +1284,7 @@ void ReanimationFullscreenPixels()
     animation.mReanimationType=lookup.mReanimationType;
     animation.ReanimationInitialize(0,0,&definition, 0);
     animation.mColorOverride=Color(200,120,220,200);
-    auto& instance=animation.Tracks()[fullscreen];
+    auto& instance=animation.EditTrack(fullscreen);
     instance.mTrackColor=Color(90,160,210,180);
     ReanimatorFrameTime time{0,0,0};
     std::unique_ptr<Image> target(render.CreateRenderImage(20,12));
@@ -1662,7 +1662,7 @@ void CheckAnimationRanges()
     }
     catch (const std::out_of_range&) {}
     Require(custom.mPlaybackGeneration == generation && custom.mAnimRate == rate &&
-        custom.mFrameStart == 1 && custom.mFrameCount == 1 && !custom.Tracks()[0].mBlendEndTimeNs,
+        custom.mFrameStart == 1 && custom.mFrameCount == 1 && !custom.ReadTrack(0).mBlendEndTimeNs,
         "Rejected action changed live playback");
     try
     {
@@ -1697,17 +1697,17 @@ void CheckInterruptedBlendDeadlines()
 
         // The second blend replaces only track 1. The hidden track keeps
         // its own deadline, including across a clock change and reload.
-        auto& early = animation.Tracks()[hiddenExpiresFirst ? 0 : 1];
-        auto& late = animation.Tracks()[hiddenExpiresFirst ? 1 : 0];
-        Require(early.mBlendEndTimeNs == start + 5 * tick && late.mBlendEndTimeNs == start + 30 * tick,
+        const unsigned earlyIndex = hiddenExpiresFirst ? 0 : 1;
+        const unsigned lateIndex = hiddenExpiresFirst ? 1 : 0;
+        Require(animation.ReadTrack(earlyIndex).mBlendEndTimeNs == start + 5 * tick && animation.ReadTrack(lateIndex).mBlendEndTimeNs == start + 30 * tick,
             "An interrupted blend replaced a hidden track");
         animation.RebaseTime(2 * start + tick);
         animation.UpdateAt(2 * start + 5 * tick, 4 * tick);
-        Require(!early.mBlendEndTimeNs && late.mBlendEndTimeNs == 2 * start + 30 * tick,
+        Require(!animation.ReadTrack(earlyIndex).mBlendEndTimeNs && animation.ReadTrack(lateIndex).mBlendEndTimeNs == 2 * start + 30 * tick,
             "The first blend deadline did not expire independently");
         animation.RebuildTrackActivityMasks();
         animation.UpdateAt(2 * start + 30 * tick, 25 * tick);
-        Require(!late.mBlendEndTimeNs, "Rebuilding activity lost the remaining blend deadline");
+        Require(!animation.mTrackCount, "Rebuilding activity lost the remaining blend deadline");
 
         animation.Seek(0);
         animation.mFrameBasePose = 1;
@@ -1721,13 +1721,13 @@ void CheckInterruptedBlendDeadlines()
         constexpr auto duration = 1ms + 7ns;
         const auto now = animation.mStartTimeNs + animation.mFrameAgeNs;
         animation.PlayReanim({0, 2}, REANIM_LOOP, duration, 12.0f);
-        const auto& precise = animation.Tracks()[1];
+        const auto& precise = animation.ReadTrack(1);
         Require(precise.mBlendDurationNs == 1'000'007 && precise.mBlendEndTimeNs == now + 1'000'007,
             "Animation blend lost sub-millisecond precision");
         animation.UpdateAt(now + 1'000'006, 1'000'006);
         Require(precise.mBlendEndTimeNs != 0, "Animation blend ended one nanosecond early");
         animation.UpdateAt(now + 1'000'007, 1);
-        Require(!precise.mBlendEndTimeNs, "Animation blend did not end at its deadline");
+        Require(!animation.FindTrack(1), "Expired blend-only state was not released");
     }
 }
 
@@ -1811,9 +1811,9 @@ void ExplicitReanimationOwnerTime()
     first->StartBlend(250ms);
     int blendTrack=-1;
     for(int i=0;i<first->Definition()->mTracks.count;++i)
-        if(first->Tracks()[i].mBlendEndTimeNs!=0){blendTrack=i;break;}
+        if(first->ReadTrack(i).mBlendEndTimeNs!=0){blendTrack=i;break;}
     Require(blendTrack>=0,"Blend fixture has no visible track");
-    auto& blend=first->Tracks()[blendTrack];
+    auto& blend=first->ReadTrack(blendTrack);
     Require(blend.mBlendDurationNs==250'000'000,"Blend duration is not nanoseconds");
     const auto blendStart=(first->mStartTimeNs + first->mFrameAgeNs),blendEnd=blend.mBlendEndTimeNs;
     first->UpdateAt(blendStart+60'123'456, Sexy::gUpdateIntervalNs);
@@ -1824,9 +1824,9 @@ void ExplicitReanimationOwnerTime()
     Require(blend.mBlendEndTimeNs-(first->mStartTimeNs + first->mFrameAgeNs)==remaining,
         "Rebase changed blend progress");
     first->UpdateAt((first->mStartTimeNs + first->mFrameAgeNs)+remaining, Sexy::gUpdateIntervalNs);
-    Require(blend.mBlendEndTimeNs==0,"Expired blend deadline did not become inactive");
+    Require(first->ReadTrack(blendTrack).mBlendEndTimeNs==0,"Expired blend deadline did not become inactive");
     first->RebaseTime(-9'000'000'000);
-    Require(blend.mBlendEndTimeNs==0,"Inactive blend revived after backward rebase");
+    Require(first->ReadTrack(blendTrack).mBlendEndTimeNs==0,"Inactive blend revived after backward rebase");
     // Interrupt a reverse blend between keys. The new blend must begin at
     // the displayed pose, including the previous transition still in flight.
     first->PlayReanim(ReanimActions::Common::anim_idle(first->mReanimationType), REANIM_LOOP, 200ms, -12.0f);
@@ -1843,7 +1843,7 @@ void ExplicitReanimationOwnerTime()
     {
         const auto& pose = poses[i];
         if (pose.mFrame < 0) continue;
-        const auto& track = first->Tracks()[i];
+        const auto& track = first->ReadTrack(i);
         const auto& saved = track.mBlendTransform;
         Require(track.mBlendEndTimeNs == switchTime + 100'000'000 &&
             pose.mTransX == saved.mTransX && pose.mTransY == saved.mTransY &&
@@ -1996,7 +1996,7 @@ void CreditsMovieOwnerClockRuntime()
     credits.mBlinkCountdown.Arm(credits.mBlinkTimeNs, 0);
     credits.UpdateMovie();
     auto* blink=FindReanimAttachment(
-        sunflower->GetTrackInstanceByName(ReanimTrackId::anim_idle)->mAttachments.reanim);
+        sunflower->ReadTrack(sunflower->FindTrackIndex(ReanimTrackId::anim_idle)).mAttachments.reanim);
     Require(blink && blink->mReanimationType==REANIM_SUNFLOWER &&
         blink->mLoopType==REANIM_PLAY_ONCE_FULL_LAST_FRAME,
         "Credits blink fixture failed to attach its real one-shot animation");
@@ -2114,7 +2114,7 @@ void CreditsMovieOwnerClockRuntime()
         movie->Seek(scene.frame,movie->Definition()->mTracks.frameCount-1);
         CreditsPlayback::Update(*movie, clocks.mVisualTimeNs, Sexy::gUpdateIntervalNs);
         auto hideTrack = [&](int index) {
-            auto& track = movie->Tracks()[index];
+            auto& track = movie->EditTrack(index);
             track.mTrackColor.mAlpha = 0;
             AttachmentDie(track.mAttachments);
         };
@@ -2234,7 +2234,7 @@ void CreditsMovieOwnerClockRuntime()
             credits.UpdateMovie(100'000'000);
             if (auto* child = credits.FindSubReanim(movie, REANIM_CREDITS_WEARETHEUNDEAD))
             {
-                const auto& text = child->Tracks()[ReanimTracks::Credits_WeAreTheUndead::ShakyText];
+                const auto& text = child->ReadTrack(ReanimTracks::Credits_WeAreTheUndead::ShakyText);
                 if (text.mShakeOverride == 0)
                     atRest = true;
                 else if (text.mShakeX != 0 || text.mShakeY != 0)
@@ -4142,6 +4142,12 @@ void IndexCapacityRuntime()
 {
     ScopedBoard board;
     UI::board = &board;
+    for (unsigned i = 0; i < PLANT_POOL_CAPACITY; ++i)
+        Require(BoardState::plants.Alloc() != BoardState::plants.InvalidID, "Plant capacity lost");
+    Require(!board.NewPlant(0, 0, SEED_PEASHOOTER) && BoardState::plants.Size() == PLANT_POOL_CAPACITY,
+        "Full plant pool did not reject the spawn cleanly");
+    board.ClearPlantPool();
+
     for (unsigned i = 0; i < ZOMBOSS_CAPACITY; ++i)
     {
         auto* boss = BoardState::zombies.Find(BoardState::zombies.Alloc());
@@ -4236,6 +4242,8 @@ void IndexCapacityRuntime()
         z->mMindControlled = i == 0;
         board.RegisterZombieRowBucket(board.ZombieGetID(z));
     }
+    Require(!board.AddZombieInRow(ZOMBIE_NORMAL, 0, 0) && BoardState::zombies.Size() == ZOMBIE_POOL_CAPACITY,
+        "Full zombie pool changed the live set");
     Require(board.NormalZombieSlotsInRow(0).size() == ZOMBIE_POOL_CAPACITY - 1 && board.HasCharmedTarget(0), "Single row overflow");
     for (int i = ZOMBIE_POOL_CAPACITY - 1; i >= 0; --i)
     {
@@ -5110,7 +5118,7 @@ void CheckEquipmentAppearanceSave()
         "Launching the squash did not transfer its animation to the scene");
     const auto bearerID = board.ZombieGetID(bearer);
     auto flagHand = [&](Zombie* owner) -> AttachReanimID {
-        return Effects::ReanimationGet(owner->BodyReanimID())->Tracks()[ReanimTracks::Zombie::Zombie_flaghand].mAttachments.reanim;
+        return Effects::ReanimationGet(owner->BodyReanimID())->ReadTrack(ReanimTracks::Zombie::Zombie_flaghand).mAttachments.reanim;
     };
     auto* flag = FindReanimAttachment(flagHand(bearer));
     Require(flag && flag->mReanimationType == REANIM_FLAG && !bearer->ZombotanyHead(),
@@ -5135,7 +5143,7 @@ void CheckEquipmentAppearanceSave()
     const auto readerLook = body(reader)->mVariant;
     Require(door->mDoorRegripped && !ladder->mHasArm && (readerLook >> 16) && (ladderLook >> 16),
         "The actors must exercise both equipment ordering and BLANK appearances");
-    auto& track = body(reader)->Tracks()[0];
+    auto& track = body(reader)->EditTrack(0);
     track.mTrackColor = Color(171, 29, 85, 200);
     track.mIgnoreClipRect = true;
     track.mShakeX = 0.75f;
@@ -5213,7 +5221,7 @@ void CheckEquipmentAppearanceSave()
         "A regripped door lost its arm order or appearance on load");
     Require(!ladder->mHasArm && ladder->mShieldType == SHIELDTYPE_NONE && body(ladder)->mVariant == ladderLook,
         "Ladder removal restored an absent arm on load");
-    const auto& restored = body(reader)->Tracks()[0];
+    const auto& restored = body(reader)->ReadTrack(0);
     Require(reader->mShieldType == SHIELDTYPE_NONE && body(reader)->mVariant == readerLook &&
         restored.mBlendEndTimeNs == blend && restored.mIgnoreClipRect && restored.mShakeX == 0.75f &&
         restored.mTrackColor == Color(171, 29, 85, 200), "Paper break lost the pose, tint or track options on load");
@@ -9870,6 +9878,49 @@ void ScheduledBirthRuntime()
     }
 }
 
+void CheckZeroActorIDs()
+{
+    ScopedBoard board;
+    board.InitLevel();
+    board.StartLevel();
+    // Previous fixtures can have advanced either slot. Force the next
+    // allocation of each pool through the actual 4095 -> 0 transition.
+    const auto wrap = [](auto& pool) {
+        constexpr unsigned last = 0x0fff0000u;
+        Require(!pool.Size() && pool.RestoreID(last) == last && pool.Free(last),
+            "Could not prepare generation zero");
+    };
+    wrap(BoardState::plants);
+    wrap(BoardState::zombies);
+    auto* plant = board.NewPlant(2, 1, SEED_SQUASH);
+    auto* leader = board.AddZombieInRow(ZOMBIE_BOBSLED, 1, 0);
+    Require(plant && leader && BoardState::plants.IDOf(plant) == 0 && board.ZombieGetID(leader) == 0,
+        "Slot zero did not receive the wrapped ID");
+    const auto follower = leader->mFollowerZombieID[0];
+    Require(board.ZombieGet(follower) && board.ZombieGet(follower)->mRelatedZombieID == 0,
+        "A follower dropped its zero-ID leader");
+    plant->mSquash.target = board.ZombieGetID(leader);
+    board.mCursorObject->mGlovePlantID = static_cast<PlantID>(0);
+    board.mCursorObject->mCobCannonPlantID = PLANTID_NULL;
+    auto* spike = board.AddProjectile(130, 140, BoardDrawPlacement::BeforeBackdrop(), 1, PROJECTILE_SPIKE);
+    spike->mMotionType = MOTION_HOMING;
+    spike->mTargetZombieID = board.ZombieGetID(leader);
+    const auto slot = BoardState::projectiles.IndexOf(spike);
+    const auto save = (std::filesystem::current_path() / "zero-actor-id.dat64").string();
+    Require(LawnSaveGame(&board, save) && LawnLoadGame(&board, save), "Zero-ID level round trip failed");
+    Require(BoardState::plants.Find(0) && BoardState::plants.Find(0)->mSquash.target == 0 &&
+        BoardState::zombies.Find(0) && BoardState::zombies.Find(0)->mRelatedZombieID == ZOMBIEID_NULL &&
+        board.ZombieGet(follower) && board.ZombieGet(follower)->mRelatedZombieID == 0 &&
+        BoardState::projectiles[slot].mTargetZombieID == 0 &&
+        board.mCursorObject->mGlovePlantID == 0 && board.mCursorObject->mCobCannonPlantID == PLANTID_NULL,
+        "Loading confused the zero actor ID with an empty or stale reference");
+    BoardState::zombies.Find(0)->ApplyBurn(0, 0, 0);
+    auto* replacement = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+    Require(replacement && replacement->mActorSlot == 0 && !BoardState::zombies.Find(0),
+        "A replacement zombie inherited its predecessor's homing target");
+    std::cout << "PASS zero actor IDs: sled, squash, cursor, homing projectile, save/load and slot reuse\n";
+}
+
 void ActorBirthClockRuntime()
 {
     auto& holder=*Effects::animations;
@@ -9894,6 +9945,8 @@ void ActorBirthClockRuntime()
     PlayerInfo profile;ZenGarden garden;
     profile.mId=50;profile.mLevel=31;profile.mFinishedAdventure=2;
     Lawn::playerInfo=&profile;Lawn::zenGarden=&garden;Lawn::gameMode=GAMEMODE_ADVENTURE;
+    Lawn::gameScene=SCENE_PLAYING;
+    CheckZeroActorIDs();
     bool allPassed=true;int checked=0;
     for(const auto scene:{SCENE_PLAYING,SCENE_LEVEL_INTRO})
     for(const unsigned long long born:{0ULL,31'234'567'890ULL})
@@ -10250,7 +10303,7 @@ void LateLifecycleRuntime()
         const auto initialAnimations = clocks.Size();
         const auto initialAttachments = Effects::animations->mAttached.Size() + Effects::particles->AttachedClusterCount();
         const auto initialClusters = Effects::particles->mClusters.mLiveSlots.size();
-        const auto initialTracks = ReanimationHolder::sTracks.Size();
+        const auto initialTracks = ReanimationHolder::TrackInstanceCount();
         // The challenge list can return to the menu without creating a board
         // or clearing the global pools. The old widget may still await deletion.
         UI::ShowGameSelector();
@@ -10261,7 +10314,7 @@ void LateLifecycleRuntime()
             Require(flower && !clocks.IsIndependent(*flower), "Menu flower lost its track owner");
         }
         UI::KillGameSelector();
-        Require(clocks.Size() == initialAnimations && ReanimationHolder::sTracks.Size() == initialTracks &&
+        Require(clocks.Size() == initialAnimations && ReanimationHolder::TrackInstanceCount() == initialTracks &&
             Effects::animations->mAttached.Size() + Effects::particles->AttachedClusterCount() == initialAttachments &&
             Effects::particles->mClusters.mLiveSlots.size() == initialClusters,
             "Retired selector left effects in the shared pools");
@@ -12836,7 +12889,7 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                 Reanimation preview;
                 preview.ReanimationInitializeType(0, 0, REANIM_FLOWER_POT, 0);
                 auto* child = Effects::NewAttachedReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
-                auto& track = preview.Tracks()[0];
+                auto& track = preview.EditTrack(0);
                 Require(child && LinkReanim(track.mAttachments, child, 0, 0), "Preview attachment failed");
                 attachment = track.mAttachments;
                 if (finishPlayback)
@@ -12913,23 +12966,85 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
             };
             for (unsigned i = 0; i < holder.Capacity; ++i)
                 allocate(REANIM_GARGANTUAR);
-            auto& tracks = ReanimationHolder::sTracks;
-            Require(tracks.Size() == tracks.MaxSize() && tracks.Head(pool[1023].mTrackID) == pool[1023].Tracks(),
-                "Full animation roster did not fit in the track pool");
-            Reanimation extra;
-            Require(!extra.AllocateTracks(1) && !extra.Tracks(),
-                "Full track pool allowed an overflow allocation");
-            auto* released = pool[0].Tracks();
-            released[35].mShakeOverride = 3.0f;
-            pool.Release(pool.IDOf(&pool[0]));
+            const auto initial = ReanimationHolder::TrackInstanceCount();
+            for (unsigned i = 0; i < holder.Capacity; ++i)
+                Require(pool[i].StoredTracks().empty(), "Default giant allocated track state");
+            auto& actor = pool[0];
+            actor.SetTruncateDisappearingFramesAll(false);
+            Require(!actor.ReadTrack(35).mTruncateDisappearingFrames && !actor.mTrackCount,
+                "Changing a common flag created per-track overrides");
+            auto* stable = &actor.EditTrack(35);
+            stable->mShakeX = 0.75f;
+            actor.SetTrackColor(3, Color::Black);
+            actor.SetTrackClipOverride(7, true);
+            Require(actor.mTrackCount == 3 && actor.StoredTracks()[0].index == 3 &&
+                actor.StoredTracks()[1].index == 7 && actor.FindTrack(35) == stable,
+                "Track insertion moved a live instance or changed traversal order");
+            actor.SetTrackColor(3, Color::White);
+            actor.SetTrackClipOverride(7, false);
+            actor.ReleaseDefaultTrack(35);
+            Require(actor.mTrackCount == 1 && actor.FindTrack(35) == stable &&
+                actor.ReadTrack(35).mShakeX == 0.75f, "Collapsing the index lost a frozen shake");
+            pool.Release(pool.IDOf(&actor));
             auto* giant = allocate(REANIM_GARGANTUAR);
-            Require(giant->Tracks() == released && giant->Tracks()[35].mShakeOverride == 0,
-                "Reused buddy run retained state");
+            Require(!giant->mTrackCount && giant->ReadTrack(35).mShakeX == 0 &&
+                ReanimationHolder::TrackInstanceCount() == initial, "Reused animation retained track state");
             pool.ReleaseAll();
             auto* credits = allocate(REANIM_CREDITS_ANYHOUR);
-            Require(tracks.Run(credits->mTrackID).size() == 90 &&
-                tracks.Size() == 128 && credits->Tracks()[89].mTruncateDisappearingFrames,
-                "Credits animation did not obtain an initialized 90-track run");
+            Require(credits->Definition()->mTracks.count == 90 && !credits->mTrackCount &&
+                credits->ReadTrack(89).mTruncateDisappearingFrames,
+                "Default credits tracks should use the shared state");
+            for (unsigned i = 90; i > 0; --i)
+                credits->SetTrackClipOverride(i - 1, true);
+            Require(credits->mTrackCount == 90 && credits->ReadTrack(89).mIgnoreClipRect,
+                "Sparse track index did not cross the first mask word");
+            pool.ReleaseAll();
+            Require(ReanimationHolder::TrackInstanceCount() == initial, "Releasing credits leaked tracks");
+
+            auto* doom = allocate(REANIM_DOOMSHROOM);
+            constexpr auto head = ReanimTrackId::DoomShroom_head1;
+            const auto index = doom->FindTrackIndex(head);
+            doom->SetShakeOverride(head, 1.0f);
+            doom->UpdateAt(10'000'000, 10'000'000);
+            const auto sample = doom->ReadTrack(index);
+            doom->SetShakeOverride(head, 0.0f);
+            doom->UpdateAt(20'000'000, 10'000'000);
+            const auto& stopped = doom->ReadTrack(index);
+            Require(stopped.mShakeOverride == 0 && stopped.mShakeX == sample.mShakeX &&
+                stopped.mShakeY == sample.mShakeY && !doom->mActiveMask[index / 64],
+                "Stopping a shake changed the cached offset or kept it ticking");
+            pool.ReleaseAll();
+
+            // Fill all 16-bit slots, including 0xffff. Failure must leave the
+            // inline entry usable and the next successful promotion intact.
+            auto* single = allocate(REANIM_CREDITS_ANYHOUR);
+            single->SetTrackClipOverride(1, true);
+            auto* held = single->FindTrack(1);
+            Reanimation* last = nullptr;
+            while (ReanimationHolder::TrackInstanceCount() < 65536)
+            {
+                last = allocate(REANIM_CREDITS_ANYHOUR);
+                const auto count = std::min(90u, 65536u - ReanimationHolder::TrackInstanceCount());
+                for (unsigned i = 0; i < count; ++i)
+                    last->SetTrackClipOverride(i, true);
+            }
+            try
+            {
+                single->SetTrackClipOverride(0, true);
+                Require(false, "Full track state pool accepted another entry");
+            }
+            catch (const std::bad_alloc&)
+            {
+                Require(single->mTrackCount == 1 && single->FindTrack(1) == held,
+                    "Failed promotion lost the original state");
+            }
+            last->SetTrackClipOverride(0, false);
+            single->SetTrackClipOverride(0, true);
+            Require(single->FindTrack(1) == held && ReanimationHolder::TrackInstanceCount() == 65536,
+                "A freed high track slot could not be reused");
+            pool.ReleaseAll();
+            Require(ReanimationHolder::TrackInstanceCount() == initial, "Full track pool leaked states");
+            std::cout << "PASS sparse tracks: shared defaults, frozen shake, 65536 slots, rollback and reuse\n";
         }
         {
             auto& holder = *Effects::animations;

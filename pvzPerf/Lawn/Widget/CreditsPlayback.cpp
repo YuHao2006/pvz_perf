@@ -44,7 +44,7 @@ static void SyncWalk(Reanimation& movie, int track, Reanimation& child, const Cu
         child.ApplyRate(0);
         return;
     }
-    if (auto* effect = FirstReanim(movie.Tracks()[track].mAttachments.reanim))
+    if (auto* effect = FirstReanim(movie.ReadTrack(track).mAttachments.reanim))
     {
         ReanimatorFrameTime frame;
         child.GetFrameTime(&frame);
@@ -59,13 +59,13 @@ static void SyncWalk(Reanimation& movie, int track, Reanimation& child, const Cu
 static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
     std::span<const Cue> cues)
 {
-    auto& instance = movie.Tracks()[track];
+    auto* instance = movie.FindTrack(track);
     ReanimatorTransform pose;
     movie.GetTransformAtTime(track, &pose, &frame);
     // A disappearing interpolated key can cut the child before the next whole frame.
     if (pose.mFrame == -1)
     {
-        AttachmentDie(instance.mAttachments);
+        if (instance) AttachmentDie(instance->mAttachments);
         return;
     }
     for (const auto& cue : cues)
@@ -74,14 +74,14 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
             continue;
         if (cue.type == REANIM_NONE)
         {
-            AttachmentDie(instance.mAttachments);
+            if (instance) AttachmentDie(instance->mAttachments);
             return;
         }
         const auto now = movie.mStartTimeNs + movie.mFrameAgeNs;
-        auto* child = FindReanimAttachment(instance.mAttachments.reanim);
+        auto* child = instance ? FindReanimAttachment(instance->mAttachments.reanim) : nullptr;
         if (!child || child->mReanimationType != cue.type)
         {
-            AttachmentDie(instance.mAttachments);
+            if (instance) AttachmentDie(instance->mAttachments);
             const auto childID = movie.mReanimationHolder->TryAllocAttached(0, 0,
                 BoardDrawPlacement::BeforeBackdrop(), cue.type, now);
             child = movie.mReanimationHolder->Find(childID);
@@ -90,6 +90,7 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
             child->ApplyRate(cue.rate);
             if (!movie.AttachReanimToTrackIndex(track, child, 0, 0))
                 return;
+            instance = movie.FindTrack(track);
             movie.mFrameBasePose = NO_BASE_POSE;
         }
         child->PrepareTimeAt(now);
@@ -107,9 +108,9 @@ static void PlayTrack(Reanimation& movie, int track, ReanimatorFrameTime& frame,
                 child->ApplyRate(cue.rate);
             child->ChangeLoopType(cue.loop);
         }
-        Color color = ColorsMultiply(movie.mColorOverride, instance.mTrackColor);
+        Color color = ColorsMultiply(movie.mColorOverride, instance->mTrackColor);
         color.mAlpha = ClampInt(FloatRoundToInt(pose.mAlpha * color.mAlpha), 0, 255);
-        AttachmentPropogateColor(instance.mAttachments, color, movie.mEnableExtraAdditiveDraw,
+        AttachmentPropogateColor(instance->mAttachments, color, movie.mEnableExtraAdditiveDraw,
             movie.mExtraAdditiveColor, movie.mEnableExtraOverlayDraw, movie.mExtraOverlayColor);
         return;
     }
@@ -124,10 +125,10 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
     std::copy_n(movie.mActiveMask, active.size(), active.begin());
     ReanimatorFrameTime frame;
     bool sampled = false;
-    auto* instances = movie.Tracks();
     auto visit = [&](int track, std::span<const Cue> cues)
     {
-        const bool busy = movie.UpdateTrackEffects(instances[track]);
+        auto* state = movie.FindTrack(track);
+        const bool busy = state && movie.UpdateTrackEffects(*state);
         if (!cues.empty())
         {
             if (!sampled)
@@ -136,10 +137,11 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
                 sampled = true;
             }
             PlayTrack(movie, track, frame, cues);
+            state = movie.FindTrack(track);
         }
-        auto& id = instances[track].mAttachments;
-        if (id)
+        if (state && state->mAttachments)
         {
+            auto& id = state->mAttachments;
             SexyTransform2D overlay;
             movie.GetAttachmentOverlayMatrix(track, overlay);
             UpdateAttachmentEffects(id, nowNs, deltaNs, [](Reanimation& child, auto now, auto delta) {
@@ -147,8 +149,11 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
             });
             AttachmentSetMatrix(id, overlay);
         }
-        else if (!busy)
+        if (!busy && (!state || !state->mAttachments))
+        {
             movie.mActiveMask[track / 64] &= ~(1ull << (track % 64));
+            if (state) movie.ReleaseDefaultTrack(track);
+        }
     };
 
     // Interleave ordinary active tracks and explicit cues in source order.

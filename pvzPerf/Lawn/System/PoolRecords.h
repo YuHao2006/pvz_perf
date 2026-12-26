@@ -41,6 +41,9 @@ inline unsigned SavedAttachmentHead(const AttachmentHeads& heads)
     return UINT32_MAX;
 }
 
+// Level files and the lineup editors use 16:16 actor IDs with zero as null.
+unsigned SavedActorID(unsigned id) noexcept;
+
 template<bool Reading>
 class PoolFields
 {
@@ -67,6 +70,23 @@ class PoolFields
         {
             const auto head = SavedAttachmentHead(value);
             std::memcpy(cursor, &head, sizeof(head));
+        }
+        else if constexpr (std::is_same_v<std::remove_all_extents_t<Value>, PlantID> ||
+                           std::is_same_v<std::remove_all_extents_t<Value>, ZombieID>)
+        {
+            if constexpr (std::is_array_v<Value>)
+            {
+                for (auto id : value)
+                    Field(id);
+                return;
+            }
+            else
+            {
+                // Standalone record checks keep native IDs. Full saves map all
+                // object references before the record leaves the running board.
+                const unsigned id = savedSlot ? SavedActorID(value) : static_cast<unsigned>(value);
+                std::memcpy(cursor, &id, sizeof(id));
+            }
         }
         else if constexpr (std::is_same_v<std::remove_all_extents_t<Value>, ReanimationID>)
         {

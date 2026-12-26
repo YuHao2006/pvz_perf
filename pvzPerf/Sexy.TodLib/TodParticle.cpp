@@ -369,11 +369,9 @@ bool TodParticleCluster::TodParticleInitializeFromDef(float theX, float theY, Bo
         const auto& def = theDefinition->mEmitterDefs[i];
         if (FloatTrackIsSet(def.mCrossFadeDuration))
             continue;
-        if (mEmitterCount == MAX_EMITTERS_PER_CLUSTER)
+        if (mEmitterCount == MAX_EMITTERS_PER_CLUSTER || pool.Size() == pool.SlotCount)
             return false;
         const auto slot = pool.Alloc();
-        if (slot == ParticleEmitterPool::InvalidID)
-            return false;
         pool[slot].mDefinitionIndex = static_cast<std::uint16_t>(i);
         pool[slot].mNextEmitter = mFirstEmitter;
         mFirstEmitter = slot;
@@ -544,11 +542,9 @@ TodParticle* TodParticleEmitter::SpawnOne(int index, int total, std::int64_t now
 	auto& holder = *mParticleCluster->mParticleHolder;
 	auto& data = *holder.mData;
 	auto& pool = holder.mParticles;
-    if (mParticleCount == MAX_PARTICLES_PER_EMITTER)
+    if (mParticleCount == MAX_PARTICLES_PER_EMITTER || pool.Size() == pool.SlotCount)
         return nullptr;
     const auto slot = pool.Alloc();
-    if (slot == ParticlePool::InvalidID)
-        return nullptr;
 	try
 	{
 		InitializeParticle(slot, index, total, nowNs, definition, systemTime);
@@ -1965,8 +1961,8 @@ unsigned TodParticleCluster::PrependEmitter()
     }
     if (used == UINT64_MAX) return ParticleEmitterPool::InvalidID;
     auto& pool = mParticleHolder->mEmitters;
+    if (pool.Size() == pool.SlotCount) return ParticleEmitterPool::InvalidID;
     const auto slot = pool.Alloc();
-    if (slot == ParticleEmitterPool::InvalidID) return slot;
     auto& emitter = pool[slot];
     emitter.mLocalSlot = static_cast<std::uint8_t>(std::countr_one(used));
     emitter.mNextEmitter = mFirstEmitter;
@@ -2103,9 +2099,9 @@ ParticleClusterID TodParticleHolder::AllocParticleClusterFromDef(float theX, flo
 {
 	if (!theDefinition || theVariant>=theDefinition->mVariantCount)
 		throw std::out_of_range("particle appearance variant out of range");
-    const auto first = mClusters.Alloc();
-    if (first == ParticleClusterPool::InvalidID)
+    if (mClusters.Size() == mClusters.SlotCount)
         return PARTICLECLUSTERID_NULL;
+    const auto first = mClusters.Alloc();
     mClusters.mLiveSlots.set(first, true);
     auto* cluster = &mClusters[first];
 	cluster->mSlot = static_cast<std::uint16_t>(first);

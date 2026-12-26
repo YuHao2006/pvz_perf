@@ -1,148 +1,30 @@
 #pragma once
-#include "DataArrayStorage.h"
+#include "ObjectPool.h"
+#include "SlotKeys.h"
 
-template<unsigned Capacity>
-struct DataArrayFreeStack
+// The slot map is shared with ObjectPool. An ID can only free its own
+// generation, even when the owner destroys other objects recursively.
+template<unsigned Capacity, template<unsigned> class... Columns>
+class DataArray : public PoolDetail::Rows<Capacity, Columns...>
 {
-	using Index = std::uint16_t;
-	unsigned count = 0;
-    unsigned pending = Capacity;
-	std::array<Index, Capacity> slots;
+    using Base = PoolDetail::Rows<Capacity, Columns...>;
+    using T = typename Base::value_type;
+    std::array<std::uint16_t, Capacity> mGeneration{};
+    std::uint32_t PackSlot(unsigned slot) const;
 
-	static void Destroy(auto& pool, unsigned slot)
-	{
-		std::destroy_at(pool.mBlock + slot);
-		pool.ReleaseColumns(slot);
-		pool.mKeys.Set(slot, 0);
-		--pool.mSize;
-	}
-};
-
-template<class T, unsigned Capacity = 1024, class... Columns>
-	requires (Capacity > 0 && Capacity <= DATA_ARRAY_MAX_SIZE)
-class DataArray final : public DataArrayStorage<T, Capacity, DataArrayFreeStack<Capacity>, Columns...>
-{
-	using Index = typename DataArrayFreeStack<Capacity>::Index;
 public:
-	DataArray() = default;
-
-	// Ordinary pools use key zero for empty slots, including gaps.
-	bool IsAllocated(unsigned slot) const noexcept
-	{
-		return slot < this->mMaxUsedCount && this->mKeys.Get(slot) != 0;
-	}
-
-	unsigned int LegacyFreeHead() const noexcept
-	{
-		return this->mFree.count ? this->mFree.slots[this->mFree.count - 1] : this->mMaxUsedCount;
-	}
-
-	auto FreeSlots() const noexcept
-	{
-		return std::span(this->mFree.slots.data(), this->mFree.count);
-	}
-
-	void CopyFreeSlots(void* out) const
-	{
-		std::memcpy(out, this->mFree.slots.data(), this->mFree.count * sizeof(Index));
-	}
-
-	template<class... Args>
-		requires std::constructible_from<T, Args...>
-	unsigned DataArrayAlloc(Args&&... args)
-	{
-		if (!this->mBlock || (this->mMaxUsedCount == Capacity && this->mFree.count == 0))
-		{
-			TodTrace("DataArrayAlloc full: capacity=%u (size=%u)\n", Capacity, this->mSize);
-			return this->InvalidID;
-		}
-		const bool aFromUnusedTail = this->mFree.count == 0;
-		const unsigned int aNext = aFromUnusedTail ? this->mMaxUsedCount++ : this->mFree.slots[--this->mFree.count];
-
-		try
-		{
-			this->ConstructItem(aNext, std::forward<Args>(args)...);
-		}
-		catch (...)
-		{
-			// Keep the successful path's reserve-before-constructor ordering.
-			// If the constructor allocated another item in this same pool,
-			// retain that item and its key; return only our failed reservation.
-			if (aFromUnusedTail && this->mMaxUsedCount == aNext + 1U &&
-				this->mFree.count == 0)
-			{
-				this->mMaxUsedCount = aNext;
-			}
-			else
-			{
-				this->mFree.slots[this->mFree.count++] = static_cast<Index>(aNext);
-			}
-			throw;
-		}
-		this->mKeys.Set(aNext, this->mKeys.TakeKey());
-		this->mSize++;
-		return this->PackedID(aNext);
-	}
-
-	void RestoreFreeSlots(const void* bytes, unsigned count)
-	{
-		TOD_ASSERT(count <= this->mMaxUsedCount);
-		this->mFree.count = count;
-		if (count)
-			std::memcpy(this->mFree.slots.data(), bytes, count * sizeof(Index));
-	}
-
-	// The save reader validates the complete legacy chain before staging slots.
-	template<class ReadNext>
-	void DataArrayRestoreFreeStack(unsigned int theHead, ReadNext readNext)
-	{
-		this->mFree.count = this->mMaxUsedCount - this->mSize;
-		for (unsigned int i = this->mFree.count; i > 0; --i)
-		{
-			this->mFree.slots[i - 1] = static_cast<Index>(theHead);
-			theHead = readNext(theHead);
-		}
-	}
-
-	// Rebuild one slot while reading dat/dat64. Constructors establish a real
-	// T lifetime; layout readers then overwrite the serialized fields exactly
-	// as before. Inactive slots have no live object.
-	T* DataArrayPrepareItemForLoad(unsigned int theIndex, unsigned int theID)
-	{
-		TOD_ASSERT(theIndex < Capacity);
-		if (this->mKeys.Get(theIndex) != 0)
-		{
-			this->mFree.Destroy(*this, theIndex);
-		}
-		// A valid ID must never advertise an object whose constructor failed.
-		this->mKeys.Set(theIndex, 0);
-		if (!(theID & DATA_ARRAY_KEY_MASK))
-			return nullptr;
-		T* aValue = this->ConstructItem(theIndex);
-		++this->mSize;
-		this->mKeys.Set(theIndex, static_cast<std::uint16_t>(theID >> DATA_ARRAY_KEY_SHIFT));
-		return aValue;
-	}
-
-	// Reconstruct metadata from constructed slots for a staged write or an
-	// interrupted load. Successful reads retain the serialized stack order.
-	void DataArrayRebuildFreeStack() noexcept
-	{
-		this->mFree.count = 0;
-		this->mSize = 0U;
-		for (unsigned int i = this->mMaxUsedCount; i-- > 0U;)
-		{
-			if (this->mKeys.Get(i) != 0)
-				++this->mSize;
-			else
-			{
-				this->mFree.slots[this->mFree.count++] = static_cast<Index>(i);
-			}
-		}
-	}
-
-	void DataArrayRepairAfterFailedLoad() noexcept
-	{
-		DataArrayRebuildFreeStack();
-	}
+    static constexpr std::uint32_t InvalidID = UINT32_MAX;
+    static constexpr bool TracksGenerations = true;
+    DataArray() = default;
+    static unsigned SlotOf(std::uint32_t id);
+    std::uint32_t PackedID(unsigned slot) const;
+    std::uint32_t IDOf(const T* item) const requires (!std::is_void_v<T>);
+    template<template<unsigned> class Target = PoolDetail::DefaultTarget, class... Args>
+    [[nodiscard]] std::uint32_t Alloc(Args&&... args); // Throws std::bad_alloc at capacity.
+    [[nodiscard]] std::uint32_t RestoreAt(unsigned slot);
+    [[nodiscard]] std::uint32_t RestoreID(std::uint32_t id);
+    bool IsValid(std::uint32_t id) const;
+    T* Find(std::uint32_t id) requires (!std::is_void_v<T>);
+    const T* Find(std::uint32_t id) const requires (!std::is_void_v<T>);
+    bool Free(std::uint32_t id);
 };

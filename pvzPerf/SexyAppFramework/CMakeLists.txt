@@ -85,6 +85,7 @@ set(Lawn__System__System_Source
     "../Lawn/System/PendingSaveRecovery.cpp"
     "../Lawn/System/ReanimationLawn.cpp"
     "../Lawn/System/SaveGame.cpp"
+    "../Lawn/System/PoolRecords.cpp"
     "../Lawn/System/SaveClockProjection.cpp"
     "../Lawn/System/TypingCheck.cpp"
 )
@@ -135,7 +136,11 @@ set(Lawn__Widget__Widget_Source
 source_group("Lawn\\Widget\\Widget Source" FILES ${Lawn__Widget__Widget_Source})
 
 set(TodLib__Common__TodCommon_Include
-    "../Sexy.TodLib/OptimizedDataArray.h"
+    "../Sexy.TodLib/DataArray.h"
+    "../Sexy.TodLib/ObjectPool.h"
+    "../Sexy.TodLib/ObjectPool.inl"
+    "../Sexy.TodLib/PagedPool.h"
+    "../Sexy.TodLib/PagedPool.inl"
     "../Sexy.TodLib/SlotKeys.h"
     "../Sexy.TodLib/Definition.h"
     "../Sexy.TodLib/TodCommon.h"

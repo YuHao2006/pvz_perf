@@ -185,7 +185,7 @@ inline void CheckBattleCards() {
                         "Restoring a board control ID changed the flame's update owner");
                 require(animationOwners() == beforeLoad, "Load changed animation ownership");
                 auto& restoredSun = animations[sunId];
-                require(!FindReanimAttachment(restoredSun.Tracks()[0].mAttachments.reanim),
+                require(!FindReanimAttachment(restoredSun.ReadTrack(0).mAttachments.reanim),
                         "Load rebound a stale attachment to the replacement");
                 const auto restoredCharred = animations.IDOf(charred);
                 animations.Release(animations.IDOf(&restoredSun));

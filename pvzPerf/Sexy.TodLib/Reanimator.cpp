@@ -1589,17 +1589,28 @@ void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, c
     if (!context.definition)
         return;
     const auto entries = StoredTracks();
+    // Each entry pairs a track index with its live state slot. Attachments draw
+    // with their own cursor and never advance the parent's position.
+    auto cursor = entries.begin();
+    int previousEnd = 0;
     const auto draw = [&](int begin, int end) {
-        unsigned pos = TrackPosition(entries, begin);
+        if (begin >= end)
+            return;
+        if (begin < previousEnd)
+            cursor = entries.begin();
+        previousEnd = end;
+        while (cursor != entries.end() && cursor->index < begin)
+            ++cursor;
         for (int track = begin; track < end; ++track)
         {
-            if (pos == entries.size() || entries[pos].index != track)
+            if (cursor == entries.end() || cursor->index != track)
             {
                 if (context.before[track].mFrame >= 0)
                     DrawSampledTrack(g, track, context, context.defaults);
                 continue;
             }
-            const auto& state = trackStates[entries[pos++].slot];
+            const auto& state = trackStates[cursor->slot];
+            ++cursor;
             const bool drawn = context.before[track].mFrame >= 0 && DrawSampledTrack(g, track, context, state);
             const auto& attachment = state.mAttachments;
             if (attachment.reanim != AttachReanimID::None)

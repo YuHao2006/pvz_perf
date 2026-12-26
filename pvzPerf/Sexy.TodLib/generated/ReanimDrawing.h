@@ -66,7 +66,6 @@ enum class ReanimLook : std::uint8_t {
 namespace ReanimRanges {
 namespace Zombie {
 inline constexpr ReanimRange BehindDoor[] = {{0,20},{21,22},{23,30},};
-inline constexpr ReanimRange AfterBite[] = {{0,20},{21,30},};
 inline constexpr ReanimRange Door[] = {{20,21},};
 inline constexpr ReanimRange Hand[] = {{22,23},};
 }

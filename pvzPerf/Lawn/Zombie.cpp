@@ -5974,14 +5974,9 @@ void Zombie::DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPo
         switch (mShieldType)
         {
         case SHIELDTYPE_DOOR:
-            if (mDoorRegripped)
-                aBodyReanim->DrawRanges(g, ReanimRanges::Zombie::AfterBite, frame);
-            else
-            {
-                aBodyReanim->DrawRanges(g, ReanimRanges::Zombie::BehindDoor, frame);
-                hands = ReanimRanges::Zombie::Hand;
-            }
+            aBodyReanim->DrawRanges(g, ReanimRanges::Zombie::BehindDoor, frame);
             shield = ReanimRanges::Zombie::Door;
+            hands = ReanimRanges::Zombie::Hand;
             break;
         case SHIELDTYPE_NEWSPAPER:
             aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_paper::Reader, frame);
@@ -6031,8 +6026,7 @@ void Zombie::DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPo
         aBodyReanim->mColorOverride = aColorOverride;
         aBodyReanim->mExtraAdditiveColor = aExtraAdditiveColor;
         aBodyReanim->mEnableExtraAdditiveDraw = aEnableExtraAdditiveDraw;
-        if (!hands.empty())
-            aBodyReanim->DrawRanges(g, hands, frame);
+        aBodyReanim->DrawRanges(g, hands, frame);
     }
 
     g->ClearClipRect();
@@ -7055,11 +7049,7 @@ void Zombie::StopEating(std::int64_t ownerNowNs)
         UpdateAnimSpeed(ownerNowNs);
 
     if (mShieldType == ShieldType::SHIELDTYPE_DOOR)
-    {
-        // The original returns the arm to its physical position after a bite.
-        mDoorRegripped = true;
         ShowDoorArms(true);
-    }
 }
 
 //0x52F4C0

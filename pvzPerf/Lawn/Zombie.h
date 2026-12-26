@@ -221,7 +221,6 @@ public:
         ZomBossState* mBoss;
         ReanimationID mLaunchedSquashID; // Only while the squash is detached from its body.
         bool mFlatTires;
-        bool mDoorRegripped; // After the first bite the regripped arm moves behind the screen door.
     };
 
     // For flat tires, rate and startTimeNs hold initial speed and its timestamp.
@@ -282,8 +281,6 @@ public:
         }
         else if (type == ZOMBIE_BUNGEE)
             mBungee = {-1, PlantID::PLANTID_NULL, false, BungeeDrawPhase::Grave};
-        else if (type == ZOMBIE_DOOR)
-            mDoorRegripped = false;
         else if (type == ZOMBIE_SQUASH_HEAD)
             mLaunchedSquashID = REANIMATIONID_NULL;
         else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT)

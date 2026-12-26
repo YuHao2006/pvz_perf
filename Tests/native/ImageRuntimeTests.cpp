@@ -5128,21 +5128,47 @@ void CheckEquipmentAppearanceSave()
     bearer->DropArm(now, 0);
     const auto torn = flag->mVariant;
     Require(intact != torn, "Lost arm did not change the attached flag");
-    Require(!door->mDoorRegripped, "A new door should cover only the rear arm");
+    auto body = [&](Zombie* zombie) { return Effects::ReanimationGet(zombie->BodyReanimID()); };
+    auto drawDoor = [&] {
+        // Compare the same walking pose regardless of the random walk and bite transition.
+        auto* animation = body(door);
+        animation->SetFramesForLayer(ReanimActions::ZombieBody::anim_walk(REANIM_ZOMBIE));
+        animation->SeekRatio(0.75f);
+        animation->StartBlend(0ms);
+        auto& renderer = *App::ddInterface->mRenderInterface;
+        std::unique_ptr<Image> target(renderer.CreateRenderImage(256, 256));
+        {
+            GpuImageDrawScope output(renderer, target.get());
+            Graphics g(target.get());
+            g.mColor = Color::Black;
+            g.FillRect(0, 0, 256, 256);
+            g.mColor = Color::White;
+            g.mTransX = 90 - animation->mOverlayMatrix.m02;
+            g.mTransY = 80 - animation->mOverlayMatrix.m12;
+            door->DrawReanim(now, &g, ZombieDrawPosition{0, 0, 0, CLIP_HEIGHT_OFF});
+        }
+        renderer.Flush();
+        return renderer.ReadImagePixels(*target).pixels;
+    };
+    const auto initialGrip = drawDoor();
+    Require(!initialGrip.empty() && std::any_of(initialGrip.begin(), initialGrip.end(),
+        [&](auto pixel) { return pixel != initialGrip.front(); }), "Empty screen door reference");
+    const auto doorLook = body(door)->mVariant;
     door->StartEating(now);
+    Require(body(door)->mVariant != doorLook, "Biting must release the door grip");
     door->StopEating(now);
+    Require(body(door)->mVariant == doorLook && drawDoor() == initialGrip,
+        "Stopping a bite must restore the hand in front of the screen door");
     ladder->DropArm(now, 0);
     ladder->DetachShield(now);
     reader->TakeShieldDamage(now, now, now, reader->mShieldHealth, 0);
     const auto doorID = board.ZombieGetID(door);
     const auto ladderID = board.ZombieGetID(ladder);
     const auto readerID = board.ZombieGetID(reader);
-    auto body = [&](Zombie* zombie) { return Effects::ReanimationGet(zombie->BodyReanimID()); };
-    const auto doorLook = body(door)->mVariant;
     const auto ladderLook = body(ladder)->mVariant;
     const auto readerLook = body(reader)->mVariant;
-    Require(door->mDoorRegripped && !ladder->mHasArm && (readerLook >> 16) && (ladderLook >> 16),
-        "The actors must exercise both equipment ordering and BLANK appearances");
+    Require(!ladder->mHasArm && (readerLook >> 16) && (ladderLook >> 16),
+        "The actors must exercise equipment BLANK appearances");
     auto& track = body(reader)->EditTrack(0);
     track.mTrackColor = Color(171, 29, 85, 200);
     track.mIgnoreClipRect = true;
@@ -5217,15 +5243,15 @@ void CheckEquipmentAppearanceSave()
     Require(animations.Find(replacement) && !animations.Find(survivor),
         "Former parent destroyed a replacement animation");
     animations.Release(replacement);
-    Require(door->mDoorRegripped && door->mShieldType == SHIELDTYPE_DOOR && body(door)->mVariant == doorLook,
-        "A regripped door lost its arm order or appearance on load");
+    Require(door->mShieldType == SHIELDTYPE_DOOR && body(door)->mVariant == doorLook && drawDoor() == initialGrip,
+        "Loading must retain the hand in front of the screen door");
     Require(!ladder->mHasArm && ladder->mShieldType == SHIELDTYPE_NONE && body(ladder)->mVariant == ladderLook,
         "Ladder removal restored an absent arm on load");
     const auto& restored = body(reader)->ReadTrack(0);
     Require(reader->mShieldType == SHIELDTYPE_NONE && body(reader)->mVariant == readerLook &&
         restored.mBlendEndTimeNs == blend && restored.mIgnoreClipRect && restored.mShakeX == 0.75f &&
         restored.mTrackColor == Color(171, 29, 85, 200), "Paper break lost the pose, tint or track options on load");
-    std::cout << "PASS equipment appearance save: regrip, broken ladder and paper, missing arm, tint and shake\n";
+    std::cout << "PASS equipment appearance save: screen door grip pixels, broken ladder and paper, missing arm, tint and shake\n";
 }
 
 void CheckImmediateActorRelease()

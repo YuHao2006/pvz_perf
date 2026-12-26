@@ -479,7 +479,6 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             if (type == ZOMBIE_BUNGEE)
                 payload(value.mBungee.mTargetCol, value.mBungee.mTargetPlantID,
                     value.mBungee.mHitUmbrella, value.mBungee.mBungeeDrawPhase);
-            else if (type == ZOMBIE_DOOR) payload(value.mDoorRegripped);
             else if (type == ZOMBIE_SQUASH_HEAD) payload(value.mLaunchedSquashID);
             else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT) payload(value.mFlatTires);
             else if (type == ZOMBIE_DANCER || type == ZOMBIE_BOBSLED) payload(value.mFollowerZombieID);
@@ -509,7 +508,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             {
                 if (type == ZOMBIE_SQUASH_HEAD && value.mHasHead && value.mLaunchedSquashID != REANIMATIONID_NULL)
                     throw std::runtime_error("Attached squash has a detached animation slot");
-                // Equipment intervals and the door's union member belong to a specific zombie.
+                // Each shield draws ranges from its own zombie definition.
                 if (value.mShieldType != SHIELDTYPE_NONE &&
                     !(type == ZOMBIE_DOOR && value.mShieldType == SHIELDTYPE_DOOR) &&
                     !(type == ZOMBIE_NEWSPAPER && value.mShieldType == SHIELDTYPE_NEWSPAPER) &&

@@ -63,4 +63,4 @@
 
 绘制计时覆盖 Zombie::Draw 的 CPU 命令录制，帧等待和 GPU 提交在计时区间外。破盾计时用 160 点伤害打掉剩余 150 点耐久，包含触发的粒子、音效及动作切换。单独摘盾只计 DetachShield。每只 UpdateAt 连续更新 32 次，四类对象的单次耗时下降 8.37% 至 8.63%。
 
-Windows x64 中 Reanimation 从 240 B 减到 232 B，1024 槽池节省 8192 B。ReanimatorTrackInstance 受对齐影响仍为 88 B。铁门用现有联合体的一字节保存首次停止啃食后的手臂次序，Zombie 仍为 416 B，专用存档区仍为 16 B。
+Windows x64 中 Reanimation 从 240 B 减到 232 B，1024 槽池节省 8192 B。ReanimatorTrackInstance 受对齐影响仍为 88 B。铁门僵尸的手臂始终按持门外观分层，已移除啃食历史标记。僵尸专用存档区仍为 16 B。

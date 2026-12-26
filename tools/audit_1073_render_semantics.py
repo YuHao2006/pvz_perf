@@ -166,7 +166,7 @@ def audit_draw_ranges(audit: Audit) -> None:
                           "ReanimRange all{0, static_cast<std::uint8_t>(definition->mTracks.count)}",
                           "DrawRanges(g, {&all, 1}, frame)"),
                   "Generic drawing must submit the full live track interval")
-    audit.require(ordered(reanim, "void Reanimation::DrawRanges", "DrawSampledTrack(g, track, context)",
+    audit.require(ordered(reanim, "void Reanimation::DrawRanges", "DrawSampledTrack(g, track, context, state)",
                           "DrawAttachedReanims(attachment.reanim, g, !drawn",
                           "DrawAttachedParticles(attachment.particle, g, !drawn"),
                   "Attachments must follow the sampled track and respect its visibility")
@@ -219,8 +219,13 @@ def audit_draw_ranges(audit: Audit) -> None:
     dancer = function_body(sources["zombie"], "Zombie::DrawDancerReanim")
     audit.require("aBodyReanim->Draw(g)" in dancer, "Dancer must draw the body once")
     shield = function_body(sources["zombie"], "Zombie::DrawReanim")
-    for body in ("Zombie::BehindDoor", "Zombie::AfterBite", "Zombie_paper::Reader", "Zombie_ladder::Carrier"):
-        audit.require(ordered(shield, body, "DrawRanges(g, shield, frame)", "g->mTransX = aOriginalTransX;",
+    for body, equipment, hands in (
+        ("Zombie::BehindDoor", "Zombie::Door", "Zombie::Hand"),
+        ("Zombie_paper::Reader", "Zombie_paper::Paper", "Zombie_paper::Hands"),
+        ("Zombie_ladder::Carrier", "Zombie_ladder::Ladder", "Zombie_ladder::Hand"),
+    ):
+        audit.require(ordered(shield, body, "shield = ReanimRanges::" + equipment, "hands = ReanimRanges::" + hands,
+                              "DrawRanges(g, shield, frame)", "g->mTransX = aOriginalTransX;",
                               "DrawRanges(g, hands, frame)"), f"Shield or hand order changed for {body}")
     ball = function_body(sources["zombie"], "Zombie::DrawBossFireBall")
     audit.require(ordered(ball, "DrawRanges(g, body)", "DrawRanges(g, glow)"),

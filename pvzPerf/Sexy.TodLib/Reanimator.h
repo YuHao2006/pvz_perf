@@ -284,8 +284,10 @@ enum class ReanimationDrawPhase : std::uint8_t
 
 struct ReanimTrackEntry
 {
-    std::uint32_t slot;
-    std::uint8_t index;
+    std::uint32_t slot = UINT32_MAX;
+    std::uint8_t index = kReanimTrackCapacity;
+
+    ReanimTrackEntry Next() const;
 };
 
 class Reanimation
@@ -314,10 +316,11 @@ public:
     ReanimationType                 mReanimationType;
 
     ReanimationHolder*              mReanimationHolder;
-    // A single entry lives here. With two or more entries, slot names the sorted index.
-    ReanimTrackEntry                mTrackEntry{};
+    // Runtime links only. The cursor is the next state to draw, never a save field.
+    ReanimTrackEntry                mTrackHead;
+    ReanimTrackEntry                mTrackCursor;
+    std::uint32_t                   mTrackDirectory = UINT32_MAX;
 
-    std::span<const ReanimTrackEntry> StoredTracks() const;
     const ReanimatorTrackInstance& ReadTrack(unsigned index) const;
     ReanimatorTrackInstance* FindTrack(unsigned index);
     ReanimatorTrackInstance& EditTrack(unsigned index);
@@ -354,7 +357,7 @@ public:
 
 private:
     void RefreshBlendDeadline(std::int64_t beforeNs, std::int64_t deltaNs = 0);
-    void RemoveTrackAt(unsigned position);
+    void RemoveTrack(ReanimTrackEntry entry);
     const ReanimatorTrackInstance& DefaultTrack() const;
 
 public:
@@ -444,7 +447,6 @@ public:
     ReanimTrackId                   GetTrackId(int theTrackIndex) const;  // 轨道索引 -> 枚举（诊断/专用判断）
     /*inline*/ bool                 IsAnimPlaying(ReanimAction range);
     void                            SetBasePoseFromAnim(ReanimAction range);
-    Reanimation*                    FindSubReanim(ReanimationType theReanimType);
 private:
     CustomAnimationBindings& CustomBindings() const noexcept;
     struct DrawContext;

@@ -224,7 +224,7 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
         if (!animationPool.IsAllocated(poolSlot))
             continue;
         animation = &animationPool[poolSlot];
-        for (auto entry : animation->StoredTracks())
+        for (auto entry = animation->mTrackHead; entry.slot != UINT32_MAX; entry = entry.Next())
             assign(animation->ReadTrack(entry.index).mAttachments.particle, animation->mStartTimeNs + animation->mFrameAgeNs);
     }
     Zombie* zombie = nullptr;
@@ -271,7 +271,7 @@ bool VisitAttachmentOwners(Visit visit)
     {
         if (!animations.IsAllocated(slot)) continue;
         auto& animation = animations[slot];
-        for (auto entry : animation.StoredTracks())
+        for (auto entry = animation.mTrackHead; entry.slot != UINT32_MAX; entry = entry.Next())
             if (!visit(animation.FindTrack(entry.index)->mAttachments, slot))
                 return false;
     }

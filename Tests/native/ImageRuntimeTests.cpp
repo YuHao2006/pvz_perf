@@ -12968,7 +12968,7 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                 allocate(REANIM_GARGANTUAR);
             const auto initial = ReanimationHolder::TrackInstanceCount();
             for (unsigned i = 0; i < holder.Capacity; ++i)
-                Require(pool[i].StoredTracks().empty(), "Default giant allocated track state");
+                Require(pool[i].mTrackHead.slot == UINT32_MAX, "Default giant allocated track state");
             auto& actor = pool[0];
             actor.SetTruncateDisappearingFramesAll(false);
             Require(!actor.ReadTrack(35).mTruncateDisappearingFrames && !actor.mTrackCount,
@@ -12977,14 +12977,44 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
             stable->mShakeX = 0.75f;
             actor.SetTrackColor(3, Color::Black);
             actor.SetTrackClipOverride(7, true);
-            Require(actor.mTrackCount == 3 && actor.StoredTracks()[0].index == 3 &&
-                actor.StoredTracks()[1].index == 7 && actor.FindTrack(35) == stable,
+            Require(actor.mTrackCount == 3 && actor.mTrackHead.index == 3 &&
+                actor.mTrackHead.Next().index == 7 && actor.FindTrack(35) == stable && !actor.FindTrack(34),
                 "Track insertion moved a live instance or changed traversal order");
-            actor.SetTrackColor(3, Color::White);
+            {
+                const auto record = SaveRecordMapping::WriteSaveRecord(actor);
+                SaveGameContext firstSave{};
+                SyncReanimation(nullptr, &actor, firstSave);
+                actor.mTrackCursor = actor.mTrackHead.Next();
+                SaveGameContext secondSave{};
+                SyncReanimation(nullptr, &actor, secondSave);
+                Require(!firstSave.mFailed && !secondSave.mFailed &&
+                    firstSave.mBuffer.mData == secondSave.mBuffer.mData &&
+                    record == SaveRecordMapping::WriteSaveRecord(actor),
+                    "Advancing the track cursor changed the saved bytes");
+
+                Reanimation restored;
+                SaveRecordMapping::ReadSaveRecord(restored, record.data());
+                secondSave.mReading = true;
+                secondSave.mBuffer.mReadBitPos = 0;
+                SyncReanimation(nullptr, &restored, secondSave);
+                Require(!secondSave.mFailed && restored.mTrackCount == 3 &&
+                    restored.mTrackCursor.slot == restored.mTrackHead.slot &&
+                    restored.mTrackCursor.index == 3 && restored.mTrackHead.Next().index == 7 &&
+                    restored.ReadTrack(35).mShakeX == 0.75f,
+                    "Loading did not rebuild the track chain at its head");
+            }
+            const auto middleSlot = actor.mTrackCursor.slot;
             actor.SetTrackClipOverride(7, false);
+            Require(actor.mTrackCursor.index == 35 && actor.mTrackHead.Next().index == 35 && !actor.FindTrack(7),
+                "Erasing the cursor node lost its successor");
+            actor.SetTrackClipOverride(12, true);
+            Require(actor.mTrackHead.Next().slot == middleSlot && actor.mTrackHead.Next().index == 12 &&
+                actor.FindTrack(35) == stable && !actor.FindTrack(7), "Reused track slot kept a stale identity");
+            actor.SetTrackColor(3, Color::White);
+            actor.SetTrackClipOverride(12, false);
             actor.ReleaseDefaultTrack(35);
             Require(actor.mTrackCount == 1 && actor.FindTrack(35) == stable &&
-                actor.ReadTrack(35).mShakeX == 0.75f, "Collapsing the index lost a frozen shake");
+                actor.ReadTrack(35).mShakeX == 0.75f, "Unlinking other tracks lost a frozen shake");
             pool.Release(pool.IDOf(&actor));
             auto* giant = allocate(REANIM_GARGANTUAR);
             Require(!giant->mTrackCount && giant->ReadTrack(35).mShakeX == 0 &&
@@ -13012,7 +13042,7 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
             Require(attachments.Release(blink), "Failed to unlink temporary child");
             doom->UpdateAt(10'000'000, 10'000'000);
             Require(doom->mTrackCount == 1 && !doom->FindTrack(0) && doom->mHasActiveTrackEffects,
-                "Unlinking the first track skipped the next active track during inline demotion");
+                "Unlinking the first track skipped the next active track");
             const auto sample = doom->ReadTrack(index);
             doom->SetShakeOverride(head, 0.0f);
             doom->UpdateAt(20'000'000, 10'000'000);
@@ -13047,12 +13077,11 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                 Require(single->mTrackCount == 1 && single->FindTrack(1) == held,
                     "Failed promotion lost the original state");
             }
-            const auto high = last->StoredTracks().back();
-            Require(high.slot == 0x00ff01ffu && last->ReadTrack(high.index).mIgnoreClipRect,
-                "Highest track slot was truncated");
-            last->SetTrackClipOverride(high.index, false);
+            const unsigned highIndex = last->mTrackCount - 1;
+            Require(last->ReadTrack(highIndex).mIgnoreClipRect, "Lost the last track in a full pool");
+            last->SetTrackClipOverride(highIndex, false);
             single->SetTrackClipOverride(0, true);
-            Require(single->StoredTracks().front().slot == high.slot && single->FindTrack(1) == held &&
+            Require(single->mTrackHead.slot == 0x00ff01ffu && single->FindTrack(1) == held &&
                 ReanimationHolder::TrackInstanceCount() == capacity,
                 "A freed high track slot could not be reused");
             pool.ReleaseAll();

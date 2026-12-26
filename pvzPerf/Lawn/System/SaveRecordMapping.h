@@ -26,6 +26,13 @@ template<class T> void ClearNativeObject(T& value)
     else if constexpr (std::is_same_v<T, GridItem>)
         value.ResetTypeState(GRIDITEM_NONE);
     std::memset(ObjectBytes(value), 0, sizeof(T));
+    if constexpr (std::is_same_v<T, Reanimation>)
+    {
+        // Pool slot zero is live. Restore empty runtime links before reading any records.
+        value.mTrackHead = {};
+        value.mTrackCursor = {};
+        value.mTrackDirectory = UINT32_MAX;
+    }
 }
 
 // These mappings retain frozen wire coordinates before nanosecond expansion,

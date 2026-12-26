@@ -946,8 +946,13 @@ void Zombie::ReanimReenableClipping()
     if (aBodyReanim == nullptr)
         return;
 
-    for (unsigned pos = aBodyReanim->mTrackCount; pos; --pos)
-        aBodyReanim->SetTrackClipOverride(aBodyReanim->StoredTracks()[pos - 1].index, false);
+    auto cursor = aBodyReanim->mTrackHead;
+    while (cursor.slot != UINT32_MAX)
+    {
+        const auto track = cursor.index;
+        cursor = cursor.Next();
+        aBodyReanim->SetTrackClipOverride(track, false);
+    }
 }
 
 //0x524370

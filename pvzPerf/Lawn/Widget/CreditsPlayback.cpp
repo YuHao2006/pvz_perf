@@ -121,7 +121,7 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
     const bool finished = movie.AdvanceAt(nowNs, deltaNs);
     const bool hadEffects = movie.mHasActiveTrackEffects;
     bool hasEffects = false;
-    unsigned pos = 0;
+    auto cursor = movie.mTrackHead;
     ReanimatorFrameTime frame;
     bool sampled = false;
     auto visit = [&](int track, std::span<const Cue> cues)
@@ -152,26 +152,23 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
             hasEffects = true;
         else if (state)
             movie.ReleaseDefaultTrack(track);
-
-        // A cue may have inserted or removed its own entry.
-        if (pos < movie.mTrackCount && movie.StoredTracks()[pos].index == track)
-            ++pos;
     };
 
-    // Merge explicit cues with the sparse entries in physical track order.
+    // Save the successor before a cue can remove or replace its own node.
     auto advanceTo = [&](int limit)
     {
-        while (hadEffects && pos < movie.mTrackCount)
+        while (hadEffects && cursor.index < limit)
         {
-            const int track = movie.StoredTracks()[pos].index;
-            if (track >= limit)
-                break;
+            const int track = cursor.index;
+            cursor = cursor.Next();
             visit(track, {});
         }
     };
     auto play = [&](int track, std::span<const Cue> cues)
     {
         advanceTo(track);
+        if (hadEffects && cursor.index == track)
+            cursor = cursor.Next();
         visit(track, cues);
     };
 #include "CreditsChoreography.inl"

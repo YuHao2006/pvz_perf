@@ -518,7 +518,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             if (!holder->IsAllocated(poolSlot))
                 continue;
             animation = &(*holder)[poolSlot];
-            for (auto entry : animation->StoredTracks())
+            for (auto entry = animation->mTrackHead; entry.slot != UINT32_MAX; entry = entry.Next())
                 for (auto* node = FirstParticle(animation->ReadTrack(entry.index).mAttachments.particle);
                      node; node = node->Next())
                     particleTimes[node->mSlot] = animation->mStartTimeNs + animation->mFrameAgeNs;

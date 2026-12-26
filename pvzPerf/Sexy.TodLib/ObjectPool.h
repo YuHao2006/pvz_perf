@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SlotKeys.h"
 #include <array>
 #include <cstdint>
 #include <tuple>
@@ -42,7 +43,7 @@ class ObjectPool;
 template<unsigned Capacity>
 class ObjectPool<Capacity>
 {
-    static_assert(Capacity > 0 && Capacity <= 4096);
+    static_assert(Capacity > 0 && Capacity <= DATA_ARRAY_MAX_SIZE);
     std::array<std::uint64_t, (Capacity + 63) / 64> mFreeMask{};
     std::uint64_t mFreeGroups = 0;
     std::uint16_t mEnd = 0;

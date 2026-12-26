@@ -1,8 +1,8 @@
 #pragma once
 #include "PagedPool.h"
 #include "ObjectPool.inl"
-#include <algorithm>
 #include <cassert>
+#include <new>
 
 namespace PoolDetail
 {
@@ -14,7 +14,7 @@ PagedPool<Checked, N, C...>::~PagedPool()
     for (auto* page : mPages)
         delete page;
     if constexpr (Checked)
-        for (auto* keys : mKeys)
+        for (auto* keys : mRetiredKeys)
             delete keys;
 }
 
@@ -33,48 +33,29 @@ unsigned PagedPool<Checked, N, C...>::Size() const noexcept
 template<bool Checked, unsigned N, template<unsigned> class... C>
 unsigned PagedPool<Checked, N, C...>::SlotOf(std::uint32_t id) noexcept
 {
-    if constexpr (!Checked)
-        return id;
-
-    // A packed ID reserves 12 bits per local offset, including on short pages.
-    // Reject padding before converting to the dense public slot range.
-    constexpr unsigned offsetMask = (1u << PageShift) - 1;
-    const unsigned local = id & offsetMask;
-    const unsigned page = (id >> PageShift) & (PageCount - 1);
-    return local < N ? page * N + local : UINT32_MAX;
+    if constexpr (Checked)
+    {
+        const unsigned local = id & DATA_ARRAY_INDEX_MASK;
+        const unsigned page = (id >> IdPageShift) & (PageCount - 1);
+        return local < N ? (page << SlotPageShift) | local : UINT32_MAX;
+    }
+    return (id >> SlotPageShift) < PageCount && (id & UINT16_MAX) < N ? id : UINT32_MAX;
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 unsigned PagedPool<Checked, N, C...>::AllocationEnd() const noexcept
 {
-    return mSize ? mLastActive * N + mPages[mLastActive]->AllocationEnd() : 0;
+    return mSize ? (unsigned{mLastActive} << SlotPageShift) + mPages[mLastActive]->AllocationEnd() : 0;
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 std::uint64_t PagedPool<Checked, N, C...>::AllocatedMask(unsigned group) const
 {
-    if (group >= (SlotCount + 63) / 64)
+    constexpr unsigned groupsPerPage = (1u << SlotPageShift) / 64;
+    const unsigned page = group / groupsPerPage;
+    if (page >= PageCount || !mPages[page])
         return 0;
-    const unsigned first = group * 64;
-    if constexpr (N % 64 == 0)
-    {
-        const Page* page = mPages[first / N];
-        return page ? page->AllocatedMask((first % N) / 64) : 0;
-    }
-
-    // A logical word can cross both physical page and local bitmap boundaries.
-    std::uint64_t mask = 0;
-    unsigned written = 0;
-    while (written < 64 && first + written < SlotCount)
-    {
-        const unsigned slot = first + written;
-        const unsigned local = slot % N;
-        const unsigned offset = local % 64;
-        if (const Page* page = mPages[slot / N])
-            mask |= (page->AllocatedMask(local / 64) >> offset) << written;
-        written += (std::min)(N - local, 64u - offset);
-    }
-    return mask;
+    return mPages[page]->AllocatedMask(group % groupsPerPage);
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
@@ -96,16 +77,16 @@ auto PagedPool<Checked, N, C...>::Acquire(unsigned page) -> Page&
 {
     if (!mPages[page])
     {
-        if constexpr (Checked)
-        {
-            if (!mKeys[page])
-            {
-                mKeys[page] = new Keys;
-                mKeys[page]->fill(0);
-            }
-        }
         mPages[page] = new Page;
         mCreated[page] = ++mSerial;
+        if constexpr (Checked)
+        {
+            if (mRetiredKeys[page])
+            {
+                mPages[page]->mGeneration = *mRetiredKeys[page];
+                delete std::exchange(mRetiredKeys[page], nullptr);
+            }
+        }
     }
     if (page > mLastActive)
         mLastActive = static_cast<std::uint8_t>(page);
@@ -129,15 +110,31 @@ void PagedPool<Checked, N, C...>::RetainSpare(unsigned page) noexcept
     }
     if (mCreated[page] < mCreated[mSpare])
         std::swap(page, mSpare);
+    if constexpr (Checked)
+    {
+        auto* keys = new (std::nothrow) Keys(mPages[page]->mGeneration);
+        if (!keys)
+            return; // Keep the page resident if eviction cannot preserve the keys.
+        mRetiredKeys[page] = keys;
+    }
     delete std::exchange(mPages[page], nullptr);
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
-std::uint32_t PagedPool<Checked, N, C...>::Pack(unsigned page, unsigned local) const noexcept
+std::uint32_t PagedPool<Checked, N, C...>::Pack(unsigned page, unsigned localID) noexcept
 {
     if constexpr (Checked)
-        return (std::uint32_t{(*mKeys[page])[local]} << KeyShift) | (page << PageShift) | local;
-    return page * N + local;
+        return ((localID >> DATA_ARRAY_KEY_SHIFT) << IdKeyShift) |
+            (page << IdPageShift) | (localID & DATA_ARRAY_INDEX_MASK);
+    return (page << SlotPageShift) | localID;
+}
+
+template<bool Checked, unsigned N, template<unsigned> class... C>
+std::uint32_t PagedPool<Checked, N, C...>::LocalID(std::uint32_t id) noexcept
+{
+    if constexpr (Checked)
+        return ((id >> IdKeyShift) << DATA_ARRAY_KEY_SHIFT) | (id & DATA_ARRAY_INDEX_MASK);
+    return id & UINT16_MAX;
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
@@ -153,7 +150,9 @@ std::uint32_t PagedPool<Checked, N, C...>::Alloc(Args&&... args)
     try
     {
         const auto local = pool.template ConstructReserved<Target>(
-            pool.Reserve(), page * N, std::forward<Args>(args)...);
+            pool.Reserve(), unsigned{page} << SlotPageShift, std::forward<Args>(args)...);
+        if constexpr (Checked)
+            return Pack(page, pool.PackSlot(local));
         return Pack(page, local);
     }
     catch (...)
@@ -170,18 +169,19 @@ std::uint32_t PagedPool<Checked, N, C...>::Alloc(Args&&... args)
 template<bool Checked, unsigned N, template<unsigned> class... C>
 bool PagedPool<Checked, N, C...>::IsAllocated(unsigned slot) const
 {
-    return slot < SlotCount && mPages[slot / N] && mPages[slot / N]->IsAllocated(slot % N);
+    const unsigned page = slot >> SlotPageShift;
+    return page < PageCount && mPages[page] && mPages[page]->IsAllocated(slot & UINT16_MAX);
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 bool PagedPool<Checked, N, C...>::IsValid(std::uint32_t id) const
 {
-    const unsigned slot = SlotOf(id);
-    if (!IsAllocated(slot))
-        return false;
     if constexpr (Checked)
-        return (*mKeys[slot / N])[slot % N] == (id >> KeyShift);
-    return true;
+    {
+        const unsigned page = (id >> IdPageShift) & (PageCount - 1);
+        return mPages[page] && mPages[page]->IsValid(LocalID(id));
+    }
+    return IsAllocated(id);
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
@@ -191,29 +191,24 @@ std::uint32_t PagedPool<Checked, N, C...>::PackedID(unsigned slot) const
         throw std::out_of_range("Unallocated paged pool slot");
     if constexpr (Checked)
     {
-        if ((*mKeys[slot / N])[slot % N] == UINT16_MAX)
+        const unsigned page = slot >> SlotPageShift;
+        const auto localID = mPages[page]->PackedID(slot & UINT16_MAX);
+        if (localID == LocalPool::InvalidID)
             throw std::out_of_range("Paged pool slot is being released");
+        return Pack(page, localID);
     }
-    return Pack(slot / N, slot % N);
+    return slot;
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 bool PagedPool<Checked, N, C...>::Free(std::uint32_t id)
 {
-    if (!IsValid(id))
+    const unsigned page = SlotOf(id) >> SlotPageShift;
+    if (page >= PageCount || !mPages[page])
         return false;
-    const unsigned slot = SlotOf(id);
-    const unsigned page = slot / N;
-    const unsigned local = slot % N;
     auto& pool = *mPages[page];
-    if constexpr (Checked)
-        (*mKeys[page])[local] = UINT16_MAX; // Temporarily hide the ID during destruction.
-    pool.ReleaseRow(local);
-    if constexpr (Checked)
-    {
-        const auto key = id >> KeyShift;
-        (*mKeys[page])[local] = static_cast<std::uint16_t>((key + 1) & MaxKey);
-    }
+    if (!pool.Free(LocalID(id)))
+        return false;
     --mSize;
     if (page < mFirstAvailable)
         mFirstAvailable = static_cast<std::uint8_t>(page);
@@ -225,56 +220,53 @@ bool PagedPool<Checked, N, C...>::Free(std::uint32_t id)
 template<bool Checked, unsigned N, template<unsigned> class... C>
 auto PagedPool<Checked, N, C...>::Storage(unsigned slot) const -> Page&
 {
-    if (slot >= SlotCount || !mPages[slot / N]) [[unlikely]]
+    const unsigned page = slot >> SlotPageShift;
+    if (page >= PageCount || !mPages[page]) [[unlikely]]
         throw std::out_of_range("Paged pool slot has no storage");
-    return *mPages[slot / N];
+    return *mPages[page];
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 auto PagedPool<Checked, N, C...>::operator[](unsigned slot)
     -> std::add_lvalue_reference_t<value_type> requires (!std::is_void_v<value_type>)
 {
-    return Storage(slot)[slot % N];
+    return Storage(slot)[slot & UINT16_MAX];
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 auto PagedPool<Checked, N, C...>::operator[](unsigned slot) const
     -> std::add_lvalue_reference_t<const value_type> requires (!std::is_void_v<value_type>)
 {
-    return std::as_const(Storage(slot))[slot % N];
+    return std::as_const(Storage(slot))[slot & UINT16_MAX];
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 template<class Member>
 decltype(auto) PagedPool<Checked, N, C...>::Field(unsigned slot, Member member)
 {
-    return Storage(slot).Field(slot % N, member);
+    return Storage(slot).Field(slot & UINT16_MAX, member);
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 template<class Member>
 decltype(auto) PagedPool<Checked, N, C...>::Field(unsigned slot, Member member) const
 {
-    return std::as_const(Storage(slot)).Field(slot % N, member);
+    return std::as_const(Storage(slot)).Field(slot & UINT16_MAX, member);
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 auto PagedPool<Checked, N, C...>::Find(std::uint32_t id)
     -> value_type* requires (Checked && !std::is_void_v<value_type>)
 {
-    if (!IsValid(id))
-        return nullptr;
-    const unsigned slot = SlotOf(id);
-    return mPages[slot / N]->Address(slot % N);
+    const auto page = (id >> IdPageShift) & (PageCount - 1);
+    return mPages[page] ? mPages[page]->Find(LocalID(id)) : nullptr;
 }
 
 template<bool Checked, unsigned N, template<unsigned> class... C>
 auto PagedPool<Checked, N, C...>::Find(std::uint32_t id) const
     -> const value_type* requires (Checked && !std::is_void_v<value_type>)
 {
-    if (!IsValid(id))
-        return nullptr;
-    const unsigned slot = SlotOf(id);
-    return mPages[slot / N]->Address(slot % N);
+    const auto page = (id >> IdPageShift) & (PageCount - 1);
+    return mPages[page] ? mPages[page]->Find(LocalID(id)) : nullptr;
 }
 }

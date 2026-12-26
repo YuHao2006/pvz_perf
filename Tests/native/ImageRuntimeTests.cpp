@@ -9886,7 +9886,7 @@ void CheckZeroActorIDs()
     // Previous fixtures can have advanced either slot. Force the next
     // allocation of each pool through the actual 4095 -> 0 transition.
     const auto wrap = [](auto& pool) {
-        constexpr unsigned last = 0x0fff0000u;
+        constexpr unsigned last = DATA_ARRAY_KEY_MASK;
         Require(!pool.Size() && pool.RestoreID(last) == last && pool.Free(last),
             "Could not prepare generation zero");
     };
@@ -13048,7 +13048,7 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                     "Failed promotion lost the original state");
             }
             const auto high = last->StoredTracks().back();
-            Require(high.slot == capacity - 1 && last->ReadTrack(high.index).mIgnoreClipRect,
+            Require(high.slot == 0x00ff01ffu && last->ReadTrack(high.index).mIgnoreClipRect,
                 "Highest track slot was truncated");
             last->SetTrackClipOverride(high.index, false);
             single->SetTrackClipOverride(0, true);

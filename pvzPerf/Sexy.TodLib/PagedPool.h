@@ -1,22 +1,25 @@
 #pragma once
 
-#include "ObjectPool.h"
+#include "DataArray.h"
 
 namespace PoolDetail
 {
     struct NoGenerations {};
 
-    // Pages are independently allocated ObjectPools. Generations belong to
-    // the directory so removing a page cannot resurrect a stale ID.
+    // Checked IDs use 0xGGGPPSSS. Public slots use 0x00PP0SSS for both pools.
     template<bool Checked, unsigned SlotsPerPage, template<unsigned> class... Tables>
     class PagedPool final
     {
-        static_assert(SlotsPerPage > 0 && SlotsPerPage <= 4096);
+        static_assert(SlotsPerPage > 0 && SlotsPerPage <= DATA_ARRAY_MAX_SIZE);
 
         static constexpr unsigned PageSize = SlotsPerPage;
         static constexpr unsigned PageCount = 256;
+        static constexpr unsigned SlotPageShift = 16;
+        static constexpr unsigned IdPageShift = 12;
+        static constexpr unsigned IdKeyShift = 20;
 
     public:
+        // Capacity counts usable slots. The high-water mark is in encoded slot space.
         static constexpr unsigned SlotCount = PageCount * PageSize;
         static constexpr bool TracksGenerations = Checked;
         using SlotIndex = std::uint32_t;
@@ -24,20 +27,18 @@ namespace PoolDetail
         using value_type = typename Value<Fields>::type;
 
     private:
-        struct Page final : ObjectPool<PageSize, Tables...>
+        using LocalPool = std::conditional_t<Checked,
+            DataArray<PageSize, Tables...>, ObjectPool<PageSize, Tables...>>;
+        struct Page final : LocalPool
         {
-            using Base = ObjectPool<PageSize, Tables...>;
-            using Base::Reserve;
-            using Base::ConstructReserved;
-            using Base::ReleaseRow;
+            using LocalPool::Reserve;
+            using LocalPool::ConstructReserved;
         };
-        using Keys = std::array<std::uint16_t, PageSize>;
-        static constexpr unsigned PageShift = 12;
-        static constexpr unsigned KeyShift = 20;
-        static constexpr unsigned MaxKey = (1u << 12) - 1;
 
         std::array<Page*, PageCount> mPages{};
-        std::conditional_t<Checked, std::array<Keys*, PageCount>, NoGenerations> mKeys{};
+        // An evicted DataArray page keeps only its keys, so a stale ID stays stale.
+        using Keys = std::array<std::uint16_t, PageSize>;
+        std::conditional_t<Checked, std::array<Keys*, PageCount>, NoGenerations> mRetiredKeys{};
         std::uint8_t mFirstAvailable = 0;
         std::uint8_t mLastActive = 0;
         unsigned mSize = 0;
@@ -51,7 +52,8 @@ namespace PoolDetail
         Page& Acquire(unsigned page);
         Page& Storage(unsigned slot) const;
         void RetainSpare(unsigned page) noexcept;
-        std::uint32_t Pack(unsigned page, unsigned local) const noexcept;
+        static std::uint32_t Pack(unsigned page, unsigned localID) noexcept;
+        static std::uint32_t LocalID(std::uint32_t id) noexcept;
 
     public:
         PagedPool() = default;
@@ -81,8 +83,7 @@ namespace PoolDetail
     };
 }
 
-// Public slots are consecutive for every page size. Raw IDs are slots.
-// Checked IDs retain generation:12 | page:8 | offset:12 for all page sizes.
+// SlotOf converts a checked ID to the same subscript used by the raw pool.
 template<unsigned PageSize, template<unsigned> class... Tables>
 using PagedObjectPool = PoolDetail::PagedPool<false, PageSize, Tables...>;
 

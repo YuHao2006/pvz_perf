@@ -405,9 +405,9 @@ bool ObjectPool<N, C...>::Free(unsigned slot)
 }
 
 template<unsigned N, template<unsigned> class... C>
-unsigned DataArray<N, C...>::SlotOf(std::uint32_t id)
+std::uint16_t DataArray<N, C...>::SlotOf(std::uint32_t id)
 {
-    return (id & ~DATA_ARRAY_ID_MASK) ? InvalidID : id & DATA_ARRAY_INDEX_MASK;
+    return (id & ~DATA_ARRAY_ID_MASK) ? UINT16_MAX : static_cast<std::uint16_t>(id & DATA_ARRAY_INDEX_MASK);
 }
 
 template<unsigned N, template<unsigned> class... C>

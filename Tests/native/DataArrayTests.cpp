@@ -8,6 +8,7 @@
 #include "Sexy.TodLib/Attachment.h"
 #include "Sexy.TodLib/BuddyObjectPool.h"
 
+#include <algorithm>
 #include <bit>
 #include <cstdio>
 #include <cstdlib>
@@ -245,6 +246,7 @@ void TestBuddyObjectPool()
 void CheckFullPool(auto& pool)
 {
     Require(pool.Size() == pool.MaxSize());
+    const auto end = pool.AllocationEnd();
     try
     {
         (void)pool.Alloc();
@@ -253,8 +255,7 @@ void CheckFullPool(auto& pool)
     catch (const std::bad_alloc&)
     {
         Require(pool.Size() == pool.MaxSize());
-        if constexpr (requires { pool.AllocationEnd(); })
-            Require(pool.AllocationEnd() == pool.MaxSize());
+        Require(pool.AllocationEnd() == end);
     }
 }
 
@@ -536,6 +537,10 @@ template<class Pool>
 void CheckPageDirectory()
 {
     constexpr unsigned pageSize = Pool::SlotCount / 256;
+    constexpr auto slotFor = [](unsigned ordinal) {
+        return ((ordinal / pageSize) << 16) | (ordinal % pageSize);
+    };
+    constexpr unsigned lastSlot = slotFor(Pool::SlotCount - 1);
     static_assert(!std::is_base_of_v<ObjectPool<pageSize>, Pool>);
     Pool pool;
     Require(!pool.Size() && !pool.AllocationEnd());
@@ -555,16 +560,30 @@ void CheckPageDirectory()
     {
         const auto id = pool.Alloc();
         ids[i] = id;
-        Require(pool.SlotOf(id) == i && pool.AllocationEnd() == i + 1);
-        Require(pool.PackedID(i) == id && pool.IsValid(id));
-        pool[i] = i;
+        const auto slot = slotFor(i);
+        Require(pool.SlotOf(id) == slot && pool.AllocationEnd() == slot + 1);
+        Require(pool.PackedID(slot) == id && pool.IsValid(id));
+        pool[slot] = i;
     }
     CheckFullPool(pool);
-    constexpr unsigned groups = Pool::SlotCount / 64;
-    for (unsigned group = 0; group < groups; ++group)
-        Require(pool.AllocatedMask(group) == UINT64_MAX);
-    Require(!pool.AllocatedMask(groups) && !pool.AllocatedMask(UINT32_MAX));
+    Require(pool.AllocationEnd() == lastSlot + 1);
+    for (unsigned page = 0; page < 256; ++page)
+    {
+        const unsigned firstGroup = (page << 16) / 64;
+        for (unsigned local = 0; local < pageSize; local += 64)
+        {
+            const unsigned count = std::min(pageSize - local, 64u);
+            Require(pool.AllocatedMask(firstGroup + local / 64) == (UINT64_MAX >> (64 - count)));
+        }
+        Require(!pool.AllocatedMask(firstGroup + (pageSize + 63) / 64));
+    }
+    Require(!pool.AllocatedMask(UINT32_MAX));
     Require(!pool.IsValid(UINT32_MAX) && !pool.Free(UINT32_MAX));
+    for (unsigned invalid : {pageSize, 0x00001000u, 0x01000000u})
+    {
+        Require(!pool.IsAllocated(invalid));
+        CheckMissingStorage(pool, invalid);
+    }
     if constexpr (Pool::TracksGenerations)
     {
         constexpr auto last = (255u << 12) | (pageSize - 1);
@@ -577,8 +596,8 @@ void CheckPageDirectory()
             Require(pool.Free(previous));
             ids.back() = pool.Alloc();
             Require(ids.back() == ((generation << 20) | last));
-            Require(pool.Find(ids.back()) == &pool[Pool::SlotCount - 1] && !pool.Find(previous));
-            Require(pool.PackedID(Pool::SlotCount - 1) == ids.back());
+            Require(pool.Find(ids.back()) == &pool[lastSlot] && !pool.Find(previous));
+            Require(pool.PackedID(lastSlot) == ids.back());
         }
         if constexpr (pageSize == 4096)
             Require(ids.back() == UINT32_MAX && pool.IsValid(UINT32_MAX));
@@ -590,24 +609,25 @@ void CheckPageDirectory()
     }
     else
     {
-        Require(ids[pageSize] == pageSize && ids.back() == Pool::SlotCount - 1);
-        Require(!pool.IsValid(Pool::SlotCount) && !pool.Free(Pool::SlotCount));
+        Require(ids[pageSize] == 0x00010000u && ids.back() == lastSlot);
+        for (unsigned bad : {pageSize, 0x00001000u, 0x01000000u, lastSlot + 1})
+            Require(!pool.IsValid(bad) && !pool.Free(bad));
     }
 
     constexpr auto middle = 127u * pageSize + pageSize / 2;
     for (auto index : {Pool::SlotCount - 1, middle, 0u})
         Require(pool.Free(ids[index]));
-    Require(pool.AllocationEnd() == Pool::SlotCount - 1);
+    Require(pool.AllocationEnd() == slotFor(Pool::SlotCount - 2) + 1);
     for (auto index : {0u, middle, Pool::SlotCount - 1})
     {
         const auto previous = ids[index];
         ids[index] = pool.Alloc();
-        Require(pool.SlotOf(ids[index]) == index);
+        Require(pool.SlotOf(ids[index]) == slotFor(index));
         if constexpr (Pool::TracksGenerations)
             Require(!pool.IsValid(previous));
     }
     CheckFullPool(pool);
-    auto& high = pool[Pool::SlotCount - 1];
+    auto& high = pool[lastSlot];
     high = 77;
     const auto releasePage = [&](unsigned page) {
         for (unsigned i = page * pageSize; i < (page + 1) * pageSize; ++i)
@@ -615,7 +635,7 @@ void CheckPageDirectory()
     };
     releasePage(18);
     releasePage(2);
-    CheckMissingStorage(pool, 18 * pageSize);
+    CheckMissingStorage(pool, slotFor(18 * pageSize));
     Require(!pool.IsValid(ids[18 * pageSize]));
     for (unsigned p : {2u, 18u})
     {
@@ -623,7 +643,7 @@ void CheckPageDirectory()
         {
             const auto previous = ids[i];
             ids[i] = pool.Alloc();
-            Require(pool.SlotOf(ids[i]) == i);
+            Require(pool.SlotOf(ids[i]) == slotFor(i));
             if constexpr (Pool::TracksGenerations)
                 Require(!pool.Find(previous));
         }
@@ -631,17 +651,17 @@ void CheckPageDirectory()
     // Physical page 18 was recreated later than page 20.
     releasePage(20);
     releasePage(18);
-    CheckMissingStorage(pool, 18 * pageSize);
-    Require(&std::as_const(pool)[Pool::SlotCount - 1] == &high && high == 77);
-    for (unsigned i = 0; i < pool.AllocationEnd(); ++i)
-    {
-        const bool occupied = i / pageSize != 20 && i / pageSize != 18;
-        Require(pool.IsAllocated(i) == occupied);
-        Require(((pool.AllocatedMask(i / 64) >> (i % 64)) & 1u) == occupied);
-    }
+    CheckMissingStorage(pool, slotFor(18 * pageSize));
+    Require(&std::as_const(pool)[lastSlot] == &high && high == 77);
     for (unsigned i = 0; i < ids.size(); ++i)
-        if (pool.IsAllocated(i))
+    {
+        const auto slot = slotFor(i);
+        const bool occupied = i / pageSize != 20 && i / pageSize != 18;
+        Require(pool.IsAllocated(slot) == occupied);
+        Require(((pool.AllocatedMask(slot / 64) >> (slot % 64)) & 1u) == occupied);
+        if (occupied)
             Require(pool.Free(ids[i]));
+    }
     Require(!pool.Size() && !pool.AllocationEnd());
     CheckMissingStorage(pool, pageSize);
 }
@@ -694,7 +714,8 @@ void CheckPagedColumns()
     const auto second = bound.Alloc();
     const auto third = bound.Alloc();
     const auto fourth = bound.Alloc();
-    Require(bound.Find(fourth)->slot == 3);
+    Require(fourth == 0x00001000u && bound.SlotOf(fourth) == 0x00010000u);
+    Require(bound.Find(fourth)->slot == 0x00010000u);
     Require(bound.Free(first) && bound.Free(second) && bound.Free(third) && bound.Free(fourth));
 
     PagedObjectPool<4096, Counters, Objects<RunItem>::Column> objects;
@@ -728,6 +749,9 @@ void CheckDataArray()
     const auto tail = pool.RestoreAt(4095);
     constexpr unsigned generationStep = 1u << DATA_ARRAY_KEY_SHIFT;
     static_assert(PLANTID_NULL == UINT32_MAX && ZOMBIEID_NULL == UINT32_MAX);
+    static_assert(generationStep == 0x10000u && DATA_ARRAY_ID_MASK == 0x0fff0fffu);
+    static_assert(std::is_same_v<decltype(Pool::SlotOf(0)), std::uint16_t>);
+    Require(Pool::SlotOf(0x0fff0fffu) == 0x0fffu && Pool::SlotOf(0x1000u) == UINT16_MAX);
     Require(first == 0 && second == 1 && tail == 4095 && pool.Find(0) == &pool[0]);
     for (auto padding : {0x1000u, 0x10000000u, 0xf000f000u})
         Require(!pool.Find(padding) && !pool.Free(padding) && pool.Find(0) == &pool[0]);

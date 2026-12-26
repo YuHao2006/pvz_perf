@@ -329,7 +329,6 @@ struct TrackList
 
 PagedObjectPool<512, Objects<ReanimatorTrackInstance>::Column> trackStates;
 PagedObjectPool<256, Objects<TrackList>::Column> trackLists;
-static_assert(decltype(trackStates)::SlotCount <= (1u << 24));
 static_assert(kReanimTrackCapacity <= UINT8_MAX);
 static_assert(decltype(trackLists)::SlotCount * 2 == decltype(trackStates)::SlotCount);
 
@@ -422,7 +421,7 @@ ReanimatorTrackInstance& Reanimation::EditTrack(unsigned index)
     const auto slot = trackStates.Alloc();
     auto& state = trackStates[slot];
     state.mTruncateDisappearingFrames = !mKeepDisappearingFrames;
-    const ReanimTrackEntry entry{slot, index};
+    const ReanimTrackEntry entry{slot, static_cast<std::uint8_t>(index)};
     if (mTrackCount == 0)
         mTrackEntry = entry;
     else
@@ -2142,7 +2141,7 @@ Reanimation& ReanimationHolder::operator[](unsigned slot)
     return (*BodyPoolFor(slot))[slot % BodyCapacity];
 }
 
-// Only the low 16 bits name a slot. The attached range is wider than
+// Only the low 12 bits name a slot. The attached range is wider than
 // its starting offset, so setting a tag bit would alias two different IDs.
 static unsigned AttachedID(unsigned local)
 {

@@ -284,10 +284,9 @@ enum class ReanimationDrawPhase : std::uint8_t
 
 struct ReanimTrackEntry
 {
-    std::uint32_t slot : 24;
-    std::uint32_t index : 8;
+    std::uint32_t slot;
+    std::uint8_t index;
 };
-static_assert(sizeof(ReanimTrackEntry) == 4);
 
 class Reanimation
 {

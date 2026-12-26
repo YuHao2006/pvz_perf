@@ -179,10 +179,10 @@ constexpr ReanimCanvas CanvasFor(unsigned type, unsigned slot, const ReanimRegio
     case (63u << 16) | 49u: return {66, 12};
     case (64u << 16) | 9u: return {37, 56};
     case (65u << 16) | 5u: return {25, 20};
-    case (66u << 16) | 18u: return {77, 121};
-    case (66u << 16) | 21u: return {77, 121};
-    case (66u << 16) | 24u: return {77, 121};
-    case (66u << 16) | 27u: return {77, 121};
+    case (66u << 16) | 23u: return {77, 121};
+    case (66u << 16) | 26u: return {77, 121};
+    case (66u << 16) | 29u: return {77, 121};
+    case (66u << 16) | 32u: return {77, 121};
     case (67u << 16) | 1u: return {54, 53};
     case (67u << 16) | 2u: return {54, 53};
     case (67u << 16) | 3u: return {54, 53};

@@ -164,7 +164,7 @@ def audit_draw_ranges(audit: Audit) -> None:
     draw = function_body(reanim, "Reanimation::Draw")
     audit.require(ordered(draw, "if (!definition || !definition->mTracks.count)", "return;",
                           "ReanimRange all{0, static_cast<std::uint8_t>(definition->mTracks.count)}",
-                          "DrawRanges(g, {&all, 1}, frame)"),
+                          "DrawRanges(g, {&all, 1}, frame, cursor)"),
                   "Generic drawing must submit the full live track interval")
     audit.require(ordered(reanim, "void Reanimation::DrawRanges", "DrawSampledTrack(g, track, context, state)",
                           "DrawAttachedReanims(attachment.reanim, g, !drawn",
@@ -225,10 +225,10 @@ def audit_draw_ranges(audit: Audit) -> None:
         ("Zombie_ladder::Carrier", "Zombie_ladder::Ladder", "Zombie_ladder::Hand"),
     ):
         audit.require(ordered(shield, body, "shield = ReanimRanges::" + equipment, "hands = ReanimRanges::" + hands,
-                              "DrawRanges(g, shield, frame)", "g->mTransX = aOriginalTransX;",
-                              "DrawRanges(g, hands, frame)"), f"Shield or hand order changed for {body}")
+                              "DrawRanges(g, shield, frame, cursor)", "g->mTransX = aOriginalTransX;",
+                              "DrawRanges(g, hands, frame, cursor)"), f"Shield or hand order changed for {body}")
     ball = function_body(sources["zombie"], "Zombie::DrawBossFireBall")
-    audit.require(ordered(ball, "DrawRanges(g, body)", "DrawRanges(g, glow)"),
+    audit.require(ordered(ball, "DrawRanges(g, body, cursor)", "DrawRanges(g, glow, cursor)"),
                   "Boss projectiles require a normal layer followed by an additive layer")
 
     zombie_draw = function_body(sources["zombie"], "Zombie::Draw")

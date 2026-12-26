@@ -49,8 +49,8 @@
     "Zombie_gargantuar_outerarm_lower": 2
   },
   "Zombie_ladder": {
-    "Zombie_ladder_1": 3,
-    "Zombie_ladder_outerarm_upper": 2
+    "Zombie_ladder_outerarm_upper": 2,
+    "Zombie_ladder_1": 3
   },
   "Zombie_paper": {
     "Zombie_paper_leftarm_upper": 2,

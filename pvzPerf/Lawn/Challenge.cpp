@@ -5878,10 +5878,11 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 	{
 		aReanimTree->mEnableExtraOverlayDraw = false;
 	}
-	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Trunk);  // 绘制树干
+	auto cursor = aReanimTree->mTrackHead;
+	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Trunk, cursor);  // 绘制树干
 
 	aReanimTree->mEnableExtraOverlayDraw = false;
-	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Soil);  // 绘制土地
+	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Soil, cursor);  // 绘制土地
 
 	if (aMouseOn)
 	{
@@ -5892,7 +5893,7 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 	{
 		aReanimTree->mEnableExtraOverlayDraw = false;
 	}
-	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Roots);  // 绘制根部
+	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Roots, cursor);  // 绘制根部
 
 	if (mChallengeState == STATECHALLENGE_TREE_GIVE_WISDOM || mChallengeState == STATECHALLENGE_TREE_BABBLING)
 	{

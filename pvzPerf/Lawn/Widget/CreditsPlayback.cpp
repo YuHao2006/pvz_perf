@@ -119,14 +119,13 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
 {
     if (!movie.mFrameCount) return false;
     const bool finished = movie.AdvanceAt(nowNs, deltaNs);
-    const bool hadEffects = movie.mHasActiveTrackEffects;
     bool hasEffects = false;
-    auto cursor = movie.mTrackHead;
+    auto* link = &movie.mTrackHead;
     ReanimatorFrameTime frame;
     bool sampled = false;
     auto visit = [&](int track, std::span<const Cue> cues)
     {
-        auto* state = movie.FindTrack(track);
+        auto* state = link->index == track ? &link->State() : nullptr;
         const bool busy = state && movie.UpdateTrackEffects(*state);
         if (!cues.empty())
         {
@@ -136,7 +135,7 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
                 sampled = true;
             }
             PlayTrack(movie, track, frame, cues);
-            state = movie.FindTrack(track);
+            state = link->index == track ? &link->State() : nullptr;
         }
         if (state && state->mAttachments)
         {
@@ -150,25 +149,19 @@ bool Update(Reanimation& movie, std::int64_t nowNs, std::uint64_t deltaNs)
         }
         if (busy || (state && state->mAttachments))
             hasEffects = true;
-        else if (state)
-            movie.ReleaseDefaultTrack(track);
+        if (state)
+            link = movie.FinishTrackUpdate(*link);
     };
 
-    // Save the successor before a cue can remove or replace its own node.
+    // A cue may insert a node at the current link, or clear its last child.
     auto advanceTo = [&](int limit)
     {
-        while (hadEffects && cursor.index < limit)
-        {
-            const int track = cursor.index;
-            cursor = cursor.Next();
-            visit(track, {});
-        }
+        while (link->index < limit)
+            visit(link->index, {});
     };
     auto play = [&](int track, std::span<const Cue> cues)
     {
         advanceTo(track);
-        if (hadEffects && cursor.index == track)
-            cursor = cursor.Next();
         visit(track, cues);
     };
 #include "CreditsChoreography.inl"

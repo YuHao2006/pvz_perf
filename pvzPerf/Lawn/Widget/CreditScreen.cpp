@@ -900,7 +900,8 @@ void CreditScreen::Draw(Graphics* destination)
         }
     }
     const auto layers = LayersForMovie(aCreditsReanim->mReanimationType);
-    aCreditsReanim->DrawRanges(g, layers.background);
+    auto cursor = aCreditsReanim->mTrackHead;
+    aCreditsReanim->DrawRanges(g, layers.background, cursor);
 
     bool aDrawPool = false;
     bool aDrawNightPool = false;
@@ -982,7 +983,7 @@ void CreditScreen::Draw(Graphics* destination)
     {
         aBackground2G.DrawImage(IMAGE_BACKGROUND3_GAMEOVER_INTERIOR_OVERLAY, -171, 241);
     }
-    aCreditsReanim->DrawRanges(g, layers.stage);
+    aCreditsReanim->DrawRanges(g, layers.stage, cursor);
 
     if (aDrawDoorBottom)
         g->ClipRect(48, 0, BOARD_WIDTH, BOARD_HEIGHT);
@@ -996,7 +997,7 @@ void CreditScreen::Draw(Graphics* destination)
     {
         aBackground2G.DrawImage(IMAGE_REANIM_CREDITS_FOGMACHINE, 600, 200);
     }
-    aCreditsReanim->DrawRanges(g, layers.actors);
+    aCreditsReanim->DrawRanges(g, layers.actors, cursor);
 
     if (aDrawDoorBottom)
     {
@@ -1010,7 +1011,8 @@ void CreditScreen::Draw(Graphics* destination)
     if (mCreditsPhase==CreditsPhase::CREDITS_MAIN3 &&
         aPlaybackPhase>=aFrameFactor*240.0f && aPlaybackPhase<aFrameFactor*300.0f)
         DrawIrisBorder(g,aCreditsReanim);
-    aCreditsReanim->DrawRanges(g, layers.foreground);
+    auto foreground = cursor;
+    aCreditsReanim->DrawRanges(g, layers.foreground, foreground);
 
     TodParticleCluster* aParticle = nullptr;
     for (const auto poolSlot : Effects::particles->mClusters.mLiveSlots)
@@ -1027,7 +1029,7 @@ void CreditScreen::Draw(Graphics* destination)
         float aPercent = TodAnimateCurveFloat(aFrameFactor * 189.0f, aFrameFactor * 249.0f, aPlaybackPhase, 0.0f, 1.0f, Curves::Linear);
         DrawFogEffect(&aBackground2G, aPercent);
     }
-    aCreditsReanim->DrawRanges(g, layers.foreground);
+    aCreditsReanim->DrawRanges(g, layers.foreground, cursor);
 
     if (mDrawBrain)
     {

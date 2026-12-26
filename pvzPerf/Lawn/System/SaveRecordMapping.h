@@ -30,7 +30,6 @@ template<class T> void ClearNativeObject(T& value)
     {
         // Pool slot zero is live. Restore empty runtime links before reading any records.
         value.mTrackHead = {};
-        value.mTrackCursor = {};
         value.mTrackDirectory = UINT32_MAX;
     }
 }

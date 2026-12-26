@@ -932,6 +932,13 @@ bool SyncTrackFields(ReanimatorTrackInstance& track, unsigned mask, LegacyByte*&
 
 void SyncDat64TrackInstances(SaveGameContext& context, Reanimation& animation, int count)
 {
+	// DAT64 retains the pre-reorder ladder, hand, forearm, upper arm and rear hand.
+	const auto runtimeTrack = [&](int index) {
+		static constexpr int ladder[] = {17, 18, 19, 15, 16};
+		if (animation.mReanimationType == REANIM_LADDER && index >= 15 && index < 20)
+			return ladder[index - 15];
+		return index;
+	};
 	auto masks = SyncRecordBlock(context, count);
 	if (context.mFailed) return;
 	const auto offset = masks.data() - context.mBuffer.mData.data();
@@ -939,7 +946,7 @@ void SyncDat64TrackInstances(SaveGameContext& context, Reanimation& animation, i
 	for (int i = 0; i < count; ++i)
 	{
 		if (!context.mReading)
-			masks[i] = static_cast<LegacyByte>(TrackMask(animation.ReadTrack(i)));
+			masks[i] = static_cast<LegacyByte>(TrackMask(animation.ReadTrack(runtimeTrack(i))));
 		if (masks[i] > (Blend | Shake | Attached | Tint | Options))
 		{
 			context.mFailed = true;
@@ -978,11 +985,11 @@ void SyncDat64TrackInstances(SaveGameContext& context, Reanimation& animation, i
                 return;
             }
             if (!state.IsDefault(!animation.mKeepDisappearingFrames))
-                animation.EditTrack(i) = state;
+                animation.EditTrack(runtimeTrack(i)) = state;
         }
         else
         {
-            auto state = animation.ReadTrack(i);
+            auto state = animation.ReadTrack(runtimeTrack(i));
             SyncTrackFields<false>(state, tags[i], cursor);
         }
     }

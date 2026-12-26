@@ -292,11 +292,11 @@ inline constexpr Axis Zombie_ladder[] = {
     {1, 1}, // Zombie_ladder_body
     {1, 1}, // anim_head2
     {1, 1}, // anim_head1
-    {1, 3}, // Zombie_ladder_1
+    {1, 2}, // Zombie_ladder_outerarm_upper
+    {1, 1}, // Zombie_ladder_innerarm_hand2
+    {2, 3}, // Zombie_ladder_1
     {1, 1}, // Zombie_outerarm_hand
     {1, 1}, // Zombie_outerarm_lower
-    {3, 2}, // Zombie_ladder_outerarm_upper
-    {1, 1}, // Zombie_ladder_innerarm_hand2
 };
 inline constexpr Axis Zombie_paper[] = {
     {1, 1}, // Zombie_paper_rightarm_upper

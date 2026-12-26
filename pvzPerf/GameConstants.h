@@ -161,7 +161,7 @@ struct ZombieForegroundPosition
     static constexpr unsigned kDrop = 4;
     static constexpr unsigned kLastFixedEffect = 10;
     static constexpr unsigned kBossBody = RENDER_LAYER_BOSS - RENDER_LAYER_ZOMBIE + 2;
-    static constexpr unsigned kBossBackArm = kBossBody + 1;
+    static constexpr unsigned kBossBackArm = kBossBody - 1;
 
     unsigned mRow;
     unsigned mPosition;

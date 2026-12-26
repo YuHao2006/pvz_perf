@@ -2754,7 +2754,6 @@ void CrazyDave::DoneHanding()
     if (auto* state = aCrazyDaveReanim->FindTrack(index))
     {
         AttachmentDie(state->mAttachments);
-        aCrazyDaveReanim->ReleaseDefaultTrack(index);
     }
 }
 

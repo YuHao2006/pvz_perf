@@ -288,6 +288,7 @@ struct ReanimTrackEntry
     std::uint8_t index = kReanimTrackCapacity;
 
     ReanimTrackEntry Next() const;
+    ReanimatorTrackInstance& State() const;
 };
 
 class Reanimation
@@ -318,13 +319,12 @@ public:
     ReanimationHolder*              mReanimationHolder;
     // Runtime links only. The cursor is the next state to draw, never a save field.
     ReanimTrackEntry                mTrackHead;
-    ReanimTrackEntry                mTrackCursor;
     std::uint32_t                   mTrackDirectory = UINT32_MAX;
 
     const ReanimatorTrackInstance& ReadTrack(unsigned index) const;
     ReanimatorTrackInstance* FindTrack(unsigned index);
     ReanimatorTrackInstance& EditTrack(unsigned index);
-    void ReleaseDefaultTrack(unsigned index);
+    ReanimTrackEntry* FinishTrackUpdate(ReanimTrackEntry& link);
     void SetTrackColor(unsigned index, const Color& color);
     void SetTrackClipOverride(unsigned index, bool ignore);
     void FreeTracks();
@@ -358,6 +358,7 @@ public:
 private:
     void RefreshBlendDeadline(std::int64_t beforeNs, std::int64_t deltaNs = 0);
     void RemoveTrack(ReanimTrackEntry entry);
+    void ReleaseDefaultTrack(unsigned index);
     const ReanimatorTrackInstance& DefaultTrack() const;
 
 public:
@@ -395,7 +396,9 @@ public:
     std::int64_t                    TimedEventCount(std::int64_t numerator, std::int64_t denominator = 1000) const;
     void                            Draw(Graphics* g);
     void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges);
-    void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, const ReanimatorFrameTime& frame);
+    // Start at mTrackHead and reuse only for ascending ranges within this draw.
+    void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, ReanimTrackEntry& cursor);
+    void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, const ReanimatorFrameTime& frame, ReanimTrackEntry& cursor);
     bool                            DrawTrack(Graphics* g, int theTrackIndex,
         const ReanimatorFrameTime* theFrameTime = nullptr);
     void                            GetCurrentTransform(int theTrackIndex, ReanimatorTransform* theTransformCurrent, const ReanimatorFrameTime* theFrameTime = nullptr);

@@ -468,7 +468,6 @@ ReanimatorTrackInstance& Reanimation::EditTrack(unsigned index)
         directory.Register(entry, node.next.index);
     }
     ++mTrackCount;
-    mTrackCursor = mTrackHead;
     return node.state;
 }
 
@@ -489,11 +488,22 @@ void Reanimation::RemoveTrack(ReanimTrackEntry entry)
         else
             directory.Unregister(entry.index, next.index);
     }
-    if (mTrackCursor.slot == entry.slot)
-        mTrackCursor = next;
     if (--mTrackCount == 0)
         mHasActiveTrackEffects = false;
     trackStates.Free(entry.slot);
+}
+
+ReanimatorTrackInstance& ReanimTrackEntry::State() const
+{
+    return trackStates[slot].state;
+}
+
+ReanimTrackEntry* Reanimation::FinishTrackUpdate(ReanimTrackEntry& link)
+{
+    if (!link.State().IsDefault(!mKeepDisappearingFrames))
+        return &trackStates[link.slot].next;
+    RemoveTrack(link);
+    return &link;
 }
 
 void Reanimation::ReleaseDefaultTrack(unsigned index)
@@ -508,7 +518,6 @@ void Reanimation::ReleaseDefaultTrack(unsigned index)
 
 void Reanimation::FreeTracks()
 {
-    mTrackCursor = {};
     while (mTrackHead.slot != UINT32_MAX)
     {
         const auto slot = mTrackHead.slot;
@@ -1123,7 +1132,6 @@ void Reanimation::UpdateActiveTracks(std::int64_t nowNs, std::uint64_t deltaNs)
 
 void Reanimation::RebuildTrackActivity()
 {
-    mTrackCursor = mTrackHead;
     RefreshBlendDeadline(mStartTimeNs + mFrameAgeNs);
     mHasActiveTrackEffects = false;
     for (auto entry = mTrackHead; entry.slot != UINT32_MAX; entry = entry.Next())
@@ -1584,10 +1592,17 @@ void Reanimation::Draw(Graphics* g)
     const ReanimRange all{0, static_cast<std::uint8_t>(definition->mTracks.count)};
     ReanimatorFrameTime frame;
     GetFrameTime(&frame);
-    DrawRanges(g, {&all, 1}, frame);
+    auto cursor = mTrackHead;
+    DrawRanges(g, {&all, 1}, frame, cursor);
 }
 
 void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges)
+{
+    auto cursor = mTrackHead;
+    DrawRanges(g, ranges, cursor);
+}
+
+void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, ReanimTrackEntry& cursor)
 {
     if (ranges.empty())
         return;
@@ -1596,39 +1611,32 @@ void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges)
         return;
     ReanimatorFrameTime frame;
     GetFrameTime(&frame);
-    DrawRanges(g, ranges, frame);
+    DrawRanges(g, ranges, frame, cursor);
 }
 
-void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, const ReanimatorFrameTime& frame)
+void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, const ReanimatorFrameTime& frame, ReanimTrackEntry& cursor)
 {
     if (ranges.empty())
         return;
     const DrawContext context(*this, frame);
     if (!context.definition)
         return;
-    const auto* directory = mTrackCount > 1 ? &trackDirectories[mTrackDirectory] : nullptr;
     const auto draw = [&](int begin, int end) {
         if (begin >= end)
             return;
-        // Reuse the cursor across calls while begin is in the same gap. A
-        // backward, overlapping or distant range can jump straight to its link.
-        if (begin <= mTrackHead.index)
-            mTrackCursor = mTrackHead;
-        else if (!directory)
-            mTrackCursor = {};
-        else if (begin > mTrackCursor.index || begin < directory->before[mTrackCursor.index])
-            mTrackCursor = directory->Incoming(mTrackHead, begin);
+        while (cursor.index < begin)
+            cursor = cursor.Next();
 
         for (int track = begin; track < end; ++track)
         {
-            if (track != mTrackCursor.index)
+            if (track != cursor.index)
             {
                 if (context.before[track].mFrame >= 0)
                     DrawSampledTrack(g, track, context, context.defaults);
                 continue;
             }
-            const auto& node = trackStates[mTrackCursor.slot];
-            mTrackCursor = node.next;
+            const auto& node = trackStates[cursor.slot];
+            cursor = node.next;
             const auto& state = node.state;
             const bool drawn = context.before[track].mFrame >= 0 && DrawSampledTrack(g, track, context, state);
             const auto& attachment = state.mAttachments;

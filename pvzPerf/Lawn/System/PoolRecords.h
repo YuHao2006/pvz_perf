@@ -238,7 +238,25 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
         int order = 0;
         if constexpr (!Reading)
             order = value.LegacyPlacementOrder();
-        fields(value.mReanimationType, value.mVariant, value.mStartTimeNs, value.mFramePeriodNs,
+        // DAT64 stores the three ladder images before the two upper-arm images.
+        // Runtime axes follow the new draw order (upper arm, then ladder).
+        fields(value.mReanimationType);
+        auto variant = value.mVariant;
+        if constexpr (!Reading)
+        {
+            const auto image = value.ImageVariant();
+            if (value.mReanimationType == REANIM_LADDER && image < 6)
+                variant = (variant & 0xffff0000u) | ((image % 2) * 3 + image / 2);
+        }
+        fields(variant);
+        if constexpr (Reading)
+        {
+            const auto image = variant & 0xffffu;
+            if (value.mReanimationType == REANIM_LADDER && image < 6)
+                variant = (variant & 0xffff0000u) | ((image % 3) * 2 + image / 3);
+            value.mVariant = variant;
+        }
+        fields(value.mStartTimeNs, value.mFramePeriodNs,
             value.mPeriodNs, value.mCycleCrossings, value.mLastFrameNs, value.mRootDisplacement,
             value.mFrameAgeNs, value.mCurrentFrame, value.mAnimRate, value.mPlaybackGeneration,
             value.mLoopType, value.mFrameStart, value.mFrameCount, value.mFrameBasePose, value.mLoopCount,

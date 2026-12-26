@@ -1221,7 +1221,8 @@ void ReanimationAppearancePixels()
                 Graphics graphics(bossTarget.get());
                 graphics.mColor=Color::Black;
                 graphics.FillRect(Rect(0,0,256,128));
-                boss.DrawBossBackArm(0, &graphics,drawPosition);
+                auto cursor = child->mTrackHead;
+                boss.DrawBossBackArm(0, &graphics, drawPosition, cursor);
                 Require(child->mOverlayMatrix.m02==original.m02 &&
                     child->mOverlayMatrix.m12==original.m12,
                     "Boss back-arm drawing changed the shared animation's fractional translation");
@@ -1238,7 +1239,8 @@ void ReanimationAppearancePixels()
                 boss.mZombiePhase=phases[i%4];
                 boss.mBoss->mTargetCol=i%3;
                 boss.mBoss->mTargetRow=i%4;
-                boss.DrawBossBackArm(0, &graphics,drawPosition);
+                auto cursor = child->mTrackHead;
+                boss.DrawBossBackArm(0, &graphics, drawPosition, cursor);
                 Require(child->mOverlayMatrix.m02==original.m02 &&
                     child->mOverlayMatrix.m12==original.m12,
                     "Repeated boss back-arm drawing accumulated animation translation rounding");
@@ -13010,7 +13012,9 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                 const auto record = SaveRecordMapping::WriteSaveRecord(actor);
                 SaveGameContext firstSave{};
                 SyncReanimation(nullptr, &actor, firstSave);
-                actor.mTrackCursor = actor.mTrackHead.Next();
+                auto cursor = actor.mTrackHead;
+                cursor = cursor.Next();
+                Require(cursor.index == 7 && actor.mTrackHead.index == 3, "Draw cursor changed the chain head");
                 SaveGameContext secondSave{};
                 SyncReanimation(nullptr, &actor, secondSave);
                 Require(!firstSave.mFailed && !secondSave.mFailed &&
@@ -13024,21 +13028,20 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                 secondSave.mBuffer.mReadBitPos = 0;
                 SyncReanimation(nullptr, &restored, secondSave);
                 Require(!secondSave.mFailed && restored.mTrackCount == 3 &&
-                    restored.mTrackCursor.slot == restored.mTrackHead.slot &&
-                    restored.mTrackCursor.index == 3 && restored.mTrackHead.Next().index == 7 &&
+                    restored.mTrackHead.index == 3 && restored.mTrackHead.Next().index == 7 &&
                     restored.ReadTrack(35).mShakeX == 0.75f,
                     "Loading did not rebuild the track chain at its head");
             }
-            const auto middleSlot = actor.mTrackCursor.slot;
+            const auto middleSlot = actor.mTrackHead.Next().slot;
             actor.SetTrackClipOverride(7, false);
-            Require(actor.mTrackCursor.index == 35 && actor.mTrackHead.Next().index == 35 && !actor.FindTrack(7),
-                "Erasing the cursor node lost its successor");
+            Require(actor.mTrackHead.Next().index == 35 && !actor.FindTrack(7),
+                "Erasing the middle node lost its successor");
             actor.SetTrackClipOverride(12, true);
             Require(actor.mTrackHead.Next().slot == middleSlot && actor.mTrackHead.Next().index == 12 &&
                 actor.FindTrack(35) == stable && !actor.FindTrack(7), "Reused track slot kept a stale identity");
             actor.SetTrackColor(3, Color::White);
             actor.SetTrackClipOverride(12, false);
-            actor.ReleaseDefaultTrack(35);
+            actor.SetTrackColor(35, Color::White);
             Require(actor.mTrackCount == 1 && actor.FindTrack(35) == stable &&
                 actor.ReadTrack(35).mShakeX == 0.75f, "Unlinking other tracks lost a frozen shake");
             pool.Release(pool.IDOf(&actor));

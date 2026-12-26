@@ -2653,7 +2653,6 @@ void Zombie::UpdateZombieSquashHead(std::int64_t ownerNowNs, std::int64_t visual
             const auto previous = body->mStartTimeNs + body->mFrameAgeNs -
                 ((body->mPendingTiming & 2) ? static_cast<std::int64_t>(Sexy::gUpdateIntervalNs) : 0);
             AttachmentDetach(body->EditTrack(index).mAttachments, previous, ownerNowNs);
-            body->ReleaseDefaultTrack(index);
             mLaunchedSquashID = Effects::ReanimationGetID(head);
             head->mOverlayMatrix.m00 = 0.75f;
             head->mOverlayMatrix.m11 = 0.75f;
@@ -3643,7 +3642,6 @@ void Zombie::DropFlag(std::int64_t ownerNowNs)
         if (auto* state = body->FindTrack(index))
         {
             AttachmentReanimTypeDie(state->mAttachments.reanim, REANIM_FLAG);
-            body->ReleaseDefaultTrack(index);
         }
     }
     SetBodyAppearance(ReanimLook::LostFlag);
@@ -3761,7 +3759,6 @@ void Zombie::DropHead(std::int64_t ownerNowNs, unsigned int theDamageFlags)
             auto* body = BodyReanim();
             const auto index = ZombotanyHeadTrack(mZombieType);
             AttachmentReanimTypeDie(body->EditTrack(index).mAttachments.reanim, head->mReanimationType);
-            body->ReleaseDefaultTrack(index);
         }
         return;
     }
@@ -5744,7 +5741,8 @@ void Zombie::DrawBungeeReanim(std::int64_t ownerNowNs, Graphics* g)
     Reanimation* aBodyReanim = BodyReanim();
     // float anOffsetY = theDrawPos.mBodyY + theDrawPos.mImageOffsetY + 14.0f;
     DrawBungeeCord(g, -22);
-    aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_bungi::Body);
+    auto cursor = aBodyReanim->mTrackHead;
+    aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_bungi::Body, cursor);
 
     Zombie* aDroppedZombie = UI::board ? UI::board->ZombieTryToGet(mRelatedZombieID) : nullptr;
     if (aDroppedZombie)
@@ -5781,7 +5779,7 @@ void Zombie::DrawBungeeReanim(std::int64_t ownerNowNs, Graphics* g)
         }
     }
 
-    aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_bungi::Arms);
+    aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_bungi::Arms, cursor);
 }
 
 //0x52CCA0
@@ -5857,7 +5855,7 @@ void Zombie::DrawDancerReanim(std::int64_t ownerNowNs, Graphics* g)
 
 //0x52D020
 // GOTY @Patoke: 0x53D950
-void Zombie::DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos, std::span<const ReanimRange> part)
+void Zombie::DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos, std::span<const ReanimRange> part, ReanimTrackEntry* bossCursor)
 {
     const auto aStatusNowNs = ownerNowNs;
 
@@ -5957,7 +5955,7 @@ void Zombie::DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPo
         if (part.empty())
             aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_boss::Body);
         else
-            aBodyReanim->DrawRanges(g, part);
+            aBodyReanim->DrawRanges(g, part, *bossCursor);
     }
     else if (mShieldType == SHIELDTYPE_NONE)
     {
@@ -5967,6 +5965,7 @@ void Zombie::DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPo
     {
         ReanimatorFrameTime frame;
         aBodyReanim->GetFrameTime(&frame);
+        auto cursor = aBodyReanim->mTrackHead;
         // The owner interleaves its equipment with the body. Only the shield
         // receives recoil and the independent hit flash.
         std::span<const ReanimRange> shield;
@@ -5974,17 +5973,17 @@ void Zombie::DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPo
         switch (mShieldType)
         {
         case SHIELDTYPE_DOOR:
-            aBodyReanim->DrawRanges(g, ReanimRanges::Zombie::BehindDoor, frame);
+            aBodyReanim->DrawRanges(g, ReanimRanges::Zombie::BehindDoor, frame, cursor);
             shield = ReanimRanges::Zombie::Door;
             hands = ReanimRanges::Zombie::Hand;
             break;
         case SHIELDTYPE_NEWSPAPER:
-            aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_paper::Reader, frame);
+            aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_paper::Reader, frame, cursor);
             shield = ReanimRanges::Zombie_paper::Paper;
             hands = ReanimRanges::Zombie_paper::Hands;
             break;
         case SHIELDTYPE_LADDER:
-            aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_ladder::Carrier, frame);
+            aBodyReanim->DrawRanges(g, ReanimRanges::Zombie_ladder::Carrier, frame, cursor);
             shield = ReanimRanges::Zombie_ladder::Ladder;
             hands = ReanimRanges::Zombie_ladder::Hand;
             break;
@@ -6021,12 +6020,12 @@ void Zombie::DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPo
 
         const float aOriginalTransX = g->mTransX;
         g->mTransX = aOriginalTransX + aShieldHitOffset;
-        aBodyReanim->DrawRanges(g, shield, frame);
+        aBodyReanim->DrawRanges(g, shield, frame, cursor);
         g->mTransX = aOriginalTransX;
         aBodyReanim->mColorOverride = aColorOverride;
         aBodyReanim->mExtraAdditiveColor = aExtraAdditiveColor;
         aBodyReanim->mEnableExtraAdditiveDraw = aEnableExtraAdditiveDraw;
-        aBodyReanim->DrawRanges(g, hands, frame);
+        aBodyReanim->DrawRanges(g, hands, frame, cursor);
     }
 
     g->ClearClipRect();
@@ -10064,15 +10063,16 @@ void Zombie::DrawBossFireBall(Graphics* g)
         const bool fire = aFireBallReanim->mReanimationType == REANIM_BOSS_FIREBALL;
         const auto& body = fire ? ReanimRanges::Zombie_boss_fireball::Body : ReanimRanges::Zombie_boss_iceball::Body;
         const auto& glow = fire ? ReanimRanges::Zombie_boss_fireball::Glow : ReanimRanges::Zombie_boss_iceball::Glow;
-        aFireBallReanim->DrawRanges(g, body);
+        auto cursor = aFireBallReanim->mTrackHead;
+        aFireBallReanim->DrawRanges(g, body, cursor);
         g->mDrawMode = Graphics::DRAWMODE_ADDITIVE;
-        aFireBallReanim->DrawRanges(g, glow);
+        aFireBallReanim->DrawRanges(g, glow, cursor);
         g->mDrawMode = Graphics::DRAWMODE_NORMAL;
     }
 }
 
 //0x5349E0
-void Zombie::DrawBossBackArm(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos)
+void Zombie::DrawBossBackArm(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos, ReanimTrackEntry& cursor)
 {
     float aImageOffsetX = 0.0f;
     float aImageOffsetY = 0.0f;
@@ -10091,7 +10091,7 @@ void Zombie::DrawBossBackArm(std::int64_t ownerNowNs, Graphics* g, const ZombieD
     const float aOriginalY = aBodyReanim->mOverlayMatrix.m12;
     aBodyReanim->mOverlayMatrix.m02 = aOriginalX + aImageOffsetX;
     aBodyReanim->mOverlayMatrix.m12 = aOriginalY + aImageOffsetY;
-    DrawReanim(ownerNowNs, g, theDrawPos, ReanimRanges::Zombie_boss::BackArm);
+    DrawReanim(ownerNowNs, g, theDrawPos, ReanimRanges::Zombie_boss::BackArm, &cursor);
     // Other parts of the boss share this matrix. Subtraction cannot recover the
     // fractional translation lost while adding an attack offset.
     aBodyReanim->mOverlayMatrix.m02 = aOriginalX;
@@ -10931,7 +10931,7 @@ ReanimationID ActorVisuals::AttachDriver(Reanimation& body, std::int64_t now)
 }
 
 //0x536940
-void Zombie::DrawBossPart(std::int64_t ownerNowNs, Graphics* g, BossPart theBossPart)
+void Zombie::DrawBossPart(std::int64_t ownerNowNs, Graphics* g, BossPart theBossPart, ReanimTrackEntry& cursor)
 {
     ZombieDrawPosition aDrawPos;
     GetDrawPos(aDrawPos);
@@ -10939,16 +10939,17 @@ void Zombie::DrawBossPart(std::int64_t ownerNowNs, Graphics* g, BossPart theBoss
     switch (theBossPart)
     {
     case BossPart::BOSS_PART_BACK_LEG:
-        DrawReanim(ownerNowNs, g, aDrawPos, ReanimRanges::Zombie_boss::BackLeg);
+        DrawReanim(ownerNowNs, g, aDrawPos, ReanimRanges::Zombie_boss::BackLeg, &cursor);
         break;
     case BossPart::BOSS_PART_FRONT_LEG:
-        DrawReanim(ownerNowNs, g, aDrawPos, ReanimRanges::Zombie_boss::FrontLeg);
+        DrawReanim(ownerNowNs, g, aDrawPos, ReanimRanges::Zombie_boss::FrontLeg, &cursor);
         break;
     case BossPart::BOSS_PART_MAIN:
-        DrawReanim(ownerNowNs, g, aDrawPos, ReanimRanges::Zombie_boss::Body);
+        DrawReanim(ownerNowNs, g, aDrawPos, ReanimRanges::Zombie_boss::Body, &cursor);
         break;
     case BossPart::BOSS_PART_BACK_ARM:
-        DrawBossBackArm(ownerNowNs, g, aDrawPos);
+        cursor = BodyReanim()->mTrackHead;
+        DrawBossBackArm(ownerNowNs, g, aDrawPos, cursor);
         break;
     case BossPart::BOSS_PART_FIREBALL:
         DrawBossFireBall(g);
@@ -11051,7 +11052,6 @@ void Zombie::ApplyBossSmokeParticles(std::int64_t ownerNowNs, bool theEnable)
     if (auto* state = aBodyReanim->FindTrack(index))
     {
         AttachmentDie(state->mAttachments);
-        aBodyReanim->ReleaseDefaultTrack(index);
     }
 
     if (theEnable)

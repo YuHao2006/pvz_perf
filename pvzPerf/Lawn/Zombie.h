@@ -95,6 +95,7 @@ public:
 
 class Plant;
 class Reanimation;
+struct ReanimTrackEntry;
 class TodParticleCluster;
 class Zombie
 {
@@ -422,7 +423,7 @@ public:
 
         return 0;
     }
-    void                            DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos, std::span<const ReanimRange> part = {});
+    void                            DrawReanim(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos, std::span<const ReanimRange> part = {}, ReanimTrackEntry* bossCursor = nullptr);
     void                            UpdatePlaying(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     bool                            NeedsMoreBackupDancers();
     void                            ConvertToNormalZombie(std::int64_t ownerNowNs);
@@ -541,13 +542,13 @@ public:
     void                            UpdateActions(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            CheckForBoardEdge(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            UpdateYeti(std::int64_t ownerNowNs);
-    void                            DrawBossPart(std::int64_t ownerNowNs, Graphics* g, BossPart theBossPart);
+    void                            DrawBossPart(std::int64_t ownerNowNs, Graphics* g, BossPart theBossPart, ReanimTrackEntry& cursor);
     void                            BossSetupReanim(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            MowDown(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            UpdateMowered(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            DropFlag(std::int64_t ownerNowNs);
     void                            DropPole();
-    void                            DrawBossBackArm(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos);
+    void                            DrawBossBackArm(std::int64_t ownerNowNs, Graphics* g, const ZombieDrawPosition& theDrawPos, ReanimTrackEntry& cursor);
     static void                     PreloadZombieResources(ZombieType theZombieType);
     void                            BossStartDeath(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            RemoveColdEffects(std::int64_t ownerNowNs);

@@ -8498,12 +8498,12 @@ static void DrawBoardZombie(Board& theBoard, Zombie& theZombie, Graphics* g)
 	}
 }
 
-static void DrawBoardBossPart(Zombie& theBoss, Graphics* g, std::int64_t theNow, BossPart thePart)
+static void DrawBoardBossPart(Zombie& theBoss, Graphics* g, std::int64_t theNow, BossPart thePart, ReanimTrackEntry& cursor)
 {
 	if (theBoss.mVisible)
 	{
 		ActorDrawScope translation(*g, theBoss.mX, theBoss.mY);
-		theBoss.DrawBossPart(theNow, g, thePart);
+		theBoss.DrawBossPart(theNow, g, thePart, cursor);
 	}
 }
 
@@ -8513,13 +8513,11 @@ static void DrawBoardBossBody(Zombie& theBoss, Graphics* g, std::int64_t theNow)
 		return;
 
 	ActorDrawScope translation(*g, theBoss.mX, theBoss.mY);
-	theBoss.DrawBossPart(theNow, g, BOSS_PART_BACK_LEG);
-	if (theBoss.IsDeadOrDying())
-		theBoss.DrawBossPart(theNow, g, BOSS_PART_BACK_ARM);
-	theBoss.DrawBossPart(theNow, g, BOSS_PART_FRONT_LEG);
-	theBoss.DrawBossPart(theNow, g, BOSS_PART_MAIN);
-	if (!theBoss.IsDeadOrDying())
-		theBoss.DrawBossPart(theNow, g, BOSS_PART_BACK_ARM);
+	ReanimTrackEntry cursor;
+	theBoss.DrawBossPart(theNow, g, BOSS_PART_BACK_ARM, cursor);
+	theBoss.DrawBossPart(theNow, g, BOSS_PART_BACK_LEG, cursor);
+	theBoss.DrawBossPart(theNow, g, BOSS_PART_FRONT_LEG, cursor);
+	theBoss.DrawBossPart(theNow, g, BOSS_PART_MAIN, cursor);
 }
 
 static void DrawBoardZombieShadow(Zombie& theZombie, Graphics* g)
@@ -8904,7 +8902,7 @@ void Board::DrawGameObjects(Graphics* g)
 			const auto aLegRows = GetBossLegDrawRows(*aZombie);
 			collectZombieForeground(ForegroundSource::BossBackLeg, {static_cast<unsigned>(aLegRows.mBack), Position::kBossBody}, aSlot);
 			collectZombieForeground(ForegroundSource::BossFrontLeg, {static_cast<unsigned>(aLegRows.mFront), Position::kBossBody}, aSlot);
-			collectZombieForeground(ForegroundSource::BossBackArm, {aZombie->IsDeadOrDying() ? 1u : 4u, Position::kBossBackArm}, aSlot);
+			collectZombieForeground(ForegroundSource::BossBackArm, {1u, Position::kBossBackArm}, aSlot);
 		}
 		collectZombieForeground(ForegroundSource::BossMain, {4, Position::kBossBody}, aSlot);
 		if (const auto* aBall = Effects::ReanimationTryToGet(aZombie->mBoss->mBossFireBallReanimID))
@@ -9242,6 +9240,7 @@ void Board::DrawGameObjects(Graphics* g)
 		aDelayedDraws.size = 0;
 	};
 	const auto drawGridItem = [&](GridItem& theGridItem) { theGridItem.DrawGridItem(*this, g); };
+	ReanimTrackEntry bossCursor;
 	const auto drawOrderedForeground = [&]<bool IncludeRaisedArmor = false, typename Draw>(
 		const auto& theDraws, unsigned aSources, const std::vector<Draw>& aShots,
 		std::span<const std::uint16_t> aArmor = {})
@@ -9453,7 +9452,7 @@ void Board::DrawGameObjects(Graphics* g)
 				for (const auto poolSlot : aSlots)
 				{
 					auto& aZombie = BoardState::zombies[poolSlot];
-					DrawBoardBossPart(aZombie, g, aNow, BOSS_PART_FIREBALL);
+					DrawBoardBossPart(aZombie, g, aNow, BOSS_PART_FIREBALL, bossCursor);
 				}
 				break;
 			case Source::BossBackLeg:
@@ -9476,7 +9475,7 @@ void Board::DrawGameObjects(Graphics* g)
 					for (const auto poolSlot : aSlots)
 					{
 						auto& aZombie = BoardState::zombies[poolSlot];
-						DrawBoardBossPart(aZombie, g, aNow, aPart);
+						DrawBoardBossPart(aZombie, g, aNow, aPart, bossCursor);
 					}
 				}
 				break;

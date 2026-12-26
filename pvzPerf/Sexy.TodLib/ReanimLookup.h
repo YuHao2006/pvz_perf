@@ -2239,11 +2239,11 @@ inline constexpr int Zombie_ladder_innerarm_upper = 11;
 inline constexpr int Zombie_ladder_body = 12;
 inline constexpr int anim_head2 = 13;
 inline constexpr int anim_head1 = 14;
-inline constexpr int Zombie_ladder_1 = 15;
-inline constexpr int Zombie_outerarm_hand = 16;
-inline constexpr int Zombie_outerarm_lower = 17;
-inline constexpr int Zombie_ladder_outerarm_upper = 18;
-inline constexpr int Zombie_ladder_innerarm_hand2 = 19;
+inline constexpr int Zombie_ladder_outerarm_upper = 15;
+inline constexpr int Zombie_ladder_innerarm_hand2 = 16;
+inline constexpr int Zombie_ladder_1 = 17;
+inline constexpr int Zombie_outerarm_hand = 18;
+inline constexpr int Zombie_outerarm_lower = 19;
 }
 namespace Puff {
 inline constexpr int Puff = 0;
@@ -5037,19 +5037,19 @@ inline constexpr TrackCell TrackCells[] = {
     {65535, 0},
     {65535, 0},
     {65535, 0},
-    {66, 15},
+    {66, 17},
     {66, 12},
     {66, 9},
     {66, 10},
     {66, 2},
-    {66, 19},
+    {66, 16},
     {66, 3},
     {66, 11},
     {66, 0},
     {66, 1},
     {66, 5},
     {66, 4},
-    {66, 18},
+    {66, 15},
     {66, 6},
     {66, 7},
     {66, 8},
@@ -5057,9 +5057,9 @@ inline constexpr TrackCell TrackCells[] = {
     {65535, 0},
     {59, 28},
     {31, 12},
-    {66, 16},
+    {66, 18},
     {86, 6},
-    {66, 17},
+    {66, 19},
     {36, 9},
     {36, 0},
     {36, 7},

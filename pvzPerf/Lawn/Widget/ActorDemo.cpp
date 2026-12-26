@@ -347,22 +347,11 @@ void ZombieDemo::Draw(Graphics& g, float x, float y, bool shadow) const
 
     switch (mZombieType)
     {
-    case ZOMBIE_DOOR:
-        body->DrawRanges(&local, ReanimRanges::Zombie::BehindDoor);
-        body->DrawRanges(&local, ReanimRanges::Zombie::Door);
-        body->DrawRanges(&local, ReanimRanges::Zombie::Hand);
-        break;
-    case ZOMBIE_LADDER:
-        body->DrawRanges(&local, ReanimRanges::Zombie_ladder::Carrier);
-        body->DrawRanges(&local, ReanimRanges::Zombie_ladder::Ladder);
-        body->DrawRanges(&local, ReanimRanges::Zombie_ladder::Hand);
-        break;
     case ZOMBIE_BUNGEE: {
         SexyTransform2D matrix;
         body->GetTrackMatrix(body->FindTrackIndex(ReanimTrackId::Zombie_bungi_body), matrix);
         ActorVisuals::DrawBungeeCord(&local, -22, y, 1.0f, matrix.m12 + y);
-        body->DrawRanges(&local, ReanimRanges::Zombie_bungi::Body);
-        body->DrawRanges(&local, ReanimRanges::Zombie_bungi::Arms);
+        body->Draw(&local);
         break;
     }
     case ZOMBIE_BOSS:

@@ -65,14 +65,14 @@ enum class ReanimLook : std::uint8_t {
 };
 namespace ReanimRanges {
 namespace Zombie {
-inline constexpr ReanimRange BehindDoor[] = {{0,20},{21,22},{23,30},};
+inline constexpr ReanimRange BehindDoor[] = {{0,20},};
 inline constexpr ReanimRange Door[] = {{20,21},};
-inline constexpr ReanimRange Hand[] = {{22,23},};
+inline constexpr ReanimRange Hand[] = {{21,30},};
 }
 namespace Zombie_paper {
-inline constexpr ReanimRange Reader[] = {{0,2},{3,21},};
+inline constexpr ReanimRange Reader[] = {{0,21},};
 inline constexpr ReanimRange Paper[] = {{21,22},};
-inline constexpr ReanimRange Hands[] = {{2,3},{22,23},};
+inline constexpr ReanimRange Hands[] = {{22,23},};
 }
 namespace Pumpkin {
 inline constexpr ReanimRange Back[] = {{0,1},};
@@ -83,9 +83,9 @@ inline constexpr ReanimRange Body[] = {{0,24},};
 inline constexpr ReanimRange Arms[] = {{24,28},};
 }
 namespace Zombie_ladder {
-inline constexpr ReanimRange Carrier[] = {{0,15},{18,20},};
-inline constexpr ReanimRange Ladder[] = {{15,16},};
-inline constexpr ReanimRange Hand[] = {{16,18},};
+inline constexpr ReanimRange Carrier[] = {{0,17},};
+inline constexpr ReanimRange Ladder[] = {{17,18},};
+inline constexpr ReanimRange Hand[] = {{18,20},};
 }
 namespace Zombie_boss {
 inline constexpr ReanimRange BackArm[] = {{0,13},};

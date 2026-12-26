@@ -498,14 +498,14 @@ namespace Zombie_jackbox_outerarm_lower { enum : std::uint32_t {
 namespace Zombie_Jackson {
 }
 namespace Zombie_ladder {
+namespace Zombie_ladder_outerarm_upper { enum : std::uint32_t {
+    Default = 0,
+    ZOMBIE_LADDER_OUTERARM_UPPER2 = 1,
+}; }
 namespace Zombie_ladder_1 { enum : std::uint32_t {
     Default = 0,
     ZOMBIE_LADDER_1_DAMAGE1 = 1,
     ZOMBIE_LADDER_1_DAMAGE2 = 2,
-}; }
-namespace Zombie_ladder_outerarm_upper { enum : std::uint32_t {
-    Default = 0,
-    ZOMBIE_LADDER_OUTERARM_UPPER2 = 1,
 }; }
 }
 namespace Zombie_paper {

@@ -655,7 +655,9 @@ void GameSelector::Draw(Graphics* g)
     sky.TranslateF(-mX - mDrawOffsetX, 0);
     sky.ClipRect(-int(SELECTOR_LEFT_ART_EXTENSION), 0,
         BOARD_WIDTH + int(SELECTOR_LEFT_ART_EXTENSION * 2), BOARD_HEIGHT);
-    Effects::ReanimationGet(mSelectorReanimID)->DrawRanges(&sky, ReanimRanges::SelectorScreen::Sky);
+    Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
+    auto cursor = aSelectorReanim->mTrackHead;
+    aSelectorReanim->DrawRanges(&sky, ReanimRanges::SelectorScreen::Sky, cursor);
     for (auto cloud : mCloudReanimID)
         Effects::ReanimationGet(cloud)->Draw(&sky);
 
@@ -668,7 +670,6 @@ void GameSelector::Draw(Graphics* g)
     if (menu.mClipRect.mWidth <= 0 || menu.mClipRect.mHeight <= 0)
         return;
     g = &menu;
-    Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
 	// The original 1073 does not paint a black backdrop here. At rest the page
 	// artwork fully covers the viewport, so the fill only exposes black through
 	// any hole; it was only masking slide ghosting in earlier port builds.
@@ -685,7 +686,7 @@ void GameSelector::Draw(Graphics* g)
 	const float aMenuTransX = g->mTransX;
 	g->mTransX = aMenuTransX + 800;
 
-	aSelectorReanim->DrawRanges(g, ReanimRanges::SelectorScreen::Menu);
+	aSelectorReanim->DrawRanges(g, ReanimRanges::SelectorScreen::Menu, cursor);
 
 	g->mTransX = aMenuTransX;
 	if (mSelectorState == SelectorAnimState::SELECTOR_OPEN)

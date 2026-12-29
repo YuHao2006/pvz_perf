@@ -414,6 +414,10 @@ void TodDrawStringMatrix(Graphics* g, const _Font* theFont, const SexyMatrix3& t
 		return;
 
 	font.Prepare();
+#if defined(PVZ_GPU_RECTANGLES)
+    RectangleBatch batch;
+    const Rect* clip = g->mClipRect == Rect(0, 0, BOARD_WIDTH, BOARD_HEIGHT) ? nullptr : &g->mClipRect;
+#endif
 	FontLayout::DrawText<true>(font, theString, theColor, 0, 0, nullptr,
 		[&](const FontLayout::Layer& layer, Point pos, const TextureRegion& region) {
 			auto* image = layer.active->mScaledImage;
@@ -422,17 +426,22 @@ void TodDrawStringMatrix(Graphics* g, const _Font* theFont, const SexyMatrix3& t
 			if (!g->mDestImage || !g->mDestImage->IsGpuDrawTarget())
 				throw NonScreenDrawError(DrawOperation::BltMatrix);
 
-			auto& render = *g->mDestImage->mRenderOwner;
-			if (auto* texture = render.CreateImageTexture(image))
-			{
-				SexyTransform2D transform;
-				SexyMatrix3Translation(transform, region.mWidth * 0.5f + pos.mX, region.mHeight * 0.5f + pos.mY);
-				SexyMatrix3Multiply(transform, theMatrix, transform);
-				const int mode = layer.active->mBaseFontLayer->mDrawMode;
-				TodBltMatrix(g, TextureSource{texture, image->mGpuSamplingFlags}, transform,
-					g->mClipRect, layer.color, mode == -1 ? g->mDrawMode : mode, region);
-			}
-		});
+            auto& render = *g->mDestImage->mRenderOwner;
+            SexyTransform2D transform;
+            SexyMatrix3Translation(transform, region.mWidth * 0.5f + pos.mX, region.mHeight * 0.5f + pos.mY);
+            SexyMatrix3Multiply(transform, theMatrix, transform);
+            const int mode = layer.active->mBaseFontLayer->mDrawMode;
+            const int drawMode = mode == -1 ? g->mDrawMode : mode;
+#if defined(PVZ_GPU_RECTANGLES)
+            if (batch.DrawGlyph(*g, *image, region, layer.color, drawMode, transform, true, clip)) return;
+#endif
+            if (auto* texture = render.CreateImageTexture(image))
+                TodBltMatrix(g, TextureSource{texture, image->mGpuSamplingFlags}, transform,
+                    g->mClipRect, layer.color, drawMode, region);
+        });
+#if defined(PVZ_GPU_RECTANGLES)
+    batch.Finish();
+#endif
 }
 
 //0x512570

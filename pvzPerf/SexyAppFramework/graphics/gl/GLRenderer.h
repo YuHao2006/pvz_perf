@@ -16,6 +16,17 @@ namespace Sexy {
 struct GpuTexturedQuad;
 struct GLTexture;
 class GLRenderer final {
+    struct Batch {
+        GLTexture* texture;
+        // Byte offset and element count (instances or raw vertices).
+        size_t first, count;
+        GpuBlend blend;
+        GpuClip clip;
+        bool sprite;
+        bool mixed;
+        unsigned int sampler;
+        bool rectangle;
+    };
     struct Impl;
     std::unique_ptr<Impl> impl_;
 public:
@@ -55,6 +66,12 @@ public:
     bool HasCausticsCompute() const;
     bool BeginScene();
     const bool& sceneOpen;
+    struct RectangleRun : RectangleWriteRange {
+        Batch batch;
+    };
+    bool BeginRectangleRun(RectangleRun& run, GLTexture* texture, std::uint32_t sampling,
+                           GpuBlend blend, const GpuClip* clip, bool additive);
+    void EndRectangleRun(RectangleRun& run);
     void SubmitRectangle(const struct GpuRectangle&, GLTexture*, GpuBlend, const GpuClip*);
     void SubmitQuads(std::span<const GpuVertex> vertices, GLTexture* texture,
         bool linear, bool wrap, GpuBlend blend, const GpuClip* clip = nullptr);

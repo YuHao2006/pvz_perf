@@ -1,6 +1,5 @@
 #include "GLRendererInternal.h"
-#include "../GpuRectangle.h"
-#include "graphics/GpuTexturedQuad.h"
+#include "../GpuRectangle.inl"
 #include "GLShaders.h"
 #include "graphics/vulkan/VulkanViewport.h"
 #include <algorithm>
@@ -200,7 +199,8 @@ GLRenderer::Impl::Impl(GLContext& window, int w, int h)
     }
     vao = frames[0].vao; stream = frames[0].stream;
     glBindVertexArray(vao);
-    vertices.reserve(GeometryStreamBytes); batches.reserve(1024);
+    vertices = std::make_unique_for_overwrite<std::byte[]>(GeometryStreamBytes);
+    batches.reserve(1024);
 }
 GLRenderer::Impl::~Impl()
 {
@@ -252,7 +252,7 @@ void GLRenderer::Impl::BindTarget()
 }
 void GLRenderer::Impl::Flush()
 {
-    if (!vertices.empty()) FlushGeometry();
+    if (vertexBytes) FlushGeometry();
     for (auto* texture : retired) delete texture;
     retired.clear();
 }
@@ -265,8 +265,8 @@ void GLRenderer::Impl::FlushGeometry()
     const auto* target = selected ? selected : scene;
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, stream);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size()),
-        vertices.data(), GL_STREAM_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertexBytes),
+        vertices.get(), GL_STREAM_DRAW);
     glActiveTexture(GL_TEXTURE0);
     unsigned int currentProgram=0;
     unsigned int configuredPrograms=0;
@@ -350,7 +350,7 @@ void GLRenderer::Impl::FlushGeometry()
     }
     glBindVertexArray(vao);
     if (vertexBase != 0) VertexBase(0);
-    vertices.clear(); batches.clear();
+    vertexBytes = 0; batches.clear();
     Check("Draw OpenGL triangles");
 }
 void GLRenderer::Impl::Snapshot(const GLTexture& original, GLTexture& result)
@@ -374,11 +374,26 @@ void GLRenderer::Impl::Snapshot(const GLTexture& original, GLTexture& result)
     glDeleteFramebuffers(1, &source); glDeleteFramebuffers(1, &destination);
     Check("Snapshot OpenGL feedback source");
 }
+void GLRenderer::Impl::QueueBatch(const Batch& batch)
+{
+    if (!batches.empty()) {
+        auto& last = batches.back();
+        if (last.texture == batch.texture && last.rectangle == batch.rectangle &&
+            last.blend == batch.blend && last.sprite == batch.sprite && last.mixed == batch.mixed &&
+            last.sampler == batch.sampler && last.clip.x == batch.clip.x && last.clip.y == batch.clip.y &&
+            last.clip.width == batch.clip.width && last.clip.height == batch.clip.height) {
+            last.count += batch.count;
+            return;
+        }
+    }
+    batches.push_back(batch);
+}
+
 template<bool DirectQuad>
 void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* source,
-    GpuBlend blend, const GpuClip* requested, const GpuTexturedQuad* quad, const GpuRectangle* rectangle)
+    GpuBlend blend, const GpuClip* requested, const GpuTexturedQuad* quad, RectangleRun* run, bool additive)
 {
-    const size_t primitiveSize = rectangle ? 1 : 4;
+    const size_t primitiveSize = run ? 1 : 4;
     const size_t inputCount = DirectQuad ? primitiveSize : input.size();
     if (!open || inputCount % primitiveSize)
         throw std::logic_error("OpenGL submission requires an open scene and complete primitive list");
@@ -397,13 +412,17 @@ void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* sourc
         clip.height = static_cast<int>(std::max<int64_t>(0, top - clip.y));
     }
     if (!clip.width || !clip.height) return;
+    const bool affine = !DirectQuad && CanInstance(input);
     GLTexture* feedback = nullptr;
     for (size_t index = 0; index < inputCount;) {
-        const auto sourceSlot = DirectQuad ? GLRenderer::SlotOf(source) | (rectangle ? rectangle->texture & ~GpuRectangle::AlternateDiagonal : quad->samplingFlags) : input[index].slot;
+        const auto sourceSlot = DirectQuad
+            ? GLRenderer::SlotOf(source) | (run ? run->material & ~GpuRectangle::AlternateDiagonal : quad->samplingFlags)
+            : input[index].slot;
         auto* image = DirectQuad ? source : slots[sourceSlot & 4095U];
         if (!image) throw std::logic_error("OpenGL draw references an unbound logical texture");
         auto* native = image;
         if (image == target) {
+            if (additive) return;
             if (!feedback) {
                 auto* copy = new GLTexture;
                 try {
@@ -421,37 +440,45 @@ void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* sourc
             (sourceSlot&complexSampling)==0;
         const bool mixed=GLPlatform::MixedSprites && sprite && blend!=GpuBlend::Opaque;
         const GpuBlend batchBlend=mixed?GpuBlend::Normal:blend;
-        const auto quadSampler=DirectQuad ? (rectangle ? 1u : quad->sampler) : input[index].sampler;
+        const auto quadSampler=DirectQuad ? (run ? 1u : quad->sampler) : input[index].sampler;
         const unsigned int sampler=sprite?quadSampler:0;
         // Resolve texture/sampling and batch identity once for an adjacent run,
         // rather than repeating all bookkeeping for both triangles of every quad.
         // Only provoking metadata controls a triangle; UV and color stay per vertex.
-        const auto slot=sourceSlot | (mixed && blend==GpuBlend::Additive?0x02000000U:0U);
-        const auto primitiveBytes = rectangle ? sizeof(RectangleRecord) : 4 * sizeof(Vertex);
-        if (vertices.size() + primitiveBytes > GeometryStreamBytes) FlushGeometry();
+        const auto slot=sourceSlot | (mixed && blend == GpuBlend::Additive ? GpuRectangle::MixedAdditive : 0U);
+        if (run) {
+            if (additive && (!mixed || blend != GpuBlend::Normal)) return;
+            if (vertexBytes + (additive ? 2u : 1u) * sizeof(RectangleRecord) > GeometryStreamBytes)
+                FlushGeometry();
+            const auto room = (GeometryStreamBytes - vertexBytes) / sizeof(RectangleRecord);
+            run->material = (slot & GpuRectangle::BoundFlags) | (run->material & GpuRectangle::AlternateDiagonal);
+            run->batch = {native, vertexBytes, 0, batchBlend, clip, sprite, mixed, sampler, true};
+            run->next = reinterpret_cast<RectangleRecord*>(vertices.get() + vertexBytes);
+            run->end = run->next + (additive ? room & ~std::size_t{1} : room);
+            return;
+        }
+
+        // Raw draws using the general program can vary the sampler without
+        // splitting the batch. The rectangle shader fixes it to linear clamp.
+        const bool rectangles = affine && sprite;
+        const auto primitiveBytes = rectangles ? sizeof(RectangleRecord) : 4 * sizeof(Vertex);
+        if (vertexBytes + primitiveBytes > GeometryStreamBytes) FlushGeometry();
         size_t end=index+primitiveSize;
         if constexpr (!DirectQuad) {
-            const size_t room = (GeometryStreamBytes - vertices.size()) / primitiveBytes;
+            const size_t room = (GeometryStreamBytes - vertexBytes) / primitiveBytes;
             const size_t limit = std::min(inputCount, index + room * primitiveSize);
             while(end<limit && input[end].slot==sourceSlot &&
                   input[end].sampler==quadSampler) end+=primitiveSize;
         }
         const size_t count=end-index;
-        const size_t first=vertices.size();
-        if (rectangle) {
-            const auto value = PackRectangle(*rectangle, slot & ~0xfffu);
-            vertices.resize(first + sizeof(value));
-            std::memcpy(vertices.data() + first, &value, sizeof(value));
-        } else if constexpr (DirectQuad) {
-            vertices.resize(first + 4 * sizeof(Vertex));
-            auto* dst = vertices.data() + first;
-            WriteTexturedQuad(*quad, requested != nullptr, slot, [&](const GpuVertex& vertex) {
-                std::memcpy(dst, &vertex, sizeof(vertex));
-                dst += sizeof(vertex);
-            });
+        const size_t first=vertexBytes;
+        if constexpr (DirectQuad) {
+            auto* dst = reinterpret_cast<Vertex*>(vertices.get() + first);
+            WriteQuadVertices(dst, *quad, requested != nullptr, slot);
+        } else if (rectangles) {
+            WriteBoundRectangles(vertices.get() + first, input.subspan(index, count), slot);
         } else {
-            vertices.resize(first + count * sizeof(Vertex));
-            auto* output = static_cast<Vertex*>(std::memcpy(vertices.data() + first,
+            auto* output = static_cast<Vertex*>(std::memcpy(vertices.get() + first,
                 input.data() + index, count * sizeof(Vertex)));
             // Flat outputs are taken from the last vertex on GL 3.0. The first two
             // vertices' metadata is unobserved; preserve their position/color/UV.
@@ -462,16 +489,8 @@ void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* sourc
                 output[offset+3].sampler=quadSampler;
             }
         }
-        const auto sameClip = [](const GpuClip& a, const GpuClip& b) {
-            return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
-        };
-        if (!batches.empty() && batches.back().texture == native &&
-            batches.back().rectangle == bool(rectangle) && batches.back().blend == batchBlend &&
-            batches.back().sprite == sprite && batches.back().mixed == mixed &&
-            batches.back().sampler == sampler &&
-            sameClip(batches.back().clip, clip))
-            batches.back().count += count;
-        else batches.push_back({native, first, count, batchBlend, clip, sprite, mixed, sampler, bool(rectangle)});
+        QueueBatch({native, first, rectangles ? count / 4 : count, batchBlend, clip, sprite, mixed, sampler, rectangles});
+        vertexBytes += static_cast<unsigned>(count / 4 * primitiveBytes);
         index=end;
     }
 }
@@ -684,11 +703,37 @@ bool GLRenderer::BeginScene()
     s.BindTarget();
     return true;
 }
+bool GLRenderer::BeginRectangleRun(RectangleRun& run, GLTexture* texture, std::uint32_t sampling,
+    GpuBlend blend, const GpuClip* clip, bool additive)
+{
+    if (run.next) throw std::logic_error("Rectangle range already active");
+    run.material = sampling;
+    impl_->Submit<true>({}, texture, blend, clip, nullptr, &run, additive);
+    return run.next != nullptr;
+}
+
+void GLRenderer::EndRectangleRun(RectangleRun& run)
+{
+    auto& s = *impl_;
+    auto& batch = run.batch;
+    const auto* first = reinterpret_cast<const RectangleRecord*>(s.vertices.get() + batch.first);
+    batch.count = static_cast<unsigned>(run.next - first);
+    run.next = nullptr;
+    if (batch.count == 0) return;
+    s.QueueBatch(batch);
+    s.vertexBytes += static_cast<unsigned>(batch.count * sizeof(RectangleRecord));
+}
+
 void GLRenderer::SubmitRectangle(const GpuRectangle& rectangle, GLTexture* texture,
     GpuBlend blend, const GpuClip* clip)
 {
-    impl_->Submit<true>({}, texture, blend, clip, nullptr, &rectangle);
+    RectangleRun run;
+    if (!BeginRectangleRun(run, texture, rectangle.texture, blend, clip, false))
+        return;
+    WriteRectangle(run, rectangle);
+    EndRectangleRun(run);
 }
+
 void GLRenderer::SubmitQuads(std::span<const GpuVertex> vertices,
     GLTexture* texture, bool, bool, GpuBlend blend, const GpuClip* clip)
 {
@@ -697,6 +742,7 @@ void GLRenderer::SubmitQuads(std::span<const GpuVertex> vertices,
 void GLRenderer::SubmitTexturedQuad(const GpuTexturedQuad& quad, GLTexture* texture,
     GpuBlend blend, const GpuClip* clip)
 {
+    if (SubmitAsRectangle(*this, quad, texture, blend, clip)) return;
     impl_->Submit<true>({},texture,blend,clip,&quad);
 }
 void GLRenderer::SubmitPool(GLTexture* texture,const GpuPoolParams& params)

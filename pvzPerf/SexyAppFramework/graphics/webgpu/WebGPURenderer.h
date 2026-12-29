@@ -17,6 +17,15 @@ struct GpuTexturedQuad;
 struct WebGPUTexture;
 class WebGPURenderer final
 {
+    struct Batch
+    {
+        WebGPUTexture *texture;
+        unsigned int first, count, sampler;
+        GpuClip clip;
+        GpuBlend blend;
+        unsigned int shader;
+        bool rectangle;
+    };
     struct Impl;
     Impl *impl_;
 
@@ -56,6 +65,12 @@ class WebGPURenderer final
     bool HasCausticsCompute() const;
     bool BeginScene();
     const bool &sceneOpen;
+    struct RectangleRun : RectangleWriteRange {
+        Batch batch;
+    };
+    bool BeginRectangleRun(RectangleRun& run, WebGPUTexture* texture, std::uint32_t sampling,
+                           GpuBlend blend, const GpuClip* clip, bool additive);
+    void EndRectangleRun(RectangleRun& run);
     void SubmitRectangle(const struct GpuRectangle&, WebGPUTexture*, GpuBlend, const GpuClip*);
     void SubmitQuads(std::span<const GpuVertex> vertices, WebGPUTexture *texture, bool linear, bool wrap,
                      GpuBlend blend, const GpuClip *clip = nullptr);

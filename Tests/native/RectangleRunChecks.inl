@@ -1,0 +1,76 @@
+#pragma once
+
+#include "SexyAppFramework/graphics/GpuRectangle.inl"
+#include "SexyAppFramework/graphics/GpuTypes.h"
+#include <stdexcept>
+
+namespace Sexy {
+// Two records share a writable range. The clipped draw must finish before
+// the target is sampled, and the self-blit must see both previous runs.
+template<class Renderer>
+void CheckRectangleRuns(Renderer& renderer)
+{
+    auto* target = renderer.CreateRenderImage(8, 4);
+    renderer.SetRenderImage(target);
+    if (!renderer.BeginScene()) throw std::runtime_error("Cannot begin rectangle target");
+
+    typename Renderer::RectangleRun run;
+    const GpuClip outside{8, 0, 2, 4};
+    if (renderer.BeginRectangleRun(run, renderer.whiteTexture, 0, GpuBlend::Normal, &outside, false) || run.next)
+        throw std::runtime_error("Empty scissor acquired rectangle storage");
+    if (!renderer.BeginRectangleRun(run, renderer.whiteTexture, 0, GpuBlend::Opaque, nullptr, false) ||
+        run.end - run.next < 2)
+        throw std::runtime_error("Missing writable rectangle pair");
+
+    const TextureRegion region{0, 0, 1, 1, 4, 4};
+    WriteRectangleLayers(run, {}, 1, 0, 0, 1, region, 0, 0, 0xffff0000);
+    WriteRectangleLayers(run, {4, 0}, 1, 0, 0, 1, region, 0, 0, 0xff0000ff);
+    renderer.EndRectangleRun(run);
+
+    const GpuClip clip{3, 0, 2, 4};
+    if (!renderer.BeginRectangleRun(run, renderer.whiteTexture, GpuRectangle::AlternateDiagonal,
+            GpuBlend::Opaque, &clip, false))
+        throw std::runtime_error("Missing clipped rectangle range");
+    WriteRectangleLayers(run, {2, 0}, 1, 0, 0, 1, region, 0, 0, 0xff00ff00);
+    renderer.EndRectangleRun(run);
+
+    if (!renderer.BeginRectangleRun(run, target, 0, GpuBlend::Opaque, nullptr, false))
+        throw std::runtime_error("Missing feedback rectangle range");
+    WriteRectangleLayers(run, {1, 0}, 1, 0, 0, 1, {0, 0, 1, 1, 8, 4}, 0, 0, 0xffffffff);
+    renderer.EndRectangleRun(run);
+    renderer.EndSceneAndPresent();
+    renderer.SetRenderImage(nullptr);
+
+    const auto image = renderer.ReadTexturePixels(target);
+    renderer.DestroyTexture(target);
+    for (unsigned i = 0; i < 32; ++i) {
+        const auto x = i % 8;
+        const auto expected = x < 4 ? 0xffff0000u : x < 6 ? 0xff00ff00u : 0xff0000ffu;
+        if (image.pixels.at(i) != expected)
+            throw std::runtime_error("Rectangle range lost order, scissor or target snapshot");
+    }
+
+    // Leave an odd number of records. A range for two-layer sprites must
+    // end on a complete pair, including when capacity is about to run out.
+    if (!renderer.BeginScene()) throw std::runtime_error("Cannot begin layered rectangle scene");
+    const auto layer = [&](GpuBlend blend, std::uint32_t color) {
+        if (!renderer.BeginRectangleRun(run, renderer.whiteTexture, 0, blend, nullptr, false))
+            throw std::runtime_error("Missing single-layer range");
+        WriteRectangleLayers(run, {}, 1, 0, 0, 1, region, 0, 0, color);
+        renderer.EndRectangleRun(run);
+    };
+    layer(GpuBlend::Opaque, 0xff000000);
+    if (renderer.BeginRectangleRun(run, renderer.whiteTexture, 0, GpuBlend::Normal, nullptr, true)) {
+        const auto room = run.end - run.next;
+        if (room < 2 || room % 2) throw std::runtime_error("Partial additive pair in rectangle range");
+        WriteRectangleLayers(run, {}, 1, 0, 0, 1, region, 0, 0, 0xffff0000, true, 0xff0000ff);
+        renderer.EndRectangleRun(run);
+    } else {
+        layer(GpuBlend::Normal, 0xffff0000);
+        layer(GpuBlend::Additive, 0xff0000ff);
+    }
+    renderer.EndSceneAndPresent();
+    if ((renderer.ReadScenePixels().at(0) & 0xffffffu) != 0xff00ffu)
+        throw std::runtime_error("Normal and additive rectangle layers lost their order");
+}
+}

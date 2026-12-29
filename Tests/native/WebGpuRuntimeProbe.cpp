@@ -1,6 +1,7 @@
 // Standalone browser probe linked to the actual WebGPU backend, never the game target.
 #include "graphics/webgpu/WebGPURenderer.h"
 #include "graphics/GpuTexturedQuad.h"
+#include "RectangleRunChecks.inl"
 #include "platform/NativeWindow.h"
 #include <array>
 #include <cmath>
@@ -86,6 +87,7 @@ int main()
               directPixels[offset] < .002f && directPixels[offset + 2] > .998f,
               "direct quad tint, scissor and render-target feedback");
         renderer.DestroyTexture(directTarget);
+        Sexy::CheckRectangleRuns(renderer);
         renderer.SetRenderImage(target);
         Check(renderer.BeginScene(), "begin generated image");
         renderer.SubmitQuads(Quad(r, 8, 8, .5f), r, false, false, Sexy::GpuBlend::Normal);
@@ -156,7 +158,7 @@ int main()
             {
                 Module.pvzGpuProbe = {};
                 Module.pvzGpuProbe.ok = true;
-                Module.pvzGpuProbe.checks = 11;
+                Module.pvzGpuProbe.checks = 12;
                 Module.pvzGpuProbe.dualSource = !!$0;
                 Module.pvzGpuProbe.framesInFlight = 2;
             },

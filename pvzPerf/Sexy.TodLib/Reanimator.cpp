@@ -23,6 +23,9 @@
 #include "graphics/MemoryImage.h"
 #include "graphics/DDInterface.h"
 #include "graphics/RenderInterface.h"
+#if defined(PVZ_GPU_RECTANGLES)
+#include "graphics/GpuRectangle.inl"
+#endif
 
 #include <algorithm>
 #include <climits>
@@ -1280,6 +1283,44 @@ static unsigned TextureRow(const FactoredAppearance::Axis* axes, unsigned image,
     return axis.radix == 1 ? 0 : (image / axis.stride) % axis.radix;
 }
 
+static TextureSource AnimationTexture(const ReanimatorDefinition& definition, unsigned row,
+    FilterEffect filter)
+{
+    auto* texture = definition.AtlasForRow(row);
+    if (!texture)
+        throw std::logic_error("reanimation appearance atlas is not uploaded");
+
+    static constexpr std::uint32_t flags[] = {
+        0, std::uint32_t(GpuImageColorFilter::WashedOut),
+        std::uint32_t(GpuImageColorFilter::LessWashedOut),
+        std::uint32_t(GpuImageColorFilter::White)
+    };
+    return {texture, flags[static_cast<int>(filter) + 1]};
+}
+
+static bool ApplyTrackAlpha(Color& color, float alpha)
+{
+    if (alpha != 1.0f)
+        color.mAlpha = FloatRoundToInt(alpha * color.mAlpha);
+    color.mAlpha = ClampInt(color.mAlpha, 0, 255);
+    return color.mAlpha > 0;
+}
+
+static Color TrackLayerColor(Color layer, int alpha)
+{
+    layer.mAlpha = ColorComponentMultiply(layer.mAlpha, alpha);
+    return layer;
+}
+
+#if defined(PVZ_GPU_RECTANGLES)
+static RectanglePose TrackPose(const SexyTransform2D& overlay, const auto& pose, float dx, float dy)
+{
+    const float x = overlay.m00 * pose.mTransX + overlay.m01 * pose.mTransY + overlay.m02 + dx;
+    const float y = overlay.m10 * pose.mTransX + overlay.m11 * pose.mTransY + overlay.m12 + dy;
+    return {x, y, pose.mSkewX, pose.mSkewY, pose.mScaleX, pose.mScaleY};
+}
+#endif
+
 // Sample once for a range. Resolve texture overrides only after rejecting
 // hidden keyframes and fully transparent tracks.
 struct Reanimation::DrawContext
@@ -1358,14 +1399,8 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 	{
 		aColor = ColorsMultiply(aColor, g->mColor);  // 将颜色再与 Graphics 的颜色进行正片叠底混合
 	}
-	const int aImageAlpha = aTransform.mAlpha == 1.0f
-        ? ClampInt(aColor.mAlpha, 0, 255)
-        : ClampInt(FloatRoundToInt(aTransform.mAlpha * aColor.mAlpha), 0, 255);
-	if (aImageAlpha <= 0)  // 当图像完全透明时，返回
-	{
+	if (!ApplyTrackAlpha(aColor, aTransform.mAlpha))
 		return false;
-	}
-	aColor.mAlpha = aImageAlpha;
 	const ReanimRegion* aImageRect = nullptr;
     unsigned appearanceRow = 0;
     unsigned regionIndex = 0;
@@ -1381,18 +1416,11 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 			return true;
 	}
 
-	Color aExtraAdditiveColor;
-	if (mEnableExtraAdditiveDraw)  // 如果动画启用额外叠加颜色（高亮）
-	{
-		aExtraAdditiveColor = mExtraAdditiveColor;
-		aExtraAdditiveColor.mAlpha = ColorComponentMultiply(mExtraAdditiveColor.mAlpha, aImageAlpha);
-	}
-	Color aExtraOverlayColor;
+	Color aExtraAdditiveColor, aExtraOverlayColor;
+	if (mEnableExtraAdditiveDraw)
+		aExtraAdditiveColor = TrackLayerColor(mExtraAdditiveColor, aColor.mAlpha);
 	if (mEnableExtraOverlayDraw)
-	{
-		aExtraOverlayColor = mExtraOverlayColor;
-		aExtraOverlayColor.mAlpha = ColorComponentMultiply(mExtraOverlayColor.mAlpha, aImageAlpha);
-	}
+		aExtraOverlayColor = TrackLayerColor(mExtraOverlayColor, aColor.mAlpha);
 
 	Rect aClipRect = g->mClipRect;
 	if (aTrackInstance->mIgnoreClipRect)  // 如果轨道无视裁剪矩形
@@ -1430,7 +1458,7 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
     SexyMatrix3 aMatrix;
 #if defined(PVZ_GPU_RECTANGLES)
     const bool instance = aHasImage && g->mDestImage &&
-        g->mDestImage == App::ddInterface->mScreenImage &&
+        g->mDestImage->IsGpuDrawTarget() &&
         g->mDestImage->mRenderOwner->mTransformStack.empty();
     if (!instance)
 #endif
@@ -1476,30 +1504,21 @@ bool Reanimation::DrawSampledTrack(Graphics* g, int theTrackIndex, const DrawCon
 			source.mSamplingFlags = (source.mSamplingFlags & ~0x30000000u) |
 				filterFlags[static_cast<int>(mFilterEffect) + 1];
 		}
-#if defined(PVZ_GPU_RECTANGLES)
-        GpuRectangle rectangle;
-        if (instance)
-        {
-            // Fold the track translation into screen space. Crop offsets stay
-            // local so they rotate and scale around the authored origin.
-            const float x = overlay.m00 * aTransform.mTransX + overlay.m01 * aTransform.mTransY + overlay.m02 + drawOffsetX;
-            const float y = overlay.m10 * aTransform.mTransX + overlay.m11 * aTransform.mTransY + overlay.m12 + drawOffsetY;
-            rectangle.pose = {x, y, aTransform.mSkewX, aTransform.mSkewY, aTransform.mScaleX, aTransform.mScaleY};
-            rectangle.xx = overlay.m00;
-            rectangle.xy = overlay.m01;
-            rectangle.yx = overlay.m10;
-            rectangle.yy = overlay.m11;
-            rectangle.region = aSrcRect;
-            rectangle.left = offsetX;
-            rectangle.top = offsetY;
-        }
-#endif
         const auto drawImage = [&](const Color& tint, int mode) {
 #if defined(PVZ_GPU_RECTANGLES)
             if (instance)
             {
+                auto& render = *g->mDestImage->mRenderOwner;
                 const Rect* clip = aClipRect == Rect(0,0,BOARD_WIDTH,BOARD_HEIGHT) ? nullptr : &aClipRect;
-                g->mDestImage->mRenderOwner->DrawRectangle(rectangle,source,clip,tint,mode,clip != nullptr);
+                MappedRectangleRun run;
+                Image* target = g->mDestImage == App::ddInterface->mScreenImage ? nullptr : g->mDestImage;
+                if (render.BeginRectangleRun(run, source, clip, mode, false, clip != nullptr, target))
+                {
+                    WriteRectangleLayers(run, TrackPose(overlay, aTransform, drawOffsetX, drawOffsetY),
+                        overlay.m00, overlay.m01, overlay.m10, overlay.m11, aSrcRect, offsetX, offsetY,
+                        tint.ToInt());
+                    render.mRenderer->EndRectangleRun(run);
+                }
                 return;
             }
 #endif
@@ -1621,6 +1640,81 @@ void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, c
     const DrawContext context(*this, frame);
     if (!context.definition)
         return;
+#if defined(PVZ_GPU_RECTANGLES)
+    // A normal track may be grouped until the next stateful track or material change.
+    auto* render = g->mDestImage && g->mDestImage->IsGpuDrawTarget() &&
+        g->mDestImage->mRenderOwner->mTransformStack.empty() ? g->mDestImage->mRenderOwner : nullptr;
+    const auto& definition = *context.definition;
+    const Rect* clip = g->mClipRect == Rect(0, 0, BOARD_WIDTH, BOARD_HEIGHT) ? nullptr : &g->mClipRect;
+    const Color tint = g->mColorizeImages ? ColorsMultiply(context.whiteTint, g->mColor) : context.whiteTint;
+    const float dx = g->mTransX - 0.5f;
+    const float dy = g->mTransY - 0.5f;
+    TextureSource atlas;
+    if (render && !definition.mExternalRegionBegin && !definition.mSplitAtlas && definition.mTexture)
+        atlas = AnimationTexture(definition, 0, mFilterEffect);
+
+    // Close the writable range before another draw can use the frame buffer.
+    MappedRectangleRun run;
+    TextureSource material = atlas;
+    const Color* additive = mEnableExtraAdditiveDraw ? &mExtraAdditiveColor : nullptr;
+    const auto finishRun = [&]() {
+        if (run.next)
+            render->mRenderer->EndRectangleRun(run);
+    };
+#else
+    const auto finishRun = []() {};
+#endif
+    const auto drawOrdinary = [&](int track) {
+        const auto& before = context.before[track];
+        if (before.mFrame < 0)
+            return;
+#if defined(PVZ_GPU_RECTANGLES)
+        if (render && before.mImageSlot && !mEnableExtraOverlayDraw && !definition.mExternalRegionBegin)
+        {
+            const auto& after = context.after[track];
+            if (after.mFrame == -1 && frame.mFraction > 0.0f && !mKeepDisappearingFrames)
+                return;
+            const auto row = TextureRow(context.axes, context.image, track);
+            const auto index = before.mImageSlot + row;
+            TOD_ASSERT(index < definition.mImageRegionCount);
+            const auto& region = definition.mImageRects[index];
+            if (!region.mWidth || !region.mHeight)
+                return;
+
+            ReanimatorTransform pose;
+            InterpolatePose(pose, before, after, frame.mFraction);
+            Color color = tint;
+            if (!ApplyTrackAlpha(color, pose.mAlpha))
+                return;
+            if (!atlas.mTexture)
+            {
+                const auto source = AnimationTexture(definition, row, mFilterEffect);
+                if (material.mTexture != source.mTexture || material.mSamplingFlags != source.mSamplingFlags)
+                {
+                    finishRun();
+                    material = source;
+                }
+            }
+            if (run.next && run.next == run.end)
+                finishRun();
+            if (!run.next && !render->BeginRectangleRun(run, material, clip, g->mDrawMode,
+                    mEnableExtraAdditiveDraw, clip != nullptr,
+                    g->mDestImage == App::ddInterface->mScreenImage ? nullptr : g->mDestImage))
+            {
+                DrawSampledTrack(g, track, context, context.defaults);
+                return;
+            }
+            const auto& overlay = mOverlayMatrix;
+            const auto extra = additive ? TrackLayerColor(*additive, color.mAlpha).ToInt() : 0u;
+            WriteRectangleLayers(run, TrackPose(overlay, pose, dx, dy),
+                overlay.m00, overlay.m01, overlay.m10, overlay.m11, region, region.mOffsetX, region.mOffsetY,
+                color.ToInt(), additive != nullptr, extra);
+            return;
+        }
+#endif
+        finishRun();
+        DrawSampledTrack(g, track, context, context.defaults);
+    };
     const auto draw = [&](int begin, int end) {
         if (begin >= end)
             return;
@@ -1631,10 +1725,10 @@ void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, c
         {
             if (track != cursor.index)
             {
-                if (context.before[track].mFrame >= 0)
-                    DrawSampledTrack(g, track, context, context.defaults);
+                drawOrdinary(track);
                 continue;
             }
+            finishRun();
             const auto& node = trackStates[cursor.slot];
             cursor = node.next;
             const auto& state = node.state;
@@ -1645,6 +1739,7 @@ void Reanimation::DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, c
             if (attachment.particle != AttachParticleID::None)
                 DrawAttachedParticles(attachment.particle, g, !drawn, mStartTimeNs + mFrameAgeNs);
         }
+        finishRun();
     };
 
     // All tracks are present in the default look, including texture-only blanks

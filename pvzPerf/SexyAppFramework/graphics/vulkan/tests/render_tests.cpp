@@ -1,5 +1,5 @@
 #include "VulkanRenderer.h"
-#include "SexyAppFramework/graphics/GpuRectangle.h"
+#include "../../../../../Tests/native/RectangleRunChecks.inl"
 #include "../../../../../Tests/native/AlphaComposeGpuChecks.h"
 #include "../../../../../Tests/native/PoolGpuChecks.h"
 #include "TestWin32Window.h"
@@ -809,6 +809,7 @@ void Run() {
     SingleFrameFontSnapshots(renderer,window);
 #if defined(PVZ_VULKAN_RECTANGLES)
     RectangleInstances(renderer);
+    Sexy::CheckRectangleRuns(renderer);
 #endif
     // A mode transaction can update more than one geometry/format property.
     // Setters must not do intermediate device-idle/WSI rebuilds.

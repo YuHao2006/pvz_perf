@@ -21,19 +21,26 @@ void DrawRegion(Graphics& graphics, const TextureSource& texture,
 }
 }
 
+bool AtlasImageTransform(const Graphics& graphics, float x, float y, SexyTransform2D& transform)
+{
+    const float left = x + graphics.mTransX;
+    const float top = y + graphics.mTransY;
+    const float scaleX = graphics.mScaleX;
+    const float scaleY = graphics.mScaleY;
+    if (scaleX <= 0 || scaleY <= 0)
+        return false;
+    transform.Scale(scaleX, scaleY);
+    transform.Translate(left + (left - graphics.mScaleOrigX) * (scaleX - 1),
+                        top + (top - graphics.mScaleOrigY) * (scaleY - 1));
+    return true;
+}
+
 void DrawAtlasImage(Graphics* graphics, const TextureSource& texture,
     const TextureRegion& region, float x, float y)
 {
-    const float left = x + graphics->mTransX;
-    const float top = y + graphics->mTransY;
-    const float scaleX = graphics->mScaleX;
-    const float scaleY = graphics->mScaleY;
-    if (scaleX <= 0 || scaleY <= 0)
-        return;
     SexyTransform2D transform;
-    transform.Scale(scaleX, scaleY);
-    transform.Translate(left + (left - graphics->mScaleOrigX) * (scaleX - 1),
-                        top + (top - graphics->mScaleOrigY) * (scaleY - 1));
+    if (!AtlasImageTransform(*graphics, x, y, transform))
+        return;
     DrawRegion(*graphics, texture, region, transform);
 }
 

@@ -87,7 +87,12 @@ void TodScaleRotateTransformMatrix(Sexy::SexyMatrix3&, float, float, float, floa
     throw std::runtime_error("unexpected rendering");
 }
 #if defined(PVZ_GPU_RECTANGLES)
-void Sexy::RenderInterface::DrawRectangle(GpuRectangle&, const TextureSource&, const Rect*, const Color&, int, bool)
+Sexy::RectangleWriteRange* Sexy::RectangleBatch::Select(Image&, const TextureSource&, const Rect*, int, bool, bool)
+{
+    throw std::runtime_error("unexpected rendering");
+}
+void Sexy::RectangleBatch::Finish() {}
+Sexy::SexyVector2 Sexy::SexyMatrix3::operator*(const SexyVector2&) const
 {
     throw std::runtime_error("unexpected rendering");
 }

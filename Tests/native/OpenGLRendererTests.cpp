@@ -17,7 +17,7 @@ using OpenGLScaleStep = D3d9ScaleStep;
 }
 #else
 #include "graphics/opengl/OpenGLApi.h"
-#include "graphics/GpuRectangle.h"
+#include "RectangleRunChecks.inl"
 #include "graphics/opengl/OpenGLContext.h"
 #include "graphics/opengl/OpenGLRenderer.h"
 #include "graphics/opengl/OpenGLShaders.h"
@@ -1400,6 +1400,7 @@ int main(int argc, char** argv)
         };
 
 #if !defined(PVZ_TEST_D3D9)
+        rendererTest("rectangle-run-feedback", CheckRectangleRuns<OpenGLRenderer>);
         rendererTest("rectangle-stream-switch", [](OpenGLRenderer& r) {
             Require(r.BeginScene(), "Begin rectangle scene");
             Draw(r, r.whiteTexture, Quad(r.whiteTexture, 0, 0, 80, 64));

@@ -1,4 +1,5 @@
 #include "ImageFont.h"
+#include "AtlasDraw.h"
 #include "FontLayout.h"
 #include "Graphics.h"
 #include "Image.h"
@@ -1784,14 +1785,26 @@ void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, std::string_view t
 	const int mode = g->mDrawMode;
 	g->mColorizeImages = true;
 
+#if defined(PVZ_GPU_RECTANGLES)
+    RectangleBatch batch;
+#endif
 	const int width = FontLayout::DrawText<false>(*this, theString, theColor, theX, theY, theDrawnAreas,
 		[&](const FontLayout::Layer& layer, Point pos, const TextureRegion& region) {
 			const int layerMode = layer.active->mBaseFontLayer->mDrawMode;
 			g->mDrawMode = layerMode == -1 ? mode : layerMode;
 			g->mColor = layer.color;
-			if (layer.active->mScaledImage)
-				g->DrawImage(layer.active->mScaledImage, pos.mX, pos.mY, region);
-		});
+            auto* image = layer.active->mScaledImage;
+            if (!image) return;
+#if defined(PVZ_GPU_RECTANGLES)
+            SexyTransform2D transform;
+            if (!AtlasImageTransform(*g, pos.mX, pos.mY, transform)) return;
+            if (batch.DrawGlyph(*g, *image, region, layer.color, g->mDrawMode, transform, false, &g->mClipRect)) return;
+#endif
+            g->DrawImage(image, pos.mX, pos.mY, region);
+        });
+#if defined(PVZ_GPU_RECTANGLES)
+    batch.Finish();
+#endif
 
 	if (theWidth)
 		*theWidth = width;

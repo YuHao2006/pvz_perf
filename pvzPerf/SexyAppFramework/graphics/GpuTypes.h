@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 
 namespace Sexy {
@@ -24,6 +25,16 @@ static_assert(sizeof(GpuVertex) == 40);
 static_assert(alignof(GpuVertex) == 4);
 static_assert(offsetof(GpuVertex, r) == 8 && offsetof(GpuVertex, u) == 24);
 static_assert(offsetof(GpuVertex, slot) == 32 && offsetof(GpuVertex, sampler) == 36);
+struct RectangleRecord;
+
+// Borrowed until EndRectangleRun. No nested submission may move the cursor.
+// The backend reserves space for whole layer pairs on mixed additive runs.
+struct RectangleWriteRange {
+    RectangleRecord* next = nullptr;
+    RectangleRecord* end;
+    std::uint32_t material;
+};
+
 enum class GpuBlend { Normal, Additive, Opaque };
 struct GpuClip { int x, y, width, height; };
 struct GpuPoint { int x, y; };

@@ -10,6 +10,9 @@
 #include "graphics/AtlasDraw.h"
 #include "graphics/DDInterface.h"
 #include "graphics/RenderInterface.h"
+#if defined(PVZ_GPU_RECTANGLES)
+#include "graphics/GpuRectangle.inl"
+#endif
 #include <bit>
 #include <stdexcept>
 #include <limits>
@@ -1495,10 +1498,14 @@ static void ClipParticle(const ParticleRegion& sprite, TextureRegion& aRegion, f
 	}
 }
 
-// 求值完成的粒子 → 一个变换后的贴图三角形（v2.0 RenderParticle 语义，
-// 图源从 Image cel 网格改为编译图集的逐帧 TextureRegion）。
+#if defined(PVZ_GPU_RECTANGLES)
+using ParticleDrawBatch = RectangleBatch;
+#else
+using ParticleDrawBatch = TodQuadGroup;
+#endif
+
 static void RenderParticle(Graphics* g, TodParticle* theParticle, unsigned slot, const TodEmitterDefinition* aEmitterDef,
-	const Color& theColor, ParticleRenderParams* theParams, TodQuadGroup* theQuadGroup, std::int64_t nowNs, float targetScale)
+	const Color& theColor, ParticleRenderParams* theParams, ParticleDrawBatch& batch, std::int64_t nowNs, float targetScale)
 {
 	if (!aEmitterDef->mImageRectCount) return;
 	TodParticleEmitter* aEmitter = theParticle->mParticleEmitter;
@@ -1547,7 +1554,11 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, unsigned slot,
 	if (TestBit(aEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_FULLSCREEN))
 	{
 		// 全屏粒子先冲刷攒批再整屏填色（覆盖渲染目标，不随世界宽）
-		theQuadGroup->DrawGroup(g);
+#if defined(PVZ_GPU_RECTANGLES)
+        batch.Finish();
+#else
+        batch.DrawGroup(g);
+#endif
 		Color anOldColor = g->mColor;
 		int anOldDrawMode = g->mDrawMode;
 		g->mColor = theColor;
@@ -1559,24 +1570,32 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, unsigned slot,
 	{
         if (!aRegion.mWidth || !aRegion.mHeight) return;
         const TextureSource aSource{aAtlas, Sexy::RenderState::imageSamplingFlags};
+        const bool additive = aEmitter->mExtraAdditiveDrawOverride;
 #if defined(PVZ_GPU_RECTANGLES)
-        if (g->mDestImage && g->mDestImage == App::ddInterface->mScreenImage &&
-            g->mDestImage->mRenderOwner->mTransformStack.empty())
+        if (g->mClipRect.mWidth <= 0 || g->mClipRect.mHeight <= 0) return;
+        auto* destination = g->mDestImage;
+        if (!destination || !App::ddInterface || !destination->mRenderOwner)
+            throw NonScreenDrawError(DrawOperation::BltQuadsTex);
+        const auto* clip = g->mClipRect == Rect(0,0,BOARD_WIDTH,BOARD_HEIGHT) ? nullptr : &g->mClipRect;
+        const auto tint = theColor.ToInt();
+        if (destination == App::ddInterface->mScreenImage && destination->mRenderOwner->mTransformStack.empty())
         {
-            const auto* clip = g->mClipRect == Rect(0,0,BOARD_WIDTH,BOARD_HEIGHT) ? nullptr : &g->mClipRect;
-            auto& render = *g->mDestImage->mRenderOwner;
-            GpuRectangle rectangle;
-            // Particle spin uses the opposite sign and radians. Both local axes rotate together.
             const float angle = -theParams->mSpinPosition * 57.295779513f;
-            rectangle.pose = {theParams->mPosX * targetScale, theParams->mPosY * targetScale,
+            const RectanglePose pose{theParams->mPosX * targetScale, theParams->mPosY * targetScale,
                 angle, angle, theParams->mParticleScale * targetScale,
                 theParams->mParticleStretch * theParams->mParticleScale * targetScale};
-            rectangle.region = aRegion;
-            rectangle.left = localX;
-            rectangle.top = localY;
-            render.DrawRectangle(rectangle,aSource,clip,theColor,aDrawMode,false);
-            if (aEmitter->mExtraAdditiveDrawOverride)
-                render.DrawRectangle(rectangle,aSource,clip,theColor,Graphics::DRAWMODE_ADDITIVE,false);
+            const auto write = [&](int mode, bool pair) {
+                auto* run = batch.Select(*destination, aSource, clip, mode, pair, false);
+                if (!run) return false;
+                WriteRectangleLayers(*run, pose, 1, 0, 0, 1, aRegion, localX, localY, tint, pair, tint);
+                return true;
+            };
+            if (!write(aDrawMode, additive) && additive)
+            {
+                // Separate blend pipelines must preserve base, glow, base, glow.
+                write(aDrawMode, false);
+                write(Graphics::DRAWMODE_ADDITIVE, false);
+            }
             return;
         }
 #endif
@@ -1587,13 +1606,27 @@ static void RenderParticle(Graphics* g, TodParticle* theParticle, unsigned slot,
 			theParams->mSpinPosition,
 			theParams->mParticleScale * targetScale,
 			theParams->mParticleStretch * theParams->mParticleScale * targetScale);
-		theQuadGroup->AddQuad(g, aSource, aTransform, g->mClipRect, theColor, aDrawMode, aRegion, localX, localY);
-		if (aEmitter->mExtraAdditiveDrawOverride)
-			theQuadGroup->AddQuad(g, aSource, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aRegion, localX, localY);
+#if defined(PVZ_GPU_RECTANGLES)
+        // Keep the original matrix arithmetic for transformed draws and light targets.
+        const auto origin = aTransform * SexyVector2(localX, localY);
+        const auto vertical = aTransform * SexyVector2(localX, localY + aRegion.mHeight);
+        const auto horizontal = aTransform * SexyVector2(localX + aRegion.mWidth, localY);
+        const auto write = [&](int mode) {
+            if (auto* run = batch.Select(*destination, aSource, clip, mode, false, false))
+                WriteImageRectangle(*run->next++, origin, vertical, horizontal,
+                    aRegion.mU0, aRegion.mV0, aRegion.mU1, aRegion.mV1, tint, run->material);
+        };
+        write(aDrawMode);
+        if (additive) write(Graphics::DRAWMODE_ADDITIVE);
+#else
+        batch.AddQuad(g, aSource, aTransform, g->mClipRect, theColor, aDrawMode, aRegion, localX, localY);
+        if (additive)
+            batch.AddQuad(g, aSource, aTransform, g->mClipRect, theColor, Graphics::DRAWMODE_ADDITIVE, aRegion, localX, localY);
+#endif
 	}
 }
 
-static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, unsigned slot, TodQuadGroup* theQuadGroup,
+static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, unsigned slot, ParticleDrawBatch& batch,
 	std::int64_t nowNs, float targetScale, const TodEmitterDefinition* definition, const EmitterColors* sharedColors)
 {
 	if (theParticle->mCrossFadeDurationNs > 0)  // 交叉混合的源粒子不直接绘制
@@ -1622,7 +1655,7 @@ static void DrawSampledParticle(Graphics* g, TodParticle* theParticle, unsigned 
 					return;
 				definition = theParticle->mParticleEmitter->EmitterDefinition();
 			}
-			RenderParticle(g, theParticle, slot, definition, aColor, &aParams, theQuadGroup, nowNs, targetScale);
+			RenderParticle(g, theParticle, slot, definition, aColor, &aParams, batch, nowNs, targetScale);
 		}
 	}
 }
@@ -1631,7 +1664,16 @@ void TodParticleEmitter::DrawParticle(Graphics* g, TodParticle* theParticle, Tod
 {
 	const auto slot = mParticleCluster->mParticleHolder->mParticles.IndexOf(theParticle);
 	if (slot == ParticlePool::InvalidID) return;
-	DrawSampledParticle(g, theParticle, slot, theQuadGroup, nowNs, targetScale, theParticle->mParticleEmitter->EmitterDefinition(), nullptr);
+#if defined(PVZ_GPU_RECTANGLES)
+    if (theQuadGroup && !theQuadGroup->mQuadArray.empty()) theQuadGroup->DrawGroup(g);
+    ParticleDrawBatch batch;
+#else
+    auto& batch = *theQuadGroup;
+#endif
+    DrawSampledParticle(g, theParticle, slot, batch, nowNs, targetScale, theParticle->mParticleEmitter->EmitterDefinition(), nullptr);
+#if defined(PVZ_GPU_RECTANGLES)
+    batch.Finish();
+#endif
 }
 
 #if defined(PVZ_GPU_VULKAN) || defined(PVZ_GPU_WEBGPU) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_OPENGL)
@@ -1716,6 +1758,9 @@ void TodParticleEmitter::Draw(Graphics* g, std::int64_t nowNs, float targetScale
 	if (TestBit(definition.mParticleFlags, PARTICLE_SOFTWARE_ONLY))
 		return;
 
+#if defined(PVZ_GPU_RECTANGLES)
+    ParticleDrawBatch batch;
+#else
 	// Borrow the buffer only for this submission. A nested draw gets a separate
 	// group, and a failed submission discards its unfinished vertices.
 	auto& holder = *mParticleCluster->mParticleHolder;
@@ -1726,14 +1771,20 @@ void TodParticleEmitter::Draw(Graphics* g, std::int64_t nowNs, float targetScale
 		group->mQuadArray.reserve(MAX_PARTICLES_PER_EMITTER);
 	}
 
-	// Walk the birth list so reusing a lower slot cannot reorder survivors.
+    auto& batch = *group;
+#endif
+    // Walk the birth list so reusing a lower slot cannot reorder survivors.
 	const auto colors = SampleEmitterColors(*this, definition);
 	VisitParticles(*this, [&](TodParticle& particle, unsigned slot) {
-		DrawSampledParticle(g, &particle, slot, group.get(), nowNs, targetScale, &definition, &colors);
+		DrawSampledParticle(g, &particle, slot, batch, nowNs, targetScale, &definition, &colors);
 	});
-	group->DrawGroup(g);
-	group->mTexture = {};
-	holder.mData->mDrawGroup = std::move(group);
+#if defined(PVZ_GPU_RECTANGLES)
+    batch.Finish();
+#else
+    group->DrawGroup(g);
+    group->mTexture = {};
+    holder.mData->mDrawGroup = std::move(group);
+#endif
 }
 
 

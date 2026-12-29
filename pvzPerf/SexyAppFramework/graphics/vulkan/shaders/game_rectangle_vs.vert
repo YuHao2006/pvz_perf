@@ -1,4 +1,5 @@
 #version 450
+layout(constant_id=1) const bool screenAligned = false;
 layout(push_constant) uniform Push { vec2 extent; } screen;
 layout(location=0) out vec4 color;
 layout(location=1) out vec2 uv;
@@ -40,7 +41,7 @@ void main() {
     precise vec2 axisY = vec2(yy.x, yy.y) * scale.y;
 
     precise vec2 local = vec2(side);
-    precise vec2 point = axisX * local.x + axisY * local.y;
+    precise vec2 point = screenAligned ? local : axisX * local.x + axisY * local.y;
     vec4 parent = uintBitsToFloat(parentAxes);
     precise vec2 pos = parent.xz * point.x + parent.yw * point.y + pose.xy;
     gl_Position = vec4(pos / screen.extent * 2.0 - 1.0, 0, 1);

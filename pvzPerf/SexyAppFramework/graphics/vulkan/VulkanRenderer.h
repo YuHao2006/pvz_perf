@@ -168,6 +168,17 @@ public:
     void SubmitTexturedQuad(const GpuTexturedQuad&, VulkanTexture*, VulkanBlend, const VulkanClip*);
 #endif
 #if defined(PVZ_VULKAN_RECTANGLES)
+    struct RectangleRun : RectangleWriteRange {
+        VkPipeline pipeline;
+        VkRect2D scissor;
+#if defined(PVZ_VULKAN_LEGACY)
+        VkDescriptorSet imageSet;
+#endif
+        bool fullViewport;
+    };
+    bool BeginRectangleRun(RectangleRun& run, VulkanTexture* texture,
+                           std::uint32_t sampling, VulkanBlend blend, const VulkanClip* clip, bool additive);
+    void EndRectangleRun(RectangleRun& run);
     void SubmitRectangle(const GpuRectangle&, VulkanTexture*, VulkanBlend, const VulkanClip*);
 #endif
     void SubmitPool(VulkanTexture* texture, const GpuPoolParams& params);

@@ -85,6 +85,9 @@ using GpuTexture = VulkanTexture;
 using GpuScaleStep = VulkanScaleStep;
 using GpuScaleImage = VulkanScaleImage;
 #endif
+#if defined(PVZ_GPU_RECTANGLES)
+using MappedRectangleRun = GpuRenderer::RectangleRun;
+#endif
 using GpuHdrParams = VulkanHdrParams;
 #ifdef _WIN32
 using GpuHdrDisplayObserver = VulkanHdrDisplayObserver;

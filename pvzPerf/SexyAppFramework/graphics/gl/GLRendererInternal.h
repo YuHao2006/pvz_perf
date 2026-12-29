@@ -34,17 +34,6 @@ struct GLRenderer::Impl {
     };
     using UniformLocations=std::array<int,uUniformCount>;
     using Vertex = GpuVertex;
-    struct Batch {
-        GLTexture* texture;
-        // Byte offset and element count (instances or raw vertices).
-        size_t first, count;
-        GpuBlend blend;
-        GpuClip clip;
-        bool sprite;
-        bool mixed;
-        unsigned int sampler;
-        bool rectangle;
-    };
     GLContext& context;
     int width, height, maximum = 0;
     unsigned int staticBase = 4096, vao = 0, stream = 0, quadIndices = 0;
@@ -77,7 +66,8 @@ struct GLRenderer::Impl {
     // Native names in queued batches remain valid through Flush, even if their
     // public texture was replaced/destroyed. No per-triangle reference counting.
     std::vector<GLTexture*> retired;
-    std::vector<std::byte> vertices;
+    std::unique_ptr<std::byte[]> vertices;
+    unsigned vertexBytes = 0;
     std::vector<Batch> batches;
     Impl(GLContext& context, int width, int height);
     ~Impl();
@@ -89,10 +79,11 @@ struct GLRenderer::Impl {
     void BindTarget();
     void Flush();
     void FlushGeometry();
+    void QueueBatch(const Batch& batch);
     template<bool DirectQuad = false>
     void Submit(std::span<const GpuVertex> input, GLTexture* source,
         GpuBlend blend, const GpuClip* clip, const GpuTexturedQuad* quad = nullptr,
-        const GpuRectangle* rectangle = nullptr);
+        RectangleRun* run = nullptr, bool additive = false);
     unsigned int Program(std::string_view vertex, std::string_view fragment, bool mixed = false);
     void VertexBase(size_t first);
     void ImagePass(GLTexture* target, GLTexture* source, GLTexture* alpha,

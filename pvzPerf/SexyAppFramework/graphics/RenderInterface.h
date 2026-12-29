@@ -2,9 +2,6 @@
 #include "ImageReadback.h"
 
 #include "GpuBackend.h"
-#if defined(PVZ_GPU_RECTANGLES)
-#include "GpuRectangle.h"
-#endif
 #include "TextureSource.h"
 
 #include "Common.h"
@@ -21,6 +18,7 @@ namespace Sexy
 {
 
 class DDInterface;
+class Graphics;
 class SexyMatrix3;
 class TriVertex;
 
@@ -95,8 +93,9 @@ public:
 	
 	bool					PreDraw();
 #if defined(PVZ_GPU_RECTANGLES)
-    void DrawRectangle(GpuRectangle& rectangle, const TextureSource& source, const Rect* clip,
-                       const Color& color, int drawMode, bool alternateDiagonal);
+    bool BeginRectangleRun(MappedRectangleRun& run, const TextureSource& source,
+                           const Rect* clip, int drawMode, bool additive, bool alternateDiagonal,
+                           Image* target = nullptr);
 #endif
     void ResizeScene(int width, int height);
 	[[nodiscard("caller owns the returned Image")]]
@@ -145,6 +144,31 @@ public:
 
 
 };
+
+#if defined(PVZ_GPU_RECTANGLES)
+// One emitter or ordered glyph list. Finish before any unrelated rendering.
+// An exception discards the uncommitted range without advancing the stream.
+class RectangleBatch
+{
+    Image* mDestination = nullptr;
+    GpuTexture* mTexture = nullptr;
+    std::uint32_t mSampling = 0;
+    int mMode = 0;
+    bool mAdditive = false;
+    const Rect* mClip = nullptr;
+    MappedRectangleRun mRun;
+
+public:
+    RectangleBatch() = default;
+    RectangleBatch(const RectangleBatch&) = delete;
+    RectangleBatch& operator=(const RectangleBatch&) = delete;
+    RectangleWriteRange* Select(Image& destination, const TextureSource& source,
+        const Rect* clip, int drawMode, bool additive, bool alternateDiagonal);
+    bool DrawGlyph(Graphics& graphics, Image& image, const TextureRegion& source,
+        const Color& color, int drawMode, const SexyMatrix3& transform, bool center, const Rect* clip);
+    void Finish();
+};
+#endif
 
 class GpuImageDrawScope
 {

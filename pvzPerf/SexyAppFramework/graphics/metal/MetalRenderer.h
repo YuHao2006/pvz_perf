@@ -3,6 +3,7 @@
 #include "SexyAppFramework/graphics/GpuPool.h"
 #include "SexyAppFramework/graphics/ImageReadback.h"
 #include "SexyAppFramework/graphics/vulkan/VulkanHdr.h"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -18,6 +19,14 @@ struct MetalTexture;
 using GpuHdrParams = VulkanHdrParams;
 
 class MetalRenderer final {
+    struct DrawState {
+        GpuBlend blend;
+        std::array<std::size_t, 4> scissor;
+        const void* directTexture = nullptr;
+        bool rectangle = false;
+
+        bool operator==(const DrawState&) const = default;
+    };
     struct Impl;
     std::unique_ptr<Impl> impl_;
 public:
@@ -57,6 +66,12 @@ public:
     bool HasCausticsCompute() const;
     bool BeginScene();
     const bool& sceneOpen;
+    struct RectangleRun : RectangleWriteRange {
+        DrawState state;
+    };
+    bool BeginRectangleRun(RectangleRun& run, MetalTexture* texture, std::uint32_t sampling,
+                           GpuBlend blend, const GpuClip* clip, bool additive);
+    void EndRectangleRun(RectangleRun& run);
     void SubmitRectangle(const struct GpuRectangle&, MetalTexture*, GpuBlend, const GpuClip*);
     void SubmitQuads(std::span<const GpuVertex> vertices, MetalTexture* texture,
         bool linear, bool wrap, GpuBlend blend, const GpuClip* clip = nullptr);

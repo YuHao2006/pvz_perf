@@ -1,5 +1,8 @@
 #include "RenderInterface.h"
 #include "GpuTexturedQuad.h"
+#if defined(PVZ_GPU_RECTANGLES)
+#include "GpuRectangle.inl"
+#endif
 #include "DDInterface.h"
 #include "Graphics.h"
 #include "misc/AutoCrit.h"
@@ -388,21 +391,40 @@ GpuTexture* UploadDecodedImage(GpuRenderer& renderer,const ImageLib::Image& imag
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
+static GpuBlend NativeBlend(int mode)
+{
+    if (mode < 0) mode = RenderState::drawMode;
+    if (mode == Graphics::DRAWMODE_ADDITIVE) return GpuBlend::Additive;
+    if (mode == Graphics::DRAWMODE_OPAQUE) return GpuBlend::Opaque;
+    return GpuBlend::Normal;
+}
+
+#if defined(PVZ_GPU_RECTANGLES)
+// The caller has already selected the destination and established the sampling scope.
+static bool BeginNativeRectangles(GpuRenderer& renderer, MappedRectangleRun& run, GpuTexture* texture,
+    const Rect* clip, int mode, bool additive, bool alternateDiagonal)
+{
+    GpuClip scissor{};
+    if (clip) scissor = {clip->mX, clip->mY, clip->mWidth, clip->mHeight};
+    const auto flags = CombinedImageSamplingFlags() | GpuRectangle::Diagonal(alternateDiagonal);
+    return renderer.BeginRectangleRun(run, texture, flags, NativeBlend(mode),
+        clip ? &scissor : nullptr, additive);
+}
+#endif
+
 static void SubmitNativeQuads(std::span<const GpuVertex> vertices,
 	GpuTexture* texture,int drawMode,const Rect* clipRect)
 {
-	const int mode=drawMode<0?RenderState::drawMode:drawMode;
 	// A deliberately empty clip is a visibility/measurement marker.
 	if (clipRect && (clipRect->mWidth <= 0 || clipRect->mHeight <= 0)) return;
 	GpuClip nativeClip{};
 	if (clipRect) nativeClip={clipRect->mX,clipRect->mY,clipRect->mWidth,clipRect->mHeight};
-	const auto blend=mode==1?GpuBlend::Additive:mode==2?GpuBlend::Opaque:GpuBlend::Normal;
+	const auto blend = NativeBlend(drawMode);
 	RenderState::renderer->SubmitQuads(vertices,texture,true,false,
 		blend,clipRect ? &nativeClip : nullptr);
 }
 
-// Each submission copies the vertices before returning. Keep one overflow
-// buffer per draw thread across primitive types and template instantiations.
+// Scratch storage for polygons and quads that need independent vertex attributes.
 static std::vector<GpuVertex>& VertexScratch()
 {
     static thread_local std::vector<GpuVertex> vertices;
@@ -419,6 +441,17 @@ static void SubmitSolidQuads(std::span<const SolidPoint> points, const Color& co
 
     auto* white = RenderState::renderer->whiteTexture;
     const DWORD tint = RGBA_MAKE(color.mRed, color.mGreen, color.mBlue, color.mAlpha);
+#if defined(PVZ_GPU_RECTANGLES)
+    if (points.size() == 4 && IsParallelogram(points[1], points[2], points[0], points[3])) {
+        MappedRectangleRun run;
+        if (BeginNativeRectangles(*RenderState::renderer, run, white, clip, drawMode, false, false)) {
+            // Keep the fan's original diagonal and winding.
+            WriteImageRectangle(*run.next++, points[1], points[2], points[0], 0, 0, 0, 0, tint, run.material);
+            RenderState::renderer->EndRectangleRun(run);
+        }
+        return;
+    }
+#endif
     const GpuVertex uniform{0, 0, ((tint >> 16) & 0xff) / 255.0f,
         ((tint >> 8) & 0xff) / 255.0f, (tint & 0xff) / 255.0f, ((tint >> 24) & 0xff) / 255.0f,
         0, 0, GpuRenderer::SlotOf(white) | CombinedImageSamplingFlags(),
@@ -449,52 +482,82 @@ static void SubmitSolidQuads(std::span<const SolidPoint> points, const Color& co
     SubmitNativeQuads(output, white, drawMode, clip);
 }
 
-// Keep UVs scalar across this call. Wasm LTO can otherwise promote a region
-// reference to v128 and pass it through the JS exception wrapper.
 #if defined(PVZ_GPU_RECTANGLES)
-void RenderInterface::DrawRectangle(GpuRectangle& rectangle, const TextureSource& source,
-    const Rect* clip, const Color& color, int drawMode, bool alternateDiagonal)
+bool RenderInterface::BeginRectangleRun(MappedRectangleRun& run, const TextureSource& source,
+    const Rect* clip, int drawMode, bool additive, bool alternateDiagonal, Image* target)
 {
-    if (clip && (clip->mWidth <= 0 || clip->mHeight <= 0)) return;
-    if (mDrawSurface) SelectDrawSurface(nullptr);
-    if (!PreDraw()) return;
+    if (clip && (clip->mWidth <= 0 || clip->mHeight <= 0)) return false;
+    if (mDrawSurface != target) SelectDrawSurface(target);
+    if (!PreDraw()) return false;
     TextureSamplingScope sampling(source.mSamplingFlags);
-    const auto blend = drawMode == Graphics::DRAWMODE_ADDITIVE ? GpuBlend::Additive :
-        drawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
-    GpuClip scissor{};
-    if (clip) scissor = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
-    rectangle.tint = RGBA_MAKE(color.mRed,color.mGreen,color.mBlue,color.mAlpha);
-    rectangle.texture = CombinedImageSamplingFlags() |
-        GpuRectangle::Diagonal(alternateDiagonal);
-    mRenderer->SubmitRectangle(rectangle,source.mTexture,blend,clip ? &scissor : nullptr);
+    return BeginNativeRectangles(*mRenderer, run, source.mTexture, clip, drawMode, additive, alternateDiagonal);
+}
+
+RectangleWriteRange* RectangleBatch::Select(Image& destination, const TextureSource& source,
+    const Rect* clip, int drawMode, bool additive, bool alternateDiagonal)
+{
+    // Each caller holds one destination, clip and sampling scope for the batch.
+    const auto sampling = source.mSamplingFlags | GpuRectangle::Diagonal(alternateDiagonal);
+    if (mRun.next && mRun.next != mRun.end && mDestination == &destination && mTexture == source.mTexture &&
+        mSampling == sampling && mMode == drawMode && mAdditive == additive && mClip == clip)
+        return &mRun;
+
+    auto& render = *destination.mRenderOwner;
+    Image* target = &destination == App::ddInterface->mScreenImage ? nullptr : &destination;
+    Finish();
+    if (!render.BeginRectangleRun(mRun, source, clip, drawMode, additive, alternateDiagonal, target))
+        return nullptr;
+    mDestination = &destination;
+    mTexture = source.mTexture;
+    mSampling = sampling;
+    mMode = drawMode;
+    mAdditive = additive;
+    mClip = clip;
+    return &mRun;
+}
+
+void RectangleBatch::Finish()
+{
+    if (mRun.next)
+        mDestination->mRenderOwner->mRenderer->EndRectangleRun(mRun);
 }
 #endif
 
-static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0, float u1, float v1,
+// Affine images are defined by three corners. Only legacy vertex paths need the fourth.
+struct ImageBasis
+{
+    SexyVector2 origin;
+    SexyVector2 bottomLeft;
+    SexyVector2 topRight;
+#if !defined(PVZ_GPU_RECTANGLES)
+    SexyVector2 bottomRight;
+#endif
+};
+
+// Keep UVs scalar across this call. Wasm LTO can otherwise promote a region
+// reference to v128 and pass it through the JS exception wrapper.
+static void SubmitTextureQuad(const ImageBasis& basis, float u0, float v0, float u1, float v1,
 	const Color& color, GpuTexture* texture, const Rect* clip)
 {
 	if (!RenderState::renderer || (clip && (clip->mWidth <= 0 || clip->mHeight <= 0))) return;
 	// Decode the uniform tint once, preserving the existing packed-color semantics.
 	const DWORD packed = RGBA_MAKE(color.mRed, color.mGreen, color.mBlue, color.mAlpha);
-#if (defined(PVZ_GPU_VULKAN) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)) || \
-    defined(PVZ_GPU_METAL) || defined(PVZ_GPU_OPENGL) || defined(PVZ_GPU_WEBGL) || defined(PVZ_GPU_WEBGPU)
-	const auto blend = RenderState::drawMode == 1 ? GpuBlend::Additive :
-		RenderState::drawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
-	GpuClip nativeClip{};
-	if (clip) nativeClip = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
-	const uint32_t sampler = 1u;
-#if defined(PVZ_GPU_RECTANGLES) && !defined(PVZ_GPU_VULKAN)
-    // Vulkan chooses the stream after resolving its offscreen target.
-    if (IsParallelogram(points)) {
-        const auto flags = CombinedImageSamplingFlags() | GpuRectangle::Diagonal(clip != nullptr);
-        const auto rectangle = ImageRectangle(points[0], points[1], points[2], u0, v0, u1, v1, packed, flags);
-        RenderState::renderer->SubmitRectangle(rectangle, texture, blend, clip ? &nativeClip : nullptr);
-        return;
+#if defined(PVZ_GPU_RECTANGLES)
+    MappedRectangleRun run;
+    if (BeginNativeRectangles(*RenderState::renderer, run, texture, clip,
+            RenderState::drawMode, false, clip != nullptr)) {
+        WriteImageRectangle(*run.next++, basis.origin, basis.bottomLeft, basis.topRight,
+            u0, v0, u1, v1, packed, run.material);
+        RenderState::renderer->EndRectangleRun(run);
     }
-#endif
-	const GpuTexturedQuad quad{points, u0, v0, u1, v1,
-		packed, CombinedImageSamplingFlags(), sampler};
-	RenderState::renderer->SubmitTexturedQuad(quad, texture, blend, clip ? &nativeClip : nullptr);
+#else
+    const SexyVector2 points[4]{basis.origin, basis.bottomLeft, basis.topRight, basis.bottomRight};
+#if defined(PVZ_GPU_VULKAN) && !defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
+    const GpuTexturedQuad quad{points, u0, v0, u1, v1, packed, CombinedImageSamplingFlags(), 1u};
+    GpuClip nativeClip{};
+    if (clip) nativeClip = {clip->mX, clip->mY, clip->mWidth, clip->mHeight};
+    RenderState::renderer->SubmitTexturedQuad(quad, texture, NativeBlend(RenderState::drawMode),
+        clip ? &nativeClip : nullptr);
 #else
 	const float red = ((packed >> 16) & 0xff) / 255.0f;
 	const float green = ((packed >> 8) & 0xff) / 255.0f;
@@ -515,10 +578,10 @@ static void SubmitTextureQuad(const SexyVector2 (&points)[4], float u0, float v0
 	}
 	GpuClip nativeClip{};
 	if (clip) nativeClip = {clip->mX,clip->mY,clip->mWidth,clip->mHeight};
-	const auto blend = RenderState::drawMode == 1 ? GpuBlend::Additive :
-		RenderState::drawMode == 2 ? GpuBlend::Opaque : GpuBlend::Normal;
+	const auto blend = NativeBlend(RenderState::drawMode);
 	RenderState::renderer->SubmitQuads(vertices,texture,true,false,
 		blend,clip ? &nativeClip : nullptr);
+#endif
 #endif
 }
 
@@ -529,63 +592,88 @@ void TextureSource::Blt(float theX, float theY, const TextureRegion& theSrcRect,
 		return;
 	const float right=theX+theSrcRect.mWidth;
 	const float bottom=theY+theSrcRect.mHeight;
-	const SexyVector2 points[4]{{theX,theY},{theX,bottom},{right,theY},{right,bottom}};
+	const ImageBasis points{{theX,theY},{theX,bottom},{right,theY},
+#if !defined(PVZ_GPU_RECTANGLES)
+        {right,bottom},
+#endif
+    };
 	SubmitTextureQuad(points,theSrcRect.mU0,theSrcRect.mV0,theSrcRect.mU1,theSrcRect.mV1,
 		theColor,mTexture,nullptr);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
+static ImageBasis TransformedBasis(const SexyMatrix3& matrix, const TextureRegion& source, bool center)
+{
+    const float width = center ? source.mWidth * 0.5f : source.mWidth;
+    const float height = center ? source.mHeight * 0.5f : source.mHeight;
+    const SexyVector2 horizontal(matrix.m00 * width, matrix.m10 * width);
+    const SexyVector2 vertical(matrix.m01 * height, matrix.m11 * height);
+    const SexyVector2 origin(matrix.m02, matrix.m12);
+    if (center)
+        return {-horizontal - vertical + origin, -horizontal + vertical + origin, horizontal - vertical + origin,
+#if !defined(PVZ_GPU_RECTANGLES)
+            horizontal + vertical + origin,
+#endif
+        };
+    return {origin, vertical + origin, horizontal + origin,
+#if !defined(PVZ_GPU_RECTANGLES)
+        horizontal + vertical + origin,
+#endif
+    };
+}
+
+#if defined(PVZ_GPU_RECTANGLES)
+bool RectangleBatch::DrawGlyph(Graphics& graphics, Image& image, const TextureRegion& source,
+    const Color& color, int drawMode, const SexyMatrix3& transform, bool center, const Rect* clip)
+{
+    const auto& bounds = graphics.mClipRect;
+    if (source.mWidth <= 0 || source.mHeight <= 0 || bounds.mWidth <= 0 || bounds.mHeight <= 0)
+        return true;
+    auto* destination = graphics.mDestImage;
+    if (!destination || !destination->IsGpuDrawTarget() || destination == &image ||
+        !destination->mRenderOwner->mTransformStack.empty() || !image.mTexture)
+    {
+        Finish();
+        return false;
+    }
+    auto& render = *destination->mRenderOwner;
+    const TextureSource texture{render.CreateImageTexture(&image), image.mGpuSamplingFlags};
+    if (!texture.mTexture) return true;
+    auto* range = Select(*destination, texture, clip, drawMode, false, clip != nullptr);
+    if (range)
+    {
+        const auto basis = TransformedBasis(transform, source, center);
+        WriteImageRectangle(*range->next++, basis.origin, basis.bottomLeft, basis.topRight,
+            source.mU0, source.mV0, source.mU1, source.mV1, color.ToInt(), range->material);
+    }
+    return true;
+}
+#endif
+
 void TextureSource::BltTransformed(const SexyMatrix3 &theTrans, const TextureRegion& theSrcRect, const Color& theColor, const Rect *theClipRect, float theX, float theY, bool center) const
 {
 	TextureSamplingScope sampling(mSamplingFlags);
 	if(theSrcRect.mWidth<=0 || theSrcRect.mHeight<=0)
 		return;
-	// For a top-left anchor the translation already gives the first vertex.
-	if (!center && theX == 0 && theY == 0)
+	if (theX == 0 && theY == 0)
 	{
-		const SexyVector2 origin(theTrans.m02, theTrans.m12);
-		const SexyVector2 horizontal(theTrans.m00 * theSrcRect.mWidth, theTrans.m10 * theSrcRect.mWidth);
-		const SexyVector2 vertical(theTrans.m01 * theSrcRect.mHeight, theTrans.m11 * theSrcRect.mHeight);
-		const SexyVector2 points[4] = {
-			origin,
-			{vertical.x + origin.x, vertical.y + origin.y},
-			{horizontal.x + origin.x, horizontal.y + origin.y},
-			{horizontal.x + vertical.x + origin.x, horizontal.y + vertical.y + origin.y}
-		};
-		SubmitTextureQuad(points, theSrcRect.mU0, theSrcRect.mV0, theSrcRect.mU1, theSrcRect.mV1,
-			theColor, mTexture, theClipRect);
-		return;
-	}
-	if (center && theX == 0 && theY == 0)
-	{
-		const float halfWidth = theSrcRect.mWidth * 0.5f;
-		const float halfHeight = theSrcRect.mHeight * 0.5f;
-		const SexyVector2 horizontal(theTrans.m00 * halfWidth, theTrans.m10 * halfWidth);
-		const SexyVector2 vertical(theTrans.m01 * halfHeight, theTrans.m11 * halfHeight);
-		const SexyVector2 origin(theTrans.m02, theTrans.m12);
-		const SexyVector2 points[4] = {
-			{-horizontal.x - vertical.x + origin.x, -horizontal.y - vertical.y + origin.y},
-			{-horizontal.x + vertical.x + origin.x, -horizontal.y + vertical.y + origin.y},
-			{ horizontal.x - vertical.x + origin.x,  horizontal.y - vertical.y + origin.y},
-			{ horizontal.x + vertical.x + origin.x,  horizontal.y + vertical.y + origin.y}
-		};
+		const auto points = TransformedBasis(theTrans, theSrcRect, center);
 		SubmitTextureQuad(points, theSrcRect.mU0, theSrcRect.mV0, theSrcRect.mU1, theSrcRect.mV1,
 			theColor, mTexture, theClipRect);
 		return;
 	}
 	const float x=center ? -theSrcRect.mWidth/2.0f : 0.0f;
 	const float y=center ? -theSrcRect.mHeight/2.0f : 0.0f;
-	SexyVector2 p[4] = {
-		SexyVector2(x,y), SexyVector2(x,y+theSrcRect.mHeight),
-		SexyVector2(x+theSrcRect.mWidth,y), SexyVector2(x+theSrcRect.mWidth,y+theSrcRect.mHeight)
-	};
-	for(auto& point:p)
-	{
-		point=theTrans*point;
-		point.x+=theX;
-		point.y+=theY;
-	}
+    const auto toDestination = [&](float px, float py) {
+        return theTrans * SexyVector2(px, py) + SexyVector2(theX, theY);
+    };
+    const ImageBasis p{toDestination(x, y), toDestination(x, y + theSrcRect.mHeight),
+        toDestination(x + theSrcRect.mWidth, y),
+#if !defined(PVZ_GPU_RECTANGLES)
+        toDestination(x + theSrcRect.mWidth, y + theSrcRect.mHeight),
+#endif
+    };
 	SubmitTextureQuad(p,theSrcRect.mU0,theSrcRect.mV0,theSrcRect.mU1,theSrcRect.mV1,
 		theColor,mTexture,theClipRect);
 }
@@ -1085,9 +1173,41 @@ void RenderInterface::DrawQuadsTex(std::span<const std::array<TriVertex,4>> quad
     if (quads.empty() || !source.mTexture || !PreDraw()) return;
     RenderState::drawMode=drawMode;
     TextureSamplingScope sampling(source.mSamplingFlags);
+    const DWORD fallback = color.ToInt();
+#if defined(PVZ_GPU_RECTANGLES)
+    if (clip && (clip->mWidth <= 0 || clip->mHeight <= 0)) return;
+    const auto colorOf = [fallback](const TriVertex& vertex) { return vertex.color ? vertex.color : fallback; };
+    const auto rectangular = [&](const auto& q) {
+        return IsParallelogram(q.data()) && HasRectangularUVs(q.data()) &&
+            colorOf(q[0]) == colorOf(q[1]) &&
+            colorOf(q[0]) == colorOf(q[2]) && colorOf(q[0]) == colorOf(q[3]);
+    };
+    // A self-blit must keep one source snapshot even if it spans multiple uploads.
+    const bool feedback = mDrawSurface && source.mTexture == mDrawSurface->mTexture;
+    // GL and WebGPU flush their upload arena before taking the snapshot.
+    if ((!feedback || quads.size() <= RectangleCapacity) && std::all_of(quads.begin(), quads.end(), rectangular)) {
+        MappedRectangleRun run;
+        const auto translated = [&](const TriVertex& v) { return SolidPoint{v.x + tx, v.y + ty}; };
+        for (const auto& q : quads) {
+            if (!run.next) {
+                if (!BeginNativeRectangles(*mRenderer, run, source.mTexture, clip, drawMode, false, false))
+                    return;
+                if (feedback && quads.size() > size_t(run.end - run.next)) {
+                    mRenderer->EndRectangleRun(run);
+                    throw std::overflow_error("Feedback draw exceeds the remaining frame capacity");
+                }
+            }
+            const bool rows = q[0].u != q[1].u || q[0].v != q[2].v;
+            WriteImageRectangle(*run.next++, translated(q[0]), translated(q[1 + rows]), translated(q[2 - rows]),
+                q[0].u, q[0].v, q[3].u, q[3].v, colorOf(q[0]), run.material);
+            if (run.next == run.end) mRenderer->EndRectangleRun(run);
+        }
+        if (run.next) mRenderer->EndRectangleRun(run);
+        return;
+    }
+#endif
     const auto slot = GpuRenderer::SlotOf(source.mTexture) | CombinedImageSamplingFlags();
     const unsigned sampler = 1u;
-    const DWORD fallback = color.ToInt();
     auto& vertices = VertexScratch();
     vertices.resize(quads.size() * 4);
     auto* output = vertices.data();

@@ -116,6 +116,23 @@ bool ObjectPool<Capacity>::IsAllocated(unsigned index) const
 }
 
 template<unsigned Capacity>
+bool ObjectPool<Capacity>::NextAllocated(PoolDetail::SlotScan& scan) const noexcept
+{
+    for (; scan.base < mEnd; scan.base += 64, scan.suffix = UINT64_MAX)
+    {
+        const auto live = ~mFreeMask[scan.base / 64] & scan.suffix;
+        if (!live)
+            continue;
+        scan.slot = scan.base + std::countr_zero(live);
+        // Mask through the lowest set bit. Re-read all higher bits next time.
+        scan.suffix = ~(live ^ (live - 1));
+        // Unused capacity above the high-water mark also has clear free bits.
+        return scan.slot < mEnd;
+    }
+    return false;
+}
+
+template<unsigned Capacity>
 std::uint64_t ObjectPool<Capacity>::AllocatedMask(unsigned group) const
 {
     if (group >= mFreeMask.size() || group * 64 >= mEnd)
@@ -440,8 +457,14 @@ template<unsigned N, template<unsigned> class... C>
 template<template<unsigned> class Target, class... Args>
 std::uint32_t DataArray<N, C...>::Alloc(Args&&... args)
 {
-    const auto slot = this->template ConstructReserved<Target>(this->Reserve(), 0, std::forward<Args>(args)...);
-    return PackSlot(slot);
+    return PackSlot(AllocSlot<Target>(std::forward<Args>(args)...));
+}
+
+template<unsigned N, template<unsigned> class... C>
+template<template<unsigned> class Target, class... Args>
+std::uint16_t DataArray<N, C...>::AllocSlot(Args&&... args)
+{
+    return this->template ConstructReserved<Target>(this->Reserve(), 0, std::forward<Args>(args)...);
 }
 
 template<unsigned N, template<unsigned> class... C>
@@ -488,10 +511,25 @@ bool DataArray<N, C...>::Free(std::uint32_t id)
 {
     if (!IsValid(id))
         return false;
-    const auto slot = SlotOf(id);
+    ReleaseSlot(SlotOf(id));
+    return true;
+}
+
+template<unsigned N, template<unsigned> class... C>
+bool DataArray<N, C...>::FreeSlot(unsigned slot)
+{
+    if (!this->IsAllocated(slot) || mGeneration[slot] == UINT16_MAX)
+        return false;
+    ReleaseSlot(slot);
+    return true;
+}
+
+template<unsigned N, template<unsigned> class... C>
+void DataArray<N, C...>::ReleaseSlot(unsigned slot)
+{
     // Zero is a live generation. Hide this key until all destructors return.
+    const auto generation = mGeneration[slot];
     mGeneration[slot] = UINT16_MAX;
     this->ReleaseRow(slot);
-    mGeneration[slot] = ((id >> DATA_ARRAY_KEY_SHIFT) + 1u) & DATA_ARRAY_GENERATION_MASK;
-    return true;
+    mGeneration[slot] = (generation + 1u) & DATA_ARRAY_GENERATION_MASK;
 }

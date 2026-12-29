@@ -24,7 +24,7 @@ constexpr float Origin = 900;
 void Require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 
 struct Scenario {
-    Reanimation animation;
+    ZombieBodyReanimation animation;
     const float* keys = nullptr;
     const char* name;
     float rate;

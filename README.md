@@ -18,6 +18,8 @@
 
 ## 下载与运行
 
+默认的 x86-64 原生构建要求 CPU 和操作系统支持 AVX。为旧机器编译时，可在 CMake 配置阶段传入 `-DPVZ_ENABLE_AVX=OFF`。
+
 | 平台 | 运行方式 |
 | --- | --- |
 | Windows | x64／ARM64，Vulkan 1.3。ARM64 需要 Windows 11。双击 `start.cmd`。 x64 可用 `start-OpenGL.cmd` 启动 Windows 7 OpenGL 3.3 兼容版。 |

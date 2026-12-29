@@ -79,7 +79,8 @@ public:
     static void             DrawPlantOverlay(Graphics* g, PottedPlantNeed theNeed);
     PottedPlant*            PottedPlantFromIndex(intptr_t thePottedPlantIndex);
     bool                    WasPlantNeedFulfilledToday(PottedPlant* thePottedPlant);
-    void                    PottedPlantUpdate(Plant* thePlant);
+    void                    UpdatePottedPlants();
+    void                    UpdateGardenTools();
     void                    AddHappyEffect(Plant* thePlant);
     void                    RemoveHappyEffect(Plant* thePlant);
     void                    PlantUpdateProduction(Plant* thePlant, PottedPlant* potted);
@@ -89,7 +90,7 @@ public:
     void                    ZenGardenStart();
     void                    UpdatePlantEffectState(Plant* thePlant, PottedPlant* potted, bool fulfilledToday);
     bool                    CanUseGameObject(GameObjectType);
-    void                    ZenToolUpdate(GridItem* theZenTool);
+    void                    ZenToolUpdate(GridItem* theZenTool, unsigned slot);
     void                    DoFeedingTool(int x, int y, GridItemState theToolType);
     void                    AddStinky();
     void                    StinkyUpdate(GridItem* theStinky);

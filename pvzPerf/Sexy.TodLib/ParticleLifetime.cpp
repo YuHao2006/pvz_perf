@@ -16,14 +16,12 @@ double NormalizedLife(std::int64_t nowNs, std::int64_t birthNs, std::int64_t dur
 
 void RefreshParticleLifeFraction(TodParticle& particle, std::int64_t nowNs)
 {
-    auto& holder = *particle.mParticleEmitter->mParticleCluster->mParticleHolder;
-    holder.mParticles.mLifeFractions[holder.mParticles.IndexOf(&particle)] = NormalizedLife(nowNs, particle.mBirthTimeNs, particle.mParticleDurationNs);
+    particle.mLifeFraction = NormalizedLife(nowNs, particle.mBirthTimeNs, particle.mParticleDurationNs);
 }
 
 void RefreshParticleLifeFraction(TodParticleEmitter& emitter, std::int64_t nowNs)
 {
-    auto& holder = *emitter.mParticleCluster->mParticleHolder;
-    holder.mEmitters.mLifeFractions[holder.mEmitters.IndexOf(&emitter)] = NormalizedLife(nowNs, emitter.mBirthTimeNs, emitter.mSystemDurationNs);
+    emitter.mLifeFraction = NormalizedLife(nowNs, emitter.mBirthTimeNs, emitter.mSystemDurationNs);
 }
 
 std::int64_t TodParticleAnimationPhase(const TodParticle& particle, const FloatParameterTrack& track, std::int64_t nowNs)

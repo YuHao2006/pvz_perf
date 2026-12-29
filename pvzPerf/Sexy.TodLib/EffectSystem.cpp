@@ -50,20 +50,8 @@ void FreeAll()
 void UpdateAt(std::int64_t visualNowNs, std::int64_t battleNowNs,
     std::int64_t poolNowNs, std::uint64_t visualDeltaNs, std::uint64_t battleDeltaNs, std::uint64_t poolDeltaNs)
 {
-    particles->ForEachCluster([&](TodParticleCluster& particle) {
-        if (!particle.mIsAttachment && !particle.mUpdatedByOwner)
-        {
-            const bool pool = particle.mEffectType == PARTICLE_POOL_SPARKLY;
-            const auto now = pool ? poolNowNs : battleNowNs;
-            const auto delta = pool ? poolDeltaNs : battleDeltaNs;
-            if (particle.Update(delta, now, now - static_cast<std::int64_t>(delta)))
-                particles->FreeParticleCluster(particle.ID());
-        }
-    });
-    auto& holder = *animations;
-    holder.ForEachIndependent([&](unsigned slot, Reanimation&) {
-        holder.UpdateSlot(slot, visualNowNs, visualDeltaNs);
-    });
+    particles->UpdateScene(battleNowNs, poolNowNs, battleDeltaNs, poolDeltaNs);
+    animations->UpdateIndependent(visualNowNs, visualDeltaNs);
 }
 
 void RebaseIndependentBattleEffects(std::int64_t previousNowNs, std::int64_t battleNowNs)

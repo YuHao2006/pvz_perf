@@ -143,6 +143,23 @@ void StoreScreenOverlay::Draw(Graphics* g)
     mParent->DrawOverlay(g);
 }
 
+StorePickup::StorePickup()
+{
+    item.PickupInitialize(nullptr, 80, 520, PICKUP_DIAMOND, PICKUP_MOTION_FROM_PRESENT, -1, UINT32_MAX, &body);
+    item.mVelocity.x = 0;
+    item.mVelocity.y = -5;
+}
+
+bool StorePickup::Update()
+{
+    return item.Update(nullptr, UINT32_MAX, true, &body);
+}
+
+void StorePickup::Draw(Graphics* g)
+{
+    item.Draw(nullptr, g, UINT32_MAX, &body);
+}
+
 //0x489DA0
 StoreScreen::StoreScreen() : Dialog(nullptr, nullptr, DIALOG_STORE, true, ("Store"), (""), (""), BUTTONS_NONE)
 {
@@ -641,7 +658,7 @@ void StoreScreen::Draw(Graphics* g)
 void StoreScreen::DrawOverlay(Graphics* g)
 {
     if (mTacoDiamond)
-        mTacoDiamond->Draw(nullptr, g, UINT32_MAX);
+        mTacoDiamond->Draw(g);
 }
 
 //0x48BAA0
@@ -780,7 +797,7 @@ void StoreScreen::Update()
     Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
     CrazyDave::Update();
 
-    if (mTacoDiamond && mTacoDiamond->Update(nullptr, UINT32_MAX))
+    if (mTacoDiamond && mTacoDiamond->Update())
         mTacoDiamond.reset();
 
     if (mWaitForDialog)
@@ -1294,10 +1311,7 @@ void StoreScreen::AdvanceCrazyDaveDialog()
         Lawn::playerInfo->mNeedsMagicTacoReward = false;
         Profiles::WriteCurrentUserConfig();
         Lawn::PlaySample(Sexy::SOUND_DIAMOND);
-        Pickup* aCoin = &mTacoDiamond.emplace();
-        aCoin->PickupInitialize(nullptr, 80, 520, PICKUP_DIAMOND, PICKUP_MOTION_FROM_PRESENT);
-        aCoin->mVelX = 0;
-        aCoin->mVelY = -5;
+        mTacoDiamond.emplace();
     }
     else if (aMessage == 902 || aMessage == 1002)
     {

@@ -165,7 +165,7 @@ void GridItem::DrawGraveStone(Board& board, Graphics* g)
     Plant* aPlant = board.GetTopPlantAt(mGridX, mGridY, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
     if (aPlant && aPlant->mState == PlantState::STATE_GRAVEBUSTER_EATING)
     {
-        aExtraTopClip = TodAnimateCurveNs(4'000'000'000LL, 0, aPlant->mStateCountdown.Remaining(board.mLevelTimeNs), 10.0f, 40.0f, Curves::Linear);
+        aExtraTopClip = TodAnimateCurveNs(4'000'000'000LL, 0, aPlant->StateCountdown().Remaining(board.mLevelTimeNs), 10.0f, 40.0f, Curves::Linear);
     }
 
     Rect aSrcRect(aCelWidth * aGraveCol, aCelHeight * aGraveRow + aExtraTopClip, aCelWidth, aVisibleHeight - aExtraBottomClip - aExtraTopClip);
@@ -459,6 +459,7 @@ void GridItem::AddGraveStoneParticles(Board& board, std::int64_t birthNs)
 //0x44E1B0
 void GridItem::OpenPortal(Board& board, std::int64_t birthNs)
 {
+    BoardState::gridItems.mProjectilePortals.Invalidate();
     if (birthNs < 0)
         birthNs = static_cast<std::int64_t>(board.mLevelTimeNs);
     float aXPos = mGridX * 80.0f - 6.0f;
@@ -473,8 +474,9 @@ void GridItem::OpenPortal(Board& board, std::int64_t birthNs)
             aXPos -= 4.0f;
             aReanimType = ReanimationType::REANIM_PORTAL_SQUARE;
         }
-        aPortalReanim = Effects::NewReanimationPtr(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, birthNs);
-        mGridItemReanimID = Effects::ReanimationGetID(aPortalReanim);
+        mGridItemReanimID = Effects::NewReanimation(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(), aReanimType, birthNs);
+        aPortalReanim = Effects::ReanimationGet(mGridItemReanimID);
+
     }
     else
     {
@@ -504,6 +506,7 @@ void GridItem::ClosePortal(Board& board, std::int64_t birthNs)
     Effects::RemoveParticle(mGridItemParticleID);
 
     mGridItemState = GridItemState::GRIDITEM_STATE_PORTAL_CLOSED;
+    BoardState::gridItems.mProjectilePortals.Invalidate();
 }
 
 bool GridItem::IsOpenPortal()
@@ -565,8 +568,7 @@ void GridItem::UpdateScaryPot(Board& board)
     {
         const auto id = Effects::NewReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(),
             ReanimationType::REANIM_SUN, board.mLevelTimeNs);
-        if (id == REANIMATIONID_INVALID)
-            return;
+
         auto* sun = Effects::ReanimationGet(id);
         sun->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
         sun->ApplyRate(6.0f);
@@ -576,50 +578,130 @@ void GridItem::UpdateScaryPot(Board& board)
     }
 }
 
+namespace
+{
+struct GridStep
+{
+    Board& board;
+    const std::int64_t battleNow;
+    const bool playing;
+    const bool battleRunning;
+
+    explicit GridStep(Board& owner)
+        : board(owner), battleNow(owner.mLevelTimeNs), playing(Lawn::gameScene == SCENE_PLAYING),
+          battleRunning(owner.IsBattleClockRunning())
+    {
+    }
+
+    bool Advance(GridItem& item) const
+    {
+        if (item.mGridItemParticleID != PARTICLECLUSTERID_NULL && battleRunning)
+            Effects::particles->UpdateOwned(item.mGridItemParticleID, battleNow, Sexy::gUpdateIntervalNs);
+        if (item.mGridItemType == GRIDITEM_CRATER)
+        {
+            if (playing && battleNow >= item.mStateEndTimeNs)
+                return true;
+            if (!playing && item.mStateEndTimeNs != 0)
+                item.mStateEndTimeNs += static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+        }
+
+        if (item.mGridItemReanimID != REANIMATIONID_NULL)
+        {
+            const auto now = item.mGridItemType == GRIDITEM_STINKY ? Effects::animations->mVisualTimeNs : battleNow;
+            auto* animation = Effects::ReanimationTryToGet(item.mGridItemReanimID);
+            if (animation && animation->UpdateAt(now, Sexy::gUpdateIntervalNs))
+                return true;
+        }
+
+        switch (item.mGridItemType)
+        {
+        case GRIDITEM_PORTAL_CIRCLE:
+        case GRIDITEM_PORTAL_SQUARE:
+            return item.UpdatePortal(board);
+        case GRIDITEM_RAKE:
+            return item.UpdateRake(board);
+        case GRIDITEM_IZOMBIE_BRAIN:
+            return item.mGridItemState == GRIDITEM_STATE_BRAIN_SQUISHED && battleNow >= item.mStateEndTimeNs;
+        case GRIDITEM_SCARY_POT:
+            item.UpdateScaryPot(board);
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+};
+}
+
 //0x44E5E0
 bool GridItem::Update(Board& board)
 {
-    if (mGridItemParticleID != PARTICLECLUSTERID_NULL && board.IsBattleClockRunning())
-        Effects::particles->UpdateOwned(mGridItemParticleID,
-            static_cast<std::int64_t>(board.mLevelTimeNs), Sexy::gUpdateIntervalNs);
-    if (mGridItemType == GRIDITEM_CRATER)
+    return GridStep(board).Advance(*this);
+}
+
+//0x41D730
+// A rake occupies [LAWN_XMIN + 80*c, LAWN_XMIN + 80*c + RakeWidth].
+// 1073 0x451A33 accepts contact at either endpoint.
+static constexpr unsigned RakeColumns(int left, int width)
+{
+	const int first = std::clamp((left - LAWN_XMIN - GridItem::RakeWidth + 79) / 80, 0, GRID_ITEM_COLUMNS);
+	const int end = PlantCollisionPass::Column(left + width);
+	return (1u << end) - (1u << first);
+}
+
+void Board::UpdateGridItems()
+{
+    auto& items = BoardState::gridItems;
+    if (!items.Size())
+        return;
+
+    const GridStep step(*this);
+    unsigned waitingCount = 0;
+    for (const unsigned slot : AllocatedSlots(items))
     {
-        if (Lawn::gameScene == SCENE_PLAYING)
+        auto& item = items[slot];
+        if (step.Advance(item))
         {
-            if (static_cast<std::int64_t>(board.mLevelTimeNs) >= mStateEndTimeNs)
-                return true;
+            FreeGridItem(slot);
+            continue;
         }
-        else if (mStateEndTimeNs != 0)
-            mStateEndTimeNs += static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+        if (item.mGridItemType == GRIDITEM_RAKE && item.RakeWaiting() &&
+            static_cast<unsigned>(item.mGridY) < MAX_GRID_SIZE_Y)
+            ++waitingCount;
     }
 
-    Reanimation* aGridItemReanim = Effects::ReanimationTryToGet(mGridItemReanimID);
-    if (aGridItemReanim)
-    {
-        const auto nowNs = mGridItemType == GridItemType::GRIDITEM_STINKY
-            ? Effects::animations->mVisualTimeNs
-            : static_cast<std::int64_t>(board.mLevelTimeNs);
-        if (aGridItemReanim->UpdateAt(nowNs, Sexy::gUpdateIntervalNs))
-            return true;
-    }
+    if (!waitingCount)
+        return;
 
-    switch (mGridItemType)
+    // Trigger before movement. The impact animation selects its own target later.
+    for (int row = 0; row < MAX_GRID_SIZE_Y; ++row)
     {
-    case GRIDITEM_PORTAL_CIRCLE:
-    case GRIDITEM_PORTAL_SQUARE:
-        return UpdatePortal(board);
-    case GRIDITEM_RAKE:
-        return UpdateRake(board);
-    case GRIDITEM_IZOMBIE_BRAIN:
-        return mGridItemState == GRIDITEM_STATE_BRAIN_SQUISHED &&
-            static_cast<std::int64_t>(board.mLevelTimeNs) >= mStateEndTimeNs;
-    case GRIDITEM_SCARY_POT:
-        UpdateScaryPot(board);
-        break;
-    default:
-        break;
+        const unsigned occupied = OccupiedGridItemColumns(row);
+        if (!occupied)
+            continue;
+        for (const auto poolSlot : NormalZombieSlotsInRow(row))
+        {
+            auto& zombie = BoardState::zombies[poolSlot];
+            const auto hit = zombie.GetHorizontalZombieRect();
+            unsigned cells = RakeColumns(hit.mX, hit.mWidth) & occupied;
+            if (!cells || zombie.IsBobsledTeamWithSled() || !zombie.EffectedByDamage(1U, hit.mX))
+                continue;
+            for (; cells; cells &= cells - 1)
+            {
+                const int col = std::countr_zero(cells);
+                for (auto slot = items.mCellHeads[row][col]; slot >= 0; slot = items.NextInCell(slot))
+                {
+                    auto& rake = items[slot];
+                    if (rake.mGridItemType == GRIDITEM_RAKE && rake.RakeWaiting())
+                    {
+                        rake.TriggerRake(*this);
+                        if (--waitingCount == 0)
+                            return;
+                    }
+                }
+            }
+        }
     }
-    return false;
 }
 
 //0x44E6A0

@@ -65,12 +65,13 @@ void SeedTracks(bool populated)
             auto& track = tracks[r][t];
             track.mBlendEndTimeNs = 0;
             track.mBlendDurationNs = 0;
-            track.mAttachments = {};
+            track.mAttachments.top = 0;
             track.mShakeOverride = 0;
             track.mBlendTransform.mTransX = static_cast<float>(r + t);
             track.mBlendTransform.mTransY = static_cast<float>(r - t);
             if (populated && ((r * 31 + t * 7) % 1000) < 50) {
-                track.mAttachments.reanim = static_cast<AttachReanimID>(t);
+                track.mAttachments.capacity = SMALL_ATTACHMENT_LIMIT;
+                track.mAttachments.handles[track.mAttachments.top++] = t;
                 active[r] |= 1ULL << t;
             }
         }
@@ -82,7 +83,7 @@ unsigned long long Visit(int r, unsigned int t)
     unsigned long long result = 0;
     if (track.mBlendEndTimeNs > 0) ++result;
     if (track.mShakeOverride != 0) { track.mShakeX = 1; ++result; }
-    if (track.mAttachments) { AttachmentHook(static_cast<unsigned int>(track.mAttachments.reanim)); ++result; }
+    if (track.mAttachments) { AttachmentHook(track.mAttachments.handles[0]); ++result; }
     return result;
 }
 __declspec(noinline) unsigned long long ScanTracks()
@@ -138,10 +139,8 @@ void PoolPlants(Board& board, int x, int y, PlantsOnLawn& output)
 {
     output = {};
     Plant* plant = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+    for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
     {
-        if (!BoardState::plants.IsAllocated(poolSlot))
-            continue;
         plant = &BoardState::plants[poolSlot];
         if (plant->IsDead()) continue;
         const SeedType type = plant->mSeedType;
@@ -197,15 +196,16 @@ int main()
         auto* board = UI::board;
         for (int i = 0; i < 1024; ++i) {
             auto* zombie = BoardState::zombies.Find(BoardState::zombies.Alloc());
-            zombie->mRow = i % 6; zombie->mMindControlled = false; zombie->mZombieType = ZOMBIE_NORMAL;
+            zombie->mRow = i % 6;
+            auto& visuals = zombie->Visuals();
+            visuals.mMindControlled = false;
+            visuals.mZombieType = ZOMBIE_NORMAL;
         }
         board->RebuildZombieRowBucket();
         auto pool = [&] {
             unsigned long long hit = 0; Zombie* zombie = nullptr;
-            for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
+            for (const unsigned poolSlot : AllocatedSlots(BoardState::zombies))
             {
-                if (!BoardState::zombies.IsAllocated(poolSlot))
-                    continue;
                 zombie = &BoardState::zombies[poolSlot];
                 if (zombie->IsDead()) continue;
                 if (zombie->mRow == 3) ++hit;
@@ -235,7 +235,7 @@ int main()
                 auto* plant = BoardState::plants.Find(BoardState::plants.Alloc());
                 plant->mRow = y; plant->mPlantCol = x;
                 const SeedType seeds[]{SEED_PEASHOOTER, SEED_FLOWERPOT, SEED_PUMPKINSHELL, SEED_INSTANT_COFFEE, SEED_COBCANNON};
-                plant->mSeedType = seeds[type]; plant->mImitaterType = SEED_NONE; plant->mIsOnBoard = true;
+                plant->mSeedType = seeds[type]; plant->Appearance().mImitaterType = SEED_NONE; plant->mIsOnBoard = true;
                 board->RegisterPlantCellBucket(static_cast<PlantID>(BoardState::plants.IDOf(plant)));
                 occupied[y][x][layer] = true;
                 if (type == 4) occupied[y][x+1][1] = true;

@@ -6,7 +6,7 @@
 
 namespace DefinitionImageBindings {
 struct Binding { std::string_view definition; std::uint32_t variant; std::string_view image; };
-inline constexpr std::array<Binding, 369> Bindings{{
+inline constexpr std::array<Binding, 364> Bindings{{
     {"compiled/particles/award.compiled", 0u, "compiled/atlases/award_rays.atlas.png"},
     {"compiled/particles/awardpickuparrow.compiled", 0u, "compiled/atlases/pickup_arrows.atlas.png"},
     {"compiled/particles/blastmark.compiled", 0u, "compiled/atlases/impact_marks.atlas.png"},
@@ -187,15 +187,11 @@ inline constexpr std::array<Binding, 369> Bindings{{
     {"compiled/reanim/crazydave.compiled", 2u, "compiled/atlases/dave_family.atlas.png"},
     {"compiled/reanim/crazydave.compiled", 3u, "compiled/atlases/dave_family.atlas.png"},
     {"compiled/reanim/crazydave.compiled", 4u, "compiled/atlases/dave_family.atlas.png"},
-    {"compiled/reanim/credits_anyhour.compiled", 0u, "compiled/atlases/credits_stage.atlas.png"},
     {"compiled/reanim/credits_bigbrain.compiled", 0u, "compiled/atlases/credits_brain.atlas.png"},
     {"compiled/reanim/credits_bossdance.compiled", 0u, "compiled/atlases/boss_family.atlas.png"},
     {"compiled/reanim/credits_crazydave.compiled", 0u, "compiled/atlases/dave_family.atlas.png"},
     {"compiled/reanim/credits_discolights.compiled", 0u, "compiled/atlases/credits_stage.atlas.png"},
     {"compiled/reanim/credits_flower_petals.compiled", 0u, "compiled/reanim/credits_flower_petals.atlas.png"},
-    {"compiled/reanim/credits_football.compiled", 0u, ""},
-    {"compiled/reanim/credits_infantry.compiled", 0u, ""},
-    {"compiled/reanim/credits_jackbox.compiled", 0u, ""},
     {"compiled/reanim/credits_main.compiled", 0u, "compiled/atlases/credits_stage.atlas.png"},
     {"compiled/reanim/credits_main2.compiled", 0u, "compiled/atlases/credits_stage.atlas.png"},
     {"compiled/reanim/credits_main3.compiled", 0u, "compiled/atlases/credits_stage.atlas.png"},
@@ -204,8 +200,6 @@ inline constexpr std::array<Binding, 369> Bindings{{
     {"compiled/reanim/credits_throat.compiled", 0u, "compiled/atlases/credits_brain.atlas.png"},
     {"compiled/reanim/credits_tombstones.compiled", 0u, "compiled/atlases/melon_family.atlas.png"},
     {"compiled/reanim/credits_wearetheundead.compiled", 0u, "compiled/atlases/credits_stage.atlas.png"},
-    {"compiled/reanim/credits_zombiearmy1.compiled", 0u, ""},
-    {"compiled/reanim/credits_zombiearmy2.compiled", 0u, ""},
     {"compiled/reanim/diamond.compiled", 0u, "compiled/reanim/diamond.atlas.png"},
     {"compiled/reanim/digger_rising_dirt.compiled", 0u, "compiled/reanim/digger_rising_dirt.atlas.png"},
     {"compiled/reanim/doomshroom.compiled", 0u, "compiled/reanim/doomshroom.atlas.png"},
@@ -236,6 +230,7 @@ inline constexpr std::array<Binding, 369> Bindings{{
     {"compiled/reanim/peashooter.compiled", 0u, "compiled/atlases/pea_family.atlas.png"},
     {"compiled/reanim/peashootersingle.compiled", 0u, "compiled/atlases/pea_family.atlas.png"},
     {"compiled/reanim/plantern.compiled", 0u, "compiled/reanim/plantern.atlas.png"},
+    {"compiled/reanim/plantshadows.compiled", 0u, "compiled/atlases/credits_stage.atlas.png"},
     {"compiled/reanim/poolcleaner.compiled", 0u, "compiled/reanim/poolcleaner.atlas.png"},
     {"compiled/reanim/portal_circle.compiled", 0u, "compiled/atlases/portal_animations.atlas.png"},
     {"compiled/reanim/portal_square.compiled", 0u, "compiled/atlases/portal_animations.atlas.png"},

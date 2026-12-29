@@ -168,12 +168,7 @@ void LawnDialog::RemovedFromManager(WidgetManager* theWidgetManager)
     if (mNoButton) RemoveWidget(mNoButton);
     RemoveWidget(mReanimation);
 
-    if (mReanimation->mReanim)
-    {
-        auto& animations = *Effects::animations;
-        animations.Release(animations.IDOf(mReanimation->mReanim));
-        mReanimation->mReanim = nullptr;
-    }
+    mReanimation->Dispose();
 }
 
 //0x457230
@@ -301,7 +296,7 @@ void LawnDialog::Resize(int theX, int theY, int theWidth, int theHeight)
         mYesButton->Resize(aButtonAreaX + (aButtonAreaWidth - aButtonWidth) / 2, aButtonAreaY, aButtonWidth, CommonUIAtlas::Images[size_t(BUTTON_LEFT)].mHeight);
     }
 
-    if (mReanimation->mReanim)
+    if (mReanimation->mAnimationID != REANIMATIONID_NULL)
     {
         mReanimation->Resize(mReanimation->mPosX, mReanimation->mPosY + DIALOG_HEADER_OFFSET, mReanimation->mWidth, mReanimation->mHeight);
     }
@@ -352,7 +347,6 @@ ReanimationWidget::ReanimationWidget()
 {
     mPosX = 0.0f;
     mPosY = 0.0f;
-    mReanim = nullptr;
     mMouseVisible = false;
     mClip = false;
     mLawnDialog = nullptr;
@@ -367,27 +361,23 @@ ReanimationWidget::~ReanimationWidget()
 
 void ReanimationWidget::Dispose()
 {
-    if (mReanim)
-    {
-        auto& animations = *Effects::animations;
-        animations.Release(animations.IDOf(mReanim));
-        mReanim = nullptr;
-    }
+    Effects::ReleaseOwnedReanimation(mAnimationID);
 }
 
 //0x457A80
 void ReanimationWidget::SetAnimation(float x, float y, ReanimationType theReanimationType)
 {
-    TOD_ASSERT(mReanim == nullptr);
+    TOD_ASSERT(mAnimationID == REANIMATIONID_NULL);
     
     mPosX = x;
     mPosY = y;
     const auto aNowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
-    mReanim = Effects::NewReanimationPtr(x, y, BoardDrawPlacement::BeforeBackdrop(), theReanimationType, aNowNs);
-    mReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
-    if (ReanimActions::Common::anim_idle(mReanim->mReanimationType).Valid())
-        mReanim->SetFramesForLayer(ReanimActions::Common::anim_idle(mReanim->mReanimationType));
+    mAnimationID = Effects::NewReanimation(x, y, BoardDrawPlacement::BeforeBackdrop(), theReanimationType, aNowNs);
+    auto* animation = Effects::ReanimationGet(mAnimationID);
+    animation->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
+    if (ReanimActions::Common::anim_idle(animation->mReanimationType).Valid())
+        animation->SetFramesForLayer(ReanimActions::Common::anim_idle(animation->mReanimationType));
 
     Resize(x, y, 10, 10);
 }
@@ -395,20 +385,20 @@ void ReanimationWidget::SetAnimation(float x, float y, ReanimationType theReanim
 //0x457B80
 void ReanimationWidget::Draw(Graphics* g)
 {
-    if (mReanim)
-        mReanim->Draw(g);
+    if (auto* animation = Effects::ReanimationTryToGet(mAnimationID))
+        animation->Draw(g);
 }
 
 //0x457BA0
 void ReanimationWidget::Update()
 {
-    if (mReanim)
+    if (auto* animation = Effects::ReanimationTryToGet(mAnimationID))
     {
         // The pause dialog owns this animation. Both game clocks may be frozen.
         const auto aNowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
-        const auto deltaNs = std::max<std::int64_t>(0, aNowNs - (mReanim->mStartTimeNs + mReanim->mFrameAgeNs));
-        if (mReanim->UpdateAt(aNowNs, static_cast<std::uint64_t>(deltaNs)))
+        const auto deltaNs = std::max<std::int64_t>(0, aNowNs - (animation->mStartTimeNs + animation->mFrameAgeNs));
+        if (animation->UpdateAt(aNowNs, static_cast<std::uint64_t>(deltaNs)))
             Dispose();
         MarkDirty();
     }

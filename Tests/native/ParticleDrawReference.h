@@ -27,40 +27,6 @@ inline ParticleLinks& Links(TodParticle* particle)
     return std::get<ParticleLinks>(pool[pool.IndexOf(particle)]);
 }
 
-// A test-owned copy keeps input mutations separate from the runtime definition.
-struct ScopedDefinition
-{
-    TodParticleEmitter& emitter;
-    TodParticleCluster* original;
-    TodParticleDefinition local;
-    TodParticleCluster group;
-    std::uint16_t index;
-
-    ScopedDefinition(TodParticleEmitter& target, TodParticleHolder& owner, TodEmitterDefinition& definition)
-        : emitter(target), original(target.mParticleCluster), index(target.mDefinitionIndex)
-    {
-        if (original && original->Definition()) local = *original->Definition();
-        local.mEmitterDefs = &definition;
-        local.mEmitterDefCount = 1;
-        group.mParticleHolder = &owner;
-        constexpr std::uint16_t fixtureSlot = PARTICLE_EMITTER_CAPACITY;
-        static_assert(fixtureSlot < 4096);
-        group.mSlot = fixtureSlot;
-        group.mHasCustomDefinition = true;
-        group.mVariant = original ? original->mVariant : 0;
-        owner.mClusters.mCustomDefinitions.emplace_back(fixtureSlot, &local);
-        emitter.mParticleCluster = &group;
-        emitter.mDefinitionIndex = group.EmitterIndex(0);
-    }
-
-    ~ScopedDefinition()
-    {
-        emitter.mParticleCluster = original;
-        emitter.mDefinitionIndex = index;
-        group.mParticleHolder->mClusters.mCustomDefinitions.pop_back();
-    }
-};
-
 struct EmitterRenderData
 {
     FloatParameterTrack mSystemRed{}, mSystemGreen{}, mSystemBlue{}, mSystemAlpha{}, mSystemBrightness{};
@@ -84,10 +50,19 @@ inline EmitterRenderData& RenderData(const TodEmitterDefinition& emitter)
 {
     return RenderDefinitions.at(&emitter);
 }
-inline void BindRenderData(TodEmitterDefinition& emitter, const EmitterRenderData& data)
+
+// Override the oracle's render tracks only. The live catalog stays immutable.
+struct ScopedRenderData
 {
-    RenderDefinitions.insert_or_assign(&emitter, data);
-}
+    EmitterRenderData& target;
+    EmitterRenderData original;
+
+    explicit ScopedRenderData(const TodEmitterDefinition& definition)
+        : target(RenderData(definition)), original(target) {}
+
+    ~ScopedRenderData() { target = original; }
+};
+
 inline void LoadRenderDefinitions()
 {
     decltype(RenderDefinitions) loaded;
@@ -233,10 +208,10 @@ inline bool GetRenderParams(TodParticle* theParticle, ParticleRenderParams* theP
 	const auto aSystemTime = SystemTime(*aEmitter, nowNs);
 	const auto aParticleTime = ParticleTime(theParticle, nowNs);
 	const auto evaluateSystem = [&](const FloatParameterTrack& track, ParticleClusterTracks slot) {
-		return FloatTrackEvaluate(track, aSystemTime, aEmitter->Interpolation().mTracks[static_cast<int>(slot)]);
+		return FloatTrackEvaluate(track, aSystemTime, aEmitter->Interpolation().Weight(aEmitter->mDefinitionIndex, static_cast<int>(slot)));
 	};
 	const auto evaluateParticle = [&](const FloatParameterTrack& track, ParticleTracks slot) {
-		return FloatTrackEvaluate(track, aParticleTime, theParticle->Interpolation().mTracks[static_cast<int>(slot)]);
+		return FloatTrackEvaluate(track, aParticleTime, theParticle->Interpolation().Weight(aEmitter->mDefinitionIndex, static_cast<int>(slot)));
 	};
 	float aSystemRed = evaluateSystem(render.mSystemRed, ParticleClusterTracks::TRACK_SYSTEM_RED);
 	float aSystemGreen = evaluateSystem(render.mSystemGreen, ParticleClusterTracks::TRACK_SYSTEM_GREEN);
@@ -334,13 +309,13 @@ inline void RenderParticle(Graphics* g, TodParticle* theParticle, const Color& t
 	Rect aSrcRect(0, 0, aCelWidth, aCelHeight);
 	const auto aParticleTime = ParticleTime(theParticle, nowNs);
 	float aClipTop = FloatTrackEvaluate(render.mClipTop, aParticleTime,
-		theParticle->Interpolation().mTracks[ParticleTracks::TRACK_PARTICLE_CLIP_TOP]);
+		theParticle->Interpolation().Weight(aEmitter->mDefinitionIndex, ParticleTracks::TRACK_PARTICLE_CLIP_TOP));
 	float aClipBottom = FloatTrackEvaluate(render.mClipBottom, aParticleTime,
-		theParticle->Interpolation().mTracks[ParticleTracks::TRACK_PARTICLE_CLIP_BOTTOM]);
+		theParticle->Interpolation().Weight(aEmitter->mDefinitionIndex, ParticleTracks::TRACK_PARTICLE_CLIP_BOTTOM));
 	float aClipLeft = FloatTrackEvaluate(render.mClipLeft, aParticleTime,
-		theParticle->Interpolation().mTracks[ParticleTracks::TRACK_PARTICLE_CLIP_LEFT]);
+		theParticle->Interpolation().Weight(aEmitter->mDefinitionIndex, ParticleTracks::TRACK_PARTICLE_CLIP_LEFT));
 	float aClipRight = FloatTrackEvaluate(render.mClipRight, aParticleTime,
-		theParticle->Interpolation().mTracks[ParticleTracks::TRACK_PARTICLE_CLIP_RIGHT]);
+		theParticle->Interpolation().Weight(aEmitter->mDefinitionIndex, ParticleTracks::TRACK_PARTICLE_CLIP_RIGHT));
 	TOD_ASSERT(aClipTop >= 0.0f && aClipTop <= 1.0f);
 	TOD_ASSERT(aClipBottom >= 0.0f && aClipBottom <= 1.0f);
 	TOD_ASSERT(aClipLeft >= 0.0f && aClipLeft <= 1.0f);

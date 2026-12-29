@@ -24,6 +24,225 @@
 #include <iterator>
 
 #include "CreditsPlayback.h"
+#include "ActorDemo.h"
+#include "misc/FastMath.h"
+#include "Sexy.TodLib/generated/ReanimSprites.h"
+
+namespace
+{
+struct PlantMark
+{
+    unsigned shadowsBefore;
+    SeedType seed;
+    ReanimAction action;
+    float x, y, scale, skew = 0;
+};
+struct ShadowMark { float x, y, scale; };
+constexpr PlantMark plants[] = {
+    {1, SEED_WALLNUT, ReanimActions::Wallnut::anim_idle, 436.4f, 80.0f, 1.001f},
+    {2, SEED_WALLNUT, ReanimActions::Wallnut::anim_idle, 436.4f, 180.0f, 1.001f},
+    {3, SEED_WALLNUT, ReanimActions::Wallnut::anim_idle, 438.4f, 280.0f, 1.001f},
+    {4, SEED_WALLNUT, ReanimActions::Wallnut::anim_idle, 438.4f, 380.0f, 1.001f},
+    {5, SEED_WALLNUT, ReanimActions::Wallnut::anim_idle, 438.4f, 480.0f, 1.001f},
+    {22, SEED_FUMESHROOM, ReanimActions::FumeShroom::anim_idle, 350.4f, 80.0f, 1.001f},
+    {22, SEED_FUMESHROOM, ReanimActions::FumeShroom::anim_idle, 272.0f, 180.0f, 1.001f},
+    {22, SEED_FUMESHROOM, ReanimActions::FumeShroom::anim_idle, 112.4f, 279.7f, 1.001f, 0.6f},
+    {22, SEED_FUMESHROOM, ReanimActions::FumeShroom::anim_idle, 272.0f, 480.0f, 1.001f},
+    {22, SEED_PUFFSHROOM, ReanimActions::PuffShroom::anim_idle, 274.4f, 89.4f, 1.0f},
+    {22, SEED_PUFFSHROOM, ReanimActions::PuffShroom::anim_idle, 192.4f, 89.4f, 1.0f},
+    {22, SEED_PUFFSHROOM, ReanimActions::PuffShroom::anim_idle, 272.4f, 289.4f, 1.0f},
+    {22, SEED_PUFFSHROOM, ReanimActions::PuffShroom::anim_idle, 192.4f, 188.4f, 1.0f},
+    {22, SEED_PUFFSHROOM, ReanimActions::PuffShroom::anim_idle, 112.3f, 89.4f, 1.0f},
+    {22, SEED_PUFFSHROOM, ReanimActions::PuffShroom::anim_idle, 192.3f, 389.4f, 1.0f},
+    {22, SEED_PUFFSHROOM, ReanimActions::PuffShroom::anim_idle, 272.3f, 388.4f, 1.0f},
+    {22, SEED_PUFFSHROOM, ReanimActions::PuffShroom::anim_idle, 112.3f, 488.4f, 1.0f},
+    {22, SEED_SUNSHROOM, ReanimActions::SunShroom::anim_idle, 31.4f, 87.4f, 1.0f},
+    {22, SEED_SUNSHROOM, ReanimActions::SunShroom::anim_idle, 31.4f, 187.4f, 1.0f},
+    {22, SEED_SUNSHROOM, ReanimActions::SunShroom::anim_idle, 31.4f, 287.4f, 1.0f},
+    {22, SEED_SUNSHROOM, ReanimActions::SunShroom::anim_idle, 31.4f, 386.4f, 1.0f},
+    {22, SEED_SUNSHROOM, ReanimActions::SunShroom::anim_idle, 30.4f, 487.4f, 1.0f},
+    {23, SEED_TALLNUT, ReanimActions::Tallnut::anim_idle, 436.4f, 80.0f, 1.001f},
+    {24, SEED_TALLNUT, ReanimActions::Tallnut::anim_idle, 436.4f, 180.0f, 1.001f},
+    {25, SEED_TALLNUT, ReanimActions::Tallnut::anim_idle, 438.4f, 280.0f, 1.001f},
+    {26, SEED_TALLNUT, ReanimActions::Tallnut::anim_idle, 438.4f, 380.0f, 1.001f},
+    {27, SEED_TALLNUT, ReanimActions::Tallnut::anim_idle, 438.4f, 480.0f, 1.001f},
+    {44, SEED_SNOWPEA, ReanimActions::SnowPea::anim_full_idle, 352.0f, 80.0f, 1.001f},
+    {44, SEED_SNOWPEA, ReanimActions::SnowPea::anim_full_idle, 273.0f, 180.0f, 1.001f},
+    {44, SEED_SNOWPEA, ReanimActions::SnowPea::anim_full_idle, 112.0f, 280.0f, 1.001f},
+    {44, SEED_SNOWPEA, ReanimActions::SnowPea::anim_full_idle, 272.0f, 480.0f, 1.001f},
+    {44, SEED_REPEATER, ReanimActions::PeaShooter::anim_full_idle, 273.4f, 80.0f, 1.001f},
+    {44, SEED_REPEATER, ReanimActions::PeaShooter::anim_full_idle, 193.4f, 80.0f, 1.001f},
+    {44, SEED_REPEATER, ReanimActions::PeaShooter::anim_full_idle, 112.4f, 80.0f, 1.001f},
+    {44, SEED_REPEATER, ReanimActions::PeaShooter::anim_full_idle, 192.0f, 180.0f, 1.001f},
+    {44, SEED_REPEATER, ReanimActions::PeaShooter::anim_full_idle, 272.0f, 280.0f, 1.001f},
+    {44, SEED_REPEATER, ReanimActions::PeaShooter::anim_full_idle, 274.0f, 380.0f, 1.001f},
+    {44, SEED_REPEATER, ReanimActions::PeaShooter::anim_full_idle, 192.0f, 380.0f, 1.001f},
+    {44, SEED_REPEATER, ReanimActions::PeaShooter::anim_full_idle, 113.0f, 480.0f, 1.001f},
+    {44, SEED_KERNELPULT, ReanimActions::Cornpult::anim_full_idle, 30.4f, 80.0f, 1.001f},
+    {44, SEED_KERNELPULT, ReanimActions::Cornpult::anim_full_idle, 32.0f, 180.0f, 1.001f},
+    {44, SEED_KERNELPULT, ReanimActions::Cornpult::anim_full_idle, 32.0f, 280.0f, 1.001f},
+    {44, SEED_KERNELPULT, ReanimActions::Cornpult::anim_full_idle, 32.0f, 380.0f, 1.001f},
+    {44, SEED_KERNELPULT, ReanimActions::Cornpult::anim_full_idle, 32.0f, 480.0f, 1.001f},
+};
+constexpr ShadowMark shadows[] = {
+    {434.3f, 130.0f, 1.0f},
+    {433.4f, 229.6f, 1.0f},
+    {435.4f, 329.6f, 1.0f},
+    {435.4f, 429.6f, 1.0f},
+    {435.4f, 529.6f, 1.0f},
+    {347.0f, 129.2f, 1.046f},
+    {290.0f, 138.8f, 0.512f},
+    {213.0f, 140.1f, 0.442f},
+    {130.0f, 138.8f, 0.512f},
+    {50.5f, 139.0f, 0.5f},
+    {266.0f, 228.8f, 1.07f},
+    {211.0f, 239.2f, 0.489f},
+    {50.5f, 239.0f, 0.5f},
+    {290.5f, 339.0f, 0.5f},
+    {106.0f, 328.8f, 1.07f},
+    {50.5f, 339.0f, 0.5f},
+    {291.0f, 439.2f, 0.489f},
+    {208.1f, 438.0f, 0.556f},
+    {50.5f, 439.0f, 0.5f},
+    {265.0f, 528.3f, 1.093f},
+    {130.5f, 539.0f, 0.5f},
+    {50.5f, 539.0f, 0.5f},
+    {425.7f, 130.0f, 1.2f},
+    {424.8f, 230.0f, 1.2f},
+    {426.8f, 330.0f, 1.2f},
+    {426.8f, 430.0f, 1.2f},
+    {426.8f, 530.0f, 1.2f},
+    {349.0f, 132.0f, 1.0f},
+    {269.0f, 132.0f, 1.0f},
+    {189.0f, 132.0f, 1.0f},
+    {109.0f, 132.0f, 1.0f},
+    {29.0f, 129.0f, 1.0f},
+    {269.0f, 232.0f, 1.0f},
+    {189.0f, 232.0f, 1.0f},
+    {29.0f, 229.0f, 1.0f},
+    {269.0f, 332.0f, 1.0f},
+    {109.0f, 332.0f, 1.0f},
+    {29.0f, 329.0f, 1.0f},
+    {269.0f, 432.0f, 1.0f},
+    {189.0f, 432.0f, 1.0f},
+    {29.0f, 429.0f, 1.0f},
+    {269.0f, 532.0f, 1.0f},
+    {109.0f, 532.0f, 1.0f},
+    {29.0f, 529.0f, 1.0f},
+};
+}
+
+// Both original stage passes show this same cast. The background and shadows
+// use the current pan, while each plant samples the parent before it moves.
+struct CreditScreen::SunsetCast
+{
+    static constexpr unsigned nightCount = 22;
+    static_assert(std::size(plants) == std::size(shadows) && std::size(plants) == 2 * nightCount);
+
+    static_assert(std::size(plants) < Lawn::PlantDemoPool::SlotCount);
+    std::array<Lawn::PlantDemoHandle, std::size(plants)> actors;
+    std::array<SexyTransform2D, std::size(plants)> localPose;
+    SexyTransform2D pan;
+    std::int64_t start;
+    int dayAlpha = 255;
+    bool nightVisible = false;
+
+    explicit SunsetCast(std::int64_t now) : start(now)
+    {
+        pan.LoadIdentity();
+    }
+
+    void Update(std::int64_t now, std::uint64_t delta)
+    {
+        const auto period = ReanimClock::PeriodFromRate(30, 7.0f) / 29;
+        const auto elapsed = now - start;
+        const int frame = int(elapsed / period);
+        const float fraction = float(double(elapsed % period) / period);
+        nightVisible = frame >= 15;
+        const bool dayVisible = elapsed <= 19 * period;
+        dayAlpha = ClampInt(FloatRoundToInt((19 - frame - fraction) * 0.25f * 255), 0, 255);
+        for (unsigned i = 0; i < actors.size(); ++i)
+        {
+            auto& demo = actors[i];
+            const bool day = i >= nightCount;
+            if (!(day ? dayVisible : nightVisible))
+            {
+                demo.reset();
+                continue;
+            }
+            if (!demo)
+            {
+                const auto& plant = plants[i];
+                demo.emplace(plant.seed, now, plant.action);
+                Reanimation::MatrixFromTransform({plant.x, plant.y, plant.skew, plant.skew,
+                    plant.scale, plant.scale}, localPose[i]);
+            }
+            auto& body = demo->UpdateCredits(now, delta);
+            SexyMatrix3Multiply(body.mOverlayMatrix, pan, localPose[i]);
+            body.mColorOverride.mAlpha = day ? dayAlpha : 255;
+        }
+    }
+
+    void Draw(Graphics& g) const
+    {
+        // Match the sprite transform's rounding at trimmed edges.
+        float sine, cosine;
+        FastSinCos(0, sine, cosine);
+        const auto image = [&](TextureSource source, const TextureRegion& region,
+            float x, float y, float scale, int alpha)
+        {
+            if (!alpha) return;
+            SexyMatrix3 m;
+            m.LoadIdentity();
+            m.m00 = pan.m00 * scale;
+            m.m11 = pan.m11 * scale;
+            m.m02 = pan.m00 * x + pan.m02;
+            m.m12 = pan.m11 * y + pan.m12;
+            SexyMatrix3Translation(m, g.mTransX - 0.5f, g.mTransY - 0.5f);
+            TodBltMatrix(&g, source, m, g.mClipRect, Color(255, 255, 255, alpha), g.mDrawMode, region, false);
+        };
+        const TextureRegion background{0, 0, 1, 1, 1400, 600};
+        if (nightVisible)
+            image({IMAGE_BACKGROUND2->mTexture, 0}, background, -219.8f, 0, cosine, 255);
+        image({IMAGE_BACKGROUND1->mTexture, 0}, background, -219.8f, 0, cosine, dayAlpha);
+
+        // Nuts alternate with their own shadows. The other rows share one
+        // shadow pass before the first plant of the row is drawn.
+        unsigned next = 0;
+        for (unsigned i = 0; i < actors.size(); ++i)
+        {
+            const bool day = i >= nightCount;
+            const auto sprite = day ? ReanimSprites::PlantShadow : ReanimSprites::PlantShadow2;
+            while (next < plants[i].shadowsBefore)
+            {
+                const auto& shadow = shadows[next++];
+                if (!actors[i]) continue;
+                const auto& r = sprite.Region();
+                const float scale = cosine * shadow.scale;
+                image(sprite.Texture(), r, shadow.x + r.mOffsetX * scale, shadow.y + r.mOffsetY * scale,
+                    scale, day ? dayAlpha : 255);
+            }
+            if (actors[i]) actors[i]->DrawCredits(g);
+        }
+    }
+};
+
+void CreditScreen::UpdateSunset(Reanimation& movie, std::int64_t now, std::uint64_t delta)
+{
+    ReanimatorFrameTime frame;
+    movie.GetFrameTime(&frame);
+    if (frame.mAnimFrameBeforeInt < 352)
+    {
+        mSunset.reset();
+        return;
+    }
+    if (!mSunset) mSunset = std::make_unique<SunsetCast>(now);
+    mSunset->Update(now, delta);
+    ReanimatorTransform anchor;
+    movie.GetTransformAtTime(ReanimTracks::Credits_Main2::WindowLeftShadow, &anchor, &frame);
+    Reanimation::MatrixFromTransform(anchor, mSunset->pan);
+}
+
 
 namespace
 {
@@ -38,7 +257,7 @@ constexpr MovieLayers LayersForMovie(ReanimationType type)
     switch (type)
     {
     case REANIM_CREDITS_MAIN:
-        return {Credits_Main::Background, Credits_Main::Stage, Credits_Main::Actors, Credits_Main::Foreground};
+        return {{}, Credits_Main::Stage, {}, Credits_Main::Foreground};
     case REANIM_CREDITS_MAIN2:
         return {Credits_Main2::Background, Credits_Main2::Stage, Credits_Main2::Actors, Credits_Main2::Foreground};
     case REANIM_CREDITS_MAIN3:
@@ -422,6 +641,8 @@ void CreditScreen::AddedToManager(WidgetManager* theWidgetManager)
 //0x433F30
 void CreditScreen::RemovedFromManager(WidgetManager* theWidgetManager)
 {
+    mCast.Clear();
+    mSunset.reset();
 	Widget::RemovedFromManager(theWidgetManager);
 	RemoveWidget(mMainMenuButton);
 	RemoveWidget(mReplayButton);
@@ -451,8 +672,6 @@ void CreditScreen::PreLoadCredits()
     ReanimationPreload(ReanimationType::REANIM_CREDITS_BIGBRAIN);
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_FLOWER_PETALS, true);
     ReanimationPreload(ReanimationType::REANIM_CREDITS_FLOWER_PETALS);
-    ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_INFANTRY, true);
-    ReanimationPreload(ReanimationType::REANIM_CREDITS_INFANTRY);
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_STAGE, true);
     ReanimationPreload(ReanimationType::REANIM_CREDITS_STAGE);
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_THROAT, true);
@@ -473,16 +692,11 @@ void CreditScreen::PreLoadCredits()
     ReanimationPreload(ReanimationType::REANIM_ZOMBIE_CREDITS_CONEHEAD);
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZOMBIE_CREDITS_SCREEN_DOOR, true);
     ReanimationPreload(ReanimationType::REANIM_ZOMBIE_CREDITS_SCREEN_DOOR);
-    ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_ZOMBIEARMY1, true);
-    ReanimationPreload(ReanimationType::REANIM_CREDITS_ZOMBIEARMY1);
-    ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_ZOMBIEARMY2, true);
-    ReanimationPreload(ReanimationType::REANIM_CREDITS_ZOMBIEARMY2);
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_TOMBSTONES, true);
     ReanimationPreload(ReanimationType::REANIM_CREDITS_TOMBSTONES);
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_SOLARPOWER, true);
     ReanimationPreload(ReanimationType::REANIM_CREDITS_SOLARPOWER);
-    ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_ANYHOUR, true);
-    ReanimationPreload(ReanimationType::REANIM_CREDITS_ANYHOUR);
+    ReanimationPreload(REANIM_PLANT_SHADOWS);
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_WEARETHEUNDEAD, true);
     ReanimationPreload(ReanimationType::REANIM_CREDITS_WEARETHEUNDEAD);
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_CREDITS_DISCOLIGHTS, true);
@@ -590,20 +804,25 @@ Reanimation* CreditScreen::PlayReanim(int aIndex)
 {
     Effects::RemoveParticle(mFogParticleID);
     StopPoolSparkles();
+    mCast.Clear();
+    mSunset.reset();
     Effects::ReleaseOwnedReanimation(mCreditsReanimID);
     Reanimation* aCreditsReanim = nullptr;
 
     if (aIndex == 1)
     {
-        aCreditsReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN, Effects::animations->mVisualTimeNs);
+        mCreditsReanimID = Effects::NewReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN, Effects::animations->mVisualTimeNs);
+        aCreditsReanim = Effects::ReanimationGet(mCreditsReanimID);
     }
     else if (aIndex == 2)
     {
-        aCreditsReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN2, Effects::animations->mVisualTimeNs);
+        mCreditsReanimID = Effects::NewReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN2, Effects::animations->mVisualTimeNs);
+        aCreditsReanim = Effects::ReanimationGet(mCreditsReanimID);
     }
     else if (aIndex == 3)
     {
-        aCreditsReanim = Effects::NewReanimationPtr(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN3, Effects::animations->mVisualTimeNs);
+        mCreditsReanimID = Effects::NewReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_CREDITS_MAIN3, Effects::animations->mVisualTimeNs);
+        aCreditsReanim = Effects::ReanimationGet(mCreditsReanimID);
     }
     else
     {
@@ -612,7 +831,6 @@ Reanimation* CreditScreen::PlayReanim(int aIndex)
     }
 
     aCreditsReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-    mCreditsReanimID = Effects::ReanimationGetID(aCreditsReanim);
 	return aCreditsReanim;
 }
 
@@ -641,7 +859,7 @@ static void DrawDisco(Graphics* g, float aCenterX, float aCenterY, float theTime
 // Extend those edges instead of stretching the transparent circular opening.
 static void DrawIrisBorder(Graphics* g, Reanimation* movie)
 {
-    const int index=movie->FindTrackIndex(ReanimTrackId::anchor_Zombie1);
+    const int index=ReanimTracks::Credits_Main3::Iris;
     ReanimatorTransform transform;
     movie->GetCurrentTransform(index,&transform);
     if(transform.mFrame<0 || transform.mImageSlot==0 || transform.mAlpha<=0) return;
@@ -756,7 +974,7 @@ void CreditScreen::DrawFinalCredits(Graphics* g)
 //0x435A90
 static void DrawReanimToPreload(Graphics* g, ReanimationType theReanimType)
 {
-    Reanimation aReanim;
+    GeneralReanimation aReanim;
     aReanim.ApplyRate(0.3f);
     aReanim.ReanimationInitializeType(0.0f, 0.0f, theReanimType, 0);
     aReanim.Draw(g);
@@ -802,12 +1020,7 @@ void CreditScreen::Draw(Graphics* destination)
         aCreditsReanim->mPeriodNs;
     int aFrameCount = aCreditsReanim->Definition()->mTracks.frameCount - 1;
     float aFrameFactor = 1.0f / aFrameCount;
-    int aBackground1Index = aCreditsReanim->FindTrackIndex(ReanimTrackId::Background);
-    ReanimatorTransform aTransformBackground1;
-    aCreditsReanim->GetCurrentTransform(aBackground1Index, &aTransformBackground1);
-    int aBackground2Index = aCreditsReanim->FindTrackIndex(ReanimTrackId::Background2);
-    ReanimatorTransform aTransformBackground2;
-    aCreditsReanim->GetCurrentTransform(aBackground2Index, &aTransformBackground2);
+    const auto scenery = CreditsPlayback::SampleScenery(*aCreditsReanim);
     const Rect movieClip=g->mClipRect;
     Graphics aBackground2G(*g);
 
@@ -830,21 +1043,19 @@ void CreditScreen::Draw(Graphics* destination)
     }
     if (aDrawClippedBackgrounds1)
     {
-        int aBackground3Index = aCreditsReanim->FindTrackIndex(ReanimTrackId::Background3);
-        ReanimatorTransform aTransformBackground3;
-        aCreditsReanim->GetCurrentTransform(aBackground3Index, &aTransformBackground3);
-        int aBackground4Index = aCreditsReanim->FindTrackIndex(ReanimTrackId::Background4);
-        ReanimatorTransform aTransformBackground4;
-        aCreditsReanim->GetCurrentTransform(aBackground4Index, &aTransformBackground4);
-        
-        if (aTransformBackground2.mFrame != -1.0f)
+        namespace windows = ReanimTracks::Credits_Main2;
+        ReanimatorTransform aTransformBackground2, aTransformBackground3, aTransformBackground4;
+        aCreditsReanim->GetCurrentTransform(windows::WindowRight, &aTransformBackground2);
+        aCreditsReanim->GetCurrentTransform(windows::WindowBottom, &aTransformBackground3);
+        aCreditsReanim->GetCurrentTransform(windows::WindowLeft, &aTransformBackground4);
+        if (aTransformBackground2.mFrame != -1)
         {
             const auto canvas = aCreditsReanim->TrackCanvas(aTransformBackground2.mImageSlot);
             aBackground2G.ClipRect(aTransformBackground2.mTransX, aTransformBackground2.mTransY, canvas.width - 1, canvas.height - 1);
             aBackground2G.DrawImageF(IMAGE_BACKGROUND1, aTransformBackground2.mTransX - BOARD_WIDTH / 2, aTransformBackground2.mTransY - BOARD_HEIGHT / 2);
             aBackground2G.mClipRect = movieClip;
         }
-        if (aTransformBackground3.mFrame != -1.0f)
+        if (aTransformBackground3.mFrame != -1)
         {
             Graphics aBackground3G(*g);
             const auto canvas = aCreditsReanim->TrackCanvas(aTransformBackground3.mImageSlot);
@@ -852,7 +1063,7 @@ void CreditScreen::Draw(Graphics* destination)
             // 1073 00438CE8: this window crops a different part of the same yard.
             aBackground3G.DrawImageF(IMAGE_BACKGROUND1, aTransformBackground3.mTransX - 600.0f, aTransformBackground3.mTransY - 300.0f);
         }
-        if (aTransformBackground4.mFrame != -1.0f)
+        if (aTransformBackground4.mFrame != -1)
         {
             Graphics aBackground4G(*g);
             const auto canvas = aCreditsReanim->TrackCanvas(aTransformBackground4.mImageSlot);
@@ -862,17 +1073,12 @@ void CreditScreen::Draw(Graphics* destination)
     }
     if (aDrawClippedBackgrounds2)
     {
-        int aBackground1Index = aCreditsReanim->FindTrackIndex(ReanimTrackId::Background);
-        ReanimatorTransform aTransformBackground1;
-        aCreditsReanim->GetCurrentTransform(aBackground1Index, &aTransformBackground1);
-        int aBackground3Index = aCreditsReanim->FindTrackIndex(ReanimTrackId::Background3);
-        ReanimatorTransform aTransformBackground3;
-        aCreditsReanim->GetCurrentTransform(aBackground3Index, &aTransformBackground3);
-        int aBackground4Index = aCreditsReanim->FindTrackIndex(ReanimTrackId::Background4);
-        ReanimatorTransform aTransformBackground4;
-        aCreditsReanim->GetCurrentTransform(aBackground4Index, &aTransformBackground4);
-
-        if (aTransformBackground1.mFrame != -1.0f)
+        namespace windows = ReanimTracks::Credits_Main3;
+        ReanimatorTransform aTransformBackground1, aTransformBackground3, aTransformBackground4;
+        aCreditsReanim->GetCurrentTransform(windows::WindowRight, &aTransformBackground1);
+        aCreditsReanim->GetCurrentTransform(windows::WindowBottom, &aTransformBackground3);
+        aCreditsReanim->GetCurrentTransform(windows::WindowLeft, &aTransformBackground4);
+        if (aTransformBackground1.mFrame != -1)
         {
             Graphics aBackground1G(*g);
             const auto canvas = aCreditsReanim->TrackCanvas(aTransformBackground1.mImageSlot);
@@ -880,7 +1086,7 @@ void CreditScreen::Draw(Graphics* destination)
             // 1073 00438F42/00438F61: the tricycle scene uses (-80, -360).
             aBackground1G.DrawImageF(IMAGE_BACKGROUND1, aTransformBackground1.mTransX - 80.0f, aTransformBackground1.mTransY - 360.0f);
         }
-        if (aTransformBackground3.mFrame != -1.0f)
+        if (aTransformBackground3.mFrame != -1)
         {
             Graphics aBackground3G(*g);
             aBackground3G.mTransX += aTransformBackground3.mTransX - 20.0f;
@@ -891,7 +1097,7 @@ void CreditScreen::Draw(Graphics* destination)
             // The map already includes the static pool surface.
             DrawPoolSparkles(&aBackground3G);
         }
-        if (aTransformBackground4.mFrame != -1.0f)
+        if (aTransformBackground4.mFrame != -1)
         {
             Graphics aBackground4G(*g);
             const auto canvas = aCreditsReanim->TrackCanvas(aTransformBackground4.mImageSlot);
@@ -900,8 +1106,21 @@ void CreditScreen::Draw(Graphics* destination)
         }
     }
     const auto layers = LayersForMovie(aCreditsReanim->mReanimationType);
-    auto cursor = aCreditsReanim->mTrackHead;
-    aCreditsReanim->DrawRanges(g, layers.background, cursor);
+    // Exactly at frame 124 the first window and the roof share a key.
+    // The roof covers the right frame but passes behind the other two.
+    if (aDrawClippedBackgrounds2 && scenery.front.image)
+    {
+        constexpr ReanimRange right[] = {{0, 1}};
+        constexpr ReanimRange others[] = {{1, 3}};
+        aCreditsReanim->DrawRanges(g, right);
+        scenery.Draw(*g, aCreditsReanim->mColorOverride.mAlpha);
+        aCreditsReanim->DrawRanges(g, others);
+    }
+    else
+    {
+        scenery.Draw(*g, aCreditsReanim->mColorOverride.mAlpha);
+        aCreditsReanim->DrawRanges(g, layers.background);
+    }
 
     bool aDrawPool = false;
     bool aDrawNightPool = false;
@@ -927,21 +1146,21 @@ void CreditScreen::Draw(Graphics* destination)
         {
             aDrawPool = true;
             aDrawNightPool = true;
-            if (aTransformBackground1.mFrame != -1.0f || aTransformBackground2.mFrame != -1.0f)
+            if (scenery.back.image || scenery.front.image)
             {
                 aDrawDiscoLights = true;
             }
         }
         if (aPlaybackPhase > aFrameFactor * 123.0f && aPlaybackPhase < aFrameFactor * 189.0f)
         {
-            if (aTransformBackground1.mFrame != -1.0f)
+            if (scenery.back.image)
             {
                 aDrawDiscoLights = true;
             }
         }
         if (aPlaybackPhase > aFrameFactor * 189.0f && aPlaybackPhase < aFrameFactor * 249.0f)
         {
-            if (aTransformBackground2.mFrame != -1.0f)
+            if (scenery.front.image)
             {
                 aDrawDiscoLights = true;
                 aDrawFog = true;
@@ -956,22 +1175,20 @@ void CreditScreen::Draw(Graphics* destination)
         }
         if (aPlaybackPhase > aFrameFactor * 217.0f)
         {
-            if (aTransformBackground1.mFrame != -1.0f)
+            if (scenery.back.image)
             {
                 aDrawDiscoLights = true;
             }
         }
     }
-    if (aTransformBackground2.mFrame == -1.0f)
+    if (!scenery.front.image)
     {
-        //aDrawPool = false;
-        //aDrawNightPool = false;
         aDrawDoorBottom = false;
         aDrawChimney = false;
     }
     else
     {
-        aBackground2G.mTransX += aTransformBackground2.mTransX + 220.0f;
+        aBackground2G.mTransX += scenery.front.x + 220.0f;
         if (aDrawPool || aDrawNightPool)
         {
             Lawn::poolEffect->PoolEffectDraw(&aBackground2G, aDrawNightPool);
@@ -983,7 +1200,7 @@ void CreditScreen::Draw(Graphics* destination)
     {
         aBackground2G.DrawImage(IMAGE_BACKGROUND3_GAMEOVER_INTERIOR_OVERLAY, -171, 241);
     }
-    aCreditsReanim->DrawRanges(g, layers.stage, cursor);
+    mCast.Draw(*g, *aCreditsReanim, CreditsPlayback::Layer::Stage, layers.stage);
 
     if (aDrawDoorBottom)
         g->ClipRect(48, 0, BOARD_WIDTH, BOARD_HEIGHT);
@@ -997,7 +1214,16 @@ void CreditScreen::Draw(Graphics* destination)
     {
         aBackground2G.DrawImage(IMAGE_REANIM_CREDITS_FOGMACHINE, 600, 200);
     }
-    aCreditsReanim->DrawRanges(g, layers.actors, cursor);
+    auto actorPictures = layers.actors;
+    if (mSunset)
+    {
+        // The two consecutive passes use one set of plant clocks.
+        aCreditsReanim->DrawRanges(g, actorPictures);
+        mSunset->Draw(*g);
+        mSunset->Draw(*g);
+        actorPictures = {};
+    }
+    mCast.Draw(*g, *aCreditsReanim, CreditsPlayback::Layer::Actors, actorPictures);
 
     if (aDrawDoorBottom)
     {
@@ -1011,8 +1237,7 @@ void CreditScreen::Draw(Graphics* destination)
     if (mCreditsPhase==CreditsPhase::CREDITS_MAIN3 &&
         aPlaybackPhase>=aFrameFactor*240.0f && aPlaybackPhase<aFrameFactor*300.0f)
         DrawIrisBorder(g,aCreditsReanim);
-    auto foreground = cursor;
-    aCreditsReanim->DrawRanges(g, layers.foreground, foreground);
+    aCreditsReanim->DrawRanges(g, layers.foreground);
 
     TodParticleCluster* aParticle = nullptr;
     for (const auto poolSlot : Effects::particles->mClusters.mLiveSlots)
@@ -1029,7 +1254,7 @@ void CreditScreen::Draw(Graphics* destination)
         float aPercent = TodAnimateCurveFloat(aFrameFactor * 189.0f, aFrameFactor * 249.0f, aPlaybackPhase, 0.0f, 1.0f, Curves::Linear);
         DrawFogEffect(&aBackground2G, aPercent);
     }
-    aCreditsReanim->DrawRanges(g, layers.foreground, cursor);
+    aCreditsReanim->DrawRanges(g, layers.foreground);
 
     if (mDrawBrain)
     {
@@ -1037,28 +1262,6 @@ void CreditScreen::Draw(Graphics* destination)
     }
 }
 
-Reanimation* CreditScreen::FindSubReanim(Reanimation* theReanim, ReanimationType theReanimType)
-{
-    if (theReanim->mReanimationType == theReanimType)
-        return theReanim;
-
-    for (int i = 0; i < theReanim->Definition()->mTracks.count; i++)
-    {
-        Reanimation* aReanimation = FindReanimAttachment(theReanim->ReadTrack(i).mAttachments.reanim);
-        if (aReanimation != nullptr)
-        {
-            Reanimation* aSubReanim = FindSubReanim(aReanimation, theReanimType);
-            if (aSubReanim != nullptr)
-            {
-                return aSubReanim;
-            }
-        }
-    }
-
-    return nullptr;
-}
-
-//0x436940
 void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
 {
     mBlinkTimeNs = Sexy::Deadline::Add(mBlinkTimeNs, deltaNs);
@@ -1069,7 +1272,7 @@ void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
 
     mBlinkCountdown.Arm(mBlinkTimeNs, 700);
     Reanimation* aCreditsReanim = Effects::ReanimationGet(mCreditsReanimID);
-    Reanimation* aSunFlowerReanim = FindSubReanim(aCreditsReanim, ReanimationType::REANIM_SUNFLOWER);
+    Reanimation* aSunFlowerReanim = mCast.Find(ReanimationType::REANIM_SUNFLOWER);
     if (aSunFlowerReanim)
     {
         if (mCreditsPhase == CreditsPhase::CREDITS_MAIN3)
@@ -1082,11 +1285,12 @@ void CreditScreen::UpdateBlink(std::uint64_t deltaNs)
             }
         }
 
-        Reanimation* aBlinkReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUNFLOWER, Effects::animations->mVisualTimeNs);
+        const auto aBlinkReanimID = Effects::NewReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SUNFLOWER, Effects::animations->mVisualTimeNs);
+        Reanimation* aBlinkReanim = Effects::ReanimationGet(aBlinkReanimID);
         aBlinkReanim->SetFramesForLayer(ReanimActions::SunFlower::anim_blink);
         aBlinkReanim->ApplyRate(15.0f);
         aBlinkReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_FULL_LAST_FRAME);
-        aBlinkReanim->AttachToAnotherReanimation(aSunFlowerReanim, ReanimTracks::SunFlower::anim_idle);
+        aBlinkReanim->AttachToAnotherReanimation(aSunFlowerReanim, ReanimTracks::SunFlower::anim_idle, aBlinkReanimID);
     }
 }
 
@@ -1194,15 +1398,15 @@ void CreditScreen::UpdatePoolSparkles(Reanimation& movie, double phase, float fa
     const auto visible = [&](ReanimTrackId track) {
         ReanimatorTransform transform;
         movie.GetCurrentTransform(movie.FindTrackIndex(track), &transform);
-        return transform.mFrame != -1.0f;
+        return transform.mFrame != -1;
     };
     bool active = false;
     if (mCreditsPhase == CreditsPhase::CREDITS_MAIN1)
         active = ((phase > factor * 203 && phase < factor * 268) ||
-                  (phase > factor * 305 && phase < factor * 339)) && visible(ReanimTrackId::Background2);
+                  (phase > factor * 305 && phase < factor * 339)) && CreditsPlayback::SampleScenery(movie).front.image;
     else if (mCreditsPhase == CreditsPhase::CREDITS_MAIN2)
-        active = (phase < factor * 125 && visible(ReanimTrackId::Background3)) ||
-                 (phase > factor * 187 && phase < factor * 249 && visible(ReanimTrackId::Background2));
+        active = (phase < factor * 125 && visible(ReanimTrackId::WindowBottom)) ||
+                 (phase > factor * 187 && phase < factor * 249 && CreditsPlayback::SampleScenery(movie).front.image);
     if (!active) { StopPoolSparkles(); return; }
     auto* sparkle = Effects::ParticleTryToGet(mPoolSparklyParticleID);
     if (!sparkle)
@@ -1241,11 +1445,14 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     const int aFrameCount = aCreditsReanim->Definition()->mTracks.frameCount - 1;
     const float aFrameFactor = 1.0f / aFrameCount;
 
-    if (CreditsPlayback::Update(*aCreditsReanim, visualNowNs, deltaNs))
+    if (mCast.Update(*aCreditsReanim, visualNowNs, deltaNs))
     {
+        mSunset.reset();
         Effects::ReleaseOwnedReanimation(mCreditsReanimID);
         return;
     }
+    if (mCreditsPhase == CREDITS_MAIN2)
+        UpdateSunset(*aCreditsReanim, visualNowNs, deltaNs);
     if (mFogParticleID != PARTICLECLUSTERID_NULL)
         Effects::particles->UpdateOwned(mFogParticleID, visualNowNs, deltaNs);
     Effects::UpdateAt(visualNowNs, visualNowNs, visualNowNs, deltaNs, deltaNs, deltaNs);
@@ -1253,7 +1460,6 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     const double phase = static_cast<double>(events.currentNs) / aCreditsReanim->mPeriodNs;
     UpdatePoolSparkles(*aCreditsReanim, phase, aFrameFactor, deltaNs, visualNowNs);
     Lawn::poolEffect->PoolEffectUpdate(visualNowNs, deltaNs);
-    TurnOffTongues(aCreditsReanim, false);
 
     if (mCreditsPhase == CreditsPhase::CREDITS_MAIN1)
     {
@@ -1285,7 +1491,7 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         aCreditsReanim->SetTrackColor(aCreditsReanim->FindTrackIndex(ReanimTrackId::Words), color);
         aCreditsReanim->SetTrackColor(aCreditsReanim->FindTrackIndex(ReanimTrackId::Words2), color);
 
-        Reanimation* aUndeadReanim = FindSubReanim(aCreditsReanim, ReanimationType::REANIM_CREDITS_WEARETHEUNDEAD);
+        Reanimation* aUndeadReanim = mCast.Find(ReanimationType::REANIM_CREDITS_WEARETHEUNDEAD);
         if (aUndeadReanim)
         {
             aUndeadReanim->SetTrackColor(ReanimTracks::Credits_WeAreTheUndead::bubbletext1, Color::Black);
@@ -1344,9 +1550,7 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
             float fogX = 0.0f;
             if (startFog || !stopFog)
             {
-                ReanimatorTransform background;
-                aCreditsReanim->GetCurrentTransform(aCreditsReanim->FindTrackIndex(ReanimTrackId::Background2), &background);
-                fogX = background.mTransX + 856.0f;
+                fogX = CreditsPlayback::SampleScenery(*aCreditsReanim).front.x + 856.0f;
             }
             // A long update can cross both cues. Create before stopping to preserve births and RNG.
             if (startFog)
@@ -1467,13 +1671,13 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
         }
     }
 
-    Reanimation* aSunFlowerReanim = FindSubReanim(aCreditsReanim, ReanimationType::REANIM_SUNFLOWER);
+    Reanimation* aSunFlowerReanim = mCast.Find(ReanimationType::REANIM_SUNFLOWER);
     if (aSunFlowerReanim)
     {
         if (mCreditsPhase == CreditsPhase::CREDITS_MAIN3 && phase > aFrameFactor * 255.0f)
         {
             aSunFlowerReanim->SetVariantOptionAt(ReanimTracks::SunFlower::anim_idle, ReanimOptions::SunFlower::anim_idle::SUNFLOWER_HEAD_WINK);
-            Reanimation* aStageReanim = FindSubReanim(aCreditsReanim, ReanimationType::REANIM_CREDITS_STAGE);
+            Reanimation* aStageReanim = mCast.Find(ReanimationType::REANIM_CREDITS_STAGE);
             if (aSunFlowerReanim->mAnimRate != 0.0f)
             {
                 aSunFlowerReanim->Seek(aSunFlowerReanim->mLastFrameNs, aSunFlowerReanim->mPeriodNs);
@@ -1538,20 +1742,6 @@ void CreditScreen::UpdateMovie(std::uint64_t deltaNs)
     }
 }
 
-//0x437F20
-void CreditScreen::TurnOffTongues(Reanimation* theReanim, bool showTongue)
-{
-    if (!showTongue && theReanim->mReanimationType == REANIM_ZOMBIE_CREDITS_DANCE)
-        theReanim->ApplyLook(ReanimLook::NoTongue);
-
-    const auto& tracks = theReanim->Definition()->mTracks;
-    for (int i = 0; i < tracks.count; ++i)
-    {
-        if (auto* child = FindReanimAttachment(theReanim->ReadTrack(i).mAttachments.reanim))
-            TurnOffTongues(child, tracks.tracks[i].mDrawTag == 1);
-    }
-}
-
 //0x438010
 void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
 {
@@ -1560,6 +1750,8 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
     mCreditsEndStartNs = 0;
     mFogParticleID = mPoolSparklyParticleID = PARTICLECLUSTERID_NULL;
     mCreditsReanimID = REANIMATIONID_NULL;
+    mCast.Clear();
+    mSunset.reset();
     Effects::FreeAll();
 
     Reanimation* aReanim;

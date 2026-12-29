@@ -25,6 +25,7 @@ using namespace Sexy;
 
 class Board;
 class Plant;
+class Reanimation;
 class Zombie;
 class GridItem;
 class SeedPacket;
@@ -178,7 +179,7 @@ public:
     void                    ScaryPotterPlacePot(ScaryPotType theScaryPotType, ZombieType theZombieType, SeedType theSeedType, int theCount, TodWeightedGridArray* theGridArray, int theGridArrayCount);
     void                    ScaryPotterStart();
     void                    ScaryPotterUpdate();
-    void                    ScaryPotterOpenPot(GridItem* theScaryPot, std::int64_t birthNs = -1);
+    void                    ScaryPotterOpenPot(unsigned slot, std::int64_t birthNs = -1);
     void                    ScaryPotterJackExplode(int thePosX, int thePosY, std::int64_t birthNs);
     int                    ScaryPotterIsCompleted();
     void                    ScaryPotterChangePotType(GridItemState thePotType, int theCount);
@@ -193,8 +194,8 @@ public:
     void                    IZombieStart();
     void                    IZombiePlacePlants(SeedType theSeedType, int theCount, int theGridY = -1);
     void                    IZombieUpdate();
-    void                    IZombieDrawPlant(Graphics* g, Plant* thePlant);
-    void                    IZombieSetPlantFilterEffect(Plant* thePlant, FilterEffect theFilterEffect);
+    void                    IZombieDrawPlant(Graphics* g, Plant* thePlant, Reanimation& body);
+    void                    IZombieSetPlantFilterEffect(Plant* thePlant, Reanimation& body, FilterEffect theFilterEffect);
     int                     ScaryPotterCountPots();
     void                    IZombieInitLevel();
     void                    DrawRain(Graphics* g);
@@ -202,12 +203,13 @@ public:
     void                    SquirrelUpdate();
     /*inline*/ int          SquirrelCountUncaught();
     void                    SquirrelStart();
-    bool                    SquirrelFound(GridItem* theSquirrel);
+    bool                    SquirrelFound(GridItem* theSquirrel, unsigned slot);
     void                    SquirrelChew(GridItem* theSquirrel);
-    bool                    SquirrelUpdateOne(GridItem* theSquirrel);
+    bool                    SquirrelUpdateOne(GridItem* theSquirrel, unsigned slot);
     void                    IZombieSetupPlant(Plant* thePlant);
     void                    UpdateRain();
     int                    IZombieEatBrain(Zombie* theZombie);
+    unsigned                IZombieBrainSlot(Zombie* theZombie);
     GridItem*               IZombieGetBrainTarget(Zombie* theZombie);
     /*inline*/ void         IZombiePlacePlantInSquare(SeedType theSeedType, int theGridX, int theGridY = -1);
     void                    AdvanceCrazyDaveDialog();
@@ -241,7 +243,7 @@ public:
     /*inline*/ int          TreeOfWisdomGetSize();
     void                    TreeOfWisdomDraw(Graphics* g);
     /*inline*/ void         TreeOfWisdomNextGarden();
-    /*inline*/ void         TreeOfWisdomToolUpdate(GridItem* theZenTool);
+    /*inline*/ void         TreeOfWisdomToolUpdate(GridItem* theZenTool, unsigned slot);
     void                    TreeOfWisdomOpenStore();
     void                    TreeOfWisdomLeave();
     void                    TreeOfWisdomGrow();

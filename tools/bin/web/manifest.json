@@ -48,13 +48,13 @@
       "sha256": "7cd0c4b131ff0fa97d2111b9bb6bc59ee223ed88aa0f5685399026b0643b49c9"
     },
     "save-prefab.js": {
-      "bytes": 176558,
-      "sha256": "39b1e97ea7857c52739193ce3491b2374c54553f242b414ce34e15c6e695ed68"
+      "bytes": 181058,
+      "sha256": "bab87aff912f74729f8b796692b70100c68cbbf4f712019f50380ffdddd7cb5a"
     },
     "save-generate.js": {
-      "bytes": 17919,
-      "sha256": "90d63835e695b5188e9d9d63b29e71fba527534f9ed44dae0c3d8dea58d6208c"
+      "bytes": 19672,
+      "sha256": "327de3bd35a84615ac1dd8b25803974ba007dd4a51bdc0ee2a6b0a2448ad8046"
     }
   },
-  "lineup_format": "DAT64 v6.9"
+  "lineup_format": "DAT64 v6.11"
 }

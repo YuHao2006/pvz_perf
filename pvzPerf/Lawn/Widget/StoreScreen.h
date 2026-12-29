@@ -3,6 +3,7 @@
 #include "ConstEnums.h"
 #include "Lawn/System/PlayerInfo.h"
 #include "Lawn/Pickup.h"
+#include "Sexy.TodLib/Reanimator.h"
 #include <optional>
 #include "widget/Dialog.h"
 //using namespace std;
@@ -13,6 +14,17 @@ using namespace Sexy;
 
 class NewLawnButton;
 class LawnDialog;
+
+// The shop has no Board slot. The reward owns its body for its entire flight.
+struct StorePickup
+{
+    Pickup item;
+    PickupBodyReanimation body;
+
+    StorePickup();
+    bool Update();
+    void Draw(Graphics* g);
+};
 
 class StoreScreen : public Dialog
 {
@@ -56,7 +68,7 @@ public:
     bool                        mEasyBuyingCheat;               //+0x1B0
     bool                        mWaitForDialog;                 //+0x1B1
     PottedPlant                 mPottedPlantSpecs;              //+0x1B8
-    std::optional<Pickup>         mTacoDiamond;
+    std::optional<StorePickup>         mTacoDiamond;
     bool                        mDrawnOnce;                     //+0x22C
     bool                        mGoToTreeNow;                   //+0x22D
     bool                        mPurchasedFullVersion;          //+0x22E

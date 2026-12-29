@@ -37,30 +37,30 @@ struct ProjectileDrawPlacement
 class Projectile
 {
 public:
-    float mX = 0;
-    float mY = 0;
-    int mWidth = 0;
-    int mHeight = 0;
-    int mRow = -1;
-    bool mVisible = true;
-
+    // Keep flight-layer inputs together; the attachment slot precedes the position they sample.
+    std::int64_t            mCreationTimeNs;
     ProjectileDrawPlacement mDrawPlacement;
+    int                     mRow = -1;
+    ProjectileType          mProjectileType;
+    ProjectileMotion        mMotionType;
+    SingleAttachment        mAttachments;
+
+    // Movement, collision and rendering consume a shot's trajectory together.
     float                   mPosX;
     float                   mPosY;
     float                   mPosZ;
-    ProjectileMotion        mMotionType;
-    ProjectileType          mProjectileType;
-    int                     mDamageRangeFlags;
+    float                   mShadowY;
     float                   mVelX;
     float                   mVelY;
     float                   mVelZ;
     float                   mAccZ;
-    float                   mShadowY;
-    float                   mRotation;
-    float                   mRotationSpeed;
-    AttachmentHeads            mAttachments;
-    std::int64_t            mCreationTimeNs;
-
+    float                   mRotation = 0;
+    float                   mRotationSpeed = 0;
+    float                   mX = 0;
+    float                   mY = 0;
+    int                     mWidth = 0;
+    int                     mHeight = 0;
+    int                     mDamageRangeFlags;
     struct CobTarget { float x; int row; };
     union
     {
@@ -68,26 +68,24 @@ public:
         ZombieID            mTargetZombieID;
         int                 mHitTorchwoodGridX = -1;
     };
-    int                     mLastPortalX;
+    int                     mLastPortalX = -1;
     std::uint16_t           mFirstTorchSlot = 0;
     bool                    mOnHighGround;
 
-
     Projectile();
-    Projectile(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type, std::int64_t birthNs = -1);
+    Projectile(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type, std::int64_t birthNs);
     ~Projectile();
 
-    void                    ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs = -1);
+    void                    ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs = -1, unsigned slot = UINT32_MAX);
     void                    RestoreLegacyPlacementOrder(int theOrder);
     int                     LegacyPlacementOrder() const { return mDrawPlacement.LegacyOrder(); }
     void                    SetDrawPlacement(BoardDrawPlacement thePlacement);
     void                    SetFlightDrawRow(int theRow);
-    bool                    Update();
     void                    Draw(Graphics* g);
     void                    DrawShadow(Graphics* g);
     bool                    FinishFlight();
     bool                    DoImpact(Zombie* theZombie);
-    bool                    UpdateMotion();
+    bool                    UpdateMotion(bool onRoof);
     bool                    CheckForCollision();
     [[nodiscard]] Zombie*                 FindCollisionTarget();
     bool                    UpdateLobMotion();
@@ -144,16 +142,14 @@ public:
     }
     bool                    UpdateNormalMotion();
     [[nodiscard]] Plant*                  FindCollisionTargetPlant();
-    void                    ConvertToFireball(int theGridX);
+    void                    ConvertToFireball(int theGridX, unsigned slot = UINT32_MAX);
     void                    ConvertToPea(int theGridX);
     bool                    IsSplashDamage(Zombie* theZombie/* = nullptr*/);
     void                    PlayImpactSound(Zombie* theZombie);
     bool                    PeaAboutToHitTorchwood(const Rect& rect) const;
-    void                    TouchTorchwood(int col, const Rect& attack);
+    void                    TouchTorchwood(int col, const Rect& attack, unsigned slot);
     // Contacts run only during this shot's normal update.
-    void                    CheckTorchwoods(const class PlantCollisionPass& pass);
-    void                    CheckPortals();
-    void                    CheckPortal(const class GridItem& entrance, const class GridItem& exit);
+    void                    CheckTorchwoods(const class PlantCollisionPass& pass, unsigned slot);
 
 };
 

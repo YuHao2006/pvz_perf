@@ -142,8 +142,8 @@ static_assert(std::is_same_v<std::remove_extent_t<decltype(Sexy::ActiveFontLayer
     Sexy::TextureRegion>);
 static_assert(sizeof(Sexy::FontLayout::Glyph) == 8);
 static_assert(!HasPixelSourceArray<Sexy::FontLayout::Glyph>);
-static_assert(std::is_same_v<decltype(ReanimatorTransform::mImageSlot), std::uint32_t>);
-static_assert(sizeof(decltype(ReanimatorTransform::mImageSlot)) == sizeof(std::uint32_t));
+static_assert(std::is_same_v<decltype(ReanimatorTransform::mFrame), std::int16_t>);
+static_assert(std::is_same_v<decltype(ReanimatorTransform::mImageSlot), std::uint16_t>);
 static_assert(!HasTrackImageOverride<ReanimatorTrackInstance>);
 static_assert(!HasImageOverrideApi<Reanimation>);
 static_assert(!HasImageOverrideApi<TodParticleCluster>);

@@ -152,10 +152,8 @@ void TitleScreen::Draw(Graphics* g)
 
 	Reanimation* aReanim = nullptr;
 	auto& animations = *Effects::animations;
-	for (unsigned poolSlot = 0; poolSlot < Effects::animations->AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(animations))
 	{
-		if (!Effects::animations->IsAllocated(poolSlot))
-			continue;
 		aReanim = &animations[poolSlot];
 		aReanim->Draw(g);
 	}
@@ -378,8 +376,9 @@ void TitleScreen::Update()
 			}
 			float aPosX = aTriggerPoint[i] + 225.0f;
 			float aPosY = 511.0f;
-			Reanimation* aSproutReanim = Effects::NewReanimationPtr(aPosX, aPosY, BoardDrawPlacement::BeforeBackdrop(), aReanimType, Effects::animations->mVisualTimeNs);
-			aSproutReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aSproutReanim));
+			const auto aSproutReanimID = Effects::NewReanimation(aPosX, aPosY, BoardDrawPlacement::BeforeBackdrop(), aReanimType, Effects::animations->mVisualTimeNs);
+			Reanimation* aSproutReanim = Effects::ReanimationGet(aSproutReanimID);
+			aSproutReanim->mReanimationHolder->InsertIndependent(aSproutReanimID);
 			aSproutReanim->ApplyRate(18.0f);
 			aSproutReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 

@@ -23,7 +23,7 @@ using Clock=std::chrono::steady_clock;
 constexpr int Frames=300;
 bool VisibleOnly=false;
 struct Snapshot {
-    Reanimation animation;
+    ZombieBodyReanimation animation;
     Snapshot() {
         auto& a=animation;
         a.mReanimationType=ReanimationType::REANIM_ZOMBIE;

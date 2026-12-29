@@ -53,72 +53,72 @@ inline constexpr std::array Paths{
 
 inline void Initialize(Zombie& zombie, Board& board, Path path)
 {
-    zombie.mZombieType = ZombieType::ZOMBIE_NORMAL;
-    zombie.mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
-    zombie.mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
-    zombie.mFromWave = Zombie::ZOMBIE_WAVE_CUTSCENE;
-    zombie.mScaleZombie = 1;
+    zombie.Visuals().mZombieType = ZombieType::ZOMBIE_NORMAL;
+    zombie.Visuals().mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
+    zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
+    zombie.Visuals().mFromWave = Zombie::ZOMBIE_WAVE_CUTSCENE;
+    zombie.Visuals().mScaleZombie = 1;
     zombie.mBodyHealth = zombie.mBodyMaxHealth = 1000;
     zombie.mHasHead = true;
     zombie.mRow = 2;
-    zombie.mX = 600.123413f;
-    zombie.mY = zombie.GetPosYBasedOnRow(zombie.mRow);
+    zombie.Visuals().mX = 600.123413f;
+    zombie.Visuals().mY = zombie.GetPosYBasedOnRow(zombie.mRow);
     zombie.mVelX = .7137289f;
     zombie.mVelZ = 2.375f;
-    zombie.mAltitude = 10000.123f;
-    zombie.mAttachments = {};
+    zombie.Visuals().mAltitude = 10000.123f;
+    zombie.Visuals().mAttachments = {};
     Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     switch (path)
     {
     case Path::BungeeDown:
         zombie.ResetTypeState(ZombieType::ZOMBIE_BUNGEE);
-        zombie.mZombiePhase = ZombiePhase::PHASE_BUNGEE_DIVING;
+        zombie.Visuals().mZombiePhase = ZombiePhase::PHASE_BUNGEE_DIVING;
         break;
     case Path::BungeeUp:
         zombie.ResetTypeState(ZombieType::ZOMBIE_BUNGEE);
-        zombie.mZombiePhase = ZombiePhase::PHASE_BUNGEE_RISING;
-        zombie.mAltitude = -10000.123f;
+        zombie.Visuals().mZombiePhase = ZombiePhase::PHASE_BUNGEE_RISING;
+        zombie.Visuals().mAltitude = -10000.123f;
         break;
     case Path::Flyer:
     case Path::CombinedFlyer:
-        zombie.mZombieType = ZombieType::ZOMBIE_BALLOON;
-        zombie.mZombiePhase = ZombiePhase::PHASE_BALLOON_WALKING;
+        zombie.Visuals().mZombieType = ZombieType::ZOMBIE_BALLOON;
+        zombie.Visuals().mZombiePhase = ZombiePhase::PHASE_BALLOON_WALKING;
         Lawn::gameMode = GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY;
-        if (path == Path::CombinedFlyer) zombie.mZombieHeight = ZombieHeight::HEIGHT_FALLING;
+        if (path == Path::CombinedFlyer) zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_FALLING;
         break;
     case Path::SnorkelOut:
-        zombie.mZombieType = ZombieType::ZOMBIE_SNORKEL;
+        zombie.Visuals().mZombieType = ZombieType::ZOMBIE_SNORKEL;
         [[fallthrough]];
     case Path::PoolOut:
-        zombie.mZombieHeight = ZombieHeight::HEIGHT_OUT_OF_POOL;
-        zombie.mAltitude = -10000.123f;
+        zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_OUT_OF_POOL;
+        zombie.Visuals().mAltitude = -10000.123f;
         break;
     case Path::PoolIn:
-        zombie.mZombieHeight = ZombieHeight::HEIGHT_IN_TO_POOL;
+        zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_IN_TO_POOL;
         break;
     case Path::DraggedUnder:
-        zombie.mZombieHeight = ZombieHeight::HEIGHT_DRAGGED_UNDER;
+        zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_DRAGGED_UNDER;
         break;
     case Path::HighGroundUp:
-        zombie.mZombieHeight = ZombieHeight::HEIGHT_UP_TO_HIGH_GROUND;
-        zombie.mAltitude = -10000.123f;
+        zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_UP_TO_HIGH_GROUND;
+        zombie.Visuals().mAltitude = -10000.123f;
         break;
     case Path::HighGroundDown:
-        zombie.mZombieHeight = ZombieHeight::HEIGHT_DOWN_OFF_HIGH_GROUND;
+        zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_DOWN_OFF_HIGH_GROUND;
         break;
     case Path::VaultFalling:
-        zombie.mZombiePhase = ZombiePhase::PHASE_POLEVAULTER_PRE_VAULT;
+        zombie.Visuals().mZombiePhase = ZombiePhase::PHASE_POLEVAULTER_PRE_VAULT;
         [[fallthrough]];
     case Path::Falling:
-        zombie.mZombieHeight = ZombieHeight::HEIGHT_FALLING;
+        zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_FALLING;
         break;
     case Path::Ladder:
-        zombie.mZombieHeight = ZombieHeight::HEIGHT_UP_LADDER;
-        zombie.mAltitude = -10000.123f;
+        zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_UP_LADDER;
+        zombie.Visuals().mAltitude = -10000.123f;
         break;
     case Path::Imp:
-        zombie.mZombieType = ZombieType::ZOMBIE_IMP;
-        zombie.mZombiePhase = ZombiePhase::PHASE_IMP_GETTING_THROWN;
+        zombie.Visuals().mZombieType = ZombieType::ZOMBIE_IMP;
+        zombie.Visuals().mZombiePhase = ZombiePhase::PHASE_IMP_GETTING_THROWN;
         break;
     }
 }
@@ -142,9 +142,9 @@ inline void Step(Zombie& zombie, Path path)
 inline auto State(const Zombie& zombie)
 {
     return std::array<std::uint64_t, 10>{
-        std::bit_cast<std::uint32_t>(zombie.mAltitude), std::bit_cast<std::uint32_t>(zombie.mVelZ),
-        std::bit_cast<std::uint32_t>(zombie.mX), std::bit_cast<std::uint32_t>(zombie.mY),
-        std::uint64_t(zombie.mZombieHeight), std::uint64_t(zombie.mZombiePhase),
+        std::bit_cast<std::uint32_t>(zombie.Visuals().mAltitude), std::bit_cast<std::uint32_t>(zombie.mVelZ),
+        std::bit_cast<std::uint32_t>(zombie.Visuals().mX), std::bit_cast<std::uint32_t>(zombie.Visuals().mY),
+        std::uint64_t(zombie.Visuals().mZombieHeight), std::uint64_t(zombie.Visuals().mZombiePhase),
         std::bit_cast<std::uint64_t>(zombie.mAltitudeMotion.origin),
         static_cast<std::uint64_t>(zombie.mAltitudeMotion.startTimeNs), std::bit_cast<std::uint32_t>(zombie.mAltitudeMotion.rate),
         std::uint64_t(zombie.mAltitudeMotion.bound)};
@@ -181,7 +181,8 @@ inline void Check(Board& board)
         const auto sample = [&](int frequency, std::int64_t duration)
         {
             board.mLevelTimeNs=0;
-            Zombie zombie{};
+            StandaloneZombie zombieStorage{};
+            Zombie& zombie = zombieStorage;
             Initialize(zombie, board, path);
             Schedule(frequency, duration, [&] { Step(zombie, path); });
             return State(zombie);
@@ -205,18 +206,21 @@ inline void Check(Board& board)
             case Path::CombinedFlyer: rate = -1.0f - .1f; break;
             default: break;
             }
-            Zombie oracle{};
+            StandaloneZombie oracleStorage{};
+            Zombie& oracle = oracleStorage;
             Initialize(oracle, board, path);
-            const auto start = oracle.mAltitude;
+            const auto start = oracle.Visuals().mAltitude;
             Schedule(100, 700'000'000, [&] { Step(oracle, path); });
-            Require(oracle.mAltitude == CheckedPosition(double(start) + double(rate) * 70),
+            Require(oracle.Visuals().mAltitude == CheckedPosition(double(start) + double(rate) * 70),
                 "Zombie altitude changed the original 10ms branch velocity");
         }
-        Zombie original{};
+        StandaloneZombie originalStorage{};
+        Zombie& original = originalStorage;
         Initialize(original, board, path);
         Schedule(1000, 137'192'835, [&] { Step(original, path); });
         const auto saved = SaveRecordMapping::WriteSaveRecord(original);
-        Zombie resumed{};
+        StandaloneZombie resumedStorage{};
+        Zombie& resumed = resumedStorage;
         Initialize(resumed, board, path);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
         Require(State(resumed) == State(original), "Zombie save mapping lost its altitude segment");
@@ -225,8 +229,8 @@ inline void Check(Board& board)
         board.mLevelTimeNs=resumeTime;
         Schedule(1000, 413'192'835, [&] { Step(resumed, path); });
         Require(State(original) == State(resumed), "Restored Zombie altitude continuation diverged");
-        original.mAltitude += 31.123413f;
-        resumed.mAltitude = original.mAltitude;
+        original.Visuals().mAltitude += 31.123413f;
+        resumed.Visuals().mAltitude = original.Visuals().mAltitude;
         if (path == Path::Imp) original.mVelZ = resumed.mVelZ = 1.173289f;
         const auto externalEditTime=board.mLevelTimeNs;
         Schedule(200, 37'192'835, [&] { Step(original, path); });
@@ -241,11 +245,12 @@ inline void Check(Board& board)
     // Independent recurrence oracle: thrown-imp gravity changes velocity
     // before position. This exposes the opposite half-acceleration formula.
     board.mLevelTimeNs=0;
-    Zombie imp{};
+    StandaloneZombie impStorage{};
+    Zombie& imp = impStorage;
     Initialize(imp, board, Path::Imp);
-    const auto initialAltitude = imp.mAltitude;
+    const auto initialAltitude = imp.Visuals().mAltitude;
     const auto initialVelocity = imp.mVelZ;
-    const auto initialY = imp.mY;
+    const auto initialY = imp.Visuals().mY;
     Schedule(100, 700'000'000, [&] { imp.UpdateZombieImp(static_cast<std::int64_t>(UI::board->mLevelTimeNs)); });
     long double altitude = initialAltitude, velocity = initialVelocity;
     for (int n = 0; n < 70; ++n)
@@ -253,7 +258,7 @@ inline void Check(Board& board)
         velocity -= static_cast<long double>(THOWN_ZOMBIE_GRAVITY);
         altitude += velocity;
     }
-    Require(std::abs(imp.mAltitude - double(altitude) - (double(imp.mY) - initialY)) < .001 &&
+    Require(std::abs(imp.Visuals().mAltitude - double(altitude) - (double(imp.Visuals().mY) - initialY)) < .001 &&
             std::abs(imp.mVelZ - double(velocity)) < .000001,
         "Imp altitude does not preserve the 1073 gravity-before-movement recurrence");
     // Combined falling/flyer must retain the intermediate falling clamp:
@@ -261,15 +266,16 @@ inline void Check(Board& board)
     const auto landedFlyer = [&](int frequency)
     {
         board.mLevelTimeNs=0;
-        Zombie zombie{};
+        StandaloneZombie zombieStorage{};
+        Zombie& zombie = zombieStorage;
         Initialize(zombie, board, Path::CombinedFlyer);
-        zombie.mAltitude = 5;
+        zombie.Visuals().mAltitude = 5;
         Schedule(frequency, 67'123'457, [&] { zombie.UpdateActions(static_cast<std::int64_t>(UI::board->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs)); });
-        Require(zombie.mZombieHeight == ZombieHeight::HEIGHT_ZOMBIE_NORMAL,
+        Require(zombie.Visuals().mZombieHeight == ZombieHeight::HEIGHT_ZOMBIE_NORMAL,
             "Combined high-gravity balloon did not complete its falling stage");
         const auto expectedAltitude = static_cast<float>(double(-.1f) +
             double(-.1f) * 17'123'457 / 10'000'000);
-        Require(zombie.mAltitude == expectedAltitude,
+        Require(zombie.Visuals().mAltitude == expectedAltitude,
             "Combined balloon lost the legacy falling-before-flyer clamp order");
         return State(zombie);
     };
@@ -283,14 +289,15 @@ inline void Check(Board& board)
         const auto clamped = [&](int frequency)
         {
             board.mLevelTimeNs=0;
-            Zombie zombie{};
+            StandaloneZombie zombieStorage{};
+            Zombie& zombie = zombieStorage;
             Initialize(zombie, board, path);
-            if (path == Path::PoolOut || path == Path::SnorkelOut) zombie.mAltitude = -3.123413f;
-            else if (path == Path::HighGroundUp) zombie.mAltitude = HIGH_GROUND_HEIGHT - 3.123413f;
-            else zombie.mAltitude = 3.123413f;
+            if (path == Path::PoolOut || path == Path::SnorkelOut) zombie.Visuals().mAltitude = -3.123413f;
+            else if (path == Path::HighGroundUp) zombie.Visuals().mAltitude = HIGH_GROUND_HEIGHT - 3.123413f;
+            else zombie.Visuals().mAltitude = 3.123413f;
             Schedule(frequency, 137'192'835, [&] { Step(zombie, path); });
-            Require(zombie.mAltitude == (path == Path::HighGroundUp ? HIGH_GROUND_HEIGHT : 0) &&
-                    zombie.mZombieHeight == ZombieHeight::HEIGHT_ZOMBIE_NORMAL,
+            Require(zombie.Visuals().mAltitude == (path == Path::HighGroundUp ? HIGH_GROUND_HEIGHT : 0) &&
+                    zombie.Visuals().mZombieHeight == ZombieHeight::HEIGHT_ZOMBIE_NORMAL,
                 "Zombie altitude clamp lost its exact target or height transition");
             return State(zombie);
         };
@@ -298,14 +305,16 @@ inline void Check(Board& board)
         for (const auto frequency : {200, 1000, 0})
             Require(clamped(frequency) == expected, "Zombie clamped altitude state depends on partition");
     }
-    Zombie longClock{};
+    StandaloneZombie longClockStorage{};
+    Zombie& longClock = longClockStorage;
     Initialize(longClock, board, Path::Flyer);
     longClock.mAltitudeMotion = {1'000'000'000.0, static_cast<std::int64_t>(board.mLevelTimeNs)-9'007'199'254'740'993LL, -.1f, true};
-    longClock.mAltitude = CheckedPosition(
+    longClock.Visuals().mAltitude = CheckedPosition(
         longClock.mAltitudeMotion.origin + double(longClock.mAltitudeMotion.rate) *
         double(ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs), longClock.mAltitudeMotion.startTimeNs)) / 10'000'000);
     const auto longSave = SaveRecordMapping::WriteSaveRecord(longClock);
-    Zombie restoredClock{};
+    StandaloneZombie restoredClockStorage{};
+    Zombie& restoredClock = restoredClockStorage;
     Initialize(restoredClock, board, Path::Flyer);
     SaveRecordMapping::ReadSaveRecord(restoredClock, longSave.data());
     Sexy::gUpdateIntervalNs = 1; Sexy::gUpdateTicks = 1e-7;
@@ -322,22 +331,24 @@ inline void Check(Board& board)
     const auto roof = [&](int frequency)
     {
         board.mLevelTimeNs=0;
-        Zombie zombie{};
+        StandaloneZombie zombieStorage{};
+        Zombie& zombie = zombieStorage;
         Initialize(zombie, board, Path::Imp);
-        zombie.mFromWave = 0;
-        zombie.mX = 370.123413f;
-        zombie.mY = zombie.GetPosYBasedOnRow(zombie.mRow);
-        const double initialY = zombie.mY;
-        const double initialZ = zombie.mAltitude;
+        zombie.Visuals().mFromWave = 0;
+        zombie.Visuals().mX = 370.123413f;
+        zombie.Visuals().mY = zombie.GetPosYBasedOnRow(zombie.mRow);
+        const double initialY = zombie.Visuals().mY;
+        const double initialZ = zombie.Visuals().mAltitude;
         const double initialVelocity = zombie.mVelZ;
         constexpr std::int64_t duration = 1'273'192'835;
         Schedule(frequency, duration, [&] { zombie.UpdateZombieImp(static_cast<std::int64_t>(UI::board->mLevelTimeNs)); });
         const double ticks = double(duration) / 10'000'000;
-        const auto expected = static_cast<float>(initialZ - initialY + zombie.mY +
+        const auto expected = static_cast<float>(initialZ - initialY + zombie.Visuals().mY +
             initialVelocity * ticks - double(THOWN_ZOMBIE_GRAVITY) * ticks * (ticks + 1) * .5);
-        Require(zombie.mAltitude == expected, "Roof imp altitude accumulated rounded row-height differences");
+        Require(zombie.Visuals().mAltitude == expected, "Roof imp altitude accumulated rounded row-height differences");
         const auto saved = SaveRecordMapping::WriteSaveRecord(zombie);
-        Zombie resumed{};
+        StandaloneZombie resumedStorage{};
+        Zombie& resumed = resumedStorage;
         Initialize(resumed, board, Path::Imp);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
         const auto roofResumeTime=board.mLevelTimeNs;

@@ -36,10 +36,8 @@ struct ZombieRowCursor
     unsigned nextSlot = 0;
     int rowOffset = 0;
     bool visitingCharmed = false;
-    // Only the current segment is borrowed. Both arrays
-    // have fixed storage; the count can change between hits.
-    const uint16_t* slots = nullptr;
-    const uint16_t* count = nullptr;
+    // A spawn can reallocate a row between two hits. Borrow the vector itself.
+    const std::vector<std::uint16_t>* slots = nullptr;
 };
 
 constexpr ZombieSide DamageSide(unsigned flags)
@@ -60,11 +58,15 @@ constexpr unsigned ZOMBOSS_CAPACITY = 1;
 static_assert(PLANT_POOL_CAPACITY >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y * 4,
     "植物池容量须不小于满盘理论上限");
 // Includes preview zombies and retired slots awaiting the next cleanup.
-constexpr int ZOMBIE_POOL_CAPACITY = 256;
-constexpr unsigned PROJECTILE_POOL_CAPACITY = 1024;
-constexpr unsigned PICKUP_POOL_CAPACITY = ReanimationHolder::PickupCapacity;
+constexpr unsigned ZOMBIE_PAGE_SIZE = ReanimationHolder::ZombieBodies::PageSize;
+constexpr unsigned PICKUP_PAGE_SIZE = ReanimationHolder::PickupBodies::PageSize;
+constexpr unsigned PROJECTILE_PAGE_SIZE = 1024;
+constexpr unsigned GRID_ITEM_PAGE_SIZE = 128;
+constexpr int ZOMBIE_POOL_CAPACITY = ReanimationHolder::ZombieBodies::SlotCount;
+constexpr unsigned PICKUP_POOL_CAPACITY = ReanimationHolder::PickupBodies::SlotCount;
+constexpr unsigned PROJECTILE_POOL_CAPACITY = PROJECTILE_PAGE_SIZE * PoolDetail::MaxPages;
+constexpr unsigned GRID_ITEM_POOL_CAPACITY = GRID_ITEM_PAGE_SIZE * PoolDetail::MaxPages;
 constexpr unsigned LAWNMOWER_POOL_CAPACITY = 32;
-constexpr unsigned GRID_ITEM_POOL_CAPACITY = 128;
 #define MAX_ZOMBIES_IN_WAVE 50
 #define MAX_ZOMBIE_WAVES 100
 // 原为无括号表达式宏（优先级隐患），转 constexpr
@@ -97,7 +99,11 @@ class HitResult
 public:
 	void*							mObject;
 	GameObjectType					mObjectType;
-    PickupID mPickupID = PICKUPID_NULL;
+    union
+    {
+        PickupID mPickupID = PICKUPID_NULL;
+        unsigned mPotSlot;
+    };
 };
 
 struct ZombiePicker
@@ -137,26 +143,43 @@ struct BungeeDropGrid
 };
 
 class Board;
+class PlantCollisionPass;
 
 namespace BoardState
 {
-    template<unsigned Capacity>
-    struct ActorBodies
+    template<unsigned N>
+    struct PlantObjects : Objects<Plant>::Column<N>
     {
-        static_assert(Capacity == ReanimationHolder::BodyCapacity);
-        ReanimationHolder::BodyPool bodies;
+        void Construct(unsigned slot);
     };
 
     template<unsigned Capacity>
-    struct PlantPoses
+    struct PlantBodies
     {
-        std::array<PlantPose, Capacity> poses{};
+        static_assert(Capacity == ReanimationHolder::BodyCapacity);
+        ReanimationHolder::PlantBodies bodies;
+    };
+
+    template<unsigned N>
+    struct ZombieColumns
+    {
+        std::array<std::uint32_t, N> positions;
+        // Owner lifetime spans body animation replacement and save restoration.
+        std::array<ZombieVisuals, N> visuals;
+        void Construct(unsigned slot) noexcept;
+    };
+
+    struct ZombieStorage : GamePagedPool<true, ZOMBIE_PAGE_SIZE, Objects<Zombie>::Column, ZombieColumns>
+    {
+        ReanimationHolder::ZombieBodies bodies;
+        std::uint32_t& RowPosition(unsigned slot);
+        ZombieVisuals& Visuals(unsigned slot);
     };
 
     template<class T, unsigned Capacity>
     using ActorStorage = std::conditional_t<std::is_same_v<T, Plant>,
-        DataArray<Capacity, Objects<Plant>::Column, ActorBodies, PlantPoses>,
-        DataArray<Capacity, Objects<Zombie>::Column, ActorBodies>>;
+        DataArray<Capacity, PlantObjects, PlantBodies>,
+        ZombieStorage>;
 
     // Only the current action can borrow a dying actor. ObjectPool alone owns
     // the holes and the allocation frontier.
@@ -175,34 +198,65 @@ namespace BoardState
         bool Free(unsigned id);
     };
 
-    template<unsigned Capacity>
-    struct GridItemCells
+    class ProjectilePortals
     {
-        std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> mCellHeads;
-        std::array<std::int16_t, Capacity> mCellNext;
-        std::array<std::uint16_t, MAX_GRID_SIZE_Y> mColumns;
+        struct Route
+        {
+            int left;
+            int exitColumn;
+            int exitRow;
+            std::int16_t column;
+            std::int16_t next;
+        };
+
+        std::array<std::int16_t, MAX_GRID_SIZE_Y> first;
+        std::vector<Route> routes;
+
+    public:
+        void Invalidate() noexcept;
+        void Prepare(Challenge& challenge);
+        void Cross(::Projectile& shot) const;
     };
 
-    template<unsigned>
-    struct PickupDrawSlots
+    template<unsigned N>
+    struct GridItemLinks
+    {
+        std::array<std::int16_t, N> next;
+    };
+
+    struct GridItemPool : GamePagedPool<false, GRID_ITEM_PAGE_SIZE, Objects<GridItem>::Column, GridItemLinks>
+    {
+        std::int16_t& NextInCell(unsigned slot);
+        std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> mCellHeads;
+        std::array<std::uint16_t, MAX_GRID_SIZE_Y> mColumns;
+        OrderedSlotIndex<GRID_ITEM_POOL_CAPACITY> mPortalSlots;
+        ProjectilePortals mProjectilePortals;
+    };
+
+    struct PickupPool : GamePagedPool<false, PICKUP_PAGE_SIZE, Objects<Pickup>::Column>
     {
         ReanimationHolder::PickupBodies bodies;
-        std::array<std::vector<std::uint16_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mDrawSlots;
+        std::array<std::vector<std::uint32_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mDrawSlots;
     };
 
-    using GridItemPool = ObjectPool<GRID_ITEM_POOL_CAPACITY, Objects<GridItem>::Column, GridItemCells>;
-    using PickupPool = ObjectPool<PICKUP_POOL_CAPACITY, Objects<Pickup>::Column, PickupDrawSlots>;
+    using ProjectileStorage = GamePagedPool<false, PROJECTILE_PAGE_SIZE, Objects<::Projectile>::Column>;
+    class ProjectilePool final : public ProjectileStorage
+    {
+        using Base = ProjectileStorage;
+    public:
+        SlotIndex Alloc(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type, std::int64_t birthNs = -1);
+    };
 
     extern std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> zomBossStates;
     extern Plant::MagnetPool magnetItems;
     extern ObjectPool<GARDEN_GIFT_CAPACITY, Objects<PottedPlant>::Column> giftPlants;
     extern ActorPool<Plant, PLANT_POOL_CAPACITY> plants;
     extern ActorPool<Zombie, ZOMBIE_POOL_CAPACITY> zombies;
-    extern ObjectPool<PROJECTILE_POOL_CAPACITY, Objects<Projectile>::Column> projectiles;
+    extern ProjectilePool projectiles;
     extern PickupPool pickups;
     extern GridItemPool gridItems;
     extern ObjectPool<LAWNMOWER_POOL_CAPACITY, Objects<LawnMower>::Column> lawnMowers;
-    extern std::uint16_t zombiesOnScreen;
+    extern std::uint32_t zombiesOnScreen;
     extern int sunBeingCollected;
     extern std::array<int, SEEDBANK_MAX> upgradePrices;
     extern bool upgradePricesValid;
@@ -223,6 +277,32 @@ namespace BoardState
         ActorAction& operator=(const ActorAction&) = delete;
         void FinishActor(bool ownerDied = false) const;
     };
+
+    namespace Plants
+    {
+        void Update(Board& board, PlantCollisionPass& collisions, const ActorAction& updates, std::uint64_t deltaNs);
+    }
+
+    namespace Zombies
+    {
+        void Update(Board& board, const ActorAction& updates, std::uint64_t deltaNs);
+        void UpdateWinner(const ActorAction& updates);
+    }
+
+    namespace Projectile
+    {
+        void Update(const PlantCollisionPass& plantPass, const ActorAction& updates);
+    }
+
+    namespace Pickups
+    {
+        void Update(Board& board);
+    }
+
+    namespace Mowers
+    {
+        void Update(Board& board, const ActorAction& updates, bool battleRunning);
+    }
 
     void ReleaseDeadPlants(Board& board);
     void ReleaseDeadZombies(Board& board);
@@ -258,7 +338,8 @@ class Board : public Widget, public ButtonListener
             std::sort(mSorted.begin(), mSorted.end());
         }
     };
-    static_assert(LAWNMOWER_POOL_CAPACITY <= 65536 && PICKUP_POOL_CAPACITY <= 65536 && GRID_ITEM_POOL_CAPACITY <= UINT16_MAX);
+    static_assert(LAWNMOWER_POOL_CAPACITY <= 65536);
+    static_assert(GRID_ITEM_POOL_CAPACITY - 1 <= INT16_MAX);
     static_assert(ZOMBIE_POOL_CAPACITY <= 65536);
 
     enum class ForegroundSource : std::uint8_t
@@ -276,7 +357,7 @@ class Board : public Widget, public ButtonListener
     {
         static constexpr bool kHasPriority = HasPriority;
         Position mPosition;
-        std::uint16_t mSlot;
+        std::uint32_t mSlot;
 
         bool operator==(const ForegroundDraw&) const = default;
         bool operator<(const ForegroundDraw& theOther) const
@@ -295,7 +376,7 @@ class Board : public Widget, public ButtonListener
     std::array<unsigned, kBoardBoundaryPassCount> mBoundarySources{};
     struct IrregularProjectileShadow
     {
-        std::uint16_t mSlot;
+        std::uint32_t mSlot;
         BoardDrawPlacement mPlacement;
         bool operator<(const IrregularProjectileShadow& theOther) const { return mSlot < theOther.mSlot; }
     };
@@ -351,22 +432,22 @@ class Board : public Widget, public ButtonListener
         mPlantForegroundDraws;
     std::array<unsigned, MAX_GRID_SIZE_Y> mPlantForegroundSources{};
 
-    std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y> mProjectileShadowSlots;
-    std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y> mProjectileFlightSlots;
+    std::array<std::vector<std::uint32_t>, MAX_GRID_SIZE_Y> mProjectileShadowSlots;
+    std::array<std::vector<std::uint32_t>, MAX_GRID_SIZE_Y> mProjectileFlightSlots;
     // Authored launch orders and off-board shadows still use the legacy merge.
     std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y> mLooseUmbrellas;
     std::vector<std::uint16_t> mPendingUmbrellaOverflow;
     std::vector<std::uint16_t> mRaisedArmorOverflow;
     void ResetGridItemIndexes();
     void UnregisterGridItem(unsigned slot);
-    GridItem* FindGridItemInCell(GridItemType theType, int theGridX, int theGridY);
+    unsigned FindGridItemInCell(GridItemType theType, int theGridX, int theGridY);
     void SetGridItemCell(unsigned id, bool thePresent);
-    std::vector<std::uint16_t> mDelayedDrawOverflow;
+    std::vector<std::uint32_t> mDelayedDrawOverflow;
     std::vector<std::uint16_t> mOffLawnCarrierOverflow;
 
     void CollectProjectileDraws();
-    void AppendProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint16_t theSlot);
-    void AppendProjectileShadowSlot(int theRow, std::uint16_t theSlot);
+    void AppendProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint32_t theSlot);
+    void AppendProjectileShadowSlot(int theRow, std::uint32_t theSlot);
 
 public:
 	inline static bool sShownMoreSunTutorial = false;
@@ -375,7 +456,6 @@ public:
     std::optional<BoardTouchState> mTouchState;
     bool mLandscapeHud = false;
     static constexpr int kUpgradePriceStep = 50;
-    static_assert(ZOMBIE_POOL_CAPACITY <= UINT16_MAX);
     // Fractional HUD motion only. Saves retain the whole meter width.
     static constexpr unsigned kMeterUnitsPerStep = 200'000'000;
     unsigned mProgressMeterRemainder = 0;
@@ -544,7 +624,7 @@ public:
 	void							StartLevel();
 	Plant*							AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE, std::int64_t birthNs = -1);
 	Projectile*						AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs = -1);
-	Pickup*							AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs = -1);
+	Pickup*							AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs = -1, unsigned* outSlot = nullptr);
     void                            ClearProjectiles();
     void                            ClearLawnMowers();
     Pickup* PickupAtSlot(unsigned slot);
@@ -633,7 +713,7 @@ public:
 	/*inline*/ int					PixelToGridXKeepOnBoard(int theX, int theY);
 	/*inline*/ int					PixelToGridYKeepOnBoard(int theX, int theY);
 	void							UpdateGameObjects(std::uint64_t theLevelDeltaNs);
-	bool					IsBattleClockRunning() const;
+    bool IsBattleClockRunning() const;
 	bool							MouseHitTest(int x, int y, HitResult* theHitResult);
 	void							MouseDownWithPlant(int x, int y, int theClickCount);
 	void							MouseDownWithTool(int x, int y, int theClickCount, CursorType theCursorType);
@@ -658,7 +738,8 @@ public:
 	Zombie* NextDamageTarget(int row, int range, ZombieSide side, ZombieRowCursor& cursor);
 	Plant* FirstCellAnchor(int row, int col, int layer);
 	Plant* NextCellAnchor(const Plant* plant);
-    GridItem* NearestLadder(int col, int row);
+    unsigned GridItemSlotAt(GridItemType type, int col, int row);
+    unsigned NearestLadderSlot(int col, int row);
     void ClearPlantsForGrave(int col, int row);
     void SquishPlantArea(int row, int firstCol, int lastCol, std::int64_t now, std::int64_t visual, std::int64_t animation);
 	void							RegisterPlantCellBucket(PlantID id);
@@ -688,9 +769,9 @@ public:
 	{
 		// The last returned slot still occupies its position, so no lookup is needed.
 		const unsigned pos = cursor.primary;
-		if (cursor.count && pos && pos < *cursor.count && cursor.slots[pos - 1] + 1u == cursor.nextSlot)
+		if (cursor.slots && pos && pos < cursor.slots->size() && (*cursor.slots)[pos - 1] + 1u == cursor.nextSlot)
 		{
-			const unsigned slot = cursor.slots[cursor.primary++];
+			const unsigned slot = (*cursor.slots)[cursor.primary++];
 			cursor.nextSlot = slot + 1;
 			zombie = &BoardState::zombies[slot];
 			return true;
@@ -871,10 +952,11 @@ public:
     {
         return static_cast<unsigned>(row) < MAX_GRID_SIZE_Y ? BoardState::gridItems.mColumns[row] : 0;
     }
+    unsigned OpenPortalSlot(int col, int row, int afterSlot);
     GridItem* OpenPortalAt(int col, int row, int afterSlot = -1);
     GridItem*                       GridItemAtSlot(unsigned slot);
     GridItem*                       AddGridItem(GridItemType theType, int theGridX, int theGridY);
-	void                            MoveGridItem(GridItem& theItem, int theGridX, int theGridY);
+	void                            MoveGridItem(unsigned id, int theGridX, int theGridY);
 	void                            ClearGridItems();
 	void                            RebuildGridItemCells();
 	bool							ProgressMeterHasFlags();
@@ -899,7 +981,7 @@ public:
 	void							SetSukhbirMode(bool theEnableSukhbir);
 	bool							MouseHitTestPlant(int x, int y, HitResult* theHitResult);
 	
-	/*inline*/ Reanimation*			CreateRakeReanim(float theRakeX, float theRakeY);
+	/*inline*/ ReanimationID			CreateRakeReanim(float theRakeX, float theRakeY);
 	void							CompleteEndLevelSequenceForSaving();
 	void							CompleteSurvivalStage();
 	int								GetGraveStonesCount();
@@ -931,6 +1013,12 @@ class PlantCollisionPass
     std::uint16_t nextPlantSlot = 0;
     bool plantsReady = false;
 
+    // The bit owns its age for this pass. A reuse overwrites the old age.
+    std::array<std::uint64_t, (PLANT_POOL_CAPACITY + 63) / 64> newborn{};
+    std::uint64_t birthWords = 0;
+    std::array<std::uint64_t, PLANT_POOL_CAPACITY> birthAge;
+    friend void BoardState::Plants::Update(Board&, PlantCollisionPass&, const BoardState::ActorAction&, std::uint64_t);
+
 public:
     explicit PlantCollisionPass(Board& owner) : board(owner)
     {
@@ -957,6 +1045,7 @@ public:
         }
     }
 
+    void RegisterBirth(unsigned slot, std::int64_t birthNs);
     void ActivateTorchwood(Plant& plant);
     static void ForgetTorchwood(Board& owner, unsigned slot);
     std::uint16_t FirstTorchSlot() const { return nextPlantSlot; }
@@ -990,3 +1079,5 @@ inline bool Zombie::IsDead() const
 {
     return BoardState::zombies.IsPending(mActorSlot);
 }
+
+#include "PlantStorage.inl"

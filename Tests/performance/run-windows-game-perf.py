@@ -55,7 +55,7 @@ def prepare(directory):
         "source_sha256": sha(retail),
         "project_conversion_source": str(retail),
         "project_conversion_source_sha256": sha(retail),
-        "project_save_format": "DAT64 v6.9",
+        "project_save_format": "DAT64 v6.11",
         "backend": "VULKAN",
         "source_profile": "generated completed PerfTest profile",
         "profile_id": PROFILE, "profile_summary_version": 14,

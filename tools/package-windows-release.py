@@ -101,7 +101,7 @@ def package(args):
         f"pvz_perf {args.version} - Windows x64 / {args.platform} / {api}\n\n"
         f"Source revision: {source_commit}\n\n"
         f"{recommendation}"
-        "This build writes PVZDAT64 v6.9 level saves (schema 0x10756).\n"
+        "This build writes PVZDAT64 v6.11 level saves (schema 0x10758).\n"
         "Opening a level with a recognized incompatible checkpoint deletes that checkpoint and starts a new game.\n"
         "users.dat summaries and PVZUSR64 v13 player details retain their existing formats.\n"
         "Download the matching 600p, 1200p or 2400p main.pak64 separately.\n"

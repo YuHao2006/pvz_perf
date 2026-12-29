@@ -344,10 +344,11 @@ GameSelector::GameSelector()
 	mTrophyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mShowStartButton = false;
 
-	Reanimation* aSelectorReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
+	const auto aSelectorReanimID = Effects::NewReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
+	Reanimation* aSelectorReanim = Effects::ReanimationGet(aSelectorReanimID);
 	aSelectorReanim->PlayReanim(ReanimActions::SelectorScreen::anim_open, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 30.0f);
 	aSelectorReanim->ApplyLook(ReanimLook::Selector);
-	mSelectorReanimID = Effects::ReanimationGetID(aSelectorReanim);
+	mSelectorReanimID = aSelectorReanimID;
 	aSelectorReanim->mReanimationHolder->InsertIndependent(mSelectorReanimID);
 	mSelectorState = SelectorAnimState::SELECTOR_OPEN;
 	constexpr auto sign = ReanimActions::SelectorScreen::anim_sign;
@@ -355,12 +356,13 @@ GameSelector::GameSelector()
 
 	for (int i = 0; i < 6; i++)
 	{
-		Reanimation* aCloudReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
+		const auto aCloudReanimID = Effects::NewReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
+		Reanimation* aCloudReanim = Effects::ReanimationGet(aCloudReanimID);
 		static constexpr ReanimAction aCloudLayers[] = {
 			ReanimActions::SelectorScreen::anim_cloud1, ReanimActions::SelectorScreen::anim_cloud2, ReanimActions::SelectorScreen::anim_cloud4,
 			ReanimActions::SelectorScreen::anim_cloud5, ReanimActions::SelectorScreen::anim_cloud6, ReanimActions::SelectorScreen::anim_cloud7};
 		aCloudReanim->PlayReanim(aCloudLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
-		mCloudReanimID[i] = Effects::ReanimationGetID(aCloudReanim);
+		mCloudReanimID[i] = aCloudReanimID;
 		aCloudReanim->mReanimationHolder->InsertIndependent(mCloudReanimID[i]);
 		const int start = RandRangeInt(-6000, 2000);
 		mCloudCounter[i].Arm(mWidgetTimeNs, start);
@@ -376,20 +378,22 @@ GameSelector::GameSelector()
 
 	for (int i = 0; i < 3; i++)
 	{
-		Reanimation* aFlowerReanim = Effects::NewAttachedReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
+		const auto aFlowerReanimID = Effects::NewReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
+		Reanimation* aFlowerReanim = Effects::ReanimationGet(aFlowerReanimID);
 		static constexpr ReanimAction aFlowerLayers[] = {
 			ReanimActions::SelectorScreen::anim_flower1, ReanimActions::SelectorScreen::anim_flower2, ReanimActions::SelectorScreen::anim_flower3};
 		aFlowerReanim->PlayReanim(aFlowerLayers[i], ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0.0f);
 		aFlowerReanim->ApplyRate(0.0f);
-		if (!aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right))
+		if (!aFlowerReanim->AttachToAnotherReanimation(aSelectorReanim, ReanimTracks::SelectorScreen::SelectorScreen_BG_Right, aFlowerReanimID))
 			continue;
-		mFlowerReanimID[i] = Effects::ReanimationGetID(aFlowerReanim);
+		mFlowerReanimID[i] = aFlowerReanimID;
 	}
 
-	Reanimation* aLeafReanim = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
+	const auto aLeafReanimID = Effects::NewReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_SELECTOR_SCREEN, Effects::animations->mVisualTimeNs);
+	Reanimation* aLeafReanim = Effects::ReanimationGet(aLeafReanimID);
 	aLeafReanim->PlayReanim(ReanimActions::SelectorScreen::anim_grass, ReanimLoopType::REANIM_LOOP, 0ms, 6.0f);
 	aLeafReanim->ApplyRate(0.0f);
-	mLeafReanimID = Effects::ReanimationGetID(aLeafReanim);
+	mLeafReanimID = aLeafReanimID;
 	aLeafReanim->mReanimationHolder->InsertIndependent(mLeafReanimID);
 	mLeafCounter.Arm(mWidgetTimeNs, 50);
 
@@ -656,8 +660,7 @@ void GameSelector::Draw(Graphics* g)
     sky.ClipRect(-int(SELECTOR_LEFT_ART_EXTENSION), 0,
         BOARD_WIDTH + int(SELECTOR_LEFT_ART_EXTENSION * 2), BOARD_HEIGHT);
     Reanimation* aSelectorReanim = Effects::ReanimationGet(mSelectorReanimID);
-    auto cursor = aSelectorReanim->mTrackHead;
-    aSelectorReanim->DrawRanges(&sky, ReanimRanges::SelectorScreen::Sky, cursor);
+    aSelectorReanim->DrawRanges(&sky, ReanimRanges::SelectorScreen::Sky);
     for (auto cloud : mCloudReanimID)
         Effects::ReanimationGet(cloud)->Draw(&sky);
 
@@ -686,7 +689,7 @@ void GameSelector::Draw(Graphics* g)
 	const float aMenuTransX = g->mTransX;
 	g->mTransX = aMenuTransX + 800;
 
-	aSelectorReanim->DrawRanges(g, ReanimRanges::SelectorScreen::Menu, cursor);
+	aSelectorReanim->DrawRanges(g, ReanimRanges::SelectorScreen::Menu);
 
 	g->mTransX = aMenuTransX;
 	if (mSelectorState == SelectorAnimState::SELECTOR_OPEN)
@@ -1401,9 +1404,10 @@ void GameSelector::ClickedAdventure()
 	mZenGardenButton->SetDisabled(true);
 	mAchievementsButton->SetDisabled(true);
 
-	Reanimation* aHandReanim = Effects::NewReanimationPtr(-70.0f, 10.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_HAND, Effects::animations->mVisualTimeNs);
+	const auto aHandReanimID = Effects::NewReanimation(-70.0f, 10.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE_HAND, Effects::animations->mVisualTimeNs);
+	Reanimation* aHandReanim = Effects::ReanimationGet(aHandReanimID);
 	aHandReanim->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
-	mHandReanimID = Effects::ReanimationGetID(aHandReanim);
+	mHandReanimID = aHandReanimID;
 	aHandReanim->mReanimationHolder->InsertIndependent(mHandReanimID);
 	Lawn::PlayFoley(FoleyType::FOLEY_DIRT_RISE);
     for (const auto rocks : ReanimRanges::Zombie_hand::Rocks)

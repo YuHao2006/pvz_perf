@@ -35,8 +35,6 @@ namespace Dave_mouths { enum : std::uint32_t {
     CRAZYDAVE_MOUTH6 = 4,
 }; }
 }
-namespace Credits_AnyHour {
-}
 namespace Credits_BigBrain {
 }
 namespace Credits_Bossdance {
@@ -46,12 +44,6 @@ namespace Credits_CrazyDave {
 namespace Credits_DiscoLights {
 }
 namespace Credits_Flower_petals {
-}
-namespace Credits_Football {
-}
-namespace Credits_Infantry {
-}
-namespace Credits_Jackbox {
 }
 namespace Credits_Main {
 }
@@ -68,10 +60,6 @@ namespace Credits_Throat {
 namespace Credits_Tombstones {
 }
 namespace Credits_WeAreTheUndead {
-}
-namespace Credits_ZombieArmy1 {
-}
-namespace Credits_ZombieArmy2 {
 }
 namespace Diamond {
 }
@@ -131,6 +119,8 @@ namespace Melonpult {
 namespace PeaShooter {
 }
 namespace PeaShooterSingle {
+}
+namespace PlantShadows {
 }
 namespace Plantern {
 }

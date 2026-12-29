@@ -92,10 +92,8 @@ TouchCollection CollectAlongTouch(Board& board, int fromX, int fromY, int toX, i
     TouchCollection result;
     if (!Interactive(board)) return result;
     Pickup* pickup = nullptr;
-    for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
+    for (const unsigned poolSlot : AllocatedSlots(BoardState::pickups))
     {
-        if (!BoardState::pickups.IsAllocated(poolSlot))
-            continue;
         pickup = &BoardState::pickups[poolSlot];
         if (pickup->TouchHitTest(&board, fromX, fromY, toX, toY))
         {
@@ -717,7 +715,7 @@ void Board::DrawTouchSelection(Sexy::Graphics* g)
     }
     else if (cursor.mCursorType == CURSOR_TYPE_SHOVEL && mShowShovel)
         bounds = GetShovelButtonRect();
-    else if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_BANK && mSeedBank->mVisible &&
+    else if (cursor.mCursorType == CURSOR_TYPE_PLANT_FROM_BANK &&
         cursor.mSeedBankIndex >= 0 && cursor.mSeedBankIndex < mSeedBank->mNumPackets)
     {
         const auto& packet = mSeedBank->mSeedPackets[cursor.mSeedBankIndex];

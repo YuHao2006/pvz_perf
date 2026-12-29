@@ -295,7 +295,6 @@ if(MSVC)
         "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 endif()
 
-# @Patoke todo: probably add MSVC counterparts?
 if(MSVC)
     set(universal_compiler_flags "")
 elseif(APPLE)
@@ -328,6 +327,17 @@ else()
         set(universal_compiler_flags "-pthread -fms-extensions -fdiagnostics-color=always -O3")
     endif()
 endif()
+
+# Select the target architecture, including cross-builds from an x64 host.
+option(PVZ_ENABLE_AVX "Require AVX for native x86-64 builds" ON)
+if(PVZ_ENABLE_AVX AND NOT EMSCRIPTEN AND NOT APPLE)
+    if(MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+        string(APPEND universal_compiler_flags " /arch:AVX")
+    elseif(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+        string(APPEND universal_compiler_flags " -mavx")
+    endif()
+endif()
+
 set(universal_cxxflags "${CMAKE_CXX_FLAGS} ${universal_compiler_flags}")
 set(universal_cflags   "${CMAKE_C_FLAGS} ${universal_compiler_flags}")
 

@@ -529,11 +529,6 @@ inline constexpr Layout ByType[] = {
     {0, nullptr},
     {0, nullptr},
     {0, nullptr},
-    {0, nullptr},
-    {0, nullptr},
-    {0, nullptr},
-    {0, nullptr},
-    {0, nullptr},
     {4, Zombie_disco},
     {4, Zombie_backup},
 };

@@ -3,11 +3,12 @@
 #include <bit>
 #include <chrono>
 #include <span>
+#include <tuple>
 #include <memory>
 #include <vector>
 #include "misc/SimulationTime.h"
 #include "OrderedSlotIndex.h"
-#include "DataArray.h"
+#include "PagedPool.h"
 #include "TodCommon.h"
 #include "FilterEffect.h"
 #include "misc/SexyMatrix.h"
@@ -27,7 +28,6 @@ struct BoardDrawPlacement;
 class Reanimation;
 struct AttachReanim;
 class TodParticleCluster;
-class ReanimatorTransform;
 class ReanimatorDefinition;
 
 using CustomAnimationBindings = std::vector<std::pair<const Reanimation*, ReanimatorDefinition*>>;
@@ -44,12 +44,11 @@ namespace Sexy
 // ############################################################### 以下为动画定义相关内容 ###############################################################
 // ######################################################################################################################################################
 
-constexpr const float DEFAULT_FIELD_PLACEHOLDER = -10000.0f;
 constexpr const double SECONDS_PER_UPDATE = 0.01f;
 
-// One immutable 32-byte key per (frame, track). Font bindings live only on
-// tracks with text so that the common image path can read two compact rows.
-class ReanimatorSourceTransform
+// Shared by immutable keys, sampled poses and blend snapshots. The cell
+// and image slot are discrete. Only the seven floating-point channels blend.
+class ReanimatorTransform
 {
 public:
     float mTransX = 0;
@@ -62,8 +61,9 @@ public:
     std::uint16_t mImageSlot = 0; // Base of this key's appearance regions. Zero has no sprite.
     float mAlpha = 1;
 };
-static_assert(sizeof(ReanimatorSourceTransform) == 32);
+static_assert(sizeof(ReanimatorTransform) == 32);
 
+// Text uses the original timeline frame even when numeric rows are shared.
 struct ReanimatorFrameText
 {
     _Font* mFont = nullptr;
@@ -92,10 +92,10 @@ struct ReanimatorTrackArray
     ReanimatorTrack* tracks = nullptr;
     int count = 0;
     int frameCount = 0;
-    const ReanimatorSourceTransform* frames = nullptr;
+    const ReanimatorTransform* frames = nullptr;
     const std::uint16_t* rows = nullptr; // Custom timelines can supply dense frames directly.
 
-    const ReanimatorSourceTransform* Frame(int frame) const noexcept
+    const ReanimatorTransform* Frame(int frame) const noexcept
     {
         TOD_ASSERT(frame >= 0 && frame < frameCount);
         const int row = rows ? rows[frame] : frame;
@@ -113,8 +113,6 @@ class ReanimatorDefinition
 public:
     ReanimatorTrackArray            mTracks;
     float                           mFPS = 12.0f;
-    // Zero for ordinary definitions. External bindings parallel the region table's tail.
-    std::uint32_t                   mExternalRegionBegin = 0;
     union {
         Sexy::GpuTexture*           mTexture = nullptr;
         Sexy::GpuTexture**          mVariantTextures; // Only for variants on separate pages.
@@ -122,9 +120,7 @@ public:
     std::uint32_t                   mVariantCount = 0;
     std::uint32_t                   mImageRegionCount = 0;
     std::uint32_t                   mVariantActionCount = 0;
-    // Offset into the global external-only binding IDs, never an owned atlas.
-    std::uint32_t                   mExternalBindingOffset : 31 = 0;
-    std::uint32_t                   mSplitAtlas : 1 = 0;
+    bool                            mSplitAtlas = false;
     // One contiguous run per distinct image choice set. Its first region supplies attachment geometry.
     const ReanimRegion*             mImageRects = nullptr;
     std::uint32_t*                  mVariantTransitions = nullptr;
@@ -185,7 +181,10 @@ extern ReanimationParams gLawnReanimationArray[(int)ReanimationType::NUM_REANIMS
 constexpr const int NO_BASE_POSE = -2;
 
 class ReanimatorTrackInstance;
-static constexpr int kReanimTrackCapacity = 128;
+inline constexpr unsigned kPickupTrackCapacity = 6;
+inline constexpr unsigned kPlantTrackCapacity = 29;
+inline constexpr unsigned kZombieTrackCapacity = 49;
+inline constexpr unsigned kReanimTrackCapacity = 64;
 
 class ReanimationHolder;
 
@@ -202,40 +201,56 @@ public:
     int                             mAnimFrameAfterInt;             //+0x8：后一个整数帧
 };
 
-class ReanimatorTransform
+// The live prefix is always in insertion order. A raw slot is never a checked animation ID.
+inline constexpr unsigned MAX_EFFECTS_PER_ATTACHMENT = 16;
+inline constexpr unsigned SMALL_ATTACHMENT_LIMIT = 4;
+
+struct AttachEffect
 {
-public:
-    float                           mTransX = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mTransY = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mSkewX = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mSkewY = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mScaleX = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mScaleY = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mFrame = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mAlpha = DEFAULT_FIELD_PLACEHOLDER;
-    std::uint32_t                   mImageSlot = 0;
-    _Font*                          mFont = nullptr;
-    const char*                     mText = nullptr;
+    std::uint8_t top;
+    std::uint8_t capacity;
+    unsigned Count() const noexcept;
+
+    std::uint32_t* Values() noexcept;
+    const std::uint32_t* Values() const noexcept;
+    explicit operator bool() const noexcept;
+    AttachEffect* Get() noexcept;
+    const AttachEffect* Get() const noexcept;
+
+protected:
+    AttachEffect() noexcept;
 };
 
-// Blending samples only numeric channels. Resource bindings come from the current frame.
-struct ReanimatorBlendTransform
+template<unsigned N>
+struct AttachmentGroup final : AttachEffect
 {
-    float                           mTransX = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mTransY = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mSkewX = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mSkewY = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mScaleX = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mScaleY = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mFrame = DEFAULT_FIELD_PLACEHOLDER;
-    float                           mAlpha = DEFAULT_FIELD_PLACEHOLDER;
+    std::array<std::uint32_t, N> handles;
+    AttachmentGroup() noexcept;
 };
-static_assert(sizeof(ReanimatorBlendTransform) == 32);
+
+using SmallAttachmentGroup = AttachmentGroup<SMALL_ATTACHMENT_LIMIT>;
+using LargeAttachmentGroup = AttachmentGroup<MAX_EFFECTS_PER_ATTACHMENT>;
+static_assert(sizeof(SmallAttachmentGroup) == 20 && sizeof(LargeAttachmentGroup) == 68);
+
+template<unsigned Capacity>
+struct AttachmentOwners
+{
+    std::array<AttachmentRef*, Capacity> owners;
+};
+
+using AttachmentStorage = PagedObjectPool<2048, Objects<LargeAttachmentGroup>::Column, AttachmentOwners>;
+
+struct AttachmentPool : AttachmentStorage
+{
+    AttachmentRef*& Owner(unsigned slot);
+};
+
+using TrackAttachments = SmallAttachmentGroup;
+
 
 class ReanimatorTrackInstance
 {
 public:
-    AttachmentHeads                 mAttachments;
     float                           mShakeOverride;
     float                           mShakeX;
     float                           mShakeY;
@@ -245,9 +260,10 @@ public:
     bool                            mIgnoreColorOverride;
     bool                            mIgnoreExtraAdditiveColor;
 
+    TrackAttachments                mAttachments;
     long long                       mBlendEndTimeNs;
     long long                       mBlendDurationNs;
-    ReanimatorBlendTransform        mBlendTransform;
+    ReanimatorTransform             mBlendTransform;
 
     ReanimatorTrackInstance();
     bool IsDefault(bool truncate) const noexcept;
@@ -282,18 +298,10 @@ enum class ReanimationDrawPhase : std::uint8_t
     LawnApproach, PlantForeground, ZombieForeground
 };
 
-struct ReanimTrackEntry
-{
-    std::uint32_t slot = UINT32_MAX;
-    std::uint8_t index = kReanimTrackCapacity;
-
-    ReanimTrackEntry Next() const;
-    ReanimatorTrackInstance& State() const;
-};
-
 class Reanimation
 {
 public:
+    // Playback and frame selection are read together by update and draw.
     std::int64_t                    mStartTimeNs;
     std::int64_t                    mFramePeriodNs;
     std::int64_t                    mFrameAgeNs; // Cached nanosecond remainder inside mCurrentFrame, not an update timestamp.
@@ -303,49 +311,47 @@ public:
     float                           mAnimRate;
     ReanimLoopType                  mLoopType;
     std::uint16_t                   mFrameCount;
+    std::uint16_t                   mFrameStart;
     unsigned char                   mPendingTiming : 2; // bit 0: prepared pose; bit 1: pending child interval
     unsigned char                   mHasCustomDefinition : 1 = false;
     unsigned char                   mKeepDisappearingFrames : 1 = false;
-    // Set on attachment or shake, refreshed after the next effects pass.
-    unsigned char                   mHasActiveTrackEffects : 1 = false;
-    // Earliest pending blend, track index + 1. Zero means idle. Rebuilt after loading.
-    std::uint8_t                    mNextBlendTrack = 0;
     bool                            mHasLastFrame;
-    bool                            mEnableExtraAdditiveDraw;
-    bool                            mEnableExtraOverlayDraw;
-    ReanimationDrawPhase            mBoardDrawPhase;
+    std::uint8_t                    mTrackLimit;
     ReanimationType                 mReanimationType;
 
-    ReanimationHolder*              mReanimationHolder;
-    // Runtime links only. The cursor is the next state to draw, never a save field.
-    ReanimTrackEntry                mTrackHead;
-    std::uint32_t                   mTrackDirectory = UINT32_MAX;
-
-    const ReanimatorTrackInstance& ReadTrack(unsigned index) const;
-    ReanimatorTrackInstance* FindTrack(unsigned index);
-    ReanimatorTrackInstance& EditTrack(unsigned index);
-    ReanimTrackEntry* FinishTrackUpdate(ReanimTrackEntry& link);
-    void SetTrackColor(unsigned index, const Color& color);
-    void SetTrackClipOverride(unsigned index, bool ignore);
-    void FreeTracks();
     // Low 16 bits select textures. Two optional bytes select authored BLANK combinations.
     std::uint32_t                   mVariant;
-    std::uint16_t                   mFrameStart;
-    std::uint8_t                    mBoardDrawRowOrScreenPass;
-    std::uint8_t                    mTrackCount = 0;
     SexyTransform2D                 mOverlayMatrix;
     Color                           mColorOverride;
     FilterEffect                    mFilterEffect;
-    Color                           mExtraAdditiveColor;
-    Color                           mExtraOverlayColor;
+    bool                            mEnableExtraAdditiveDraw;
+    bool                            mEnableExtraOverlayDraw;
+    ReanimationDrawPhase            mBoardDrawPhase;
+    std::uint8_t                    mBoardDrawRowOrScreenPass;
+    int                             mDrawPosition;
+    int                             mFrameBasePose;
 
     std::int64_t                    mPeriodNs;
     double                          mRootFrameScale;
     double                          mRootDisplacement; // Completed displacement, including mRootFrameScale.
     std::uint32_t                   mPlaybackGeneration;
     int                             mLoopCount;
-    int                             mDrawPosition;
-    int                             mFrameBasePose;
+    ReanimationHolder*              mReanimationHolder;
+    Color                           mExtraAdditiveColor;
+    Color                           mExtraOverlayColor;
+
+    // Track indices are local to this owner. Each definition must fit its inline array.
+    std::uint32_t TrackSlot(unsigned index) const noexcept;
+    unsigned StoredTrackCount() const noexcept;
+
+    const ReanimatorTrackInstance& ReadTrack(unsigned index) const;
+    ReanimatorTrackInstance* FindTrack(unsigned index);
+    const ReanimatorTrackInstance& DefaultTrack() const;
+    ReanimatorTrackInstance& EditTrack(unsigned index);
+    void SetTrackColor(unsigned index, const Color& color);
+    void SetTrackClipOverride(unsigned index, bool ignore);
+    bool RestoreTrackSlot(unsigned index, std::uint32_t slot);
+    void FreeTracks();
 
     ReanimatorDefinition* Definition() const noexcept
     {
@@ -356,29 +362,26 @@ public:
     ReanimatorDefinition* CustomDefinition() const noexcept;
 
 private:
-    void RefreshBlendDeadline(std::int64_t beforeNs, std::int64_t deltaNs = 0);
-    void RemoveTrack(ReanimTrackEntry entry);
-    void ReleaseDefaultTrack(unsigned index);
-    const ReanimatorTrackInstance& DefaultTrack() const;
+    const std::uint32_t* TrackSlots() const noexcept;
+    std::uint32_t* TrackSlots() noexcept;
+    void RemoveTrack(unsigned index);
+
+    template<unsigned> friend class IndexedReanimation;
+    explicit Reanimation(std::uint8_t trackLimit);
+    Reanimation(const Reanimation&) = delete;
+    Reanimation& operator=(const Reanimation&) = delete;
+    ~Reanimation() = default;
 
 public:
-    Reanimation();
-    Reanimation(ReanimationHolder& owner, ReanimationType type, float x, float y,
-        BoardDrawPlacement placement, std::int64_t nowNs);
-    ~Reanimation();
-
-    // Rebuild derived activity after loading or directly editing a track.
-    void                            RebuildTrackActivity();
-
     void                            SetBoardDrawOrder(int theLegacyOrder);
     void                            SetBoardDrawPlacement(BoardDrawPlacement thePlacement);
     int                             LegacyPlacementOrder() const;
     void                            ReanimationInitialize(float theX, float theY, ReanimatorDefinition* theDefinition, std::int64_t nowNs);
     /*inline*/ void                 ReanimationInitializeType(float theX, float theY, ReanimationType theReanimType, std::int64_t nowNs);
     bool                            PrepareTimeAt(std::int64_t nowNs);
-    bool                            UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs);
+    bool                            UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs, bool propagateColor = false);
+    bool                            UpdateWithColorSource(std::int64_t nowNs, std::uint64_t deltaNs, const Reanimation* source);
     bool                            AdvanceAt(std::int64_t nowNs, std::uint64_t& deltaNs);
-    bool                            UpdateTrackEffects(ReanimatorTrackInstance& track);
     bool                            Advance(std::int64_t deltaNs);
     ReanimFramePosition             SampleFrameAt(std::int64_t nowNs, std::int64_t offsetNs = 0) const;
     ReanimPlaybackPosition          SamplePlayback(std::int64_t offsetNs = 0) const;
@@ -396,21 +399,21 @@ public:
     std::int64_t                    TimedEventCount(std::int64_t numerator, std::int64_t denominator = 1000) const;
     void                            Draw(Graphics* g);
     void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges);
-    // Start at mTrackHead and reuse only for ascending ranges within this draw.
-    void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, ReanimTrackEntry& cursor);
-    void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, const ReanimatorFrameTime& frame, ReanimTrackEntry& cursor);
-    bool                            DrawTrack(Graphics* g, int theTrackIndex,
-        const ReanimatorFrameTime* theFrameTime = nullptr);
+    void                            DrawRanges(Graphics* g, std::span<const ReanimRange> ranges, const ReanimatorFrameTime& frame);
     void                            GetCurrentTransform(int theTrackIndex, ReanimatorTransform* theTransformCurrent, const ReanimatorFrameTime* theFrameTime = nullptr);
     void                            GetTransformAtTime(int theTrackIndex, ReanimatorTransform* theTransform, const ReanimatorFrameTime* theFrameTime);
     void                            GetFrameTime(ReanimatorFrameTime* theFrameTime);
     int                             FindTrackIndex(ReanimTrackId theTrackId);
-    AttachReanim*                   AttachReanimToTrack(ReanimTrackId track, Reanimation* child, float x, float y);
-    AttachReanim*                   AttachReanimToTrackIndex(int index, Reanimation* child, float x, float y);
+    AttachReanim*                   AttachReanimToTrack(ReanimTrackId track, ReanimationID child, float x, float y);
+    AttachReanim*                   AttachReanimToTrackIndex(int index, ReanimationID child, float x, float y);
     TodParticleCluster*                 AttachParticleToTrackIndex(int index, ParticleClusterID particle, float x, float y);
-    bool                            AttachToAnotherReanimation(Reanimation* parent, int index);
+    bool                            AttachToAnotherReanimation(Reanimation* parent, int index, ReanimationID childID);
     bool                            AttachToAnotherReanimation(Reanimation* parent, ReanimTrackId track, ReanimationID childID);
     void                            GetAttachmentOverlayMatrix(int theTrackIndex, SexyTransform2D& theOverlayMatrix);
+    void GetAttachmentOverlayMatrix(int track, SexyTransform2D& overlay, const ReanimatorFrameTime& frame,
+        const ReanimatorTrackInstance& state);
+    void GetTransformAtTime(int track, ReanimatorTransform* transform, const ReanimatorFrameTime* frame,
+        const ReanimatorTrackInstance& state);
     /*inline*/ void                 SetFramesForLayer(ReanimAction range);
     void                            SetFramesForLayerIndex(int theTrackIndex);
     static void                     MatrixFromTransform(const ReanimatorTransform& theTransform, SexyMatrix3& theMatrix);
@@ -437,7 +440,7 @@ public:
     std::uint32_t                   ImageVariant() const { return mVariant & 0xffffu; }
     ReanimCanvas                    TrackCanvas(unsigned imageSlot) const;
     void                            GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix);
-    void                            PropogateColorToAttachments();
+    void                            PropogateColorToAttachments(const Reanimation* source = nullptr);
     bool                            ShouldTriggerTimedEvent(float theEventTime);
     TodParticleCluster*                 AttachParticleToTrack(ReanimTrackId theTrackId, ParticleClusterID theParticleCluster, float thePosX, float thePosY);
     void                            GetTrackBasePoseMatrix(int theTrackIndex, SexyTransform2D& theBasePosMatrix);
@@ -460,53 +463,118 @@ private:
     [[nodiscard]] bool ConsumeTimeAt(std::int64_t nowNs);
     [[nodiscard]] bool PrepareLiveAt(std::int64_t nowNs);
     [[nodiscard]] bool AdvanceLiveAt(std::int64_t nowNs, std::uint64_t& deltaNs);
-    void UpdateActiveTracks(std::int64_t nowNs, std::uint64_t deltaNs);
     unsigned                        LookIndex(unsigned block) const { return (mVariant >> (16 + 8 * block)) & 255u; }
 };
 
+// The base is an API view only. Each concrete pool row owns its index storage.
+template <unsigned Limit>
+class IndexedReanimation final : public Reanimation
+{
+    friend class Reanimation;
+    std::array<std::uint32_t, Limit> mTrackSlots;
+public:
+    IndexedReanimation();
+    IndexedReanimation(ReanimationHolder& owner, ReanimationType type, float x, float y,
+        BoardDrawPlacement placement, std::int64_t nowNs);
+    ~IndexedReanimation();
+};
+
+using PickupBodyReanimation = IndexedReanimation<kPickupTrackCapacity>;
+using PlantBodyReanimation = IndexedReanimation<kPlantTrackCapacity>;
+using ZombieBodyReanimation = IndexedReanimation<kZombieTrackCapacity>;
+using GeneralReanimation = IndexedReanimation<kReanimTrackCapacity>;
+
 struct AttachReanim
 {
-    AttachReanimID mNext = AttachReanimID::None;
-    bool mDontDrawIfParentHidden : 1 = false;
-    bool mDontPropogateColor : 1 = false;
+    // Direct owning group or track slot, for releases initiated by the child.
+    unsigned mAttachment : 30 = NO_ATTACHMENT;
+    unsigned mDontDrawIfParentHidden : 1 = false;
+    unsigned mDontPropogateColor : 1 = false;
     SexyTransform2D mOffset;
-    Reanimation mAnimation;
-    AttachReanimID* mIncoming = nullptr;
+    GeneralReanimation mAnimation;
 
     AttachReanim() = default;
     AttachReanim(ReanimationHolder& holder, ReanimationType type, float x, float y,
                  BoardDrawPlacement placement, std::int64_t nowNs);
-    AttachReanim* Next() const;
-    void Unlink();
 };
 
 class ReanimationHolder
 {
 public:
-    static constexpr unsigned Capacity = 1024;
-    static constexpr unsigned AttachedCapacity = 2048;
-    using AnimationPool = ObjectPool<Capacity, Objects<Reanimation>::Column>;
-    using AttachedPool = DataArray<AttachedCapacity, Objects<AttachReanim>::Column>;
-    // Ordinary IDs are raw slots. Attached IDs retain their generation and
-    // add Capacity to the local slot, even after detaching.
+    static constexpr unsigned PageSize = 1024;
+    using AnimationPool = PagedDataArray<PageSize, Objects<AttachReanim>::Column>;
+    static constexpr unsigned Capacity = AnimationPool::SlotCount;
+    // Independent animations use local slots 0..1023. Reserve the upper
+    // quarter of each 12-bit slot range for owner bodies. Page zero retains
+    // the original DAT64 numbering, including the fixed plant interval.
     static constexpr unsigned BodyCapacity = 256;
-    static constexpr unsigned PlantBase = Capacity + AttachedCapacity;
+    static constexpr unsigned PlantBase = 3072;
     static constexpr unsigned ZombieBase = PlantBase + BodyCapacity;
     static constexpr unsigned PickupBase = ZombieBase + BodyCapacity;
     static constexpr unsigned PickupCapacity = 512;
-    static constexpr unsigned SlotCount = PickupBase + PickupCapacity;
-    using PickupBodies = ObjectPool<PickupCapacity, Objects<Reanimation>::Column>;
+    static constexpr unsigned BodyEnd = PickupBase + PickupCapacity;
+    using ZombieBodies = GamePagedPool<false, BodyCapacity, Objects<ZombieBodyReanimation>::Column>;
+    using PickupBodies = GamePagedPool<false, PickupCapacity, Objects<PickupBodyReanimation>::Column>;
+    static constexpr unsigned SlotCount = Capacity + BodyCapacity + ZombieBodies::SlotCount + PickupBodies::SlotCount;
+    static constexpr unsigned ZombieSlot(unsigned owner)
+    {
+        return ((owner / BodyCapacity) << 16) | (ZombieBase + owner % BodyCapacity);
+    }
+    static constexpr unsigned PickupSlot(unsigned owner)
+    {
+        return ((owner / PickupCapacity) << 16) | (PickupBase + owner % PickupCapacity);
+    }
+    static constexpr bool IsPickupBody(unsigned slot)
+    {
+        const auto local = slot & UINT16_MAX;
+        return local >= PickupBase && local < BodyEnd && slot <= PickupSlot(PickupBodies::SlotCount - 1);
+    }
+    static constexpr bool IsBody(unsigned slot)
+    {
+        const auto local = slot & UINT16_MAX;
+        return (slot >= PlantBase && slot < ZombieBase) ||
+            (local >= ZombieBase && local < PickupBase && slot <= ZombieSlot(ZombieBodies::SlotCount - 1)) ||
+            IsPickupBody(slot);
+    }
+    static constexpr unsigned BodyOwner(unsigned slot)
+    {
+        if (slot < ZombieBase) return slot - PlantBase;
+        const auto local = slot & UINT16_MAX;
+        return local >= PickupBase ? (slot >> 16) * PickupCapacity + local - PickupBase
+                                   : (slot >> 16) * BodyCapacity + local - ZombieBase;
+    }
     PickupBodies* mPickupBodies = nullptr;
-    static_assert(SlotCount <= DATA_ARRAY_MAX_SIZE);
-    static_assert(PlantBase % BodyCapacity == 0 && SlotCount <= DATA_ARRAY_MAX_SIZE);
-    using BodyPool = ObjectPool<BodyCapacity, Objects<Reanimation>::Column>;
-    BodyPool* mPlantBodies = nullptr;
-    BodyPool* mZombieBodies = nullptr;
+    static_assert(PageSize <= PlantBase && PlantBase % BodyCapacity == 0 && BodyEnd <= DATA_ARRAY_MAX_SIZE);
+    // Each plant owns a permanent same-slot object. REANIM_NONE denotes an empty body.
+    struct PlantRenderData
+    {
+        float x = 0;
+        float y = 0;
+        float shadowY = 0;
+        std::uint16_t seed = 0;
+        bool onPot = false;
+        bool ready = false;
+    };
+    static_assert(sizeof(PlantRenderData) == 16);
+    struct PlantBodies
+    {
+        using Row = std::tuple<PlantBodyReanimation, PlantRenderData>;
+        std::array<Row, BodyCapacity> rows;
+        std::int64_t drawTimeNs = -1;
+        PlantBodyReanimation& operator[](unsigned slot) { return std::get<0>(rows[slot]); }
+        const PlantBodyReanimation& operator[](unsigned slot) const { return std::get<0>(rows[slot]); }
+        PlantRenderData& Render(unsigned slot) { return std::get<1>(rows[slot]); }
+    };
+    static bool ReleasePlantBody(PlantBodyReanimation& body) noexcept;
+    PlantBodies* mPlantBodies = nullptr;
+    ZombieBodies* mZombieBodies = nullptr;
     Reanimation* CreateBody(unsigned id, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
     static constexpr bool TracksGenerations = false;
     static constexpr unsigned InvalidID = UINT32_MAX;
     using value_type = Reanimation;
-    AttachedPool mAttached;
+    std::vector<std::uint32_t*> mLooseAttachmentOwners;
+    AttachmentPool mAttachmentGroups;
+    AnimationPool mAnimations;
     static unsigned TrackInstanceCount() noexcept;
     std::int64_t                    mVisualTimeNs = 0;
     std::int64_t                    mBattleTimeNs = 0;
@@ -514,9 +582,8 @@ public:
 private:
     friend class Reanimation;
     CustomAnimationBindings mCustomDefinitions;
-    AnimationPool mSlots;
-    OrderedSlotIndex<PlantBase> mIndependentSlots;
-    BodyPool* BodyPoolFor(unsigned slot) const;
+    std::vector<std::uint32_t> mIndependentSlots;
+    unsigned NextIndependent(unsigned pos, unsigned slot) const;
 
 public:
     ReanimationHolder();
@@ -525,6 +592,7 @@ public:
     static unsigned MaxSize();
     unsigned IndexOf(const Reanimation* item) const;
     bool IsAllocated(unsigned slot) const;
+    bool NextAllocated(PoolDetail::SlotScan& scan) const noexcept;
     Reanimation& operator[](unsigned slot);
     ReanimationID IDOf(const Reanimation* animation) const;
     Reanimation* Find(unsigned id);
@@ -532,17 +600,13 @@ public:
     static unsigned SlotOf(unsigned id);
     unsigned PackedID(unsigned slot) const;
     unsigned RestoreAt(unsigned slot);
-    ReanimationID TryAllocAttached(float x, float y, BoardDrawPlacement placement, ReanimationType type, std::int64_t nowNs);
     void ReleaseAll();
     ReanimationID AllocateBlank();
     ~ReanimationHolder();
 
     void                            InitializeHolder();
     void                            DisposeHolder();
-    std::span<const std::uint16_t> IndependentSlots() const
-    {
-        return {mIndependentSlots.begin(), mIndependentSlots.size()};
-    }
+    std::span<const std::uint32_t> IndependentSlots() const { return mIndependentSlots; }
 
     template<class Visitor>
     void ForEachIndependent(Visitor&& visit)
@@ -551,15 +615,16 @@ public:
         {
             const auto slot = mIndependentSlots[pos];
             visit(slot, (*this)[slot]);
-            pos = mIndependentSlots.after(pos, slot);
+            pos = NextIndependent(pos, slot);
         }
     }
 
     bool                            PrepareTimeAt(ReanimationID id, std::int64_t nowNs);
-    void UpdateSlot(unsigned slot, std::int64_t nowNs, std::uint64_t deltaNs);
+    void UpdateIndependent(std::int64_t nowNs, std::uint64_t deltaNs);
     bool IsIndependent(const Reanimation& animation) const;
+    bool IsIndependent(ReanimationID id) const;
     bool InsertIndependent(ReanimationID id);
-    ReanimationID                   TryAllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs);
+    ReanimationID                   AllocReanimation(float theX, float theY, BoardDrawPlacement thePlacement, ReanimationType theReanimationType, std::int64_t nowNs);
 
 };
 

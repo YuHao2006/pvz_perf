@@ -28,19 +28,12 @@ void VisitTimeOffsets(Fn&& visit)
     }
     else if constexpr (std::is_same_v<Type, Zombie>)
     {
-        visit(offsetof(Type, mSpritePhaseNs), false); TIMER(mGroanCounter); visit(offsetof(Type, mShotFlashEndTimeNs), false);
-        visit(offsetof(Type, mShieldFlashEndTimeNs), false); visit(offsetof(Type, mShieldRecoilEndTimeNs), false); visit(offsetof(Type, mBirthTimeNs), false);
-        TIMER(mPhaseCounter); visit(offsetof(Type, mFadeEndTimeNs), false); visit(offsetof(Type, mChilledEndTimeNs), false); visit(offsetof(Type, mButteredEndTimeNs), false);
-        visit(offsetof(Type, mIceTrapEndTimeNs), false); visit(offsetof(Type, mYuckyFaceStartTimeNs), false); TIMER(mSummonCounter);
-        visit(offsetof(Type, mSpriteFramePeriodNs), false);
+        TIMER(mGroanCounter); visit(offsetof(Type, mBirthTimeNs), false);
+        TIMER(mPhaseCounter); visit(offsetof(Type, mYuckyFaceStartTimeNs), false); TIMER(mSummonCounter);
     }
     else if constexpr (std::is_same_v<Type, Plant>)
     {
-        visit(offsetof(Type, mDisappearEndTimeNs), false); visit(offsetof(Type, mSpecialEndTimeNs), false);
-        TIMER(mStateCountdown); TIMER(mZenProductionCountdown); visit(offsetof(Type, mShootingEndTimeNs), false);
-        visit(offsetof(Type, mNextBlinkTimeNs), false); visit(offsetof(Type, mRecentlyEatenEndTimeNs), false); visit(offsetof(Type, mEatenFlashEndTimeNs), false);
-        visit(offsetof(Type, mBeghouledFlashEndTimeNs), false); visit(offsetof(Type, mWakeUpEndTimeNs), false);
-        visit(offsetof(Type, mLaunchPeriodNs), false);
+        // Plant clocks live in independent columns, outside the actor record.
     }
     else if constexpr (std::is_same_v<Type, Projectile>)
     {

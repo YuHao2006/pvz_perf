@@ -1,5 +1,6 @@
 #pragma once
 #include <bitset>
+#include <span>
 #include <cstdint>
 #include "misc/SimulationTime.h"
 #include "ConstEnums.h"
@@ -32,7 +33,6 @@ public:
     int mWidth = 0;
     int mHeight = 0;
     int mRow = -1;
-    bool mVisible = true;
 
     SeedType            mPacketType;                                //+0x34
     SeedType            mImitaterType;                              //+0x38
@@ -70,6 +70,11 @@ public:
     void                SetPacketType(SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
 };
 
+namespace BoardState::SeedPackets
+{
+    void Update(std::span<SeedPacket> packets);
+}
+
 class SeedBank
 {
 public:
@@ -78,7 +83,6 @@ public:
     int mWidth = 0;
     int mHeight = 0;
     int mRow = -1;
-    bool mVisible = true;
 
     int				    mNumPackets;                    //+0x24
     SeedPacket		    mSeedPackets[SEEDBANK_MAX];     //+0x28

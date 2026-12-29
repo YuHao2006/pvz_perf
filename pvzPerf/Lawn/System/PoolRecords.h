@@ -33,16 +33,19 @@ template<> inline constexpr size_t PoolRecordBytes<Zombie::ZomBossState> = 65;
 static_assert(std::endian::native == std::endian::little);
 static_assert(sizeof(MagnetItem) == 28 && std::is_trivially_copyable_v<MagnetItem>);
 
-inline unsigned SavedAttachmentHead(const AttachmentHeads& heads)
-{
-    if (heads.reanim != AttachReanimID::None) return static_cast<unsigned>(heads.reanim);
-    if (heads.particle != AttachParticleID::None)
-        return ReanimationHolder::AttachedCapacity + static_cast<unsigned>(heads.particle);
-    return UINT32_MAX;
-}
+unsigned SavedAttachmentHead(const AttachEffect* list);
+unsigned SavedAttachmentHead(const SingleAttachment& child, bool animation);
+
+// DAT64 6.11 stores the cel as a float and derives texture bindings at draw time.
+void WriteBlendPose(unsigned char* output, const ReanimatorTransform& pose);
+bool ReadBlendPose(ReanimatorTransform& pose, const unsigned char* input);
+
+unsigned SavedReanimationType(ReanimationType type) noexcept;
+ReanimationType RuntimeReanimationType(unsigned saved);
 
 // Level files and the lineup editors use 16:16 actor IDs with zero as null.
 unsigned SavedActorID(unsigned id) noexcept;
+unsigned SavedActorID(ZombieID id) noexcept;
 
 template<bool Reading>
 class PoolFields
@@ -56,6 +59,22 @@ class PoolFields
     {
         using Value = std::remove_cv_t<T>;
         static_assert(std::is_trivially_copyable_v<Value> && !std::is_pointer_v<Value>);
+        // Bind resolves each saved key after all child pools have been restored.
+        if constexpr (std::is_same_v<Value, AttachmentRef>)
+        {
+            if constexpr (Reading)
+            {
+                std::uint32_t key;
+                Field(key);
+                value.slot = key;
+            }
+            else
+            {
+                const auto key = SavedAttachmentHead(value.Get());
+                Field(key);
+            }
+            return;
+        }
         if (size_t(end - cursor) < sizeof(value))
             throw std::logic_error("Pool record overflow");
         if constexpr (Reading)
@@ -65,11 +84,6 @@ class PoolFields
             std::memcpy(&value, cursor, sizeof(value));
             if constexpr (std::is_floating_point_v<Value>)
                 if (!std::isfinite(value)) throw std::runtime_error("Invalid saved coordinate or rate");
-        }
-        else if constexpr (std::is_same_v<Value, AttachmentHeads>)
-        {
-            const auto head = SavedAttachmentHead(value);
-            std::memcpy(cursor, &head, sizeof(head));
         }
         else if constexpr (std::is_same_v<std::remove_all_extents_t<Value>, PlantID> ||
                            std::is_same_v<std::remove_all_extents_t<Value>, ZombieID>)
@@ -113,6 +127,21 @@ public:
 
     template<class... T> void operator()(T&&... fields) { (Field(fields), ...); }
 
+    void Single(auto& child, bool animation)
+    {
+        if constexpr (Reading)
+        {
+            unsigned key;
+            Field(key);
+            child.SetPendingKey(key);
+        }
+        else
+        {
+            const auto key = SavedAttachmentHead(child, animation);
+            Field(key);
+        }
+    }
+
     PoolFields Payload(size_t size)
     {
         if (size_t(end - cursor) < size) throw std::logic_error("Pool payload overflow");
@@ -129,6 +158,9 @@ public:
         if (cursor != end) throw std::logic_error("Pool record size mismatch");
     }
 };
+
+template<bool Reading, class T>
+void TransferActorPlacement(PoolFields<Reading>& fields, T& value);
 
 template<bool Reading, class T>
 void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nullptr,
@@ -186,7 +218,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             particle.mAnimationBirthTimeNs = animationBirth;
             links = {};
             if (source != UINT32_MAX)
-                links.fadeSource = static_cast<std::uint16_t>(source);
+                links.fadeSource = source;
         }
     }
     else if constexpr (std::is_same_v<Type, TodParticleEmitter>)
@@ -240,7 +272,13 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             order = value.LegacyPlacementOrder();
         // DAT64 stores the three ladder images before the two upper-arm images.
         // Runtime axes follow the new draw order (upper arm, then ladder).
-        fields(value.mReanimationType);
+        unsigned savedType = 0;
+        if constexpr (!Reading)
+            savedType = SavedReanimationType(value.mReanimationType);
+        fields(savedType);
+        if constexpr (Reading)
+            value.mReanimationType = RuntimeReanimationType(savedType);
+
         auto variant = value.mVariant;
         if constexpr (!Reading)
         {
@@ -318,151 +356,13 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
     }
     else
     {
-        if constexpr (std::is_same_v<Type, Plant>)
-        {
-            SeedType type{};
-            if constexpr (!Reading) type = value.mSeedType;
-            fields(type);
-            if (type < SEED_NONE || type >= NUM_SEED_TYPES) throw std::runtime_error("Invalid plant type");
-            auto payload = fields.Payload(24);
-            if (Plant::MagnetItemCount(type))
-            {
-                // DAT64 slot references use 32 bits, including the null sentinel.
-                unsigned id = UINT32_MAX;
-                if constexpr (!Reading)
-                    if (value.mMagnet.runID != Plant::MagnetPool::InvalidID)
-                        id = value.mMagnet.runID;
-                payload(id);
-                if constexpr (Reading)
-                {
-                    auto* pool = board ? &BoardState::magnetItems : detachedMagnets;
-                    if (!pool) throw std::runtime_error("Missing magnet pool");
-                    auto slot = Plant::MagnetPool::InvalidID;
-                    if (id != UINT32_MAX)
-                    {
-                        if (id >= Plant::MagnetCapacity)
-                            throw std::runtime_error("Invalid magnet head");
-                        slot = static_cast<Plant::MagnetPool::SlotIndex>(id);
-                        for (unsigned i = 0; i < Plant::MagnetItemCount(type); ++i)
-                            if (!pool->IsAllocated(id + i))
-                                throw std::runtime_error("Invalid magnet run");
-                    }
-                    value.ClearTypeState();
-                    std::construct_at(&value.mMagnet, Plant::MagnetState{pool, 0, slot});
-                    value.mSeedType = type;
-                }
-                payload(value.mMagnet.startTimeNs);
-            }
-            else
-            {
-                if constexpr (Reading) value.ResetTypeState(type);
-                if (value.IsBowlingNut())
-                    payload(value.mBowling.mRootOriginX, value.mBowling.mRootBindingGeneration,
-                        value.mBowling.mRootScale, value.mBowling.arrivalTimeNs);
-                else if (Plant::HasPeaHeads(type)) payload(value.mHeads.ids);
-                else if (type == SEED_POTATOMINE) payload(value.mPotatoLight);
-                else if (type == SEED_SQUASH) payload(value.mSquash.targetX, value.mSquash.startRow, value.mSquash.target);
-                else if (type == SEED_COBCANNON) payload(value.mCannon.targetX, value.mCannon.targetY);
-                else if (type == SEED_TANGLEKELP) payload(value.mKelpTarget);
-            }
-            if (value.IsBowlingNut() && value.mBowling.arrivalTimeNs < 0)
-                throw std::runtime_error("Invalid saved bowling arrival");
-            ReanimationID body = REANIMATIONID_NULL;
-            if constexpr (!Reading) body = value.BodyReanimID();
-            bool squished = false;
-            if constexpr (!Reading) squished = value.IsSquished();
-            fields(value.mPlantCol, value.mState, value.mPlantHealth, value.mPlantMaxHealth,
-                value.mOnBungeeState, value.mImitaterType, value.mPottedPlantIndex,
-                value.mShakeOffsetX, value.mShakeOffsetY, squished,
-                value.mIsAsleep, value.mIsOnBoard, value.mHighlighted, value.mLaunchClockActive,
-                value.mStateCountdown.mEndNs, value.mDisappearEndTimeNs, value.mSpecialEndTimeNs,
-                value.mShootingEndTimeNs, value.mNextLaunchTimeNs, value.mLaunchWindowStartNs,
-                value.mLaunchPeriodNs, value.mNextBlinkTimeNs, value.mRecentlyEatenEndTimeNs,
-                value.mEatenFlashEndTimeNs, value.mBeghouledFlashEndTimeNs, value.mWakeUpEndTimeNs,
-                value.mZenProductionCountdown.mEndNs, body, value.mBlinkReanimID,
-                value.mSleepingReanimID, value.mParticleID);
-            if constexpr (Reading)
-            {
-                if (restoredBody) *restoredBody = body;
-                else if (value.mActorSlot >= PLANT_POOL_CAPACITY) value.BindStandaloneBody(body);
-                value.SetSquished(squished);
-            }
-        }
-        else if constexpr (std::is_same_v<Type, Pickup>)
-        {
-            // DAT64 v6.1 stores both enums and the hit dimensions as 32-bit integers.
-            unsigned rawType = 0;
-            if constexpr (!Reading) rawType = value.mType;
-            fields(rawType);
-            if (rawType > PICKUP_PRESENT_SURVIVAL_MODE)
-                throw std::runtime_error("Invalid pickup type");
-            const auto type = static_cast<PickupType>(rawType);
-            auto payload = fields.Payload(8);
-            if constexpr (Reading)
-            {
-                value.ResetTypeState(board, PICKUP_NONE);
-            }
-            if (Pickup::HasGift(type))
-            {
-                unsigned giftID = UINT32_MAX;
-                if constexpr (!Reading) giftID = value.mGiftID;
-                payload(giftID);
-                if constexpr (Reading)
-                {
-                    if (!board || !BoardState::giftPlants.IsAllocated(giftID))
-                        throw std::runtime_error("Invalid saved gift ID");
-                    value.mGiftID = static_cast<std::uint16_t>(giftID);
-                    value.mType = type;
-                }
-            }
-            else
-            {
-                if constexpr (Reading) value.ResetTypeState(board, type);
-                if (type == PICKUP_USABLE_SEED_PACKET) payload(value.mCard.seed, value.mCard.timesDropped);
-                else payload(value.mOrigin.x, value.mOrigin.y);
-            }
-            clock(value.mFadeEndTimeNs, offsetof(Pickup, mFadeEndTimeNs));
-            clock(value.mBirthTimeNs, offsetof(Pickup, mBirthTimeNs));
-            clock(value.mDisappearStartTimeNs, offsetof(Pickup, mDisappearStartTimeNs));
-            unsigned motion = 0, width = 0, height = 0;
-            bool collecting = false, needsArrow = false, hasArrow = false, landed = false, visible = true;
-            if constexpr (!Reading)
-            {
-                motion = value.mPickupMotion;
-                width = value.mWidth;
-                height = value.mHeight;
-                collecting = value.mIsBeingCollected;
-                needsArrow = value.mNeedsBouncyArrow;
-                hasArrow = value.mHasBouncyArrow;
-                landed = value.mHitGround;
-                visible = value.mVisible;
-            }
-            float translationX = 0, translationY = 0;
-            int row = -1;
-            fields(value.mX, value.mY, value.mVelX, value.mVelY, value.mScale, value.mGroundY,
-                motion, value.mAttachments, value.mCollectionDistance, value.mDrawPhase,
-                collecting, needsArrow, hasArrow, landed,
-                translationX, translationY, width, height, visible, row);
-            if constexpr (Reading)
-            {
-                if (motion > PICKUP_MOTION_FROM_BOSS || width > UINT16_MAX || height > UINT16_MAX)
-                    throw std::runtime_error("Invalid pickup motion or size");
-                value.mPickupMotion = static_cast<PickupMotion>(motion);
-                value.mWidth = static_cast<std::uint16_t>(width);
-                value.mHeight = static_cast<std::uint16_t>(height);
-                value.mIsBeingCollected = collecting;
-                value.mNeedsBouncyArrow = needsArrow;
-                value.mHasBouncyArrow = hasArrow;
-                value.mHitGround = landed;
-                value.mVisible = visible;
-            }
-        }
-        else if constexpr (std::is_same_v<Type, Projectile>)
+        if constexpr (std::is_same_v<Type, Projectile>)
         {
             fields(value.mCreationTimeNs, value.mPosX, value.mPosY, value.mPosZ, value.mVelX,
                 value.mVelY, value.mVelZ, value.mAccZ, value.mShadowY, value.mRotation, value.mRotationSpeed,
-                value.mMotionType, value.mProjectileType, value.mDamageRangeFlags, value.mAttachments,
-                value.mLastPortalX, value.mFirstTorchSlot, value.mOnHighGround);
+                value.mMotionType, value.mProjectileType, value.mDamageRangeFlags);
+            fields.Single(value.mAttachments, value.mProjectileType == PROJECTILE_FIREBALL);
+            fields(value.mLastPortalX, value.mFirstTorchSlot, value.mOnHighGround);
             auto payload = fields.Payload(8);
             if (value.mProjectileType == PROJECTILE_COBBIG)
             {
@@ -480,10 +380,187 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 payload(value.mHitTorchwoodGridX);
             }
         }
+        else if constexpr (std::is_same_v<Type, Plant>)
+        {
+            auto& ability = value.Ability();
+            auto& appearance = value.Appearance();
+            SeedType type{};
+            if constexpr (!Reading) type = value.mSeedType;
+            fields(type);
+            if (type < SEED_NONE || type >= NUM_SEED_TYPES) throw std::runtime_error("Invalid plant type");
+            auto payload = fields.Payload(24);
+            if (Plant::MagnetItemCount(type))
+            {
+                // DAT64 slot references use 32 bits, including the null sentinel.
+                unsigned id = UINT32_MAX;
+                if constexpr (!Reading)
+                    if (ability.mMagnet.runID != Plant::MagnetPool::InvalidID)
+                        id = ability.mMagnet.runID;
+                payload(id);
+                if constexpr (Reading)
+                {
+                    auto* pool = board ? &BoardState::magnetItems : detachedMagnets;
+                    if (!pool) throw std::runtime_error("Missing magnet pool");
+                    auto slot = Plant::MagnetPool::InvalidID;
+                    if (id != UINT32_MAX)
+                    {
+                        if (id >= Plant::MagnetCapacity)
+                            throw std::runtime_error("Invalid magnet head");
+                        slot = static_cast<Plant::MagnetPool::SlotIndex>(id);
+                        for (unsigned i = 0; i < Plant::MagnetItemCount(type); ++i)
+                            if (!pool->IsAllocated(id + i))
+                                throw std::runtime_error("Invalid magnet run");
+                    }
+                    value.ClearTypeState();
+                    std::construct_at(&ability.mMagnet, Plant::MagnetState{pool, 0, slot});
+                    value.mSeedType = type;
+                }
+                payload(ability.mMagnet.startTimeNs);
+            }
+            else
+            {
+                if constexpr (Reading) value.ResetTypeState(type);
+                if (value.IsBowlingNut())
+                    payload(ability.mBowling.mRootOriginX, ability.mBowling.mRootBindingGeneration,
+                        ability.mBowling.mRootScale, ability.mBowling.arrivalTimeNs);
+                else if (Plant::HasPeaHeads(type)) payload(ability.mHeads.ids);
+                else if (type == SEED_POTATOMINE) payload(ability.mPotatoLight);
+                else if (type == SEED_SQUASH) payload(ability.mSquash.targetX, ability.mSquash.startRow, ability.mSquash.target);
+                else if (type == SEED_COBCANNON) payload(ability.mCannon.targetX, ability.mCannon.targetY);
+                else if (type == SEED_TANGLEKELP) payload(ability.mKelpTarget);
+            }
+            if (value.IsBowlingNut() && ability.mBowling.arrivalTimeNs < 0)
+                throw std::runtime_error("Invalid saved bowling arrival");
+            ReanimationID body = REANIMATIONID_NULL;
+            if constexpr (!Reading) body = value.BodyReanimID();
+            // DAT64 stores the bungee state in a 32-bit field.
+            std::uint32_t bungee = 0;
+            if constexpr (!Reading) bungee = value.mOnBungeeState;
+            bool squished = false;
+            if constexpr (!Reading) squished = value.IsSquished();
+            fields(value.mPlantCol, value.mState, value.mPlantHealth, value.mPlantMaxHealth,
+                bungee, appearance.mImitaterType, appearance.mPottedPlantIndex,
+                appearance.mShakeOffsetX, appearance.mShakeOffsetY, squished,
+                value.mIsAsleep, value.mIsOnBoard, value.mHighlighted, value.LaunchClockActive(),
+                value.StateCountdown().mEndNs, ability.mDisappearEndTimeNs, value.SpecialEndTimeNs(),
+                value.ShootingEndTimeNs(), value.NextLaunchTimeNs(), value.LaunchWindowStartNs(),
+                ability.mLaunchPeriodNs, value.NextBlinkTimeNs(), ability.mRecentlyEatenEndTimeNs,
+                appearance.mEatenFlashEndTimeNs, appearance.mBeghouledFlashEndTimeNs, ability.mWakeUpEndTimeNs,
+                ability.mZenProductionCountdown.mEndNs, body, value.mBlinkReanimID,
+                value.mSleepingReanimID, value.AttachedParticleID());
+            if constexpr (Reading)
+            {
+                if (restoredBody) *restoredBody = body;
+                else if (value.mActorSlot >= PLANT_POOL_CAPACITY) value.BindStandaloneBody(body);
+                if (bungee > RISING_WITH_BUNGEE)
+                    throw std::runtime_error("Invalid plant bungee state");
+                value.mOnBungeeState = static_cast<PlantOnBungeeState>(bungee);
+                value.SetSquished(squished);
+            }
+        }
+        else if constexpr (std::is_same_v<Type, Pickup>)
+        {
+            // DAT64 v6.1 stores both enums and the hit dimensions as 32-bit integers.
+            unsigned rawType = 0;
+            if constexpr (!Reading) rawType = value.mType;
+            fields(rawType);
+            if (rawType > PICKUP_PRESENT_SURVIVAL_MODE)
+                throw std::runtime_error("Invalid pickup type");
+            const auto type = static_cast<PickupType>(rawType);
+            // DAT64 6.11 has separate velocity, origin and distance fields.
+            // Decode into temporaries until both type and collection state are known.
+            Pickup::Velocity velocity{};
+            Pickup::CollectionOrigin origin{};
+            float distance = 0;
+            const bool hasPayload = Pickup::HasGift(type) || type == PICKUP_USABLE_SEED_PACKET;
+            if constexpr (!Reading)
+            {
+                if (!hasPayload) distance = value.mCollectionDistance;
+                if (value.mIsBeingCollected && !hasPayload) origin = value.mOrigin;
+                else velocity = value.mVelocity;
+            }
+            auto payload = fields.Payload(8);
+            if constexpr (Reading)
+                value.ResetTypeState(board, PICKUP_NONE);
+            if (Pickup::HasGift(type))
+            {
+                unsigned giftID = UINT32_MAX;
+                if constexpr (!Reading) giftID = value.mGiftID;
+                payload(giftID);
+                if constexpr (Reading)
+                {
+                    if (!board || !BoardState::giftPlants.IsAllocated(giftID))
+                        throw std::runtime_error("Invalid saved gift ID");
+                    value.mGiftID = static_cast<std::uint16_t>(giftID);
+                    value.mType = type;
+                }
+            }
+            else
+            {
+                if constexpr (Reading) value.ResetTypeState(board, type);
+                if (type == PICKUP_USABLE_SEED_PACKET)
+                {
+                    SeedType seed = SEED_NONE;
+                    int drops = 0;
+                    if constexpr (!Reading)
+                    {
+                        seed = value.mCard.seed;
+                        drops = value.mCard.timesDropped;
+                    }
+                    payload(seed, drops);
+                    if constexpr (Reading)
+                    {
+                        if (seed < INT16_MIN || seed > INT16_MAX)
+                            throw std::runtime_error("Invalid pickup seed");
+                        value.mCard = {seed, std::min(static_cast<unsigned>(drops), unsigned{UINT16_MAX})};
+                    }
+                }
+                else payload(origin.x, origin.y);
+            }
+            clock(value.mFadeEndTimeNs, offsetof(Pickup, mFadeEndTimeNs));
+            clock(value.mBirthTimeNs, offsetof(Pickup, mBirthTimeNs));
+            clock(value.mDisappearStartTimeNs, offsetof(Pickup, mDisappearStartTimeNs));
+            unsigned motion = 0, width = 0, height = 0;
+            bool collecting = false, needsArrow = false, hasArrow = false, landed = false, visible = true;
+            if constexpr (!Reading)
+            {
+                motion = value.mPickupMotion;
+                width = value.mWidth;
+                height = value.mHeight;
+                collecting = value.mIsBeingCollected;
+                needsArrow = value.mNeedsBouncyArrow;
+                hasArrow = value.mHasBouncyArrow;
+                landed = value.mHitGround;
+            }
+            float translationX = 0, translationY = 0;
+            int row = -1;
+            fields(value.mX, value.mY, velocity.x, velocity.y, value.mScale, value.mGroundY,
+                motion);
+            fields.Single(value.mAttachments, false);
+            fields(distance, value.mDrawPhase,
+                collecting, needsArrow, hasArrow, landed,
+                translationX, translationY, width, height, visible, row);
+            if constexpr (Reading)
+            {
+                if (motion > PICKUP_MOTION_FROM_BOSS || width > UINT16_MAX || height > UINT16_MAX)
+                    throw std::runtime_error("Invalid pickup motion or size");
+                value.mPickupMotion = static_cast<PickupMotion>(motion);
+                value.mWidth = static_cast<std::uint16_t>(width);
+                value.mHeight = static_cast<std::uint16_t>(height);
+                value.mIsBeingCollected = collecting;
+                if (!hasPayload) value.mCollectionDistance = distance;
+                if (collecting && !hasPayload) value.mOrigin = origin;
+                else value.mVelocity = velocity;
+                value.mNeedsBouncyArrow = needsArrow;
+                value.mHasBouncyArrow = hasArrow;
+                value.mHitGround = landed;
+            }
+        }
         else if constexpr (std::is_same_v<Type, Zombie>)
         {
+            auto& visual = value.Visuals();
             ZombieType type{};
-            if constexpr (!Reading) type = value.mZombieType;
+            if constexpr (!Reading) type = visual.mZombieType;
             fields(type);
             if (type < ZOMBIE_NORMAL || type >= NUM_ZOMBIE_TYPES) throw std::runtime_error("Invalid zombie type");
             if constexpr (Reading)
@@ -497,25 +574,28 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             if (type == ZOMBIE_BUNGEE)
                 payload(value.mBungee.mTargetCol, value.mBungee.mTargetPlantID,
                     value.mBungee.mHitUmbrella, value.mBungee.mBungeeDrawPhase);
-            else if (type == ZOMBIE_SQUASH_HEAD) payload(value.mLaunchedSquashID);
+            else if (type == ZOMBIE_SQUASH_HEAD)
+                payload(value.mLaunchedSquashID);
             else if (type == ZOMBIE_ZAMBONI || type == ZOMBIE_CATAPULT) payload(value.mFlatTires);
             else if (type == ZOMBIE_DANCER || type == ZOMBIE_BOBSLED) payload(value.mFollowerZombieID);
             ReanimationID body = REANIMATIONID_NULL;
             if constexpr (!Reading) body = value.BodyReanimID();
-            fields(value.mZombiePhase, value.mZombieRect, value.mZombieAttackRect,
-                value.mMindControlled, value.mIsEating, value.mHasHead, value.mHasArm, value.mHasObject,
-                value.mInPool, value.mOnHighGround, value.mBlowingAway, value.mYuckyFace,
-                value.mVariant, value.mDroppedLoot, value.mPlayingSong, value.mZombieHeight,
-                value.mFromWave, value.mVelX, value.mAltitude, value.mScaleZombie, value.mVelZ,
+            // DAT64 6.11 reserves three eight-byte spans in the old actor record.
+            std::uint64_t reserved = 0;
+            fields(visual.mZombiePhase, value.mZombieRect, value.mZombieAttackRect,
+                visual.mMindControlled, visual.mIsEating, value.mHasHead, value.mHasArm, visual.mHasObject,
+                visual.mInPool, visual.mOnHighGround, value.mBlowingAway, value.mYuckyFace,
+                value.mVariant, value.mDroppedLoot, value.mPlayingSong, visual.mZombieHeight,
+                visual.mFromWave, value.mVelX, visual.mAltitude, visual.mScaleZombie, value.mVelZ,
                 value.mOriginalAnimRate, value.mBodyHealth, value.mBodyMaxHealth, value.mHelmType,
-                value.mHelmHealth, value.mHelmMaxHealth, value.mShieldType, value.mShieldHealth,
+                value.mHelmHealth, value.mHelmMaxHealth, visual.mShieldType, value.mShieldHealth,
                 value.mShieldMaxHealth, value.mFlyingHealth, value.mUseLadderCol, value.mLastPortalX,
-                value.mRelatedZombieID, body, value.mMoweredReanimID, value.mAttachments,
-                value.mAnimFrames, value.mFrame, value.mPhaseCounter.mEndNs, value.mSpritePhaseNs,
-                value.mGroanCounter.mEndNs, value.mSummonCounter.mEndNs, value.mSpriteFramePeriodNs,
-                value.mBirthTimeNs, value.mFadeEndTimeNs, value.mChilledEndTimeNs, value.mButteredEndTimeNs,
-                value.mIceTrapEndTimeNs, value.mYuckyFaceStartTimeNs, value.mShotFlashEndTimeNs,
-                value.mShieldFlashEndTimeNs, value.mShieldRecoilEndTimeNs,
+                value.mRelatedZombieID, body, value.mMoweredReanimID, visual.mAttachments,
+                reserved, value.mPhaseCounter.mEndNs, reserved,
+                value.mGroanCounter.mEndNs, value.mSummonCounter.mEndNs, reserved,
+                value.mBirthTimeNs, visual.mFadeEndTimeNs, visual.mChilledEndTimeNs, visual.mButteredEndTimeNs,
+                visual.mIceTrapEndTimeNs, value.mYuckyFaceStartTimeNs, visual.mShotFlashEndTimeNs,
+                visual.shield.flashEndNs, visual.shield.recoilEndNs,
                 value.mRootOriginX, value.mRootBindingGeneration, value.mRootScale);
             if constexpr (Reading)
             {
@@ -524,26 +604,18 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             }
             if constexpr (Reading)
             {
-                if (type == ZOMBIE_SQUASH_HEAD && value.mHasHead && value.mLaunchedSquashID != REANIMATIONID_NULL)
-                    throw std::runtime_error("Attached squash has a detached animation slot");
                 // Each shield draws ranges from its own zombie definition.
-                if (value.mShieldType != SHIELDTYPE_NONE &&
-                    !(type == ZOMBIE_DOOR && value.mShieldType == SHIELDTYPE_DOOR) &&
-                    !(type == ZOMBIE_NEWSPAPER && value.mShieldType == SHIELDTYPE_NEWSPAPER) &&
-                    !(type == ZOMBIE_LADDER && value.mShieldType == SHIELDTYPE_LADDER))
+                if (visual.mShieldType != SHIELDTYPE_NONE &&
+                    !(type == ZOMBIE_DOOR && visual.mShieldType == SHIELDTYPE_DOOR) &&
+                    !(type == ZOMBIE_NEWSPAPER && visual.mShieldType == SHIELDTYPE_NEWSPAPER) &&
+                    !(type == ZOMBIE_LADDER && visual.mShieldType == SHIELDTYPE_LADDER))
                     throw std::runtime_error("Invalid shield for zombie type");
             }
             for (auto* motion : {&value.mVelocityX, &value.mVelocityY, &value.mAltitudeMotion})
                 fields(motion->origin, motion->startTimeNs, motion->rate, motion->bound);
         }
         if constexpr (!std::is_same_v<Type, Pickup>)
-        {
-            fields(value.mX, value.mY, value.mWidth, value.mHeight, value.mVisible, value.mRow);
-            int placement = 0;
-            if constexpr (!Reading) placement = value.LegacyPlacementOrder();
-            fields(placement);
-            if constexpr (Reading) value.RestoreLegacyPlacementOrder(placement);
-        }
+            TransferActorPlacement(fields, value);
     }
     fields.Finish();
 }
@@ -608,13 +680,12 @@ struct SavedOwners
     std::bitset<PARTICLE_POOL_CAPACITY> particles;
     struct ParticleFade
     {
-        std::uint16_t source = NO_PARTICLE_SLOT;
-        std::uint16_t cluster = NO_PARTICLE_SLOT;
+        std::uint32_t source = NO_PARTICLE_SLOT;
+        std::uint32_t cluster = NO_PARTICLE_SLOT;
     };
     std::vector<ParticleFade> particleFades;
     std::bitset<PARTICLE_CLUSTER_CAPACITY> boardClusters;
-    // Earlier DAT64 6.9 builds used a separate upper range for attached clusters.
-    static constexpr unsigned ClusterIdLimit = 2 * PARTICLE_CLUSTER_CAPACITY;
+    static constexpr unsigned ClusterIdLimit = PARTICLE_CLUSTER_CAPACITY;
     std::bitset<ClusterIdLimit> attachedClusters;
 
     bool RegisterBoardCluster(unsigned slot)

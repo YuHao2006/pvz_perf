@@ -11,6 +11,11 @@
 #include <stdexcept>
 #include <string>
 
+namespace ParticleMotion
+{
+#include "generated/ParticleCurves.inc"
+}
+
 namespace
 {
 constexpr FloatParameterTrack TodEmitterDefinition::* systemTracks[] = {
@@ -25,7 +30,11 @@ constexpr FloatParameterTrack TodEmitterDefinition::* systemTracks[] = {
     &TodEmitterDefinition::mLaunchAngle};
 static_assert(GeneratedDefinitions::ParticleCount == ParticleLayout::count);
 std::array<ParticleField, ParticleLayout::totals.field> catalogFields{};
-#include "generated/ParticleCurves.inc"
+using ParticleMotion::catalogNodes;
+using ParticleMotion::curveStarts;
+using ParticleMotion::motionPlans;
+using ParticleMotion::motionIndex;
+using ParticleMotion::ParticleMotionCurve;
 
 // Detached records (e.g. the standalone validator) retain independent storage.
 unsigned CatalogIndex(const TodParticleDefinition& definition)
@@ -256,6 +265,25 @@ void TodParticleLoadCompiledDefinition(TodParticleDefinition& definition, const 
             reader.track(emitter.mClipLeft);
             reader.track(emitter.mClipRight);
             reader.track(emitter.mAnimationRate);
+            if (reader.catalog)
+            {
+                const auto id = ParticleLayout::offsets[index].emitter + i;
+                const auto& motion = motionPlans[motionIndex[id]];
+                const auto matches = [](const FloatParameterTrack& track, ParticleMotionCurve curve) {
+                    return unsigned(track.mCountNodes) == curve.count &&
+                        (!curve.count || track.mNodes == catalogNodes.data() + curve.first);
+                };
+                reader.require(matches(emitter.mParticleSpinAngle, motion.angle) &&
+                               matches(emitter.mParticleSpinSpeed, motion.speed) &&
+                               unsigned(emitter.mParticleFields.count) == motion.count);
+                for (unsigned j = 0; j < motion.count; ++j)
+                {
+                    const auto& field = emitter.mParticleFields.Fields[j];
+                    const auto& plan = motion.fields[j];
+                    reader.require(unsigned(field.mFieldType) == plan.kind &&
+                                   matches(field.mX, plan.x) && matches(field.mY, plan.y));
+                }
+            }
         }
         reader.require(nextSlot == slots && reader.curves.empty() && reader.forces.empty());
         for (unsigned v = 0; v < variants; ++v)

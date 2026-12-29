@@ -8,6 +8,7 @@
 #include "ScopedBoard.h"
 #include "Lawn/Plant.h"
 #include "Lawn/Projectile.h"
+#include "Lawn/CursorObject.h"
 #include "Lawn/Zombie.h"
 #include "Resources.h"
 #include "Sexy.TodLib/Attachment.h"
@@ -198,10 +199,8 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     const auto appearanceSnapshot = [&] {
         std::vector<std::pair<int, std::uint32_t>> snapshot;
         Reanimation* reanimation = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < Effects::animations->AllocationEnd(); ++poolSlot)
+        for (const unsigned poolSlot : AllocatedSlots(*Effects::animations))
         {
-            if (!Effects::animations->IsAllocated(poolSlot))
-                continue;
             reanimation = &(*Effects::animations)[poolSlot];
             Require(reanimation->mReanimationType >= 0 &&
                 reanimation->mReanimationType < ReanimationType::NUM_REANIMS &&
@@ -277,51 +276,53 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
         coordinateProbe->mY = -0.000123456789f;
         if (coordinateProbe->IsBowlingNut())
         {
-            coordinateProbe->mBowling.mRootOriginX = 123.456789012345;
-            coordinateProbe->mBowling.mRootScale = 1.3372819f;
+            coordinateProbe->Ability().mBowling.mRootOriginX = 123.456789012345;
+            coordinateProbe->Ability().mBowling.mRootScale = 1.3372819f;
         }
         const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
-        coordinateProbe->mNextLaunchTimeNs = now + 217'123'456;
-        coordinateProbe->mLaunchWindowStartNs = now - 4'567'888;
-        if (Plant::MagnetItemCount(coordinateProbe->mSeedType)) coordinateProbe->mMagnet.startTimeNs = now - 400'123'457;
-        coordinateProbe->mWakeUpEndTimeNs = now + 12'345'679;
+        coordinateProbe->NextLaunchTimeNs() = now + 217'123'456;
+        coordinateProbe->LaunchWindowStartNs() = now - 4'567'888;
+        if (Plant::MagnetItemCount(coordinateProbe->mSeedType)) coordinateProbe->Ability().mMagnet.startTimeNs = now - 400'123'457;
+        coordinateProbe->Ability().mWakeUpEndTimeNs = now + 12'345'679;
     }
     // Keep a real pool object with nonzero velocity-segment state so the
     // production writer/reader checks its double origin and integer clock too.
     auto* motionProbe = BoardState::zombies.Find(BoardState::zombies.Alloc());
-    motionProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
-    motionProbe->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
+    motionProbe->Visuals().mZombieType = ZombieType::ZOMBIE_NORMAL;
+    motionProbe->Visuals().mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
     motionProbe->mRow = 2;
-    motionProbe->mX = 432.123456f;
-    motionProbe->mY = 251.987654f;
-    motionProbe->mScaleZombie = 1.3372819f;
+    motionProbe->Visuals().mX = 432.123456f;
+    motionProbe->Visuals().mY = 251.987654f;
+    motionProbe->Visuals().mScaleZombie = 1.3372819f;
     motionProbe->mRootOriginX = -0.000123456789;
     motionProbe->mBirthTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs)-987'654'321;
-    motionProbe->mShotFlashEndTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs)+123'456'789;
-    motionProbe->mChilledEndTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs)+456'789'123;
-    AdvanceVelocity(motionProbe->mX, -0.123456789f, 123'456'789, static_cast<std::int64_t>(board.mLevelTimeNs), motionProbe->mVelocityX);
-    AdvanceVelocity(motionProbe->mY, 0.000123456789f, 987'654'321, static_cast<std::int64_t>(board.mLevelTimeNs), motionProbe->mVelocityY);
+    motionProbe->Visuals().mShotFlashEndTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs)+123'456'789;
+    // The shield clocks must survive even when the owner has no animation.
+    motionProbe->Visuals().shield = {6'123'456'789, 5'987'654'321};
+    motionProbe->Visuals().mChilledEndTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs)+456'789'123;
+    AdvanceVelocity(motionProbe->Visuals().mX, -0.123456789f, 123'456'789, static_cast<std::int64_t>(board.mLevelTimeNs), motionProbe->mVelocityX);
+    AdvanceVelocity(motionProbe->Visuals().mY, 0.000123456789f, 987'654'321, static_cast<std::int64_t>(board.mLevelTimeNs), motionProbe->mVelocityY);
     // A separate live root walker exercises nonzero v4 root-cycle state. Keep
     // the existing linear probe above: these are independent persistence paths.
     auto* rootProbe = BoardState::zombies.Find(BoardState::zombies.Alloc());
-    rootProbe->mZombieType = ZombieType::ZOMBIE_NORMAL;
-    rootProbe->mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
-    rootProbe->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
-    rootProbe->mFromWave = 0;
+    rootProbe->Visuals().mZombieType = ZombieType::ZOMBIE_NORMAL;
+    rootProbe->Visuals().mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
+    rootProbe->Visuals().mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
+    rootProbe->Visuals().mFromWave = 0;
     rootProbe->mRow = 2;
-    rootProbe->mX = 712.349243f;
-    rootProbe->mY = 251.125f;
-    rootProbe->mScaleZombie = 1.3372819f;
+    rootProbe->Visuals().mX = 712.349243f;
+    rootProbe->Visuals().mY = 251.125f;
+    rootProbe->Visuals().mScaleZombie = 1.3372819f;
     const auto rootSlot = BoardState::zombies.IndexOf(rootProbe);
-    auto* rootAnimation = Effects::animations->CreateBody(ReanimationHolder::ZombieBase + rootSlot, 0,
+    auto* rootAnimation = Effects::animations->CreateBody(ReanimationHolder::ZombieSlot(rootSlot), 0,
         BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_ZOMBIE, Effects::animations->mBattleTimeNs);
     rootAnimation->PlayReanim(ReanimActions::ZombieBody::anim_walk(rootAnimation->mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 13.3072289f);
     Require(rootAnimation->mPeriodNs > 2'000'003 && rootAnimation->mFramePeriodNs > 5'123'457,
         "Root save probe clip cannot straddle one cycle boundary with a small step");
     rootAnimation->Seek(rootAnimation->mPeriodNs - 2'000'003, rootAnimation->mPeriodNs);
     rootProbe->mRootBindingGeneration = 0;
-    const float rootSignedScale = -rootProbe->mScaleZombie;
-    rootProbe->mX = CheckedPosition(rootProbe->RootPosition(*rootAnimation, rootSignedScale));
+    const float rootSignedScale = -rootProbe->Visuals().mScaleZombie;
+    rootProbe->Visuals().mX = CheckedPosition(rootProbe->RootPosition(*rootAnimation, rootSignedScale));
     const double initialRootBase = rootProbe->mRootOriginX;
     // Exercise actual frame wrapping before saving: completed displacement is
     // retained by the reanimation, while the actor keeps a fixed world intercept.
@@ -332,7 +333,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     {
         holder->mBattleTimeNs = ReanimClock::Add(rootClockBefore, elapsed);
         rootAnimation->UpdateAt(holder->mBattleTimeNs, Sexy::gUpdateIntervalNs);
-        rootProbe->mX = CheckedPosition(rootProbe->RootPosition(*rootAnimation, rootSignedScale));
+        rootProbe->Visuals().mX = CheckedPosition(rootProbe->RootPosition(*rootAnimation, rootSignedScale));
     }
     rootAnimation->mStartTimeNs = ReanimClock::Subtract(rootAnimation->mStartTimeNs, rootAdvance);
     holder->mBattleTimeNs = rootClockBefore;
@@ -363,7 +364,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             shot->mAccZ = 0.115f;
         }
         shot->mDamageRangeFlags = 1 << int(DamageRangeFlags::DAMAGES_GROUND);
-        Require(!shot->UpdateMotion(), "Projectile save probe unexpectedly impacted during setup");
+        Require(!shot->UpdateMotion(board.StageHasRoof()), "Projectile save probe unexpectedly impacted during setup");
         projectileProbeIds.push_back(slot);
     }
     const auto projectileState = [](const Projectile& shot) {
@@ -384,8 +385,8 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
         if (!definition.mEmitterDefCount || definition.mEmitterDefs[0].mParticleFields.count ||
             definition.mEmitterDefs[0].mParticleSpinSpeed.mCountNodes>1)
             continue;
-        auto* system=Effects::particles->FindCluster(Effects::particles->AllocParticleClusterFromDef(
-            100,200,BoardDrawPlacement::BeforeBackdrop(),&definition,static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs)));
+        auto* system=Effects::particles->FindCluster(Effects::particles->AllocParticleCluster(
+            100,200,BoardDrawPlacement::BeforeBackdrop(),static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs)));
         Require(system && system->EmitterRosterCount(),"Cannot allocate linear particle save probe");
         auto* emitter=system->EmitterRosterEmitterAt(0);
         emitter->mSystemDurationNs=60'000'000'000;
@@ -420,8 +421,8 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             constant &= fields.Fields[i].mFieldType==FIELD_ACCELERATION &&
                 fields.Fields[i].mX.mCountNodes<=1 && fields.Fields[i].mY.mCountNodes<=1;
         if (!constant) continue;
-        auto* system=Effects::particles->FindCluster(Effects::particles->AllocParticleClusterFromDef(
-            100,200,BoardDrawPlacement::BeforeBackdrop(),&definition,static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs)));
+        auto* system=Effects::particles->FindCluster(Effects::particles->AllocParticleCluster(
+            100,200,BoardDrawPlacement::BeforeBackdrop(),static_cast<ParticleEffect>(effect), static_cast<std::int64_t>(board.mLevelTimeNs)));
         Require(system && system->EmitterRosterCount(),"Cannot allocate acceleration save probe");
         auto* emitter=system->EmitterRosterEmitterAt(0);
         emitter->mSystemDurationNs=60'000'000'000;
@@ -451,8 +452,8 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             }
     }
     Require(positionType>=0,"No production system-position definition for save probe");
-    auto* positionSystem=Effects::particles->FindCluster(Effects::particles->AllocParticleClusterFromDef(
-        100,200,BoardDrawPlacement::BeforeBackdrop(),&GeneratedDefinitions::Particles[positionType],static_cast<ParticleEffect>(positionType), static_cast<std::int64_t>(board.mLevelTimeNs)));
+    auto* positionSystem=Effects::particles->FindCluster(Effects::particles->AllocParticleCluster(
+        100,200,BoardDrawPlacement::BeforeBackdrop(),static_cast<ParticleEffect>(positionType), static_cast<std::int64_t>(board.mLevelTimeNs)));
     Require(positionSystem!=nullptr,"Cannot allocate system-position save probe");
     bool positionBound=false;
     for (int i=0;i<positionSystem->EmitterRosterCount();++i)
@@ -518,10 +519,16 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             if (!holder->IsAllocated(poolSlot))
                 continue;
             animation = &(*holder)[poolSlot];
-            for (auto entry = animation->mTrackHead; entry.slot != UINT32_MAX; entry = entry.Next())
-                for (auto* node = FirstParticle(animation->ReadTrack(entry.index).mAttachments.particle);
-                     node; node = node->Next())
-                    particleTimes[node->mSlot] = animation->mStartTimeNs + animation->mFrameAgeNs;
+            for (unsigned i = 0; i < animation->mTrackLimit; ++i)
+            {
+                auto* track = animation->FindTrack(i);
+                if (!track) continue;
+                const auto* list = track->mAttachments.Get();
+                if (!list) continue;
+                for (unsigned n = 0; n < list->top; ++n)
+                    if (list->Values()[n] & AttachmentHandle::Particle)
+                        particleTimes[AttachmentHandle::ParticleSlot(list->Values()[n])] = animation->mStartTimeNs + animation->mFrameAgeNs;
+            }
         }
     };
     resetParticleTimes();
@@ -539,10 +546,8 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             (state.push_back(bits(values)), ...);
         };
         Reanimation* animation = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < Effects::animations->AllocationEnd(); ++poolSlot)
+        for (const unsigned poolSlot : AllocatedSlots(*Effects::animations))
         {
-            if (!Effects::animations->IsAllocated(poolSlot))
-                continue;
             animation = &(*Effects::animations)[poolSlot];
             const auto position = animation->SamplePlayback();
             const auto independent = holder->IsIndependent(*animation);
@@ -564,13 +569,13 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             if (!BoardState::plants.IsAllocated(poolSlot))
                 continue;
             plant = &BoardState::plants[poolSlot];
-            const auto bowling = plant->IsBowlingNut() ? plant->mBowling : Plant::BowlingState{};
+            const auto bowling = plant->IsBowlingNut() ? plant->Ability().mBowling : Plant::BowlingState{};
             append(plant->mX, plant->mY, bowling.mRootOriginX,
                 bowling.mRootBindingGeneration, bowling.mRootScale, bowling.arrivalTimeNs,
-                plant->mNextLaunchTimeNs,
-                plant->mLaunchWindowStartNs,
-                ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs),Plant::MagnetItemCount(plant->mSeedType) ? plant->mMagnet.startTimeNs : 0),
-                plant->mWakeUpEndTimeNs==0?0:std::max<std::int64_t>(0,ReanimClock::Subtract(plant->mWakeUpEndTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs))));
+                plant->NextLaunchTimeNs(),
+                plant->LaunchWindowStartNs(),
+                ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs),Plant::MagnetItemCount(plant->mSeedType) ? plant->Ability().mMagnet.startTimeNs : 0),
+                plant->Ability().mWakeUpEndTimeNs==0?0:std::max<std::int64_t>(0,ReanimClock::Subtract(plant->Ability().mWakeUpEndTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs))));
         }
         Projectile* shot = nullptr;
         for (unsigned poolSlot = 0; poolSlot < BoardState::projectiles.AllocationEnd(); ++poolSlot)
@@ -587,11 +592,13 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             if (!BoardState::zombies.IsAllocated(poolSlot))
                 continue;
             zombie = &BoardState::zombies[poolSlot];
-            append(zombie->mX, zombie->mY, zombie->mRootOriginX,
+            const auto& visual = zombie->Visuals();
+            append(visual.shield.flashEndNs, visual.shield.recoilEndNs);
+            append(visual.mX, visual.mY, zombie->mRootOriginX,
                 zombie->mRootBindingGeneration, zombie->mRootScale,
                 ReanimClock::Subtract(static_cast<std::int64_t>(board.mLevelTimeNs),zombie->mBirthTimeNs),
-                zombie->mShotFlashEndTimeNs==0?0:std::max<std::int64_t>(0,ReanimClock::Subtract(zombie->mShotFlashEndTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs))),
-                zombie->mChilledEndTimeNs==0?0:std::max<std::int64_t>(0,ReanimClock::Subtract(zombie->mChilledEndTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs))));
+                zombie->Visuals().mShotFlashEndTimeNs==0?0:std::max<std::int64_t>(0,ReanimClock::Subtract(zombie->Visuals().mShotFlashEndTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs))),
+                zombie->Visuals().mChilledEndTimeNs==0?0:std::max<std::int64_t>(0,ReanimClock::Subtract(zombie->Visuals().mChilledEndTimeNs,static_cast<std::int64_t>(board.mLevelTimeNs))));
             for (const auto* motion : {&zombie->mVelocityX, &zombie->mVelocityY, &zombie->mAltitudeMotion})
             {
                 // Unbound origins have no local age. Flat-tire X uses the same
@@ -706,22 +713,22 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             // Actor updates explicitly prepare their animation timestamp before
             // sampling root motion; advancing the holder alone cannot sample it.
             animation->PrepareTimeAt(nextTime);
-            const double beforeConsume = zombie->RootPosition(*animation, -zombie->mScaleZombie);
-            Require(zombie->RootPosition(*animation, -zombie->mScaleZombie) == beforeConsume,
+            const double beforeConsume = zombie->RootPosition(*animation, -zombie->Visuals().mScaleZombie);
+            Require(zombie->RootPosition(*animation, -zombie->Visuals().mScaleZombie) == beforeConsume,
                 "Repeated root sampling changed position before consuming the frame");
             animation->UpdateAt(nextTime, Sexy::gUpdateIntervalNs);
-            const double afterConsume = zombie->RootPosition(*animation, -zombie->mScaleZombie);
+            const double afterConsume = zombie->RootPosition(*animation, -zombie->Visuals().mScaleZombie);
             Require(afterConsume == beforeConsume &&
-                zombie->RootPosition(*animation, -zombie->mScaleZombie) == afterConsume,
+                zombie->RootPosition(*animation, -zombie->Visuals().mScaleZombie) == afterConsume,
                 "Root position changed across consuming the same timestamp");
-            zombie->mX = CheckedPosition(afterConsume);
+            zombie->Visuals().mX = CheckedPosition(afterConsume);
             const auto frame = animation->SampleFrameAt(nextTime);
             Require(animation->mCycleCrossings == 1 && animation->mCurrentFrame == 0 &&
                 animation->mRootDisplacement != previousDisplacement &&
                 zombie->mRootOriginX == previousBase,
                 "Root continuation did not settle one wrap while retaining the actor intercept");
             const std::array<std::int64_t, 8> result{
-                std::int64_t(std::bit_cast<std::uint32_t>(zombie->mX)),
+                std::int64_t(std::bit_cast<std::uint32_t>(zombie->Visuals().mX)),
                 std::bit_cast<std::int64_t>(zombie->mRootOriginX),
                 animation->mCycleCrossings,
                 std::bit_cast<std::int64_t>(animation->mRootDisplacement),
@@ -751,7 +758,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     {
         Projectile shot = BoardState::projectiles[id];
         shot.mAttachments = {};
-        Require(!shot.UpdateMotion(), "Projectile continuation probe unexpectedly impacted");
+        Require(!shot.UpdateMotion(board.StageHasRoof()), "Projectile continuation probe unexpectedly impacted");
         continuedProjectiles.push_back(projectileState(shot));
     }
     board.mLevelTimeNs = savedBoardTime;
@@ -778,7 +785,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             break;
         }
         Require(restoredProbe && restoredProbe &&
-            restoredProbe->mNextLaunchTimeNs -
+            restoredProbe->NextLaunchTimeNs() -
                 static_cast<std::int64_t>(board.mLevelTimeNs) == 217'123'456,
             "Native reload rounded the exact future launch deadline through legacy ticks");
     }
@@ -815,13 +822,57 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     for (std::size_t i = 0; i < projectileProbeIds.size(); ++i)
     {
         Require(BoardState::projectiles.IsAllocated(projectileProbeIds[i]), "Projectile probe missing on reload");
-        auto* shot = &BoardState::projectiles[projectileProbeIds[i]];
-        shot->UpdateMotion();
-        Require(projectileState(*shot) == continuedProjectiles[i],
+        const auto slot = projectileProbeIds[i];
+        auto& shot = BoardState::projectiles[slot];
+        shot.UpdateMotion(board.StageHasRoof());
+        Require(projectileState(shot) == continuedProjectiles[i],
             "Native reload changed the continued projectile trajectory");
     }
     Sexy::gUpdateIntervalNs = savedInterval;
     Sexy::gUpdateTicks = savedTicks;
+    // A raw owner slot, a checked target ID and an animation handle use
+    // different encodings. Exercise the last page without filling the gaps.
+    constexpr auto lastZombie = ZOMBIE_POOL_CAPACITY - 1u;
+    constexpr auto lastShot = PROJECTILE_POOL_CAPACITY - 1;
+    constexpr auto lastPickup = PICKUP_POOL_CAPACITY - 1;
+    auto& zombies = BoardState::zombies;
+    auto& shots = BoardState::projectiles;
+    auto& pickups = BoardState::pickups;
+    const auto targetID = static_cast<ZombieID>(zombies.RestoreAt(lastZombie));
+    Require(zombies.SlotOf(targetID) == lastZombie && zombies.Find(targetID), "Missing high zombie");
+    auto& target = zombies[lastZombie];
+    target.Visuals().mZombieType = ZOMBIE_NORMAL;
+    target.mRow = 0;
+    target.Visuals().mFromWave = 0;
+    holder->CreateBody(ReanimationHolder::ZombieSlot(lastZombie), 0, BoardDrawPlacement::BeforeBackdrop(),
+        REANIM_ZOMBIE, holder->mBattleTimeNs);
+    Require(shots.RestoreAt(lastShot) == lastShot && pickups.RestoreAt(lastPickup) == lastPickup, "High owner slot unavailable");
+    // RestoreAt reserves storage; a real load would also populate the trajectory and flags.
+    shots[lastShot].ProjectileInitialize(121, 151, BoardDrawPlacement::BeforeBackdrop(),
+        0, PROJECTILE_PEA, board.mLevelTimeNs);
+    shots[lastShot].mMotionType = MOTION_HOMING;
+    shots[lastShot].mTargetZombieID = targetID;
+    shots[lastShot].mRotation = 1.25f;
+    pickups[lastPickup].PickupInitialize(&board, 200, 200, PICKUP_SUN, PICKUP_MOTION_TOSS, board.mLevelTimeNs, lastPickup);
+    constexpr unsigned cardSlot = 1u << 16;
+    Require(pickups.RestoreAt(cardSlot) == cardSlot, "Cannot restore wide pickup ID");
+    auto& card = pickups[cardSlot];
+    card.PickupInitialize(&board, 200, 200, PICKUP_USABLE_SEED_PACKET, PICKUP_MOTION_TOSS,
+        board.mLevelTimeNs, cardSlot);
+    card.mCard.seed = SEED_PEASHOOTER;
+    card.mIsBeingCollected = true;
+    board.mCursorObject->mCursorType = CURSOR_TYPE_PLANT_FROM_PICKUP;
+    board.mCursorObject->mPickupID = static_cast<PickupID>(cardSlot);
+    const auto paged = std::string(save) + ".paged.dat64";
+    Require(LawnSaveGame(&board, paged) && LawnLoadGame(&board, paged), "Sparse last-page save roundtrip failed");
+    Require(board.mCursorObject->mPickupID == cardSlot && pickups[cardSlot].mIsBeingCollected &&
+        pickups[cardSlot].mCard.seed == SEED_PEASHOOTER, "Held card aliased a lower pickup slot");
+    Require(zombies.Find(targetID) == &zombies[lastZombie] && shots[lastShot].mTargetZombieID == targetID &&
+        shots[lastShot].mRotation == 1.25f && zombies[lastZombie].BodyReanim() == holder->Find(ReanimationHolder::ZombieSlot(lastZombie)) &&
+        zombies[lastZombie].BodyReanim() && pickups.bodies.IsAllocated(lastPickup) &&
+        holder->Find(ReanimationHolder::PickupSlot(lastPickup)) == &pickups.bodies[lastPickup],
+        "Cross-page actor, homing target or body lost on reload");
+    std::cout << "PASS sparse last-page owners, animation handles and homing target\n";
     std::cout << "PASS complete production current-save load and write/reload with resident resources: level="
         << board.mLevel << " particleClusters=" << variants << " zombies=" << BoardState::zombies.Size()
         << " plants=" << BoardState::plants.Size() << " reanimations=" << beforeSave.size()

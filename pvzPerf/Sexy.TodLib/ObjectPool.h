@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SlotKeys.h"
+#include "AllocatedSlots.inl"
 #include <array>
 #include <cstdint>
 #include <tuple>
@@ -71,6 +72,7 @@ public:
     unsigned Size() const;
     unsigned AllocationEnd() const;
     bool IsAllocated(unsigned index) const;
+    bool NextAllocated(PoolDetail::SlotScan& scan) const noexcept;
     std::uint64_t AllocatedMask(unsigned group) const;
 };
 

@@ -83,12 +83,12 @@ template<class T> std::int64_t DecodeAt(const T& v,std::size_t p,std::int64_t wi
     if(k==Kind::InfiniteEnd&&wire>=100'000'000'000LL)return INT64_MAX;
     return wire;
 }
-template<class T> void BindAt(T& v, std::int64_t visualNow = 0) {
+template<class T> void BindAt(T& v, std::int64_t battleNow = 0) {
     Fields(v,[&](std::size_t p,Kind k){
         if(k==Kind::None||k==Kind::Raw)return;
         std::int64_t raw;std::memcpy(&raw,reinterpret_cast<unsigned char*>(&v)+p,8);
         if((k==Kind::End||k==Kind::SlotEnd)&&raw==0)return;
-        auto now = visualNow;
+        auto now = battleNow;
         if constexpr (!std::is_same_v<T, Pickup>)
             now = Now(v,p);
         if(k==Kind::SlotEnd&&raw==INT64_MIN)
@@ -103,9 +103,9 @@ template<class T> void BindAt(T& v, std::int64_t visualNow = 0) {
 }
 }
 bool IsRawTime(const Pickup& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
-std::int64_t Encode(const Pickup& v, std::size_t p, std::int64_t raw, std::int64_t visualNow) {return EncodeAt(v,p,raw,visualNow);}
+std::int64_t Encode(const Pickup& v, std::size_t p, std::int64_t raw, std::int64_t battleNow) {return EncodeAt(v,p,raw,battleNow);}
 std::int64_t Decode(const Pickup& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}
-void Bind(Pickup& v, std::int64_t visualNow) {BindAt(v, visualNow);}
+void Bind(Pickup& v, std::int64_t battleNow) {BindAt(v, battleNow);}
 bool IsRawTime(const LawnMower& v,std::size_t p) {return FieldKind(v,p)!=Kind::None;}
 std::int64_t Encode(const LawnMower& v,std::size_t p,std::int64_t raw) {return EncodeAt(v,p,raw,Now(v,p));}
 std::int64_t Decode(const LawnMower& v,std::size_t p,std::int64_t wire) {return DecodeAt(v,p,wire);}

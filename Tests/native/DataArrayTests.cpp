@@ -265,13 +265,13 @@ void CheckAttachmentPool()
     for (unsigned i = 0; i < pool.MaxSize(); ++i)
     {
         Require(pool.Alloc() == i);
-        Require(!pool[i].mIncoming && pool[i].mNext == AttachParticleID::None);
+        Require(pool[i].mAttachment == NO_ATTACHMENT);
     }
     CheckFullPool(pool);
-    pool[5].mNext = static_cast<AttachParticleID>(3);
+    pool[5].mAttachment = 3;
     pool[5].mDontDrawIfParentHidden = true;
     Require(pool.Free(5) && pool.Alloc() == 5);
-    Require(!pool[5].mDontDrawIfParentHidden && pool[5].mNext == AttachParticleID::None);
+    Require(!pool[5].mDontDrawIfParentHidden && pool[5].mAttachment == NO_ATTACHMENT);
     for (unsigned i = 0; i < pool.MaxSize(); ++i)
         Require(pool.Free(i));
     Require(!pool.Size() && !pool.AllocationEnd());
@@ -653,6 +653,15 @@ void CheckPageDirectory()
     releasePage(18);
     CheckMissingStorage(pool, slotFor(18 * pageSize));
     Require(&std::as_const(pool)[lastSlot] == &high && high == 77);
+    unsigned visited = 0;
+    for (const unsigned slot : AllocatedSlots(std::as_const(pool)))
+    {
+        if (visited == 18 * pageSize || visited == 20 * pageSize)
+            visited += pageSize;
+        Require(slot == slotFor(visited++), "Paged scan returned a hole or a packed ID");
+    }
+    Require(visited == ids.size());
+
     for (unsigned i = 0; i < ids.size(); ++i)
     {
         const auto slot = slotFor(i);
@@ -687,8 +696,39 @@ void CheckMotionFields()
     Require(motion.Free(second) && motion.AllocationEnd() == 1 && motion.Free(first));
 }
 
+template<bool Checked, unsigned n>
+void CheckGamePageOrder()
+{
+    GamePagedPool<Checked, n, Objects<BoundSlot>::Column> pool;
+    // An out-of-order restore leaves a full page between two partial pages.
+    for (unsigned i = 3 * n; i-- > 0; )
+        if (i != 2 && i != 65 && i != 2 * n + 1)
+            Require(pool.RestoreAt(i) != pool.InvalidID);
+    for (unsigned expected : {2u, 65u, 2 * n + 1})
+    {
+        const auto id = pool.Alloc();
+        Require(pool.SlotOf(id) == expected && pool[expected].slot == expected);
+    }
+    const auto old = pool.PackedID(n + 4);
+    Require(pool.Free(pool.PackedID(2 * n)) && pool.Free(old) && pool.Free(pool.PackedID(n + 7)));
+    for (unsigned expected : {n + 4, n + 7, 2 * n})
+        Require(pool.SlotOf(pool.Alloc()) == expected);
+    if constexpr (Checked)
+        Require(!pool.Find(old) && pool.Find(pool.PackedID(n + 4)) == &pool[n + 4]);
+    unsigned next = 0;
+    for (const auto slot : AllocatedSlots(pool))
+        Require(slot == next++ && pool.Free(pool.PackedID(slot)));
+    Require(next == 3 * n && !pool.Size() && !pool.AllocationEnd());
+}
+
 void CheckPagedColumns()
 {
+    CheckGamePageOrder<false, 128>();
+    CheckGamePageOrder<true, 256>();
+    CheckGamePageOrder<false, 512>();
+    CheckGamePageOrder<false, 1024>();
+    CheckGamePageOrder<false, 2048>();
+    CheckGamePageOrder<false, 4096>();
     CheckDirectAccess<ObjectPool<8, Objects<unsigned>::Column>>();
     CheckDirectAccess<DataArray<8, Objects<unsigned>::Column>>();
     CheckDirectAccess<PagedObjectPool<8, Objects<unsigned>::Column>>();
@@ -717,6 +757,26 @@ void CheckPagedColumns()
     Require(fourth == 0x00001000u && bound.SlotOf(fourth) == 0x00010000u);
     Require(bound.Find(fourth)->slot == 0x00010000u);
     Require(bound.Free(first) && bound.Free(second) && bound.Free(third) && bound.Free(fourth));
+
+    DataArray<2, Objects<int>::Column> flat;
+    static_assert(std::is_same_v<decltype(flat.AllocSlot(1)), std::uint16_t>);
+    const auto raw = flat.AllocSlot(17);
+    const auto old = flat.PackedID(raw);
+    Require(flat[raw] == 17 && flat.FreeSlot(raw) && !flat.FreeSlot(raw));
+    Require(flat.AllocSlot(42) == raw && flat[raw] == 42 && !flat.Find(old));
+    Require(flat.PackedID(raw) == (1u << DATA_ARRAY_KEY_SHIFT));
+    Require(!flat.FreeSlot(flat.PackedID(raw)) && flat.Free(flat.PackedID(raw)));
+
+    PagedDataArray<1, Objects<BoundSlot>::Column> pages;
+    static_assert(std::is_same_v<decltype(pages.AllocSlot()), std::uint32_t>);
+    const auto lo = pages.AllocSlot();
+    const auto hi = pages.AllocSlot();
+    const auto previous = pages.PackedID(hi);
+    Require(hi == 0x10000 && previous == 0x1000 && pages[hi].slot == hi);
+    Require(!pages.FreeSlot(previous) && pages.FreeSlot(lo) && pages.FreeSlot(hi));
+    Require(!pages.FreeSlot(hi) && pages.RestoreAt(hi) && !pages.RestoreAt(hi));
+    Require(pages.PackedID(hi) == 0x101000 && !pages.Find(previous));
+    Require(pages.Find(pages.PackedID(hi)) == &pages[hi] && pages.FreeSlot(hi));
 
     PagedObjectPool<4096, Counters, Objects<RunItem>::Column> objects;
     RunItem::failAt = 4095;
@@ -802,6 +862,44 @@ void CheckDataArray()
     Require(Pool::SlotOf(ids[123]) == 123 && !pool.Find(released) && pool.Find(ids[123]));
     for (auto id : ids)
         Require(pool.Free(id));
+}
+
+void CheckSlotScan()
+{
+    ObjectPool<195, Objects<unsigned>::Column> pool;
+    for (unsigned i : {0u, 3u, 63u, 64u, 65u, 193u})
+        Require(pool.AllocAt(i) == i);
+
+    // The next candidate can be removed or created in the current word.
+    // Replacing an earlier slot must not revisit it, even across a nested scan.
+    unsigned visited = 0;
+    constexpr unsigned expected[] = {0, 1, 63, 65, 194};
+    for (const unsigned slot : AllocatedSlots(pool))
+    {
+        Require(visited < std::size(expected) && slot == expected[visited++]);
+        if (slot == 0)
+            Require(pool.Free(3) && pool.AllocAt(1) == 1);
+        if (slot == 1)
+        {
+            Require(pool.AllocAt(0) == 0);
+            unsigned count = 0;
+            for (const unsigned other : AllocatedSlots(pool))
+            {
+                Require(pool.IsAllocated(other));
+                ++count;
+            }
+            Require(count == pool.Size());
+        }
+        if (slot == 63)
+            Require(pool.Free(64));
+        if (slot == 65)
+            Require(pool.Free(193) && pool.AllocAt(194) == 194);
+        Require(pool.Free(slot));
+    }
+    Require(visited == std::size(expected));
+    Require(pool.Size() == 1 && pool.Free(0));
+    for ([[maybe_unused]] const unsigned slot : AllocatedSlots(pool))
+        Require(false, "Empty scan returned a slot");
 }
 
 void CheckObjectPoolGroups()
@@ -905,6 +1003,7 @@ void CheckObjectPool()
 int main()
 {
     CheckObjectPool();
+    CheckSlotScan();
     CheckObjectPoolGroups();
     CheckDataArray();
     CheckEqualColumns();

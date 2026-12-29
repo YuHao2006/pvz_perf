@@ -25,10 +25,10 @@ def definition(source, name):
 class ZombieStatusClockTests(unittest.TestCase):
     def test_production_deadlines(self):
         production = (ROOT / "pvzPerf/Lawn/Zombie.cpp").read_text(encoding="utf-8")
-        expiry_start = production.index("    if (mIceTrapEndTimeNs != 0 && aStatusNowNs >= mIceTrapEndTimeNs)")
-        expiry_end = production.index("    if (mZombiePhase ==", expiry_start)
-        freeze_start = production.index("    const auto statusStepNs =")
-        freeze_end = production.index("\n}", freeze_start)
+        expiry_start = production.index("    if (view.mIceTrapEndTimeNs != 0")
+        expiry_end = production.index("    if (view.mZombiePhase ==", expiry_start)
+        step_start = production.index("struct ZombieStep\n")
+        step_end = production.index("    bool Advance(ZombieUpdate", step_start)
         source = r'''
 #include <algorithm>
 #include <cstdint>
@@ -49,7 +49,10 @@ class Zombie {
 public:
     Board* mBoard;
     bool onboard = true, mYuckyFace = false;
-    std::int64_t mShotFlashEndTimeNs = 0, mShieldFlashEndTimeNs = 0, mShieldRecoilEndTimeNs = 0;
+    std::int64_t mShotFlashEndTimeNs = 0;
+    struct Shield { std::int64_t flashEndNs = 0, recoilEndNs = 0; } shield;
+    Zombie& Visuals() { return *this; }
+    const Zombie& Visuals() const { return *this; }
     std::int64_t mFadeEndTimeNs = -1, mYuckyFaceStartTimeNs = 0;
     std::int64_t mChilledEndTimeNs = 0, mButteredEndTimeNs = 0, mIceTrapEndTimeNs = 0;
     int animationUpdates = 0, iceReleases = 0, butterReleases = 0, particles = 0;
@@ -64,9 +67,9 @@ public:
     void SetImmobilization(std::int64_t base, std::int64_t iceEnd, std::int64_t butterEnd);
     std::int64_t ImmobilizedUntil(std::int64_t now) const;
     bool IsImmobilizied(std::int64_t ownerNowNs);
+    bool IsImmobilized(std::int64_t now) const;
     void ApplyChill(std::int64_t ownerNowNs, bool);
     void Expire(std::int64_t ownerNowNs);
-    void FreezeSkipped(std::uint64_t ownerDeltaNs, bool playingUpdated, bool doUpdate, bool animated);
 };
 '''
         source += definition(production, "bool ZombieAgeCrossedPeriod(") + "\n"
@@ -75,13 +78,13 @@ public:
         until = definition(header, "std::int64_t ImmobilizedUntil(")
         source += until.replace("ImmobilizedUntil(", "Zombie::ImmobilizedUntil(", 1) + "\n"
         source += definition(production, "void Zombie::SetImmobilization(") + "\n"
+        source += definition(production, "bool ZombieVisuals::IsImmobilized(").replace("ZombieVisuals::", "Zombie::") + "\n"
         source += definition(production, "bool Zombie::IsImmobilizied(") + "\n"
         source += definition(production, "void Zombie::ApplyChill(") + "\n"
-        source += "void Zombie::Expire(std::int64_t ownerNowNs) { const auto aStatusNowNs = ownerNowNs;\n"
+        source += "void Zombie::Expire(std::int64_t ownerNowNs) { auto& zombie = *this; auto& view = Visuals(); const auto aStatusNowNs = ownerNowNs;\n"
         source += production[expiry_start:expiry_end] + "}\n"
-        source += "void Zombie::FreezeSkipped(std::uint64_t ownerDeltaNs, bool playingUpdated, bool doUpdate, bool animated) {\n"
-        source += "    const auto ownerNowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);\n"
-        source += production[freeze_start:freeze_end] + "}\n"
+        source += "struct ZombieUpdate { Zombie& zombie; Zombie& view; };\n"
+        source += production[step_start:step_end] + "};\n"
         source += r'''
 void Require(bool value, const char* message) { if(!value) throw std::runtime_error(message); }
 int main() {
@@ -105,24 +108,37 @@ int main() {
     z.mShotFlashEndTimeNs = board.mLevelTimeNs - 6'000'000'000;
     const auto hungerRemaining = z.mShotFlashEndTimeNs - std::int64_t(board.mLevelTimeNs);
     z.mYuckyFace=true; z.mYuckyFaceStartTimeNs=10;
-    z.FreezeSkipped(10'000'000,false,false,false);
+    auto step = [&](std::uint64_t delta) {
+        return ZombieStep{static_cast<std::int64_t>(board.mLevelTimeNs), 0, 0, delta};
+    };
+    using Activity = ZombieStep::Activity;
+    step(10'000'000).PauseSkippedClocks({z, z}, Activity::Paused);
     Require(z.mShotFlashEndTimeNs - std::int64_t(board.mLevelTimeNs) == hungerRemaining + 10'000'000 &&
         z.mYuckyFaceStartTimeNs == 10+10'000'000, "conditional pause did not shift signed hit/face origins");
     const auto frozen=z.mShotFlashEndTimeNs;
-    z.FreezeSkipped(0,false,false,false);
+    step(0).PauseSkippedClocks({z, z}, Activity::Paused);
     Require(z.mShotFlashEndTimeNs == frozen && z.mYuckyFaceStartTimeNs == 10+10'000'000,
         "zero owner delta shifted paused origins anyway");
     z.mChilledEndTimeNs=board.mLevelTimeNs+100'000'000;
     const auto chillDeadline=z.mChilledEndTimeNs;
-    z.FreezeSkipped(10'000'000,true,true,true);
+    step(10'000'000).PauseSkippedClocks({z, z}, Activity::Playing);
     Require(z.mShotFlashEndTimeNs == frozen && z.mChilledEndTimeNs == chillDeadline &&
         z.mYuckyFaceStartTimeNs == 10+10'000'000,
         "active status update incorrectly shifted its deadlines");
-    z.FreezeSkipped(37'192'835,false,false,false);
+    step(37'192'835).PauseSkippedClocks({z, z}, Activity::Paused);
     Require(z.mChilledEndTimeNs == chillDeadline+37'192'835 &&
         z.mShotFlashEndTimeNs == frozen+37'192'835 &&
         z.mYuckyFaceStartTimeNs == 10+10'000'000+37'192'835,
         "skipped status update did not consume its explicit owner delta");
+    const auto faceOrigin = z.mYuckyFaceStartTimeNs;
+    const auto lastHit = z.mShotFlashEndTimeNs;
+    const auto chilling = z.mChilledEndTimeNs;
+    step(4'000'001).PauseSkippedClocks({z, z}, Activity::AnimationOnly);
+    Require(z.mChilledEndTimeNs == chilling + 4'000'001 && z.mYuckyFaceStartTimeNs == faceOrigin &&
+        z.mShotFlashEndTimeNs == lastHit, "animation-only update paused a visible effect");
+    step(2'000'003).PauseSkippedClocks({z, z}, Activity::Death);
+    Require(z.mChilledEndTimeNs == chilling + 6'000'004 && z.mYuckyFaceStartTimeNs == faceOrigin + 2'000'003 &&
+        z.mShotFlashEndTimeNs == lastHit, "death state advanced the skipped face clock");
     z.onboard=false; clock.mVisualTimeNs=100'000'000'000;
     z.mChilledEndTimeNs=0; z.ApplyChill(clock.mVisualTimeNs, false);
     Require(z.mChilledEndTimeNs==110'000'000'000, "preview status used frozen battle time");

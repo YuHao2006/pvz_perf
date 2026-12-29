@@ -329,9 +329,10 @@ Challenge::Challenge() : mCloudsCounter{}
 		ReanimatorEnsureDefinitionLoaded(REANIM_SLOT_MACHINE_HANDLE, true);
 		// The authored handle origin is local to the seed bank, independent of
 		// the current viewport and the Board camera used by hit testing.
-		Reanimation* aHandleReanim = Effects::NewReanimationPtr(96, -20, BoardDrawPlacement::BeforeBackdrop(), REANIM_SLOT_MACHINE_HANDLE, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		const auto aHandleReanimID = Effects::NewReanimation(96, -20, BoardDrawPlacement::BeforeBackdrop(), REANIM_SLOT_MACHINE_HANDLE, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Reanimation* aHandleReanim = Effects::ReanimationGet(aHandleReanimID);
 		aHandleReanim->ApplyRate(0.0f);
-		mReanimChallenge = Effects::ReanimationGetID(aHandleReanim);
+		mReanimChallenge = aHandleReanimID;
 	}
 }
 
@@ -397,10 +398,8 @@ void Challenge::LoadBeghouledBoardState(BeghouledBoardState* theBoardState)
 			theBoardState->mSeedType[i][j] = SEED_NONE;
 
 	Plant* aPlant = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 	{
-		if (!BoardState::plants.IsAllocated(poolSlot))
-			continue;
 		aPlant = &BoardState::plants[poolSlot];
 		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 		theBoardState->mSeedType[aPlant->mPlantCol][aPlant->mRow] = aPlant->mSeedType;
@@ -680,10 +679,10 @@ void Challenge::BeghouledTwistMouseDown(int x, int y)
 		Plant* aPlant4 = mBoard->GetTopPlantAt(aGridX + 1, aGridY + 1, TOPPLANT_ANY);
 		if (!BeghouledTwistMoveCausesMatch(aGridX, aGridY, &aBoardState))
 		{
-			{ aPlant1->mX = (mBoard->GridToPixelX(aPlant1->mPlantCol, aPlant1->mRow) + 20); if (aPlant1->IsBowlingNut()) aPlant1->mBowling.mRootBindingGeneration = 0; }
+			{ aPlant1->mX = (mBoard->GridToPixelX(aPlant1->mPlantCol, aPlant1->mRow) + 20); if (aPlant1->IsBowlingNut()) aPlant1->Ability().mBowling.mRootBindingGeneration = 0; }
 			aPlant2->mY = (mBoard->GridToPixelY(aPlant2->mPlantCol, aPlant2->mRow) + 20);
 			aPlant3->mY = (mBoard->GridToPixelY(aPlant3->mPlantCol, aPlant3->mRow) - 20);
-			{ aPlant4->mX = (mBoard->GridToPixelX(aPlant4->mPlantCol, aPlant4->mRow) - 20); if (aPlant4->IsBowlingNut()) aPlant4->mBowling.mRootBindingGeneration = 0; }
+			{ aPlant4->mX = (mBoard->GridToPixelX(aPlant4->mPlantCol, aPlant4->mRow) - 20); if (aPlant4->IsBowlingNut()) aPlant4->Ability().mBowling.mRootBindingGeneration = 0; }
 			Lawn::PlayFoley(FOLEY_FLOOP);
 		}
 		else
@@ -774,8 +773,8 @@ void Challenge::BeghouledDragUpdate(int x, int y)
 		{
 			if (aPlantFrom)
 			{
-				if (aGridXTo > aGridXFrom)			{ aPlantFrom->mX += (30); if (aPlantFrom->IsBowlingNut()) aPlantFrom->mBowling.mRootBindingGeneration = 0; }
-				else if (aGridXTo < aGridXFrom)		{ aPlantFrom->mX -= (30); if (aPlantFrom->IsBowlingNut()) aPlantFrom->mBowling.mRootBindingGeneration = 0; }
+				if (aGridXTo > aGridXFrom)			{ aPlantFrom->mX += (30); if (aPlantFrom->IsBowlingNut()) aPlantFrom->Ability().mBowling.mRootBindingGeneration = 0; }
+				else if (aGridXTo < aGridXFrom)		{ aPlantFrom->mX -= (30); if (aPlantFrom->IsBowlingNut()) aPlantFrom->Ability().mBowling.mRootBindingGeneration = 0; }
 				else if (aGridYTo > aGridYFrom)		aPlantFrom->mY += (30);
 				else if (aGridYTo < aGridYFrom)		aPlantFrom->mY -= (30);
 
@@ -1563,7 +1562,7 @@ void Challenge::UpdateBeghouledPlant(Plant* thePlant, std::optional<float>& maxS
 	thePlant->mX += aDeltaX;
 	thePlant->mY += aDeltaY;
 	if (aDiffX != 0.0f && thePlant->IsBowlingNut())
-		thePlant->mBowling.mRootBindingGeneration = 0;
+		thePlant->Ability().mBowling.mRootBindingGeneration = 0;
 
 	if (thePlant->mState == STATE_MAGNETSHROOM_CHARGING || thePlant->mState == STATE_MAGNETSHROOM_SUCKING)
 	{
@@ -1590,8 +1589,8 @@ void Challenge::BeghouledFlashPlant(int theFlashX, int theFlashY, int theFromX, 
 	}
 
 	Plant* aFlashPlant = mBoard->GetTopPlantAt(theFlashX, theFlashY, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
-	if (aFlashPlant && std::max<std::int64_t>(0, aFlashPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) <= 3000000000LL)
-		aFlashPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 3000000000LL;
+	if (aFlashPlant && std::max<std::int64_t>(0, aFlashPlant->Appearance().mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) <= 3000000000LL)
+		aFlashPlant->Appearance().mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 3000000000LL;
 }
 
 //0x422510
@@ -1603,9 +1602,9 @@ int Challenge::BeghouledTwistFlashMatch(BeghouledBoardState* theBoardState, int 
 	for (int i = 0; i < 4; i++)
 	{
 		Plant* aPlant = mBoard->GetTopPlantAt(theGridX + (i % 2), theGridY + (i / 2), PlantPriority::TOPPLANT_ANY);
-		if (aPlant && std::max<std::int64_t>(0, aPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) <= 3000000000LL)
+		if (aPlant && std::max<std::int64_t>(0, aPlant->Appearance().mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) <= 3000000000LL)
 		{
-			aPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 3000000000LL;
+			aPlant->Appearance().mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 3000000000LL;
 		}
 	}
 	return true;
@@ -1664,14 +1663,12 @@ int Challenge::BeghouledFlashFromBoardState(BeghouledBoardState* theBoardState, 
 void Challenge::BeghouledCancelMatchFlashing()
 {
 	Plant* aPlant = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 	{
-		if (!BoardState::plants.IsAllocated(poolSlot))
-			continue;
 		aPlant = &BoardState::plants[poolSlot];
 		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
-		if (std::max<std::int64_t>(0, aPlant->mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) >= 250000000LL)
-			aPlant->mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250000000LL;
+		if (std::max<std::int64_t>(0, aPlant->Appearance().mBeghouledFlashEndTimeNs - static_cast<std::int64_t>(UI::board->mLevelTimeNs)) >= 250000000LL)
+			aPlant->Appearance().mBeghouledFlashEndTimeNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250000000LL;
 	}
 }
 
@@ -1731,10 +1728,8 @@ void Challenge::UpdateBeghouled()
 	// The last step onto a tile still counts as motion. Resolve matches on the next settled tick.
 	std::optional<float> maxStep;
 	Plant* aPlant = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 	{
-		if (!BoardState::plants.IsAllocated(poolSlot))
-			continue;
 		aPlant = &BoardState::plants[poolSlot];
 		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 		UpdateBeghouledPlant(aPlant, maxStep);
@@ -2116,7 +2111,7 @@ void Challenge::UpdateConveyorBelt()
 				}
 			}
 
-			if (aSeedType == SEED_FLOWERPOT && mBoard->GetBossZombie()->mZombiePhase == PHASE_BOSS_DROP_RV)
+			if (aSeedType == SEED_FLOWERPOT && mBoard->GetBossZombie()->Visuals().mZombiePhase == PHASE_BOSS_DROP_RV)
 			{
 				aSeedPick.mWeight = 500;
 			}
@@ -2555,7 +2550,7 @@ void Challenge::Update(std::uint64_t theLevelDeltaNs)
 	}
 
 	Reanimation* aReanim = Effects::ReanimationTryToGet(mReanimChallenge);
-	if (aReanim && !aReanim->mReanimationHolder->IsIndependent(*aReanim))
+	if (aReanim && !aReanim->mReanimationHolder->IsIndependent(mReanimChallenge))
 	{
 		if (aReanim->UpdateAt(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Sexy::gUpdateIntervalNs))
 			Effects::ReleaseOwnedReanimation(mReanimChallenge);
@@ -2603,20 +2598,19 @@ void Challenge::SpawnLevelAward(int theGridX, int theGridY, std::int64_t birthNs
 	mBoard->mLevelAwardSpawned = true;
 	Lawn::boardResult = BOARDRESULT_WON;
 	Lawn::PlayFoley(FOLEY_SPAWN_SUN);
-	Pickup* aPickup = mBoard->AddPickup(aPosX, aPosY, aPickupType, PICKUP_MOTION_TOSS, birthNs);
+	unsigned pickupSlot = UINT32_MAX;
+	Pickup* aPickup = mBoard->AddPickup(aPosX, aPosY, aPickupType, PICKUP_MOTION_TOSS, birthNs, &pickupSlot);
 	Effects::AddTodParticle(BOARD_WIDTH / 2, BOARD_HEIGHT / 2, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_SCREEN_FLASH, birthNs);
 
 	if (Lawn::gameMode == GAMEMODE_MINIGAME_ZOMBIQUARIUM)
 	{
-		if (aPickup) aPickup->Collect(mBoard, BoardState::pickups.IndexOf(aPickup));
+		if (aPickup) aPickup->Collect(mBoard, pickupSlot);
 	}
 	else if (!Lawn::IsIZombieLevel())
 	{
 		Zombie* aZombie = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
+		for (const unsigned poolSlot : AllocatedSlots(BoardState::zombies))
 		{
-			if (!BoardState::zombies.IsAllocated(poolSlot))
-				continue;
 			aZombie = &BoardState::zombies[poolSlot];
 			if (mBoard->IsZombieDeadAt(poolSlot)) continue;
 			if (!aZombie->IsDeadOrDying())
@@ -3178,10 +3172,8 @@ void Challenge::WhackAZombieSpawning()
 		int aGridPicksCount = 0;
 
 		GridItem* aGridItem = nullptr;
-		for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+		for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 		{
-			if (!BoardState::gridItems.IsAllocated(gridSlot))
-				continue;
 			aGridItem = &BoardState::gridItems[gridSlot];
 			if (aGridItem->mGridItemType == GRIDITEM_GRAVESTONE)
 			{
@@ -3487,15 +3479,15 @@ namespace
 {
 void TeleportZombie(Zombie& zombie, const GridItem& exit, int center)
 {
-	int offset = center - zombie.mX;
+	int offset = center - zombie.Visuals().mX;
 	if (zombie.IsWalkingBackwards())
 		offset -= 60;
-	zombie.mX = exit.mGridX * 80 - offset;
+	zombie.Visuals().mX = exit.mGridX * 80 - offset;
 	zombie.mRootBindingGeneration = 0;
 	zombie.SetRow(exit.mGridY);
-	zombie.mY = zombie.GetPosYBasedOnRow(exit.mGridY);
+	zombie.Visuals().mY = zombie.GetPosYBasedOnRow(exit.mGridY);
 	// Zamboni uses X's slot for its tire-speed ramp, not position.
-	if (zombie.mZombieType != ZOMBIE_ZAMBONI)
+	if (zombie.Visuals().mZombieType != ZOMBIE_ZAMBONI)
 		zombie.mVelocityX.bound = false;
 	zombie.mVelocityY.bound = false;
 	zombie.mLastPortalX = exit.mGridX;
@@ -3510,12 +3502,12 @@ GridItem* NextPortal(Board& board, unsigned cells, int row, int lastColumn, int&
 		const int x = std::countr_zero(cells);
 		if (x == lastColumn)
 			continue;
-		if (auto* gate = board.OpenPortalAt(x, row, previous))
+		if (const auto gateSlot = board.OpenPortalSlot(x, row, previous); gateSlot != UINT32_MAX)
 		{
-			const int slot = BoardState::gridItems.IndexOf(gate);
+			const int slot = static_cast<int>(gateSlot);
 			if (slot < next)
 			{
-				entrance = gate;
+				entrance = &BoardState::gridItems[gateSlot];
 				next = slot;
 			}
 		}
@@ -3530,30 +3522,23 @@ void UpdatePortalTravelers(Challenge& challenge)
 	// A mower updates and attacks immediately on arrival. Preserve gate order
 	// so it sees zombies that have already crossed, but not later arrivals.
 	LawnMower* mower = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::lawnMowers.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::lawnMowers))
 	{
-		if (!BoardState::lawnMowers.IsAllocated(poolSlot))
-			continue;
 		mower = &BoardState::lawnMowers[poolSlot];
 		if (mower->mMowerState != MOWER_TRIGGERED)
 			continue;
-		GridItem* gate = nullptr;
-		for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+		for (const auto slot : BoardState::gridItems.mPortalSlots)
 		{
-			if (!BoardState::gridItems.IsAllocated(gridSlot))
-				continue;
-			gate = &BoardState::gridItems[gridSlot];
-			if (gate->IsOpenPortal())
-				challenge.UpdatePortal(gate);
+			auto& gate = BoardState::gridItems[slot];
+			if (gate.IsOpenPortal())
+				challenge.UpdatePortal(&gate);
 		}
 		return;
 	}
 
 	Zombie* zombie = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::zombies))
 	{
-		if (!BoardState::zombies.IsAllocated(poolSlot))
-			continue;
 		zombie = &BoardState::zombies[poolSlot];
 		if (board.IsZombieDeadAt(poolSlot)) continue;
 		int previous = -1;
@@ -3606,10 +3591,8 @@ void Challenge::UpdatePortal(GridItem* thePortal)
 	}
 
 	LawnMower* aLawnMower = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::lawnMowers.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::lawnMowers))
 	{
-		if (!BoardState::lawnMowers.IsAllocated(poolSlot))
-			continue;
 		aLawnMower = &BoardState::lawnMowers[poolSlot];
 		if (aLawnMower->mMowerState == MOWER_TRIGGERED && aLawnMower->mRow == thePortal->mGridY && aLawnMower->mLastPortalX != thePortal->mGridX)
 		{
@@ -3621,7 +3604,7 @@ void Challenge::UpdatePortal(GridItem* thePortal)
 				aLawnMower->mRow = anOtherPortal->mGridY;
 				aLawnMower->mPosY = (anOtherPortal->mGridY - thePortal->mGridY) * 100;
 				aLawnMower->mLastPortalX = anOtherPortal->mGridX;
-				if (aLawnMower->Update()) mBoard->FreeLawnMower(poolSlot);
+				if (aLawnMower->Update(mBoard->IsBattleClockRunning())) mBoard->FreeLawnMower(poolSlot);
 			}
 		}
 	}
@@ -3636,16 +3619,13 @@ GridItem* Challenge::GetOtherPortal(GridItem* thePortal)
 
 	// A closing gate remains eligible until it dies. During relocation the
 	// first other live slot wins, so the reverse pairing can be different.
-	GridItem* gate = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const auto slot : BoardState::gridItems.mPortalSlots)
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
-		gate = &BoardState::gridItems[gridSlot];
-		if (gate != thePortal && gate->mGridItemType == thePortal->mGridItemType)
+		auto& gate = BoardState::gridItems[slot];
+		if (&gate != thePortal && gate.mGridItemType == thePortal->mGridItemType)
 		{
-			thePortal->mPartnerPortalID = static_cast<std::uint16_t>(gridSlot);
-			return gate;
+			thePortal->mPartnerPortalID = slot;
+			return &gate;
 		}
 	}
 	return nullptr;
@@ -3663,12 +3643,9 @@ void Challenge::MoveAPortal(std::int64_t birthNs)
 	TodWeightedArray aPickArray[MAX_PORTALS];
 	int aNumpicks = 0;
 
-	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const auto slot : BoardState::gridItems.mPortalSlots)
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
-		aGridItem = &BoardState::gridItems[gridSlot];
+		auto* aGridItem = &BoardState::gridItems[slot];
 		if (aGridItem->IsOpenPortal())
 		{
 			TOD_ASSERT(aNumpicks < MAX_PORTALS);
@@ -3741,12 +3718,9 @@ float Challenge::PortalCombatRowSpawnWeight(int theGridY)
 	if (GetPortalDistanceToMower(theGridY) < 5)
 		return 0.01f;
 
-	GridItem* aGridItem = 0;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const auto slot : BoardState::gridItems.mPortalSlots)
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
-		aGridItem = &BoardState::gridItems[gridSlot];
+		auto* aGridItem = &BoardState::gridItems[slot];
 		if (aGridItem->IsOpenPortal() && aGridItem->mGridY == theGridY)
 			return 1.0f;
 	}
@@ -3849,7 +3823,7 @@ bool Challenge::CanTargetZombieWithPortals(const Plant& plant, const Zombie& zom
 		}
 
 		const auto& segment = path.segments[i];
-		if (segment.row == zombie.mRow && zombie.mX > segment.left && zombie.mX < segment.right)
+		if (segment.row == zombie.mRow && zombie.Visuals().mX > segment.left && zombie.Visuals().mX < segment.right)
 			return true;
 	}
 	return false;
@@ -3905,10 +3879,8 @@ void Challenge::BeghouledPacketClicked(SeedPacket* theSeedPacket)
 		SeedType aSeedPrimary = gUpgradableSeedTypes[aUpgrade];
 
 		Plant* aPlant = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+		for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 		{
-			if (!BoardState::plants.IsAllocated(poolSlot))
-				continue;
 			aPlant = &BoardState::plants[poolSlot];
 			if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 			if (aPlant->mSeedType == aSeedPrimary)
@@ -3942,10 +3914,8 @@ void Challenge::BeghouledPacketClicked(SeedPacket* theSeedPacket)
 		mBoard->mChallenge->mBeghouledPurcasedUpgrade[(int)aUpgradeRow->mUpgrade] = true;
 
 		Plant* aPlant = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+		for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 		{
-			if (!BoardState::plants.IsAllocated(poolSlot))
-				continue;
 			aPlant = &BoardState::plants[poolSlot];
 			if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 			if (aPlant->mSeedType == aUpgradeRow->mBaseSeedType)
@@ -3983,10 +3953,8 @@ void Challenge::BeghouledShuffle()
 	mBoard->ClearAdvice(ADVICE_NONE);
 
 	Plant* aPlant = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 	{
-		if (!BoardState::plants.IsAllocated(poolSlot))
-			continue;
 		aPlant = &BoardState::plants[poolSlot];
 		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 		aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
@@ -4017,8 +3985,8 @@ Zombie* Challenge::ZombiquariumSpawnSnorkle()
 {
 	Zombie* aZombie = mBoard->AddZombieInRow(ZOMBIE_SNORKEL, 0, 0);
 	if (!aZombie) return nullptr;
-	{ aZombie->mX = (RandRangeFloat(50, 650)); aZombie->mRootBindingGeneration = 0; }
-	aZombie->mY = (RandRangeFloat(100, 400));
+	{ aZombie->Visuals().mX = (RandRangeFloat(50, 650)); aZombie->mRootBindingGeneration = 0; }
+	aZombie->Visuals().mY = (RandRangeFloat(100, 400));
 	return aZombie;
 }
 
@@ -4043,7 +4011,7 @@ void Challenge::ZombiquariumPacketClicked(SeedPacket* theSeedPacket)
 			}
 
 			Lawn::PlayFoley(FOLEY_ZOMBIESPLASH);
-			Effects::AddTodParticle((aZombie->mX) + 60.0f, (aZombie->mY) + 20.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+			Effects::AddTodParticle((aZombie->Visuals().mX) + 60.0f, (aZombie->Visuals().mY) + 20.0f, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		}
 		else if (theSeedPacket->mPacketType == SEED_ZOMBIQUARIUM_TROPHY)
 		{
@@ -4075,10 +4043,8 @@ void Challenge::ZombiquariumMouseDown(int x, int y)
 
 	int aBrainsCount = 0;
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_BRAIN)
 		{
@@ -4144,10 +4110,8 @@ void Challenge::ZombiquariumUpdate()
 	}
 
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_BRAIN)
 		{
@@ -4205,7 +4169,7 @@ void Challenge::ScaryPotterFillColumnWithPlant(int theCol, SeedType theSeedType,
 		Plant* aPlant = mBoard->NewPlant(theCol, i, theSeedType, SeedType::SEED_NONE);
 		if (theSeedType == SeedType::SEED_POTATOMINE)
 		{
-			aPlant->mStateCountdown.Arm(mBoard->mLevelTimeNs, 10);
+			aPlant->StateCountdown().Arm(mBoard->mLevelTimeNs, 10);
 		}
 	}
 }
@@ -4239,10 +4203,8 @@ void Challenge::ScaryPotterChangePotType(GridItemState thePotType, int theCount)
 	int aPotCount = 0;
 
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT)
 		{
@@ -4514,10 +4476,8 @@ void Challenge::ScaryPotterStart()
 int Challenge::ScaryPotterIsCompleted()
 {
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT)
 		{
@@ -4536,12 +4496,13 @@ void Challenge::ScaryPotterUpdate()
 		Reanimation* aMalletReanim = Effects::ReanimationGet(mReanimChallenge);
 		if (aMalletReanim->mLoopCount > 0)
 		{
-			GridItem* aScaryPot = mBoard->GetGridItemAt(GRIDITEM_SCARY_POT, mChallengeGridX, mChallengeGridY);
+			const auto potSlot = mBoard->GridItemSlotAt(GRIDITEM_SCARY_POT, mChallengeGridX, mChallengeGridY);
+			GridItem* aScaryPot = mBoard->GridItemAtSlot(potSlot);
 			if (aScaryPot)
 			{
 				const auto nowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
 				const auto hitNs = aScaryPot->mStateEndTimeNs;
-				ScaryPotterOpenPot(aScaryPot, hitNs > 0 ? std::min(hitNs, nowNs) : nowNs);
+				ScaryPotterOpenPot(potSlot, hitNs > 0 ? std::min(hitNs, nowNs) : nowNs);
 			}
 
 			mChallengeGridX = 0;
@@ -4560,14 +4521,15 @@ void Challenge::ScaryPotterMalletPot(GridItem* theScaryPot)
 	mChallengeGridY = theScaryPot->mGridY;
 	int aXPos = mBoard->GridToPixelX(theScaryPot->mGridX, theScaryPot->mGridY);
 	int aYPos = mBoard->GridToPixelY(theScaryPot->mGridX, theScaryPot->mGridY);
-	Reanimation* aMalletReanim = Effects::NewReanimationPtr(aXPos, aYPos,
+	const auto aMalletReanimID = Effects::NewReanimation(aXPos, aYPos,
 		BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), REANIM_HAMMER, Effects::animations->mVisualTimeNs);
+	Reanimation* aMalletReanim = Effects::ReanimationGet(aMalletReanimID);
 	// 1073 0042C432 selects the real anim_open_pot track, not a missing-name fallback.
 	aMalletReanim->PlayReanim(ReanimActions::Hammer::anim_open_pot, REANIM_PLAY_ONCE_AND_HOLD, 0ms, 40.0f);
 	// The hammer runs on visual time. Keep the corresponding battle deadline
 	// on its target to survive a held last frame and a save during the swing.
 	theScaryPot->mStateEndTimeNs = Sexy::Deadline::Add(mBoard->mLevelTimeNs, aMalletReanim->mPeriodNs);
-	mReanimChallenge = Effects::ReanimationGetID(aMalletReanim);
+	mReanimChallenge = aMalletReanimID;
 	aMalletReanim->mReanimationHolder->InsertIndependent(mReanimChallenge);
 	mChallengeState = STATECHALLENGE_SCARY_POTTER_MALLETING;
 	Lawn::PlayFoley(FOLEY_SWING);
@@ -4578,10 +4540,8 @@ int Challenge::ScaryPotterCountPots()
 {
 	int aCount = 0;
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT)
 		{
@@ -4634,8 +4594,9 @@ void Challenge::PuzzlePhaseComplete(int theGridX, int theGridY, std::int64_t bir
 }
 
 //0x429AC0
-void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot, std::int64_t birthNs)
+void Challenge::ScaryPotterOpenPot(unsigned slot, std::int64_t birthNs)
 {
+    auto* theScaryPot = &BoardState::gridItems[slot];
 	if (birthNs < 0)
 		birthNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
 	int aXPos = mBoard->GridToPixelX(theScaryPot->mGridX, theScaryPot->mGridY);
@@ -4650,7 +4611,7 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot, std::int64_t birthNs)
 		{
 			auto* zombie = mBoard->AddZombieInRow(theScaryPot->mPot.zombie, theScaryPot->mGridY, 0, birthNs);
 			if (!zombie) break;
-			zombie->mX = aXPos;
+			zombie->Visuals().mX = aXPos;
 			zombie->mRootBindingGeneration = 0;
 		}
 		break;
@@ -4671,7 +4632,7 @@ void Challenge::ScaryPotterOpenPot(GridItem* theScaryPot, std::int64_t birthNs)
     const int column = theScaryPot->mGridX;
     const int row = theScaryPot->mGridY;
     const auto potState = theScaryPot->mGridItemState;
-	mBoard->FreeGridItem(BoardState::gridItems.IndexOf(theScaryPot));
+	mBoard->FreeGridItem(slot);
 
 	if (mBoard->mHelpIndex == ADVICE_USE_SHOVEL_ON_POTS)
 	{
@@ -4704,14 +4665,12 @@ void Challenge::ScaryPotterJackExplode(int thePosX, int thePosY, std::int64_t bi
 	const auto [aGridX, aGridY] = mBoard->PixelToGrid(thePosX, thePosY);
 
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_SCARY_POT && GridInRange(aGridItem->mGridX, aGridItem->mGridY, aGridX, aGridY, 1, 1))
 		{
-			ScaryPotterOpenPot(aGridItem, birthNs);
+			ScaryPotterOpenPot(gridSlot, birthNs);
 		}
 	}
 }
@@ -4727,10 +4686,8 @@ void Challenge::PuzzleNextStageClear()
 
 	{
 		Zombie* aZombie = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
+		for (const unsigned poolSlot : AllocatedSlots(BoardState::zombies))
 		{
-			if (!BoardState::zombies.IsAllocated(poolSlot))
-				continue;
 			aZombie = &BoardState::zombies[poolSlot];
 			if (mBoard->IsZombieDeadAt(poolSlot)) continue;
 			if (aZombie->IsOnBoard())
@@ -4741,10 +4698,8 @@ void Challenge::PuzzleNextStageClear()
 	}
 	{
 		Plant* aPlant = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+		for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 		{
-			if (!BoardState::plants.IsAllocated(poolSlot))
-				continue;
 			aPlant = &BoardState::plants[poolSlot];
 			if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 			if (aPlant->mIsOnBoard)
@@ -4756,10 +4711,8 @@ void Challenge::PuzzleNextStageClear()
 	mBoard->RefreshSeedPacketFromCursor();
 	{
 		Pickup* aPickup = nullptr;
-		for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
+		for (const unsigned poolSlot : AllocatedSlots(BoardState::pickups))
 		{
-			if (!BoardState::pickups.IsAllocated(poolSlot))
-				continue;
 			aPickup = &BoardState::pickups[poolSlot];
 			if (aPickup->mType == PICKUP_USABLE_SEED_PACKET)
 			{
@@ -4771,11 +4724,8 @@ void Challenge::PuzzleNextStageClear()
 			}
 		}
 	}
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
-	{
-		if (BoardState::gridItems.IsAllocated(gridSlot))
-			mBoard->FreeGridItem(gridSlot);
-	}
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
+		mBoard->FreeGridItem(gridSlot);
 
 	mSurvivalStage++;
 	mBoard->ClearAdviceImmediately();
@@ -4826,13 +4776,13 @@ void Challenge::IZombiePlaceZombie(ZombieType theZombieType, int theGridX, int t
 	{
 		aZombie->mBungee.mTargetCol = theGridX;
 		aZombie->SetRow(theGridY);
-		{ aZombie->mX = (mBoard->GridToPixelX(theGridX, theGridY)); aZombie->mRootBindingGeneration = 0; }
-		aZombie->mY = (aZombie->GetPosYBasedOnRow(theGridY));
+		{ aZombie->Visuals().mX = (mBoard->GridToPixelX(theGridX, theGridY)); aZombie->mRootBindingGeneration = 0; }
+		aZombie->Visuals().mY = (aZombie->GetPosYBasedOnRow(theGridY));
 		aZombie->mBungee.mBungeeDrawPhase = BungeeDrawPhase::Grave;
 	}
 	else
 	{
-		{ aZombie->mX = (mBoard->GridToPixelX(theGridX, theGridY) - 30.0f); aZombie->mRootBindingGeneration = 0; }
+		{ aZombie->Visuals().mX = (mBoard->GridToPixelX(theGridX, theGridY) - 30.0f); aZombie->mRootBindingGeneration = 0; }
 	}
 }
 
@@ -4847,7 +4797,7 @@ void Challenge::IZombieMouseDownWithZombie(int theX, int theY, int theClickCount
 		{
 			if (CanPlantAt(aGridX, aGridY, aSeedType) == PLANTING_OK)
 			{
-				if (BoardState::zombies.Size() >= BoardState::zombies.MaxSize()) return;
+
 				if (Lawn::easyPlantingCheat || mBoard->TakeSunMoney(mBoard->GetCurrentPlantCost(aSeedType, SEED_NONE)))
 				{
 					mBoard->ClearAdvice(ADVICE_I_ZOMBIE_LEFT_OF_LINE);
@@ -4900,7 +4850,7 @@ void Challenge::IZombieSetupPlant(Plant* thePlant)
 		thePlant->mState = STATE_POTATO_ARMED;
 	}
 
-	thePlant->mNextBlinkTimeNs = 0;
+	thePlant->NextBlinkTimeNs() = 0;
 	thePlant->UpdateReanim(static_cast<std::int64_t>(mBoard->mLevelTimeNs), animationNowNs);
 }
 
@@ -5262,13 +5212,11 @@ void Challenge::IZombieUpdate()
 {
 	// Speed changes consume RNG even when a loss is impossible.
 	Zombie* aZombie = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::zombies.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::zombies))
 	{
-		if (!BoardState::zombies.IsAllocated(poolSlot))
-			continue;
 		aZombie = &BoardState::zombies[poolSlot];
 		if (mBoard->IsZombieDeadAt(poolSlot)) continue;
-		if (!aZombie->IsDeadOrDying() && aZombie->mZombiePhase != PHASE_POLEVAULTER_IN_VAULT && !aZombie->mIsEating && static_cast<std::int64_t>(mBoard->mLevelTimeNs) - aZombie->mShotFlashEndTimeNs > 5'000'000'000LL)
+		if (!aZombie->IsDeadOrDying() && aZombie->Visuals().mZombiePhase != PHASE_POLEVAULTER_IN_VAULT && !aZombie->Visuals().mIsEating && static_cast<std::int64_t>(mBoard->mLevelTimeNs) - aZombie->Visuals().mShotFlashEndTimeNs > 5'000'000'000LL)
 		{
 			aZombie->PickRandomSpeed(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
 		}
@@ -5280,10 +5228,8 @@ void Challenge::IZombieUpdate()
 	// 1073 counts both idle and in-flight sun once. The balance can be negative.
 	int sun = mBoard->mSunMoney;
 	Pickup* pickup = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::pickups))
 	{
-		if (!BoardState::pickups.IsAllocated(poolSlot))
-			continue;
 		pickup = &BoardState::pickups[poolSlot];
 		if (pickup->IsSun())
 		{
@@ -5294,10 +5240,8 @@ void Challenge::IZombieUpdate()
 	}
 
 	Plant* plant = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 	{
-		if (!BoardState::plants.IsAllocated(poolSlot))
-			continue;
 		plant = &BoardState::plants[poolSlot];
 		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 		const PlantState state = plant->mState;
@@ -5314,10 +5258,8 @@ void Challenge::IZombieUpdate()
 			return;
 	}
 
-	for (unsigned poolSlot = 0; poolSlot < BoardState::pickups.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::pickups))
 	{
-		if (!BoardState::pickups.IsAllocated(poolSlot))
-			continue;
 		pickup = &BoardState::pickups[poolSlot];
 		if (pickup->IsMoney())
 			mBoard->FreePickup(poolSlot);
@@ -5349,13 +5291,12 @@ int Challenge::IsZombieSeedType(SeedType theSeedType)
 
 //0x42B590
 // GOTY @Patoke: 0x42E280
-void Challenge::IZombieSetPlantFilterEffect(Plant* thePlant, FilterEffect theFilterEffect)
+void Challenge::IZombieSetPlantFilterEffect(Plant* thePlant, Reanimation& body, FilterEffect theFilterEffect)
 {
-	Reanimation* aBodyReanim = thePlant->BodyReanim();
 	Reanimation* aHeadReanim = Effects::ReanimationTryToGet(thePlant->HeadID(0));
 	Reanimation* aHeadReanim2 = Effects::ReanimationTryToGet(thePlant->HeadID(1));
 	Reanimation* aHeadReanim3 = Effects::ReanimationTryToGet(thePlant->HeadID(2));
-	if (aBodyReanim)	aBodyReanim->mFilterEffect = theFilterEffect;
+	body.mFilterEffect = theFilterEffect;
 	if (aHeadReanim)	aHeadReanim->mFilterEffect = theFilterEffect;
 	if (aHeadReanim2)	aHeadReanim2->mFilterEffect = theFilterEffect;
 	if (aHeadReanim3)	aHeadReanim3->mFilterEffect = theFilterEffect;
@@ -5363,63 +5304,65 @@ void Challenge::IZombieSetPlantFilterEffect(Plant* thePlant, FilterEffect theFil
 
 //0x42B690
 // GOTY @Patoke: 0x42E3D4
-void Challenge::IZombieDrawPlant(Graphics* g, Plant* thePlant)
+void Challenge::IZombieDrawPlant(Graphics* g, Plant* thePlant, Reanimation& body)
 {
-	Reanimation* aReanim = thePlant->BodyReanim();
-	if (aReanim)
-	{
-		IZombieSetPlantFilterEffect(thePlant, FILTER_EFFECT_WHITE);
-		g->mColorizeImages = true;
+	IZombieSetPlantFilterEffect(thePlant, body, FILTER_EFFECT_WHITE);
+	g->mColorizeImages = true;
 
-		float aOffsetX = g->mTransX, aOffsetY = g->mTransY;
-		g->mTransX = aOffsetX + 4;
-		g->mTransY = aOffsetY + 4;
-		g->mColor = Color(122, 86, 58);
-		Plant::DrawBody(g, *aReanim);
+	float aOffsetX = g->mTransX, aOffsetY = g->mTransY;
+	g->mTransX = aOffsetX + 4;
+	g->mTransY = aOffsetY + 4;
+	g->mColor = Color(122, 86, 58);
+	Plant::DrawBody(g, body);
 
-		g->mTransX = aOffsetX + 2;
-		g->mTransY = aOffsetY + 2;
-		g->mColor = Color(171, 135, 107);
-		Plant::DrawBody(g, *aReanim);
+	g->mTransX = aOffsetX + 2;
+	g->mTransY = aOffsetY + 2;
+	g->mColor = Color(171, 135, 107);
+	Plant::DrawBody(g, body);
 
-		g->mTransX = aOffsetX - 2;
-		g->mTransY = aOffsetY - 2;
-		g->mColor = Color(171, 135, 107);
-		Plant::DrawBody(g, *aReanim);
+	g->mTransX = aOffsetX - 2;
+	g->mTransY = aOffsetY - 2;
+	g->mColor = Color(171, 135, 107);
+	Plant::DrawBody(g, body);
 
-		g->mTransX = aOffsetX;
-		g->mTransY = aOffsetY;
-		g->mColor = Color(255, 201, 160);
-		IZombieSetPlantFilterEffect(thePlant, FILTER_EFFECT_NONE);
-		Plant::DrawBody(g, *aReanim);
+	g->mTransX = aOffsetX;
+	g->mTransY = aOffsetY;
+	g->mColor = Color(255, 201, 160);
+	IZombieSetPlantFilterEffect(thePlant, body, FILTER_EFFECT_NONE);
+	Plant::DrawBody(g, body);
 
-		IZombieSetPlantFilterEffect(thePlant, FILTER_EFFECT_NONE);
-		g->mDrawMode = Graphics::DRAWMODE_NORMAL;
-		g->mColorizeImages = false;
-	}
+	IZombieSetPlantFilterEffect(thePlant, body, FILTER_EFFECT_NONE);
+	g->mDrawMode = Graphics::DRAWMODE_NORMAL;
+	g->mColorizeImages = false;
 }
 
 //0x42B810
 GridItem* Challenge::IZombieGetBrainTarget(Zombie* theZombie)
 {
-	if (theZombie->mZombieType == ZOMBIE_BUNGEE || theZombie->IsWalkingBackwards())
-		return nullptr;
+    return mBoard->GridItemAtSlot(IZombieBrainSlot(theZombie));
+}
+
+unsigned Challenge::IZombieBrainSlot(Zombie* theZombie)
+{
+	if (theZombie->Visuals().mZombieType == ZOMBIE_BUNGEE || theZombie->IsWalkingBackwards())
+		return UINT32_MAX;
 
 	Rect aZombieRect = theZombie->GetHorizontalAttackRect();
-	if (theZombie->mZombiePhase == PHASE_POLEVAULTER_PRE_VAULT)
+	if (theZombie->Visuals().mZombiePhase == PHASE_POLEVAULTER_PRE_VAULT)
 	{
-		aZombieRect = Rect(50 + (theZombie->mX), 0, 20, 115);
+		aZombieRect = Rect(50 + (theZombie->Visuals().mX), 0, 20, 115);
 	}
-	if (theZombie->mZombieType == ZOMBIE_BALLOON)
+	if (theZombie->Visuals().mZombieType == ZOMBIE_BALLOON)
 	{
 		aZombieRect.mX += 25;
 	}
 
 	if (aZombieRect.mX > 20)
-		return nullptr;
+		return UINT32_MAX;
 
-	GridItem* aBrain = mBoard->GetGridItemAt(GRIDITEM_IZOMBIE_BRAIN, 0, theZombie->mRow);
-	return (aBrain && aBrain->mGridItemState != GRIDITEM_STATE_BRAIN_SQUISHED) ? aBrain : nullptr;
+	const auto slot = mBoard->GridItemSlotAt(GRIDITEM_IZOMBIE_BRAIN, 0, theZombie->mRow);
+	auto* aBrain = mBoard->GridItemAtSlot(slot);
+	return (aBrain && aBrain->mGridItemState != GRIDITEM_STATE_BRAIN_SQUISHED) ? slot : UINT32_MAX;
 }
 
 //0x42B8B0
@@ -5449,7 +5392,8 @@ void Challenge::IZombieScoreBrain(int row, float x, float y, std::int64_t birthN
 //0x42B970
 int Challenge::IZombieEatBrain(Zombie* theZombie)
 {
-	GridItem* aBrain = IZombieGetBrainTarget(theZombie);
+	const auto slot = IZombieBrainSlot(theZombie);
+	GridItem* aBrain = mBoard->GridItemAtSlot(slot);
 	if (aBrain == nullptr)
 		return false;
 
@@ -5460,7 +5404,7 @@ int Challenge::IZombieEatBrain(Zombie* theZombie)
 		Lawn::PlaySample(Sexy::SOUND_GULP);
         const int row = aBrain->mGridY;
         const float x = aBrain->mPosX, y = aBrain->mPosY;
-        mBoard->FreeGridItem(BoardState::gridItems.IndexOf(aBrain));
+        mBoard->FreeGridItem(slot);
         IZombieScoreBrain(row, x, y);
 	}
 	return true;
@@ -5506,10 +5450,8 @@ int Challenge::SquirrelCountUncaught()
 	int aCount = 0;
 
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (IsUncaughtSquirrel(*aGridItem))
 		{
@@ -5574,7 +5516,7 @@ void Challenge::SquirrelChew(GridItem* theSquirrel)
 		float aPosY = mBoard->GridToPixelY(theSquirrel->mGridX, theSquirrel->mGridY);
 		Effects::AddTodParticle(aPosX + 40, aPosY + 40, aPlant->DrawPlacement().Shifted(1), PARTICLE_WALLNUT_EAT_SMALL, chewNs);
 
-		aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, Sexy::Deadline::Add(chewNs, 250'000'000));
+		aPlant->Appearance().mEatenFlashEndTimeNs = std::max(aPlant->Appearance().mEatenFlashEndTimeNs, Sexy::Deadline::Add(chewNs, 250'000'000));
 	}
 }
 
@@ -5594,13 +5536,13 @@ namespace
 
 //0x42BE10
 // GOTY 1073: 0042EB10
-bool Challenge::SquirrelFound(GridItem* theSquirrel)
+bool Challenge::SquirrelFound(GridItem* theSquirrel, unsigned slot)
 {
 	if (theSquirrel->mGridItemState == GRIDITEM_STATE_SQUIRREL_ZOMBIE)
 	{
 		Zombie* aZombie = mBoard->AddZombieInRow(ZOMBIE_NORMAL, theSquirrel->mGridY, 0);
 		if (!aZombie) return false;
-		{ aZombie->mX = (mBoard->GridToPixelX(theSquirrel->mGridX, theSquirrel->mGridY)); aZombie->mRootBindingGeneration = 0; }
+		{ aZombie->Visuals().mX = (mBoard->GridToPixelX(theSquirrel->mGridX, theSquirrel->mGridY)); aZombie->mRootBindingGeneration = 0; }
 		mBoard->DisplayAdvice(gStr.ADVICE_SQUIRREL_ZOMBIE, MESSAGE_STYLE_HINT_FAST, ADVICE_NONE);
         return true;
 	}
@@ -5635,7 +5577,7 @@ bool Challenge::SquirrelFound(GridItem* theSquirrel)
 				aGrid->mY < theSquirrel->mGridY ? GRIDITEM_STATE_SQUIRREL_RUNNING_UP : GRIDITEM_STATE_SQUIRREL_RUNNING_DOWN;
 
 			theSquirrel->mStateEndTimeNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs)+500'000'000;
-			mBoard->MoveGridItem(*theSquirrel, aGrid->mX, aGrid->mY);
+			mBoard->MoveGridItem(slot, aGrid->mX, aGrid->mY);
 		}
 		else
 		{
@@ -5659,7 +5601,7 @@ bool Challenge::SquirrelFound(GridItem* theSquirrel)
 }
 
 //0x42C1B0
-bool Challenge::SquirrelUpdateOne(GridItem* theSquirrel)
+bool Challenge::SquirrelUpdateOne(GridItem* theSquirrel, unsigned slot)
 {
 	auto& aCounter = theSquirrel->mStateEndTimeNs;
     const auto nowNs=static_cast<std::int64_t>(mBoard->mLevelTimeNs);
@@ -5669,7 +5611,7 @@ bool Challenge::SquirrelUpdateOne(GridItem* theSquirrel)
 	{
 		if (!mBoard->GetTopPlantAt(theSquirrel->mGridX, theSquirrel->mGridY, TOPPLANT_EATING_ORDER))
 		{
-            if (SquirrelFound(theSquirrel)) return true;
+            if (SquirrelFound(theSquirrel, slot)) return true;
 		}
 		if (aCounter <= nowNs)
 		{
@@ -5698,14 +5640,12 @@ void Challenge::SquirrelUpdate()
 {
 	int remaining = 0;
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_SQUIRREL)
 		{
-            if (SquirrelUpdateOne(aGridItem))
+            if (SquirrelUpdateOne(aGridItem, gridSlot))
                 mBoard->FreeGridItem(gridSlot);
             else if (IsUncaughtSquirrel(*aGridItem))
 				++remaining;
@@ -5726,8 +5666,9 @@ void Challenge::UpdateRain()
 		const auto birthNs = Effects::animations->mVisualTimeNs - (mWeatherTimeNs - dueNs);
 		float aPosX = RandRangeFloat(40.0f, 740.0f);
 		float aPosY = RandRangeFloat(90.0f, 240.0f);
-		Reanimation* aSplashReanim = Effects::NewReanimationPtr(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, birthNs);
-		aSplashReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aSplashReanim));
+		const auto aSplashReanimID = Effects::NewReanimation(aPosX, aPosY, BoardDrawPlacement::GroundRow(0, 0), REANIM_RAIN_SPLASH, birthNs);
+		Reanimation* aSplashReanim = Effects::ReanimationGet(aSplashReanimID);
+		aSplashReanim->mReanimationHolder->InsertIndependent(aSplashReanimID);
         // HD impact textures already include 100/255 opacity. Keep the original RNG sequence.
         (void)RandRangeInt(100, 200);
 		float aScale = RandRangeFloat(0.7f, 1.2f);
@@ -5797,17 +5738,15 @@ void Challenge::LastStandCompletedStage()
 	mBoard->mSeedBank->RefreshAllPackets();
 
 	Plant* aPlant = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 	{
-		if (!BoardState::plants.IsAllocated(poolSlot))
-			continue;
 		aPlant = &BoardState::plants[poolSlot];
 		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 		if (aPlant->mState == STATE_CHOMPER_DIGESTING || aPlant->mState == STATE_COBCANNON_ARMING ||
 			aPlant->mState == STATE_MAGNETSHROOM_SUCKING || aPlant->mState == STATE_MAGNETSHROOM_CHARGING)
 		{
-			if (aPlant->mStateCountdown.Remaining(mBoard->mLevelTimeNs) > 2'000'000'000)
-                aPlant->mStateCountdown.Arm(mBoard->mLevelTimeNs, 200);
+			if (aPlant->StateCountdown().Remaining(mBoard->mLevelTimeNs) > 2'000'000'000)
+                aPlant->StateCountdown().Arm(mBoard->mLevelTimeNs, 200);
 		}
 	}
 
@@ -5878,11 +5817,10 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 	{
 		aReanimTree->mEnableExtraOverlayDraw = false;
 	}
-	auto cursor = aReanimTree->mTrackHead;
-	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Trunk, cursor);  // 绘制树干
+	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Trunk);  // 绘制树干
 
 	aReanimTree->mEnableExtraOverlayDraw = false;
-	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Soil, cursor);  // 绘制土地
+	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Soil);  // 绘制土地
 
 	if (aMouseOn)
 	{
@@ -5893,7 +5831,7 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 	{
 		aReanimTree->mEnableExtraOverlayDraw = false;
 	}
-	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Roots, cursor);  // 绘制根部
+	aReanimTree->DrawRanges(g, ReanimRanges::treeofWisdom::Roots);  // 绘制根部
 
 	if (mChallengeState == STATECHALLENGE_TREE_GIVE_WISDOM || mChallengeState == STATECHALLENGE_TREE_BABBLING)
 	{
@@ -5947,9 +5885,10 @@ void Challenge::TreeOfWisdomDraw(Graphics* g)
 void Challenge::TreeOfWisdomInit()
 {
 	ReanimatorEnsureDefinitionLoaded(REANIM_TREEOFWISDOM, true);
-	Reanimation* aReanimTree = Effects::NewReanimationPtr(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	const auto aReanimTreeID = Effects::NewReanimation(0.5f, 0.5f, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+	Reanimation* aReanimTree = Effects::ReanimationGet(aReanimTreeID);
 	aReanimTree->SetTruncateDisappearingFramesAll( false);
-	mReanimChallenge = Effects::ReanimationGetID(aReanimTree);
+	mReanimChallenge = aReanimTreeID;
 
 	int aTreeSize = ClampInt(TreeOfWisdomGetSize(), 1, 50);
 	aReanimTree->PlayReanim(aGrowLayers[aTreeSize - 1], REANIM_PLAY_ONCE_AND_HOLD, 0ms, 18.0f);
@@ -5962,9 +5901,10 @@ void Challenge::TreeOfWisdomInit()
 		static constexpr ReanimAction aCloudLayers[] = {
 			ReanimActions::TreeOfWisdomClouds::Cloud1, ReanimActions::TreeOfWisdomClouds::Cloud2, ReanimActions::TreeOfWisdomClouds::Cloud3,
 			ReanimActions::TreeOfWisdomClouds::Cloud4, ReanimActions::TreeOfWisdomClouds::Cloud5, ReanimActions::TreeOfWisdomClouds::Cloud6};
-		Reanimation* aReanimCloud = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM_CLOUDS, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		const auto aReanimCloudID = Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM_CLOUDS, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		Reanimation* aReanimCloud = Effects::ReanimationGet(aReanimCloudID);
 		aReanimCloud->PlayReanim(aCloudLayers[i], REANIM_PLAY_ONCE_AND_HOLD, 0ms, 0);
-		mReanimClouds[i] = Effects::ReanimationGetID(aReanimCloud);
+		mReanimClouds[i] = aReanimCloudID;
 
 		int aCloudCounter = RandRangeInt(-6000, 2000);
 		mCloudsCounter[i].Arm(mWeatherTimeNs, aCloudCounter);
@@ -6016,12 +5956,13 @@ void Challenge::TreeOfWisdomFertilize()
 	GridItem* aTreeFood = mBoard->AddGridItem(GRIDITEM_ZEN_TOOL, 0, 0);
 	aTreeFood->mPosX = 340.0f;
 	aTreeFood->mPosY = 300.0f;
-	Reanimation* aReanim = Effects::NewReanimationPtr(340.0f, 300.0f, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM_TREEFOOD, Effects::animations->mVisualTimeNs);
+	const auto aReanimID = Effects::NewReanimation(340.0f, 300.0f, BoardDrawPlacement::BeforeBackdrop(), REANIM_TREEOFWISDOM_TREEFOOD, Effects::animations->mVisualTimeNs);
+	Reanimation* aReanim = Effects::ReanimationGet(aReanimID);
 	// Tree food is a GridItem too: retail advances it in both the effect
 	// pool and GridItem::Update. Encode those two passes in its playback rate.
 	aReanim->ApplyRate(aReanim->mAnimRate * 2.0f);
 	aReanim->ChangeLoopType(REANIM_PLAY_ONCE_AND_HOLD);
-	aTreeFood->mGridItemReanimID = Effects::ReanimationGetID(aReanim);
+	aTreeFood->mGridItemReanimID = aReanimID;
 	aReanim->mReanimationHolder->InsertIndependent(aTreeFood->mGridItemReanimID);
 	aTreeFood->mGridItemState = GRIDITEM_STATE_ZEN_TOOL_FERTILIZER;
 
@@ -6117,13 +6058,13 @@ void Challenge::TreeOfWisdomSayRepeat()
 	mChallengeStateCounter.Arm(mStateTimeNs, 600);
 }
 
-void Challenge::TreeOfWisdomToolUpdate(GridItem* theZenTool)
+void Challenge::TreeOfWisdomToolUpdate(GridItem* theZenTool, unsigned slot)
 {
 	Reanimation* aReanim = Effects::ReanimationTryToGet(theZenTool->mGridItemReanimID);
 	if (aReanim && aReanim->mLoopCount > 0)
 	{
 		TreeOfWisdomGrow();
-		mBoard->FreeGridItem(BoardState::gridItems.IndexOf(theZenTool));
+		mBoard->FreeGridItem(slot);
 	}
 }
 
@@ -6134,12 +6075,10 @@ void Challenge::TreeOfWisdomUpdate()
 	Reanimation* aTree = Effects::ReanimationGet(mReanimChallenge);
 	aTree->PrepareTimeAt(nowNs);
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
-		TreeOfWisdomToolUpdate(aGridItem);
+		TreeOfWisdomToolUpdate(aGridItem, gridSlot);
 	}
 
 	if (Lawn::gameScene == SCENE_PLAYING && mChallengeStateCounter.Pending(mStateTimeNs))
@@ -6199,10 +6138,8 @@ void Challenge::TreeOfWisdomUpdate()
 void Challenge::TreeOfWisdomLeave()
 {
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_ZEN_TOOL)
 		{
@@ -6274,10 +6211,8 @@ int Challenge::TreeOfWisdomCanFeed()
 		return false;
 
 	GridItem* aGridItem = nullptr;
-	for (unsigned gridSlot = 0; gridSlot < BoardState::gridItems.AllocationEnd(); ++gridSlot)
+	for (const unsigned gridSlot : AllocatedSlots(BoardState::gridItems))
 	{
-		if (!BoardState::gridItems.IsAllocated(gridSlot))
-			continue;
 		aGridItem = &BoardState::gridItems[gridSlot];
 		if (aGridItem->mGridItemType == GRIDITEM_ZEN_TOOL)
 		{

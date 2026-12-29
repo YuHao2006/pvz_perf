@@ -114,21 +114,19 @@ inline constexpr ReanimRange Soil[] = {{10,11},};
 inline constexpr ReanimRange Roots[] = {{11,56},};
 }
 namespace Credits_Main {
-inline constexpr ReanimRange Background[] = {{0,2},};
-inline constexpr ReanimRange Stage[] = {{2,13},};
-inline constexpr ReanimRange Actors[] = {{13,17},};
-inline constexpr ReanimRange Foreground[] = {{17,22},};
+inline constexpr ReanimRange Stage[] = {{0,7},};
+inline constexpr ReanimRange Foreground[] = {{7,12},};
 }
 namespace Credits_Main2 {
-inline constexpr ReanimRange Background[] = {{0,4},};
-inline constexpr ReanimRange Stage[] = {{4,13},};
-inline constexpr ReanimRange Actors[] = {{13,22},};
-inline constexpr ReanimRange Foreground[] = {{22,25},};
+inline constexpr ReanimRange Background[] = {{0,3},};
+inline constexpr ReanimRange Stage[] = {{3,8},};
+inline constexpr ReanimRange Actors[] = {{8,11},};
+inline constexpr ReanimRange Foreground[] = {{11,14},};
 }
 namespace Credits_Main3 {
-inline constexpr ReanimRange Background[] = {{0,4},};
-inline constexpr ReanimRange Stage[] = {{4,12},};
-inline constexpr ReanimRange Actors[] = {{12,58},};
-inline constexpr ReanimRange Foreground[] = {{58,61},};
+inline constexpr ReanimRange Background[] = {{0,3},};
+inline constexpr ReanimRange Stage[] = {{3,7},};
+inline constexpr ReanimRange Actors[] = {{7,13},};
+inline constexpr ReanimRange Foreground[] = {{13,16},};
 }
 }

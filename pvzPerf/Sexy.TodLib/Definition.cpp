@@ -11,7 +11,6 @@
 #include "imagelib/ImageLib.h"
 #include "SexyAppBase.h"
 #include <mutex>
-#include <atomic>
 #include <unordered_map>
 #include <string>
 #include <utility>
@@ -20,7 +19,6 @@
 namespace
 {
 std::mutex gDefinitionAtlasMutex;
-std::atomic<bool> gImageResourcesPublished{false};
 // Loading/lifetime bookkeeping, never referenced by drawing code.
 struct AtlasResource
 {
@@ -36,8 +34,6 @@ struct PendingAtlasBinding
     unsigned count=1;
 };
 std::vector<PendingAtlasBinding> gPendingAtlasBindings;
-struct PendingImageBinding {Sexy::GpuTexture** destination;Sexy::Image** image;};
-std::vector<PendingImageBinding> gPendingImageBindings;
 
 void ExtendAtlasBorders(ImageLib::Image& image, const std::string& path, int scale)
 {
@@ -121,8 +117,6 @@ void DefinitionFreeAtlasImages()
         std::lock_guard lock(gDefinitionAtlasMutex);
         std::vector<PendingAtlasBinding>().swap(gPendingAtlasBindings);
         images.swap(gDefinitionAtlasImages);
-        gPendingImageBindings.clear();
-        gImageResourcesPublished.store(false,std::memory_order_relaxed);
     }
     for (const auto& entry:images)
         delete entry.second.decoded;
@@ -169,8 +163,6 @@ int DefinitionUploadAtlasImages()
         throw std::logic_error("Definition atlas upload requires the primary renderer thread");
     auto& render=*App::ddInterface->mRenderInterface;
     std::lock_guard lock(gDefinitionAtlasMutex);
-    // Do not read globals still being assigned by the resource loading thread.
-    if(!gPendingImageBindings.empty()&&!gImageResourcesPublished.load(std::memory_order_acquire))return -1;
     int uploaded=0;
     for (auto& [path,image]:gDefinitionAtlasImages)
     {
@@ -183,11 +175,6 @@ int DefinitionUploadAtlasImages()
     for (const auto& binding:gPendingAtlasBindings)
         std::fill_n(binding.destination,binding.count,binding.resource->texture);
     std::vector<PendingAtlasBinding>().swap(gPendingAtlasBindings);
-    for(const auto& binding:gPendingImageBindings) {
-        if(!*binding.image)throw std::logic_error("Shared definition image resource is not loaded");
-        *binding.destination=render.CreateImageTexture(*binding.image);
-    }
-    std::vector<PendingImageBinding>().swap(gPendingImageBindings);
     return uploaded;
 }
 
@@ -197,18 +184,7 @@ void DefinitionUnbindAtlas(Sexy::GpuTexture*& texture)
     std::erase_if(gPendingAtlasBindings,[&](const PendingAtlasBinding& binding) {
         return binding.destination==&texture;
     });
-    std::erase_if(gPendingImageBindings,[&](const auto& binding){return binding.destination==&texture;});
     texture=nullptr;
-}
-void DefinitionBindImageResource(Sexy::GpuTexture*& texture,Sexy::Image** image) {
-    std::lock_guard lock(gDefinitionAtlasMutex);
-    if(App::sessionOpen&&CurrentNativeThreadIdentity()==App::primaryThreadId&&*image&&
-        App::ddInterface&&App::ddInterface->mRenderInterface) {
-        texture=App::ddInterface->mRenderInterface->CreateImageTexture(*image);return;
-    }
-    if(std::none_of(gPendingImageBindings.begin(),gPendingImageBindings.end(),
-        [&](const auto& binding){return binding.destination==&texture;}))
-        gPendingImageBindings.push_back({&texture,image});
 }
 
 //0x4448E0
@@ -273,8 +249,5 @@ void DefinitionUnbindAtlasRange(Sexy::GpuTexture** textures,unsigned count) {
     const auto first=reinterpret_cast<std::uintptr_t>(textures),last=first+sizeof(*textures)*count;
     const auto contains=[&](auto* pointer){const auto p=reinterpret_cast<std::uintptr_t>(pointer);return p>=first&&p<last;};
     std::erase_if(gPendingAtlasBindings,[&](const auto& b){return contains(b.destination);});
-    std::erase_if(gPendingImageBindings,[&](const auto& b){return contains(b.destination);});
     std::fill_n(textures,count,nullptr);
 }
-
-void DefinitionPublishImageResources(){gImageResourcesPublished.store(true,std::memory_order_release);}

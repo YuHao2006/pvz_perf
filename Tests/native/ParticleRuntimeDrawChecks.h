@@ -8,6 +8,51 @@
 #include <string>
 #include <vector>
 
+// Check the original full draw order independently of the generated compact maps.
+inline void CheckParticleWeights(TodParticleEmitter& emitter, TodParticle& particle, ParticleID id)
+{
+    const auto& def = *emitter.EmitterDefinition();
+    const std::array systemTracks{
+        &def.mSpawnRate, &def.mSpawnMinActive, &def.mSpawnMaxActive, &def.mSpawnMaxLaunched,
+        &def.mEmitterPath, &def.mSystemRed, &def.mSystemGreen, &def.mSystemBlue,
+        &def.mSystemAlpha, &def.mSystemBrightness};
+    const std::array particleTracks{
+        &def.mParticleRed, &def.mParticleGreen, &def.mParticleBlue, &def.mParticleAlpha,
+        &def.mParticleBrightness, &def.mParticleSpinSpeed, &def.mParticleSpinAngle,
+        &def.mParticleScale, &def.mParticleStretch, &def.mCollisionReflect, &def.mCollisionSpin,
+        &def.mClipTop, &def.mClipBottom, &def.mClipLeft, &def.mClipRight, &def.mAnimationRate};
+    static_assert(systemTracks.size() == NUM_SYSTEM_TRACKS && particleTracks.size() == NUM_PARTICLE_TRACKS);
+
+    auto next = [](std::uint32_t& seed) { return seed = seed * 1664525u + 1013904223u; };
+    emitter.mInterpolationSeed = 0xab012345u;
+    constexpr std::uint32_t particleSeed = 0x98765432u;
+    particle.mRandomSeed = particleSeed;
+    for (int i = 0; i < 2 * def.mParticleFields.count + NUM_PARTICLE_TRACKS + 5; ++i)
+        next(particle.mRandomSeed);
+    emitter.RestoreInterpolation(std::span(&id, 1), emitter.mParticleCluster->mParticleHolder->mEmitters.IndexOf(&emitter));
+
+    auto check = [&](const auto& cache, const auto& fields, const auto& tracks, std::uint32_t seed) {
+        auto channel = [&](const FloatParameterTrack& track, unsigned index) {
+            const float expected = static_cast<float>(next(seed) >> 8) * 0x1p-24f;
+            for (int i = 0; i < track.mCountNodes; ++i)
+                if (track.mNodes[i].mLow != track.mNodes[i].mHigh &&
+                    cache.Weight(emitter.mDefinitionIndex, index) != expected)
+                    throw std::runtime_error("Particle weight changed for emitter " +
+                        std::to_string(emitter.mDefinitionIndex) + " channel " + std::to_string(index));
+        };
+        unsigned index = static_cast<unsigned>(tracks.size());
+        for (int i = 0; i < fields.count; ++i)
+        {
+            channel(fields.Fields[i].mX, index++);
+            channel(fields.Fields[i].mY, index++);
+        }
+        for (unsigned i = 0; i < tracks.size(); ++i)
+            channel(*tracks[i], i);
+    };
+    check(emitter.Interpolation(), def.mSystemFields, systemTracks, emitter.mInterpolationSeed);
+    check(particle.Interpolation(), def.mParticleFields, particleTracks, particleSeed);
+}
+
 // Compare actual authored resources and the production CPU drawing path against
 // the frozen pre-migration CPU renderer. The game never links this evaluator.
 inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
@@ -100,8 +145,6 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
         for (int e = 0; e < definition.mEmitterDefCount; ++e)
         {
             auto& emitterDefinition = definition.mEmitterDefs[e];
-            if (!emitterDefinition.mImageRectCount ||
-                TestBit(emitterDefinition.mParticleFlags,PARTICLE_SOFTWARE_ONLY)) continue;
             const unsigned emitterId = holder.mEmitters.Alloc();
             auto& emitter = holder.mEmitters[emitterId];
             emitter.mParticleCluster = &system; emitter.mDefinitionIndex = system.EmitterIndex(e);
@@ -111,10 +154,10 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
             RefreshParticleLifeFraction(emitter, 0);
             emitter.mColorOverride = Color::White; emitter.mScaleOverride = 1;
             emitter.mFrameOverride = -1;
-            for (std::size_t i = 0; i < std::size(emitter.Interpolation().mTracks); ++i)
-                emitter.Interpolation().mTracks[i] = float((i*7+3)%31)/31;
-            auto& particle = *holder.FindParticle(holder.mParticles.Alloc());
+            const auto slot = holder.mParticles.Alloc();
+            auto& particle = *holder.FindParticle(slot);
             particle.mParticleEmitter = &emitter;
+            CheckParticleWeights(emitter, particle, static_cast<ParticleID>(slot));
             particle.mPosition = {128.25f,127.75f}; particle.mSpinPosition = .37f;
             particle.mParticleDurationNs = 1'000'000'000;
             RefreshParticleLifeFraction(particle, 0);
@@ -122,9 +165,9 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
             RefreshParticleLifeFraction(particle, 0);
             particle.mAnimationBirthTimeNs = 0 - (1'234'567'891);
             particle.mImageFrame = std::max(0,emitterDefinition.mImageFrames-1);
-            for (std::size_t i = 0; i < std::size(particle.Interpolation().mTracks); ++i)
-                particle.Interpolation().mTracks[i] = float((i*11+5)%37)/37;
-            for (unsigned variant = 0; variant < definition.mVariantCount; ++variant)
+            const bool drawable = emitterDefinition.mImageRectCount &&
+                !TestBit(emitterDefinition.mParticleFlags, PARTICLE_SOFTWARE_ONLY);
+            for (unsigned variant = 0; drawable && variant < definition.mVariantCount; ++variant)
             {
                 system.mVariant = variant;
                 const auto name = std::to_string(d)+"/"+std::to_string(e)+"/"+std::to_string(variant);
@@ -132,7 +175,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                 if (cases%13 == 0) compare(particle,name+" clipped",true);
                 if (cases%47 == 0) compare(particle,name+" overlay",true,true);
             }
-            holder.mParticles.Free(holder.mParticles.IndexOf(&particle));
+            holder.mParticles.Free(slot);
             holder.mEmitters.Free(emitterId);
         }
     }
@@ -165,7 +208,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     emitter.mSystemDurationNs=1'000'000'000;emitter.mBirthTimeNs = 0 - (370'000'003);
                     RefreshParticleLifeFraction(emitter, 0);
                     emitter.mColorOverride=Color::White;emitter.mScaleOverride=1;emitter.mFrameOverride=-1;
-                    std::fill_n(emitter.Interpolation().mTracks,ParticleClusterTracks::NUM_SYSTEM_TRACKS,.37f);
+                    emitter.Interpolation().values.fill(.37f);
                 }
                 auto& rootParticle=*holder.FindParticle(holder.mParticles.Alloc());
                 auto* middle=holder.FindParticle(holder.mParticles.Alloc());
@@ -180,7 +223,7 @@ inline void ParticleRuntimeDrawChecks(Sexy::RenderInterface& render)
                     RefreshParticleLifeFraction(p, 0);
                     p.mAnimationBirthTimeNs = 0 - (1'234'567'891);
                     p.mCrossFadeDurationNs=i?1'000'000'000:0;
-                    std::fill_n(p.Interpolation().mTracks,ParticleTracks::NUM_PARTICLE_TRACKS,.41f);
+                    p.Interpolation().values.fill(.41f);
                 }
                 const auto link = [&](TodParticle* destination, TodParticle* source) {
                     ParticleDrawReference::Links(destination).fadeSource = holder.mParticles.IndexOf(source);

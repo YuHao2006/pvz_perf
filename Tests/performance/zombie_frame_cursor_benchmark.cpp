@@ -31,7 +31,7 @@ struct State {
     float legacyPhase = 0, legacyX = float(Origin);
 };
 struct Scenario {
-    Reanimation animation;
+    ZombieBodyReanimation animation;
     const float* keys;
     const char* name;
     float rate;

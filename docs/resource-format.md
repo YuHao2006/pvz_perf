@@ -88,7 +88,7 @@ The build configuration declares `definition_order(reanim ENUM:Definition ...)`
 and `definition_order(particle ENUM:Definition ...)`. These drive the reanimation
 type map and generated `GeneratedDefinitions.h/.cpp`; the build checks the
 runtime catalogs and emits a `static_assert` for every numeric enum value.
-There are 143 runtime reanimation IDs and 106 particle IDs. The two additional
+There are 138 runtime reanimation IDs and 106 particle IDs. The two additional
 authored reanimation roots `Zombie_dancer` and `Zombie_Jackson` have no runtime slots
 and their exclusive atlases are omitted from the runtime package.
 
@@ -189,9 +189,10 @@ visible intervals in `ReanimLookData.h`. A block supports 256 states. For a
 larger set, declare one physical boundary such as `split: 20;` inside
 `Looks` to give each side its own state byte.
 
-`CreditsChoreography.inl` schedules child animations at named anchors in the
-credits movie. A credits parent with `draw-tag: 1;` keeps the dancing child's
-tongue visible. When reordering tracks, review the intervals, appearance
+`CreditsChoreography.inl` schedules performers and inserts their draws between
+picture ranges. `CreditsPaths.inl` supplies motion and opacity keys. The screen
+owns the cast and draws the background maps through `CreditsPlayback::Scenery`.
+When reordering tracks, review the draw ranges and insertions, appearance
 axes, bundled save and lineup templates.
 
 Each definition's sampling rows form a dense `TextureRegion[]` indexed by
@@ -295,18 +296,19 @@ that image. The default row uses the root name, and generated reanimation appear
 in `GeneratedDefinitionLoading.cpp` for reanimations or length-prefixed strings
 inside PTC1–PTC4 for particles.
 Loading code assigns the definition's texture bindings directly.
-An image-free row has no PNG and uses empty UV regions. With `direct_reanim_atlas(1)`, each reanimation definition binds its atlas
+An image-free row has no PNG and uses empty UV regions. With `direct_reanim_atlas(2)`, each reanimation definition binds its atlas
 once in `mTexture`. Only definitions spanning multiple atlas paths use the
 `mVariantTextures` array. Particle definitions use `mTextures` by appearance.
 Particles keep their rectangles in appearance rows. Reanimations store the
 choices for each image together in a flat `mImageRects` table.
 `reanim_sprite(alias root track_symbol)` exports a default-appearance sprite
 to ordinary drawing code. The compiler resolves its slot after packing the
-region table and its external tail. The generated handle reads the animation's
+region table. The generated handle reads the animation's
 current atlas and UVs on each draw, including after a release and reload.
 Load the owning animation before its first use, as the title screen does for
-`SodRoll`. Keep full-size level backgrounds in the resource manager and bind
-them with `shared-image` in the Credits animation definitions.
+`SodRoll`. The atlas-only format rejects `shared-image` tracks. For a full-size
+map, load the ordinary background resource and draw it at the appropriate
+point in the scene.
 A particle emitter
 stores an offset/count into each appearance row, while a reanimation key
 stores the first region index for its image. No image or atlas
@@ -355,7 +357,7 @@ live texture objects and retains destroyed/replaced versions and feedback
 snapshots until queued draws are issued by Flush; destruction does not force
 an extra Flush. Other backend resource representations are unchanged.
 
-Each 32-byte `ReanimatorSourceTransform` stores a 16-bit `mImageSlot`.
+Each 32-byte `ReanimatorTransform` stores a 16-bit `mImageSlot`.
 The compiler resolves the inherited image and discrete cell into this base
 index. A nonzero base plus the track's selected option addresses a 32-byte
 `ReanimRegion` with UVs, trimmed logical size and two signed floating-point
@@ -367,8 +369,11 @@ integral. UVs already describe the packed tile and pass through unchanged.
 Named sprites carry their original canvas as a constexpr value. Dynamic
 track positioning and Credits clipping use `CanvasFor` with the base slot.
 Only cropped base slots need a generated canvas override.
-The temporary interpolated `ReanimatorTransform` carries the same base
-in a 32-bit field. The original cell value still controls visibility and animation behavior.
+Sampling keeps the signed 16-bit cell and unsigned 16-bit base slot from
+the preceding key. The cell may become -1 when an image disappears.
+Blend snapshots use the same layout with a zero image slot. Blending
+affects translation, skew, scale and alpha only. Text and font bindings
+come from the text track at the original timeline frame.
 Particle definitions contain ordered independent images:
 
 ```text
@@ -420,13 +425,11 @@ attachments on the same track.
 Index zero is reserved for keys without a sprite. For a sprite key, the renderer reads
 `mImageRects[key.mImageSlot + option]` and binds `AtlasForRow(option)`.
 The first region in each range supplies the original attachment geometry.
-The compiler shares ranges with identical regions and external texture IDs.
+The compiler shares ranges with identical regions.
 Sharing is local to a definition, so an option always retains its atlas binding.
 Repeated keys and separate tracks can reference the same range. For example,
 the three spark tracks of Torchwood share one region.
-`mImageRegionCount` counts the entire table, including index zero. Ranges
-using an external texture form a tail starting at `mExternalRegionBegin`.
-The texture ID table uses the same order as that tail.
+`mImageRegionCount` counts the entire table, including index zero.
 
 For example, a flame track using pictures A, B, C, A can declare a second
 appearance with the replacements A2, B2, C2 in first-use order. The compiler
@@ -523,7 +526,7 @@ and writes rectangle rows after shared behavior in the final v6 envelope. Interm
 not shipped as runtime definitions. The compiler's `particle_inheritance.json`
 sidecar maps each variant's canonical compiled path to its immediate parent's
 path; the packer uses this compiler-only mapping to collect every appearance
-under its root. Native storage contains 143 static runtime reanimation roots
+under its root. Native storage contains 138 static runtime reanimation roots
 and 106 particle root slots, each loaded from a single CPU record and GPU record,
 rather than one behavior object per appearance.
 The offline Python stage requires Pillow; the game itself has no Python or

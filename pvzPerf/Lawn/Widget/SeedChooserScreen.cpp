@@ -1,3 +1,4 @@
+#include "Lawn/Widget/ActorDemo.h"
 #include "EffectSystem.h"
 #include "Reanimator.h"
 #include "ReanimClock.h"
@@ -788,10 +789,8 @@ bool SeedChooserScreen::FlyersAreComming()
 bool SeedChooserScreen::FlyProtectionCurrentlyPlanted()
 {
 	Plant* aPlant = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 	{
-		if (!BoardState::plants.IsAllocated(poolSlot))
-			continue;
 		aPlant = &BoardState::plants[poolSlot];
 		if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 		if (aPlant->mSeedType == SEED_CATTAIL || aPlant->mSeedType == SEED_CACTUS)
@@ -1282,12 +1281,12 @@ void SeedChooserScreen::MouseDown(int x, int y, int theClickCount)
 	{
 		if (!mBoard->mSeedBank->ContainsPoint(x+mX-mBoard->mX, y+mY-mBoard->mY) && !mAlmanacButton->HitTest(x, y, this) && !mStoreButton->HitTest(x, y, this) && Lawn::CanShowAlmanac())
 		{
-			Zombie* aZombie = mBoard->ZombieHitTest(
+			const auto* preview = Lawn::StreetHitTest(
 				SeedChooserLayout::RebaseX(x, mX, mBoard->mX), y + mY - mBoard->mY);
-			if (aZombie && aZombie->mFromWave == Zombie::ZOMBIE_WAVE_CUTSCENE && aZombie->mZombieType != ZOMBIE_REDEYE_GARGANTUAR)
+			if (preview && preview->mZombieType != ZOMBIE_REDEYE_GARGANTUAR)
 			{
 				Lawn::PlaySample(Sexy::SOUND_TAP);
-                UI::DoAlmanacDialog(SEED_NONE, aZombie->mZombieType)->WaitForResult(true);
+                UI::DoAlmanacDialog(SEED_NONE, preview->mZombieType)->WaitForResult(true);
                 if (!aSession.IsCurrent())
                     return;
 				Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);

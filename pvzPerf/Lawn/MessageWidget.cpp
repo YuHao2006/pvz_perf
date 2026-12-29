@@ -217,8 +217,7 @@ void MessageWidget::StartWaveAnimation()
 	mSlideDurationNs = 1'000'000'000LL + std::int64_t(length) * 10'000'000LL;
 	const auto id = Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(),
 		REANIM_TEXT_FADE_ON, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
-	if (id == REANIMATIONID_INVALID)
-		return; // Draw the whole message as plain text when the pool is full.
+
 
 	mTextReanimID = id;
 	mReanimType = REANIM_TEXT_FADE_ON;

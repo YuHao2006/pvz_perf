@@ -1,3 +1,4 @@
+#include "Lawn/Widget/ActorDemo.h"
 #include "EffectSystem.h"
 #include "Sexy.TodLib/generated/EntityStrings.h"
 #include "Board.h"
@@ -180,67 +181,77 @@ void CutScene::PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY
 	}
 
 	// 1073 0043C389: previews use logical row 0; theGridY only places the sprite.
-	Zombie* aZombie = mBoard->AddZombieInRow(theZombieType, 0, Zombie::ZOMBIE_WAVE_CUTSCENE);
-	if (!aZombie) return;
-	{ aZombie->mX = (theGridX * 56 + 830); aZombie->mRootBindingGeneration = 0; }
-	aZombie->mY = (theGridY * 90 + 70);
-	if (theGridX % 2 == 1)
+	// Reuse the costume, variant and attachment setup once. Only the demo
+	// and its animation survive this call, never a battle actor or row entry.
+	StandaloneZombie preview;
+	const auto now = Effects::animations->mVisualTimeNs;
+	try
 	{
-		aZombie->mY += (30.0f);
-	}
+		preview.ZombieInitialize(now, now, now, 0, theZombieType, !Rand(5), nullptr, Zombie::ZOMBIE_WAVE_CUTSCENE);
+		auto& view = preview.Visuals();
+		view.mX = theGridX * 56 + 830;
+		view.mY = theGridY * 90 + 70;
+		if (theGridX % 2 == 1)
+		{
+			view.mY += 30.0f;
+		}
 
-	if (aPutOnDuckyTube)
-	{
-		aZombie->BodyReanim()->ApplyLook(ReanimLook::Tube);
-	}
-	if (mBoard->StageHasRoof())
-	{
-		aZombie->mY -= (theGridY * 2 - theGridX * 7 + 30);  //7 * (5 - theGridX) - 2 * (5 - theGridY) + 5;
-		{ aZombie->mX -= (5.0f); aZombie->mRootBindingGeneration = 0; }
-	}
-	if (theZombieType == ZombieType::ZOMBIE_ZAMBONI)
-	{
-		aZombie->mY -= (10.0f);
-		{ aZombie->mX -= (30.0f); aZombie->mRootBindingGeneration = 0; }
-	}
-	else if (Lawn::IsLittleTroubleLevel())
-	{
-		aZombie->mY += (Rand(50) - 25);  //RandRangeInt(-25, 24);
-		{ aZombie->mX += (Rand(50) - 25); aZombie->mRootBindingGeneration = 0; }  //RandRangeInt(-25, 24);
-	}
-	else if (Is2x2Zombie(theZombieType))
-	{
-		{ aZombie->mX += (Rand(15) - 20); aZombie->mRootBindingGeneration = 0; }  //RandRangeInt(-20, -6);
-	}
-	else if (theGridY == 4 && (Lawn::CanShowAlmanac() || Lawn::CanShowStore()))
-	{
-		{ aZombie->mX += (Rand(15)); aZombie->mRootBindingGeneration = 0; }  //RandRangeInt(0, 14);
-	}
-	else
-	{
-		aZombie->mY += (Rand(15));  //RandRangeInt(0, 14);
-		{ aZombie->mX += (Rand(15)); aZombie->mRootBindingGeneration = 0; }  //RandRangeInt(0, 14);
-	}
-	const int aStreetOrder = theGridY * 2 + theGridX % 2;
-	if (static_cast<unsigned>(aStreetOrder) <= static_cast<unsigned>(ZombieSceneDrawSlot::StreetLast))
-		aZombie->mSceneDrawSlot = static_cast<ZombieSceneDrawSlot>(aStreetOrder);
+		if (aPutOnDuckyTube)
+		{
+			preview.BodyReanim()->ApplyLook(ReanimLook::Tube);
+		}
+		if (mBoard->StageHasRoof())
+		{
+			view.mY -= theGridY * 2 - theGridX * 7 + 30;
+			view.mX -= 5.0f;
+		}
+		if (theZombieType == ZombieType::ZOMBIE_ZAMBONI)
+		{
+			view.mY -= 10.0f;
+			view.mX -= 30.0f;
+		}
+		else if (Lawn::IsLittleTroubleLevel())
+		{
+			view.mY += Rand(50) - 25;
+			view.mX += Rand(50) - 25;
+		}
+		else if (Is2x2Zombie(theZombieType))
+		{
+			view.mX += Rand(15) - 20;
+		}
+		else if (theGridY == 4 && (Lawn::CanShowAlmanac() || Lawn::CanShowStore()))
+		{
+			view.mX += Rand(15);
+		}
+		else
+		{
+			view.mY += Rand(15);
+			view.mX += Rand(15);
+		}
+		const int aStreetOrder = theGridY * 2 + theGridX % 2;
+		if (static_cast<unsigned>(aStreetOrder) <= static_cast<unsigned>(ZombieSceneDrawSlot::StreetLast))
+			view.mSceneDrawSlot = static_cast<ZombieSceneDrawSlot>(aStreetOrder);
 
-	if (theZombieType == ZombieType::ZOMBIE_BUNGEE)
-	{
-		aZombie->mBungee.mBungeeDrawPhase = BungeeDrawPhase::StreetPreview;
-		aZombie->mSceneDrawSlot = ZombieSceneDrawSlot::None;
-		aZombie->mRow = 0;
-		{ aZombie->mX = (theGridX * 50.0f + 950.0f); aZombie->mRootBindingGeneration = 0; }
-		aZombie->mY = (50.0f);
+		if (theZombieType == ZombieType::ZOMBIE_BUNGEE)
+		{
+			view.mSceneDrawSlot = ZombieSceneDrawSlot::None;
+			view.mX = theGridX * 50.0f + 950.0f;
+			view.mY = 50.0f;
+		}
+		else if (theZombieType == ZombieType::ZOMBIE_BOBSLED)
+		{
+			view.mSceneDrawSlot = ZombieSceneDrawSlot::StreetBobsled;
+			view.mX = 1105.0f;
+			view.mY = 480.0f;
+		}
+		(void)Lawn::zombieDemos.Alloc(preview);
 	}
-	else if (theZombieType == ZombieType::ZOMBIE_BOBSLED)
+	catch (...)
 	{
-		aZombie->mSceneDrawSlot = ZombieSceneDrawSlot::StreetBobsled;
-		aZombie->mRow = 0;
-		{ aZombie->mX = (1105.0f); aZombie->mRootBindingGeneration = 0; }
-		aZombie->mY = (480.0f);
+		if (preview.BodyReanim())
+			preview.ReleaseBody();
+		throw;
 	}
-	mBoard->RefreshZombieSpecialDraw(*aZombie);
 }
 
 //0x4393D0
@@ -1042,10 +1053,8 @@ void CutScene::CancelIntro()
 		if (mBoard->mLevel == 5)
 		{
 			Plant* aPlant = nullptr;
-			for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+			for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
 			{
-				if (!BoardState::plants.IsAllocated(poolSlot))
-					continue;
 				aPlant = &BoardState::plants[poolSlot];
 				if (mBoard->IsPlantDeadAt(poolSlot)) continue;
 				aPlant->Die(static_cast<std::int64_t>(mBoard->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
@@ -1694,13 +1703,14 @@ void CutScene::UpdateZombiesWon(std::int64_t previousNs)
 	{
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZOMBIES_WON, true);
 		auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade);
-		Reanimation* aReanimation = Effects::NewReanimationPtr(
+		const auto aReanimationID = Effects::NewReanimation(
 			ZombiesWonLayout::CanvasX(aView.mX, aView.mWidth, mBoard->mX),
 			0, aPlacement, ReanimationType::REANIM_ZOMBIES_WON, Effects::animations->mVisualTimeNs);
+		Reanimation* aReanimation = Effects::ReanimationGet(aReanimationID);
 		aReanimation->ApplyRate(12.0f);
 		aReanimation->ChangeLoopType(ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD);
 		aReanimation->SetTrackColor(ReanimTracks::ZombiesWon::fullscreen, Color::Black);
-		mZombiesWonReanimID = Effects::ReanimationGetID(aReanimation);
+		mZombiesWonReanimID = aReanimationID;
 		aReanimation->mReanimationHolder->InsertIndependent(mZombiesWonReanimID);
 		aReanimation->SetFramesForLayer(ReanimActions::ZombiesWon::ZombiesWon);
 		Lawn::PlayFoley(FoleyType::FOLEY_SCREAM);
@@ -1959,14 +1969,12 @@ void CutScene::ClearUpsellBoard()
     Effects::particles->ClearParticleClusters();
 	auto& animations = *Effects::animations;
 	Reanimation* aReanim = nullptr;
-	for (unsigned poolSlot = 0; poolSlot < animations.AllocationEnd(); ++poolSlot)
+	for (const unsigned poolSlot : AllocatedSlots(animations))
 	{
-		if (!animations.IsAllocated(poolSlot))
-			continue;
 		aReanim = &animations[poolSlot];
 		// 1073 preserves the animation type, not just the app's two Dave IDs.
 		if (aReanim->mReanimationType != ReanimationType::REANIM_CRAZY_DAVE)
-			animations.Release(animations.IDOf(aReanim));
+			animations.Release(animations.PackedID(poolSlot));
 	}
 	mBoard->mPoolSparklyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 
@@ -1981,8 +1989,8 @@ void CutScene::AddUpsellZombie(ZombieType theZombieType, int thePixelX, int theG
 {
 	Zombie* aZombie = mBoard->AddZombieInRow(theZombieType, theGridY, 0);
 	if (!aZombie) return;
-	{ aZombie->mX = (thePixelX); aZombie->mRootBindingGeneration = 0; }
-	aZombie->mY = (aZombie->GetPosYBasedOnRow(theGridY));
+	{ aZombie->Visuals().mX = (thePixelX); aZombie->mRootBindingGeneration = 0; }
+	aZombie->Visuals().mY = (aZombie->GetPosYBasedOnRow(theGridY));
 	aZombie->SetRow(theGridY);
 
 
@@ -2306,7 +2314,7 @@ void CutScene::DrawUpsell(Graphics* g)
 {
 	if (mCrazyDaveLastTalkIndex == 3315)  // “大地科塔！”
 	{
-		Reanimation aReanim;
+		GeneralReanimation aReanim;
 		aReanim.ReanimationInitializeType(565, 360, ReanimationType::REANIM_FLOWER_POT, 0);
 		aReanim.SetFramesForLayer(ReanimActions::Pot::anim_zengarden);
 		aReanim.mOverlayMatrix.m00 = 1.3f;

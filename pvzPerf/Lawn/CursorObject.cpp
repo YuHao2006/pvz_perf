@@ -40,11 +40,12 @@ Reanimation& CursorObject::EnsureHammerAnimation()
         return *animation;
 
     ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_HAMMER, true);
-    Reanimation* animation = Effects::NewReanimationPtr(-25.0f, 16.0f, BoardDrawPlacement::BeforeBackdrop(),
+    const auto animationID = Effects::NewReanimation(-25.0f, 16.0f, BoardDrawPlacement::BeforeBackdrop(),
         ReanimationType::REANIM_HAMMER, Effects::animations->mVisualTimeNs);
+    Reanimation* animation = Effects::ReanimationGet(animationID);
     animation->PlayReanim(ReanimActions::Hammer::anim_whack_zombie, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0ms, 24.0f);
     animation->Seek(1000);
-    mReanimCursorID = Effects::ReanimationGetID(animation);
+    mReanimCursorID = animationID;
     return *animation;
 }
 
@@ -133,7 +134,7 @@ void CursorObject::Draw(Graphics* g, int x, int y)
             Plant* aPlant = BoardState::plants.Find(mGlovePlantID);
             if (!aPlant)
                 break;
-            PottedPlant* aPottedPlant = &Lawn::playerInfo->mPottedPlant[aPlant->mPottedPlantIndex];
+            PottedPlant* aPottedPlant = &Lawn::playerInfo->mPottedPlant[aPlant->Appearance().mPottedPlantIndex];
             if (UI::board->mBackground == BackgroundType::BACKGROUND_MUSHROOM_GARDEN ||
                 UI::board->mBackground == BackgroundType::BACKGROUND_ZOMBIQUARIUM)
             {
@@ -339,7 +340,7 @@ void CursorPreview::Draw(Graphics* g)
         auto* plant = BoardState::plants.Find(UI::board->mCursorObject->mGlovePlantID);
         if (!plant)
             return;
-        aPottedPlant = &Lawn::playerInfo->mPottedPlant[plant->mPottedPlantIndex];
+        aPottedPlant = &Lawn::playerInfo->mPottedPlant[plant->Appearance().mPottedPlantIndex];
     }
 
     if (aPottedPlant)

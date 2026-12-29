@@ -24,7 +24,7 @@ template<class Actor>
 inline void AdvanceRoot(Actor& actor, const Reanimation& animation,
     float signedScale, std::int64_t offsetNs, const ReanimatorRootMotion* track = nullptr)
 {
-    auto& motion = actor.mBowling;
+    auto& motion = actor.Ability().mBowling;
     if (!track)
         track = animation.RootTrack();
     const auto sample = [&](std::int64_t offset) {

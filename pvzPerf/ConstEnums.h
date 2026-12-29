@@ -1152,8 +1152,6 @@ enum ReanimationType : unsigned int {
     REANIM_TEXT_FADE_ON,
     REANIM_HAMMER,
     REANIM_SLOT_MACHINE_HANDLE,
-    REANIM_CREDITS_FOOTBALL,
-    REANIM_CREDITS_JACKBOX,
     REANIM_SELECTOR_SCREEN,
     REANIM_PORTAL_CIRCLE,
     REANIM_PORTAL_SQUARE,
@@ -1180,17 +1178,14 @@ enum ReanimationType : unsigned int {
     REANIM_CREDITS_STAGE,
     REANIM_CREDITS_BIGBRAIN,
     REANIM_CREDITS_FLOWER_PETALS,
-    REANIM_CREDITS_INFANTRY,
     REANIM_CREDITS_THROAT,
     REANIM_CREDITS_CRAZYDAVE,
     REANIM_CREDITS_BOSSDANCE,
     REANIM_ZOMBIE_CREDITS_SCREEN_DOOR,
     REANIM_ZOMBIE_CREDITS_CONEHEAD,
-    REANIM_CREDITS_ZOMBIEARMY1,
-    REANIM_CREDITS_ZOMBIEARMY2,
     REANIM_CREDITS_TOMBSTONES,
     REANIM_CREDITS_SOLARPOWER,
-    REANIM_CREDITS_ANYHOUR,
+    REANIM_PLANT_SHADOWS,
     REANIM_CREDITS_WEARETHEUNDEAD,
     REANIM_CREDITS_DISCOLIGHTS,
     /* @Patoke: replanted/console shenanigans
@@ -1604,17 +1599,29 @@ enum ZombieType
 //
 //typedef unsigned int ZombieID;
 
-enum class AttachReanimID : unsigned short { None = 0xffff };
-enum class AttachParticleID : unsigned short { None = 0xffff };
-
-struct AttachmentHeads
+// The owner determines the kind. Only mixed arrays need tagged handles.
+struct SingleAttachment
 {
-    AttachReanimID reanim = AttachReanimID::None;
-    AttachParticleID particle = AttachParticleID::None;
-
+    std::uint32_t slot = UINT32_MAX;
     explicit operator bool() const noexcept;
+    void SetPendingKey(unsigned key);
+    unsigned PendingKey() const noexcept;
 };
-static_assert(sizeof(AttachmentHeads) == 4);
+static_assert(sizeof(SingleAttachment) == 4);
+
+class Pickup;
+struct AttachEffect;
+inline constexpr unsigned NO_ATTACHMENT = (1u << 30) - 1;
+
+struct AttachmentRef
+{
+    unsigned slot = ~0u;
+    explicit operator bool() const noexcept;
+    AttachEffect* Get();
+    const AttachEffect* Get() const;
+};
+static_assert(sizeof(AttachmentRef) == 4);
+
 enum PickupID            : unsigned int { PICKUPID_NULL = 0xffffffffu };
 enum ParticleID        : unsigned int { PARTICLEID_NULL = ~0u };
 enum ParticleEmitterID : unsigned int { PARTICLEEMITTERID_NULL };

@@ -1,10 +1,10 @@
+#include "Sexy.TodLib/PagedPool.inl"
 #include "Board.h"
 #include "Challenge.h"
 #include "GridItem.h"
 #include "Plant.h"
 #include "Zombie.h"
 #include "ZombieFlags.h"
-#include "Cutscene.h"
 #include "Projectile.h"
 #include "LawnApp.h"
 #include "Resources.h"
@@ -21,6 +21,7 @@
 #include "Sexy.TodLib/generated/ParticleEmitters.h"
 #include "graphics/RenderInterface.h"
 #include "graphics/TextureSource.h"
+#include <bit>
 
 namespace
 {
@@ -67,22 +68,65 @@ static ProjectileDefinition gProjectileDefinition[] = {  //0x69F1C0
 	{ ProjectileType::PROJECTILE_ZOMBIE_PEA,    20  }
 };
 
-Projectile::Projectile()
-{
-}
+Projectile::Projectile() = default;
 
 Projectile::Projectile(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type, std::int64_t birthNs)
 {
     ProjectileInitialize(x, y, placement, row, type, birthNs);
 }
 
+BoardState::ProjectilePool::SlotIndex BoardState::ProjectilePool::Alloc(
+    int x, int y, BoardDrawPlacement placement, int row, ProjectileType type, std::int64_t birthNs)
+{
+    const auto slot = Base::Alloc();
+    try
+    {
+        (*this)[slot].ProjectileInitialize(x, y, placement, row, type, birthNs, slot);
+    }
+    catch (...)
+    {
+        Free(slot);
+        throw;
+    }
+    return slot;
+}
+
+static void ReleaseShotEffect(Projectile& shot)
+{
+    if (!shot.mAttachments) return;
+    if (shot.mProjectileType == PROJECTILE_FIREBALL)
+        ReleaseAttachedAnimation(shot.mAttachments);
+    else
+        ReleaseAttachedParticle(shot.mAttachments);
+}
+
+static void UpdateShotEffect(Projectile& shot, std::int64_t nowNs)
+{
+    const auto delta = Sexy::gUpdateIntervalNs;
+    const float y = shot.mPosY + shot.mPosZ;
+    if (shot.mProjectileType == PROJECTILE_FIREBALL)
+    {
+        auto& flame = Effects::animations->mAnimations[shot.mAttachments.slot];
+        if (flame.mAnimation.UpdateAt(nowNs, delta))
+        {
+            ReleaseAttachedAnimation(shot.mAttachments);
+            return;
+        }
+        const auto position = flame.mOffset * SexyVector2(shot.mPosX, y);
+        flame.mAnimation.mOverlayMatrix.m02 = position.x;
+        flame.mAnimation.mOverlayMatrix.m12 = position.y;
+    }
+    else if (auto* trail = UpdateAttachedParticle(shot.mAttachments, nowNs, delta))
+        trail->SystemMove(shot.mPosX + trail->mOffset.x, y + trail->mOffset.y);
+}
+
 Projectile::~Projectile()
 {
-	AttachmentDie(mAttachments);
+    ReleaseShotEffect(*this);
 }
 
 //0x46C730
-void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs)
+void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs, unsigned slot)
 {
 	mCreationTimeNs = birthNs < 0 ? ProjectileNow() : birthNs;
 	int aGridX = UI::board->PixelToGridXKeepOnBoard(theX, theY);
@@ -172,7 +216,8 @@ void Projectile::ProjectileInitialize(int theX, int theY, BoardDrawPlacement the
 		if (aRow.mTrail != ParticleEffect::PARTICLE_NONE)
 		{
 			const auto aParticle = Effects::AddTodParticle(mPosX + aRow.mTrailOffX, mPosY + aRow.mTrailOffY, BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 1), aRow.mTrail, mCreationTimeNs, 0, ParticleOwner::Object);
-			LinkParticle(mAttachments, aParticle, aRow.mTrailOffX, aRow.mTrailOffY);
+			LinkParticle(mAttachments, aParticle, aRow.mTrailOffX, aRow.mTrailOffY,
+                AttachmentHandle::ShotOwner | slot);
 		}
 	}
 
@@ -192,7 +237,7 @@ Plant* Projectile::FindCollisionTargetPlant()
 	return UI::board->FindProjectilePlant(mRow, GetProjectileRect(), mProjectileType == PROJECTILE_ZOMBIE_PEA);
 }
 
-void Projectile::CheckTorchwoods(const PlantCollisionPass& pass)
+void Projectile::CheckTorchwoods(const PlantCollisionPass& pass, unsigned slot)
 {
     unsigned first = mFirstTorchSlot;
     mFirstTorchSlot = 0;
@@ -201,81 +246,77 @@ void Projectile::CheckTorchwoods(const PlantCollisionPass& pass)
     const auto box = GetProjectileRect();
     while (auto* plant = pass.NextTorchwood(mRow, box, first, mHitTorchwoodGridX))
     {
-        TouchTorchwood(plant->mPlantCol, plant->GetPlantAttackRect());
+        TouchTorchwood(plant->mPlantCol, plant->GetPlantAttackRect(), slot);
         if (mProjectileType == PROJECTILE_FIREBALL)
             return;
         first = UI::board->PlantSlotOf(plant) + 1;
     }
 }
 
-void Projectile::CheckPortal(const GridItem& entrance, const GridItem& exit)
+void BoardState::ProjectilePortals::Invalidate() noexcept
 {
-    if (mRow != entrance.mGridY || mLastPortalX == entrance.mGridX)
-        return;
-    const auto rect = GetProjectileRect();
-    const int center = rect.mX + rect.mWidth / 2;
-    if (std::abs(center - (entrance.mGridX * 80 + 55)) > 40)
-        return;
-    const int dy = (exit.mGridY - mRow) * 100;
-    mX += exit.mGridX * 80 - center + 60;
-    mPosX = mX;
-    mRow = exit.mGridY;
-    mY += dy;
-    mPosY = mY;
-    mShadowY += dy;
-    mLastPortalX = exit.mGridX;
-    SetFlightDrawRow(mRow);
+    routes.clear();
 }
 
-void Projectile::CheckPortals()
+// Routes are directional. A closing gate can still be an exit, and the first
+// other slot of the same shape wins in each direction during relocation.
+void BoardState::ProjectilePortals::Prepare(Challenge& challenge)
 {
-    // A portal accepts centers within 40 px of 80*col + 55, including both
-    // cells at the exact midpoint. Ties follow the original grid-item slot order.
-    const unsigned occupied = UI::board->OccupiedGridItemColumns(mRow);
-    if (!occupied)
+    if (!routes.empty())
         return;
-    const Rect box = GetProjectileRect();
-    const int offset = box.mX + box.mWidth / 2 - 15;
-    if (static_cast<unsigned>(offset) > GRID_ITEM_COLUMNS * 80)
-        return;
-    const int col = offset / 80;
-    unsigned cells = 1u << col;
-    if (col && offset % 80 == 0)
-        cells |= 1u << (col - 1);
-    cells &= occupied;
-    int previous = -1;
-    while (cells)
+
+    const auto& gates = BoardState::gridItems.mPortalSlots;
+    routes.resize(gates.size());
+    first.fill(-1);
+    // Prepend in reverse slot order. The common endpoint of two adjacent
+    // intervals belongs to the lower slot, including the off-lawn column.
+    for (int i = static_cast<int>(gates.size()) - 1; i >= 0; --i)
     {
-        GridItem* entrance = nullptr;
-        int next = GRID_ITEM_POOL_CAPACITY;
-        for (auto bits = cells; bits; bits &= bits - 1)
-        {
-            const int x = std::countr_zero(bits);
-            if (x == mLastPortalX)
-                continue;
-            if (auto* item = UI::board->OpenPortalAt(x, mRow, previous))
-            {
-                const int slot = BoardState::gridItems.IndexOf(item);
-                if (slot < next)
-                {
-                    entrance = item;
-                    next = slot;
-                }
-            }
-        }
-        if (!entrance)
-            return;
-        if (auto* exit = UI::board->mChallenge->GetOtherPortal(entrance))
-        {
-            // Arrival is at 80*exitCol + 60, inside only the just-used column.
-            CheckPortal(*entrance, *exit);
-            return;
-        }
-        previous = next;
+        auto& gate = BoardState::gridItems[gates[i]];
+        if (!gate.IsOpenPortal() || static_cast<unsigned>(gate.mGridY) >= first.size() ||
+            static_cast<unsigned>(gate.mGridX) >= GRID_ITEM_COLUMNS)
+            continue;
+        const auto* exit = challenge.GetOtherPortal(&gate);
+        if (!exit)
+            continue;
+
+        auto& head = first[gate.mGridY];
+        routes[i] = {gate.mGridX * 80 + 15, exit->mGridX, exit->mGridY,
+            static_cast<std::int16_t>(gate.mGridX), head};
+        head = static_cast<std::int16_t>(i);
     }
 }
 
-void Projectile::TouchTorchwood(int col, const Rect& attack)
+void BoardState::ProjectilePortals::Cross(::Projectile& shot) const
+{
+    if (shot.mMotionType != MOTION_STRAIGHT || static_cast<unsigned>(shot.mRow) >= first.size())
+        return;
+    auto index = first[shot.mRow];
+    if (index < 0)
+        return;
+
+    const Rect box = shot.GetProjectileRect();
+    const int center = box.mX + box.mWidth / 2;
+    for (; index >= 0; index = routes[index].next)
+    {
+        const auto& route = routes[index];
+        if (route.column == shot.mLastPortalX || center < route.left || center > route.left + 80)
+            continue;
+
+        const int dy = (route.exitRow - shot.mRow) * 100;
+        shot.mX += route.exitColumn * 80 - center + 60;
+        shot.mPosX = shot.mX;
+        shot.mRow = route.exitRow;
+        shot.mY += dy;
+        shot.mPosY = shot.mY;
+        shot.mShadowY += dy;
+        shot.mLastPortalX = route.exitColumn;
+        shot.SetFlightDrawRow(shot.mRow);
+        return;
+    }
+}
+
+void Projectile::TouchTorchwood(int col, const Rect& attack, unsigned slot)
 {
 	if ((mProjectileType != PROJECTILE_PEA && mProjectileType != PROJECTILE_SNOWPEA) ||
 		mHitTorchwoodGridX == col)
@@ -284,7 +325,7 @@ void Projectile::TouchTorchwood(int col, const Rect& attack)
 	if (shot.mX + shot.mWidth < attack.mX + 10 || shot.mX > attack.mX + attack.mWidth - 10)
 		return;
 	if (mProjectileType == PROJECTILE_PEA)
-		ConvertToFireball(col);
+		ConvertToFireball(col, slot);
 	else
 		ConvertToPea(col);
 }
@@ -315,19 +356,19 @@ Zombie* Projectile::FindCollisionTarget()
 	const bool ignoreDigger = mProjectileType == PROJECTILE_STAR && ProjectileAge(*this) < 25 && mVelX >= 0.0f;
 	const auto consider = [&](Zombie& zombie)
 	{
-		if (aBestZombie && (zombie.mX > aMinX ||
-			(zombie.mX == aMinX && UI::board->ZombieSlotOf(&zombie) > UI::board->ZombieSlotOf(aBestZombie))))
+		if (aBestZombie && (zombie.Visuals().mX > aMinX ||
+			(zombie.Visuals().mX == aMinX && UI::board->ZombieSlotOf(&zombie) > UI::board->ZombieSlotOf(aBestZombie))))
 			return;
-		if (ignoreDigger && zombie.mZombieType == ZOMBIE_DIGGER)
+		if (ignoreDigger && zombie.Visuals().mZombieType == ZOMBIE_DIGGER)
 			return;
-		if (zombie.mZombiePhase == PHASE_SNORKEL_WALKING_IN_POOL && mPosZ <= 45.0f)
+		if (zombie.Visuals().mZombiePhase == PHASE_SNORKEL_WALKING_IN_POOL && mPosZ <= 45.0f)
 			return;
 		const Rect hit = zombie.GetHorizontalZombieRect();
 		if (hit.mX <= right && hit.mX + hit.mWidth >= aProjectileRect.mX &&
 			zombie.EffectedByDamage(mDamageRangeFlags, hit.mX))
 		{
 			aBestZombie = &zombie;
-			aMinX = static_cast<int>(zombie.mX);
+			aMinX = static_cast<int>(zombie.Visuals().mX);
 		}
 	};
 
@@ -417,7 +458,7 @@ bool Projectile::CheckForCollision()
 		{
 			const ProjectileDefinition& aProjectileDef = GetProjectileDef();
 			aPlant->TakeDamage(aProjectileDef.mDamage);
-			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250'000'000);
+			aPlant->Appearance().mEatenFlashEndTimeNs = std::max(aPlant->Appearance().mEatenFlashEndTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250'000'000);
 
 			Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
 			Effects::AddTodParticle(mPosX - 3.0f, mPosY + 17.0f, mDrawPlacement.Position().Shifted(1), ParticleEffect::PARTICLE_PEA_SPLAT, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
@@ -429,7 +470,7 @@ bool Projectile::CheckForCollision()
 	Zombie* aZombie = FindCollisionTarget();
 	if (aZombie)
 	{
-		if (aZombie->mOnHighGround && CantHitHighGround())
+		if (aZombie->Visuals().mOnHighGround && CantHitHighGround())
 		{
 			return false;
 		}
@@ -697,7 +738,7 @@ bool Projectile::UpdateLobMotion()
 		else
 		{
 			aPlant->TakeDamage(GetProjectileDef().mDamage);
-			aPlant->mEatenFlashEndTimeNs = std::max(aPlant->mEatenFlashEndTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250'000'000);
+			aPlant->Appearance().mEatenFlashEndTimeNs = std::max(aPlant->Appearance().mEatenFlashEndTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250'000'000);
 			Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
 			return FinishFlight();
 		}
@@ -804,7 +845,7 @@ bool Projectile::UpdateNormalMotion()
             this->mVelZ += Sexy::UpdateDelta(0.002f);
             this->mVelZ = std::min(this->mVelZ, 0.0f);
             this->mPosY += Sexy::UpdateDelta(this->mVelZ);
-            this->mRotation = 0.3f - 0.7f * this->mVelZ * PI * 0.25f;
+            mRotation = 0.3f - 0.7f * this->mVelZ * PI * 0.25f;
         }
         this->mPosX += Sexy::UpdateDelta(0.4f);
         break;
@@ -821,25 +862,26 @@ bool Projectile::UpdateNormalMotion()
 }
 
 //0x46DC70
-bool Projectile::UpdateMotion()
+bool Projectile::UpdateMotion(bool onRoof)
 {
-	const int oldRow = mRow;
-	const float oldRoofY = UI::board->GetPosYBasedOnRow(mPosX, oldRow);
+    const int oldRow = mRow;
+    // A flat row has constant Y. Roof movement uses the pre-impact row for both samples.
+    const bool followsRoof = onRoof && mProjectileType != PROJECTILE_COBBIG;
+    const float oldRoofY = followsRoof ? UI::board->GetPosYBasedOnRow(mPosX, oldRow) : 0.0f;
     const bool finished = mMotionType == MOTION_LOBBED ? UpdateLobMotion() : UpdateNormalMotion();
 
-	const float roofDelta = mProjectileType == ProjectileType::PROJECTILE_COBBIG ? 0.0f :
-		UI::board->GetPosYBasedOnRow(mPosX, oldRow) - oldRoofY;
-	if (mMotionType == ProjectileMotion::MOTION_FLOAT_OVER)
-		mPosY += roofDelta;
-	if (mMotionType == ProjectileMotion::MOTION_LOBBED)
-	{
-		mPosY += roofDelta;
-		mPosZ -= roofDelta;
-	}
-	mShadowY += roofDelta;
+    if (followsRoof)
+    {
+        const float roofDelta = UI::board->GetPosYBasedOnRow(mPosX, oldRow) - oldRoofY;
+        if (mMotionType == MOTION_FLOAT_OVER || mMotionType == MOTION_LOBBED)
+            mPosY += roofDelta;
+        if (mMotionType == MOTION_LOBBED)
+            mPosZ -= roofDelta;
+        mShadowY += roofDelta;
+    }
 
-	mX = (int)mPosX;
-	mY = (int)(mPosY + mPosZ);
+    mX = (int)mPosX;
+    mY = (int)(mPosY + mPosZ);
     return finished;
 }
 
@@ -984,8 +1026,9 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	{
 		if (IsSplashDamage(theZombie))
 		{
-			Reanimation* aFireReanim = Effects::NewReanimationPtr(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, Effects::animations->mVisualTimeNs);
-			aFireReanim->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(aFireReanim));
+			const auto aFireReanimID = Effects::NewReanimation(mPosX + 38.0f, mPosY - 20.0f, mDrawPlacement.Position().Shifted(1), ReanimationType::REANIM_JALAPENO_FIRE, Effects::animations->mVisualTimeNs);
+			Reanimation* aFireReanim = Effects::ReanimationGet(aFireReanimID);
+			aFireReanim->mReanimationHolder->InsertIndependent(aFireReanimID);
 			aFireReanim->Seek(250);
 			aFireReanim->ApplyRate(24.0f);
 			aFireReanim->mOverlayMatrix.m00 = 0.7f;
@@ -1002,9 +1045,9 @@ bool Projectile::DoImpact(Zombie* theZombie)
 	{
 		if (theZombie)
 		{
-			float aPosX = aSplatPosX + 52.0f - (theZombie->mX);
-			float aPosY = aSplatPosY - (theZombie->mY);
-			if (theZombie->mZombiePhase == ZombiePhase::PHASE_SNORKEL_WALKING_IN_POOL || theZombie->mZombiePhase == ZombiePhase::PHASE_DOLPHIN_WALKING_IN_POOL)
+			float aPosX = aSplatPosX + 52.0f - (theZombie->Visuals().mX);
+			float aPosY = aSplatPosY - (theZombie->Visuals().mY);
+			if (theZombie->Visuals().mZombiePhase == ZombiePhase::PHASE_SNORKEL_WALKING_IN_POOL || theZombie->Visuals().mZombiePhase == ZombiePhase::PHASE_DOLPHIN_WALKING_IN_POOL)
 			{
 				aPosY += 60.0f;
 			}
@@ -1012,7 +1055,7 @@ bool Projectile::DoImpact(Zombie* theZombie)
 			{
 				aPosX -= 80.0f;
 			}
-			else if (mPosX > (theZombie->mX) + 40 && mMotionType != ProjectileMotion::MOTION_LOBBED)
+			else if (mPosX > (theZombie->Visuals().mX) + 40 && mMotionType != ProjectileMotion::MOTION_LOBBED)
 			{
 				aPosX -= 60.0f;
 			}
@@ -1079,19 +1122,10 @@ void Projectile::SetFlightDrawRow(int theRow)
         SetDrawPlacement(BoardDrawPlacement::LawnRow(theRow, BoardDrawPlacement::kProjectile));
 }
 
-//0x46E460
-bool Projectile::Update()
+// Field access by stage is documented in docs/research/projectile-update.md.
+void BoardState::Projectile::Update(const PlantCollisionPass& plantPass, const ActorAction& updates)
 {
-    if (mProjectileType == PROJECTILE_PEA || mProjectileType == PROJECTILE_SNOWPEA)
-    {
-        if (auto* pass = PlantCollisionPass::ForBoard(*UI::board); pass && pass->FirstTorchSlot() != 0)
-            CheckTorchwoods(*pass);
-        else
-            mFirstTorchSlot = 0;
-    }
-
-	if (Lawn::gameScene != GameScenes::SCENE_PLAYING && !UI::board->mCutScene->ShouldRunUpsellBoard())
-		return false;
+    auto& pool = BoardState::projectiles;
 
 	// 直飞弹种（出生即入弹道渲染层，无 20cs 延迟）：按 ProjectileType 槽位直查。
 	// 行序 = 枚举序 0..13；原 10 连比较 OR 链退役。
@@ -1113,24 +1147,46 @@ bool Projectile::Update()
 	};
 	static_assert(sizeof(kImmediateRender) / sizeof(kImmediateRender[0]) == (int)ProjectileType::NUM_PROJECTILES,
 		"直飞槽位须与 ProjectileType 枚举同步");
-	int aTime = kImmediateRender[mProjectileType] ? 0 : 20;
-	if (ProjectileAge(*this) > aTime)
-	{
-		SetFlightDrawRow(mRow);
-	}
+    const auto now = ProjectileNow();
+    const float ticks = static_cast<float>(Sexy::gUpdateTicks);
+    // Each shot observes earlier impacts. Resolve torch contact before choosing its layer.
+    const bool onRoof = UI::board->StageHasRoof();
+    const auto advance = [&]<bool CheckPortals>() {
+        for (const unsigned slot : AllocatedSlots(pool))
+        {
+            auto& shot = pool[slot];
+            if (shot.mProjectileType == PROJECTILE_PEA || shot.mProjectileType == PROJECTILE_SNOWPEA)
+                shot.CheckTorchwoods(plantPass, slot);
 
-	mRotation += Sexy::UpdateDelta(mRotationSpeed);
+            const auto delay = kImmediateRender[shot.mProjectileType] ? 0LL : 200'000'000LL;
+            if (ReanimClock::Subtract(now, shot.mCreationTimeNs) > delay)
+                shot.SetFlightDrawRow(shot.mRow);
 
-    if (UpdateMotion()) return true;
-	AttachmentUpdateAndMoveAt(mAttachments, mPosX, mPosY + mPosZ,
-		static_cast<std::int64_t>(UI::board->mLevelTimeNs), Sexy::gUpdateIntervalNs);
+            shot.mRotation += shot.mRotationSpeed * ticks;
+            if (shot.UpdateMotion(onRoof))
+            {
+                pool.Free(slot);
+                updates.FinishActor();
+                continue;
+            }
 
-    if (Lawn::gameMode == GAMEMODE_MINIGAME_PORTAL_COMBAT && mMotionType == MOTION_STRAIGHT &&
-        !UI::board->mPaused && Lawn::gameScene == SCENE_PLAYING)
-    {
-        CheckPortals();
-    }
-    return false;
+            // Attachments follow the incoming trajectory, before a gate moves the shot.
+            if (shot.mAttachments)
+                UpdateShotEffect(shot, now);
+
+            // An earlier impact may have invalidated the cached routes.
+            if constexpr (CheckPortals)
+            {
+                auto& portals = gridItems.mProjectilePortals;
+                portals.Prepare(*UI::board->mChallenge);
+                portals.Cross(shot);
+            }
+        }
+    };
+    if (gridItems.mPortalSlots.size() >= 2 && !UI::board->mPaused && Lawn::gameScene == SCENE_PLAYING)
+        advance.operator()<true>();
+    else
+        advance.operator()<false>();
 }
 
 //0x46E540
@@ -1185,8 +1241,11 @@ void Projectile::Draw(Graphics* g)
 	{
 		Graphics theParticleGraphics(*g);
 		theParticleGraphics.TranslateF(-mX, -mY);
-		DrawAttachedReanims(mAttachments.reanim, &theParticleGraphics, false);
-		DrawAttachedParticles(mAttachments.particle, &theParticleGraphics, false, UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : Effects::animations->mVisualTimeNs);
+        if (mProjectileType == PROJECTILE_FIREBALL)
+            Effects::animations->mAnimations[mAttachments.slot].mAnimation.Draw(&theParticleGraphics);
+        else
+            Effects::particles->mClusters[mAttachments.slot].Draw(&theParticleGraphics,
+                UI::board ? ProjectileNow() : Effects::animations->mVisualTimeNs);
 	}
 }
 
@@ -1292,11 +1351,11 @@ bool Projectile::FinishFlight()
 		constexpr ParticleFade snow{SnowPeaTrail::unnamed.slot, SnowPeaTrail::fadeout.definition};
 		const auto previous = std::max(mCreationTimeNs,
 			ReanimClock::Subtract(now, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs)));
-		AttachmentDetach(mAttachments, previous, now, mProjectileType == PROJECTILE_PUFF ? puff : snow);
+		DetachParticle(mAttachments, previous, now, mProjectileType == PROJECTILE_PUFF ? puff : snow);
 	}
 	else
 	{
-		AttachmentDie(mAttachments);
+		ReleaseShotEffect(*this);
 	}
     return true;
 }
@@ -1304,18 +1363,21 @@ bool Projectile::FinishFlight()
 //0x46EBC0
 
 //0x46ECB0
-void Projectile::ConvertToFireball(int theGridX)
+void Projectile::ConvertToFireball(int theGridX, unsigned slot)
 {
 	if (mHitTorchwoodGridX == theGridX)
 		return;
 
+    // A direct slot must be retired while its original projectile type is still known.
+    ReleaseShotEffect(*this);
 	mProjectileType = ProjectileType::PROJECTILE_FIREBALL;
 	mHitTorchwoodGridX = theGridX;
 	Lawn::PlayFoley(FoleyType::FOLEY_FIREPEA);
 
 	float aOffsetX = -25.0f;
 	float aOffsetY = -25.0f;
-	Reanimation* aFirePeaReanim = Effects::NewAttachedReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
+	const auto aFirePeaReanimID = Effects::NewReanimation(0.0f, 0.0f, BoardDrawPlacement::BeforeBackdrop(), ReanimationType::REANIM_FIRE_PEA, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
+	Reanimation* aFirePeaReanim = Effects::ReanimationGet(aFirePeaReanimID);
 	if (mMotionType == ProjectileMotion::MOTION_BACKWARDS)
 	{
 		aFirePeaReanim->mOverlayMatrix.m00 = -1.0f;
@@ -1327,7 +1389,8 @@ void Projectile::ConvertToFireball(int theGridX)
 	aFirePeaReanim->mOverlayMatrix.m12 = mPosY + aOffsetY;
 	aFirePeaReanim->ChangeLoopType(ReanimLoopType::REANIM_LOOP);
 	aFirePeaReanim->ApplyRate(RandRangeFloat(50.0f, 80.0f));
-	LinkReanim(mAttachments, aFirePeaReanim, aOffsetX, aOffsetY);
+	LinkReanim(mAttachments, aFirePeaReanimID, aOffsetX, aOffsetY,
+        AttachmentHandle::ShotOwner | slot);
 }
 
 //0x46EE00
@@ -1336,7 +1399,7 @@ void Projectile::ConvertToPea(int theGridX)
 	if (mHitTorchwoodGridX == theGridX)
 		return;
 
-	AttachmentDie(mAttachments);
+	ReleaseShotEffect(*this);
 	mProjectileType = ProjectileType::PROJECTILE_PEA;
 	mHitTorchwoodGridX = theGridX;
 	Lawn::PlayFoley(FoleyType::FOLEY_THROW);

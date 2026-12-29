@@ -137,6 +137,7 @@ source_group("Lawn\\Widget\\Widget Source" FILES ${Lawn__Widget__Widget_Source})
 
 set(TodLib__Common__TodCommon_Include
     "../Sexy.TodLib/DataArray.h"
+    "../Sexy.TodLib/AllocatedSlots.inl"
     "../Sexy.TodLib/ObjectPool.h"
     "../Sexy.TodLib/ObjectPool.inl"
     "../Sexy.TodLib/PagedPool.h"

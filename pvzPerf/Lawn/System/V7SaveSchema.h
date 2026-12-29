@@ -12,7 +12,7 @@
 #include <vector>
 
 // v4 retains the frozen canonical records for offline conversion, followed by
-// these exact v7 state fields before the DataArray ID. Never copy native padding.
+// these exact state fields before the DataArray ID. Never copy native padding.
 namespace V7SaveSchema
 {
 using Kind = LevelSaveFormat::RecordKind;
@@ -39,7 +39,7 @@ constexpr std::size_t Size(Kind kind)
 inline std::uint64_t Read(std::span<const Byte> bytes, std::size_t offset, std::size_t width)
 {
     if (offset > bytes.size() || width > bytes.size() - offset)
-        throw std::runtime_error("v7 save field exceeds record");
+        throw std::runtime_error("DAT64 v6.x save field exceeds record");
     std::uint64_t value = 0;
     for (std::size_t i = 0; i < width; ++i) value |= std::uint64_t(bytes[offset + i]) << (i * 8);
     return value;
@@ -47,7 +47,7 @@ inline std::uint64_t Read(std::span<const Byte> bytes, std::size_t offset, std::
 inline void Write(std::span<Byte> bytes, std::size_t offset, std::uint64_t value, std::size_t width)
 {
     if (offset > bytes.size() || width > bytes.size() - offset)
-        throw std::runtime_error("v7 save field exceeds record");
+        throw std::runtime_error("DAT64 v6.x save field exceeds record");
     for (std::size_t i = 0; i < width; ++i) bytes[offset + i] = Byte(value >> (i * 8));
 }
 inline float Float(std::span<const Byte> bytes, std::size_t offset)
@@ -70,12 +70,12 @@ inline std::int64_t Rounded(double value)
 {
     if (!std::isfinite(value) ||
         value < -9'223'372'036'854'775'808.0 || value >= 9'223'372'036'854'775'808.0)
-        throw std::runtime_error("historical animation value exceeds v7 integer range");
+        throw std::runtime_error("historical animation value exceeds the DAT64 v6.x integer range");
     return std::llround(value);
 }
 inline void Validate(Kind kind, std::span<const Byte> state)
 {
-    if (state.size() != Size(kind)) throw std::runtime_error("v7 state length differs from schema");
+    if (state.size() != Size(kind)) throw std::runtime_error("DAT64 v6.x state length differs from schema");
     const auto Signed = [&](std::size_t at) { return std::bit_cast<std::int64_t>(Read(state, at, 8)); };
     const auto Require = [](bool valid, const char* message) {
         if (!valid) throw std::runtime_error(message);

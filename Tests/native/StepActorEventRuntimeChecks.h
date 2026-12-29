@@ -79,7 +79,7 @@ inline void CheckStepActorEvents()
         zombie->SetImmobilization(44'000'000, 0, 72'000'000);
         advance(60'000'000);
         require(zombie->mPhaseCounter.mEndNs == 1'072'000'000, "Early thaw discarded butter");
-        zombie->mChilledEndTimeNs = 500'000'000;
+        zombie->Visuals().mChilledEndTimeNs = 500'000'000;
         advance(80'000'000);
         advance(90'000'000);
         require(zombie->mPhaseCounter.Remaining(90'000'000) == 970'000'000 &&
@@ -95,15 +95,15 @@ inline void CheckStepActorEvents()
             zombie->HitIceTrap(100'000'000, 100'000'000, 100'000'000);
             pass.FinishPlants();
         }
-        const auto iceEnd = zombie->mIceTrapEndTimeNs;
+        const auto iceEnd = zombie->Visuals().mIceTrapEndTimeNs;
         require(iceEnd > 100'000'000 &&
             zombie->mPhaseCounter.Remaining(iceEnd) == 970'000'000,
             "Plant ice missed the current update");
         zombie->Update(100'000'000, 100'000'000, 100'000'000, 10'000'000);
         zombie->RemoveColdEffects(100'000'000);
         zombie->ApplyButter(100'000'000);
-        require(zombie->mButteredEndTimeNs == 4'100'000'000 &&
-            zombie->mPhaseCounter.Remaining(zombie->mButteredEndTimeNs) == 970'000'000,
+        require(zombie->Visuals().mButteredEndTimeNs == 4'100'000'000 &&
+            zombie->mPhaseCounter.Remaining(zombie->Visuals().mButteredEndTimeNs) == 970'000'000,
             "Projectile butter compensated the current update twice");
         zombie->SetImmobilization(100'000'000, 114'000'000, 117'000'000);
         zombie->mPhaseCounter.Arm(zombie->ImmobilizedUntil(100'000'000), 50);
@@ -117,9 +117,9 @@ inline void CheckStepActorEvents()
             ScopedBoard board;initialize(board);
             auto* plant=board.NewPlant(3,2,seed,SEED_NONE);
             auto* zombie=board.AddZombieInRow(ZOMBIE_NORMAL,2,0);
-            zombie->mX=static_cast<float>(plant->mX);zombie->mRootBindingGeneration=0;
+            zombie->Visuals().mX=static_cast<float>(plant->mX);zombie->mRootBindingGeneration=0;
             zombie->mBodyHealth=zombie->mBodyMaxHealth=10000;
-            plant->mState=STATE_SPIKEWEED_ATTACKING;plant->mStateCountdown.Arm(0, 80);
+            plant->mState=STATE_SPIKEWEED_ATTACKING;plant->StateCountdown().Arm(0, 80);
             Sexy::ApplySimulationStep(800'000'000);
             board.mLevelTimeNs=800'000'000;
             plant->UpdateSpikeweed(800'000'000,800'000'000,800'000'000);
@@ -159,11 +159,11 @@ inline void CheckStepActorEvents()
             ScopedBoard board;initialize(board);
             Plant* target=blocked?board.NewPlant(5,2,SEED_TALLNUT,SEED_NONE):nullptr;
             auto* zombie=board.AddZombieInRow(type,2,0);
-            zombie->mX=target?static_cast<float>(target->mX):500.0f;
-            zombie->mY=zombie->GetPosYBasedOnRow(zombie->mRow);
+            zombie->Visuals().mX=target?static_cast<float>(target->mX):500.0f;
+            zombie->Visuals().mY=zombie->GetPosYBasedOnRow(zombie->mRow);
             zombie->mRootBindingGeneration=0;
             zombie->mZombieAttackRect=Rect(0,0,80,120);
-            zombie->mZombiePhase=type==ZOMBIE_POLEVAULTER?PHASE_POLEVAULTER_IN_VAULT:PHASE_DOLPHIN_IN_JUMP;
+            zombie->Visuals().mZombiePhase=type==ZOMBIE_POLEVAULTER?PHASE_POLEVAULTER_IN_VAULT:PHASE_DOLPHIN_IN_JUMP;
             zombie->PlayZombieReanim(0,type==ZOMBIE_POLEVAULTER?ReanimActions::Zombie_polevaulter::anim_jump:ReanimActions::Zombie_dolphinrider::anim_dolphinjump,
                 REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},24.0f);
             if(blocked)require(zombie->FindPlantTarget(ATTACKTYPE_VAULT)==target,
@@ -171,20 +171,20 @@ inline void CheckStepActorEvents()
             auto* animation=Effects::ReanimationGet(zombie->BodyReanimID());
             const auto now=interval(board,*animation,type==ZOMBIE_POLEVAULTER?.59f:.2f,
                 complete?1.01f:(type==ZOMBIE_POLEVAULTER?.72f:.6f));
-            const auto oldX=zombie->mX;
+            const auto oldX=zombie->Visuals().mX;
             if(type==ZOMBIE_POLEVAULTER)zombie->UpdateZombiePolevaulter(now);
             else zombie->UpdateZombieDolphinRider(now,now,now);
             const auto expectedPhase=blocked||complete
                 ?(type==ZOMBIE_POLEVAULTER?PHASE_POLEVAULTER_POST_VAULT:PHASE_DOLPHIN_WALKING_IN_POOL)
                 :(type==ZOMBIE_POLEVAULTER?PHASE_POLEVAULTER_IN_VAULT:PHASE_DOLPHIN_IN_JUMP);
-            require(zombie->mZombiePhase==expectedPhase,
+            require(zombie->Visuals().mZombiePhase==expectedPhase,
                 "Jump did not process completion after crossing intermediate events");
             const float expected=blocked?static_cast<float>(target->mX)+(type==ZOMBIE_POLEVAULTER?0.0f:25.0f)
                 :oldX-(complete?(type==ZOMBIE_POLEVAULTER?150.0f:94.0f):0.0f);
-            require(std::abs(zombie->mX-expected)<.001f,
+            require(std::abs(zombie->Visuals().mX-expected)<.001f,
                 "Normal jump completion overwrote a Tall-nut block, or a block was skipped");
             if(type==ZOMBIE_DOLPHIN_RIDER) {
-                if(blocked||complete)require(zombie->mAltitude==(blocked?30.0f:0.0f),
+                if(blocked||complete)require(zombie->Visuals().mAltitude==(blocked?30.0f:0.0f),
                     "Dolphin completion lost the block altitude");
                 // StartWalkAnim legitimately randomizes walking speed at
                 // completion. The water-entry stop applies only mid-jump.
@@ -197,7 +197,7 @@ inline void CheckStepActorEvents()
     {
         ScopedBoard board;initialize(board);
         auto* giant=board.AddZombieInRow(ZOMBIE_GARGANTUAR,2,0);
-        giant->mZombiePhase=PHASE_ZOMBIE_DYING;
+        giant->Visuals().mZombiePhase=PHASE_ZOMBIE_DYING;
         giant->PlayZombieReanim(0,ReanimActions::Zombie_gargantuar::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);
         auto* animation=Effects::ReanimationGet(giant->BodyReanimID());
         const auto now=interval(board,*animation,.88f,.995f);

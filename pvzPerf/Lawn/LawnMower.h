@@ -39,7 +39,7 @@ public:
     LawnMower(Board& board, int row);
     void                LawnMowerInitialize(int theRow);
     void                StartMower();
-    [[nodiscard]] bool Update();
+    [[nodiscard]] bool Update(bool battleRunning);
     void                Draw(Graphics* g);
     Rect                GetLawnMowerAttackRect();
     void                UpdatePool();

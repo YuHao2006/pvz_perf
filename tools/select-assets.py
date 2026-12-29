@@ -249,6 +249,11 @@ def sync(library, edition):
                     if edition == 'pvz_perf' and (key == 'definitions/ui/LandscapeUI.atlas.dsl' or
                                                   key.startswith('runtime/images/landscape_ui/')):
                         continue
+                    # Perf owns its credits choreography. Retired modules must not
+                    # reappear from the older shared timelines used by other editions.
+                    if (edition == 'pvz_perf' and layer != 'variants/perf-actions'
+                            and key.startswith('definitions/reanim/units/Credits_')):
+                        continue
                     # Perf declares physical intervals in each DSL. Other editions still use the shared prefix list.
                     if edition == 'pvz_perf' and key == 'definitions/toolchain/reanim_track_families.txt':
                         continue

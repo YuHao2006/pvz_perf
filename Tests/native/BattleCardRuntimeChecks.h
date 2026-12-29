@@ -136,15 +136,8 @@ inline void CheckBattleCards() {
                 const auto animationOwners = [&] {
                     auto& holder = *Effects::animations;
                     std::vector<std::pair<unsigned, bool>> owners;
-                    Reanimation* animation = nullptr;
-                    for (unsigned poolSlot = 0; poolSlot < holder.AllocationEnd(); ++poolSlot)
-                    {
-                        if (!holder.IsAllocated(poolSlot))
-                            continue;
-                        animation = &holder[poolSlot];
-                        owners.emplace_back(poolSlot,
-                            holder.IsIndependent(*animation));
-                    }
+                    for (const unsigned slot : AllocatedSlots(holder))
+                        owners.emplace_back(slot, holder.IsIndependent(holder[slot]));
                     return owners;
                 };
                 const auto sunId = Effects::NewReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN,
@@ -156,15 +149,26 @@ inline void CheckBattleCards() {
                 auto* child = Effects::NewAttachedReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(),
                     REANIM_SUN, animations.mVisualTimeNs);
                 const auto removed = animations.IDOf(child);
-                require(sunAnimation && child && sunAnimation->AttachReanimToTrackIndex(0, child, 0, 0),
+                require(sunAnimation && child && sunAnimation->AttachReanimToTrackIndex(0, Effects::ReanimationGetID(child), 0, 0),
                         "Cannot attach save/reuse probe");
                 Effects::RemoveReanimation(removed);
-                const auto charredId = animations.TryAllocAttached(0, 0,
+                const auto charredId = animations.AllocReanimation(0, 0,
                     BoardDrawPlacement::BeforeBackdrop(), REANIM_ZOMBIE_CHARRED_GARGANTUAR, Effects::animations->mVisualTimeNs);
                 // The board keeps a control ID, while the scene advances the flame.
-                const auto flameId = Effects::NewReanimation(0, 0,
-                    BoardDrawPlacement::BeforeBackdrop(), REANIM_JALAPENO_FIRE,
-                    Effects::animations->mVisualTimeNs);
+                // Put an independent animation and its child beyond page zero.
+                auto restore = [&](unsigned slot, ReanimationType type) {
+                    const auto id = static_cast<ReanimationID>(animations.RestoreAt(slot));
+                    auto* animation = animations.Find(id);
+                    require(animation, "Cannot reserve a paged animation");
+                    animation->mReanimationHolder = &animations;
+                    animation->ReanimationInitializeType(0, 0, type, animations.mVisualTimeNs);
+                    animation->SetBoardDrawPlacement(BoardDrawPlacement::BeforeBackdrop());
+                    return id;
+                };
+                const auto flameId = restore(0x10001, REANIM_JALAPENO_FIRE);
+                const auto spark = restore(0x20003, REANIM_SUN);
+                require(animations.Find(flameId)->AttachReanimToTrackIndex(0, spark, 0, 0),
+                    "Cross-page attachment failed");
                 require(removed != charredId && ReanimationHolder::SlotOf(removed) == ReanimationHolder::SlotOf(charredId),
                         "Save probe did not reuse the retired animation slot");
                 require(animations.InsertIndependent(sunId) && animations.InsertIndependent(charredId) &&
@@ -180,12 +184,14 @@ inline void CheckBattleCards() {
                 require(charred && charred->mStartTimeNs + charred->mFrameAgeNs == Effects::animations->mVisualTimeNs,
                         "Loaded charred gargantuar lost its visual timestamp");
                 auto* flame = Effects::ReanimationTryToGet(b.mFwooshID[0][0]);
-                require(b.mFwooshID[0][0] == flameId && flameId < animations.Capacity &&
+                require(animations.SlotOf(b.mFwooshID[0][0]) == animations.SlotOf(flameId) &&
                         flame && flame->mReanimationType == REANIM_JALAPENO_FIRE && animations.IsIndependent(*flame),
                         "Restoring a board control ID changed the flame's update owner");
                 require(animationOwners() == beforeLoad, "Load changed animation ownership");
-                auto& restoredSun = animations[sunId];
-                require(!FindReanimAttachment(restoredSun.ReadTrack(0).mAttachments.reanim),
+                require(FindReanimAttachment(flame->ReadTrack(0).mAttachments.Get()) ==
+                        &animations[animations.SlotOf(spark)], "Lost a cross-page animation link");
+                auto& restoredSun = animations[animations.SlotOf(sunId)];
+                require(!FindReanimAttachment(restoredSun.ReadTrack(0).mAttachments.Get()),
                         "Load rebound a stale attachment to the replacement");
                 const auto restoredCharred = animations.IDOf(charred);
                 animations.Release(animations.IDOf(&restoredSun));

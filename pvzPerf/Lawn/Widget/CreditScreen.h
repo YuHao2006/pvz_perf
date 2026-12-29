@@ -1,10 +1,12 @@
 #pragma once
 #include "misc/SimulationTime.h"
 #include "ConstEnums.h"
+#include "CreditsPlayback.h"
 #include "widget/Widget.h"
 #include "misc/PerfTimer.h"
 #include "widget/ButtonListener.h"
 #include <vector>
+#include <memory>
 
 using namespace Sexy;
 
@@ -82,7 +84,13 @@ public:
 	bool					mPreloaded;					//+0xF0
 	int						mLastDrawCount;				//+0xF4
 
+private:
+    struct SunsetCast;
+    std::unique_ptr<SunsetCast> mSunset;
+    void UpdateSunset(Reanimation& movie, std::int64_t now, std::uint64_t delta);
+
 public:
+    CreditsPlayback::Cast mCast;
 	CreditScreen();
 	virtual ~CreditScreen();
 	struct CreditSection
@@ -118,10 +126,8 @@ public:
 	Reanimation*			PlayReanim(int aIndex);
 	void					JumpToFrame(CreditsPhase thePhase, float theFrame);
 	void					GetTiming(float frame, CreditsTiming** theBeforeTiming, CreditsTiming** theAfterTiming, float* theFraction);
-	static Reanimation*		FindSubReanim(Reanimation* theReanim, ReanimationType theReanimType);
 	void					DrawFogEffect(Graphics* g, float theTime);
 	void					UpdateBlink(std::uint64_t deltaNs = Sexy::gUpdateIntervalNs);
-	void					TurnOffTongues(Reanimation* theReanim, bool showTongue);
 	void					DrawFinalCredits(Graphics* g);
 	void					DrawOverlay(Graphics* g);
 	void					UpdateMovie(std::uint64_t deltaNs = Sexy::gUpdateIntervalNs);

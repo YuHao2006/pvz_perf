@@ -21,17 +21,37 @@ template<class T> const LegacyByte* ObjectBytes(const T& value)
 }
 template<class T> void ClearNativeObject(T& value)
 {
-    if constexpr (std::is_same_v<T, Plant> || std::is_same_v<T, Zombie>)
+    if constexpr (std::is_same_v<T, Plant>)
+    {
         value.ClearTypeState();
+        const auto slot = value.mActorSlot;
+        std::memset(ObjectBytes(value), 0, sizeof(T));
+        value.mActorSlot = slot;
+        value.Ability() = {};
+        value.Appearance() = {};
+        value.AttachedParticleID() = PARTICLECLUSTERID_NULL;
+        return;
+    }
+    else if constexpr (std::is_same_v<T, Zombie>)
+    {
+        value.ClearTypeState();
+        const auto slot = value.mActorSlot;
+        std::memset(ObjectBytes(value), 0, sizeof(T));
+        value.mActorSlot = slot < ZOMBIE_POOL_CAPACITY ? slot : UINT32_MAX;
+        value.Visuals() = {};
+        return;
+    }
     else if constexpr (std::is_same_v<T, GridItem>)
         value.ResetTypeState(GRIDITEM_NONE);
-    std::memset(ObjectBytes(value), 0, sizeof(T));
     if constexpr (std::is_same_v<T, Reanimation>)
     {
-        // Pool slot zero is live. Restore empty runtime links before reading any records.
-        value.mTrackHead = {};
-        value.mTrackDirectory = UINT32_MAX;
+        // The slot map belongs to the concrete owner, outside the saved fields.
+        const auto limit = value.mTrackLimit;
+        std::memset(ObjectBytes(value), 0, sizeof(T));
+        value.mTrackLimit = limit;
     }
+    else
+        std::memset(ObjectBytes(value), 0, sizeof(T));
 }
 
 // These mappings retain frozen wire coordinates before nanosecond expansion,
@@ -81,7 +101,8 @@ template<class T, class Fn> void VisitSaveMembers(Fn&& visit)
         visit(offsetof(T, mY), 20, 4, 4);
         visit(offsetof(T, mWidth), 24, 4, 4);
         visit(offsetof(T, mHeight), 28, 4, 4);
-        visit(offsetof(T, mVisible), 32, 1, 1);
+        if constexpr (std::is_same_v<T, CursorObject> || std::is_same_v<T, CursorPreview>)
+            visit(offsetof(T, mVisible), 32, 1, 1);
         visit(offsetof(T, mRow), 36, 4, 4);
     }
     if constexpr (std::is_same_v<T, SeedBank>)
@@ -178,10 +199,12 @@ template<class T> size_t NativeTimeOffset(const Dat64TimeSchema::Field& field)
     if constexpr (std::is_same_v<T, LawnMower>)
         if (field.mOffset == 32) return SIZE_MAX; // Retired, never-used sprite-frame duration.
     if constexpr (std::is_same_v<T, Plant>)
-        if (field.mOffset == 56 || field.mOffset == 64) return SIZE_MAX; // Retired sprite clocks.
+        return SIZE_MAX; // Plant timestamps are component fields.
     if constexpr (std::is_same_v<T, Zombie>)
-        if (field.mOffset == 320 || field.mOffset == 324 || field.mOffset == 328)
-            return SIZE_MAX; // Owned by the boss only.
+        if (field.mOffset == 68 || field.mOffset == 76 || field.mOffset == 96 || field.mOffset == 100 ||
+            field.mOffset == 104 || field.mOffset == 128 || field.mOffset == 184 || field.mOffset == 188 || field.mOffset == 192 ||
+            field.mOffset == 320 || field.mOffset == 324 || field.mOffset == 328)
+            return SIZE_MAX; // Visual column, retired wire fields and boss state.
     size_t result = SIZE_MAX;
     VisitSaveMembers<T>([&](size_t native, size_t wire, size_t oldSize, size_t newSize) {
         if (field.mOffset >= wire && field.mOffset + 4 <= wire + oldSize)
@@ -244,9 +267,17 @@ template<class T> requires (PoolRecordBytes<T> == 0)
 void WriteSaveRecordTo(std::span<LegacyByte> output, const T& value, std::int64_t)
 {
     std::fill(output.begin(), output.end(), 0);
+    // Reserve the visible flag in legacy bank and packet records.
+    if constexpr (std::is_same_v<T, SeedBank> || std::is_same_v<T, SeedPacket>)
+        output[RecordOffset<T>(32)] = 1;
+    if constexpr (std::is_same_v<T, SeedBank>)
+        for (unsigned i = 0; i < SEEDBANK_MAX; ++i)
+            output[RecordOffset<T>(56 + i * 96 + 32)] = 1;
     VisitRecordRanges<T>([&](size_t native, size_t wire, size_t size) {
         std::memcpy(output.data() + wire, ObjectBytes(value) + native, size);
     });
+    if constexpr (std::is_same_v<T, ReanimatorTrackInstance>)
+        WriteBlendPose(output.data() + RecordOffset<T>(8), value.mBlendTransform);
     const auto ReadNs = [&](const Dat64TimeSchema::Field& field) {
         std::uint64_t result;
         const auto native = NativeTimeOffset<T>(field);
@@ -312,8 +343,12 @@ void ReadSaveRecord(T& value, const LegacyByte* source, Board* board = nullptr)
 
     }
     if constexpr (std::is_same_v<T, ReanimatorTrackInstance>)
+    {
         if (value.mBlendDurationNs < 0 || (value.mBlendEndTimeNs != 0 && value.mBlendDurationNs == 0))
             throw std::runtime_error("invalid saved blend deadline/duration");
+        if (!ReadBlendPose(value.mBlendTransform, source + RecordOffset<T>(8)))
+            throw std::runtime_error("Invalid saved blend cel");
+    }
 }
 
 template<class T> struct Dat64Layout

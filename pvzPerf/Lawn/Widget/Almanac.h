@@ -1,7 +1,6 @@
 #pragma once
 #include "LawnDialog.h"
 #include "ActorDemo.h"
-#include <optional>
 
 // 图鉴"可见"子集计数（有意小于枚举总数：49/53 种植物、26/34 种僵尸——
 // 隐藏变身坚果/巨型坚果/苗/左向射手与各 Head/GARGANTUAR 变体等）。语义独立
@@ -38,8 +37,8 @@ public:
 	AlmanacPage					mOpenPage;				//+0x180
 	SeedType					mSelectedSeed;			//+0x194
 	ZombieType					mSelectedZombie;		//+0x198
-    std::optional<PlantDemo> mPlant;
-    std::optional<ZombieDemo> mZombie;
+    Lawn::PlantDemoHandle mPlant;
+    Lawn::ZombieDemoHandle mZombie;
 	int							mPlantDescScroll;
 	int							mPlantDescScrollMax;
 	int							mZombieDescScroll;

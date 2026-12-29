@@ -71,10 +71,10 @@ inline void CheckStepProductionEvents()
             ScopedBoard board;initialize(board);
             auto* plant=board.NewPlant(3,2,seed,SEED_NONE);plant->mIsAsleep=false;
             auto* target=board.AddZombieInRow(ZOMBIE_NORMAL,2,0);
-            target->mX=static_cast<float>(plant->mX+20);target->mRootBindingGeneration=0;
+            target->Visuals().mX=static_cast<float>(plant->mX+20);target->mRootBindingGeneration=0;
             target->mBodyHealth=target->mBodyMaxHealth=10000;
             advance(board,*plant,10'000'000);
-            require(plant->mState==STATE_DOINGSPECIAL&&plant->mSpecialEndTimeNs==1'000'000'000,
+            require(plant->mState==STATE_DOINGSPECIAL&&plant->SpecialEndTimeNs()==1'000'000'000,
                 "Special/removal fixture did not arm the real one-second action");
             if (suppressed == 1) { plant->RemoveEffects(); plant->SetSquished(true); }
             if(suppressed==2)plant->mIsAsleep=true;
@@ -82,7 +82,7 @@ inline void CheckStepProductionEvents()
             const auto id = BoardState::plants.IDOf(plant);
             advance(board,*plant,2'100'000'000);
             const bool effect=seed==SEED_DOOMSHROOM
-                ?board.GetCraterAt(3,2)!=nullptr:target->mIceTrapEndTimeNs>static_cast<std::int64_t>(board.mLevelTimeNs);
+                ?board.GetCraterAt(3,2)!=nullptr:target->Visuals().mIceTrapEndTimeNs>static_cast<std::int64_t>(board.mLevelTimeNs);
             require(effect==(suppressed==0),"Auto-removal swallowed an earlier special, or revived a suppressed special");
             require(!BoardState::plants.Find(id),"Expired special plant was retained after its removal point");
         }
@@ -92,16 +92,16 @@ inline void CheckStepProductionEvents()
         {
             ScopedBoard board;initialize(board);board.mCurrentWave=board.mNumWaves;
             auto* plant=board.NewPlant(3,2,SEED_MARIGOLD,SEED_NONE);
-            plant->mState=STATE_MARIGOLD_ENDING;plant->mStateCountdown.Arm(0, 2);
-            plant->mNextLaunchTimeNs=due;plant->mLaunchWindowStartNs=0;
-            plant->mLaunchPeriodNs=100'000'000'000;
+            plant->mState=STATE_MARIGOLD_ENDING;plant->StateCountdown().Arm(0, 2);
+            plant->NextLaunchTimeNs()=due;plant->LaunchWindowStartNs()=0;
+            plant->Ability().mLaunchPeriodNs=100'000'000'000;
             advance(board,*plant,33'000'000);
             const int expected=due<20'000'000?1:0;
             require(coinCounts(board)[0]==expected,"Marigold lost a pre-stop coin or emitted a coin at/after stop");
-            const auto pending=plant->mNextLaunchTimeNs;
+            const auto pending=plant->NextLaunchTimeNs();
             for(int i=0;i<4;++i)advance(board,*plant,33'000'000);
             require(coinCounts(board)[0]==expected,"Stopped Marigold resumed producing on a later update");
-            require(plant->mNextLaunchTimeNs==pending+4*33'000'000LL,
+            require(plant->NextLaunchTimeNs()==pending+4*33'000'000LL,
                 "Stopped Marigold failed to freeze its remaining production time");
         }
     }
@@ -110,16 +110,16 @@ inline void CheckStepProductionEvents()
         {
             ScopedBoard board;initialize(board);
             auto* plant=board.NewPlant(3,2,SEED_SUNSHROOM,SEED_NONE);plant->mIsAsleep=false;
-            plant->mState=STATE_SUNSHROOM_SMALL;plant->mStateCountdown.Arm(0, 2);
-            plant->mNextLaunchTimeNs=due;plant->mLaunchWindowStartNs=0;
-            plant->mLaunchPeriodNs=100'000'000'000;
+            plant->mState=STATE_SUNSHROOM_SMALL;plant->StateCountdown().Arm(0, 2);
+            plant->NextLaunchTimeNs()=due;plant->LaunchWindowStartNs()=0;
+            plant->Ability().mLaunchPeriodNs=100'000'000'000;
             advance(board,*plant,33'000'000);
             const auto coins=coinCounts(board);
             require(coins[0]==(due<=20'000'000?1:0)&&coins[1]==(due<20'000'000?1:0)&&
                 coins[2]==(due==20'000'000?1:0),
                 "Sun-shroom replaced an earlier small sun, changed the growth tie, or produced during growth");
             require(plant->mState==STATE_SUNSHROOM_GROWING,"Sun-shroom failed to enter growth after production");
-            if(due>20'000'000)require(plant->mNextLaunchTimeNs==due+13'000'000,
+            if(due>20'000'000)require(plant->NextLaunchTimeNs()==due+13'000'000,
                 "Sun-shroom failed to freeze the post-growth part of its interval");
         }
     }
@@ -127,7 +127,7 @@ inline void CheckStepProductionEvents()
     {
         ScopedBoard board;initialize(board);
         auto* boss=board.AddZombieInRow(ZOMBIE_BOSS,2,0);
-        boss->mZombiePhase=PHASE_ZOMBIE_DYING;
+        boss->Visuals().mZombiePhase=PHASE_ZOMBIE_DYING;
         boss->PlayZombieReanim(0,ReanimActions::Zombie_boss::anim_death,REANIM_PLAY_ONCE_AND_HOLD,std::chrono::milliseconds{0},14.0f);
         auto* animation=Effects::ReanimationGet(boss->BodyReanimID());animation->SeekRatio(.09f);
         const auto delta=static_cast<std::uint64_t>(std::ceil(.63*animation->mPeriodNs));

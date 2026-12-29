@@ -6,6 +6,7 @@
 #include "System/PlayerInfo.h"
 
 class Board;
+class Reanimation;
 class HitResult;
 namespace Sexy
 {
@@ -49,32 +50,41 @@ public:
     PickupType              mType = PICKUP_NONE;
     PickupMotion            mPickupMotion{};
     PickupDrawPhase         mDrawPhase = PickupDrawPhase::Bank;
-    bool                    mVisible : 1 = true;
     bool                    mIsBeingCollected : 1 = false;
     bool                    mNeedsBouncyArrow : 1 = false;
     bool                    mHasBouncyArrow : 1 = false;
     bool                    mHitGround : 1 = false;
 
-    float                   mVelX{};
-    float                   mVelY{};
-    float                   mScale{};
-    int                     mGroundY{};
-    AttachmentHeads            mAttachments;
-    float                   mCollectionDistance{};
-    std::int64_t            mFadeEndTimeNs{};
-    std::int64_t            mBirthTimeNs{};
-    std::int64_t            mDisappearStartTimeNs{};
-
-    // The pickup flight, a playable card and a garden gift are mutually exclusive.
+    // Once collection starts only the flight origin is needed. A held seed
+    // can be dropped again, so it keeps its velocity throughout.
+    struct Velocity { float x, y; };
     struct CollectionOrigin { float x, y; };
-    struct DroppedCard { SeedType seed; int timesDropped; };
     union
     {
-        CollectionOrigin    mOrigin = {};
+        Velocity            mVelocity = {};
+        CollectionOrigin    mOrigin;
+    };
+    float                   mScale{};
+    int                     mGroundY{};
+    SingleAttachment        mAttachments;
+
+    // Cards and garden gifts have their own collection paths, neither of
+    // which computes the distance to the bank.
+    struct DroppedCard
+    {
+        SeedType seed : 16;
+        unsigned timesDropped : 16;
+    };
+    static_assert(sizeof(DroppedCard) == 4 && NUM_SEED_TYPES <= INT16_MAX);
+    union
+    {
+        float               mCollectionDistance = 0;
         DroppedCard         mCard;
         std::uint16_t       mGiftID;
     };
-
+    std::int64_t            mFadeEndTimeNs{};
+    std::int64_t            mBirthTimeNs{};
+    std::int64_t            mDisappearStartTimeNs{};
 
     Pickup(const Pickup&) = delete;
     Pickup& operator=(const Pickup&) = delete;
@@ -85,15 +95,15 @@ public:
     Pickup();
     ~Pickup();
 
-    void                    PickupInitialize(Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs = -1, unsigned slot = UINT32_MAX);
+    void                    PickupInitialize(Board* board, int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs = -1, unsigned slot = UINT32_MAX,
+                                             Reanimation* standaloneBody = nullptr);
     void                    SetDrawPhase(Board* board, PickupDrawPhase thePhase, unsigned slot);
     void                    MouseDown(Board* board, int x, int y, int theClickCount, unsigned slot);
     bool                    MouseHitTest(Board* board, int theX, int theY, HitResult* theHitResult);
     bool                    TouchHitTest(Board* board, int fromX, int fromY, int toX, int toY);
-    // False when this update finished the pickup. Inline owners can now destroy it.
     // Returns true when the owner should retire this pickup.
-    [[nodiscard]] bool Update(Board* board, unsigned slot);
-    void                    Draw(Board* board, Graphics* g, unsigned slot);
+    [[nodiscard]] bool Update(Board* board, unsigned slot, bool advance, Reanimation* standaloneBody = nullptr);
+    void                    Draw(Board* board, Graphics* g, unsigned slot, Reanimation* standaloneBody = nullptr);
     void                    Collect(Board* board, unsigned slot);
     inline int              GetSunValue()
     {
@@ -116,12 +126,12 @@ public:
         return (unsigned)thePickupType < sizeof(kCoinValueRows) / sizeof(kCoinValueRows[0]) ?
             kCoinValueRows[(int)thePickupType] : 0;
     }
-    bool                    UpdateFade();
+    bool                    UpdateFade(std::int64_t nowNs);
     void                    UpdateFall(Board* board, unsigned slot = UINT32_MAX);
     void                    ScorePickup(Board* board);
     bool                    UpdateCollected(Board* board);
-    Color                   GetColor();
-    void                    ApplyAttachmentAppearance(const Color& color, unsigned slot = UINT32_MAX);
+    Color                   GetColor(std::int64_t nowNs);
+    void                    ApplyAttachmentAppearance(const Color& color, unsigned slot = UINT32_MAX, Reanimation* standaloneBody = nullptr);
     /*inline*/ bool         IsMoney();
     /*inline*/ bool         IsSun();
     inline float            GetSunScale()
@@ -134,7 +144,7 @@ public:
     bool                    PickupGetsBouncyArrow(Board* board);
     void                    FanOutCoins(Board* board, PickupType thePickupType, int theNumCoins);
     int                     GetDisappearTime();
-    void                    DroppedUsableSeed();
+    void                    DroppedUsableSeed(std::int64_t nowNs);
     void                    PlayCollectSound();
     void                    TryAutoCollectAfterLevelAward(Board* board, unsigned slot);
     bool                    IsPresentWithAdvice();

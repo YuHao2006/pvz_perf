@@ -31,16 +31,11 @@ void Same(float actual, float expected, const char* message)
 
 void CompareDefaultRender(TodParticleEmitter& emitter, TodParticle& particle)
 {
-    auto localDefinition = *emitter.EmitterDefinition();
-    auto* originalDefinition = emitter.EmitterDefinition();
-    ParticleDrawReference::ScopedDefinition binding(emitter, *emitter.mParticleCluster->mParticleHolder, localDefinition);
-    auto renderData = ParticleDrawReference::RenderData(*originalDefinition);
-    ParticleDrawReference::BindRenderData(localDefinition, renderData);
     ParticleRenderParams fast{};
     ParticleDrawReference::ParticleRenderParams ordinary{};
     Require(TodParticleEmitter::GetRenderParams(&particle, &fast, 0), "Fast render parameters missing");
-    renderData.mRenderTrackMask = 1;
-    ParticleDrawReference::BindRenderData(localDefinition, renderData);
+    ParticleDrawReference::ScopedRenderData binding(*emitter.EmitterDefinition());
+    binding.target.mRenderTrackMask = 1;
     Require(ParticleDrawReference::GetRenderParams(&particle, &ordinary, 0),
         "Ordinary render parameters missing");
     Same(fast.mParticleStretch, ordinary.mParticleStretch,
@@ -69,8 +64,8 @@ void PoolSparklyBirthPositions(TodParticleHolder& holder)
 {
     auto& definition = GeneratedDefinitions::Particles[int(ParticleEffect::PARTICLE_POOL_SPARKLY)];
     Require(definition.mEmitterDefCount == 2, "PoolSparkly must have its two original emitters");
-    auto* system = holder.FindCluster(holder.AllocParticleClusterFromDef(450.f, 295.f, BoardDrawPlacement::BeforeBackdrop(),
-        &definition, ParticleEffect::PARTICLE_POOL_SPARKLY, 0));
+    auto* system = holder.FindCluster(holder.AllocParticleCluster(450.f, 295.f, BoardDrawPlacement::BeforeBackdrop(),
+        ParticleEffect::PARTICLE_POOL_SPARKLY, 0));
     Require(system && system->EmitterRosterCount() == 2, "PoolSparkly system allocation failed");
     system->mRandomState = 0x504f4f4cu;
     constexpr int samples = 512;
@@ -206,9 +201,8 @@ void ParticleRenderParamsChecks()
     auto& data = *particleStorage;
     data.Initialize();
     TodParticleHolder holder(&data);
-    auto& definition = GeneratedDefinitions::Particles[int(ParticleEffect::PARTICLE_POWIE)];
-    auto* system = holder.FindCluster(holder.AllocParticleClusterFromDef(320.f, 240.f, BoardDrawPlacement::BeforeBackdrop(),
-        &definition, ParticleEffect::PARTICLE_POWIE, 0));
+    auto* system = holder.FindCluster(holder.AllocParticleCluster(320.f, 240.f, BoardDrawPlacement::BeforeBackdrop(),
+        ParticleEffect::PARTICLE_POWIE, 0));
     Require(system != nullptr, "Powie particle system allocation failed");
     constexpr auto binding = ParticleEmitters::Powie::powieword;
     auto* word = system->EmitterRosterEmitterAt(binding.slot);

@@ -124,39 +124,18 @@ visit(offsetof(Type, mPottedPlantsCollected), 22636, 4, sizeof(Type::mPottedPlan
 visit(offsetof(Type, mChocolateCollected), 22640, 4, sizeof(Type::mChocolateCollected));
 }
 if constexpr (std::is_same_v<Type, Zombie>) {
-visit(offsetof(Type, mZombieType), 48, 4, sizeof(Type::mZombieType));
-visit(offsetof(Type, mZombiePhase), 52, 4, sizeof(Type::mZombiePhase));
 visit(offsetof(Type, mVelX), 64, 4, sizeof(Type::mVelX));
-visit(offsetof(Type, mSpritePhaseNs), 68, 4, sizeof(Type::mSpritePhaseNs));
 visit(offsetof(Type, mGroanCounter), 72, 4, sizeof(Type::mGroanCounter));
-visit(offsetof(Type, mSpriteFramePeriodNs), 76, 4, sizeof(Type::mSpriteFramePeriodNs));
-visit(offsetof(Type, mAnimFrames), 80, 4, sizeof(Type::mAnimFrames));
-visit(offsetof(Type, mFrame), 84, 4, sizeof(Type::mFrame));
 visit(offsetof(Type, mVariant), 92, 1, sizeof(Type::mVariant));
-visit(offsetof(Type, mIsEating), 93, 1, sizeof(Type::mIsEating));
-visit(offsetof(Type, mShotFlashEndTimeNs), 96, 4, sizeof(Type::mShotFlashEndTimeNs));
-visit(offsetof(Type, mShieldFlashEndTimeNs), 100, 4, sizeof(Type::mShieldFlashEndTimeNs));
-visit(offsetof(Type, mShieldRecoilEndTimeNs), 104, 4, sizeof(Type::mShieldRecoilEndTimeNs));
 visit(offsetof(Type, mBirthTimeNs), 108, 4, sizeof(Type::mBirthTimeNs));
-visit(offsetof(Type, mZombieHeight), 112, 4, sizeof(Type::mZombieHeight));
 visit(offsetof(Type, mPhaseCounter), 116, 4, sizeof(Type::mPhaseCounter));
-visit(offsetof(Type, mFromWave), 120, 4, sizeof(Type::mFromWave));
 visit(offsetof(Type, mDroppedLoot), 124, 1, sizeof(Type::mDroppedLoot));
-visit(offsetof(Type, mFadeEndTimeNs), 128, 4, sizeof(Type::mFadeEndTimeNs));
 visit(offsetof(Type, mUseLadderCol), 136, 4, sizeof(Type::mUseLadderCol));
-visit(offsetof(Type, mAltitude), 144, 4, sizeof(Type::mAltitude));
 visit(offsetof(Type, mZombieRect), 152, 16, sizeof(Type::mZombieRect));
 visit(offsetof(Type, mZombieAttackRect), 168, 16, sizeof(Type::mZombieAttackRect));
-visit(offsetof(Type, mChilledEndTimeNs), 184, 4, sizeof(Type::mChilledEndTimeNs));
-visit(offsetof(Type, mButteredEndTimeNs), 188, 4, sizeof(Type::mButteredEndTimeNs));
-visit(offsetof(Type, mIceTrapEndTimeNs), 192, 4, sizeof(Type::mIceTrapEndTimeNs));
-visit(offsetof(Type, mMindControlled), 196, 1, sizeof(Type::mMindControlled));
 visit(offsetof(Type, mBlowingAway), 197, 1, sizeof(Type::mBlowingAway));
 visit(offsetof(Type, mHasHead), 198, 1, sizeof(Type::mHasHead));
 visit(offsetof(Type, mHasArm), 199, 1, sizeof(Type::mHasArm));
-visit(offsetof(Type, mHasObject), 200, 1, sizeof(Type::mHasObject));
-visit(offsetof(Type, mInPool), 201, 1, sizeof(Type::mInPool));
-visit(offsetof(Type, mOnHighGround), 202, 1, sizeof(Type::mOnHighGround));
 visit(offsetof(Type, mYuckyFace), 203, 1, sizeof(Type::mYuckyFace));
 visit(offsetof(Type, mYuckyFaceStartTimeNs), 204, 4, sizeof(Type::mYuckyFaceStartTimeNs));
 visit(offsetof(Type, mHelmType), 208, 4, sizeof(Type::mHelmType));
@@ -164,49 +143,18 @@ visit(offsetof(Type, mBodyHealth), 212, 4, sizeof(Type::mBodyHealth));
 visit(offsetof(Type, mBodyMaxHealth), 216, 4, sizeof(Type::mBodyMaxHealth));
 visit(offsetof(Type, mHelmHealth), 220, 4, sizeof(Type::mHelmHealth));
 visit(offsetof(Type, mHelmMaxHealth), 224, 4, sizeof(Type::mHelmMaxHealth));
-visit(offsetof(Type, mShieldType), 228, 4, sizeof(Type::mShieldType));
 visit(offsetof(Type, mShieldHealth), 232, 4, sizeof(Type::mShieldHealth));
 visit(offsetof(Type, mShieldMaxHealth), 236, 4, sizeof(Type::mShieldMaxHealth));
 visit(offsetof(Type, mFlyingHealth), 240, 4, sizeof(Type::mFlyingHealth));
 visit(offsetof(Type, mRelatedZombieID), 252, 4, sizeof(Type::mRelatedZombieID));
 visit(offsetof(Type, mPlayingSong), 272, 1, sizeof(Type::mPlayingSong));
-visit(offsetof(Type, mAttachments), 284, 4, sizeof(Type::mAttachments));
 visit(offsetof(Type, mSummonCounter), 288, 4, sizeof(Type::mSummonCounter));
-visit(offsetof(Type, mScaleZombie), 296, 4, sizeof(Type::mScaleZombie));
 visit(offsetof(Type, mVelZ), 300, 4, sizeof(Type::mVelZ));
 visit(offsetof(Type, mOriginalAnimRate), 304, 4, sizeof(Type::mOriginalAnimRate));
 visit(offsetof(Type, mMoweredReanimID), 352, 4, sizeof(Type::mMoweredReanimID));
 visit(offsetof(Type, mLastPortalX), 356, 4, sizeof(Type::mLastPortalX));
 }
-if constexpr (std::is_same_v<Type, Plant>) {
-visit(offsetof(Type, mSeedType), 48, 4, sizeof(Type::mSeedType));
-visit(offsetof(Type, mPlantCol), 52, 4, sizeof(Type::mPlantCol));
-visit(offsetof(Type, mState), 72, 4, sizeof(Type::mState));
-visit(offsetof(Type, mPlantHealth), 76, 4, sizeof(Type::mPlantHealth));
-visit(offsetof(Type, mPlantMaxHealth), 80, 4, sizeof(Type::mPlantMaxHealth));
-visit(offsetof(Type, mDisappearEndTimeNs), 88, 4, sizeof(Type::mDisappearEndTimeNs));
-visit(offsetof(Type, mSpecialEndTimeNs), 92, 4, sizeof(Type::mSpecialEndTimeNs));
-visit(offsetof(Type, mStateCountdown), 96, 4, sizeof(Type::mStateCountdown));
-visit(offsetof(Type, mZenProductionCountdown), 100, 4, sizeof(Type::mZenProductionCountdown));
-visit(offsetof(Type, mLaunchPeriodNs), 104, 4, sizeof(Type::mLaunchPeriodNs));
-visit(offsetof(Type, mParticleID), 152, 4, sizeof(Type::mParticleID));
-visit(offsetof(Type, mShootingEndTimeNs), 156, 4, sizeof(Type::mShootingEndTimeNs));
-visit(offsetof(Type, mBlinkReanimID), 176, 4, sizeof(Type::mBlinkReanimID));
-visit(offsetof(Type, mSleepingReanimID), 184, 4, sizeof(Type::mSleepingReanimID));
-visit(offsetof(Type, mNextBlinkTimeNs), 188, 4, sizeof(Type::mNextBlinkTimeNs));
-visit(offsetof(Type, mRecentlyEatenEndTimeNs), 192, 4, sizeof(Type::mRecentlyEatenEndTimeNs));
-visit(offsetof(Type, mEatenFlashEndTimeNs), 196, 4, sizeof(Type::mEatenFlashEndTimeNs));
-visit(offsetof(Type, mBeghouledFlashEndTimeNs), 200, 4, sizeof(Type::mBeghouledFlashEndTimeNs));
-visit(offsetof(Type, mShakeOffsetX), 204, 4, sizeof(Type::mShakeOffsetX));
-visit(offsetof(Type, mShakeOffsetY), 208, 4, sizeof(Type::mShakeOffsetY));
-visit(offsetof(Type, mWakeUpEndTimeNs), 316, 4, sizeof(Type::mWakeUpEndTimeNs));
-visit(offsetof(Type, mOnBungeeState), 320, 4, sizeof(Type::mOnBungeeState));
-visit(offsetof(Type, mImitaterType), 324, 4, sizeof(Type::mImitaterType));
-visit(offsetof(Type, mPottedPlantIndex), 328, 4, sizeof(Type::mPottedPlantIndex));
-visit(offsetof(Type, mIsAsleep), 335, 1, sizeof(Type::mIsAsleep));
-visit(offsetof(Type, mIsOnBoard), 336, 1, sizeof(Type::mIsOnBoard));
-visit(offsetof(Type, mHighlighted), 337, 1, sizeof(Type::mHighlighted));
-}
+// Plant uses explicit component transfer in PoolRecords.h.
 if constexpr (std::is_same_v<Type, Projectile>) {
 visit(offsetof(Type, mPosX), 60, 4, sizeof(Type::mPosX));
 visit(offsetof(Type, mPosY), 64, 4, sizeof(Type::mPosY));
@@ -218,8 +166,6 @@ visit(offsetof(Type, mAccZ), 84, 4, sizeof(Type::mAccZ));
 visit(offsetof(Type, mShadowY), 88, 4, sizeof(Type::mShadowY));
 visit(offsetof(Type, mMotionType), 100, 4, sizeof(Type::mMotionType));
 visit(offsetof(Type, mProjectileType), 104, 4, sizeof(Type::mProjectileType));
-visit(offsetof(Type, mRotation), 116, 4, sizeof(Type::mRotation));
-visit(offsetof(Type, mRotationSpeed), 120, 4, sizeof(Type::mRotationSpeed));
 visit(offsetof(Type, mOnHighGround), 124, 1, sizeof(Type::mOnHighGround));
 visit(offsetof(Type, mDamageRangeFlags), 128, 4, sizeof(Type::mDamageRangeFlags));
 visit(offsetof(Type, mAttachments), 136, 4, sizeof(Type::mAttachments));
@@ -228,8 +174,8 @@ visit(offsetof(Type, mLastPortalX), 152, 4, sizeof(Type::mLastPortalX));
 if constexpr (std::is_same_v<Type, Pickup>) {
 visit(offsetof(Type, mX), 48, 4, sizeof(Type::mX));
 visit(offsetof(Type, mY), 52, 4, sizeof(Type::mY));
-visit(offsetof(Type, mVelX), 56, 4, sizeof(Type::mVelX));
-visit(offsetof(Type, mVelY), 60, 4, sizeof(Type::mVelY));
+visit(offsetof(Type, mVelocity.x), 56, 4, sizeof(float));
+visit(offsetof(Type, mVelocity.y), 60, 4, sizeof(float));
 visit(offsetof(Type, mScale), 64, 4, sizeof(Type::mScale));
 visit(offsetof(Type, mFadeEndTimeNs), 72, 4, sizeof(Type::mFadeEndTimeNs));
 visit(offsetof(Type, mGroundY), 84, 4, sizeof(Type::mGroundY));
@@ -425,9 +371,7 @@ visit(offsetof(Type, mFadeOutDurationNs), 80, 4, sizeof(Type::mFadeOutDurationNs
 if constexpr (std::is_same_v<Type, ReanimatorTrackInstance>) {
 visit(offsetof(Type, mBlendEndTimeNs), 0, 4, sizeof(Type::mBlendEndTimeNs));
 visit(offsetof(Type, mBlendDurationNs), 4, 4, sizeof(Type::mBlendDurationNs));
-// Only the eight blend floats are persisted. Image geometry, fonts and text
-// belong to definitions and are excluded regardless of the native layout.
-visit(offsetof(Type, mBlendTransform), 8, 32, 32);
+// The 32-byte blend pose at offset 8 has its own float wire encoding.
 visit(offsetof(Type, mShakeOverride), 64, 4, sizeof(Type::mShakeOverride));
 visit(offsetof(Type, mShakeX), 68, 4, sizeof(Type::mShakeX));
 visit(offsetof(Type, mShakeY), 72, 4, sizeof(Type::mShakeY));

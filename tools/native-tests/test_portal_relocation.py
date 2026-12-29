@@ -12,7 +12,7 @@ class PortalRelocationTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("PVZ_TEST_CXX"), "Set PVZ_TEST_CXX to a C++ compiler")
     def test_all_candidate_cells_follow_original_row_constraints(self):
         source = (ROOT / "pvzPerf/Lawn/Challenge.cpp").read_text(encoding="utf-8")
-        body = source.split("void Challenge::MoveAPortal()", 1)[1]
+        body = source.split("void Challenge::MoveAPortal(", 1)[1]
         loop = body[body.index("\tfor (int aGridX"):body.index("\n\tTodWeightedGridArray* aGrid")]
         probe = r"""
 #include <cassert>

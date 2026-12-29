@@ -1,7 +1,7 @@
 # .pvzbuild selects definition files; .dsl files contain only asset definitions.
 resource_build(1)
 compact_ui(1)
-direct_reanim_atlas(1)
+direct_reanim_atlas(2)
 manual_reanim_drawing(1)
 frame_major_reanim(2)
 local_particle_emitters(1)
@@ -16,8 +16,8 @@ sources(scene "ui/*.atlas.dsl")
 # Program draws borrow the default appearance slot from its animation.
 reanim_sprite(CoinGlow Coin_gold IMAGE_REANIM_COINGLOW)
 reanim_sprite(ButterSplat Credits_Main3 IMAGE_REANIM_CORNPULT_BUTTER_SPLAT)
-reanim_sprite(PlantShadow Credits_Main IMAGE_REANIM_PLANTSHADOW)
-reanim_sprite(PlantShadow2 Credits_AnyHour IMAGE_REANIM_PLANTSHADOW2)
+reanim_sprite(PlantShadow PlantShadows IMAGE_REANIM_PLANTSHADOW)
+reanim_sprite(PlantShadow2 PlantShadows IMAGE_REANIM_PLANTSHADOW2)
 reanim_sprite(Minigames SelectorScreen IMAGE_REANIM_SELECTORSCREEN_MINIGAMES_BUTTON)
 reanim_sprite(Puzzle SelectorScreen IMAGE_REANIM_SELECTORSCREEN_PUZZLE_BUTTON)
 reanim_sprite(StartAdventure SelectorScreen IMAGE_REANIM_SELECTORSCREEN_STARTADVENTURE_BUTTON1)
@@ -68,7 +68,7 @@ atlas(credits_stage
     reanim:Credits_Main
     reanim:Credits_Main2
     reanim:Credits_Main3
-    reanim:Credits_AnyHour
+    reanim:PlantShadows
     reanim:ZombiesWon
     reanim:Credits_WeAreTheUndead
     reanim:Credits_DiscoLights reanim:Credits_SolarPower
@@ -290,8 +290,6 @@ definition_order(reanim
     REANIM_TEXT_FADE_ON:TextFadeOn
     REANIM_HAMMER:Hammer
     REANIM_SLOT_MACHINE_HANDLE:SlotMachine
-    REANIM_CREDITS_FOOTBALL:Credits_Football
-    REANIM_CREDITS_JACKBOX:Credits_Jackbox
     REANIM_SELECTOR_SCREEN:SelectorScreen
     REANIM_PORTAL_CIRCLE:Portal_Circle
     REANIM_PORTAL_SQUARE:Portal_Square
@@ -318,17 +316,14 @@ definition_order(reanim
     REANIM_CREDITS_STAGE:Credits_stage
     REANIM_CREDITS_BIGBRAIN:Credits_BigBrain
     REANIM_CREDITS_FLOWER_PETALS:Credits_Flower_petals
-    REANIM_CREDITS_INFANTRY:Credits_Infantry
     REANIM_CREDITS_THROAT:Credits_Throat
     REANIM_CREDITS_CRAZYDAVE:Credits_CrazyDave
     REANIM_CREDITS_BOSSDANCE:Credits_Bossdance
     REANIM_ZOMBIE_CREDITS_SCREEN_DOOR:Zombie_credits_screendoor
     REANIM_ZOMBIE_CREDITS_CONEHEAD:Zombie_credits_conehead
-    REANIM_CREDITS_ZOMBIEARMY1:Credits_ZombieArmy1
-    REANIM_CREDITS_ZOMBIEARMY2:Credits_ZombieArmy2
     REANIM_CREDITS_TOMBSTONES:Credits_Tombstones
     REANIM_CREDITS_SOLARPOWER:Credits_SolarPower
-    REANIM_CREDITS_ANYHOUR:Credits_AnyHour
+    REANIM_PLANT_SHADOWS:PlantShadows
     REANIM_CREDITS_WEARETHEUNDEAD:Credits_WeAreTheUndead
     REANIM_CREDITS_DISCOLIGHTS:Credits_DiscoLights
     REANIM_FLAG:Zombie_flagpole

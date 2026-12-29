@@ -1,756 +1,258 @@
-// The parent movie owns the cast. Intervals refer to parent frames [first, end).
-// An empty target removes the child. A gap keeps the previous child alive.
-switch (movie.mReanimationType)
-{
-case REANIM_CREDITS_FOOTBALL:
-{
-    namespace tracks = ReanimTracks::Credits_Football;
-    static constexpr Cue timeline_Zombie_football[] = {
-        {0, 17, REANIM_ZOMBIE_FOOTBALL, ReanimActions::Zombie_football::anim_idle},
-        {17, 82, REANIM_ZOMBIE_FOOTBALL, ReanimActions::Zombie_football::anim_walk, 12.0f, REANIM_LOOP, 17, 82},
-        {82, 107, REANIM_ZOMBIE_FOOTBALL, ReanimActions::Zombie_football::anim_idle},
-        {107, 149},
-    };
-    play(tracks::anchor_Zombie_football, timeline_Zombie_football);
-    static constexpr Cue timeline_Zombie_charred[] = {
-        {0, 106},
-        {106, 149, REANIM_ZOMBIE_CHARRED, {}, 12.0f, REANIM_PLAY_ONCE},
-    };
-    play(tracks::anchor_Zombie_charred, timeline_Zombie_charred);
-    static constexpr Cue timeline_Jalapeno[] = {
-        {0, 98},
-        {98, 107, REANIM_JALAPENO, ReanimActions::Jalapeno::anim_idle},
-        {107, 149},
-    };
-    play(tracks::anchor_Jalapeno, timeline_Jalapeno);
-    static constexpr Cue timeline_fire[] = {
-        {0, 106},
-        {106, 116, REANIM_JALAPENO_FIRE},
-        {116, 149},
-    };
-    play(tracks::anchor_fire, timeline_fire);
-    break;
-}
-case REANIM_CREDITS_JACKBOX:
-{
-    namespace tracks = ReanimTracks::Credits_Jackbox;
-    static constexpr Cue timeline_Zombie_jackbox[] = {
-        {0, 13, REANIM_JACKINTHEBOX, ReanimActions::Zombie_jackbox::anim_idle},
-        {13, 94, REANIM_JACKINTHEBOX, ReanimActions::Zombie_jackbox::anim_walk, 12.0f, REANIM_LOOP, 13, 94},
-        {94, 132, REANIM_JACKINTHEBOX, ReanimActions::Zombie_jackbox::anim_pop, 12.0f, REANIM_PLAY_ONCE_AND_HOLD},
-        {132, 138},
-    };
-    play(tracks::anchor_Zombie_jackbox, timeline_Zombie_jackbox);
-    break;
-}
-case REANIM_CREDITS_MAIN:
-{
-    namespace tracks = ReanimTracks::Credits_Main;
-    static constexpr Cue timeline_Stage2[] = {
-        {0, 204},
-        {204, 265, REANIM_CREDITS_STAGE, {}, 12.25f},
-        {265, 400},
-    };
-    play(tracks::anchor_Stage2, timeline_Stage2);
-    static constexpr Cue timeline_Stage[] = {
-        {0, 144},
-        {144, 205, REANIM_CREDITS_STAGE, {}, 12.25f},
-        {205, 400},
-    };
-    play(tracks::anchor_Stage, timeline_Stage);
-    static constexpr Cue timeline_SunFlower[] = {
-        {0, 64},
-        {64, 205, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-        {205, 264},
-        {264, 309, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-        {309, 338},
-        {338, 371, REANIM_CREDITS_INFANTRY, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD},
-        {371, 400},
-    };
-    play(tracks::anchor_SunFlower, timeline_SunFlower);
-    static constexpr Cue timeline_SunFlower2[] = {
-        {0, 204},
-        {204, 265, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-        {265, 286},
-        {286, 309, REANIM_CREDITS_FLOWER_PETALS, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD},
-        {309, 370},
-        {370, 383, REANIM_CREDITS_BIGBRAIN, {}, 22.0f},
-        {383, 400},
-    };
-    play(tracks::anchor_SunFlower2, timeline_SunFlower2);
-    static constexpr Cue timeline_ZombieArmy[] = {
-        {0, 140},
-        {140, 205, REANIM_CREDITS_ZOMBIEARMY1, {}, 7.0f},
-        {205, 400},
-    };
-    play(tracks::anchor_ZombieArmy, timeline_ZombieArmy);
-    static constexpr Cue timeline_ZombieArmy2[] = {
-        {0, 204},
-        {204, 265, REANIM_CREDITS_ZOMBIEARMY2, {}, 7.0f},
-        {265, 400},
-    };
-    play(tracks::anchor_ZombieArmy2, timeline_ZombieArmy2);
-    static constexpr Cue timeline_Zombie2[] = {
-        {0, 130},
-        {130, 133, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {133, 134},
-        {134, 137, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {137, 138},
-        {138, 141, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {141, 142},
-        {142, 145, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {145, 400},
-    };
-    play(tracks::anchor_Zombie2, timeline_Zombie2);
-    static constexpr Cue timeline_Zombie1[] = {
-        {0, 128},
-        {128, 131, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {131, 132},
-        {132, 135, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {135, 136},
-        {136, 139, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {139, 140},
-        {140, 143, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {143, 272},
-        {272, 287, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {287, 308},
-        {308, 327, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f},
-        {327, 400},
-    };
-    play(tracks::anchor_Zombie1, timeline_Zombie1);
-    break;
-}
-case REANIM_CREDITS_MAIN2:
-{
-    namespace tracks = ReanimTracks::Credits_Main2;
-    static constexpr Cue timeline_Stage2[] = {
-        {0, 188},
-        {188, 249, REANIM_CREDITS_STAGE, {}, 12.25f},
-        {249, 384},
-    };
-    play(tracks::anchor_Stage2, timeline_Stage2);
-    static constexpr Cue timeline_Stage[] = {
-        {0, 124},
-        {124, 189, REANIM_CREDITS_STAGE, {}, 12.25f},
-        {189, 384},
-    };
-    play(tracks::anchor_Stage, timeline_Stage);
-    static constexpr Cue timeline_SunFlower[] = {
-        {0, 124},
-        {124, 189, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-        {189, 248},
-        {248, 270, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-        {270, 384},
-    };
-    play(tracks::anchor_SunFlower, timeline_SunFlower);
-    static constexpr Cue timeline_SunFlower2[] = {
-        {0, 188},
-        {188, 249, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-        {249, 384},
-    };
-    play(tracks::anchor_SunFlower2, timeline_SunFlower2);
-    static constexpr Cue timeline_ZombieArmy[] = {
-        {0, 124},
-        {124, 189, REANIM_CREDITS_ZOMBIEARMY1, {}, 7.0f},
-        {189, 384},
-    };
-    play(tracks::anchor_ZombieArmy, timeline_ZombieArmy);
-    static constexpr Cue timeline_ZombieArmy2[] = {
-        {0, 188},
-        {188, 249, REANIM_CREDITS_ZOMBIEARMY2, {}, 7.0f},
-        {249, 384},
-    };
-    play(tracks::anchor_ZombieArmy2, timeline_ZombieArmy2);
-    static constexpr Cue timeline_Zombie3[] = {
-        {0, 62},
-        {62, 125},
-        {125, 126},
-        {126, 189, REANIM_CREDITS_DISCOLIGHTS},
-        {189, 384},
-    };
-    play(tracks::anchor_Zombie3, timeline_Zombie3);
-    static constexpr Cue timeline_Zombie32[] = {
-        {0, 62},
-        {62, 125, REANIM_ZOMBIE_CREDITS_SCREEN_DOOR, ReanimActions::Zombie_credits_screendoor::anim_idle},
-        {125, 126},
-        {126, 189, REANIM_CREDITS_DISCOLIGHTS},
-        {189, 384},
-    };
-    play(tracks::anchor_Zombie32, timeline_Zombie32);
-    static constexpr Cue timeline_Zombie2[] = {
-        {0, 31},
-        {31, 125},
-        {125, 188},
-        {188, 249, REANIM_CREDITS_DISCOLIGHTS},
-        {249, 320},
-        {320, 337, REANIM_CREDITS_TOMBSTONES, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD},
-        {337, 352},
-        {352, 384, REANIM_CREDITS_ANYHOUR, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD},
-    };
-    play(tracks::anchor_Zombie2, timeline_Zombie2);
-    static constexpr Cue timeline_Zombie22[] = {
-        {0, 31},
-        {31, 125, REANIM_ZOMBIE_CREDITS_CONEHEAD, ReanimActions::Zombie_credits_conehead::anim_idle},
-        {125, 188},
-        {188, 249, REANIM_CREDITS_DISCOLIGHTS},
-        {249, 320},
-        {320, 337, REANIM_CREDITS_TOMBSTONES, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD},
-        {337, 352},
-        {352, 384, REANIM_CREDITS_ANYHOUR, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD},
-    };
-    play(tracks::anchor_Zombie22, timeline_Zombie22);
-    static constexpr Cue timeline_Zombie1[] = {
-        {0, 125},
-        {125, 268},
-        {268, 321, REANIM_CREDITS_THROAT, {}, 10.5f, REANIM_PLAY_ONCE_AND_HOLD},
-        {321, 384},
-    };
-    play(tracks::anchor_Zombie1, timeline_Zombie1);
-    static constexpr Cue timeline_Zombie12[] = {
-        {0, 125, REANIM_ZOMBIE_FOOTBALL, ReanimActions::Zombie_football::anim_idle},
-        {125, 268},
-        {268, 321, REANIM_CREDITS_THROAT, {}, 10.5f, REANIM_PLAY_ONCE_AND_HOLD},
-        {321, 384},
-    };
-    play(tracks::anchor_Zombie12, timeline_Zombie12);
-    static constexpr Cue timeline_undead[] = {
-        {0, 92},
-        {92, 125, REANIM_CREDITS_WEARETHEUNDEAD, ReanimActions::Credits_WeAreTheUndead::anim_undead, 10.5f, REANIM_PLAY_ONCE_AND_HOLD},
-        {125, 336},
-        {336, 356, REANIM_CREDITS_SOLARPOWER, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD},
-        {356, 384},
-    };
-    play(tracks::anchor_undead, timeline_undead);
-    break;
-}
-case REANIM_CREDITS_MAIN3:
-{
-    namespace tracks = ReanimTracks::Credits_Main3;
-    static constexpr Cue timeline_Stage2[] = {
-        {0, 216},
-        {216, 300, REANIM_CREDITS_STAGE, {}, 12.25f},
-        {300, 330},
-    };
-    play(tracks::anchor_Stage2, timeline_Stage2);
-    static constexpr Cue timeline_Stage[] = {
-        {0, 124},
-        {124, 217, REANIM_CREDITS_STAGE, {}, 12.25f},
-        {217, 330},
-    };
-    play(tracks::anchor_Stage, timeline_Stage);
-    static constexpr Cue timeline_SunFlower[] = {
-        {0, 124},
-        {124, 217, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-        {217, 330},
-    };
-    play(tracks::anchor_SunFlower, timeline_SunFlower);
-    static constexpr Cue timeline_SunFlower2[] = {
-        {0, 216},
-        {216, 300, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-        {300, 330},
-    };
-    play(tracks::anchor_SunFlower2, timeline_SunFlower2);
-    static constexpr Cue timeline_ZombieArmy[] = {
-        {0, 124},
-        {124, 217, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy, timeline_ZombieArmy);
-    static constexpr Cue timeline_ZombieArmy2[] = {
-        {0, 124},
-        {124, 217, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy2, timeline_ZombieArmy2);
-    static constexpr Cue timeline_ZombieArmy3[] = {
-        {0, 124},
-        {124, 217, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy3, timeline_ZombieArmy3);
-    static constexpr Cue timeline_ZombieArmy4[] = {
-        {0, 124},
-        {124, 217, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy4, timeline_ZombieArmy4);
-    static constexpr Cue timeline_ZombieArmy5[] = {
-        {0, 124},
-        {124, 217, REANIM_CREDITS_CRAZYDAVE, {}, 15.75f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy5, timeline_ZombieArmy5);
-    static constexpr Cue timeline_ZombieArmy6[] = {
-        {0, 124},
-        {124, 217, REANIM_CREDITS_BOSSDANCE, {}, 31.5f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy6, timeline_ZombieArmy6);
-    static constexpr Cue timeline_ZombieArmy7[] = {
-        {0, 124},
-        {124, 217, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy7, timeline_ZombieArmy7);
-    static constexpr Cue timeline_ZombieArmy8[] = {
-        {0, 124},
-        {124, 217, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance10, 29.3125f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy8, timeline_ZombieArmy8);
-    play(tracks::anchor_ZombieArmy9, timeline_ZombieArmy);
-    play(tracks::anchor_ZombieArmy10, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy11, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy12, timeline_ZombieArmy3);
-    play(tracks::anchor_ZombieArmy13, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy14, timeline_ZombieArmy3);
-    play(tracks::anchor_ZombieArmy15, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy16, timeline_ZombieArmy7);
-    for (int track = tracks::anchor_ZombieArmy17; track <= tracks::anchor_ZombieArmy18; ++track)
-        play(track, timeline_ZombieArmy);
-    play(tracks::anchor_ZombieArmy19, timeline_ZombieArmy7);
-    play(tracks::anchor_ZombieArmy20, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy21, timeline_ZombieArmy7);
-    static constexpr Cue timeline_ZombieArmy22[] = {
-        {0, 124},
-        {124, 217, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance9, 50.75f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy22, timeline_ZombieArmy22);
-    play(tracks::anchor_ZombieArmy23, timeline_ZombieArmy);
-    play(tracks::anchor_ZombieArmy24, timeline_ZombieArmy7);
-    play(tracks::anchor_ZombieArmy25, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy26, timeline_ZombieArmy3);
-    play(tracks::anchor_ZombieArmy27, timeline_ZombieArmy2);
-    static constexpr Cue timeline_ZombieArmy28[] = {
-        {0, 124},
-        {124, 217, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy28, timeline_ZombieArmy28);
-    play(tracks::anchor_ZombieArmy29, timeline_ZombieArmy3);
-    play(tracks::anchor_ZombieArmy30, timeline_ZombieArmy);
-    play(tracks::anchor_ZombieArmy31, timeline_ZombieArmy3);
-    static constexpr Cue timeline_ZombieArmy32[] = {
-        {0, 124},
-        {124, 217, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance3, 25.59375f},
-        {217, 330},
-    };
-    play(tracks::anchor_ZombieArmy32, timeline_ZombieArmy32);
-    play(tracks::anchor_ZombieArmy33, timeline_ZombieArmy22);
-    play(tracks::anchor_ZombieArmy34, timeline_ZombieArmy28);
-    play(tracks::anchor_ZombieArmy35, timeline_ZombieArmy7);
-    play(tracks::anchor_ZombieArmy36, timeline_ZombieArmy3);
-    play(tracks::anchor_ZombieArmy37, timeline_ZombieArmy4);
-    static constexpr Cue timeline_ZombieArmyFinale[] = {
-        {0, 124},
-        {124, 173, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f},
-        {173, 216},
-        {216, 300, REANIM_CREDITS_ZOMBIEARMY1, {}, 7.0f},
-        {300, 330},
-    };
-    play(tracks::anchor_ZombieArmyFinale, timeline_ZombieArmyFinale);
-    static constexpr Cue timeline_DiscoLights[] = {
-        {0, 216},
-        {216, 257, REANIM_CREDITS_DISCOLIGHTS},
-        {257, 330},
-    };
-    play(tracks::anchor_DiscoLights, timeline_DiscoLights);
-    static constexpr Cue timeline_Zombie22[] = {
-        {0, 31},
-        {31, 125, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 0.0f},
-        {125, 252},
-        {252, 300},
-        {300, 330},
-    };
-    play(tracks::anchor_Zombie22, timeline_Zombie22);
-    static constexpr Cue timeline_Zombie12[] = {
-        {0, 125, REANIM_DIGGER, ReanimActions::Zombie_digger::anim_idle},
-        {125, 240},
-        {240, 300},
-        {300, 330},
-    };
-    play(tracks::anchor_Zombie12, timeline_Zombie12);
-    static constexpr Cue timeline_undead[] = {
-        {0, 92},
-        {92, 125, REANIM_CREDITS_WEARETHEUNDEAD, ReanimActions::Credits_WeAreTheUndead::anim_so_undead, 10.5f, REANIM_PLAY_ONCE_AND_HOLD},
-        {125, 330},
-    };
-    play(tracks::anchor_undead, timeline_undead);
-    break;
-}
-case REANIM_CREDITS_INFANTRY:
-{
-    namespace tracks = ReanimTracks::Credits_Infantry;
-    static constexpr Cue timeline_anim_sunflower[] = {
-        {0, 31, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-    };
-    play(tracks::anchor_anim_sunflower, timeline_anim_sunflower);
-    static constexpr Cue timeline_anim_sun1[] = {
-        {0, 12},
-        {12, 20, REANIM_SUN},
-        {20, 31},
-    };
-    play(tracks::anchor_anim_sun1, timeline_anim_sun1);
-    static constexpr Cue timeline_anim_sun2[] = {
-        {0, 14},
-        {14, 22, REANIM_SUN},
-        {22, 31},
-    };
-    play(tracks::anchor_anim_sun2, timeline_anim_sun2);
-    static constexpr Cue timeline_anim_peashooter1[] = {
-        {0, 18},
-        {18, 31, REANIM_PEASHOOTER, ReanimActions::PeaShooterSingle::anim_full_idle},
-    };
-    play(tracks::anchor_anim_peashooter1, timeline_anim_peashooter1);
-    static constexpr Cue timeline_anim_peashooter2[] = {
-        {0, 20},
-        {20, 31, REANIM_PEASHOOTER, ReanimActions::PeaShooterSingle::anim_full_idle},
-    };
-    play(tracks::anchor_anim_peashooter2, timeline_anim_peashooter2);
-    static constexpr Cue timeline_anim_peashooter3[] = {
-        {0, 24},
-        {24, 31, REANIM_PEASHOOTER, ReanimActions::PeaShooterSingle::anim_full_idle},
-    };
-    play(tracks::anchor_anim_peashooter3, timeline_anim_peashooter3);
-    static constexpr Cue timeline_anim_peashooter4[] = {
-        {0, 26},
-        {26, 31, REANIM_PEASHOOTER, ReanimActions::PeaShooterSingle::anim_full_idle},
-    };
-    play(tracks::anchor_anim_peashooter4, timeline_anim_peashooter4);
-    break;
-}
-case REANIM_CREDITS_ZOMBIEARMY1:
-{
-    namespace tracks = ReanimTracks::Credits_ZombieArmy1;
-    static constexpr Cue timeline_ZombieArmy[] = {
-        {0, 2, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f},
-    };
-    play(tracks::anchor_ZombieArmy, timeline_ZombieArmy);
-    static constexpr Cue timeline_ZombieArmy2[] = {
-        {0, 2, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f},
-    };
-    play(tracks::anchor_ZombieArmy2, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy3, timeline_ZombieArmy);
-    static constexpr Cue timeline_ZombieArmy4[] = {
-        {0, 2, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f},
-    };
-    play(tracks::anchor_ZombieArmy4, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy5, timeline_ZombieArmy);
-    for (int track = tracks::anchor_ZombieArmy6; track <= tracks::anchor_ZombieArmy7; ++track)
-        play(track, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy8, timeline_ZombieArmy);
-    play(tracks::anchor_ZombieArmy9, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy10, timeline_ZombieArmy);
-    static constexpr Cue timeline_ZombieArmy11[] = {
-        {0, 2, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-    };
-    for (int track = tracks::anchor_ZombieArmy11; track <= tracks::anchor_ZombieArmy13; ++track)
-        play(track, timeline_ZombieArmy11);
-    play(tracks::anchor_ZombieArmy14, timeline_ZombieArmy);
-    static constexpr Cue timeline_ZombieArmy15[] = {
-        {0, 2, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f},
-    };
-    play(tracks::anchor_ZombieArmy15, timeline_ZombieArmy15);
-    play(tracks::anchor_ZombieArmy16, timeline_ZombieArmy11);
-    static constexpr Cue timeline_ZombieArmy17[] = {
-        {0, 2, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance3, 25.59375f},
-    };
-    play(tracks::anchor_ZombieArmy17, timeline_ZombieArmy17);
-    play(tracks::anchor_ZombieArmy18, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy19, timeline_ZombieArmy15);
-    play(tracks::anchor_ZombieArmy20, timeline_ZombieArmy11);
-    play(tracks::anchor_ZombieArmy21, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy22, timeline_ZombieArmy11);
-    play(tracks::anchor_ZombieArmy23, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy24, timeline_ZombieArmy2);
-    static constexpr Cue timeline_ZombieArmy25[] = {
-        {0, 2, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance9, 50.75f},
-    };
-    play(tracks::anchor_ZombieArmy25, timeline_ZombieArmy25);
-    play(tracks::anchor_ZombieArmy26, timeline_ZombieArmy);
-    play(tracks::anchor_ZombieArmy27, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy28, timeline_ZombieArmy);
-    play(tracks::anchor_ZombieArmy29, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy30, timeline_ZombieArmy11);
-    play(tracks::anchor_ZombieArmy31, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy32, timeline_ZombieArmy11);
-    play(tracks::anchor_ZombieArmy33, timeline_ZombieArmy4);
-    for (int track = tracks::anchor_ZombieArmy34; track <= tracks::anchor_ZombieArmy35; ++track)
-        play(track, timeline_ZombieArmy);
-    static constexpr Cue timeline_ZombieArmy36[] = {
-        {0, 2, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance10, 29.3125f},
-    };
-    play(tracks::anchor_ZombieArmy36, timeline_ZombieArmy36);
-    play(tracks::anchor_ZombieArmy37, timeline_ZombieArmy);
-    play(tracks::anchor_ZombieArmy38, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy39, timeline_ZombieArmy4);
-    play(tracks::anchor_ZombieArmy40, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy41, timeline_ZombieArmy15);
-    play(tracks::anchor_ZombieArmy42, timeline_ZombieArmy2);
-    play(tracks::anchor_ZombieArmy43, timeline_ZombieArmy11);
-    play(tracks::anchor_ZombieArmy44, timeline_ZombieArmy4);
-    static constexpr Cue timeline_ZombieArmy45[] = {
-        {0, 2, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f},
-    };
-    play(tracks::anchor_ZombieArmy45, timeline_ZombieArmy45);
-    break;
-}
-case REANIM_CREDITS_ZOMBIEARMY2:
-{
-    namespace tracks = ReanimTracks::Credits_ZombieArmy2;
-    static constexpr Cue timeline_ZombieArmy2[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance7, 21.0f},
-    };
-    for (int track = tracks::anchor_ZombieArmy2; track <= tracks::anchor_ZombieArmy22; ++track)
-        play(track, timeline_ZombieArmy2);
-    static constexpr Cue timeline_ZombieArmy23[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance11, 21.875f},
-    };
-    play(tracks::anchor_ZombieArmy23, timeline_ZombieArmy23);
-    for (int track = tracks::anchor_ZombieArmy24; track <= tracks::anchor_ZombieArmy25; ++track)
-        play(track, timeline_ZombieArmy2);
-    static constexpr Cue timeline_ZombieArmy26[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance10, 29.3125f},
-    };
-    play(tracks::anchor_ZombieArmy26, timeline_ZombieArmy26);
-    static constexpr Cue timeline_ZombieArmy27[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-    };
-    play(tracks::anchor_ZombieArmy27, timeline_ZombieArmy27);
-    static constexpr Cue timeline_ZombieArmy28[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f},
-    };
-    play(tracks::anchor_ZombieArmy28, timeline_ZombieArmy28);
-    static constexpr Cue timeline_ZombieArmy29[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f},
-    };
-    play(tracks::anchor_ZombieArmy29, timeline_ZombieArmy29);
-    static constexpr Cue timeline_ZombieArmy210[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f},
-    };
-    play(tracks::anchor_ZombieArmy210, timeline_ZombieArmy210);
-    static constexpr Cue timeline_ZombieArmy211[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f},
-    };
-    play(tracks::anchor_ZombieArmy211, timeline_ZombieArmy211);
-    play(tracks::anchor_ZombieArmy212, timeline_ZombieArmy210);
-    play(tracks::anchor_ZombieArmy213, timeline_ZombieArmy28);
-    play(tracks::anchor_ZombieArmy214, timeline_ZombieArmy211);
-    play(tracks::anchor_ZombieArmy215, timeline_ZombieArmy210);
-    play(tracks::anchor_ZombieArmy216, timeline_ZombieArmy211);
-    static constexpr Cue timeline_ZombieArmy217[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance9, 50.75f},
-    };
-    play(tracks::anchor_ZombieArmy217, timeline_ZombieArmy217);
-    play(tracks::anchor_ZombieArmy218, timeline_ZombieArmy27);
-    play(tracks::anchor_ZombieArmy219, timeline_ZombieArmy210);
-    play(tracks::anchor_ZombieArmy220, timeline_ZombieArmy27);
-    static constexpr Cue timeline_ZombieArmy221[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f},
-    };
-    play(tracks::anchor_ZombieArmy221, timeline_ZombieArmy221);
-    play(tracks::anchor_ZombieArmy222, timeline_ZombieArmy29);
-    play(tracks::anchor_ZombieArmy223, timeline_ZombieArmy221);
-    for (int track = tracks::anchor_ZombieArmy224; track <= tracks::anchor_ZombieArmy225; ++track)
-        play(track, timeline_ZombieArmy29);
-    play(tracks::anchor_ZombieArmy226, timeline_ZombieArmy27);
-    play(tracks::anchor_ZombieArmy227, timeline_ZombieArmy28);
-    static constexpr Cue timeline_ZombieArmy228[] = {
-        {0, 1, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance3, 25.59375f},
-    };
-    play(tracks::anchor_ZombieArmy228, timeline_ZombieArmy228);
-    play(tracks::anchor_ZombieArmy229, timeline_ZombieArmy27);
-    play(tracks::anchor_ZombieArmy230, timeline_ZombieArmy29);
-    play(tracks::anchor_ZombieArmy231, timeline_ZombieArmy28);
-    play(tracks::anchor_ZombieArmy232, timeline_ZombieArmy210);
-    play(tracks::anchor_ZombieArmy233, timeline_ZombieArmy221);
-    break;
-}
-case REANIM_CREDITS_TOMBSTONES:
-{
-    namespace tracks = ReanimTracks::Credits_Tombstones;
-    static constexpr Cue timeline_Zombie1[] = {
-        {0, 3},
-        {3, 16, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-    };
-    for (int track = tracks::anchor_Zombie1; track <= tracks::anchor_Zombie2; ++track)
-        play(track, timeline_Zombie1);
-    static constexpr Cue timeline_Zombie3[] = {
-        {0, 3},
-        {3, 14, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {14, 16},
-    };
-    play(tracks::anchor_Zombie3, timeline_Zombie3);
-    break;
-}
-case REANIM_CREDITS_SOLARPOWER:
-{
-    namespace tracks = ReanimTracks::Credits_SolarPower;
-    static constexpr Cue timeline_anim_sunflower[] = {
-        {0, 17, REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f},
-        {17, 21},
-    };
-    play(tracks::anchor_anim_sunflower, timeline_anim_sunflower);
-    static constexpr Cue timeline_anim_sun1[] = {
-        {0, 13},
-        {13, 19, REANIM_SUN, ReanimActions::Sun::Sun1},
-        {19, 21},
-    };
-    play(tracks::anchor_anim_sun1, timeline_anim_sun1);
-    static constexpr Cue timeline_anim_sun2[] = {
-        {0, 5},
-        {5, 14, REANIM_SUN},
-        {14, 21},
-    };
-    for (int track = tracks::anchor_anim_sun2; track <= tracks::anchor_anim_sun210; ++track)
-        play(track, timeline_anim_sun2);
-    static constexpr Cue timeline_anim_sun3[] = {
-        {0, 8},
-        {8, 16, REANIM_SUN},
-        {16, 21},
-    };
-    for (int track = tracks::anchor_anim_sun3; track <= tracks::anchor_anim_sun310; ++track)
-        play(track, timeline_anim_sun3);
-    break;
-}
-case REANIM_CREDITS_ANYHOUR:
-{
-    namespace tracks = ReanimTracks::Credits_AnyHour;
-    static constexpr Cue timeline_Plants22[] = {
-        {0, 15},
-        {15, 30, REANIM_WALLNUT, ReanimActions::Wallnut::anim_idle},
-    };
-    play(tracks::anchor_Plants22, timeline_Plants22);
-    play(tracks::anchor_Plants24, timeline_Plants22);
-    play(tracks::anchor_Plants26, timeline_Plants22);
-    play(tracks::anchor_Plants28, timeline_Plants22);
-    play(tracks::anchor_Plants210, timeline_Plants22);
-    static constexpr Cue timeline_Plants228[] = {
-        {0, 15},
-        {15, 30, REANIM_FUMESHROOM, ReanimActions::FumeShroom::anim_idle},
-    };
-    for (int track = tracks::anchor_Plants228; track <= tracks::anchor_Plants231; ++track)
-        play(track, timeline_Plants228);
-    static constexpr Cue timeline_Plants232[] = {
-        {0, 15},
-        {15, 30, REANIM_PUFFSHROOM, ReanimActions::PuffShroom::anim_idle},
-    };
-    for (int track = tracks::anchor_Plants232; track <= tracks::anchor_Plants239; ++track)
-        play(track, timeline_Plants232);
-    static constexpr Cue timeline_Plants240[] = {
-        {0, 15},
-        {15, 30, REANIM_SUNSHROOM, ReanimActions::SunShroom::anim_idle},
-    };
-    for (int track = tracks::anchor_Plants240; track <= tracks::anchor_Plants244; ++track)
-        play(track, timeline_Plants240);
-    static constexpr Cue timeline_Plants12[] = {
-        {0, 20, REANIM_TALLNUT, ReanimActions::Tallnut::anim_idle},
-        {20, 30},
-    };
-    play(tracks::anchor_Plants12, timeline_Plants12);
-    play(tracks::anchor_Plants14, timeline_Plants12);
-    play(tracks::anchor_Plants16, timeline_Plants12);
-    play(tracks::anchor_Plants18, timeline_Plants12);
-    play(tracks::anchor_Plants110, timeline_Plants12);
-    static constexpr Cue timeline_Plants128[] = {
-        {0, 20, REANIM_SNOWPEA, ReanimActions::SnowPea::anim_full_idle},
-        {20, 30},
-    };
-    for (int track = tracks::anchor_Plants128; track <= tracks::anchor_Plants131; ++track)
-        play(track, timeline_Plants128);
-    static constexpr Cue timeline_Plants132[] = {
-        {0, 20, REANIM_REPEATER, ReanimActions::PeaShooter::anim_full_idle},
-        {20, 30},
-    };
-    for (int track = tracks::anchor_Plants132; track <= tracks::anchor_Plants139; ++track)
-        play(track, timeline_Plants132);
-    static constexpr Cue timeline_Plants140[] = {
-        {0, 20, REANIM_KERNELPULT, ReanimActions::Cornpult::anim_full_idle},
-        {20, 30},
-    };
-    for (int track = tracks::anchor_Plants140; track <= tracks::anchor_Plants144; ++track)
-        play(track, timeline_Plants140);
-    break;
-}
-case REANIM_CREDITS_WEARETHEUNDEAD:
-{
-    namespace tracks = ReanimTracks::Credits_WeAreTheUndead;
-    static constexpr Cue timeline_Zombie1[] = {
-        {0, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f},
-    };
-    play(tracks::anchor_Zombie1, timeline_Zombie1);
-    static constexpr Cue timeline_Zombie2[] = {
-        {0, 2},
-        {2, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {44, 46},
-        {46, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-    };
-    play(tracks::anchor_Zombie2, timeline_Zombie2);
-    static constexpr Cue timeline_Zombie3[] = {
-        {0, 4},
-        {4, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {44, 48},
-        {48, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-    };
-    play(tracks::anchor_Zombie3, timeline_Zombie3);
-    static constexpr Cue timeline_Zombie4[] = {
-        {0, 6},
-        {6, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f},
-        {44, 50},
-        {50, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f},
-    };
-    play(tracks::anchor_Zombie4, timeline_Zombie4);
-    static constexpr Cue timeline_Zombie5[] = {
-        {0, 9},
-        {9, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f},
-        {44, 53},
-        {53, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f},
-    };
-    play(tracks::anchor_Zombie5, timeline_Zombie5);
-    static constexpr Cue timeline_Zombie6[] = {
-        {0, 11},
-        {11, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f},
-        {44, 55},
-        {55, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f},
-    };
-    play(tracks::anchor_Zombie6, timeline_Zombie6);
-    static constexpr Cue timeline_Zombie62[] = {
-        {0, 11},
-        {11, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f},
-        {44, 55},
-        {55, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f},
-    };
-    play(tracks::anchor_Zombie62, timeline_Zombie62);
-    static constexpr Cue timeline_Zombie7[] = {
-        {0, 13},
-        {13, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-        {44, 57},
-        {57, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f},
-    };
-    play(tracks::anchor_Zombie7, timeline_Zombie7);
-    static constexpr Cue timeline_Zombie72[] = {
-        {0, 13},
-        {13, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f},
-        {44, 57},
-        {57, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f},
-    };
-    play(tracks::anchor_Zombie72, timeline_Zombie72);
-    static constexpr Cue timeline_Zombie8[] = {
-        {0, 17},
-        {17, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f},
-        {44, 61},
-        {61, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f},
-    };
-    play(tracks::anchor_Zombie8, timeline_Zombie8);
-    static constexpr Cue timeline_Zombie92[] = {
-        {0, 20},
-        {20, 44, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f},
-        {44, 64},
-        {64, 88, REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f},
-    };
-    play(tracks::anchor_Zombie92, timeline_Zombie92);
-    break;
-}
-default: break;
-}
+// Each interval is half-open. Stage and actor insertions count the picture
+// tracks already drawn. A group draws its cast before its own picture overlay.
+static constexpr Role Infantry[] = {
+    {0, 31, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{360.4f, 231.5f}}},
+    {12, 20, {REANIM_SUN, {}, 12}, {{}, {}, Infantry1At12}},
+    {14, 22, {REANIM_SUN, {}, 12}, {{}, {}, Infantry2At14}},
+    {18, 31, {REANIM_PEASHOOTER, ReanimActions::PeaShooterSingle::anim_full_idle, 12}, {{}, {}, Infantry3At18}},
+    {20, 31, {REANIM_PEASHOOTER, ReanimActions::PeaShooterSingle::anim_full_idle, 12}, {{}, {}, Infantry4At20}},
+    {24, 31, {REANIM_PEASHOOTER, ReanimActions::PeaShooterSingle::anim_full_idle, 12}, {{}, {}, Infantry5At24}},
+    {26, 31, {REANIM_PEASHOOTER, ReanimActions::PeaShooterSingle::anim_full_idle, 12}, {{}, {}, Infantry6At26}},
+};
+
+static constexpr Role FirstArmy[] = {
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{125.3f, 147.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f}, {{90.3f, 200.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{116.3f, 229.4f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{306.2f, 215.3f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{358.2f, 252.4f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f}, {{513.3f, 208.5f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{724.2f, 161.3f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{668.2f, 221.4f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{725.3f, 164.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f}, {{702.3f, 204.4f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{421.3f, 265.4f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{159.3f, 284.4f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{59.3f, 240.3f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f}, {{568.3f, 292.4f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{668.3f, 267.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{684.2f, 348.4f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance3, 25.59375f, REANIM_LOOP, true}, {{777.2f, 334.3f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f}, {{747.3f, 368.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{553.3f, 278.5f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{421.2f, 348.4f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{252.3f, 337.3f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{233.3f, 356.4f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{94.3f, 298.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{-1.4f, 312.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance9, 50.75f, REANIM_LOOP, true}, {{462.4f, 338.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f}, {{417.3f, 379.4f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{716.2f, 385.4f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{747.3f, 438.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{680.2f, 459.3f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{525.3f, 345.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{506.3f, 419.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{470.3f, 462.4f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{357.2f, 391.3f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f}, {{289.2f, 424.4f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{41.3f, 378.3f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance10, 29.3125f, REANIM_LOOP, true}, {{134.3f, 365.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{16.4f, 448.4f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f}, {{347.4f, 456.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{409.3f, 470.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{707.3f, 472.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{109.3f, 387.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f}, {{125.3f, 477.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{648.3f, 467.3f}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{53.3f, 467.3f, 1, 1, 180}}},
+    {0, 2, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f, REANIM_LOOP, true}, {{349.2f, 472.2f, 1, 1, 180}}},
+};
+
+static constexpr Role SecondArmy[] = {
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance7, 21.0f, REANIM_LOOP, true}, {{861.5f, 314, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance7, 21.0f}, {{603.5f, 280.9f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance11, 21.875f, REANIM_LOOP, true}, {{429.4f, 255.7f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance7, 21.0f, REANIM_LOOP, true}, {{591.4f, 310.8f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance7, 21.0f, REANIM_LOOP, true}, {{350.5f, 290}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance10, 29.3125f}, {{137.4f, 258.6f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{264.4f, 289, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{97.5f, 305.6f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{262.4f, 336.6f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f}, {{326.5f, 354.9f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f, REANIM_LOOP, true}, {{355.5f, 420.8f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{770.4f, 354.9f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{761.5f, 377.9f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f}, {{793.5f, 409.8f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{855.5f, 386}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f, REANIM_LOOP, true}, {{841.5f, 437.8f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance9, 50.75f, REANIM_LOOP, true}, {{667.4f, 396.8f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{625.5f, 420.8f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{282.3f, 365.9f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{240.4f, 420.8f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{437.5f, 380.8f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f}, {{881.5f, 447.8f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{713.5f, 459}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{240.3f, 447.8f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{939.6f, 359}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{996.5f, 453.9f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{512.5f, 386}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance3, 25.59375f, REANIM_LOOP, true}, {{650.5f, 442.9f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{569.4f, 434.8f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f}, {{424.5f, 460.3f}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{370.3f, 441.6f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{441.5f, 463.9f, 1, 1, 180}}},
+    {0, 1, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{203.4f, 466.8f}}},
+};
+
+static constexpr Role Tombstones[] = {
+    {3, 16, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{650, 30, 1.001f}}},
+    {3, 16, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{650, 180, 1.001f}}},
+    {3, 14, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{652, 330, 1.001f}, Tombstones2At3}},
+};
+
+static constexpr Role SolarPower[] = {
+    {0, 17, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{360.4f, 231.5f}}},
+    {13, 19, {REANIM_SUN, ReanimActions::Sun::Sun1, 12}, {{}, {}, SolarPower1At13}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower2At5}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower3At5}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower4At5}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower5At5}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower6At5}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower7At5}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower8At5}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower9At5}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower10At5}},
+    {5, 14, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower11At5}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower12At8}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower13At8}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower14At8}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower15At8}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower16At8}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower17At8}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower18At8}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower19At8}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower20At8}},
+    {8, 16, {REANIM_SUN, {}, 12}, {{}, {}, SolarPower21At8}},
+};
+
+static constexpr Role Undead[] = {
+    {0, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{68.4f, 399.4f}}},
+    {2, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{330.3f, 44.4f, 1, 1, 180}}},
+    {46, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{330.3f, 44.4f, 1, 1, 180}}},
+    {4, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{305.4f, 371.4f}}},
+    {48, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{305.4f, 371.4f}}},
+    {6, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f}, {{488.3f, 173.4f, 1, 1, 180}}},
+    {50, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f}, {{488.3f, 173.4f, 1, 1, 180}}},
+    {9, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{689.4f, 15.4f}}},
+    {53, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{689.4f, 15.4f}}},
+    {11, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{671.4f, 428.4f}}},
+    {55, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{671.4f, 428.4f}}},
+    {11, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f, REANIM_LOOP, true}, {{123.3f, 25.4f, 1, 1, 180}}},
+    {55, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f, REANIM_LOOP, true}, {{123.3f, 25.4f, 1, 1, 180}}},
+    {13, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{751.6f, 185.8f, 1, 1, 180}}},
+    {57, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{751.6f, 185.8f, 1, 1, 180}}},
+    {13, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{292.7f, 404.8f, 1, 1, 180}}},
+    {57, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{292.7f, 404.8f, 1, 1, 180}}},
+    {17, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{411.4f, 6.4f}}},
+    {61, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{411.4f, 6.4f}}},
+    {20, 44, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f}, {{422.3f, 225.4f, 1, 1, 180}}},
+    {64, 88, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f}, {{422.3f, 225.4f, 1, 1, 180}}},
+};
+
+static constexpr Entry Opening[] = {
+    {Layer::Stage, 0, {204, 265, {REANIM_CREDITS_STAGE, {}, 12.25f}, {{343, -40.4f}, Opening2At204}}},
+    {Layer::Stage, 1, {144, 205, {REANIM_CREDITS_STAGE, {}, 12.25f}, {{121.1f, -38.4f}}}},
+    {Layer::Stage, 5, {64, 205, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{}, {}, Opening9At64}}},
+    {Layer::Stage, 5, {264, 309, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{93.1f, 240.4f, 1.001f, 1.001f}}}},
+    {Layer::Stage, 5, {338, 371, {REANIM_NONE, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD}, {{0, 0}}}, Infantry, 1, 31},
+    {Layer::Stage, 5, {204, 265, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{580.1f, 128.4f, 1.001f, 1.001f}, Opening10At204}}},
+    {Layer::Stage, 5, {286, 309, {REANIM_CREDITS_FLOWER_PETALS, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD}, {{371, 99.4f}}}},
+    {Layer::Stage, 5, {370, 383, {REANIM_CREDITS_BIGBRAIN, {}, 22.0f}, {{230.4f, 121.6f}}}},
+    {Layer::Actors, 7, {140, 205, {REANIM_NONE, {}, 7.0f}, {{}, {}, Opening13At140}}, FirstArmy},
+    {Layer::Actors, 7, {204, 265, {REANIM_NONE, {}, 7.0f}, {{}, {}, Opening14At204}}, SecondArmy},
+    {Layer::Actors, 7, {130, 133, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{73.8f, 275.4f}}}},
+    {Layer::Actors, 7, {134, 137, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{162.4f, 224.4f}}}},
+    {Layer::Actors, 7, {138, 141, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{646.4f, 353.4f}}}},
+    {Layer::Actors, 7, {142, 145, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{649.4f, 268.4f}}}},
+    {Layer::Actors, 7, {128, 131, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{624.4f, 305.4f}}}},
+    {Layer::Actors, 7, {132, 135, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{526.4f, 209.4f}}}},
+    {Layer::Actors, 7, {136, 139, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{523.4f, 283.4f}}}},
+    {Layer::Actors, 7, {140, 143, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{151.4f, 378.4f}}}},
+    {Layer::Actors, 7, {272, 287, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{502.4f, 196.4f}}}},
+    {Layer::Actors, 7, {308, 327, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{45.4f, 278.4f}, Opening16At308}}},
+};
+
+static constexpr Entry Moonlight[] = {
+    {Layer::Stage, 3, {188, 249, {REANIM_CREDITS_STAGE, {}, 12.25f}, {{343, -40.4f}, Opening2At204}}},
+    {Layer::Stage, 4, {124, 189, {REANIM_CREDITS_STAGE, {}, 12.25f}, {{121.1f, -38.4f}}}},
+    {Layer::Stage, 6, {124, 189, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{358.4f, 129.5f}}}},
+    {Layer::Stage, 6, {248, 270, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{93.1f, 240.4f, 1.001f, 1.001f}}}},
+    {Layer::Stage, 6, {188, 249, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{580.1f, 128.4f, 1.001f, 1.001f}, Opening10At204}}},
+    {Layer::Actors, 8, {124, 189, {REANIM_NONE, {}, 7.0f}, {{0, 0}}}, FirstArmy},
+    {Layer::Actors, 8, {188, 249, {REANIM_NONE, {}, 7.0f}, {{}, {}, Opening14At204}}, SecondArmy},
+    {Layer::Actors, 9, {126, 189, {REANIM_CREDITS_DISCOLIGHTS, {}, 12}, {{0, 0, 1, 1, 0, 0.51f}}}, {}, 2},
+    {Layer::Actors, 9, {62, 125, {REANIM_ZOMBIE_CREDITS_SCREEN_DOOR, ReanimActions::Zombie_credits_screendoor::anim_idle, 12}, {{}, {}, Moonlight16At62}}},
+    {Layer::Actors, 10, {188, 249, {REANIM_CREDITS_DISCOLIGHTS, {}, 12}, {{220, 0, 1, 1, 0, 0.51f}, Moonlight17At188}}, {}, 2},
+    {Layer::Actors, 10, {320, 337, {REANIM_CREDITS_TOMBSTONES, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD}, {{0, 0}}}, Tombstones, 2},
+    {Layer::Actors, 10, {31, 125, {REANIM_ZOMBIE_CREDITS_CONEHEAD, ReanimActions::Zombie_credits_conehead::anim_idle, 12}, {{-103.8f, 270, 1.001f, 1, 180}, Moonlight18At31}}},
+    {Layer::Actors, 11, {268, 321, {REANIM_CREDITS_THROAT, {}, 10.5f, REANIM_PLAY_ONCE_AND_HOLD}, {{0, 0}}}, {}, 2},
+    {Layer::Actors, 11, {0, 125, {REANIM_ZOMBIE_FOOTBALL, ReanimActions::Zombie_football::anim_idle, 12}, {{880, 103.1f}, Moonlight20At0}}},
+    {Layer::Actors, 11, {92, 125, {REANIM_CREDITS_WEARETHEUNDEAD, ReanimActions::Credits_WeAreTheUndead::anim_undead, 10.5f, REANIM_PLAY_ONCE_AND_HOLD}, {{0, 0}}}, Undead},
+    {Layer::Actors, 11, {336, 356, {REANIM_CREDITS_SOLARPOWER, {}, 7.0f, REANIM_PLAY_ONCE_AND_HOLD}, {{0, 0}}}, SolarPower},
+};
+
+static constexpr Entry Finale[] = {
+    {Layer::Stage, 3, {216, 300, {REANIM_CREDITS_STAGE, {}, 12.25f}, {{121.1f, -38.4f}}}},
+    {Layer::Stage, 4, {124, 217, {REANIM_CREDITS_STAGE, {}, 12.25f}, {{546, -38.4f}, Finale6At124}}},
+    {Layer::Stage, 5, {124, 217, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{784, 128.4f, 1.001f, 1.001f}, Finale8At124}}},
+    {Layer::Stage, 5, {216, 300, {REANIM_SUNFLOWER, ReanimActions::SunFlower::anim_idle, 21.875f}, {{359.4f, 127.5f}}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{378.3f, 127.3f}, Finale12At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{322.4f, 167.5f}, Finale13At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{535.4f, 117.5f, 1, 1, 180}, Finale14At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{499.6f, 153.1f}, Finale15At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_CREDITS_CRAZYDAVE, {}, 15.75f}, {{461.6f, -11.6f}, Finale16At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_CREDITS_BOSSDANCE, {}, 31.5f}, {{847.7f, 132.5f}, Finale17At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{431.5f, 212.5f}, Finale18At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance10, 29.3125f, REANIM_LOOP, true}, {{451.2f, 239.3f, 1, 1, 180}, Finale19At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{336.5f, 276.7f}, Finale20At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{668.4f, 245.6f, 1, 1, 180}, Finale21At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{521.5f, 278}, Finale22At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{461.6f, 297.4f}, Finale16At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f}, {{484.4f, 326.5f, 1, 1, 180}, Finale24At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{889.1f, 254.3f, 1, 1, 180}, Finale25At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{762.5f, 268.6f}, Finale26At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{869.5f, 282.6f}, Finale27At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f}, {{738.2f, 260.3f, 1, 1, 180}, Finale28At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{700, 309.4f}, Finale29At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{321.4f, 149.5f, 1, 1, 180}, Finale30At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f, REANIM_LOOP, true}, {{363.3f, 194.6f, 1, 1, 180}, Finale31At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f}, {{350.2f, 281.3f, 1, 1, 180}, Finale32At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance9, 50.75f, REANIM_LOOP, true}, {{267.5f, 363.5f}, Finale33At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{911.1f, 311.2f, 1, 1, 180}, Finale34At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{837.5f, 354.5f, 1, 1, 180}, Finale35At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f}, {{802.5f, 368.6f}, Finale36At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{297.2f, 392.2f, 1, 1, 180}, Finale37At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance4, 43.75f, REANIM_LOOP, true}, {{360.3f, 427.4f, 1, 1, 180}, Finale38At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f, REANIM_LOOP, true}, {{597.5f, 313.4f}, Finale39At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f}, {{606.2f, 345.2f, 1, 1, 180}, Finale40At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 21.0f, REANIM_LOOP, true}, {{576.5f, 401.5f, 1, 1, 180}, Finale41At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{648.5f, 350.4f}, Finale42At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance3, 25.59375f, REANIM_LOOP, true}, {{666.4f, 379.6f, 1, 1, 180}, Finale43At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance9, 50.75f}, {{906.6f, 359.5f}, Finale44At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance8, 44.1899986f, REANIM_LOOP, true}, {{336.5f, 346.6f}, Finale20At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{415.5f, 409.3f}, Finale46At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance5, 22.75f, REANIM_LOOP, true}, {{347.5f, 453.4f}, Finale47At124}}},
+    {Layer::Actors, 7, {124, 217, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance6, 21.875f}, {{782.2f, 369.2f, 1, 1, 180}, Finale48At124}}},
+    {Layer::Actors, 7, {124, 173, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance1, 21.0f, REANIM_LOOP, true}, {{154, 42.5f, 1.001f, 1, 180}, Finale49At124}}},
+    {Layer::Actors, 7, {216, 300, {REANIM_NONE, {}, 7.0f}, {{0, 0}}}, FirstArmy},
+    {Layer::Actors, 7, {216, 257, {REANIM_CREDITS_DISCOLIGHTS, {}, 12}, {{0, 0}}}},
+    {Layer::Actors, 10, {31, 125, {REANIM_ZOMBIE_CREDITS_DANCE, ReanimActions::Zombie_credits_dance::anim_dance2, 0.0f, REANIM_LOOP, true}, {{-103.8f, 270, 1.001f, 1, 180}, Finale53At31}}},
+    {Layer::Actors, 13, {0, 125, {REANIM_DIGGER, ReanimActions::Zombie_digger::anim_idle, 12}, {{930, 90, 1.001f}, Finale56At0}}},
+    {Layer::Actors, 13, {92, 125, {REANIM_CREDITS_WEARETHEUNDEAD, ReanimActions::Credits_WeAreTheUndead::anim_so_undead, 10.5f, REANIM_PLAY_ONCE_AND_HOLD}, {{0, 0}}}, Undead},
+};
+
+static constexpr Backdrop OpeningMaps[] = {
+    {0, 143, 205, &IMAGE_BACKGROUND1, {{}, {}, OpeningBackdrop143}},
+    {1, 204, 265, &IMAGE_BACKGROUND3, {{0, 0}, OpeningBackdrop204}},
+    {1, 308, 338, &IMAGE_BACKGROUND3, {{-109.8f, 0}, OpeningBackdrop308}},
+};
+
+static constexpr Backdrop MoonlightMaps[] = {
+    {0, 124, 189, &IMAGE_BACKGROUND2, {{-219.8f, 0}}},
+    {1, 188, 249, &IMAGE_BACKGROUND4, {{0.1f, 0.1f}, MoonlightBackdrop188}},
+};
+
+static constexpr Backdrop FinaleMaps[] = {
+    {0, 216, 300, &IMAGE_BACKGROUND1, {{-219.8f, 0.1f}}},
+    {1, 124, 217, &IMAGE_BACKGROUND5, {{0, 0}, FinaleBackdrop124}},
+};

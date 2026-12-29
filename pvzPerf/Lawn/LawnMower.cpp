@@ -3,12 +3,12 @@
 #include "Sexy.TodLib/EffectSystem.h"
 #include "Sexy.TodLib/ReanimClock.h"
 #include "ZombieFlags.h"
-#include "Cutscene.h"
 #include "LawnMower.h"
 #include "LawnApp.h"
 #include "System/ReanimationLawn.h"
 #include "Sexy.TodLib/TodFoley.h"
 #include "Sexy.TodLib/Reanimator.h"
+#include <bit>
 #include <chrono>
 
 using namespace std::chrono_literals;
@@ -167,100 +167,113 @@ Rect LawnMower::GetLawnMowerAttackRect()
     return Rect(mPosX, mPosY, 50, 80);
 }
 
-//0x4586E0
-bool LawnMower::Update()
+namespace
 {
-    const auto nowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-    auto* reanim = mReanimID == REANIMATIONID_NULL ? nullptr : Effects::ReanimationTryToGet(mReanimID);
-    if (reanim) reanim->PrepareTimeAt(nowNs);
-    if (mMowerState == LawnMowerState::MOWER_SQUISHED)
-    {
-        return nowNs >= mSquishEndTimeNs;
-    }
+void CheckMowerContacts(LawnMower& mower)
+{
+    const auto row = mower.mBoard->NormalZombieSlotsInRow(mower.mRow);
+    if (row.empty())
+        return;
 
-    if (mMowerState == LawnMowerState::MOWER_ROLLING_IN)
+    const auto attack = mower.GetLawnMowerAttackRect();
+    for (const auto slot : row)
     {
-        const auto ageNs = ReanimClock::Subtract(Effects::animations->mVisualTimeNs, mRollingInStartTimeNs);
-        mPosX = TodAnimateCurveNs(0, 1'000'000'000, ageNs, -160.0f, -21.0f, Curves::EaseInOut);
-        if (ageNs >= 1'000'000'000)
-        {
-            mMowerState = LawnMowerState::MOWER_READY;
-        }
-        return false;
-    }
-
-    if (Lawn::gameScene != GameScenes::SCENE_PLAYING && !mBoard->mCutScene->ShouldRunUpsellBoard())
-    {
-        return false;
-    }
-
-    Rect aAttackRect = GetLawnMowerAttackRect();
-    // A single pass may remove several adjacent slots from this row.
-    const BoardState::ActorAction mowing;
-    for (const auto poolSlot : mBoard->NormalZombieSlotsInRow(mRow))
-    {
-        auto& zombie = BoardState::zombies[poolSlot];
-        if (!zombie.MayOverlapX(aAttackRect.mX, aAttackRect.mX + aAttackRect.mWidth))
+        auto& zombie = BoardState::zombies[slot];
+        if (!zombie.MayOverlapX(attack.mX, attack.mX + attack.mWidth) ||
+            zombie.Visuals().mZombiePhase == PHASE_ZOMBIE_MOWERED || zombie.IsTangleKelpTarget() ||
+            !zombie.EffectedByDamage(127U))
             continue;
-        if (zombie.mZombiePhase != ZombiePhase::PHASE_ZOMBIE_MOWERED &&
-            !zombie.IsTangleKelpTarget() &&
-            zombie.EffectedByDamage(127U))
-        {
-            Rect aZombieRect = zombie.GetHorizontalZombieRect();
-            int aOverlap = GetRectOverlap(aAttackRect, aZombieRect);
-            if (aOverlap > (zombie.mZombieType == ZombieType::ZOMBIE_BALLOON ? 20 : 0))
-            {
-                // �ļ���ʬ���������Ľ�ʬ������������С�Ƴ�
-                if (mMowerState != LawnMowerState::MOWER_READY || (zombie.mZombieType != ZombieType::ZOMBIE_BUNGEE && zombie.mHasHead))
-                {
-                    MowZombie(&zombie);
-                }
-            }
-        }
+        const auto hit = zombie.GetHorizontalZombieRect();
+        if (GetRectOverlap(attack, hit) <= (zombie.Visuals().mZombieType == ZOMBIE_BALLOON ? 20 : 0))
+            continue;
+        // The first victim starts the mower. Subsequent ones have different eligibility.
+        if (mower.mMowerState != MOWER_READY || (zombie.Visuals().mZombieType != ZOMBIE_BUNGEE && zombie.mHasHead))
+            mower.MowZombie(&zombie);
     }
+}
 
-    if (mMowerState != LawnMowerState::MOWER_TRIGGERED && mMowerState != LawnMowerState::MOWER_SQUISHED)
+bool AdvanceMower(LawnMower& mower, bool battleRunning, std::int64_t nowNs, std::int64_t visualNs)
+{
+    auto* reanim = mower.mReanimID == REANIMATIONID_NULL ? nullptr : Effects::ReanimationTryToGet(mower.mReanimID);
+    if (reanim)
+        reanim->PrepareTimeAt(nowNs);
+    if (mower.mMowerState == MOWER_SQUISHED)
+        return nowNs >= mower.mSquishEndTimeNs;
+    if (mower.mMowerState == MOWER_ROLLING_IN)
     {
+        const auto ageNs = ReanimClock::Subtract(visualNs, mower.mRollingInStartTimeNs);
+        mower.mPosX = TodAnimateCurveNs(0, 1'000'000'000, ageNs, -160.0f, -21.0f, Curves::EaseInOut);
+        if (ageNs >= 1'000'000'000)
+            mower.mMowerState = MOWER_READY;
         return false;
     }
+    if (!battleRunning)
+        return false;
 
-    float aSpeed = 3.33f;
-    if (mMowerType == LawnMowerType::LAWNMOWER_POOL)
+    CheckMowerContacts(mower);
+    if (mower.mMowerState != MOWER_TRIGGERED && mower.mMowerState != MOWER_SQUISHED)
+        return false;
+
+    float speed = 3.33f;
+    if (mower.mMowerType == LawnMowerType::LAWNMOWER_POOL)
     {
-        aSpeed = 2.5f;
+        speed = 2.5f;
     }
-    const auto chompRemainingNs = std::max<std::int64_t>(0, ReanimClock::Subtract(mChompEndTimeNs, static_cast<std::int64_t>(mBoard->mLevelTimeNs)));
+    const auto chompRemainingNs = std::max<std::int64_t>(0, ReanimClock::Subtract(mower.mChompEndTimeNs, nowNs));
     if (chompRemainingNs > 0)
     {
         // The first victim starts at the 250ms minimum-speed point; another
         // victim resets this to 500ms, the start of the deceleration half.
         // Decrement before sampling, as in the original 100Hz update.
-        aSpeed = TodAnimateCurveNs(500'000'000, 0, chompRemainingNs,
-            aSpeed, 1.0f, Curves::BounceSlowMiddle);
+        speed = TodAnimateCurveNs(500'000'000, 0, chompRemainingNs,
+            speed, 1.0f, Curves::BounceSlowMiddle);
     }
-    mPosX += Sexy::UpdateDelta(aSpeed);
-    mPosY = mBoard->GetPosYBasedOnRow(mPosX + 40.0f, mRow) + 23.0f;
+    mower.mPosX += Sexy::UpdateDelta(speed);
+    mower.mPosY = mower.mBoard->GetPosYBasedOnRow(mower.mPosX + 40.0f, mower.mRow) + 23.0f;
 
-    if (mMowerType == LawnMowerType::LAWNMOWER_POOL)
+    if (mower.mMowerType == LawnMowerType::LAWNMOWER_POOL)
     {
-        UpdatePool();
+        mower.UpdatePool();
     }
-    if (mMowerType == LawnMowerType::LAWNMOWER_LAWN && mBoard->mPlantRow[mRow] == PlantRowType::PLANTROW_POOL && mPosX > 50.0f)
+    if (mower.mMowerType == LawnMowerType::LAWNMOWER_LAWN && mower.mBoard->mPlantRow[mower.mRow] == PlantRowType::PLANTROW_POOL && mower.mPosX > 50.0f)
     {
-        SpawnMowerSplash(mPosX, mPosY, mRow);
-        Effects::AddTodParticle(mPosX + 50.0f, mPosY + 67.0f, BoardDrawPlacement::LawnRow(mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ParticleEffect::PARTICLE_PLANTING_POOL, static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+        SpawnMowerSplash(mower.mPosX, mower.mPosY, mower.mRow);
+        Effects::AddTodParticle(mower.mPosX + 50.0f, mower.mPosY + 67.0f, BoardDrawPlacement::LawnRow(mower.mRow, BoardDrawPlacement::kProjectile + PostFlightDrawPosition::kMower + 1), ParticleEffect::PARTICLE_PLANTING_POOL, nowNs);
         Lawn::PlaySample(SOUND_ZOMBIE_ENTERING_WATER);
         Lawn::soundSystem->StopFoley(FoleyType::FOLEY_LAWNMOWER);
         return true;
     }
-    if (mPosX > WIDE_BOARD_WIDTH)
+    if (mower.mPosX > WIDE_BOARD_WIDTH)
     {
         return true;
     }
 
     // The first collision can create the animation during this update.
-    if (!reanim) reanim = Effects::ReanimationTryToGet(mReanimID);
+    if (!reanim) reanim = Effects::ReanimationTryToGet(mower.mReanimID);
     return reanim && reanim->UpdateAt(nowNs, Sexy::gUpdateIntervalNs);
+}
+}
+
+//0x4586E0
+void BoardState::Mowers::Update(Board& board, const ActorAction& updates, bool battleRunning)
+{
+    const auto nowNs = static_cast<std::int64_t>(board.mLevelTimeNs);
+    const auto visualNs = Effects::animations->mVisualTimeNs;
+    // A replacement reuses the freed slot or a lower hole. It must wait until next tick.
+    for (const unsigned slot : AllocatedSlots(lawnMowers))
+    {
+        if (AdvanceMower(lawnMowers[slot], battleRunning, nowNs, visualNs))
+            board.FreeLawnMower(slot);
+        updates.FinishActor();
+    }
+}
+
+bool LawnMower::Update(bool battleRunning)
+{
+    // A portal may move just this mower and immediately test the new row.
+    const BoardState::ActorAction mowing;
+    return AdvanceMower(*this, battleRunning, static_cast<std::int64_t>(mBoard->mLevelTimeNs),
+        Effects::animations->mVisualTimeNs);
 }
 
 //0x458A80

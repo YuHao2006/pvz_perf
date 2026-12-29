@@ -45,7 +45,7 @@ struct OldClock {
     bool hasLast=false;
 };
 struct Scenario {
-    Reanimation animation;
+    ZombieBodyReanimation animation;
     Zombie zombie{};
     OldClock old;
     const float* keys=nullptr;
@@ -240,7 +240,7 @@ int main(int argc,char** argv) {
         FILE* validation=std::fopen((dir/"validation.csv").string().c_str(),"wb");Require(validation,"Cannot open validation output");
         std::fputs("definition,max_root_error,max_fraction_error,max_zombie_error\n",validation);
         FILE* layout=std::fopen((dir/"layout.csv").string().c_str(),"wb");Require(layout,"Cannot open layout output");
-        std::fprintf(layout,"zombie,reanimation\n%zu,%zu\n",sizeof(Zombie),sizeof(Reanimation));std::fclose(layout);
+        std::fprintf(layout,"zombie,reanimation\n%zu,%zu\n",sizeof(Zombie),sizeof(ZombieBodyReanimation));std::fclose(layout);
         if(argc==3 && std::string(argv[2])=="repeat_queries") {
             std::puts("kernel,scope,definition,round,operations,ns_per_operation,checksum");
             struct StepCase {const char* label;long long ns;};

@@ -70,7 +70,7 @@ void ReanimatorCache::UpdateReanimationForVariation(Reanimation* theReanim, Draw
 //0x46F100
 void ReanimatorCache::DrawReanimatorFrame(Graphics* g, float thePosX, float thePosY, ReanimationType theReanimationType, ReanimAction range, DrawVariation theDrawVariation)
 {
-	Reanimation aReanim;
+	GeneralReanimation aReanim;
 	aReanim.ReanimationInitializeType(thePosX, thePosY, theReanimationType, 0);
 
 	if (range.Valid())
@@ -334,14 +334,14 @@ Image* ReanimatorCache::MakeCachedZombieFrame(ZombieType theZombieType)
 	float aPosX = 40.0f, aPosY = 40.0f;
 	if (aZombieDef.mReanimationType == ReanimationType::REANIM_ZOMBIE)
 	{
-		Reanimation aReanim;
+		GeneralReanimation aReanim;
 		aReanim.ReanimationInitializeType(aPosX, aPosY, aZombieDef.mReanimationType, 0);
 		aReanim.SetFramesForLayer(ReanimActions::Zombie::anim_idle);
 		Zombie::SetupBodyAppearance(&aReanim, aUseZombieType);
 
 		if (theZombieType == ZombieType::ZOMBIE_FLAG)
 		{
-			Reanimation aReanimFlag;
+			GeneralReanimation aReanimFlag;
 			aReanimFlag.ReanimationInitializeType(aPosX, aPosY, ReanimationType::REANIM_FLAG, 0);
 			aReanimFlag.SetFramesForLayer(ReanimActions::Zombie_flagpole::Zombie_flag);
 			aReanimFlag.Draw(&aMemoryGraphics);
@@ -350,10 +350,10 @@ Image* ReanimatorCache::MakeCachedZombieFrame(ZombieType theZombieType)
 	}
 	else if (aZombieDef.mReanimationType == ReanimationType::REANIM_BOSS)
 	{
-		Reanimation aReanim;
+		GeneralReanimation aReanim;
 		aReanim.ReanimationInitializeType(-524.0f, -88.0f, aZombieDef.mReanimationType, 0);
 		aReanim.SetFramesForLayer(ReanimActions::Zombie_boss::anim_head_idle);
-		Reanimation aReanimDriver;
+		GeneralReanimation aReanimDriver;
 		aReanimDriver.ReanimationInitializeType(46.0f, 22.0f, ReanimationType::REANIM_BOSS_DRIVER, 0);
 		aReanimDriver.SetFramesForLayer(ReanimActions::Zombie_Boss_driver::anim_idle);
 

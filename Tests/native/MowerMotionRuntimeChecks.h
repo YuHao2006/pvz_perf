@@ -83,7 +83,7 @@ inline void Travel(Board& board,
             speed = TodAnimateCurveNs(500'000'000, 0, remaining, base, 1.0f, Curves::BounceSlowMiddle);
         }
         expected += speed * static_cast<float>(Sexy::gUpdateTicks);
-        Require(!mower.Update(), "Mower fixture unexpectedly finished");
+        Require(!mower.Update(board.IsBattleClockRunning()), "Mower fixture unexpectedly finished");
         Require(Bits(mower.mPosX) == Bits(expected),
             "Mower did not accumulate the current step's chomp speed");
         Require(std::max<std::int64_t>(0,mower.mChompEndTimeNs-static_cast<std::int64_t>(board.mLevelTimeNs)) == remaining,
@@ -110,7 +110,7 @@ inline void Source100Hz(Board& board, LawnMowerType type, int chomp)
             speed = TodAnimateCurveNs(500'000'000, 0, std::int64_t(--counter) * 10'000'000,
                 base, 1.0f, Curves::BounceSlowMiddle);
         expected += speed;
-        Schedule(100, 10'000'000, [&] { Require(!fixture.mower.Update(), "Chomping mower unexpectedly finished"); });
+        Schedule(100, 10'000'000, [&] { Require(!fixture.mower.Update(board.IsBattleClockRunning()), "Chomping mower unexpectedly finished"); });
         Require(Bits(fixture.mower.mPosX) == Bits(expected),
             "Production mower changed the 100Hz source chomp speed sequence");
     }
@@ -168,7 +168,7 @@ inline void RepeatedChomp(Board& board)
         {
             const float expected = fixture.mower.mPosX + speed;
             fixture.mower.mChompEndTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs)+500'000'000;
-            Schedule(100, 10'000'000, [&] { Require(!fixture.mower.Update(), "Chomping mower unexpectedly finished"); });
+            Schedule(100, 10'000'000, [&] { Require(!fixture.mower.Update(board.IsBattleClockRunning()), "Chomping mower unexpectedly finished"); });
             Require(Bits(fixture.mower.mPosX) == Bits(expected) && fixture.mower.mChompEndTimeNs-static_cast<std::int64_t>(board.mLevelTimeNs)==490'000'000,
                 "Repeated collision did not refresh the start of the 500ms slowdown");
         }

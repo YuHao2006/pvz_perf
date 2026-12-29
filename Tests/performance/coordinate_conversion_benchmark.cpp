@@ -202,8 +202,7 @@ int main(int argc, char** argv)
         std::printf("Plant=%zu Zombie=%zu TimedLinearMotion=%zu Deadline=%zu\n",
             sizeof(Plant), sizeof(Zombie),
             sizeof(TimedLinearMotion), sizeof(Sexy::Deadline));
-        std::printf("Plant launch flag span=%zu Zombie pending tail=%zu LawnMower unused timer=%zu\n",
-            offsetof(Plant, mLaunchPeriodNs) - offsetof(Plant, mLaunchClockActive),
+        std::printf("Zombie pending tail=%zu LawnMower unused timer=%zu\n",
             sizeof(Zombie) - offsetof(Zombie, mPendingAdditionalSpeedX),
             size_t(0));
         return 0;

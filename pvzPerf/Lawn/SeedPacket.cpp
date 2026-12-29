@@ -141,62 +141,64 @@ void SeedPacket::SetActivate(bool theActive)
 	}
 }
 
+namespace
+{
+void AdvanceReel(SeedPacket& packet, std::int64_t nowNs)
+{
+    const auto remainingNs = std::max<std::int64_t>(0, packet.mSlotMachineEndTimeNs - nowNs);
+    const float speed = SlotMachineMotion::Speed(remainingNs);
+    const float startPosition = packet.mSlotMachiningPosition;
+    packet.mSlotMachiningPosition += speed * static_cast<float>(
+        static_cast<double>(Sexy::gUpdateIntervalNs) / 1'000'000'000.0);
+    while (packet.mSlotMachiningPosition >= 1.0f)
+    {
+        packet.mPacketType = packet.mSlotMachiningNextSeed;
+        if (remainingNs == 0)
+        {
+            // Stop on the first full turn after expiry and date the prize at the crossing.
+            const auto toWrapNs = static_cast<std::int64_t>(std::ceil((1.0 - startPosition) * 1e9 / speed));
+            const auto lateNs = std::max<std::int64_t>(0, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs) - toWrapNs);
+            packet.mRefreshStartTimeNs = std::max(packet.mSlotMachineEndTimeNs, nowNs - lateNs);
+            packet.mSlotMachiningPosition = 0;
+            packet.mSlotMachineEndTimeNs = 0;
+            packet.Activate();
+            return;
+        }
+        packet.mSlotMachiningPosition -= 1.0f;
+        packet.PickNextSlotMachineSeed();
+    }
+}
+}
+
 //0x487250
+void BoardState::SeedPackets::Update(std::span<SeedPacket> packets)
+{
+    if (Lawn::gameScene != SCENE_PLAYING || !UI::board)
+        return;
+
+    const auto nowNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs);
+    // The third reel reads the first two. Keep prize draws and ready flashes in bank order.
+    for (auto& packet : packets)
+    {
+        if (packet.mPacketType == SEED_NONE)
+            continue;
+        if (nowNs == 0)
+            packet.FlashIfReady();
+        if (!packet.mActive && packet.mRefreshing && nowNs - packet.mRefreshStartTimeNs > packet.mCooldownDurationNs)
+        {
+            packet.mRefreshStartTimeNs = nowNs;
+            packet.mRefreshing = false;
+            packet.Activate();
+            packet.FlashIfReady();
+        }
+        if (packet.mSlotMachineEndTimeNs > 0)
+            AdvanceReel(packet, nowNs);
+    }
+}
+
 void SeedPacket::Update()
 {
-	if (Lawn::gameScene != GameScenes::SCENE_PLAYING || mPacketType == SeedType::SEED_NONE)
-	{
-		return;
-	}
-
-	if (UI::board->mLevelTimeNs == 0)
-	{
-		FlashIfReady();
-	}
-
-	if (!mActive && mRefreshing)
-	{
-		if (static_cast<std::int64_t>(UI::board->mLevelTimeNs) - mRefreshStartTimeNs > mCooldownDurationNs)
-		{
-			mRefreshStartTimeNs = UI::board ? static_cast<std::int64_t>(UI::board->mLevelTimeNs) : 0;
-			mRefreshing = false;
-			Activate();
-			FlashIfReady();
-		}
-	}
-
-	if (mSlotMachineEndTimeNs > 0)
-	{
-		const auto nowNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs);
-		const auto remainingNs = std::max<std::int64_t>(0, mSlotMachineEndTimeNs - nowNs);
-		const float speed = SlotMachineMotion::Speed(remainingNs);
-		// Position is deliberately simulated. At 100Hz this is the original
-		// float addition and decrement-before-speed order; other step sizes may differ.
-		const float startPosition = mSlotMachiningPosition;
-		mSlotMachiningPosition += speed * static_cast<float>(
-			static_cast<double>(Sexy::gUpdateIntervalNs) / 1'000'000'000.0);
-		while (mSlotMachiningPosition >= 1.0f)
-		{
-			mPacketType = mSlotMachiningNextSeed;
-			if (remainingNs == 0)
-			{
-				// The reel stops on the first full turn at or after expiry.
-				// Record the crossing for this step's prize, before clearing the timer.
-				const auto toWrapNs = static_cast<std::int64_t>(std::ceil((1.0 - startPosition) * 1e9 / speed));
-				const auto lateNs = std::max<std::int64_t>(0, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs) - toWrapNs);
-				mRefreshStartTimeNs = std::max(mSlotMachineEndTimeNs, nowNs - lateNs);
-				mSlotMachiningPosition = 0;
-				mSlotMachineEndTimeNs = 0;
-				Activate();
-				return;
-			}
-			mSlotMachiningPosition -= 1.0f;
-			PickNextSlotMachineSeed();
-		}
-		// Keep the original deadline expired while finishing this turn. Re-arming
-		// it each update could place every wrap before expiry at non-100Hz rates.
-	}
-
+    BoardState::SeedPackets::Update({this, 1});
 }
 
 //0x487380
@@ -565,10 +567,8 @@ bool UpgradeBases::Met(Board& board, int slot, SeedType seed)
         }
 
         Plant* plant = nullptr;
-        for (unsigned poolSlot = 0; poolSlot < BoardState::plants.AllocationEnd(); ++poolSlot)
+        for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
         {
-            if (!BoardState::plants.IsAllocated(poolSlot))
-                continue;
             if (!count) break;
             plant = &BoardState::plants[poolSlot];
             if (board.IsPlantDeadAt(poolSlot)) continue;
@@ -987,7 +987,7 @@ void SeedBank::Draw(Graphics* g)
 	for (int i = 0; i < mNumPackets; i++)
 	{
 		SeedPacket* aSeedPacket = &mSeedPackets[i];
-		if (aSeedPacket->mPacketType != SeedType::SEED_NONE && aSeedPacket->mVisible)
+		if (aSeedPacket->mPacketType != SeedType::SEED_NONE)
 		{
 			ActorDrawScope translation(*g, aSeedPacket->mX, aSeedPacket->mY);
 			aSeedPacket->Draw(g, &bases);

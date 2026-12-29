@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <vector>
 #include <cstdint>
 #include <type_traits>
 #include <algorithm>
@@ -10,8 +11,10 @@
 template<unsigned Capacity>
 class OrderedSlotIndex
 {
-	using Slot = std::conditional_t<(Capacity <= 256), std::uint8_t, std::uint16_t>;
-	std::array<Slot, Capacity> mSlots;
+	using Slot = std::conditional_t<(Capacity <= 256), std::uint8_t,
+		std::conditional_t<(Capacity <= 65536), std::uint16_t, std::uint32_t>>;
+	static constexpr bool dynamic = Capacity > DATA_ARRAY_MAX_SIZE;
+	std::conditional_t<dynamic, std::vector<Slot>, std::array<Slot, Capacity>> mSlots;
 	unsigned mCount = 0;
 
 public:
@@ -49,6 +52,11 @@ public:
 	void set(unsigned slot, bool present)
 	{
 		TOD_ASSERT(slot < Capacity);
+		if constexpr (dynamic)
+		{
+			if (present && mCount == mSlots.size())
+				mSlots.emplace_back();
+		}
 		auto last = mSlots.begin() + mCount;
 		auto pos = last;
 		if (mCount && last[-1] >= slot)

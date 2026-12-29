@@ -21,7 +21,7 @@ using namespace Sexy;
 class ReanimationWidget : public Widget
 {
 public:
-    Reanimation*			mReanim;				//+0x8C
+    ReanimationID mAnimationID = REANIMATIONID_NULL;
     LawnDialog*				mLawnDialog;			//+0x90
     float					mPosX;					//+0x94
     float					mPosY;					//+0x98

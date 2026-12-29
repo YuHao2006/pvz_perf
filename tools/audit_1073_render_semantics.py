@@ -154,8 +154,7 @@ def audit_draw_ranges(audit: Audit) -> None:
     audit.require(
         # Pickups are freed immediately, so the pool's allocation bit is the live check.
         ordered(izombie_update, "int sun = mBoard->mSunMoney",
-                "poolSlot < BoardState::pickups.AllocationEnd()",
-                "if (!BoardState::pickups.IsAllocated(poolSlot))", "continue;",
+                "poolSlot : AllocatedSlots(BoardState::pickups)",
                 "pickup = &BoardState::pickups[poolSlot]", "if (pickup->IsSun())",
                 "sun += pickup->GetSunValue()", "if (sun >= 50)"),
         "I, Zombie loss detection must count live pickups at their exact sun value",
@@ -167,23 +166,26 @@ def audit_draw_ranges(audit: Audit) -> None:
                           "DrawRanges(g, {&all, 1}, frame, cursor)"),
                   "Generic drawing must submit the full live track interval")
     audit.require(ordered(reanim, "void Reanimation::DrawRanges", "DrawSampledTrack(g, track, context, state)",
-                          "DrawAttachedReanims(attachment.reanim, g, !drawn",
-                          "DrawAttachedParticles(attachment.particle, g, !drawn"),
+                          "DrawAttachments(list, g, !drawn"),
                   "Attachments must follow the sampled track and respect its visibility")
-    for name, first, draw in (("DrawAttachedReanims", "FirstReanim", "node->mAnimation.Draw(g)"),
-                              ("DrawAttachedParticles", "FirstParticle", "node->Draw(g, nowNs)")):
-        body = function_body(sources["attachment"], name)
-        audit.require(ordered(body, first + "(head)", "node = node->Next()", "mDontDrawIfParentHidden", draw),
-                      name + " must walk forward and honor parent visibility")
-
-    # Each owner fixes the layer order at the call site.
-    for owner in ("Pickup", "Projectile"):
-        draw_owner = function_body(read(f"Lawn/{owner}.cpp"), f"{owner}::Draw")
-        audit.require(ordered(draw_owner, "DrawAttachedReanims(", "DrawAttachedParticles("),
-                      owner + " must draw attached particles over its animation")
-    audit.require(ordered(function_body(sources["zombie"], "Zombie::Draw"),
-                          "DrawAttachedParticles(", "DrawAttachedReanims("),
-                  "Zombie surprise marks must stay visible over particles")
+    visit = function_body(sources["attachment"], "VisitEffects")
+    audit.require(ordered(visit, "i = 0", "i < list->Count()", "++i", "values[i]",
+                          "AttachmentHandle::Particle", "particle(", "else", "animation("),
+                  "The live prefix must be visited in insertion order")
+    attached = function_body(sources["attachment"], "DrawAttachments")
+    audit.require(attached.count("VisitEffects(") == 1,
+                  "Mixed attachments must be submitted together")
+    for submit in ("node.mAnimation.Draw(g)", "node.Draw(g, nowNs)"):
+        audit.require(ordered(attached, "if (!hidden || !node.mDontDrawIfParentHidden)", submit),
+                      "Attachment drawing must honor parent visibility")
+    zombie = function_body(sources["zombie"], "ZombieDraw::Draw")
+    audit.require(zombie.count("DrawAttachments(") == 1, "Zombie attachments must submit in insertion order")
+    pickup = function_body(read("Lawn/Pickup.cpp"), "Pickup::Draw")
+    audit.require(ordered(pickup, "body->Draw(", "mClusters[mAttachments.slot].Draw("),
+                  "Pickup arrows must draw after the pickup body")
+    shot = function_body(read("Lawn/Projectile.cpp"), "Projectile::Draw")
+    audit.require(ordered(shot, "PROJECTILE_FIREBALL", "mAnimations[mAttachments.slot]", "else",
+                          "mClusters[mAttachments.slot]"), "Projectile type must select the raw slot's pool")
 
     board = function_body(sources["board"], "Board::DrawGameObjects")
     audit.require("aPlant.mOnBungeeState != NOT_ON_BUNGEE" in board,
@@ -320,8 +322,8 @@ def audit_portable_fix_parity(audit: Audit) -> None:
         read("Lawn/Board.cpp"), "Board::GetLiveGargantuarCount"
     )
     audit.require(
-        ordered(gargantuar_count, "poolSlot < BoardState::zombies.AllocationEnd()",
-                "!BoardState::zombies.IsAllocated(poolSlot)", "giant = &BoardState::zombies[poolSlot]",
+        ordered(gargantuar_count, "poolSlot : AllocatedSlots(BoardState::zombies)",
+                "giant = &BoardState::zombies[poolSlot]",
                 "IsZombieDeadAt(poolSlot)", "giant->mHasHead", "!giant->IsDeadOrDying()"),
         "live Gargantuar counting no longer applies GOTY 1073's !mDead test",
     )

@@ -102,12 +102,12 @@ class ZombieParticleVariantTests(unittest.TestCase):
         self.assertNotIn("kDropHeadParticleImage", source)
         self.assertNotIn("kLostArmParticleImage", source)
         head = source.split("void Zombie::DropHead(", 1)[1].split("\n}\n", 1)[0]
-        self.assertLess(head.index("PHASE_ZOMBIE_MOWERED"), head.index("else if (mInPool)"))
+        self.assertLess(head.index("PHASE_ZOMBIE_MOWERED"), head.index("else if (view.mInPool)"))
         self.assertLess(head.index("PARTICLE_ZOMBIE_NEWSPAPER_HEAD"), head.index("GetZombieHeadParticleVariant"))
         for look in ("LostHat", "LostGlasses", "LostChops", "Shaved"):
             self.assertIn(f"SetBodyAppearance(ReanimLook::{look});", head)
         self.assertIn("aPlacement = DrawPlacement().Shifted(-1);", head)
-        mustache = head.split("if (mBoard->mMustacheMode", 1)[1].split("if (mBoard->mFutureMode", 1)[0]
+        mustache = head.split("if (UI::board->mMustacheMode", 1)[1].split("if (UI::board->mFutureMode", 1)[0]
         self.assertNotIn("Rand", mustache)
         for style in ("2", "3"):
             self.assertIn(f"aMustacheOption == ReanimOptions::Zombie::Zombie_mustache::ZOMBIE_MUSTACHE{style}", mustache)
@@ -115,7 +115,7 @@ class ZombieParticleVariantTests(unittest.TestCase):
         self.assertIn("auto aMustacheVariant = ParticleVariants::ZombieMustache::Default;", mustache)
         self.assertIn("aSunglassParticle->OverrideFrame(aFrame);", head)
         arm = source.split("void Zombie::SetupReanimForLostArm(", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("!mInPool && !TestBit(theDamageFlags, DamageFlags::DAMAGE_DOESNT_LEAVE_BODY)", arm)
+        self.assertIn("!view.mInPool && !TestBit(theDamageFlags, DamageFlags::DAMAGE_DOESNT_LEAVE_BODY)", arm)
         self.assertIn("aBodyReanim->SetVariantOption(", arm)
         self.assertLess(arm.index("GetZombieArmParticleVariant"), arm.index("AddTodParticle"))
         spit = source.split("void Zombie::BossHeadSpitEffect(", 1)[1].split("\n}\n", 1)[0]

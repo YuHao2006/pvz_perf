@@ -49,10 +49,10 @@ inline void Step(Zombie& zombie)
 inline auto State(const Zombie& zombie)
 {
     return std::array<std::uint64_t, 7>{
-        std::bit_cast<std::uint32_t>(zombie.mX), std::bit_cast<std::uint32_t>(zombie.mVelX),
+        std::bit_cast<std::uint32_t>(zombie.Visuals().mX), std::bit_cast<std::uint32_t>(zombie.mVelX),
         std::bit_cast<std::uint64_t>(zombie.mVelocityX.origin), static_cast<std::uint64_t>(zombie.mVelocityX.startTimeNs),
         std::bit_cast<std::uint32_t>(zombie.mVelocityX.rate),
-        std::uint64_t(zombie.mVelocityX.bound), std::uint64_t(zombie.mMindControlled)};
+        std::uint64_t(zombie.mVelocityX.bound), std::uint64_t(zombie.Visuals().mMindControlled)};
 }
 
 inline void Check(Board& board)
@@ -89,19 +89,19 @@ inline void Check(Board& board)
     Lawn::gameMode = GameMode::GAMEMODE_MINIGAME_WALLNUT_BOWLING;
     const auto initialize = [&](Zombie& zombie, float x, bool backwards, bool flat)
     {
-        zombie.mZombieType = ZombieType::ZOMBIE_ZAMBONI;
-        zombie.mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
-        zombie.mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
-        zombie.mFromWave = Zombie::ZOMBIE_WAVE_CUTSCENE;
-        zombie.mScaleZombie = 1;
+        zombie.Visuals().mZombieType = ZombieType::ZOMBIE_ZAMBONI;
+        zombie.Visuals().mZombiePhase = ZombiePhase::PHASE_ZOMBIE_NORMAL;
+        zombie.Visuals().mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
+        zombie.Visuals().mFromWave = Zombie::ZOMBIE_WAVE_CUTSCENE;
+        zombie.Visuals().mScaleZombie = 1;
         zombie.mRow = 2;
-        zombie.mX = x; zombie.mY = 200;
+        zombie.Visuals().mX = x; zombie.Visuals().mY = 200;
         zombie.mVelX = .2317289f;
         zombie.mFlatTires = flat;
-        zombie.mMindControlled = backwards;
+        zombie.Visuals().mMindControlled = backwards;
         zombie.mHasHead = true;
         zombie.mBodyHealth = zombie.mBodyMaxHealth = 1000;
-        zombie.mAttachments = {};
+        zombie.Visuals().mAttachments = {};
         zombie.BindStandaloneBody(animationId);
     };
     // Normal speed is selected from the pre-move integer X, then integrated
@@ -111,7 +111,8 @@ inline void Check(Board& board)
             for (const int frequency : {100, 200, 1000, 0})
             {
                 board.mLevelTimeNs = 0;
-                Zombie zombie{};
+                StandaloneZombie zombieStorage{};
+                Zombie& zombie = zombieStorage;
                 initialize(zombie, x, backwards, false);
                 float expectedX = x, expectedSpeed = zombie.mVelX;
                 Schedule(frequency, 1'273'192'835, [&]
@@ -126,7 +127,7 @@ inline void Check(Board& board)
                         double(Sexy::gUpdateIntervalNs) / 10'000'000.0);
                     Step(zombie);
                     Require(std::abs(zombie.mVelX - expectedSpeed) < .0000001f &&
-                        std::abs(zombie.mX - expectedX) < .0001f,
+                        std::abs(zombie.Visuals().mX - expectedX) < .0001f,
                         "Zamboni differs from actual-step original speed recurrence");
                 });
                 Require(!zombie.mVelocityX.bound, "Normal Zamboni retained a trajectory anchor");
@@ -136,7 +137,8 @@ inline void Check(Board& board)
     for (const int frequency : {100, 200, 1000, 0})
     {
         board.mLevelTimeNs = 0;
-        Zombie zombie{};
+        StandaloneZombie zombieStorage{};
+        Zombie& zombie = zombieStorage;
         initialize(zombie, 650.125f, false, true);
         zombie.mVelocityX.rate = zombie.mVelX;
         zombie.mVelocityX.startTimeNs = 0;
@@ -151,12 +153,14 @@ inline void Check(Board& board)
     for (const bool flat : {false, true})
     {
         board.mLevelTimeNs = 0;
-        Zombie original{};
+        StandaloneZombie originalStorage{};
+        Zombie& original = originalStorage;
         initialize(original, 650.125f, false, flat);
         Schedule(200, 137'192'835, [&] { Step(original); });
         const auto savedTime = board.mLevelTimeNs;
         const auto saved = SaveRecordMapping::WriteSaveRecord(original);
-        Zombie resumed{};
+        StandaloneZombie resumedStorage{};
+        Zombie& resumed = resumedStorage;
         initialize(resumed, 0, false, flat);
         SaveRecordMapping::ReadSaveRecord(resumed, saved.data());
         Require(State(resumed) == State(original), "Zamboni save lost its speed anchor");
@@ -164,32 +168,34 @@ inline void Check(Board& board)
         board.mLevelTimeNs = savedTime;
         Schedule(200, 1'173'192'835, [&] { Step(resumed); });
         Require(State(resumed) == State(original), "Zamboni identical-step save continuation diverged");
-        resumed.mIsEating = true;
-        const float stoppedX = resumed.mX;
+        resumed.Visuals().mIsEating = true;
+        const float stoppedX = resumed.Visuals().mX;
         Schedule(200, 137'192'835, [&] { Step(resumed); });
-        Require(resumed.mX == stoppedX, "Stopped Zamboni moved");
-        resumed.mIsEating = false;
-        resumed.mX += 37.125f;
+        Require(resumed.Visuals().mX == stoppedX, "Stopped Zamboni moved");
+        resumed.Visuals().mIsEating = false;
+        resumed.Visuals().mX += 37.125f;
         Sexy::gUpdateIntervalNs = 0;
-        const float editedX = resumed.mX;
+        const float editedX = resumed.Visuals().mX;
         Step(resumed);
-        Require(resumed.mX == editedX, "Zero-step Zamboni snapped to an obsolete trajectory");
+        Require(resumed.Visuals().mX == editedX, "Zero-step Zamboni snapped to an obsolete trajectory");
     }
     // Pending movement is consumed even when ordinary walking is stopped;
     // blowing-away displacement remains additive and uses the current step.
     {
-        Zombie additional{};
+        StandaloneZombie additionalStorage{};
+        Zombie& additional = additionalStorage;
         initialize(additional, 650, false, false);
-        additional.mIsEating = true;
+        additional.Visuals().mIsEating = true;
         additional.mPendingAdditionalSpeedX = 2;
         additional.mBlowingAway = true;
         Sexy::gUpdateIntervalNs = 5'000'000;
         Step(additional);
-        Require(additional.mX == 656 && additional.mPendingAdditionalSpeedX == 0,
+        Require(additional.Visuals().mX == 656 && additional.mPendingAdditionalSpeedX == 0,
             "Stopped Zamboni lost additive displacement or failed to consume it");
     }
     board.mLevelTimeNs = 7'000'000'000;
-    Zombie lazy{};
+    StandaloneZombie lazyStorage{};
+    Zombie& lazy = lazyStorage;
     initialize(lazy, 650, false, true);
     Sexy::gUpdateIntervalNs = 10'000'000;
     Step(lazy);

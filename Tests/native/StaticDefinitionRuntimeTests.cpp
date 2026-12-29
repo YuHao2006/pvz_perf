@@ -412,11 +412,6 @@ void CheckReanimationTexture(unsigned type, bool loaded)
     const auto count = definition.mImageRegionCount;
     Require(count && !definition.mImageRects[0].mWidth && !definition.mImageRects[0].mHeight,
         "Missing null reanimation region");
-    const auto first = definition.mExternalRegionBegin;
-    if (first)
-        Require(first < count && definition.mExternalBindingOffset + count - first <= Definitions::ExternalBindingCount,
-            "External binding range exceeds the global ID table");
-
     // Validate all references including images carried through invisible keys.
     std::vector<unsigned> widths(count);
     for (int f = 0; f < timeline.frameCount; ++f)
@@ -439,18 +434,7 @@ void CheckReanimationTexture(unsigned type, bool loaded)
         for (unsigned v = 0; v < widths[base]; ++v)
         {
             const unsigned region = base + v;
-            Require(!v || (!widths[region] && region != first), "Overlapping frame appearance runs");
-            if (first && region >= first)
-            {
-                const auto id = Definitions::ExternalTextureIds[definition.mExternalBindingOffset + region - first];
-                if (id)
-                {
-                    Require(id <= Definitions::ExternalTextureCount, "Invalid external texture ID");
-                    Require((Definitions::ExternalTextures[id-1] != nullptr) == loaded,
-                        "External image binding lifetime mismatch");
-                    continue;
-                }
-            }
+            Require(!v || !widths[region], "Overlapping frame appearance runs");
             if (definition.mImageRects[region].mWidth > 0) hasImage[v] = true;
         }
     }
@@ -467,9 +451,6 @@ void CheckReanimationTextures(bool loaded)
         "One key table and one row index per definition, including the named root curve");
     for (unsigned type = 0; type < Definitions::ReanimationCount; ++type)
         CheckReanimationTexture(type, loaded);
-    for(unsigned id=0;id<Definitions::ExternalTextureCount;++id)
-        Require(loaded?Definitions::ExternalTextures[id]!=nullptr:Definitions::ExternalTextures[id]==nullptr,
-            "Global external texture table did not follow resource release/reload");
 }
 
 void CheckSceneTextures(bool loaded)
@@ -548,15 +529,6 @@ void ReleaseAll()
 
 void LoadAll()
 {
-    // Credits borrow real map images from ResourceManager. Parsing the plans
-    // alone does not satisfy the loader's publication contract: these images
-    // must exist before shared definition slots can be uploaded or inspected.
-    for (const auto group : {ResourceGroupId::DelayLoad_Background1,
-        ResourceGroupId::DelayLoad_Background2, ResourceGroupId::DelayLoad_Background3,
-        ResourceGroupId::DelayLoad_Background4, ResourceGroupId::DelayLoad_Background5})
-        Require(App::resourceManager->LoadResources(group),
-            "Cannot load shared Credits background resource dependencies");
-    DefinitionPublishImageResources();
     LoadSceneAtlases();
     // Exercise the consuming upload boundary with every real scene PNG.
     // Definition loading uses this same Image*& contract; it must clear the
@@ -573,27 +545,6 @@ void LoadAll()
     ReanimatorLoadDefinitions(gLawnReanimationArray, static_cast<int>(ReanimationType::NUM_REANIMS));
     TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
     ReanimatorLoadAllDefinitionData();
-    const std::array expectedImages{IMAGE_BACKGROUND1, IMAGE_BACKGROUND3, IMAGE_BACKGROUND2,
-        IMAGE_BACKGROUND4, IMAGE_BACKGROUND5};
-    static_assert(Definitions::ExternalBindingCount == 8);
-    const std::array expectedIds{1u,2u,3u,4u,1u,5u,3u,1u};
-    Require(std::equal(expectedIds.begin(), expectedIds.end(), Definitions::ExternalTextureIds),
-        "Credits map bindings changed");
-    static_assert(Definitions::ExternalTextureCount == expectedImages.size());
-    for (unsigned id = 0; id < expectedImages.size(); ++id) {
-        Require(expectedImages[id] && Definitions::ExternalTextures[id] == render.CreateImageTexture(expectedImages[id]),
-            "External binding did not borrow the loaded resource");
-        for (const auto& definition : Definitions::Reanimations)
-            for (unsigned variant = 0; variant < definition.mVariantCount; ++variant)
-                Require(Definitions::ExternalTextures[id] != definition.AtlasForRow(variant),
-                    "An owned reanimation atlas leaked into the global external texture table");
-    }
-    for (const unsigned index : {120u,121u,122u,137u}) {
-        const auto& definition = Definitions::Reanimations[index];
-        Require(definition.mExternalRegionBegin &&
-                definition.mImageRegionCount - definition.mExternalRegionBegin >= 2,
-                "Credits lost its external maps");
-    }
     const auto tasks = App::completedLoadingThreadTasks.load();
     const auto projectile = Definitions::Projectiles.mTexture;
     const std::array<GpuTexture*,5> scenes{
@@ -604,8 +555,6 @@ void LoadAll()
         for (unsigned row = 0; row < definition.mVariantCount; ++row)
             textures.push_back(definition.AtlasForRow(row));
     }
-    textures.insert(textures.end(),Definitions::ExternalTextures,
-        Definitions::ExternalTextures+Definitions::ExternalTextureCount);
     for (const auto& definition : Definitions::Particles)
         textures.insert(textures.end(), definition.mTextures,
             definition.mTextures + definition.mVariantCount);
@@ -619,8 +568,6 @@ void LoadAll()
         for (unsigned row = 0; row < definition.mVariantCount; ++row)
             repeated.push_back(definition.AtlasForRow(row));
     }
-    repeated.insert(repeated.end(),Definitions::ExternalTextures,
-        Definitions::ExternalTextures+Definitions::ExternalTextureCount);
     for (const auto& definition : Definitions::Particles)
         repeated.insert(repeated.end(), definition.mTextures,
             definition.mTextures + definition.mVariantCount);
@@ -643,9 +590,8 @@ void LoadAll()
     unique.insert(scenes.begin(), scenes.end());
     Require(AchievementStripsAtlas::Texture, "Achievement strips atlas was not loaded");
     unique.insert(AchievementStripsAtlas::Texture);
-    Require(unique.size() == std::size(AtlasBorders::pages) + Definitions::ExternalTextureCount,
-        "Expected one GPU texture per atlas path and external map");
-    // Exercise the exported slots after the compiler moves external maps to the tail.
+    Require(unique.size() == std::size(AtlasBorders::pages),
+        "Expected one GPU texture per atlas path");
     for (const auto sprite : {ReanimSprites::PlantShadow, ReanimSprites::PlantShadow2,
             ReanimSprites::Spotlight, ReanimSprites::Spotlight2, ReanimSprites::SpeechBubble,
             ReanimSprites::SpeechBubble2, ReanimSprites::CoinGlow, ReanimSprites::ButterSplat,
@@ -653,8 +599,7 @@ void LoadAll()
             ReanimSprites::StartAdventure, ReanimSprites::SodRollCap, ReanimSprites::Stinky,
             ReanimSprites::Wallnut}) {
         const auto& owner = Definitions::Reanimations[sprite.definition];
-        Require(sprite.slot < owner.mImageRegionCount &&
-            (!owner.mExternalRegionBegin || sprite.slot < owner.mExternalRegionBegin),
+        Require(sprite.slot < owner.mImageRegionCount,
             "Exported sprite points outside the owned atlas");
         const auto& region = sprite.Region();
         std::unique_ptr<Image> target(render.CreateRenderImage(region.mWidth, region.mHeight));
@@ -730,10 +675,10 @@ std::vector<unsigned> Sample(GpuTexture* texture, const TodParticleDefinition& d
 
 void RealConsumers(int reanimationIndex, int particleIndex)
 {
-    Reanimation animation;
+    GeneralReanimation animation;
     animation.ReanimationInitializeType(0, 0, static_cast<ReanimationType>(reanimationIndex), 0);
     Require(animation.Definition() == &Definitions::Reanimations[reanimationIndex] &&
-        animation.mTrackHead.slot == UINT32_MAX, "Static definition did not initialize with default track state");
+        animation.StoredTrackCount() == 0, "Static definition did not initialize with default track state");
     auto particleStorage = std::make_unique<TodParticleData>();
     auto& data = *particleStorage;
     data.Initialize();
@@ -842,7 +787,7 @@ void ReanimationIntegerPlayback()
     };
     for (const auto rate : {8.0f, -8.0f, 13.3072289f})
     {
-        Reanimation animation;
+        GeneralReanimation animation;
         initialize(animation, REANIM_LOOP, rate, 123'456'789'000);
         animation.Advance(17'123'457);
         const auto now = animation.mStartTimeNs + animation.mFrameAgeNs;
@@ -859,7 +804,7 @@ void ReanimationIntegerPlayback()
     for (const auto rate : {13.3072289f, -13.3072289f, 700.001f})
     {
         constexpr I total = 13'781'234'567;
-        Reanimation reference;
+        GeneralReanimation reference;
         initialize(reference, loop, rate);
         const I startPhase = reference.SamplePlayback().phaseNs;
         const I signedPhase = startPhase + (rate < 0 ? -total : total);
@@ -905,7 +850,7 @@ void ReanimationIntegerPlayback()
         checkAnalytic(reference.RootMotionClamped(15.0f, 50.0f), analytic(true));
         for (const int frequency : {30, 60, 100, 144, 200, 240, 1000, 0})
         {
-            Reanimation animation;
+            GeneralReanimation animation;
             initialize(animation, loop, rate);
             I elapsed = 0, events = 0;
             double lastRoot = rootOrigin, lastClipped = clippedOrigin;
@@ -950,7 +895,7 @@ void ReanimationIntegerPlayback()
     for (const auto loop : {REANIM_LOOP, REANIM_LOOP_FULL_LAST_FRAME})
     for (const float rate : {12.0f, -12.0f})
     {
-        Reanimation cursor;
+        GeneralReanimation cursor;
         initialize(cursor, loop, rate);
         cursor.Seek(rate > 0 ? 999 : 1);
         const auto initial = cursor.SamplePlayback();
@@ -980,16 +925,16 @@ void ReanimationIntegerPlayback()
     }
     {
         ReanimationHolder clock;
-        Reanimation paused;
+        GeneralReanimation paused;
         initialize(paused, REANIM_LOOP, 12.0f);
         paused.Advance(123'456'789);
         paused.ApplyRate(0);
         const auto expected = paused.SamplePlayback();
         paused.mReanimationHolder = &clock;
         clock.mVisualTimeNs = paused.mStartTimeNs + paused.mFrameAgeNs + 3 * paused.mFramePeriodNs;
-        const auto wire = SaveRecordMapping::WriteSaveRecord(paused);
-        Reanimation restored;
-        SaveRecordMapping::ReadSaveRecord(restored, wire.data());
+        const auto wire = SaveRecordMapping::WriteSaveRecord<Reanimation>(paused);
+        GeneralReanimation restored;
+        SaveRecordMapping::ReadSaveRecord<Reanimation>(restored, wire.data());
         restored.RebaseTime(clock.mVisualTimeNs + 987'654'321);
         const auto actual = restored.SamplePlayback();
         Require(actual.phaseNs == expected.phaseNs && actual.cycles == expected.cycles &&
@@ -997,17 +942,17 @@ void ReanimationIntegerPlayback()
             "Paused frame cursor changed when saving ahead of its last Consume");
         std::cout << "PASS paused shared-clock frame cursor save/rebase without age change\n";
     }
-    Reanimation held;
+    GeneralReanimation held;
     initialize(held, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 12.0f);
     held.Advance(90'000'000'000);
     Require(held.SamplePlayback().phaseNs == held.mPeriodNs && held.mLoopCount == 1,
         "Production hold failed to clamp at end");
-    Reanimation synchronized;
+    GeneralReanimation synchronized;
     initialize(synchronized, ReanimLoopType::REANIM_LOOP, 6.0f);
     synchronized.SynchronizePhase(held);
     Require(synchronized.SamplePlayback().phaseNs == synchronized.mPeriodNs,
         "Production synchronized phase lost the held final frame");
-    Reanimation mode;
+    GeneralReanimation mode;
     initialize(mode, ReanimLoopType::REANIM_LOOP, 13.3072289f);
     mode.Advance(mode.mPeriodNs * 17 + mode.mPeriodNs / 3);
     const auto original = mode.SamplePlayback();
@@ -1037,7 +982,7 @@ void ReanimationIntegerPlayback()
     for (const bool battle : {true, false})
     for (const float rate : {13.3072289f, -13.3072289f})
     {
-        Reanimation events;
+        GeneralReanimation events;
         events.mReanimationHolder = &clocks;
         auto& now = battle ? clocks.mBattleTimeNs : clocks.mVisualTimeNs;
         now = 123'456'789'000;
@@ -1201,7 +1146,7 @@ void Lifecycle(const StaticSnapshot& snapshot, int reanimationIndex, int particl
     snapshot.Check();
     std::cout << "PASS full " << Definitions::ReanimationCount << "/" << Definitions::ParticleCount
         << " catalogs: stable roots/tracks/fields/nodes/rectangles/actions, "
-        "two release/reload cycles, repeated bulk loads, shared GPU atlases and external maps, real consumers, "
+        "two release/reload cycles, repeated bulk loads, shared GPU atlases, real consumers, "
         "independent kind release and pixels, pending worker assignment cancellation\n";
 }
 

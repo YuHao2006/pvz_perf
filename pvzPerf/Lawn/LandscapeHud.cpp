@@ -200,7 +200,7 @@ void DrawBank(SeedBank& bank,Graphics* graphics) {
     UpgradeBases bases;
     for (int i=0; i<bank.mNumPackets; ++i) {
         auto& packet=bank.mSeedPackets[i];
-        if(packet.mPacketType==SEED_NONE||!packet.mVisible) continue;
+        if(packet.mPacketType==SEED_NONE) continue;
         Graphics card(g);
         if (conveyor) card.ClipRect(ConveyorClip(bounds, i));
         card.mTransX += bounds.mX + PacketX(i);

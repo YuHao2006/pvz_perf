@@ -943,14 +943,23 @@ void TestBoardDrawSlots()
         Require(scene.system && scene.system->mSlot == slot, "Owners did not reuse the same cluster slot");
     };
     createCrumb(ParticleOwner::Object);
+    Require(holder.mClusters.NextSceneSlot(0) == ParticleClusterPool::InvalidID,
+        "An attachment was scheduled for a second update");
     Require(holder.BoardDrawSlots().empty() && holder.NutCrumbDrawSlots(4).empty(),
         "attached crumb still draws through Board");
     scene.system->ReturnToScene();
+    Require(holder.mClusters.NextSceneSlot(0) == slot, "Detached crumb did not resume scene updates");
     Require(holder.NutCrumbDrawSlots(4).size() == 1 &&
         holder.NutCrumbDrawSlots(4).front() == slot,
         "Detached crumb changed slot when returned to its row");
+    createCrumb(ParticleOwner::Board);
+    holder.RebuildBoardDrawSlots();
+    Require(holder.mClusters.NextSceneSlot(0) == ParticleClusterPool::InvalidID &&
+        holder.NutCrumbDrawSlots(4).size() == 1, "Board owner lost its clock or draw group");
     createCrumb(ParticleOwner::Cutscene);
     holder.RebuildBoardDrawSlots();
+    Require(holder.mClusters.NextSceneSlot(0) == ParticleClusterPool::InvalidID,
+        "Rebuilding draw groups changed the cutscene clock");
     Require(holder.BoardDrawSlots().size() == 1 && holder.NutCrumbDrawSlots(4).empty(),
         "cutscene attachment must remain in the ordinary Board list after rebuild");
 
@@ -1217,6 +1226,15 @@ void TestEmitterSlotOrder()
 
     for (unsigned i = 0; i < PARTICLE_CLUSTER_CAPACITY; ++i)
         Require(create(1, i % 2 ? ParticleOwner::Object : ParticleOwner::Scene), "Cluster capacity lost");
+    unsigned expectedSlot = 0;
+    for (const auto slot : scene.holder.BoardDrawSlots())
+    {
+        Require(slot == expectedSlot, "Scene particle order changed across pages");
+        Require(scene.holder.mClusters.NextSceneSlot(slot ? slot - 1 : 0) == slot,
+            "Scene update index lost a slot across page boundaries");
+        expectedSlot += 2;
+    }
+    Require(expectedSlot == PARTICLE_CLUSTER_CAPACITY, "Particle index skipped a page");
     RequireExhausted([&] { create(1); });
     RequireExhausted([&] { create(1, ParticleOwner::Object); });
     Require(pool.Size() == PARTICLE_CLUSTER_CAPACITY, "Cluster owners exceeded the shared limit");
@@ -1309,7 +1327,7 @@ void TestParticleColumnOwnership()
     Require(ae->mLifeFraction==.2 && be->mLifeFraction==.8,
         "independent emitter pools shared a life fraction");
     TodParticleHolder alias(ah.mData);
-    Require(alias.mClusters.mLiveSlots.contains(first.system->ID()) &&
+    Require(alias.mClusters.IsAllocated(first.system->ID()) &&
         &alias.mParticles.Interpolation(as) == &a->Interpolation() &&
         &alias.mEmitters.Interpolation(ah.mEmitters.IndexOf(ae)) == &ae->Interpolation() &&
         &a->Interpolation() != &b->Interpolation() && &ae->Interpolation() != &be->Interpolation(),
@@ -1326,7 +1344,7 @@ void TestParticleColumnOwnership()
         "recycled particle slot retained old life cache");
     const auto emitterSlot=ah.mEmitters.IndexOf(first.Emitter());
     ah.FreeParticleCluster(first.system->ID());
-    Require(!alias.mClusters.mLiveSlots.size() &&
+    Require(!alias.mClusters.Size() &&
         alias.BoardDrawSlots().empty(), "Cluster release left borrowed indexes populated");
     first.system=ah.FindCluster(ah.AllocParticleCluster(100,200,BoardDrawPlacement::BeforeBackdrop(),first.effect, 0));
     Require(ah.mEmitters.IndexOf(first.Emitter())==emitterSlot &&

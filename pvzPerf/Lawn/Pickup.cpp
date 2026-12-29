@@ -438,167 +438,16 @@ bool Pickup::UpdateFade(std::int64_t nowNs)
     return false;
 }
 
-//0x430AC0
-void Pickup::UpdateFall(Board* board, unsigned slot)
-{
-    const auto nowNs = PickupNow(board);
-    if (Sexy::gUpdateIntervalNs == 0) return;
-    bool disappearActive=false;
-    if (mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PRESENT)
-    {
-        mX += Sexy::UpdateDelta(mVelocity.x);
-        mY += Sexy::UpdateDelta(mVelocity.y);
-        const float decay = std::max(0.0f, 1.0f - Sexy::UpdateDelta(0.05f));
-        mVelocity.x *= decay;
-        mVelocity.y *= decay;
-        if (ReanimClock::Subtract(nowNs,mBirthTimeNs) >= 800'000'000)
-        {
-            Collect(board, slot);
-        }
-    }
-    else if (mY + Sexy::UpdateDelta(mVelocity.y) < mGroundY)
-    {
-        mY += Sexy::UpdateDelta(mVelocity.y);
-        if (mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PLANT)
-        {
-            mVelocity.y += Sexy::UpdateDelta(0.09f);
-        }
-        else if (mPickupMotion == PickupMotion::PICKUP_MOTION_TOSS || mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_BOSS)
-        {
-            mVelocity.y += Sexy::UpdateDelta(0.15f);
-        }
-
-        mX += Sexy::UpdateDelta(mVelocity.x);
-        if (mX > BOARD_WIDTH - mWidth && mPickupMotion != PickupMotion::PICKUP_MOTION_FROM_BOSS)
-        {
-            mX = BOARD_WIDTH - mWidth;
-            mVelocity.x = -0.4f - RandRangeFloat(0.0f, 0.4f);
-        }
-        else if (mX < 0.0f)
-        {
-            mX = 0.0f;
-            mVelocity.x = 0.4f + RandRangeFloat(0.0f, 0.4f);
-        }
-    }
-    else
-    {
-        if (mNeedsBouncyArrow && !mHasBouncyArrow)
-        {
-            float aParticleOffsetX = mWidth / 2;
-            float aParticleOffsetY = mHeight / 2 - 60;
-
-            // B 形态 -> 常量表 kPickupArrowOffsets（原 5 支链合并；行序 = PickupType
-            // 枚举序 0..27，count_last=末值 PRESENT_SURVIVAL_MODE 锚定）。IsMoney()/
-            // IsPresentWithAdvice() 谓词槽位与字面 mType 槽位互不重叠，{0,0} 槽 =
-            // 原链不匹配（不修正）。
-            static constexpr struct { float mOffX; float mOffY; } kPickupArrowOffsets[] = {
-                {  0.0f,   0.0f },  // 0 PICKUP_NONE（原链不匹配）
-                { 12.0f,  21.0f },  // 1 PICKUP_SILVER（原 IsMoney 支）
-                { 12.0f,  21.0f },  // 2 PICKUP_GOLD（原 IsMoney 支）
-                { 12.0f,  21.0f },  // 3 PICKUP_DIAMOND（原 IsMoney 支）
-                {  0.0f,   0.0f },  // 4 PICKUP_SUN（原链不匹配）
-                {  0.0f,   0.0f },  // 5 PICKUP_SMALLSUN（原链不匹配）
-                {  0.0f,   0.0f },  // 6 PICKUP_LARGESUN（原链不匹配）
-                {  0.0f,   0.0f },  // 7 PICKUP_FINAL_SEED_PACKET（原链不匹配）
-                {  2.0f,   0.0f },  // 8 PICKUP_TROPHY
-                {  0.0f,   0.0f },  // 9 PICKUP_SHOVEL（原链不匹配）
-                {  0.0f,   0.0f },  // 10 PICKUP_ALMANAC（原链不匹配）
-                {  0.0f,   0.0f },  // 11 PICKUP_CARKEYS（原链不匹配）
-                {  0.0f,   0.0f },  // 12 PICKUP_VASE（原链不匹配）
-                {  0.0f,   0.0f },  // 13 PICKUP_WATERING_CAN（原链不匹配）
-                {  0.0f,   0.0f },  // 14 PICKUP_TACO（原链不匹配）
-                {  0.0f,   0.0f },  // 15 PICKUP_NOTE（原链不匹配）
-                {  0.0f,   0.0f },  // 16 PICKUP_USABLE_SEED_PACKET（原链不匹配）
-                {  0.0f,   0.0f },  // 17 PICKUP_PRESENT_PLANT（原链不匹配）
-                {  2.0f,  -2.0f },  // 18 PICKUP_AWARD_MONEY_BAG
-                {  0.0f, -20.0f },  // 19 PICKUP_AWARD_PRESENT
-                {  2.0f,  -2.0f },  // 20 PICKUP_AWARD_BAG_DIAMOND（共体）
-                { -6.0f, -40.0f },  // 21 PICKUP_AWARD_SILVER_SUNFLOWER
-                { -6.0f, -40.0f },  // 22 PICKUP_AWARD_GOLD_SUNFLOWER（共体）
-                {  0.0f,   0.0f },  // 23 PICKUP_CHOCOLATE（原链不匹配）
-                {  0.0f,   0.0f },  // 24 PICKUP_AWARD_CHOCOLATE（原链不匹配）
-                {  0.0f, -20.0f },  // 25 PICKUP_PRESENT_MINIGAMES（原 IsPresentWithAdvice 支）
-                {  0.0f, -20.0f },  // 26 PICKUP_PRESENT_PUZZLE_MODE（共体）
-                {  0.0f, -20.0f },  // 27 PICKUP_PRESENT_SURVIVAL_MODE（共体）
-            };
-            static_assert(sizeof(kPickupArrowOffsets) / sizeof(kPickupArrowOffsets[0]) == (int)PickupType::PICKUP_PRESENT_SURVIVAL_MODE + 1,
-                "kPickupArrowOffsets 槽位须与 PickupType 枚举同步");
-
-            if ((unsigned)mType < sizeof(kPickupArrowOffsets) / sizeof(kPickupArrowOffsets[0]))
-            {
-                aParticleOffsetX += kPickupArrowOffsets[(int)mType].mOffX;
-                aParticleOffsetY += kPickupArrowOffsets[(int)mType].mOffY;
-            }
-
-            ParticleEffect aEffect;
-            if (mType == PickupType::PICKUP_FINAL_SEED_PACKET)
-            {
-                aEffect = ParticleEffect::PARTICLE_SEED_PACKET;
-            }
-            else if (IsMoney())
-            {
-                aEffect = ParticleEffect::PARTICLE_COIN_PICKUP_ARROW;
-            }
-            else
-            {
-                aEffect = ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW;
-            }
-
-            const auto aParticle = Effects::AddTodParticle(mX + aParticleOffsetX, mY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, nowNs, 0, ParticleOwner::Object);
-            LinkParticle(mAttachments, aParticle, aParticleOffsetX, aParticleOffsetY,
-                AttachmentHandle::PickupOwner | slot);
-            mHasBouncyArrow = true;
-        }
-
-        if (!mHitGround)
-        {
-            mHitGround = true;
-            PlayGroundSound();
-        }
-
-        mY = mGroundY;
-        mX = FloatRoundToInt(mX);
-
-
-        if (Lawn::gameMode != GameMode::GAMEMODE_MINIGAME_LAST_STAND || board == nullptr ||
-            board->mChallenge->mChallengeState == ChallengeState::STATECHALLENGE_LAST_STAND_ONSLAUGHT)
-        {
-            if (!IsLevelAward() && !IsPresentWithAdvice())
-            {
-                disappearActive=true;
-                if(mDisappearStartTimeNs==INT64_MAX)
-                    mDisappearStartTimeNs=ReanimClock::Subtract(nowNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
-                if (ReanimClock::Subtract(nowNs,mDisappearStartTimeNs) >= static_cast<std::int64_t>(GetDisappearTime())*10'000'000)
-                {
-                    mFadeEndTimeNs = ReanimClock::Add(nowNs,150'000'000);
-                }
-            }
-        }
-    }
-
-    if (mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PLANT)
-    {
-        float aFinalScale = GetSunScale();
-        if (mScale < aFinalScale)
-        {
-            mScale = std::min(aFinalScale, mScale + Sexy::UpdateDelta(0.02f));
-        }
-        else
-        {
-            mScale = aFinalScale;
-        }
-    }
-    if(!disappearActive && mDisappearStartTimeNs!=INT64_MAX)
-        mDisappearStartTimeNs=ReanimClock::Add(mDisappearStartTimeNs,static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
-
-}
-
 namespace
 {
 struct PickupStep
 {
     Board* board;
     std::int64_t nowNs;
+    const std::uint64_t deltaNs = Sexy::gUpdateIntervalNs;
+    const float ticks = static_cast<float>(Sexy::gUpdateTicks);
+    const bool allowExpiry = Lawn::gameMode != GAMEMODE_MINIGAME_LAST_STAND || !board || !board->mChallenge ||
+        board->mChallenge->mChallengeState == STATECHALLENGE_LAST_STAND_ONSLAUGHT;
     std::optional<Point> sun;
     std::optional<Point> money;
 
@@ -638,16 +487,164 @@ struct PickupStep
         return *money;
     }
 
+    void AdvanceFall(Pickup& pickup, unsigned slot) const;
     bool AdvanceCollected(Pickup& pickup);
     bool Advance(Pickup& pickup, unsigned slot, Reanimation* standaloneBody = nullptr);
 };
 
+//0x430AC0
+void PickupStep::AdvanceFall(Pickup& pickup, unsigned slot) const
+{
+    if (!deltaNs) return;
+    bool disappearActive = false;
+    if (pickup.mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PRESENT)
+    {
+        pickup.mX += pickup.mVelocity.x * ticks;
+        pickup.mY += pickup.mVelocity.y * ticks;
+        const float decay = std::max(0.0f, 1.0f - 0.05f * ticks);
+        pickup.mVelocity.x *= decay;
+        pickup.mVelocity.y *= decay;
+        if (ReanimClock::Subtract(nowNs, pickup.mBirthTimeNs) >= 800'000'000)
+        {
+            pickup.Collect(board, slot);
+        }
+    }
+    else if (const float nextY = pickup.mY + pickup.mVelocity.y * ticks; nextY < pickup.mGroundY)
+    {
+        pickup.mY = nextY;
+        if (pickup.mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PLANT)
+        {
+            pickup.mVelocity.y += 0.09f * ticks;
+        }
+        else if (pickup.mPickupMotion == PickupMotion::PICKUP_MOTION_TOSS || pickup.mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_BOSS)
+        {
+            pickup.mVelocity.y += 0.15f * ticks;
+        }
+
+        pickup.mX += pickup.mVelocity.x * ticks;
+        if (pickup.mX > BOARD_WIDTH - pickup.mWidth && pickup.mPickupMotion != PickupMotion::PICKUP_MOTION_FROM_BOSS)
+        {
+            pickup.mX = BOARD_WIDTH - pickup.mWidth;
+            pickup.mVelocity.x = -0.4f - RandRangeFloat(0.0f, 0.4f);
+        }
+        else if (pickup.mX < 0.0f)
+        {
+            pickup.mX = 0.0f;
+            pickup.mVelocity.x = 0.4f + RandRangeFloat(0.0f, 0.4f);
+        }
+    }
+    else
+    {
+        if (pickup.mNeedsBouncyArrow && !pickup.mHasBouncyArrow)
+        {
+            float aParticleOffsetX = pickup.mWidth / 2;
+            float aParticleOffsetY = pickup.mHeight / 2 - 60;
+
+            // B 形态 -> 常量表 kPickupArrowOffsets（原 5 支链合并；行序 = PickupType
+            // 枚举序 0..27，count_last=末值 PRESENT_SURVIVAL_MODE 锚定）。IsMoney()/
+            // IsPresentWithAdvice() 谓词槽位与字面 mType 槽位互不重叠，{0,0} 槽 =
+            // 原链不匹配（不修正）。
+            static constexpr struct { float mOffX; float mOffY; } kPickupArrowOffsets[] = {
+                {  0.0f,   0.0f },  // 0 PICKUP_NONE（原链不匹配）
+                { 12.0f,  21.0f },  // 1 PICKUP_SILVER（原 IsMoney 支）
+                { 12.0f,  21.0f },  // 2 PICKUP_GOLD（原 IsMoney 支）
+                { 12.0f,  21.0f },  // 3 PICKUP_DIAMOND（原 IsMoney 支）
+                {  0.0f,   0.0f },  // 4 PICKUP_SUN（原链不匹配）
+                {  0.0f,   0.0f },  // 5 PICKUP_SMALLSUN（原链不匹配）
+                {  0.0f,   0.0f },  // 6 PICKUP_LARGESUN（原链不匹配）
+                {  0.0f,   0.0f },  // 7 PICKUP_FINAL_SEED_PACKET（原链不匹配）
+                {  2.0f,   0.0f },  // 8 PICKUP_TROPHY
+                {  0.0f,   0.0f },  // 9 PICKUP_SHOVEL（原链不匹配）
+                {  0.0f,   0.0f },  // 10 PICKUP_ALMANAC（原链不匹配）
+                {  0.0f,   0.0f },  // 11 PICKUP_CARKEYS（原链不匹配）
+                {  0.0f,   0.0f },  // 12 PICKUP_VASE（原链不匹配）
+                {  0.0f,   0.0f },  // 13 PICKUP_WATERING_CAN（原链不匹配）
+                {  0.0f,   0.0f },  // 14 PICKUP_TACO（原链不匹配）
+                {  0.0f,   0.0f },  // 15 PICKUP_NOTE（原链不匹配）
+                {  0.0f,   0.0f },  // 16 PICKUP_USABLE_SEED_PACKET（原链不匹配）
+                {  0.0f,   0.0f },  // 17 PICKUP_PRESENT_PLANT（原链不匹配）
+                {  2.0f,  -2.0f },  // 18 PICKUP_AWARD_MONEY_BAG
+                {  0.0f, -20.0f },  // 19 PICKUP_AWARD_PRESENT
+                {  2.0f,  -2.0f },  // 20 PICKUP_AWARD_BAG_DIAMOND（共体）
+                { -6.0f, -40.0f },  // 21 PICKUP_AWARD_SILVER_SUNFLOWER
+                { -6.0f, -40.0f },  // 22 PICKUP_AWARD_GOLD_SUNFLOWER（共体）
+                {  0.0f,   0.0f },  // 23 PICKUP_CHOCOLATE（原链不匹配）
+                {  0.0f,   0.0f },  // 24 PICKUP_AWARD_CHOCOLATE（原链不匹配）
+                {  0.0f, -20.0f },  // 25 PICKUP_PRESENT_MINIGAMES（原 IsPresentWithAdvice 支）
+                {  0.0f, -20.0f },  // 26 PICKUP_PRESENT_PUZZLE_MODE（共体）
+                {  0.0f, -20.0f },  // 27 PICKUP_PRESENT_SURVIVAL_MODE（共体）
+            };
+            static_assert(sizeof(kPickupArrowOffsets) / sizeof(kPickupArrowOffsets[0]) == (int)PickupType::PICKUP_PRESENT_SURVIVAL_MODE + 1,
+                "kPickupArrowOffsets 槽位须与 PickupType 枚举同步");
+
+            if ((unsigned)pickup.mType < sizeof(kPickupArrowOffsets) / sizeof(kPickupArrowOffsets[0]))
+            {
+                aParticleOffsetX += kPickupArrowOffsets[(int)pickup.mType].mOffX;
+                aParticleOffsetY += kPickupArrowOffsets[(int)pickup.mType].mOffY;
+            }
+
+            ParticleEffect aEffect;
+            if (pickup.mType == PickupType::PICKUP_FINAL_SEED_PACKET)
+            {
+                aEffect = ParticleEffect::PARTICLE_SEED_PACKET;
+            }
+            else if (pickup.IsMoney())
+            {
+                aEffect = ParticleEffect::PARTICLE_COIN_PICKUP_ARROW;
+            }
+            else
+            {
+                aEffect = ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW;
+            }
+
+            const auto aParticle = Effects::AddTodParticle(pickup.mX + aParticleOffsetX, pickup.mY + aParticleOffsetY, BoardDrawPlacement::BeforeBackdrop(), aEffect, nowNs, 0, ParticleOwner::Object);
+            LinkParticle(pickup.mAttachments, aParticle, aParticleOffsetX, aParticleOffsetY,
+                AttachmentHandle::PickupOwner | slot);
+            pickup.mHasBouncyArrow = true;
+        }
+
+        if (!pickup.mHitGround)
+        {
+            pickup.mHitGround = true;
+            pickup.PlayGroundSound();
+        }
+
+        pickup.mY = pickup.mGroundY;
+        pickup.mX = FloatRoundToInt(pickup.mX);
+
+        if (allowExpiry && !pickup.IsLevelAward() && !pickup.IsPresentWithAdvice())
+        {
+            disappearActive = true;
+            if (pickup.mDisappearStartTimeNs == INT64_MAX)
+                pickup.mDisappearStartTimeNs = ReanimClock::Subtract(nowNs, static_cast<std::int64_t>(deltaNs));
+            const auto lifetime = static_cast<std::int64_t>(pickup.GetDisappearTime()) * 10'000'000;
+            if (ReanimClock::Subtract(nowNs, pickup.mDisappearStartTimeNs) >= lifetime)
+                pickup.mFadeEndTimeNs = ReanimClock::Add(nowNs, 150'000'000);
+        }
+    }
+
+    if (pickup.mPickupMotion == PickupMotion::PICKUP_MOTION_FROM_PLANT)
+    {
+        float aFinalScale = pickup.GetSunScale();
+        if (pickup.mScale < aFinalScale)
+        {
+            pickup.mScale = std::min(aFinalScale, pickup.mScale + 0.02f * ticks);
+        }
+        else
+        {
+            pickup.mScale = aFinalScale;
+        }
+    }
+    if (!disappearActive && pickup.mDisappearStartTimeNs != INT64_MAX)
+        pickup.mDisappearStartTimeNs = ReanimClock::Add(pickup.mDisappearStartTimeNs, static_cast<std::int64_t>(deltaNs));
+}
+
 //0x430E40
 bool PickupStep::AdvanceCollected(Pickup& pickup)
 {
-    if (Sexy::gUpdateIntervalNs == 0)
+    if (deltaNs == 0)
         return false;
-    const auto delta = static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+    const auto delta = static_cast<std::int64_t>(deltaNs);
     const bool award = pickup.IsLevelAward();
     const bool disappearActive = pickup.mType == PICKUP_AWARD_PRESENT || pickup.mType == PICKUP_PRESENT_PLANT ||
         pickup.mType == PICKUP_USABLE_SEED_PACKET || award;
@@ -699,14 +696,11 @@ bool PickupStep::AdvanceCollected(Pickup& pickup)
         return false;
     }
 
-    const float deltaX = static_cast<float>(target.mX) - pickup.mX;
-    const float deltaY = static_cast<float>(target.mY) - pickup.mY;
-    pickup.mCollectionDistance = std::sqrt(deltaX * deltaX + deltaY * deltaY);
     // The original pursuit step reaches its destination after 21 legacy
     // intervals. A longer actual interval must stop there: extrapolating past
     // it reverses the error, and intervals >= twice that duration never
     // converge. Keep the ordinary-step arithmetic and scoring order intact.
-    if (Sexy::gUpdateIntervalNs >= 210'000'000ULL)
+    if (deltaNs >= 210'000'000ULL)
     {
         pickup.mX = static_cast<float>(target.mX);
         pickup.mY = static_cast<float>(target.mY);
@@ -714,8 +708,11 @@ bool PickupStep::AdvanceCollected(Pickup& pickup)
     }
     else
     {
-        pickup.mX += Sexy::UpdateDelta(deltaX / 21.0f);
-        pickup.mY += Sexy::UpdateDelta(deltaY / 21.0f);
+        const float deltaX = static_cast<float>(target.mX) - pickup.mX;
+        const float deltaY = static_cast<float>(target.mY) - pickup.mY;
+        pickup.mCollectionDistance = std::sqrt(deltaX * deltaX + deltaY * deltaY);
+        pickup.mX += (deltaX / 21.0f) * ticks;
+        pickup.mY += (deltaY / 21.0f) * ticks;
     }
 
     if (pickup.IsPresentWithAdvice())
@@ -756,6 +753,11 @@ bool PickupStep::AdvanceCollected(Pickup& pickup)
     }
     return false;
 }
+}
+
+void Pickup::UpdateFall(Board* board, unsigned slot)
+{
+    PickupStep(board).AdvanceFall(*this, slot);
 }
 
 bool Pickup::UpdateCollected(Board* board)
@@ -814,13 +816,13 @@ bool PickupStep::Advance(Pickup& pickup, unsigned slot, Reanimation* standaloneB
     {
         if (pickup.mDisappearStartTimeNs != INT64_MAX)
             pickup.mDisappearStartTimeNs = ReanimClock::Add(pickup.mDisappearStartTimeNs,
-                static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
+                static_cast<std::int64_t>(deltaNs));
         if (pickup.UpdateFade(nowNs))
             return true;
     }
     else if (!pickup.mIsBeingCollected)
     {
-        pickup.UpdateFall(board, slot);
+        AdvanceFall(pickup, slot);
     }
     else if (AdvanceCollected(pickup))
     {
@@ -838,13 +840,13 @@ bool PickupStep::Advance(Pickup& pickup, unsigned slot, Reanimation* standaloneB
             aOffsetY = 13.0f - 13.0f * pickup.mScale;
         }
 
-        if (body && body->UpdateAt(nowNs, Sexy::gUpdateIntervalNs))
+        if (body && body->UpdateAt(nowNs, deltaNs))
         {
             if (!standaloneBody) BoardState::pickups.bodies.Free(slot);
             body = nullptr;
         }
         auto* particle = pickup.mAttachments
-            ? UpdateAttachedParticle(pickup.mAttachments, nowNs, Sexy::gUpdateIntervalNs) : nullptr;
+            ? UpdateAttachedParticle(pickup.mAttachments, nowNs, deltaNs) : nullptr;
         const SexyVector2 origin(pickup.mX + aOffsetX, pickup.mY + aOffsetY);
         // Moving coins use the sprite. Hide the attached animation until landing.
         const bool hideCoin = (!pickup.mHitGround || pickup.mIsBeingCollected) &&
@@ -1557,10 +1559,8 @@ void Pickup::SetDrawPhase(Board* board, PickupDrawPhase thePhase, unsigned slot)
     if (mDrawPhase == thePhase)
         return;
     if (board && slot != UINT32_MAX)
-        board->SetPickupDrawSlot(slot, false);
+        board->SetPickupDrawSlot(slot, thePhase);
     mDrawPhase = thePhase;
-    if (board && slot != UINT32_MAX)
-        board->SetPickupDrawSlot(slot, true);
 }
 
 namespace {
@@ -1678,7 +1678,7 @@ int Pickup::GetDisappearTime()
         aTime = 1500;
     }
 
-    if ((Lawn::IsScaryPotterLevel() || Lawn::IsSlotMachineLevel()) && mType == PickupType::PICKUP_USABLE_SEED_PACKET)
+    if (mType == PICKUP_USABLE_SEED_PACKET && (Lawn::IsScaryPotterLevel() || Lawn::IsSlotMachineLevel()))
     {
         aTime = 1500;
     }

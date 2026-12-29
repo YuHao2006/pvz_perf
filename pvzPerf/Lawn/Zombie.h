@@ -376,7 +376,12 @@ public:
     // decides hits when the two possible positions straddle the attack.
     bool MayOverlapX(int left, int right) const
     {
-        const int x = static_cast<int>(Visuals().mX);
+        return MayOverlapX(left, right, Visuals().mX);
+    }
+
+    bool MayOverlapX(int left, int right, float position) const
+    {
+        const int x = static_cast<int>(position);
         const int forward = mZombieRect.mX;
         const int reverse = mWidth - forward - mZombieRect.mWidth;
         return x + std::min(forward, reverse) <= right &&

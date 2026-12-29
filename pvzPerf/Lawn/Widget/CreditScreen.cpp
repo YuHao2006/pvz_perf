@@ -1240,7 +1240,7 @@ void CreditScreen::Draw(Graphics* destination)
     aCreditsReanim->DrawRanges(g, layers.foreground);
 
     TodParticleCluster* aParticle = nullptr;
-    for (const auto poolSlot : Effects::particles->mClusters.mLiveSlots)
+    for (const auto poolSlot : AllocatedSlots(Effects::particles->mClusters))
     {
         aParticle = &Effects::particles->mClusters[poolSlot];
         if (!aParticle->mIsAttachment)

@@ -68,12 +68,30 @@ struct ZombieDraw
     void Draw(std::int64_t now, Graphics* g);
 };
 
+// Flat rows have a single baseline for this update. Roof heights depend on X.
+struct ZombieGround
+{
+    bool roof;
+    std::array<std::optional<float>, MAX_GRID_SIZE_Y> rows{};
+
+    float Height(Board& board, float x, int row)
+    {
+        if (roof)
+            return board.GetPosYBasedOnRow(x, row);
+        auto& y = rows[row];
+        if (!y)
+            y = board.GridToPixelY(0, row);
+        return *y;
+    }
+};
+
 // The two references are borrowed for one actor action. A nested action on a
 // different zombie gets its own pair, and both expire before FinishActor.
 struct ZombieUpdate
 {
     Zombie& zombie;
     ZombieVisuals& view;
+    ZombieGround* ground = nullptr;
 
     ZombieDraw DrawState() const { return {view, zombie.mActorSlot, &zombie}; }
 
@@ -4800,7 +4818,8 @@ struct ZombieStep
 
     void PauseSkippedClocks(const ZombieUpdate& actor, Activity activity) const
     {
-        auto& [zombie, view] = actor;
+        auto& zombie = actor.zombie;
+        auto& view = actor.view;
         if (activity == Activity::Playing)
             return;
         const auto elapsed = static_cast<std::int64_t>(delta);
@@ -4828,7 +4847,8 @@ struct ZombieStep
 
     bool Advance(ZombieUpdate actor, bool onBoard) const
     {
-        auto& [zombie, view] = actor;
+        auto& zombie = actor.zombie;
+        auto& view = actor.view;
         // A previous slot may already have entered the loss scene.
         const auto scene = Lawn::gameScene;
         const bool active = scene == SCENE_PLAYING || !onBoard ||
@@ -4907,6 +4927,7 @@ void BoardState::Zombies::Update(Board& board, const ActorAction& updates, std::
 {
     const auto battleNow = static_cast<std::int64_t>(board.mLevelTimeNs);
     const auto visualNow = Effects::animations->mVisualTimeNs;
+    ZombieGround ground{board.StageHasRoof()};
     const ZombieStep battle{battleNow, visualNow, battleNow, deltaNs};
     const ZombieStep preview{visualNow, visualNow, visualNow, Sexy::gUpdateIntervalNs};
 
@@ -4920,7 +4941,7 @@ void BoardState::Zombies::Update(Board& board, const ActorAction& updates, std::
         auto& view = zombies.Visuals(slot);
         const bool onBoard = view.IsOnBoard();
         const auto& step = onBoard ? battle : preview;
-        updates.FinishActor(step.Advance({zombie, view}, onBoard));
+        updates.FinishActor(step.Advance({zombie, view, &ground}, onBoard));
     }
 }
 
@@ -5731,7 +5752,6 @@ void ZombieUpdate::UpdateReanim(std::int64_t ownerNowNs, std::int64_t visualNowN
 
     aBodyReanim->mOverlayMatrix.m10 = 0.0f;
     aBodyReanim->mOverlayMatrix.m20 = 0.0f;
-    aBodyReanim->mOverlayMatrix.m11 = 0.0f;
     aBodyReanim->mOverlayMatrix.m21 = 0.0f;
     aBodyReanim->mOverlayMatrix.m00 = view.mScaleZombie;
     aBodyReanim->mOverlayMatrix.m11 = view.mScaleZombie;
@@ -5742,7 +5762,8 @@ void ZombieUpdate::UpdateReanim(std::int64_t ownerNowNs, std::int64_t visualNowN
         aBodyReanim->mOverlayMatrix.m00 = -view.mScaleZombie;
     }
 
-    Reanimation* aMoweredReanim = Effects::ReanimationTryToGet(zombie.mMoweredReanimID);
+    auto* aMoweredReanim = zombie.mMoweredReanimID == REANIMATIONID_NULL
+        ? nullptr : Effects::ReanimationTryToGet(zombie.mMoweredReanimID);
     if (aMoweredReanim && aMoweredReanim->UpdateAt(visualNowNs, Sexy::gUpdateIntervalNs))
         Effects::ReleaseOwnedReanimation(zombie.mMoweredReanimID);
     else if (aMoweredReanim)
@@ -6869,7 +6890,7 @@ Zombie* Zombie::FindBiteTargetInRow()
 
     // Compare the first match of each segment, preserving lowest-slot priority.
     Zombie* best = nullptr;
-    const auto scan = [&](std::span<const uint16_t> slots)
+    const auto scan = [&](const auto& slots)
     {
         for (const auto slot : slots)
         {
@@ -8574,7 +8595,9 @@ float ZombieUpdate::GetPosYBasedOnRow(int theRow)
         view.mOnHighGround = true;
     }
 
-    float aPosY = UI::board->GetPosYBasedOnRow((view.mX) + 40.0f, theRow) - 30.0f;
+    const float x = view.mX + 40.0f;
+    const float baseline = ground ? ground->Height(*UI::board, x, theRow) : UI::board->GetPosYBasedOnRow(x, theRow);
+    float aPosY = baseline - 30.0f;
     if (view.mZombieType == ZombieType::ZOMBIE_BALLOON)
     {
         aPosY -= 30.0f;
@@ -8806,7 +8829,6 @@ void Zombie::SetRow(int theRow)
     // 行段桶换行钩子（2026-10-04）：SetRow 是唯一的行变更漏斗（大蒜/
     // 传送门/坟场升起/蹦极投放全走此）；未注册时内部按首次入场处理。
     // UI::board 判空守卫：烟测夹具有栈上僵尸直调本函数（1073 原体不触板）
-    const int anOldRow = mRow;
     mRow = theRow;
     view.mSceneDrawSlot = ZombieSceneDrawSlot::None;
     if (view.mZombieType == ZOMBIE_BUNGEE)
@@ -8814,7 +8836,7 @@ void Zombie::SetRow(int theRow)
     mEffectPlacement = ZombieEffectPlacement::Lawn;
     if (UI::board != nullptr)
     {
-        UI::board->MoveZombieRowBucket(this, anOldRow);
+        UI::board->MoveZombieRowBucket(this);
     }
 }
 

@@ -633,9 +633,10 @@ void CheckPageDirectory()
         for (unsigned i = page * pageSize; i < (page + 1) * pageSize; ++i)
             Require(pool.Free(ids[i]));
     };
+    auto* const middlePage = &pool[slotFor(18 * pageSize)];
     releasePage(18);
     releasePage(2);
-    CheckMissingStorage(pool, slotFor(18 * pageSize));
+    Require(&pool[slotFor(18 * pageSize)] == middlePage);
     Require(!pool.IsValid(ids[18 * pageSize]));
     for (unsigned p : {2u, 18u})
     {
@@ -648,10 +649,10 @@ void CheckPageDirectory()
                 Require(!pool.Find(previous));
         }
     }
-    // Physical page 18 was recreated later than page 20.
+    // Empty interior pages stay resident regardless of release order.
     releasePage(20);
     releasePage(18);
-    CheckMissingStorage(pool, slotFor(18 * pageSize));
+    Require(&pool[slotFor(18 * pageSize)] == middlePage);
     Require(&std::as_const(pool)[lastSlot] == &high && high == 77);
     unsigned visited = 0;
     for (const unsigned slot : AllocatedSlots(std::as_const(pool)))
@@ -672,7 +673,54 @@ void CheckPageDirectory()
             Require(pool.Free(ids[i]));
     }
     Require(!pool.Size() && !pool.AllocationEnd());
-    CheckMissingStorage(pool, pageSize);
+    CheckMissingStorage(pool, slotFor(pageSize));
+}
+
+template<unsigned>
+struct CountPages
+{
+    static inline unsigned live = 0;
+    CountPages() { ++live; }
+    ~CountPages() { --live; }
+};
+
+template<bool Checked>
+void CheckPageTail()
+{
+    using Page = std::conditional_t<Checked,
+        DataArray<1, CountPages, Objects<unsigned>::Column>, ObjectPool<1, CountPages, Objects<unsigned>::Column>>;
+    using Pool = PagedPool<Page, SlotEncoding::PageInHighWord>;
+    constexpr unsigned stride = 1u << Pool::SlotPageShift;
+    const auto& pages = CountPages<1>::live;
+    {
+        Pool pool;
+        Require(!pages && pool.RestoreAt(4 * stride) && pages == 5);
+        const auto lastID = pool.PackedID(4 * stride);
+        for (unsigned i = 0; i < 4; ++i)
+            Require(pool.SlotOf(pool.Alloc()) == i * stride);
+
+        // 11111 -> 11101 -> 11100. Keep page 3 and release only page 4.
+        const auto spareID = pool.PackedID(3 * stride);
+        Require(pool.Free(spareID) && pages == 5);
+        Require(pool.Free(lastID) && pages == 4 && pool.AllocationEnd() == 2 * stride + 1);
+        CheckMissingStorage(pool, 4 * stride);
+        const auto reused = pool.Alloc();
+        Require(pool.SlotOf(reused) == 3 * stride && pages == 4);
+        const auto recreated = pool.Alloc();
+        Require(pool.SlotOf(recreated) == 4 * stride && pages == 5);
+        if constexpr (Checked)
+        {
+            Require(reused != spareID && !pool.Find(spareID));
+            Require(recreated == lastID && pool.Find(lastID) == &pool[4 * stride]);
+        }
+
+        for (unsigned slot : AllocatedSlots(pool))
+            Require(pool.Free(pool.PackedID(slot)));
+        Require(!pool.Size() && !pool.AllocationEnd() && pages == 1);
+        Require(pool.RestoreAt(4 * stride) && pages == 5);
+        Require(pool.Free(pool.PackedID(4 * stride)) && pages == 1);
+    }
+    Require(!pages);
 }
 
 struct BoundSlot
@@ -699,7 +747,9 @@ void CheckMotionFields()
 template<bool Checked, unsigned n>
 void CheckGamePageOrder()
 {
-    GamePagedPool<Checked, n, Objects<BoundSlot>::Column> pool;
+    using Page = std::conditional_t<Checked,
+        DataArray<n, Objects<BoundSlot>::Column>, ObjectPool<n, Objects<BoundSlot>::Column>>;
+    PagedPool<Page> pool;
     // An out-of-order restore leaves a full page between two partial pages.
     for (unsigned i = 3 * n; i-- > 0; )
         if (i != 2 && i != 65 && i != 2 * n + 1)
@@ -719,10 +769,74 @@ void CheckGamePageOrder()
     for (const auto slot : AllocatedSlots(pool))
         Require(slot == next++ && pool.Free(pool.PackedID(slot)));
     Require(next == 3 * n && !pool.Size() && !pool.AllocationEnd());
+
+    // Mutate a word on the second page, then cross an empty page and trim the tail.
+    for (const unsigned slot : {n + 70, n + 72, 3 * n + 4})
+        Require(pool.SlotOf(pool.RestoreAt(slot)) == slot);
+    constexpr unsigned expected[] = {n + 70, n + 71, 3 * n + 4};
+    unsigned visited = 0;
+    for (const auto slot : AllocatedSlots(pool))
+    {
+        Require(visited < std::size(expected) && slot == expected[visited++]);
+        if (slot == n + 70)
+        {
+            Require(pool.Free(pool.PackedID(n + 72)));
+            Require(pool.SlotOf(pool.RestoreAt(n + 71)) == n + 71);
+        }
+        Require(pool.Free(pool.PackedID(slot)));
+    }
+    Require(visited == std::size(expected) && !pool.Size() && !pool.AllocationEnd());
+}
+
+void CheckRowIndexes()
+{
+    IndexedDataArray<512, 2, 6, Objects<unsigned>::Column> flat;
+    static_assert(sizeof(decltype(flat)::LocalSlot) == 2);
+    const auto high = flat.RestoreAt(511);
+    flat.SetIndex(511, 1, 5);
+    Require(flat.IndexSlots(1, 5).front() == 511 && flat.Free(high) && flat.IndexSlots(1, 5).empty());
+
+    struct TestPage final : IndexedDataArray<256, 2, 6, Objects<unsigned>::Column> {};
+    PagedPool<TestPage> pool;
+    static_assert(sizeof(decltype(pool)::LocalSlot) == 1);
+    for (unsigned slot = 512; slot-- > 0;)
+    {
+        Require(pool.RestoreAt(slot) != pool.InvalidID);
+        pool.SetIndex(slot, 0, 3);
+    }
+    for (unsigned page : {0u, 1u})
+    {
+        const auto entries = pool.PageSlots(page, 0, 3);
+        Require(entries.size() == 256);
+        for (unsigned i = 0; i < entries.size(); ++i)
+            Require(entries[i] == i);
+    }
+    pool.SetIndex(511, 1, 2);
+    pool.SetIndex(511, 1, 2);
+    const unsigned expected[] = {511};
+    Require(std::ranges::equal(pool.IndexSlots(1, 2), expected));
+    Require(pool.IndexSlots(2, 0).empty() && pool.IndexSlots(0, 6).empty());
+    Require(pool.PageSlots(0, 0, 3).size() == 256 && pool.PageSlots(1, 0, 3).size() == 255);
+    Require(pool.PageSlots(1, 1, 2).size() == 1 && pool.PageSlots(1, 1, 2).front() == 255);
+    for (const auto slot : AllocatedSlots(pool))
+        Require(pool.FreeSlot(slot));
+    Require(pool.ActivePageCount() == 0 && pool.PageSlots(1, 1, 2).empty());
+    Require(pool.RestoreAt(511) != pool.InvalidID && pool.ActivePageCount() == 2);
+    Require(pool.PageSlots(0, 0, 3).empty() && pool.PageSlots(1, 1, 2).empty());
+    Require(!pool.Indexed(511) && pool.FreeSlot(511));
+    Require(pool.RestoreAt(0) != pool.InvalidID && pool.RestoreAt(767) != pool.InvalidID);
+    pool.SetIndex(767, 0, 0);
+    pool.SetIndex(0, 0, 0);
+    const unsigned sparse[] = {0, 767};
+    Require(std::ranges::equal(pool.IndexSlots(0, 0), sparse));
+    pool.ClearIndexes();
+    Require(pool.IndexSlots(0, 0).empty() && !pool.Indexed(767) && pool.Size() == 2);
 }
 
 void CheckPagedColumns()
 {
+    CheckPageTail<false>();
+    CheckPageTail<true>();
     CheckGamePageOrder<false, 128>();
     CheckGamePageOrder<true, 256>();
     CheckGamePageOrder<false, 512>();
@@ -775,7 +889,8 @@ void CheckPagedColumns()
     Require(hi == 0x10000 && previous == 0x1000 && pages[hi].slot == hi);
     Require(!pages.FreeSlot(previous) && pages.FreeSlot(lo) && pages.FreeSlot(hi));
     Require(!pages.FreeSlot(hi) && pages.RestoreAt(hi) && !pages.RestoreAt(hi));
-    Require(pages.PackedID(hi) == 0x101000 && !pages.Find(previous));
+    // Both pages emptied, so only page zero survived. Page one starts at generation zero.
+    Require(pages.PackedID(hi) == previous && pages.Find(previous) == &pages[hi]);
     Require(pages.Find(pages.PackedID(hi)) == &pages[hi] && pages.FreeSlot(hi));
 
     PagedObjectPool<4096, Counters, Objects<RunItem>::Column> objects;
@@ -1007,6 +1122,7 @@ int main()
     CheckObjectPoolGroups();
     CheckDataArray();
     CheckEqualColumns();
+    CheckRowIndexes();
     CheckPagedColumns();
 	CheckAllocationFrontier();
 	TestBuddyObjectPool();

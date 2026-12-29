@@ -516,33 +516,38 @@ bool GridItem::IsOpenPortal()
 }
 
 //0x44E400
-bool GridItem::UpdatePortal(Board& board)
+static bool AdvancePortal(GridItem& item, Board& board, Reanimation& portal)
 {
-    Reanimation* aPortalReanim = Effects::ReanimationGet(mGridItemReanimID);
-    if (mGridItemState == GRIDITEM_STATE_PORTAL_CLOSED)
-        return aPortalReanim->mLoopCount > 0;
+    if (item.mGridItemState == GRIDITEM_STATE_PORTAL_CLOSED)
+        return portal.mLoopCount > 0;
 
-    if (aPortalReanim->mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && aPortalReanim->mLoopCount > 0)
+    if (portal.mLoopType == ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD && portal.mLoopCount > 0)
     {
         const auto nowNs = static_cast<std::int64_t>(board.mLevelTimeNs);
-        const auto pulseNs = mStateEndTimeNs > 0 ? std::min(mStateEndTimeNs, nowNs) : nowNs;
-        aPortalReanim->RebaseTime(pulseNs);
-        aPortalReanim->PlayReanim(ReanimActions::Portal::anim_pulse(aPortalReanim->mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 12.0f);
+        const auto pulseNs = item.mStateEndTimeNs > 0 ? std::min(item.mStateEndTimeNs, nowNs) : nowNs;
+        portal.RebaseTime(pulseNs);
+        portal.PlayReanim(ReanimActions::Portal::anim_pulse(portal.mReanimationType), ReanimLoopType::REANIM_LOOP, 0ms, 12.0f);
 
         ParticleEffect aEffect = ParticleEffect::PARTICLE_PORTAL_CIRCLE;
-        float aXPos = mGridX * 80.0f + 13.0f;
-        float aYPos = board.GridToPixelY(0, mGridY) - 39.0f;
-        if (mGridItemType == GridItemType::GRIDITEM_PORTAL_SQUARE)
+        float aXPos = item.mGridX * 80.0f + 13.0f;
+        float aYPos = board.GridToPixelY(0, item.mGridY) - 39.0f;
+        if (item.mGridItemType == GridItemType::GRIDITEM_PORTAL_SQUARE)
         {
             aEffect = ParticleEffect::PARTICLE_PORTAL_SQUARE;
             aXPos -= 8.0f;
             aYPos += 15.0f;
         }
 
-        mGridItemParticleID = Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(),
+        item.mGridItemParticleID = Effects::AddTodParticle(aXPos, aYPos, BoardDrawPlacement::BeforeBackdrop(),
             aEffect, pulseNs, 0, ParticleOwner::Board);
     }
     return false;
+}
+
+bool GridItem::UpdatePortal(Board& board)
+{
+    auto* portal = Effects::ReanimationGet(mGridItemReanimID);
+    return portal && AdvancePortal(*this, board, *portal);
 }
 
 //0x44E520
@@ -580,12 +585,30 @@ void GridItem::UpdateScaryPot(Board& board)
 
 namespace
 {
+bool AdvanceRake(GridItem& item, Board& board, Reanimation* animation)
+{
+    if (item.mGridItemState != GRIDITEM_STATE_RAKE_TRIGGERED)
+        return false;
+
+    const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
+    if (animation && animation->ShouldTriggerTimedEvent(0.8f))
+    {
+        if (auto* zombie = item.RakeFindZombie(board))
+        {
+            zombie->TakeDamage(now, Effects::animations->mVisualTimeNs, now, 1800, 0U);
+            Lawn::PlayFoley(FoleyType::FOLEY_BONK);
+        }
+    }
+    return now >= item.mStateEndTimeNs;
+}
+
 struct GridStep
 {
     Board& board;
     const std::int64_t battleNow;
     const bool playing;
     const bool battleRunning;
+    const std::uint64_t deltaNs = Sexy::gUpdateIntervalNs;
 
     explicit GridStep(Board& owner)
         : board(owner), battleNow(owner.mLevelTimeNs), playing(Lawn::gameScene == SCENE_PLAYING),
@@ -596,20 +619,21 @@ struct GridStep
     bool Advance(GridItem& item) const
     {
         if (item.mGridItemParticleID != PARTICLECLUSTERID_NULL && battleRunning)
-            Effects::particles->UpdateOwned(item.mGridItemParticleID, battleNow, Sexy::gUpdateIntervalNs);
+            Effects::particles->UpdateOwned(item.mGridItemParticleID, battleNow, deltaNs);
         if (item.mGridItemType == GRIDITEM_CRATER)
         {
             if (playing && battleNow >= item.mStateEndTimeNs)
                 return true;
             if (!playing && item.mStateEndTimeNs != 0)
-                item.mStateEndTimeNs += static_cast<std::int64_t>(Sexy::gUpdateIntervalNs);
+                item.mStateEndTimeNs += static_cast<std::int64_t>(deltaNs);
         }
 
+        Reanimation* animation = nullptr;
         if (item.mGridItemReanimID != REANIMATIONID_NULL)
         {
             const auto now = item.mGridItemType == GRIDITEM_STINKY ? Effects::animations->mVisualTimeNs : battleNow;
-            auto* animation = Effects::ReanimationTryToGet(item.mGridItemReanimID);
-            if (animation && animation->UpdateAt(now, Sexy::gUpdateIntervalNs))
+            animation = Effects::ReanimationTryToGet(item.mGridItemReanimID);
+            if (animation && animation->UpdateAt(now, deltaNs))
                 return true;
         }
 
@@ -617,9 +641,9 @@ struct GridStep
         {
         case GRIDITEM_PORTAL_CIRCLE:
         case GRIDITEM_PORTAL_SQUARE:
-            return item.UpdatePortal(board);
+            return animation && AdvancePortal(item, board, *animation);
         case GRIDITEM_RAKE:
-            return item.UpdateRake(board);
+            return AdvanceRake(item, board, animation);
         case GRIDITEM_IZOMBIE_BRAIN:
             return item.mGridItemState == GRIDITEM_STATE_BRAIN_SQUISHED && battleNow >= item.mStateEndTimeNs;
         case GRIDITEM_SCARY_POT:
@@ -734,20 +758,5 @@ void GridItem::TriggerRake(Board& board)
 
 bool GridItem::UpdateRake(Board& board)
 {
-    if (mGridItemState == GridItemState::GRIDITEM_STATE_RAKE_TRIGGERED)
-    {
-        Reanimation* aRakeReanim = Effects::ReanimationGet(mGridItemReanimID);
-        if (aRakeReanim && aRakeReanim->ShouldTriggerTimedEvent(0.8f))
-        {
-            Zombie* aZombie = RakeFindZombie(board);
-            if (aZombie)
-            {
-                aZombie->TakeDamage(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs), 1800, 0U);
-                Lawn::PlayFoley(FoleyType::FOLEY_BONK);
-            }
-        }
-
-        return static_cast<std::int64_t>(board.mLevelTimeNs) >= mStateEndTimeNs;
-    }
-    return false;
+    return AdvanceRake(*this, board, Effects::ReanimationTryToGet(mGridItemReanimID));
 }

@@ -334,18 +334,42 @@ ReanimatorTrackInstance* LookupTrack(const Reanimation& animation, unsigned inde
     return slot == UINT32_MAX ? nullptr : &trackStates[slot];
 }
 
-void KillTrackAttachments(Reanimation& animation)
+// Align the last load to the end of the array. OR deduplicates overlapping
+// lanes, so each track consumes exactly one ordered callback.
+template<unsigned Count>
+auto TrackMask(const std::uint32_t* slots)
 {
-    for (unsigned i = 0; i < animation.mTrackLimit; ++i)
-        if (auto* track = animation.FindTrack(i))
-            AttachmentDie(track->mAttachments.Get());
+    static_assert(Count >= 4 && Count <= 64);
+    using Bits = std::conditional_t<(Count <= 32), std::uint32_t, std::uint64_t>;
+    constexpr unsigned width = Count < 8 ? 4 : 8;
+    constexpr auto load = Count < 8 ? OccupiedSlots::Mask4 : OccupiedSlots::Mask8;
+    constexpr unsigned last = Count - width;
+    Bits live = Bits{load(slots + last)} << last;
+    for (unsigned i = 0; i < last; i += width)
+        live |= Bits{load(slots + i)} << i;
+    return live;
+}
+
+std::uint64_t TrackMask(const std::uint32_t* slots, unsigned count)
+{
+    switch (count)
+    {
+    case kPickupTrackCapacity: return TrackMask<kPickupTrackCapacity>(slots);
+    case kPlantTrackCapacity: return TrackMask<kPlantTrackCapacity>(slots);
+    case kZombieTrackCapacity: return TrackMask<kZombieTrackCapacity>(slots);
+    default: return TrackMask<kReanimTrackCapacity>(slots);
+    }
 }
 }
 
 template <unsigned Limit>
 IndexedReanimation<Limit>::~IndexedReanimation()
 {
-    KillTrackAttachments(*this);
+    for (auto live = TrackMask<Limit>(mTrackSlots.data()); live; live &= live - 1)
+    {
+        auto& track = trackStates[mTrackSlots[std::countr_zero(live)]];
+        AttachmentDie(track.mAttachments.Get());
+    }
     ReanimationDelete();
 }
 
@@ -396,8 +420,7 @@ std::uint32_t Reanimation::TrackSlot(unsigned index) const noexcept
 unsigned Reanimation::StoredTrackCount() const noexcept
 {
     const auto* slots = TrackSlots();
-    return static_cast<unsigned>(std::count_if(slots, slots + mTrackLimit,
-        [](std::uint32_t slot) { return slot != UINT32_MAX; }));
+    return std::popcount(TrackMask(slots, mTrackLimit));
 }
 
 const ReanimatorTrackInstance& Reanimation::DefaultTrack() const
@@ -453,9 +476,9 @@ bool Reanimation::RestoreTrackSlot(unsigned index, std::uint32_t slot)
 void Reanimation::FreeTracks()
 {
     auto* slots = TrackSlots();
-    for (unsigned i = 0; i < mTrackLimit; ++i)
+    for (auto live = TrackMask(slots, mTrackLimit); live; live &= live - 1)
     {
-        if (slots[i] == UINT32_MAX) continue;
+        const unsigned i = std::countr_zero(live);
         trackStates.Free(slots[i]);
         slots[i] = UINT32_MAX;
     }
@@ -700,9 +723,9 @@ void Reanimation::RebaseTime(std::int64_t nowNs)
     if (deltaNs)
     {
         const auto* slots = TrackSlots();
-        for (unsigned i = 0; i < mTrackLimit; ++i)
+        for (auto live = TrackMask(slots, mTrackLimit); live; live &= live - 1)
         {
-            if (slots[i] == UINT32_MAX) continue;
+            const unsigned i = std::countr_zero(live);
             auto& state = trackStates[slots[i]];
             if (const auto* list = state.mAttachments.Get())
                 AttachmentRebaseClock(list, beforeNs, nowNs);
@@ -970,16 +993,10 @@ bool Reanimation::AdvanceAt(std::int64_t nowNs, std::uint64_t& deltaNs)
 
 void ReanimationHolder::UpdateIndependent(std::int64_t nowNs, std::uint64_t deltaNs)
 {
-    // Time sampling touches only this slot. Child updates and release can
-    // change the live index, so resume by slot after either operation.
-    for (unsigned pos = 0; pos < mIndependentSlots.size(); )
-    {
-        const auto slot = mIndependentSlots[pos];
-        auto& animation = mAnimations[slot].mAnimation;
+    ForEachIndependent([&](unsigned slot, Reanimation& animation) {
         if (animation.UpdateAt(nowNs, deltaNs))
             Release(mAnimations.PackedID(slot));
-        pos = NextIndependent(pos, slot);
-    }
+    });
 }
 
 bool Reanimation::UpdateAt(std::int64_t nowNs, std::uint64_t deltaNs, bool propagateColor)
@@ -1023,22 +1040,16 @@ bool Reanimation::UpdateWithColorSource(std::int64_t nowNs, std::uint64_t deltaN
         }
     };
 
-    if (mTrackLimit == kPlantTrackCapacity)
-    {
-        // End the last load at the final entry. Overlapping lanes set the same bits.
-        static_assert(kPlantTrackCapacity >= 8 && kPlantTrackCapacity <= 32);
-        constexpr unsigned last = kPlantTrackCapacity - 8;
-        unsigned live = OccupiedSlots::Mask8(slots + last) << last;
-        for (unsigned i = 0; i < last; i += 8)
-            live |= OccupiedSlots::Mask8(slots + i) << i;
-        for (; live; live &= live - 1)
+    const auto visit = [&]<unsigned Count>() {
+        for (auto live = TrackMask<Count>(slots); live; live &= live - 1)
             updateTrack(std::countr_zero(live));
-    }
-    else
+    };
+    switch (mTrackLimit)
     {
-        for (unsigned index = 0; index < mTrackLimit; ++index)
-            if (slots[index] != UINT32_MAX)
-                updateTrack(index);
+    case kPickupTrackCapacity: visit.operator()<kPickupTrackCapacity>(); break;
+    case kPlantTrackCapacity: visit.operator()<kPlantTrackCapacity>(); break;
+    case kZombieTrackCapacity: visit.operator()<kZombieTrackCapacity>(); break;
+    case kReanimTrackCapacity: visit.operator()<kReanimTrackCapacity>(); break;
     }
     return finished;
 }
@@ -1085,22 +1096,14 @@ static inline void ApplyActiveBlend(ReanimatorTransform& pose, const ReanimatorT
     if (!track.mBlendEndTimeNs || track.mBlendEndTimeNs <= now)
         return;
 
-    const auto& previous = track.mBlendTransform;
+    auto previous = track.mBlendTransform;
     const float factor = float(track.mBlendEndTimeNs - now) / float(track.mBlendDurationNs);
-    pose.mTransX = FloatLerp(pose.mTransX, previous.mTransX, factor);
-    pose.mTransY = FloatLerp(pose.mTransY, previous.mTransY, factor);
-    pose.mScaleX = FloatLerp(pose.mScaleX, previous.mScaleX, factor);
-    pose.mScaleY = FloatLerp(pose.mScaleY, previous.mScaleY, factor);
-    pose.mAlpha = FloatLerp(pose.mAlpha, previous.mAlpha, factor);
-
-    // The original discards an angle outside the half-turn window instead of wrapping it.
-    const auto blendAngle = [factor](float current, float old) {
-        if (old > current + 180.0f || old < current - 180.0f)
-            old = current;
-        return FloatLerp(current, old, factor);
-    };
-    pose.mSkewX = blendAngle(pose.mSkewX, previous.mSkewX);
-    pose.mSkewY = blendAngle(pose.mSkewY, previous.mSkewY);
+    // The original discards angles outside the half-turn window before interpolation.
+    if (previous.mSkewX > pose.mSkewX + 180.0f || previous.mSkewX < pose.mSkewX - 180.0f)
+        previous.mSkewX = pose.mSkewX;
+    if (previous.mSkewY > pose.mSkewY + 180.0f || previous.mSkewY < pose.mSkewY - 180.0f)
+        previous.mSkewY = pose.mSkewY;
+    InterpolateChannels(pose, pose, previous, factor);
 }
 
 //0x472020
@@ -2070,9 +2073,9 @@ void Reanimation::SetTruncateDisappearingFrames(ReanimTrackId theTrackId, bool t
 void Reanimation::SetTruncateDisappearingFramesAll(bool theTruncateDisappearingFrames)
 {
     mKeepDisappearingFrames = !theTruncateDisappearingFrames;
-    for (unsigned i = 0; i < mTrackLimit; ++i)
-        if (auto* track = FindTrack(i))
-            track->mTruncateDisappearingFrames = theTruncateDisappearingFrames;
+    const auto* slots = TrackSlots();
+    for (auto live = TrackMask(slots, mTrackLimit); live; live &= live - 1)
+        trackStates[slots[std::countr_zero(live)]].mTruncateDisappearingFrames = theTruncateDisappearingFrames;
 }
 
 ReanimationHolder::ReanimationHolder() = default;
@@ -2139,15 +2142,16 @@ unsigned ReanimationHolder::IndexOf(const Reanimation* item) const
     return InvalidID;
 }
 
-bool ReanimationHolder::NextAllocated(PoolDetail::SlotScan& scan) const noexcept
+bool ReanimationHolder::NextAllocated(Scan& scan) const noexcept
 {
     // Walk the occupied words of each interval. A page with no resident
     // storage contributes zero even when another pool spans that page.
     const unsigned lastPage = std::max({mAnimations.AllocationEnd() >> 16,
         mZombieBodies && mZombieBodies->Size() ? (mZombieBodies->AllocationEnd() - 1) / BodyCapacity : 0u,
         mPickupBodies && mPickupBodies->Size() ? (mPickupBodies->AllocationEnd() - 1) / PickupCapacity : 0u});
-    for (unsigned page = scan.base >> 16; page <= lastPage; ++page)
+    for (; scan.page <= lastPage; scan.NextPage())
     {
+        const unsigned page = scan.page;
         const auto offset = page << 16;
         const auto visit = [&](const auto& pool, unsigned start, unsigned count, unsigned first) {
             unsigned local = scan.base > start ? scan.base - start : 0;
@@ -2157,13 +2161,13 @@ bool ReanimationHolder::NextAllocated(PoolDetail::SlotScan& scan) const noexcept
                 scan.suffix = UINT64_MAX;
                 if (!mask) continue;
                 scan.base = start + local;
-                scan.slot = scan.base + std::countr_zero(mask);
+                scan.slot = offset + scan.base + std::countr_zero(mask);
                 scan.suffix = ~(mask ^ (mask - 1));
                 return true;
             }
             return false;
         };
-        if (visit(mAnimations, offset, PageSize, offset)) return true;
+        if (visit(mAnimations, 0, PageSize, offset)) return true;
         if (page == 0 && mPlantBodies && scan.base < ZombieBase)
         {
             for (unsigned slot = std::max(scan.base, PlantBase); slot < ZombieBase; ++slot)
@@ -2174,9 +2178,9 @@ bool ReanimationHolder::NextAllocated(PoolDetail::SlotScan& scan) const noexcept
                 return true;
             }
         }
-        if (mZombieBodies && visit(*mZombieBodies, offset + ZombieBase, BodyCapacity, page * BodyCapacity))
+        if (mZombieBodies && visit(*mZombieBodies, ZombieBase, BodyCapacity, page * BodyCapacity))
             return true;
-        if (mPickupBodies && visit(*mPickupBodies, offset + PickupBase, PickupCapacity, page * PickupCapacity))
+        if (mPickupBodies && visit(*mPickupBodies, PickupBase, PickupCapacity, page * PickupCapacity))
             return true;
     }
     return false;
@@ -2255,13 +2259,7 @@ bool ReanimationHolder::Release(unsigned id)
     if (!node) return false;
     const auto slot = SlotOf(id);
     if (node->mAttachment != NO_ATTACHMENT)
-    {
         UnlinkAnimation(node->mAttachment, slot);
-        return mAnimations.FreeSlot(slot);
-    }
-    const auto pos = std::lower_bound(mIndependentSlots.begin(), mIndependentSlots.end(), slot);
-    if (pos != mIndependentSlots.end() && *pos == slot)
-        mIndependentSlots.erase(pos);
     return mAnimations.FreeSlot(slot);
 }
 
@@ -2274,7 +2272,7 @@ void ReanimationHolder::ReleaseAll()
             ReleasePlantBody((*mPlantBodies)[i - 1]);
     while (mZombieBodies && mZombieBodies->Size())
         mZombieBodies->Free(mZombieBodies->AllocationEnd() - 1);
-    mIndependentSlots.clear();
+    mAnimations.ClearIndexes();
     while (mAnimations.Size())
         Release(mAnimations.PackedID(mAnimations.AllocationEnd() - 1));
 }
@@ -2390,33 +2388,46 @@ int Reanimation::LegacyPlacementOrder() const
 	return mDrawPosition;
 }
 
+ReanimationHolder::AnimationPool::IndexRange ReanimationHolder::IndependentSlots() const
+{
+    return mAnimations.IndexSlots(0, 0);
+}
+
 bool ReanimationHolder::IsIndependent(const Reanimation& animation) const
 {
-    const unsigned slot = IndexOf(&animation);
-    return std::binary_search(mIndependentSlots.begin(), mIndependentSlots.end(), slot);
+    return mAnimations.Indexed(IndexOf(&animation));
 }
 
 bool ReanimationHolder::IsIndependent(ReanimationID id) const
 {
-    return mAnimations.IsValid(id) && std::binary_search(mIndependentSlots.begin(), mIndependentSlots.end(), SlotOf(id));
+    return mAnimations.IsValid(id) && mAnimations.Indexed(SlotOf(id));
 }
 
-unsigned ReanimationHolder::NextIndependent(unsigned pos, unsigned slot) const
+// A callback can remove its own slot, allocate a higher slot or retire the
+// whole page. Reacquire the bucket and keep only the numeric position.
+unsigned ReanimationHolder::NextIndependent(unsigned& position, unsigned firstSlot) const
 {
-    if (pos < mIndependentSlots.size() && mIndependentSlots[pos] == slot)
-        return pos + 1;
-    return static_cast<unsigned>(std::upper_bound(mIndependentSlots.begin(), mIndependentSlots.end(), slot)
-        - mIndependentSlots.begin());
+    const auto pages = mAnimations.ActivePageCount();
+    unsigned local = firstSlot & AnimationPool::LocalMask;
+    for (unsigned page = firstSlot >> AnimationPool::SlotPageShift; page < pages; ++page)
+    {
+        const auto slots = mAnimations.PageSlots(page, 0, 0);
+        if (local == 0)
+            position = 0;
+        else if (!position || position > slots.size() || slots[position - 1] + 1u != local)
+            position = static_cast<unsigned>(std::lower_bound(slots.begin(), slots.end(), local) - slots.begin());
+        if (position < slots.size())
+            return (page << AnimationPool::SlotPageShift) | slots[position++];
+        local = 0;
+    }
+    return InvalidID;
 }
 
 bool ReanimationHolder::InsertIndependent(ReanimationID id)
 {
     const auto* node = mAnimations.Find(id);
     if (!node || node->mAttachment != NO_ATTACHMENT) return false;
-    const auto slot = SlotOf(id);
-    const auto pos = std::lower_bound(mIndependentSlots.begin(), mIndependentSlots.end(), slot);
-    if (pos == mIndependentSlots.end() || *pos != slot)
-        mIndependentSlots.insert(pos, slot);
+    mAnimations.SetIndex(SlotOf(id), 0, 0);
     return true;
 }
 
@@ -2553,9 +2564,9 @@ void Reanimation::PropogateColorToAttachments(const Reanimation* source)
 {
     const auto& tint = source ? *source : *this;
     const auto* slots = TrackSlots();
-    for (unsigned i = 0; i < mTrackLimit; ++i)
+    for (auto live = TrackMask(slots, mTrackLimit); live; live &= live - 1)
     {
-        if (slots[i] == UINT32_MAX) continue;
+        const unsigned i = std::countr_zero(live);
         AttachmentPropogateColor(trackStates[slots[i]].mAttachments.Get(), tint.mColorOverride,
             tint.mEnableExtraAdditiveDraw, tint.mExtraAdditiveColor, tint.mEnableExtraOverlayDraw, tint.mExtraOverlayColor);
     }

@@ -234,9 +234,8 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
     auto& particles = *Effects::particles;
     const auto battle = static_cast<std::int64_t>(board.mLevelTimeNs);
     const auto visual = Effects::animations->mVisualTimeNs;
-    const auto& heads = particles.mClusters.mLiveSlots;
-    if (!heads.size()) return {};
-    std::vector<std::int64_t> samples(heads[heads.size() - 1] + 1u, battle);
+    if (!particles.mClusters.Size()) return {};
+    std::vector<std::int64_t> samples(particles.mClusters.AllocationEnd(), battle);
     const auto assign = [&](const AttachEffect* list, std::int64_t now) {
         if (!list) return;
         for (unsigned i = 0; i < list->top; ++i)
@@ -743,12 +742,8 @@ void WritePool(SaveGameContext& context, Pool& pool, unsigned used, unsigned liv
 	const size_t freeBytes = FreeStackBytes<T>(used, live);
 	size_t length = freeBytes;
 	length += live * (4 + Dat64Layout<T>::Size());
-	std::span<const std::uint32_t> sceneSlots;
 	if constexpr (std::is_same_v<T, Reanimation>)
-	{
-		sceneSlots = pool.IndependentSlots();
-		length += sceneSlots.size_bytes();
-	}
+		length += pool.IndependentSlots().size() * sizeof(std::uint32_t);
 
 	auto bytes = SyncRecordBlock(context, length);
 	if (context.mFailed)
@@ -785,7 +780,7 @@ void WritePool(SaveGameContext& context, Pool& pool, unsigned used, unsigned liv
 		for (const unsigned slot : slots->trackOrder)
 			writeSlot(slot);
 	}
-	else if constexpr (requires(PoolDetail::SlotScan& scan) { pool.NextAllocated(scan); })
+	else if constexpr (requires(typename Pool::Scan& scan) { pool.NextAllocated(scan); })
 	{
 		for (const unsigned slot : AllocatedSlots(pool))
 			writeSlot(slot);
@@ -797,10 +792,11 @@ void WritePool(SaveGameContext& context, Pool& pool, unsigned used, unsigned liv
 	}
 	if constexpr (std::is_same_v<T, Reanimation>)
 	{
-		if (!sceneSlots.empty())
+		// The wire format uses full scene slots, even though each page stores local offsets.
+		for (const std::uint32_t slot : pool.IndependentSlots())
 		{
-			std::memcpy(out, sceneSlots.data(), sceneSlots.size_bytes());
-			out += sceneSlots.size_bytes();
+			std::memcpy(out, &slot, sizeof(slot));
+			out += sizeof(slot);
 		}
 	}
 	TOD_ASSERT(out == bytes.data() + length);
@@ -1144,7 +1140,6 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
             const unsigned slot = holder->mClusters.RestoreAt(first);
             if (slot == ParticleClusterPool::InvalidID)
                 return false;
-            holder->mClusters.mLiveSlots.set(slot, true);
             group = &holder->mClusters[slot];
             header.mSlot = slot;
             header.mParticleHolder = holder;
@@ -1691,12 +1686,12 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
             bind(BoardState::plants[i].AttachedParticleID());
         for (const unsigned i : AllocatedSlots(BoardState::gridItems))
             bind(BoardState::gridItems[i].mGridItemParticleID);
-        for (const auto slot : holder.mClusters.mLiveSlots)
+        for (const auto slot : AllocatedSlots(holder.mClusters))
             if (theBoard->mCutScene && holder.mClusters[slot].mDrawAsCutsceneParticle)
                 theBoard->mCutScene->mVisualParticleIDs.push_back(static_cast<ParticleClusterID>(slot));
         const auto samples = ParticleSampleTimes(*theBoard);
         TodParticleCluster* system = nullptr;
-        for (const auto poolSlot : holder.mClusters.mLiveSlots)
+        for (const auto poolSlot : AllocatedSlots(holder.mClusters))
         {
             system = &holder.mClusters[poolSlot];
             const auto now = samples[system->mSlot];

@@ -34,9 +34,9 @@ std::int64_t ProjectileNow()
 	if (now > INT64_MAX) throw std::overflow_error("projectile timestamp exceeds clock range");
 	return static_cast<std::int64_t>(now);
 }
-double ProjectileAge(const Projectile& projectile)
+double ProjectileAge(const Projectile& projectile, std::int64_t now = ProjectileNow())
 {
-	return static_cast<double>(ReanimClock::Subtract(ProjectileNow(), projectile.mCreationTimeNs)) /
+	return static_cast<double>(ReanimClock::Subtract(now, projectile.mCreationTimeNs)) /
 		10'000'000.0;
 }
 }
@@ -79,6 +79,7 @@ BoardState::ProjectilePool::SlotIndex BoardState::ProjectilePool::Alloc(
     int x, int y, BoardDrawPlacement placement, int row, ProjectileType type, std::int64_t birthNs)
 {
     const auto slot = Base::Alloc();
+    drawsReady = false;
     try
     {
         (*this)[slot].ProjectileInitialize(x, y, placement, row, type, birthNs, slot);
@@ -91,6 +92,18 @@ BoardState::ProjectilePool::SlotIndex BoardState::ProjectilePool::Alloc(
     return slot;
 }
 
+bool BoardState::ProjectilePool::Free(unsigned slot)
+{
+    drawsReady = false;
+    return Base::Free(slot);
+}
+
+unsigned BoardState::ProjectilePool::RestoreAt(unsigned slot)
+{
+    drawsReady = false;
+    return Base::RestoreAt(slot);
+}
+
 static void ReleaseShotEffect(Projectile& shot)
 {
     if (!shot.mAttachments) return;
@@ -100,9 +113,8 @@ static void ReleaseShotEffect(Projectile& shot)
         ReleaseAttachedParticle(shot.mAttachments);
 }
 
-static void UpdateShotEffect(Projectile& shot, std::int64_t nowNs)
+static void UpdateShotEffect(Projectile& shot, std::int64_t nowNs, std::uint64_t delta)
 {
-    const auto delta = Sexy::gUpdateIntervalNs;
     const float y = shot.mPosY + shot.mPosZ;
     if (shot.mProjectileType == PROJECTILE_FIREBALL)
     {
@@ -342,6 +354,20 @@ bool Projectile::PeaAboutToHitTorchwood(const Rect& rect) const
 	return UI::board->PeaOverlapsTorchwood(mRow, mHitTorchwoodGridX, rect);
 }
 
+// Collision tests only inspect the row. Resolve the object and its visual
+// column from the same page, with no further slot-to-page lookup.
+template<class Visit>
+void BoardState::PagedZombiePool::ReadRow(unsigned row, bool charmed, Visit&& visit)
+{
+    const unsigned end = ActivePageCount() * PageSize;
+    for (unsigned base = 0; base < end; base += PageSize)
+    {
+        auto& page = Storage(base);
+        for (const auto local : page.IndexSlots(charmed, row))
+            visit(base + local, page[local], page.visuals[local]);
+    }
+}
+
 //0x46CD40
 Zombie* Projectile::FindCollisionTarget()
 {
@@ -354,39 +380,32 @@ Zombie* Projectile::FindCollisionTarget()
 
 	const int right = aProjectileRect.mX + aProjectileRect.mWidth;
 	const bool ignoreDigger = mProjectileType == PROJECTILE_STAR && ProjectileAge(*this) < 25 && mVelX >= 0.0f;
-	const auto consider = [&](Zombie& zombie)
+	const auto consider = [&](unsigned slot, Zombie& zombie, const ZombieVisuals& view)
 	{
-		if (aBestZombie && (zombie.Visuals().mX > aMinX ||
-			(zombie.Visuals().mX == aMinX && UI::board->ZombieSlotOf(&zombie) > UI::board->ZombieSlotOf(aBestZombie))))
+		if (!zombie.MayOverlapX(aProjectileRect.mX, right, view.mX))
 			return;
-		if (ignoreDigger && zombie.Visuals().mZombieType == ZOMBIE_DIGGER)
+		if (aBestZombie && (view.mX > aMinX ||
+			(view.mX == aMinX && slot > UI::board->ZombieSlotOf(aBestZombie))))
 			return;
-		if (zombie.Visuals().mZombiePhase == PHASE_SNORKEL_WALKING_IN_POOL && mPosZ <= 45.0f)
+		if (ignoreDigger && view.mZombieType == ZOMBIE_DIGGER)
+			return;
+		if (view.mZombiePhase == PHASE_SNORKEL_WALKING_IN_POOL && mPosZ <= 45.0f)
 			return;
 		const Rect hit = zombie.GetHorizontalZombieRect();
 		if (hit.mX <= right && hit.mX + hit.mWidth >= aProjectileRect.mX &&
 			zombie.EffectedByDamage(mDamageRangeFlags, hit.mX))
 		{
 			aBestZombie = &zombie;
-			aMinX = static_cast<int>(zombie.Visuals().mX);
+			aMinX = static_cast<int>(view.mX);
 		}
 	};
 
 	if (static_cast<unsigned>(mRow) >= MAX_GRID_SIZE_Y)
 		return nullptr;
 	const bool charmed = DamageSide(mDamageRangeFlags) == ZombieSide::Charmed;
-	for (const auto slot : UI::board->ZombieSlotsInRow(mRow, charmed))
-	{
-		auto& zombie = BoardState::zombies[slot];
-		if (zombie.MayOverlapX(aProjectileRect.mX, right))
-			consider(zombie);
-	}
+	BoardState::zombies.ReadRow(mRow, charmed, consider);
 	for (const auto slot : UI::board->BossZombieSlots())
-	{
-		auto& boss = BoardState::zombies[slot];
-		if (boss.MayOverlapX(aProjectileRect.mX, right))
-			consider(boss);
-	}
+		consider(slot, BoardState::zombies[slot], BoardState::zombies.Visuals(slot));
 	return aBestZombie;
 }
 
@@ -578,8 +597,8 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 	};
 
 	// Damage can change a later target's eligibility, but dead slots remain
-	// indexed throughout this impact. Reuse row spans, not hit results.
-	std::span<const uint16_t> rows[3];
+	// indexed throughout this impact. Reuse row views across both passes.
+	ZombieRowSlots rows[3];
 	const auto bosses = UI::board->BossZombieSlots();
 	int candidates = static_cast<int>(bosses.size());
 	for (int row = firstRow; row <= lastRow; ++row)
@@ -623,34 +642,61 @@ void Projectile::DoSplashDamage(Zombie* theZombie)
 	});
 }
 
+namespace
+{
+struct ProjectileStep
+{
+    const std::int64_t now = UI::board ? ProjectileNow() : 0;
+    const std::uint64_t deltaNs = Sexy::gUpdateIntervalNs;
+    const float ticks = static_cast<float>(Sexy::gUpdateTicks);
+    const bool highGravity = Lawn::gameMode == GAMEMODE_LIMBO_HIGH_GRAVITY;
+
+    float Delta(float speed) const { return speed * ticks; }
+
+    void MoveWithShadow(Projectile& shot) const
+    {
+        const float dy = Delta(shot.mVelY);
+        shot.mPosX += Delta(shot.mVelX);
+        shot.mPosY += dy;
+        shot.mShadowY += dy;
+    }
+
+    void ApplyHighGravity(Projectile& shot) const;
+    bool UpdateHomingMotion(Projectile& shot) const;
+    bool Normal(Projectile& shot) const;
+    bool Lob(Projectile& shot) const;
+    bool Advance(Projectile& shot, bool onRoof) const;
+};
+
 //0x46D490
 // GOTY @Patoke: 0x471B41
-bool Projectile::UpdateLobMotion()
+bool ProjectileStep::Lob(Projectile& shot) const
 {
-	if (mProjectileType == ProjectileType::PROJECTILE_COBBIG && mVelZ < 0.0f && mPosZ < -700.0f)
+	if (shot.mProjectileType == ProjectileType::PROJECTILE_COBBIG && shot.mVelZ < 0.0f && shot.mPosZ < -700.0f)
 	{
-		mVelZ = 8.0f;
-		mRow = mCob.row;
-		mPosX = mCob.x;
-		const int column = UI::board->PixelToGridXKeepOnBoard(mCob.x, 0);
-		mPosY = UI::board->GridToPixelY(column, mCob.row);
-		mShadowY = mPosY + 67.0f;
-		mRotation = -PI / 2;
+		shot.mVelZ = 8.0f;
+		shot.mRow = shot.mCob.row;
+		shot.mPosX = shot.mCob.x;
+		const int column = UI::board->PixelToGridXKeepOnBoard(shot.mCob.x, 0);
+		shot.mPosY = UI::board->GridToPixelY(column, shot.mCob.row);
+		shot.mShadowY = shot.mPosY + 67.0f;
+		shot.mRotation = -PI / 2;
 	}
 
-	mVelZ += Sexy::UpdateDelta(mAccZ);
-	if (Lawn::gameMode == GameMode::GAMEMODE_LIMBO_HIGH_GRAVITY)
-		mVelZ += Sexy::UpdateDelta(mAccZ);
-	mPosX += Sexy::UpdateDelta(mVelX);
-	mPosY += Sexy::UpdateDelta(mVelY);
-	mPosZ += Sexy::UpdateDelta(mVelZ);
+	const float acceleration = Delta(shot.mAccZ);
+	shot.mVelZ += acceleration;
+	if (highGravity)
+		shot.mVelZ += acceleration;
+	shot.mPosX += Delta(shot.mVelX);
+	shot.mPosY += Delta(shot.mVelY);
+	shot.mPosZ += Delta(shot.mVelZ);
 
-	const bool isRising = mVelZ < 0.0f;
-	if (isRising && (mProjectileType == ProjectileType::PROJECTILE_BASKETBALL || mProjectileType == ProjectileType::PROJECTILE_COBBIG))
+	const bool isRising = shot.mVelZ < 0.0f;
+	if (isRising && (shot.mProjectileType == ProjectileType::PROJECTILE_BASKETBALL || shot.mProjectileType == ProjectileType::PROJECTILE_COBBIG))
 	{
 		return false;
 	}
-	if (ProjectileAge(*this) > 20)
+	if (ProjectileAge(shot, now) > 20)
 	{
 		if (isRising)
 		{
@@ -680,16 +726,16 @@ bool Projectile::UpdateLobMotion()
 		static_assert(sizeof(kProjMinCollisionZ) / sizeof(kProjMinCollisionZ[0]) == (int)ProjectileType::NUM_PROJECTILES,
 			"kProjMinCollisionZ 槽位须与 ProjectileType 枚举同步");
 
-		if ((unsigned)mProjectileType < sizeof(kProjMinCollisionZ) / sizeof(kProjMinCollisionZ[0]))
+		if ((unsigned)shot.mProjectileType < sizeof(kProjMinCollisionZ) / sizeof(kProjMinCollisionZ[0]))
 		{
-			aMinCollisionZ = kProjMinCollisionZ[(int)mProjectileType];
+			aMinCollisionZ = kProjMinCollisionZ[(int)shot.mProjectileType];
 		}
-		if (UI::board->mPlantRow[mRow] == PlantRowType::PLANTROW_POOL)
+		if (UI::board->mPlantRow[shot.mRow] == PlantRowType::PLANTROW_POOL)
 		{
 			aMinCollisionZ += 40.0f;
 		}
 
-		if (mPosZ <= aMinCollisionZ)
+		if (shot.mPosZ <= aMinCollisionZ)
 		{
 			return false;
 		}
@@ -697,21 +743,21 @@ bool Projectile::UpdateLobMotion()
 
 	Plant* aPlant = nullptr;
 	Zombie* aZombie = nullptr;
-	if (mProjectileType == ProjectileType::PROJECTILE_BASKETBALL || mProjectileType == ProjectileType::PROJECTILE_ZOMBIE_PEA)
+	if (shot.mProjectileType == ProjectileType::PROJECTILE_BASKETBALL || shot.mProjectileType == ProjectileType::PROJECTILE_ZOMBIE_PEA)
 	{
-		aPlant = FindCollisionTargetPlant();
+		aPlant = shot.FindCollisionTargetPlant();
 	}
 	else
 	{
-		aZombie = FindCollisionTarget();
+		aZombie = shot.FindCollisionTarget();
 	}
 
 	float aGroundZ = 80.0f;
-	if (mProjectileType == ProjectileType::PROJECTILE_COBBIG)
+	if (shot.mProjectileType == ProjectileType::PROJECTILE_COBBIG)
 	{
 		aGroundZ = -40.0f;
 	}
-	bool hitGround = mPosZ > aGroundZ;
+	bool hitGround = shot.mPosZ > aGroundZ;
 	if (aZombie == nullptr && aPlant == nullptr && !hitGround)
 	{
 		return false;
@@ -726,54 +772,52 @@ bool Projectile::UpdateLobMotion()
 			{
 				Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
 				auto aPlacement = BoardDrawPlacement::OnScreen(ScreenDrawPass::LawnTop, 2);
-				Effects::AddTodParticle(mPosX + 20.0f, mPosY + 20.0f, aPlacement, ParticleEffect::PARTICLE_UMBRELLA_REFLECT, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
-				return FinishFlight();
+				Effects::AddTodParticle(shot.mPosX + 20.0f, shot.mPosY + 20.0f, aPlacement, ParticleEffect::PARTICLE_UMBRELLA_REFLECT, now);
+				return shot.FinishFlight();
 			}
 			else if (aUmbrellaPlant->mState != PlantState::STATE_UMBRELLA_TRIGGERED)
 			{
 				Lawn::PlayFoley(FoleyType::FOLEY_UMBRELLA);
-				aUmbrellaPlant->DoSpecial(static_cast<std::int64_t>(UI::board->mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs));
+				aUmbrellaPlant->DoSpecial(now, Effects::animations->mVisualTimeNs, now);
 			}
 		}
 		else
 		{
-			aPlant->TakeDamage(GetProjectileDef().mDamage);
-			aPlant->Appearance().mEatenFlashEndTimeNs = std::max(aPlant->Appearance().mEatenFlashEndTimeNs, static_cast<std::int64_t>(UI::board->mLevelTimeNs) + 250'000'000);
+			aPlant->TakeDamage(shot.GetProjectileDef().mDamage);
+			aPlant->Appearance().mEatenFlashEndTimeNs = std::max(aPlant->Appearance().mEatenFlashEndTimeNs, now + 250'000'000);
 			Lawn::PlayFoley(FoleyType::FOLEY_SPLAT);
-			return FinishFlight();
+			return shot.FinishFlight();
 		}
 	}
-	else if (mProjectileType == ProjectileType::PROJECTILE_COBBIG)
+	else if (shot.mProjectileType == ProjectileType::PROJECTILE_COBBIG)
 	{
 		// @Patoke: implemented
 		int aBeforeGargantuarCount = UI::board->GetLiveGargantuarCount();
-		UI::board->KillAllZombiesInRadius(mRow, mPosX + 80, mPosY + 40, 115, 1, true, mDamageRangeFlags);
+		UI::board->KillAllZombiesInRadius(shot.mRow, shot.mPosX + 80, shot.mPosY + 40, 115, 1, true, shot.mDamageRangeFlags);
 		int aAfterGargantuarCount = UI::board->GetLiveGargantuarCount();
 		UI::board->mGargantuarsKillsByCornCob += aBeforeGargantuarCount - aAfterGargantuarCount;
 		if (UI::board->mGargantuarsKillsByCornCob >= 2)
 			ReportAchievement::GiveAchievement(PopcornParty, true);
 
-		return DoImpact(nullptr);
+		return shot.DoImpact(nullptr);
 	}
 	else
 	{
-		return DoImpact(aZombie);
+		return shot.DoImpact(aZombie);
 	}
     return false;
 }
 
-namespace
+void ProjectileStep::ApplyHighGravity(Projectile& shot) const
 {
-void ApplyHighGravity(Projectile& shot)
-{
-    if (Lawn::gameMode == GAMEMODE_LIMBO_HIGH_GRAVITY)
+    if (highGravity)
     {
-        shot.mVelZ += Sexy::UpdateDelta(shot.mMotionType == MOTION_FLOAT_OVER ? 0.004f : 0.2f);
-        shot.mPosY += Sexy::UpdateDelta(shot.mVelZ);
+        shot.mVelZ += Delta(shot.mMotionType == MOTION_FLOAT_OVER ? 0.004f : 0.2f);
+        shot.mPosY += Delta(shot.mVelZ);
     }
 }
 
-bool UpdateHomingMotion(Projectile& shot)
+bool ProjectileStep::UpdateHomingMotion(Projectile& shot) const
 {
     const HomingTarget target(shot);
     if (target.zombie)
@@ -783,106 +827,117 @@ bool UpdateHomingMotion(Projectile& shot)
         const SexyVector2 origin(shot.mPosX + shot.mWidth / 2, shot.mPosY + shot.mHeight / 2);
         const SexyVector2 toTarget = (center - origin).Normalize();
         SexyVector2 motion(shot.mVelX, shot.mVelY);
-        motion += toTarget * Sexy::UpdateDelta(0.001f * static_cast<float>(ProjectileAge(shot)));
+        motion += toTarget * Delta(0.001f * static_cast<float>(ProjectileAge(shot, now)));
         motion = motion.Normalize() * 2.0f;
         shot.mVelX = motion.x;
         shot.mVelY = motion.y;
         shot.mRotation = -atan2(shot.mVelY, shot.mVelX);
     }
 
-    shot.mPosY += Sexy::UpdateDelta(shot.mVelY);
-    shot.mPosX += Sexy::UpdateDelta(shot.mVelX);
-    shot.mShadowY += Sexy::UpdateDelta(shot.mVelY);
+    MoveWithShadow(shot);
     shot.mRow = UI::board->PixelToGridYKeepOnBoard(shot.mPosX, shot.mPosY);
     ApplyHighGravity(shot);
     if (OutsideBoard(shot))
         return shot.FinishFlight();
     return target.CheckImpact(shot);
 }
-}
 
 //0x46D890
-bool Projectile::UpdateNormalMotion()
+bool ProjectileStep::Normal(Projectile& shot) const
 {
-    switch (mMotionType)
+    switch (shot.mMotionType)
     {
     case ProjectileMotion::MOTION_THREEPEATER: {
-        this->mPosX += Sexy::UpdateDelta(this->mVelX);
-        this->mPosY += Sexy::UpdateDelta(this->mVelY);
-        this->mVelY *= std::max(0.0f, 1.0f - Sexy::UpdateDelta(0.03f));
-        this->mShadowY += Sexy::UpdateDelta(this->mVelY);
+        shot.mPosX += Delta(shot.mVelX);
+        shot.mPosY += Delta(shot.mVelY);
+        shot.mVelY *= std::max(0.0f, 1.0f - Delta(0.03f));
+        shot.mShadowY += Delta(shot.mVelY);
         break;
     }
     case ProjectileMotion::MOTION_BEE: {
-        if (ProjectileAge(*this) < 60)
-            this->mPosY -= Sexy::UpdateDelta(0.5f);
-        this->mPosX += Sexy::UpdateDelta(this->mVelX);
+        if (ProjectileAge(shot, now) < 60)
+            shot.mPosY -= Delta(0.5f);
+        shot.mPosX += Delta(shot.mVelX);
         break;
     }
     case ProjectileMotion::MOTION_BEE_BACKWARDS: {
-        if (ProjectileAge(*this) < 60)
-            this->mPosY -= Sexy::UpdateDelta(0.5f);
-        this->mPosX -= Sexy::UpdateDelta(std::fabs(this->mVelX));
+        if (ProjectileAge(shot, now) < 60)
+            shot.mPosY -= Delta(0.5f);
+        shot.mPosX -= Delta(std::fabs(shot.mVelX));
         break;
     }
     case ProjectileMotion::MOTION_BACKWARDS:
-        this->mPosX -= Sexy::UpdateDelta(std::fabs(this->mVelX));
+        shot.mPosX -= Delta(std::fabs(shot.mVelX));
         break;
     case ProjectileMotion::MOTION_STAR: {
-        this->mPosY += Sexy::UpdateDelta(this->mVelY);
-        this->mPosX += Sexy::UpdateDelta(this->mVelX);
-        this->mShadowY += Sexy::UpdateDelta(this->mVelY);
+        MoveWithShadow(shot);
 
-        if (this->mVelY != 0.0f)
+        if (shot.mVelY != 0.0f)
         {
-            this->mRow = UI::board->PixelToGridYKeepOnBoard(this->mPosX, this->mPosY);
+            shot.mRow = UI::board->PixelToGridYKeepOnBoard(shot.mPosX, shot.mPosY);
         }
         break;
     }
     case ProjectileMotion::MOTION_FLOAT_OVER: {
-        if (this->mVelZ < 0.0f)
+        if (shot.mVelZ < 0.0f)
         {
-            this->mVelZ += Sexy::UpdateDelta(0.002f);
-            this->mVelZ = std::min(this->mVelZ, 0.0f);
-            this->mPosY += Sexy::UpdateDelta(this->mVelZ);
-            mRotation = 0.3f - 0.7f * this->mVelZ * PI * 0.25f;
+            shot.mVelZ += Delta(0.002f);
+            shot.mVelZ = std::min(shot.mVelZ, 0.0f);
+            shot.mPosY += Delta(shot.mVelZ);
+            shot.mRotation = 0.3f - 0.7f * shot.mVelZ * PI * 0.25f;
         }
-        this->mPosX += Sexy::UpdateDelta(0.4f);
+        shot.mPosX += Delta(0.4f);
         break;
     }
     case ProjectileMotion::MOTION_HOMING:
-        return UpdateHomingMotion(*this) || CheckForHighGround();
+        return UpdateHomingMotion(shot) || shot.CheckForHighGround();
     default:
-        mPosX += Sexy::UpdateDelta(mVelX);
+        shot.mPosX += Delta(shot.mVelX);
         break;
     }
 
-	ApplyHighGravity(*this);
-	return CheckForCollision() || CheckForHighGround();
+    ApplyHighGravity(shot);
+    return shot.CheckForCollision() || shot.CheckForHighGround();
 }
 
 //0x46DC70
-bool Projectile::UpdateMotion(bool onRoof)
+bool ProjectileStep::Advance(Projectile& shot, bool onRoof) const
 {
-    const int oldRow = mRow;
+    const int oldRow = shot.mRow;
     // A flat row has constant Y. Roof movement uses the pre-impact row for both samples.
-    const bool followsRoof = onRoof && mProjectileType != PROJECTILE_COBBIG;
-    const float oldRoofY = followsRoof ? UI::board->GetPosYBasedOnRow(mPosX, oldRow) : 0.0f;
-    const bool finished = mMotionType == MOTION_LOBBED ? UpdateLobMotion() : UpdateNormalMotion();
+    const bool followsRoof = onRoof && shot.mProjectileType != PROJECTILE_COBBIG;
+    const float oldRoofY = followsRoof ? UI::board->GetPosYBasedOnRow(shot.mPosX, oldRow) : 0.0f;
+    const bool finished = shot.mMotionType == MOTION_LOBBED ? Lob(shot) : Normal(shot);
 
     if (followsRoof)
     {
-        const float roofDelta = UI::board->GetPosYBasedOnRow(mPosX, oldRow) - oldRoofY;
-        if (mMotionType == MOTION_FLOAT_OVER || mMotionType == MOTION_LOBBED)
-            mPosY += roofDelta;
-        if (mMotionType == MOTION_LOBBED)
-            mPosZ -= roofDelta;
-        mShadowY += roofDelta;
+        const float roofDelta = UI::board->GetPosYBasedOnRow(shot.mPosX, oldRow) - oldRoofY;
+        if (shot.mMotionType == MOTION_FLOAT_OVER || shot.mMotionType == MOTION_LOBBED)
+            shot.mPosY += roofDelta;
+        if (shot.mMotionType == MOTION_LOBBED)
+            shot.mPosZ -= roofDelta;
+        shot.mShadowY += roofDelta;
     }
 
-    mX = (int)mPosX;
-    mY = (int)(mPosY + mPosZ);
+    shot.mX = (int)shot.mPosX;
+    shot.mY = (int)(shot.mPosY + shot.mPosZ);
     return finished;
+}
+}
+
+bool Projectile::UpdateMotion(bool onRoof)
+{
+    return ProjectileStep{}.Advance(*this, onRoof);
+}
+
+bool Projectile::UpdateLobMotion()
+{
+    return ProjectileStep{}.Lob(*this);
+}
+
+bool Projectile::UpdateNormalMotion()
+{
+    return ProjectileStep{}.Normal(*this);
 }
 
 //0x46DD30
@@ -1147,23 +1202,24 @@ void BoardState::Projectile::Update(const PlantCollisionPass& plantPass, const A
 	};
 	static_assert(sizeof(kImmediateRender) / sizeof(kImmediateRender[0]) == (int)ProjectileType::NUM_PROJECTILES,
 		"直飞槽位须与 ProjectileType 枚举同步");
-    const auto now = ProjectileNow();
-    const float ticks = static_cast<float>(Sexy::gUpdateTicks);
+    const ProjectileStep step;
     // Each shot observes earlier impacts. Resolve torch contact before choosing its layer.
     const bool onRoof = UI::board->StageHasRoof();
     const auto advance = [&]<bool CheckPortals>() {
         for (const unsigned slot : AllocatedSlots(pool))
         {
             auto& shot = pool[slot];
+            const auto oldPlacement = shot.mDrawPlacement;
+            const int oldRow = shot.mRow;
             if (shot.mProjectileType == PROJECTILE_PEA || shot.mProjectileType == PROJECTILE_SNOWPEA)
                 shot.CheckTorchwoods(plantPass, slot);
 
             const auto delay = kImmediateRender[shot.mProjectileType] ? 0LL : 200'000'000LL;
-            if (ReanimClock::Subtract(now, shot.mCreationTimeNs) > delay)
+            if (ReanimClock::Subtract(step.now, shot.mCreationTimeNs) > delay)
                 shot.SetFlightDrawRow(shot.mRow);
 
-            shot.mRotation += shot.mRotationSpeed * ticks;
-            if (shot.UpdateMotion(onRoof))
+            shot.mRotation += shot.mRotationSpeed * step.ticks;
+            if (step.Advance(shot, onRoof))
             {
                 pool.Free(slot);
                 updates.FinishActor();
@@ -1172,7 +1228,7 @@ void BoardState::Projectile::Update(const PlantCollisionPass& plantPass, const A
 
             // Attachments follow the incoming trajectory, before a gate moves the shot.
             if (shot.mAttachments)
-                UpdateShotEffect(shot, now);
+                UpdateShotEffect(shot, step.now, step.deltaNs);
 
             // An earlier impact may have invalidated the cached routes.
             if constexpr (CheckPortals)
@@ -1181,6 +1237,10 @@ void BoardState::Projectile::Update(const PlantCollisionPass& plantPass, const A
                 portals.Prepare(*UI::board->mChallenge);
                 portals.Cross(shot);
             }
+            // Flight layering uses the pre-motion row. A portal, a homing shot
+            // or a lob can move the shadow independently of the body.
+            if (shot.mRow != oldRow || shot.mDrawPlacement != oldPlacement)
+                pool.drawsReady = false;
         }
     };
     if (gridItems.mPortalSlots.size() >= 2 && !UI::board->mPaused && Lawn::gameScene == SCENE_PLAYING)

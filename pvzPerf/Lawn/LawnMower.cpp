@@ -179,15 +179,16 @@ void CheckMowerContacts(LawnMower& mower)
     for (const auto slot : row)
     {
         auto& zombie = BoardState::zombies[slot];
-        if (!zombie.MayOverlapX(attack.mX, attack.mX + attack.mWidth) ||
-            zombie.Visuals().mZombiePhase == PHASE_ZOMBIE_MOWERED || zombie.IsTangleKelpTarget() ||
+        const auto& view = BoardState::zombies.Visuals(slot);
+        if (!zombie.MayOverlapX(attack.mX, attack.mX + attack.mWidth, view.mX) ||
+            view.mZombiePhase == PHASE_ZOMBIE_MOWERED || zombie.IsTangleKelpTarget() ||
             !zombie.EffectedByDamage(127U))
             continue;
         const auto hit = zombie.GetHorizontalZombieRect();
-        if (GetRectOverlap(attack, hit) <= (zombie.Visuals().mZombieType == ZOMBIE_BALLOON ? 20 : 0))
+        if (GetRectOverlap(attack, hit) <= (view.mZombieType == ZOMBIE_BALLOON ? 20 : 0))
             continue;
         // The first victim starts the mower. Subsequent ones have different eligibility.
-        if (mower.mMowerState != MOWER_READY || (zombie.Visuals().mZombieType != ZOMBIE_BUNGEE && zombie.mHasHead))
+        if (mower.mMowerState != MOWER_READY || (view.mZombieType != ZOMBIE_BUNGEE && zombie.mHasHead))
             mower.MowZombie(&zombie);
     }
 }

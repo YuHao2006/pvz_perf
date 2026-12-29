@@ -7,6 +7,13 @@
 #include <tuple>
 #include <type_traits>
 
+// Dense slots concatenate pages. Encoded slots reserve bits 16..23 for
+// the page so the low halfword can also identify owner animation bodies.
+enum class SlotEncoding { Dense, PageInHighWord };
+
+template<class Page, SlotEncoding Encoding = SlotEncoding::Dense>
+class PagedPool;
+
 // A column of objects with per-slot lifetimes. Numeric columns can instead
 // declare their own named arrays without any per-slot construction hooks.
 template<class T>
@@ -50,6 +57,7 @@ class ObjectPool<Capacity>
     std::uint16_t mEnd = 0;
     std::uint16_t mSize = 0;
 
+    template<class, SlotEncoding> friend class PagedPool;
     void MarkHole(unsigned index) noexcept;
 
 protected:
@@ -60,6 +68,7 @@ protected:
     std::uint16_t ReserveRun(unsigned count);
 
 public:
+    using Scan = PoolDetail::SlotScan;
     using SlotIndex = std::uint16_t;
     static constexpr SlotIndex InvalidID = UINT16_MAX;
     static constexpr unsigned SlotCount = Capacity;
@@ -97,6 +106,7 @@ namespace PoolDetail
     template<unsigned Capacity, template<unsigned> class... Tables>
     class Rows : public ObjectPool<Capacity>, public Columns<Tables<Capacity>...>
     {
+        template<class, SlotEncoding> friend class ::PagedPool;
         using Slots = ObjectPool<Capacity>;
         using ColumnsType = Columns<Tables<Capacity>...>;
         using T = typename Value<ColumnsType>::type;

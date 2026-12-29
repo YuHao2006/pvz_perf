@@ -2,19 +2,12 @@
 #include "ObjectPool.h"
 #include "SlotKeys.h"
 
-namespace PoolDetail
-{
-    template<bool Checked, unsigned SlotsPerPage, bool Compact, template<unsigned> class... Tables>
-    class PagedPool;
-}
-
 // The slot map is shared with ObjectPool. An ID can only free its own
 // generation, even when the owner destroys other objects recursively.
 template<unsigned Capacity, template<unsigned> class... Columns>
 class DataArray : public PoolDetail::Rows<Capacity, Columns...>
 {
-    template<bool, unsigned, bool, template<unsigned> class...>
-    friend class PoolDetail::PagedPool;
+    template<class, SlotEncoding> friend class PagedPool;
 
     using Base = PoolDetail::Rows<Capacity, Columns...>;
     using T = typename Base::value_type;

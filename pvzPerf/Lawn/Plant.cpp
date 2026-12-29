@@ -1913,18 +1913,19 @@ Zombie* Plant::FindSquashTarget()
     int aClosestRange = 0;
     Zombie* aClosestZombie = nullptr;
 
-    std::span<const uint16_t> slots;
+    ZombieRowSlots slots;
     const bool direct = UI::board->TryGetTargetRow(mRow, slots, false);
     ZombieRowCursor rowCursor;
-    std::size_t next = 0;
+    auto next = slots.begin();
     Zombie* aZombie = nullptr;
     for (;;)
     {
         if (direct)
         {
-            if (next == slots.size())
+            if (next == slots.end())
                 break;
-            aZombie = &BoardState::zombies[slots[next++]];
+            aZombie = &BoardState::zombies[*next];
+            ++next;
         }
         else if (!UI::board->IterateZombiesInRow(mRow, rowCursor, aZombie, ZombieSide::Normal))
             break;
@@ -2548,18 +2549,21 @@ bool AdvanceMagnetItems(Plant& plant, std::int64_t nowNs, std::uint64_t deltaNs)
         return false;
 
     const auto age = nowNs - plant.Ability().mMagnet.startTimeNs;
+    const bool gold = plant.mSeedType == SEED_GOLD_MAGNET;
+    const float x = plant.mX;
+    const float y = plant.mY;
     bool moving = false;
     for (auto& item : items)
     {
         if (item.mItemType == MAGNET_ITEM_NONE)
             continue;
-        if (!MagnetMotion::Advance(item, plant.mX + item.mDestOffsetX, plant.mY + item.mDestOffsetY,
+        if (!MagnetMotion::Advance(item, x + item.mDestOffsetX, y + item.mDestOffsetY,
                                    age, deltaNs))
         {
             moving = true;
             continue;
         }
-        if (plant.mSeedType != SEED_GOLD_MAGNET)
+        if (!gold)
             continue;
 
         PickupType type;
@@ -2577,7 +2581,7 @@ bool AdvanceMagnetItems(Plant& plant, std::int64_t nowNs, std::uint64_t deltaNs)
         Lawn::PlayFoley(FOLEY_COIN);
         item.mItemType = MAGNET_ITEM_NONE;
     }
-    if (!moving && plant.mSeedType == SEED_GOLD_MAGNET)
+    if (!moving && gold)
         plant.ReleaseMagnetItems();
     return moving;
 }
@@ -2628,7 +2632,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs, std::uint64_t deltaNs)
         float aClosestDistance = 0.0f;
         Zombie* aClosestZombie = nullptr;
 
-        const auto scan = [&](std::span<const uint16_t> slots)
+        const auto scan = [&](const auto& slots)
         {
             for (const auto poolSlot : slots)
             {
@@ -3446,6 +3450,15 @@ void Plant::SetBodyColor(Reanimation& body, std::int64_t ownerNowNs, const Plant
 
     body.mColorOverride = aColorOverride;
 
+    // Match flashes drive both layers, even if selection overrides the additive layer.
+    body.mEnableExtraOverlayDraw = appearance.mBeghouledFlashEndTimeNs > ownerNowNs;
+    if (body.mEnableExtraOverlayDraw)
+    {
+        const auto remaining = (appearance.mBeghouledFlashEndTimeNs - ownerNowNs) % 500'000'000;
+        const int alpha = TodAnimateCurveNs(500'000'000, 0, remaining, 0, 128, Curves::Bounce);
+        body.mExtraOverlayColor = Color(255, 255, 255, alpha);
+    }
+
     if (mHighlighted)
     {
         body.mExtraAdditiveColor = Color(255, 255, 255, 196);
@@ -3455,10 +3468,9 @@ void Plant::SetBodyColor(Reanimation& body, std::int64_t ownerNowNs, const Plant
             body.mExtraAdditiveColor = Color(255, 255, 255, 92);
         }
     }
-    else if (appearance.mBeghouledFlashEndTimeNs > ownerNowNs)
+    else if (body.mEnableExtraOverlayDraw)
     {
-        int anAlpha = TodAnimateCurveNs(500'000'000, 0, std::max<std::int64_t>(0, appearance.mBeghouledFlashEndTimeNs - ownerNowNs) % 500'000'000, 0, 128, Curves::Bounce);
-        body.mExtraAdditiveColor = Color(255, 255, 255, anAlpha);
+        body.mExtraAdditiveColor = body.mExtraOverlayColor;
         body.mEnableExtraAdditiveDraw = true;
     }
     else if (appearance.mEatenFlashEndTimeNs > ownerNowNs)
@@ -3470,17 +3482,6 @@ void Plant::SetBodyColor(Reanimation& body, std::int64_t ownerNowNs, const Plant
     else
     {
         body.mEnableExtraAdditiveDraw = false;
-    }
-
-    if (appearance.mBeghouledFlashEndTimeNs > ownerNowNs)
-    {
-        int anAlpha = TodAnimateCurveNs(500'000'000, 0, std::max<std::int64_t>(0, appearance.mBeghouledFlashEndTimeNs - ownerNowNs) % 500'000'000, 0, 128, Curves::Bounce);
-        body.mExtraOverlayColor = Color(255, 255, 255, anAlpha);
-        body.mEnableExtraOverlayDraw = true;
-    }
-    else
-    {
-        body.mEnableExtraOverlayDraw = false;
     }
 }
 
@@ -3688,9 +3689,8 @@ struct PlantStep
         return boardActive || !plant.mIsOnBoard;
     }
 
-    void PrepareClocks(Plant& plant, std::int64_t& shootingEnd) const
+    void PrepareClocks(Plant& plant, std::int64_t& shootingEnd, bool active) const
     {
-        const bool active = Active(plant);
         // A bungee can be killed before lift-off. The pending shot then resumes.
         if (shootingEnd && (!active || plant.mIsAsleep ||
             plant.mOnBungeeState != NOT_ON_BUNGEE || plant.NotOnGround()))
@@ -3713,9 +3713,10 @@ struct PlantStep
         plant.LaunchClockActive() = false;
         PrepareAnimations(plant);
         auto& shootingEnd = plant.ShootingEndTimeNs();
-        if (shootingEnd || !boardActive)
-            PrepareClocks(plant, shootingEnd);
-        if (!Active(plant))
+        const bool active = Active(plant);
+        if (shootingEnd || !active)
+            PrepareClocks(plant, shootingEnd, active);
+        if (!active)
             return false;
 
         plant.UpdateAbilities(nowNs, visualNs, animationNs, deltaNs);
@@ -3762,8 +3763,7 @@ void BoardState::Plants::Update(Board& board, PlantCollisionPass& collisions, co
             updates.FinishActor(true);
             return;
         }
-        if (plants.HasPending() || zombies.HasPending())
-            updates.FinishActor();
+        updates.FinishActor();
 
         step.FinishLaunch(plant);
         collisions.TrackPlant(plant);
@@ -5702,7 +5702,7 @@ Zombie* Plant::QueryTargetZombie(int theRow, PlantWeapon thePlantWeapon)
 
     // Equal left edges keep the earlier slot. Mines and chompers can change the
     // attack rectangle for later candidates, so keep their special phases below.
-    std::span<const uint16_t> slots;
+    ZombieRowSlots slots;
     const bool directRow = (aRowSegmentScan || (FirstMatch && aGloomScan)) &&
         UI::board->TryGetTargetRow(theRow, slots, false);
     if (directRow && !excludeKelpTargets && mSeedType != SEED_EXPLODE_O_NUT)
@@ -5711,7 +5711,7 @@ Zombie* Plant::QueryTargetZombie(int theRow, PlantWeapon thePlantWeapon)
         // A tie keeps the earlier slot. Touching the attack edge still counts.
         const bool flyingOnly = aDamageRangeFlags == (1 << DAMAGES_FLYING);
         int rightLimit = aAttackRect.mX + aAttackRect.mWidth;
-        const auto scan = [&](std::span<const uint16_t> rowSlots) -> Zombie*
+        const auto scan = [&](ZombieRowSlots rowSlots) -> Zombie*
         {
             for (const auto poolSlot : rowSlots)
             {
@@ -5753,14 +5753,16 @@ Zombie* Plant::QueryTargetZombie(int theRow, PlantWeapon thePlantWeapon)
     Zombie* aZombie = nullptr;
     ZombieRowCursor rowCursor;
     Challenge::PortalTargetPath portalPath;
+    auto nextInRow = slots.begin();
     unsigned next = 0;
     for (;;)
     {
         if (directRow)
         {
-            if (next == slots.size())
+            if (nextInRow == slots.end())
                 break;
-            aZombie = &BoardState::zombies[slots[next++]];
+            aZombie = &BoardState::zombies[*nextInRow];
+            ++nextInRow;
         }
         else if (aRowSegmentScan || aGloomScan)
         {

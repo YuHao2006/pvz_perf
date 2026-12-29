@@ -5,6 +5,7 @@
 #include "ConstEnums.h"
 #include "Sexy.TodLib/OrderedSlotIndex.h"
 #include "Sexy.TodLib/DataArray.h"
+#include "Sexy.TodLib/PagedPool.h"
 #include "Sexy.TodLib/ObjectPool.h"
 #include "Sexy.TodLib/Reanimator.h"
 #include "System/PlayerInfo.h"
@@ -36,8 +37,6 @@ struct ZombieRowCursor
     unsigned nextSlot = 0;
     int rowOffset = 0;
     bool visitingCharmed = false;
-    // A spawn can reallocate a row between two hits. Borrow the vector itself.
-    const std::vector<std::uint16_t>* slots = nullptr;
 };
 
 constexpr ZombieSide DamageSide(unsigned flags)
@@ -61,11 +60,10 @@ static_assert(PLANT_POOL_CAPACITY >= MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y * 4,
 constexpr unsigned ZOMBIE_PAGE_SIZE = ReanimationHolder::ZombieBodies::PageSize;
 constexpr unsigned PICKUP_PAGE_SIZE = ReanimationHolder::PickupBodies::PageSize;
 constexpr unsigned PROJECTILE_PAGE_SIZE = 1024;
-constexpr unsigned GRID_ITEM_PAGE_SIZE = 128;
 constexpr int ZOMBIE_POOL_CAPACITY = ReanimationHolder::ZombieBodies::SlotCount;
 constexpr unsigned PICKUP_POOL_CAPACITY = ReanimationHolder::PickupBodies::SlotCount;
 constexpr unsigned PROJECTILE_POOL_CAPACITY = PROJECTILE_PAGE_SIZE * PoolDetail::MaxPages;
-constexpr unsigned GRID_ITEM_POOL_CAPACITY = GRID_ITEM_PAGE_SIZE * PoolDetail::MaxPages;
+constexpr unsigned GRID_ITEM_POOL_CAPACITY = 128;
 constexpr unsigned LAWNMOWER_POOL_CAPACITY = 32;
 #define MAX_ZOMBIES_IN_WAVE 50
 #define MAX_ZOMBIE_WAVES 100
@@ -163,31 +161,33 @@ namespace BoardState
     template<unsigned N>
     struct ZombieColumns
     {
-        std::array<std::uint32_t, N> positions;
         // Owner lifetime spans body animation replacement and save restoration.
         std::array<ZombieVisuals, N> visuals;
         void Construct(unsigned slot) noexcept;
     };
 
-    struct ZombieStorage : GamePagedPool<true, ZOMBIE_PAGE_SIZE, Objects<Zombie>::Column, ZombieColumns>
+    using ZombieRows = SlotIndexTable<2, MAX_GRID_SIZE_Y>;
+    struct ZombiePool : DataArray<ZOMBIE_PAGE_SIZE, Objects<Zombie>::Column, ZombieColumns, ZombieRows::Column>
     {
-        ReanimationHolder::ZombieBodies bodies;
-        std::uint32_t& RowPosition(unsigned slot);
-        ZombieVisuals& Visuals(unsigned slot);
     };
 
-    template<class T, unsigned Capacity>
-    using ActorStorage = std::conditional_t<std::is_same_v<T, Plant>,
-        DataArray<Capacity, PlantObjects, PlantBodies>,
-        ZombieStorage>;
+    struct PagedZombiePool : PagedPool<ZombiePool>
+    {
+        ReanimationHolder::ZombieBodies bodies;
+        ZombieVisuals& Visuals(unsigned slot);
+        template<class Visit> void ReadRow(unsigned row, bool charmed, Visit&& visit);
+        template<class Visit> void VisitDrawRow(unsigned row, Visit&& visit);
+    };
+
+    using PlantPool = DataArray<PLANT_POOL_CAPACITY, PlantObjects, PlantBodies>;
 
     // Only the current action can borrow a dying actor. ObjectPool alone owns
     // the holes and the allocation frontier.
-    template<class T, unsigned Capacity>
-    class ActorPool final : public ActorStorage<T, Capacity>
+    template<class Pool>
+    class ActorPool final : public Pool
     {
-        using Base = ActorStorage<T, Capacity>;
-        OrderedSlotIndex<Capacity> pending;
+        using T = typename Pool::value_type;
+        OrderedSlotIndex<Pool::SlotCount> pending;
 
     public:
         bool HasPending() const noexcept;
@@ -224,7 +224,7 @@ namespace BoardState
         std::array<std::int16_t, N> next;
     };
 
-    struct GridItemPool : GamePagedPool<false, GRID_ITEM_PAGE_SIZE, Objects<GridItem>::Column, GridItemLinks>
+    struct GridItemPool : ObjectPool<GRID_ITEM_POOL_CAPACITY, Objects<GridItem>::Column, GridItemLinks>
     {
         std::int16_t& NextInCell(unsigned slot);
         std::array<std::array<std::int16_t, GRID_ITEM_COLUMNS>, MAX_GRID_SIZE_Y> mCellHeads;
@@ -233,25 +233,30 @@ namespace BoardState
         ProjectilePortals mProjectilePortals;
     };
 
-    struct PickupPool : GamePagedPool<false, PICKUP_PAGE_SIZE, Objects<Pickup>::Column>
+    inline constexpr unsigned PickupPhaseCount = static_cast<unsigned>(PickupDrawPhase::Count);
+    using PickupPhases = SlotIndexTable<1, PickupPhaseCount>;
+    using PickupPage = ObjectPool<PICKUP_PAGE_SIZE, Objects<Pickup>::Column, PickupPhases::Column>;
+    struct PickupPool : PagedPool<PickupPage>
     {
         ReanimationHolder::PickupBodies bodies;
-        std::array<std::vector<std::uint32_t>, static_cast<unsigned>(PickupDrawPhase::Count)> mDrawSlots;
     };
 
-    using ProjectileStorage = GamePagedPool<false, PROJECTILE_PAGE_SIZE, Objects<::Projectile>::Column>;
-    class ProjectilePool final : public ProjectileStorage
+    using ProjectilePage = ObjectPool<PROJECTILE_PAGE_SIZE, Objects<::Projectile>::Column>;
+    class ProjectilePool final : public PagedPool<ProjectilePage>
     {
-        using Base = ProjectileStorage;
+        using Base = PagedPool<ProjectilePage>;
     public:
+        bool drawsReady = false;
         SlotIndex Alloc(int x, int y, BoardDrawPlacement placement, int row, ProjectileType type, std::int64_t birthNs = -1);
+        bool Free(unsigned slot);
+        unsigned RestoreAt(unsigned slot);
     };
 
     extern std::array<Zombie::ZomBossState, ZOMBOSS_CAPACITY> zomBossStates;
     extern Plant::MagnetPool magnetItems;
     extern ObjectPool<GARDEN_GIFT_CAPACITY, Objects<PottedPlant>::Column> giftPlants;
-    extern ActorPool<Plant, PLANT_POOL_CAPACITY> plants;
-    extern ActorPool<Zombie, ZOMBIE_POOL_CAPACITY> zombies;
+    extern ActorPool<PlantPool> plants;
+    extern ActorPool<PagedZombiePool> zombies;
     extern ProjectilePool projectiles;
     extern PickupPool pickups;
     extern GridItemPool gridItems;
@@ -307,6 +312,9 @@ namespace BoardState
     void ReleaseDeadPlants(Board& board);
     void ReleaseDeadZombies(Board& board);
 }
+
+// Damage and portal passes that can mutate a row use ZombieRowCursor instead.
+using ZombieRowSlots = BoardState::PagedZombiePool::IndexRange;
 
 class Board : public Widget, public ButtonListener
 {
@@ -403,7 +411,7 @@ class Board : public Widget, public ButtonListener
     std::array<std::vector<ScreenForegroundDraw>, kScreenDrawPassCount> mScreenProjectileSlots;
     std::array<std::array<OrderedDrawCache<ScreenForegroundDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, kScreenDrawPassCount> mScreenForegroundDraws;
     std::array<unsigned, kScreenDrawPassCount> mScreenForegroundSources{};
-    void SetPickupDrawSlot(unsigned slot, bool present);
+    void SetPickupDrawSlot(unsigned slot, PickupDrawPhase phase);
     void DetachFieldCard(unsigned slot);
     // Higher phases win, then higher slots. The predicate must not change draw order.
     PickupID TopPickupMatching(auto matches)
@@ -411,13 +419,18 @@ class Board : public Widget, public ButtonListener
         if (BoardState::pickups.Size() == 0)
             return PICKUPID_NULL;
 
-        for (const auto& slots : BoardState::pickups.mDrawSlots | std::views::reverse)
+        auto& pickups = BoardState::pickups;
+        const auto pages = pickups.ActivePageCount();
+        for (unsigned phase = BoardState::PickupPhaseCount; phase-- > 0;)
         {
-            for (const auto poolSlot : slots | std::views::reverse)
+            for (unsigned page = pages; page-- > 0;)
             {
-                auto& pickup = BoardState::pickups[poolSlot];
-                if (matches(pickup))
-                    return static_cast<PickupID>(poolSlot);
+                for (const auto local : pickups.PageSlots(page, 0, phase) | std::views::reverse)
+                {
+                    const auto slot = page * PICKUP_PAGE_SIZE + local;
+                    if (matches(pickups[slot]))
+                        return static_cast<PickupID>(slot);
+                }
             }
         }
         return PICKUPID_NULL;
@@ -445,7 +458,7 @@ class Board : public Widget, public ButtonListener
     std::vector<std::uint32_t> mDelayedDrawOverflow;
     std::vector<std::uint16_t> mOffLawnCarrierOverflow;
 
-    void CollectProjectileDraws();
+    void RebuildProjectileDraws();
     void AppendProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint32_t theSlot);
     void AppendProjectileShadowSlot(int theRow, std::uint32_t theSlot);
 
@@ -757,27 +770,15 @@ public:
 	bool PeaOverlapsTorchwood(int row, int lastColumn, const Rect& projectile);
 	void RegisterCharmedZombie(Zombie* zombie);
 	bool HasCharmedTarget(int row) const;
-	bool TryGetTargetRow(int row, std::span<const uint16_t>& slots, bool targetCharmed) const;
+	bool TryGetTargetRow(int row, ZombieRowSlots& slots, bool targetCharmed) const;
 	// Direct plant and rake queries exclude charmed zombies and bosses.
-	std::span<const uint16_t>        ZombieSlotsInRow(int row, bool charmed) const;
-	std::span<const uint16_t>        NormalZombieSlotsInRow(int row) const { return ZombieSlotsInRow(row, false); }
+	ZombieRowSlots                   ZombieSlotsInRow(int row, bool charmed) const;
+	ZombieRowSlots                   NormalZombieSlotsInRow(int row) const { return ZombieSlotsInRow(row, false); }
 	std::span<const uint16_t>        BossZombieSlots() const;
 	bool                            HasZombieNearScaredyShroom(int row, int x, int y);
 	// 多行区间（行主序 rLo..rHi 各行段 + 尾吐全部侧 Boss；行过滤交循环体
 	// 原样保留的检查——统一候选超集纪律，见 Board.cpp 注）
-	bool IterateZombiesInRowRange(int first, int last, ZombieRowCursor& cursor, Zombie*& zombie, ZombieSide side = ZombieSide::Both)
-	{
-		// The last returned slot still occupies its position, so no lookup is needed.
-		const unsigned pos = cursor.primary;
-		if (cursor.slots && pos && pos < cursor.slots->size() && (*cursor.slots)[pos - 1] + 1u == cursor.nextSlot)
-		{
-			const unsigned slot = (*cursor.slots)[cursor.primary++];
-			cursor.nextSlot = slot + 1;
-			zombie = &BoardState::zombies[slot];
-			return true;
-		}
-		return ResumeZombieRowRange(first, last, cursor, zombie, side);
-	}
+	bool IterateZombiesInRowRange(int first, int last, ZombieRowCursor& cursor, Zombie*& zombie, ZombieSide side = ZombieSide::Both);
 private:
 	struct PointerQuery;
 	void UpdateCursor(PointerQuery& query);
@@ -785,12 +786,11 @@ private:
 	void UpdatePointerHighlights(PointerQuery& query);
 	void HighlightPlantsForMouse(PointerQuery& query);
 
-	bool ResumeZombieRowRange(int first, int last, ZombieRowCursor& cursor, Zombie*& zombie, ZombieSide side);
 public:
 	int                             ZombieRowRangeSize(int first, int last, ZombieSide side = ZombieSide::Both) const;
 	bool							RegisterZombieRowBucket(ZombieID id);
 	void							RemoveZombieRowBucket(Zombie* theZombie);
-	void							MoveZombieRowBucket(Zombie* theZombie, int theOldRow);
+	void							MoveZombieRowBucket(Zombie* theZombie);
 	bool							RebuildZombieRowBucket();
 	void							RefreshZombieSpecialDraw(const Zombie& theZombie);
 	/*inline*/ int					CountSunFlowers();

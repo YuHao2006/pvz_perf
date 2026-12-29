@@ -5251,7 +5251,7 @@ void Challenge::IZombieUpdate()
 	}
 
 	TodParticleCluster* particle = nullptr;
-	for (const auto poolSlot : Effects::particles->mClusters.mLiveSlots)
+	for (const auto poolSlot : AllocatedSlots(Effects::particles->mClusters))
 	{
 		particle = &Effects::particles->mClusters[poolSlot];
 		if (particle->mEffectType == PARTICLE_POTATO_MINE)

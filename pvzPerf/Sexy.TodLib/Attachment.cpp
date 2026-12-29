@@ -257,7 +257,7 @@ AttachReanim* AddAnimation(Owner& owner, ReanimationID id, float x, float y, uns
     auto* entryNode = holder.mAnimations.Find(id);
     if (!entryNode || entryNode->mAttachment != NO_ATTACHMENT) return nullptr;
     const auto slot = ReanimationHolder::SlotOf(id);
-    if (std::ranges::binary_search(holder.IndependentSlots(), slot)) return nullptr;
+    if (holder.mAnimations.Indexed(slot)) return nullptr;
     auto& node = *entryNode;
     auto* entry = ReserveEntry(owner, parent, [&] { holder.Release(id); });
     if (!entry) return nullptr;
@@ -425,6 +425,7 @@ static void UpdateAttachmentEffects(AttachEffect* list, std::int64_t nowNs, std:
 {
     if (!list) return;
     const auto* values = list->Values();
+    const auto previousNs = nowNs - static_cast<std::int64_t>(deltaNs);
     for (unsigned i = 0; i < list->Count(); )
     {
         const auto handle = values[i];
@@ -432,7 +433,7 @@ static void UpdateAttachmentEffects(AttachEffect* list, std::int64_t nowNs, std:
         {
             const auto slot = AttachmentHandle::ParticleSlot(handle);
             auto& node = Effects::particles->mClusters[slot];
-            if (node.Update(deltaNs, nowNs, nowNs - static_cast<std::int64_t>(deltaNs)))
+            if (node.Update(deltaNs, nowNs, previousNs))
             {
                 if (ReleaseAt(*list, i, node, slot)) return;
                 continue;

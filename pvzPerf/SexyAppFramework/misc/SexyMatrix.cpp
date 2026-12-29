@@ -1,6 +1,10 @@
 #include "SexyMatrix.h"
 
 #include <math.h>
+#include <cstring>
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 using namespace Sexy;
 
@@ -31,21 +35,34 @@ void SexyMatrix3::LoadIdentity()
 ///////////////////////////////////////////////////////////////////////////////
 SexyMatrix3 SexyMatrix3::operator*(const SexyMatrix3 &theMat) const
 {
-	SexyMatrix3 aResult;
-
-	for(int i=0; i<3; i++)
-	{
-		for(int j=0; j<3; j++)
-		{
-			float x = 0;
-			for(int k=0; k<3; k++)				
-				x += m[i][k]*theMat.m[k][j];
-
-			aResult.m[i][j] = x;
-		}
-	}
-
-	return aResult;
+    SexyMatrix3 aResult;
+    // Each output row shares its left-hand coefficients across the three columns.
+    // Padding stays in registers. A matrix row has only three floats in memory.
+#if defined(_M_X64) || defined(__SSE2__)
+    const auto row = [&](int i) {
+        return _mm_setr_ps(theMat.m[i][0], theMat.m[i][1], theMat.m[i][2], 0.0f);
+    };
+    const auto x = row(0), y = row(1), z = row(2);
+    for (int i = 0; i < 3; ++i)
+    {
+        auto value = _mm_add_ps(_mm_setzero_ps(), _mm_mul_ps(_mm_set1_ps(m[i][0]), x));
+        value = _mm_add_ps(value, _mm_mul_ps(_mm_set1_ps(m[i][1]), y));
+        value = _mm_add_ps(value, _mm_mul_ps(_mm_set1_ps(m[i][2]), z));
+        std::memcpy(aResult.m[i], &value, sizeof(aResult.m[i]));
+    }
+#else
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+        {
+            float value = 0;
+            for (int k = 0; k < 3; ++k)
+                value += m[i][k] * theMat.m[k][j];
+            aResult.m[i][j] = value;
+        }
+    }
+#endif
+    return aResult;
 }
 
 ///////////////////////////////////////////////////////////////////////////////

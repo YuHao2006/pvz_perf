@@ -152,7 +152,8 @@ void PlantDemo::Update(std::int64_t now)
 {
     auto* body = Effects::ReanimationGet(mBodyReanimID);
     body->PrepareTimeAt(now);
-    Effects::animations->PrepareTimeAt(mBlinkID, now);
+    if (mBlinkID != REANIMATIONID_NULL)
+        Effects::animations->PrepareTimeAt(mBlinkID, now);
     float x = 0;
     if ((mSeedType == SEED_CHERRYBOMB || mSeedType == SEED_JALAPENO) && Lawn::gameMode != GAMEMODE_LIMBO_ZEN_GARDEN)
     {

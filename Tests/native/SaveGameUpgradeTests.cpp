@@ -176,7 +176,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     TodParticleCluster* particle = nullptr;
     unsigned variants = 0;
     std::vector<std::pair<int, std::uint32_t>> particleAppearances;
-    for (const auto poolSlot : particles.mClusters.mLiveSlots)
+    for (const auto poolSlot : AllocatedSlots(particles.mClusters))
     {
         particle = &particles.mClusters[poolSlot];
         Require(particle->Definition() == &GeneratedDefinitions::Particles[particle->mEffectType],
@@ -257,9 +257,9 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             ? holder->mBattleTimeNs : holder->mVisualTimeNs, Sexy::gUpdateIntervalNs);
     }
     particle = nullptr;
-    if (particles.mClusters.mLiveSlots.size())
+    if (particles.mClusters.Size())
     {
-        particle = &particles.mClusters[particles.mClusters.mLiveSlots[0]];
+        particle = &particles.mClusters[*AllocatedSlots(particles.mClusters).begin()];
         particle->mRandomState = 0x173ABC29U;
     }
     Plant* coordinateProbe = nullptr;
@@ -502,7 +502,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     }
     particleAppearances.clear();
     particle=nullptr;
-    for (const auto poolSlot : particles.mClusters.mLiveSlots)
+    for (const auto poolSlot : AllocatedSlots(particles.mClusters))
     {
         particle = &particles.mClusters[poolSlot];
         particleAppearances.emplace_back(static_cast<int>(particle->mEffectType),particle->mVariant);
@@ -610,7 +610,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
             }
         }
         TodParticleCluster* system = nullptr;
-        for (const auto poolSlot : particles.mClusters.mLiveSlots)
+        for (const auto poolSlot : AllocatedSlots(particles.mClusters))
         {
             system = &particles.mClusters[poolSlot];
             append(system->mRandomState, system->mEmitterCount);
@@ -792,7 +792,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     Require(appearanceSnapshot() == beforeSave, "Reanimation appearance changed through native save/reload");
     std::vector<std::pair<int, std::uint32_t>> particlesAfterReload;
     particle = nullptr;
-    for (const auto poolSlot : Effects::particles->mClusters.mLiveSlots)
+    for (const auto poolSlot : AllocatedSlots(Effects::particles->mClusters))
     {
         particle = &Effects::particles->mClusters[poolSlot];
         particlesAfterReload.emplace_back(static_cast<int>(particle->mEffectType), particle->mVariant);

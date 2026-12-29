@@ -11,22 +11,19 @@ namespace PoolDetail
         unsigned base = 0;
         unsigned slot = 0;
         std::uint64_t suffix = UINT64_MAX;
+    };
 
-        // A page or a body pool occupies a distinct interval of public slots.
-        bool NextIn(const auto& pool, unsigned offset) noexcept
+    // Keep base and suffix local to a page. Only the returned slot uses
+    // the pool's external numbering. A callback can evict the page itself.
+    struct PagedSlotScan : SlotScan
+    {
+        unsigned page = 0;
+
+        void NextPage() noexcept
         {
-            SlotScan local;
-            if (base >= offset)
-            {
-                local.base = base - offset;
-                local.suffix = suffix;
-            }
-            if (!pool.NextAllocated(local))
-                return false;
-            base = offset + local.base;
-            suffix = local.suffix;
-            slot = offset + local.slot;
-            return true;
+            ++page;
+            base = 0;
+            suffix = UINT64_MAX;
         }
     };
 }
@@ -41,7 +38,7 @@ struct AllocatedSlots
     struct Iterator
     {
         const Pool& pool;
-        PoolDetail::SlotScan scan;
+        typename Pool::Scan scan;
         bool valid;
 
         unsigned operator*() const { return scan.slot; }

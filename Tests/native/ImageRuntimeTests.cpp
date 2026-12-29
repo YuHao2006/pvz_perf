@@ -3154,7 +3154,7 @@ void MinigameBehaviorRuntime()
     Require(child->AttachParticleToTrackIndex(0, childParticle->ID(), 0, 0) && child->ReadTrack(0).mAttachments,
         "Child particle did not attach to its parent track");
     Require(!clocks.IsIndependent(*child) && childParticle->mIsAttachment &&
-        !std::ranges::binary_search(Effects::particles->BoardDrawSlots(), childParticle->mSlot),
+        !Effects::particles->mClusters.Indexed(childParticle->mSlot),
         "Attached effects stayed in the independent board draw lists");
     auto* charred = Effects::NewReanimationPtr(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_ZOMBIE_CHARRED_IMP, 0);
     charred->mReanimationHolder->InsertIndependent(Effects::ReanimationGetID(charred));
@@ -3943,7 +3943,7 @@ void DamageAppearanceRuntime()
     board.mLevel = 1;
     board.mBackground = BACKGROUND_1_DAY;
     board.mPlantRow[1] = PLANTROW_NORMAL;
-    const auto& clusterSlots = Effects::particles->mClusters.mLiveSlots;
+    const auto& clusters = Effects::particles->mClusters;
     int col = 0;
     for (auto type : {SEED_WALLNUT, SEED_TALLNUT, SEED_PUMPKINSHELL, SEED_GARLIC})
     {
@@ -3951,17 +3951,17 @@ void DamageAppearanceRuntime()
         auto* body = Effects::ReanimationGet(plant->BodyReanimID());
         const auto track = type == SEED_PUMPKINSHELL ? ReanimTrackId::Pumpkin_front :
             type == SEED_TALLNUT ? ReanimTrackId::anim_idle : ReanimTrackId::anim_face;
-        const auto initial = clusterSlots.size();
+        const auto initial = clusters.Size();
         const unsigned debris = type == SEED_WALLNUT || type == SEED_TALLNUT ? 1 : 0;
         const int maxHealth = plant->mPlantMaxHealth;
         plant->TakeDamage(maxHealth - maxHealth * 2 / 3);
-        Require(body->VariantOption(track) == 0 && clusterSlots.size() == initial, "Damage at first threshold");
+        Require(body->VariantOption(track) == 0 && clusters.Size() == initial, "Damage at first threshold");
         plant->TakeDamage(1);
-        Require(body->VariantOption(track) == 1 && clusterSlots.size() == initial + debris, "First crack");
+        Require(body->VariantOption(track) == 1 && clusters.Size() == initial + debris, "First crack");
         plant->TakeDamage(plant->mPlantHealth - maxHealth / 3);
-        Require(body->VariantOption(track) == 1 && clusterSlots.size() == initial + debris, "Duplicate debris");
+        Require(body->VariantOption(track) == 1 && clusters.Size() == initial + debris, "Duplicate debris");
         plant->ReceiveBite(0, 0, 0, 1, false);
-        Require(body->VariantOption(track) == 2 && clusterSlots.size() == initial + 2 * debris, "Second crack");
+        Require(body->VariantOption(track) == 2 && clusters.Size() == initial + 2 * debris, "Second crack");
         if (type == SEED_GARLIC) {
             // Verify the actual BLANK result as well as texture selection.
             auto& render = *App::ddInterface->mRenderInterface;
@@ -3996,7 +3996,7 @@ void DamageAppearanceRuntime()
         auto* fresh = board.NewPlant(col++, 1, type, SEED_NONE);
         fresh->TakeDamage(fresh->mPlantHealth - 1);
         Require(Effects::ReanimationGet(fresh->BodyReanimID())->VariantOption(track) == 2 &&
-            clusterSlots.size() == initial + 3 * debris, "A single hit crossing both thresholds");
+            clusters.Size() == initial + 3 * debris, "A single hit crossing both thresholds");
     }
     UI::board = nullptr;
     std::cout << "PASS immediate plant damage appearance, thresholds and debris\n";
@@ -4452,6 +4452,31 @@ void IndexCapacityRuntime()
     Require(replacementItem == &BoardState::gridItems[0] && board.GetLadderAt(2, 1) == replacementItem &&
         BoardState::gridItems.IsAllocated(0), "Pending grid item release affected a replacement in the same slot");
 
+    {
+        auto& pickups = BoardState::pickups;
+        constexpr unsigned high = 2 * PICKUP_PAGE_SIZE;
+        for (const auto slot : {0u, high})
+        {
+            Require(pickups.RestoreAt(slot) == slot, "Could not restore sparse pickup slots");
+            auto& pickup = pickups[slot];
+            pickup.mX = 400;
+            pickup.mY = 300;
+            pickup.mWidth = pickup.mHeight = 40;
+        }
+        board.RebuildPickupDrawOrder();
+        const auto selected = [&](unsigned slot) {
+            HitResult hit{};
+            return board.MouseHitTest(420, 320, &hit) && hit.mObjectType == OBJECT_TYPE_PICKUP &&
+                hit.mPickupID == static_cast<PickupID>(slot);
+        };
+        Require(selected(high), "Mouse did not select the higher pickup page");
+        pickups[0].SetDrawPhase(&board, PickupDrawPhase::AboveUi, 0);
+        Require(selected(0), "Pickup page took precedence over draw phase");
+        board.FreePickup(0);
+        Require(selected(high), "Freeing the lower pickup left a stale draw entry");
+        board.FreePickup(high);
+    }
+
     // Raw pool slots isolate row growth from the independent animation pool limit.
     for (int i = 0; i < ZOMBIE_POOL_CAPACITY; ++i)
     {
@@ -4465,11 +4490,28 @@ void IndexCapacityRuntime()
     Require(BoardState::zombies.Size() == ZOMBIE_POOL_CAPACITY,
         "Full zombie pool changed the live set");
     Require(board.NormalZombieSlotsInRow(0).size() == ZOMBIE_POOL_CAPACITY - 1 && board.HasCharmedTarget(0), "Single row overflow");
+    unsigned expectedSlot = 1;
+    for (const unsigned slot : board.NormalZombieSlotsInRow(0))
+        Require(slot == expectedSlot++, "Page-local row order changed");
+    Require(expectedSlot == ZOMBIE_POOL_CAPACITY, "Read-only row skipped a page");
+
+    ZombieRowCursor moving;
+    Zombie* current = nullptr;
+    for (unsigned i = 1; i <= ZOMBIE_PAGE_SIZE + 1; ++i)
+    {
+        Require(board.IterateZombiesInRow(0, moving, current, ZombieSide::Normal) &&
+            current == board.ZombieAtSlot(i), "Row cursor skipped a successor after moving its previous target");
+        if (i >= ZOMBIE_PAGE_SIZE - 2)
+        {
+            current->mRow = 2;
+            board.MoveZombieRowBucket(current);
+        }
+    }
     for (int i = ZOMBIE_POOL_CAPACITY - 1; i >= 0; --i)
     {
         auto* z = board.ZombieAtSlot(i);
         z->mRow = i % 2 + 1;
-        board.MoveZombieRowBucket(z, 0);
+        board.MoveZombieRowBucket(z);
     }
     Require(!board.HasCharmedTarget(0) && board.HasCharmedTarget(1), "Row change lost charm count");
     for (int round = 0; round < 2; ++round)
@@ -4489,16 +4531,26 @@ void IndexCapacityRuntime()
         board.RebuildZombieRowBucket();
     }
 
-    std::span<const uint16_t> targets;
-    Require(board.TryGetTargetRow(1, targets, true) && targets.size() == 1 && targets[0] == 0,
+    ZombieRowSlots targets;
+    const auto startsWith = [&](std::initializer_list<unsigned> expected) {
+        auto it = targets.begin();
+        for (const auto slot : expected)
+        {
+            if (it == targets.end() || *it != slot)
+                return false;
+            ++it;
+        }
+        return true;
+    };
+    Require(board.TryGetTargetRow(1, targets, true) && targets.size() == 1 && startsWith({0}),
         "Rebuilt charm segment lost its target");
     auto* converted = board.ZombieAtSlot(4);
     board.RegisterCharmedZombie(converted);
-    Require(board.TryGetTargetRow(1, targets, true) && targets.size() == 2 && targets[1] == 4 &&
-        board.TryGetTargetRow(1, targets, false) && targets[0] == 2 && targets[1] == 6,
+    Require(board.TryGetTargetRow(1, targets, true) && targets.size() == 2 && startsWith({0, 4}) &&
+        board.TryGetTargetRow(1, targets, false) && startsWith({2, 6}),
         "Changing sides broke target order");
     board.RemoveZombieRowBucket(converted);
-    Require(board.TryGetTargetRow(1, targets, true) && targets.size() == 1 && targets[0] == 0,
+    Require(board.TryGetTargetRow(1, targets, true) && targets.size() == 1 && startsWith({0}),
         "Removed zombie remained in the charm segment");
     board.RegisterZombieRowBucket(board.ZombieGetID(converted));
 
@@ -10826,7 +10878,7 @@ void LateLifecycleRuntime()
     {
         const auto initialAnimations = clocks.Size();
         const auto initialAttachments = Effects::animations->mAnimations.Size() + Effects::particles->AttachedClusterCount();
-        const auto initialClusters = Effects::particles->mClusters.mLiveSlots.size();
+        const auto initialClusters = Effects::particles->mClusters.Size();
         const auto initialTracks = ReanimationHolder::TrackInstanceCount();
         // The challenge list can return to the menu without creating a board
         // or clearing the global pools. The old widget may still await deletion.
@@ -10840,7 +10892,7 @@ void LateLifecycleRuntime()
         UI::KillGameSelector();
         Require(clocks.Size() == initialAnimations && ReanimationHolder::TrackInstanceCount() == initialTracks &&
             Effects::animations->mAnimations.Size() + Effects::particles->AttachedClusterCount() == initialAttachments &&
-            Effects::particles->mClusters.mLiveSlots.size() == initialClusters,
+            Effects::particles->mClusters.Size() == initialClusters,
             "Retired selector left effects in the shared pools");
         UI::ShowGameSelector();
         App::ProcessSafeDeleteList();
@@ -13509,6 +13561,7 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
             auto* hidden = spawn();
             const auto releasedID = holder.AllocReanimation(0, 0, BoardDrawPlacement::BeforeBackdrop(), REANIM_SUN, 0);
             Require(!holder.IsIndependent(*holder.Find(releasedID)), "Unpublished animation entered the scene index");
+            constexpr unsigned sceneCount = ReanimationHolder::PageSize + 2;
             std::vector<unsigned> visited;
             holder.ForEachIndependent([&](unsigned slot, Reanimation& current) {
                 visited.push_back(slot);
@@ -13519,13 +13572,14 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                 auto* reused = spawn();
                 Require(reused == first && holder.IsIndependent(*reused),
                     "Reused animation slot missing from the scene index");
-                for (unsigned i = 3; i <= 64; ++i)
+                for (unsigned i = 3; i <= sceneCount; ++i)
                     spawn();
             });
-            Require(visited.size() == 64 && visited.front() == 0 && visited[1] == 1 &&
-                    visited.back() == 63 && std::ranges::is_sorted(visited),
+            Require(visited.size() == sceneCount && visited.front() == 0 && visited[1] == 1 &&
+                    visited[ReanimationHolder::PageSize] == (1u << 16) &&
+                    visited.back() == (1u << 16) + 1 && std::ranges::is_sorted(visited),
                 "Mutating the scene animation index skipped or repeated an update");
-            Require(holder.Size() == 64 && holder.IsIndependent(*first),
+            Require(holder.Size() == sceneCount && holder.IsIndependent(*first),
                 "Queued death freed a directly reused slot");
             auto& pool = holder;
             pool.ReleaseAll();
@@ -13636,6 +13690,22 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                 fixture.EditTrack(limit - 1).mIgnoreClipRect = true;
                 Require(fixture.TrackSlot(limit - 1) != UINT32_MAX && fixture.StoredTrackCount() == 1 &&
                     fixture.ReadTrack(limit - 1).mIgnoreClipRect, "Last legal index is inaccessible");
+                // Overlapping SIMD loads at the end of 29- and 49-slot arrays
+                // must visit every shaking track just once, in definition order.
+                for (unsigned i = 0; i < limit; ++i)
+                    fixture.EditTrack(i).mShakeOverride = 1.0f;
+                Sexy::SRand(1357);
+                fixture.UpdateAt(10'000'000, 10'000'000);
+                const auto nextRandom = Sexy::Rand();
+                Sexy::SRand(1357);
+                for (unsigned i = 0; i < limit; ++i)
+                {
+                    const auto& track = fixture.ReadTrack(i);
+                    const float x = Sexy::Rand(2.0f) - 1.0f;
+                    const float y = Sexy::Rand(2.0f) - 1.0f;
+                    Require(track.mShakeX == x && track.mShakeY == y, "Track update order changed");
+                }
+                Require(Sexy::Rand() == nextRandom, "Track update consumed extra random samples");
                 fixture.ReanimationDelete();
                 Require(fixture.StoredTrackCount() == 0, "Free did not restore the empty index");
             };
@@ -15204,16 +15274,16 @@ void ParticleDefinitionsAndFrames(const char* pakPath)
                 TodParticleData& data;
                 ~PoolCleanup() { data.Dispose(); }
             } poolCleanup{data};
-            const auto systemCount=holder.mClusters.mLiveSlots.size();
+            const auto systemCount=holder.mClusters.Size();
             bool invalidVariantRejected=false;
             try { holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),fireEffect, 0,2); }
             catch (const std::out_of_range&) { invalidVariantRejected=true; }
-            Require(invalidVariantRejected && holder.mClusters.mLiveSlots.size()==systemCount,
+            Require(invalidVariantRejected && holder.mClusters.Size()==systemCount,
                 "Invalid particle variant consumed a system pool slot");
             bool invalidEffectRejected = false;
             try { holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),PARTICLE_NONE,0); }
             catch (const std::out_of_range&) { invalidEffectRejected = true; }
-            Require(invalidEffectRejected && holder.mClusters.mLiveSlots.size()==systemCount,
+            Require(invalidEffectRejected && holder.mClusters.Size()==systemCount,
                 "Invalid particle effect consumed a cluster slot");
             auto* fireSystem=holder.FindCluster(holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),fireEffect, 0,0));
             auto* iceSystem=holder.FindCluster(holder.AllocParticleCluster(0,0,BoardDrawPlacement::BeforeBackdrop(),fireEffect, 0,1));

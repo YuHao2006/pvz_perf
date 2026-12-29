@@ -10,7 +10,6 @@
 #include <span>
 #include <vector>
 #include "GameConstants.h"
-#include "OrderedSlotIndex.h"
 #include "PagedPool.h"
 #include <tuple>
 #include "TodCommon.h"
@@ -408,49 +407,23 @@ struct ParticleLinks
 };
 
 using ParticleSlot = std::tuple<TodParticle, ParticleLinks>;
-struct ParticlePool : GamePagedPool<false, PARTICLE_PAGE_SIZE, Objects<ParticleSlot>::Column, ParticleSamples>
+using ParticlePage = ObjectPool<PARTICLE_PAGE_SIZE, Objects<ParticleSlot>::Column, ParticleSamples>;
+struct ParticlePool : PagedPool<ParticlePage>
 {
+    struct Row
+    {
+        TodParticle& particle;
+        ParticleLinks& links;
+        ParticleInterpolation& samples;
+    };
+    Row GetRow(unsigned slot);
     ParticleInterpolation& Interpolation(unsigned slot);
 };
 static_assert(sizeof(ParticleSlot) == 104);
 
 class TodParticleData;
 
-// Borrowed pools: data owns allocation and must outlive its holders and objects.
-class TodParticleHolder
-{
-public:
-    ParticleClusterPool& mClusters;
-	ParticleEmitterPool&	mEmitters;
-	ParticlePool&			mParticles;
-
-	TodParticleData* const			mData;
-
-	explicit TodParticleHolder(TodParticleData* theData);
-	TodParticleHolder(const TodParticleHolder&) = delete;
-	TodParticleHolder& operator=(const TodParticleHolder&) = delete;
-
-    ParticleClusterID				AllocParticleCluster(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant = 0,
-        ParticleOwner owner = ParticleOwner::Scene);
-    TodParticleCluster* FindCluster(unsigned id) const;
-    TodParticle* FindParticle(unsigned id) const;
-    template<class Visitor>
-    void ForEachCluster(Visitor&& visit) const;
-    void FreeParticleCluster(ParticleClusterID id);
-    void ClearParticleClusters();
-    unsigned AttachedClusterCount() const;
-    void UpdateScene(std::int64_t battleNs, std::int64_t waterNs, std::uint64_t battleDeltaNs, std::uint64_t waterDeltaNs);
-    void UpdateOwned(ParticleClusterID& id, std::int64_t nowNs, std::uint64_t deltaNs);
-    void ReleaseOwned(ParticleClusterID& id);
-    std::span<const std::uint32_t>   BoardDrawSlots() const;
-    std::span<const std::uint32_t>   NutCrumbDrawSlots(unsigned theRow) const;
-    void                            RefreshBoardDrawSlot(TodParticleCluster& theSystem);
-    void                            RebuildBoardDrawSlots();
-
-private:
-    void ReleaseClusterResources(TodParticleCluster& cluster);
-};
-
+class TodParticleHolder;
 
 bool TodParticleConstantAnimationRate(const FloatParameterTrack& track);
 
@@ -476,7 +449,6 @@ public:
 	ParticleEffect					mEffectType = ParticleEffect::PARTICLE_NONE;
     std::uint32_t                   mVariant = 0;
     TodParticleHolder*				mParticleHolder = nullptr;
-    std::uint8_t                    mBoardDrawGroup : 4 = 0; // Zero while unregistered.
     std::uint8_t                    mBoardDrawRowOrScreenPass : 4 = 0;
     static_assert(kScreenDrawPassCount <= 16 && kBoardBoundaryPassCount <= 16 && GroundDrawPosition::kPassCount <= 16);
     bool                            mIsAttachment = false;
@@ -488,7 +460,6 @@ public:
     bool mDontDrawIfParentHidden : 1 = false;
     bool mDontPropogateColor : 1 = false;
     std::uint32_t mFirstEmitter = NO_PARTICLE_SLOT;
-    static_assert(MAX_GRID_SIZE_Y + 2 <= 15);
     std::uint32_t                   mSlot = 0; // Cluster slot and draw tie-breaker.
     unsigned mAttachment = NO_ATTACHMENT;
     int                             mDrawPosition = 0;
@@ -597,10 +568,10 @@ public:
 private:
 	friend class TodParticleCluster;
 	[[nodiscard]] bool UpdatePending(unsigned emitterSlot, std::uint64_t deltaNs, std::int64_t nowNs, std::int64_t previousNowNs);
-    void PrependParticle(std::uint32_t slot);
+    void PrependParticle(std::uint32_t slot, ParticleLinks& links);
     std::uint32_t DeleteLinkedParticle(std::uint32_t slot);
 	struct ParticleStep;
-	void InitializeParticle(unsigned slot, int index, int count, std::int64_t nowNs,
+	void InitializeParticle(const ParticlePool::Row& row, int index, int count, std::int64_t nowNs,
 		const TodEmitterDefinition& definition, double systemTime);
 	TodParticle* SpawnOne(int index, int total, std::int64_t nowNs, const TodEmitterDefinition& definition, double systemTime);
     struct ParticleBatch;
@@ -634,13 +605,53 @@ public:
 	void							DeleteNonCrossFading();
 };
 
-struct ParticleClusterPool : GamePagedPool<false, PARTICLE_CLUSTER_PAGE_SIZE, Objects<TodParticleCluster>::Column>
+using ParticleDrawGroups = SlotIndexTable<1, MAX_GRID_SIZE_Y + 2>;
+using ParticleClusterPage = ObjectPool<PARTICLE_CLUSTER_PAGE_SIZE, Objects<TodParticleCluster>::Column,
+    SlotSelection, ParticleDrawGroups::Column>;
+struct ParticleClusterPool : PagedPool<ParticleClusterPage>
 {
-    OrderedSlotIndex<PARTICLE_CLUSTER_CAPACITY> mLiveSlots;
-    std::array<std::vector<std::uint32_t>, MAX_GRID_SIZE_Y + 2> mBoardDrawSlots;
+    void SetSceneSlot(unsigned slot, bool present);
+    unsigned NextSceneSlot(unsigned first) const;
 };
 
-struct ParticleEmitterPool : GamePagedPool<false, PARTICLE_EMITTER_PAGE_SIZE, Objects<TodParticleEmitter>::Column, EmitterSamples>
+// Borrowed pools: data owns allocation and must outlive its holders and objects.
+class TodParticleHolder
+{
+public:
+    ParticleClusterPool& mClusters;
+	ParticleEmitterPool&	mEmitters;
+	ParticlePool&			mParticles;
+
+	TodParticleData* const			mData;
+
+	explicit TodParticleHolder(TodParticleData* theData);
+	TodParticleHolder(const TodParticleHolder&) = delete;
+	TodParticleHolder& operator=(const TodParticleHolder&) = delete;
+
+    ParticleClusterID				AllocParticleCluster(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant = 0,
+        ParticleOwner owner = ParticleOwner::Scene);
+    TodParticleCluster* FindCluster(unsigned id) const;
+    TodParticle* FindParticle(unsigned id) const;
+    template<class Visitor>
+    void ForEachCluster(Visitor&& visit) const;
+    void FreeParticleCluster(ParticleClusterID id);
+    void ClearParticleClusters();
+    unsigned AttachedClusterCount() const;
+    void UpdateScene(std::int64_t battleNs, std::int64_t waterNs, std::uint64_t battleDeltaNs, std::uint64_t waterDeltaNs);
+    void UpdateOwned(ParticleClusterID& id, std::int64_t nowNs, std::uint64_t deltaNs);
+    void ReleaseOwned(ParticleClusterID& id);
+    ParticleClusterPool::IndexRange BoardDrawSlots() const;
+    ParticleClusterPool::IndexRange NutCrumbDrawSlots(unsigned theRow) const;
+    void                            RefreshBoardDrawSlot(TodParticleCluster& theSystem);
+    void                            RebuildBoardDrawSlots();
+
+private:
+    void ReleaseClusterResources(TodParticleCluster& cluster);
+};
+
+
+using ParticleEmitterPage = ObjectPool<PARTICLE_EMITTER_PAGE_SIZE, Objects<TodParticleEmitter>::Column, EmitterSamples>;
+struct ParticleEmitterPool : PagedPool<ParticleEmitterPage>
 {
     EmitterInterpolation& Interpolation(unsigned slot);
 };
@@ -673,10 +684,6 @@ public:
 template<class Visitor>
 void TodParticleHolder::ForEachCluster(Visitor&& visit) const
 {
-    for (unsigned pos = 0; pos < mClusters.mLiveSlots.size(); )
-    {
-        const auto slot = mClusters.mLiveSlots[pos];
+    for (const auto slot : AllocatedSlots(mClusters))
         visit(mClusters[slot]);
-        pos = mClusters.mLiveSlots.after(pos, slot);
-    }
 }

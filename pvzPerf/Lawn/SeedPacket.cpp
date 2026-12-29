@@ -143,13 +143,13 @@ void SeedPacket::SetActivate(bool theActive)
 
 namespace
 {
-void AdvanceReel(SeedPacket& packet, std::int64_t nowNs)
+void AdvanceReel(SeedPacket& packet, std::int64_t nowNs, std::uint64_t deltaNs)
 {
     const auto remainingNs = std::max<std::int64_t>(0, packet.mSlotMachineEndTimeNs - nowNs);
     const float speed = SlotMachineMotion::Speed(remainingNs);
     const float startPosition = packet.mSlotMachiningPosition;
     packet.mSlotMachiningPosition += speed * static_cast<float>(
-        static_cast<double>(Sexy::gUpdateIntervalNs) / 1'000'000'000.0);
+        static_cast<double>(deltaNs) / 1'000'000'000.0);
     while (packet.mSlotMachiningPosition >= 1.0f)
     {
         packet.mPacketType = packet.mSlotMachiningNextSeed;
@@ -157,7 +157,7 @@ void AdvanceReel(SeedPacket& packet, std::int64_t nowNs)
         {
             // Stop on the first full turn after expiry and date the prize at the crossing.
             const auto toWrapNs = static_cast<std::int64_t>(std::ceil((1.0 - startPosition) * 1e9 / speed));
-            const auto lateNs = std::max<std::int64_t>(0, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs) - toWrapNs);
+            const auto lateNs = std::max<std::int64_t>(0, static_cast<std::int64_t>(deltaNs) - toWrapNs);
             packet.mRefreshStartTimeNs = std::max(packet.mSlotMachineEndTimeNs, nowNs - lateNs);
             packet.mSlotMachiningPosition = 0;
             packet.mSlotMachineEndTimeNs = 0;
@@ -177,6 +177,7 @@ void BoardState::SeedPackets::Update(std::span<SeedPacket> packets)
         return;
 
     const auto nowNs = static_cast<std::int64_t>(UI::board->mLevelTimeNs);
+    const auto deltaNs = Sexy::gUpdateIntervalNs;
     // The third reel reads the first two. Keep prize draws and ready flashes in bank order.
     for (auto& packet : packets)
     {
@@ -192,7 +193,7 @@ void BoardState::SeedPackets::Update(std::span<SeedPacket> packets)
             packet.FlashIfReady();
         }
         if (packet.mSlotMachineEndTimeNs > 0)
-            AdvanceReel(packet, nowNs);
+            AdvanceReel(packet, nowNs, deltaNs);
     }
 }
 

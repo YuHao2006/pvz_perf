@@ -135,7 +135,7 @@ inline void CheckStepProductionEvents()
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=delta;animation->PrepareTimeAt(delta);
         const auto explosions=[&] {
             int count=0;TodParticleCluster* system=nullptr;
-            for (const auto poolSlot : Effects::particles->mClusters.mLiveSlots)
+            for (const auto poolSlot : AllocatedSlots(Effects::particles->mClusters))
             {
                 system = &Effects::particles->mClusters[poolSlot];
                 count+=system->mEffectType==PARTICLE_BOSS_EXPLOSION;

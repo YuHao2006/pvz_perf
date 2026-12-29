@@ -500,19 +500,19 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 if constexpr (Reading) value.ResetTypeState(board, type);
                 if (type == PICKUP_USABLE_SEED_PACKET)
                 {
-                    SeedType seed = SEED_NONE;
+                    std::int32_t rawSeed = SEED_NONE;
                     int drops = 0;
                     if constexpr (!Reading)
                     {
-                        seed = value.mCard.seed;
+                        rawSeed = value.mCard.seed;
                         drops = value.mCard.timesDropped;
                     }
-                    payload(seed, drops);
+                    payload(rawSeed, drops);
                     if constexpr (Reading)
                     {
-                        if (seed < INT16_MIN || seed > INT16_MAX)
+                        if (rawSeed < INT16_MIN || rawSeed > INT16_MAX)
                             throw std::runtime_error("Invalid pickup seed");
-                        value.mCard = {seed, std::min(static_cast<unsigned>(drops), unsigned{UINT16_MAX})};
+                        value.mCard = {static_cast<SeedType>(rawSeed), std::min(static_cast<unsigned>(drops), unsigned{UINT16_MAX})};
                     }
                 }
                 else payload(origin.x, origin.y);

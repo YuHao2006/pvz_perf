@@ -7,8 +7,8 @@
 #include <memory>
 #include <vector>
 #include "misc/SimulationTime.h"
-#include "OrderedSlotIndex.h"
 #include "PagedPool.h"
+#include "TodDebug.h"
 #include "TodCommon.h"
 #include "FilterEffect.h"
 #include "misc/SexyMatrix.h"
@@ -502,7 +502,9 @@ class ReanimationHolder
 {
 public:
     static constexpr unsigned PageSize = 1024;
-    using AnimationPool = PagedDataArray<PageSize, Objects<AttachReanim>::Column>;
+    using IndependentIndex = SlotIndexTable<1, 1>;
+    using AnimationPage = DataArray<PageSize, Objects<AttachReanim>::Column, IndependentIndex::Column>;
+    using AnimationPool = PagedPool<AnimationPage, SlotEncoding::PageInHighWord>;
     static constexpr unsigned Capacity = AnimationPool::SlotCount;
     // Independent animations use local slots 0..1023. Reserve the upper
     // quarter of each 12-bit slot range for owner bodies. Page zero retains
@@ -513,8 +515,10 @@ public:
     static constexpr unsigned PickupBase = ZombieBase + BodyCapacity;
     static constexpr unsigned PickupCapacity = 512;
     static constexpr unsigned BodyEnd = PickupBase + PickupCapacity;
-    using ZombieBodies = GamePagedPool<false, BodyCapacity, Objects<ZombieBodyReanimation>::Column>;
-    using PickupBodies = GamePagedPool<false, PickupCapacity, Objects<PickupBodyReanimation>::Column>;
+    using ZombieBodyPage = ObjectPool<BodyCapacity, Objects<ZombieBodyReanimation>::Column>;
+    using PickupBodyPage = ObjectPool<PickupCapacity, Objects<PickupBodyReanimation>::Column>;
+    using ZombieBodies = PagedPool<ZombieBodyPage>;
+    using PickupBodies = PagedPool<PickupBodyPage>;
     static constexpr unsigned SlotCount = Capacity + BodyCapacity + ZombieBodies::SlotCount + PickupBodies::SlotCount;
     static constexpr unsigned ZombieSlot(unsigned owner)
     {
@@ -582,8 +586,7 @@ public:
 private:
     friend class Reanimation;
     CustomAnimationBindings mCustomDefinitions;
-    std::vector<std::uint32_t> mIndependentSlots;
-    unsigned NextIndependent(unsigned pos, unsigned slot) const;
+    unsigned NextIndependent(unsigned& position, unsigned firstSlot) const;
 
 public:
     ReanimationHolder();
@@ -592,7 +595,8 @@ public:
     static unsigned MaxSize();
     unsigned IndexOf(const Reanimation* item) const;
     bool IsAllocated(unsigned slot) const;
-    bool NextAllocated(PoolDetail::SlotScan& scan) const noexcept;
+    using Scan = PoolDetail::PagedSlotScan;
+    bool NextAllocated(Scan& scan) const noexcept;
     Reanimation& operator[](unsigned slot);
     ReanimationID IDOf(const Reanimation* animation) const;
     Reanimation* Find(unsigned id);
@@ -606,17 +610,15 @@ public:
 
     void                            InitializeHolder();
     void                            DisposeHolder();
-    std::span<const std::uint32_t> IndependentSlots() const { return mIndependentSlots; }
+    AnimationPool::IndexRange IndependentSlots() const;
 
     template<class Visitor>
     void ForEachIndependent(Visitor&& visit)
     {
-        for (unsigned pos = 0; pos < mIndependentSlots.size(); )
-        {
-            const auto slot = mIndependentSlots[pos];
-            visit(slot, (*this)[slot]);
-            pos = NextIndependent(pos, slot);
-        }
+        unsigned position = 0;
+        for (unsigned slot = NextIndependent(position, 0); slot != InvalidID;
+             slot = NextIndependent(position, slot + 1))
+            visit(slot, mAnimations[slot].mAnimation);
     }
 
     bool                            PrepareTimeAt(ReanimationID id, std::int64_t nowNs);

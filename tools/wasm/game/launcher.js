@@ -80,18 +80,6 @@ const storageKey='pvz_perf_web_launcher_v1';
 // Distribution policy is read once, outside the game loop and user preferences.
 const webConfig=window.PVZWebConfig;
 
-void import('./runtime-selection.js').then(({highResolutionLink})=>{
- const hdUrl=highResolutionLink(webConfig,window.PVZGraphicsConfig.renderHeight);
- if(hdUrl){
-  const link=document.getElementById('high-resolution');
-  const target=new URL(hdUrl);
-  const slug=target.hostname==='www.bilibili.com' && /^\/toy\/([\w-]+)\/index\.html$/.exec(target.pathname)?.[1];
-  if(!webConfig.bypassBilibiliChecks&&!slug)return;
-  link.href=hdUrl;
-  link.hidden=false;
-  if(slug)bindToyLink(link,'toy',slug,document.getElementById('navigation-status'));
- }
-});
 if(typeof webConfig?.bypassBilibiliChecks!=='boolean')throw Error('缺少有效的 web-config.js 配置');
 const fixedMobileRate=mobileUA&&!webConfig.bypassBilibiliChecks;
 document.body.classList.toggle('toy-host',!webConfig.bypassBilibiliChecks);
@@ -342,6 +330,12 @@ function bindToyLink(link,type,id,status){
  });
 }
 bindToyLink(document.getElementById('coin-video'),'video',webConfig.rewardVideoBvid,rewardStatus);
+if(webConfig.collectionSlug){
+ const collection=document.getElementById('game-collection');
+ collection.href='https://www.bilibili.com/toy/'+webConfig.collectionSlug+'/index.html';
+ bindToyLink(collection,'toy',webConfig.collectionSlug,document.getElementById('navigation-status'));
+ collection.hidden=false;
+}
 if(!webConfig.bypassBilibiliChecks)import('./rewards.js').then(async m=>{
  const toy=await m.provideBilibiliToy();
  let notified=false;

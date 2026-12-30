@@ -19,15 +19,6 @@ for(const backend of ['webgpu','webgl'])for(const memory of ['wasm32','wasm64'])
 assert.equal(runtimeStem({memory64:true},'webgl','wasm64'),'pvz-perf');
 console.log('PASS automatic64, manual override32, unavailable/stale selection, all four filenames, standalone diagnostics');
 
-const {highResolutionLink}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
-const hd={highResolutionUrl:'https://example.com/hd'};
-assert.equal(highResolutionLink(hd,600),hd.highResolutionUrl);
-for(const height of [1200,2400,undefined])assert.equal(highResolutionLink(hd,height),'');
-for(const highResolutionUrl of ['', '  ', null, 'broken', 'javascript:alert(1)', 'data:text/html,test'])
- assert.equal(highResolutionLink({highResolutionUrl},600),'');
-assert.equal(highResolutionLink({},600),'');
-console.log('PASS HD link validates the destination independently of the selected runtime');
-
 const three={...both,webgpuMemory64Only:true};
 assert.equal(runtimeStem(three,'webgpu','wasm64'),'pvz-perf-wasm64');
 assert.equal(runtimeStem(three,'webgl','wasm64'),'pvz-perf-webgl-wasm64');

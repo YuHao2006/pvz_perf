@@ -198,6 +198,8 @@ def main():
         raise ValueError('bypassBilibiliChecks must be a boolean')
     if not isinstance(config.get('rewardVideoBvid'), str) or not re.fullmatch(r'BV[0-9A-Za-z]{10}',config['rewardVideoBvid']):
         raise ValueError('rewardVideoBvid must be one BV string')
+    if config.get('collectionSlug') and not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', config['collectionSlug']):
+        raise ValueError('collectionSlug must be a Toy slug')
     if args.bilibili:
         config['bypassBilibiliChecks'] = False
     config['diagnosticsDefault'] = args.diagnostics
@@ -231,6 +233,8 @@ def main():
     (args.output / "save-tool-runtime.js").unlink(missing_ok=True)
     (args.output / "save-initial-records-v4.json.gz").unlink(missing_ok=True)
     support_files = ['index.html', 'launcher.js', 'launcher.css', 'startup.js', 'diagnostics.js', 'rewards.js', 'lineups.js', 'lineup-storage.js', 'frame-rate.js', 'graphics.js', 'runtime-selection.js', 'save-tools.js', 'save-maintenance.js', 'save-editor-host.js', 'progress-storage.js', 'shared-storage.js', 'local-save-storage.js', 'text-input.js']
+    if config.get('collectionSlug'):
+        support_files.append('classic-games.webp')
     if not args.bilibili:
         support_files += ['serve.py', 'start-local.cmd', 'start-local.sh', 'README.txt']
     for name in support_files:

@@ -62,4 +62,17 @@ body:not(.playing) .stage{display:block;overflow:visible}body:not(.playing) #can
 
 #save-maintenance-settings{margin-top:16px}#save-maintenance-settings button{margin:4px 8px 4px 0}#save-maintenance-dialog{width:min(850px,94vw);max-height:90dvh;overflow:auto;background:#192316;color:#e9efdf;border:1px solid #a8c681;border-radius:12px;padding:20px}#save-maintenance-dialog::backdrop{background:#000b}#maintenance-text{display:block;box-sizing:border-box;width:100%;height:40dvh;resize:vertical;background:#10170f;color:#edf2e7;font:12px/1.5 monospace;user-select:text;-webkit-user-select:text;touch-action:auto}#maintenance-text[hidden],#maintenance-export-actions[hidden],#maintenance-restore-actions[hidden],#maintenance-file-field[hidden]{display:none}#save-maintenance-dialog>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}#maintenance-status{white-space:pre-wrap}
 
-#high-resolution{border:1px solid #61784d;border-radius:7px;padding:10px 25px;font-weight:700;text-decoration:none}#high-resolution[hidden]{display:none}#high-resolution:hover{filter:brightness(1.08)}#high-resolution:focus-visible{outline:2px solid #d0ecab;outline-offset:3px}
+#game-collection:not([hidden]){
+ display:flex;align-items:center;gap:7px;
+ padding:8px 10px 8px 7px;border:1px solid #637f51;border-radius:7px;
+ background:#24351e;color:#f3f9e8;text-decoration:none;font-weight:700;
+}
+#game-collection::before{
+ content:"";width:25px;height:25px;flex:none;border-radius:5px;
+ background:center / cover url("./classic-games.webp");
+}
+#game-collection [aria-hidden]{color:#cfeba0;font-size:16px;line-height:1}
+#game-collection:not([hidden]):hover{background:#304627;border-color:var(--green)}
+#game-collection:focus-visible{outline:2px solid #d0ecab;outline-offset:3px}
+@media(max-width:600px){#game-collection:not([hidden]){padding-block:7px}}
+@media(max-width:374px){#game-collection [aria-hidden]{display:none}}

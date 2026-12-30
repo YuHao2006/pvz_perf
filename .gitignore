@@ -502,6 +502,9 @@ standalone_build.log
 *.[wW][eE][bB][pP]
 !**/.gitkeep
 
+# Original launcher branding for the classic games collection.
+!/tools/wasm/game/classic-games.webp
+
 # Generated checkout view of the external asset library
 /assets
 

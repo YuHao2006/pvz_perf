@@ -116,7 +116,6 @@ bool ProfileMgr::Save()
     DataSync aSync(aWriter);
     SyncState(aSync);
 
-    MkDir(GetAppDataFolder());
     std::string aFileName = GetAppDataFolder() + "users.dat";
     if (App::WriteBytesToFile(aFileName, aWriter.GetDataPtr(), aWriter.GetDataLen()))
         return true;

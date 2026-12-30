@@ -417,10 +417,14 @@ std::uint32_t Reanimation::TrackSlot(unsigned index) const noexcept
     return TrackSlots()[index];
 }
 
+std::uint64_t Reanimation::StoredTrackMask() const noexcept
+{
+    return TrackMask(TrackSlots(), mTrackLimit);
+}
+
 unsigned Reanimation::StoredTrackCount() const noexcept
 {
-    const auto* slots = TrackSlots();
-    return std::popcount(TrackMask(slots, mTrackLimit));
+    return std::popcount(StoredTrackMask());
 }
 
 const ReanimatorTrackInstance& Reanimation::DefaultTrack() const

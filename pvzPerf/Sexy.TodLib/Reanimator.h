@@ -342,6 +342,7 @@ public:
 
     // Track indices are local to this owner. Each definition must fit its inline array.
     std::uint32_t TrackSlot(unsigned index) const noexcept;
+    std::uint64_t StoredTrackMask() const noexcept;
     unsigned StoredTrackCount() const noexcept;
 
     const ReanimatorTrackInstance& ReadTrack(unsigned index) const;

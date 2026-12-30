@@ -16,11 +16,26 @@
 #endif
 
 namespace Sexy {
+namespace {
+FILE* OpenSaveFile(const std::string& path, const char* mode)
+{
+    auto* file = std::fopen(path.c_str(), mode);
+    if (file || errno != ENOENT) return file;
+
+    const auto parent = std::filesystem::path(path).parent_path();
+    if (parent.empty()) return nullptr;
+    std::error_code error;
+    std::filesystem::create_directories(parent, error);
+    if (error) return nullptr;
+    return std::fopen(path.c_str(), mode);
+}
+}
+
 bool WriteSaveFile(const std::string& path, const void* bytes, size_t size)
 {
 #ifdef __EMSCRIPTEN__
     // LocalSaveStorage snapshots MEMFS on close and commits through IndexedDB.
-    FILE* file = std::fopen(path.c_str(), "wb");
+    FILE* file = OpenSaveFile(path, "wb");
     if (!file) return false;
     const bool written = !size || std::fwrite(bytes, 1, size, file) == size;
     return std::fclose(file) == 0 && written;
@@ -35,7 +50,7 @@ bool WriteSaveFile(const std::string& path, const void* bytes, size_t size)
     const std::string staging = path + ".tmp-" + std::to_string(pid) + "-" +
         std::to_string(tick) + "-" + std::to_string(sequence.fetch_add(1, std::memory_order_relaxed)) +
         "-" + std::to_string(size) + "-" + std::to_string(UpdateCRC(0, static_cast<const unsigned char*>(bytes), size));
-    FILE* file = std::fopen(staging.c_str(), "wbx");
+    FILE* file = OpenSaveFile(staging, "wbx");
     if (!file)
     {
         std::fprintf(stderr, "Save staging open failed: %s (errno %d)\n", staging.c_str(), errno);
@@ -78,4 +93,25 @@ bool WriteSaveFile(const std::string& path, const void* bytes, size_t size)
     return false;
 #endif
 }
+
+#ifndef __EMSCRIPTEN__
+bool WriteSaveFileOnWorker(const std::string& path, const void* bytes, size_t size)
+{
+#ifdef _WIN32
+    // std::async can reuse a thread-pool worker. Restore its priority before returning it.
+    struct RestorePriority
+    {
+        int previous = GetThreadPriority(GetCurrentThread());
+        ~RestorePriority()
+        {
+            if (previous != THREAD_PRIORITY_ERROR_RETURN)
+                SetThreadPriority(GetCurrentThread(), previous);
+        }
+    } priority;
+    if (priority.previous != THREAD_PRIORITY_ERROR_RETURN && priority.previous > THREAD_PRIORITY_LOWEST)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+#endif
+    return WriteSaveFile(path, bytes, size);
+}
+#endif
 }

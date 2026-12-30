@@ -98,7 +98,7 @@ public:
     void                DeleteUserFiles();
     static bool         IsReadableDetails(std::span<const unsigned char> file);
     bool                LoadDetails();
-    bool                SaveDetails();
+    bool                SaveDetails(bool repick = false);
     /*inline*/ void     ResetChallengeRecord(GameMode theGameMode);
 };
 

@@ -287,6 +287,7 @@ void Lawn::Release()
 	if (!App::sessionOpen)
 		return;
 
+	SurvivalCheckpoint::Finish();
 	// Join the loader before releasing its screens, pools and images.
 	if (App::loadingThreadStarted && !App::loadingThreadCompleted)
 	{
@@ -380,9 +381,12 @@ void Lawn::Shutdown()
 		if (UI::board)
 		{
 			Lawn::boardResult = BoardResult::BOARDRESULT_QUIT_APP;
-			UI::board->TryToSaveGame();
+			UI::board->TryToSaveGame(Board::SaveReason::LeaveBoard);
 			Lawn::KillBoard();
-			Profiles::WriteCurrentUserConfig();
+			// Normal shutdown calls Profiles::WriteToRegistry(), which also saves the player.
+			if (!App::readFromRegistry || CurrentNativeThreadIdentity() != App::primaryThreadId ||
+				App::recordingDemoBuffer || App::playingDemoBuffer)
+				Profiles::WriteCurrentUserConfig();
 		}
 
 		App::ProcessSafeDeleteList();
@@ -394,6 +398,7 @@ void Lawn::Shutdown()
 // GOTY @Patoke : 0x452640
 void Lawn::KillBoard()
 {
+	SurvivalCheckpoint::Finish();
 	if (UI::board)
 	{
 		++UI::boardRevision;
@@ -485,7 +490,10 @@ void Lawn::PreNewGame(GameMode theGameMode, bool theLookForSavedGame)
 	// recovery.  The old path erased a valid 1073 file immediately after any
 	// x64 layout mismatch, making a failed compatibility test destructive.
 	if (!theLookForSavedGame)
+	{
+		SurvivalCheckpoint::Finish();
 		App::EraseFile(aFileName);
+	}
 	Lawn::NewGame();
 }
 
@@ -525,18 +533,23 @@ bool Lawn::SaveFileExists()
 // GOTY @Patoke: 0x452A50
 bool Lawn::TryLoadGame()
 {
+	SurvivalCheckpoint::Finish();
 	std::string aSaveName = GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId);
     if (PendingSaves::Unavailable(aSaveName))
         throw SaveGameLoadRejected("Cannot recover the saved game: " + aSaveName);
 	Lawn::music->StopAllMusic();
 
-	if (App::FileExists(aSaveName))
+	// Recorded streams expect the existence check, Board creation and read in that order.
+	const bool demo = App::recordingDemoBuffer || App::playingDemoBuffer;
+	Buffer data;
+	if (demo ? App::FileExists(aSaveName) : App::ReadBufferFromFile(aSaveName, &data))
 	{
 		Lawn::MakeNewBoard();
 		bool aLoaded = false;
 		try
 		{
-			aLoaded = UI::board->LoadGame(aSaveName);
+			aLoaded = demo ? UI::board->LoadGame(aSaveName)
+			               : UI::board->LoadGame(aSaveName, std::move(data));
 		}
 		catch (const SaveGameUpgradeRequired&)
 		{
@@ -1464,7 +1477,7 @@ bool Profiles::UpdatePlayerProfileForFinishingLevel()
 		if (UI::board->IsFinalSurvivalStage())
 		{
 			aUnlockedNewChallenge = !Lawn::HasBeatenChallenge(Lawn::gameMode);
-			UI::board->SurvivalSaveScore();
+			UI::board->SurvivalSaveScore(/*deferProfile=*/true);
 
 			if (aUnlockedNewChallenge && Lawn::HasFinishedAdventure())
 			{
@@ -1513,7 +1526,10 @@ bool Profiles::UpdatePlayerProfileForFinishingLevel()
 		}
 	}
 
-	Profiles::WriteCurrentUserConfig();
+	if (UI::board->IsSurvivalStageWithRepick() && Lawn::playerInfo)
+		Lawn::playerInfo->SaveDetails(/*repick=*/true);
+	else
+		Profiles::WriteCurrentUserConfig();
 
 	return aUnlockedNewChallenge;
 }
@@ -1976,7 +1992,7 @@ void UI::DialogButtonDepress(int dialogId, int buttonId)
 		case Dialogs::DIALOG_CONFIRM_BACK_TO_MAIN:
 			UI::KillDialog(Dialogs::DIALOG_CONFIRM_BACK_TO_MAIN);
 			Lawn::boardResult = BoardResult::BOARDRESULT_QUIT;
-			UI::board->TryToSaveGame();
+			UI::board->TryToSaveGame(Board::SaveReason::LeaveBoard);
 			UI::DoBackToMain();
 			return;
 

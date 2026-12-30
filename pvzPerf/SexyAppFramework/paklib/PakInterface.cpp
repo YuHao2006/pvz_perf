@@ -316,18 +316,12 @@ static std::string NormalizePakPath(const char* theFileName)
 	return aResult;
 }
 
-static bool PakPathRequiresArchive(const char* path)
-{
-	return NormalizePakPath(path).starts_with("COMPILED\\");
-}
-
 //0x5D85C0
 PFILE* Pak::Archive::FOpen(const char* theFileName, const char* anAccess)
 {
+	const std::string anUpperName = NormalizePakPath(theFileName);
 	if ((stricmp(anAccess, "r") == 0) || (stricmp(anAccess, "rb") == 0) || (stricmp(anAccess, "rt") == 0))
 	{
-		const std::string anUpperName = NormalizePakPath(theFileName);
-		
 		PakRecordMap::iterator anItr = mPakRecordMap.find(anUpperName);
 		if (anItr != mPakRecordMap.end())
 		{
@@ -339,7 +333,7 @@ PFILE* Pak::Archive::FOpen(const char* theFileName, const char* anAccess)
 		}
 	}
 
-	if (PakPathRequiresArchive(theFileName))
+	if (anUpperName.starts_with("COMPILED\\"))
 		return nullptr;
 
 	std::string nativePath(theFileName);

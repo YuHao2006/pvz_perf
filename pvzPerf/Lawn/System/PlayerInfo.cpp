@@ -2,12 +2,14 @@
 #include "PlayerInfo.h"
 #include "LevelSaveFormat.h"
 #include "PendingSaveRecovery.h"
+#include "SaveGame.h"
 #include "Lawn/LawnCommon.h"
 #include "Lawn/Widget/ChallengeScreen.h"
 #include "Sexy.TodLib/TodDebug.h"
 #include "Sexy.TodLib/TodCommon.h"
 #include "misc/Buffer.h"
 #include "SexyAppFramework/SexyAppBase.h"
+#include <bit>
 
 // v13（2026-10-08 用户裁决"存档值与枚举彻底相等，不留兼容层"）：
 // mChallengeRecords 槽序改为 GameMode 直下标（v12 及以前=旧模式值-1 恒等式）；
@@ -110,14 +112,10 @@ bool PlayerInfo::SyncDetails(DataSync& theSync)
 	theSync.SyncLong(mLevel);
 	theSync.SyncLong(mCoins);
 	theSync.SyncLong(mFinishedAdventure);
-	for (int i = 0; i < 100; i++)
-	{
-		theSync.SyncLong(mChallengeRecords[i]);
-	}
-	for (int i = 0; i < 80; i++)
-	{
-		theSync.SyncLong(mPurchases[i]);
-	}
+	// The v13 arrays are contiguous 32-bit little-endian words.
+	static_assert(std::endian::native == std::endian::little);
+	theSync.SyncBytes(mChallengeRecords, sizeof(mChallengeRecords));
+	theSync.SyncBytes(mPurchases, sizeof(mPurchases));
 	theSync.SyncLong(mPlayTimeActivePlayer);
 	theSync.SyncLong(mPlayTimeInactivePlayer);
 	theSync.SyncLong(mHasUsedCheatKeys);
@@ -144,10 +142,8 @@ bool PlayerInfo::SyncDetails(DataSync& theSync)
 	{
 		return false;
 	}
-	for (int i = 0; i < mNumPottedPlants; i++)
-	{
-		theSync.SyncBytes(&mPottedPlant[i], sizeof(PottedPlant));
-	}
+	if (mNumPottedPlants)
+		theSync.SyncBytes(mPottedPlant, mNumPottedPlants * sizeof(PottedPlant));
 
 	// 1073 0046BE80 serializes earned/shown as a pair for each achievement.
 	// The two arrays are separate in memory, not separate blocks on disk.
@@ -179,6 +175,7 @@ bool PlayerInfo::SyncDetails(DataSync& theSync)
 //0x469400
 bool PlayerInfo::LoadDetails()
 {
+	SurvivalCheckpoint::Finish();
 	// user<ID>.dat64 = 8 字节 PVZUSR64 魔数 + v13 明细字节流。旧版 user<ID>.dat
 	//（v12，槽序=旧模式值-1）本体不再读取——迁移一律走独立转换器（铁律：
 	// 无运行时兼容层）。
@@ -229,7 +226,7 @@ bool PlayerInfo::LoadDetails()
 
 //0x4695F0
 // GOTY @Patoke: 0x46D750
-bool PlayerInfo::SaveDetails()
+bool PlayerInfo::SaveDetails(bool repick)
 {
 	if (mDetailsLoadRejected)
 	{
@@ -238,7 +235,7 @@ bool PlayerInfo::SaveDetails()
 	}
 
 	DataWriter aWriter;
-	aWriter.OpenMemory();
+	aWriter.OpenMemory(kGOTYFixedCoreSize + kGOTYFixedTailSize);
 	DataSync aSync(aWriter);
 	if (!SyncDetails(aSync))
 	{
@@ -252,9 +249,13 @@ bool PlayerInfo::SaveDetails()
 	const unsigned char* aPayload = static_cast<const unsigned char*>(aWriter.GetDataPtr());
 	aFileBytes.insert(aFileBytes.end(), aPayload, aPayload + aWriter.GetDataLen());
 
-	MkDir(GetAppDataFolder());
 	std::string aFileName = GetAppDataFolder() + StrFormat("user%d.dat64", mId);
-	if (App::WriteBytesToFile(aFileName, aFileBytes.data(), static_cast<unsigned int>(aFileBytes.size())))
+	if (!repick)
+		SurvivalCheckpoint::Finish();
+	const bool saved = repick
+		? SurvivalCheckpoint::Submit(SurvivalCheckpoint::File::Profile, aFileName, std::move(aFileBytes))
+		: App::WriteBytesToFile(aFileName, aFileBytes.data(), static_cast<unsigned int>(aFileBytes.size()));
+	if (saved)
 		return true;
 	TodErrorMessageBox(("Could not save player progress to " + aFileName).c_str(), "Save failed");
 	return false;
@@ -263,6 +264,7 @@ bool PlayerInfo::SaveDetails()
 //0x469810
 void PlayerInfo::DeleteUserFiles()
 {
+	SurvivalCheckpoint::Finish();
 	if (!LoadDetails())
 	{
 		return;

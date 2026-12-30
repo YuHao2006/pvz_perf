@@ -18,7 +18,8 @@ int main()
     const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto directory = fs::temp_directory_path() / ("pvz-save-write-" + std::to_string(unique));
     if (!fs::create_directory(directory)) return 1;
-    const auto file = directory / "user2.dat64";
+    // First save must also work before the profile directory exists.
+    const auto file = directory / "profiles" / "user2.dat64";
     const auto path = file.string();
     const std::string original = "previous progress", next = "new progress";
     if (!Sexy::WriteSaveFile(path, original.data(), original.size())) return 1;
@@ -55,13 +56,16 @@ int main()
         Sleep(15);
         CloseHandle(reader);
     });
+    const int priority = GetThreadPriority(GetCurrentThread());
 #endif
-    const bool retried = Sexy::WriteSaveFile(path, next.data(), next.size());
+    const bool retried = Sexy::WriteSaveFileOnWorker(path, next.data(), next.size());
 #ifdef _WIN32
     releaseReader.join();
+    if (GetThreadPriority(GetCurrentThread()) != priority) return 1;
 #endif
     const bool passed = preserved && retried && read() == next;
     fs::remove(file);
+    fs::remove(file.parent_path());
     const bool empty = fs::remove(directory);
     if (!passed || !empty) return 1;
     std::cout << "Failed save preserved the old bytes; retry committed the new bytes.\n";

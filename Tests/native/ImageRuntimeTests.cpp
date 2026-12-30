@@ -8345,6 +8345,7 @@ void SurvivalRulesRuntime()
             // A crossed legacy == 1 threshold may coincide with zero at 60Hz
             // or with an irregular step; that zero/false snapshot cannot resume.
             {
+                SurvivalCheckpoint::Finish();
                 std::ifstream checkpoint(GetSavedGameName(Lawn::gameMode,profile.mId),std::ios::binary);
                 const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(checkpoint)),{});
                 const auto counter=52+SaveRecordMapping::RecordOffset<Board>(0x5604-0x164);
@@ -8408,6 +8409,17 @@ void SurvivalRulesRuntime()
             Require(cooling.mPacketType==chosen[0]&&cooling.mRefreshing&&cooling.mRefreshStartTimeNs==cooldownStart&&
                 board.mLevelTimeNs==beforeRepick,"Survival repick did not preserve the existing cooldown in the held Board epoch");
             Lawn::StartPlaying();App::ProcessSafeDeleteList();
+            if (mode == GAMEMODE_SURVIVAL_ENDLESS_STAGE_3 && hz == 100)
+            {
+                // Starting the next battle retires the level checkpoint, but keeps the new flag record.
+                const auto saveName = GetSavedGameName(Lawn::gameMode, profile.mId);
+                PlayerInfo persisted;
+                persisted.mId = profile.mId;
+                const int index = Lawn::GetCurrentChallengeIndex();
+                Require(persisted.LoadDetails() && persisted.mChallengeRecords[index] > 0 &&
+                    persisted.mChallengeRecords[index] == profile.mChallengeRecords[index] &&
+                    !std::filesystem::exists(saveName), "Repick lost the high score or republished a retired checkpoint");
+            }
             advance(200'000'000);
             Require(board.mLevelTimeNs==beforeRepick+200'000'000ULL&&retainedBody->SamplePlayback().phaseNs!=phase,
                 "Survival retained actor did not resume with Board time");

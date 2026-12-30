@@ -1,6 +1,10 @@
 #include "ReanimClock.h"
 #include "Music.h"
 #include "SaveGame.h"
+#include "platform/SaveFileWriter.h"
+#ifndef __EMSCRIPTEN__
+#include <future>
+#endif
 #include "LevelSaveFormat.h"
 #include "Lawn/Board.h"
 #include "Lawn/BoardTouch.h"
@@ -62,46 +66,27 @@ unsigned SaveRecordMapping::SavedAttachmentHead(const SingleAttachment& child, b
 namespace
 {
 using LegacyByte = unsigned char;
+std::span<LegacyByte> SyncRecordBlock(SaveGameContext& context, size_t size);
 }
 
 //0x4813D0
-void SaveGameContext::SyncBytes(void* theDest, int theReadSize)
+void SaveGameContext::SyncBytes(void* data, int size)
 {
-	int aReadSize = theReadSize;
-	if (mReading)
+	if (size < 0)
 	{
-		if ((unsigned long)ByteLeftToRead() < 4)
-		{
-			mFailed = true;
-		}
-
-		aReadSize = mFailed ? 0 : mBuffer.ReadLong();
-	}
-	else
-	{
-		mBuffer.WriteLong(theReadSize);
+		mFailed = true;
+		return;
 	}
 
-	if (mReading)
+	auto bytes = SyncRecordBlock(*this, size);
+	if (!size) return;
+	if (!mFailed)
 	{
-		if (aReadSize != theReadSize || ByteLeftToRead() < theReadSize)
-		{
-			mFailed = true;
-		}
-
-		if (mFailed)
-		{
-			memset(theDest, 0, theReadSize);
-		}
-		else
-		{
-			mBuffer.ReadBytes((uchar*)theDest, theReadSize);
-		}
+		if (mReading) std::memcpy(data, bytes.data(), size);
+		else std::memcpy(bytes.data(), data, size);
 	}
-	else
-	{
-		mBuffer.WriteBytes((uchar*)theDest, theReadSize);
-	}
+	else if (mReading)
+		std::memset(data, 0, size);
 }
 
 //0x481470
@@ -109,12 +94,14 @@ void SaveGameContext::SyncInt(int& theInt)
 {
 	if (mReading)
 	{
-		if ((unsigned long)ByteLeftToRead() < 4)
+		if (mFailed || ByteLeftToRead() < 4)
 		{
 			mFailed = true;
+			theInt = 0;
+			return;
 		}
-
-		theInt = mFailed ? 0 : mBuffer.ReadLong();
+		std::memcpy(&theInt, mBuffer.mData.data() + mBuffer.mReadBitPos / 8, sizeof(theInt));
+		mBuffer.mReadBitPos += 32;
 	}
 	else
 	{
@@ -153,9 +140,10 @@ std::span<LegacyByte> SyncRecordBlock(SaveGameContext& context, size_t size)
 		context.mFailed = true;
 		return {};
 	}
-	buffer.WriteLong(static_cast<int>(size));
-	const size_t start = buffer.mData.size();
+	const auto length = static_cast<std::uint32_t>(size);
+	const size_t start = buffer.mData.size() + sizeof(length);
 	buffer.mData.resize(start + size);
+	std::memcpy(buffer.mData.data() + start - sizeof(length), &length, sizeof(length));
 	buffer.mDataBitSize = buffer.mWriteBitPos = static_cast<int>(buffer.mData.size() * 8);
 	return std::span(buffer.mData).subspan(start, size);
 }
@@ -191,21 +179,22 @@ void WriteLevelRecord(LegacyByte* out, const T& value, std::int64_t sample = 0,
         if constexpr (std::is_same_v<T, Board> || std::is_same_v<T, CursorObject> ||
                       std::is_same_v<T, MessageWidget> || std::is_same_v<T, Challenge>)
         {
-            VisitRecordRanges<T>([&](size_t native, size_t wire, size_t size) {
+            for (const auto& [native, wire, size] : RecordRanges<T>)
+            {
                 if constexpr (std::is_same_v<T, Board>)
                 {
-                    if (native != offsetof(Board, mFwooshID)) return;
+                    if (native != offsetof(Board, mFwooshID)) continue;
                 }
                 else if constexpr (std::is_same_v<T, CursorObject>)
                 {
-                    if (native != offsetof(CursorObject, mReanimCursorID)) return;
+                    if (native != offsetof(CursorObject, mReanimCursorID)) continue;
                 }
                 else if constexpr (std::is_same_v<T, MessageWidget>)
                 {
-                    if (native != offsetof(MessageWidget, mTextReanimID)) return;
+                    if (native != offsetof(MessageWidget, mTextReanimID)) continue;
                 }
                 else if (native != offsetof(Challenge, mReanimChallenge) && native != offsetof(Challenge, mReanimClouds))
-                    return;
+                    continue;
                 for (size_t offset = wire; offset < wire + size; offset += sizeof(ReanimationID))
                 {
                     unsigned id;
@@ -213,7 +202,7 @@ void WriteLevelRecord(LegacyByte* out, const T& value, std::int64_t sample = 0,
                     const auto slot = SavedAnimationSlot(id);
                     std::memcpy(out + offset, &slot, sizeof(slot));
                 }
-            });
+            }
         }
     }
 }
@@ -251,9 +240,11 @@ std::vector<std::int64_t> ParticleSampleTimes(Board& board)
     for (const unsigned poolSlot : AllocatedSlots(animationPool))
     {
         animation = &animationPool[poolSlot];
-        for (unsigned i = 0; i < animation->mTrackLimit; ++i)
-            if (auto* track = animation->FindTrack(i))
-                assign(track->mAttachments.Get(), animation->mStartTimeNs + animation->mFrameAgeNs);
+        for (auto mask = animation->StoredTrackMask(); mask; mask &= mask - 1)
+        {
+            auto* track = animation->FindTrack(std::countr_zero(mask));
+            assign(track->mAttachments.Get(), animation->mStartTimeNs + animation->mFrameAgeNs);
+        }
     }
     Zombie* zombie = nullptr;
     for (const unsigned poolSlot : AllocatedSlots(BoardState::zombies))
@@ -300,9 +291,11 @@ bool VisitAttachmentOwners(const auto& animationSlots, Visit visit)
     for (const unsigned slot : animationSlots)
     {
         auto& animation = animations[slot];
-        for (unsigned i = 0; i < animation.mTrackLimit; ++i)
-            if (auto* track = animation.FindTrack(i); track && !visit(track->mAttachments, slot, animation.TrackSlot(i)))
-                return false;
+        for (auto mask = animation.StoredTrackMask(); mask; mask &= mask - 1)
+        {
+            const auto i = std::countr_zero(mask);
+            if (!visit(animation.FindTrack(i)->mAttachments, slot, animation.TrackSlot(i))) return false;
+        }
     }
     return true;
 }
@@ -411,11 +404,20 @@ struct SavedAttachments
     // Previous split pools stored actor bodies immediately after 1024 + 1024 slots.
     static constexpr unsigned oldBodyBase = 2048;
     std::bitset<2 * ReanimationHolder::BodyCapacity> oldBodies;
-    std::unordered_set<unsigned> bodyOwners;
+    std::bitset<ReanimationHolder::BodyCapacity> plantBodies;
+    std::vector<bool> zombieBodies;
+    bool HasBody(unsigned slot) const
+    {
+        const auto owner = ReanimationHolder::BodyOwner(slot);
+        if (slot < ReanimationHolder::ZombieBase) return plantBodies[owner];
+        return owner < zombieBodies.size() && zombieBodies[owner];
+    }
     void MapBody(unsigned saved, unsigned slot)
     {
         if (saved == REANIMATIONID_NULL) return;
-        bodyOwners.insert(slot);
+        const auto owner = ReanimationHolder::BodyOwner(slot);
+        if (slot < ReanimationHolder::ZombieBase) plantBodies.set(owner);
+        else zombieBodies[owner] = true;
         if (saved == slot) return;
         if (slot < ReanimationHolder::PickupBase && saved == oldBodyBase + (slot - ReanimationHolder::PlantBase))
         {
@@ -491,8 +493,8 @@ struct SavedAttachments
                 {
                     if (kind == SavedParticle)
                     {
-                        if (id >= SavedOwners::ClusterIdLimit || !owners.attachedClusters[id]) return false;
-                        owners.attachedClusters.reset(id);
+                        if (id >= owners.attachedClusters.size() || !owners.attachedClusters[id]) return false;
+                        owners.attachedClusters[id] = false;
                     }
                     else
                     {
@@ -635,6 +637,8 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
 		seen[index] = true;
 	}
 	bytes = bytes.subspan(freeBytes);
+    if constexpr (std::is_same_v<T, ParticleSlot>)
+        owners.particles.resize(used);
 	const auto animationRecords = bytes;
 	unsigned next = 0;
 	for (unsigned remaining = live; remaining;)
@@ -672,7 +676,7 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
                     if (owners.particleFades.empty()) owners.particleFades.resize(used);
                     owners.particleFades[index].source = source;
                 }
-                owners.particles.set(index);
+                owners.particles[index] = true;
                 ++owners.outstanding;
             }
             else if constexpr (std::is_same_v<T, PottedPlant>)
@@ -822,6 +826,7 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 			// DAT64 interleaves the shared pool and body slots. Reuse this order
 			// for the records, attachment owners and per-animation track data.
 			auto& order = slots->trackOrder;
+			order.reserve(pool.Size() + BoardState::plants.Size() + BoardState::zombies.Size() + BoardState::pickups.Size());
 			for (const unsigned slot : AllocatedSlots(pool))
 				order.push_back(slot);
 			live = static_cast<unsigned>(order.size());
@@ -861,8 +866,13 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 	const auto* in = context.mBuffer.GetDataPtr() + context.mBuffer.mReadBitPos / 8;
 	context.mBuffer.mReadBitPos += length * 8;
 	const size_t freeBytes = FreeStackBytes<T>(used, live);
+    if constexpr (std::is_same_v<T, Reanimation>)
+        slots->trackOrder.reserve(live);
     if constexpr (std::is_same_v<T, Zombie>)
+    {
         slots->zombieKeys.resize(used);
+        slots->zombieBodies.resize(used);
+    }
     if constexpr (std::is_same_v<T, Pickup>)
         slots.resize(used);
 	// Free order is implicit. Only live records need construction.
@@ -888,7 +898,7 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
                         throw std::runtime_error("Orphaned pickup animation");
                 }
                 else if (ReanimationHolder::IsBody(id) &&
-                    !slots->bodyOwners.contains(id))
+                    !slots->HasBody(id))
                     throw std::runtime_error("Orphaned actor animation");
                 slots->trackOrder.push_back(id);
             }
@@ -964,22 +974,20 @@ void SyncDat64TrackInstances(SaveGameContext& context, Reanimation& animation, i
     if (!context.mReading)
     {
         if (animation.mKeepDisappearingFrames) tags[0] = keep;
-        unsigned live = 0;
-        for (int i = 0; i < count; ++i)
-        {
-            if (animation.TrackSlot(i) == UINT32_MAX) continue;
-            tags[i] |= present;
-            ++live;
-        }
-        // Appending this block may invalidate tags.
-        auto records = SyncRecordBlock(context, live * stride);
+        auto mask = animation.StoredTrackMask();
+        if (count < 64) mask &= (std::uint64_t{1} << count) - 1;
+        const auto tagOffset = context.mBuffer.mData.size() - count;
+        auto records = SyncRecordBlock(context, std::popcount(mask) * stride);
         if (context.mFailed) return;
+        // Appending records may have reallocated the buffer holding the tags.
+        tags = std::span(context.mBuffer.mData).subspan(tagOffset, count);
         auto* out = records.data();
         const auto now = animation.mStartTimeNs + animation.mFrameAgeNs;
-        for (int i = 0; i < count; ++i)
+        for (; mask; mask &= mask - 1)
         {
+            const auto i = std::countr_zero(mask);
+            tags[i] |= present;
             const auto slot = animation.TrackSlot(i);
-            if (slot == UINT32_MAX) continue;
             const auto& state = animation.ReadTrack(i);
             const auto head = SavedAttachmentHead(state.mAttachments.Get());
             std::memcpy(out, &slot, 4);
@@ -1132,9 +1140,12 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
         if (owners)
         {
             if (header.mIsAttachment && !header.mDrawAsCutsceneParticle)
-                owners->attachedClusters.set(first);
-            else if (!header.mIsAttachment)
-                owners->boardClusters.reset(first);
+            {
+                owners->attachedClusters.resize(first + 1);
+                owners->attachedClusters[first] = true;
+            }
+            else if (!header.mIsAttachment && first < owners->boardClusters.size())
+                owners->boardClusters[first] = false;
         }
         TodParticleCluster* group = nullptr;
         if (holder)
@@ -1192,7 +1203,8 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
             }
         }
     }
-    return !owners || (!owners->outstanding && owners->boardClusters.none() &&
+    return !owners || (!owners->outstanding &&
+        std::find(owners->boardClusters.begin(), owners->boardClusters.end(), true) == owners->boardClusters.end() &&
         ValidateParticleFades(owners->particleFades));
 }
 
@@ -1806,9 +1818,7 @@ bool ValidateDat64PoolHeaders(const LegacyByte* thePayload, size_t thePayloadSiz
     std::memcpy(&aBoardSize, thePayload, sizeof(aBoardSize));
     if (aBoardSize != boardSize)
         return false;
-    // The particle ownership maps can now cover over a million slots.
-    auto ownerMaps = std::make_unique<SavedOwners>();
-    auto& owners = *ownerMaps;
+    SavedOwners owners;
     const auto boardCluster = [&](unsigned oldOffset) {
         return owners.RegisterBoardCluster(Dat64TimeSchema::Read({thePayload + 4, boardSize},
             RecordOffset<Board>(oldOffset - 528), 4));
@@ -1897,6 +1907,11 @@ static bool BuildDat64SaveBuffer(Board* theBoard, Buffer& theOutBuffer)
 	aContext.mFailed = false;
 	aContext.mReading = false;
 	auto& file = aContext.mBuffer;
+    // Size from the live fixed records; the buffer can grow for tracks, waves and attachments.
+    file.mData.reserve(Dat64Layout<Board>::Size() +
+        BoardState::plants.Size() * (PoolRecordBytes<Plant> + PoolRecordBytes<Reanimation>) +
+        BoardState::zombies.Size() * (PoolRecordBytes<Zombie> + PoolRecordBytes<Reanimation>) +
+        Effects::particles->mParticles.Size() * (sizeof(unsigned) + PoolRecordBytes<ParticleSlot>));
 	const auto WriteU32 = [](Buffer& theBuffer, std::uint32_t theValue)
 	{
 		LegacyByte aBytes[4] = {
@@ -1932,7 +1947,7 @@ static bool BuildDat64SaveBuffer(Board* theBoard, Buffer& theOutBuffer)
 }
 
 // 缓冲 → 板（原 LawnLoadGame 主体；文件读取与事务回滚在外层）
-static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std::string& theFilePath)
+bool LawnLoadGame(Board* theBoard, const std::string& theFilePath, Buffer&& aFileBuffer)
 {
 
 	const auto ReadU32 = [](const LegacyByte* p) -> std::uint32_t
@@ -2048,22 +2063,104 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
 
 bool LawnLoadGame(Board* theBoard, const std::string& theFilePath)
 {
+	SurvivalCheckpoint::Finish();
 	Buffer aFileBuffer;
 	if (!App::ReadBufferFromFile(theFilePath, &aFileBuffer, false))
 	{
 		return false;
 	}
 
-	return LoadDat64FromBuffer(theBoard, aFileBuffer, theFilePath);
+	return LawnLoadGame(theBoard, theFilePath, std::move(aFileBuffer));
+}
+
+namespace SurvivalCheckpoint
+{
+#ifndef __EMSCRIPTEN__
+namespace
+{
+// The game thread owns both jobs. Workers only see their immutable snapshot.
+// Keep the future last so its destructor joins before the snapshot is destroyed.
+struct Write
+{
+    std::string path;
+    ByteVector bytes;
+    std::future<bool> result;
+
+    bool Publish()
+    {
+        // Consume the owned payload here so it can be freed while the chooser remains open.
+        auto snapshot = std::move(bytes);
+        return WriteSaveFileOnWorker(path, snapshot.data(), snapshot.size());
+    }
+
+    void Finish()
+    {
+        if (!result.valid()) return;
+        bool saved = false;
+        try
+        {
+            saved = result.get();
+        }
+        catch (const std::exception& error)
+        {
+            TodTraceAndLog("Checkpoint write failed: %s", error.what());
+        }
+        if (!saved)
+            TodErrorMessageBox(("Could not save progress to " + path).c_str(), "Save failed");
+    }
+};
+Write level, profile;
+}
+#endif
+
+void Finish()
+{
+#ifndef __EMSCRIPTEN__
+    level.Finish();
+    profile.Finish();
+#endif
+}
+
+bool Submit(File file, const std::string& path, ByteVector&& bytes)
+{
+#ifndef __EMSCRIPTEN__
+    // Demo streams need the synchronous result. Web commits at MEMFS close.
+    if (!App::playingDemoBuffer && !App::recordingDemoBuffer)
+    {
+        auto& write = file == File::Level ? level : profile;
+        write.Finish();
+        write.path = path;
+#ifndef _WIN32
+        std::replace(write.path.begin(), write.path.end(), '\\', '/');
+#endif
+        write.bytes = std::move(bytes);
+        try
+        {
+            write.result = std::async(std::launch::async, &Write::Publish, &write);
+            return true;
+        }
+        catch (const std::system_error&)
+        {
+            // A platform unable to start a worker can still save synchronously.
+            auto snapshot = std::move(write.bytes);
+            return WriteSaveFile(write.path, snapshot.data(), snapshot.size());
+        }
+    }
+#endif
+    return App::WriteBytesToFile(path, bytes.data(), static_cast<unsigned>(bytes.size()));
+}
 }
 
 //0x4820D0
-bool LawnSaveGame(Board* theBoard, const std::string& theFilePath)
+bool LawnSaveGame(Board* theBoard, const std::string& theFilePath, bool repick)
 {
 	Buffer aFileBuffer;
 	if (!BuildDat64SaveBuffer(theBoard, aFileBuffer))
 	{
 		return false;
 	}
+	if (repick)
+		return SurvivalCheckpoint::Submit(SurvivalCheckpoint::File::Level, theFilePath, std::move(aFileBuffer.mData));
+	SurvivalCheckpoint::Finish();
 	return App::WriteBufferToFile(theFilePath, &aFileBuffer);
 }

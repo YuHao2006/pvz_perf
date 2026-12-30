@@ -694,22 +694,25 @@ inline void WriteMagnetBlock(const MagnetPool& pool, const MagnetHeads& heads, s
 // The preflight pass records owner IDs without allocating or mutating a board.
 struct SavedOwners
 {
-    std::bitset<PARTICLE_POOL_CAPACITY> particles;
+    // Allocate only the range covered by this save, not all 256 runtime pages.
+    std::vector<bool> particles;
     struct ParticleFade
     {
         std::uint32_t source = NO_PARTICLE_SLOT;
         std::uint32_t cluster = NO_PARTICLE_SLOT;
     };
     std::vector<ParticleFade> particleFades;
-    std::bitset<PARTICLE_CLUSTER_CAPACITY> boardClusters;
+    std::vector<bool> boardClusters;
     static constexpr unsigned ClusterIdLimit = PARTICLE_CLUSTER_CAPACITY;
-    std::bitset<ClusterIdLimit> attachedClusters;
+    std::vector<bool> attachedClusters;
 
     bool RegisterBoardCluster(unsigned slot)
     {
         if (slot == PARTICLECLUSTERID_NULL) return true;
-        if (slot >= boardClusters.size() || boardClusters[slot]) return false;
-        boardClusters.set(slot);
+        if (slot >= ClusterIdLimit) return false;
+        if (slot >= boardClusters.size()) boardClusters.resize(slot + 1);
+        if (boardClusters[slot]) return false;
+        boardClusters[slot] = true;
         return true;
     }
     std::bitset<Plant::MagnetCapacity> magnets;
@@ -721,7 +724,7 @@ struct SavedOwners
     bool Claim(auto& slots, unsigned slot)
     {
         if (slot >= slots.size() || !slots[slot]) return false;
-        slots.reset(slot);
+        slots[slot] = false;
         --outstanding;
         return true;
     }

@@ -496,10 +496,8 @@ int Board::CountUntriggerLawnMowers()
 }
 
 //0x408C30
-void Board::TryToSaveGame()
+void Board::TryToSaveGame(SaveReason reason)
 {
-	std::string aFileName = GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId);
-
 	if (NeedSaveGame())
 	{
 		if (mBoardFadeOutCounter.Pending(mEndSequenceTimeNs))
@@ -508,11 +506,12 @@ void Board::TryToSaveGame()
 			return;
 		}
 
-		MkDir(GetAppDataFolder());
+		const auto aFileName = GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId);
 		Lawn::music->GameMusicPause(true);
-		LawnSaveGame(this, aFileName);
+		if (!LawnSaveGame(this, aFileName, reason == SaveReason::SurvivalRepick))
+			TodErrorMessageBox(("Could not save progress to " + aFileName).c_str(), "Save failed");
 		App::ClearUpdateBacklog();
-		SurvivalSaveScore();
+		SurvivalSaveScore(reason != SaveReason::Manual);
 	}
 }
 
@@ -546,7 +545,14 @@ void Board::ResetFPSStats()
 // GOTY @Patoke: 0x40B710
 bool Board::LoadGame(const std::string& theFileName)
 {
-	if (!LawnLoadGame(this, theFileName))
+	SurvivalCheckpoint::Finish();
+	Buffer data;
+	return App::ReadBufferFromFile(theFileName, &data) && LoadGame(theFileName, std::move(data));
+}
+
+bool Board::LoadGame(const std::string& theFileName, Sexy::Buffer&& data)
+{
+	if (!LawnLoadGame(this, theFileName, std::move(data)))
 		return false;
 
 	LoadBackgroundImages();
@@ -2452,6 +2458,7 @@ void Board::StartLevel()
 
 	if (Lawn::IsSurvivalMode() && mChallenge->mSurvivalStage > 0)
 	{
+		SurvivalCheckpoint::Finish();
 		App::EraseFile(GetSavedGameName(Lawn::gameMode, Lawn::playerInfo->mId));
 		FreezeEffectsForCutscene(false);
 		Lawn::soundSystem->GamePause(false);
@@ -2502,7 +2509,7 @@ void Board::UpdateLevelEndSequence()
 			{
 				const auto deadline = mNextSurvivalStageCounter;
 				mNextSurvivalStageCounter.Arm(mEndSequenceTimeNs, 1);
-				TryToSaveGame();
+				TryToSaveGame(SaveReason::SurvivalRepick);
 				mNextSurvivalStageCounter = deadline;
 			}
 			mEndSequenceTimeNs = next;
@@ -7156,7 +7163,7 @@ int Board::GetSurvivalFlagsCompleted()
 }
 
 //0x413320
-void Board::SurvivalSaveScore()
+void Board::SurvivalSaveScore(bool deferProfile)
 {
 	if (!Lawn::IsSurvivalMode())
 		return;
@@ -7166,7 +7173,9 @@ void Board::SurvivalSaveScore()
 	if (aFlagsCompleted > aFlagsRecord)
 	{
 		aFlagsRecord = aFlagsCompleted;
-		Profiles::WriteCurrentUserConfig();
+		// Leave/repick callers save the entire profile next. Demos need the original write commands.
+		if (!deferProfile || App::recordingDemoBuffer || App::playingDemoBuffer)
+			Profiles::WriteCurrentUserConfig();
 	}
 }
 

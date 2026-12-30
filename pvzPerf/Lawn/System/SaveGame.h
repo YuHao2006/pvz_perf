@@ -55,6 +55,13 @@ public:
 void                SyncReanimation(Board* theBoard, Reanimation* theReanimation, SaveGameContext& theContext);
 void                SyncBoard(SaveGameContext& theContext, Board* theBoard);
 void				FixBoardAfterLoad(Board* theBoard, bool rebaseAnimations = true);
+bool                LawnLoadGame(Board* board, const std::string& path, Sexy::Buffer&& data);
 bool				LawnLoadGame(Board* theBoard, const std::string& theFilePath);
-bool				LawnSaveGame(Board* theBoard, const std::string& theFilePath);
+bool				LawnSaveGame(Board* theBoard, const std::string& theFilePath, bool repick = false);
 
+namespace SurvivalCheckpoint
+{
+    enum class File { Level, Profile };
+    bool Submit(File file, const std::string& path, Sexy::ByteVector&& bytes);
+    void Finish();
+}

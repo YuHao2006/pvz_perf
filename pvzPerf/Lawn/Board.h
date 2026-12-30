@@ -85,6 +85,7 @@ class DataSync;
 class TodParticleCluster;
 namespace Sexy
 {
+	class Buffer;
 	class Graphics;
 	class ButtonWidget;
 	class WidgetManager;
@@ -577,6 +578,7 @@ public:
 //  inline bool						SyncState(DataSync& theDataSync) { /* 未发现 */return true; }
 	/*inline*/ void					SaveGame(const std::string& theFileName);
 	bool							LoadGame(const std::string& theFileName);
+	bool							LoadGame(const std::string& theFileName, Sexy::Buffer&& data);
 	void							InitLevel();
 	void							DisplayAdvice(const SexyString& theAdvice, MessageStyle theMessageStyle, AdviceType theHelpIndex);
 	void							StartLevel();
@@ -652,7 +654,8 @@ public:
 	/*inline*/ bool					CanTakeSunMoney(int theAmount);
 	/*inline*/ void					Pause(bool thePause);
 	inline bool						MakeEasyZombieType() { /* 未发现 */return false; }
-	void							TryToSaveGame();
+	enum class SaveReason { Manual, LeaveBoard, SurvivalRepick };
+	void							TryToSaveGame(SaveReason reason = SaveReason::Manual);
 	/*inline*/ bool					NeedSaveGame();
 	/*inline*/ bool					RowCanHaveZombies(int theRow);
 	bool							ChooseSeedsOnCurrentLevel();
@@ -866,7 +869,7 @@ public:
 	Plant*							NewPlant(int theGridX, int theGridY, PlantType type, SeedType theImitaterType = SeedType::SEED_NONE, std::int64_t birthNs = -1);
 	void							DoPlantingEffects(int theGridX, int theGridY, Plant* thePlant, std::int64_t birthNs = -1);
 	bool							IsFinalSurvivalStage();
-	void							SurvivalSaveScore();
+	void							SurvivalSaveScore(bool deferProfile = false);
 	int								CountZombiesOnScreen() const { return BoardState::zombiesOnScreen; }
 	void                            ExcludeFromScreenCount(Zombie& zombie);
 	int								GetLiveGargantuarCount(); // @Patoke: implemented

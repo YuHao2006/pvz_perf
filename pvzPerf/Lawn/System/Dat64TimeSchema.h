@@ -177,7 +177,7 @@ inline constexpr std::size_t V2Size(std::size_t theV1Size, Fields theFields)
 {
     return theV1Size + 4 * theFields.size();
 }
-inline std::size_t V2Offset(std::size_t theV1Offset, Fields theFields)
+inline constexpr std::size_t V2Offset(std::size_t theV1Offset, Fields theFields)
 {
     return theV1Offset + 4 * static_cast<std::size_t>(std::count_if(
         theFields.begin(), theFields.end(),

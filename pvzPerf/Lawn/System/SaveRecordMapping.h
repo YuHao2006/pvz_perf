@@ -85,7 +85,7 @@ template<class T> constexpr Dat64TimeSchema::Fields SaveTimeFields()
     else if constexpr (std::is_same_v<T, SeedBank>) return Dat64TimeSchema::SeedBankFields();
     else return Dat64TimeSchema::GetFields(SaveRecordKind<T>::value);
 }
-template<class T, class Fn> void VisitSaveMembers(Fn&& visit)
+template<class T, class Fn> constexpr void VisitSaveMembers(Fn&& visit)
 {
     constexpr size_t base = std::is_same_v<T, Board> ? 528 : 0;
     VisitNativeSaveFields<T>([&](size_t native, size_t wire, size_t oldSize, size_t newSize) {
@@ -112,7 +112,7 @@ template<class T, class Fn> void VisitSaveMembers(Fn&& visit)
                     56 + i * 96 + wire, oldSize, newSize);
             });
 }
-template<class T, class Fn> void VisitSaveSegments(Fn&& visit)
+template<class T, class Fn> constexpr void VisitSaveSegments(Fn&& visit)
 {
     if constexpr (std::is_same_v<T, Board>)
     {
@@ -192,7 +192,7 @@ const std::int64_t* DeadlineClock(const T& value, size_t offset)
     return nullptr;
 }
 
-template<class T> size_t NativeTimeOffset(const Dat64TimeSchema::Field& field)
+template<class T> constexpr size_t NativeTimeOffset(const Dat64TimeSchema::Field& field)
 {
     if constexpr (std::is_same_v<T, Board>)
         if (field.mOffset == 22036 - 528) return offsetof(Board, mLevelTimeNs);
@@ -232,7 +232,7 @@ template<class T> constexpr size_t RecordSize()
     else return SaveV2Size<T>();
 }
 
-template<class T> size_t RecordOffset(size_t offset)
+template<class T> constexpr size_t RecordOffset(size_t offset)
 {
     const auto wire = Dat64TimeSchema::V2Offset(offset, SaveTimeFields<T>());
     if constexpr (std::is_same_v<T, Board>)
@@ -243,7 +243,7 @@ template<class T> size_t RecordOffset(size_t offset)
     return wire;
 }
 
-template<class T, class Copy> void VisitRecordRanges(Copy copy)
+template<class T, class Copy> constexpr void VisitRecordRanges(Copy copy)
 {
     VisitSaveMembers<T>([&](size_t native, size_t wire, size_t oldSize, size_t newSize) {
         if (oldSize != newSize) return;
@@ -256,6 +256,31 @@ template<class T, class Copy> void VisitRecordRanges(Copy copy)
         });
     });
 }
+
+// The layout and clock offsets depend only on the target ABI and the DAT64 schema.
+struct RecordRange { size_t native, wire, size; };
+
+template<class T> inline constexpr auto RecordRanges = [] {
+    constexpr auto count = [] {
+        size_t n = 0;
+        VisitRecordRanges<T>([&](size_t, size_t, size_t) { ++n; });
+        return n;
+    }();
+    std::array<RecordRange, count> ranges{};
+    size_t i = 0;
+    VisitRecordRanges<T>([&](size_t native, size_t wire, size_t size) {
+        ranges[i++] = {native, wire, size};
+    });
+    return ranges;
+}();
+
+template<class T> inline constexpr auto ClockOffsets = [] {
+    std::array<std::pair<size_t, size_t>, SaveTimeFields<T>().size()> offsets{};
+    size_t i = 0;
+    for (const auto& field : SaveTimeFields<T>())
+        offsets[i++] = {NativeTimeOffset<T>(field), RecordOffset<T>(field.mOffset)};
+    return offsets;
+}();
 
 template<class T> requires (PoolRecordBytes<T> != 0)
 void WriteSaveRecordTo(std::span<LegacyByte> bytes, const T& value, std::int64_t sampleTime)
@@ -273,14 +298,12 @@ void WriteSaveRecordTo(std::span<LegacyByte> output, const T& value, std::int64_
     if constexpr (std::is_same_v<T, SeedBank>)
         for (unsigned i = 0; i < SEEDBANK_MAX; ++i)
             output[RecordOffset<T>(56 + i * 96 + 32)] = 1;
-    VisitRecordRanges<T>([&](size_t native, size_t wire, size_t size) {
+    for (const auto& [native, wire, size] : RecordRanges<T>)
         std::memcpy(output.data() + wire, ObjectBytes(value) + native, size);
-    });
     if constexpr (std::is_same_v<T, ReanimatorTrackInstance>)
         WriteBlendPose(output.data() + RecordOffset<T>(8), value.mBlendTransform);
-    const auto ReadNs = [&](const Dat64TimeSchema::Field& field) {
+    const auto ReadNs = [&](size_t native) {
         std::uint64_t result;
-        const auto native = NativeTimeOffset<T>(field);
         if (native == SIZE_MAX) return std::uint64_t(0);
         if constexpr (std::is_same_v<T, Board> || std::is_same_v<T, Challenge>)
             if (const auto* clock = DeadlineClock(value, native))
@@ -294,10 +317,10 @@ void WriteSaveRecordTo(std::span<LegacyByte> output, const T& value, std::int64_
             result = static_cast<std::uint64_t>(SaveClockProjection::Encode(value, native, static_cast<std::int64_t>(result)));
         return result;
     };
-    for (const auto& field : SaveTimeFields<T>())
+    for (const auto& [native, wire] : ClockOffsets<T>)
     {
-        const auto ns = ReadNs(field);
-        std::memcpy(output.data() + RecordOffset<T>(field.mOffset), &ns, sizeof(ns));
+        const auto ns = ReadNs(native);
+        std::memcpy(output.data() + wire, &ns, sizeof(ns));
     }
 }
 
@@ -323,19 +346,17 @@ void ReadSaveRecord(T& value, const LegacyByte* source, Board* board = nullptr)
         std::memset(ObjectBytes(value) + offsetof(Board, mPaused), 0,
             sizeof(Board) - offsetof(Board, mPaused));
     else ClearNativeObject(value);
-    VisitRecordRanges<T>([&](size_t native, size_t wire, size_t size) {
+    for (const auto& [native, wire, size] : RecordRanges<T>)
         std::memcpy(ObjectBytes(value) + native, source + wire, size);
-    });
     if constexpr (std::is_same_v<T, Board>)
         value.mBoardUiTimeNs = value.mFieldTimeNs = value.mEndSequenceTimeNs = 0;
     if constexpr (std::is_same_v<T, Challenge>)
         value.mStateTimeNs = value.mWeatherTimeNs = value.mBeltTimeNs = 0;
-    for (const auto& field : SaveTimeFields<T>())
+    for (const auto& [offset, wire] : ClockOffsets<T>)
     {
-        const auto offset = NativeTimeOffset<T>(field);
         if (offset == SIZE_MAX) continue;
         std::uint64_t ns;
-        std::memcpy(&ns, source + RecordOffset<T>(field.mOffset), sizeof(ns));
+        std::memcpy(&ns, source + wire, sizeof(ns));
         auto decoded = ns;
         if constexpr (SaveClockProjection::Supported<T>)
             decoded = static_cast<std::uint64_t>(SaveClockProjection::Decode(value, offset, static_cast<std::int64_t>(ns)));

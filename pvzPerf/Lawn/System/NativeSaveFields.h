@@ -6,7 +6,7 @@
 // from the current (nanosecond) classes. Historical layouts remain in LevelSaveFormat.
 #include <cstddef>
 #include <type_traits>
-template<class T, class Fn> void VisitNativeSaveFields(Fn&& visit) {
+template<class T, class Fn> constexpr void VisitNativeSaveFields(Fn&& visit) {
 using Type = std::remove_cv_t<T>;
 if constexpr (std::is_same_v<Type, Board>) {
 visit(offsetof(Type, mCursorObject), 440, 8, sizeof(Type::mCursorObject));

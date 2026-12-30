@@ -2012,7 +2012,6 @@ bool App::WriteBytesToFile(const std::string& theFileName, const void *theData, 
 		return true;
 	}	
 
-	MkDir(GetFileDir(theFileName));
 	std::string nativePath = theFileName;
 #ifndef _WIN32
 	std::replace(nativePath.begin(), nativePath.end(), '\\', '/');

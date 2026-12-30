@@ -1,5 +1,4 @@
 #include "SexyAppBase.h"
-#include "LawnApp.h"
 #include "MacWindow.h"
 #include "graphics/DDInterface.h"
 #include "graphics/GpuBackend.h"
@@ -13,6 +12,8 @@
 #else
 #import <AppKit/AppKit.h>
 #endif
+// MacTypes declares Point and Rect before LawnApp brings Sexy's names into scope.
+#include "LawnApp.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>

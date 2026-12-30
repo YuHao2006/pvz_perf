@@ -1,60 +1,63 @@
 {
   "tool": "PvzDevTools independent save tools",
-  "version": "0.3.0-dfu-v5.1",
+  "version": "v7",
   "memory_model": "wasm32",
-  "source_commit": "09a19f6814c08b290028e5720292ba4dd0764518",
-  "source_dirty": true,
-  "development": true,
+  "source_commit": "ee282a65f12e3e7187c1cf16e50de52d4f9cb6e0",
+  "source_dirty": false,
   "source_url": "https://github.com/YuHao2006/PvzDevTools",
   "files": {
     "save-editor.html": {
-      "bytes": 52425,
-      "sha256": "e12458d476ae4346263a7ab24ad45cc2024a2e283d68ff27da357e784dc24ff1"
+      "bytes": 51386,
+      "sha256": "ec362abc7b5ad03f6a53eb938ca599e45f5f7903029af9d0be7d5dda9e73f5c3"
+    },
+    "save-editor-offline.html": {
+      "bytes": 304693,
+      "sha256": "8cb2666286b1a8a51634a7e66f438337ae088568455e7f0570ad22b261317a46"
     },
     "save-converter.html": {
-      "bytes": 603998,
-      "sha256": "96cebd57c0238d293eb860c721659d190ce505773a0d0bfb27cbc64689534f2d"
+      "bytes": 517412,
+      "sha256": "e6c14840715fb63da428b7c326a0e219d747e6a4e31cd66ef243a9b4f68d371a"
     },
     "save-codec.js": {
-      "bytes": 18151,
-      "sha256": "dda2ea2b82f011bd0820c8ab41202ecacae7d0d2eaabfb1fc8a018aff2e10e18"
+      "bytes": 17699,
+      "sha256": "40be94fead00eb75b0a8fad75bc5bd02a1cfc38a30014a8e7692f3f2e841bbcc"
     },
     "lineup-library.js": {
       "bytes": 2011,
       "sha256": "406a977fc3d6f26ff97c6cd68a18951de9ebfada9192fe2707a8822a6e642190"
     },
     "save-standalone.js": {
-      "bytes": 5538,
-      "sha256": "7f4e56ffb567279fe5098c0a99ff1411a7cfb81f36f0c748671c5316fee42062"
+      "bytes": 5536,
+      "sha256": "cde5075be28621b58f30533a49567517815bd1a89a32c1e1a3642ae8ca062fd0"
     },
     "save-lineups.js": {
-      "bytes": 3419,
-      "sha256": "2a9edf37764e0d201d3e92a86e2fdb8fbfce159ca9800c60b7b694e9f310f1dd"
-    },
-    "save-tool-core.js": {
-      "bytes": 596501,
-      "sha256": "a3bb1ba3012ce68af41773bab0ad79f8ffa5bcdc699f36630c33b83ac70db5ba"
-    },
-    "save-tool-client.js": {
-      "bytes": 1695,
-      "sha256": "5272954785c3ee950cf0e6335346dc7efc7cb565096bee65ccb76b64db1b68ee"
-    },
-    "save-tool-worker.js": {
-      "bytes": 2681,
-      "sha256": "e7c93b68aac9beb22bd8c8cdc6e1b1952dd5185c6c5f0be70b98b64cb66251d7"
-    },
-    "save-model.js": {
-      "bytes": 4403,
-      "sha256": "7cd0c4b131ff0fa97d2111b9bb6bc59ee223ed88aa0f5685399026b0643b49c9"
-    },
-    "save-prefab.js": {
-      "bytes": 181058,
-      "sha256": "bab87aff912f74729f8b796692b70100c68cbbf4f712019f50380ffdddd7cb5a"
+      "bytes": 3377,
+      "sha256": "8ea714fd8b70d0f4f535e96d75e4e05595189ab30283ebb00d9249fbab2dc388"
     },
     "save-generate.js": {
-      "bytes": 19672,
-      "sha256": "327de3bd35a84615ac1dd8b25803974ba007dd4a51bdc0ee2a6b0a2448ad8046"
+      "bytes": 19883,
+      "sha256": "4998d929602d0e77d6ba4a45b9ab87e02122f2330e75e54ed268c3b7c4f58256"
+    },
+    "save-model.js": {
+      "bytes": 4402,
+      "sha256": "3042f4a4ab364917e77ae08ce09372c23b3428dd0f65f3874d889e7d02173a26"
+    },
+    "save-prefab.js": {
+      "bytes": 181028,
+      "sha256": "dc9c9d93adf61c0effbf9c0108e3eaef461ef045d3cd0ac359cbc403a8d566a4"
+    },
+    "save-tool-core.js": {
+      "bytes": 510499,
+      "sha256": "31fb1571cbbf0da2a8bca20987287928452a20143a3cf1c4e5a0a1c3f80860e7"
+    },
+    "save-tool-client.js": {
+      "bytes": 1668,
+      "sha256": "90bb6f8f276b18e0270fd84d18c6dcf669933ff7758df58cde8c9693f7ef7745"
+    },
+    "save-tool-worker.js": {
+      "bytes": 1691,
+      "sha256": "b1fd02c6b15c0bd32eaf6857abed2e6305bab368e8eb8bd01e6e2f158454811b"
     }
   },
-  "lineup_format": "DAT64 v6.11"
+  "lineup_format": "DAT64 v7"
 }

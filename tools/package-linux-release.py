@@ -152,7 +152,7 @@ start.sh uses the writable package data/ directory unless PVZ_APPDATA_DIR is alr
 Running ./pvz_perf directly uses its native HOME data default.
 The launcher does not copy saves into HOME or overwrite an existing HOME profile.
 Re-extract the supplied baseline before each benchmark comparison.
-data/pvz_dat64_converter converts supported DAT/DAT64 saves.
+data/pvz_dat64_converter imports retail 1073 level saves into DAT64 v7.
 Supported level formats: original 1073 DAT, DAT64 v1, v2 and v4 only.
 Unpublished DAT64 v3 inputs and targets are unsupported.
 

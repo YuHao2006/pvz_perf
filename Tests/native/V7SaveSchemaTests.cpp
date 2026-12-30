@@ -255,8 +255,8 @@ void ExactStateValidation()
         Set(bad, offset, value, width);
         Reject([&] { V7SaveSchema::Validate(kind, bad); }, message);
     };
-    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 11);
-    static_assert(LevelSaveFormat::DAT64_SCHEMA_ID == 0x10758);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 7 && LevelSaveFormat::DAT64_MINOR_VERSION == 0);
+    static_assert(LevelSaveFormat::DAT64_SCHEMA_ID == 0x10759);
     Bytes animation(72);
     Set(animation, 0, 1, 4);
     Set(animation, 4, static_cast<std::uint64_t>(-987'654'321LL));
@@ -354,7 +354,7 @@ int main()
     }
     catch (const std::exception& error)
     {
-        std::cerr << "FAIL DAT64 v6.x save schema: " << error.what() << '\n';
+        std::cerr << "FAIL DAT64 v7 save schema: " << error.what() << '\n';
         return 1;
     }
 }

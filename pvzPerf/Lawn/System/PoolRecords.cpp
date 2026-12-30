@@ -118,7 +118,7 @@ void TransferActorPlacement(PoolFields<Reading>& fields, T& value)
         fields(position.mVisible);
     else
     {
-        // DAT64 6.11 reserves the original visibility byte.
+        // DAT64 v7 reserves the original visibility byte.
         bool legacyVisible = true;
         fields(legacyVisible);
     }

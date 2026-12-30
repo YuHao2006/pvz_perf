@@ -8,7 +8,7 @@ def stageSaveEditor = tasks.register('stageSaveEditor', Sync) {
     from(new File(gameRoot, 'harmonyos/entry/src/main/resources/rawfile/save-editor'))
     from(new File(gameRoot, 'tools/bin/web')) {
         include 'lineup-library.js', 'save-codec.js', 'save-generate.js', 'save-lineups.js',
-                'save-model.js', 'save-prefab.js', 'save-tool-core.js'
+                'save-model.js', 'save-prefab.js'
     }
     into(saveEditorAssets.map { it.dir('save-editor') })
 }
@@ -26,8 +26,8 @@ android { namespace 'com.openpvz.perf'; compileSdk 35
         buildConfigField 'boolean', 'VULKAN_COMPATIBILITY', compatibility
         buildConfigField 'boolean', 'BUNDLED_PAK', providers.gradleProperty('pvzBundledPak').getOrElse('false')
         manifestPlaceholders = [pvzVulkanCompatibility: compatibility]
-        versionCode 47
-        versionName '5.0'
+        versionCode 48
+        versionName '6.0'
         buildConfigField 'boolean', 'HDR_DEVICE_TEST', providers.gradleProperty('pvzHdrTest').getOrElse('false')
     }
     compileOptions {

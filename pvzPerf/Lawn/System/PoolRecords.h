@@ -36,7 +36,7 @@ static_assert(sizeof(MagnetItem) == 28 && std::is_trivially_copyable_v<MagnetIte
 unsigned SavedAttachmentHead(const AttachEffect* list);
 unsigned SavedAttachmentHead(const SingleAttachment& child, bool animation);
 
-// DAT64 6.11 stores the cel as a float and derives texture bindings at draw time.
+// DAT64 v7 stores the cel as a float and derives texture bindings at draw time.
 void WriteBlendPose(unsigned char* output, const ReanimatorTransform& pose);
 bool ReadBlendPose(ReanimatorTransform& pose, const unsigned char* input);
 
@@ -468,14 +468,14 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
         }
         else if constexpr (std::is_same_v<Type, Pickup>)
         {
-            // DAT64 v6.1 stores both enums and the hit dimensions as 32-bit integers.
+            // The wire format stores both enums and the hit dimensions as 32-bit integers.
             unsigned rawType = 0;
             if constexpr (!Reading) rawType = value.mType;
             fields(rawType);
             if (rawType > PICKUP_PRESENT_SURVIVAL_MODE)
                 throw std::runtime_error("Invalid pickup type");
             const auto type = static_cast<PickupType>(rawType);
-            // DAT64 6.11 has separate velocity, origin and distance fields.
+            // DAT64 v7 has separate velocity, origin and distance fields.
             // Decode into temporaries until both type and collection state are known.
             Pickup::Velocity velocity{};
             Pickup::CollectionOrigin origin{};
@@ -593,7 +593,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             else if (type == ZOMBIE_DANCER || type == ZOMBIE_BOBSLED) payload(value.mFollowerZombieID);
             ReanimationID body = REANIMATIONID_NULL;
             if constexpr (!Reading) body = value.BodyReanimID();
-            // DAT64 6.11 reserves three eight-byte spans in the old actor record.
+            // DAT64 v7 reserves three eight-byte spans in the old actor record.
             std::uint64_t reserved = 0;
             fields(visual.mZombiePhase, value.mZombieRect, value.mZombieAttackRect,
                 visual.mMindControlled, visual.mIsEating, value.mHasHead, value.mHasArm, visual.mHasObject,

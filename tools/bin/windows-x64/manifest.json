@@ -1,6 +1,6 @@
 {
   "format": "pvz-devtools-binaries-v1",
-  "version": "0.2.0-dfu-v5.1",
+  "version": "0.2.0-dat64-v7",
   "platform": "windows-x64",
   "files": [
     {
@@ -126,15 +126,15 @@
     {
       "path": "pvz_dat64_converter.exe",
       "bytes": 162304,
-      "sha256": "22d91fbce77521a8e6092f088ffa6de1e3e28e9377ef8c75c52bc303936719a7"
+      "sha256": "9795c3e20e141f52d1d01860f1f3dc01ef446612014c095f16175ab375ed3c4d"
     },
     {
       "path": "pvz_dfu.dll",
-      "bytes": 565760,
-      "sha256": "82179fd0fe302063712839da9c9ee553ec591a86ceb240212b6ca32055ec0149"
+      "bytes": 580608,
+      "sha256": "3a3202bee7d1bd90ff43f05fa5f5f3cfbb85839d99af2e10693c5d2965bbc6b8"
     }
   ],
-  "source_commit": "753819cb73467e4cd2db56831664b7ccf3d46ebf",
+  "source_commit": "ee282a65f12e3e7187c1cf16e50de52d4f9cb6e0",
   "resource_builder_source_commit": "0a6783ee788f4cf099f877cacb64cdacf56b804e",
   "resource_builder_source_dirty": true,
   "resource_compiler_source_commit": "5dfa59d68299c17f8221a9ac8e7f68f4e4571e5a",

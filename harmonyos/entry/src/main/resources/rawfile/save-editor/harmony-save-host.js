@@ -125,12 +125,7 @@ export async function createHarmonyHost(){
    const target=slot(payload.name);
    if(op==='export'){await action('share',payload.name);return {message:'已打开系统分享。'}}
    if(op==='extract')return tool(op,target.mode,read(payload.name));
-   if(op==='repair-plant-attacks'){
-    const result=await tool(op,target.mode,read(payload.name));
-    if(!result.bytes)return {message:'没有发现已知植物卡死状态。'};
-    await shareCopy(payload.name.replace(/\.dat64$/,'.repaired.dat64'),result.bytes);
-    return {message:'已生成修复副本。'};
-   }
+
    if(op==='generate'){
     const recipe=validateRecipe(payload.recipe);
     const result=await tool('generate',target.mode,undefined,recipe,store.details(target.id));

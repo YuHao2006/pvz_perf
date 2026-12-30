@@ -688,7 +688,7 @@ void CheckEpochClockProjection()
 
 void CheckMusicFloatSave()
 {
-    static_assert(LevelSaveFormat::DAT64_VERSION == 6 && LevelSaveFormat::DAT64_MINOR_VERSION == 11);
+    static_assert(LevelSaveFormat::DAT64_VERSION == 7 && LevelSaveFormat::DAT64_MINOR_VERSION == 0);
     // Desktop recognizes historical v4 as an upgrade case, never as a corrupt
     // or current-format record. Android DFU is outside this header contract.
     {

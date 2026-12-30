@@ -1,13 +1,13 @@
-// DAT64 6.11. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
+// DAT64 v7. Wire offsets follow SaveRecordMapping.h and PoolRecords.h.
 // Each template starts with the production serializer's records at column/row zero.
 import catalogGzip from './save-prefab.js';
 import {int,uint,float,putInt,putFloat} from './save-model.js';
 import {makeRecipe} from './save-lineups.js';
 
-const schema = 0x10758;
+const schema = 0x10759;
 const pages = 256;
 const zombieSlots = pages * 256, pickupSlots = pages * 512, projectileSlots = pages * 1024;
-const gridSlots = pages * 128, clusterSlots = pages * 1024, emitterSlots = pages * 2048;
+const gridSlots = 128, clusterSlots = pages * 1024, emitterSlots = pages * 2048;
 const particleSlots = pages * 4096;
 const animationsPerPage = 1024;
 const animationCapacity = pages * animationsPerPage;
@@ -51,10 +51,10 @@ function block(bytes) {
     return [word(bytes.length), bytes];
 }
 function requireSave(condition) {
-    if (!condition) throw Error('DAT64 v6.11 存档数据不完整或布局不匹配');
+    if (!condition) throw Error('DAT64 v7 存档数据不完整或布局不匹配');
 }
-export function isV611(bytes) {
-    return bytes?.length >= 48 && uint(bytes,8) === 6 && uint(bytes,36) === schema && uint(bytes,40) === 11;
+export function isV7(bytes) {
+    return bytes?.length >= 48 && uint(bytes,8) === 7 && uint(bytes,36) === schema && uint(bytes,40) === 0;
 }
 
 class Pool {
@@ -105,7 +105,7 @@ function emitterEnd(bytes) {
 }
 
 function readSave(bytes) {
-    requireSave(isV611(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
+    requireSave(isV7(bytes) && new TextDecoder().decode(bytes.subarray(0,8)) === 'PVZDAT64' &&
         uint(bytes,12) === 48 && uint(bytes,16) === 1073 && uint(bytes,20) === 3 &&
         uint(bytes,24) === bytes.length - 48 && uint(bytes,28) === 0);
     let at = 0;
@@ -356,7 +356,7 @@ function configureMusic(music,tune) {
     music[81] = 0;
 }
 
-export async function generateV611(request,profile) {
+export async function generateV7(request,profile) {
     const mode = request.mode ?? 58;
     if (!Number.isInteger(mode) || mode<0 || mode>72 || [34,35,71].includes(mode))
         throw Error('此模式没有关卡存档');
@@ -388,17 +388,21 @@ export async function generateV611(request,profile) {
     configureMusic(doc.fixed[5],endless ? 6 : [1,2,3,4,5,2][recipe.scene]);
     placeLineup(data,doc,recipe);
     const bytes = writeSave(doc);
-    return {bytes,metadata:inspectV611(bytes,mode)};
+    return {bytes,metadata:inspectV7(bytes,mode)};
 }
 
 export async function runCurrentSaveTool({request,bytes,profile}) {
-    if (request.op === 'generate') return generateV611(request,new Uint8Array(profile));
-    if (!isV611(bytes)) return null;
-    const metadata = inspectV611(bytes,request.mode);
+    if (request.op === 'generate') return generateV7(request,new Uint8Array(profile));
+    if (!['validate','extract','dfu'].includes(request.op)) throw Error('当前工具仅支持生成、校验和提取 v7 布阵');
+    if (!isV7(bytes)) {
+        if (request.op === 'dfu') return {unchanged:true};
+        throw Error('仅支持 DAT64 v7 关卡快照');
+    }
+    const metadata = inspectV7(bytes,request.mode);
     return request.op === 'dfu' ? {unchanged:true} : {metadata};
 }
 
-export function inspectV611(bytes,mode=58) {
+export function inspectV7(bytes,mode=58) {
     const {board,plants,grid,mowers,fixed} = readSave(bytes);
     const cells = Array(54).fill(0);
     let healthyPlants = 0, rake = 0;
@@ -432,4 +436,3 @@ export function inspectV611(bytes,mode=58) {
         music:{tune:int(music,16),order:int(music,72),drumsOrder:int(music,76),
             tempo:float(music,36),speed:float(music,40)}};
 }
-

@@ -48,8 +48,6 @@ def stage(root, output):
         "const name=$('filename').value.trim();if(!await confirmAction('将 DAT64 导入 '+name+'？已有的同名存档将被替换。'))return;const result=await request('import',{name,bytes:new Uint8Array(await file.arrayBuffer())});fillSaves(result.saves);loadProfiles(result.profiles);status('已校验并导入。')",
     )
     html = replace(html, "导出所选 DAT64", "分享所选 DAT64")
-    html = replace(html, "植物动画卡死修复（下载副本）", "植物动画卡死修复（分享副本）")
-    html = replace(html, "已下载修复副本，原档未改动。", "已打开修复副本的系统分享。")
     html = replace(html, "status('已导出 '+name)", "status('已打开系统分享：'+name)")
     html = replace(html, "已导出用户列表和用户进度；关卡 DAT64 请单独导出。", "已打开用户资料的系统分享。")
     (output / "save-editor.html").write_text(html, encoding="utf-8", newline="\n")

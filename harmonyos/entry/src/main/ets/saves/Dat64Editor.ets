@@ -846,8 +846,7 @@ export struct Dat64Editor {
         Select(this.options(this.saves)).saveSelect().selected(this.saveIndex).value(this.saves[this.saveIndex]).width('100%')
           .onSelect((i: number) => { this.saveIndex = i; })
         this.Action('提取到布阵区', () => this.send('extract', { name: this.saves[this.saveIndex] }), true)
-        this.Action('修复植物动画卡死并分享副本',
-          () => this.send('repair-plant-attacks', { name: this.saves[this.saveIndex] }))
+
         this.Action('分享所选 DAT64', () => this.send('export', { name: this.saves[this.saveIndex] }))
       } else {
         this.Hint('还没有关卡存档。可以导入 DAT64 或在布阵页生成。')

@@ -329,7 +329,7 @@ struct Index {
     const prefix = 'https://pvz-save.invalid/';
     const file = url.startsWith(prefix) ? url.slice(prefix.length) : '';
     const allowed: string[] = ['engine.html', 'native-engine.js', 'harmony-save-host.js', 'lineup-library.js',
-      'save-codec.js', 'save-tool-executor.js', 'save-tool-core.js', 'save-generate.js',
+      'save-codec.js', 'save-tool-executor.js', 'save-generate.js',
       'save-lineups.js', 'save-model.js', 'save-prefab.js'];
     if (allowed.includes(file)) {
       try {

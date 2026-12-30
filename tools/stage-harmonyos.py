@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ABIS = {"arm64-v8a": "aarch64-linux-ohos", "x86_64": "x86_64-linux-ohos"}
 SAVE_TOOL_FILES = (
     "lineup-library.js", "save-codec.js", "save-generate.js", "save-lineups.js",
-    "save-model.js", "save-prefab.js", "save-tool-core.js",
+    "save-model.js", "save-prefab.js",
 )
 
 

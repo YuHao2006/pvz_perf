@@ -958,7 +958,7 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 	}
 }
 
-// DAT64 v6.11: one presence byte per definition track, then one fixed record
+// DAT64 v7: one presence byte per definition track, then one fixed record
 // per live instance. Slot numbers are encoded page/slot values, never addresses.
 void SyncDat64TrackInstances(SaveGameContext& context, Reanimation& animation, int count, SavedAttachments* attachments)
 {
@@ -966,7 +966,7 @@ void SyncDat64TrackInstances(SaveGameContext& context, Reanimation& animation, i
     static_assert(std::is_trivially_copyable_v<State>);
     static_assert(offsetof(State, mIgnoreExtraAdditiveColor) == offsetof(State, mShakeOverride) + 31);
     static_assert(offsetof(State, mBlendDurationNs) == offsetof(State, mBlendEndTimeNs) + 8);
-    constexpr unsigned stride = 4 + 88; // DAT64 6.11, independent of runtime attachment storage.
+    constexpr unsigned stride = 4 + 88; // DAT64 v7, independent of runtime attachment storage.
     constexpr LegacyByte present = 1;
     constexpr LegacyByte keep = 2;
     auto tags = SyncRecordBlock(context, count);

@@ -15,7 +15,7 @@ $taskBefore=(Get-FileHash -LiteralPath $taskOriginal -Algorithm SHA256).Hash
 $taskInputHeader=[IO.File]::ReadAllBytes($taskOriginal)
 if (!$PakFile -and $taskInputHeader.Length -ge 12 -and
     [Text.Encoding]::ASCII.GetString($taskInputHeader,0,8) -eq 'PVZDAT64' -and
-    [BitConverter]::ToUInt32($taskInputHeader,8) -eq 4) {
+    [BitConverter]::ToUInt32($taskInputHeader,8) -eq 7) {
     throw 'Current DAT64 saves require -PakFile for the resident-resource load/write/reload test.'
 }
 $taskRuntime=Join-Path $taskBuild 'Release'

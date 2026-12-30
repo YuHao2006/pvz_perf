@@ -274,7 +274,6 @@ final class NativeSaveEditor {
             action("选择关卡 · " + save(), () -> options("选择关卡", strings(saves), i -> { saveIndex = i; draw(); }));
             action("分享关卡 DAT64", () -> send("export", json("name", save())));
             action("提取当前布阵", () -> send("extract", json("name", save())));
-            action("修复植物攻击卡死并分享副本", () -> send("repair-plant-attacks", json("name", save())));
         } else content.addView(label("暂无关卡存档。"));
         action("导入用户或关卡 DAT64", () -> activity.selectImport(false));
     }

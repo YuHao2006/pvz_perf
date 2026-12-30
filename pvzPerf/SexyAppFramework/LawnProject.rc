@@ -2,7 +2,9 @@
 //
 #include "resource.h"
 
+#ifdef PVZ_HAS_WINDOWS_ICON
 IDI_MAIN_ICON ICON "../../assets/branding/pvz_perf.ico"
+#endif
 
 1 VERSIONINFO
  FILEVERSION 6,0,0,0

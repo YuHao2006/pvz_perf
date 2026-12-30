@@ -278,7 +278,6 @@ target_sources(${PROJECT_NAME} PRIVATE
 
 
     # No group sources
-    "${CMAKE_SOURCE_DIR}/assets/branding/Cursor13.cur"
     "../LawnApp.cpp"
     "../LawnApp.h"
     "../main.cpp"
@@ -287,6 +286,9 @@ target_sources(${PROJECT_NAME} PRIVATE
     "resource.h"
     "LawnProject.rc"
 )
+if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/assets/branding/pvz_perf.ico")
+    set_property(SOURCE LawnProject.rc APPEND PROPERTY COMPILE_DEFINITIONS PVZ_HAS_WINDOWS_ICON)
+endif()
 
 
 if(PVZ_HARMONY)

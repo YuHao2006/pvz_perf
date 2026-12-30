@@ -151,6 +151,7 @@ function viewportFor(width,height,mode,minimumWidth=800){
  return {width:logicalWidth,height:600,cssWidth,cssHeight:cssWidth/ratio};
 }
 let measuredCanvas=null;
+let toyGameLeft=0;
 function measureView(){
  const visual=window.visualViewport;
  return visual?.width>0&&visual.height>0
@@ -160,17 +161,20 @@ function measureView(){
 function fitPortraitStage(view){
  const style=getComputedStyle(stage);
  const positive=value=>Number.isFinite(value)&&value>0?value:0;
- const insets=edges=>edges.map(edge=>positive(parseFloat(style.getPropertyValue('--system-safe-'+edge))));
- const fitInsets=(edges,extent)=>{
-  // In Toy the launcher and dialogs respect the safe area. Gameplay fills the host view.
-  if(!webConfig.bypassBilibiliChecks)return [0,0];
-  const system=insets(edges);
-  // An inset pair that consumes more than half the view cannot be used for the game.
-  if(system[0]+system[1]<=extent/2)return system;
-  return [0,0];
+ const system=edge=>positive(parseFloat(style.getPropertyValue('--system-safe-'+edge)));
+ const fitInsets=(first,last,extent)=>{
+  if(!webConfig.bypassBilibiliChecks){
+   // A clockwise quarter turn maps the game's left edge to the phone's top.
+   if(first!=='top')return [0,0];
+   const host=toyGameLeft<=extent/2?toyGameLeft:0;
+   const top=Math.max(system('top'),host);
+   return [top<=extent/2?top:0,0];
+  }
+  const a=system(first),b=system(last);
+  return a+b<=extent/2?[a,b]:[0,0];
  };
- const [top,bottom]=fitInsets(['top','bottom'],view.height);
- const [left,right]=fitInsets(['left','right'],view.width);
+ const [top,bottom]=fitInsets('top','bottom',view.height);
+ const [left,right]=fitInsets('left','right',view.width);
  const safeWidth=view.width-left-right,safeHeight=view.height-top-bottom;
  stage.style.setProperty('--portrait-width',safeHeight+'px');
  stage.style.setProperty('--portrait-height',safeWidth+'px');
@@ -340,9 +344,12 @@ if(!webConfig.bypassBilibiliChecks)import('./rewards.js').then(async m=>{
  const toy=await m.provideBilibiliToy();
  let notified=false;
  const apply=state=>{
+  const gameLeftEdge=state?.orientation==='landscape'?'left':'top';
   for(const edge of ['top','right','bottom','left']){
    const value=state?.safeArea?.[edge];
-   document.documentElement.style.setProperty('--toy-'+edge,(Number.isFinite(value)&&value>0?value:0)+'px');
+   const inset=Number.isFinite(value)&&value>0?value:0;
+   document.documentElement.style.setProperty('--toy-'+edge,inset+'px');
+   if(edge===gameLeftEdge)toyGameLeft=inset;
   }
   scheduleSettledResize();
  };

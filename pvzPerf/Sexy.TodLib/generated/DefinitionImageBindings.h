@@ -436,7 +436,7 @@ inline constexpr std::array<Extent, 161> Extents{{
     {"compiled/atlases/vase_shards.atlas.png", 55u, 347u},
     {"compiled/atlases/wave_text.atlas.png", 549u, 186u},
     {"compiled/atlases/zamboni_family.atlas.png", 191u, 1054u},
-    {"compiled/atlases/zombie_arms.atlas.png", 158u, 109u},
+    {"compiled/atlases/zombie_arms.atlas.png", 174u, 88u},
     {"compiled/atlases/zombie_heads.atlas.png", 184u, 344u},
     {"compiled/atlases/zombie_mustaches.atlas.png", 52u, 72u},
     {"compiled/particles/credits_fog.atlas.png", 424u, 716u},

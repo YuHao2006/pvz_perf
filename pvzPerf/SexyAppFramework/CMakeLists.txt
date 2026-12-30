@@ -245,6 +245,19 @@ endif()
 add_dependencies(${PROJECT_NAME} pvz_resources)
 
 
+# Keep deprecation diagnostics visible while migrating existing track lookups.
+if(NOT MSVC AND warn_flags MATCHES "-Werror")
+    set_property(SOURCE
+        "../Sexy.TodLib/Reanimator.cpp"
+        "../LawnApp.cpp"
+        "../Lawn/Plant.cpp"
+        "../Lawn/Zombie.cpp"
+        "../Lawn/ZenGarden.cpp"
+        "../Lawn/System/SaveGame.cpp"
+        "../Lawn/Widget/CreditScreen.cpp"
+        APPEND PROPERTY COMPILE_OPTIONS -Wno-error=deprecated-declarations)
+endif()
+
 # GOTY 1073 officially excludes the cob-cannon projectile from roof-slope
 # correction (the community-named "Wind from the Upper Boundary" fix).
 # Projectile.cpp contains the only DO_FIX_BUGS block in this translation unit,

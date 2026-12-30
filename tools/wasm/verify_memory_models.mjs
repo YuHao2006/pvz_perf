@@ -44,7 +44,8 @@ try{
   await page.locator('#start').click();
   await page.waitForFunction(()=>Module._pvz_web_loading_complete?.()&&Module._pvz_web_draws()>3||!document.getElementById('error').hidden,null,{timeout:120000});
   assert.equal(await page.locator('#error').isVisible(),false,await page.locator('#error').textContent());
-  await page.waitForTimeout(2500); // Title entrance follows resource readiness.
+  // Resources can finish loading before the 2 s logo and the 1 s start-button animation.
+  await page.waitForTimeout(3500);
   await click(700,550);await page.waitForFunction(()=>Module._pvz_web_scene()===1,null,{timeout:25000});
   await page.waitForTimeout(2500);await click(1040,530);await page.waitForTimeout(400);await click(600,395);
   await page.waitForFunction(()=>!document.body.classList.contains('playing')&&!document.getElementById('start').disabled,null,{timeout:60000});

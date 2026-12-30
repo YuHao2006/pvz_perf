@@ -1,6 +1,5 @@
 #include "FastMath.h"
 #include <cmath>
-
 namespace {
 float SinPolynomial(float x)
 {

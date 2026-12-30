@@ -57,7 +57,8 @@ def main():
             archive.write(retail, "retail/game1_13.dat")
             archive.writestr("README.txt",
                 f"pvz_perf {args.version} test saves\n\n"
-                "Exit the game. Extract data/ beside pvz_perf.exe in a fresh test directory.\n"
+                "Exit the game. In a fresh Windows or Linux installation, extract data/\n"
+                "next to play.exe or play.sh. For a custom save directory use PVZ_APPDATA_DIR.\n"
                 "Profile: PerfTest / ID1. This replaces the destination's profile summary.\n"
                 "Completed profile: two adventure completions, all challenge trophies,\n"
                 "all five normal survivals at five flags and five hard survivals at ten flags,\n"

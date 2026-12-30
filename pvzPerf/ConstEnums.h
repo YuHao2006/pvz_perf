@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 // 烘焙字符串表（LawnStrings.txt 语料，reanimc bake-strings 生成）。
 // 只依赖 <string>，放这里保证所有引用 gStr 的翻译单元都能看到声明。

@@ -45,10 +45,12 @@ template<class T> void ClearNativeObject(T& value)
         value.ResetTypeState(GRIDITEM_NONE);
     if constexpr (std::is_same_v<T, Reanimation>)
     {
-        // The slot map belongs to the concrete owner, outside the saved fields.
-        const auto limit = value.mTrackLimit;
-        std::memset(ObjectBytes(value), 0, sizeof(T));
-        value.mTrackLimit = limit;
+        // IndexedReanimation can reuse base tail padding for its first track (Wasm32).
+        // TransferPoolRecord restores the persisted fields. Leave the owner's index intact.
+        value.mPendingTiming = 0;
+        value.mHasCustomDefinition = false;
+        value.mKeepDisappearingFrames = false;
+        value.mReanimationHolder = nullptr;
     }
     else
         std::memset(ObjectBytes(value), 0, sizeof(T));

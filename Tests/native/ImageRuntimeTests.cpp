@@ -13921,6 +13921,8 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
                 const auto tailSlot = actor.TrackSlot(35);
                 GeneralReanimation collision;
                 SaveRecordMapping::ReadSaveRecord<Reanimation>(collision, record.data());
+                Require(collision.TrackSlot(0) == UINT32_MAX && collision.StoredTrackCount() == 0,
+                    "Restoring the animation base overwrote its inline track index");
                 firstSave.mReading = true;
                 firstSave.mBuffer.mReadBitPos = 0;
                 SyncReanimation(nullptr, &collision, firstSave);

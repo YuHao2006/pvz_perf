@@ -6405,7 +6405,10 @@ void ZombieBehaviorCatalogRuntime()
     {
         Sexy::SRand(0x58B10+int(type));Sexy::gLegacyTickPhaseNs=0;
         Lawn::dancerClockNs=0;
-        clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;Lawn::gameScene=SCENE_PLAYING;
+        // The pre-battle intro advances the visual clock before combat starts.
+        clocks.mVisualTimeNs = action == Action::Squash ? 6'000'000'000LL : 0;
+        clocks.mBattleTimeNs = 0;
+        Lawn::gameScene = SCENE_PLAYING;
         auto boardStorage = makeBoard();
         auto& board = *boardStorage;
         board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;board.mTotalSpawnedWaves=0;
@@ -6543,7 +6546,15 @@ void ZombieBehaviorCatalogRuntime()
             case Action::Pea: completed=shots.size()==1;break;
             case Action::Gatling: completed=shots.size()==4;break;
             case Action::Jalapeno: break;
-            case Action::Squash: completed=plant && plant->IsSquished()&&zombie->Visuals().mZombiePhase==PHASE_SQUASH_DONE_FALLING;break;
+            case Action::Squash:
+                if (zombie->Visuals().mZombiePhase != PHASE_SQUASH_PRE_LAUNCH)
+                {
+                    const auto* head = zombie->ZombotanyHead();
+                    Require(head && head->mStartTimeNs + head->mFrameAgeNs == clocks.mVisualTimeNs,
+                        "Detached squash was rewound to the zombie's battle clock");
+                }
+                completed = plant && plant->IsSquished() && zombie->Visuals().mZombiePhase == PHASE_SQUASH_DONE_FALLING;
+                break;
             }
         }
         const bool mountPassed=action!=Action::Dolphin||

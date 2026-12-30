@@ -2581,7 +2581,8 @@ void ZombieUpdate::PrepareAnimationsAt(std::int64_t visualNowNs, std::int64_t an
         body->PrepareTimeAt(animationNowNs);
     if (view.mZombieType == ZOMBIE_BOSS)
         holder.PrepareTimeAt(zombie.mBoss->driver, animationNowNs);
-    else if (Zombie::IsZombotany(view.mZombieType))
+    // A launched squash has detached. EffectSystem already advances it on the visual clock.
+    else if (Zombie::IsZombotany(view.mZombieType) && zombie.LaunchedSquashID() == REANIMATIONID_NULL)
     {
         if (auto* head = zombie.ZombotanyHead())
             head->PrepareTimeAt(animationNowNs);

@@ -11,6 +11,7 @@
 
 #ifndef PVZ_RETAIL_MACHINE_CODE
 #include "LawnApp.h"
+#include "Lawn/Challenge.h"
 #include "Lawn/Plant.h"
 #include "Lawn/Widget/StoreScreen.h"
 #include "Lawn/System/PlayerInfo.h"
@@ -217,14 +218,14 @@ void PrepareWorld()
     }
 }
 #else
-Plant* plant;
+StandalonePlant* plant;
 void Initialize(const char* pak)
 {
     Lawn::Initialize();
     Lawn::gameMode = GameMode::GAMEMODE_ADVENTURE;
     Lawn::playerInfo = new PlayerInfo;
     for (int i = 0; i < 32; ++i) Lawn::playerInfo->mPurchases[i] = i % 4;
-    plant = new Plant;
+    plant = new StandalonePlant;
     if (std::strcmp(pak, "unused") != 0) {
         if (!Pak::Mount(pak) || !App::resourceManager->ParseResourcesFile("compiled/resources.compiled"))
             throw std::runtime_error("Production resource contract does not match paired PAK64");
@@ -245,7 +246,7 @@ __declspec(noinline) unsigned int Pot(unsigned int input)
 }
 __declspec(noinline) unsigned int Cost(unsigned int input)
 {
-    return Plant::GetCost(static_cast<SeedType>(56 + input % 19), SeedType::SEED_NONE);
+    return Challenge::GetSeedCost(static_cast<SeedType>(56 + input % 19));
 }
 __declspec(noinline) unsigned int Store(unsigned int input)
 {
@@ -348,6 +349,8 @@ int main(int argc, char** argv)
         #ifdef PVZ_RETAIL_MACHINE_CODE
         UnmapViewOfFile(image);
 #else
+        // Damage only sets the catalog ID and never constructs the seed-specific payload.
+        plant->mSeedType = SEED_NONE;
         delete plant;
         delete Lawn::playerInfo;
         Lawn::playerInfo = nullptr;

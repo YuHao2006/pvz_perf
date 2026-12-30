@@ -166,6 +166,7 @@ public:
     void                    MoveAPortal(std::int64_t birthNs);
     int                     GetPortalDistanceToMower(int theGridY);
     GridItem*               GetPortalToLeft(int theGridX, int theGridY);
+    static int              GetSeedCost(SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE);
     void                    BeghouledPacketClicked(SeedPacket* theSeedPacket);
     void                    BeghouledShuffle();
     /*inline*/ int         BeghouledCanClearCrater();

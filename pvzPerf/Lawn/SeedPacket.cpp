@@ -448,26 +448,11 @@ void DrawSeedPacket(Graphics* g, float x, float y, SeedType theSeedType, SeedTyp
     }
 	if (theDrawCost)
 	{
-		int aCost;
-		bool aPlus;
-		if (UI::board && UI::board->PlantUsesAcceleratedPricing(aSeedType))
-		{
-			if (theUseCurrentCost)
-			{
-				aCost = UI::board->GetCurrentPlantCost(theSeedType, theImitaterType);
-				aPlus = false;
-			}
-			else
-			{
-				aCost = Plant::GetCost(theSeedType, theImitaterType);
-				aPlus = true;
-			}
-		}
-		else
-		{
-			aCost = Plant::GetCost(theSeedType, theImitaterType);
-			aPlus = false;
-		}
+		const bool accelerated = UI::board && UI::board->PlantUsesAcceleratedPricing(aSeedType);
+		const bool aPlus = accelerated && !theUseCurrentCost;
+		const int aCost = accelerated && theUseCurrentCost
+			? UI::board->GetCurrentPlantCost(theSeedType, theImitaterType)
+			: Challenge::GetSeedCost(theSeedType, theImitaterType);
 
 		// 注意：SEED_NONE=-1 等越界类型必须绕过缓存（原实现无数组下标，任意类型安全），
 		// 越界直接走无缓存格式化，输出与缓存路径逐字节等价。

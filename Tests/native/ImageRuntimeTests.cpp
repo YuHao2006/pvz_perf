@@ -6908,6 +6908,17 @@ void MinigameRulesRuntime()
             Require(moved,"Beghouled fixture has no playable move");
             advance(4'000'000'000);
             Require(challenge.mChallengeScore>0&&BoardState::plants.Size()==40,"Beghouled input failed to score/refill its grid");
+            Require(Challenge::GetSeedCost(SEED_REPEATER) == 1000 &&
+                Challenge::GetSeedCost(SEED_FUMESHROOM) == 500 &&
+                Challenge::GetSeedCost(SEED_TALLNUT) == 250 &&
+                Challenge::GetSeedCost(SEED_BEGHOULED_BUTTON_SHUFFLE) == 100 &&
+                Challenge::GetSeedCost(SEED_BEGHOULED_BUTTON_CRATER) == 200 &&
+                Challenge::GetSeedCost(SEED_IMITATER, SEED_TALLNUT) == 125,
+                "Beghouled prices or imitater base cost changed");
+            board.mSunMoney = 250;
+            board.mSeedBank->mSeedPackets[2].MouseDown(0, 0, 1);
+            Require(board.mSunMoney == 0 && challenge.mBeghouledPurcasedUpgrade[BEGHOULED_UPGRADE_TALLNUT],
+                "Beghouled tall-nut purchase used the wrong cost");
             challenge.mChallengeScore=BEGHOULED_WINNING_SCORE-1;
             challenge.BeghouledScore(3,2,3,true);
             Require(board.HasLevelAwardDropped()&&challenge.mChallengeScore==BEGHOULED_WINNING_SCORE,"Beghouled match threshold did not award the level");

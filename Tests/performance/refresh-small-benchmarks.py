@@ -102,7 +102,7 @@ def main():
     retired = {"bench07_walkhead", "bench03_shootctr", "bench10_prodraw", "bench12_proimmediate", "bench13_dynamics",
                "bench16_falltime", "bench11_ZombatarItems_DrawCategoryHighlight", "bench_plant"}
     selection = [source for source in selection if source.stem not in retired]
-    current = [("01_dmgflags","kDamageRangeFlags","Lawn/Plant.cpp"),("02_fireproj","kFireProjectiles","Lawn/Plant.cpp"),("04_flowerpot","kFlowerPotAdjust","Lawn/Plant.cpp"),("05_packetdraw","kSeedPacketDrawMetrics","Lawn/SeedPacket.cpp"),("06_zimgoff","kZombieImageOffsetFix","Lawn/Zombie.cpp"),("11_proshadow","kShadowParams","Lawn/Projectile.cpp"),("14_seedcost","kSeedCostOverrides","Lawn/Plant.cpp"),("15_storecost","kStoreItemCosts","Lawn/UI/StoreScreen.cpp")]
+    current = [("01_dmgflags","kDamageRangeFlags","Lawn/Plant.cpp"),("02_fireproj","kFireProjectiles","Lawn/Plant.cpp"),("04_flowerpot","kFlowerPotAdjust","Lawn/Plant.cpp"),("05_packetdraw","kSeedPacketDrawMetrics","Lawn/SeedPacket.cpp"),("06_zimgoff","kZombieImageOffsetFix","Lawn/Zombie.cpp"),("11_proshadow","kShadowParams","Lawn/Projectile.cpp"),("14_seedcost","kSeedCostOverrides","Lawn/Challenge.cpp"),("15_storecost","kStoreItemCosts","Lawn/UI/StoreScreen.cpp")]
     jobs = [(p, "historical_fixture_reproduction", {}) for p in selection]
     for fixture, table, relative in current:
         source = project / "pvzPerf" / relative

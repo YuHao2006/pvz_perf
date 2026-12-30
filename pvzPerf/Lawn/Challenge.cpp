@@ -3829,6 +3829,76 @@ bool Challenge::CanTargetZombieWithPortals(const Plant& plant, const Zombie& zom
 	return false;
 }
 
+//0x467B00, GOTY 1073: 0x46B5C0
+int Challenge::GetSeedCost(SeedType theSeedType, SeedType theImitaterType)
+{
+    if (Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED || Lawn::gameMode == GameMode::GAMEMODE_MINIGAME_BEGHOULED_TWIST)
+    {
+        // 原版 5 支链保留（对拍 2026-10-03：键值对表即便 static 后仍慢 60%——
+        // 5 支短链分支预测近乎全中，线性键值扫描 + 结构体解包纯倒贴；短链
+        // 不转表先例见账本裁剪函数 3-case 行）
+        if (theSeedType == SeedType::SEED_REPEATER)
+        {
+            return 1000;
+        }
+        else if (theSeedType == SeedType::SEED_FUMESHROOM)
+        {
+            return 500;
+        }
+        else if (theSeedType == SeedType::SEED_TALLNUT)
+        {
+            return 250;
+        }
+        else if (theSeedType == SeedType::SEED_BEGHOULED_BUTTON_SHUFFLE)
+        {
+            return 100;
+        }
+        else if (theSeedType == SeedType::SEED_BEGHOULED_BUTTON_CRATER)
+        {
+            return 200;
+        }
+    }
+
+    // 覆盖价（尾段连续区 SEED_SLOT_MACHINE_SUN..SEED_ZOMBIE_IMP = 枚举序 56..74）：
+    // 按槽位直查（行序 = 枚举序）；其余种子走植物定义表（含模仿者特判）。
+    static constexpr int kSeedCostOverrides[] = {
+        0,     // SEED_SLOT_MACHINE_SUN
+        0,     // SEED_SLOT_MACHINE_DIAMOND
+        100,   // SEED_ZOMBIQUARIUM_SNORKLE
+        1000,  // SEED_ZOMBIQUARIUM_TROPHY
+        50,    // SEED_ZOMBIE_NORMAL
+        75,    // SEED_ZOMBIE_TRAFFIC_CONE
+        75,    // SEED_ZOMBIE_POLEVAULTER
+        125,   // SEED_ZOMBIE_PAIL
+        150,   // SEED_ZOMBIE_LADDER
+        125,   // SEED_ZOMBIE_DIGGER
+        125,   // SEED_ZOMBIE_BUNGEE
+        175,   // SEED_ZOMBIE_FOOTBALL
+        150,   // SEED_ZOMBIE_BALLOON
+        100,   // SEED_ZOMBIE_SCREEN_DOOR
+        175,   // SEED_ZOMBONI
+        200,   // SEED_ZOMBIE_POGO
+        350,   // SEED_ZOMBIE_DANCER
+        300,   // SEED_ZOMBIE_GARGANTUAR
+        50,    // SEED_ZOMBIE_IMP
+    };
+    static_assert(sizeof(kSeedCostOverrides) / sizeof(kSeedCostOverrides[0])
+        == (int)SeedType::SEED_ZOMBIE_IMP - (int)SeedType::SEED_SLOT_MACHINE_SUN + 1,
+        "覆盖价槽位须与 SeedType 枚举尾段同步");
+    if (theSeedType >= SeedType::SEED_SLOT_MACHINE_SUN && theSeedType <= SeedType::SEED_ZOMBIE_IMP)
+    {
+        return kSeedCostOverrides[(int)theSeedType - (int)SeedType::SEED_SLOT_MACHINE_SUN];
+    }
+
+    if (theSeedType == SeedType::SEED_IMITATER && theImitaterType != SeedType::SEED_NONE)
+    {
+        const PlantDefinition& aPlantDef = GetPlantDefinition(theImitaterType);
+        return aPlantDef.mSeedCost;
+    }
+    const PlantDefinition& aPlantDef = GetPlantDefinition(theSeedType);
+    return aPlantDef.mSeedCost;
+}
+
 namespace
 {
 // Beghouled 升级卡表（B 形态）：mPacketType 匹配行 → 统一升级流程

@@ -12881,7 +12881,7 @@ void Board::AdjustUpgradePrices(SeedType type, int delta)
 int Board::GetCurrentPlantCost(SeedType theSeedType, SeedType theImitaterType)
 {
 	if (!PlantUsesAcceleratedPricing(theSeedType))
-		return Plant::GetCost(theSeedType, theImitaterType);
+		return Challenge::GetSeedCost(theSeedType, theImitaterType);
 
 	// A round can replace several packets at once. Recount once after selection or load.
 	if (!BoardState::upgradePricesValid)
@@ -12890,7 +12890,7 @@ int Board::GetCurrentPlantCost(SeedType theSeedType, SeedType theImitaterType)
 		{
 			const auto& packet = mSeedBank->mSeedPackets[i];
 			if (Plant::IsUpgrade(packet.mPacketType))
-				BoardState::upgradePrices[i] = Plant::GetCost(packet.mPacketType, packet.mImitaterType);
+				BoardState::upgradePrices[i] = Challenge::GetSeedCost(packet.mPacketType, packet.mImitaterType);
 		}
 		Plant* plant = nullptr;
 		for (const unsigned poolSlot : AllocatedSlots(BoardState::plants))
@@ -12906,7 +12906,7 @@ int Board::GetCurrentPlantCost(SeedType theSeedType, SeedType theImitaterType)
 			return BoardState::upgradePrices[i];
 
 	// Scripts can request the price of an upgrade outside the bank.
-	return Plant::GetCost(theSeedType, theImitaterType) + CountPlantByType(theSeedType) * kUpgradePriceStep;
+	return Challenge::GetSeedCost(theSeedType, theImitaterType) + CountPlantByType(theSeedType) * kUpgradePriceStep;
 }
 
 //0x41DB40

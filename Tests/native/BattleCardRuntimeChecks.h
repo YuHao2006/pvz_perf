@@ -1,4 +1,5 @@
 #pragma once
+#include "Lawn/Challenge.h"
 #include "Lawn/SeedPacket.h"
 #include "Lawn/System/SaveGame.h"
 #include <filesystem>
@@ -80,7 +81,7 @@ inline void CheckBattleCards() {
                 auto* melon = b.AddPlant(0, 0, SEED_WINTERMELON, SEED_NONE);
                 require(before != compare(winterMelon, true), "Upgrade price did not change");
                 const auto checkPrice = [&](SeedType seed) {
-                    const int expected = Plant::GetCost(seed) + 50 * b.CountPlantByType(seed);
+                    const int expected = Challenge::GetSeedCost(seed) + 50 * b.CountPlantByType(seed);
                     require(b.GetCurrentPlantCost(seed, SEED_NONE) == expected, "Stale endless card price");
                 };
                 checkPrice(SEED_WINTERMELON);
@@ -129,7 +130,7 @@ inline void CheckBattleCards() {
                 ready.MouseDown(0, 0, 1);
                 require(b.GetSeedTypeInCursor() == SEED_WINTERMELON, "Could not select ready winter melon");
                 b.MouseDownWithPlant(b.GridToPixelX(2, 0) + 20, b.GridToPixelY(2, 0) + 20, 1);
-                require(b.mSunMoney == sun - Plant::GetCost(SEED_WINTERMELON) - 50,
+                require(b.mSunMoney == sun - Challenge::GetSeedCost(SEED_WINTERMELON) - 50,
                         "Wrong sun charge for second winter melon");
                 require(b.mSunMoney < 0 && b.AvailableSun() == 0, "Planting did not spend pending sun");
                 const auto save = (std::filesystem::current_path() / "pending-sun.dat64").string();

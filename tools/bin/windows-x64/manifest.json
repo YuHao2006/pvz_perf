@@ -54,11 +54,6 @@
       "sha256": "550954d1c1cf498854b0611b29bd8ddfe827785c0c333fd204de23d74d44df96"
     },
     {
-      "path": "README.md",
-      "bytes": 6089,
-      "sha256": "44c7256c31d0b9389be3f385fb1c878ef1fe1fe0315552cdbd638a7250ddb530"
-    },
-    {
       "path": "reanimc.exe",
       "bytes": 939008,
       "sha256": "729afe1fb7efb97f81925518e38e1e9886ed0fa9eb5681e52312ed7f56f009d5"

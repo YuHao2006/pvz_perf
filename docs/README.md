@@ -36,8 +36,7 @@
 | [资源格式](resource-format.md) | 查编译产物、粒子定义、静态绑定和纹理所有权 |
 | [场景图集 DSL](scene-atlas-dsl.md) | 编写 sheet、view 和图集定义 |
 | [素材库与发行边界](ASSETS.md) | 准备本地素材、构建输入与可发行文件 |
-| [对话框烘焙记录](main-dialog-baking-todo.md) | 查普通和高底座的九区适配、尺寸与像素验证 |
-| [资源烘焙记录](main-hd-baking-20261118.md) | 追溯透明蒙版合并、泳池背景和商店后盖制作参数 |
+| [离线烘焙](ASSETS.md#baked-ui) | 查对话框、水面和商店的合成尺寸、坐标及验证依据 |
 
 ## 平台、验证与维护
 
@@ -53,17 +52,11 @@
 | [原版调查逐篇索引](research/README.md) | 查特定原版行为的证据、来源和适用边界 |
 | [发行说明逐版索引](releases/README.md) | 查每版修改、兼容性及发布附件 |
 
-## 历史核查和待办
+## 查询与回归
 
-这些清单保留当时的编号、结构体尺寸和试验条件，便于定位到原始判断。后续替代方案见[优化原理](performance/README.md)。
-
-| 文档 | 查阅范围 |
-| --- | --- |
-| [95 版回迁清单](95-optimization-audit.tmp.md) | v5.0 前后 A1–A37 的查证、计时与取舍 |
-| [碰撞与索敌核查](collision-index-audit.md) · [类型状态核对](actor-type-storage.md) | 当时的索敌条件、类型联合体及空间统计 |
-| [Reanim 迁移记录](Reanim-退役待办.md) | 轨道绘制、外观、破盾局部计时 |
-| [逻辑搜查记录](Perf-逻辑搜查.md) | B49–B106、历史基线和文件指纹 |
-| [查询与更新待办](Perf-查询待办.md) | 保留未完成的复核项，含分阶段更新试验 |
+- [碰撞与索敌测试记录](collision-index-audit.md) 保存格桶、行索引和命中顺序的历史对照。
+- [局部实测](../Tests/evidence/performance-20261230/README.md#local-trials) 汇集抽签、受损外观、提示框和破盾等十组验证。
+- [查询与更新待办](Perf-查询待办.md) 记录未完成的复核项。
 
 ## 仓库入口
 

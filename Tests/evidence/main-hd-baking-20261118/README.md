@@ -1,6 +1,8 @@
 # main baking and alpha retirement
 
-See [implementation and results](../../../docs/main-hd-baking-20261118.md).
+[Baking geometry](../../../docs/ASSETS.md#baked-ui) · [Original test report](https://github.com/YuHao2006/pvz_perf/blob/v6.0/docs/main-hd-baking-20261118.md)
+
+On 2026-11-18, 33 unique PNGs covered 45 mask recipes. Vulkan and OpenGL reproduced their reference RGBA values exactly. The largest per-channel difference for the day and night Store checks was 0 with the door closed and 1 with it open. The browser smoke tests covered all three packaged runtimes. The Win7 target ran on Windows 11.
 
 Local evidence: `out/verification/main-hd-baking-20261118/`.
 

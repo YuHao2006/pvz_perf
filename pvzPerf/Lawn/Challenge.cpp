@@ -5188,15 +5188,15 @@ void Challenge::IZombieStart()
 void Challenge::IZombieUpdate()
 {
 	// Speed changes consume RNG even when a loss is impossible.
-	Zombie* aZombie = nullptr;
+	const auto now = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
 	for (const unsigned poolSlot : AllocatedSlots(BoardState::zombies))
 	{
-		aZombie = &BoardState::zombies[poolSlot];
 		if (mBoard->IsZombieDeadAt(poolSlot)) continue;
-		if (!aZombie->IsDeadOrDying() && aZombie->Visuals().mZombiePhase != PHASE_POLEVAULTER_IN_VAULT && !aZombie->Visuals().mIsEating && static_cast<std::int64_t>(mBoard->mLevelTimeNs) - aZombie->Visuals().mShotFlashEndTimeNs > 5'000'000'000LL)
-		{
-			aZombie->PickRandomSpeed(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
-		}
+		auto& zombie = BoardState::zombies[poolSlot];
+		const auto& view = BoardState::zombies.Visuals(poolSlot);
+		if (!zombie.IsDeadOrDying() && view.mZombiePhase != PHASE_POLEVAULTER_IN_VAULT &&
+			!view.mIsEating && view.PastIZombieHitDelay(now))
+			zombie.PickRandomSpeed(now);
 	}
 
 	if (BoardState::zombies.Size() != 0 || mBoard->mSunMoney >= 50 || mBoard->HasLevelAwardDropped())

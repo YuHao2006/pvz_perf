@@ -409,8 +409,8 @@ void CheckActorTypeRoundTrips()
     {
         for (const auto type : {PlantType{SEED_WALLNUT}, PlantType{SEED_SUNFLOWER},
             ActorTypes::BowlingWallnut, PlantType{SEED_EXPLODE_O_NUT}, PlantType{SEED_GIANT_WALLNUT},
-            ActorTypes::DisguisedSunflower, ActorTypes::IZombieWallnut, ActorTypes::IZombieTallnut,
-            ActorTypes::IZombiePumpkin, ActorTypes::Resolve(SEED_PEASHOOTER, ActorRoster::IZombie)})
+            ActorTypes::DisguisedSunflower, PlantType{SEED_TALLNUT}, PlantType{SEED_PUMPKINSHELL},
+            ActorTypes::Resolve(SEED_PEASHOOTER, ActorRoster::IZombie)})
             check(type.seed, type.form, roster);
         for (const auto spawn : {ZombieSpawn{ZOMBIE_IMP}, ActorTypes::IZombieImp,
             ActorTypes::IZombieDigger, ZombieSpawn{ZOMBIE_POLEVAULTER}})
@@ -418,16 +418,26 @@ void CheckActorTypeRoundTrips()
     }
 
     for (const auto seed : {SEED_EXPLODE_O_NUT, SEED_GIANT_WALLNUT})
-    {
         Require(!ActorTypes::Valid(seed, PlantForm::Rolling), "A redundant bowling override is still selectable");
-        const std::int32_t oldCode = static_cast<int>(seed) + 2 * 256;
+    for (const auto seed : {SEED_WALLNUT, SEED_TALLNUT, SEED_PUMPKINSHELL})
+    {
+        Require(ActorTypes::Resolve(seed, ActorRoster::IZombie).form == PlantForm::Normal,
+            "I-Zombie bite rules changed the plant type");
+        const std::int32_t oldCode = static_cast<int>(seed) + 5 * 256;
         std::array<unsigned char, 4> bytes{};
         std::memcpy(bytes.data(), &oldCode, sizeof(oldCode));
         PoolFields<true> reader(bytes.data(), bytes.size());
         SeedType restoredSeed{};
         PlantForm restoredForm{};
-        TransferActorType(reader, restoredSeed, restoredForm, ActorRoster::Standard);
-        Require(restoredSeed == seed && restoredForm == PlantForm::Normal, "Old rolling nut override was not retired");
+        try
+        {
+            TransferActorType(reader, restoredSeed, restoredForm, ActorRoster::IZombie);
+        }
+        catch (const std::runtime_error&)
+        {
+            continue;
+        }
+        Require(false, "Retired I-Zombie nut tag accepted");
     }
 
     StandaloneZombie previous{}, resumed{};

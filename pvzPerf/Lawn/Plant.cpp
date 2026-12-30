@@ -217,12 +217,9 @@ void Plant::ReleaseStoredSun(int healthAfter, std::int64_t birthNs) const
         UI::board->AddPickup(mX + 5 * i, mY, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT, birthNs);
 }
 
-void Plant::ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
-                        int damage, bool allowNutBonus)
+void Plant::ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int damage)
 {
-    if (allowNutBonus && mForm == PlantForm::WeakArmor)
-        damage *= 3;
-    else if (damage > 0)
+    if (damage > 0)
         ReleaseStoredSun(mPlantHealth - damage);
 
     TakeDamage(damage);

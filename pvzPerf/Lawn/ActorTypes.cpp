@@ -4,23 +4,10 @@ namespace ActorTypes
 {
     PlantType Resolve(SeedType seed, ActorRoster roster)
     {
-        switch (seed)
-        {
-        case SEED_WALLNUT:
-            if (roster == ActorRoster::Bowling) return BowlingWallnut;
-            if (roster == ActorRoster::IZombie) return IZombieWallnut;
-            break;
-        case SEED_SUNFLOWER:
-            if (roster == ActorRoster::IZombie) return DisguisedSunflower;
-            break;
-        case SEED_TALLNUT:
-            if (roster == ActorRoster::IZombie) return IZombieTallnut;
-            break;
-        case SEED_PUMPKINSHELL:
-            if (roster == ActorRoster::IZombie) return IZombiePumpkin;
-            break;
-        default: break;
-        }
+        if (seed == SEED_WALLNUT && roster == ActorRoster::Bowling)
+            return BowlingWallnut;
+        if (seed == SEED_SUNFLOWER && roster == ActorRoster::IZombie)
+            return DisguisedSunflower;
         return {seed};
     }
 

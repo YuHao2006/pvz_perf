@@ -128,6 +128,7 @@ struct ZombieVisuals
     ZombieShieldVisuals shield;
 
     bool IsOnBoard() const;
+    bool PastIZombieHitDelay(std::int64_t now) const;
     bool IsImmobilized(std::int64_t now) const;
     bool IsFlying() const;
     bool IsBouncingPogo() const;

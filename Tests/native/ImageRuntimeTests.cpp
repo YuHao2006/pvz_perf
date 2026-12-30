@@ -3959,7 +3959,7 @@ void DamageAppearanceRuntime()
         Require(body->VariantOption(track) == 1 && clusters.Size() == initial + debris, "First crack");
         plant->TakeDamage(plant->mPlantHealth - maxHealth / 3);
         Require(body->VariantOption(track) == 1 && clusters.Size() == initial + debris, "Duplicate debris");
-        plant->ReceiveBite(0, 0, 0, 1, false);
+        plant->ReceiveBite(0, 0, 0, 1);
         Require(body->VariantOption(track) == 2 && clusters.Size() == initial + 2 * debris, "Second crack");
         if (type == SEED_GARLIC) {
             // Verify the actual BLANK result as well as texture selection.
@@ -4295,14 +4295,20 @@ void BiteContactRuntime()
     bite(nut, 0);
     eater->Visuals().mChilledEndTimeNs = 0;
     eater->Visuals().mShotFlashEndTimeNs = 0;
-    bite(nut, DAMAGE_PER_EAT);
+    auto* tall = board.NewPlant(7, 0, SEED_TALLNUT);
+    auto* shell = board.NewPlant(8, 0, SEED_PUMPKINSHELL);
+    for (auto* target : {nut, tall, shell})
+        bite(target, DAMAGE_PER_EAT);
     Lawn::gameMode = GAMEMODE_PUZZLE_I_ZOMBIE_1;
-    auto* paperNut = board.NewPlant(7, 0, SEED_WALLNUT);
-    eater->Visuals().mShotFlashEndTimeNs = now - 5'000'000'000LL;
-    bite(paperNut, DAMAGE_PER_EAT);
+    // The same plants now receive the IZ bite. A normal hit adds a 25-tick flash.
+    constexpr auto hit = now - 5'250'000'000LL;
+    eater->TakeBodyDamage(hit, hit, hit, 1, 0);
+    for (auto* target : {nut, tall, shell})
+        bite(target, DAMAGE_PER_EAT);
     --eater->Visuals().mShotFlashEndTimeNs;
-    bite(nut, DAMAGE_PER_EAT);
-    bite(paperNut, 3 * DAMAGE_PER_EAT);
+    for (auto* target : {nut, tall, shell})
+        bite(target, 2 * DAMAGE_PER_EAT);
+    bite(ice, DAMAGE_PER_EAT);
     auto* flower = board.NewPlant(6, 0, SEED_SUNFLOWER);
     flower->mPlantHealth = DAMAGE_PER_EAT;
     const auto eaten = board.mPlantsEaten;
@@ -4311,6 +4317,20 @@ void BiteContactRuntime()
     bite(flower, DAMAGE_PER_EAT);
     Require(!BoardState::plants.Find(flowerID) && board.mPlantsEaten == eaten + 1 && BoardState::pickups.Size() == coins + 1,
         "Lethal I-Zombie bite lost its last sun or counted the kill twice");
+
+    auto* car = board.AddZombieInRow(ZOMBIE_ZAMBONI, 1, 0);
+    car->Visuals().mX = 400.0f;
+    car->mVelX = 0.1f;
+    board.mLevelTimeNs = car->Visuals().mShotFlashEndTimeNs + 5'000'000'000LL;
+    board.mChallenge->IZombieUpdate();
+    Require(car->mVelX == 0.1f, "I-Zombie rerolled speed at the exact five-second boundary");
+    ++board.mLevelTimeNs;
+    board.mChallenge->IZombieUpdate();
+    car->UpdateZamboni(board.mLevelTimeNs);
+    Require(car->mVelX >= 0.23f && car->mVelX <= 0.37f, "Zamboni lost its IZ speed at X=400");
+    car->Visuals().mX = 500.0f;
+    car->UpdateZamboni(board.mLevelTimeNs);
+    Require(std::abs(car->mVelX - 0.15f) < 0.00001f, "Zamboni ignored its position speed curve");
     Lawn::gameMode = savedMode;
     UI::board = nullptr;
     std::cout << "PASS bite contact, immunity, chill, nut bonus and lethal sun\n";
@@ -4333,32 +4353,22 @@ void MixedActorTypesRuntime()
     auto* giant = board.AddPlant(1, 4, SEED_GIANT_WALLNUT);
     auto* normal = board.NewPlant(2, 0, SEED_SUNFLOWER);
     auto* decoy = board.NewPlant(2, 1, ActorTypes::DisguisedSunflower);
-    auto* weakWall = board.NewPlant(3, 0, ActorTypes::IZombieWallnut);
-    auto* tall = board.NewPlant(3, 1, ActorTypes::IZombieTallnut);
-    auto* shell = board.NewPlant(3, 4, ActorTypes::IZombiePumpkin);
     auto* imp = board.AddZombieInRow(ZOMBIE_IMP, 0, 0);
     auto* weak = board.AddZombieInRow(ActorTypes::IZombieImp, 0, 0);
     auto* digger = board.AddZombieInRow(ActorTypes::IZombieDigger, 0, 0);
-    Require(wall && rolling && red && giant && normal && decoy && weakWall && tall && shell && imp && weak && digger,
+    Require(wall && rolling && red && giant && normal && decoy && imp && weak && digger,
         "Mixed actor setup failed");
     Require(board.GetTopPlantAt(1, 0, TOPPLANT_EATING_ORDER) == wall && !imp->CanTargetPlant(rolling, ATTACKTYPE_CHEW),
         "A rolling nut blocked its stationary neighbor");
     Require(weak->mBodyHealth == 70 && weak->mBodyMaxHealth == 70 && imp->mBodyHealth == 270,
         "Ordinary and I-Zombie imps shared a health profile");
-    for (auto* plant : {normal, decoy, wall, weakWall, tall, shell})
+    for (auto* plant : {normal, decoy, wall})
         Require(!plant->UsesPaperStyle() && plant->BodyReanim()->mAnimRate > 0,
             "I-Zombie abilities changed an ordinary board's appearance");
-    for (auto* nut : {weakWall, tall, shell})
-    {
-        const auto health = nut->mPlantHealth;
-        nut->ReceiveBite(0, 0, 0, 10, true);
-        nut->ReceiveBite(0, 0, 0, 10, false);
-        Require(health - nut->mPlantHealth == 40, "I-Zombie armor lost its conditional triple bite");
-    }
     const auto coins = BoardState::pickups.Size();
-    normal->ReceiveBite(0, 0, 0, 21, false);
+    normal->ReceiveBite(0, 0, 0, 21);
     Require(BoardState::pickups.Size() == coins, "Normal sunflower used a decoy drop");
-    decoy->ReceiveBite(0, 0, 0, 21, false);
+    decoy->ReceiveBite(0, 0, 0, 21);
     Require(BoardState::pickups.Size() == coins + 1, "Decoy failed to release sun outside I-Zombie");
     const auto wallX = wall->mX;
     const auto rollingX = rolling->mX;
@@ -7827,7 +7837,7 @@ void PuzzleRulesRuntime()
         auto* pea = board.NewPlant(7, 3, SEED_PEASHOOTER);
         const auto id = BoardState::plants.IDOf(flower);
         const auto initial = BoardState::pickups.Size();
-        pea->ReceiveBite(0, 0, 0, 81, false);
+        pea->ReceiveBite(0, 0, 0, 81);
         Require(pea->mPlantHealth == 219 && BoardState::pickups.Size() == initial, "A pea used the sunflower handler");
         auto* other = board.NewPlant(7, 4, SEED_SUNFLOWER);
         auto* ball = board.AddProjectile(static_cast<int>(other->mX) + 20, static_cast<int>(other->mY),
@@ -7842,7 +7852,7 @@ void PuzzleRulesRuntime()
         Require(BoardState::projectiles.Size() == 1 && BoardState::projectiles.Free(0),
             "Fixture did not release the basketball after its impact");
         other->Die(0, 0, 0);
-        flower->ReceiveBite(0, 0, 0, 20, false);
+        flower->ReceiveBite(0, 0, 0, 20);
         Require(flower->mPlantHealth == 280 && BoardState::pickups.Size() == initial, "Sun dropped at exact boundary");
         // Use real pool IDs, including an empty magnet, a sparse gold run and a gift.
         auto* magnet = board.NewPlant(8, 0, SEED_MAGNETSHROOM);
@@ -7966,11 +7976,11 @@ void PuzzleRulesRuntime()
         std::filesystem::remove(path);
         flower = BoardState::plants.Find(id);
         Require(flower && flower->mPlantHealth == 280, "I-Zombie sunflower lost health on load");
-        flower->ReceiveBite(0, 0, 0, 81, false);
+        flower->ReceiveBite(0, 0, 0, 81);
         Require(BoardState::pickups.Size() == initial + 3, "Multi-stage damage lost sun");
         {
             const BoardState::ActorAction observeOverkill;
-            flower->ReceiveBite(0, 0, 0, 1000, false);
+            flower->ReceiveBite(0, 0, 0, 1000);
             flower->ReleaseStoredSun(0);
         }
         Require(!BoardState::plants.Find(id), "Lethal bite kept the old sunflower ID");

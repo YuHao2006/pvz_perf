@@ -284,8 +284,7 @@ public:
     // Contact precedes the attacker's chill gate. Only a damaging tick calls ReceiveBite.
     [[nodiscard]] bool BeginBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void ReleaseStoredSun(int healthAfter, std::int64_t birthNs = -1) const;
-    void ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
-                     int damage, bool allowNutBonus);
+    void ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int damage);
     bool HasDamageAppearance() const noexcept
     {
         return mSeedType == SEED_WALLNUT || mSeedType == SEED_TALLNUT ||

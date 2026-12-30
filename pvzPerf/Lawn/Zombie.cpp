@@ -7524,6 +7524,12 @@ void Zombie::StartMindControlled()
     }
 }
 
+bool ZombieVisuals::PastIZombieHitDelay(std::int64_t now) const
+{
+    // 1073 uses mJustGotShotCounter < -500 for both walking and biting.
+    return mShotFlashEndTimeNs < now - 5'000'000'000LL;
+}
+
 //0x52FB40
 void Zombie::EatPlant(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Plant* thePlant)
 {
@@ -7560,8 +7566,13 @@ void Zombie::EatPlant(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
         !ZombieAgeCrossedPeriod(aStatusNowNs - mBirthTimeNs, Sexy::gUpdateIntervalNs, 20'000'000))
         return;
 
-    const bool allowNutBonus = aStatusNowNs - view.mShotFlashEndTimeNs > 5'000'000'000LL;
-    thePlant->ReceiveBite(ownerNowNs, visualNowNs, animationNowNs, DAMAGE_PER_EAT, allowNutBonus);
+    const auto seed = thePlant->mSeedType;
+    int damage = DAMAGE_PER_EAT;
+    // 1073 (0x540680, 0x5406B8) applies one additional bite at the regular cadence.
+    if ((seed == SEED_WALLNUT || seed == SEED_TALLNUT || seed == SEED_PUMPKINSHELL) &&
+        view.PastIZombieHitDelay(aStatusNowNs) && Lawn::IsIZombieLevel())
+        damage += DAMAGE_PER_EAT;
+    thePlant->ReceiveBite(ownerNowNs, visualNowNs, animationNowNs, damage);
 }
 
 //0x52FE10

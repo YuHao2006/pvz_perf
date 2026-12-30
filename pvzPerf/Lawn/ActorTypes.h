@@ -10,9 +10,7 @@ enum class PlantForm : std::uint8_t
 {
     Normal = 0,
     Rolling = 1,
-    // Value 2 was the presentation-only paper form in the first preview.
-    SunDecoy = 3,
-    WeakArmor = 4
+    SunDecoy = 3
 };
 
 enum class ZombieForm : std::uint8_t
@@ -46,9 +44,6 @@ namespace ActorTypes
 
     inline constexpr PlantType BowlingWallnut{SEED_WALLNUT, PlantForm::Rolling};
     inline constexpr PlantType DisguisedSunflower{SEED_SUNFLOWER, PlantForm::SunDecoy};
-    inline constexpr PlantType IZombieWallnut{SEED_WALLNUT, PlantForm::WeakArmor};
-    inline constexpr PlantType IZombieTallnut{SEED_TALLNUT, PlantForm::WeakArmor};
-    inline constexpr PlantType IZombiePumpkin{SEED_PUMPKINSHELL, PlantForm::WeakArmor};
     inline constexpr ZombieSpawn IZombieImp{ZOMBIE_IMP, ZombieForm::IZombieImp};
     inline constexpr ZombieSpawn IZombieDigger{ZOMBIE_DIGGER, ZombieForm::IZombieDigger};
 

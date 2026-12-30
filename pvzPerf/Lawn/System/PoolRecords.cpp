@@ -33,18 +33,6 @@ void TransferActorType(PoolFields<Reading>& fields, CatalogID& type, Form& form,
             throw std::runtime_error("Invalid actor type");
         type = static_cast<CatalogID>(index);
         form = tag ? static_cast<Form>(tag - 1) : ActorTypes::Resolve(type, roster).form;
-        // The first preview allowed explicit paper plants (tag 3) and a
-        // bowling pole vaulter (tag 4). Both now use the ordinary behavior.
-        if constexpr (plant)
-        {
-            // Older mixed boards tagged the two inherently rolling seeds.
-            if (tag == 2 && ActorTypes::AlwaysRolls(type))
-                form = PlantForm::Normal;
-            else if (tag == 3 && type != SEED_NONE && ActorTypes::Resolve(type, ActorRoster::IZombie).form == PlantForm::Normal)
-                form = PlantForm::Normal;
-        }
-        else if (tag == 4 && type == ZOMBIE_POLEVAULTER)
-            form = ZombieForm::Normal;
         if (!ActorTypes::Valid(type, form))
             throw std::runtime_error("Invalid actor form");
     }

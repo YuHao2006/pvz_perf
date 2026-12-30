@@ -717,6 +717,7 @@ inline std::array<std::uint64_t, 8> Bowling(Board& board,
     Effects::animations->mVisualTimeNs = 0;
     auto* plant = BoardState::plants.Find(BoardState::plants.Alloc());
     plant->mSeedType = seed;
+    if (seed == SEED_WALLNUT) plant->mForm = PlantForm::Rolling;
     plant->mState = PlantState::STATE_BOWLING_UP;
     plant->mRow = 2;
     plant->mPlantCol = 0;
@@ -751,8 +752,8 @@ inline std::array<std::uint64_t, 8> Bowling(Board& board,
             (plant->mState == PlantState::STATE_BOWLING_UP ? 1.0 : -1.0) *
             (plant->Ability().mBowling.arrivalTimeNs - duration) / 5'000'000.0),
         "Production bowling did not interpolate its absolute row-arrival deadline");
-    Require(board.GetCellPlant(plant->mRow, plant->mPlantCol, PLANT_CELL_NORMAL) == plant,
-        "Production bowling row transition did not update the real plant bucket");
+    Require(!board.GetCellPlant(plant->mRow, plant->mPlantCol, PLANT_CELL_NORMAL) &&
+        !board.GetCellPlant(2, 0, PLANT_CELL_NORMAL), "A bouncing nut entered a stationary plant bucket");
     return {Bits(plant->mX), Bits(plant->mY), std::uint64_t(plant->mRow), std::uint64_t(plant->mState),
         std::uint64_t(plant->Ability().mBowling.arrivalTimeNs), Bits(plant->Ability().mBowling.mRootOriginX),
         std::uint64_t(animation->SamplePlayback().phaseNs),
@@ -805,8 +806,8 @@ inline void GiantBowlingImpact(Board& board)
         PublishTime(board, delta);
         const int before = zombie->mBodyHealth;
         plant->UpdateBowling(static_cast<std::int64_t>(board.mLevelTimeNs), Effects::animations->mVisualTimeNs, static_cast<std::int64_t>(board.mLevelTimeNs));
-        Require(plant->mPlantCol == 3 && board.GetCellPlant(2, 3, PLANT_CELL_NORMAL) == plant &&
-            !board.GetCellPlant(2, 0, PLANT_CELL_NORMAL), "Bowling nut kept its previous column");
+        Require(plant->mPlantCol == 3 && !board.GetCellPlant(2, 3, PLANT_CELL_NORMAL) &&
+            !board.GetCellPlant(2, 0, PLANT_CELL_NORMAL), "Giant bowling movement populated a grid cell");
         Require(zombie->mBodyHealth == before - 1'000'000 &&
             plant->mState == PlantState::STATE_NOTREADY && plant->Ability().mBowling.arrivalTimeNs == 0,
             "Production giant bowling damage depends on 100Hz substeps or a hit cooldown");

@@ -205,16 +205,25 @@ bool Plant::BeginBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::in
     }
 }
 
+// A decoy has one remaining drop at positive health below 40, plus one
+// for each full 40 HP. Crossing several thresholds pays them all at once.
+void Plant::ReleaseStoredSun(int healthAfter, std::int64_t birthNs) const
+{
+    if (mForm != PlantForm::SunDecoy)
+        return;
+    const auto remaining = [](int health) { return health > 0 ? health / 40 + 1 : 0; };
+    const int count = remaining(mPlantHealth) - remaining(healthAfter);
+    for (int i = 0; i < count; ++i)
+        UI::board->AddPickup(mX + 5 * i, mY, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT, birthNs);
+}
+
 void Plant::ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
                         int damage, bool allowNutBonus)
 {
-    if (Lawn::IsIZombieLevel())
-    {
-        if (allowNutBonus && (mSeedType == SEED_WALLNUT || mSeedType == SEED_TALLNUT || mSeedType == SEED_PUMPKINSHELL))
-            damage *= 2;
-        else if (mSeedType == SEED_SUNFLOWER && damage > 0)
-            UI::board->mChallenge->IZombiePlantDropRemainingSun(this, mPlantHealth - damage);
-    }
+    if (allowNutBonus && mForm == PlantForm::WeakArmor)
+        damage *= 3;
+    else if (damage > 0)
+        ReleaseStoredSun(mPlantHealth - damage);
 
     TakeDamage(damage);
     Ability().mRecentlyEatenEndTimeNs = ownerNowNs + 500'000'000;
@@ -274,7 +283,8 @@ void ActorVisuals::AttachPeaHeads(Reanimation& body, SeedType seed, BoardDrawPla
 
 //0x45DB60
 // GOTY @Patoke: 0x461483
-void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, MagnetPool* magnetPool)
+void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
+    int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, MagnetPool* magnetPool, PlantForm form)
 {
     auto& appearance = Appearance();
     auto& ability = Ability();
@@ -293,6 +303,7 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
 
     SetSquished(false);
     ResetTypeState(theSeedType, magnetPool);
+    mForm = form;
     appearance.mImitaterType = theImitaterType;
     mPlantHealth = 300;
     SpecialEndTimeNs() = 0;
@@ -334,20 +345,10 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
         if (const auto idle = ReanimActions::Common::anim_idle(aBodyReanim->mReanimationType); idle.Valid())
             aBodyReanim->SetFramesForLayer(idle);
 
-        const auto* bowlingTrack = IsBowlingNut() && Lawn::IsWallnutBowlingLevel() ? aBodyReanim->RootTrack() : nullptr;
-        if (bowlingTrack)
-        {
-            aBodyReanim->SetRootMotionRange();
-            if (mSeedType == SeedType::SEED_WALLNUT || mSeedType == SeedType::SEED_EXPLODE_O_NUT)
-                aBodyReanim->ApplyRate(RandRangeFloat(12.0f, 18.0f));
-            else if (mSeedType == SeedType::SEED_GIANT_WALLNUT)
-                aBodyReanim->ApplyRate(RandRangeFloat(6.0f, 10.0f));
-        }
-
+        if (IsBowlingNut() && aBodyReanim->HasRootMotion())
+            StartBowling(*aBodyReanim, mSeedType == SEED_GIANT_WALLNUT
+                ? RandRangeFloat(6.0f, 10.0f) : RandRangeFloat(12.0f, 18.0f));
         if (!pooled) BindStandaloneBody(standaloneID);
-        if (bowlingTrack)
-            AdvanceRoot(*this, *aBodyReanim,
-                mSeedType == SeedType::SEED_GIANT_WALLNUT ? -2.0f : -1.0f, 0, bowlingTrack);
         NextBlinkTimeNs() = ReanimClock::Add(ownerNowNs, (400 + Sexy::Rand(400)) * 10'000'000LL);
     }
 
@@ -598,13 +599,56 @@ void Plant::PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
     }
     mPlantMaxHealth = mPlantHealth;
 
-    if (mSeedType != SeedType::SEED_FLOWERPOT && mIsOnBoard)
+    if (mSeedType != SeedType::SEED_FLOWERPOT && mIsOnBoard && !IsBowlingNut())
     {
         TOD_ASSERT(UI::board);
         Plant* aFlowerPot = UI::board->GetFlowerPotAt(mPlantCol, mRow);
         if (aFlowerPot)
             aFlowerPot->BodyReanim()->ApplyRate(0.0f);
     }
+}
+
+bool Plant::IsBowlingNut() const noexcept
+{
+    return mForm == PlantForm::Rolling || ActorTypes::AlwaysRolls(mSeedType);
+}
+
+void Plant::StartBowling(Reanimation& body, float rate)
+{
+    body.SetRootMotionRange();
+    body.ApplyRate(rate);
+    AdvanceRoot(*this, body, mSeedType == SEED_GIANT_WALLNUT ? -2.0f : -1.0f, 0);
+}
+
+bool Plant::UsesPaperStyle() const
+{
+    return mIsOnBoard && Lawn::IsIZombieLevel();
+}
+
+//0x42A530
+void Plant::PrepareCutout(std::int64_t nowNs)
+{
+    const auto freeze = [nowNs](Reanimation* animation)
+    {
+        if (animation)
+        {
+            animation->PrepareTimeAt(nowNs);
+            animation->ApplyRate(0.0f);
+        }
+    };
+    // The rolling animation supplies root motion even on a paper board.
+    if (!IsBowlingNut())
+        freeze(BodyReanim());
+    if (HasPeaHeads(mSeedType))
+        for (auto id : Ability().mHeads.ids)
+            freeze(Effects::ReanimationTryToGet(id));
+    if (mSeedType == SEED_POTATOMINE)
+    {
+        PlayBodyReanim(nowNs, ReanimActions::PotatoMine::anim_armed, REANIM_LOOP, 0ms, 0);
+        mState = STATE_POTATO_ARMED;
+    }
+    NextBlinkTimeNs() = 0;
+    UpdateReanim(nowNs, nowNs);
 }
 
 //0x45E7C0
@@ -617,7 +661,7 @@ void Plant::RefreshDrawPlacement()
     if (mSeedType == SeedType::SEED_IMITATER && Appearance().mImitaterType != SeedType::SEED_NONE)
         aSeedType = Appearance().mImitaterType;
 
-    if (Lawn::IsWallnutBowlingLevel())
+    if (IsBowlingNut())
     {
         aPass = BoardDrawPlacement::kProjectile;
     }
@@ -1326,7 +1370,7 @@ bool Plant::MakesSun()
 //0x45F9A0
 void Plant::UpdateProductionPlant(std::int64_t ownerNowNs, std::uint64_t deltaNs)
 {
-    if (!IsInPlay() || Lawn::IsIZombieLevel() || Lawn::gameMode == GameMode::GAMEMODE_INTRO)
+    if (!IsInPlay() || mForm == PlantForm::SunDecoy || Lawn::gameMode == GameMode::GAMEMODE_INTRO)
         return;
 
     if (UI::board->HasLevelAwardDropped())
@@ -2248,7 +2292,7 @@ void Plant::UpdateCactus(std::int64_t ownerNowNs)
         {
             mState = PlantState::STATE_CACTUS_HIGH;
             PlayBodyReanim(ownerNowNs, ReanimActions::Cactus::anim_idlehigh, ReanimLoopType::REANIM_LOOP, 200ms, 0.0f);
-            if (Lawn::IsIZombieLevel())
+            if (UsesPaperStyle())
             {
                 aBodyReanim->ApplyRate(0);
             }
@@ -2363,7 +2407,7 @@ void Plant::UpdateChomper(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
         if (aBodyReanim->mLoopCount > 0)
         {
             this->PlayBodyReanim(ownerNowNs, ReanimActions::Chomper::anim_chew, ReanimLoopType::REANIM_LOOP, 0ms, 15.0f);
-            if (Lawn::IsIZombieLevel())
+            if (UsesPaperStyle())
             {
                 aBodyReanim->ApplyRate(0);
             }
@@ -2600,7 +2644,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs, std::uint64_t deltaNs)
 
             float aAnimRate = RandRangeFloat(10.0f, 15.0f);
             PlayBodyReanim(ownerNowNs, ReanimActions::Magnetshroom::anim_idle, ReanimLoopType::REANIM_LOOP, 300ms, aAnimRate);
-            if (Lawn::IsIZombieLevel())
+            if (UsesPaperStyle())
             {
                 Reanimation* aBodyReanim = BodyReanim();
 
@@ -2618,7 +2662,7 @@ void Plant::UpdateMagnetShroom(std::int64_t ownerNowNs, std::uint64_t deltaNs)
         if (aBodyReanim->mLoopCount > 0)
         {
             PlayBodyReanim(ownerNowNs, ReanimActions::Magnetshroom::anim_nonactive_idle2, ReanimLoopType::REANIM_LOOP, 200ms, 2.0f);
-            if (Lawn::IsIZombieLevel())
+            if (UsesPaperStyle())
             {
                 aBodyReanim = BodyReanim();
                 aBodyReanim->ApplyRate(0.0f);
@@ -2938,6 +2982,8 @@ void Plant::Squish(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64
     Lawn::PlayFoley(FoleyType::FOLEY_SQUISH);
     RemoveEffects();
     SetSquished(true);
+    if (IsBowlingNut())
+        return;
 
     const auto aLadder = UI::board->GridItemSlotAt(GRIDITEM_LADDER, mPlantCol, mRow);
     if (aLadder != UINT32_MAX)
@@ -2945,10 +2991,7 @@ void Plant::Squish(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64
         UI::board->FreeGridItem(aLadder);
     }
 
-    if (Lawn::IsIZombieLevel())
-    {
-        UI::board->mChallenge->IZombiePlantDropRemainingSun(this);
-    }
+    ReleaseStoredSun(0);
 }
 
 //0x462CE0
@@ -2972,35 +3015,41 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
     const auto aSampleRoot = [&](std::int64_t eventTime) {
         if (rootTrack)
             AdvanceRoot(*this, *aBodyReanim, aRootScale, ReanimClock::Subtract(eventTime, aNow), rootTrack);
-        // Sample the anchor at every event, including intermediate row arrivals.
-        // Keep the last valid cell while the nut rolls past the lawn edge.
-        const int col = std::clamp((static_cast<int>(mX) + mWidth / 2 - LAWN_XMIN) / 80,
+        // Terrain queries need the current column. The bowling index stores only the slot.
+        mPlantCol = std::clamp((static_cast<int>(mX) + mWidth / 2 - LAWN_XMIN) / 80,
             0, MAX_GRID_SIZE_X - 1);
-        if (col != mPlantCol)
-        {
-            const int oldCol = mPlantCol;
-            mPlantCol = col;
-            UI::board->MovePlantCellBucket(this, mRow, oldCol);
-        }
         if (mX > 800)
             Die(ownerNowNs, visualNowNs, animationNowNs);
     };
+    const auto changingRows = [&] {
+        return mState == STATE_BOWLING_UP || mState == STATE_BOWLING_DOWN;
+    };
+    const auto laneY = [&]() -> double {
+        return UI::board->GetPosYBasedOnRow(mX, mRow);
+    };
+    const int lastRow = UI::board->StageHas6Rows() ? 5 : 4;
     const auto aProcessRow = [&](std::int64_t eventTime, bool arrived) {
         aSampleRoot(eventTime);
         if (IsDead())
             return;
-        const double aTargetY = UI::board->GridToPixelY(0, mRow);
-        if (arrived)
+        // Sample the roof slope at the same X as the hit test, including mid-bounce.
+        const double aTargetY = laneY();
+        if (!arrived && changingRows())
+        {
+            const double remaining = ReanimClock::Subtract(ability.mBowling.arrivalTimeNs, eventTime) / 5'000'000.0;
+            mY = CheckedPosition(aTargetY + (mState == STATE_BOWLING_UP ? remaining : -remaining));
+            if (std::abs(aTargetY - mY) > 2.0)
+                return;
+        }
+        else
             mY = static_cast<float>(aTargetY);
-        else if (std::abs(aTargetY - mY) > 2.0)
-            return;
 
         PlantState aNewState = arrived ? mState : PlantState::STATE_NOTREADY;
         if (arrived && mState == PlantState::STATE_BOWLING_UP && mRow <= 0)
         {
             aNewState = PlantState::STATE_BOWLING_DOWN;
         }
-        else if (arrived && mState == PlantState::STATE_BOWLING_DOWN && mRow >= 4)
+        else if (arrived && mState == PlantState::STATE_BOWLING_DOWN && mRow >= lastRow)
         {
             aNewState = PlantState::STATE_BOWLING_UP;
         }
@@ -3106,7 +3155,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
 
             if (mSeedType != SeedType::SEED_GIANT_WALLNUT)
             {
-                if (mRow == 4 || mState == PlantState::STATE_BOWLING_DOWN)
+                if (mRow >= lastRow || mState == PlantState::STATE_BOWLING_DOWN)
                 {
                     aNewState = PlantState::STATE_BOWLING_UP;
                 }
@@ -3123,35 +3172,29 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
 
         if (aNewState == PlantState::STATE_BOWLING_UP)
         {
-            const int anOldRow = mRow;
             mRow--;
             mState = PlantState::STATE_BOWLING_UP;
             RefreshDrawPlacement();
-            UI::board->MovePlantCellBucket(this, anOldRow, mPlantCol);
             ability.mBowling.arrivalTimeNs = ReanimClock::Add(eventTime,
-                aTravelTime(double(UI::board->GridToPixelY(0, mRow)) - mY));
+                aTravelTime(laneY() - mY));
         }
         else if (aNewState == PlantState::STATE_BOWLING_DOWN)
         {
             mState = PlantState::STATE_BOWLING_DOWN;
             RefreshDrawPlacement();
-            const int anOldRow = mRow;
             mRow++;
-            UI::board->MovePlantCellBucket(this, anOldRow, mPlantCol);
             ability.mBowling.arrivalTimeNs = ReanimClock::Add(eventTime,
-                aTravelTime(double(UI::board->GridToPixelY(0, mRow)) - mY));
+                aTravelTime(laneY() - mY));
         }
     };
-    const bool aMoving = mState == PlantState::STATE_BOWLING_UP || mState == PlantState::STATE_BOWLING_DOWN;
-    if (aMoving && ability.mBowling.arrivalTimeNs == 0)
+    if (changingRows() && ability.mBowling.arrivalTimeNs == 0)
     {
         const auto aStart = ReanimClock::Subtract(aNow, static_cast<std::int64_t>(deltaNs));
         ability.mBowling.arrivalTimeNs = ReanimClock::Add(aStart,
-            aTravelTime(double(UI::board->GridToPixelY(0, mRow)) - mY));
+            aTravelTime(laneY() - mY));
     }
     bool aProcessedNow = false;
-    while (!IsDead() && (mState == PlantState::STATE_BOWLING_UP || mState == PlantState::STATE_BOWLING_DOWN) &&
-        ability.mBowling.arrivalTimeNs <= aNow)
+    while (!IsDead() && changingRows() && ability.mBowling.arrivalTimeNs <= aNow)
     {
         const auto aArrival = ability.mBowling.arrivalTimeNs;
         aProcessRow(aArrival, true);
@@ -3159,15 +3202,7 @@ void Plant::UpdateBowling(std::int64_t ownerNowNs, std::int64_t visualNowNs, std
         if (!IsDead() && ability.mBowling.arrivalTimeNs <= aArrival)
             throw std::overflow_error("bowling row arrival did not advance");
     }
-    if (IsDead())
-        return;
-    if (mState == PlantState::STATE_BOWLING_UP || mState == PlantState::STATE_BOWLING_DOWN)
-    {
-        const double aRemaining = ReanimClock::Subtract(ability.mBowling.arrivalTimeNs, aNow) / 5'000'000.0;
-        mY = CheckedPosition(double(UI::board->GridToPixelY(0, mRow)) +
-            (mState == PlantState::STATE_BOWLING_UP ? aRemaining : -aRemaining));
-    }
-    if (!aProcessedNow)
+    if (!IsDead() && !aProcessedNow)
         aProcessRow(aNow, false);
 }
 
@@ -3262,15 +3297,16 @@ void Plant::UpdateAbilities(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
         UpdateShooting(aShootingUntilNs,visualNowNs,animationNowNs,aShootingBeginNs);
     }
 
-
-    if (Lawn::IsWallnutBowlingLevel() && IsBowlingNut())
-    {
-        UpdateBowling(ownerNowNs, visualNowNs, animationNowNs, deltaNs);
-        return;
-    }
-
     switch (mSeedType)
     {
+    case SeedType::SEED_WALLNUT:
+        if (!IsBowlingNut())
+            break;
+        [[fallthrough]];
+    case SeedType::SEED_EXPLODE_O_NUT:
+    case SeedType::SEED_GIANT_WALLNUT:
+        UpdateBowling(ownerNowNs, visualNowNs, animationNowNs, deltaNs);
+        return;
     case SeedType::SEED_SUNFLOWER:
     case SeedType::SEED_MARIGOLD:
     case SeedType::SEED_TWINSUNFLOWER:
@@ -4083,7 +4119,7 @@ void Plant::SyncDamageAppearance(bool emitDebris)
 //0x464480
 void Plant::AnimateNuts(std::int64_t ownerNowNs)
 {
-    if (!IsInPlay() || Lawn::IsIZombieLevel())
+    if (!IsInPlay() || UsesPaperStyle())
         return;
 
     auto* body = BodyReanim();
@@ -4301,7 +4337,7 @@ void Plant::UpdateShooting(std::int64_t ownerNowNs, std::int64_t visualNowNs, st
             PlayBodyReanim(ownerNowNs, ReanimActions::Cactus::anim_idlehigh, ReanimLoopType::REANIM_LOOP, 200ms, 0.0f);
 
             aBodyReanim->ApplyRate(aBodyReanim->Definition()->mFPS);
-            if (Lawn::IsIZombieLevel())
+            if (UsesPaperStyle())
             {
                 aBodyReanim->ApplyRate(0.0f);
             }
@@ -4641,7 +4677,7 @@ float Plant::PrepareDraw(std::int64_t nowNs) const
     {
         static_assert(NUM_SEED_TYPES <= UINT16_MAX);
         auto& bodies = BoardState::plants.bodies;
-        const bool ready = nowNs == bodies.drawTimeNs && mOnBungeeState == NOT_ON_BUNGEE &&
+        const bool ready = nowNs == bodies.drawTimeNs && mOnBungeeState == NOT_ON_BUNGEE && !IsBowlingNut() &&
             mSleepingReanimID == REANIMATIONID_NULL && mSeedType != SEED_SQUASH &&
             mSeedType != SEED_SUNSHROOM && mSeedType != SEED_UMBRELLA &&
             !(PlantFlagsOf(mSeedType) & (PlantFlags::Flying | PlantFlags::RaisedItems));
@@ -4924,7 +4960,7 @@ void Plant::DrawInCell(std::int64_t ownerNowNs, Graphics* g, Reanimation& body, 
     if (backShell)
         DrawBackShell(g, *backShell, mX, mY);
 
-    if (IsInPlay() && Lawn::IsIZombieLevel())
+    if (UsesPaperStyle())
         UI::board->mChallenge->IZombieDrawPlant(g, this, body);
     else
         DrawBody(g, body);
@@ -5953,7 +5989,10 @@ void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t 
         UI::board->InvalidateLightCoverage(mSeedType);
     RemoveEffects();
 
-    if (!Plant::IsFlying(mSeedType) && mIsOnBoard)
+    // A rolling nut never owns a ladder or a pot in the cell it crosses.
+    if (!mIsOnBoard || IsBowlingNut())
+        return;
+    if (!Plant::IsFlying(mSeedType))
     {
         const auto aLadder = UI::board->GridItemSlotAt(GRIDITEM_LADDER, mPlantCol, mRow);
         if (aLadder != UINT32_MAX)
@@ -5962,17 +6001,9 @@ void Plant::Die(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t 
         }
     }
 
-    if (mIsOnBoard)
-    {
-        Plant* aTopPlant = UI::board->GetTopPlantAt(mPlantCol, mRow, PlantPriority::TOPPLANT_BUNGEE_ORDER);
-        Plant* aFlowerPot = UI::board->GetFlowerPotAt(mPlantCol, mRow);
-        if (aFlowerPot && aTopPlant == aFlowerPot)
-        {
-            Reanimation* aPotReanim = aFlowerPot->BodyReanim();
-
-            aPotReanim->ApplyRate(RandRangeFloat(10.0f, 15.0f));
-        }
-    }
+    Plant* aFlowerPot = UI::board->GetFlowerPotAt(mPlantCol, mRow);
+    if (aFlowerPot && UI::board->GetTopPlantAt(mPlantCol, mRow, TOPPLANT_BUNGEE_ORDER) == aFlowerPot)
+        aFlowerPot->BodyReanim()->ApplyRate(RandRangeFloat(10.0f, 15.0f));
 }
 
 PlantDefinition& GetPlantDefinition(SeedType theSeedType)
@@ -6168,7 +6199,7 @@ Rect AttackRectDefault(const Plant& p)
 Rect Plant::GetPlantAttackRect(PlantWeapon thePlantWeapon)
 {
     Rect aRect;
-    if (Lawn::IsWallnutBowlingLevel())
+    if (IsBowlingNut())
     {
         aRect = Rect((mX), (mY), mWidth - 20, mHeight);
     }
@@ -6318,7 +6349,7 @@ void Plant::PlayIdleAnim(std::int64_t ownerNowNs, float theRate)
     if (aBodyReanim)
     {
         PlayBodyReanim(ownerNowNs, ReanimActions::Common::anim_idle(aBodyReanim->mReanimationType), ReanimLoopType::REANIM_LOOP, 200ms, theRate);
-        if (Lawn::IsIZombieLevel())
+        if (UsesPaperStyle())
         {
             aBodyReanim->ApplyRate(0.0f);
         }

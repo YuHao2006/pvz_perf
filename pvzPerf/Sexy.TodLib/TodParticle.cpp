@@ -2268,6 +2268,8 @@ void TodParticleHolder::FreeParticleCluster(ParticleClusterID id)
     if (cluster->mAttachment != NO_ATTACHMENT)
         UnlinkParticle(cluster->mAttachment, slot);
     ReleaseClusterResources(*cluster);
+    if (mClusters.Indexed(slot))
+        ++mClusters.mDrawRevision;
     mClusters.Free(slot);
 }
 
@@ -2410,6 +2412,7 @@ void TodParticleData::Initialize()
 //0x5189A0
 void TodParticleData::Dispose()
 {
+	++mClusters.mDrawRevision;
 	mClusters.ClearIndexes();
 	mAwardLightBuffer.reset();
 	mDrawGroup.reset();
@@ -2431,7 +2434,11 @@ void TodParticleHolder::RefreshBoardDrawSlot(TodParticleCluster& cluster)
     mClusters.SetSceneSlot(cluster.mSlot, !cluster.mIsAttachment && !cluster.mUpdatedByOwner);
     if (cluster.mIsAttachment && !cluster.mDrawAsCutsceneParticle)
     {
-        mClusters.Unindex(cluster.mSlot);
+        if (mClusters.Indexed(cluster.mSlot))
+        {
+            mClusters.Unindex(cluster.mSlot);
+            ++mClusters.mDrawRevision;
+        }
         return;
     }
     // Group zero is the normal draw list. Crumbs have a separate pass for
@@ -2441,10 +2448,12 @@ void TodParticleHolder::RefreshBoardDrawSlot(TodParticleCluster& cluster)
         cluster.mBoardDrawRowOrScreenPass <= MAX_GRID_SIZE_Y)
         group = cluster.mBoardDrawRowOrScreenPass + 1;
     mClusters.SetIndex(cluster.mSlot, 0, group);
+    ++mClusters.mDrawRevision;
 }
 
 void TodParticleHolder::RebuildBoardDrawSlots()
 {
+    ++mClusters.mDrawRevision;
     mClusters.ClearIndexes();
     ForEachCluster([this](TodParticleCluster& cluster) { RefreshBoardDrawSlot(cluster); });
 }

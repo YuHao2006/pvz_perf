@@ -163,7 +163,7 @@ def audit_draw_ranges(audit: Audit) -> None:
     draw = function_body(reanim, "Reanimation::Draw")
     audit.require(ordered(draw, "if (!definition || !definition->mTracks.count)", "return;",
                           "ReanimRange all{0, static_cast<std::uint8_t>(definition->mTracks.count)}",
-                          "DrawRanges(g, {&all, 1}, frame, cursor)"),
+                          "GetFrameTime(&frame)", "DrawRanges(g, {&all, 1}, frame)"),
                   "Generic drawing must submit the full live track interval")
     audit.require(ordered(reanim, "void Reanimation::DrawRanges", "DrawSampledTrack(g, track, context, state)",
                           "DrawAttachments(list, g, !drawn"),
@@ -180,6 +180,9 @@ def audit_draw_ranges(audit: Audit) -> None:
                       "Attachment drawing must honor parent visibility")
     zombie = function_body(sources["zombie"], "ZombieDraw::Draw")
     audit.require(zombie.count("DrawAttachments(") == 1, "Zombie attachments must submit in insertion order")
+    audit.require(ordered(zombie, "HEIGHT_GETTING_BUNGEE_DROPPED", "return;", "ZombieDrawPosition aDrawPos",
+                          "GetDrawPos(aDrawPos)"),
+                  "A zombie being dropped by a bungee must leave the ordinary draw pass before posing")
     pickup = function_body(read("Lawn/Pickup.cpp"), "Pickup::Draw")
     audit.require(ordered(pickup, "body->Draw(", "mClusters[mAttachments.slot].Draw("),
                   "Pickup arrows must draw after the pickup body")
@@ -190,11 +193,23 @@ def audit_draw_ranges(audit: Audit) -> None:
     board = function_body(sources["board"], "Board::DrawGameObjects")
     audit.require("aPlant.mOnBungeeState != NOT_ON_BUNGEE" in board,
                   "Board must suppress plants owned by a bungee")
-    audit.require(ordered(board, "shell->PumpkinContents()", "inner == &aPlant", "back = shell",
-                          "DrawBoardPlant(aPlant, g, aNow, back)"),
+    audit.require(ordered(board, "shell->PumpkinContents()", "inner == &aPlant", "back = shell;",
+                          "PLANT_CELL_PUMPKIN && !inner", "back = shell ? shell : &aPlant;",
+                          "aPlant.DrawInCell(aNow, g, body, back)"),
                   "The pumpkin back must be associated with its contents or an empty shell")
+    audit.require(ordered(board, "if (prepared)", "Plant::DrawBackShell(", "Plant::DrawBody(g, body)"),
+                  "Prepared plants must draw the pumpkin back before their body")
+    audit.require(ordered(board, "const auto drawOverlays", "slot : carriers", "DrawBoardZombie(",
+                          "mReflectingUmbrellas[row - 1]", "DrawDeferredPlant(", "NutCrumbDrawSlots(row)",
+                          "DrawBoardParticle("), "Carriers, reflected umbrellas and crumbs changed order")
+    audit.require(ordered(board, "drawProjectileRow(aRow, false)", "drawOverlays(aRow, mRowCarriers)",
+                          "drawOrderedForeground(mPostFlightDraws[aRow])", "OffLawnBeforeOverlay",
+                          "drawOverlays(MAX_GRID_SIZE_Y, mOffLawnCarriers)", "OffLawnAfterOverlay"),
+                  "Row overlays must follow projectiles, including the final off-lawn pass")
+    back = function_body(sources["plant"], "Plant::DrawBackShell")
+    audit.require("ReanimRanges::Pumpkin::Back" in back, "The back shell must use the rear interval")
     plant = function_body(sources["plant"], "Plant::DrawInCell")
-    audit.require(ordered(plant, "Pumpkin::Back", "DrawBody(g, *aBodyReanim)"),
+    audit.require(ordered(plant, "DrawBackShell(g, *backShell", "IZombieDrawPlant(", "DrawBody(g, body)"),
                   "The back shell must precede the plant")
     audit.require("Pumpkin::Front" in function_body(sources["plant"], "Plant::DrawBody"),
                   "Pumpkin bodies must draw only the front shell")
@@ -220,26 +235,24 @@ def audit_draw_ranges(audit: Audit) -> None:
                       f"Bungee must draw {captured} between body and arms")
     dancer = function_body(sources["zombie"], "Zombie::DrawDancerReanim")
     audit.require("aBodyReanim->Draw(g)" in dancer, "Dancer must draw the body once")
-    shield = function_body(sources["zombie"], "Zombie::DrawReanim")
-    for body, equipment, hands in (
-        ("Zombie::BehindDoor", "Zombie::Door", "Zombie::Hand"),
-        ("Zombie_paper::Reader", "Zombie_paper::Paper", "Zombie_paper::Hands"),
-        ("Zombie_ladder::Carrier", "Zombie_ladder::Ladder", "Zombie_ladder::Hand"),
+    equipment_layers = function_body(sources["zombie"], "ActorVisuals::DrawShieldLayers")
+    for kind, body, equipment, hands in (
+        ("DOOR", "Zombie::BehindDoor", "Zombie::Door", "Zombie::Hand"),
+        ("NEWSPAPER", "Zombie_paper::Reader", "Zombie_paper::Paper", "Zombie_paper::Hands"),
+        ("LADDER", "Zombie_ladder::Carrier", "Zombie_ladder::Ladder", "Zombie_ladder::Hand"),
     ):
-        audit.require(ordered(shield, body, "shield = ReanimRanges::" + equipment, "hands = ReanimRanges::" + hands,
-                              "DrawRanges(g, shield, frame, cursor)", "g->mTransX = aOriginalTransX;",
-                              "DrawRanges(g, hands, frame, cursor)"), f"Shield or hand order changed for {body}")
+        case = equipment_layers.partition(f"case SHIELDTYPE_{kind}:")[2].partition("break;")[0]
+        audit.require(ordered(case, f"DrawRanges(g, ReanimRanges::{body}, frame)",
+                              f"shield = ReanimRanges::{equipment};", f"hands = ReanimRanges::{hands};"),
+                      f"Incorrect body, shield or hands for {kind}")
+    shield = function_body(sources["zombie"], "ZombieDraw::DrawReanim")
+    audit.require(ordered(shield, "ActorVisuals::DrawShieldLayers(", "DrawRanges(g, shield, frame)",
+                          "g->mTransX = aOriginalTransX;", "DrawRanges(g, hands, frame)"),
+                  "Equipment must follow the body and restore the translation before drawing hands")
     ball = function_body(sources["zombie"], "Zombie::DrawBossFireBall")
-    audit.require(ordered(ball, "DrawRanges(g, body, cursor)", "DrawRanges(g, glow, cursor)"),
+    audit.require(ordered(ball, "DrawRanges(g, body)", "DRAWMODE_ADDITIVE", "DrawRanges(g, glow)",
+                          "DRAWMODE_NORMAL"),
                   "Boss projectiles require a normal layer followed by an additive layer")
-
-    zombie_draw = function_body(sources["zombie"], "Zombie::Draw")
-    first_logic = zombie_draw.find("ZombieDrawPosition")
-    bungee_return = zombie_draw.find("HEIGHT_GETTING_BUNGEE_DROPPED")
-    audit.require(
-        0 <= bungee_return < first_logic,
-        "a zombie being dropped by a bungee must leave Zombie::Draw before normal drawing",
-    )
 
     all_gameplay_source = "\n".join(
         read_path(path) for path in (ROOT / "pvzPerf").rglob("*")

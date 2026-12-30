@@ -551,6 +551,7 @@ if(BUILD_TESTING)
     add_executable(pvz_time_counter_save_tests EXCLUDE_FROM_ALL Tests/native/TimeCounterSaveTests.cpp
         pvzPerf/Sexy.TodLib/ObjectPool.cpp
         pvzPerf/SexyAppFramework/misc/SexyMatrix.cpp
+        pvzPerf/Lawn/ActorTypes.cpp
         pvzPerf/Lawn/MagnetItems.cpp
         pvzPerf/Lawn/System/SaveClockProjection.cpp
         pvzPerf/Lawn/System/PoolRecords.cpp

@@ -318,34 +318,6 @@ using ZombieRowSlots = BoardState::PagedZombiePool::IndexRange;
 
 class Board : public Widget, public ButtonListener
 {
-    template<typename Draw>
-    struct OrderedDrawCache
-    {
-        std::vector<Draw> mSource;
-        std::vector<Draw> mSorted;
-
-        void Collect(std::size_t& theCount, bool& theChanged, Draw aDraw)
-        {
-            if (theCount == mSource.size())
-            {
-                mSource.push_back(aDraw);
-                theChanged = true;
-            }
-            else if (mSource[theCount] != aDraw)
-            {
-                mSource[theCount] = aDraw;
-                theChanged = true;
-            }
-            ++theCount;
-        }
-
-        void Rebuild(std::size_t theCount)
-        {
-            mSource.resize(theCount);
-            mSorted.assign(mSource.begin(), mSource.end());
-            std::sort(mSorted.begin(), mSorted.end());
-        }
-    };
     static_assert(LAWNMOWER_POOL_CAPACITY <= 65536);
     static_assert(GRID_ITEM_POOL_CAPACITY - 1 <= INT16_MAX);
     static_assert(ZOMBIE_POOL_CAPACITY <= 65536);
@@ -358,59 +330,41 @@ class Board : public Widget, public ButtonListener
         BossBackLeg, BossFrontLeg, BossMain, BossBackArm, HouseDoorMask,
         GroundIce, GroundShadows, ZombieShadow, Projectile, Count
     };
-    static constexpr auto PLANT_FOREGROUND_CACHED_SOURCES = static_cast<unsigned>(ForegroundSource::Pickup);
-    static constexpr auto SCREEN_FOREGROUND_CACHED_SOURCES = static_cast<unsigned>(ForegroundSource::Projectile);
-    template<typename Position, bool HasPriority = false>
-    struct ForegroundDraw
+    struct DrawLayer
     {
-        static constexpr bool kHasPriority = HasPriority;
-        Position mPosition;
-        std::uint32_t mSlot;
-
-        bool operator==(const ForegroundDraw&) const = default;
-        bool operator<(const ForegroundDraw& theOther) const
-        {
-            return mPosition < theOther.mPosition ||
-                (mPosition == theOther.mPosition && mSlot < theOther.mSlot);
-        }
+        // High to low: signed position with its sign bit flipped, priority, source.
+        std::uint64_t key;
+        unsigned slotsIndex;
+        std::uint32_t firstSlot;
     };
-    using PlantForegroundDraw = ForegroundDraw<std::uint16_t>;
-    using PostFlightForegroundDraw = ForegroundDraw<std::uint16_t, true>;
-    using ScreenForegroundDraw = ForegroundDraw<int, true>;
-    using BoundaryDraw = ForegroundDraw<int>;
-    std::array<std::vector<BoundaryDraw>, kBoardBoundaryPassCount> mBoundaryProjectiles;
-    std::array<std::array<OrderedDrawCache<BoundaryDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, kBoardBoundaryPassCount>
-        mBoundaryDraws;
-    std::array<unsigned, kBoardBoundaryPassCount> mBoundarySources{};
-    struct IrregularProjectileShadow
+    struct DrawPass
     {
-        std::uint32_t mSlot;
-        BoardDrawPlacement mPlacement;
-        bool operator<(const IrregularProjectileShadow& theOther) const { return mSlot < theOther.mSlot; }
+        static constexpr std::size_t DirectLayers = 16;
+        std::vector<DrawLayer> layers;
+        std::size_t retained = 0;
     };
-    std::vector<IrregularProjectileShadow> mIrregularProjectileShadows;
-    using GroundDraw = ForegroundDraw<std::uint16_t, true>;
-    std::array<std::vector<GroundDraw>, GroundDrawPosition::kPassCount> mGroundProjectiles;
-    std::array<std::array<OrderedDrawCache<GroundDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, GroundDrawPosition::kPassCount>
-        mGroundDraws;
-    std::array<unsigned, GroundDrawPosition::kPassCount> mGroundSources{};
-    using LawnApproachDraw = ForegroundDraw<std::uint16_t, true>;
-    std::array<std::vector<LawnApproachDraw>, MAX_GRID_SIZE_Y> mApproachProjectileSlots;
-    std::array<std::array<OrderedDrawCache<LawnApproachDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, MAX_GRID_SIZE_Y>
-        mApproachDraws;
-    std::array<unsigned, MAX_GRID_SIZE_Y> mApproachSources{};
-    using ZombieForegroundDraw = ForegroundDraw<std::uint16_t, true>;
-    std::array<std::vector<ZombieForegroundDraw>, MAX_GRID_SIZE_Y> mZombieForegroundProjectileSlots;
-    std::array<std::array<OrderedDrawCache<ZombieForegroundDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, MAX_GRID_SIZE_Y>
-        mZombieForegroundDraws;
-    std::array<unsigned, MAX_GRID_SIZE_Y> mZombieForegroundSources{};
-    std::array<std::vector<PostFlightForegroundDraw>, MAX_GRID_SIZE_Y> mPostFlightProjectileSlots;
-    std::array<std::array<OrderedDrawCache<PostFlightForegroundDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, MAX_GRID_SIZE_Y>
-        mPostFlightDraws;
-    std::array<unsigned, MAX_GRID_SIZE_Y> mPostFlightSources{};
-    std::array<std::vector<ScreenForegroundDraw>, kScreenDrawPassCount> mScreenProjectileSlots;
-    std::array<std::array<OrderedDrawCache<ScreenForegroundDraw>, SCREEN_FOREGROUND_CACHED_SOURCES>, kScreenDrawPassCount> mScreenForegroundDraws;
-    std::array<unsigned, kScreenDrawPassCount> mScreenForegroundSources{};
+    void AppendDrawSlot(const DrawLayer& layer, std::uint32_t slot);
+    void GroupDrawLayers(DrawPass& pass);
+    std::vector<DrawLayer> mLayerScratch;
+    // Inserting a depth into a pass moves only its descriptor. The slot
+    // buffers are reused across frames, fixed sources first, then transient ones.
+    std::vector<std::vector<std::uint32_t>> mLayerSlots;
+    unsigned mFixedLayerCount = 0;
+    std::uint64_t mParticleDrawRevision = UINT64_MAX;
+    std::array<DrawPass, MAX_GRID_SIZE_Y> mApproachDraws;
+    std::array<DrawPass, MAX_GRID_SIZE_Y> mPlantForegroundDraws;
+    std::array<DrawPass, MAX_GRID_SIZE_Y> mZombieForegroundDraws;
+    std::array<DrawPass, MAX_GRID_SIZE_Y> mPostFlightDraws;
+    std::array<DrawPass, GroundDrawPosition::kPassCount> mGroundDraws;
+    std::array<DrawPass, kScreenDrawPassCount> mScreenForegroundDraws;
+    std::array<DrawPass, kBoardBoundaryPassCount> mBoundaryDraws;
+    struct SpecialProjectile
+    {
+        BoardDrawPlacement placement;
+        std::uint32_t slot;
+        ForegroundSource source;
+    };
+    std::vector<SpecialProjectile> mSpecialProjectiles;
     void SetPickupDrawSlot(unsigned slot, PickupDrawPhase phase);
     void DetachFieldCard(unsigned slot);
     // Higher phases win, then higher slots. The predicate must not change draw order.
@@ -440,27 +394,18 @@ class Board : public Widget, public ButtonListener
     void RetirePlant(const Plant& plant);
     void RetireZombie(const Zombie& zombie);
     friend class Pickup;
-    std::array<std::vector<PlantForegroundDraw>, MAX_GRID_SIZE_Y> mPlantLaunchProjectileSlots;
-    std::array<std::array<OrderedDrawCache<PlantForegroundDraw>, PLANT_FOREGROUND_CACHED_SOURCES>, MAX_GRID_SIZE_Y>
-        mPlantForegroundDraws;
-    std::array<unsigned, MAX_GRID_SIZE_Y> mPlantForegroundSources{};
-
     std::array<std::vector<std::uint32_t>, MAX_GRID_SIZE_Y> mProjectileShadowSlots;
     std::array<std::vector<std::uint32_t>, MAX_GRID_SIZE_Y> mProjectileFlightSlots;
-    // Authored launch orders and off-board shadows still use the legacy merge.
-    std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y> mLooseUmbrellas;
-    std::vector<std::uint16_t> mPendingUmbrellaOverflow;
-    std::vector<std::uint16_t> mRaisedArmorOverflow;
+    // Reflections are drawn in the next row, after the bungee carriers.
+    std::array<std::vector<std::uint16_t>, MAX_GRID_SIZE_Y> mReflectingUmbrellas;
+    std::vector<std::uint16_t> mRowCarriers;
+    std::vector<std::uint16_t> mOffLawnCarriers;
     void ResetGridItemIndexes();
     void UnregisterGridItem(unsigned slot);
     unsigned FindGridItemInCell(GridItemType theType, int theGridX, int theGridY);
     void SetGridItemCell(unsigned id, bool thePresent);
-    std::vector<std::uint32_t> mDelayedDrawOverflow;
-    std::vector<std::uint16_t> mOffLawnCarrierOverflow;
 
     void RebuildProjectileDraws();
-    void AppendProjectileBodySlot(ProjectileDrawPlacement thePlacement, std::uint32_t theSlot);
-    void AppendProjectileShadowSlot(int theRow, std::uint32_t theSlot);
 
 public:
 	inline static bool sShownMoreSunTutorial = false;
@@ -636,6 +581,7 @@ public:
 	void							DisplayAdvice(const SexyString& theAdvice, MessageStyle theMessageStyle, AdviceType theHelpIndex);
 	void							StartLevel();
 	Plant*							AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE, std::int64_t birthNs = -1);
+	Plant*							AddPlant(int theGridX, int theGridY, PlantType type, SeedType theImitaterType = SeedType::SEED_NONE, std::int64_t birthNs = -1);
 	Projectile*						AddProjectile(int theX, int theY, BoardDrawPlacement thePlacement, int theRow, ProjectileType theProjectileType, std::int64_t birthNs = -1);
 	Pickup*							AddPickup(int theX, int theY, PickupType thePickupType, PickupMotion thePickupMotion, std::int64_t birthNs = -1, unsigned* outSlot = nullptr);
     void                            ClearProjectiles();
@@ -825,6 +771,9 @@ public:
 
 	/*inline*/ Zombie*				AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave);
 	/*inline*/ Zombie*				AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave, std::int64_t spawnNs);
+    Zombie* AddZombieInRow(ZombieSpawn spawn, int row, int fromWave);
+    Zombie* AddZombieInRow(ZombieSpawn spawn, int row, int fromWave, std::int64_t spawnNs);
+    static ActorRoster CurrentRoster();
 	/*inline*/ bool					IsPoolSquare(int theGridX, int theGridY);
 	void							PickZombieWaves();
 	void							StopAllZombieSounds();
@@ -914,6 +863,7 @@ public:
 	void							GetZenButtonRect(GameObjectType theObjectType, Rect& theRect);
 	GameObjectType                  ZenToolAt(int x, int y);
 	Plant*							NewPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType = SeedType::SEED_NONE, std::int64_t birthNs = -1);
+	Plant*							NewPlant(int theGridX, int theGridY, PlantType type, SeedType theImitaterType = SeedType::SEED_NONE, std::int64_t birthNs = -1);
 	void							DoPlantingEffects(int theGridX, int theGridY, Plant* thePlant, std::int64_t birthNs = -1);
 	bool							IsFinalSurvivalStage();
 	void							SurvivalSaveScore();
@@ -1027,12 +977,11 @@ public:
 
     void TrackPlant(Plant& plant)
     {
-        // A rolling nut is indexed by its centre. Its 80px body fits within
-        // the anchor and the two neighbouring cells even at a column crossing.
-        const int tolerance = plant.mWidth <= 80 ? 40 : 10;
-        if (static_cast<unsigned>(plant.mRow) >= MAX_GRID_SIZE_Y ||
+        // Only plants in cell buckets contribute to the row bounds.
+        if (plant.IsBowlingNut() || static_cast<unsigned>(plant.mRow) >= MAX_GRID_SIZE_Y ||
             static_cast<unsigned>(plant.mPlantCol) >= MAX_GRID_SIZE_X)
             return;
+        const int tolerance = plant.mWidth <= 80 ? 40 : 10;
         const int anchor = LAWN_XMIN + 80 * plant.mPlantCol;
         if (std::abs(plant.mX - anchor) > tolerance || plant.mWidth > 120)
             displacedRows |= 1u << plant.mRow;

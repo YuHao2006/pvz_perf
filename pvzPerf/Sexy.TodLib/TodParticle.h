@@ -610,6 +610,8 @@ using ParticleClusterPage = ObjectPool<PARTICLE_CLUSTER_PAGE_SIZE, Objects<TodPa
     SlotSelection, ParticleDrawGroups::Column>;
 struct ParticleClusterPool : PagedPool<ParticleClusterPage>
 {
+    // Only the board draw index and its placement metadata affect this counter.
+    std::uint64_t mDrawRevision = 0;
     void SetSceneSlot(unsigned slot, bool present);
     unsigned NextSceneSlot(unsigned first) const;
 };

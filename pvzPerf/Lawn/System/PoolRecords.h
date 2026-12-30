@@ -162,10 +162,13 @@ public:
 template<bool Reading, class T>
 void TransferActorPlacement(PoolFields<Reading>& fields, T& value);
 
+template<bool Reading, typename CatalogID, typename Form>
+void TransferActorType(PoolFields<Reading>& fields, CatalogID& type, Form& form, ActorRoster roster);
+
 template<bool Reading, class T>
 void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nullptr,
     Plant::MagnetPool* detachedMagnets = nullptr, std::int64_t sampleTime = 0,
-    ReanimationID* restoredBody = nullptr)
+    ReanimationID* restoredBody = nullptr, ActorRoster roster = ActorRoster::Standard)
 {
     using Type = std::remove_const_t<T>;
     // These clocks may belong to a visual timeline that restarts on load.
@@ -385,9 +388,13 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             auto& ability = value.Ability();
             auto& appearance = value.Appearance();
             SeedType type{};
-            if constexpr (!Reading) type = value.mSeedType;
-            fields(type);
-            if (type < SEED_NONE || type >= NUM_SEED_TYPES) throw std::runtime_error("Invalid plant type");
+            PlantForm form{};
+            if constexpr (!Reading)
+            {
+                type = value.mSeedType;
+                form = value.mForm;
+            }
+            TransferActorType(fields, type, form, roster);
             auto payload = fields.Payload(24);
             if (Plant::MagnetItemCount(type))
             {
@@ -420,7 +427,7 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
             else
             {
                 if constexpr (Reading) value.ResetTypeState(type);
-                if (value.IsBowlingNut())
+                if (value.HasBowlingState())
                     payload(ability.mBowling.mRootOriginX, ability.mBowling.mRootBindingGeneration,
                         ability.mBowling.mRootScale, ability.mBowling.arrivalTimeNs);
                 else if (Plant::HasPeaHeads(type)) payload(ability.mHeads.ids);
@@ -429,7 +436,8 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 else if (type == SEED_COBCANNON) payload(ability.mCannon.targetX, ability.mCannon.targetY);
                 else if (type == SEED_TANGLEKELP) payload(ability.mKelpTarget);
             }
-            if (value.IsBowlingNut() && ability.mBowling.arrivalTimeNs < 0)
+            if constexpr (Reading) value.mForm = form;
+            if (value.HasBowlingState() && ability.mBowling.arrivalTimeNs < 0)
                 throw std::runtime_error("Invalid saved bowling arrival");
             ReanimationID body = REANIMATIONID_NULL;
             if constexpr (!Reading) body = value.BodyReanimID();
@@ -560,13 +568,18 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
         {
             auto& visual = value.Visuals();
             ZombieType type{};
-            if constexpr (!Reading) type = visual.mZombieType;
-            fields(type);
-            if (type < ZOMBIE_NORMAL || type >= NUM_ZOMBIE_TYPES) throw std::runtime_error("Invalid zombie type");
+            ZombieForm form{};
+            if constexpr (!Reading)
+            {
+                type = visual.mZombieType;
+                form = value.mForm;
+            }
+            TransferActorType(fields, type, form, roster);
             if constexpr (Reading)
             {
                 value.ResetTypeState(type, board ? std::span<Zombie::ZomBossState>(BoardState::zomBossStates)
                     : std::span<Zombie::ZomBossState>{});
+                value.mForm = form;
                 value.mGrabbedByKelp = false;
                 value.mPendingAdditionalSpeedX = 0;
             }
@@ -599,6 +612,10 @@ void TransferPoolRecord(PoolFields<Reading> fields, T& value, Board* board = nul
                 value.mRootOriginX, value.mRootBindingGeneration, value.mRootScale);
             if constexpr (Reading)
             {
+                // Earlier bowling saves widened every pre-vault attack by 200 px.
+                // Reach now depends on the target, including in a mixed lineup.
+                if (type == ZOMBIE_POLEVAULTER && value.mZombieAttackRect == Rect(-229, 0, 270, 115))
+                    value.mZombieAttackRect = Zombie::PoleVaultAttack;
                 if (restoredBody) *restoredBody = body;
                 else if (value.mActorSlot >= ZOMBIE_POOL_CAPACITY) value.BindStandaloneBody(body);
             }

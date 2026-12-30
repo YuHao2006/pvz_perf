@@ -3226,8 +3226,7 @@ void PlantSpecialCatalogRuntime()
         std::cout<<"Plant special begin seed="<<int(seed)<<" Hz="<<hz<<'\n';
         Sexy::SRand(0xF170A);Sexy::gLegacyTickPhaseNs=0;
         clocks.mVisualTimeNs=clocks.mBattleTimeNs=0;
-        Lawn::gameMode=(seed==SEED_EXPLODE_O_NUT||seed==SEED_GIANT_WALLNUT)?GAMEMODE_MINIGAME_WALLNUT_BOWLING:
-            seed==SEED_SPROUT?GAMEMODE_LIMBO_ZEN_GARDEN:GAMEMODE_ADVENTURE;
+        Lawn::gameMode=seed==SEED_SPROUT?GAMEMODE_LIMBO_ZEN_GARDEN:GAMEMODE_ADVENTURE;
         ScopedBoard board;
         board.mLevel=31;board.mCurrentWave=6;board.mNumWaves=20;board.mTotalSpawnedWaves=0;
         board.mSeedBank->mNumPackets=0;
@@ -4298,10 +4297,12 @@ void BiteContactRuntime()
     eater->Visuals().mShotFlashEndTimeNs = 0;
     bite(nut, DAMAGE_PER_EAT);
     Lawn::gameMode = GAMEMODE_PUZZLE_I_ZOMBIE_1;
+    auto* paperNut = board.NewPlant(7, 0, SEED_WALLNUT);
     eater->Visuals().mShotFlashEndTimeNs = now - 5'000'000'000LL;
-    bite(nut, DAMAGE_PER_EAT);
+    bite(paperNut, DAMAGE_PER_EAT);
     --eater->Visuals().mShotFlashEndTimeNs;
-    bite(nut, 2 * DAMAGE_PER_EAT);
+    bite(nut, DAMAGE_PER_EAT);
+    bite(paperNut, 3 * DAMAGE_PER_EAT);
     auto* flower = board.NewPlant(6, 0, SEED_SUNFLOWER);
     flower->mPlantHealth = DAMAGE_PER_EAT;
     const auto eaten = board.mPlantsEaten;
@@ -4313,6 +4314,188 @@ void BiteContactRuntime()
     Lawn::gameMode = savedMode;
     UI::board = nullptr;
     std::cout << "PASS bite contact, immunity, chill, nut bonus and lethal sun\n";
+}
+
+void MixedActorTypesRuntime()
+{
+    const auto savedMode = Lawn::gameMode;
+    const auto savedScene = Lawn::gameScene;
+    Lawn::gameMode = GAMEMODE_MINIGAME_LAST_STAND;
+    Lawn::gameScene = SCENE_PLAYING;
+    ScopedBoard board;
+    UI::board = &board;
+    board.InitLevel();
+    board.StartLevel();
+    board.mChallenge->mChallengeState = STATECHALLENGE_LAST_STAND_ONSLAUGHT;
+    auto* wall = board.NewPlant(1, 0, SEED_WALLNUT);
+    auto* rolling = board.NewPlant(1, 0, ActorTypes::BowlingWallnut);
+    auto* red = board.NewPlant(1, 1, SEED_EXPLODE_O_NUT);
+    auto* giant = board.AddPlant(1, 4, SEED_GIANT_WALLNUT);
+    auto* normal = board.NewPlant(2, 0, SEED_SUNFLOWER);
+    auto* decoy = board.NewPlant(2, 1, ActorTypes::DisguisedSunflower);
+    auto* weakWall = board.NewPlant(3, 0, ActorTypes::IZombieWallnut);
+    auto* tall = board.NewPlant(3, 1, ActorTypes::IZombieTallnut);
+    auto* shell = board.NewPlant(3, 4, ActorTypes::IZombiePumpkin);
+    auto* imp = board.AddZombieInRow(ZOMBIE_IMP, 0, 0);
+    auto* weak = board.AddZombieInRow(ActorTypes::IZombieImp, 0, 0);
+    auto* digger = board.AddZombieInRow(ActorTypes::IZombieDigger, 0, 0);
+    Require(wall && rolling && red && giant && normal && decoy && weakWall && tall && shell && imp && weak && digger,
+        "Mixed actor setup failed");
+    Require(board.GetTopPlantAt(1, 0, TOPPLANT_EATING_ORDER) == wall && !imp->CanTargetPlant(rolling, ATTACKTYPE_CHEW),
+        "A rolling nut blocked its stationary neighbor");
+    Require(weak->mBodyHealth == 70 && weak->mBodyMaxHealth == 70 && imp->mBodyHealth == 270,
+        "Ordinary and I-Zombie imps shared a health profile");
+    for (auto* plant : {normal, decoy, wall, weakWall, tall, shell})
+        Require(!plant->UsesPaperStyle() && plant->BodyReanim()->mAnimRate > 0,
+            "I-Zombie abilities changed an ordinary board's appearance");
+    for (auto* nut : {weakWall, tall, shell})
+    {
+        const auto health = nut->mPlantHealth;
+        nut->ReceiveBite(0, 0, 0, 10, true);
+        nut->ReceiveBite(0, 0, 0, 10, false);
+        Require(health - nut->mPlantHealth == 40, "I-Zombie armor lost its conditional triple bite");
+    }
+    const auto coins = BoardState::pickups.Size();
+    normal->ReceiveBite(0, 0, 0, 21, false);
+    Require(BoardState::pickups.Size() == coins, "Normal sunflower used a decoy drop");
+    decoy->ReceiveBite(0, 0, 0, 21, false);
+    Require(BoardState::pickups.Size() == coins + 1, "Decoy failed to release sun outside I-Zombie");
+    const auto wallX = wall->mX;
+    const auto rollingX = rolling->mX;
+    const auto redX = red->mX;
+    const auto giantX = giant->mX;
+    constexpr auto step = 100'000'000LL;
+    const auto advancePlants = [&] {
+        board.mLevelTimeNs += step;
+        Effects::animations->mBattleTimeNs = board.mLevelTimeNs;
+        Effects::animations->mVisualTimeNs += step;
+        const BoardState::ActorAction actions;
+        PlantCollisionPass collisions(board);
+        BoardState::Plants::Update(board, collisions, actions, step);
+    };
+    advancePlants();
+    Require(normal->LaunchClockActive() && !decoy->LaunchClockActive(),
+        "The sunflower and its decoy shared a production clock");
+    Require(wall->mX == wallX, "Stationary wallnut moved");
+    Require(rolling->mX > rollingX, "Wallnut did not roll");
+    Require(red->mX > redX, "Explode-o-nut did not roll");
+    Require(giant->mX > giantX, "Giant wallnut did not roll");
+    digger->Visuals().mZombiePhase = PHASE_DIGGER_WALKING;
+    digger->PickRandomSpeed(step);
+    Require(digger->mVelX == 0.23f, "I-Zombie digger lost its walking speed");
+    const auto decoyID = BoardState::plants.IDOf(decoy);
+    const auto rollingID = BoardState::plants.IDOf(rolling);
+    const auto redID = BoardState::plants.IDOf(red);
+    const auto giantID = BoardState::plants.IDOf(giant);
+    const float savedRedX = red->mX;
+    const float savedGiantX = giant->mX;
+    // Simulate a stationary giant from the previous preview.
+    giant->Ability().mBowling = {};
+    giant->BodyReanim()->ApplyRate(0.0f);
+    const auto weakID = board.ZombieGetID(weak);
+    const auto path = (std::filesystem::current_path() / "mixed-actor-types.dat64").string();
+    Require(LawnSaveGame(&board, path) && LawnLoadGame(&board, path), "Mixed actor save round trip failed");
+    std::filesystem::remove(path);
+    decoy = BoardState::plants.Find(decoyID);
+    rolling = BoardState::plants.Find(rollingID);
+    weak = board.ZombieTryToGet(weakID);
+    Require(decoy && decoy->mForm == PlantForm::SunDecoy && !decoy->UsesPaperStyle() && rolling && rolling->IsBowlingNut() && weak,
+        "Mixed actor forms were lost during load");
+    red = BoardState::plants.Find(redID);
+    giant = BoardState::plants.Find(giantID);
+    Require(red && giant && red->IsBowlingNut() && giant->IsBowlingNut() &&
+        red->mX == savedRedX && giant->mX == savedGiantX && giant->BodyReanim()->mAnimRate > 0,
+        "Restoring a nut reset its position or left a stationary giant");
+    advancePlants();
+    Require(red->mX > savedRedX && giant->mX > savedGiantX, "A restored nut did not resume rolling");
+    weak->PickRandomSpeed(board.mLevelTimeNs);
+    Require(weak->mVelX == 0.9f, "Restored I-Zombie imp rolled ordinary speed");
+    const auto afterLoad = BoardState::pickups.Size();
+    decoy->Squish(board.mLevelTimeNs, Effects::animations->mVisualTimeNs, board.mLevelTimeNs);
+    Require(BoardState::pickups.Size() == afterLoad + 7, "Squashing the decoy lost its remaining sun");
+
+    Lawn::gameMode = GAMEMODE_PUZZLE_I_ZOMBIE_1;
+    auto* producer = board.NewPlant(4, 0, PlantType{SEED_SUNFLOWER});
+    auto* puzzleDecoy = board.NewPlant(4, 1, SEED_SUNFLOWER);
+    auto* pea = board.NewPlant(5, 0, SEED_PEASHOOTER);
+    auto* ball = board.NewPlant(5, 1, ActorTypes::BowlingWallnut);
+    for (auto seed : {SEED_EXPLODE_O_NUT, SEED_GIANT_WALLNUT})
+    {
+        auto* nut = board.NewPlant(6, 1, seed);
+        Require(nut && nut->IsBowlingNut() && nut->UsesPaperStyle() && nut->BodyReanim()->mAnimRate > 0 &&
+            !board.GetCellPlant(1, 6, PLANT_CELL_NORMAL), "I-Zombie froze an inherently rolling nut");
+    }
+    Require(producer && puzzleDecoy && pea && ball && producer->UsesPaperStyle() &&
+        puzzleDecoy->UsesPaperStyle() && pea->UsesPaperStyle() && ball->UsesPaperStyle() &&
+        producer->BodyReanim()->mAnimRate == 0 && puzzleDecoy->BodyReanim()->mAnimRate == 0 &&
+        pea->BodyReanim()->mAnimRate == 0 && ball->BodyReanim()->mAnimRate > 0,
+        "Paper style must include ordinary plants and preserve rolling root motion");
+    producer->UpdateProductionPlant(board.mLevelTimeNs, 0);
+    puzzleDecoy->UpdateProductionPlant(board.mLevelTimeNs, 0);
+    Require(producer->LaunchClockActive() && !puzzleDecoy->LaunchClockActive(),
+        "Paper style selected the sunflower's production rules");
+    UI::board = nullptr;
+    Lawn::gameScene = savedScene;
+    Lawn::gameMode = savedMode;
+    std::cout << "PASS mixed actor types, independent health, root motion, drops and DAT64 forms\n";
+}
+
+void BowlingIndexRuntime()
+{
+    const auto savedMode = Lawn::gameMode;
+    Lawn::gameMode = GAMEMODE_MINIGAME_WALLNUT_BOWLING_2;
+    ScopedBoard board;
+    board.mBackground = BACKGROUND_1_DAY;
+    auto* pole = board.AddZombieInRow(ZOMBIE_POLEVAULTER, 0, 0);
+    auto* wall = board.NewPlant(2, 0, PlantType{SEED_WALLNUT});
+    Require(pole && wall && pole->mZombieAttackRect == Rect(-29, 0, 70, 115), "Pole vault inherited a wide bite box");
+
+    // One pixel short of the extended reach. The standing nut is in the same cell.
+    const auto rect = wall->GetPlantRect();
+    pole->Visuals().mX = rect.mX + rect.mWidth - 19 + 229;
+    auto target = [&] { return pole->FindPlantTarget(ATTACKTYPE_VAULT); };
+    auto* ball = board.NewPlant(2, 0, ActorTypes::BowlingWallnut);
+    Require(ball && !target(), "A rolling nut triggered a vault at 19 pixels");
+    --pole->Visuals().mX;
+    Require(target() == ball && board.GetCellPlant(0, 2, PLANT_CELL_NORMAL) == wall &&
+        !board.NextCellAnchor(wall), "A moving nut occupied a grid cell or expanded reach to a stationary nut");
+    pole->Visuals().mX -= 200;
+    Require(target() == wall, "An earlier stationary target lost slot priority");
+    pole->Visuals().mX += 200;
+    ball->mRow = 1;
+    Require(!target(), "A moving nut remained in its previous row");
+    ball->mRow = 0;
+    board.RebuildPlantCellBucket();
+    Require(target() == ball, "A moving nut was lost during an index rebuild");
+    const auto freed = ball->mActorSlot;
+    ball->Die(0, 0, 0);
+    auto* pea = board.NewPlant(2, 0, SEED_PEASHOOTER);
+    Require(pea && pea->mActorSlot == freed && !target(), "A recycled slot retained bowling reach");
+
+    // More than twelve five-row volleys, with the only reachable nut in the last slot.
+    for (int i = 0; i < 64; ++i)
+        Require(board.NewPlant(0, 1 + i % 4, SEED_GIANT_WALLNUT), "Rolling index filled early");
+    auto* last = board.NewPlant(2, 0, SEED_EXPLODE_O_NUT);
+    Require(last && target() == last && !pole->FindPlantTarget(ATTACKTYPE_CHEW),
+        "A late rolling slot was invisible or edible");
+    pole->UpdateZombiePolevaulter(0);
+    Require(pole->Visuals().mZombiePhase == PHASE_POLEVAULTER_IN_VAULT && pole->mVelX == 0,
+        "A rolling nut did not trigger a stationary pole vault");
+
+    // Column planting can launch balls from the sloped part of a roof.
+    board.mBackground = BACKGROUND_5_ROOF;
+    auto* giant = board.NewPlant(2, 3, SEED_GIANT_WALLNUT);
+    auto* dummy = board.AddZombieInRow(ZOMBIE_NORMAL, 3, 0);
+    Require(giant && dummy, "Roof bowling setup failed");
+    dummy->Visuals().mX = giant->mX + 20;
+    dummy->Visuals().mY = giant->mY;
+    dummy->mZombieRect = Rect(0, 0, 40, 100);
+    dummy->mBodyHealth = dummy->mBodyMaxHealth = 10'000'000;
+    giant->UpdateBowling(0, 0, 0, 1);
+    Require(dummy->mBodyHealth == 9'000'000 && giant->mY == board.GetPosYBasedOnRow(giant->mX, 3),
+        "A rolling nut missed an overlapping zombie on the roof slope");
+    Lawn::gameMode = savedMode;
+    std::cout << "PASS rolling nut index, slot reuse and pole vault reach\n";
 }
 
 void MixedBiteRuntime()
@@ -5382,6 +5565,8 @@ void PlantAttackCatalogRuntime()
     IndexCapacityRuntime();
     MixedBiteRuntime();
     BiteContactRuntime();
+    MixedActorTypesRuntime();
+    BowlingIndexRuntime();
     DamageAppearanceRuntime();
     CoffeeShovelRuntime();
     FirstAidHighlightRuntime();
@@ -6551,6 +6736,51 @@ void ZombieBehaviorCatalogRuntime()
     Require(allPassed,"Zombie primary behavior catalog has failed cases; inspect per-type results");
 }
 
+void CheckForegroundDepths(Board& board)
+{
+    Lawn::reanimatorCache->PrebuildCacheFrames();
+    auto& render = *App::ddInterface->mRenderInterface;
+    const auto placement = [](int depth) { return BoardDrawPlacement::OnScreen(ScreenDrawPass::AfterFade, depth); };
+    const auto draw = [&] {
+        std::unique_ptr<Image> image(render.CreateRenderImage(800, 600));
+        GpuImageDrawScope destination(render, image.get());
+        Graphics graphics(image.get());
+        board.DrawGameObjects(&graphics);
+        render.Flush();
+        return render.ReadImagePixels(*image).pixels;
+    };
+    const auto add = [&](int x) {
+        const auto id = Effects::NewReanimation(float(x), 270.0f, placement(0), REANIM_WALLNUT, board.mLevelTimeNs);
+        Require(Effects::animations->InsertIndependent(id), "Cannot register depth-test animation");
+        return id;
+    };
+
+    const auto first = add(350);
+    std::array<ReanimationID, 20> offscreen;
+    for (auto& id : offscreen)
+        id = add(-1000);
+    const auto last = add(350);
+    Effects::ReanimationGet(first)->mColorOverride = Color(255, 40, 40);
+    auto* front = Effects::ReanimationGet(last);
+    front->mColorOverride = Color(40, 255, 40);
+    const auto tied = draw();
+    front->SetBoardDrawPlacement(placement(-1));
+    const auto behind = draw();
+    Require(tied != behind, "The overlapping animations did not change depth");
+
+    // Force the same two visible objects through the bulk path. The last
+    // one shares a key with a bucket created before the overflow.
+    for (int i = 0; i < int(offscreen.size()); ++i)
+        Effects::ReanimationGet(offscreen[i])->SetBoardDrawPlacement(placement((i - 10) * 65537));
+    Require(draw() == behind, "A negative depth moved in front of depth zero");
+    front->SetBoardDrawPlacement(placement(0));
+    Require(draw() == tied, "Equal-depth slots changed order after the layer spill");
+    for (const auto id : offscreen)
+        Effects::RemoveReanimation(id);
+    Effects::RemoveReanimation(last);
+    Effects::RemoveReanimation(first);
+}
+
 void MinigameRulesRuntime()
 {
     auto& clocks=*Effects::animations;
@@ -7023,11 +7253,36 @@ void MinigameRulesRuntime()
             Require(board.RebuildZombieRowBucket(), "Whack row rebuild failed");
             Require(board.FindWhackTarget(high.mX + 10, high.mY + 20) == giant,
                 "Hammer clipped an elevated giant to the standing zombie row range");
+            giant->StartMindControlled();
+            auto* behindGiant = board.AddZombieInRow(ZOMBIE_GARGANTUAR, 4, 0);
+            behindGiant->Visuals().mAltitude = giant->Visuals().mAltitude;
+            const auto elevated = giant->GetZombieRect();
+            behindGiant->Visuals().mX += elevated.mX - behindGiant->GetZombieRect().mX;
+            Require(board.FindWhackTarget(elevated.mX + 10, elevated.mY + 20) == giant,
+                "Elevated hammer candidates lost faction order outside the row window");
             auto* boss = board.AddZombieInRow(ZOMBIE_BOSS, 0, 0);
             const auto bossRect = boss->GetZombieRect();
             Require(board.FindWhackTarget(bossRect.mX + 10, bossRect.mY + 20) == boss,
                 "Hammer omitted the separate boss index");
+
+            // The first page contains a friendly zombie. A hostile on the
+            // next page occupies the same rectangle and must stay behind it.
+            board.ClearZombiePool();
+            auto* friendly = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+            friendly->StartMindControlled();
+            friendly->Visuals().mX = 320;
+            for (unsigned i = 1; i < ZOMBIE_PAGE_SIZE; ++i)
+                Require(board.AddZombieInRow(ZOMBIE_NORMAL, 4, 0), "Missing first-page zombie");
+            auto* hostile = board.AddZombieInRow(ZOMBIE_NORMAL, 1, 0);
+            const auto overlap = friendly->GetZombieRect();
+            hostile->Visuals().mX += overlap.mX - hostile->GetZombieRect().mX;
+            Require(board.ZombieSlotOf(hostile) >= ZOMBIE_PAGE_SIZE &&
+                board.FindWhackTarget(overlap.mX + 20, overlap.mY + 40) == friendly,
+                "A higher page displaced a friendly zombie at the front of its row");
+            board.ClearZombiePool();
             board.ClearPickups();
+            if (hz == 100)
+                CheckForegroundDepths(board);
             board.mSunMoney = 501;
             board.mTotalSpawnedWaves = 71;
             for (const auto seed : {53558u, 13723u, 51451u}) { // Rolls 2500, 2799 and 2800.
@@ -7716,7 +7971,7 @@ void PuzzleRulesRuntime()
         {
             const BoardState::ActorAction observeOverkill;
             flower->ReceiveBite(0, 0, 0, 1000, false);
-            board.mChallenge->IZombiePlantDropRemainingSun(flower);
+            flower->ReleaseStoredSun(0);
         }
         Require(!BoardState::plants.Find(id), "Lethal bite kept the old sunflower ID");
         Require(BoardState::pickups.Size() == initial + 8, "Overkill or removal changed the total sun");

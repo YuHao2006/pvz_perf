@@ -177,12 +177,13 @@ ReanimationID LoadedAnimationID(unsigned slot)
 // Use the existing native-to-wire mapping, including board compaction, for
 // the few non-pool records that store animation references.
 template<class T>
-void WriteLevelRecord(LegacyByte* out, const T& value, std::int64_t sample = 0)
+void WriteLevelRecord(LegacyByte* out, const T& value, std::int64_t sample = 0,
+    ActorRoster roster = ActorRoster::Standard)
 {
     if constexpr (PoolRecordBytes<T> != 0)
     {
         PoolFields<false> fields(out, PoolRecordBytes<T>, SavedAnimationSlot);
-        TransferPoolRecord(fields, value, nullptr, nullptr, sample);
+        TransferPoolRecord(fields, value, nullptr, nullptr, sample, nullptr, roster);
     }
     else
     {
@@ -736,7 +737,7 @@ bool ValidatePoolRecords(std::span<const LegacyByte> bytes, unsigned used, unsig
 
 template<class Pool>
 void WritePool(SaveGameContext& context, Pool& pool, unsigned used, unsigned live,
-    std::span<const std::int64_t> particleTimes, const auto& slots, std::int64_t sampleTime)
+    std::span<const std::int64_t> particleTimes, const auto& slots, std::int64_t sampleTime, ActorRoster roster)
 {
 	using T = typename Pool::value_type;
 	const size_t freeBytes = FreeStackBytes<T>(used, live);
@@ -772,7 +773,7 @@ void WritePool(SaveGameContext& context, Pool& pool, unsigned used, unsigned liv
 		std::int64_t sample = sampleTime;
 		if constexpr (std::is_same_v<T, ParticleSlot>)
 			sample = particleTimes[std::get<TodParticle>(item).mParticleEmitter->mParticleCluster->mSlot];
-		WriteLevelRecord(out, item, sample);
+		WriteLevelRecord(out, item, sample, roster);
 		out += Dat64Layout<T>::Size();
 	};
 	if constexpr (std::is_same_v<T, Reanimation>)
@@ -808,6 +809,7 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 {
 	static_assert(!StoresPoolKeys<Pool> || Pool::SlotCount <= UINT16_MAX + 1u);
 	using T = typename Pool::value_type;
+    const auto roster = StoresPoolKeys<Pool> ? Board::CurrentRoster() : ActorRoster::Standard;
 	if (context.mFailed)
 		return;
 	unsigned nextKey = 0;
@@ -844,7 +846,7 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 		std::int64_t sampleTime = 0;
         if constexpr (std::is_same_v<T, Pickup>)
             sampleTime = static_cast<std::int64_t>(board->mLevelTimeNs);
-        WritePool(context, pool, used, live, particleTimes, slots, sampleTime);
+        WritePool(context, pool, used, live, particleTimes, slots, sampleTime, roster);
 		return;
 	}
 
@@ -921,7 +923,7 @@ void SyncDat64DataArray(SaveGameContext& context, Pool& pool, Board* board = nul
 		if constexpr (StoresPoolKeys<Pool>)
 		{
 			ReanimationID body;
-			TransferPoolRecord(PoolFields<true>(in, PoolRecordBytes<T>), pool[slot], board, nullptr, 0, &body);
+			TransferPoolRecord(PoolFields<true>(in, PoolRecordBytes<T>), pool[slot], board, nullptr, 0, &body, roster);
 			const auto bodySlot = std::is_same_v<T, Plant> ? ReanimationHolder::PlantBase + slot
                 : ReanimationHolder::ZombieSlot(slot);
             slots->MapBody(body, bodySlot);
@@ -2008,6 +2010,16 @@ static bool LoadDat64FromBuffer(Board* theBoard, Buffer& aFileBuffer, const std:
         if (theBoard->IsPlantDeadAt(poolSlot)) continue;
         if (plant->HasDamageAppearance())
             plant->SyncDamageAppearance(false);
+        // A stationary nut from an older board has no root binding. Start
+        // at its saved X with the midpoint rate, without consuming gameplay RNG.
+        if (ActorTypes::AlwaysRolls(plant->mSeedType) && plant->Ability().mBowling.mRootScale == 0.0f)
+        {
+            if (auto* body = plant->BodyReanim(); body && body->HasRootMotion())
+            {
+                plant->RefreshDrawPlacement();
+                plant->StartBowling(*body, plant->mSeedType == SEED_GIANT_WALLNUT ? 8.0f : 15.0f);
+            }
+        }
         if (plant->mSeedType == SEED_COBCANNON && plant->mState == STATE_COBCANNON_READY)
         {
             if (auto* body = plant->BodyReanim(); body && body->mReanimationType != REANIM_COBCANNON)

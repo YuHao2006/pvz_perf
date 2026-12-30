@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <algorithm>
 #include "misc/SimulationTime.h"
-#include "ConstEnums.h"
+#include "ActorTypes.h"
 #include "graphics/Graphics.h"
 #include "Motion.h"
 #include "GameConstants.h"
@@ -177,6 +177,7 @@ public:
     bool                            mGrabbedByKelp = false; // Derived from the live kelp, omitted from saves.
     bool                            mHasHead;                                   //+0xBA
     bool                            mHasArm;                                    //+0xBB
+    ZombieForm                      mForm = ZombieForm::Normal;
     // Pooled actors store their owner index. Standalone actors can borrow a
     // complete generation-tagged animation handle in this same word.
     static constexpr unsigned Unbound = UINT32_MAX - 1;
@@ -189,6 +190,7 @@ public:
     ZombieVisuals& Visuals();
     const ZombieVisuals& Visuals() const;
     void Dispose();
+    static constexpr Rect PoleVaultAttack{-29, 0, 70, 115};
     Rect                            mZombieRect;                                //+0x8C
     Rect                            mZombieAttackRect;                          //+0x9C
 
@@ -283,6 +285,7 @@ public:
     void ResetTypeState(ZombieType type, std::span<ZomBossState> slots = {})
     {
         ClearTypeState();
+        mForm = ZombieForm::Normal;
         if (type == ZOMBIE_BOSS)
         {
             if (slots.empty())
@@ -320,7 +323,9 @@ public:
     Zombie(const Zombie&) = delete;
     Zombie& operator=(const Zombie&) = delete;
 
-    void                            ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow, ZombieType theType, bool theVariant, Zombie* theParentZombie, int theFromWave, std::span<ZomBossState> slots = {});
+    void                            ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
+        int theRow, ZombieType theType, bool theVariant, Zombie* theParentZombie, int theFromWave,
+        std::span<ZomBossState> slots = {}, ZombieForm form = ZombieForm::Normal);
     void                            UpdateChewing(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            CheckIfPreyCaught(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
     void                            EatZombie(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, Zombie* theZombie);

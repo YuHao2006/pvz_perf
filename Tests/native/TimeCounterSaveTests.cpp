@@ -382,6 +382,67 @@ void CheckPoolRecordSizes()
     static_assert(PoolRecordBytes<PottedPlant> == 80);
 }
 
+void CheckActorTypeRoundTrips()
+{
+    Require(ActorTypes::Resolve(SEED_PEASHOOTER, ActorRoster::IZombie).form == PlantForm::Normal,
+        "Paper rendering changed the pea shooter type");
+    Require(ActorTypes::Resolve(ZOMBIE_POLEVAULTER, ActorRoster::Bowling).form == ZombieForm::Normal,
+        "Bowling created a different kind of pole vaulter");
+    // An explicitly ordinary actor in a puzzle needs a tag too. Otherwise
+    // the puzzle's default form would replace it when the board is restored.
+    const auto check = [](auto type, auto form, ActorRoster roster)
+    {
+        std::array<unsigned char, 4> bytes{};
+        PoolFields<false> writer(bytes.data(), bytes.size());
+        TransferActorType(writer, type, form, roster);
+        const bool defaultForm = ActorTypes::Resolve(type, roster).form == form;
+        const auto code = V7SaveSchema::Read(bytes, 0, 4);
+        Require((code == static_cast<unsigned>(type)) == defaultForm, "Unexpected actor override tag");
+
+        decltype(type) restoredType{};
+        decltype(form) restoredForm{};
+        PoolFields<true> reader(bytes.data(), bytes.size());
+        TransferActorType(reader, restoredType, restoredForm, roster);
+        Require(type == restoredType && form == restoredForm, "Actor type changed after a save round trip");
+    };
+    for (const auto roster : {ActorRoster::Standard, ActorRoster::Bowling, ActorRoster::IZombie})
+    {
+        for (const auto type : {PlantType{SEED_WALLNUT}, PlantType{SEED_SUNFLOWER},
+            ActorTypes::BowlingWallnut, PlantType{SEED_EXPLODE_O_NUT}, PlantType{SEED_GIANT_WALLNUT},
+            ActorTypes::DisguisedSunflower, ActorTypes::IZombieWallnut, ActorTypes::IZombieTallnut,
+            ActorTypes::IZombiePumpkin, ActorTypes::Resolve(SEED_PEASHOOTER, ActorRoster::IZombie)})
+            check(type.seed, type.form, roster);
+        for (const auto spawn : {ZombieSpawn{ZOMBIE_IMP}, ActorTypes::IZombieImp,
+            ActorTypes::IZombieDigger, ZombieSpawn{ZOMBIE_POLEVAULTER}})
+            check(spawn.type, spawn.form, roster);
+    }
+
+    for (const auto seed : {SEED_EXPLODE_O_NUT, SEED_GIANT_WALLNUT})
+    {
+        Require(!ActorTypes::Valid(seed, PlantForm::Rolling), "A redundant bowling override is still selectable");
+        const std::int32_t oldCode = static_cast<int>(seed) + 2 * 256;
+        std::array<unsigned char, 4> bytes{};
+        std::memcpy(bytes.data(), &oldCode, sizeof(oldCode));
+        PoolFields<true> reader(bytes.data(), bytes.size());
+        SeedType restoredSeed{};
+        PlantForm restoredForm{};
+        TransferActorType(reader, restoredSeed, restoredForm, ActorRoster::Standard);
+        Require(restoredSeed == seed && restoredForm == PlantForm::Normal, "Old rolling nut override was not retired");
+    }
+
+    StandaloneZombie previous{}, resumed{};
+    Zombie& pole = previous;
+    Zombie& restored = resumed;
+    ClearNativeObject(pole);
+    ClearNativeObject(restored);
+    pole.ResetTypeState(ZOMBIE_POLEVAULTER);
+    pole.Visuals().mZombiePhase = PHASE_POLEVAULTER_PRE_VAULT;
+    pole.mZombieAttackRect = Rect(-229, 0, 270, 115);
+    const auto old = WriteSaveRecord(pole);
+    ReadSaveRecord(restored, old.data());
+    Require(restored.mZombieAttackRect == Zombie::PoleVaultAttack, "Loaded pole retained bowling-only reach");
+}
+
 void CheckMagnetPool()
 {
     Plant::MagnetPool pool;
@@ -763,6 +824,7 @@ int main()
         CheckObjectCoordinateSave<SeedPacket>();
         CheckObjectCoordinateSave<SeedBank>();
         CheckPoolRecordSizes();
+        CheckActorTypeRoundTrips();
         CheckMagnetPool();
         CheckPlantDeadlineSave();
         CheckMusicFloatSave();

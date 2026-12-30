@@ -206,7 +206,6 @@ public:
     bool                    SquirrelFound(GridItem* theSquirrel, unsigned slot);
     void                    SquirrelChew(GridItem* theSquirrel);
     bool                    SquirrelUpdateOne(GridItem* theSquirrel, unsigned slot);
-    void                    IZombieSetupPlant(Plant* thePlant);
     void                    UpdateRain();
     int                    IZombieEatBrain(Zombie* theZombie);
     unsigned                IZombieBrainSlot(Zombie* theZombie);
@@ -216,7 +215,6 @@ public:
     void                    BeghouledFlashPlant(int theFlashX, int theFlashY, int theFromX, int theFromY, int theToX, int theToY);
     void                    BeghouledFlashAMatch();
     int                    BeghouledFlashFromBoardState(BeghouledBoardState* theBoardState, int theFromX, int theFromY, int theToX, int theToY);
-    void                    IZombiePlantDropRemainingSun(Plant* thePlant, int healthAfter = 0, std::int64_t birthNs = -1);
     void                    IZombieSquishBrain(GridItem* theBrain, std::int64_t birthNs = -1);
     void                    IZombieScoreBrain(int row, float x, float y, std::int64_t birthNs = -1);
     void                    LastStandUpdate();

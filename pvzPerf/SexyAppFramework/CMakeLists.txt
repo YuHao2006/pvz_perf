@@ -22,6 +22,7 @@ set(Lawn__Board__Board_Include
 source_group("Lawn\\Board\\Board Include" FILES ${Lawn__Board__Board_Include})
 
 set(Lawn__Board__Board_Source
+    "../Lawn/ActorTypes.cpp"
     "../Lawn/Board.cpp"
     "../Lawn/BoardTouch.cpp"
     "../Lawn/LandscapeHud.cpp"

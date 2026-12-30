@@ -3,6 +3,58 @@
 
 namespace SaveRecordMapping
 {
+// Basic actor IDs remain byte-for-byte compatible with the level roster.
+// Only explicit overrides use a form tag above the catalog byte. Old readers
+// reject those IDs instead of silently changing the actor on resume.
+template<bool Reading, typename CatalogID, typename Form>
+void TransferActorType(PoolFields<Reading>& fields, CatalogID& type, Form& form, ActorRoster roster)
+{
+    constexpr int stride = 256;
+    constexpr bool plant = std::is_same_v<CatalogID, SeedType>;
+    constexpr int limit = plant ? int(NUM_SEED_TYPES) : int(NUM_ZOMBIE_TYPES);
+    constexpr int first = plant ? int(SEED_NONE) : int(ZOMBIE_NORMAL);
+    static_assert(limit <= stride);
+    std::int32_t code = 0;
+    if constexpr (!Reading)
+    {
+        code = static_cast<int>(type);
+        if (code < first || code >= limit || !ActorTypes::Valid(type, form))
+            throw std::runtime_error("Invalid actor type");
+        if (form != ActorTypes::Resolve(type, roster).form)
+            code += (static_cast<int>(form) + 1) * stride;
+    }
+    fields(code);
+    if constexpr (Reading)
+    {
+        // SEED_NONE (-1) decodes to catalog ID -1 with a zero tag.
+        const auto index = code % stride;
+        const auto tag = code / stride;
+        if (code < first || index >= limit || tag > stride)
+            throw std::runtime_error("Invalid actor type");
+        type = static_cast<CatalogID>(index);
+        form = tag ? static_cast<Form>(tag - 1) : ActorTypes::Resolve(type, roster).form;
+        // The first preview allowed explicit paper plants (tag 3) and a
+        // bowling pole vaulter (tag 4). Both now use the ordinary behavior.
+        if constexpr (plant)
+        {
+            // Older mixed boards tagged the two inherently rolling seeds.
+            if (tag == 2 && ActorTypes::AlwaysRolls(type))
+                form = PlantForm::Normal;
+            else if (tag == 3 && type != SEED_NONE && ActorTypes::Resolve(type, ActorRoster::IZombie).form == PlantForm::Normal)
+                form = PlantForm::Normal;
+        }
+        else if (tag == 4 && type == ZOMBIE_POLEVAULTER)
+            form = ZombieForm::Normal;
+        if (!ActorTypes::Valid(type, form))
+            throw std::runtime_error("Invalid actor form");
+    }
+}
+
+template void TransferActorType(PoolFields<false>&, SeedType&, PlantForm&, ActorRoster);
+template void TransferActorType(PoolFields<true>&, SeedType&, PlantForm&, ActorRoster);
+template void TransferActorType(PoolFields<false>&, ZombieType&, ZombieForm&, ActorRoster);
+template void TransferActorType(PoolFields<true>&, ZombieType&, ZombieForm&, ActorRoster);
+
 void WriteBlendPose(unsigned char* output, const ReanimatorTransform& pose)
 {
     const float channels[] = {pose.mTransX, pose.mTransY, pose.mSkewX, pose.mSkewY,

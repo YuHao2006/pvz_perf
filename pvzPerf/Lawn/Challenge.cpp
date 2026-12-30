@@ -4770,7 +4770,7 @@ ZombieType Challenge::IZombieSeedTypeToZombieType(SeedType theSeedType)
 // GOTY 1073: 0x42CC90
 void Challenge::IZombiePlaceZombie(ZombieType theZombieType, int theGridX, int theGridY)
 {
-	Zombie* aZombie = mBoard->AddZombieInRow(theZombieType, theGridY, 0);
+	Zombie* aZombie = mBoard->AddZombieInRow(ActorTypes::Resolve(theZombieType, ActorRoster::IZombie), theGridY, 0);
 	if (!aZombie) return;
 	if (theZombieType == ZOMBIE_BUNGEE)
 	{
@@ -4831,36 +4831,13 @@ void Challenge::IZombieMouseDownWithZombie(int theX, int theY, int theClickCount
 	Lawn::PlayFoley(FOLEY_DROP);
 }
 
-//0x42A530
-void Challenge::IZombieSetupPlant(Plant* thePlant)
-{
-	const auto animationNowNs = static_cast<std::int64_t>(mBoard->mLevelTimeNs);
-	Reanimation* aBodyReanim = thePlant->BodyReanim();
-	Reanimation* aHeadReanim = Effects::ReanimationTryToGet(thePlant->HeadID(0));
-	Reanimation* aHeadReanim2 = Effects::ReanimationTryToGet(thePlant->HeadID(1));
-	Reanimation* aHeadReanim3 = Effects::ReanimationTryToGet(thePlant->HeadID(2));
-	if (aBodyReanim) { aBodyReanim->PrepareTimeAt(animationNowNs); aBodyReanim->ApplyRate(0.0f); }
-	if (aHeadReanim) { aHeadReanim->PrepareTimeAt(animationNowNs); aHeadReanim->ApplyRate(0.0f); }
-	if (aHeadReanim2) { aHeadReanim2->PrepareTimeAt(animationNowNs); aHeadReanim2->ApplyRate(0.0f); }
-	if (aHeadReanim3) { aHeadReanim3->PrepareTimeAt(animationNowNs); aHeadReanim3->ApplyRate(0.0f); }
-
-	if (thePlant->mSeedType == SEED_POTATOMINE)
-	{
-		thePlant->PlayBodyReanim(static_cast<std::int64_t>(mBoard->mLevelTimeNs), ReanimActions::PotatoMine::anim_armed, REANIM_LOOP, 0ms, 0);
-		thePlant->mState = STATE_POTATO_ARMED;
-	}
-
-	thePlant->NextBlinkTimeNs() = 0;
-	thePlant->UpdateReanim(static_cast<std::int64_t>(mBoard->mLevelTimeNs), animationNowNs);
-}
-
 //0x42A660
 // GOTY @Patoke: 0x42D250
 void Challenge::IZombiePlacePlantInSquare(SeedType theSeedType, int theGridX, int theGridY)
 {
 	if (mBoard->CanPlantAt(theGridX, theGridY, theSeedType) == PLANTING_OK)
 	{
-		IZombieSetupPlant(mBoard->NewPlant(theGridX, theGridY, theSeedType));
+		mBoard->NewPlant(theGridX, theGridY, ActorTypes::Resolve(theSeedType, ActorRoster::IZombie));
 	}
 }
 
@@ -5408,21 +5385,6 @@ int Challenge::IZombieEatBrain(Zombie* theZombie)
         IZombieScoreBrain(row, x, y);
 	}
 	return true;
-}
-
-//0x42B9D0
-static int RemainingSun(int health)
-{
-	return health > 0 ? health / 40 + 1 : 0;
-}
-
-void Challenge::IZombiePlantDropRemainingSun(Plant* thePlant, int healthAfter, std::int64_t birthNs)
-{
-	if (thePlant->mSeedType != SEED_SUNFLOWER)
-		return;
-	const int count = RemainingSun(thePlant->mPlantHealth) - RemainingSun(healthAfter);
-	for (int i = 0; i < count; ++i)
-		mBoard->AddPickup(thePlant->mX + 5 * i, thePlant->mY, PICKUP_SUN, PICKUP_MOTION_FROM_PLANT, birthNs);
 }
 
 //0x42BA30

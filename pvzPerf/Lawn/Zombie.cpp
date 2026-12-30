@@ -225,7 +225,9 @@ static int ZombotanyHeadTrack(ZombieType type)
 
 //0x522580
 // GOTY @Patoke: 0x5329A0
-void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theRow, ZombieType theType, bool theVariant, Zombie* theParentZombie, int theFromWave, std::span<ZomBossState> slots)
+void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
+    int theRow, ZombieType theType, bool theVariant, Zombie* theParentZombie, int theFromWave,
+    std::span<ZomBossState> slots, ZombieForm form)
 {
     auto& view = Visuals();
     struct ZombieInitLocals
@@ -350,6 +352,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
     mWidth = 120;
     mHeight = 120;
     ResetTypeState(theType, slots);
+    mForm = form;
     mVariant = theVariant;
     view.mIsEating = false;
     const auto aStatusNowNs = ownerNowNs;
@@ -450,14 +453,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
             this->PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_polevaulter::anim_run, ReanimLoopType::REANIM_LOOP, 0ms, 0.0f);
             this->PickRandomSpeed(ownerNowNs);
         }
-        if (Lawn::IsWallnutBowlingLevel())
-        {
-            this->mZombieAttackRect = Rect(-229, 0, 270, 115);
-        }
-        else
-        {
-            this->mZombieAttackRect = Rect(-29, 0, 70, 115);
-        }
+        mZombieAttackRect = PoleVaultAttack;
         ZombieInitializeTail(ownerNowNs, visualNowNs, animationNowNs, *this, aInitLocals);
         break;
     }
@@ -795,7 +791,7 @@ void Zombie::ZombieInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs,
         {
             this->PlayZombieReanim(ownerNowNs, ReanimActions::Zombie_imp::anim_walk, ReanimLoopType::REANIM_LOOP, 0ms, 12.0f);
         }
-        if (Lawn::IsIZombieLevel())
+        if (mForm == ZombieForm::IZombieImp)
         {
             this->mBodyHealth = 70;
         }
@@ -1213,16 +1209,9 @@ void Zombie::RollMovementSpeed()
     }
     else if (view.mZombiePhase == ZombiePhase::PHASE_DIGGER_WALKING)
     {
-        if (Lawn::IsIZombieLevel())
-        {
-            mVelX = 0.23f;
-        }
-        else
-        {
-            mVelX = 0.12f;
-        }
+        mVelX = mForm == ZombieForm::IZombieDigger ? 0.23f : 0.12f;
     }
-    else if (view.mZombieType == ZombieType::ZOMBIE_IMP && Lawn::IsIZombieLevel())
+    else if (mForm == ZombieForm::IZombieImp)
     {
         mVelX = 0.9f;
     }
@@ -1317,10 +1306,7 @@ void Zombie::BungeeLiftTarget(std::int64_t ownerNowNs)
         UI::board->NewPlant(mBungee.mTargetCol, mRow, SEED_LILYPAD, SEED_NONE, ownerNowNs);
     }
 
-    if (Lawn::IsIZombieLevel())
-    {
-        UI::board->mChallenge->IZombiePlantDropRemainingSun(aPlant, 0, ownerNowNs);
-    }
+    aPlant->ReleaseStoredSun(0, ownerNowNs);
 }
 
 //0x524EF0
@@ -1844,7 +1830,8 @@ void Zombie::UpdateZombiePolevaulter(std::int64_t ownerNowNs)
         Plant* aPlant = FindPlantTarget(ZombieAttackType::ATTACKTYPE_VAULT);
         if (aPlant)
         {
-            if (UI::board->HasLadderAt(aPlant->mPlantCol, aPlant->mRow))
+            const bool rolling = aPlant->IsBowlingNut();
+            if (!rolling && UI::board->HasLadderAt(aPlant->mPlantCol, aPlant->mRow))
             {
                 float aPlantX = UI::board->GridToPixelX(aPlant->mPlantCol, aPlant->mRow) + 40;
                 if (aPlantX > (view.mX) && view.mZombieHeight == ZombieHeight::HEIGHT_ZOMBIE_NORMAL && mUseLadderCol != aPlant->mPlantCol)
@@ -1860,11 +1847,7 @@ void Zombie::UpdateZombiePolevaulter(std::int64_t ownerNowNs)
 
             Reanimation* aBodyReanim = BodyReanim();
             float aAnimDuration = aBodyReanim->mFrameCount / aBodyReanim->mAnimRate * 100.0f;
-            int aJumpDistance = (view.mX) - (aPlant->mX) - 80;
-            if (Lawn::IsWallnutBowlingLevel())
-            {
-                aJumpDistance = 0;
-            }
+            const int aJumpDistance = rolling ? 0 : static_cast<int>(view.mX - aPlant->mX - 80);
             mVelX = aJumpDistance / aAnimDuration;
             view.mHasObject = false;
         }
@@ -6791,9 +6774,6 @@ void ZombieDraw::Draw(std::int64_t ownerNowNs, Graphics* g)
 bool Zombie::CanTargetPlant(Plant* thePlant, ZombieAttackType theAttackType)
 {
     auto& view = Visuals();
-    if (Lawn::IsWallnutBowlingLevel() && theAttackType != ZombieAttackType::ATTACKTYPE_VAULT)
-        return false;
-
     const bool chew = theAttackType == ATTACKTYPE_CHEW;
     const bool vault = theAttackType == ATTACKTYPE_VAULT;
     const auto priority = chew ? TOPPLANT_EATING_ORDER : TOPPLANT_ONLY_NORMAL_POSITION;
@@ -6806,6 +6786,10 @@ bool Zombie::CanTargetPlant(Plant* thePlant, ZombieAttackType theAttackType)
         const int row = thePlant->mRow;
         if (thePlant->NotOnGround() || type == SEED_TANGLEKELP || (!view.mInPool && UI::board->IsPoolSquare(col, row)))
             return inverted;
+
+        // A moving nut is independent of the plant stack it passes through.
+        if (thePlant->IsBowlingNut())
+            return vault && view.mZombiePhase == PHASE_POLEVAULTER_PRE_VAULT;
 
         if (view.mZombiePhase == PHASE_DIGGER_TUNNELING)
             return type == SEED_POTATOMINE && thePlant->mState == STATE_NOTREADY;

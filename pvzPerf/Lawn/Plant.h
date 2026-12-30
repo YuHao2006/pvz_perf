@@ -5,7 +5,7 @@
 #include <span>
 #include "Sexy.TodLib/ObjectPool.h"
 #include <string>
-#include "ConstEnums.h"
+#include "ActorTypes.h"
 #include "graphics/Graphics.h"
 #include "GameConstants.h"
 #include "Sexy.TodLib/ReanimLookup.h"
@@ -177,6 +177,7 @@ public:
     PlantOnBungeeState mOnBungeeState = NOT_ON_BUNGEE;
     bool mLaunchActive = false;
     bool mSquished = false;
+    PlantForm mForm = PlantForm::Normal;
     unsigned mActorSlot = UINT32_MAX;
     ParticleClusterID mParticleID = PARTICLECLUSTERID_NULL;
     ReanimationID mBlinkReanimID = REANIMATIONID_NULL;
@@ -282,6 +283,7 @@ public:
     void SetSquished(bool squished);
     // Contact precedes the attacker's chill gate. Only a damaging tick calls ReceiveBite.
     [[nodiscard]] bool BeginBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs);
+    void ReleaseStoredSun(int healthAfter, std::int64_t birthNs = -1) const;
     void ReceiveBite(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
                      int damage, bool allowNutBonus);
     bool HasDamageAppearance() const noexcept
@@ -339,10 +341,15 @@ public:
         return 0;
     }
 
-    bool IsBowlingNut() const noexcept
+    bool IsBowlingNut() const noexcept;
+    void StartBowling(Reanimation& body, float rate);
+    bool UsesPaperStyle() const;
+    void PrepareCutout(std::int64_t nowNs);
+
+    // The DAT64 payload is selected by catalog ID, including stationary nuts.
+    bool HasBowlingState() const noexcept
     {
-        return mSeedType == SEED_WALLNUT || mSeedType == SEED_GIANT_WALLNUT ||
-            mSeedType == SEED_EXPLODE_O_NUT;
+        return mSeedType == SEED_WALLNUT || ActorTypes::AlwaysRolls(mSeedType);
     }
 
     void ReleaseMagnetItems() noexcept;
@@ -352,6 +359,7 @@ public:
         if (MagnetItemCount(mSeedType))
             ReleaseMagnetItems();
         mSeedType = SEED_NONE;
+        mForm = PlantForm::Normal;
         Ability().mBowling = {};
     }
 
@@ -364,7 +372,9 @@ public:
     Plant(const Plant&) = delete;
     Plant& operator=(const Plant&) = delete;
 
-    void                    PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, MagnetPool* magnetPool = nullptr);
+    void PlantInitialize(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs,
+        int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, MagnetPool* magnetPool = nullptr,
+        PlantForm form = PlantForm::Normal);
     bool                    Update(std::int64_t ownerNowNs, std::int64_t visualNowNs, std::int64_t animationNowNs, std::uint64_t theLevelDeltaNs, const PlantHighlight* highlight = nullptr);
     void                    Animate(std::int64_t ownerNowNs, std::int64_t animationNowNs, std::uint64_t deltaNs);
     void                    Draw(std::int64_t ownerNowNs, Graphics* g);

@@ -2,7 +2,7 @@
 
 基于 [PvZ-Portable](https://github.com/wszqkzqk/PvZ-Portable) 修改，继续优化《植物大战僵尸》的 CPU 热路径、资源装载、图形提交和跨平台输入。游戏行为以零售 1073 为主要核对依据。
 
-[发行版下载](https://github.com/YuHao2006/pvz_perf/releases) · [v4.0.13 以来的性能优化](docs/performance/README.md) · [文档索引](docs/README.md)
+[下载 v6.0](https://github.com/YuHao2006/pvz_perf/releases/tag/v6.0) · [v4.0.13 以来的性能优化](docs/performance/README.md) · [文档索引](docs/README.md)
 
 ## 图片素材与版权说明
 
@@ -22,26 +22,25 @@
 
 | 平台 | 运行方式 |
 | --- | --- |
-| Windows | x64／ARM64，Vulkan 1.3。ARM64 需要 Windows 11。双击 `start.cmd`。 x64 可用 `start-OpenGL.cmd` 启动 Windows 7 OpenGL 3.3 兼容版。 |
-| Linux | x64／ARM64，Vulkan 1.3、X11。从目录内运行 `sh start.sh`。 |
+| Windows | x64／ARM64，双击 `play.exe` 自动选择 Vulkan 1.3、1.0。x64 还支持 OpenGL 3.3。ARM64 需要 Windows 11。 |
+| Linux | x64／ARM64，X11，Vulkan 1.3 或 1.0。打开 `play.desktop` 或运行 `sh play.sh`。 |
 | macOS | Apple Silicon，使用 Metal。解压后打开 `pvz_perf.app`。 |
 | iOS | ARM64，使用 Metal。IPA 需适合目标设备的侧载签名。 |
 | Android | 一个 APK 同时支持 `arm64-v8a` 和 `x86_64`。启动器可选择 Vulkan 1.0 或 1.3，并提供存档工具。 |
-| 鸿蒙 600p | 单 HAP，包含 `arm64-v8a` 和 `x86_64`。GitHub 提供未签名测试包。PC 直接启动，手机和平板使用启动器及存档工具。 |
-| 网页版 | 600p。按浏览器能力使用 wasm64 WebGPU、wasm64 WebGL 2 或 wasm32 WebGL 2。 |
+| 鸿蒙与网页 | 源码提供相应构建入口。网页支持 WebGPU 和 WebGL 2。 |
 
-GitHub 发行附件需要配套资源。Windows 按包内说明将 `main.pak64` 放入 `resources/600p/`，Linux 同样使用 `resources/600p/`。macOS 将资源放在 `pvz_perf.app` 旁，移动端按启动界面导入。网页版将同版 `pvz-perf.data` 放在 `index.html` 旁。
+GitHub 下载的程序需要另配 v6.0 的 `main.pak64`。可选 600p、1200p 或 2400p。Windows 和 Linux 将资源包放到启动器旁边，macOS 放在复制到可写目录的 `pvz_perf.app` 旁边，移动端通过启动器导入。资源包直接使用，无需解压。
 
-Windows 和 Linux 的网盘版提供可直接使用的裸文件夹。网页版在 Bilibili Toy 提供 600p。
+离线工具包 `pvz-perf-6.0-save-tools.zip` 提供原版转换器和 v7 布阵编辑器。打开 `save-converter.html` 导入关卡，打开 `save-editor-offline.html` 编辑阵型和导出存档。
 
-**主线开发版使用 DAT64 v6.11（`0x10758`）。** 续关会清除已识别的旧版关卡快照。请用独立目录试玩，保留原发行版的存档副本。已发布的 v4.0.x 使用 v5.1。详见[当前存档协议](docs/DAT-DAT64-CONVERSION.md)与[各版发行说明](docs/releases/README.md)。
+**v6.0 使用 DAT64 v7。请在升级前备份。** 续关时会删除识别为旧格式的关卡快照，包括 v5.0 的 DAT64 v6.2 无尽对局。玩家列表 `users.dat` 和既有 PVZUSR64 v13 玩家进度可以沿用。转换器只从原版 1073 单向导入关卡。[存档协议](docs/DAT-DAT64-CONVERSION.md) · [v6.0 更新说明](docs/releases/v6.0.md)
 
 ## 设置与存档
 
-- Windows：程序目录的 `data/`。
+- Windows 和 Linux 启动器默认使用启动器旁的 `data/`，也支持 `PVZ_APPDATA_DIR`。
 - Android：通常为 `Android/media/com.openpvz.perf/`，无需额外存储权限。
 - 网页：当前网站来源的 IndexedDB，游戏虚拟目录 `/persist/development-v331/`；不是系统文件夹。设置页部分选项和自定义阵型列表另存 localStorage。不同浏览器／网站不共享，清除网站数据会删除进度；可在“自定义无尽”中导出 DAT64。
-- Linux：遵循 `PVZ_APPDATA_DIR` 或 XDG 数据目录，详见[资产与运行边界](docs/ASSETS.md)。
+- Linux 直接运行可执行文件时，按 `PVZ_APPDATA_DIR` 或 XDG 目录查找。详见[资产与运行边界](docs/ASSETS.md)。
 
 `settings.json` 首次创建时自动跟随刷新率；Windows 默认桌面 UI，Android 默认横板 UI。已有配置保留，目标帧率最低 30。横板 UI 在画幅不足时回退桌面布局。音量按滑条值保存并钳制在 0～100。退出时通过游戏菜单保存，安装覆盖或强退不会替未保存的关卡回写进度。
 

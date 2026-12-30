@@ -70,10 +70,12 @@ $bass = @{ 'arm64-v8a' = $BassLibrary; 'x86_64' = $X86BassLibrary }
 function Copy-ShaderSet($First, $Second, [string]$Destination) {
     $src = Join-Path $First.Output 'shaders'
     $other = Join-Path $Second.Output 'shaders'
-    $files = @(Get-ChildItem -LiteralPath $src -Filter '*.spv' -File | Where-Object Name -ne 'game_hdr_ps.spv')
-    $otherFiles = @(Get-ChildItem -LiteralPath $other -Filter '*.spv' -File | Where-Object Name -ne 'game_hdr_ps.spv')
+    # Incremental build trees may still contain retired pipelines.
+    $retired = @('game_hdr_ps.spv', 'game_coverage_ps.spv')
+    $files = @(Get-ChildItem -LiteralPath $src -Filter '*.spv' -File | Where-Object Name -notin $retired)
+    $otherFiles = @(Get-ChildItem -LiteralPath $other -Filter '*.spv' -File | Where-Object Name -notin $retired)
     if (Compare-Object @($files.Name | Sort-Object) @($otherFiles.Name | Sort-Object)) { throw 'Different shader inventories across ABIs.' }
-    foreach ($required in @('game_vs.spv','game_ps.spv','game_sprite_ps.spv','game_sprite_mixed_ps.spv')) {
+    foreach ($required in @('game_vs.spv','game_rectangle_vs.spv','game_pool_vs.spv','game_ps.spv','game_sprite_ps.spv','game_sprite_mixed_ps.spv')) {
         if ($required -notin $files.Name) { throw "Required Vulkan shader is missing: $src/$required" }
     }
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null

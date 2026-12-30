@@ -1,5 +1,7 @@
 # 性能测试工具
 
+[无尽输入](../README.md) · [实测数据和复算](../evidence/performance-20261230/README.md) · [优化原理](../../docs/performance/README.md)
+
 性能观测、微基准、性能夹具生成器和结果分析工具统一放在本目录。
 tools保留生产构建／资源／转换工具及便捷的Release启动、采样入口；实际采样实现和独立基准在本目录。
 本目录 build 下的可执行文件、DLL 和中间产物可重新生成，不进入 Git。
@@ -194,7 +196,7 @@ Android 可用默认关闭的 `PVZ_VULKAN_SEPARATE_BLEND_TEST` 编译开关生�
 在控制台按Enter开始，3秒后恢复战斗；默认没有180秒上限，也不会因再次Enter停止。
 直到游戏Quit／进程退出才结束并写入汇总，采样器不会主动关闭游戏。
 如需短诊断，必须显式传入`-Seconds`；这类记录不能当作完整一轮。
-历史算法／固定Draw小指标继续保留用于3.0对照，整局新结果见docs/perf-fix-ledger.md。
+历史算法与固定 Draw 指标见[早期性能总账](../../docs/perf-fix-ledger.md)。Windows 逐波、Adreno 750 和换轮数据见[离线交互页](../../docs/performance/benchmarks.html)。
 
 
 单组当前记录复用`report-windows-game-perf.py <measurement目录> <证据目录> --single --label <图标题>`。

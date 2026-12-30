@@ -1,0 +1,108 @@
+{
+  "platform": "Windows x64 Vulkan",
+  "target_fps": 240,
+  "vsync": false,
+  "hdr": false,
+  "width": 960,
+  "height": 600,
+  "affinity": "0x4000",
+  "multiplier_verified": false,
+  "initial": {
+    "paused": true,
+    "counter": 2291960000000,
+    "wave": 0,
+    "waves": 20,
+    "sun": 9990
+  },
+  "shared_original_1073_sha256_for_beta_and_alpha5": "a1bbc2f43a129b655f0068de8f28a731f1ef6814170419d3f4ec406436437cf1",
+  "runs": [
+    {
+      "label": "4.0.13beta",
+      "revision": "c469d327 + local changes",
+      "source": "../windows-vulkan-lp14-240-20261206/samples.csv",
+      "metadata_source": "4.0.12 displayed, 4.0.13beta local build",
+      "executable_sha256": "a016080def2adc264b36c32e58aac9bd1eb4d0957ff972f9c480ba766ad37cb5",
+      "pak_sha256": "a2f92e26c38f651dc459fa6a6256b61962413a78858ab0505e590a289f2a7c48",
+      "sha256_lf": "2c60948f32dd45248613a911351ba0a5ad0459c61fb26928ae3d584b280939ec",
+      "audio": [
+        85,
+        85
+      ],
+      "auto_detect_fps": false,
+      "valid_samples": 363,
+      "seconds": 362.9999719,
+      "draw_frames": 77474,
+      "cpu_seconds": 321.71875,
+      "cpu_ms_per_draw_frame": 4.152602808684204,
+      "fps_mean": 213.42701376666415,
+      "fps_p10": 177.99156319990945,
+      "cpu_percent": 88.62776168165318
+    },
+    {
+      "label": "6.0alpha1",
+      "revision": "005f26f9571d13a7dd4bb1bae3678d3afda16f27",
+      "source": "windows-alpha1.csv",
+      "metadata_source": "tagged launch directory, settings from launch directory",
+      "executable_sha256": "c83c4fcb1b2b53269368e5ad2da2fa2c9f31ee754f1f5685c00bafc244653eea",
+      "pak_sha256": "c44e7f83ef377743749da51ef7ec659293dbb8c3a3011946b2267375c0b94d33",
+      "sha256_lf": "0b74e328a174d98c22060c4f62a016b53eaf12cffa753e5ae3c7e2dcd52ce1a9",
+      "audio": [
+        85,
+        85
+      ],
+      "auto_detect_fps": true,
+      "valid_samples": 364,
+      "seconds": 364.0002151,
+      "draw_frames": 87068,
+      "cpu_seconds": 272.453125,
+      "cpu_ms_per_draw_frame": 3.129199303992282,
+      "fps_mean": 239.1976608477559,
+      "fps_p10": 237.0120639140578,
+      "cpu_percent": 74.84971538413797
+    },
+    {
+      "label": "6.0alpha4",
+      "revision": "45ba9c71a028a877e729c04fd4e6e736706a7dd8",
+      "source": "windows-alpha4.csv",
+      "metadata_source": "session inputs",
+      "executable_sha256": "5c5f86b33af30a3213375e8e57a23f5f4ef7f6c3d9198510ed33c572274f90b5",
+      "pak_sha256": "7cfda69dbd3a4320603bee05a3396d79eecb7ca6365eac680ef5e1e2a1833228",
+      "sha256_lf": "cb351c2ae19686dcf12305f03f7620ce08b9c3f0a2b23ef6d58f194f872656f3",
+      "audio": [
+        100,
+        100
+      ],
+      "auto_detect_fps": false,
+      "valid_samples": 357,
+      "seconds": 357.00013519999993,
+      "draw_frames": 84719,
+      "cpu_seconds": 267.515625,
+      "cpu_ms_per_draw_frame": 3.1576815708400714,
+      "fps_mean": 237.30803337802215,
+      "fps_p10": 230.96637129655016,
+      "cpu_percent": 74.9343203610081
+    },
+    {
+      "label": "6.0alpha5",
+      "revision": "a7d363643f62b77ec3cf3d357e2c65575827d0e1",
+      "source": "windows-alpha5.csv",
+      "metadata_source": "session inputs",
+      "executable_sha256": "336b39d326d719fc0c5d4b234ac1dc6c913cca1dc9cae25d915568443b58d96c",
+      "pak_sha256": "7cfda69dbd3a4320603bee05a3396d79eecb7ca6365eac680ef5e1e2a1833228",
+      "sha256_lf": "a869dab696af7a0126b14d682424ffaaf26138df98cb5976259ac64c31d7f568",
+      "audio": [
+        100,
+        100
+      ],
+      "auto_detect_fps": false,
+      "valid_samples": 373,
+      "seconds": 372.9997936,
+      "draw_frames": 89498,
+      "cpu_seconds": 231.125,
+      "cpu_ms_per_draw_frame": 2.582459943238955,
+      "fps_mean": 239.94115153848173,
+      "fps_p10": 239.91463837166197,
+      "cpu_percent": 61.9638412582757
+    }
+  ]
+}

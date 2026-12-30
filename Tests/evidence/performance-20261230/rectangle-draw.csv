@@ -1,0 +1,10 @@
+backend,profile,rounds,cpuDrawReferenceUs,cpuDrawDirectUs,pairedDeltaUs,pairedChangePercent,drawWins,referenceDriftPercent,cpuUpdateAndDrawBeforeUs,cpuUpdateAndDrawAfterUs,pairedUpdateAndDrawChangePercent,baseline,direct
+Vulkan 1.3,crowd,7,441.110842,422.8,-18.541842,-4.245365,7,0.826058,648.893145,632.475,-2.698926,main-vk-stream,rect3-vk
+Vulkan 1.3,stand,7,226.692851,216.7,-9.152832,-4.05229,7,0.924898,330.519649,320.425,-2.310587,main-vk-stream,rect3-vk
+Vulkan 1.3,wave,7,393.738639,372.575,-18.989346,-4.663169,7,1.82816,587.349835,566.875,-2.374284,main-vk-stream,rect3-vk
+Vulkan 1.0,crowd,7,641.63438,461.175,-178.612483,-27.731324,7,0.308419,847.028876,668.4,-20.858456,rect0-legacy,rect3-legacy
+Vulkan 1.0,stand,7,309.173774,233.75,-75.71554,-25.455022,7,0.687094,410.125204,336.1,-18.790628,rect0-legacy,rect3-legacy
+Vulkan 1.0,wave,7,529.505405,409.0,-123.860032,-23.085655,7,0.390911,717.894066,598.175,-16.289956,rect0-legacy,rect3-legacy
+OpenGL,crowd,7,595.331441,316.1,-274.070501,-46.110451,7,11.397546,735.656161,446.675,-38.646383,rect0-gl,rect3-gl
+OpenGL,stand,7,226.622747,122.975,-99.471433,-43.056433,7,2.454331,273.286116,167.7,-35.632864,rect0-gl,rect3-gl
+OpenGL,wave,7,440.789599,254.775,-177.38123,-39.552991,7,1.528197,563.035281,361.675,-32.449152,rect0-gl,rect3-gl

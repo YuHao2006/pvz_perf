@@ -1,0 +1,26 @@
+{
+  "input": {
+    "game1_58.dat64": "5a74c98073f7e89a5e5644d8c50d93a942e90793ed62bc26db8659fb412938e8",
+    "initial_user.dat64": "6d63346ca2ade07404b2b8670775010f6fe0235e04221732809f84c3e815ae16",
+    "last_user.dat64": "733b237a8e40d1b0b9a004d7f660d620af732b493b75afd7c25fc0f2dafb0732",
+    "main.pak64": "7cfda69dbd3a4320603bee05a3396d79eecb7ca6365eac680ef5e1e2a1833228"
+  },
+  "output": {
+    "high_score": {
+      "profile.dat64": "733b237a8e40d1b0b9a004d7f660d620af732b493b75afd7c25fc0f2dafb0732",
+      "first.dat64": "acc2bcd9fed61c78f8ad9b474deeb9c761c7f8c2c2a1304c0419f0207567f91f"
+    },
+    "existing_score": {
+      "profile.dat64": "733b237a8e40d1b0b9a004d7f660d620af732b493b75afd7c25fc0f2dafb0732",
+      "first.dat64": "acc2bcd9fed61c78f8ad9b474deeb9c761c7f8c2c2a1304c0419f0207567f91f"
+    },
+    "forced_join": {
+      "profile.dat64": "733b237a8e40d1b0b9a004d7f660d620af732b493b75afd7c25fc0f2dafb0732",
+      "first.dat64": "19d696b40e5dbd3198c6905c2651cac9cd3ec303a89220e25e15050ea510a836"
+    },
+    "manual": {
+      "profile.dat64": "733b237a8e40d1b0b9a004d7f660d620af732b493b75afd7c25fc0f2dafb0732",
+      "first.dat64": "19d696b40e5dbd3198c6905c2651cac9cd3ec303a89220e25e15050ea510a836"
+    }
+  }
+}

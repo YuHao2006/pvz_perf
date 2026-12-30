@@ -1,5 +1,7 @@
 # Perf 类型状态核对
 
+> 表中尺寸来自分页和同槽动画改造前。当前字段归属和容量见[对象布局](performance/README.md#layout)、[Plant.h](../pvzPerf/Lawn/Plant.h) 与 [Zombie.h](../pvzPerf/Lawn/Zombie.h)。
+
 按 Plant 初始化的 53 个种子槽和 Zombie 初始化的 34 个类型槽列出联合体成员。表内的“无”表示该类型使用公共状态即可。形态切换时以当前实际类型为准。僵尸图鉴缓存别名、卡片按钮和枚举哨兵不占独立玩法槽。
 
 ## Windows x64 历史布局（池元数据拆分前）

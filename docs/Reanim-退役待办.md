@@ -1,4 +1,6 @@
-# Reanim 退役待办
+# Reanim 绘制迁移与破盾试验记录
+
+> 本页保存退役绘制组时的验收和计时。当前轨道索引、附件与矩形写入见[动画和粒子](performance/README.md#effects)及[矩形提交](performance/README.md#submission)。
 
 勾选表示已在主干工作区落地，测试记录另列。行号按迁移前的 manual-trial 快照。
 
@@ -43,6 +45,8 @@
 - 原生动画与存档相关的 16 个 CTest、静态定义与损坏资源回滚 4 个用例、Android arm64、Android x86_64、Wasm64 WebGL 和 Wasm64 WebGPU 各 16 个翻译单元的语法检查通过。
 - 主干绘制顺序检查 31 项通过，原版 1073 绘制证据 54 项通过。旧脚本附带的跨版本其他玩法检查在迁移前后都报告同样的 17 项问题，包含找不到 RGB_to_HSL。
 - 6 种场地和 4 套预设布阵分别由启动器生成，经游戏实读、重存及回读。143 份定义的资源包共 666 项，600p 的 main.pak64 与改造前逐字节一致。
+
+<a id="shield-results"></a>
 
 ## LPE14 对照
 

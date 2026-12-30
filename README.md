@@ -2,7 +2,7 @@
 
 基于 [PvZ-Portable](https://github.com/wszqkzqk/PvZ-Portable) 修改，继续优化《植物大战僵尸》的 CPU 热路径、资源装载、图形提交和跨平台输入。游戏行为以零售 1073 为主要核对依据。
 
-**当前发行版 [v4.0.10](https://github.com/YuHao2006/pvz_perf/releases/tag/v4.0.10)。**
+[发行版下载](https://github.com/YuHao2006/pvz_perf/releases) · [v4.0.13 以来的性能优化](docs/performance/README.md) · [文档索引](docs/README.md)
 
 ## 图片素材与版权说明
 
@@ -30,11 +30,11 @@
 | 鸿蒙 600p | 单 HAP，包含 `arm64-v8a` 和 `x86_64`。GitHub 提供未签名测试包。PC 直接启动，手机和平板使用启动器及存档工具。 |
 | 网页版 | 600p。按浏览器能力使用 wasm64 WebGPU、wasm64 WebGL 2 或 wasm32 WebGL 2。 |
 
-[GitHub v4.0.10 下载](https://github.com/YuHao2006/pvz_perf/releases/tag/v4.0.10)。GitHub 附件需要配套资源。Windows 按包内说明将 `main.pak64` 放入 `resources/600p/`，Linux 同样使用 `resources/600p/`。macOS 将资源放在 `pvz_perf.app` 旁，移动端按启动界面导入。网页版将同版 `pvz-perf.data` 放在 `index.html` 旁。
+GitHub 发行附件需要配套资源。Windows 按包内说明将 `main.pak64` 放入 `resources/600p/`，Linux 同样使用 `resources/600p/`。macOS 将资源放在 `pvz_perf.app` 旁，移动端按启动界面导入。网页版将同版 `pvz-perf.data` 放在 `index.html` 旁。
 
 Windows 和 Linux 的网盘版提供可直接使用的裸文件夹。网页版在 Bilibili Toy 提供 600p。
 
-**主线开发版使用 DAT64 v6.2（`0x1074C`）。** 续关会清除已识别的旧版关卡快照。请用独立目录试玩，保留原发行版的存档副本。已发布的 v4.0.x 使用 v5.1。详见[当前存档协议](docs/DAT-DAT64-CONVERSION.md)与[各版发行说明](docs/releases/README.md)。
+**主线开发版使用 DAT64 v6.11（`0x10758`）。** 续关会清除已识别的旧版关卡快照。请用独立目录试玩，保留原发行版的存档副本。已发布的 v4.0.x 使用 v5.1。详见[当前存档协议](docs/DAT-DAT64-CONVERSION.md)与[各版发行说明](docs/releases/README.md)。
 
 ## 设置与存档
 
@@ -51,17 +51,23 @@ Android HDR 当前禁用，设置项保留但不可启用；Win7 使用 SDR。�
 
 ## 性能与实现
 
-以下为 Windows 单核 LP14 的完整无尽观测。4.0.13beta 使用 600p、Vulkan 1.3 和 SDR，上限 240 FPS。v3.2.4 的历史数据保留供对照。
+Windows 无尽实战使用同一份 1073 阵型起点。以下两次运行均为 600p、Vulkan、SDR，绑定逻辑处理器 14，目标 240 FPS。
 
 | 程序 | 绘制 FPS | CPU 时间／绘制帧 |
 | --- | ---: | ---: |
-| 普通版 4.0.13beta，Vulkan 1.3 | **213.427** | **4.153 ms** |
+| v6.0alpha5（`a7d36364`） | **239.941** | **2.582 ms** |
+| 普通版 4.0.13beta，Vulkan 1.3 | 213.427 | 4.153 ms |
+
+首尾两次实战的每帧进程 CPU 时间相差 37.8%。操作、出怪和系统负载随局变化。4.0.13beta 为实测构建，代码梳理从正式标签 v4.0.13 开始。换轮存档优化发生在 alpha5 之后。[优化原理与实测范围](docs/performance/README.md) · [逐波交互页](docs/performance/benchmarks.html) · [原始数据](Tests/evidence/performance-20261230/README.md)
+
+早期的两组运行另有各自的帧率上限和设置。[早期性能总账](docs/perf-fix-ledger.md)
+
+| 历史程序 | 绘制 FPS | CPU 时间／绘制帧 |
+| --- | ---: | ---: |
 | v3.2.4 对应构建，Vulkan | 196.736 | 4.552 ms |
 | 原版 1073，100 Hz 逻辑 | 43.951 | 20.676 ms |
 
-起始阵型来自同一份 1073 存档。各轮的倍频核验、设置和战斗过程见性能总账，逐秒曲线和原始样本也在那里。详见[性能总账](docs/perf-fix-ledger.md)。
-
-战场按固定绘制阶段消费行／格索引，弹射物持续维护紧凑的槽号顺序。其他主要机制包括 Reanim 整数纳秒相位和共享帧缓存、CPU 粒子模拟、离线图集与 UV、上传后释放 CPU 图片和帧资源复用。
+战场按格、行与前景层绘制。植物和僵尸可用自身槽号取得主体动画。普通图片、动画图片轨道和粒子共享 64 B 矩形直写路径，时间和布局细节见[运行时](docs/runtime.md)及 [GPU 提交](docs/gpu-submission.md)。
 
 ## 构建入口
 
@@ -85,7 +91,7 @@ Android 不需要安装 Android Studio；可使用命令行 SDK、NDK、JDK、CM
 ## 文档与贡献
 
 - [文档索引](docs/README.md)：现行机制和平台说明。
-- [性能总账](docs/perf-fix-ledger.md)：优化原理、有效基准与复现边界；保留仍有对照意义的 1.0 微基准。
+- [新一期性能优化](docs/performance/README.md)与[早期性能总账](docs/perf-fix-ledger.md)按原理收录机制、基准与复现范围。
 - [原版调查](docs/research/README.md)：1073、Windows Phone、Free 与资源证据。
 - [验证说明](docs/validation.md)、[无尽基准](Tests/README.md)、[性能工具](Tests/performance/README.md)。
 - [资产与许可边界](docs/ASSETS.md)、[参与开发](CONTRIBUTING.md)。

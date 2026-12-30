@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PvZ Perf · 无尽与局部性能对照</title>
+<style>
+:root {
+    color-scheme: light;
+    --ink: #152d28;
+    --muted: #526960;
+    --line: #d6e0dc;
+    --paper: #ffffff;
+    --ground: #f2f5f1;
+    --blue: #355eac;
+    --green: #00734d;
+    --mint: #e0f2e8;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+    background: var(--ground);
+    color: var(--ink);
+    font: 15px/1.6 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    font-variant-numeric: tabular-nums;
+    margin: 0;
+}
+button, select { color: inherit; background: var(--paper); font: inherit; cursor: pointer }
+button, select, summary { min-height: 36px }
+button, select { border: 1px solid #c1d2cb; border-radius: 7px; padding: 5px 12px }
+button:hover, select:hover { background: #eff7f3 }
+a { color: var(--green); text-underline-offset: 3px; text-decoration-thickness: 1px }
+a:hover { text-decoration-thickness: 2px }
+:focus-visible { outline: 3px solid #ad720c; outline-offset: 3px }
+header { background: #103e33; color: white }
+.wrap { width: min(1160px, 92%); margin: auto }
+header .wrap, nav, .line, .tools, .caption, footer, .legend { display: flex; align-items: center; gap: 16px }
+header .wrap, .line, footer { justify-content: space-between; flex-wrap: wrap }
+header .wrap { min-height: 64px }
+.brand { font: 650 17px/1.3 "Segoe UI", sans-serif; letter-spacing: .2px; white-space: nowrap }
+.brand span { margin-left: 8px; color: #b0d3c6; font-size: 13px; font-weight: 400 }
+nav { gap: 24px }
+nav a { color: #cee0d8; text-decoration: none; font-weight: 500; padding: 19px 0 17px; border-bottom: 4px solid transparent }
+nav a[aria-current] { color: white; border-color: #bee995; font-weight: 700 }
+nav a:hover { color: white }
+main { padding-top: 26px }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: clamp(25px, 3vw, 34px); line-height: 1.35; letter-spacing: -.5px }
+h2 { font-size: 19px; line-height: 1.5 }
+.lead { color: var(--muted); margin-top: 6px }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; margin-top: 18px; padding: 21px 24px }
+.tools { flex-wrap: wrap; gap: 9px; font-size: 14px }
+.tools label { display: flex; align-items: center; gap: 7px }
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; margin-top: 18px }
+.metrics > div { padding-left: 22px; border-left: 1px solid var(--line) }
+.metrics > div:first-child { padding-left: 0; border-left: none }
+.metrics strong { display: block; font-size: clamp(22px, 3vw, 34px); line-height: 1.35; letter-spacing: -.8px; white-space: nowrap }
+.metrics small, small, .note, footer, .legend, .caption { color: var(--muted); font-size: 13px }
+.metrics .label { font-size: 14px; font-weight: 600 }
+.blue { color: var(--blue) }
+.green { color: var(--green) }
+.separator { border-top: 1px solid var(--line); margin: 16px 0 }
+.legend { gap: 16px; flex-wrap: wrap }
+.legend span::before { content: ""; display: inline-block; width: 20px; height: 3px; vertical-align: middle; margin-right: 6px; background: currentColor }
+.legend .blue::before { background: none; height: 0; border-top: 3px dashed currentColor }
+.plot { width: 100%; height: clamp(224px, 32vh, 360px); display: block; cursor: crosshair; touch-action: pan-y }
+.caption { gap: 12px; padding: 9px 14px; background: #eff5f2; border-radius: 7px; flex-wrap: wrap }
+.caption b { color: var(--ink) }
+.caption span { white-space: nowrap; font-weight: 600 }
+.readout { display: flex; gap: 15px; flex-wrap: wrap; flex: 1 }
+.explain { margin-top: 14px; color: var(--muted); font-size: 14px; max-width: 100ch }
+.scroll { overflow-x: auto; margin: 12px -4px 0; padding: 0 4px }
+table { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap }
+th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid #e0e9e4 }
+th { font-size: 13px; color: var(--muted); font-weight: 500 }
+th:first-child, td:first-child { text-align: left }
+td:first-child { font-weight: 600 }
+tbody tr:last-child td { border: 0 }
+tbody tr:hover td { background: #f3f7f5 }
+td.green, td.blue { font-weight: 650 }
+summary { cursor: pointer; color: var(--green); padding: 6px 0; font-size: 14px }
+details { margin-top: 12px }
+.strip { display: grid; grid-template-columns: minmax(7em, 16%) 1fr minmax(7em,auto); align-items: center; gap: 14px; margin: 14px 0 }
+.strip > strong { text-align: right }
+.bar { height: 16px; border-radius: 3px; background: #edf1ef; overflow: hidden }
+.bar > div { height: 100%; background: var(--green); border-radius: inherit }
+.bar.reference > div { background: var(--blue) }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 26px }
+.pair section { min-width: 0 }
+.pair .strip { grid-template-columns: 7em 1fr 5.5em; gap: 10px; font-size: 14px }
+.pair h2 { margin-bottom: 4px }
+#submitIntro { font-size: 15px; margin: 16px 0 }
+footer { border-top: 1px solid var(--line); margin: 23px 0; padding-top: 14px }
+footer a { text-decoration: none; font-weight: 500 }
+footer a:hover { text-decoration: underline }
+@media (max-width: 830px) {
+    header .wrap { gap: 0; padding-top: 14px; display: block }
+    nav { gap: 21px; font-size: 14px }
+    nav a { padding: 10px 0 8px }
+    .line { align-items: flex-start; gap: 10px }
+    .pair { grid-template-columns: 1fr; gap: 12px }
+    .panel { padding: 16px }
+    .metrics > div { padding-left: 12px }
+    .tools select { padding: 4px 7px }
+    .legend { gap: 12px }
+}
+@media (max-width: 560px) {
+    body { font-size: 14px }
+    main { padding-top: 18px }
+    .wrap { width: calc(100% - 26px) }
+    .panel { padding: 15px 12px; margin-top: 13px }
+    nav { justify-content: space-between; gap: 5px; font-size: 13px }
+    .metrics { grid-template-columns: 1fr 1fr; margin-top: 12px; gap: 12px 4px }
+    .metrics > div:last-child { grid-column: 1/-1; padding: 9px 12px; border: none; border-radius: 5px; background: var(--mint); display:flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px }
+    .metrics .label, .metrics small, .note { font-size: 12px }
+    .metrics strong { font-size: 23px }
+    .metrics > div:last-child strong { font-size: 20px }
+    .caption { display: block; padding: 7px 9px }
+    .readout { gap: 2px 12px; font-size: 12px }
+    .tools, select, button { font-size: 13px }
+    .tools label { gap: 5px }
+    .tools { gap: 8px }
+    .strip, .pair .strip { grid-template-columns: 6em 1fr 5em; font-size: 13px; gap: 8px }
+    table { font-size: 13px }
+    th, td { padding: 8px }
+    th:first-child, td:first-child { position: sticky; left: 0; background: white }
+    footer { gap: 8px }
+}
+@media print {
+    header, footer, .tools, summary { display: none }
+    .panel { break-inside: avoid }
+    .wrap { width: 100% }
+    .plot { height: 220px }
+    * { print-color-adjust: exact }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="brand">PvZ Perf <span>性能对照</span></div>
+    <nav aria-label="测量范围">
+      <a href="#windows">Windows 无尽</a>
+      <a href="#android">Adreno 750</a>
+      <a href="#submit">矩形提交</a>
+      <a href="#save">换轮存档</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <noscript>要交互查看各波数据，请开启 JavaScript。也可以直接阅读<a href="README.md">性能优化文档</a>。</noscript>
+  <h1 id="title"></h1>
+  <p id="context" class="lead"></p>
+  <section id="games" hidden>
+    <div class="panel">
+      <div class="line">
+        <h2 id="metricTitle"></h2>
+        <div class="tools">
+          <label id="buildLabel">对照版本<select id="build"></select></label>
+          <label>指标<select id="metric"></select></label>
+        </div>
+      </div>
+      <div class="metrics" id="totals"></div>
+      <div class="separator"></div>
+      <div class="line">
+        <div id="legend" class="legend"></div>
+        <p class="note">横轴为波号，点选或用方向键查看各波</p>
+      </div>
+      <canvas id="plot" class="plot" role="slider" aria-label="选中波号" aria-valuemin="0" aria-valuemax="20" tabindex="0"></canvas>
+      <div class="caption" id="waveValue"></div>
+      <p class="explain" id="gameNote"></p>
+    </div>
+    <div class="panel">
+      <h2>整局观测</h2>
+      <div id="gameTable" class="scroll"></div>
+      <p class="explain" id="boundary"></p>
+      <details>
+        <summary>查看 0 至 20 波明细</summary>
+        <div class="scroll" id="waveTable"></div>
+      </details>
+    </div>
+  </section>
+  <section id="submission" hidden>
+    <div class="panel">
+      <div class="line">
+        <h2>相同画面经过几次提交</h2>
+        <div class="tools"><label>场景<select id="scene"></select></label></div>
+      </div>
+      <div id="submitIntro"></div>
+      <div id="submitBars"></div>
+      <p id="submitNote" class="explain"></p>
+    </div>
+    <div class="panel">
+      <div class="line">
+        <h2>推广到通用矩形后的主线程时间</h2>
+        <div class="tools"><label>计时场景<select id="timing"></select></label></div>
+      </div>
+      <div id="timingTable" class="scroll"></div>
+      <p class="explain">各行对照各自的基线。Vulkan 1.3 已有轨道直写，Vulkan 1.0 和 OpenGL 从各自的原路径起算。百分比取七轮配对变化的中位数。密集场景下 OpenGL 基线漂移 11.40%。</p>
+    </div>
+  </section>
+  <section id="savePanel" hidden>
+    <div class="panel">
+      <div class="line">
+        <h2>换轮帧主线程工作时间（ms）</h2>
+        <div class="tools">
+          <label>场景<select id="saveGroup"><option value="high_score">刷新纪录</option><option value="existing_score">已有纪录</option></select></label>
+          <label>分位数<select id="percentile"><option value="0">中位数</option><option value="1">P95</option></select></label>
+        </div>
+      </div>
+      <div id="saveMetrics" class="metrics"></div>
+      <div class="separator"></div>
+      <div class="pair">
+        <section><h2>换轮帧含绘制</h2><div id="firstBars"></div></section>
+        <section><h2>每轮后续 31 帧中最慢的一帧</h2><div id="nextBars"></div></section>
+      </div>
+      <p class="explain" id="saveNote"></p>
+    </div>
+    <div class="panel">
+      <h2>等待写完需要多久</h2>
+      <div id="saveTable" class="scroll"></div>
+      <p class="explain" id="waitNote"></p>
+    </div>
+  </section>
+  <footer>
+    <a id="article" href="README.md">查看对应的优化原理</a>
+    <a href="../../Tests/evidence/performance-20261230/README.md">数据和复算方法</a>
+    <a href="../perf-fix-ledger.md">早期性能总账</a>
+  </footer>
+</main>
+<script id="measurements" type="application/json">
+{"windows":[{"name":"4.0.13beta","waves":[{"fps":239.601318,"cpu":2.33462,"frames":1198,"seconds":5.0},{"fps":239.392371,"cpu":3.563596,"frames":2394,"seconds":10.0},{"fps":218.763775,"cpu":4.314836,"frames":3719,"seconds":17.0},{"fps":207.080437,"cpu":4.643388,"frames":2692,"seconds":13.0},{"fps":190.924917,"cpu":5.074033,"frames":2482,"seconds":13.0},{"fps":179.781165,"cpu":5.394567,"frames":2517,"seconds":14.0},{"fps":200.771311,"cpu":4.777299,"frames":2610,"seconds":13.0},{"fps":197.581838,"cpu":4.857319,"frames":3754,"seconds":19.0},{"fps":199.172835,"cpu":4.799464,"frames":2191,"seconds":11.0},{"fps":227.462283,"cpu":3.665825,"frames":11828,"seconds":52.0},{"fps":238.332479,"cpu":3.662587,"frames":3575,"seconds":15.0},{"fps":204.249234,"cpu":4.691962,"frames":2451,"seconds":12.0},{"fps":181.203302,"cpu":5.372172,"frames":1812,"seconds":10.0},{"fps":174.20132,"cpu":5.552167,"frames":1742,"seconds":10.0},{"fps":176.669468,"cpu":5.522799,"frames":1590,"seconds":9.0},{"fps":182.269011,"cpu":5.377182,"frames":2005,"seconds":11.0},{"fps":199.835786,"cpu":4.802179,"frames":2398,"seconds":12.0},{"fps":184.888597,"cpu":5.145733,"frames":1664,"seconds":9.0},{"fps":209.210402,"cpu":4.619751,"frames":2929,"seconds":14.0},{"fps":225.817506,"cpu":3.499738,"frames":8581,"seconds":38.0},{"fps":238.250313,"cpu":3.289659,"frames":13342,"seconds":56.0}],"fps":213.427014,"cpu":4.152603,"frames":77474,"p10":177.991563,"load":88.6278},{"name":"6.0alpha1","waves":[{"fps":239.980038,"cpu":2.018229,"frames":1200,"seconds":5.0},{"fps":240.001261,"cpu":2.582465,"frames":2160,"seconds":9.0},{"fps":239.637183,"cpu":3.129805,"frames":4553,"seconds":19.0},{"fps":239.262835,"cpu":3.400146,"frames":3589,"seconds":15.0},{"fps":237.999064,"cpu":3.545168,"frames":3570,"seconds":15.0},{"fps":238.904111,"cpu":3.323077,"frames":5017,"seconds":21.0},{"fps":239.845052,"cpu":3.237251,"frames":3118,"seconds":13.0},{"fps":239.734673,"cpu":3.484775,"frames":3596,"seconds":15.0},{"fps":238.932548,"cpu":3.500802,"frames":3584,"seconds":15.0},{"fps":239.673079,"cpu":2.924908,"frames":12463,"seconds":52.0},{"fps":239.936834,"cpu":2.91417,"frames":3839,"seconds":16.0},{"fps":239.25634,"cpu":3.363375,"frames":2871,"seconds":12.0},{"fps":237.447526,"cpu":3.649024,"frames":2612,"seconds":11.0},{"fps":235.803065,"cpu":3.770409,"frames":2358,"seconds":10.0},{"fps":238.496957,"cpu":3.550839,"frames":2385,"seconds":10.0},{"fps":236.607654,"cpu":3.645393,"frames":2366,"seconds":10.0},{"fps":238.431903,"cpu":3.548158,"frames":1669,"seconds":7.0},{"fps":237.628261,"cpu":3.610367,"frames":2614,"seconds":11.0},{"fps":239.454986,"cpu":3.400522,"frames":2155,"seconds":9.0},{"fps":239.818714,"cpu":2.741433,"frames":9353,"seconds":39.0},{"fps":239.919951,"cpu":2.697514,"frames":11996,"seconds":50.0}],"fps":239.197661,"cpu":3.129199,"frames":87068,"p10":237.012064,"load":74.8497},{"name":"6.0alpha4","waves":[{"fps":239.796331,"cpu":2.111134,"frames":1199,"seconds":5.0},{"fps":239.898798,"cpu":2.670383,"frames":2399,"seconds":10.0},{"fps":237.619631,"cpu":3.468569,"frames":3802,"seconds":16.0},{"fps":237.853156,"cpu":3.517141,"frames":3092,"seconds":13.0},{"fps":235.360993,"cpu":3.646624,"frames":3295,"seconds":14.0},{"fps":238.349084,"cpu":3.304695,"frames":4052,"seconds":17.0},{"fps":238.251837,"cpu":3.251793,"frames":2859,"seconds":12.0},{"fps":235.437212,"cpu":3.542275,"frames":3767,"seconds":16.0},{"fps":234.816649,"cpu":3.659746,"frames":2583,"seconds":11.0},{"fps":237.731369,"cpu":3.024642,"frames":12362,"seconds":52.0},{"fps":239.789433,"cpu":2.958194,"frames":3597,"seconds":15.0},{"fps":236.512724,"cpu":3.422304,"frames":2365,"seconds":10.0},{"fps":230.906981,"cpu":3.660187,"frames":2540,"seconds":11.0},{"fps":233.099357,"cpu":3.720238,"frames":2331,"seconds":10.0},{"fps":231.203154,"cpu":3.79136,"frames":2312,"seconds":10.0},{"fps":233.00168,"cpu":3.606342,"frames":2097,"seconds":9.0},{"fps":236.196313,"cpu":3.413421,"frames":2362,"seconds":10.0},{"fps":231.906261,"cpu":3.584519,"frames":2319,"seconds":10.0},{"fps":238.273349,"cpu":3.433804,"frames":2621,"seconds":11.0},{"fps":239.109289,"cpu":2.79718,"frames":8608,"seconds":36.0},{"fps":239.949419,"cpu":2.623481,"frames":14157,"seconds":59.0}],"fps":237.308033,"cpu":3.157682,"frames":84719,"p10":230.966371,"load":74.9343},{"name":"6.0alpha5","waves":[{"fps":239.739853,"cpu":1.775938,"frames":959,"seconds":4.0},{"fps":239.639958,"cpu":2.388799,"frames":2636,"seconds":11.0},{"fps":240.000796,"cpu":2.64974,"frames":4800,"seconds":20.0},{"fps":239.996026,"cpu":2.738715,"frames":3600,"seconds":15.0},{"fps":239.920201,"cpu":2.871006,"frames":2879,"seconds":12.0},{"fps":239.947331,"cpu":2.842389,"frames":4799,"seconds":20.0},{"fps":240.009106,"cpu":2.886285,"frames":2880,"seconds":12.0},{"fps":239.996576,"cpu":2.886285,"frames":3600,"seconds":15.0},{"fps":239.996354,"cpu":2.764423,"frames":3120,"seconds":13.0},{"fps":239.96282,"cpu":2.459328,"frames":12478,"seconds":52.0},{"fps":239.999172,"cpu":2.459491,"frames":4320,"seconds":18.0},{"fps":240.003757,"cpu":2.770544,"frames":2160,"seconds":9.0},{"fps":240.000526,"cpu":2.823153,"frames":2640,"seconds":11.0},{"fps":239.899587,"cpu":3.028606,"frames":2399,"seconds":10.0},{"fps":239.638189,"cpu":2.803727,"frames":2636,"seconds":11.0},{"fps":239.993426,"cpu":2.947443,"frames":2640,"seconds":11.0},{"fps":239.999662,"cpu":2.698864,"frames":2640,"seconds":11.0},{"fps":240.000779,"cpu":2.647569,"frames":2160,"seconds":9.0},{"fps":239.999201,"cpu":2.769886,"frames":2640,"seconds":11.0},{"fps":239.97617,"cpu":2.348633,"frames":10079,"seconds":42.0},{"fps":239.876179,"cpu":2.255406,"frames":13433,"seconds":56.0}],"fps":239.941152,"cpu":2.58246,"frames":89498,"p10":239.914638,"load":61.9638}],"android":[{"name":"4.0.13","waves":[{"cpu":1.183737,"scene":1.548087,"output":0.417111,"gpu":1.965197,"frames":633},{"cpu":1.936623,"scene":2.674902,"output":0.455879,"gpu":3.130782,"frames":732},{"cpu":2.030181,"scene":3.8362,"output":0.477277,"gpu":4.313477,"frames":1730},{"cpu":2.109907,"scene":4.189474,"output":0.487144,"gpu":4.676618,"frames":1581},{"cpu":2.34875,"scene":4.364054,"output":0.487273,"gpu":4.851327,"frames":1626},{"cpu":2.303186,"scene":4.218528,"output":0.484968,"gpu":4.703496,"frames":1800},{"cpu":2.000253,"scene":3.755119,"output":0.469122,"gpu":4.22424,"frames":1358},{"cpu":2.00529,"scene":3.573762,"output":0.46603,"gpu":4.039793,"frames":3072},{"cpu":2.482949,"scene":3.846165,"output":0.479734,"gpu":4.325899,"frames":1800},{"cpu":1.625543,"scene":2.644943,"output":0.449143,"gpu":3.094086,"frames":6295},{"cpu":1.967496,"scene":3.102909,"output":0.459257,"gpu":3.562165,"frames":2028},{"cpu":1.848531,"scene":3.65888,"output":0.464756,"gpu":4.123636,"frames":1488},{"cpu":2.263892,"scene":3.967832,"output":0.463804,"gpu":4.431636,"frames":1587},{"cpu":2.352192,"scene":4.049716,"output":0.467151,"gpu":4.516867,"frames":1283},{"cpu":2.311226,"scene":3.740768,"output":0.472346,"gpu":4.213114,"frames":1317},{"cpu":2.227541,"scene":3.362264,"output":0.457192,"gpu":3.819456,"frames":1424},{"cpu":2.110033,"scene":3.086444,"output":0.478894,"gpu":3.565338,"frames":1313},{"cpu":2.348427,"scene":3.319794,"output":0.478025,"gpu":3.797819,"frames":1327},{"cpu":2.149868,"scene":2.862738,"output":0.470491,"gpu":3.333229,"frames":1239},{"cpu":1.577389,"scene":2.083004,"output":0.43651,"gpu":2.519514,"frames":4479},{"cpu":1.60813,"scene":2.517146,"output":0.43995,"gpu":2.957096,"frames":7198}],"frames":45310,"cpu":1.927093709,"scene":3.154619521,"output":0.459453791,"gpu":3.6140733369999998},{"name":"6.0alpha1","waves":[{"cpu":0.750403,"scene":1.488887,"output":0.765566,"gpu":2.254454,"frames":634},{"cpu":1.235001,"scene":2.669361,"output":0.770365,"gpu":3.439725,"frames":1107},{"cpu":1.608665,"scene":3.416746,"output":0.770355,"gpu":4.187101,"frames":2397},{"cpu":1.410711,"scene":3.584177,"output":0.770375,"gpu":4.354551,"frames":1711},{"cpu":1.708392,"scene":3.588371,"output":0.771166,"gpu":4.359537,"frames":1658},{"cpu":1.503879,"scene":3.274707,"output":0.77098,"gpu":4.045687,"frames":2994},{"cpu":1.378867,"scene":3.21126,"output":0.769575,"gpu":3.980836,"frames":1335},{"cpu":1.592793,"scene":3.669507,"output":0.771043,"gpu":4.44055,"frames":2173},{"cpu":1.355927,"scene":3.779676,"output":0.770862,"gpu":4.550538,"frames":1974},{"cpu":1.267629,"scene":2.758888,"output":0.769062,"gpu":3.527951,"frames":6295},{"cpu":1.417466,"scene":3.120578,"output":0.77009,"gpu":3.890669,"frames":2598},{"cpu":1.63693,"scene":3.413075,"output":0.770139,"gpu":4.183213,"frames":1446},{"cpu":1.911487,"scene":3.779715,"output":0.77091,"gpu":4.550626,"frames":1348},{"cpu":1.77191,"scene":3.989316,"output":0.771163,"gpu":4.760479,"frames":1195},{"cpu":1.564986,"scene":3.599747,"output":0.771251,"gpu":4.370998,"frames":1268},{"cpu":1.671127,"scene":3.213346,"output":0.770824,"gpu":3.98417,"frames":1240},{"cpu":1.425711,"scene":2.861812,"output":0.770989,"gpu":3.632801,"frames":1368},{"cpu":1.373808,"scene":3.015397,"output":0.769474,"gpu":3.78487,"frames":1278},{"cpu":1.382419,"scene":2.72312,"output":0.770576,"gpu":3.493696,"frames":1488},{"cpu":1.217583,"scene":2.10999,"output":0.769043,"gpu":2.879034,"frames":4523},{"cpu":1.314562,"scene":2.548506,"output":0.769364,"gpu":3.31787,"frames":7198}],"frames":47228,"cpu":1.4173532130000002,"scene":3.011491143,"output":0.7699945760000001,"gpu":3.7814857280000003}],"submit":{"counts":[{"name":"wave","frames":240,"draws":8870,"rectangles":615556,"before":615556,"tracks":222806,"direct":103783},{"name":"crowd","frames":240,"draws":8870,"rectangles":869662,"before":869662,"tracks":272847,"direct":153664},{"name":"stand","frames":240,"draws":4800,"rectangles":398400,"before":398400,"tracks":108768,"direct":77976},{"name":"shield","frames":240,"draws":6240,"rectangles":334360,"before":334360,"tracks":105708,"direct":70234},{"name":"open","frames":240,"draws":6240,"rectangles":81553,"before":81553,"tracks":44424,"direct":12133}],"timings":[{"name":"Vulkan 1.3","scene":"crowd","before":441.110842,"after":422.8,"change":-4.245365,"total":-2.698926},{"name":"Vulkan 1.3","scene":"stand","before":226.692851,"after":216.7,"change":-4.05229,"total":-2.310587},{"name":"Vulkan 1.3","scene":"wave","before":393.738639,"after":372.575,"change":-4.663169,"total":-2.374284},{"name":"Vulkan 1.0","scene":"crowd","before":641.63438,"after":461.175,"change":-27.731324,"total":-20.858456},{"name":"Vulkan 1.0","scene":"stand","before":309.173774,"after":233.75,"change":-25.455022,"total":-18.790628},{"name":"Vulkan 1.0","scene":"wave","before":529.505405,"after":409.0,"change":-23.085655,"total":-16.289956},{"name":"OpenGL","scene":"crowd","before":595.331441,"after":316.1,"change":-46.110451,"total":-38.646383},{"name":"OpenGL","scene":"stand","before":226.622747,"after":122.975,"change":-43.056433,"total":-35.632864},{"name":"OpenGL","scene":"wave","before":440.789599,"after":254.775,"change":-39.552991,"total":-32.449152}]},"save":{"high_score.load":{"n":48,"alpha5":[1.58435,1.880905],"optimized":[0.86595,1.18728]},"high_score.decode":{"n":48,"alpha5":[0.6403,0.827315],"optimized":[0.30045,0.579255]},"high_score.encode":{"n":48,"alpha5":[0.2877,0.423445],"optimized":[0.191,0.229865]},"high_score.transition":{"n":48,"alpha5":[49.7684,179.33925],"optimized":[0.5078,0.591375]},"high_score.first":{"n":48,"alpha5":[50.9626,180.42428],"optimized":[1.50215,1.99789]},"high_score.nextMax":{"n":48,"alpha5":[1.8758,6.617325],"optimized":[1.8267,6.23505]},"high_score.maxGap":{"n":48,"alpha5":[51.0071,180.454735],"optimized":[14.2469,17.581685]},"existing_score.load":{"n":10,"alpha5":[1.5557,1.821425],"optimized":[0.8463,1.142445]},"existing_score.transition":{"n":10,"alpha5":[32.1867,39.96933],"optimized":[0.5367,0.620125]},"existing_score.first":{"n":10,"alpha5":[33.38975,40.97453],"optimized":[1.5274,1.74143]},"existing_score.nextMax":{"n":10,"alpha5":[1.8287,10.045975],"optimized":[4.213,9.39819]},"manual.manualAndReturn":{"n":24,"alpha5":[45.346,49.04876],"optimized":[13.5405,44.14704]},"forced_join.through_join":{"n":24,"alpha5":[43.74015,53.807965],"optimized":[13.26055,15.348545]},"publish":[16.78965,19.474575]}}
+</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const data = JSON.parse(byId("measurements").textContent);
+const number = (x, digits = 3) => x.toLocaleString("zh-CN", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits
+});
+const signed = (x, digits = 2) => (x < 0 ? "−" : x > 0 ? "+" : "") + number(Math.abs(x), digits);
+const change = (a, b) => signed(100 * (b / a - 1)) + "%";
+const canvas = byId("plot");
+const metricOptions = {
+    windows: {cpu: "每绘制帧的进程 CPU 时间", fps: "平均绘制帧率"},
+    android: {gpu: "每帧 GPU 总时间", scene: "GPU 场景绘制", output: "GPU 最终输出", cpu: "CPU 录制线程"}
+};
+const sections = {
+    windows: ["无尽生存 · Windows", "Vulkan，960 × 600，目标 240 FPS，进程绑定 LP14。只统计前台战斗的有效秒。", "endless"],
+    android: ["无尽生存 · Adreno 750", "画布 1333 × 600，目标 120 FPS。按战斗帧加权，分开测量场景和最终输出。", "submission"],
+    submit: ["矩形直写省下了什么", "同一组 Vulkan 矩形流，逐帧核对矩形内容、裁剪区间与绘制批次。", "submission"],
+    save: ["无尽换轮时的主线程停顿", "Windows LP14，离屏 960 × 600。使用 58,087 B 的 DAT64 6.11 关卡档，87 株植物、4 只僵尸。", "save"]
+};
+let section;
+let wave = 13;
+let baseline;
+let current;
+let metric;
+let unit;
+let plotStart = 0;
+let plotStep = 1;
+
+function options(select, values) {
+    select.replaceChildren(...Object.entries(values).map(([key, label]) => new Option(label, key)));
+}
+
+function table(id, headings, rows) {
+    const columns = headings.map(title => `<th scope="col">${title}</th>`).join("");
+    const body = rows.map(row => `<tr>${row.map(value => `<td>${value}</td>`).join("")}</tr>`);
+    byId(id).innerHTML = `<table><thead><tr>${columns}</tr></thead><tbody>${body.join("")}</tbody></table>`;
+}
+
+function stat(name, value, detail, color = "") {
+    return `<div><div class="label ${color}">${name}</div><strong class="${color}">${value}</strong><small>${detail}</small></div>`;
+}
+
+function compare(first, second, firstNote, secondNote, suffix) {
+    return stat(first.name, number(first.value), firstNote, "blue") +
+           stat(second.name, number(second.value), secondNote, "green") +
+           stat("相对变化", change(first.value, second.value), signed(second.value - first.value, 3) + " " + suffix);
+}
+
+function showGame() {
+    const builds = data[section];
+    const windows = section === "windows";
+    byId("buildLabel").hidden = !windows;
+    byId("build").replaceChildren(...builds.slice(0, -1).map((run, i) => new Option(run.name, i)));
+    options(byId("metric"), metricOptions[section]);
+    if (windows) {
+        table("gameTable", ["构建", "绘制帧", "平均 FPS", "逐秒 P10", "单核 CPU", "CPU ms/帧"],
+            builds.map(run => [run.name, number(run.frames, 0), number(run.fps), number(run.p10),
+                               number(run.load, 2) + "%", number(run.cpu)]));
+        byId("gameNote").textContent = "波号取每个约一秒区间结束时的值。每帧 CPU 时间等于进程 CPU 时间除以绘制帧数，包含游戏进程的各线程。";
+        byId("boundary").textContent = "4.0.13beta 当时显示 4.0.12。首尾两局从同一份 1073 阵型开始，操作、出怪和系统负载都有差异。每秒 P10 描述较慢的秒区间，无法测得单帧尾延迟。";
+    } else {
+        table("gameTable", ["构建", "战斗帧", "CPU 录制 ms", "GPU 场景 ms", "GPU 输出 ms", "GPU 合计 ms"],
+            builds.map(run => [run.name, number(run.frames, 0), number(run.cpu), number(run.scene),
+                               number(run.output), number(run.gpu)]));
+        byId("gameNote").textContent = "GPU 场景每帧平均少用 0.143 ms，最终输出多用 0.311 ms。场景和输出的增量方向相反。CPU 与 GPU 可以重叠执行。";
+        byId("boundary").textContent = "两局平均僵尸数分别为 58.55 和 52.93。alpha1 采用 128 B 提交，这次记录早于 64 B 直写。";
+    }
+    updateGame();
+}
+
+function updateGame() {
+    const builds = data[section];
+    baseline = builds[Number(byId("build").value)];
+    current = builds[builds.length - 1];
+    metric = byId("metric").value;
+    unit = metric === "fps" ? "FPS" : "ms";
+    byId("metricTitle").textContent = metricOptions[section][metric] + "（" + unit + "）";
+    byId("totals").innerHTML = compare(
+        {name: baseline.name, value: baseline[metric]}, {name: current.name, value: current[metric]},
+        number(baseline.frames, 0) + " 帧", number(current.frames, 0) + " 帧", unit);
+    byId("legend").innerHTML = `<span class="blue">${baseline.name}</span><span class="green">${current.name}</span>`;
+    table("waveTable", ["波号", baseline.name + " " + unit, current.name + " " + unit, "变化", "前者帧数", "后者帧数"],
+        current.waves.map((point, index) => {
+            const before = baseline.waves[index];
+            return [index, number(before[metric]), number(point[metric]), change(before[metric], point[metric]),
+                    number(before.frames, 0), number(point.frames, 0)];
+        }));
+    selectWave(wave);
+}
+
+function selectWave(index) {
+    wave = Math.min(20, Math.max(0, index));
+    const a = baseline.waves[wave][metric];
+    const b = current.waves[wave][metric];
+    const difference = change(a, b);
+    const label = wave === 0 ? "波号 0" : "第 " + wave + " 波";
+    const oldText = baseline.name + "　" + number(a) + " " + unit;
+    const newText = current.name + "　" + number(b) + " " + unit;
+    canvas.setAttribute("aria-valuenow", wave);
+    canvas.setAttribute("aria-valuetext", [label, oldText, newText, difference].join("，"));
+    byId("waveValue").innerHTML = `<b>${label}</b><div class="readout">
+        <span class="blue">${oldText}</span><span class="green">${newText}</span><b>${difference}</b></div>`;
+    drawPlot();
+}
+
+function drawPlot() {
+    if (byId("games").hidden || !current) return;
+    const ctx = canvas.getContext("2d");
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const scale = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    ctx.scale(scale, scale);
+    const values = [...baseline.waves, ...current.waves].map(w => w[metric]);
+    const low = Math.min(...values);
+    const high = Math.max(...values);
+    const span = (high - low) / 5;
+    const magnitude = 10 ** Math.floor(Math.log10(span || 1));
+    const interval = [1, 2, 2.5, 5, 10].find(k => k * magnitude >= span) * magnitude;
+    const min = Math.floor(low / interval) * interval;
+    const max = Math.ceil(high / interval) * interval + (span ? 0 : interval);
+    const digits = metric === "fps" ? 0 : interval < .1 ? 2 : 1;
+    plotStart = digits === 2 ? 45 : 39;
+    const top = 21, bottom = height - 31, right = width - 13;
+    plotStep = (right - plotStart) / 20;
+    const x = i => plotStart + i * plotStep;
+    const y = v => bottom - (v - min) / (max - min) * (bottom - top);
+    ctx.font = '12px "Segoe UI", sans-serif';
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#536962";
+    ctx.strokeStyle = "#dee6e2";
+    for (let tick = min; tick <= max + interval / 2; tick += interval) {
+        ctx.fillText(tick.toFixed(digits), plotStart - 10, y(tick));
+        ctx.beginPath();
+        ctx.moveTo(plotStart, y(tick));
+        ctx.lineTo(right, y(tick));
+        ctx.stroke();
+    }
+    ctx.textAlign = "center";
+    for (let i = 0; i <= 20; i += width < 580 ? 2 : 1) ctx.fillText(i, x(i), bottom + 18);
+    ctx.strokeStyle = "#7b9487";
+    ctx.beginPath();
+    ctx.moveTo(x(wave), top);
+    ctx.lineTo(x(wave), bottom);
+    ctx.stroke();
+    ctx.lineJoin = "round";
+    for (const run of [baseline, current]) {
+        const color = run === current ? "#00734d" : "#355eac";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash(run === current ? [] : [6, 4]);
+        ctx.beginPath();
+        run.waves.forEach((point, i) => ctx.lineTo(x(i), y(point[metric])));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        run.waves.forEach((point, i) => {
+            ctx.beginPath();
+            ctx.arc(x(i), y(point[metric]), i === wave ? 5 : 2.1, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.fill();
+            if (i === wave) {
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = "#fff";
+                ctx.stroke();
+            }
+        });
+    }
+}
+
+function pickWave(event) {
+    const position = event.clientX - canvas.getBoundingClientRect().left;
+    selectWave(Math.round((position - plotStart) / plotStep));
+}
+canvas.addEventListener("pointermove", pickWave);
+canvas.addEventListener("pointerdown", pickWave);
+canvas.addEventListener("keydown", event => {
+    const target = {ArrowRight: wave + 1, ArrowLeft: wave - 1, ArrowUp: wave + 1, ArrowDown: wave - 1, Home: 0, End: 20};
+    if (Object.hasOwn(target, event.key)) {
+        event.preventDefault();
+        selectWave(target[event.key]);
+    }
+});
+new ResizeObserver(drawPlot).observe(canvas);
+
+function strip(label, value, ceiling, digits, reference = false) {
+    const width = Math.max(0, Math.min(100, value / ceiling * 100));
+    return `<div class="strip"><span>${label}</span><div class="bar ${reference ? "reference" : ""}">
+        <div style="width:${width}%"></div></div><strong>${number(value, digits)}</strong></div>`;
+}
+
+function updateCounts() {
+    const scene = byId("scene").value;
+    const entries = data.submit.counts.filter(r => scene === "all" || r.name === scene);
+    const total = field => entries.reduce((sum, r) => sum + r[field], 0);
+    const before = total("before");
+    const direct = total("direct");
+    byId("submitIntro").innerHTML = `${number(total("frames"), 0)} 帧共写入 <b>${number(total("rectangles"), 0)}</b> 个矩形。三种方式都产生 <b>${number(total("draws"), 0)}</b> 批 GPU 绘制。`;
+    byId("submitBars").innerHTML = strip("逐张提交", before, before, 0, true) +
+        strip("轨道直写", total("tracks"), before, 0) + strip("通用直写", direct, before, 0);
+    byId("submitNote").textContent = "柱长表示 CPU 提交调用。通用直写相对逐张提交减少 " +
+        number(before - direct, 0) + " 次，降幅 " + number((1 - direct / before) * 100, 2) +
+        "%。相邻精灵此前已能合批，直写省掉了中间整理和搬运。";
+}
+
+function updateTimings() {
+    const runs = data.submit.timings.filter(r => r.scene === byId("timing").value);
+    table("timingTable", ["图形后端", "基线绘制 µs", "直写绘制 µs", "绘制变化", "更新加绘制变化"],
+        runs.map(r => [r.name, number(r.before, 2), number(r.after, 2), signed(r.change) + "%", signed(r.total) + "%"]));
+}
+
+function updateSave() {
+    const group = byId("saveGroup").value;
+    const p = Number(byId("percentile").value);
+    const first = data.save[group + ".first"];
+    const next = data.save[group + ".nextMax"];
+    byId("saveMetrics").innerHTML = compare(
+        {name: "6.0alpha5", value: first.alpha5[p]}, {name: "存档优化版", value: first.optimized[p]},
+        first.n + " 次换轮", first.n + " 次换轮", "ms");
+    for (const [name, measure] of [["firstBars", first], ["nextBars", next]]) {
+        const ceiling = Math.max(measure.alpha5[p], measure.optimized[p]);
+        byId(name).innerHTML = strip("6.0alpha5", measure.alpha5[p], ceiling, 3, true) +
+                               strip("存档优化版", measure.optimized[p], ceiling, 3);
+    }
+    const nextValue = next.optimized[p];
+    byId("saveNote").textContent = "每组柱形独立缩放，单位 ms。240 Hz 每帧预算约 4.167 ms。优化后，后续 31 帧内最大工作时间的" +
+        (p ? " P95 " : "中位数") + "为 " + number(nextValue) + " ms，" +
+        (nextValue > 1000 / 240 ? "高于" : "低于") + "该预算。这里排除了主动等帧时间。";
+    const list = [[group + ".load", "加载到继续框"], [group + ".transition", "结算到进入选卡"],
+                  ["forced_join.through_join", "换轮后立即等待两份文件"], ["manual.manualAndReturn", "同步保存并返回"]];
+    table("saveTable", ["计时范围", "每版轮数", "alpha5 ms", "优化版 ms", "变化"], list.map(([key, label]) => {
+        const times = data.save[key];
+        return [label, times.n, number(times.alpha5[p]), number(times.optimized[p]), change(times.alpha5[p], times.optimized[p])];
+    }));
+    byId("waitNote").textContent = "换轮时主线程只需生成并提交快照。表中后两项为单独测试。另有 96 轮保持正常更新的记录，两份文件全部发布完成的" +
+        (p ? " P95 " : "中位数") + "是换轮后 " + number(data.save.publish[p]) + " ms。";
+}
+
+function navigate() {
+    const route = location.hash.slice(1);
+    section = Object.hasOwn(sections, route) ? route : "windows";
+    document.querySelectorAll("nav a").forEach(link => {
+        if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+    });
+    const [title, subtitle, article] = sections[section];
+    document.title = title + " · PvZ Perf";
+    byId("title").textContent = title;
+    byId("context").textContent = subtitle;
+    byId("article").href = "README.md#" + article;
+    byId("games").hidden = !metricOptions[section];
+    byId("submission").hidden = section !== "submit";
+    byId("savePanel").hidden = section !== "save";
+    if (metricOptions[section]) showGame();
+    if (section === "submit") {
+        updateCounts();
+        updateTimings();
+    }
+    if (section === "save") updateSave();
+}
+
+const timingScenes = {crowd: "无尽补至 90 只", wave: "无尽中段", stand: "机火阵"};
+options(byId("timing"), timingScenes);
+options(byId("scene"), {all: "全部五种场景", ...timingScenes, shield: "持盾僵尸", open: "开局"});
+byId("metric").onchange = updateGame;
+byId("build").onchange = updateGame;
+byId("scene").onchange = updateCounts;
+byId("timing").onchange = updateTimings;
+byId("percentile").onchange = updateSave;
+byId("saveGroup").onchange = updateSave;
+window.addEventListener("hashchange", navigate);
+navigate();
+</script>
+</body>
+</html>

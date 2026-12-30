@@ -1,6 +1,6 @@
 # Perf 游戏逻辑优化候选与搜查进度
 
-基线为 v6.0alpha3（86216783）加本地 B41–B44、B46–B48。范围内源文件的联合指纹为 `2f5a364fcf421363`。58 项中已采纳或解决 53 项，放弃 5 项。文件指纹及搜查记录保留原始基线，评估条目的源码链接已按当前工作区校正。
+基线为 v6.0alpha3（86216783）加本地 B41–B44、B46–B48。范围内源文件的联合指纹为 `2f5a364fcf421363`。58 项中已采纳或解决 53 项，放弃 5 项。文件指纹和状态按搜查当时保留。代码行号沿用搜查时的工作区，源文件的行号会随重构变化。已移除的源文件链接指向当时仍有该文件的提交。当前对象释放、索引与更新顺序见[后续的按原理整理](performance/README.md)。
 
 [进度](#audit-progress) · [评估队列](#audit-list) · [旧项核查](#prior-checks) · [跨函数复核](#call-scan) · [搜查记录](#audit-log) · [续查方法](#resume) · [文件指纹](#inventory)
 
@@ -136,7 +136,7 @@
 
 Board 为植物和僵尸两个 DataArray 维护有序待回收索引，按槽号升序释放。掉落物、场地物件、弹体和小推车使用 ObjectPool。更新返回 true 后，Board 当场解除外部引用并释放槽位，同拍即可复用。掉落物释放前同步移除绘制索引、清空手持卡引用并结算在途阳光，场地物件同步注销格桶和高亮。 [Board.cpp](../pvzPerf/Lawn/Board.cpp)
 
-**历史方案**　Board 分别持有植物、僵尸、弹体、掉落物、小推车、场地物件六个待释放栈。动画、粒子簇和附件由各自的持有者登记。每个栈用 16 位槽号记录顺序，同时按槽保存待释放 ID 的 16 位代数，0 表示未登记。九个栈共覆盖 7,584 个槽，数组占 30,336 B，另有九个计数。死亡判断直接查询本槽代数。重复登记同一 ID 只入栈一次。 [PendingReleases.h](../pvzPerf/Sexy.TodLib/PendingReleases.h) · [Board.h](../pvzPerf/Lawn/Board.h)
+**历史方案**　Board 分别持有植物、僵尸、弹体、掉落物、小推车、场地物件六个待释放栈。动画、粒子簇和附件由各自的持有者登记。每个栈用 16 位槽号记录顺序，同时按槽保存待释放 ID 的 16 位代数，0 表示未登记。九个栈共覆盖 7,584 个槽，数组占 30,336 B，另有九个计数。死亡判断直接查询本槽代数。重复登记同一 ID 只入栈一次。 [PendingReleases.h](https://github.com/YuHao2006/pvz_perf/blob/3fee36a4255fa084c9f1f1e259eb343020761364/pvzPerf/Sexy.TodLib/PendingReleases.h) · [Board.h](../pvzPerf/Lawn/Board.h)
 
 清理时按槽号升序处理本批，按 ID 校验后注销索引并调用 DataArrayFree。析构期间死亡标记仍然有效，期间新增的待释放项留给下次清理。读档前清除旧栈，避免读入相同 ID 后受到旧标记影响。
 
@@ -1465,8 +1465,8 @@ DAT64 v6.6 在所有池写入前完成回收，棋盘六池、Reanimation 和粒
 | 源文件 | 行数 | 逻辑 | 归类 | 循环 | 文件指纹 |
 |---|---:|---:|---:|---:|---|
 | [pvzPerf/Lawn/BoardInclude.h](../pvzPerf/Lawn/BoardInclude.h) | 19 | 0 | 0 | 0 | 3bccda0e8bf68065 |
-| [pvzPerf/Lawn/GameObject.cpp](../pvzPerf/Lawn/GameObject.cpp) | 35 | 0 | 4 | 0 | dbbd4a2dc7aa48e2 |
-| [pvzPerf/Lawn/GameObject.h](../pvzPerf/Lawn/GameObject.h) | 38 | 0 | 0 | 0 | 36f2c2ce93d45214 |
+| [pvzPerf/Lawn/GameObject.cpp](https://github.com/YuHao2006/pvz_perf/blob/86216783b18f0d5c83ccd1fd766cc442ebe5d523/pvzPerf/Lawn/GameObject.cpp) | 35 | 0 | 4 | 0 | dbbd4a2dc7aa48e2 |
+| [pvzPerf/Lawn/GameObject.h](https://github.com/YuHao2006/pvz_perf/blob/86216783b18f0d5c83ccd1fd766cc442ebe5d523/pvzPerf/Lawn/GameObject.h) | 38 | 0 | 0 | 0 | 36f2c2ce93d45214 |
 | [pvzPerf/Lawn/LawnCommon.cpp](../pvzPerf/Lawn/LawnCommon.cpp) | 127 | 4 | 8 | 3 | 56a64ee2fba72d76 |
 | [pvzPerf/Lawn/LawnCommon.h](../pvzPerf/Lawn/LawnCommon.h) | 74 | 1 | 0 | 0 | ae892ebc6374e764 |
 | [pvzPerf/Lawn/MessageWidget.cpp](../pvzPerf/Lawn/MessageWidget.cpp) | 561 | 9 | 3 | 6 | f5438a8ce8377947 |
@@ -1519,8 +1519,8 @@ DAT64 v6.6 在所有池写入前完成回收，棋盘六池、Reanimation 和粒
 | [pvzPerf/Sexy.TodLib/ReanimTrackId.h](../pvzPerf/Sexy.TodLib/ReanimTrackId.h) | 1669 | 0 | 0 | 0 | bd8fa4c1de04eeba |
 | [pvzPerf/Sexy.TodLib/Reanimator.cpp](../pvzPerf/Sexy.TodLib/Reanimator.cpp) | 2108 | 96 | 20 | 27 | 7690958a760ef31a |
 | [pvzPerf/Sexy.TodLib/Reanimator.h](../pvzPerf/Sexy.TodLib/Reanimator.h) | 493 | 19 | 0 | 0 | f69cf1e05a069c2c |
-| [pvzPerf/Sexy.TodLib/TodAllocator.cpp](../pvzPerf/Sexy.TodLib/TodAllocator.cpp) | 146 | 12 | 0 | 4 | 8d9c13242ce7d88c |
-| [pvzPerf/Sexy.TodLib/TodAllocator.h](../pvzPerf/Sexy.TodLib/TodAllocator.h) | 26 | 0 | 0 | 0 | 6c871152d9953091 |
+| [pvzPerf/Sexy.TodLib/TodAllocator.cpp](https://github.com/YuHao2006/pvz_perf/blob/86216783b18f0d5c83ccd1fd766cc442ebe5d523/pvzPerf/Sexy.TodLib/TodAllocator.cpp) | 146 | 12 | 0 | 4 | 8d9c13242ce7d88c |
+| [pvzPerf/Sexy.TodLib/TodAllocator.h](https://github.com/YuHao2006/pvz_perf/blob/86216783b18f0d5c83ccd1fd766cc442ebe5d523/pvzPerf/Sexy.TodLib/TodAllocator.h) | 26 | 0 | 0 | 0 | 6c871152d9953091 |
 | [pvzPerf/Sexy.TodLib/TodArray.h](../pvzPerf/Sexy.TodLib/TodArray.h) | 26 | 2 | 0 | 0 | 50dd155f949628df |
 | [pvzPerf/Sexy.TodLib/TodCommon.cpp](../pvzPerf/Sexy.TodLib/TodCommon.cpp) | 1127 | 55 | 31 | 23 | c8acaf96bb15d226 |
 | [pvzPerf/Sexy.TodLib/TodCommon.h](../pvzPerf/Sexy.TodLib/TodCommon.h) | 211 | 9 | 0 | 0 | 213d4a06f9968e92 |
@@ -1535,8 +1535,8 @@ DAT64 v6.6 在所有池写入前完成回收，棋盘六池、Reanimation 和粒
 | [pvzPerf/Sexy.TodLib/UpdateAttachment.inl](../pvzPerf/Sexy.TodLib/UpdateAttachment.inl) | 64 | 1 | 0 | 2 | 85dbb0d46641d894 |
 | [pvzPerf/SexyAppFramework/Common.cpp](../pvzPerf/SexyAppFramework/Common.cpp) | 1293 | 5 | 53 | 29 | 0c152510c2e592f3 |
 | [pvzPerf/SexyAppFramework/Common.h](../pvzPerf/SexyAppFramework/Common.h) | 230 | 1 | 9 | 3 | bacf16ccfaa5b65a |
-| [pvzPerf/SexyAppFramework/SexyApp.cpp](../pvzPerf/SexyAppFramework/SexyApp.cpp) | 259 | 1 | 10 | 0 | ef6c3e96e7a8e800 |
-| [pvzPerf/SexyAppFramework/SexyApp.h](../pvzPerf/SexyAppFramework/SexyApp.h) | 50 | 0 | 0 | 0 | 6ab227369ea9ee1f |
+| [pvzPerf/SexyAppFramework/SexyApp.cpp](https://github.com/YuHao2006/pvz_perf/blob/86216783b18f0d5c83ccd1fd766cc442ebe5d523/pvzPerf/SexyAppFramework/SexyApp.cpp) | 259 | 1 | 10 | 0 | ef6c3e96e7a8e800 |
+| [pvzPerf/SexyAppFramework/SexyApp.h](https://github.com/YuHao2006/pvz_perf/blob/86216783b18f0d5c83ccd1fd766cc442ebe5d523/pvzPerf/SexyAppFramework/SexyApp.h) | 50 | 0 | 0 | 0 | 6ab227369ea9ee1f |
 | [pvzPerf/SexyAppFramework/SexyAppBase.cpp](../pvzPerf/SexyAppFramework/SexyAppBase.cpp) | 4543 | 31 | 149 | 35 | 83f5f58127f5ccda |
 | [pvzPerf/SexyAppFramework/SexyAppBase.h](../pvzPerf/SexyAppFramework/SexyAppBase.h) | 660 | 1 | 0 | 0 | 705e4414da49ddfc |
 | [pvzPerf/SexyAppFramework/graphics/GameViewport.cpp](../pvzPerf/SexyAppFramework/graphics/GameViewport.cpp) | 20 | 0 | 2 | 0 | a50675e099310a7b |
@@ -1583,7 +1583,7 @@ DAT64 v6.6 在所有池写入前完成回收，棋盘六池、Reanimation 和粒
 | [pvzPerf/SexyAppFramework/widget/Dialog.h](../pvzPerf/SexyAppFramework/widget/Dialog.h) | 122 | 0 | 7 | 0 | 6bf7b8acb5f994c0 |
 | [pvzPerf/SexyAppFramework/widget/DialogButton.cpp](../pvzPerf/SexyAppFramework/widget/DialogButton.cpp) | 93 | 0 | 2 | 0 | 15658336609d7a17 |
 | [pvzPerf/SexyAppFramework/widget/DialogButton.h](../pvzPerf/SexyAppFramework/widget/DialogButton.h) | 20 | 0 | 0 | 0 | fc6e19aa4ec98091 |
-| [pvzPerf/SexyAppFramework/widget/DialogListener.h](../pvzPerf/SexyAppFramework/widget/DialogListener.h) | 13 | 0 | 0 | 0 | d1a06d9101706492 |
+| [pvzPerf/SexyAppFramework/widget/DialogListener.h](https://github.com/YuHao2006/pvz_perf/blob/86216783b18f0d5c83ccd1fd766cc442ebe5d523/pvzPerf/SexyAppFramework/widget/DialogListener.h) | 13 | 0 | 0 | 0 | d1a06d9101706492 |
 | [pvzPerf/SexyAppFramework/widget/EditListener.h](../pvzPerf/SexyAppFramework/widget/EditListener.h) | 19 | 0 | 0 | 0 | a6cdc576022e199b |
 | [pvzPerf/SexyAppFramework/widget/EditWidget.cpp](../pvzPerf/SexyAppFramework/widget/EditWidget.cpp) | 709 | 0 | 27 | 15 | d49394467293e108 |
 | [pvzPerf/SexyAppFramework/widget/EditWidget.h](../pvzPerf/SexyAppFramework/widget/EditWidget.h) | 97 | 0 | 3 | 0 | 409bd1e7d6aa4b80 |

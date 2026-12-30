@@ -9,7 +9,7 @@
 | 3 飞行绘制层 | mProjectileType、mCreationTimeNs、mRow | — | mDrawPlacement | 取转换后的弹种和移动前的行。战斗年龄严格大于 0 或 200 ms 才切层。 |
 | 4 旋转积分 | `mRotationSpeed` | `mRotation` | — | 步长来自 gUpdateTicks。追踪、浮动和玉米炮换段可在下一阶段覆盖角度。 |
 | 5 运动与命中 | mProjectileType、mMotionType、mWidth、mHeight、mCreationTimeNs、mDamageRangeFlags、mOnHighGround、mAccZ、mDrawPlacement、mCob、mTargetZombieID、mHitTorchwoodGridX | mX、mY、mRow、mPosX、mPosY、mPosZ、mVelX、mVelY、mVelZ、mShadowY、mAttachments | `mRotation` | 按槽号升序查询、判伤、结束飞行和释放。查同排目标、格桶、高地、屋顶、关卡模式和实时目标 ID。前一发的击杀必须对后一发可见。 |
-| 6 附件更新 | mPosX、mPosY、mPosZ | mAttachments | — | 仅存活且带附件的子弹更新，使用当前战斗时钟与传送前坐标。附件到期可能改变链头。 |
+| 6 附件更新 | mPosX、mPosY、mPosZ | mAttachments | — | 仅存活且带附件的子弹更新，使用当前战斗时钟与传送前坐标。单项附件到期时清空槽号。 |
 | 7 传送 | mMotionType、mProjectileType、mWidth、mHeight | mX、mY、mRow、mLastPortalX、mShadowY | mPosX、mPosY、mDrawPlacement | 游戏中、未暂停且场上有至少两扇门时，直线弹查询本行的入口。成功时用整数碰撞框定位出口，同步浮点位置并改绘制层。 |
 
 ## 开场和绘制层

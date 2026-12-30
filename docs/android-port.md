@@ -79,4 +79,4 @@ Windows 的 HDR 结论不外推到 Android。HLSL 缩放链不属于 Android 发
 
 签名、ZIP／ELF16KiB对齐、库／PAK／shader 配对检查不等于实机验收。
 准确范围记录于对应发行附件的 `build-verification.json`。
-完整测试入口见[验证说明](validation.md)，性能原始数据与口径见[性能总账](perf-fix-ledger.md)。
+[验证说明](validation.md) · [Adreno 750 场景与最终输出](performance/README.md#submission) · [逐波对照](performance/benchmarks.html#android) · [早期性能总账](perf-fix-ledger.md)

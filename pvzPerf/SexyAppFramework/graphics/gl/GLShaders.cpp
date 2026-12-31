@@ -1,4 +1,5 @@
 #include "GLShaders.h"
+#include <string>
 
 namespace Sexy::GL3 {
 
@@ -133,55 +134,12 @@ void main()
 )GLSL";
 }
 
-std::string_view SpriteFragmentShader()
-{
-    // Uploaded straight-alpha sprites targeting the main scene need only the
-    // texture unit's filtering/addressing and vertex tint. Fonts, generated
-    // images and explicit color/edge filters retain SceneFragmentShader.
-    return R"GLSL(#version 130
+namespace {
+constexpr char FragmentInputs[] = R"GLSL(#version 130
 uniform sampler2D image;
 in vec4 color;
 in vec2 uv;
 flat in uint slot;
-out vec4 outColor;
-void main()
-{
-    vec4 source = texture(image, uv);
-    if ((slot & 0x04000000u) != 0u) source.a = 1.0;
-    outColor = source * color;
-}
-)GLSL";
-}
-
-std::string_view MixedSpriteFragmentShader()
-{
-    return R"GLSL(#version 130
-uniform sampler2D image;
-in vec4 color;
-in vec2 uv;
-flat in uint slot;
-out vec4 outColor;
-out vec4 blendControl;
-void main()
-{
-    vec4 source=texture(image,uv);
-    if ((slot & 0x04000000u)!=0u) source.a=1.0;
-    vec4 fragment=source*color;
-    outColor=vec4(fragment.rgb*fragment.a,fragment.a);
-    blendControl=vec4(0.0,0.0,0.0,(slot & 0x02000000u)!=0u?0.0:fragment.a);
-}
-)GLSL";
-}
-
-std::string_view SceneFragmentShader()
-{
-    return R"GLSL(#version 130
-uniform sampler2D image;
-uniform bool premultipliedOutput;
-in vec4 color;
-in vec2 uv;
-flat in uint slot;
-flat in uint samplerIndex;
 out vec4 outColor;
 
 vec3 rgbToHsl(vec3 rgb)
@@ -247,6 +205,71 @@ vec3 filterRgb(vec3 encodedRgb, uint colorFilterKind)
     vec3 result = vec3(ivec3(byteRgb)) / 255.0;
     return result;
 }
+
+)GLSL";
+
+constexpr char SpriteSampling[] = R"GLSL(
+vec4 spriteTap(ivec2 pixel, ivec2 size, uint kind)
+{
+    vec4 texel = texelFetch(image, clamp(pixel, ivec2(0), size - 1), 0);
+    if ((slot & 0x04000000u) != 0u) texel.a = 1.0;
+    return vec4(filterRgb(texel.rgb, kind) * texel.a, texel.a);
+}
+
+vec4 sampleSprite()
+{
+    uint kind = (slot >> 28u) & 3u;
+    if (kind == 0u) {
+        vec4 source = textureLod(image, uv, 0.0);
+        if ((slot & 0x04000000u) != 0u) source.a = 1.0;
+        return source;
+    }
+    ivec2 size = textureSize(image, 0);
+    vec2 position = uv * vec2(size) - 0.5;
+    ivec2 base = ivec2(floor(position));
+    vec2 weight = fract(position);
+    vec4 top = mix(spriteTap(base, size, kind), spriteTap(base + ivec2(1, 0), size, kind), weight.x);
+    vec4 bottom = mix(spriteTap(base + ivec2(0, 1), size, kind),
+                      spriteTap(base + ivec2(1, 1), size, kind), weight.x);
+    return mix(top, bottom, weight.y);
+}
+)GLSL";
+}
+
+std::string_view SpriteFragmentShader()
+{
+    static const auto source = std::string(FragmentInputs) + SpriteSampling + R"GLSL(
+void main()
+{
+    vec4 source = sampleSprite();
+    if ((slot & 0xb0000000u) != 0u)
+        source.rgb = source.a > 0.0 ? source.rgb / source.a : vec3(0.0);
+    outColor = source * color;
+}
+)GLSL";
+    return source;
+}
+
+std::string_view MixedSpriteFragmentShader()
+{
+    static const auto source = std::string(FragmentInputs) + SpriteSampling + R"GLSL(
+out vec4 blendControl;
+void main()
+{
+    vec4 fragment = sampleSprite() * color;
+    float opacity = (slot & 0xb0000000u) != 0u ? color.a : fragment.a;
+    outColor = vec4(fragment.rgb * opacity, fragment.a);
+    blendControl = vec4(0.0, 0.0, 0.0, (slot & 0x02000000u) != 0u ? 0.0 : fragment.a);
+}
+)GLSL";
+    return source;
+}
+
+std::string_view SceneFragmentShader()
+{
+    static const auto source = std::string(FragmentInputs) + R"GLSL(
+uniform bool premultipliedOutput;
+flat in uint samplerIndex;
 
 vec4 filterSample(vec4 source, bool straightResult)
 {
@@ -384,6 +407,7 @@ void main()
     }
 }
 )GLSL";
+    return source;
 }
 
 std::string_view QuadVertexShader()

@@ -434,15 +434,11 @@ void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* sourc
             }
             native = feedback;
         }
-        constexpr unsigned int complexSampling = 0x80000000U |
-            GpuVertex::kIndependentColorFilter | GpuVertex::kColorFilterMask |
-            GpuVertex::kAlphaEdgeFilter;
-        const bool sprite=!target->render && !image->render &&
-            (sourceSlot&complexSampling)==0;
-        const bool mixed=GLPlatform::MixedSprites && sprite && blend!=GpuBlend::Opaque;
-        const GpuBlend batchBlend=mixed?GpuBlend::Normal:blend;
         const auto runSampler = (sourceSlot & GpuRectangle::Caustic) ? 3u : 1u;
         const auto quadSampler=DirectQuad ? (run ? runSampler : quad->sampler) : input[index].sampler;
+        const bool sprite = !target->render && UseBoundSpriteShader(sourceSlot, quadSampler);
+        const bool mixed=GLPlatform::MixedSprites && sprite && blend!=GpuBlend::Opaque;
+        const GpuBlend batchBlend=mixed?GpuBlend::Normal:blend;
         const unsigned int sampler=sprite?quadSampler:0;
         // Resolve texture/sampling and batch identity once for an adjacent run,
         // rather than repeating all bookkeeping for both triangles of every quad.

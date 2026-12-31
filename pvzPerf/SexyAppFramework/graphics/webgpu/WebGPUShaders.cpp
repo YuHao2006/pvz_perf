@@ -75,11 +75,6 @@ struct Vertex {
     out.sampling = 1u;
     return out;
 }
-@fragment fn sprite(in: Vertex) -> @location(0) vec4f {
-    var value = textureSample(image, imageSampler, in.uv);
-    if ((in.flags & 0x04000000u) != 0u) { value.a = 1.0; }
-    return value * in.color;
-}
 // Same unchanged-hue closed form as Vulkan game_ps.frag; avoid HSL sextant reconstruction.
 fn filterRgb(rgb: vec3f, kind: u32) -> vec3f {
     if (kind == 0u) { return rgb; } if (kind == 1u) { return vec3f(1.0); }
@@ -92,6 +87,35 @@ fn filterRgb(rgb: vec3f, kind: u32) -> vec3f {
     let value=newL+(hi-lo)*ratio*0.5;if(value<=0.0){return vec3f(0);}
     let result=(rgb-vec3f(oldL))*ratio+vec3f(newL);
     return floor(clamp(result*255.0,vec3f(0),vec3f(255)))/255.0;
+}
+fn spriteTap(pixel: vec2i, size: vec2i, flags: u32) -> vec4f {
+    var s = textureLoad(image, clamp(pixel, vec2i(0), size - 1), 0);
+    if ((flags & 0x04000000u) != 0u) { s.a = 1.0; }
+    return vec4f(filterRgb(s.rgb, (flags >> 28u) & 3u) * s.a, s.a);
+}
+fn sampleSprite(in: Vertex) -> vec4f {
+    if ((in.flags & 0x30000000u) == 0u) {
+        var s = textureSampleLevel(image, imageSampler, in.uv, 0.0);
+        if ((in.flags & 0x04000000u) != 0u) { s.a = 1.0; }
+        return s;
+    }
+    let size = vec2i(textureDimensions(image));
+    let pos = in.uv * vec2f(size) - 0.5;
+    let base = vec2i(floor(pos));
+    let weight = fract(pos);
+    let top = mix(spriteTap(base, size, in.flags), spriteTap(base + vec2i(1, 0), size, in.flags), weight.x);
+    let bottom = mix(spriteTap(base + vec2i(0, 1), size, in.flags),
+                     spriteTap(base + vec2i(1, 1), size, in.flags), weight.x);
+    return mix(top, bottom, weight.y);
+}
+@fragment fn sprite(in: Vertex) -> @location(0) vec4f {
+    var s = sampleSprite(in);
+    if ((in.flags & 0xb0000000u) != 0u) {
+        var rgb = vec3f(0.0);
+        if (s.a > 0.0) { rgb = s.rgb / s.a; }
+        s = vec4f(rgb, s.a);
+    }
+    return s * in.color;
 }
 fn addressed(p: vec2i, sampling: u32) -> vec2i {
     let size = vec2i(textureDimensions(image));
@@ -179,11 +203,10 @@ std::string_view Mixed()
     return R"WGSL(
 struct MixedColor { @location(0) @blend_src(0) color: vec4f, @location(0) @blend_src(1) control: vec4f };
 @fragment fn mixedSprite(in: Vertex) -> MixedColor {
-    var source = textureSample(image,imageSampler,in.uv);
-    if ((in.flags & 0x04000000u) != 0u) { source.a = 1.0; }
-    let c = source * in.color;
+    let c = sampleSprite(in) * in.color;
+    let opacity = select(c.a, in.color.a, (in.flags & 0xb0000000u) != 0u);
     var result: MixedColor;
-    result.color = vec4f(c.rgb*c.a,c.a);
+    result.color = vec4f(c.rgb*opacity,c.a);
     result.control = vec4f(0.0,0.0,0.0,select(c.a,0.0,(in.flags & 0x02000000u)!=0u));
     return result;
 }

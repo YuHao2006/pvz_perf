@@ -418,7 +418,7 @@ struct WebGPURenderer::Impl
             if constexpr (!DirectQuad)
                 while (end < inputCount && input[end].slot == sourceFlags && input[end].sampler == input[first].sampler)
                     end += primitive;
-            const bool sprite = !target->render && (flags & 0xf8000000U) == 0;
+            const bool sprite = !target->render && UseBoundSpriteShader(flags, sampler);
             const bool mixed = context.dualSource && sprite && blend != GpuBlend::Opaque;
             const unsigned int shader = mixed ? 2U : static_cast<unsigned int>(sprite);
             const GpuBlend batchBlend = mixed ? GpuBlend::Normal : blend;

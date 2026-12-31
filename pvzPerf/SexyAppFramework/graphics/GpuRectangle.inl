@@ -6,6 +6,16 @@
 #include <span>
 
 namespace Sexy {
+// Bound-texture backends can batch a raw sprite with its colour-filtered
+// variant. Filtered render targets still need the general unpremultiply path.
+inline bool UseBoundSpriteShader(std::uint32_t flags, unsigned sampler)
+{
+    constexpr auto generated = 0x80000000u;
+    if (flags & (GpuVertex::kIndependentColorFilter | GpuVertex::kAlphaEdgeFilter))
+        return false;
+    return !(flags & GpuVertex::kColorFilterMask) || (sampler == 1 && !(flags & generated));
+}
+
 template<class Point>
 bool IsParallelogram(const Point& origin, const Point& vertical, const Point& horizontal, const Point& opposite) {
     return std::abs((origin.x - vertical.x) + (opposite.x - horizontal.x)) < 0.001f &&

@@ -89,5 +89,27 @@ void CheckRectangleRuns(Renderer& renderer)
         if ((rotated.at(x) & 0xffffffu) != expected)
             throw std::runtime_error("Particle pivot, rotation or adjacent image changed");
     }
+
+    // A half-transparent red sprite should become half-bright white and then
+    // return to red, including on the dual-source path. Apply alpha only once.
+    const unsigned int red = 0x80ff0000u;
+    auto* sprite = renderer.CreateTexture(1, 1, &red, 4);
+    if (!renderer.BeginScene()) throw std::runtime_error("Cannot begin filtered sprite scene");
+    layer(GpuBlend::Opaque, 0xff000000);
+    for (unsigned x = 0; x < 3; ++x) {
+        const auto filter = x == 1 ? 1u << 28 : 0u;
+        if (!renderer.BeginRectangleRun(run, sprite, filter, GpuBlend::Normal, nullptr, false))
+            throw std::runtime_error("Missing sprite filter range");
+        WriteRectangleLayers(run, {float(x), 0}, 1, 0, 0, 1, {0, 0, 1, 1, 1, 1}, 0, 0, 0xffffffff);
+        renderer.EndRectangleRun(run);
+    }
+    renderer.EndSceneAndPresent();
+    const auto sprites = renderer.ReadScenePixels();
+    renderer.DestroyTexture(sprite);
+    for (unsigned x = 0; x < 3; ++x) {
+        const auto expected = x == 1 ? 0x808080u : 0x800000u;
+        if ((sprites.at(x) & 0xffffffu) != expected)
+            throw std::runtime_error("Sprite filter changed adjacent colours or applied alpha twice");
+    }
 }
 }

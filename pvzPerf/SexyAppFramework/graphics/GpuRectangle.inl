@@ -24,18 +24,10 @@ __forceinline
 #else
 inline
 #endif
-void WriteRectangleLayers(RectangleWriteRange& run, RectanglePose pose,
-    float xx, float xy, float yx, float yy, const TextureRegion& region, float left, float top,
-    std::uint32_t tint, bool additive = false, std::uint32_t additiveTint = 0)
+void WriteRectangleRecords(RectangleWriteRange& run, const RectanglePose& pose,
+    float xx, float xy, float yx, float yy, const TextureRegion& region, std::uint32_t flags,
+    std::uint32_t tint, bool additive, std::uint32_t additiveTint)
 {
-    if (left != 0 || top != 0) {
-        const float ax = pose.skewX * 0.017453292f;
-        const float ay = pose.skewY * 0.017453292f;
-        const float a = std::cos(ax) * pose.scaleX, b = std::sin(ax) * pose.scaleX;
-        const float c = -std::sin(ay) * pose.scaleY, d = std::cos(ay) * pose.scaleY;
-        pose.x += (xx * a + xy * b) * left + (xx * c + xy * d) * top;
-        pose.y += (yx * a + yy * b) * left + (yx * c + yy * d) * top;
-    }
     const float width = pose.scaleX * region.mWidth;
     const float height = pose.scaleY * region.mHeight;
     const auto write = [&](RectangleRecord& output, std::uint32_t color, std::uint32_t material) {
@@ -56,10 +48,31 @@ void WriteRectangleLayers(RectangleWriteRange& run, RectanglePose pose,
         output.u1 = region.mU1;
         output.v1 = region.mV1;
     };
-    const auto flags = run.material;
     write(*run.next++, tint, flags);
     if (additive)
         write(*run.next++, additiveTint, flags | GpuRectangle::MixedAdditive);
+}
+
+inline void WriteParticleLayers(RectangleWriteRange& run, const RectanglePose& pose,
+    const TextureRegion& region, float left, float top, std::uint32_t tint, bool additive)
+{
+    WriteRectangleRecords(run, pose, left * pose.scaleX, top * pose.scaleY, 0, 0, region,
+        run.material | GpuRectangle::Particle, tint, additive, tint);
+}
+
+inline void WriteRectangleLayers(RectangleWriteRange& run, RectanglePose pose,
+    float xx, float xy, float yx, float yy, const TextureRegion& region, float left, float top,
+    std::uint32_t tint, bool additive = false, std::uint32_t additiveTint = 0)
+{
+    if (left != 0 || top != 0) {
+        const float ax = pose.skewX * 0.017453292f;
+        const float ay = pose.skewY * 0.017453292f;
+        const float a = std::cos(ax) * pose.scaleX, b = std::sin(ax) * pose.scaleX;
+        const float c = -std::sin(ay) * pose.scaleY, d = std::cos(ay) * pose.scaleY;
+        pose.x += (xx * a + xy * b) * left + (xx * c + xy * d) * top;
+        pose.y += (yx * a + yy * b) * left + (yx * c + yy * d) * top;
+    }
+    WriteRectangleRecords(run, pose, xx, xy, yx, yy, region, run.material, tint, additive, additiveTint);
 }
 
 inline void WriteRectangle(RectangleWriteRange& run, const GpuRectangle& rectangle)

@@ -1,5 +1,6 @@
 #include "WebGPURenderer.h"
 #include "../GpuRectangle.inl"
+#include "../PoolRectangles.inl"
 #include <memory>
 #include "graphics/WebTextureUpload.h"
 #include "WebGPUShaders.h"
@@ -401,7 +402,8 @@ struct WebGPURenderer::Impl
                 ? WebGPURenderer::SlotOf(source) | (run ? run->material & ~GpuRectangle::AlternateDiagonal : quad->samplingFlags)
                 : input[first].slot;
             auto flags = sourceFlags;
-            const unsigned int sampler = DirectQuad ? (run ? 1u : quad->sampler) : input[first].sampler;
+            const auto runSampler = (sourceFlags & GpuRectangle::Caustic) ? 3u : 1u;
+            const unsigned int sampler = DirectQuad ? (run ? runSampler : quad->sampler) : input[first].sampler;
             auto *texture = DirectQuad ? source : slots[flags & 4095U];
             if (!texture)
                 throw std::logic_error("Unbound WebGPU texture slot");
@@ -1081,6 +1083,7 @@ void WebGPURenderer::SubmitTexturedQuad(const GpuTexturedQuad& quad, WebGPUTextu
 }
 void WebGPURenderer::SubmitPool(WebGPUTexture *texture, const GpuPoolParams &p)
 {
+    if (TrySubmitCausticRectangles(*this, texture, p)) return;
     std::array<PoolMeshVertex, 96> mesh;
     BuildPoolMesh(p, mesh);
     // Keep the original shared diagonal (indices 0 and 2 of each six-index cell).

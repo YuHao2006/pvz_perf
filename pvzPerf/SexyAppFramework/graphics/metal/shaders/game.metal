@@ -58,12 +58,38 @@ vertex MetalGameVaryings pvz_rectangle_vertex(
     uint alt = ((id & 1u) << 1u) + 1u - (id >> 1u);
     uint corner = (r.flags & 0x01000000u) != 0u ? alt : id;
     uint2 side = uint2(corner >> 1u, corner & 1u);
-    float2 angle = float2(r.position[2], r.position[3]) * 0.017453292f;
-    float2 s = sin(angle), c = cos(angle);
+    if ((r.flags & 0x00080000u) != 0u) {
+        side.y = 1u - side.y;
+        float x = r.position[2] + side.x, y = r.position[3] + side.y;
+        float px = r.bounds[2 * side.x], py = r.bounds[2 * side.y + 1];
+        bool edge = x == 0.0f || x == 15.0f || y == 0.0f;
+        float2 wave = float2(0.0f);
+        if (!edge && y != 5.0f) {
+            wave.x = sin(py + r.axes[0] * 1.5f) * 0.004f + sin(py + r.axes[1] * 1.5f) * 0.005f;
+            wave.y = sin(px * 4.0f + r.axes[3] * 2.5f) * 0.005f +
+                sin(px * 2.0f + r.axes[2] * 2.5f) * 0.04f + sin(px * 3.0f + r.axes[0] * 2.5f) * 0.02f;
+        }
+        float2 base = float2(x / 15.0f, y / 5.0f);
+        float2 xy = float2((704.0f / 15.0f) * x + 45.0f + r.position[0], 30.0f * y + 288.0f + r.position[1]);
+        float2 ndc = xy / float2(scene.sceneWidth, scene.sceneHeight) * 2.0f - 1.0f;
+        float alpha = edge ? 32.0f : r.tint != 0u ? 48.0f : x <= 7.0f ? 192.0f : 128.0f;
+        return {float4(ndc.x, -ndc.y, 0.0f, 1.0f), float4(1, 1, 1, alpha / 255.0f),
+            (base + wave) + base, r.flags & 0xfe000fffu, 3u};
+    }
     float2 delta = float2(side) * float2(r.scale[0], r.scale[1]);
-    float2 point = float2(c.x, s.x) * delta.x + float2(-s.y, c.y) * delta.y;
-    float2 pos = float2(r.axes[0], r.axes[2]) * point.x + float2(r.axes[1], r.axes[3]) * point.y
-        + float2(r.position[0], r.position[1]);
+    float2 pos;
+    if ((r.flags & 0x00200000u) != 0u) {
+        float angle = r.position[2] * 0.017453292f;
+        float s = sin(angle), c = cos(angle);
+        delta += float2(r.axes[0], r.axes[1]);
+        pos = float2(c, s) * delta.x + float2(-s, c) * delta.y;
+    } else {
+        float2 angle = float2(r.position[2], r.position[3]) * 0.017453292f;
+        float2 s = sin(angle), c = cos(angle);
+        float2 point = float2(c.x, s.x) * delta.x + float2(-s.y, c.y) * delta.y;
+        pos = float2(r.axes[0], r.axes[2]) * point.x + float2(r.axes[1], r.axes[3]) * point.y;
+    }
+    pos += float2(r.position[0], r.position[1]);
     float4 color = float4((uint4(r.tint) >> uint4(16, 8, 0, 24)) & 255u) / 255.0f;
     float2 uv = float2(r.bounds[side.x * 2u], r.bounds[side.y * 2u + 1u]);
     float2 ndc = pos / float2(scene.sceneWidth, scene.sceneHeight) * 2.0f - 1.0f;
@@ -204,10 +230,35 @@ static float4 pvz_filter_sample(float4 source, unsigned int slot, bool straight)
     return source;
 }
 
-static float4 pvz_shade_fragment(MetalGameVaryings input,
-    constant MetalSceneConstants& scene, float4 source)
+static float4 pvz_filter_tap(texture2d<float> image, int2 pixel, int2 size, uint slot)
+{
+    float4 texel = image.read(uint2(clamp(pixel, int2(0), size - 1)));
+    if ((slot & 0x04000000u) != 0u) texel.a = 1.0f;
+    return pvz_filter_sample(texel, slot, false);
+}
+
+static float4 pvz_shade_fragment(MetalGameVaryings input, constant MetalSceneConstants& scene,
+    texture2d<float> image, sampler imageSampler)
 {
     const unsigned int slot = input.slot;
+    // The rectangle path uses linear clamp. Preserve the source texels' alpha
+    // when filtering a raw sprite, including when rendering to a cache.
+    if (input.samplerIndex == 1u && (slot & 0x30000000u) != 0u && (slot & 0xc8000000u) == 0u) {
+        int2 size = int2(image.get_width(), image.get_height());
+        float2 position = input.uv * float2(size) - 0.5f;
+        int2 base = int2(floor(position));
+        float2 weight = fract(position);
+        float4 top = mix(pvz_filter_tap(image, base, size, slot),
+            pvz_filter_tap(image, base + int2(1, 0), size, slot), weight.x);
+        float4 bottom = mix(pvz_filter_tap(image, base + int2(0, 1), size, slot),
+            pvz_filter_tap(image, base + int2(1, 1), size, slot), weight.x);
+        float4 filtered = mix(top, bottom, weight.y);
+        if (scene.premultipliedOutput != 0u)
+            return float4(filtered.rgb * input.color.rgb, filtered.a) * input.color.a;
+        filtered.rgb = filtered.a > 0.0f ? filtered.rgb / filtered.a : float3(0.0f);
+        return filtered * input.color;
+    }
+    float4 source = image.sample(imageSampler, input.uv, level(0.0f));
     if ((slot & 0x04000000u) != 0u)
         source.a = 1.0f;
     // The hardware sampler filters the texture before color and alpha operations.
@@ -224,8 +275,7 @@ fragment float4 pvz_game_fragment(MetalGameVaryings input [[stage_in]],
     constant MetalGameImages& resources [[buffer(2)]],
     array<sampler, 4> samplers [[sampler(0)]])
 {
-    return pvz_shade_fragment(input, scene,
-        resources.images[input.slot & 0xfffu].sample(samplers[input.samplerIndex], input.uv));
+    return pvz_shade_fragment(input, scene, resources.images[input.slot & 0xfffu], samplers[input.samplerIndex]);
 }
 #else
 fragment float4 pvz_game_fragment(MetalGameVaryings input [[stage_in]],
@@ -233,7 +283,7 @@ fragment float4 pvz_game_fragment(MetalGameVaryings input [[stage_in]],
     texture2d<float> image [[texture(0)]],
     array<sampler, 4> samplers [[sampler(0)]])
 {
-    return pvz_shade_fragment(input, scene, image.sample(samplers[input.samplerIndex], input.uv));
+    return pvz_shade_fragment(input, scene, image, samplers[input.samplerIndex]);
 }
 #endif
 

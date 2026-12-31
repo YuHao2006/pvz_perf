@@ -78,8 +78,15 @@ elseif(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Android")
 endif()
 
 set(PVZ_NATIVE_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders/$<CONFIG>")
-foreach(stage IN ITEMS vs rectangle_vs pool_vs ps sprite_ps sprite_mixed_ps hdr_linear_ps caustic_cs font_cs alpha_cs color_cs)
-    if(stage STREQUAL "rectangle_vs")
+foreach(stage IN ITEMS vs rectangle_vs rectangle_clips_vs pool_vs ps sprite_ps sprite_mixed_ps hdr_linear_ps caustic_cs font_cs alpha_cs color_cs)
+    set(stageDefines "")
+    if(stage STREQUAL "rectangle_clips_vs")
+        if(PVZ_VULKAN_LEGACY)
+            continue()
+        endif()
+        set(stageDefines -DPVZ_RECTANGLE_VIEWPORTS=1)
+    endif()
+    if(stage STREQUAL "rectangle_vs" OR stage STREQUAL "rectangle_clips_vs")
         set(shaderStage vertex)
         set(shaderSource "${CMAKE_CURRENT_SOURCE_DIR}/shaders/game_rectangle_vs.vert")
         set(shaderLanguage "")
@@ -106,6 +113,12 @@ foreach(stage IN ITEMS vs rectangle_vs pool_vs ps sprite_ps sprite_mixed_ps hdr_
         set(shaderLanguage -x hlsl)
     endif()
     set(shaderDependencies "${shaderSource}")
+    if(stage MATCHES "^(ps|sprite_ps|sprite_mixed_ps)$")
+        list(APPEND shaderDependencies "${CMAKE_CURRENT_SOURCE_DIR}/shaders/filter_rgb.glsl")
+    endif()
+    if(stage MATCHES "^sprite")
+        list(APPEND shaderDependencies "${CMAKE_CURRENT_SOURCE_DIR}/shaders/sprite_sampling.glsl")
+    endif()
     if(shaderLanguage STREQUAL "")
         list(APPEND shaderDependencies "${CMAKE_CURRENT_SOURCE_DIR}/shaders/texture_bindings.glsl")
     endif()
@@ -116,7 +129,7 @@ foreach(stage IN ITEMS vs rectangle_vs pool_vs ps sprite_ps sprite_mixed_ps hdr_
     add_custom_command(OUTPUT "${output}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${PVZ_NATIVE_SHADER_DIR}"
         COMMAND "${PVZ_GLSLC}" -Werror ${shaderLanguage} "-fshader-stage=${shaderStage}"
-            --target-env=${PVZ_NATIVE_VULKAN_ENV} ${PVZ_NATIVE_VULKAN_DEFINES} -O "${shaderSource}"
+            --target-env=${PVZ_NATIVE_VULKAN_ENV} ${PVZ_NATIVE_VULKAN_DEFINES} ${stageDefines} -O "${shaderSource}"
             -o "${output}"
         COMMAND "${PVZ_SPIRV_VAL}" --target-env ${PVZ_NATIVE_VULKAN_ENV} "${output}"
         DEPENDS ${shaderDependencies} VERBATIM)

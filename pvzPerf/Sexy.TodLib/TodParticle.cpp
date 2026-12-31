@@ -1875,12 +1875,12 @@ static void RenderParticle(Graphics* g, const ParticlePool::Row& row, const TodE
         {
             const float angle = -theParams->mSpinPosition * 57.295779513f;
             const RectanglePose pose{theParams->mPosX * targetScale, theParams->mPosY * targetScale,
-                angle, angle, theParams->mParticleScale * targetScale,
+                angle, 0, theParams->mParticleScale * targetScale,
                 theParams->mParticleStretch * theParams->mParticleScale * targetScale};
             const auto write = [&](int mode, bool pair) {
                 auto* run = batch.Select(*destination, aSource, clip, mode, pair, false);
                 if (!run) return false;
-                WriteRectangleLayers(*run, pose, 1, 0, 0, 1, aRegion, localX, localY, tint, pair, tint);
+                WriteParticleLayers(*run, pose, aRegion, localX, localY, tint, pair);
                 return true;
             };
             if (!write(aDrawMode, additive) && additive)

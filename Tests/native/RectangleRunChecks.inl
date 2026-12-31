@@ -72,5 +72,22 @@ void CheckRectangleRuns(Renderer& renderer)
     renderer.EndSceneAndPresent();
     if ((renderer.ReadScenePixels().at(0) & 0xffffffu) != 0xff00ffu)
         throw std::runtime_error("Normal and additive rectangle layers lost their order");
+
+    // Rotate a scaled, off-centre particle and follow it with a normal image
+    // in the same range. Only the particle should interpret the axes as an offset.
+    if (!renderer.BeginScene() ||
+        !renderer.BeginRectangleRun(run, renderer.whiteTexture, 0, GpuBlend::Normal, nullptr, false))
+        throw std::runtime_error("Missing particle rectangle range");
+    WriteRectangleLayers(run, {}, 1, 0, 0, 1, {0, 0, 1, 1, 8, 4}, 0, 0, 0xff000000);
+    WriteParticleLayers(run, {6, 2, 90, 0, 2, 1}, {0, 0, 1, 1, 2, 2}, -1, 1, 0xffff0000, false);
+    WriteRectangleLayers(run, {5, 0}, 1, 0, 0, 1, {0, 0, 1, 1, 3, 4}, 0, 0, 0xff00ff00);
+    renderer.EndRectangleRun(run);
+    renderer.EndSceneAndPresent();
+    const auto rotated = renderer.ReadScenePixels();
+    for (unsigned x = 0; x < 8; ++x) {
+        const auto expected = x < 3 ? 0u : x < 5 ? 0xff0000u : 0x00ff00u;
+        if ((rotated.at(x) & 0xffffffu) != expected)
+            throw std::runtime_error("Particle pivot, rotation or adjacent image changed");
+    }
 }
 }

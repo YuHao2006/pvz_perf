@@ -62,6 +62,8 @@ public:
     static PFN_vkQueueSubmit2 queueSubmit2;
     static PFN_vkCmdPipelineBarrier2 pipelineBarrier2;
     static inline bool dualSourceBlendEnabled = false;
+    static inline bool rectangleViewportsEnabled = false;
+    static constexpr uint32_t rectangleViewportCount = 16;
     static inline uint32_t graphicsFamily = 0;
     static inline uint32_t presentFamily = 0;
     static inline VkQueue graphicsQueue = VK_NULL_HANDLE;

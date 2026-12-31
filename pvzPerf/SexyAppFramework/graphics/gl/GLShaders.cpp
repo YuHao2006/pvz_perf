@@ -63,11 +63,43 @@ flat out uint samplerIndex;
 void main()
 {
     vec2 side = (scaleMaterial.w & 0x01000000u) != 0u ? vec2(cornerSide.y, 1.0 - cornerSide.x) : cornerSide;
+    if ((scaleMaterial.w & 0x00080000u) != 0u) {
+        // Flip V so both triangles share the original top-left/bottom-right diagonal.
+        vec2 cornerXY = vec2(side.x, 1.0 - side.y);
+        vec2 grid = pose.zw + cornerXY;
+        float x = grid.x, y = grid.y;
+        vec4 phase = bounds;
+        vec2 p = mix(phase.xy, phase.zw, bvec2(cornerXY));
+        vec2 wave = vec2(0.0);
+        bool edge = x == 0.0 || x == 15.0 || y == 0.0;
+        if (!edge && y != 5.0) {
+            wave.x = sin(p.y + axes.x * 1.5) * 0.004 + sin(p.y + axes.y * 1.5) * 0.005;
+            wave.y = sin(p.x * 4.0 + axes.w * 2.5) * 0.005 +
+                sin(p.x * 2.0 + axes.z * 2.5) * 0.04 + sin(p.x * 3.0 + axes.x * 2.5) * 0.02;
+        }
+        vec2 base = grid / vec2(15.0, 5.0);
+        vec2 position = vec2((704.0 / 15.0) * x + 45.0, 30.0 * y + 288.0) + pose.xy;
+        float alpha = edge ? 32.0 : scaleMaterial.z != 0u ? 48.0 : x <= 7.0 ? 192.0 : 128.0;
+        gl_Position = vec4(position / targetExtent * 2.0 - 1.0, 0, 1);
+        uv = (base + wave) + base;
+        color = vec4(1.0, 1.0, 1.0, alpha / 255.0);
+        slot = scaleMaterial.w & 0xfe000000u;
+        samplerIndex = 3u;
+        return;
+    }
     vec2 delta = uintBitsToFloat(scaleMaterial.xy) * side;
-    vec2 angle = pose.zw * 0.017453292;
-    vec2 s = sin(angle), c = cos(angle);
-    vec2 point = vec2(c.x, s.x) * delta.x + vec2(-s.y, c.y) * delta.y;
-    vec2 pos = axes.xz * point.x + axes.yw * point.y + pose.xy;
+    vec2 pos;
+    if ((scaleMaterial.w & 0x00200000u) != 0u) {
+        float angle = pose.z * 0.017453292;
+        float s = sin(angle), c = cos(angle);
+        delta += axes.xy;
+        pos = vec2(c, s) * delta.x + vec2(-s, c) * delta.y + pose.xy;
+    } else {
+        vec2 angle = pose.zw * 0.017453292;
+        vec2 s = sin(angle), c = cos(angle);
+        vec2 point = vec2(c.x, s.x) * delta.x + vec2(-s.y, c.y) * delta.y;
+        pos = axes.xz * point.x + axes.yw * point.y + pose.xy;
+    }
     gl_Position = vec4(pos / targetExtent * 2.0 - 1.0, 0.0, 1.0);
     color = vec4((uvec4(scaleMaterial.z) >> uvec4(16, 8, 0, 24)) & 255u) / 255.0;
     uv = mix(bounds.xy, bounds.zw, side);
@@ -319,15 +351,20 @@ void main()
 {
     uint colorFilterKind = (slot >> 28u) & 3u;
     bool sandStraight = (slot & 0x08000000u) != 0u && (slot & 0x80000000u) == 0u;
-    vec4 source = rawSource();
-    if ((slot & 0x04000000u) != 0u) source.a = 1.0;
+    bool generated = (slot & 0x80000000u) != 0u;
+    bool independent = (slot & 0x40000000u) != 0u;
+    bool filteredPremult = !generated && colorFilterKind != 0u && !independent;
+    vec4 source;
+    if (colorFilterKind != 0u || sandStraight) {
+        bool straight = premultipliedOutput ? independent : !generated && !filteredPremult;
+        source = filterSource(straight);
+    } else {
+        source = rawSource();
+        if ((slot & 0x04000000u) != 0u) source.a = 1.0;
+    }
     if (premultipliedOutput) {
-        bool generated = (slot & 0x80000000u) != 0u;
         bool linear = (samplerIndex & 1u) != 0u;
-        bool independent = (slot & 0x40000000u) != 0u;
         if (colorFilterKind != 0u || sandStraight) {
-            source = (linear || sandStraight) ? filterSource(independent) :
-                filterSample(source, independent);
             if (independent) source.rgb *= source.a;
         } else if (independent) {
             if (generated)
@@ -341,14 +378,6 @@ void main()
         }
         outColor = vec4(source.rgb * color.rgb * color.a, source.a * color.a);
     } else {
-        bool generated = (slot & 0x80000000u) != 0u;
-        bool filteredPremult = !generated && colorFilterKind != 0u &&
-            (slot & 0x40000000u) == 0u;
-        if (colorFilterKind != 0u || sandStraight) {
-            bool linear = (samplerIndex & 1u) != 0u;
-            source = (linear || sandStraight) ? filterSource(!generated && !filteredPremult) :
-                filterSample(source, !generated && !filteredPremult);
-        }
         if (generated || filteredPremult)
             source.rgb = source.a > 0.0 ? source.rgb / source.a : vec3(0.0);
         outColor = source * color;

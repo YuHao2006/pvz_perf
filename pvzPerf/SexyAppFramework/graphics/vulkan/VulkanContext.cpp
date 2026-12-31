@@ -337,6 +337,7 @@ namespace {
 
 #if !defined(PVZ_VULKAN_LEGACY)
         VkPhysicalDeviceVulkan12Features v12 = DescriptorIndexingEnable();
+        v12.shaderOutputViewportIndex = VulkanContext::rectangleViewportsEnabled;
         VkPhysicalDeviceVulkan13Features v13{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
         v13.synchronization2 = VK_TRUE;
@@ -721,6 +722,16 @@ void VulkanContext::CreateSurfaceAssets() {
         VkPhysicalDeviceFeatures supported{};
         vkGetPhysicalDeviceFeatures(physicalDevice,&supported);
         deviceFeatures.dualSrcBlend = supported.dualSrcBlend;
+#if !defined(PVZ_VULKAN_LEGACY)
+        VkPhysicalDeviceVulkan12Features available12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &available12};
+        vkGetPhysicalDeviceFeatures2(physicalDevice, &available);
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(physicalDevice, &properties);
+        rectangleViewportsEnabled = supported.multiViewport && available12.shaderOutputViewportIndex &&
+            properties.limits.maxViewports >= rectangleViewportCount;
+        if (rectangleViewportsEnabled) deviceFeatures.multiViewport = VK_TRUE;
+#endif
         displayTimingEnabled = false;
         if (initConfigSnapshot.desiredPresentTime) {
             const auto extensions = EnumerateVulkan<VkExtensionProperties>(
@@ -1138,6 +1149,7 @@ void VulkanContext::DestroyAssets() noexcept {
         queueSubmit2 = nullptr;
         pipelineBarrier2 = nullptr;
         dualSourceBlendEnabled = false;
+        rectangleViewportsEnabled = false;
         physicalDevice = VK_NULL_HANDLE;
         graphicsQueue = presentQueue = VK_NULL_HANDLE;
         if (debugMessenger) {

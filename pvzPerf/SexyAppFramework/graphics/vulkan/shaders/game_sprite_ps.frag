@@ -6,7 +6,7 @@
 // https://github.com/wszqkzqk/PvZ-Portable
 // Match its GLES precision and textured, non-mixed fragment computation.
 // Vulkan retains bindless descriptors and separate fixed-function blend modes.
-// Font masks, generated images and filter aliases do not enter this pipeline.
+// The single-output blend state consumes straight RGB.
 precision mediump float;
 precision highp int;
 layout(set = 0, binding = 0) uniform texture2D images[PVZ_IMAGE_COUNT];
@@ -16,15 +16,12 @@ layout(location = 1) in vec2 v_uv;
 layout(location = 2) flat in uint slot;
 layout(location = 3) flat in uint samplerIndex;
 layout(location = 0) out vec4 outColor;
+#include "sprite_sampling.glsl"
 
 void main()
 {
-    vec4 fragColor = v_color;
-    vec2 uv = v_uv;
-    fragColor = texture(sampler2D(images[nonuniformEXT(slot & 0xfffu)],
-                                  samplers[nonuniformEXT(samplerIndex)]), uv) * v_color;
-    // Preserve the engine's opaque-input contract without affecting RGB.
-    if ((slot & 0x04000000u) != 0u)
-        fragColor.a = v_color.a;
-    outColor = fragColor;
+    vec4 source = sampleSprite(v_uv);
+    if ((slot & 0xb0000000u) != 0u)
+        source.rgb = source.a > 0.0 ? source.rgb / source.a : vec3(0.0);
+    outColor = source * v_color;
 }

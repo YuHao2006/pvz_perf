@@ -14,13 +14,14 @@ layout(location = 2) flat in uint slot;
 layout(location = 3) flat in uint samplerIndex;
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 blendControl;
+#include "sprite_sampling.glsl"
 void main()
 {
-    vec4 source = texture(sampler2D(images[nonuniformEXT(slot & 0xfffu)],
-                                   samplers[nonuniformEXT(samplerIndex)]), uv);
-    if ((slot & 0x04000000u) != 0u) source.a = 1.0;
+    vec4 source = sampleSprite(uv);
     vec4 fragment = source * color;
-    outColor = vec4(fragment.rgb * fragment.a, fragment.a);
+    // Filtered sprites and cached images already contain premultiplied RGB.
+    float opacity = mix(fragment.a, color.a, (slot & 0xb0000000u) != 0u);
+    outColor = vec4(fragment.rgb * opacity, fragment.a);
     // Bit 25 is internal to Vulkan; callers still pass ordinary texture slots.
     blendControl = vec4(0.0, 0.0, 0.0, (slot & 0x02000000u) != 0u ? 0.0 : fragment.a);
 }

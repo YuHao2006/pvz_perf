@@ -22,6 +22,8 @@ struct GpuRectangle {
     TextureRegion region;
     float left = 0, top = 0;
 
+    static constexpr std::uint32_t Caustic = 1u << 19; // vertex-only, one cell of the pool
+    static constexpr std::uint32_t Particle = 1u << 21; // vertex-only, single angle and local offset
     static constexpr std::uint32_t AlternateDiagonal = 1u << 24;
     static constexpr std::uint32_t MixedAdditive = 1u << 25;
     static constexpr std::uint32_t BoundFlags = 0xfe000000u;
@@ -35,6 +37,7 @@ struct GpuRectangle {
 struct RectangleRecord {
     RectanglePose pose;
     std::uint32_t tint, flags;
+    // Particles store their scaled, unrotated origin offset in xx/xy.
     float xx, xy, yx, yy;
     float u0, v0, u1, v1;
 };

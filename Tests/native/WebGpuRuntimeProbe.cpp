@@ -141,6 +141,22 @@ int main()
         const auto mixed = renderer.ReadScenePixels()[0];
         Check(std::abs(int((mixed >> 16) & 255) - 128) <= 1 && std::abs(int(mixed & 255) - 128) <= 1,
               "mixed normal/additive pipeline");
+        // The first pixel samples near (1.25, 1.25) of the red/green/blue/white
+        // texture. A clamp sampler would pick white instead of wrapping to red.
+        Check(renderer.BeginScene(), "begin caustic rectangles");
+        renderer.SubmitQuads(black, renderer.whiteTexture, false, false, Sexy::GpuBlend::Opaque);
+        Sexy::GpuPoolParams pool{};
+        pool.layer = 2;
+        pool.sampler = 3;
+        pool.transX = -484.5f;
+        pool.transY = -381.25f;
+        pool.clip = {0, 0, 8, 8};
+        renderer.SubmitPool(source, pool);
+        renderer.EndSceneAndPresent();
+        const auto water = renderer.ReadScenePixels();
+        Check(((water[0] >> 16) & 255) > 95 && ((water[0] >> 8) & 255) < 10 &&
+              (water[0] & 255) < 24 && (water[8] & 0xffffffu) == 0,
+              "caustic rectangle repeat, opacity and scissor");
         context.WaitIdle();
         for (unsigned int i = 0; i < 2; i++)
         {
@@ -158,7 +174,7 @@ int main()
             {
                 Module.pvzGpuProbe = {};
                 Module.pvzGpuProbe.ok = true;
-                Module.pvzGpuProbe.checks = 12;
+                Module.pvzGpuProbe.checks = 13;
                 Module.pvzGpuProbe.dualSource = !!$0;
                 Module.pvzGpuProbe.framesInFlight = 2;
             },

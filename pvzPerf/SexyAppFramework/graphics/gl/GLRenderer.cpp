@@ -1,5 +1,6 @@
 #include "GLRendererInternal.h"
 #include "../GpuRectangle.inl"
+#include "../PoolRectangles.inl"
 #include "GLShaders.h"
 #include "graphics/vulkan/VulkanViewport.h"
 #include <algorithm>
@@ -440,7 +441,8 @@ void GLRenderer::Impl::Submit(std::span<const GpuVertex> input, GLTexture* sourc
             (sourceSlot&complexSampling)==0;
         const bool mixed=GLPlatform::MixedSprites && sprite && blend!=GpuBlend::Opaque;
         const GpuBlend batchBlend=mixed?GpuBlend::Normal:blend;
-        const auto quadSampler=DirectQuad ? (run ? 1u : quad->sampler) : input[index].sampler;
+        const auto runSampler = (sourceSlot & GpuRectangle::Caustic) ? 3u : 1u;
+        const auto quadSampler=DirectQuad ? (run ? runSampler : quad->sampler) : input[index].sampler;
         const unsigned int sampler=sprite?quadSampler:0;
         // Resolve texture/sampling and batch identity once for an adjacent run,
         // rather than repeating all bookkeeping for both triangles of every quad.
@@ -753,6 +755,7 @@ void GLRenderer::SubmitPool(GLTexture* texture,const GpuPoolParams& params)
     if (params.layer>2 || params.sampler>3 ||
         static_cast<unsigned>(params.blend)>static_cast<unsigned>(GpuBlend::Opaque))
         throw std::invalid_argument("Invalid OpenGL pool layer/sampler/blend");
+    if (TrySubmitCausticRectangles(*this, texture, params)) return;
     s.Flush();
     auto* target=s.selected ? s.selected : s.scene;
     const auto clip = params.Scissor(s.selected ? target->drawingWidth : s.width,

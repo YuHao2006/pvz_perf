@@ -2,6 +2,7 @@
 #include "SexyAppFramework/graphics/PoolMesh.h"
 #include "MetalRenderer.h"
 #include "../GpuRectangle.inl"
+#include "../PoolRectangles.inl"
 #include "MetalContext.h"
 #include "MetalShaderTypes.h"
 #import <Metal/Metal.h>
@@ -1314,6 +1315,7 @@ void MetalRenderer::SubmitPool(MetalTexture* texture, const GpuPoolParams& p) {
     s.Require(texture);
     if (p.layer > 2 || p.sampler > 3 || size_t(p.blend) >= 3)
         throw std::invalid_argument("Invalid Metal pool draw parameters");
+    if (TrySubmitCausticRectangles(*this, texture, p)) return;
     s.Begin();
     auto* target = s.Output();
     const auto clip = p.Scissor(target->drawingWidth, target->drawingHeight, target->width, target->height);

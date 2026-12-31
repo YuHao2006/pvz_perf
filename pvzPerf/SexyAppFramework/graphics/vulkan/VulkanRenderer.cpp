@@ -1,5 +1,6 @@
 #include "VulkanRenderer.h"
 #include "SexyAppFramework/graphics/GpuRectangle.inl"
+#include "SexyAppFramework/graphics/PoolRectangles.inl"
 
 #include "SexyAppFramework/graphics/PoolMesh.h"
 #if defined(__ANDROID__)
@@ -409,9 +410,17 @@ struct VulkanRenderer::Impl {
     std::array<VkPipeline, 3> imageRectanglePipelines{};
     VkPipeline mixedRectanglePipeline = VK_NULL_HANDLE;
 
+    // Rectangle sampling is always linear clamp. Filtered render targets need
+    // the general shader to unpremultiply each source texel before filtering.
+    static bool SpriteRectangle(uint32_t features) {
+        constexpr auto supported = kSimpleFeatures | kGeneratedPremult | VulkanVertex::kColorFilterMask;
+        return !(features & ~supported) &&
+            !((features & kGeneratedPremult) && (features & VulkanVertex::kColorFilterMask));
+    }
+
     VkPipeline RectanglePipeline(unsigned index, uint32_t features) const {
         if (renderImage) return imageRectanglePipelines[index];
-        if (features & ~kSimpleFeatures) return rectanglePipelines[index];
+        if (!SpriteRectangle(features)) return rectanglePipelines[index];
         return mixedRectanglePipeline && index < 2 ? mixedRectanglePipeline : simpleRectanglePipelines[index];
     }
 #endif
@@ -537,6 +546,8 @@ struct VulkanRenderer::Impl {
         int width=0,height=0;
         bool hasScissor=false;
         bool fullViewportScissor=false;
+        uint32_t clipCount = 1; // index zero uses the normal run scissor
+        uint32_t clipsBound = 0;
         VkRect2D scissor{};
         VkPipeline pipeline=VK_NULL_HANDLE;
         std::array<VkDescriptorSet,2> descriptors{};
@@ -544,6 +555,7 @@ struct VulkanRenderer::Impl {
         VkDeviceSize vertexBase = 0;
         VkBuffer vertexBuffer=VK_NULL_HANDLE; // 冲刷游程时的已绑定流缓冲
     } drawState;
+    std::array<VkRect2D, VulkanContext::rectangleViewportCount> rectangleClips{};
     std::unique_ptr<VulkanTexture> scene;
     std::unordered_map<VulkanTexture*, std::unique_ptr<VulkanTexture>> textures;
     std::vector<std::unique_ptr<VulkanTexture>> retired;
@@ -1195,6 +1207,10 @@ struct VulkanRenderer::Impl {
         msaa.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
         VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
         viewport.viewportCount = viewport.scissorCount = 1;
+#if defined(PVZ_VULKAN_RECTANGLES)
+        if (window.rectangleViewportsEnabled && pass == scenePass && instanceShader && instanceShader == rectangleShader)
+            viewport.viewportCount = viewport.scissorCount = VulkanContext::rectangleViewportCount;
+#endif
         static constexpr VkDynamicState states[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
         dynamic.dynamicStateCount = 2;
@@ -1547,7 +1563,8 @@ void VulkanRenderer::Impl::Initialize(const std::string& vsPath, const std::stri
                 spritePipelines[i] = Pipeline(scenePass,static_cast<VulkanBlend>(i),spriteFragmentShader);
         }
 #if defined(PVZ_VULKAN_RECTANGLES)
-    createShader((std::filesystem::path(vsPath).parent_path()/"game_rectangle_vs.spv").string(),rectangleShader);
+    const char* rectangleFile = window.rectangleViewportsEnabled ? "game_rectangle_clips_vs.spv" : "game_rectangle_vs.spv";
+    createShader((std::filesystem::path(vsPath).parent_path()/rectangleFile).string(),rectangleShader);
     if (mixedSpritePipeline)
         mixedRectanglePipeline = Pipeline(scenePass,VulkanBlend::Normal,mixedSpriteFragmentShader,
             false,false,true,rectangleShader);
@@ -2988,6 +3005,25 @@ void VulkanRenderer::Impl::AppendRun(DrawStream* stream, VkDeviceSize offset, ui
 
 void VulkanRenderer::Impl::FlushPendingRun(VkCommandBuffer cmd) {
     if (pendingRun.count == 0) return;
+#if defined(PVZ_VULKAN_RECTANGLES) && !defined(PVZ_VULKAN_LEGACY)
+    if (pendingRun.instanced && targetPassOpen && !renderImage && window.rectangleViewportsEnabled &&
+            drawState.clipsBound < drawState.clipCount) {
+        // Dynamic state must cover every viewport on the first draw, even if
+        // all rectangles currently select the default scissor.
+        if (!drawState.clipsBound) {
+            std::array<VkViewport, VulkanContext::rectangleViewportCount - 1> views;
+            views.fill({0, 0, float(scene->width), float(scene->height), 0, 1});
+            vkCmdSetViewport(cmd, 1, static_cast<uint32_t>(views.size()), views.data());
+            std::fill(rectangleClips.begin() + drawState.clipCount, rectangleClips.end(),
+                VkRect2D{{0, 0}, {uint32_t(scene->width), uint32_t(scene->height)}});
+            vkCmdSetScissor(cmd, 1, VulkanContext::rectangleViewportCount - 1, rectangleClips.data() + 1);
+        } else {
+            vkCmdSetScissor(cmd, drawState.clipsBound, drawState.clipCount - drawState.clipsBound,
+                rectangleClips.data() + drawState.clipsBound);
+        }
+        drawState.clipsBound = drawState.clipCount;
+    }
+#endif
 #if defined(PVZ_VULKAN_SPRITE_EXPERIMENT)
     ++VulkanRenderer::benchmarkDrawCalls;
     VulkanRenderer::benchmarkTriangles += pendingRun.indexCount / 3;
@@ -3108,16 +3144,37 @@ bool VulkanRenderer::BeginRectangleRun(RectangleRun& run, VulkanTexture* texture
     if (texture == s.renderImage) texture = s.SnapshotDrawSource();
     const auto flags = SlotOf(texture) | (sampling & Impl::kVertexSlotKeep) |
         (!s.renderImage && s.mixedRectanglePipeline && blend == VulkanBlend::Additive ? Impl::kMixedAdditive : 0u);
-    if (additive && (!s.mixedRectanglePipeline || blend != VulkanBlend::Normal || (flags & ~Impl::kSimpleFeatures)))
+    if (additive && (!s.mixedRectanglePipeline || blend != VulkanBlend::Normal || !Impl::SpriteRectangle(flags)))
         return false;
 
     run.material = (flags & GpuRectangle::MaterialMask) | (sampling & GpuRectangle::AlternateDiagonal);
     run.pipeline = s.RectanglePipeline(index, flags);
     run.scissor = {{static_cast<int32_t>(left), static_cast<int32_t>(top)},
                    {static_cast<uint32_t>(right-left), static_cast<uint32_t>(bottom-top)}};
-    run.fullViewport = !clip;
+    run.fullViewport = !clip || (left == 0 && top == 0 && right == vw && bottom == vh);
 #if defined(PVZ_VULKAN_LEGACY)
     run.imageSet = s.slotOwners[flags & Impl::kSlotMask]->imageSet;
+#else
+    if (!run.fullViewport && !s.renderImage && s.window.rectangleViewportsEnabled) {
+        const auto scissor = ScaleSceneScissor(run.scissor, vw, vh, s.scene->width, s.scene->height);
+        auto& state = s.drawState;
+        uint32_t clipIndex = 1;
+        while (clipIndex < state.clipCount && std::memcmp(&s.rectangleClips[clipIndex], &scissor, sizeof(scissor)))
+            ++clipIndex;
+        if (clipIndex == state.clipCount) {
+            if (state.clipCount == s.rectangleClips.size()) {
+                // All old indices must be consumed before reusing slot one.
+                s.FlushPendingRun(s.frame.cmd);
+                state.clipsBound = state.clipsBound ? 1 : 0;
+                state.clipCount = 1;
+                clipIndex = 1;
+            }
+            s.rectangleClips[state.clipCount++] = scissor;
+        }
+        run.material |= clipIndex << 12;
+        run.scissor = {{0, 0}, {uint32_t(vw), uint32_t(vh)}};
+        run.fullViewport = true;
+    }
 #endif
     if (texture->lastDraw != s.frameSerial) texture->lastDraw = s.frameSerial;
 
@@ -3150,7 +3207,7 @@ void VulkanRenderer::EndRectangleRun(RectangleRun& run)
     const int height = s.renderImage ? s.renderImage->drawingHeight : s.height;
 #if defined(PVZ_VULKAN_LEGACY)
     s.AppendRun<true>(stream, offset, vertices, run.pipeline, run.scissor, width, height,
-        run.imageSet, s.samplerSets[1], run.fullViewport, true);
+        run.imageSet, s.samplerSets[(run.material & GpuRectangle::Caustic) ? 3 : 1], run.fullViewport, true);
 #else
     s.AppendRun<true, true>(stream, offset, vertices, run.pipeline, run.scissor, width, height,
         run.fullViewport, true);
@@ -3226,6 +3283,9 @@ void VulkanRenderer::SubmitPool(VulkanTexture* texture,const GpuPoolParams& p) {
     if (!s.poolIndices.buffer) throw std::logic_error("Prepare pool pipelines while loading");
     if (!texture || !s.textures.contains(texture) || p.layer>=3 || p.sampler>=4)
         throw std::invalid_argument("Invalid pool texture, layer or sampler");
+#if defined(PVZ_VULKAN_RECTANGLES)
+    if (TrySubmitCausticRectangles(*this, texture, p)) return;
+#endif
     auto* output=s.renderImage ? s.renderImage : s.scene.get();
     const auto left=std::max<int64_t>(0,p.clip.x);
     const auto top=std::max<int64_t>(0,p.clip.y);

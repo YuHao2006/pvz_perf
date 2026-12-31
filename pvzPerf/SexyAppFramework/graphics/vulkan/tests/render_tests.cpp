@@ -413,13 +413,22 @@ void RawFilterAliasEdges(Sexy::VulkanRenderer& renderer) {
 
         for (bool linear:{false,true}) {
             Require(renderer.BeginScene(),"Cannot compare raw filter alias edges");
-            SubmitImage(renderer,Quad(0,0,160,24,0,0,0),renderer.whiteTexture,
+            SubmitImage(renderer,Quad(0,0,240,24,0,0,0),renderer.whiteTexture,
                 false,false,VulkanBlend::Opaque);
             auto alias=Quad(0,0,64,16);
             EncodeSource(alias,source,linear,false);
             for (auto& vertex:alias) vertex.slot|=filter<<28u;
             renderer.SubmitQuads(alias,source,linear,false,VulkanBlend::Normal);
             SubmitImage(renderer,Quad(80,0,64,16),cached,linear,false,VulkanBlend::Normal);
+#if defined(PVZ_VULKAN_RECTANGLES)
+            if (linear) {
+                GpuRectangle rect;
+                rect.pose.x = 160;
+                rect.region = {0, 0, 1, 1, 64, 16};
+                rect.texture = filter << 28u;
+                renderer.SubmitRectangle(rect, source, VulkanBlend::Normal, nullptr);
+            }
+#endif
             renderer.EndSceneAndPresent();
             const auto actual=renderer.ReadScenePixels();
             for (int y=0;y<16;++y) for (int x=0;x<64;++x) {
@@ -427,6 +436,9 @@ void RawFilterAliasEdges(Sexy::VulkanRenderer& renderer) {
                 // The two routes use separate pipeline specializations; allow
                 // at most one encoded byte of floating-point rounding.
                 Pixel(actual,x,y,expected,1);
+#if defined(PVZ_VULKAN_RECTANGLES)
+                if (linear) Pixel(actual, x + 160, y, expected, 1);
+#endif
             }
         }
         renderer.DestroyTexture(cached);
@@ -810,6 +822,20 @@ void Run() {
 #if defined(PVZ_VULKAN_RECTANGLES)
     RectangleInstances(renderer);
     Sexy::CheckRectangleRuns(renderer);
+    // One full viewport and more unique scissors than the four-bit table.
+    // Reusing an index before the previous draw is recorded changes old strips.
+    Require(renderer.BeginScene(), "Cannot begin clip rollover scene");
+    GpuRectangle strip;
+    strip.region = {0, 0, 1, 1, 40, 4};
+    for (int x = 0; x < 40; ++x) {
+        const VulkanClip clip{x, 0, 1, 4};
+        strip.tint = 0xff000000u | unsigned(x + 1);
+        renderer.SubmitRectangle(strip, renderer.whiteTexture, VulkanBlend::Normal, &clip);
+    }
+    renderer.EndSceneAndPresent();
+    const auto strips = renderer.ReadScenePixels();
+    for (unsigned x = 0; x < 40; ++x)
+        Require(strips.at(x) == (0xff000000u | (x + 1)), "Wrong scissor after clip table rollover");
 #endif
     // A mode transaction can update more than one geometry/format property.
     // Setters must not do intermediate device-idle/WSI rebuilds.

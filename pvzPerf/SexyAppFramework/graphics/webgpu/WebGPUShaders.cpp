@@ -29,12 +29,44 @@ struct Vertex {
     let alt = ((id & 1u) << 1u) + 1u - (id >> 1u);
     let corner = select(id, alt, (scaleMaterial.w & 0x01000000u) != 0u);
     let side = vec2u(corner >> 1u, corner & 1u);
+    if ((scaleMaterial.w & 0x00080000u) != 0u) {
+        let cellCorner = vec2u(side.x, 1u - side.y);
+        let grid = pose.zw + vec2f(cellCorner);
+        let p = select(bounds.xy, bounds.zw, cellCorner != vec2u(0u));
+        let edge = grid.x == 0.0 || grid.x == 15.0 || grid.y == 0.0;
+        var wave = vec2f(0.0);
+        if (!edge && grid.y != 5.0) {
+            wave.x = sin(p.y + axes.x * 1.5) * 0.004 + sin(p.y + axes.y * 1.5) * 0.005;
+            wave.y = sin(p.x * 4.0 + axes.w * 2.5) * 0.005 +
+                sin(p.x * 2.0 + axes.z * 2.5) * 0.04 + sin(p.x * 3.0 + axes.x * 2.5) * 0.02;
+        }
+        let base = grid / vec2f(15.0, 5.0);
+        let xy = vec2f((704.0 / 15.0) * grid.x + 45.0, 30.0 * grid.y + 288.0) + pose.xy;
+        let dayAlpha = select(128.0, 192.0, grid.x <= 7.0);
+        let alpha = select(select(dayAlpha, 48.0, scaleMaterial.z != 0u), 32.0, edge);
+        var water: Vertex;
+        water.position = vec4f(xy / outputTarget.extent * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
+        water.uv = (base + wave) + base;
+        water.color = vec4f(1.0, 1.0, 1.0, alpha / 255.0);
+        water.flags = scaleMaterial.w & 0xfe000000u;
+        water.sampling = 3u;
+        return water;
+    }
     let delta = bitcast<vec2f>(scaleMaterial.xy) * vec2f(side);
-    let angle = pose.zw * 0.017453292;
-    let s = sin(angle);
-    let c = cos(angle);
-    let point = vec2f(c.x, s.x) * delta.x + vec2f(-s.y, c.y) * delta.y;
-    let pos = axes.xz * point.x + axes.yw * point.y + pose.xy;
+    var pos: vec2f;
+    if ((scaleMaterial.w & 0x00200000u) != 0u) {
+        let angle = pose.z * 0.017453292;
+        let s = sin(angle);
+        let c = cos(angle);
+        let p = delta + axes.xy;
+        pos = vec2f(c, s) * p.x + vec2f(-s, c) * p.y + pose.xy;
+    } else {
+        let angle = pose.zw * 0.017453292;
+        let s = sin(angle);
+        let c = cos(angle);
+        let point = vec2f(c.x, s.x) * delta.x + vec2f(-s.y, c.y) * delta.y;
+        pos = axes.xz * point.x + axes.yw * point.y + pose.xy;
+    }
     var out: Vertex;
     out.position = vec4f(pos / outputTarget.extent * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
     out.color = unpack4x8unorm(scaleMaterial.z).bgra;
@@ -109,17 +141,21 @@ fn sampleFiltered(in: Vertex, straight: bool) -> vec4f {
     return mix(top,bottom,weight.y);
 }
 @fragment fn scene(in: Vertex) -> @location(0) vec4f {
-    // Vulkan samples ordinary/generated images through the hardware unit once.
-    var source=textureSample(image,imageSampler,in.uv);
-    if((in.flags&0x04000000u)!=0u){source.a=1.0;}
     let generated=(in.flags&0x80000000u)!=0u;
     let independent=(in.flags&0x40000000u)!=0u;
     let kind=(in.flags>>28u)&3u;
     let sand=(in.flags&0x88000000u)==0x08000000u;
+    let filteredPremult = !generated && kind != 0u && !independent;
+    var source: vec4f;
+    if (kind != 0u || sand) {
+        let straight = select(!generated && !filteredPremult, independent, premultipliedOutput);
+        source = sampleFiltered(in, straight);
+    } else {
+        source = textureSampleLevel(image, imageSampler, in.uv, 0.0);
+        if ((in.flags & 0x04000000u) != 0u) { source.a = 1.0; }
+    }
     if(premultipliedOutput){
         if(kind!=0u||sand){
-            if(sand || (in.sampling & 1u)!=0u){source=sampleFiltered(in,independent);}
-            else{source=filtered(source,in.flags,independent);}
             if(independent){source=vec4f(source.rgb*source.a,source.a);}
         }else if(independent){
             if(generated){source=sampleFiltered(in,true);}
@@ -129,11 +165,6 @@ fn sampleFiltered(in: Vertex, straight: bool) -> vec4f {
             else{source=vec4f(source.rgb*source.a,source.a);}
         }
         return vec4f(source.rgb*in.color.rgb*in.color.a,source.a*in.color.a);
-    }
-    let filteredPremult=!generated&&kind!=0u&&!independent;
-    if(kind!=0u||sand){
-        if(sand || (in.sampling & 1u)!=0u){source=sampleFiltered(in,!generated&&!filteredPremult);}
-        else{source=filtered(source,in.flags,!generated&&!filteredPremult);}
     }
     if(generated||filteredPremult){
         var rgb=vec3f(0);if(source.a>0.0){rgb=source.rgb/source.a;}source=vec4f(rgb,source.a);

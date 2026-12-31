@@ -128,6 +128,11 @@ void CheckOpeningFlows(std::function<bool(bool*)>& nestedPump)
             const int initialDave=movie.mCrazyDaveDialogStart;
             const bool expectChooser=board.ChooseSeedsOnCurrentLevel();
             bool chooserUsed=false;
+            const auto advance = [&] {
+                lastStep=nextStep();ApplySimulationStep(lastStep);Lawn::UpdateFrames();elapsed+=lastStep;
+                App::ProcessSafeDeleteList();
+                Check(UI::board==&board,"Opening replaced its Board unexpectedly");
+            };
             draw(); // CutScene deliberately waits until its Board has been drawn once.
             while(Lawn::gameScene==SCENE_LEVEL_INTRO&&elapsed<60'000'000'000ULL)
             {
@@ -146,6 +151,30 @@ void CheckOpeningFlows(std::function<bool(bool*)>& nestedPump)
                             break;
                         }
                         Check(plant,"Shovel tutorial has no plant to dig");
+                        auto* body = plant->BodyReanim();
+                        auto* head = Effects::ReanimationTryToGet(plant->HeadID(0));
+                        Check(body && head, "Shovel peashooter lost its body or head");
+                        const auto bodyPhase = body->SamplePlayback().phaseNs;
+                        const auto headPhase = head->SamplePlayback().phaseNs;
+                        const auto launch = plant->NextLaunchTimeNs();
+                        if (shovels == 0) {
+                            board.Pause(true);
+                            advance();
+                            Check(body->SamplePlayback().phaseNs == bodyPhase && head->SamplePlayback().phaseNs == headPhase,
+                                  "Shovel peashooter moved while the board was paused");
+                            board.Pause(false);
+                        }
+                        advance();
+                        Check(body->SamplePlayback().phaseNs != bodyPhase && head->SamplePlayback().phaseNs != headPhase,
+                              "Shovel peashooter idle animation stopped while waiting for a dig");
+                        if (shovels == 0) {
+                            const auto deadline = elapsed + 8'000'000'000ULL;
+                            while (plant->mBlinkReanimID == REANIMATIONID_NULL && elapsed < deadline)
+                                advance();
+                            Check(plant->mBlinkReanimID != REANIMATIONID_NULL, "Shovel peashooter never blinked");
+                        }
+                        Check(board.mLevelTimeNs == 0 && plant->NextLaunchTimeNs() == launch && !BoardState::projectiles.Size(),
+                              "Shovel tutorial advanced combat while waiting for a dig");
                         board.MouseDown(int(plant->mX)+40,int(plant->mY)+40,1);
                         ++shovels;
                     }
@@ -165,9 +194,7 @@ void CheckOpeningFlows(std::function<bool(bool*)>& nestedPump)
                     Check(chooser->mSeedsInBank==board.mSeedBank->mNumPackets,"Available chooser cards cannot fill the bank");
                     if(chooser->mSeedsInFlight==0) chooser->ButtonDepress(chooser->mStartButton->mId);
                 }
-                lastStep=nextStep();ApplySimulationStep(lastStep);Lawn::UpdateFrames();elapsed+=lastStep;
-                App::ProcessSafeDeleteList();
-                Check(UI::board==&board,"Opening replaced its Board unexpectedly");
+                advance();
             }
             if(Lawn::gameScene!=SCENE_PLAYING) {
                 std::cerr<<"Opening timeout scene="<<int(Lawn::gameScene)<<" movie="<<movie.mCutsceneTimeNs
@@ -181,7 +208,7 @@ void CheckOpeningFlows(std::function<bool(bool*)>& nestedPump)
                 "Opening leaked the introduction age into Battle time");
             Check(initialDave==-1||dialogue>0,"Opening bypassed its authored Dave dialogue");
             if(mode==GAMEMODE_ADVENTURE&&level==5&&!replay)
-                Check(shovels>0&&board.mTutorialState==TUTORIAL_SHOVEL_COMPLETED,"First bowling opening bypassed shovel teaching");
+                Check(shovels==3&&board.mTutorialState==TUTORIAL_SHOVEL_COMPLETED,"First bowling opening bypassed shovel teaching");
             if(answer>=0) {
                 const bool expectOffer=!(level==13&&stock==1);
                 Check(offers==int(expectOffer),"Opening offered the wrong packet upgrade");

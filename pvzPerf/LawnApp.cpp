@@ -246,7 +246,7 @@ void Lawn::Initialize()
 	App::autoStartLoadingThread = false;
 	App::fullCompanyName = "PopCap Games";
 	App::prodName = "PopCap\\PlantsVsZombies";
-    App::productVersion = "6.0.2";
+    App::productVersion = "6.0.5";
 	std::string aTitleName = "pvz_perf";
 #ifdef _DEBUG
 	aTitleName += " BETA ";

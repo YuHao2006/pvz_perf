@@ -3786,6 +3786,22 @@ void BoardState::Plants::Update(Board& board, PlantCollisionPass& collisions, co
     const auto now = static_cast<std::int64_t>(board.mLevelTimeNs);
     const PlantHighlight highlight(board);
     plants.bodies.drawTimeNs = now;
+    // The three shovel targets are removed before combat. Their idle poses
+    // and blinks follow the board UI through Dave's dialogue and each dig.
+    if (Lawn::gameScene == SCENE_LEVEL_INTRO && board.mLevel == 5 && Lawn::IsFirstTimeAdventureMode())
+    {
+        const auto uiNow = board.mBoardUiTimeNs;
+        for (const unsigned slot : AllocatedSlots(plants))
+        {
+            if (board.IsPlantDeadAt(slot))
+                continue;
+            auto& plant = plants[slot];
+            plant.UpdateBlink(uiNow, uiNow, Sexy::gUpdateIntervalNs);
+            plant.UpdateReanim(now, uiNow, &highlight);
+        }
+        return;
+    }
+
     const PlantStep tick{now, Effects::animations->mVisualTimeNs, now, deltaNs, &highlight, PlantActionsEnabled(board)};
 
     // Resolve grabbing and blinking in slot order. An earlier attack can

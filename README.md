@@ -2,7 +2,7 @@
 
 基于 [PvZ-Portable](https://github.com/wszqkzqk/PvZ-Portable) 修改，继续优化《植物大战僵尸》的 CPU 热路径、资源装载、图形提交和跨平台输入。游戏行为以零售 1073 为主要核对依据。
 
-[v6.0.2 更新说明](docs/releases/v6.0.2.md) · [下载 v6.0.2](https://github.com/YuHao2006/pvz_perf/releases/tag/v6.0.2) · [v4.0.13 以来的性能优化](docs/performance/README.md) · [文档索引](docs/README.md)
+[v6.0.5 源码更新](docs/releases/v6.0.5.md) · [下载 v6.0.2 安装包和工具](https://github.com/YuHao2006/pvz_perf/releases/tag/v6.0.2) · [v4.0.13 以来的性能优化](docs/performance/README.md) · [文档索引](docs/README.md)
 
 ## 图片素材与版权说明
 

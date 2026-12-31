@@ -100,7 +100,7 @@ void ToolTipWidget::Show(std::string_view label, std::string_view title, std::st
 	}
 	else
 	{
-		mLongLines = std::make_unique_for_overwrite<WideLine[]>(mLineCount);
+		mLongLines.reset(new WideLine[mLineCount]);
 		mLongLines[0] = {0, title.size(), titleWidth};
 		mLongLines[1] = {title.size(), warning.size(), warningWidth};
 		std::size_t i = 2;

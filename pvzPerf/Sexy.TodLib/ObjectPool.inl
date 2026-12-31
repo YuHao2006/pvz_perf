@@ -335,7 +335,7 @@ namespace PoolDetail
     }
 
     template<unsigned N, template<unsigned> class... C>
-    auto Rows<N, C...>::operator[](unsigned slot) -> std::add_lvalue_reference_t<T> requires (!std::is_void_v<T>)
+    auto Rows<N, C...>::operator[](unsigned slot) -> std::add_lvalue_reference_t<T> requires PoolDetail::HasRowValue<N, C...>
     {
         if (slot >= N) [[unlikely]]
             throw std::out_of_range("Pool slot out of range");
@@ -343,7 +343,7 @@ namespace PoolDetail
     }
 
     template<unsigned N, template<unsigned> class... C>
-    auto Rows<N, C...>::operator[](unsigned slot) const -> std::add_lvalue_reference_t<const T> requires (!std::is_void_v<T>)
+    auto Rows<N, C...>::operator[](unsigned slot) const -> std::add_lvalue_reference_t<const T> requires PoolDetail::HasRowValue<N, C...>
     {
         if (slot >= N) [[unlikely]]
             throw std::out_of_range("Pool slot out of range");
@@ -369,7 +369,7 @@ namespace PoolDetail
     }
 
     template<unsigned N, template<unsigned> class... C>
-    std::uint16_t Rows<N, C...>::IndexOf(const T* item) const noexcept requires (!std::is_void_v<T>)
+    std::uint16_t Rows<N, C...>::IndexOf(const T* item) const noexcept requires PoolDetail::HasRowValue<N, C...>
     {
         const auto slot = this->Locate(item);
         return slot < this->AllocationEnd() && this->Address(slot) == item ? slot : Slots::InvalidID;
@@ -378,7 +378,7 @@ namespace PoolDetail
     template<unsigned N, template<unsigned> class... C>
     template<class Member>
     std::uint16_t Rows<N, C...>::IndexOf(const Member* member) const noexcept
-        requires requires(T& item) { std::get<Member>(item); }
+        requires requires(PoolDetail::RowValue<N, C...>& item) { std::get<Member>(item); }
     {
         const auto slot = this->Locate(member);
         if (!this->IsAllocated(slot) || &std::get<Member>((*this)[slot]) != member)
@@ -434,7 +434,7 @@ std::uint32_t DataArray<N, C...>::PackedID(unsigned slot) const
 }
 
 template<unsigned N, template<unsigned> class... C>
-std::uint32_t DataArray<N, C...>::IDOf(const T* item) const requires (!std::is_void_v<T>)
+std::uint32_t DataArray<N, C...>::IDOf(const T* item) const requires PoolDetail::HasRowValue<N, C...>
 {
     if constexpr (requires { item->mActorSlot; })
     {
@@ -495,13 +495,13 @@ bool DataArray<N, C...>::IsValid(std::uint32_t id) const
 }
 
 template<unsigned N, template<unsigned> class... C>
-auto DataArray<N, C...>::Find(std::uint32_t id) -> T* requires (!std::is_void_v<T>)
+auto DataArray<N, C...>::Find(std::uint32_t id) -> T* requires PoolDetail::HasRowValue<N, C...>
 {
     return IsValid(id) ? this->Address(SlotOf(id)) : nullptr;
 }
 
 template<unsigned N, template<unsigned> class... C>
-auto DataArray<N, C...>::Find(std::uint32_t id) const -> const T* requires (!std::is_void_v<T>)
+auto DataArray<N, C...>::Find(std::uint32_t id) const -> const T* requires PoolDetail::HasRowValue<N, C...>
 {
     return IsValid(id) ? this->Address(SlotOf(id)) : nullptr;
 }

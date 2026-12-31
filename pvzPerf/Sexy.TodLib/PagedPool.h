@@ -6,6 +6,12 @@
 namespace PoolDetail
 {
     inline constexpr unsigned MaxPages = 256;
+
+    template<class Page>
+    concept IndexedPage = requires { Page::IndexGroups; Page::IndexRows; };
+
+    template<class Page>
+    concept HasPageValue = !std::is_void_v<typename Page::value_type>;
 }
 
 // The page supplies object lifetimes, generation policy and optional columns.
@@ -15,7 +21,6 @@ class PagedPool
 {
     static constexpr bool Compact = Encoding == SlotEncoding::Dense;
     static constexpr bool Checked = Page::TracksGenerations;
-    static constexpr bool HasIndex = requires { Page::IndexGroups; Page::IndexRows; };
     static_assert(!Compact || (std::has_single_bit(Page::SlotCount) && Page::SlotCount >= 64));
 
 public:
@@ -79,36 +84,36 @@ public:
     template<template<unsigned> class Target = PoolDetail::DefaultTarget, class... Args>
     [[nodiscard]] std::uint32_t Alloc(Args&&... args); // Throws std::bad_alloc at capacity.
     template<template<unsigned> class Target = PoolDetail::DefaultTarget, class... Args>
-    [[nodiscard]] std::uint32_t AllocSlot(Args&&... args) requires Checked;
+    [[nodiscard]] std::uint32_t AllocSlot(Args&&... args) requires Page::TracksGenerations;
     // Encoded pools can use every ID, including UINT32_MAX, and report
     // restore success separately. Dense game slots retain the DAT64 interface.
     using RestoreResult = std::conditional_t<Compact, std::uint32_t, bool>;
     RestoreResult RestoreAt(unsigned slot);
-    bool FreeSlot(unsigned slot) requires Checked;
+    bool FreeSlot(unsigned slot) requires Page::TracksGenerations;
     bool Free(std::uint32_t id);
-    unsigned Locate(const void* item) const noexcept requires (!std::is_void_v<value_type>);
-    unsigned IndexOf(const value_type* item) const noexcept requires (!std::is_void_v<value_type>);
+    unsigned Locate(const void* item) const noexcept requires PoolDetail::HasPageValue<Page>;
+    unsigned IndexOf(const value_type* item) const noexcept requires PoolDetail::HasPageValue<Page>;
     template<class Member> unsigned IndexOf(const Member* member) const noexcept
-        requires requires(value_type& item) { std::get<Member>(item); };
-    std::uint32_t IDOf(const value_type* item) const requires (Checked && !std::is_void_v<value_type>);
-    std::uint32_t RestoreID(std::uint32_t id) requires (Checked && Compact);
+        requires requires(typename Page::value_type& item) { std::get<Member>(item); };
+    std::uint32_t IDOf(const value_type* item) const requires (Page::TracksGenerations && PoolDetail::HasPageValue<Page>);
+    std::uint32_t RestoreID(std::uint32_t id) requires (Page::TracksGenerations && Encoding == SlotEncoding::Dense);
     // Slot access checks storage bounds and residency, independent of occupancy.
-    std::add_lvalue_reference_t<value_type> operator[](unsigned slot) requires (!std::is_void_v<value_type>);
-    std::add_lvalue_reference_t<const value_type> operator[](unsigned slot) const requires (!std::is_void_v<value_type>);
+    std::add_lvalue_reference_t<value_type> operator[](unsigned slot) requires PoolDetail::HasPageValue<Page>;
+    std::add_lvalue_reference_t<const value_type> operator[](unsigned slot) const requires PoolDetail::HasPageValue<Page>;
     template<class Member> decltype(auto) Field(unsigned slot, Member member);
     template<class Member> decltype(auto) Field(unsigned slot, Member member) const;
-    value_type* Find(std::uint32_t id) requires (Checked && !std::is_void_v<value_type>);
-    const value_type* Find(std::uint32_t id) const requires (Checked && !std::is_void_v<value_type>);
+    value_type* Find(std::uint32_t id) requires (Page::TracksGenerations && PoolDetail::HasPageValue<Page>);
+    const value_type* Find(std::uint32_t id) const requires (Page::TracksGenerations && PoolDetail::HasPageValue<Page>);
 
     // Exposed only for pages that carry a SlotIndexTable column.
     using LocalSlot = IndexSlot<PageSize>;
     using IndexRange = SlotIndexRange<PagedPool>;
-    void SetIndex(unsigned slot, unsigned group, unsigned row) requires HasIndex;
-    void Unindex(unsigned slot) requires HasIndex;
-    bool Indexed(unsigned slot) const requires HasIndex;
-    IndexRange IndexSlots(unsigned group, unsigned row) const noexcept requires HasIndex;
-    std::span<const LocalSlot> PageSlots(unsigned page, unsigned group, unsigned row) const requires HasIndex;
-    void ClearIndexes() noexcept requires HasIndex;
+    void SetIndex(unsigned slot, unsigned group, unsigned row) requires PoolDetail::IndexedPage<Page>;
+    void Unindex(unsigned slot) requires PoolDetail::IndexedPage<Page>;
+    bool Indexed(unsigned slot) const requires PoolDetail::IndexedPage<Page>;
+    IndexRange IndexSlots(unsigned group, unsigned row) const noexcept requires PoolDetail::IndexedPage<Page>;
+    std::span<const LocalSlot> PageSlots(unsigned page, unsigned group, unsigned row) const requires PoolDetail::IndexedPage<Page>;
+    void ClearIndexes() noexcept requires PoolDetail::IndexedPage<Page>;
 };
 
 // Existing page/halfword slot layouts use the same directory.

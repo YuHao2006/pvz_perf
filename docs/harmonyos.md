@@ -18,7 +18,7 @@
 | `PVZ_HARMONY_JPEG_LIBRARY` | 相同 ABI 的 `libjpeg.a` |
 | `PVZ_HARMONY_SPNG_SOURCE` | 包含 `spng.c` 的 libspng 目录 |
 | `PVZ_HARMONY_OPENMPT_SOURCE` | libopenmpt 0.8.10 发行版源码目录 |
-| `PVZ_HARMONY_AUDIO_DEPS` | 包含 `minimp3/` 和 `stb_vorbis/` 的源码目录 |
+| `PVZ_HARMONY_AUDIO_DEPS` | 包含 `minimp3/minimp3.h`、`stb_vorbis/stb_vorbis.c`、`dr_wav.h` 和 `fmt/format.h` 的目录。fmt 使用纯头文件模式。 |
 | `PVZ_GLSLC` / `PVZ_SPIRV_VAL` | 主机端编译器和验证器，未显式设置时由 CMake 查找 |
 
 配置时使用 `-DCMAKE_BUILD_TYPE=Release` 并构建 `LawnProject`。输出在构建目录的 `Release/`，包含 `libpvz.so` 和 `shaders/`。普通 600p 可另用 `-DPVZ_VULKAN_LEGACY=ON` 在单独构建目录生成兼容库 `libpvz_legacy.so` 及其着色器。高清 1200p 和 2400p 共用 Vulkan 1.3 原生库，分辨率由各自的 `main.pak64` 声明。

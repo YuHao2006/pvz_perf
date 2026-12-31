@@ -146,7 +146,7 @@ std::uint32_t PagedPool<Page, Encoding>::Alloc(Args&&... args)
 
 template<class Page, SlotEncoding Encoding>
 template<template<unsigned> class Target, class... Args>
-std::uint32_t PagedPool<Page, Encoding>::AllocSlot(Args&&... args) requires Checked
+std::uint32_t PagedPool<Page, Encoding>::AllocSlot(Args&&... args) requires Page::TracksGenerations
 {
     return Allocate<false, Target>(std::forward<Args>(args)...);
 }
@@ -258,7 +258,7 @@ bool PagedPool<Page, Encoding>::Free(std::uint32_t id)
 }
 
 template<class Page, SlotEncoding Encoding>
-bool PagedPool<Page, Encoding>::FreeSlot(unsigned slot) requires Checked
+bool PagedPool<Page, Encoding>::FreeSlot(unsigned slot) requires Page::TracksGenerations
 {
     const unsigned page = slot >> SlotPageShift;
     if (page >= mActiveEnd || !mPages[page]->FreeSlot(slot & LocalMask))
@@ -279,7 +279,7 @@ void PagedPool<Page, Encoding>::AfterFree(unsigned page) noexcept
 
 template<class Page, SlotEncoding Encoding>
 unsigned PagedPool<Page, Encoding>::Locate(const void* item) const noexcept
-    requires (!std::is_void_v<value_type>)
+    requires PoolDetail::HasPageValue<Page>
 {
     for (unsigned page = 0; page < mActiveEnd; ++page)
     {
@@ -301,14 +301,14 @@ auto PagedPool<Page, Encoding>::Storage(unsigned slot) const -> Page&
 
 template<class Page, SlotEncoding Encoding>
 auto PagedPool<Page, Encoding>::operator[](unsigned slot)
-    -> std::add_lvalue_reference_t<value_type> requires (!std::is_void_v<value_type>)
+    -> std::add_lvalue_reference_t<value_type> requires PoolDetail::HasPageValue<Page>
 {
     return Storage(slot)[slot & LocalMask];
 }
 
 template<class Page, SlotEncoding Encoding>
 auto PagedPool<Page, Encoding>::operator[](unsigned slot) const
-    -> std::add_lvalue_reference_t<const value_type> requires (!std::is_void_v<value_type>)
+    -> std::add_lvalue_reference_t<const value_type> requires PoolDetail::HasPageValue<Page>
 {
     return std::as_const(Storage(slot))[slot & LocalMask];
 }
@@ -329,7 +329,7 @@ decltype(auto) PagedPool<Page, Encoding>::Field(unsigned slot, Member member) co
 
 template<class Page, SlotEncoding Encoding>
 auto PagedPool<Page, Encoding>::Find(std::uint32_t id)
-    -> value_type* requires (Checked && !std::is_void_v<value_type>)
+    -> value_type* requires (Page::TracksGenerations && PoolDetail::HasPageValue<Page>)
 {
     const auto page = (id >> IdPageShift) & (PageCount - 1);
     return page < mActiveEnd ? mPages[page]->Find(LocalID(id)) : nullptr;
@@ -337,7 +337,7 @@ auto PagedPool<Page, Encoding>::Find(std::uint32_t id)
 
 template<class Page, SlotEncoding Encoding>
 auto PagedPool<Page, Encoding>::Find(std::uint32_t id) const
-    -> const value_type* requires (Checked && !std::is_void_v<value_type>)
+    -> const value_type* requires (Page::TracksGenerations && PoolDetail::HasPageValue<Page>)
 {
     const auto page = (id >> IdPageShift) & (PageCount - 1);
     return page < mActiveEnd ? mPages[page]->Find(LocalID(id)) : nullptr;
@@ -345,7 +345,7 @@ auto PagedPool<Page, Encoding>::Find(std::uint32_t id) const
 
 template<class Page, SlotEncoding Encoding>
 unsigned PagedPool<Page, Encoding>::IndexOf(const value_type* item) const noexcept
-    requires (!std::is_void_v<value_type>)
+    requires PoolDetail::HasPageValue<Page>
 {
     if constexpr (requires { item->mActorSlot; })
     {
@@ -360,7 +360,7 @@ unsigned PagedPool<Page, Encoding>::IndexOf(const value_type* item) const noexce
 template<class Page, SlotEncoding Encoding>
 template<class Member>
 unsigned PagedPool<Page, Encoding>::IndexOf(const Member* member) const noexcept
-    requires requires(value_type& item) { std::get<Member>(item); }
+    requires requires(typename Page::value_type& item) { std::get<Member>(item); }
 {
     const auto slot = Locate(member);
     return IsAllocated(slot) && &std::get<Member>((*this)[slot]) == member ? slot : UINT32_MAX;
@@ -368,14 +368,14 @@ unsigned PagedPool<Page, Encoding>::IndexOf(const Member* member) const noexcept
 
 template<class Page, SlotEncoding Encoding>
 std::uint32_t PagedPool<Page, Encoding>::IDOf(const value_type* item) const
-    requires (Checked && !std::is_void_v<value_type>)
+    requires (Page::TracksGenerations && PoolDetail::HasPageValue<Page>)
 {
     const unsigned slot = IndexOf(item);
     return slot == UINT32_MAX ? UINT32_MAX : PackedID(slot);
 }
 
 template<class Page, SlotEncoding Encoding>
-std::uint32_t PagedPool<Page, Encoding>::RestoreID(std::uint32_t id) requires (Checked && Compact)
+std::uint32_t PagedPool<Page, Encoding>::RestoreID(std::uint32_t id) requires (Page::TracksGenerations && Encoding == SlotEncoding::Dense)
 {
     const auto slot = SlotOf(id);
     if (!RestoreSlot(slot))
@@ -385,26 +385,26 @@ std::uint32_t PagedPool<Page, Encoding>::RestoreID(std::uint32_t id) requires (C
 }
 
 template<class Page, SlotEncoding Encoding>
-void PagedPool<Page, Encoding>::SetIndex(unsigned slot, unsigned group, unsigned row) requires HasIndex
+void PagedPool<Page, Encoding>::SetIndex(unsigned slot, unsigned group, unsigned row) requires PoolDetail::IndexedPage<Page>
 {
     Storage(slot).SetIndex(slot & LocalMask, group, row);
 }
 
 template<class Page, SlotEncoding Encoding>
-void PagedPool<Page, Encoding>::Unindex(unsigned slot) requires HasIndex
+void PagedPool<Page, Encoding>::Unindex(unsigned slot) requires PoolDetail::IndexedPage<Page>
 {
     Storage(slot).Unindex(slot & LocalMask);
 }
 
 template<class Page, SlotEncoding Encoding>
-bool PagedPool<Page, Encoding>::Indexed(unsigned slot) const requires HasIndex
+bool PagedPool<Page, Encoding>::Indexed(unsigned slot) const requires PoolDetail::IndexedPage<Page>
 {
     return (slot >> SlotPageShift) < ActivePageCount() &&
         Storage(slot).Indexed(slot & LocalMask);
 }
 
 template<class Page, SlotEncoding Encoding>
-auto PagedPool<Page, Encoding>::IndexSlots(unsigned group, unsigned row) const noexcept -> IndexRange requires HasIndex
+auto PagedPool<Page, Encoding>::IndexSlots(unsigned group, unsigned row) const noexcept -> IndexRange requires PoolDetail::IndexedPage<Page>
 {
     if (group >= Page::IndexGroups || row >= Page::IndexRows)
         return {};
@@ -413,7 +413,7 @@ auto PagedPool<Page, Encoding>::IndexSlots(unsigned group, unsigned row) const n
 
 template<class Page, SlotEncoding Encoding>
 auto PagedPool<Page, Encoding>::PageSlots(unsigned page, unsigned group, unsigned row) const
-    -> std::span<const LocalSlot> requires HasIndex
+    -> std::span<const LocalSlot> requires PoolDetail::IndexedPage<Page>
 {
     if (page >= ActivePageCount())
         return {};
@@ -421,7 +421,7 @@ auto PagedPool<Page, Encoding>::PageSlots(unsigned page, unsigned group, unsigne
 }
 
 template<class Page, SlotEncoding Encoding>
-void PagedPool<Page, Encoding>::ClearIndexes() noexcept requires HasIndex
+void PagedPool<Page, Encoding>::ClearIndexes() noexcept requires PoolDetail::IndexedPage<Page>
 {
     for (unsigned page = 0; page < mActiveEnd; ++page)
         if (mPages[page]->Size())

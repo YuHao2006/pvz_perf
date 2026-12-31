@@ -33,6 +33,8 @@ namespace PoolDetail
 template<class Pool>
 struct AllocatedSlots
 {
+    explicit constexpr AllocatedSlots(const Pool& source) : pool(source) {}
+
     const Pool& pool;
 
     struct Iterator

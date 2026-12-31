@@ -181,7 +181,7 @@ int TodPickFromSmoothArray(TodSmoothArray* theArray, int theCount)
 	float rowTotals[MAX_GRID_SIZE_Y];
 	std::unique_ptr<float[]> extra;
 	if (theCount > MAX_GRID_SIZE_Y)
-		extra = std::make_unique_for_overwrite<float[]>(theCount);
+		extra.reset(new float[theCount]);
 	float* const cumulative = extra ? extra.get() : rowTotals;
 
 	const float aNormalizeFactor = 1.0f / aTotalWeight;

@@ -22,7 +22,7 @@ public:
     DataArray() = default;
     static std::uint16_t SlotOf(std::uint32_t id);
     std::uint32_t PackedID(unsigned slot) const;
-    std::uint32_t IDOf(const T* item) const requires (!std::is_void_v<T>);
+    std::uint32_t IDOf(const T* item) const requires PoolDetail::HasRowValue<Capacity, Columns...>;
     template<template<unsigned> class Target = PoolDetail::DefaultTarget, class... Args>
     [[nodiscard]] std::uint32_t Alloc(Args&&... args); // Throws std::bad_alloc at capacity.
     // Only for owners controlling the lifetime of the current occupant.
@@ -32,7 +32,7 @@ public:
     [[nodiscard]] std::uint32_t RestoreAt(unsigned slot);
     [[nodiscard]] std::uint32_t RestoreID(std::uint32_t id);
     bool IsValid(std::uint32_t id) const;
-    T* Find(std::uint32_t id) requires (!std::is_void_v<T>);
-    const T* Find(std::uint32_t id) const requires (!std::is_void_v<T>);
+    T* Find(std::uint32_t id) requires PoolDetail::HasRowValue<Capacity, Columns...>;
+    const T* Find(std::uint32_t id) const requires PoolDetail::HasRowValue<Capacity, Columns...>;
     bool Free(std::uint32_t id);
 };

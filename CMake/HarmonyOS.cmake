@@ -58,7 +58,8 @@ function(pvz_add_harmony_host target platform)
         "${openmpt}" "${PVZ_HARMONY_AUDIO_DEPS}"
         "${PVZ_HARMONY_AUDIO_DEPS}/stb_vorbis"
         "${platform}/../audio/openal")
-    target_compile_definitions(${target} PRIVATE SEXY_RENDER_GPU=1 SPNG_STATIC AL_APIENTRY=)
+    # The SDK's libc++ 15 ships ranges behind its experimental feature switch.
+    target_compile_definitions(${target} PRIVATE SEXY_RENDER_GPU=1 SPNG_STATIC AL_APIENTRY= _LIBCPP_ENABLE_EXPERIMENTAL)
     target_link_options(${target} PRIVATE -Wl,--no-undefined)
     target_link_libraries(${target} PRIVATE pvz_harmony_tracker "${PVZ_HARMONY_JPEG_LIBRARY}"
         z native_window hilog_ndk.z ace_napi.z ohaudio)

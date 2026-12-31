@@ -101,6 +101,12 @@ namespace PoolDetail
         using type = typename Tables::value_type;
     };
 
+    template<unsigned N, template<unsigned> class... Tables>
+    using RowValue = typename Value<Columns<Tables<N>...>>::type;
+
+    template<unsigned N, template<unsigned> class... Tables>
+    concept HasRowValue = !std::is_void_v<RowValue<N, Tables...>>;
+
     template<unsigned> struct DefaultTarget;
 
     template<unsigned Capacity, template<unsigned> class... Tables>
@@ -109,7 +115,7 @@ namespace PoolDetail
         template<class, SlotEncoding> friend class ::PagedPool;
         using Slots = ObjectPool<Capacity>;
         using ColumnsType = Columns<Tables<Capacity>...>;
-        using T = typename Value<ColumnsType>::type;
+        using T = RowValue<Capacity, Tables...>;
 
     protected:
         template<template<unsigned> class Target, class... Args>
@@ -121,14 +127,14 @@ namespace PoolDetail
         using value_type = T;
         using Fields = ColumnsType;
         // Check storage bounds only. The caller owns the object's lifetime.
-        std::add_lvalue_reference_t<T> operator[](unsigned slot) requires (!std::is_void_v<T>);
-        std::add_lvalue_reference_t<const T> operator[](unsigned slot) const requires (!std::is_void_v<T>);
+        std::add_lvalue_reference_t<T> operator[](unsigned slot) requires PoolDetail::HasRowValue<Capacity, Tables...>;
+        std::add_lvalue_reference_t<const T> operator[](unsigned slot) const requires PoolDetail::HasRowValue<Capacity, Tables...>;
         template<class Member> decltype(auto) Field(unsigned slot, Member member);
         template<class Member> decltype(auto) Field(unsigned slot, Member member) const;
-        std::uint16_t IndexOf(const T* item) const noexcept requires (!std::is_void_v<T>);
+        std::uint16_t IndexOf(const T* item) const noexcept requires PoolDetail::HasRowValue<Capacity, Tables...>;
         template<class Member>
         std::uint16_t IndexOf(const Member* member) const noexcept
-            requires requires(T& item) { std::get<Member>(item); };
+            requires requires(PoolDetail::RowValue<Capacity, Tables...>& item) { std::get<Member>(item); };
     };
 }
 

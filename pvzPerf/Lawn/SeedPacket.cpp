@@ -660,18 +660,10 @@ void SeedPacket::Draw(Graphics* g, UpgradeBases* bases)
 		}
 
         Graphics card(*g);
-        if (UI::board->mLandscapeHud)
-        {
-            DrawSeedPacket(&card, 0, 0, mPacketType, mImitaterType, aPercentDark, aGrayness, aDrawCost, true);
-        }
-        else
-        {
-            const float offset = ConveyorDrawOffset();
-            const int left = static_cast<int>(offset);
-            card.ClipRect(left, 0, SEED_PACKET_WIDTH + (offset != left), SEED_PACKET_HEIGHT);
-            card.mTransX += offset - mOffsetX;
-            DrawSeedPacket(&card, mOffsetX, 0, mPacketType, mImitaterType, aPercentDark, aGrayness, aDrawCost, true);
-        }
+        const int x = UI::board->mLandscapeHud ? 0 : mOffsetX;
+        if (x > 0)
+            card.mTransX += ConveyorDrawOffset() - x;
+        DrawSeedPacket(&card, x, 0, mPacketType, mImitaterType, aPercentDark, aGrayness, aDrawCost, true);
 	}
 }
 

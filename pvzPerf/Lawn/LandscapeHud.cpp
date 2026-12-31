@@ -184,7 +184,6 @@ void DrawBank(SeedBank& bank,Graphics* graphics) {
     const float slide=BankSlide(board);
     g.TranslateF(-bank.mX + (slide-static_cast<int>(slide)), -bank.mY);
     const auto bounds=BankBounds(board);
-    g.ClipRect(bounds);
     const bool conveyor = board.HasConveyorBeltSeedBank();
     if (conveyor) {
         const int frame = int(Sexy::NsToTicks(bank.mBeltPhaseNs) / 4 % 6);

@@ -110,7 +110,7 @@ double Render(TodParticleCluster& system,int mode,int second,bool fade,
 }
 void Run(const char* pak,const std::filesystem::path& output,int samples) {
     Require(Pak::Mount(pak),"Cannot mount production package");
-    TodParticleLoadDefinitions(gLawnParticleArray,ParticleEffect::NUM_PARTICLES);
+    TodParticleLoadDefinitions();
     struct CatalogCleanup { ~CatalogCleanup(){ TodParticleFreeDefinitions();DefinitionFreeAtlasImages(); } } catalogs;
     auto& render=*App::ddInterface->mRenderInterface;render.ResizeScene(Width,Height);
     App::ddInterface->mScreenImage->mWidth=Width;App::ddInterface->mScreenImage->mHeight=Height;

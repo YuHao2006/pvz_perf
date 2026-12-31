@@ -124,6 +124,8 @@ void TodQuadGroup::AddQuad(Sexy::Graphics*, const Sexy::TextureSource&,
 {
     throw std::runtime_error("unexpected rendering");
 }
+TodEmitterDefinition ParticleLayout::emitters[ParticleLayout::totals.emitter]{};
+
 namespace GeneratedDefinitions
 {
 TodParticleDefinition Particles[ParticleCount];
@@ -1037,6 +1039,54 @@ void TestParticleHoles()
     Require(!pool.Size() && !scene.data.mLiveParticles && !emitter->mParticleCount, "Expired run leaked slots");
 }
 
+void TestParticleInstanceScale()
+{
+    Scene scene(-1, false, 0, true);
+    auto& holder = scene.holder;
+    FloatParameterTrackNode ramp[]{{0, 3, 3, 1, 1}, {1, 13, 13, 1, 1}};
+    FloatParameterTrackNode minimum{0, 3.75f, 3.75f, 1, 1};
+    FloatParameterTrackNode total{0, 2.75f, 2.75f, 1, 1};
+    Field(scene, FIELD_POSITION, 0, 4);
+    scene.fields[0].mX = {ramp, 2};
+    scene.emitter.mSpawnMinActive = {&minimum, 1};
+    scene.emitter.mSpawnMaxLaunched = {&total, 1};
+    const auto create = [&](unsigned flags, float scale) {
+        holder.FreeParticleCluster(scene.system->ID());
+        scene.emitter.mParticleFlags = flags;
+        scene.system = holder.FindCluster(holder.AllocParticleCluster(100, 200, BoardDrawPlacement::BeforeBackdrop(),
+            scene.effect, 0, 0, ParticleOwner::Board, scale));
+        OwnerTime(scene.system) = 0;
+    };
+    constexpr auto position = 1u << PARTICLE_SCALE_POSITION_X;
+    constexpr auto count = 1u << PARTICLE_SCALE_SPAWN_COUNT;
+    for (unsigned flags : {0u, position, count, position | count})
+    {
+        create(flags, 2.0f);
+        auto* emitter = scene.Emitter();
+        Require(emitter->ParticleRosterCount() == (flags & count ? 6 : 2), "Initial count or limit scaled after truncation");
+        auto* p = emitter->ParticleRosterParticleAt(0);
+        const float k = flags & position ? 2.0f : 1.0f;
+        Near(p->mPosition.x, 100 + 3 * k, "Initial position scale");
+        Near(p->mPosition.y, 204, "Instance scale changed Y");
+        StepSystem(scene.system, 100'000'000, 100'000'000);
+        Near(p->mPosition.x, 100 + k * FloatTrackEvaluate(scene.fields[0].mX, p->mLifeFraction, 0),
+             "Position delta scale");
+        Require(emitter->mScaleOverride == 1.0f, "Instance scale changed sprite scale");
+    }
+    scene.system->FadeEmitterTo(0, 1, OwnerTime(scene.system));
+    Require(scene.system->FindEmitter(1) && scene.system->FindEmitter(1)->mInstanceScale == 2.0f,
+            "Deferred emitter lost the cluster parameter");
+    create(count, 0.5f);
+    Require(scene.Emitter()->ParticleRosterCount() == 1, "Fractional instance count");
+    create(count, 1.0f);
+    Require(scene.Emitter()->ParticleRosterCount() == 2, "Unit scale changed legacy truncation on reuse");
+    scene.emitter.mSpawnMaxLaunched = {};
+    create(count, 2.0f);
+    Require(scene.Emitter()->ParticleRosterCount() == 8, "Unexpected launch limit on absent track");
+    create(count, 100.0f);
+    Require(scene.Emitter()->ParticleRosterCount() == MAX_PARTICLES_PER_EMITTER, "Emitter limit exceeded");
+}
+
 void TestMinimumActiveAtExpiry()
 {
     // Match PlantingPool: the entire batch expires with its emitter.
@@ -1479,6 +1529,7 @@ int main()
         TestParticleColumnOwnership();
         TestCustomParticleTracks();
         TestParticleHoles();
+        TestParticleInstanceScale();
         TestMinimumActiveAtExpiry();
         TestPendingParticleDeletion();
         TestParticleCapacity();

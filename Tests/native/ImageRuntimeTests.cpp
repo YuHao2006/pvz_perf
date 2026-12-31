@@ -13756,7 +13756,7 @@ void StorePauseClockRuntime(DecodeOnlySoundManager& sounds)
     std::cerr<<"Store clock fixture: initialize\n";
     ReanimatorLoadDefinitions(gLawnReanimationArray,static_cast<int>(ReanimationType::NUM_REANIMS));
     struct FreeCatalog { ~FreeCatalog() { TodParticleFreeDefinitions(); ReanimatorFreeDefinitions(); } } freeCatalog;
-    TodParticleLoadDefinitions(gLawnParticleArray,ParticleEffect::NUM_PARTICLES);
+    TodParticleLoadDefinitions();
     Effects::Session session;
     PlayerInfo profile;
     profile.mLevel=50;
@@ -15408,18 +15408,7 @@ void ParticleDefinitionsAndFrames(const char* pakPath)
     // Keep cleanup inside the application's lifetime, including rollback after a failed check.
     try
     {
-        bool invalidCatalogRejected = false;
-        try {
-            ParticleParams missing[]{ {static_cast<ParticleEffect>(0),
-                "particles\\ImageRuntimeMissingRoot.xml"} };
-            TodParticleLoadDefinitions(missing, 1);
-        } catch (const std::exception&) {
-            invalidCatalogRejected = true;
-        }
-        Require(invalidCatalogRejected && !GeneratedDefinitions::ActiveParticleCount &&
-            !gParticleAllDefinitionDataLoaded.load(),
-            "Invalid particle catalog published definition state");
-        TodParticleLoadDefinitions(gLawnParticleArray,ParticleEffect::NUM_PARTICLES);
+        TodParticleLoadDefinitions();
         ParticleDrawReference::LoadRenderDefinitions();
         ParticleRuntimeDrawChecks(*App::ddInterface->mRenderInterface);
         Require(gParticleAllDefinitionDataLoaded.load() &&
@@ -15743,7 +15732,7 @@ void ParticleDefinitionsAndFrames(const char* pakPath)
         Require(!GeneratedDefinitions::ActiveParticleCount && !gParticleAllDefinitionDataLoaded.load(),
             "Public particle free left published definition state");
         DefinitionFreeAtlasImages();
-        TodParticleLoadDefinitions(gLawnParticleArray,ParticleEffect::NUM_PARTICLES);
+        TodParticleLoadDefinitions();
         Require(GeneratedDefinitions::Particles[fireEffect].mVariantCount==2 &&
             GeneratedDefinitions::Particles[fireEffect].mTextures[1],
             "Repeated particle load lost a root appearance atlas");

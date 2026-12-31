@@ -188,7 +188,6 @@ set(TodLib__Effect__Effect_Source
     "../Sexy.TodLib/ObjectPool.cpp"
     "../Sexy.TodLib/TodParticle.cpp"
     "../Sexy.TodLib/ParticleLifetime.cpp"
-    "../Sexy.TodLib/ParticleDefinitionCompiled.cpp"
 )
 source_group("TodLib\\Effect\\Effect Source" FILES ${TodLib__Effect__Effect_Source})
 

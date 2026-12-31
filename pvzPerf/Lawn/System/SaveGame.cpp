@@ -31,6 +31,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <climits>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -1051,18 +1052,23 @@ void SyncDat64TrackInstances(SaveGameContext& context, Reanimation& animation, i
 }
 }
 
-// DAT64 6.5: one ID per aligned run, in head-slot order. Capacity includes
-// padding and deferred emitters. Only the initialized prefix has records.
-static_assert(MAX_EMITTERS_PER_CLUSTER <= UINT8_MAX);
+// The v7 capacity byte uses powers of two up to 64. Its high bit signals
+// one float after the cluster header. Unit-scale blocks stay byte-identical.
+constexpr std::uint8_t ClusterHasInstanceScale = 0x80;
+static_assert(MAX_EMITTERS_PER_CLUSTER < ClusterHasInstanceScale);
 constexpr size_t ClusterHeaderBytes = 6 + PoolRecordBytes<TodParticleCluster>;
 constexpr size_t EmitterBytes = PoolRecordBytes<TodParticleEmitter> + 2;
 
 static void WriteEmitterBlocks(SaveGameContext& context, TodParticleHolder& holder,
     std::span<const std::int64_t> times)
 {
+    const auto scaleOf = [&](const TodParticleCluster& group) {
+        return group.mEmitterCount ? holder.mEmitters[group.mFirstEmitter].mInstanceScale : 1.0f;
+    };
     size_t length = 0;
     holder.ForEachCluster([&](const TodParticleCluster& group) {
         length += ClusterHeaderBytes + group.mEmitterCount * EmitterBytes;
+        if (scaleOf(group) != 1.0f) length += sizeof(float);
         for (const auto& emitter : group.Emitters())
             length += 4 * emitter.ParticleRosterCount();
     });
@@ -1070,9 +1076,12 @@ static void WriteEmitterBlocks(SaveGameContext& context, TodParticleHolder& hold
     if (context.mFailed) return;
     PoolFields<false> write(block.data(), block.size());
     holder.ForEachCluster([&](const TodParticleCluster& group) {
-        const auto capacity = std::bit_ceil(group.mEmitterCount);
+        const float scale = scaleOf(group);
+        auto capacity = std::bit_ceil(group.mEmitterCount);
+        if (scale != 1.0f) capacity |= ClusterHasInstanceScale;
         write(group.ID(), capacity, group.mEmitterCount);
         TransferPoolRecord(write.Payload(PoolRecordBytes<TodParticleCluster>), group);
+        if (scale != 1.0f) write(scale);
         for (const auto& emitter : group.Emitters())
         {
             if (!ParticleLayout::Contains(group.mEffectType, emitter.mDefinitionIndex))
@@ -1124,6 +1133,8 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
         unsigned id;
         std::uint8_t capacity, count;
         read(id, capacity, count);
+        const bool hasScale = (capacity & ClusterHasInstanceScale) != 0;
+        capacity &= ~ClusterHasInstanceScale;
         const unsigned first = id;
         if (first >= SavedOwners::ClusterIdLimit ||
             !std::has_single_bit(capacity) ||
@@ -1133,6 +1144,13 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
         previousEnd = first + 1;
         TodParticleCluster header{};
         TransferPoolRecord(read.Payload(PoolRecordBytes<TodParticleCluster>), header);
+        float instanceScale = 1.0f;
+        if (hasScale)
+        {
+            if (!count || read.Remaining() < sizeof(float)) return false;
+            read(instanceScale);
+            if (!(instanceScale > 0.0f) || !std::isfinite(instanceScale)) return false;
+        }
         if (unsigned(header.mEffectType) >= unsigned(GeneratedDefinitions::ActiveParticleCount) ||
             unsigned(header.mEffectType) >= NUM_PARTICLES) return false;
         auto& definition = GeneratedDefinitions::Particles[header.mEffectType];
@@ -1195,6 +1213,7 @@ static bool ReadEmitterBlocks(std::span<const LegacyByte> block, SavedOwners* ow
                 const auto slot = holder->mEmitters.Alloc();
                 auto& restored = holder->mEmitters[slot];
                 restored = emitter;
+                restored.mInstanceScale = instanceScale;
                 restored.mParticleCluster = group;
                 *link = slot;
                 link = &restored.mNextEmitter;

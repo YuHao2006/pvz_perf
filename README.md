@@ -2,7 +2,7 @@
 
 基于 [PvZ-Portable](https://github.com/wszqkzqk/PvZ-Portable) 修改，继续优化《植物大战僵尸》的 CPU 热路径、资源装载、图形提交和跨平台输入。游戏行为以零售 1073 为主要核对依据。
 
-[v6.0.1 源码与网页版更新](docs/releases/v6.0.1.md) · [下载 v6.0 原生平台安装包](https://github.com/YuHao2006/pvz_perf/releases/tag/v6.0) · [v4.0.13 以来的性能优化](docs/performance/README.md) · [文档索引](docs/README.md)
+[v6.0.2 更新说明](docs/releases/v6.0.2.md) · [下载 v6.0.2](https://github.com/YuHao2006/pvz_perf/releases/tag/v6.0.2) · [v4.0.13 以来的性能优化](docs/performance/README.md) · [文档索引](docs/README.md)
 
 ## 图片素材与版权说明
 
@@ -31,7 +31,7 @@
 
 GitHub 下载的程序需要另配 v6.0 的 `main.pak64`。可选 600p、1200p 或 2400p。Windows 和 Linux 将资源包放到启动器旁边，macOS 放在复制到可写目录的 `pvz_perf.app` 旁边，移动端通过启动器导入。资源包直接使用，无需解压。
 
-离线工具包 `pvz-perf-6.0-save-tools.zip` 提供原版转换器和 v7 布阵编辑器。打开 `save-converter.html` 导入关卡，打开 `save-editor-offline.html` 编辑阵型和导出存档。
+离线工具包 `pvz-perf-6.0.2-save-tools.zip` 提供原版转换器和 v7 布阵编辑器。打开 `save-converter.html` 导入关卡，打开 `save-editor-offline.html` 编辑阵型和导出存档。
 
 **v6.0 使用 DAT64 v7。请在升级前备份。** 续关时会删除识别为旧格式的关卡快照，包括 v5.0 的 DAT64 v6.2 无尽对局。玩家列表 `users.dat` 和既有 PVZUSR64 v13 玩家进度可以沿用。转换器只从原版 1073 单向导入关卡。[存档协议](docs/DAT-DAT64-CONVERSION.md) · [v6.0 更新说明](docs/releases/v6.0.md)
 

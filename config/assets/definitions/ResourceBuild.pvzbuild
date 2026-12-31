@@ -5,6 +5,7 @@ direct_reanim_atlas(2)
 manual_reanim_drawing(1)
 frame_major_reanim(2)
 local_particle_emitters(1)
+static_particles(1)
 bake_sprite_pivots(2)
 
 sources(reanim "reanim/units/*.dsl")

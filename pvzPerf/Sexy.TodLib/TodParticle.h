@@ -54,8 +54,12 @@ enum ParticleFlags
     PARTICLE_ADDITIVE,                  // 叠加模式，指定粒子渲染时固定使用叠加（Additive）模式
     PARTICLE_FULLSCREEN,                // 全屏模式，指定粒子在渲染时改为填充一个屏幕大小的矩形
     PARTICLE_SOFTWARE_ONLY,             // 仅软件渲染，指定粒子仅在未开启 3D 加速时可被渲染
-    PARTICLE_HARDWARE_ONLY              // 仅硬件渲染，指定粒子仅在已开启 3D 加速时可被渲染
+    PARTICLE_HARDWARE_ONLY,             // 仅硬件渲染，指定粒子仅在已开启 3D 加速时可被渲染
+    PARTICLE_SCALE_POSITION_X,
+    PARTICLE_SCALE_SPAWN_COUNT
 };
+inline constexpr unsigned ParticleInstanceFlags =
+    (1u << PARTICLE_SCALE_POSITION_X) | (1u << PARTICLE_SCALE_SPAWN_COUNT);
 
 enum ParticleFieldType
 {
@@ -167,9 +171,7 @@ public:
     FloatParameterTrack         mParticleDuration;
     FloatParameterTrack         mLaunchSpeed;
     FloatParameterTrack         mLaunchAngle;
-    // 渲染轨道（2026-10-26 恢复）：GPU resident 时期曾被移出 CPU 结构、装载端
-    // discardTrack 直接丢弃；粒子绘制回收 CPU 后按 v2.0 布局原样恢复（编译
-    // 文件始终携带全部轨道，装载端同步恢复读取）。
+    // 粒子定义生成器按此顺序写出渲染轨道和力场。
     FloatParameterTrack         mSystemRed;
     FloatParameterTrack         mSystemGreen;
     FloatParameterTrack         mSystemBlue;
@@ -208,7 +210,7 @@ public:
 namespace ParticleLayout
 {
     static_assert(totals.emitter <= UINT16_MAX + 1u);
-    inline constinit TodEmitterDefinition emitters[totals.emitter]{};
+    extern TodEmitterDefinition emitters[totals.emitter];
 
     constexpr bool Contains(unsigned effect, unsigned index)
     {
@@ -244,22 +246,8 @@ namespace GeneratedDefinitions
 }
 extern std::atomic<bool> gParticleAllDefinitionDataLoaded;
 
-// ====================================================================================================
-// ★ 【粒子参数】
-// ----------------------------------------------------------------------------------------------------
-// 用于描述一种粒子系统类型与该粒子系统的数据文件的文件名之间的对应关系。
-// ====================================================================================================
-class ParticleParams
-{
-public:
-    ParticleEffect              mParticleEffect;
-    const char*                 mParticleFileName;
-};
-
-void                            TodParticleLoadDefinitions(ParticleParams* theParticleParamArray, int theParticleParamArraySize);
+void                            TodParticleLoadDefinitions();
 void                            TodParticleFreeDefinitions();
-
-extern ParticleParams gLawnParticleArray[(int)ParticleEffect::NUM_PARTICLES];  // 0x6A0FF0
 
 // ######################################################################################################################################################
 // ############################################################ 以下正式开始粒子系统相关声明 ############################################################
@@ -469,7 +457,7 @@ public:
 private:
     friend class TodParticleHolder;
     bool Initialize(float x, float y, BoardDrawPlacement placement, ParticleEffect effect,
-                    std::int64_t nowNs, std::uint32_t variant);
+                    std::int64_t nowNs, std::uint32_t variant, float instanceScale);
     void StopEmitters();
 
 public:
@@ -548,6 +536,7 @@ public:
 	float							mScaleOverride;
 	int								mFrameOverride;
     std::uint32_t mInterpolationSeed = 0;
+    float mInstanceScale = 1.0f; // Shared creation parameter, independent of sprite scale.
 	std::int64_t					mCrossFadeEndTimeNs; // Zero means no fade; otherwise an absolute deadline.
 	double							mSystemPositionOriginX; // Offset from external input, excluding authored system-position curves.
 	double							mSystemPositionOriginY;
@@ -581,7 +570,8 @@ private:
 	void UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowNs, const TodEmitterDefinition& definition, unsigned emitterSlot);
 
 public:
-	void							TodEmitterInitialize(float theX, float theY, TodParticleCluster* theSystem, std::int64_t nowNs, int definitionIndex, unsigned slot = NO_PARTICLE_SLOT);
+	void							TodEmitterInitialize(float theX, float theY, TodParticleCluster* theSystem, std::int64_t nowNs, int definitionIndex,
+                                                     unsigned slot = NO_PARTICLE_SLOT, float instanceScale = 1.0f);
 	float							RandomFloat(float theMaximum);
 	int								RandomInt(int theMaximum);
 	void							Draw(Graphics* g, std::int64_t nowNs, unsigned emitterSlot, float targetScale = 1.0f);
@@ -631,7 +621,7 @@ public:
 	TodParticleHolder& operator=(const TodParticleHolder&) = delete;
 
     ParticleClusterID				AllocParticleCluster(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant = 0,
-        ParticleOwner owner = ParticleOwner::Scene);
+        ParticleOwner owner = ParticleOwner::Scene, float instanceScale = 1.0f);
     TodParticleCluster* FindCluster(unsigned id) const;
     TodParticle* FindParticle(unsigned id) const;
     template<class Visitor>

@@ -916,11 +916,12 @@ void Plant::DoRowAreaDamage(std::int64_t ownerNowNs, std::int64_t visualNowNs, s
 }
 
 //0x45EEA0
-ParticleClusterID Plant::AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement, ParticleEffect theEffect)
+ParticleClusterID Plant::AddAttachedParticle(std::int64_t ownerNowNs, int thePosX, int thePosY, BoardDrawPlacement thePlacement,
+                                            ParticleEffect theEffect, float instanceScale)
 {
     auto& id = AttachedParticleID();
     Effects::RemoveParticle(id);
-    id = Effects::AddTodParticle(thePosX, thePosY, thePlacement, theEffect, ownerNowNs, 0, ParticleOwner::Board);
+    id = Effects::AddTodParticle(thePosX, thePosY, thePlacement, theEffect, ownerNowNs, 0, ParticleOwner::Board, instanceScale);
     return id;
 }
 

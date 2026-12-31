@@ -256,7 +256,7 @@ void Lawn::Initialize()
 	App::debugKeysEnabled = false;
 	App::fullCompanyName = "PopCap Games";
 	App::prodName = "PopCap\\PlantsVsZombies";
-    App::productVersion = "6.0.1";
+    App::productVersion = "6.0.2";
 	std::string aTitleName = "pvz_perf";
 #ifdef _DEBUG
 	aTitleName += " BETA ";
@@ -1835,7 +1835,7 @@ void Lawn::LoadingThreadProc()
 
 	TodFoleyInitialize(gLawnFoleyParamArray, LENGTH(gLawnFoleyParamArray));
 
-	TodParticleLoadDefinitions(gLawnParticleArray, LENGTH(gLawnParticleArray));
+	TodParticleLoadDefinitions();
 
 
 	if (App::loadingFailed || App::shuttingDown || App::closeRequested)
@@ -2520,9 +2520,10 @@ Reanimation* Effects::NewReanimationPtr(float x, float y, BoardDrawPlacement pla
 }
 
 //0x453C80
-ParticleClusterID Effects::AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect, std::int64_t nowNs, std::uint32_t theVariant, ParticleOwner owner)
+ParticleClusterID Effects::AddTodParticle(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffect,
+                                          std::int64_t nowNs, std::uint32_t theVariant, ParticleOwner owner, float instanceScale)
 {
-	return Effects::particles->AllocParticleCluster(theX, theY, thePlacement, theEffect, nowNs, theVariant, owner);
+	return Effects::particles->AllocParticleCluster(theX, theY, thePlacement, theEffect, nowNs, theVariant, owner, instanceScale);
 }
 
 ReanimationID Effects::ReanimationGetID(Reanimation* theReanimation)

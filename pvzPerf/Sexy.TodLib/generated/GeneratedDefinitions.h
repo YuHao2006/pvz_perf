@@ -8,7 +8,6 @@ namespace GeneratedDefinitions {
 inline constexpr int ReanimationCount=138, ParticleCount=106;
 extern ReanimatorDefinition Reanimations[ReanimationCount];
 extern TodParticleDefinition Particles[ParticleCount];
-extern const char* const ParticlePaths[ParticleCount];
 extern ProjectileAtlasDefinition Projectiles;
 void LoadReanimationImages(int type);
 void LoadParticleImages();

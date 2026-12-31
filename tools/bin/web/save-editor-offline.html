@@ -871,14 +871,27 @@ html[data-game-host] .standalone-file-tools{display:none}
   function isV7(bytes) {
     return bytes?.length >= 48 && uint(bytes, 8) === 7 && uint(bytes, 36) === schema && uint(bytes, 40) === 0;
   }
+  function firstEmitter(bytes, at) {
+    requireSave(at + runHeaderBytes <= bytes.length);
+    const flags = bytes[at + 4], capacity = flags & 127, count = bytes[at + 5];
+    requireSave(capacity > 0 && capacity <= 64 && !(capacity & capacity - 1) && count <= capacity);
+    at += runHeaderBytes;
+    if (flags & 128) {
+      requireSave(count > 0 && at + 4 <= bytes.length);
+      const scale = float(bytes, at);
+      requireSave(Number.isFinite(scale) && scale > 0);
+      at += 4;
+    }
+    return at;
+  }
   function emitterEnd(bytes) {
     let end = 0, at = 0, total = 0;
     while (at < bytes.length) {
-      requireSave(at + runHeaderBytes <= bytes.length);
-      const first = uint(bytes, at), capacity = bytes[at + 4], count = bytes[at + 5];
-      requireSave(first >= end && capacity > 0 && capacity <= 64 && !(capacity & capacity - 1) && count <= capacity && first < clusterSlots);
+      const start = firstEmitter(bytes, at);
+      const first = uint(bytes, at), count = bytes[at + 5];
+      requireSave(first >= end && first < clusterSlots);
       end = first + 1;
-      at += runHeaderBytes;
+      at = start;
       for (let i = 0; i < count; ++i) {
         requireSave(at + emitterBytes <= bytes.length);
         if (bytes[at + 96] !== 1) ++total;
@@ -1056,10 +1069,10 @@ html[data-game-host] .standalone-file-tools{display:none}
       ids.set(uint(particle, 0), doc.particles.append(particle));
     }
     const id = doc.emitterEnd.end;
-    requireSave(id < clusterSlots && doc.emitterEnd.total + 2 <= emitterSlots && cluster[4] === 2 && cluster[5] === 2);
+    requireSave(id < clusterSlots && doc.emitterEnd.total + 2 <= emitterSlots && (cluster[4] & 127) === 2 && cluster[5] === 2);
     putInt(cluster, 0, id);
     putInt(cluster, 18, int(cluster, 18) + order);
-    for (let at = runHeaderBytes; at < cluster.length; ) {
+    for (let at = firstEmitter(cluster, 0); at < cluster.length; ) {
       shift(cluster, at + 56, dx);
       shift(cluster, at + 60, dy);
       const count = cluster[at + 98] | cluster[at + 99] << 8;

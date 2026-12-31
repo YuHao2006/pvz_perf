@@ -49,7 +49,7 @@ cases = {"missing": None, "corrupt": b"intentionally invalid PNG fixture",
 with zipfile.ZipFile(pak) as source:
     names = source.namelist()
     assert target in names
-    assert not any(name.startswith(("compiled/reanim/", "compiled/particles/", "compiled/projectiles/"))
+    assert not any(name.startswith(("compiled/reanim/", "compiled/particles/", "compiled/particle-runtime/", "compiled/projectiles/"))
                    and name.endswith(".compiled") for name in names)
     for case, replacement in cases.items():
         with zipfile.ZipFile(destination / (case + ".zip"), "x",

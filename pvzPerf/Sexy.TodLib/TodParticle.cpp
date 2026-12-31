@@ -16,6 +16,7 @@
 #endif
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -29,6 +30,14 @@
 namespace ParticleMotion
 {
 #include "generated/ParticleCurves.inc"
+
+// Standalone tests supply dynamic definitions. Production can compile out
+// instance options absent from every emitter in the selected resource set.
+#ifdef PVZ_PARTICLE_POOL_ONLY
+constexpr unsigned supportedFlags = ParticleInstanceFlags;
+#else
+constexpr unsigned supportedFlags = enabledInstanceFlags;
+#endif
 }
 
 void DrawParticleSprite(Graphics* g, ParticleEffect effect, float x, float y)
@@ -196,132 +205,20 @@ int TodParticleEmitter::RandomInt(int maximum)
 int GeneratedDefinitions::ActiveParticleCount = 0;
 std::atomic<bool> gParticleAllDefinitionDataLoaded{false};
 
-ParticleParams gLawnParticleArray[(int)ParticleEffect::NUM_PARTICLES] = {
-	{ ParticleEffect::PARTICLE_MELONSPLASH, "particles\\MelonImpact.xml" },
-	{ ParticleEffect::PARTICLE_WINTERMELON, "particles\\WinterMelonImpact.xml" },
-	{ ParticleEffect::PARTICLE_FUMECLOUD, "particles\\FumeCloud.xml" },
-	{ ParticleEffect::PARTICLE_POPCORNSPLASH, "particles\\PopcornSplash.xml" },
-	{ ParticleEffect::PARTICLE_POWIE, "particles\\Powie.xml" },
-	{ ParticleEffect::PARTICLE_JACKEXPLODE, "particles\\JackExplode.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_HEAD, "particles\\ZombieHead.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_ARM, "particles\\ZombieArm.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_TRAFFIC_CONE, "particles\\ZombieTrafficCone.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_PAIL, "particles\\ZombiePail.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_HELMET, "particles\\ZombieHelmet.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_FLAG, "particles\\ZombieFlag.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_DOOR, "particles\\ZombieDoor.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_NEWSPAPER, "particles\\ZombieNewspaper.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_HEADLIGHT, "particles\\ZombieHeadLight.xml" },
-	{ ParticleEffect::PARTICLE_POW, "particles\\Pow.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_POGO, "particles\\ZombiePogo.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_NEWSPAPER_HEAD, "particles\\ZombieNewspaperHead.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_BALLOON_HEAD, "particles\\ZombieBalloonHead.xml" },
-	{ ParticleEffect::PARTICLE_SOD_ROLL, "particles\\SodRoll.xml" },
-	{ ParticleEffect::PARTICLE_GRAVE_STONE_RISE, "particles\\GraveStoneRise.xml" },
-	{ ParticleEffect::PARTICLE_PLANTING, "particles\\Planting.xml" },
-	{ ParticleEffect::PARTICLE_PLANTING_POOL, "particles\\PlantingPool.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_RISE, "particles\\ZombieRise.xml" },
-	{ ParticleEffect::PARTICLE_GRAVE_BUSTER, "particles\\GraveBuster.xml" },
-	{ ParticleEffect::PARTICLE_GRAVE_BUSTER_DIE, "particles\\GraveBusterDie.xml" },
-	{ ParticleEffect::PARTICLE_POOL_SPLASH, "particles\\PoolSplash.xml" },
-	{ ParticleEffect::PARTICLE_ICE_SPARKLE, "particles\\IceSparkle.xml" },
-	{ ParticleEffect::PARTICLE_SEED_PACKET, "particles\\SeedPacket.xml" },
-	{ ParticleEffect::PARTICLE_TALL_NUT_BLOCK, "particles\\TallNutBlock.xml" },
-	{ ParticleEffect::PARTICLE_DOOM, "particles\\Doom.xml" },
-	{ ParticleEffect::PARTICLE_DIGGER_RISE, "particles\\DiggerRise.xml" },
-	{ ParticleEffect::PARTICLE_DIGGER_TUNNEL, "particles\\DiggerTunnel.xml" },
-	{ ParticleEffect::PARTICLE_DANCER_RISE, "particles\\DancerRise.xml" },
-	{ ParticleEffect::PARTICLE_POOL_SPARKLY, "particles\\PoolSparkly.xml" },
-	{ ParticleEffect::PARTICLE_WALLNUT_EAT_SMALL, "particles\\WallnutEatSmall.xml" },
-	{ ParticleEffect::PARTICLE_WALLNUT_EAT_LARGE, "particles\\WallnutEatLarge.xml" },
-	{ ParticleEffect::PARTICLE_PEA_SPLAT, "particles\\PeaSplat.xml" },
-	{ ParticleEffect::PARTICLE_BUTTER_SPLAT, "particles\\ButterSplat.xml" },
-	{ ParticleEffect::PARTICLE_CABBAGE_SPLAT, "particles\\CabbageSplat.xml" },
-	{ ParticleEffect::PARTICLE_PUFF_SPLAT, "particles\\PuffSplat.xml" },
-	{ ParticleEffect::PARTICLE_STAR_SPLAT, "particles\\StarSplat.xml" },
-	{ ParticleEffect::PARTICLE_ICE_TRAP, "particles\\IceTrap.xml" },
-	{ ParticleEffect::PARTICLE_SNOWPEA_SPLAT, "particles\\SnowPeaSplat.xml" },
-	{ ParticleEffect::PARTICLE_SNOWPEA_PUFF, "particles\\SnowPeaPuff.xml" },
-	{ ParticleEffect::PARTICLE_SNOWPEA_TRAIL, "particles\\SnowPeaTrail.xml" },
-	{ ParticleEffect::PARTICLE_LANTERN_SHINE, "particles\\LanternShine.xml" },
-	{ ParticleEffect::PARTICLE_SEED_PACKET_PICKUP, "particles\\Award.xml" },
-	{ ParticleEffect::PARTICLE_POTATO_MINE, "particles\\PotatoMine.xml" },
-	{ ParticleEffect::PARTICLE_POTATO_MINE_RISE, "particles\\PotatoMineRise.xml" },
-	{ ParticleEffect::PARTICLE_PUFFSHROOM_TRAIL, "particles\\PuffShroomTrail.xml" },
-	{ ParticleEffect::PARTICLE_PUFFSHROOM_MUZZLE, "particles\\PuffShroomMuzzle.xml" },
-	{ ParticleEffect::PARTICLE_SEED_PACKET_FLASH, "particles\\SeedPacketFlash.xml" },
-	{ ParticleEffect::PARTICLE_WHACK_A_ZOMBIE_RISE, "particles\\WhackAZombieRise.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_LADDER, "particles\\ZombieLadder.xml" },
-	{ ParticleEffect::PARTICLE_UMBRELLA_REFLECT, "particles\\UmbrellaReflect.xml" },
-	{ ParticleEffect::PARTICLE_SEED_PACKET_PICK, "particles\\SeedPacketPick.xml" },
-	{ ParticleEffect::PARTICLE_ICE_TRAP_ZOMBIE, "particles\\IceTrapZombie.xml" },
-	{ ParticleEffect::PARTICLE_ICE_TRAP_RELEASE, "particles\\IceTrapRelease.xml" },
-	{ ParticleEffect::PARTICLE_ZAMBONI_SMOKE, "particles\\ZamboniSmoke.xml" },
-	{ ParticleEffect::PARTICLE_GLOOMCLOUD, "particles\\GloomCloud.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_POGO_HEAD, "particles\\ZombiePogoHead.xml" },
-	{ ParticleEffect::PARTICLE_ZAMBONI_TIRE, "particles\\ZamboniTire.xml" },
-	{ ParticleEffect::PARTICLE_ZAMBONI_EXPLOSION, "particles\\ZamboniExplosion.xml" },
-	{ ParticleEffect::PARTICLE_ZAMBONI_EXPLOSION2, "particles\\ZamboniExplosion2.xml" },
-	{ ParticleEffect::PARTICLE_CATAPULT_EXPLOSION, "particles\\CatapultExplosion.xml" },
-	{ ParticleEffect::PARTICLE_MOWER_CLOUD, "particles\\MowerCloud.xml" },
-	{ ParticleEffect::PARTICLE_BOSS_ICE_BALL, "particles\\BossIceBallTrail.xml" },
-	{ ParticleEffect::PARTICLE_BLASTMARK, "particles\\BlastMark.xml" },
-	{ ParticleEffect::PARTICLE_COIN_PICKUP_ARROW, "particles\\CoinPickupArrow.xml" },
-	{ ParticleEffect::PARTICLE_PRESENT_PICKUP, "particles\\PresentPickup.xml" },
-	{ ParticleEffect::PARTICLE_IMITATER_MORPH, "particles\\ImitaterMorph.xml" },
-	{ ParticleEffect::PARTICLE_MOWERED_ZOMBIE_HEAD, "particles\\MoweredZombieHead.xml" },
-	{ ParticleEffect::PARTICLE_MOWERED_ZOMBIE_ARM, "particles\\MoweredZombieArm.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_HEAD_POOL, "particles\\ZombieHeadPool.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_BOSS_FIREBALL, "particles\\Zombie_boss_fireball.xml" },
-	{ ParticleEffect::PARTICLE_FIREBALL_DEATH, "particles\\FireballDeath.xml" },
-	{ ParticleEffect::PARTICLE_ICEBALL_DEATH, "particles\\IceballDeath.xml" },
-	{ ParticleEffect::PARTICLE_ICEBALL_TRAIL, "particles\\Iceball_Trail.xml" },
-	{ ParticleEffect::PARTICLE_FIREBALL_TRAIL, "particles\\Fireball_Trail.xml" },
-	{ ParticleEffect::PARTICLE_BOSS_EXPLOSION, "particles\\BossExplosion.xml" },
-	{ ParticleEffect::PARTICLE_SCREEN_FLASH, "particles\\ScreenFlash.xml" },
-	{ ParticleEffect::PARTICLE_TROPHY_SPARKLE, "particles\\TrophySparkle.xml" },
-	{ ParticleEffect::PARTICLE_PORTAL_CIRCLE, "particles\\PortalCircle.xml" },
-	{ ParticleEffect::PARTICLE_PORTAL_SQUARE, "particles\\PortalSquare.xml" },
-	{ ParticleEffect::PARTICLE_POTTED_PLANT_GLOW, "particles\\PottedPlantGlow.xml" },
-	{ ParticleEffect::PARTICLE_POTTED_WATER_PLANT_GLOW, "particles\\PottedWaterPlantGlow.xml" },
-	{ ParticleEffect::PARTICLE_POTTED_ZEN_GLOW, "particles\\PottedZenGlow.xml" },
-	{ ParticleEffect::PARTICLE_MIND_CONTROL, "particles\\MindControl.xml" },
-	{ ParticleEffect::PARTICLE_VASE_SHATTER, "particles\\VaseShatter.xml" },
-	{ ParticleEffect::PARTICLE_VASE_SHATTER_LEAF, "particles\\VaseShatterLeaf.xml" },
-	{ ParticleEffect::PARTICLE_VASE_SHATTER_ZOMBIE, "particles\\VaseShatterZombie.xml" },
-	{ ParticleEffect::PARTICLE_AWARD_PICKUP_ARROW, "particles\\AwardPickupArrow.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_SEAWEED, "particles\\Zombie_seaweed.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_MUSTACHE, "particles\\ZombieMustache.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_SUNGLASS, "particles\\ZombieFutureGlasses.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_PINATA, "particles\\Pinata.xml" },
-	{ ParticleEffect::PARTICLE_DUST_SQUASH, "particles\\Dust_Squash.xml" },
-	{ ParticleEffect::PARTICLE_DUST_FOOT, "particles\\Dust_Foot.xml" },
-	{ ParticleEffect::PARTICLE_ZOMBIE_DAISIES, "particles\\Daisy.xml" },
-	{ ParticleEffect::PARTICLE_CREDIT_STROBE, "particles\\Credits_Strobe.xml" },
-	{ ParticleEffect::PARTICLE_CREDITS_RAYSWIPE, "particles\\Credits_RaysWipe.xml" },
-	{ ParticleEffect::PARTICLE_CREDITS_ZOMBIEHEADWIPE, "particles\\Credits_ZombieHeadWipe.xml" },
-	{ ParticleEffect::PARTICLE_STARBURST, "particles\\Starburst.xml" },
-	{ ParticleEffect::PARTICLE_CREDITS_FOG, "particles\\Credits_fog.xml" },
-	{ ParticleEffect::PARTICLE_PERSENT_PICK_UP_ARROW, "particles\\UpsellArrow.xml" },
-};
-
 //0x515CE0
-void TodParticleLoadDefinitions(ParticleParams* theParticleParamArray, int theParticleParamArraySize)
+void TodParticleLoadDefinitions()
 {
 	if (GeneratedDefinitions::ActiveParticleCount)
 		return;
-	if (theParticleParamArray != gLawnParticleArray ||
-		theParticleParamArraySize != (int)ParticleEffect::NUM_PARTICLES)
-		throw std::invalid_argument("invalid static particle catalog");
 	gParticleAllDefinitionDataLoaded.store(false,std::memory_order_release);
-	GeneratedDefinitions::ActiveParticleCount = theParticleParamArraySize;
+	GeneratedDefinitions::ActiveParticleCount = GeneratedDefinitions::ParticleCount;
 
 	try
 	{
-	GeneratedDefinitions::LoadParticleImages();
-	if (App::sessionOpen)
-		App::completedLoadingThreadTasks += 6 * theParticleParamArraySize;
-	gParticleAllDefinitionDataLoaded.store(true,std::memory_order_release);
+		GeneratedDefinitions::LoadParticleImages();
+		if (App::sessionOpen)
+			App::completedLoadingThreadTasks += 6 * GeneratedDefinitions::ParticleCount;
+		gParticleAllDefinitionDataLoaded.store(true,std::memory_order_release);
 	}
 	catch (...)
 	{
@@ -451,7 +348,8 @@ int TodParticleCluster::LegacyPlacementOrder() const
 }
 
 //0x515E90 : (edx = theEffectType, *theDefinition, ecx = theRenderOrder, theY, theX, *this)
-bool TodParticleCluster::Initialize(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffectType, std::int64_t nowNs, std::uint32_t theVariant)
+bool TodParticleCluster::Initialize(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theEffectType,
+                                    std::int64_t nowNs, std::uint32_t theVariant, float instanceScale)
 {
 	TOD_ASSERT(mParticleHolder);
 	mEffectType = theEffectType;
@@ -480,7 +378,7 @@ bool TodParticleCluster::Initialize(float theX, float theY, BoardDrawPlacement t
         auto& emitter = pool[slot];
         const auto index = emitter.mDefinitionIndex;
         emitter.mLocalSlot = local++;
-        emitter.TodEmitterInitialize(theX, theY, this, nowNs, index, slot);
+        emitter.TodEmitterInitialize(theX, theY, this, nowNs, index, slot, instanceScale);
     }
     return true;
 }
@@ -535,7 +433,8 @@ void TodParticleEmitter::RestoreInterpolation(std::span<const ParticleID> roster
 }
 
 //0x515F70 : (*theEmitterDef, *theSystem, theY, theX, ecx = *this)
-void TodParticleEmitter::TodEmitterInitialize(float theX, float theY, TodParticleCluster* theSystem, std::int64_t nowNs, int definitionIndex, unsigned slot)
+void TodParticleEmitter::TodEmitterInitialize(float theX, float theY, TodParticleCluster* theSystem, std::int64_t nowNs,
+                                             int definitionIndex, unsigned slot, float instanceScale)
 {
 	auto* catalog = theSystem->Definition();
 	if (!catalog || definitionIndex < 0 || definitionIndex >= catalog->mEmitterDefCount)
@@ -556,6 +455,7 @@ void TodParticleEmitter::TodEmitterInitialize(float theX, float theY, TodParticl
 	mParticleFirst = NO_PARTICLE_SLOT;
 	mParticleCount = 0;
 	mScaleOverride = 1.0f;
+	mInstanceScale = instanceScale;
 	mExtraAdditiveDrawOverride = false;
 	mSystemDurationNs = 0;
 	mDefinitionIndex = theSystem->EmitterIndex(definitionIndex);
@@ -837,9 +737,10 @@ namespace
 // Movement integrator shared by birth and subsequent updates.
 template<class Step>
 MOTION_INLINE void IntegrateParticleField(TodParticle* theParticle, const ParticleInterpolation& samples,
-    const TodEmitterDefinition& definition, const SexyVector2& center, std::uint64_t deltaNs,
-    const Step& step, ParticleFieldType kind, float x, float y, float aLastX, float aLastY)
+    const TodEmitterDefinition& definition, const TodParticleEmitter& emitter, std::uint64_t deltaNs,
+    const Step& step, ParticleFieldType kind, float x, float y, float aLastX, float aLastY, unsigned instanceFlags)
 {
+    const auto& center = emitter.mSystemCenter;
 	switch (kind)
 	{
 	case ParticleFieldType::FIELD_INVALID:
@@ -882,7 +783,8 @@ MOTION_INLINE void IntegrateParticleField(TodParticle* theParticle, const Partic
 	}
 	case ParticleFieldType::FIELD_POSITION: {
 	    // 定位场
-	    theParticle->mPosition.x += x - aLastX;
+	    const float dx = x - aLastX;
+	    theParticle->mPosition.x += (instanceFlags & (1u << PARTICLE_SCALE_POSITION_X)) ? dx * emitter.mInstanceScale : dx;
 	    theParticle->mPosition.y += y - aLastY;
 	    break;
 	}
@@ -947,8 +849,8 @@ void TodParticleEmitter::ApplyParticleField(TodParticle* theParticle, const Part
         beforeX = FloatTrackEvaluateFromLastTime(field.mX, step.previousFraction, weightX);
         beforeY = FloatTrackEvaluateFromLastTime(field.mY, step.previousFraction, weightY);
     }
-    IntegrateParticleField(theParticle, samples, definition, mSystemCenter, deltaNs, step,
-                           field.mFieldType, x, y, beforeX, beforeY);
+    IntegrateParticleField(theParticle, samples, definition, *this, deltaNs, step,
+                           field.mFieldType, x, y, beforeX, beforeY, definition.mParticleFlags & ParticleMotion::supportedFlags);
 }
 
 //0x516D70
@@ -1001,7 +903,7 @@ bool TodParticleEmitter::CrossFadeParticleToDef(TodParticle* theParticle, std::i
     if (slot == ParticleEmitterPool::InvalidID)
         return false;
     auto& emitter = mParticleCluster->mParticleHolder->mEmitters[slot];
-    emitter.TodEmitterInitialize(mSystemCenter.x, mSystemCenter.y, mParticleCluster, nowNs, definitionIndex, slot);
+    emitter.TodEmitterInitialize(mSystemCenter.x, mSystemCenter.y, mParticleCluster, nowNs, definitionIndex, slot, mInstanceScale);
     return CrossFadeParticle(theParticle, &emitter, nowNs, source);
 }
 
@@ -1127,8 +1029,9 @@ struct TodParticleEmitter::ParticleBatch
                 beforeY = ParticleMotion::Sample<field.y>(force.mY, step.previousFraction, weightY);
             }
         }
-        IntegrateParticleField(&particle, samples, definition, emitter.mSystemCenter, deltaNs,
-                               step, kind, x, y, beforeX, beforeY);
+        constexpr auto flags = ParticleMotion::motionPlans[Plan].instanceFlags;
+        IntegrateParticleField(&particle, samples, definition, emitter, deltaNs,
+                               step, kind, x, y, beforeX, beforeY, flags);
     }
 
     template<std::size_t Plan, std::size_t... I>
@@ -1291,7 +1194,21 @@ void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowN
 	int aSpawnCount = static_cast<int>(std::clamp<std::int64_t>(count, 0, MAX_PARTICLE_SPAWNS_PER_UPDATE));
 	const int scheduled = aSpawnCount;
 
-	int aSpawnMinActive = (int)systemEvaluate(spawnDef.mSpawnMinActive, ParticleClusterTracks::TRACK_SPAWN_MIN_ACTIVE);
+	// The ramp and its ceiling share one scale. Preserve the original truncation
+	// at unit scale and the negative sentinel used for absent tracks.
+	const auto countAtScale = [&](float value) {
+		if constexpr (ParticleMotion::supportedFlags & (1u << PARTICLE_SCALE_SPAWN_COUNT))
+		{
+			if (TestBit(spawnDef.mParticleFlags, PARTICLE_SCALE_SPAWN_COUNT) && mInstanceScale != 1.0f && value > 0.0f)
+			{
+				const float scaled = value * mInstanceScale;
+				if (scaled >= float(INT_MAX)) return INT_MAX;
+				return std::max(1, FloatRoundToInt(scaled));
+			}
+		}
+		return static_cast<int>(value);
+	};
+	const int aSpawnMinActive = countAtScale(systemEvaluate(spawnDef.mSpawnMinActive, ParticleClusterTracks::TRACK_SPAWN_MIN_ACTIVE));
 	if (aSpawnMinActive >= 0 && aSpawnCount < aSpawnMinActive - ParticleRosterCount())
 		aSpawnCount = aSpawnMinActive - ParticleRosterCount();  // 至少确保将粒子数量增加至 aSpawnMinActive 个
 	int aSpawnMaxActive = (int)systemEvaluate(spawnDef.mSpawnMaxActive, ParticleClusterTracks::TRACK_SPAWN_MAX_ACTIVE);
@@ -1299,7 +1216,7 @@ void TodParticleEmitter::UpdateSpawning(std::uint64_t deltaNs, std::int64_t nowN
 		aSpawnCount = aSpawnMaxActive - ParticleRosterCount();  // 至多保证粒子数量不会超过 aSpawnMaxActive 个
 	if (FloatTrackIsSet(spawnDef.mSpawnMaxLaunched))
 	{
-		int aSpawnMaxLaunched = systemEvaluate(spawnDef.mSpawnMaxLaunched, ParticleClusterTracks::TRACK_SPAWN_MAX_LAUNCHED);
+		const int aSpawnMaxLaunched = countAtScale(systemEvaluate(spawnDef.mSpawnMaxLaunched, ParticleClusterTracks::TRACK_SPAWN_MAX_LAUNCHED));
 		if (aSpawnCount > aSpawnMaxLaunched - mParticlesSpawned)
 			aSpawnCount = aSpawnMaxLaunched - mParticlesSpawned;  // 确保发射数量不超过发射器总共能发射的最大数量
 	}
@@ -2186,7 +2103,7 @@ void TodParticleCluster::FadeEmitterTo(int sourceSlot, unsigned targetDefinition
         return;
     auto& target = mParticleHolder->mEmitters[slot];
     target.TodEmitterInitialize(source->mSystemCenter.x, source->mSystemCenter.y, this,
-        nowNs, targetDefinition, slot);
+        nowNs, targetDefinition, slot, source->mInstanceScale);
     source->CrossFadeEmitter(target.mLocalSlot, nowNs);
 }
 
@@ -2458,8 +2375,11 @@ void TodParticleHolder::RebuildBoardDrawSlots()
     ForEachCluster([this](TodParticleCluster& cluster) { RefreshBoardDrawSlot(cluster); });
 }
 
-ParticleClusterID TodParticleHolder::AllocParticleCluster(float theX, float theY, BoardDrawPlacement thePlacement, ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant, ParticleOwner owner)
+ParticleClusterID TodParticleHolder::AllocParticleCluster(float theX, float theY, BoardDrawPlacement thePlacement,
+    ParticleEffect theParticleEffect, std::int64_t nowNs, std::uint32_t theVariant, ParticleOwner owner, float instanceScale)
 {
+    if (!(instanceScale > 0.0f) || !std::isfinite(instanceScale))
+        throw std::invalid_argument("Particle instance scale must be finite and positive");
     if (static_cast<unsigned>(theParticleEffect) >= static_cast<unsigned>(GeneratedDefinitions::ActiveParticleCount))
         throw std::out_of_range("particle effect out of range");
     if (theVariant >= GeneratedDefinitions::Particles[theParticleEffect].mVariantCount)
@@ -2473,7 +2393,7 @@ ParticleClusterID TodParticleHolder::AllocParticleCluster(float theX, float theY
 	cluster->mDrawAsCutsceneParticle = owner == ParticleOwner::Cutscene;
 	try
 	{
-		if (!cluster->Initialize(theX, theY, thePlacement, theParticleEffect, nowNs, theVariant))
+		if (!cluster->Initialize(theX, theY, thePlacement, theParticleEffect, nowNs, theVariant, instanceScale))
         {
             FreeParticleCluster(cluster->ID());
             return PARTICLECLUSTERID_NULL;

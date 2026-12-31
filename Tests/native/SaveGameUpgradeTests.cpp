@@ -149,7 +149,7 @@ void LoadCurrentWithResources(HiddenWindow& window, const char* save, const char
     ReanimatorLoadDefinitions(gLawnReanimationArray, ReanimationType::NUM_REANIMS);
     ReanimatorLoadAllDefinitionData();
     std::cout << "Fixture: reanimation definitions resident; load particles" << std::endl;
-    TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
+    TodParticleLoadDefinitions();
     std::cout << "Fixture: particle definitions resident; drain textures" << std::endl;
     TodWarmDrainAll();
     std::cout << "Fixture: construct Board and load save" << std::endl;

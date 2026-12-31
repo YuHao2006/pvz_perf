@@ -237,8 +237,7 @@ constexpr TrackMember Tracks[]{
     &TodEmitterDefinition::mClipLeft, &TodEmitterDefinition::mClipRight};
 static_assert(std::size(Tracks) == 38);
 
-// Static reanimation storage retains its addresses. Compiled particle records
-// retain their authored values across allocation, release and reload.
+// Static definitions retain their values across image release and reload.
 struct StaticSnapshot
 {
     struct Block
@@ -381,12 +380,9 @@ struct StaticSnapshot
     {
         for (const auto& block : blocks)
             Require(block.Read() == block.bytes, "Static backing changed: " + block.label);
-        if (gParticleAllDefinitionDataLoaded.load())
-        {
-            auto values = ReadParticles();
-            if (particleValues.empty()) particleValues = std::move(values);
-            else Require(values == particleValues, "Reloaded compiled particle values changed");
-        }
+        auto values = ReadParticles();
+        if (particleValues.empty()) particleValues = std::move(values);
+        else Require(values == particleValues, "Static particle values changed");
     }
 };
 
@@ -543,7 +539,7 @@ void LoadAll()
         Require(texture && !decoded,"Scene PNG upload retained its CPU decode owner");
     }
     ReanimatorLoadDefinitions(gLawnReanimationArray, static_cast<int>(ReanimationType::NUM_REANIMS));
-    TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
+    TodParticleLoadDefinitions();
     ReanimatorLoadAllDefinitionData();
     const auto tasks = App::completedLoadingThreadTasks.load();
     const auto projectile = Definitions::Projectiles.mTexture;
@@ -559,7 +555,7 @@ void LoadAll()
         textures.insert(textures.end(), definition.mTextures,
             definition.mTextures + definition.mVariantCount);
     ReanimatorLoadDefinitions(gLawnReanimationArray, static_cast<int>(ReanimationType::NUM_REANIMS));
-    TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
+    TodParticleLoadDefinitions();
     ReanimatorLoadAllDefinitionData();
     Definitions::LoadAllImages();
     LoadSceneAtlases();
@@ -1086,7 +1082,7 @@ void Lifecycle(const StaticSnapshot& snapshot, int reanimationIndex, int particl
         Require(Definitions::Projectiles.mTexture == projectile &&
             Sample(reanimation.AtlasForRow(0), sampleRectangle) == pixels,
             "Particle-only release invalidated another definition kind");
-        TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
+        TodParticleLoadDefinitions();
         Require(particle.mTextures[0] == reanimation.AtlasForRow(0),
             "Particle reload did not reuse its still-live shared atlas");
         ReanimatorFreeDefinitions();
@@ -1119,7 +1115,7 @@ void Lifecycle(const StaticSnapshot& snapshot, int reanimationIndex, int particl
         try
         {
             Definitions::LoadReanimationImages(reanimationIndex);
-            TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
+            TodParticleLoadDefinitions();
             Definitions::LoadProjectileImages();
         }
         catch (...) { workerError = std::current_exception(); }
@@ -1137,7 +1133,7 @@ void Lifecycle(const StaticSnapshot& snapshot, int reanimationIndex, int particl
     auto& reanimation = Definitions::Reanimations[reanimationIndex];
     CheckReanimationTexture(reanimationIndex, true);
     Sample(reanimation.AtlasForRow(0), sharedSample);
-    TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES);
+    TodParticleLoadDefinitions();
     CheckParticleTextures(true);
     Require(Definitions::Particles[particleIndex].mTextures[0] == reanimation.AtlasForRow(0),
         "Reload after cancelling a pending assignment lost the shared atlas");
@@ -1168,7 +1164,7 @@ void PngFailure(const StaticSnapshot& snapshot, const std::string& caseName,
     };
     for (int repeat = 0; repeat < 2; ++repeat)
     {
-        expectFailure([] { TodParticleLoadDefinitions(gLawnParticleArray, ParticleEffect::NUM_PARTICLES); });
+        expectFailure([] { TodParticleLoadDefinitions(); });
         Require(!GeneratedDefinitions::ActiveParticleCount && !gParticleAllDefinitionDataLoaded.load(),
             "Failed particle PNG load left the catalog published");
         CheckParticleTextures(false);

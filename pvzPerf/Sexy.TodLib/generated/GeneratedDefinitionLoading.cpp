@@ -1,7 +1,6 @@
 // Generated image ownership bindings; behavior is already static.
 #include "GeneratedDefinitionStorage.h"
 #include "Sexy.TodLib/DefinitionImageRegion.h"
-#include "Sexy.TodLib/ParticleDefinitionCompiled.h"
 #include "Sexy.TodLib/TodCommon.h"
 #include "Resources.h"
 #include <algorithm>
@@ -9,7 +8,7 @@
 namespace GeneratedDefinitions {
 namespace {
 constinit bool reanimationImages[ReanimationCount]{};
-constinit bool particleImages=false, projectileImages=false, fonts=false;
+constinit bool projectileImages=false, fonts=false;
 }
 void BindFonts() {
     if (fonts) return;
@@ -2753,16 +2752,6 @@ void LoadReanimationImages(int type) {
     }
     reanimationImages[type]=true;
 }
-void LoadParticleImages() {
-    if (particleImages) return;
-    try {
-        for(int i=0;i<ParticleCount;++i) TodParticleLoadCompiledDefinition(Particles[i],ParticlePaths[i]);
-    } catch (...) {
-        for(auto& definition:Particles) TodParticleFreeCompiledDefinition(definition);
-        throw;
-    }
-    particleImages=true;
-}
 void LoadProjectileImages() {
     if (projectileImages) return;
     DefinitionBindAtlasPath(Projectiles.mTexture, 221, 140, "compiled/atlases/projectiles.atlas.png");
@@ -5097,10 +5086,6 @@ void ReleaseReanimationImages() {
     Reanim133Text5[87].mFont = nullptr;
     std::fill(std::begin(reanimationImages),std::end(reanimationImages),false);
     fonts=false;
-}
-void ReleaseParticleImages() {
-    for(auto& definition:Particles) TodParticleFreeCompiledDefinition(definition);
-    particleImages=false;
 }
 void ReleaseProjectileImages() {
     DefinitionUnbindAtlas(Projectiles.mTexture);

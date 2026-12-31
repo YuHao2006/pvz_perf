@@ -2,7 +2,7 @@
   "tool": "PvzDevTools independent save tools",
   "version": "v7",
   "memory_model": "wasm32",
-  "source_commit": "ee282a65f12e3e7187c1cf16e50de52d4f9cb6e0",
+  "source_commit": "0fec04960f2f54808916c59befdad47cf7a3eb47",
   "source_dirty": false,
   "source_url": "https://github.com/YuHao2006/PvzDevTools",
   "files": {
@@ -11,8 +11,8 @@
       "sha256": "ec362abc7b5ad03f6a53eb938ca599e45f5f7903029af9d0be7d5dda9e73f5c3"
     },
     "save-editor-offline.html": {
-      "bytes": 304693,
-      "sha256": "8cb2666286b1a8a51634a7e66f438337ae088568455e7f0570ad22b261317a46"
+      "bytes": 305098,
+      "sha256": "34e0c5d20037a4eb26bbf8acf45eed04c59d7fe5308f6af36224c7051cc0ffde"
     },
     "save-converter.html": {
       "bytes": 517412,
@@ -35,8 +35,8 @@
       "sha256": "8ea714fd8b70d0f4f535e96d75e4e05595189ab30283ebb00d9249fbab2dc388"
     },
     "save-generate.js": {
-      "bytes": 19883,
-      "sha256": "4998d929602d0e77d6ba4a45b9ab87e02122f2330e75e54ed268c3b7c4f58256"
+      "bytes": 20273,
+      "sha256": "aae3ae056cd440382363c9d82dadf3ca49094895adfdd19ff6dc1c8ee2a1b973"
     },
     "save-model.js": {
       "bytes": 4402,

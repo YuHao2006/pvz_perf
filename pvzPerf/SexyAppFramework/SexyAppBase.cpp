@@ -40,7 +40,6 @@
 #include "misc/PerfTimer.h"
 #include "Sexy.TodLib/TodDebug.h"
 #include "misc/MTRand.h"
-#include "misc/ModVal.h"
 #include "Common.h"
 #ifdef _WIN32
 #include <process.h>
@@ -415,7 +414,6 @@ namespace Sexy::App
     bool fastForwardStep{};
     static DWORD lastDrawTick{};
     static DWORD nextDrawTick{};
-    static int stepMode{};
     int cursorNum{};
     SoundManager* soundManager{};
     static WidgetSafeDeleteList safeDeleteList{};
@@ -458,8 +456,7 @@ namespace Sexy::App
     static HandleToIntMap handleToIntMap{};
     static int curHandleNum{};
     DemoMarkerList demoMarkerList{};
-    bool debugKeysEnabled{};
-    bool ctrlDown{};
+    static bool diagnosticKeysEnabled{};
     bool altDown{};
     bool altEnterDown{};
     bool switchingScreenMode{};
@@ -712,13 +709,11 @@ void App::Initialize()
 	App::overrideCursor = NULL;
 	App::initialized = false;
 	App::readFromRegistry = false;
-	App::ctrlDown = false;
 	App::altDown = false;
 	App::altEnterDown = false;
 	App::switchingScreenMode = false;
 	App::cursorClipActive = false;
 	App::cursorClipRect = {};
-	App::stepMode = 0;
 	App::cleanupSharedImages = false;
 	App::allowExtendedChars = true;
 	App::musicVolume = 0.85f;
@@ -732,7 +727,7 @@ void App::Initialize()
 	App::showFPS = false;
 	App::showFPSMode = FPS_ShowFPS;
 	App::alphaDisabled = false;
-	App::debugKeysEnabled = false;
+	App::diagnosticKeysEnabled = false;
 	App::noSoundNeeded = false;
 
 	App::syncRefreshRate = 100;
@@ -2616,7 +2611,8 @@ bool App::DrawDirtyStuff()
     render->mScreenDrawDeferred = false;
 
 
-	if (App::showFPS)
+	const bool drawFPS = App::showFPS && App::loaded;
+	if (drawFPS)
 	{
 		switch(App::showFPSMode)
 		{
@@ -2669,7 +2665,7 @@ bool App::DrawDirtyStuff()
 		App::drawCount++;
 
 
-		if (App::showFPS)
+		if (drawFPS)
 		{
 			Graphics g(App::ddInterface->mScreenImage);
 			g.DrawImage(gFPSImage,App::width-gFPSImage->mWidth-10,App::height-gFPSImage->mHeight-10);
@@ -2916,7 +2912,6 @@ void App::ClearKeysDown()
 		for (int aKeyNum = 0; aKeyNum < 0xFF; aKeyNum++)
 			App::widgetManager->mKeyDown[aKeyNum] = false;
 	}
-	App::ctrlDown = false;
 	App::altDown = false;
 }
 
@@ -3130,120 +3125,51 @@ void App::ShowMemoryUsage()
     App::lastTime = SexyGetTickCount();
 }
 
-bool App::IsAltKeyUsed(WPARAM wParam)
-{
-	int aChar = tolower(wParam);
-	switch (aChar)
-	{
-		case 13: // alt-enter
-		case 'r': 
-			return true;		
-		default: 
-			return false;
-	}
-}
-
 void App::DispatchKeyDown(int theKey)
 {
-#ifdef __linux__
-	// Ctrl+Alt+D is a desktop shortcut on several Linux desktops. Consume the
-	// replacement chord and only toggle once until D is physically released.
-	if (theKey == 'D' && App::widgetManager->mKeyDown[KEYCODE_CONTROL] &&
-		App::widgetManager->mKeyDown[KEYCODE_SHIFT] && !App::widgetManager->mKeyDown[KEYCODE_MENU])
-	{
-		if (!App::widgetManager->mKeyDown['D'])
-			App::debugKeysEnabled = !App::debugKeysEnabled;
-		App::widgetManager->mKeyDown['D'] = true;
-		return;
-	}
-#else
-	if (theKey == 'D' && App::widgetManager->mKeyDown[KEYCODE_CONTROL] &&
-		App::widgetManager->mKeyDown[KEYCODE_MENU])
-		App::debugKeysEnabled = !App::debugKeysEnabled;
-#endif
-	if (!App::debugKeysEnabled || !App::DebugKeyDown(theKey))
-		App::widgetManager->KeyDown(static_cast<KeyCode>(theKey));
-}
+	const auto& keys = App::widgetManager->mKeyDown;
+	if (theKey == 'D' && keys[KEYCODE_CONTROL] && keys[KEYCODE_MENU] && !keys['D'])
+		diagnosticKeysEnabled = !diagnosticKeysEnabled;
 
-bool App::DebugKeyDown(int theKey)
-{
-	if ((theKey == 'R') && (App::widgetManager->mKeyDown[KEYCODE_MENU]))
-	{	
-#if !defined(RELEASEFINAL) && !defined(SEXY_DISABLE_MODVAL)
-		if (ReparseModValues())
-		{
-		}
-		else
-		{
-			for (int aKeyNum = 0; aKeyNum < 0xFF; aKeyNum++) // prevent alt from getting stuck
-				App::widgetManager->mKeyDown[aKeyNum] = false;
-		}
-#endif
-	}
-	else if (theKey == KEYCODE_F3)
+	if (diagnosticKeysEnabled)
 	{
-		if(App::widgetManager->mKeyDown[KEYCODE_SHIFT])
+		switch (theKey)
 		{
-			App::showFPS = true;
-			if (++App::showFPSMode >= Num_FPS_Types)
-				App::showFPSMode = 0;
-		}
-		else
-			App::showFPS = !App::showFPS;
-
-		App::widgetManager->MarkAllDirty();
-
-		if (App::showFPS)
-		{
-			gFPSTimer.Start();
-			gFrameCount = 0;
-			gFPSDisplay = 0;
-			gForceDisplay = true;
-		}
-	}
-	else if (theKey == KEYCODE_F8)
-	{
-		// Retain the diagnostic shortcut; there is no software/DX mode to toggle.
-		App::ShowMemoryUsage();
-
-		return true;
-	}
-	else if (theKey == KEYCODE_F10)
-	{
-#ifndef RELEASEFINAL
-		if (App::widgetManager->mKeyDown[KEYCODE_CONTROL])
-		{
-			if (App::updateMultiplier==0.25)
-				App::updateMultiplier = 1.0;
+		case KEYCODE_F3:
+			if (keys[KEYCODE_SHIFT])
+			{
+				App::showFPS = true;
+				App::showFPSMode = (App::showFPSMode + 1) % Num_FPS_Types;
+			}
 			else
-				App::updateMultiplier = 0.25;
+				App::showFPS = !App::showFPS;
+
+			App::widgetManager->MarkAllDirty();
+			if (App::showFPS)
+			{
+				gFPSTimer.Start();
+				gFrameCount = 0;
+				gFPSDisplay = 0;
+				gForceDisplay = true;
+			}
+			break;
+
+		case KEYCODE_F8:
+			if (!keys[KEYCODE_SHIFT])
+				App::ShowMemoryUsage();
+			return;
+
+		case KEYCODE_F11:
+			if (keys[KEYCODE_SHIFT])
+				App::DumpProgramInfo();
+			else
+				App::TakeScreenshot();
+			return;
 		}
-		else if(App::widgetManager->mKeyDown[KEYCODE_SHIFT])
-		{
-			App::stepMode = 0;
-			App::ClearUpdateBacklog();
-		}
-		else
-			App::stepMode = 1;
-#endif
-
-		return true;
 	}
-	else if (theKey == KEYCODE_F11)
-	{
-		if (App::widgetManager->mKeyDown[KEYCODE_SHIFT])
-			App::DumpProgramInfo();
-		else
-			App::TakeScreenshot();
 
-		return true;
-	}
-	else
-		return false;
-
-	return false;
+	App::widgetManager->KeyDown(static_cast<KeyCode>(theKey));
 }
-
 
 void App::LoadingThreadProcStub()
 {
@@ -3724,29 +3650,10 @@ bool App::UpdateAppStep(bool* updated)
 	}
 	else
 	{
-		// Process changes state by itself
-		if (App::stepMode)
-		{
-			if (App::stepMode==2)
-			{
-				HostSleepFor(App::frameTime);
-				App::updateAppState = UPDATESTATE_PROCESS_DONE; // skip actual update until next step
-			}
-			else
-			{
-				App::stepMode = 2;
-				App::DoUpdateFrames();
-				App::DoUpdateFramesF(1.0f);
-				App::DrawDirtyStuff();
-			}
-		}
-		else
-		{
-			const auto anOldUpdateCnt = App::updateCount;
-			App::Process();
-			if (updated != NULL)
-				*updated = App::updateCount != anOldUpdateCnt;
-		}
+		const auto anOldUpdateCnt = App::updateCount;
+		App::Process();
+		if (updated != nullptr)
+			*updated = App::updateCount != anOldUpdateCnt;
 	}
 
 	return true;

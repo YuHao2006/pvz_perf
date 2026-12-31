@@ -79,7 +79,6 @@ public:
     bool                        mLoading;                   //+0x124
     ToolTipWidget*              mToolTip;                   //+0x128
     bool                        mHasTrophy;                 //+0x12C
-    bool                        mUnlockSelectorCheat;       //+0x12D
     Sexy::Deadline                         mSlideCounter;              //+GOTY @Patoke: 0x154
     int                         mStartX;                    //+GOTY @Patoke: 0x158
     int                         mStartY;                    //+GOTY @Patoke: 0x15C
@@ -114,7 +113,6 @@ public:
     virtual void                ButtonMouseLeave(int){}
     virtual void                ButtonMouseMove(int, int, int){}
     virtual void                KeyDown(KeyCode theKey);
-    virtual void                KeyChar(char theChar);
     virtual void                MouseDown(int x, int y, int theClickCount);
     void                        TrackButton(DialogButton* theButton, int aTrackIndex, float theOffsetX, float theOffsetY);
     void                        SyncButtons();

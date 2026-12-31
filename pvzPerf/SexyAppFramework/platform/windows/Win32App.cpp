@@ -1188,18 +1188,6 @@ LRESULT CALLBACK App::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
 						App::hdrTargetPending = true;
 					}
 				}
-				bool keyDown = (uMsg==WM_KEYDOWN) || (uMsg==WM_SYSKEYDOWN);
-
-				if ((keyDown) || (uMsg==WM_KEYUP) || (uMsg == WM_SYSKEYUP))
-				{	
-					if (wParam == VK_CONTROL)
-						App::ctrlDown = keyDown;
-					if (wParam == VK_MENU)
-						App::altDown = keyDown;
-				}
-
-				
-
 				if (App::playingDemoBuffer)
 				{
 					if (uMsg==WM_CHAR)
@@ -1278,8 +1266,6 @@ LRESULT CALLBACK App::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
 
 						}
 					}
-					else if (uMsg==WM_KEYDOWN)
-						App::DebugKeyDown(wParam);
 				}
 
 				bool pushMessage = true;
@@ -1394,7 +1380,7 @@ LRESULT CALLBACK App::WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
 		break;
 
 	case WM_SYSCHAR:
-		if (App::IsAltKeyUsed(wParam))
+		if (wParam == VK_RETURN)
 			return 0;
 		break;
 

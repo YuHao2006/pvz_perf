@@ -322,8 +322,6 @@ namespace App
     typedef std::pair<std::string, std::uint32_t> DemoMarker;
     typedef std::vector<DemoMarker> DemoMarkerList;
     extern DemoMarkerList demoMarkerList;
-    extern bool debugKeysEnabled;
-    extern bool ctrlDown;
     extern bool altDown;
     extern bool altEnterDown;
     extern bool switchingScreenMode;
@@ -456,10 +454,7 @@ namespace App
     bool RemoveDialog(int theDialogId);
     bool RemoveDialog(Dialog* theDialog);
     int GetDialogCount();
-    bool IsAltKeyUsed(WPARAM wParam);
     void DispatchKeyDown(int theKey);
-    bool DebugKeyDown(int theKey);
-    //	bool			DebugKeyDownAsync(int theKey, bool ctrlDown, bool altDown);
     void DemoSyncRefreshRate();
     //	bool			CheckSignature(const Buffer& theBuffer, const std::string& theFileName);
     bool DrawDirtyStuff();

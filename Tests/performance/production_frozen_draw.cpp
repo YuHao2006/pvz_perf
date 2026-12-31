@@ -47,7 +47,6 @@ int main(int argc, char** argv)
         Lawn::Initialize();
         App::changeDirTo = argv[1];
         App::readFromRegistry = false;
-        Cheats::todCheatKeys = true;
         App::onlyAllowOneCopyToRun = false;
         App::noSoundNeeded = true;
         App::showFPS = false;

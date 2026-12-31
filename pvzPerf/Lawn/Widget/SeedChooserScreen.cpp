@@ -45,7 +45,6 @@ void PositionChooserButtons(SeedChooserScreen& chooser)
 {
     const int offset = ChooserOffset(*chooser.mBoard);
     chooser.mStartButton->mX = 154 + offset;
-    chooser.mRandomButton->mX = 332 + offset;
     chooser.mViewLawnButton->mX = 22 + offset;
     chooser.mImitaterButton->mX = 464 + offset;
 }
@@ -162,24 +161,6 @@ SeedChooserScreen::SeedChooserScreen()
 	mMenuButton->mWidth = 117;
 	mMenuButton->mHeight = 46;
 	mMenuButton->mDrawStoneButton = true;
-
-	mRandomButton = new GameButton(SeedChooserScreen::SeedChooserScreen_Random);
-	mRandomButton->mLabel = ("(Debug Play)");
-	mRandomButton->mButtonImage = Sexy::IMAGE_BLANK;
-	mRandomButton->mOverImage = Sexy::IMAGE_BLANK;
-	mRandomButton->mDownImage = Sexy::IMAGE_BLANK;
-	mRandomButton->SetFont(Sexy::FONT_BRIANNETOD12);
-	mRandomButton->mColors[0] = Color(255, 240, 0);
-	mRandomButton->mColors[1] = Color(200, 200, 255);
-	mRandomButton->mY = 546;
-	mRandomButton->mWidth = 100;
-	mRandomButton->mHeight = 30;
-	mRandomButton->mParentWidget = this;
-	if (!Cheats::todCheatKeys)
-	{
-		mRandomButton->mBtnNoDraw = true;
-		mRandomButton->mDisabled = true;
-	}
 
 	Color aBtnColor = Color(42, 42, 90);
 	const TextureRegion& button = CommonUIAtlas::Images[size_t(CommonUIAtlas::Sprite::SEEDCHOOSER_BUTTON2)];
@@ -408,7 +389,6 @@ void SeedChooserScreen::GetSeedPositionInBank(int theIndex, int& x, int& y)
 SeedChooserScreen::~SeedChooserScreen()
 {
 	if (mStartButton) delete mStartButton;
-	if (mRandomButton) delete mRandomButton;
 	if (mViewLawnButton) delete mViewLawnButton;
 	if (mAlmanacButton) delete mAlmanacButton;
 	if (mImitaterButton) delete mImitaterButton;
@@ -574,7 +554,6 @@ void SeedChooserScreen::Draw(Graphics* g)
 
 	mStartButton->DrawAtlas(g, chooserButtons,
 		&CommonUIAtlas::Images[size_t(CommonUIAtlas::Sprite::SEEDCHOOSER_BUTTON_GLOW)]);
-	mRandomButton->Draw(g);
 	mViewLawnButton->DrawAtlas(g, chooserButtons);
 	mAlmanacButton->DrawAtlas(g, chooserButtons);
 	mStoreButton->DrawAtlas(g, chooserButtons);
@@ -685,7 +664,7 @@ void SeedChooserScreen::UpdateCursor(std::optional<SeedType> hover)
 	}
 
 	if ((aMouseSeedType != SEED_NONE && !SeedNotAllowedToPick(aMouseSeedType)) ||
-		mRandomButton->IsMouseOver() || mViewLawnButton->IsMouseOver() || mAlmanacButton->IsMouseOver() || mImitaterButton->IsMouseOver() ||
+		mViewLawnButton->IsMouseOver() || mAlmanacButton->IsMouseOver() || mImitaterButton->IsMouseOver() ||
 		mStoreButton->IsMouseOver() || mMenuButton->IsMouseOver() || mStartButton->IsMouseOver())
 		App::SetCursor(CURSOR_HAND);
 	else
@@ -733,7 +712,6 @@ void SeedChooserScreen::Update()
 	}
 
 	mStartButton->Update();
-	mRandomButton->Update();
 	mViewLawnButton->Update();
 	mAlmanacButton->Update();
 	mImitaterButton->Update();
@@ -908,29 +886,6 @@ void SeedChooserScreen::OnStartButton()
 	CloseSeedChooser();
 }
 
-//0x4859B0
-void SeedChooserScreen::PickRandomSeeds()
-{
-	for (int anIndex = mSeedsInBank; anIndex < mBoard->mSeedBank->mNumPackets; anIndex++)
-	{
-		SeedType aSeedType;
-		do aSeedType = (SeedType)Rand(Lawn::GetSeedsAvailable());
-		while (!Lawn::SeedTypeAvailable(aSeedType) || aSeedType == SEED_IMITATER || mChosenSeeds[aSeedType].mSeedState != SEED_IN_CHOOSER);
-		ChosenSeed& aChosenSeed = mChosenSeeds[aSeedType];
-		aChosenSeed.mTimeStartMotion = 0;
-		aChosenSeed.mTimeEndMotion = 0;
-		aChosenSeed.mStartX = aChosenSeed.mX;
-		aChosenSeed.mStartY = aChosenSeed.mY;
-		GetSeedPositionInBank(anIndex, aChosenSeed.mEndX, aChosenSeed.mEndY);
-		aChosenSeed.mSeedState = SEED_IN_BANK;
-		aChosenSeed.mSeedIndexInBank = anIndex;
-		mSeedsInBank++;
-	}
-	for (SeedType aSeedFlying = SEED_PEASHOOTER; aSeedFlying < NUM_SEEDS_IN_CHOOSER; aSeedFlying = (SeedType)(aSeedFlying + 1))
-		LandFlyingSeed(mChosenSeeds[aSeedFlying]);
-	CloseSeedChooser();
-}
-
 //0x485BB0
 void SeedChooserScreen::ButtonDepress(int theId)
 {
@@ -978,14 +933,9 @@ void SeedChooserScreen::ButtonDepress(int theId)
             Lawn::music->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
         break;
     }
-    default:
+    case SeedChooserScreen_Start:
         if (Lawn::GetSeedsAvailable() >= mBoard->mSeedBank->mNumPackets)
-        {
-            if (theId == SeedChooserScreen_Start)
-                OnStartButton();
-            else if (theId == SeedChooserScreen_Random)
-                PickRandomSeeds();
-        }
+            OnStartButton();
         break;
     }
 }
@@ -1248,11 +1198,6 @@ void SeedChooserScreen::MouseDown(int x, int y, int theClickCount)
 	{
 		CancelLawnView();
 	}
-	else if (mRandomButton->HitTest(x, y, this))
-	{
-		Lawn::PlaySample(Sexy::SOUND_TAP);
-		ButtonDepress(SeedChooserScreen::SeedChooserScreen_Random);
-	}
 	else if (mViewLawnButton->HitTest(x, y, this))
 	{
 		Lawn::PlaySample(Sexy::SOUND_TAP);
@@ -1382,9 +1327,6 @@ void SeedChooserScreen::KeyChar(SexyChar theChar)
 {
 	if (mChooseState == CHOOSE_VIEW_LAWN && (theChar == ' ' || theChar == '\r' || theChar == '\u001B'))
 		CancelLawnView();
-	else if (Cheats::todCheatKeys && theChar == '\u001B')
-		PickRandomSeeds();
-	else mBoard->KeyChar(theChar);
 }
 
 //0x486F10
@@ -1463,7 +1405,6 @@ const void* SeedChooserScreen::TouchHitTest(int x, int y)
     if (mStartButton->HitTest(x, y, this)) return mStartButton;
     if (mAlmanacButton->HitTest(x, y, this)) return mAlmanacButton;
     if (mStoreButton->HitTest(x, y, this)) return mStoreButton;
-    if (mRandomButton->HitTest(x, y, this)) return mRandomButton;
     if (mViewLawnButton->HitTest(x, y, this)) return mViewLawnButton;
     if (mImitaterButton->HitTest(x, y, this)) return mImitaterButton;
     return this;

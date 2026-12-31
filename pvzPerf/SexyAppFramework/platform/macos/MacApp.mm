@@ -213,7 +213,6 @@ void App::ProcessMacWindowEvent(const MacWindowEvent& event)
     case MacEventKind::Key: {
         if (!event.key) break;
         const auto key = static_cast<KeyCode>(event.key);
-        if (key == KEYCODE_CONTROL) App::ctrlDown = event.pressed;
         if (key == KEYCODE_MENU) App::altDown = event.pressed;
         if (key == KEYCODE_RETURN && event.pressed && App::altDown) {
             if (!App::altEnterDown) {
@@ -468,7 +467,7 @@ void App::NativeFocusChanged(bool focused)
     App::active = focused;
     if (!focused) {
         App::altEnterDown = false;
-        App::ctrlDown = App::altDown = false;
+        App::altDown = false;
         App::widgetManager->CancelMouseDownState();
         App::nativeLastClickTime.fill(-1000);
         App::ClearKeysDown();

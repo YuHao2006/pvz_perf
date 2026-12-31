@@ -97,7 +97,7 @@ void SeedPacket::SlotMachineStart()
 //0x487190
 void SeedPacket::FlashIfReady()
 {
-	if (!CanPickUp() || Lawn::easyPlantingCheat)
+	if (!CanPickUp())
 		return;
     if (!UI::board->HasConveyorBeltSeedBank()) {
         const auto position = UI::board->mLandscapeHud ? LandscapeHud::PacketBounds(*UI::board, mIndex)
@@ -648,10 +648,6 @@ void SeedPacket::Draw(Graphics* g, UpgradeBases* bases)
 		{
 			aGrayness = GetFlashingColorNs(UI::board->mLevelTimeNs, 750'000'000).mRed;
 		}
-		else if (Lawn::easyPlantingCheat)
-		{
-			aPercentDark = 0.0f;
-		}
 		else if (aPercentDark > 0.0f)
 		{
 			// Cooldown has one appearance, independent of the current sun balance.
@@ -694,25 +690,21 @@ bool SeedPacket::CanPickUp()
 		return false;
 	}
 
-	if (!Lawn::easyPlantingCheat)
+	if (!mActive)
 	{
-		if (!mActive)
-		{
-			return false;
-		}
-
-		int aCost = UI::board->GetCurrentPlantCost(mPacketType, mImitaterType);
-		if (!UI::board->CanTakeSunMoney(aCost) && !UI::board->HasConveyorBeltSeedBank())
-		{
-			return false;
-		}
-
-		if (!UI::board->Met(aUseSeedType))
-		{
-			return false;
-		}
+		return false;
 	}
 
+	int aCost = UI::board->GetCurrentPlantCost(mPacketType, mImitaterType);
+	if (!UI::board->CanTakeSunMoney(aCost) && !UI::board->HasConveyorBeltSeedBank())
+	{
+		return false;
+	}
+
+	if (!UI::board->Met(aUseSeedType))
+	{
+		return false;
+	}
 	return true;
 }
 
@@ -760,52 +752,48 @@ void SeedPacket::MouseDown(int x, int y, int theClickCount)
 
 	const SeedType aUseSeedType = EffectiveSeed();
 
-	if (!Lawn::easyPlantingCheat)
+	if (!mActive)
 	{
-		if (!mActive)
+		Lawn::PlaySample(SOUND_BUZZER);
+		if (Lawn::IsFirstTimeAdventureMode() && UI::board->mLevel == 1 && UI::board->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
 		{
-			Lawn::PlaySample(SOUND_BUZZER);
-			if (Lawn::IsFirstTimeAdventureMode() && UI::board->mLevel == 1 && UI::board->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
-			{
-				UI::board->DisplayAdvice(gStr.ADVICE_SEED_REFRESH, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_SEED_REFRESH);
-			}
-			return;
+			UI::board->DisplayAdvice(gStr.ADVICE_SEED_REFRESH, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_SEED_REFRESH);
 		}
-
-		int aCost = UI::board->GetCurrentPlantCost(mPacketType, mImitaterType);
-		if (!UI::board->CanTakeSunMoney(aCost) && !UI::board->HasConveyorBeltSeedBank())
-		{
-			Lawn::PlaySample(SOUND_BUZZER);
-			UI::board->mOutOfMoneyEndTimeNs = static_cast<long long>(UI::board->mLevelTimeNs) + 700'000'000LL;
-			if (Lawn::IsFirstTimeAdventureMode() && UI::board->mLevel == 1 && UI::board->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
-			{
-				UI::board->DisplayAdvice(gStr.ADVICE_CANT_AFFORD_PLANT, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_CANT_AFFORD_PLANT);
-			}
-			return;
-		}
-
-		if (!UI::board->Met(aUseSeedType))
-		{
-			Lawn::PlaySample(SOUND_BUZZER);
-
-			// B 形态 -> 常量表（上方 kSeedNeedsAdvice）：下标平移
-			// SEED_GATLINGPEA..SEED_COBCANNON 升级种子段；段外落 else =
-			// 原 default TOD_ASSERT。
-			const int anUpgradeIndex = (int)aUseSeedType - (int)SeedType::SEED_GATLINGPEA;
-			if ((unsigned)anUpgradeIndex < sizeof(kSeedNeedsAdvice) / sizeof(kSeedNeedsAdvice[0]))
-			{
-				UI::board->DisplayAdvice(*kSeedNeedsAdvice[anUpgradeIndex].mStr,
-					MessageStyle::MESSAGE_STYLE_HINT_LONG, kSeedNeedsAdvice[anUpgradeIndex].mAdvice);
-			}
-			else
-			{
-				TOD_ASSERT(false);
-			}
-
-			return;
-		}
+		return;
 	}
 
+	int aCost = UI::board->GetCurrentPlantCost(mPacketType, mImitaterType);
+	if (!UI::board->CanTakeSunMoney(aCost) && !UI::board->HasConveyorBeltSeedBank())
+	{
+		Lawn::PlaySample(SOUND_BUZZER);
+		UI::board->mOutOfMoneyEndTimeNs = static_cast<long long>(UI::board->mLevelTimeNs) + 700'000'000LL;
+		if (Lawn::IsFirstTimeAdventureMode() && UI::board->mLevel == 1 && UI::board->mHelpDisplayed[(int)AdviceType::ADVICE_CLICK_ON_SUN])
+		{
+			UI::board->DisplayAdvice(gStr.ADVICE_CANT_AFFORD_PLANT, MessageStyle::MESSAGE_STYLE_TUTORIAL_LEVEL1, AdviceType::ADVICE_CANT_AFFORD_PLANT);
+		}
+		return;
+	}
+
+	if (!UI::board->Met(aUseSeedType))
+	{
+		Lawn::PlaySample(SOUND_BUZZER);
+
+		// B 形态 -> 常量表（上方 kSeedNeedsAdvice）：下标平移
+		// SEED_GATLINGPEA..SEED_COBCANNON 升级种子段；段外落 else =
+		// 原 default TOD_ASSERT。
+		const int anUpgradeIndex = (int)aUseSeedType - (int)SeedType::SEED_GATLINGPEA;
+		if ((unsigned)anUpgradeIndex < sizeof(kSeedNeedsAdvice) / sizeof(kSeedNeedsAdvice[0]))
+		{
+			UI::board->DisplayAdvice(*kSeedNeedsAdvice[anUpgradeIndex].mStr,
+				MessageStyle::MESSAGE_STYLE_HINT_LONG, kSeedNeedsAdvice[anUpgradeIndex].mAdvice);
+		}
+		else
+		{
+			TOD_ASSERT(false);
+		}
+
+		return;
+	}
 	UI::board->ClearAdvice(AdviceType::ADVICE_CANT_AFFORD_PLANT);
 	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_REPEATER);
 	UI::board->ClearAdvice(AdviceType::ADVICE_PLANT_NEEDS_MELONPULT);

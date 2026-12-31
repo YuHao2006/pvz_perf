@@ -636,7 +636,6 @@ public:
     void ReindexTouchConveyorCards(int removedIndex);
 	virtual void					MouseDown(int x, int y, int theClickCount);
 	virtual void					MouseUp(int x, int y, int theClickCount);
-	virtual void					KeyChar(SexyChar theChar);
 	virtual void					KeyUp(KeyCode) {}
 	virtual void					KeyDown(KeyCode theKey);
 	virtual void					Update();

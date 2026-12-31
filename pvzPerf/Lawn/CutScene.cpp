@@ -1760,7 +1760,7 @@ bool CutScene::IsCutSceneOver()
 //0x43C910
 void CutScene::ZombieWonClick()
 {
-	if (IsCutSceneOver() || Cheats::todCheatKeys)
+	if (IsCutSceneOver())
 	{
 		Lawn::EndLevel();
 	}
@@ -1900,10 +1900,6 @@ void CutScene::MouseDown(int theX, int theY)
 	{
 		AdvanceCrazyDaveDialog(false);
 	}
-	else if (Cheats::todCheatKeys)
-	{
-		CancelIntro();
-	}
 }
 
 //0x43D280
@@ -1912,10 +1908,6 @@ void CutScene::KeyDown(KeyCode theKey)
 	if ((theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN) && IsShowingCrazyDave())
 	{
 		AdvanceCrazyDaveDialog(false);
-	}
-	else if (Cheats::todCheatKeys && (theKey == KeyCode::KEYCODE_SPACE || theKey == KeyCode::KEYCODE_RETURN || theKey == KeyCode::KEYCODE_ESCAPE))
-	{
-		CancelIntro();
 	}
 }
 

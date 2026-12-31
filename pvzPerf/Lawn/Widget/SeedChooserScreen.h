@@ -47,7 +47,6 @@ private:
     enum
     {
         SeedChooserScreen_Start = 100,
-        SeedChooserScreen_Random = 101,
         SeedChooserScreen_ViewLawn = 102,
         SeedChooserScreen_Almanac = 103,
         SeedChooserScreen_Menu = 104,
@@ -71,7 +70,6 @@ public:
     void TouchMoved(const TouchEvent& event) override;
     void TouchCanceled(const TouchEvent& event) override;
     GameButton*             mStartButton;                       //+0x88
-    GameButton*             mRandomButton;                      //+0x8C
     GameButton*             mViewLawnButton;                    //+0x90
     GameButton*             mStoreButton;                       //+0x94
     GameButton*             mAlmanacButton;                     //+0x98
@@ -114,7 +112,6 @@ public:
     bool                    FlyProtectionCurrentlyPlanted();
     bool                    CheckSeedUpgrade(SeedType theSeedTypeTo, SeedType theSeedTypeFrom);
     void                    OnStartButton();
-    void                    PickRandomSeeds();
     virtual void            ButtonDepress(int theId);
     SeedType                SeedHitTest(int x, int y);
     SeedType                FindSeedInBank(int theIndexInBank);

@@ -110,8 +110,7 @@ enum BoardResult
     BOARDRESULT_LOST = 2,
     BOARDRESULT_RESTART = 3,
     BOARDRESULT_QUIT = 4,
-    BOARDRESULT_QUIT_APP = 5,
-    BOARDRESULT_CHEAT = 6
+    BOARDRESULT_QUIT_APP = 5
 };
 enum BossPart
 {
@@ -284,9 +283,7 @@ enum Dialogs
     DIALOG_RENAMEUSER,                          // 32：重命名用户
     DIALOG_CREATEUSERERROR,                     // 33：请输入名字（创建新用户对话中不输入用户名时触发）
     DIALOG_RENAMEUSERERROR,                     // 34：请输入名字（重命名用户对话中不输入用户名时触发）
-    DIALOG_CHEAT,                               // 35：跳关对话（仅内测版可触发）
-    DIALOG_CHEATERROR,                          // 36：跳关指令输入有误
-    DIALOG_CONTINUE,                            // 37：继续游戏（读档进入关卡时）
+    DIALOG_CONTINUE = 37,                       // 37：继续游戏（读档进入关卡时）
     DIALOG_GETREADY,                            // 38：
     DIALOG_RESTARTCONFIRM,                      // 39：重新开始游戏（继续游戏对话中选择开始新游戏时触发）
     DIALOG_CONFIRMPURCHASE,                     // 40：

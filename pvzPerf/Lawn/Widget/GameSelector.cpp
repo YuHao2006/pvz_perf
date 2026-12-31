@@ -340,7 +340,6 @@ GameSelector::GameSelector()
 	mMinigamesLocked = false;
 	mPuzzleLocked = false;
 	mSurvivalLocked = false;
-	mUnlockSelectorCheat = false;
 	mTrophyParticleID = ParticleClusterID::PARTICLECLUSTERID_NULL;
 	mShowStartButton = false;
 
@@ -474,9 +473,9 @@ GameSelector::~GameSelector()
 // GOTY @Patoke: 0x44CDD0
 void GameSelector::SyncButtons()
 {
-	bool aAlmanacAvailable = Lawn::CanShowAlmanac() || mUnlockSelectorCheat;
-	bool aStoreOpen = Lawn::CanShowStore() || mUnlockSelectorCheat;
-	bool aZenGardenOpen = Lawn::CanShowZenGarden() || mUnlockSelectorCheat;
+	bool aAlmanacAvailable = Lawn::CanShowAlmanac();
+	bool aStoreOpen = Lawn::CanShowStore();
+	bool aZenGardenOpen = Lawn::CanShowZenGarden();
 
 	mAlmanacButton->mDisabled = !aAlmanacAvailable;
 	mAlmanacButton->mVisible = aAlmanacAvailable;
@@ -1275,49 +1274,6 @@ void GameSelector::KeyDown(KeyCode theKey)
 	}
 }
 
-//0x44C200
-// GOTY @Patoke: 0x44EEE0
-void GameSelector::KeyChar(char theChar)
-{
-	if (mStartingGame)
-		return;
-
-	if ((gIsPartnerBuild || App::debugKeysEnabled) && theChar == 'u' && Lawn::playerInfo)
-	{
-		TodTraceAndLog(("Selector cheat key '%c'"), theChar);
-
-		Lawn::playerInfo->mFinishedAdventure = 2;
-		Lawn::playerInfo->AddCoins(50000);
-		Lawn::playerInfo->mHasUsedCheatKeys = true;
-		Lawn::playerInfo->mHasUnlockedMinigames = true;
-		Lawn::playerInfo->mHasUnlockedPuzzleMode = true;
-		Lawn::playerInfo->mHasUnlockedSurvivalMode = true;
-
-		// 1073 原式 records[i-1]=20（i=1..100）在 v1 下=槽位 mode-1 全刷；v13
-		// 直下标后槽位=枚举值本身，且死槽（>TREE 的 73..99）必须保持零——
-		// 严格转换器会拒非零死槽。范围收至真实模式并按直下标写。
-		for (int i = 1; i <= (int)GameMode::GAMEMODE_TREE_OF_WISDOM; i++)
-			if (i != (int)GameMode::GAMEMODE_TREE_OF_WISDOM && i != (int)GameMode::GAMEMODE_SCARY_POTTER_ENDLESS &&
-				i != (int)GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS && i != (int)GameMode::GAMEMODE_SURVIVAL_ENDLESS_STAGE_3)
-				Lawn::playerInfo->mChallengeRecords[i] = 20;
-		SyncProfile(true);
-
-		App::EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, Lawn::playerInfo->mId));
-	}
-
-	if (App::debugKeysEnabled)
-	{
-		TodTraceAndLog(("Selector cheat key '%c'"), theChar);
-		if (theChar == 'c' || theChar == 'C')
-		{
-			mMinigamesLocked = false;
-			mPuzzleLocked = false;
-			mSurvivalLocked = false;
-			SyncButtons();
-		}
-	}
-}
-
 //0x44C360
 // GOTY @Patoke: 0x44F040
 void GameSelector::MouseDown(int x, int y, int theClickCount)
@@ -1333,9 +1289,6 @@ void GameSelector::MouseDown(int x, int y, int theClickCount)
 			Lawn::PlayFoley(FoleyType::FOLEY_LIMBS_POP);
 		}
 	}
-
-	if (Cheats::todCheatKeys && mStartingGame && mWidgetTimeNs < mStartGameEndNs)
-		mStartGameEndNs = mWidgetTimeNs;
 }
 
 //0x44C4C0
@@ -1622,7 +1575,7 @@ void GameSelector::AddPreviewProfiles()
 		aProfile->mPurchases[StoreItem::STORE_ITEM_TREE_OF_WISDOM] = 1;
 
 		aProfile->mChallengeRecords[(int)GameMode::GAMEMODE_TREE_OF_WISDOM] = 1;
-		// 同上（'u' 作弊键）：v13 直下标 + 真实模式范围，死槽保持零。
+		// v13 按模式编号直接索引，未使用的槽位保持零。
 		for (int i = 1; i <= (int)GameMode::GAMEMODE_TREE_OF_WISDOM; i++)
 			if (i != (int)GameMode::GAMEMODE_TREE_OF_WISDOM && i != (int)GameMode::GAMEMODE_SCARY_POTTER_ENDLESS &&
 				i != (int)GameMode::GAMEMODE_PUZZLE_I_ZOMBIE_ENDLESS && i != (int)GameMode::GAMEMODE_SURVIVAL_ENDLESS_STAGE_3)

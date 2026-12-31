@@ -196,6 +196,73 @@ void RequireExhausted(auto allocate)
     throw std::runtime_error("Exhausted paged pool did not throw");
 }
 
+void CheckSelectorKeyboard()
+{
+    Require(UI::gameSelector && App::widgetManager->mFocusWidget == UI::gameSelector,
+        "Expected keyboard focus on the selector");
+    const auto coins = Lawn::playerInfo->mCoins;
+    const auto completed = Lawn::playerInfo->mFinishedAdventure;
+    const auto locked = UI::gameSelector->mMinigamesLocked;
+    const auto key = [](UINT message, WPARAM value) {
+        App::ProcessMessageNow(message, value, 0, App::window);
+    };
+    const auto toggleDiagnostics = [&] {
+        key(WM_KEYDOWN, VK_CONTROL);
+        key(WM_SYSKEYDOWN, VK_MENU);
+        key(WM_SYSKEYDOWN, 'D');
+        key(WM_SYSKEYUP, 'D');
+        key(WM_SYSKEYUP, VK_MENU);
+        key(WM_KEYUP, VK_CONTROL);
+    };
+    const auto pressF3 = [&] {
+        key(WM_KEYDOWN, VK_F3);
+        key(WM_KEYUP, VK_F3);
+    };
+    pressF3();
+    Require(!App::showFPS, "F3 was active before Ctrl+Alt+D");
+    key(WM_KEYDOWN, VK_CONTROL);
+    key(WM_KEYDOWN, VK_SHIFT);
+    key(WM_KEYDOWN, 'D');
+    key(WM_KEYUP, 'D');
+    key(WM_KEYUP, VK_SHIFT);
+    key(WM_KEYUP, VK_CONTROL);
+    pressF3();
+    Require(!App::showFPS, "Ctrl+Shift+D enabled a non-retail shortcut");
+    toggleDiagnostics();
+    pressF3();
+    Require(App::showFPS, "Ctrl+Alt+D did not enable the FPS overlay");
+    App::DrawDirtyStuff();
+    pressF3();
+    Require(!App::showFPS, "F3 did not hide the overlay");
+    key(WM_KEYDOWN, VK_SHIFT);
+    pressF3();
+    Require(App::showFPS, "Shift+F3 did not enable the coordinate overlay");
+    App::DrawDirtyStuff();
+    pressF3();
+    key(WM_KEYUP, VK_SHIFT);
+    pressF3();
+    toggleDiagnostics();
+    pressF3();
+    Require(!App::showFPS, "Ctrl+Alt+D did not disable diagnostics");
+    toggleDiagnostics();
+    key(WM_CHAR, 'c');
+    key(WM_CHAR, 'u');
+    Require(Lawn::playerInfo->mCoins == coins && Lawn::playerInfo->mFinishedAdventure == completed &&
+        UI::gameSelector->mMinigamesLocked == locked && !Lawn::playerInfo->mHasUsedCheatKeys,
+        "Keyboard input changed unlocks or player progress");
+
+    const bool future = Cheats::futureMode;
+    for (bool expected : {!future, future})
+    {
+        for (char letter : std::string_view("FUTURE"))
+        {
+            key(WM_KEYDOWN, letter);
+            key(WM_KEYUP, letter);
+        }
+        Require(Cheats::futureMode == expected, "Retail typing sequence stopped working");
+    }
+}
+
 void SurvivalCheckpointRestart()
 {
     const auto interval = Sexy::gUpdateIntervalNs;
@@ -204,6 +271,9 @@ void SurvivalCheckpointRestart()
     for (int i = 0; i < board.mSeedBank->mNumPackets; ++i)
         board.mSeedBank->mSeedPackets[i].SetPacketType(static_cast<SeedType>(i), SEED_NONE);
     Lawn::StartPlaying();
+    const int sun = board.mSunMoney;
+    board.KeyChar('9');
+    Require(board.mSunMoney == sun, "Typing a number changed the sun balance");
     board.mLevelTimeNs = 2'291'960'000'000ULL;
     Effects::animations->mBattleTimeNs = static_cast<std::int64_t>(board.mLevelTimeNs);
     const auto checkpointTime = board.mLevelTimeNs;
@@ -272,7 +342,6 @@ void SessionRestart(const char* archive, const std::filesystem::path& userData)
         Require(!App::loadingThreadStarted && !App::loadingFailed && !App::closeRequested &&
             !App::loaded && !UI::titleScreen && !Effects::animations, "Stale session on restart");
         App::onlyAllowOneCopyToRun = false;
-        Cheats::todCheatKeys = true;
         App::noSoundNeeded = true;
         Lawn::Load();
         App::StartLoadingThread();
@@ -291,6 +360,7 @@ void SessionRestart(const char* archive, const std::filesystem::path& userData)
             if (!Lawn::playerInfo)
                 Lawn::playerInfo = Profiles::manager->AddProfile("SessionTest");
             Lawn::LoadingCompleted();
+            CheckSelectorKeyboard();
             UI::KillGameSelector();
             App::ProcessSafeDeleteList();
             SurvivalCheckpointRestart();
@@ -12801,7 +12871,7 @@ void TouchInputRuntime()
         UI::board=nullptr;
     }} restore{board};
     board.Resize(0,0,800,600);Lawn::gameMode=GAMEMODE_ADVENTURE;Lawn::gameScene=SCENE_PLAYING;
-    CrazyDave::state=CRAZY_DAVE_OFF;Lawn::easyPlantingCheat=false;
+    CrazyDave::state=CRAZY_DAVE_OFF;
     Lawn::playerInfo->mLevel=12; // Adventure predicates read the profile, not Board::mLevel.
     board.mLevel=12;board.mBackground=BACKGROUND_1_DAY;board.mSunMoney=9990;
     // This fixture saves before normal level initialization builds the wave list.

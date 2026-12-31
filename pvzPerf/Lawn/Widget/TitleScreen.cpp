@@ -30,7 +30,6 @@ TitleScreen::TitleScreen()
 	mLoadingThreadComplete = false;
 	mDrawnYet = false;
 	mNeedToInit = true;
-	mQuickLoadKey = KeyCode::KEYCODE_UNKNOWN;
 	mDisplayPartnerLogo = false;
 	mTitleState = TitleState::TITLESTATE_WAITING_FOR_FIRST_DRAW;
 	mTitleStateDuration = 0;
@@ -187,13 +186,6 @@ void TitleScreen::Update()
 		mTitleStateCounter.Arm(mTitleTimeNs, mTitleStateDuration);
 	}
 
-	if (mQuickLoadKey != KeyCode::KEYCODE_UNKNOWN && mTitleState != TitleState::TITLESTATE_SCREEN)
-	{
-		mTitleState = TitleState::TITLESTATE_SCREEN;
-		mTitleStateDuration = 0;
-		mTitleStateCounter.Arm(mTitleTimeNs, 100);
-	}
-
 	mTitleTimeNs = Sexy::Deadline::Add(mTitleTimeNs, Sexy::gUpdateIntervalNs);
 
 	if (mTitleState == TitleState::TITLESTATE_POPCAP_LOGO)
@@ -286,11 +278,6 @@ void TitleScreen::Update()
 
 		float aMinVelocity = TodAnimateCurveFloat(0, 1, aLoadingPercent, 0.2f, 0.01f, Curves::Linear);
 		float aMaxVelocity = 2;
-		if (Cheats::todCheatKeys)
-		{
-			aMinVelocity = 0;
-			aMaxVelocity = 100;
-		}
 
 		if (mBarVel < aMinVelocity)
 		{
@@ -311,50 +298,7 @@ void TitleScreen::Update()
 		mLoadingThreadComplete = true;
 		mStartButton->SetDisabled(false);
 
-		const auto openChallenge = [](ChallengePage page)
-		{
-			Lawn::LoadingCompleted();
-			UI::KillGameSelector();
-			UI::ShowChallengeScreen(page);
-		};
-		switch (static_cast<int>(mQuickLoadKey))
-		{
-		case 'C':
-			openChallenge(ChallengePage::CHALLENGE_PAGE_CHALLENGE);
-			break;
-		case 'I':
-			Lawn::LoadingCompleted();
-			UI::KillGameSelector();
-			Lawn::PreNewGame(GameMode::GAMEMODE_INTRO, false);
-			break;
-		case 'M':
-			Lawn::LoadingCompleted();
-			break;
-		case 'P':
-			openChallenge(ChallengePage::CHALLENGE_PAGE_PUZZLE);
-			break;
-		case 'R':
-			Lawn::LoadingCompleted();
-			UI::KillGameSelector();
-			UI::ShowCreditScreen();
-			break;
-		case 'S':
-			openChallenge(ChallengePage::CHALLENGE_PAGE_SURVIVAL);
-			break;
-		case 'Z':
-			Lawn::FastLoad(GameMode::GAMEMODE_LIMBO_ZEN_GARDEN);
-			break;
-		case 'T':
-			if (Cheats::todCheatKeys && Lawn::playerInfo)
-			{
-				Lawn::FastLoad(GameMode::GAMEMODE_ADVENTURE);
-				break;
-			}
-			[[fallthrough]];
-		default:
-			mStartButton->SetVisible(true);
-			break;
-		}
+		mStartButton->SetVisible(true);
 	}
 
 	float aTriggerPoint[] = { 
@@ -466,16 +410,11 @@ void TitleScreen::MouseDown(int x, int y, int theClickCount)
 }
 
 //0x48E690
-void TitleScreen::KeyDown(KeyCode theKey)
+void TitleScreen::KeyDown(KeyCode)
 {
 	if (mLoadingThreadComplete)
 	{
 		Lawn::PlaySample(Sexy::SOUND_BUTTONCLICK);
 		Lawn::LoadingCompleted();
-	}
-
-	if (Cheats::todCheatKeys && Lawn::playerInfo)
-	{
-		mQuickLoadKey = theKey;
 	}
 }

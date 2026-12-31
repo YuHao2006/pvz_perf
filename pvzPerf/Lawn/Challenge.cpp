@@ -4868,7 +4868,7 @@ void Challenge::IZombieMouseDownWithZombie(int theX, int theY, int theClickCount
 			if (CanPlantAt(aGridX, aGridY, aSeedType) == PLANTING_OK)
 			{
 
-				if (Lawn::easyPlantingCheat || mBoard->TakeSunMoney(mBoard->GetCurrentPlantCost(aSeedType, SEED_NONE)))
+				if (mBoard->TakeSunMoney(mBoard->GetCurrentPlantCost(aSeedType, SEED_NONE)))
 				{
 					mBoard->ClearAdvice(ADVICE_I_ZOMBIE_LEFT_OF_LINE);
 					mBoard->ClearAdvice(ADVICE_I_ZOMBIE_NOT_PASSED_LINE);

@@ -36,7 +36,6 @@
 #include "Lawn/Widget/AwardScreen.h"
 #include "Lawn/Widget/TitleScreen.h"
 #include "Lawn/Widget/StoreScreen.h"
-#include "Lawn/Widget/CheatDialog.h"
 #include "Lawn/Widget/GameSelector.h"
 #include "Sexy.TodLib/generated/SceneAtlasData.h"
 #include "Lawn/Widget/CreditScreen.h"
@@ -70,15 +69,12 @@
 using namespace std::chrono_literals;
 
 bool gIsPartnerBuild = false; // GOTY @Patoke: 0x729659
-static bool gSlowMo = false;  //0x6A9EAA
-static bool gFastMo = false;  //0x6A9EAB
 namespace Lawn
 {
     GameMode gameMode = GAMEMODE_ADVENTURE;
     GameScenes gameScene = SCENE_LOADING;
     BoardResult boardResult = BOARDRESULT_NONE;
     std::uint64_t dancerClockNs = 0;
-    bool easyPlantingCheat = false;
     bool muteSoundsForCutscene = false;
     PlayerInfo* playerInfo = nullptr;
     TodFoley* soundSystem = nullptr;
@@ -103,7 +99,6 @@ namespace UI
 
 namespace Cheats
 {
-    bool todCheatKeys{};
     TypingCheck* konamiCheck{};
     TypingCheck* mustacheCheck{};
     TypingCheck* moustacheCheck{};
@@ -158,8 +153,6 @@ namespace CrazyDave
     DaveDialogueMetadata dialogueMetadata{};
 }
 
-static int gSlowMoCounter = 0;  //0x6A9EC4
-
 namespace
 {
 void RefreshGameViewport()
@@ -199,9 +192,7 @@ void RefreshGameViewport()
 void Lawn::Initialize()
 {
     App::Initialize();
-    gSlowMo = false;
-    gFastMo = false;
-    gSlowMoCounter = 0;
+    App::onlyAllowOneCopyToRun = true;
     Profiles::playTimeActiveSession = 0;
     Profiles::playTimeInactiveSession = 0;
     Profiles::sawYeti = false;
@@ -253,7 +244,6 @@ void Lawn::Initialize()
 	App::musicVolume = 0.85;
 	App::sfxVolume = 0.5525;
 	App::autoStartLoadingThread = false;
-	App::debugKeysEnabled = false;
 	App::fullCompanyName = "PopCap Games";
 	App::prodName = "PopCap\\PlantsVsZombies";
     App::productVersion = "6.0.2";
@@ -269,10 +259,8 @@ void Lawn::Initialize()
 	UI::firstTimeGameSelector = true;
 	Lawn::gameMode = GameMode::GAMEMODE_ADVENTURE;
 	Lawn::boardResult = BOARDRESULT_NONE;
-	Lawn::easyPlantingCheat = false;
 	App::completedLoadingThreadTasks = 0;
 	Profiles::manager = new ProfileMgr();
-	Cheats::todCheatKeys = false;
 	CrazyDave::reanimID = ReanimationID::REANIMATIONID_NULL;
 	CrazyDave::state = CrazyDaveState::CRAZY_DAVE_OFF;
 	CrazyDave::blinkCounter.Arm(CrazyDave::timeNs, 0);
@@ -443,7 +431,7 @@ bool Lawn::CanPauseNow()
 //0x44F460
 void UI::LostFocus()
 {
-	if (!Cheats::todCheatKeys && Lawn::CanPauseNow())
+	if (Lawn::CanPauseNow())
 	{
 		UI::DoPauseDialog();
 	}
@@ -1188,33 +1176,6 @@ void UI::FinishRestartConfirmDialog()
 	Lawn::PreNewGame(Lawn::gameMode, false);
 }
 
-void UI::DoCheatDialog()
-{
-	UI::KillDialog(Dialogs::DIALOG_CHEAT);
-
-	CheatDialog* aDialog = new CheatDialog();
-	UI::CenterDialog(aDialog, aDialog->mWidth, aDialog->mHeight);
-	App::AddDialog(Dialogs::DIALOG_CHEAT, aDialog);
-}
-
-void UI::FinishCheatDialog(bool isYes)
-{
-	CheatDialog* aCheatDialog = (CheatDialog*)App::GetDialog(Dialogs::DIALOG_CHEAT);
-	if (aCheatDialog == nullptr)
-		return;
-
-	if (isYes && !aCheatDialog->ApplyCheat())
-		return;
-
-	UI::KillDialog(Dialogs::DIALOG_CHEAT);
-	if (isYes)
-	{
-		Lawn::music->StopAllMusic();
-		Lawn::boardResult = BoardResult::BOARDRESULT_CHEAT;
-		Lawn::PreNewGame(Lawn::gameMode, false);
-	}
-}
-
 void UI::FinishTimesUpDialog()
 {
 	UI::KillDialog(Dialogs::DIALOG_TIMESUP);
@@ -1352,11 +1313,6 @@ bool UI::KillDialog(int theDialogId)
 // GOTY @Patoke: 0x454C60
 void Lawn::Load()
 {
-	if (!Cheats::todCheatKeys)
-	{
-		App::onlyAllowOneCopyToRun = true;
-	}
-
 	Profiles::playTimeActiveSession = 0;
 	Profiles::playTimeInactiveSession = 0;
 	Lawn::boardResult = BoardResult::BOARDRESULT_NONE;
@@ -1427,22 +1383,6 @@ void Lawn::Load()
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_SODROLL, true);
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_LOADBAR_SPROUT, true);
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_LOADBAR_ZOMBIEHEAD, true);
-}
-
-//0x4522E0
-void Lawn::HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue)
-{
-	if (theParamName == "-tod")
-	{
-#ifdef _DEBUG
-		Cheats::todCheatKeys = true;
-		App::debugKeysEnabled = true;
-#endif
-	}
-	else
-	{
-		App::HandleCmdLineParam(theParamName, theParamValue);
-	}
 }
 
 //0x452310
@@ -1641,11 +1581,6 @@ void Profiles::UpdatePlayTimeStats()
 	int aTickCount = SexyGetTickCount();
 	int aSession = (aTickCount - aLastTime) / 1000;
 
-	if (Lawn::playerInfo && !Lawn::playerInfo->mHasUsedCheatKeys && !App::debugKeysEnabled && Cheats::todCheatKeys)
-	{
-		Lawn::playerInfo->mHasUsedCheatKeys = 1;
-	}
-
 	if (aLastTime == -1)
 	{
 		aLastTime = aTickCount;
@@ -1700,67 +1635,29 @@ void Lawn::UpdateFrames()
 	Profiles::UpdatePlayTimeStats();
 #endif
 
-	int aUpdateCount = 1;
-	if (gSlowMo)
+	Sexy::BeginTimedUpdate();
+	const auto previousVisualNowNs = Effects::animations ? Effects::animations->mVisualTimeNs : 0;
+	// Store dialogue and Almanac previews keep their UI clock while the
+	// modal pauses the battle. Ordinary board pauses still freeze Visual.
+	if (Effects::animations && !UI::creditScreen &&
+		(!UI::board || !UI::board->mPaused || App::GetDialog(Dialogs::DIALOG_STORE) || App::GetDialog(Dialogs::DIALOG_ALMANAC)))
 	{
-		++gSlowMoCounter;
-		if (gSlowMoCounter < 4)
-		{
-			aUpdateCount = 0;
-		}
-		else
-		{
-			gSlowMoCounter = 0;
-		}
+		if (Sexy::gUpdateIntervalNs > INT64_MAX)
+			throw std::overflow_error("visual animation update exceeds clock range");
+		auto& clock = Effects::animations->mVisualTimeNs;
+		clock = ReanimClock::Add(clock, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
 	}
-	else if (gFastMo)
+	// Store dialogue advances the visual clock while the board is paused.
+	// Freeze particle origins without simulation, spawning or random draws.
+	if (Effects::animations && UI::board && UI::board->mPaused)
 	{
-		aUpdateCount = 20;
+		const auto now = Effects::animations->mVisualTimeNs;
+		UI::board->mCutScene->UpdateVisualParticles(now, static_cast<std::uint64_t>(now - previousVisualNowNs), false);
 	}
-
-	for (int i = 0; i < aUpdateCount; i++)
-	{
-		Sexy::BeginTimedUpdate();
-        const auto previousVisualNowNs = Effects::animations ? Effects::animations->mVisualTimeNs : 0;
-		// Store dialogue and Almanac previews keep their UI clock while the
-		// modal pauses the battle. Ordinary board pauses still freeze Visual.
-		if (Effects::animations && !UI::creditScreen &&
-            (!UI::board || !UI::board->mPaused || App::GetDialog(Dialogs::DIALOG_STORE) || App::GetDialog(Dialogs::DIALOG_ALMANAC)))
-		{
-			if (Sexy::gUpdateIntervalNs > INT64_MAX)
-				throw std::overflow_error("visual animation update exceeds clock range");
-			auto& clock = Effects::animations->mVisualTimeNs;
-			clock = ReanimClock::Add(clock, static_cast<std::int64_t>(Sexy::gUpdateIntervalNs));
-		}
-		// Store dialogue advances the visual clock while the board is paused.
-		// Freeze particle origins without simulation, spawning or random draws.
-		if (Effects::animations && UI::board && UI::board->mPaused)
-		{
-            const auto now = Effects::animations->mVisualTimeNs;
-            UI::board->mCutScene->UpdateVisualParticles(now, static_cast<std::uint64_t>(now-previousVisualNowNs), false);
-		}
-		Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
-		
-		App::UpdateFrames();
-
-		{
-			Lawn::music->MusicUpdate(App::applicationTimeNs, Sexy::gUpdateIntervalNs);
-		}
-		Lawn::CheckForGameEnd();
-	}
-}
-
-void Cheats::ToggleSlowMo()
-{
-	gSlowMoCounter = 0;
-	gSlowMo = !gSlowMo;
-	gFastMo = false;
-}
-
-void Cheats::ToggleFastMo()
-{
-	gSlowMo = false;
-	gFastMo = !gFastMo;
+	Sexy::AdvanceLegacyClock(Lawn::dancerClockNs, Sexy::gUpdateIntervalNs);
+	App::UpdateFrames();
+	Lawn::music->MusicUpdate(App::applicationTimeNs, Sexy::gUpdateIntervalNs);
+	Lawn::CheckForGameEnd();
 }
 
 //0x452740
@@ -1874,19 +1771,6 @@ void Lawn::LoadingThreadProc()
     HostFinishResourcePrewarm();
 
 
-}
-
-//0x452C60
-void Lawn::FastLoad(GameMode theGameMode)
-{
-	if (!App::shuttingDown)
-	{
-		App::widgetManager->RemoveWidget(UI::titleScreen);
-		App::SafeDeleteWidget(UI::titleScreen);
-		UI::titleScreen = nullptr;
-
-		Lawn::PreNewGame(theGameMode, false);
-	}
 }
 
 void Lawn::LoadingThreadCompleted()
@@ -2017,10 +1901,6 @@ void UI::DialogButtonDepress(int dialogId, int buttonId)
 			UI::FinishNameError(dialogId);
 			return;
 
-		case Dialogs::DIALOG_CHEAT:
-			UI::FinishCheatDialog(true);
-			return;
-
 		case Dialogs::DIALOG_RESTARTCONFIRM:
 			UI::FinishRestartConfirmDialog();
 			return;
@@ -2062,10 +1942,6 @@ void UI::DialogButtonDepress(int dialogId, int buttonId)
 
 		case Dialogs::DIALOG_RENAMEUSER:
 			UI::FinishRenameUserDialog(false);
-			return;
-
-		case Dialogs::DIALOG_CHEAT:
-			UI::FinishCheatDialog(false);
 			return;
 
 		case Dialogs::DIALOG_TIMESUP:
@@ -3221,12 +3097,6 @@ int Lawn::GetNumPreloadingTasks()
 void Lawn::PreloadForUser()
 {
 	int aNumTasks = App::completedLoadingThreadTasks + Lawn::GetNumPreloadingTasks();
-	if (UI::titleScreen && UI::titleScreen->mQuickLoadKey != KeyCode::KEYCODE_UNKNOWN)
-	{
-		App::completedLoadingThreadTasks = aNumTasks;
-		return;
-	}
-
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_PUFF, true);
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_LAWN_MOWERED_ZOMBIE, true);
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_READYSETPLANT, true);
@@ -3253,12 +3123,6 @@ void Lawn::PreloadForUser()
 				Plant::PreloadPlantResources(i);
 				App::completedLoadingThreadTasks += 68;
 
-				if (UI::titleScreen && UI::titleScreen->mQuickLoadKey != KeyCode::KEYCODE_UNKNOWN)
-				{
-					App::completedLoadingThreadTasks = aNumTasks;
-					return;
-				}
-
 				if (App::shuttingDown || App::closeRequested)
 				{
 					return;
@@ -3280,12 +3144,6 @@ void Lawn::PreloadForUser()
 
 			Zombie::PreloadZombieResources(i);
 			App::completedLoadingThreadTasks += 68;
-
-			if (UI::titleScreen && UI::titleScreen->mQuickLoadKey != KeyCode::KEYCODE_UNKNOWN)
-			{
-				App::completedLoadingThreadTasks = aNumTasks;
-				return;
-			}
 
 			if (App::shuttingDown || App::closeRequested)
 			{

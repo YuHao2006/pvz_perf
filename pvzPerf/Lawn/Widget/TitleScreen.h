@@ -37,7 +37,6 @@ public:
 	bool					mRegisterClicked;			//+0xA0
 	bool					mLoadingThreadComplete;		//+0xA1
 	std::int64_t						mTitleTimeNs;					//+0xA4
-	KeyCode					mQuickLoadKey;				//+0xA8
 	bool					mNeedShowRegisterBox;		//+0xAD
 	bool					mDrawnYet;					//+0xAE
 	bool					mNeedToInit;				//+0xAF

@@ -602,7 +602,7 @@ void Board::TouchEnded(const Sexy::TouchEvent& event)
                 // at commit. Other contacts or the mouse may have spent it since.
                 const int cost = GetCurrentPlantCost(mCursorObject->mType, mCursorObject->mImitaterType);
                 if (mCursorObject->mCursorType != CURSOR_TYPE_PLANT_FROM_BANK ||
-                    Lawn::easyPlantingCheat || HasConveyorBeltSeedBank() || CanTakeSunMoney(cost))
+                    HasConveyorBeltSeedBank() || CanTakeSunMoney(cost))
                 {
                     const auto seed = GetSeedTypeInCursor();
                     const auto [col, row] = PlantingPixelToGrid(event.x, event.y, seed);

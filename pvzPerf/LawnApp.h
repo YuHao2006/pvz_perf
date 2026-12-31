@@ -59,7 +59,6 @@ namespace Lawn
     extern TodFoley* soundSystem;
     extern GameMode gameMode;
     extern GameScenes gameScene;
-    extern bool easyPlantingCheat;
     extern PoolEffect* poolEffect;
     extern ZenGarden* zenGarden;
     extern ReanimatorCache* reanimatorCache;
@@ -107,7 +106,6 @@ namespace Lawn
     void LoadingThreadProc();
     void LoadingCompleted();
     void LoadingThreadCompleted();
-    void HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue);
     void KillBoard();
     void MakeNewBoard();
     void StartPlaying();
@@ -119,7 +117,6 @@ namespace Lawn
     void UpdateFrames();
     bool UpdateApp();
     void PlaySample(int theSoundNum);
-    void FastLoad(GameMode theGameMode);
     SexyString GetStageString(int theLevel);
     void CheckForGameEnd();
     void CloseRequestAsync();
@@ -185,8 +182,6 @@ namespace UI
     void DoUserDialog();
     void FinishUserDialog(bool isYes);
     void DoCreateUserDialog();
-    void DoCheatDialog();
-    void FinishCheatDialog(bool isYes);
     void FinishCreateUserDialog(bool isYes);
     void DoConfirmDeleteUserDialog(const SexyString& theName);
     void FinishConfirmDeleteUserDialog(bool isYes);
@@ -231,7 +226,6 @@ namespace UI
 
 namespace Cheats
 {
-    extern bool todCheatKeys;
     extern TypingCheck* konamiCheck;
     extern TypingCheck* mustacheCheck;
     extern TypingCheck* moustacheCheck;
@@ -249,8 +243,6 @@ namespace Cheats
     extern bool danceMode;
     extern bool daisyMode;
     extern bool sukhbirMode;
-    void ToggleSlowMo();
-    void ToggleFastMo();
     bool CanDoPinataMode();
     bool CanDoDanceMode();
     bool CanDoDaisyMode();

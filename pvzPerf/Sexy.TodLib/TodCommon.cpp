@@ -54,12 +54,6 @@ void TodDrawChallengeBackground(Sexy::Graphics* theGraphics, const Sexy::Rect& t
 	return ("Unknown level");
 }
 
-//0x511510
-[[maybe_unused]] static bool TodHasUsedCheatKeys()
-{
-	return false;
-}
-
 [[maybe_unused]] static bool TodAppCloseRequest()
 {
 	return false;

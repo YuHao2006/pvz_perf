@@ -123,7 +123,7 @@ int main(int argc, char** argv)
         {
             const std::string argument = argv[index];
             const auto equals = argument.find('=');
-            Lawn::HandleCmdLineParam(argument.substr(0, equals),
+            App::HandleCmdLineParam(argument.substr(0, equals),
                 equals == std::string::npos ? "" : argument.substr(equals + 1));
         }
         Lawn::Load();

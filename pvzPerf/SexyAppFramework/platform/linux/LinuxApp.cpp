@@ -228,7 +228,6 @@ void App::ProcessNativeWindowEvent(const NativeWindowEvent& event)
         if (key == KEYCODE_SPACE && event.pressed &&
             (event.repeat || App::widgetManager->mKeyDown[KEYCODE_SPACE]))
             break;
-        if (key == KEYCODE_CONTROL) App::ctrlDown = event.pressed;
         if (key == KEYCODE_MENU) App::altDown = event.pressed;
         if (key == KEYCODE_RETURN && event.pressed && App::altDown) {
             if (!App::altEnterDown) {
@@ -263,13 +262,6 @@ void App::ProcessNativeWindowEvent(const NativeWindowEvent& event)
     case Kind::Text:
         if constexpr (sizeof(SexyChar) == 1)
             if (event.text >= 128) break;
-        // Ctrl+Shift+D is consumed by DispatchKeyDown, including its text event.
-        if (App::widgetManager->mKeyDown['D'] &&
-            App::widgetManager->mKeyDown[KEYCODE_CONTROL] &&
-            App::widgetManager->mKeyDown[KEYCODE_SHIFT] &&
-            !App::widgetManager->mKeyDown[KEYCODE_MENU] &&
-            (event.text == 4 || event.text == 'D' || event.text == 'd'))
-            break;
         if (App::altEnterDown) break;
         App::lastUserInputTick = SexyGetTickCount();
         if (App::recordingDemoBuffer && !App::shuttingDown) {
@@ -486,7 +478,7 @@ void App::NativeFocusChanged(bool focused)
     App::active = focused;
     if (!focused) {
         App::altEnterDown = false;
-        App::ctrlDown = App::altDown = false;
+        App::altDown = false;
         App::widgetManager->CancelTouches();
         App::widgetManager->CancelMouseDownState();
         App::nativeLastClickTime.fill(-1000);

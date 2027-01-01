@@ -37,6 +37,7 @@ public:
     ~CutScene();
 
     void                        StartLevelIntro();
+    std::int64_t                BossEntryStartNs() const;
     void                        CancelIntro();
     void                        Update();
     ParticleClusterID           AddVisualParticle(float x, float y, BoardDrawPlacement thePlacement, ParticleEffect effect);

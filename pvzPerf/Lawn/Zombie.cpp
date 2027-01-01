@@ -4912,7 +4912,11 @@ void BoardState::Zombies::Update(Board& board, const ActorAction& updates, std::
     const auto battleNow = static_cast<std::int64_t>(board.mLevelTimeNs);
     const auto visualNow = Effects::animations->mVisualTimeNs;
     ZombieGround ground{board.StageHasRoof()};
-    const ZombieStep battle{battleNow, visualNow, battleNow, deltaNs};
+    // The boss enters during the movie. Only its pose advances before combat.
+    const auto animationNow = Lawn::gameScene == SCENE_LEVEL_INTRO && board.mCutScene->mBossTime > 0
+        ? board.mCutScene->mCutsceneTimeNs - board.mCutScene->BossEntryStartNs()
+        : battleNow;
+    const ZombieStep battle{battleNow, visualNow, animationNow, deltaNs};
     const ZombieStep preview{visualNow, visualNow, visualNow, Sexy::gUpdateIntervalNs};
 
     // Attacks, spawns and retirements are visible to the next slot. The action

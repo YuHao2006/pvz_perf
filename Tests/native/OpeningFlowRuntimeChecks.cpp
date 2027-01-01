@@ -127,6 +127,10 @@ void CheckOpeningFlows(std::function<bool(bool*)>& nestedPump)
             auto& movie=*board.mCutScene;
             const int initialDave=movie.mCrazyDaveDialogStart;
             const bool expectChooser=board.ChooseSeedsOnCurrentLevel();
+            const bool bossLevel = Lawn::IsFinalBossLevel();
+            int bossSteps = 0;
+            bool checkedBossMotion = false;
+            bool bossLanded = false;
             bool chooserUsed=false;
             const auto advance = [&] {
                 lastStep=nextStep();ApplySimulationStep(lastStep);Lawn::UpdateFrames();elapsed+=lastStep;
@@ -194,7 +198,39 @@ void CheckOpeningFlows(std::function<bool(bool*)>& nestedPump)
                     Check(chooser->mSeedsInBank==board.mSeedBank->mNumPackets,"Available chooser cards cannot fill the bank");
                     if(chooser->mSeedsInFlight==0) chooser->ButtonDepress(chooser->mStartButton->mId);
                 }
-                advance();
+                if (auto* boss = bossLevel ? board.GetBossZombie() : nullptr) {
+                    auto* body = boss->BodyReanim();
+                    auto* driver = Effects::ReanimationTryToGet(boss->mBoss->driver);
+                    Check(body && driver, "Boss entrance lost the robot or its driver");
+                    const auto bodyPhase = body->SamplePlayback().phaseNs;
+                    const auto driverPhase = driver->SamplePlayback().phaseNs;
+                    const auto shakeEnd = board.mShakeCounter.mEndNs;
+                    if (!checkedBossMotion) {
+                        board.Pause(true);
+                        advance();
+                        Check(body->SamplePlayback().phaseNs == bodyPhase && driver->SamplePlayback().phaseNs == driverPhase,
+                              "Pausing the boss entrance advanced the robot or driver");
+                        board.Pause(false);
+                    }
+                    advance();
+                    if (!checkedBossMotion) {
+                        Check(body->SamplePlayback().phaseNs > bodyPhase && driver->SamplePlayback().phaseNs != driverPhase,
+                              "Boss entrance froze while the battle clock was stopped");
+                        checkedBossMotion = true;
+                    }
+                    if (Lawn::gameScene == SCENE_LEVEL_INTRO) {
+                        if (board.mShakeCounter.mEndNs > shakeEnd)
+                            ++bossSteps;
+                        bossLanded = body->SamplePlayback().phaseNs == body->mPeriodNs;
+                        Check(boss->mSummonCounter.mEndNs == 5'000'000'000LL, "Entrance consumed the first boss summon timer");
+                    } else {
+                        Check(boss->Visuals().mZombiePhase == PHASE_BOSS_IDLE, "Boss did not enter idle at battle start");
+                        Check(driver->SamplePlayback().phaseNs == (driverPhase + std::int64_t(board.mLevelTimeNs)) % driver->mPeriodNs,
+                              "Boss driver jumped when control passed to the battle clock");
+                    }
+                } else {
+                    advance();
+                }
             }
             if(Lawn::gameScene!=SCENE_PLAYING) {
                 std::cerr<<"Opening timeout scene="<<int(Lawn::gameScene)<<" movie="<<movie.mCutsceneTimeNs
@@ -203,6 +239,8 @@ void CheckOpeningFlows(std::function<bool(bool*)>& nestedPump)
                 throw std::runtime_error("Opening failed to reach Playing within sixty simulated seconds");
             }
             Check(chooserUsed==expectChooser,"Opening skipped or invented its seed selection");
+            if (bossLevel)
+                Check(checkedBossMotion && bossLanded && bossSteps == 2, "Boss entrance missed its landing or footsteps");
             Check(!UI::seedChooserScreen,"Opening retained its chooser after StartPlaying");
             Check(board.mLevelTimeNs<=lastStep*(mode==GAMEMODE_MINIGAME_SPEED?2:1),
                 "Opening leaked the introduction age into Battle time");

@@ -1220,6 +1220,11 @@ void CutScene::UpdateSeedChooserCamera()
 	mCameraOffsetX = aCameraX - mBoard->mX;
 }
 
+std::int64_t CutScene::BossEntryStartNs() const
+{
+	return MovieTimeNs(TimeReadySetPlantStart + mLawnMowerTime + mCrazyDaveTime);
+}
+
 //0x43B7D0
 void CutScene::AnimateBoard(std::int64_t previousNs)
 {
@@ -1419,13 +1424,9 @@ void CutScene::AnimateBoard(std::int64_t previousNs)
 	// ====================================================================================================
 	// ▲ 僵王博士的入场
 	// ====================================================================================================
-	if (mBossTime > 0)
+	if (mBossTime > 0 && Sexy::CrossedTimeNs(previousNs, mCutsceneTimeNs, BossEntryStartNs()))
 	{
-		int aTimeBossEnter = TimeReadySetPlantStart + mLawnMowerTime + mCrazyDaveTime;
-		if (reached(aTimeBossEnter))
-		{
-			mBoard->mChallenge->PlayBossEnter();
-		}
+		mBoard->mChallenge->PlayBossEnter();
 	}
 
 	// ====================================================================================================
@@ -1659,6 +1660,12 @@ void CutScene::Update()
 		}
 
 		ShowShovel();
+		if (mBossTime > 0)
+		{
+			// Preserve the driver's phase when the robot switches to battle time.
+			if (auto* boss = mBoard->GetBossZombie())
+				boss->BodyReanim()->RebaseTime(static_cast<std::int64_t>(mBoard->mLevelTimeNs));
+		}
 		Lawn::StartPlaying();
 		return;
 	}

@@ -117,6 +117,7 @@ function showError(message){
  clearInterval(fpsTimer);fpsTimer=0;
  const box=document.getElementById('error');box.hidden=false;box.replaceChildren();
  const heading=document.createElement('h2');heading.textContent='游戏未能正常启动或运行';
+ box.append(heading);
  const details=document.createElement('pre');
  details.textContent=description+'\n\nWasm 位数：'+(Module?.pvzMemoryModel||'检测中')+'\n图形接口：'+(Module?.pvzSelectedBackend||'检测中')+
   '\n'+(document.getElementById('graphics-capabilities').textContent||'')+'\n\n启动阶段：'+startupPhase+
@@ -130,12 +131,19 @@ function showError(message){
  if(Module?.pvzSelectedBackend==='webgpu'&&window.PVZGraphicsConfig?.fallback&&Module.pvzGraphicsCapabilities?.webgl){
   const fallback=document.createElement('button');fallback.id='graphics-retry-webgl';fallback.type='button';fallback.textContent='改用 WebGL 2';
   fallback.onclick=()=>{try{localStorage.setItem('pvz_graphics_backend','webgl');location.reload()}catch(error){details.textContent+='\n无法保存图形接口选择：'+error.message}};
-  actions.prepend(fallback);
+  // Match the exception itself. The diagnostic footer always mentions WebGPU.
+  if(/\b(?:WebGPU|GPU[A-Z]\w*|beginRenderPass)\b/.test(summary)||stack?.includes('beginRenderPass@[native code]')){
+   heading.textContent='WebGPU 图形接口出错';
+   const hint=document.createElement('p');
+   hint.textContent='建议改用 WebGL 2。也可以在启动页的「高级 → 图形接口」中手动切换。';
+   fallback.textContent='改用 WebGL 2 并重新加载';
+   box.append(hint,fallback);
+  }else actions.prepend(fallback);
  }
  const copy=document.createElement('button');copy.type='button';copy.className='secondary';copy.textContent='复制错误信息';
  copy.onclick=async()=>{try{await navigator.clipboard.writeText(details.textContent);copy.textContent='已复制'}catch{copy.textContent='请选中上方文字复制'}};actions.append(copy);
  const diagnosticButton=document.createElement('button');diagnosticButton.type='button';diagnosticButton.textContent='导出诊断记录';diagnosticButton.onclick=()=>showDiagnostics();actions.append(diagnosticButton);
- box.append(heading,details,actions);console.error(message);
+ box.append(details,actions);box.scrollTop=0;console.error(message);
 }
 function updateControls(){
  autoFps.disabled=fixedMobileRate;fps.disabled=autoFps.checked;

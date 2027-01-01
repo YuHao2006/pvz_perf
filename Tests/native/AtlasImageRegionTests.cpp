@@ -1,4 +1,5 @@
 #include "SexyAppFramework/graphics/AtlasImageRegion.h"
+#include "SexyAppFramework/graphics/GpuRectangle.inl"
 #include "SexyAppFramework/graphics/Image.h"
 #include "SexyAppFramework/graphics/Graphics.h"
 #include "SexyAppFramework/graphics/MemoryImage.h"
@@ -226,6 +227,20 @@ void Near(float actual, float expected, const char* message)
 int main()
 {
     using namespace Sexy;
+    // A trimmed sprite can have independent skews and a mirrored X scale.
+    // 330 degrees gives a negative phase before floor, unlike a simple tilt.
+    const auto upright = MakeSkewAxes(0, 0, -2, 0.5f);
+    Require(upright.xx == -2 && upright.xy == 0 && upright.yx == 0 && upright.yy == 0.5f,
+        "Zero skew changed the sprite scale");
+    RectangleRecord record{};
+    RectangleWriteRange run{&record, &record + 1, 0};
+    WriteRectangleLayers(run, {10, 20, 330, -225, -2, 0.5f}, 1, 0, 0, 1,
+        {0, 0, 1, 1, 40, 32}, 2, -3, 0xffffffffu);
+    const float yOffset = 0.75f * std::sqrt(2.0f);
+    Require(std::abs(record.pose.x - (10 - 2 * std::sqrt(3.0f) + yOffset)) < 1e-5f &&
+            std::abs(record.pose.y - (22 + yOffset)) < 1e-5f,
+        "Trimmed sprite offset used the wrong skew, sign or turn");
+
     const AtlasImageRegion sheet{14, 22, 108, 70, 256, 128};
     Require(IsValidAtlasImageRegion(sheet), "Valid particle strip rejected");
     // The last particle cel is 36x35. Its corners must stay inside this region,

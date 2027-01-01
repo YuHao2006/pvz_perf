@@ -1,6 +1,7 @@
 #pragma once
 #include "GpuRectangle.h"
 #include "GpuTexturedQuad.h"
+#include "../misc/SkewAxes.inl"
 #include <cmath>
 #include <cstring>
 #include <span>
@@ -75,12 +76,9 @@ inline void WriteRectangleLayers(RectangleWriteRange& run, RectanglePose pose,
     std::uint32_t tint, bool additive = false, std::uint32_t additiveTint = 0)
 {
     if (left != 0 || top != 0) {
-        const float ax = pose.skewX * 0.017453292f;
-        const float ay = pose.skewY * 0.017453292f;
-        const float a = std::cos(ax) * pose.scaleX, b = std::sin(ax) * pose.scaleX;
-        const float c = -std::sin(ay) * pose.scaleY, d = std::cos(ay) * pose.scaleY;
-        pose.x += (xx * a + xy * b) * left + (xx * c + xy * d) * top;
-        pose.y += (yx * a + yy * b) * left + (yx * c + yy * d) * top;
+        const auto axes = MakeSkewAxes(pose.skewX, pose.skewY, pose.scaleX, pose.scaleY);
+        pose.x += (xx * axes.xx + xy * axes.yx) * left + (xx * axes.xy + xy * axes.yy) * top;
+        pose.y += (yx * axes.xx + yy * axes.yx) * left + (yx * axes.xy + yy * axes.yy) * top;
     }
     WriteRectangleRecords(run, pose, xx, xy, yx, yy, region, run.material, tint, additive, additiveTint);
 }

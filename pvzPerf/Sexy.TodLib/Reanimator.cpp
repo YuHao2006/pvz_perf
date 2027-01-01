@@ -5,6 +5,7 @@
 #include "graphics/Graphics.h"
 #include "TodDebug.h"
 #include "TodCommon.h"
+#include "misc/SkewAxes.inl"
 #include "Definition.h"
 #include "Reanimator.h"
 #include "PagedPool.inl"
@@ -1162,25 +1163,13 @@ void Reanimation::GetTransformAtTime(int theTrackIndex, ReanimatorTransform* the
 //0x4720F0
 void Reanimation::MatrixFromTransform(const ReanimatorTransform& theTransform, SexyMatrix3& theMatrix)
 {
-    // Evaluate each skew axis once; sin/cos share their angle reduction.
-    // The resulting transform is reused for all four image corners.
-	float aSkewX = -DEG_TO_RAD(theTransform.mSkewX);
-	float aSkewY = -DEG_TO_RAD(theTransform.mSkewY);
-
-    float sinX,cosX,sinY,cosY;
-    FastSinCos(aSkewX, sinX, cosX);
-    if (aSkewY == aSkewX)
-    {
-        sinY = sinX;
-        cosY = cosX;
-    }
-    else
-        FastSinCos(aSkewY, sinY, cosY);
-	theMatrix.m00 = cosX * theTransform.mScaleX;
-	theMatrix.m10 = -sinX * theTransform.mScaleX;
+    const auto axes = MakeSkewAxes(theTransform.mSkewX, theTransform.mSkewY,
+                                   theTransform.mScaleX, theTransform.mScaleY);
+	theMatrix.m00 = axes.xx;
+	theMatrix.m10 = axes.yx;
 	theMatrix.m20 = 0.0f;
-	theMatrix.m01 = sinY * theTransform.mScaleY;
-	theMatrix.m11 = cosY * theTransform.mScaleY;
+	theMatrix.m01 = axes.xy;
+	theMatrix.m11 = axes.yy;
 	theMatrix.m21 = 0.0f;
 	theMatrix.m02 = theTransform.mTransX;
 	theMatrix.m12 = theTransform.mTransY;

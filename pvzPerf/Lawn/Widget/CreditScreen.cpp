@@ -185,9 +185,6 @@ struct CreditScreen::SunsetCast
 
     void Draw(Graphics& g) const
     {
-        // Match the sprite transform's rounding at trimmed edges.
-        float sine, cosine;
-        FastSinCos(0, sine, cosine);
         const auto image = [&](TextureSource source, const TextureRegion& region,
             float x, float y, float scale, int alpha)
         {
@@ -203,8 +200,8 @@ struct CreditScreen::SunsetCast
         };
         const TextureRegion background{0, 0, 1, 1, 1400, 600};
         if (nightVisible)
-            image({IMAGE_BACKGROUND2->mTexture, 0}, background, -219.8f, 0, cosine, 255);
-        image({IMAGE_BACKGROUND1->mTexture, 0}, background, -219.8f, 0, cosine, dayAlpha);
+            image({IMAGE_BACKGROUND2->mTexture, 0}, background, -219.8f, 0, 1.0f, 255);
+        image({IMAGE_BACKGROUND1->mTexture, 0}, background, -219.8f, 0, 1.0f, dayAlpha);
 
         // Nuts alternate with their own shadows. The other rows share one
         // shadow pass before the first plant of the row is drawn.
@@ -218,7 +215,7 @@ struct CreditScreen::SunsetCast
                 const auto& shadow = shadows[next++];
                 if (!actors[i]) continue;
                 const auto& r = sprite.Region();
-                const float scale = cosine * shadow.scale;
+                const float scale = shadow.scale;
                 image(sprite.Texture(), r, shadow.x + r.mOffsetX * scale, shadow.y + r.mOffsetY * scale,
                     scale, day ? dayAlpha : 255);
             }

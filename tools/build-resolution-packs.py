@@ -103,7 +103,7 @@ class Artwork:
             return canvas
         return image
 
-    def image(self, key, original):
+    def image(self, key, original, *, atlas=False):
         size = (original.width * 4, original.height * 4)
         if key.startswith("images/unified/"):
             folder = "cards" if Path(key).name.startswith("special_") else "images"
@@ -150,6 +150,9 @@ class Artwork:
                 with Image.open(source if source.exists() else self.resolve(path)) as master:
                     if master.size != size:
                         w, h, x, y, tw, th = self.packed[key.lower()]
+                        if atlas and master.size == (4 * w, 4 * h) and original.size == (tw, th):
+                            # Retain the full filter footprint until both resolutions are ready.
+                            return master.convert("RGBA")
                         if size == (4 * w, 4 * h) and master.size == (4 * tw, 4 * th):
                             canvas = Image.new("RGBA", size)
                             canvas.paste(master, (4 * x, 4 * y))
@@ -183,11 +186,15 @@ def bake_page(art, original, regions):
     half = Image.new("RGBA", (original.width * 2, original.height * 2))
     for (x, y, width, height), key in regions.items():
         base = original.crop((x, y, x + width, y + height))
-        tile = art.image(key, base)
+        tile = art.image(key, base, atlas=True)
+        small = downsample_1200p(tile)
+        if tile.size != (width * 4, height * 4):
+            _, _, left, top, _, _ = art.packed[key.lower()]
+            bounds = (left, top, left + width, top + height)
+            tile = tile.crop(tuple(v * 4 for v in bounds))
+            small = small.crop(tuple(v * 2 for v in bounds))
         if base.getbbox() and not tile.getbbox():
             raise ValueError(f"Visible 1x frame has an empty 4x master: {key}")
-        # Filter each tile in isolation, then apply the material opacity limit.
-        small = downsample_1200p(tile)
         if key == "reanim/rain_circle.png" or key.startswith("reanim/rain_splash"):
             for impact in (tile, small):
                 impact.putalpha(impact.getchannel("A").point(lambda a: (a * 100 + 127) // 255))
